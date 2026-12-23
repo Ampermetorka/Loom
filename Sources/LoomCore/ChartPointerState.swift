@@ -1,33 +1,35 @@
 import Foundation
-import LoomCore
 
-struct ChartPointerState {
-    enum HoverUpdate: Equatable {
+public struct ChartPointerState {
+    public enum HoverUpdate: Equatable {
         case unchanged
         case cleared
         case cartesian(redrawsBars: Bool)
         case pie(ChartMotion.PieHover)
     }
 
-    private(set) var index: Int?
-    private(set) var pieSlice: Int?
+    public private(set) var index: Int?
+    public private(set) var pieSlice: Int?
+
+    public init() {}
 
     @discardableResult
-    mutating func clear() -> Bool {
+    public mutating func clear() -> Bool {
         let hadHover = index != nil || pieSlice != nil
         index = nil
         pieSlice = nil
         return hadHover
     }
 
-    mutating func move(at point: CGPoint?, plotRect: CGRect, type: ChartType, data: ChartData, options: ChartOptions,
+    @discardableResult
+    public mutating func move(at point: CGPoint?, plotRect: CGRect, type: ChartType, data: ChartData, options: ChartOptions,
                        pieSlices: [ChartPieSlice], presentedRange: ClosedRange<Double>?,
                        effectiveRange: @autoclosure () -> ClosedRange<Double>) -> HoverUpdate {
         guard let point, ChartHoverState.canHover(options: options, data: data) else {
             return clear() ? .cleared : .unchanged
         }
         if type == .pie {
-            guard let hover = ChartPieHoverPolicy.change(at: point, plotRect: plotRect, slices: pieSlices, current: pieSlice) else {
+            guard let hover = Self.pieHover(at: point, plotRect: plotRect, slices: pieSlices, current: pieSlice) else {
                 return .unchanged
             }
             pieSlice = hover.slice
@@ -47,7 +49,7 @@ struct ChartPointerState {
         return .cartesian(redrawsBars: hit.redrawsBars)
     }
 
-    static func click(at point: CGPoint, zoomOutButton: CGRect, options: ChartOptions, showsPie: Bool,
+    public static func click(at point: CGPoint, zoomOutButton: CGRect, options: ChartOptions, showsPie: Bool,
                       tooltipFrame: @autoclosure () -> CGRect?, data: ChartData, type: ChartType,
                       hoverIndex: (_ refreshHover: Bool) -> Int?) -> ChartClick {
         guard ChartHoverState.canHover(options: options, data: data) else { return .none }
@@ -55,5 +57,12 @@ struct ChartPointerState {
         guard buttonAction == .none else { return buttonAction }
         let overTooltip = tooltipFrame()?.contains(point) ?? false
         return ChartClick.onPlot(index: hoverIndex(!overTooltip), data: data, type: type, options: options)
+    }
+
+    private static func pieHover(at point: CGPoint, plotRect: CGRect, slices: [ChartPieSlice], current: Int?) -> ChartMotion.PieHover? {
+        let pie = ChartPieLayout(size: plotRect.size)
+        let local = CGPoint(x: point.x - plotRect.minX, y: point.y - plotRect.minY)
+        let slice = ChartMath.hitTestPie(point: local, center: pie.center, radius: pie.radius, slices: slices)
+        return slice == current ? nil : ChartMotion.PieHover(sliceCount: slices.count, slice: slice)
     }
 }

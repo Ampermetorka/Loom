@@ -694,6 +694,7 @@ public final class LoomMenuPresenter {
             let pending = LoomMenuSubtree.SubmenuLoad(row: row, entry: entry, keyboardRevision: keyboardRevision)
             level.loading = pending
             load { [weak self, weak level] entries in
+                let entries = LoomMenuEntry.purify(entries)
                 guard let self, let level, !self.isClosed, self.levels.contains(where: { $0 === level }),
                       pending.accept(entries, in: level.entries, loading: &level.loading) else { return }
                 level.entries[row].submenu = entries

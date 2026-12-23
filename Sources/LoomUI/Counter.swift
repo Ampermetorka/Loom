@@ -174,6 +174,7 @@ final class CounterLayer: LoomLayer, CounterSweepTarget {
         let previous = box
         let changed = previous.map { $0.segments != next.segments } ?? false
         let animated = changed && !recolor && previous?.key.font == next.key.font
+        let settles = !animated && (changed || recolor || previous.map { $0.key.font != next.key.font } ?? false)
         inset = nextInset
         align = nextAlign
         origin = place(next, in: inset, align: align)
@@ -188,11 +189,11 @@ final class CounterLayer: LoomLayer, CounterSweepTarget {
         clip.frame = CGRect(origin: origin, size: next.size)
         let now = animated ? CounterLayer.clock() : 0
         outgoing.removeAll { g in
-            guard !animated || CounterLayer.departure(g, now).isOver(at: now) else { return false }
+            guard settles || animated && CounterLayer.departure(g, now).isOver(at: now) else { return false }
             CounterLayer.discard(g)
             return true
         }
-        if !animated {
+        if settles {
             clip.removeAllAnimations()
             for g in current { g.settle() }
         }

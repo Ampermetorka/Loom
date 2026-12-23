@@ -914,7 +914,7 @@ extension LoomView {
     }
 
     @discardableResult private func deliverReveal(_ s: LoomSwipeSession, _ option: LoomSwipeOption) -> Bool {
-        guard !s.delivering, !s.closingAfterOptionsUpdate, s.motion.state != .filling, let e = s.element else { return false }
+        guard !s.delivering, !s.closingAfterOptionsUpdate, s.motion.state != .filling, let e = s.element, !isBusy(e) else { return false }
         s.delivering = true
         if option.fill {
             fillReveal()

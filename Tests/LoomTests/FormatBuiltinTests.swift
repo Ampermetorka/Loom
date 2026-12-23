@@ -359,10 +359,11 @@ final class FormatBuiltinTests: XCTestCase {
             NSTimeZone.resetSystemTimeZone()
         }
         defer { use(previous) }
+        let now = Date().timeIntervalSince1970
         func outputs(_ zone: String) -> [String] {
             use(zone)
             XCTAssertEqual(TimeZone.current.identifier, zone)
-            return [1_704_067_200.0, 1_719_792_000].flatMap { seconds in
+            return [1_704_067_200.0, 1_719_792_000, now].flatMap { seconds in
                 let clocks = ["format.time", "format.dateTime"].map { LoomLibraries.standard.callPure($0, [.double(seconds)]).asString ?? "" }
                 let pattern = (try? eval("formatDatePattern(\(Int(seconds)), \"HH:mm\", \"en_US\", \"Asia/Tokyo\", \"current\")"))?.asString ?? ""
                 return clocks + [pattern] + [ChartMath.formatXLabel(seconds, format: .hour), ChartMath.formatXLabel(seconds, format: .auto),

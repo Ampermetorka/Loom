@@ -71,6 +71,7 @@ extension Painter {
         let state = ChartState.of(e), options = state.options
         guard bounds.width > 1, bounds.height > 1 else { return }
         state.zoomOut = .zero
+        state.tooltip = nil
         if !options.error.isEmpty {
             let text = type.line(options.error, Face(family: Palette.system, size: 13, weight: 400), palette.ink(nil, "secondary"), width: Double(max(1, bounds.width - 32)))
             return put(text, c, centered: bounds)
@@ -78,8 +79,7 @@ extension Painter {
         if options.loading { return skeleton(options, c, bounds) }
         state.reducesMotion = reducesMotion
         let plot = state.frame(bounds.size, at: time), area = plot.area
-        let target = hovered === e ? plot.target(at: chartPointer) : nil
-        state.hover(target)
+        let target = state.hover(at: hovered === e ? chartPointer : nil, in: plot)
         if state.isMoving { again(1.0 / 60) }
         c.clipping(area.insetBy(dx: -16, dy: -1), Radii()) { c in
             var c = c
@@ -186,6 +186,7 @@ extension Painter {
         let layout = ChartTooltipLayout(content, glass: glass, titleWidth: head?.size.width ?? 0, labelWidths: names.map(\.size.width), valueWidths: values.map(\.size.width))
         let x = ChartTooltipLayout.originX(anchor: anchor, width: layout.size.width, containerWidth: bounds.width)
         let box = CGRect(origin: CGPoint(x: x.rounded(.down), y: plot.area.minY + 5), size: layout.size)
+        state.tooltip = box
         let radius = Double(layout.cornerRadius)
         c.shadow(box, radius: radius, dx: 0, dy: 2, blur: 8, tint(\.tooltipShadow))
         c.fill(box, Radii(radius), palette.ink(nil, "card").faded(ChartColors(dark: palette.isDark).tooltipOpacity), border: 1, borderInk: tint(\.tooltipBorder))

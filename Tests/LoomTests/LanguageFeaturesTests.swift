@@ -439,6 +439,23 @@ final class LanguageFeaturesTests: XCTestCase {
         XCTAssertEqual(runtime.value(of: "text"), .string("Sections: 0"))
     }
 
+    func testSumWithAFieldNameReadsTheEntriesOfARecord() throws {
+        let document = try compile("""
+        state votes = ["yes": 3, "no": 5, "blank": 0.5]
+        state empty = [:]
+        VStack {
+            Text(str(sum(votes, "value")))
+            Text(str(votes.sum("value") - sum(votes, e => e.value)))
+            Text(str(sum(empty, "value")) + str(sum(nil, "value")) + str(sum([["value": 2], ["value": 3]], "value")))
+        }
+        """)
+        let runtime = LoomRuntime(document: document)
+        XCTAssertEqual(text(runtime), ["8.5", "0", "005"])
+        runtime.set("votes", ["yes": 4])
+        _ = runtime.flush()
+        XCTAssertEqual(text(runtime), ["4", "0", "005"])
+    }
+
     func testRecordLambdasKeepKeyOrderAndEntryValues() throws {
         let document = try compile("""
         state firstMatch = nil
@@ -680,6 +697,23 @@ final class LanguageFeaturesTests: XCTestCase {
         ] {
             XCTAssertThrowsError(try compile(invalid), invalid) { error in
                 XCTAssertEqual((error as? CompileError)?.message, message)
+            }
+        }
+    }
+
+    func testTypedModuleConstantsAreTypeChecked() throws {
+        for (module, message) in [
+            ("let limit: int = \"ten\"", "expected int, got string"),
+            ("type Item { title: string }\nlet limit: Item = [\"name\": \"One\"]", "unknown field name on"),
+            ("let limit: Itme = 1", "unknown type Itme"),
+        ] {
+            XCTAssertThrowsError(try LoomCompiler.compile("""
+            import parts from "./parts.loom"
+            Text(str(parts.limit))
+            """, modules: { path, _ in
+                LoomModuleSource(id: path, text: module)
+            }), module) { error in
+                XCTAssertTrue(String(describing: error).contains(message), "\(error)")
             }
         }
     }
@@ -1026,6 +1060,13 @@ final class LanguageFeaturesTests: XCTestCase {
         let cursor = (source as NSString).range(of: ". }").location + 1
         let items = LoomCompletion.complete(source, cursor: cursor, data: LoomCompletionData()).items
         XCTAssertEqual(items.map(\.label), ["idle", "busy"])
+    }
+
+    func testCompletionOffersRecordFieldsAfterOptionalChaining() {
+        let source = "type Item { title: string }\nstate item: Item = [\"title\": \"a\"]\nText(item?.)"
+        let cursor = (source as NSString).range(of: "?.").location + 2
+        let items = LoomCompletion.complete(source, cursor: cursor, data: LoomCompletionData()).items
+        XCTAssertEqual(items.map(\.label), ["title"])
     }
 
     func testFormattingEncodingAndExtremeInputsAreBounded() throws {

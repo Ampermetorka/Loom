@@ -1642,7 +1642,8 @@ final class TextLayer: LoomLayer {
     }
 
     private func updateRoll(_ spec: TextRollSpec?) {
-        if let current = roll, current.string != box?.string || current.size != box?.size {
+        if let current = roll, current.string != box?.string || current.size != box?.size || !current.isDrawn(in: color, scale: contentsScale) {
+            if current.string == box?.string, current.size == box?.size { rollPlayed = 0 }
             current.remove()
             roll = nil
         }
@@ -2468,8 +2469,7 @@ final class LiveTextLayer: LoomMotionLayer {
                 ctx.translateBy(x: offset.x, y: offset.y)
                 box.draw(in: ctx, color: color, height: box.size.height, backingScale: scale, isolated: true, onEmptyCanvas: true)
             }
-            let bytes = LoomBitmap.rowBytes(width) * height
-            if bytes >= 16 << 10 && bytes < LoomBitmap.ownedLimit {
+            if LoomBitmap.rowBytes(width) * height < LoomBitmap.ownedLimit {
                 return LoomBitmap.draw(width: width, height: height, space: space, shareStride: true, paint)
             }
             guard let ctx = LoomRasterSpace.context(width: width, height: height, space: space) else { return nil }
@@ -3533,6 +3533,7 @@ final class BarLayer: LoomLayer {
             return
         }
         if verticalPadding != nil {
+            if knobShape != nil { resetKnob() }
             layoutVertical()
             return
         }

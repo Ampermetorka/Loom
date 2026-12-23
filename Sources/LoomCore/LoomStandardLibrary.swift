@@ -422,13 +422,44 @@ public enum LoomStandardLibrary {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    private static func formatDateTime(_ date: Date) -> String { clockText(dateTimeFormatter, date) }
-
-    private static func formatTime(_ date: Date) -> String { clockText(timeFormatter, date) }
-
-    private static func clockText(_ formatter: DateFormatter, _ date: Date) -> String {
+    private static func formatDateTime(_ date: Date) -> String {
         formatLock.lock()
         defer { formatLock.unlock() }
+        let text = clockText(dateTimeFormatter, date)
+        #if canImport(Darwin)
+        return text
+        #else
+        return namingNearDay(date, writtenAs: clockText(dayFormatter, date), in: text, locale: dateTimeFormatter.locale, timeZone: .current)
+        #endif
+    }
+
+    #if !canImport(Darwin)
+    private static let dayFormatter: DateFormatter = {
+        let f = clockFormatter(includeDate: true)
+        f.timeStyle = .none
+        return f
+    }()
+
+    static func namingNearDay(_ date: Date, writtenAs day: @autoclosure () -> String, in text: String, now: Date = Date(), locale: Locale, timeZone: TimeZone) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let today = calendar.startOfDay(for: now)
+        guard let distance = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: date)).day, (-2...2).contains(distance),
+              let near = calendar.date(byAdding: .day, value: distance, to: today) else { return text }
+        let name = Date.AnchoredRelativeFormatStyle(anchor: near, allowedFields: [.day], presentation: .named, unitsStyle: .wide, locale: locale, calendar: calendar, capitalizationContext: .beginningOfSentence).format(today)
+        let countsDays = name.unicodeScalars.contains { $0.properties.generalCategory == .decimalNumber }
+        guard !countsDays, let range = text.range(of: day()) else { return text }
+        return text.replacingCharacters(in: range, with: name)
+    }
+    #endif
+
+    private static func formatTime(_ date: Date) -> String {
+        formatLock.lock()
+        defer { formatLock.unlock() }
+        return clockText(timeFormatter, date)
+    }
+
+    private static func clockText(_ formatter: DateFormatter, _ date: Date) -> String {
         let zone = LoomLocaleFormatters.formatterZone(.current, at: date)
         if formatter.timeZone != zone { formatter.timeZone = zone }
         return formatter.string(from: date)

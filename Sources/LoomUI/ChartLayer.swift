@@ -197,6 +197,7 @@ final class ChartLayer: LoomLayer {
         if change.changedData {
             pieZoom = nil
             clearHover()
+            lastTooltipKey = nil
             axes.invalidate()
             lastPlotKey = nil
             invalidatePlot()
@@ -922,8 +923,7 @@ final class ChartLayer: LoomLayer {
             type: effectiveType,
             zoomable: options.zoomable || (effectiveType == .percent && options.zoomToPie),
             zoomed: isEffectivelyZoomed,
-            currency: options.currency,
-            rate: options.rate,
+            options: options,
             visibleMask: visibleMask,
             themeIdentity: theme.identity,
             scale: scale

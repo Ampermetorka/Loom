@@ -29,6 +29,8 @@ extension Desktop {
         LoomStandardLibrary.reduceMotionSource = (
             current: { Platform.current.accessibility.reduceMotion },
             observe: { Platform.current.accessibility.observeDisplayOptions($0).cancel })
+        SystemDisplay.follow(reduceTransparency: { Platform.current.accessibility.reduceTransparency },
+                             observe: { Platform.current.accessibility.observeDisplayOptions($0).cancel })
     }
     #endif
 
@@ -66,6 +68,7 @@ do {
     Log.verbose = options.verbose
     #if os(macOS)
     ReducedMotion.install()
+    if options.followsSystem { ReducedMotion.followTransparency() }
     #endif
     GlassSetting.requested = options.glass
     #if LOOM_PLATFORM_SERVICES && (os(Linux) || os(Windows))

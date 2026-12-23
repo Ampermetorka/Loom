@@ -45,7 +45,8 @@ public struct ChartTooltip: Equatable {
     public init?(data: ChartData, options: ChartOptions, zoomed: Bool, pieSeries index: Int, sum: Double) {
         guard data.series.indices.contains(index) else { return nil }
         title = ""
-        rows = [Row(label: data.series[index].name, value: ChartMath.formatDetailNumber(sum), tone: .series(index))]
+        rows = [Row(label: data.series[index].name, value: ChartMath.formatCurrencyDetail(sum, currency: options.currency),
+                    tone: .series(index), currency: options.currency)]
         showsArrow = !zoomed && options.zoomable
         showsShares = false
     }

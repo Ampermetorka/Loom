@@ -251,22 +251,7 @@ extension Renderer {
     }
 
     static func unpressedGlassFrame(_ layer: CALayer, in group: CALayer) -> CGRect {
-        var frame = layer.bounds
-        var source = layer
-        var current: CALayer? = layer
-        while let candidate = current, candidate !== group {
-            guard let parent = candidate.superlayer else { break }
-            if let pressed = candidate as? LoomLayer, pressed.pressTransform != nil {
-                if source !== pressed { frame = source.convert(frame, to: pressed) }
-                let geometry = LoomGlassPlacementGeometry(pressed)
-                let style = pressed.owner.flatMap { localTransform($0, $0.style, pose: true) } ?? CATransform3DIdentity
-                frame = frame.offsetBy(dx: geometry.origin.x - geometry.bounds.minX + style.m41,
-                                       dy: geometry.origin.y - geometry.bounds.minY + style.m42)
-                source = parent
-            }
-            current = parent
-        }
-        return source === group ? frame : source.convert(frame, to: group)
+        LoomGlassMemberPress.restingFrame(of: layer, in: group)
     }
 
     func glassOccluded(_ target: CALayer, frame f: CGRect, in gl: CALayer, tiers: [LoomGlassTier]) -> Bool {
@@ -325,14 +310,16 @@ extension Renderer {
         guard let frame = glassGroupFrame(member, in: tier),
               let layer = member.owner, let group = tier.owner?.layer else { return }
         defer { member.refreshPlacement = false }
-        if frame == member.placed {
-            if member.refreshPlacement {
-                let heldFrame = member.pendingPlacement?.heldFrame ?? frame
-                member.placedLayers = tier.group.place(member.glass, frame: heldFrame, transition: nil)
-            }
+        let held: CGRect?
+        switch LoomGlassMemberMove.next(to: frame, placed: member.placed, held: member.pendingPlacement?.heldFrame, refreshes: member.refreshPlacement) {
+        case .keep:
             return
+        case let .refresh(place):
+            member.placedLayers = tier.group.place(member.glass, frame: place, transition: nil)
+            return
+        case let .move(from):
+            held = from
         }
-        let held = member.placed.isNull ? nil : member.pendingPlacement?.heldFrame ?? member.placed
         member.pendingPlacement?.work.cancel()
         member.pendingPlacement = nil
         member.placed = frame
@@ -658,19 +645,9 @@ extension Renderer {
             guard let owner = member.owner, owner === layer || owner.isDescendant(of: layer) else { continue }
             var target = transform
             if !released {
-                let anchor: CGPoint
-                let frame: CGRect
-                if let pending = member.pendingPlacement {
-                    guard let heldAnchor = pending.pressAnchors[id] else { continue }
-                    anchor = heldAnchor
-                    frame = pending.heldFrame
-                } else {
-                    anchor = modelAnchor
-                    frame = member.placed
-                }
-                let offset = LoomGlassMemberPress.offset(of: frame, around: anchor, scaleX: target.m11, scaleY: target.m22)
-                target.m41 += offset.x
-                target.m42 += offset.y
+                let held = member.pendingPlacement.map { (frame: $0.heldFrame, anchor: $0.pressAnchors[id]) }
+                guard let moved = LoomGlassMemberPress.target(LoomTransform3D(transform), of: member.placed, around: modelAnchor, held: held) else { continue }
+                target = CATransform3D(moved)
             }
             guard !CATransform3DEqualToTransform(member.pressTransform ?? CATransform3DIdentity, target) else { continue }
             member.pressTransform = released ? nil : target

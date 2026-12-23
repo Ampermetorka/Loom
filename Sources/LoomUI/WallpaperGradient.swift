@@ -115,9 +115,11 @@ extension LoomWallpaperGradient {
         if sameColors, sameSize, layer.phase == phase { return }
         if let previous = layer.phase, sameColors, sameSize, duration > 0.001 {
             let images = morph(size: size, colors: rgb, from: previous, to: phase, duration: duration)
-            layer.phase = phase
-            layer.animateContents(images, duration: duration)
-            return
+            if !images.isEmpty {
+                layer.phase = phase
+                layer.animateContents(images, duration: duration)
+                return
+            }
         }
         layer.colors = rgb
         layer.pixelSize = size

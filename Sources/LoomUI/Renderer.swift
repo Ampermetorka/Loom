@@ -439,6 +439,7 @@ final class Renderer {
     let emojiLayers = NSHashTable<TextLayer>.weakObjects()
     let inlineMediaLayers = NSHashTable<TextLayer>.weakObjects()
     private(set) var playingHosts: [LoomLayer] = []
+    private var retiringHosts: [ObjectIdentifier: [LoomLayer]] = [:]
     let dataHostedLayers = NSHashTable<LoomLayer>.weakObjects()
     let activeHosts = NSHashTable<LoomLayer>.weakObjects()
     let motionHosts = NSHashTable<LoomLayer>.weakObjects()
@@ -1173,23 +1174,25 @@ final class Renderer {
 
     private typealias RetiringMasks = [(owner: LoomLayer, mask: LoomSlicedImageMask)]
 
-    private static func finishRetirementInFrame(_ layer: LoomLayer, masks: RetiringMasks) {
-        let finish = { Renderer.finishRetirement(layer, masks: masks) }
+    private func finishRetirementInFrame(_ layer: LoomLayer, masks: RetiringMasks) {
+        let finish = { self.finishRetirement(layer, masks: masks) }
         if !LoomFrameCommit.inNextFrame(finish) { finish() }
     }
 
-    private static func finishRetirement(_ layer: LoomLayer, masks: RetiringMasks) {
+    private func finishRetirement(_ layer: LoomLayer, masks: RetiringMasks) {
+        let hosts = retiringHosts.removeValue(forKey: ObjectIdentifier(layer)) ?? []
         guard layer.owner == nil else { return }
         ImageLayer.endRequests(under: layer)
         layer.removeFromSuperlayer()
         for (owner, mask) in masks where owner.owner == nil && owner.slicedImageMask === mask {
             owner.mask = nil
         }
+        for host in hosts { stopHosted(host) }
     }
 
     private func exit(_ l: LoomLayer, side: LoomTransition.Side, owner: Element, masks: RetiringMasks) {
         if side.isImmediate {
-            Renderer.finishRetirement(l, masks: masks)
+            finishRetirement(l, masks: masks)
             return
         }
         let (duration, timing) = Renderer.motion(side, owner: owner)
@@ -1201,7 +1204,7 @@ final class Renderer {
             move.fillMode = .forwards
             move.isRemovedOnCompletion = false
             CATransaction.begin()
-            CATransaction.setCompletionBlock { Renderer.finishRetirementInFrame(l, masks: masks) }
+            CATransaction.setCompletionBlock { self.finishRetirementInFrame(l, masks: masks) }
             l.add(move, forKey: slide.fade ? "retireSlide" : "retire")
             if slide.fade {
                 l.add(Renderer.sideOpacity(from: l.presentation()?.opacity ?? l.opacity, to: 0, curve: nil, duration: duration, timing: LoomSlide.fadeTiming(spring: spring, timing: timing)), forKey: "retire")
@@ -1215,7 +1218,7 @@ final class Renderer {
         let shown = l.presentation() ?? l
         let o = soft ? LoomNativeMotion.softFade(from: shown.opacity, to: 0) : Renderer.sideOpacity(from: shown.opacity, to: 0, curve: side.curve, duration: duration, timing: timing)
         CATransaction.begin()
-        CATransaction.setCompletionBlock { Renderer.finishRetirementInFrame(l, masks: masks) }
+        CATransaction.setCompletionBlock { self.finishRetirementInFrame(l, masks: masks) }
         l.add(o, forKey: "retire")
         let name = side.name
         if name == "softShrink" || name == "nativeSoftShrink" {
@@ -1417,6 +1420,9 @@ final class Renderer {
             if let l = layer {
                 if (top == nil && l.superlayer != nil) || liftedLayers.contains(ObjectIdentifier(l)) { top = ObjectIdentifier(l) }
                 if l.themeSlot >= 0 { unbindTheme(l) }
+                if l.hosted?.playsMedia == true {
+                    if let top { retiringHosts[top, default: []].append(l) } else { stopHosted(l) }
+                }
                 if let member = l.surface?.hostedGlass, member.group?.owner?.blends == true {
                     retireBlendingGlass(member, element: x, root: e)
                     l.surface?.hostedGlass = nil
@@ -1451,7 +1457,7 @@ final class Renderer {
         if ghost {
             for l in tops {
                 l.owner = nil
-                Renderer.finishRetirement(l, masks: retiringMasks.removeValue(forKey: ObjectIdentifier(l)) ?? [])
+                finishRetirement(l, masks: retiringMasks.removeValue(forKey: ObjectIdentifier(l)) ?? [])
             }
             return
         }
@@ -1475,7 +1481,7 @@ final class Renderer {
                 continue
             }
             if !fades {
-                Renderer.finishRetirement(l, masks: masks)
+                finishRetirement(l, masks: masks)
                 continue
             }
             let fade: CAAnimation
@@ -1492,7 +1498,7 @@ final class Renderer {
                 if quietAppears { l.zPosition = -1 }
                 fade = linear
             }
-            CATransaction.setCompletionBlock { Renderer.finishRetirementInFrame(l, masks: masks) }
+            CATransaction.setCompletionBlock { self.finishRetirementInFrame(l, masks: masks) }
             l.add(fade, forKey: "retire")
             l.animating = false
             l.opacity = 0

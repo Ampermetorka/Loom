@@ -312,6 +312,21 @@ final class SwipeTests: XCTestCase {
         XCTAssertFalse(disabled.lift())
     }
 
+    func testAHiddenContainerDropsTheSwipeOfItsRow() throws {
+        let screen = try open("""
+        state gone = false
+        on hide() { gone = true }
+        VStack(spacing: 0) {
+            VStack { Rect().frame(height: 50).fillWidth().reveal(\(Self.options)) { emit("swipe", action) } }.hidden(gone)
+            Spacer()
+        }
+        """)
+        swipe(screen, by: -100)
+        screen.send("hide")
+        pass(screen, 0)
+        XCTAssertFalse(screen.takes("escape", modifiers: 0))
+    }
+
     func testAnEdgeLeavesTheMiddleOfTheRowAlone() throws {
         let screen = try list(Self.options + ", edge: 60")
         screen.scroll(CGPoint(x: 150, y: 25), dx: 60, dy: 0, precise: true)

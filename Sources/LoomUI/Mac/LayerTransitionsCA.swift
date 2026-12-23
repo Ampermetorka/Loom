@@ -1,5 +1,6 @@
 import AppKit
 import LoomCore
+import LoomCoreAnimationCA
 import LoomGeometry
 
 final class LoomCardFlip {
@@ -194,6 +195,8 @@ final class TextRoll {
     }()
     let string: NSString
     let size: CGSize
+    private let color: CGColor
+    private let scale: CGFloat
     private var columns: [Column] = []
 
     init?(box: TextBox, color: CGColor, turns: Int, scale: CGFloat, space: CGColorSpace) {
@@ -207,6 +210,8 @@ final class TextRoll {
         guard !digits.isEmpty, digits.count <= TextRoll.maxDigits else { return nil }
         self.string = string
         self.size = box.size
+        self.color = color
+        self.scale = scale
 
         let source = LoomCoreTextBackend.DigitSource(box: box, line: line, color: color)
         var ascent: CGFloat = 0
@@ -266,6 +271,10 @@ final class TextRoll {
             if steps > 0 { columns.append(Column(cells: cells, steps: steps, height: height)) }
         }
         CATransaction.commit()
+    }
+
+    func isDrawn(in color: CGColor, scale: CGFloat) -> Bool {
+        CFEqual(self.color, color) && self.scale == scale
     }
 
     static func render(_ line: CTLine, at position: CGPoint, size: CGSize, scale: CGFloat, space: CGColorSpace, smooth: Bool) -> CGImage? {
@@ -415,6 +424,11 @@ extension LoomView {
         guard let ref = e.style.ripple ?? (e.defaultFeedback ? .token("track") : nil), !e.style.disabled, let host = e.renderObject as? CALayer,
               let color = renderer.theme.colorOrNil(ref) else { return }
         activeRipple = LoomRippleLayer.grow(in: host, at: host.convert(p, from: content), color: color)
+        if let ripple = activeRipple, ripple.cornerRadius == 0, e.style.pathData.isEmpty, let radii = LoomCornerRadii(e.style.corners, fallback: e.style.cornerRadius) {
+            let mask = CAShapeLayer()
+            mask.path = radii.path(ripple.bounds)
+            ripple.mask = mask
+        }
     }
 
     func endRipple() {
@@ -524,5 +538,92 @@ extension Renderer {
         a.fillMode = .forwards
         a.isRemovedOnCompletion = false
         l.add(a, forKey: LoomBlur.animationKey)
+    }
+}
+
+public protocol LoomHostedLayer: AnyObject {
+    var layer: CALayer { get }
+    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme)
+    func hosted(in view: NSView?)
+    var playsMedia: Bool { get }
+    var playbackVisibleAncestorID: String? { get }
+    var playsInBackgroundWindow: Bool { get }
+    func setPlayable(_ playable: Bool)
+}
+
+public extension LoomHostedLayer {
+    func hosted(in view: NSView?) {}
+    var playsMedia: Bool { false }
+    var playbackVisibleAncestorID: String? { nil }
+    var playsInBackgroundWindow: Bool { false }
+    func setPlayable(_ playable: Bool) {}
+}
+
+public enum LoomLayerProperty: String {
+    case position, bounds, transform, sublayerTransform, opacity, contents, backgroundColor
+    case cornerRadius, borderWidth, borderColor, shadowOpacity, shadowRadius, shadowOffset, shadowColor, shadowPath
+}
+
+public extension LoomCurve {
+    static func update(_ layer: CALayer, properties: [LoomLayerProperty], curve: LoomCurve?, changes: () -> Void) {
+        update([(layer, properties)], curve: curve, changes: changes)
+    }
+
+    internal static func update(_ layers: [(CALayer, [LoomLayerProperty])], curve: LoomCurve?, changes: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let curve, curve.duration > 0, curve.duration.isFinite else {
+            changes()
+            for (layer, properties) in layers {
+                for property in properties { layer.removeAnimation(forKey: property.rawValue) }
+            }
+            return
+        }
+        var values: [(CALayer, String, NSObject?, NSObject?)] = []
+        for (layer, properties) in layers {
+            let shown = layer.presentation() ?? layer
+            for property in properties {
+                let key = property.rawValue
+                let model = layer.value(forKey: key) as? NSObject
+                values.append((layer, key, model, shown === layer ? model : shown.value(forKey: key) as? NSObject))
+            }
+        }
+        changes()
+        for (layer, key, model, from) in values {
+            let to = layer.value(forKey: key) as? NSObject
+            guard model != to else { continue }
+            guard from != to else {
+                layer.removeAnimation(forKey: key)
+                continue
+            }
+            layer.add(curve.animation(keyPath: key, from: from, to: to), forKey: key)
+        }
+    }
+
+    static func place(_ layer: CALayer, in frame: CGRect, curve: LoomCurve?) {
+        update(layer, properties: [.position, .bounds], curve: curve) { layer.frame = frame }
+    }
+}
+
+extension Renderer {
+    func rehostMedia(under root: CALayer) {
+        let view = mediaOwnerView
+        var stack: [CALayer] = [root]
+        while let layer = stack.popLast() {
+            if let l = layer as? LoomLayer, let h = l.hosted, h.layer.superlayer === l { h.hosted(in: view) }
+            if let text = layer as? TextLayer { text.rehostEmoji(in: view) }
+            if let sublayers = layer.sublayers { stack.append(contentsOf: sublayers) }
+        }
+    }
+
+    func playbackPresentation(for layer: LoomLayer) -> CALayer? {
+        guard !presentations.isEmpty, let element = layer.owner, let host = presentationHost(for: element),
+              let window = (hostView as? NSView)?.window, host.window === window else { return nil }
+        return host.layer
+    }
+
+    static func attachedScrollContent(_ l: CALayer, to root: CALayer) -> CALayer? {
+        LoomHostedPlayback.attachedContent(of: l, to: root, parent: { $0.superlayer }, isHidden: { $0.isHidden }, isContent: { ScrollLayer.holding($0) != nil })
     }
 }

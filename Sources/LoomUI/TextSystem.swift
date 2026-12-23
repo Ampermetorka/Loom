@@ -244,13 +244,8 @@ public final class TextSystem: TextMeasurer {
         if let m = measureNativeControl?(element, maxWidth) { return m }
         if element.kind == .segments, !element.style.overlapping, element.style.width == nil, element.style.maxWidth != .infinity, element.style.widthPercent == nil {
             let segments = segmentsBox(element)
-            let needed = segments.sizes.reduce(LoomSegmentsGeometry.lensInset * 2) { $0 + ceil($1.width) + LoomSegmentsGeometry.itemInset * 2 }
-            let standard = CGFloat(max(1, segments.boxes.count)) * 68 + 6
-            let fits = segments.hasIcons || element.style.fit
-            if needed > standard || fits {
-                let height = element.style.compact ? LoomSegmentsGeometry.compactHeight : LoomSegmentsGeometry.height
-                return CGSize(width: maxWidth.isFinite ? min(needed, fits ? maxWidth : max(standard, maxWidth)) : needed, height: height)
-            }
+            if let size = LoomSegmentsGeometry.contentSize(labelWidths: segments.sizes.map(\.width), fits: segments.hasIcons || element.style.fit,
+                                                           compact: element.style.compact, maxWidth: maxWidth) { return size }
         }
         if element.kind == .textField, LoomMultilineField.applies(element) {
             return LoomMultilineField.size(element, font: cachedFont(element.effectiveFont), maxWidth: maxWidth)
@@ -334,7 +329,7 @@ public final class TextSystem: TextMeasurer {
         if cached(key, width: width)?.wrapped == true { learn(node, width) }
     }
 
-    private func learn(_ node: Int32, _ width: CGFloat) {
+    func learn(_ node: Int32, _ width: CGFloat) {
         var widths = learned[node] ?? []
         guard !widths.contains(width) else { return }
         widths.append(width)
@@ -986,6 +981,15 @@ public final class TextSystem: TextMeasurer {
         return k
     }
 
+    static func key(spans: Value, from template: TextKey, ink: ColorRef) -> TextKey {
+        var k = template
+        k.text = ""
+        k.spans = spans
+        k.ink = ink
+        if case let .spans(parsed) = spans, parsed.isPlain, k.markdown.isEmpty { k.ink = nil }
+        return k
+    }
+
     public func warm(_ keys: [TextKey]) {
         warm(keys.map { ($0, []) }, generation: currentGeneration)
     }
@@ -1005,6 +1009,14 @@ public final class TextSystem: TextMeasurer {
                 insert(b, generation: g)
                 lock.lock(); warmedCount += 1; lock.unlock()
             }
+        }
+    }
+
+    func warmWrapped(_ jobs: [(key: TextKey, width: CGFloat)], generation g: Int) {
+        for job in jobs where cached(job.key, width: job.width, generation: g) == nil {
+            guard let b = layout(job.key, width: job.width, generation: g) else { return }
+            insert(b, generation: g)
+            lock.lock(); warmedCount += 1; lock.unlock()
         }
     }
 

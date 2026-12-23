@@ -6,6 +6,17 @@ extension NSResponder: LoomFocusTarget {}
 extension NSView: LoomHost {
     public var childHosts: [LoomHost] { subviews }
 }
+extension NSView: LoomKeyframeTarget {
+    public func applyKeyframes(_ k: LoomKeyframes, _ options: LoomKeyframeMirrorOptions, completion: (() -> Void)?) {
+        if layer == nil { wantsLayer = true }
+        guard let layer else { return }
+        LoomKeyframeMirroring.apply(k, to: layer, flippedParent: superview?.isFlipped ?? false, flipped: isFlipped, options, completion: completion)
+    }
+
+    public func removeKeyframes() {
+        if let layer { LoomKeyframeMirroring.remove(from: layer) }
+    }
+}
 extension NSWindow: LoomHostWindow {
     public var focusTarget: LoomFocusTarget? { firstResponder }
 }

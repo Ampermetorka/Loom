@@ -197,7 +197,13 @@ public enum LoomCompiler {
         gen.lintsUnscrolledLists = warnings != nil && trust < .app
         gen.themeVocabulary = theme
         if let localizationReferences { localizationReferences(LoomSourceIndex.scan(tokens).strings) }
-        var document = try gen.run(sourceIsModule: sourceIsModule)
+        var document: Document
+        do {
+            document = try gen.run(sourceIsModule: sourceIsModule)
+        } catch let error as CompileError where error.isViewlessModule {
+            if let warnings { (lexer.warnings + parser.warnings).forEach(warnings) }
+            throw error
+        }
         gen.recorder.symbols.documentFunctions = gen.documentFunctionTable()
         document.symbols = gen.recorder.symbols
         if trust < .app {
@@ -390,7 +396,7 @@ struct Codegen {
     var lintedPadding: Set<Int> = []
     var lintedTransparent: Set<String> = []
     var opaquePreludeScreens: Set<String> = []
-    var jointSources: [PropValue: [ExprAST]] = [:]
+    var jointSources: [PropValue: [(ExprAST, Scope)]] = [:]
     var in3D = false
     var panel3D = false
     var voxelCache: [String: Value] = [:]
@@ -531,6 +537,14 @@ struct Codegen {
             for name in modules.orderedConstants {
                 guard let (expression, loc) = modules.constants[name] else { continue }
                 let module = modules.origins[name] ?? 0
+                if let type = modules.constantTypes[name] {
+                    do {
+                        try validateType(type, loc)
+                        try requireType(expression, type, scope: Scope(parent: nil, module: module), loc: loc)
+                    } catch let error as CompileError {
+                        throw Self.located(error, in: module, of: modules)
+                    }
+                }
                 guard let value = try constant(expression, Scope(parent: nil, module: module)) else {
                     throw Self.located(error(foldExceeded ? Codegen.foldBudgetMessage("module let \(name)") : "module let needs a constant initial value", loc), in: module, of: modules)
                 }
@@ -623,7 +637,8 @@ struct Codegen {
             throw error("requires \(requirement.name) needs `state \(requirement.name) = …`: a document requires `account` or its own state slots", requirement.loc)
         }
         if !file.requirements.isEmpty { meta["requires"] = .list(file.requirements.map { .string($0.name) }) }
-        let bound = file.imports.filter { libraries.libraries[$0]?.binding != nil }.sorted()
+        let imported = modules?.imports.values.reduce(into: file.imports) { $0.formUnion($1) } ?? file.imports
+        let bound = imported.filter { libraries.libraries[$0]?.binding != nil }.sorted()
         if !bound.isEmpty { meta["libraries"] = .list(bound.map(Value.string)) }
     }
 
@@ -1977,7 +1992,8 @@ struct Codegen {
         }
     }
 
-    static let keptOnTransparent: Set<PropKey> = [.foreground, .font, .fontSize, .fontWeight, .fontDesign, .fontFeatures, .monospaced, .hidden, .aboveNatives, .belowNatives]
+    static let keptOnTransparent: Set<PropKey> = [.foreground, .font, .fontSize, .fontWeight, .fontDesign, .fontFeatures, .monospaced, .hidden, .aboveNatives, .belowNatives,
+                                                  .onAppear, .onDisappear, .changeOf, .onChangeOf]
 
     static func exitOnly(_ p: Prop) -> Bool {
         guard case let .constant(.string(t)) = p.value else { return false }
@@ -2008,7 +2024,7 @@ struct Codegen {
             return
         }
         guard lintedTransparent.insert("\(scope.module):\(loc.offset)").inserted else { return }
-        let root = kind == .forEach ? "a for loop" : "an if"
+        let root = kind == .forEach ? "a for loop" : kind == .group ? "a Group" : "an if"
         let list = names.map { "." + $0 }.joined(separator: ", ")
         let note = names.contains("transition") ? " (.transition keeps only its exit side)" : ""
         var warning = error("\(list) on \(component) \(names.count == 1 ? "is" : "are") dropped\(note): its body is \(root), which has no layer or frame, so the renderer ignores them. Give \(component) a ZStack root or move the modifiers into its branches", loc)
@@ -2193,14 +2209,24 @@ struct Codegen {
                 fields.append((label, e))
             }
             if !fields.contains(where: { $0.0 == "kind" }) { fields.append(("kind", .literal(.string("spring")))) }
-            var items: [ExprAST] = [.record(fields)]
+            var sources: [(ExprAST, Scope)] = [(.record(fields), scope)]
             if let i = props.lastIndex(where: { $0.key == .joint }) {
-                items = (jointSources[props[i].value] ?? []) + items
+                sources = (jointSources[props[i].value] ?? []) + sources
                 props.remove(at: i)
             }
-            guard items.count <= 16 else { throw error("at most 16 joints per element", m.loc) }
-            let value = try propValue(.list(items), scope)
-            jointSources[value] = items
+            guard sources.count <= 16 else { throw error("at most 16 joints per element", m.loc) }
+            let merged = Scope(parent: scope)
+            var items: [ExprAST] = []
+            for (index, (expression, origin)) in sources.enumerated() {
+                if origin === scope {
+                    items.append(expression)
+                } else {
+                    merged.params["$joint\(index)"] = (expression, origin)
+                    items.append(.ident("$joint\(index)", m.loc))
+                }
+            }
+            let value = try propValue(.list(items), merged)
+            jointSources[value] = sources
             props.append(Prop(.joint, value))
         case "glassGroup":
             guard m.args.count <= 1 else { throw error("glassGroup takes one value, spacing:", m.loc) }

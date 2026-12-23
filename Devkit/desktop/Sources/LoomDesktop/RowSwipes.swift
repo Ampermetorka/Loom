@@ -210,7 +210,7 @@ final class RowSwipes {
     }
 
     private func sync(_ swipe: RowSwipe, _ root: Element, _ now: Double) -> Bool {
-        guard let e = swipe.element, e.parent != nil || e === root, e.style.id == swipe.id, e.frame.size == swipe.rowSize, let fields = SwipeOption.fields(e), !SwipeOption.drags(fields) else { return false }
+        guard let e = swipe.element, e.parent != nil || e === root, sequence(first: e, next: \.parent).allSatisfy({ !$0.style.hidden }), e.style.id == swipe.id, e.frame.size == swipe.rowSize, let fields = SwipeOption.fields(e), !SwipeOption.drags(fields) else { return false }
         let lists = LoomSwipeOptionLists(fields)
         if lists != swipe.lists {
             let options = lists.options(direction: swipe.direction, rightToLeft: e.rightToLeft)

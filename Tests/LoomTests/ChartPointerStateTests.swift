@@ -1,6 +1,5 @@
 import Foundation
 import LoomCore
-@testable import LoomUI
 import XCTest
 
 final class ChartPointerStateTests: XCTestCase {
@@ -57,6 +56,19 @@ final class ChartPointerStateTests: XCTestCase {
         XCTAssertEqual(move(inside), .pie(.init(sliceCount: 1, slice: 0)))
         XCTAssertEqual(move(nil), .cleared)
         XCTAssertNil(pointer.pieSlice)
+    }
+
+    func testAClickAfterAnErrorOrWithoutASampleOpensNothing() {
+        var options = ChartOptions()
+        options.zoomable = true
+        func click(index: Int?) -> ChartClick {
+            ChartPointerState.click(at: CGPoint(x: 50, y: 50), zoomOutButton: .zero, options: options, showsPie: false, tooltipFrame: nil, data: data, type: .line) { _ in index }
+        }
+        XCTAssertEqual(click(index: 4), .zoom(x: 40, index: 4))
+        XCTAssertEqual(click(index: nil), .none)
+        XCTAssertEqual(click(index: 5), .none)
+        options.zoomed = true
+        XCTAssertEqual(click(index: 4), .none)
     }
 
     func testZoomOutTakesPrecedenceAndDisabledChartsIgnoreClicks() {
