@@ -119,6 +119,12 @@ struct Prelude {
                 (call.origin as? Screen)?.wantFocus(id, selectAll: arguments.count > 1 && arguments[1].isTruthy)
             }
         }
+        if registry.function("ui.shake", kind: .action) != nil {
+            registry.implementAction("ui.shake") { arguments, call in
+                guard let id = arguments.first?.asString else { return }
+                (call.origin as? Screen)?.wantShake(id, silent: arguments.count > 1 && arguments[1].isTruthy)
+            }
+        }
         if registry.function("ui.unfocus", kind: .action) != nil {
             registry.implementAction("ui.unfocus") { _, call in (call.origin as? Screen)?.endEditing() }
         }

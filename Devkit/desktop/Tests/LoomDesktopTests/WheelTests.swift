@@ -203,4 +203,31 @@ final class WheelTests: XCTestCase {
         XCTAssertEqual(seen { move(view); screen.cancelScroll(); _ = screen.lift() }, ["began -8 false", "cancelled 0 false"])
         XCTAssertEqual(seen { move(view, view, precise: false); _ = screen.lift() }, [" -0.2 false", " -0.2 false"])
     }
+
+    func testOnScrollReceivesTheHeldKeysUntilTheGlideEnds() throws {
+        let screen = try open("Rect().frame(width: 100, height: 100).onScroll { emit(\"wheel\", momentum, join(modifiers, \"+\")) }")
+        var events: [[String]] = []
+        screen.emitted = { events.append($1.map(\.text)); return true }
+        screen.frame(size, scale: 1, time: 0)
+        for held: UInt32 in [0, 2, 1 | 4, 8] { screen.scroll(point, dx: 0, dy: -40, precise: false, modifiers: held) }
+        XCTAssertEqual(events, [["false", ""], ["false", "ctrl"], ["false", "shift+option"], ["false", "cmd"]])
+        events = []
+        screen.scroll(point, dx: 0, dy: -20, precise: true, modifiers: 2)
+        XCTAssertTrue(screen.glide(point, dx: 0, dy: -10))
+        screen.endGlide()
+        screen.scroll(point, dx: 0, dy: -40, precise: false)
+        XCTAssertEqual(events, [["false", "ctrl"], ["true", "ctrl"], ["true", "ctrl"], ["false", ""]])
+    }
+
+    func testAnEmbeddedDocumentReceivesTheHeldKeys() throws {
+        let window = try open("Media(\"screen:child\").frame(width: 100, height: 100)")
+        let child = try open("Rect().frame(width: 100, height: 100).onScroll { emit(\"wheel\", join(modifiers, \"+\")) }")
+        var events: [[String]] = []
+        child.emitted = { events.append($1.map(\.text)); return true }
+        window.embedded = { $0 == "screen:child" ? child : nil }
+        window.frame(size, scale: 1, time: 0)
+        window.scroll(point, dx: 0, dy: -40, precise: false, modifiers: 2)
+        window.scroll(point, dx: 0, dy: -40, precise: false)
+        XCTAssertEqual(events, [["ctrl"], [""]])
+    }
 }

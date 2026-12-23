@@ -86,7 +86,7 @@ func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
 func scroll(_ x: Float, _ y: Float, _ dx: Float, _ dy: Float, _ precise: Bool) {
     let p = CGPoint(x: Double(x), y: Double(y))
     Desktop.leavePopovers(at: p)
-    Desktop.screen?.scroll(p, dx: Double(dx), dy: Double(dy), precise: precise)
+    Desktop.screen?.scroll(p, dx: Double(dx), dy: Double(dy), precise: precise, modifiers: loom_host_scroll_modifiers())
 }
 
 func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {

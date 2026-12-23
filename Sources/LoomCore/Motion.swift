@@ -544,6 +544,12 @@ public struct LoomSpringCurve: Hashable {
         self.damping = damping.isFinite ? max(0, damping) : 1
     }
 
+    public init(mass: Double, stiffness: Double, damping: Double, settlingIn duration: Double) {
+        let ratio = damping / (2 * (mass * stiffness).squareRoot())
+        let settling = log(1000 * (1 + ratio / (1 - ratio * ratio).squareRoot())) * 2 * mass / damping
+        self.init(omega: (stiffness / mass).squareRoot() * settling / duration, damping: ratio)
+    }
+
     public func remaining(at time: Double) -> Double {
         guard time.isFinite else { return 0 }
         if damping < 1 {

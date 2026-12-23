@@ -65,7 +65,7 @@ final class ContentTransitionTests: XCTestCase {
     }
 
     func testTextFadesFromTheShownTextWhenInterrupted() throws {
-        let stage = try Stage("state text = \"one\"\nVStack { Text(text).contentTransition(\"textMorph\") }")
+        let stage = try Stage("state text = \"one\"\nVStack { Text(text).contentTransition(\"fade\") }")
         XCTAssertNil(stage.paint(at: 0))
         stage.set("text", "two")
         XCTAssertNotNil(stage.paint(at: 1))
@@ -89,6 +89,63 @@ final class ContentTransitionTests: XCTestCase {
         stage.set("moves", true)
         XCTAssertNotNil(stage.paint(at: 2))
         XCTAssertEqual(try stage.shown().swap?.leaving(at: 2).map(\.content.placed.string), ["two"])
+    }
+
+    func testAStreamKeepsTheSharedWordsAndRevealsTheRest() throws {
+        prepareDesktopText()
+        let stage = try Stage("state text = \"Reading a very long file\"\nVStack(align: .start) { Text(text).contentTransition(\"stream\") }.fillWidth()")
+        XCTAssertNil(stage.paint(at: 0))
+        stage.set("text", "Reading the web")
+        XCTAssertNotNil(stage.paint(at: 1))
+        let stream = try XCTUnwrap(stage.shown().stream), left = try XCTUnwrap(stream.old).placed.origin.x
+        XCTAssertNil(try stage.shown().swap)
+        XCTAssertEqual(stream.old?.placed.string, "Reading a very long file")
+        XCTAssertEqual(try XCTUnwrap(stream.old).suffix.minX, left + 80)
+        XCTAssertEqual(stream.visiblePrefix(at: 1.1), left + 80)
+        let canvas = Canvas(), before = stream.strips(at: 1.1, on: canvas)
+        XCTAssertEqual(before.count, 1)
+        XCTAssertEqual(before.first?.area.right, Double(left) + 80)
+        let during = stream.strips(at: 1.3, on: canvas)
+        XCTAssertEqual(during.first?.alpha, 1)
+        XCTAssertGreaterThan(try XCTUnwrap(during.first).area.right, Double(left) + 80)
+        XCTAssertTrue(zip(during, during.dropFirst()).allSatisfy { $0.alpha > $1.alpha && $0.area.right == $1.area.left })
+        XCTAssertNil(stage.paint(at: 2))
+        XCTAssertNil(try stage.shown().stream)
+    }
+
+    func testAnInterruptedStreamGoesOnFromWhatIsShown() throws {
+        prepareDesktopText()
+        let stage = try Stage("state text = \"one\"\nVStack(align: .start) { Text(text).contentTransition(\"stream\") }.fillWidth()")
+        XCTAssertNil(stage.paint(at: 0))
+        stage.set("text", "two words that are long")
+        XCTAssertNotNil(stage.paint(at: 1))
+        XCTAssertNotNil(stage.paint(at: 1.25))
+        let shown = try XCTUnwrap(stage.shown().stream).visiblePrefix(at: 1.25)
+        stage.set("text", "two words that are longer")
+        XCTAssertNotNil(stage.paint(at: 1.25))
+        let stream = try XCTUnwrap(stage.shown().stream)
+        XCTAssertNil(stream.old)
+        XCTAssertEqual(stream.plan.wait, 0)
+        XCTAssertEqual(stream.visiblePrefix(at: 1.25), shown)
+    }
+
+    func testAStreamedNumberFadesAndRightToLeftTextStartsOver() throws {
+        prepareDesktopText()
+        let number = try Stage("state n = 5\nVStack { Text(\"\\(n) files\").contentTransition(\"stream\") }")
+        XCTAssertNil(number.paint(at: 0))
+        number.set("n", 6)
+        XCTAssertNotNil(number.paint(at: 1))
+        XCTAssertNil(try number.shown().stream)
+        XCTAssertNotNil(try number.shown().swap)
+        XCTAssertNil(number.paint(at: 1.15))
+        let mixed = try Stage("state text = \"a \u{5d0} b\"\nVStack { Text(text).contentTransition(\"stream\") }")
+        XCTAssertNil(mixed.paint(at: 0))
+        mixed.set("text", "a \u{5d0} c")
+        XCTAssertNotNil(mixed.paint(at: 1))
+        XCTAssertEqual(try mixed.shown().stream?.visiblePrefix(at: 1), -2)
+        mixed.painter.reducesMotion = true
+        mixed.set("text", "a \u{5d0} d")
+        XCTAssertNil(mixed.paint(at: 1.1))
     }
 
     func testReducedMotionDoesNotMoveContent() throws {

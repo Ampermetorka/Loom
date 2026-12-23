@@ -16,18 +16,6 @@ extension Screen: LoomAudioHost {
         guard let parent else { return Desktop.screen === self }
         return parent.loomIsVisible && parent.nested.values.contains { $0 === self }
     }
-
-    func absoluteFrame(_ element: Element) -> CGRect {
-        window(element).bounds(CGRect(origin: .zero, size: element.frame.size)).offsetBy(dx: -element.style.offsetX, dy: -element.style.offsetY)
-    }
-
-    func element(withId id: String) -> Element? {
-        var found: Element?
-        runtime.root.forEachDescendant { element in
-            if found == nil, element.style.id == id { found = element }
-        }
-        return found
-    }
 }
 
 final class HostAudio: LoomAudioDevice {

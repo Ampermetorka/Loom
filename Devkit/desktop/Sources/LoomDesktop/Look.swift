@@ -61,7 +61,10 @@ final class Look {
     private let rounded: Bool
     private var corners: (size: CGSize, radii: Radii)?
     private var text: Text?
+    private var textChanges = false
     var changes: ShownContent?
+    var children: SwappedChildren?
+    var digits: CodeDigits?
     let hasParticleOverlay: Bool
     let effect: ShaderEffect?
     let isShaded: Bool
@@ -139,13 +142,13 @@ final class Look {
         return radii
     }
 
-    func text(_ e: Element, _ type: Typesetter, width: CGFloat, ink: Ink? = nil) -> Text {
-        if let text, text.width == width, text.ink == ink {
+    func text(_ e: Element, _ type: Typesetter, width: CGFloat, ink: Ink? = nil, isGone: Bool = false) -> Text {
+        if let text, isGone || !textChanges && text.width == width && text.ink == ink {
             type.keep(text.block)
             return text
         }
         let made = Text(e, type, width: width, ink: ink)
-        text = made.content.marks.contains { $0.image != nil || $0.spoiler } ? nil : made
+        (text, textChanges) = (made, made.content.marks.contains { $0.image != nil || $0.spoiler })
         return made
     }
 }

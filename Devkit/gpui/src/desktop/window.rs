@@ -64,6 +64,7 @@ thread_local! {
     static PASTE: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
     static PRESENCE: Cell<Option<extern "C" fn(bool, bool)>> = const { Cell::new(None) };
     static SCROLL_CANCEL: Cell<Option<extern "C" fn()>> = const { Cell::new(None) };
+    static SCROLL_MODIFIERS: Cell<u32> = const { Cell::new(0) };
     static LIFT: Cell<Option<extern "C" fn() -> bool>> = const { Cell::new(None) };
     static STEP: Cell<Option<extern "C" fn(f32, f32, f32, f32) -> bool>> = const { Cell::new(None) };
     static HOOKS: Cell<Option<Hooks>> = const { Cell::new(None) };
@@ -553,6 +554,7 @@ fn listen(window: &mut Window) {
             }
             if !normalized.is_zero() {
                 GLIDE_FRAME.update(|frame| frame.map(|_| GlideFrame::Cancelled));
+                SCROLL_MODIFIERS.set(mask(e.modifiers));
                 input(|h| (h.scroll)(e.position.x.into(), e.position.y.into(), normalized.dx, normalized.dy, normalized.precise));
                 settle(window, cx);
             }
@@ -1040,6 +1042,11 @@ pub fn loom_host_on_glide(step: extern "C" fn(f32, f32, f32, f32) -> bool) {
 #[ffi_export]
 pub fn loom_host_on_lift(lift: extern "C" fn() -> bool) {
     LIFT.set(Some(lift));
+}
+
+#[ffi_export]
+pub fn loom_host_scroll_modifiers() -> u32 {
+    SCROLL_MODIFIERS.get()
 }
 
 #[ffi_export]
@@ -1791,6 +1798,33 @@ mod tests {
         LIFT.set(None);
         SCROLL_CANCEL.set(None);
         assert_eq!(EVENTS.take(), [Moved, Cancelled, Moved, Cancelled, Moved, Ended]);
+    }
+
+    #[test]
+    fn a_scroll_reports_the_keys_held_with_it() {
+        thread_local! {
+            static HELD: RefCell<Vec<u32>> = RefCell::default();
+        }
+        extern "C" fn scrolled(_: f32, _: f32, _: f32, _: f32, _: bool) {
+            HELD.with_borrow_mut(|held| held.push(loom_host_scroll_modifiers()));
+        }
+        let _guard = media::tests::exclusive();
+        install_hooks(frame, mouse, scrolled, key);
+        let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, gpui_platform::current_text_system());
+        let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx)).unwrap();
+        cx.run_until_parked();
+        let held = [Modifiers::alt(), Modifiers::shift(), Modifiers::alt() | Modifiers::shift(), Modifiers::none()];
+        for modifiers in held {
+            let event = ScrollEvent {
+                position: gpui::point(px(50.), px(50.)),
+                delta: ScrollDelta::Lines(gpui::point(0., -1.)),
+                modifiers,
+                ..Default::default()
+            };
+            cx.update_window(handle.into(), |_, window, cx| window.dispatch_event(gpui::PlatformInput::Scroll(event), cx)).unwrap();
+        }
+        assert_eq!(HELD.take(), [4, 1, 5, 0]);
     }
 
     #[test]

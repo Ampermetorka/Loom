@@ -1,0 +1,132 @@
+import Foundation
+import LoomCompiler
+import LoomCore
+import XCTest
+@testable import LoomDesktop
+
+final class ShakeTests: XCTestCase {
+    private let size = CGSize(width: 400, height: 200)
+    private var beeps = 0
+
+    override func setUp() {
+        super.setUp()
+        prepareDesktopText()
+        beeps = 0
+        let beep = Screen.beep
+        Screen.beep = { [weak self] in self?.beeps += 1 }
+        addTeardownBlock { Screen.beep = beep }
+    }
+
+    private func open(_ source: String) throws -> Screen {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let library = #"""
+        [{"name":"ui","summary":"","functions":[{"name":"shake","summary":"","kind":"action","access":"user","parameters":["id","silent"],"parameterTypes":["string","bool"],"optional":1}]}]
+        """#
+        for (name, text) in ["screen.loom": "import ui\n" + source, "prelude.loom": "", "TelegramLibraries.json": library] {
+            try Data(text.utf8).write(to: folder.appendingPathComponent(name))
+        }
+        let screen = try Screen(Options([folder.appendingPathComponent("screen.loom").path, "--prelude", folder.appendingPathComponent("prelude.loom").path]))
+        screen.frame(size, scale: 1, time: 0)
+        return screen
+    }
+
+    private func tap(_ id: String, in screen: Screen, at time: Double) throws {
+        let e = try XCTUnwrap(screen.element(withId: id)), frame = screen.absoluteFrame(e), p = CGPoint(x: frame.midX, y: frame.midY)
+        screen.down(p, button: 0, clicks: 1, modifiers: 0)
+        screen.up(p, button: 0, clicks: 1, modifiers: 0)
+        screen.frame(size, scale: 1, time: time)
+    }
+
+    func testShakeMovesTheViewAndBeepsUnlessItIsSilent() throws {
+        for (silent, expected) in [(false, 1), (true, 0)] {
+            beeps = 0
+            let screen = try open("""
+            VStack(spacing: 0) {
+                Rect().fill(.accent).frame(width: 40, height: 40).id("box")
+                Rect().fill(.card).frame(width: 40, height: 40).id("wrong").onTap { ui.shake("box", \(silent)) }
+            }
+            """)
+            let box = try XCTUnwrap(screen.element(withId: "box"))
+            try tap("wrong", in: screen, at: 1)
+            XCTAssertEqual(beeps, expected)
+            let start = try XCTUnwrap(screen.painter.shakes.offset(box, at: 1))
+            XCTAssertEqual(start, -3)
+            XCTAssertNotNil(screen.painter.wake)
+            screen.frame(size, scale: 1, time: 1.04)
+            XCTAssertEqual(try XCTUnwrap(screen.painter.shakes.offset(box, at: 1.04)), 3, accuracy: 0.1)
+            screen.frame(size, scale: 1, time: 1.4)
+            XCTAssertTrue(screen.painter.shakes.isEmpty)
+        }
+    }
+
+    func testShakeOfAMissingViewOnlyBeeps() throws {
+        let screen = try open("""
+        VStack { Rect().fill(.card).frame(width: 40, height: 40).id("wrong").onTap { ui.shake("missing"); ui.shake("other", true) } }
+        """)
+        try tap("wrong", in: screen, at: 1)
+        XCTAssertEqual(beeps, 1)
+        XCTAssertTrue(screen.painter.shakes.isEmpty)
+    }
+
+    func testShakeOfAnUnfinishedCodeTakesItsFirstEmptyCell() throws {
+        let screen = try open("""
+        state code = "12"
+        VStack { CodeField(count: 4, code: $code).id("code"); Rect().fill(.card).frame(width: 40, height: 40).id("next").onTap { ui.shake("code", true) } }
+        """)
+        let code = try XCTUnwrap(screen.element(withId: "code"))
+        try tap("next", in: screen, at: 1)
+        XCTAssertTrue(screen.painter.field?.element === code)
+        XCTAssertEqual(screen.painter.field?.edit.caret, 2)
+        XCTAssertNotNil(screen.painter.shakes.offset(code, cell: 2, at: 1))
+        XCTAssertNil(screen.painter.shakes.offset(code, at: 1))
+        XCTAssertEqual(beeps, 0)
+    }
+
+    func testAWrongKeyAndReturnShakeACellOfTheCode() throws {
+        let screen = try open("""
+        state code = "12"
+        VStack { CodeField(count: 4, code: $code).id("code").onTap { code = "" } }
+        """)
+        let code = try XCTUnwrap(screen.element(withId: "code"))
+        XCTAssertTrue(screen.focus(on: "code"))
+        screen.key("left", modifiers: 0)
+        let field = try XCTUnwrap(screen.painter.field), cell = field.edit.caret
+        screen.edit(0, session: field.session, range: nil, text: "x", selected: nil)
+        XCTAssertNotNil(screen.painter.shakes.offset(code, cell: cell, at: 0))
+        XCTAssertEqual(beeps, 1)
+        screen.key("enter", modifiers: 0)
+        XCTAssertNotNil(screen.painter.shakes.offset(code, cell: 2, at: 0))
+        XCTAssertEqual(field.edit.caret, 2)
+        XCTAssertEqual(beeps, 1)
+        XCTAssertEqual(screen.runtime.value(of: "code")?.asString, "12")
+    }
+
+    func testDigitsOfACodePopInAndFadeOut() throws {
+        let screen = try open("""
+        state code = "12"
+        VStack { CodeField(count: 4, code: $code).id("code") }
+        """)
+        let digits = try XCTUnwrap((XCTUnwrap(screen.element(withId: "code")).renderObject as? Look)?.digits)
+        XCTAssertEqual(digits.digits(in: 0, at: 0).map(\.pose.opacity), [1])
+        XCTAssertFalse(digits.isMoving(at: 0))
+        screen.runtime.set("code", .string("132"))
+        screen.frame(size, scale: 1, time: 1)
+        XCTAssertNotNil(screen.painter.wake)
+        XCTAssertEqual(digits.digits(in: 0, at: 1.1).map(\.text), ["1"])
+        let changed = digits.digits(in: 1, at: 1.1)
+        XCTAssertEqual(changed.map(\.text), ["2", "3"])
+        XCTAssertEqual(changed[0].pose.opacity + changed[1].pose.opacity, 1, accuracy: 0.001)
+        XCTAssertGreaterThan(changed[1].pose.rise, 0)
+        XCTAssertLessThan(changed[0].pose.scale, 1)
+        screen.frame(size, scale: 1, time: 1.3)
+        XCTAssertEqual(digits.digits(in: 1, at: 1.3).map(\.text), ["3"])
+        XCTAssertNil(screen.painter.wake)
+        screen.runtime.set("code", .string(""))
+        screen.frame(size, scale: 1, time: 2)
+        XCTAssertEqual(digits.digits(in: 2, at: 2.1).map(\.text), ["2"])
+        screen.frame(size, scale: 1, time: 2.3)
+        XCTAssertEqual((0..<4).flatMap { digits.digits(in: $0, at: 2.3) }.count, 0)
+    }
+}

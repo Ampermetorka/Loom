@@ -1,6 +1,10 @@
 public enum LoomTextDirection {
     private static let limit = 4096
 
+    public static func containsRightToLeft(_ text: String) -> Bool {
+        text.unicodeScalars.contains { belongsToRightToLeftScript($0) || strongDirection($0) == true }
+    }
+
     static func isRightToLeft(_ text: String) -> Bool {
         guard text.utf16.count <= limit else { return false }
         for scalar in text.unicodeScalars {

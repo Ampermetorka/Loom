@@ -16,12 +16,7 @@ struct PressScales {
     }
 
     static let duration = 0.3
-    static let spring: LoomSpringCurve = {
-        let mass = 5.0, stiffness = 900.0, damping = 88.0
-        let ratio = damping / (2 * (mass * stiffness).squareRoot())
-        let settling = log(1000 * (1 + ratio / (1 - ratio * ratio).squareRoot())) * 2 * mass / damping
-        return LoomSpringCurve(omega: (stiffness / mass).squareRoot() * settling / duration, damping: ratio)
-    }()
+    static let spring = LoomSpringCurve(mass: 5, stiffness: 900, damping: 88, settlingIn: duration)
 
     private(set) weak var target: Element?
     private var isDown = false

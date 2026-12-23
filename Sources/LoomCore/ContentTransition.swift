@@ -38,7 +38,7 @@ public struct LoomContentTransition: Hashable {
         case "pushNumeric":
             guard !reducesMotion, let from = number(old), let to = number(new), from != to else { return nil }
             return LoomContentTransition("easeOut", 0.2, entersFrom: to > from ? -1 : 1)
-        case "stream" where reducesMotion: return nil
+        case "stream": return reducesMotion ? nil : LoomContentTransition("easeOut", 0.14)
         case "push" where !reducesMotion, "pushDown" where !reducesMotion: return LoomContentTransition("easeOut", 0.22, entersFrom: -1)
         case "pushUp" where !reducesMotion: return LoomContentTransition("easeOut", 0.22, entersFrom: 1)
         default: return LoomContentTransition("easeOut", 0.22)
@@ -123,6 +123,12 @@ public extension Document {
     var contentTransitionNodes: [Bool] {
         let keys: Set<PropKey> = [.contentTransition, .counter, .crossfade]
         let found = nodes.map { node in (node.kind == .text || node.kind == .image) && node.props.contains { keys.contains($0.key) } }
+        return found.contains(true) ? found : []
+    }
+
+    var containerTransitionNodes: [Bool] {
+        let without: Set<NodeKind> = [.text, .image, .scroll, .hscroll, .list, .hlist]
+        let found = nodes.map { node in !node.kind.isTransparent && !without.contains(node.kind) && node.props.contains { $0.key == .contentTransition } }
         return found.contains(true) ? found : []
     }
 }

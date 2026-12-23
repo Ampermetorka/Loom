@@ -41,24 +41,3 @@ package struct LoomSideMotion: Equatable {
         }
     }
 }
-
-package struct LoomContainerSwap: Equatable {
-    package enum Move: Equatable {
-        case fade, pushFromLeft, pushFromRight, moveInFromTop
-    }
-
-    package let move: Move
-    package let duration: Double
-    package let easesOut: Bool
-
-    package init(_ transition: String, animation: Double, rightToLeft: Bool) {
-        duration = transition == "flipOrFade" ? 0.2 : (animation > 0 ? animation : 0.18)
-        easesOut = transition != "fadeWithDefaultTiming"
-        switch transition {
-        case "pushFromLeft": move = rightToLeft ? .pushFromRight : .pushFromLeft
-        case "pushFromRight": move = rightToLeft ? .pushFromLeft : .pushFromRight
-        case "moveInFromTop": move = .moveInFromTop
-        default: move = .fade
-        }
-    }
-}

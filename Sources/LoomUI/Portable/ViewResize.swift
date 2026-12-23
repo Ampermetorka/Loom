@@ -58,12 +58,6 @@ struct LoomSizeChange {
         !hasHost || passes == self.passes
     }
 
-    static func publish(_ size: CGSize, to runtime: LoomRuntime) {
-        let meta = runtime.document.meta
-        if let slot = meta["widthState"]?.asString { runtime.set(slot, .int(Int(size.width))) }
-        if let slot = meta["heightState"]?.asString { runtime.set(slot, .int(Int(size.height))) }
-    }
-
     static func repaint(_ wallpapers: [Element]) {
         for wallpaper in wallpapers {
             wallpaper.dirty.insert(.paint)

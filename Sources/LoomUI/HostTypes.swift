@@ -7,6 +7,7 @@ import LoomCore
 @_exported import protocol LoomCore.LoomHost
 @_exported import protocol LoomCore.LoomHostLayer
 @_exported import protocol LoomCore.LoomHostWindow
+@_exported import enum LoomCore.LoomCardFlipCurve
 @_exported import enum LoomCore.LoomEventKind
 @_exported import enum LoomCore.LoomFieldCommand
 @_exported import struct LoomCore.LoomEventPhase

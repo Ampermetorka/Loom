@@ -69,6 +69,12 @@ struct Turn: Blended {
         }
     }
 
+    init(_ card: LoomChildSwap.Card) {
+        (sx, sy) = (card.scale, card.scale)
+        (spin.degrees.y, spin.depth) = (card.degrees, -1 / LoomChildSwap.perspective)
+        (anchor, inset) = (CGPoint(x: 0.5, y: 0.5), Insets())
+    }
+
     func blended(_ to: Turn, _ t: Double) -> Turn {
         var out = to
         out.sx = sx.blended(to.sx, t)

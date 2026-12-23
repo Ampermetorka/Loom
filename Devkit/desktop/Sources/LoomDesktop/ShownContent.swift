@@ -18,6 +18,8 @@ final class ShownContent {
     private var text: Text?
     private(set) var face: Face?
     private(set) var swap: LoomContentSwap<(placed: Typesetter.Placed, origin: CGPoint)>?
+    private(set) var morph: (letters: LoomTextMorph, old: Typesetter.Placed)?
+    private(set) var stream: StreamedText?
     private(set) var fade: LoomContentSwap<Face>?
     private(set) var roll: LoomCounterRoll?
     private var carried = CGPoint.zero
@@ -33,22 +35,45 @@ final class ShownContent {
         return follows
     }
 
-    func show(_ next: Typesetter.Placed, _ e: Element, _ type: Typesetter, turn: Int, reducesMotion: Bool, moves: Bool, at time: Double) -> Bool {
+    func show(_ next: Typesetter.Placed, _ e: Element, _ type: Typesetter, turn: Int, reducesMotion: Bool, moves: Bool, splits: Bool, at time: Double) -> Bool {
         let s = e.style, follows = follows(e, turn), before = text
         let count = before?.placed.block === next.block ? before?.count : s.counterCount
         let shown = Text(placed: next, count: count, frame: e.frame.offsetBy(dx: s.offsetX, dy: s.offsetY))
         let old = moves ? before.map { Text(placed: $0.placed, count: $0.count, frame: shown.frame) } : before
         text = shown
         if !follows || swap?.isRunning(at: time) == false { swap = nil }
+        if !follows || morph?.letters.isRunning(at: time) == false { morph = nil }
         if !follows || roll?.isRunning(at: time) == false { roll = nil }
-        if swap == nil, roll == nil {
+        if !follows || s.contentTransition != "stream" || reducesMotion || stream?.isRunning(at: time) == false { stream = nil }
+        if swap == nil, roll == nil, stream == nil {
             carried = .zero
         } else if moves, let before {
             carried.x += shown.frame.minX - before.frame.minX
             carried.y += shown.frame.minY - before.frame.minY
         }
         guard follows, let old, old.placed.block !== next.block else { return false }
+        let running = morph?.letters
+        morph = nil
         if s.counter.isEmpty {
+            if s.contentTransition == "textMorph", !reducesMotion, splits, next.string != old.placed.string {
+                let origin = LoomContentTransition.origin(leaving: old.frame, for: shown.frame)
+                let shift = CGPoint(x: origin.x - shown.frame.minX, y: origin.y - shown.frame.minY)
+                let curve = s.animation > 0 ? s.animationCurve ?? LoomCurve(kind: .timing("default"), duration: s.animation, delay: 0) : nil
+                var styles: [Span] = []
+                if let from = type.letters(old.placed, styles: &styles), let to = type.letters(next, styles: &styles),
+                   let letters = LoomTextMorph(from: from, to: to, sameInk: old.placed.content.tint == next.content.tint, shift: shift, curve: curve, interrupting: running, at: time) {
+                    (swap, morph) = (nil, (letters, old.placed))
+                    return true
+                }
+            }
+            if s.contentTransition == "stream", !reducesMotion, next.string != old.placed.string,
+               stream != nil || !LoomStreamedText.isNumericUpdate(old.placed.string, next.string) {
+                let origin = LoomContentTransition.origin(leaving: old.frame, for: shown.frame), running = stream
+                (swap, carried) = (nil, .zero)
+                stream = splits && s.mask == .null
+                    ? StreamedText(from: (old.placed, old.frame, origin), to: next, size: shown.frame.size, interrupting: running, type, at: time) : nil
+                return true
+            }
             guard let transition = LoomContentTransition.text(s.contentTransition, from: old.placed.string, to: next.string, reducesMotion: reducesMotion) else { return true }
             var swap = swap ?? LoomContentSwap()
             let origin = LoomContentTransition.origin(leaving: old.frame, for: shown.frame)

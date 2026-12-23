@@ -159,7 +159,7 @@ final class ViewResizeTests: XCTestCase {
             ("meta heightState = \"tall\"\n", 1, 520), ("meta widthState = \"other\"\nmeta heightState = 3\n", 1, 2), ("", 1, 2),
         ] {
             let runtime = try runtime(meta + states)
-            LoomSizeChange.publish(size, to: runtime)
+            runtime.publishViewSize(size)
             XCTAssertEqual(runtime.value(of: "wide"), .int(wide), meta)
             XCTAssertEqual(runtime.value(of: "tall"), .int(tall), meta)
         }

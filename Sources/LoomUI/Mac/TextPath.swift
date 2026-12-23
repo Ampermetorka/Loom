@@ -158,7 +158,7 @@ final class TextStream {
     private var start: CGFloat = 0
 
     var visiblePrefix: CGFloat {
-        solid.presentation().map { TextStreamPlan.visiblePrefix(shown: $0.bounds.width, outset: TextLayer.outset) } ?? start
+        solid.presentation().map { LoomTextStreamPlan.visiblePrefix(shown: $0.bounds.width, outset: TextLayer.outset) } ?? start
     }
 
     static func supports(_ box: TextBox) -> Bool {
@@ -174,7 +174,7 @@ final class TextStream {
     static func advance(in box: TextBox, to prefix: Int, bounds: CGRect, inset: Insets, align: Align) -> CGFloat {
         guard prefix > 0, let line = box.lines.first, let origin = box.origins.first else { return -TextLayer.outset.width }
         let x = TextLayer.origin(box, bounds: bounds, inset: inset, align: align).x + origin.x
-        return TextStreamPlan.advance(line: x, caret: line.caret(at: prefix).primary, width: bounds.width)
+        return LoomTextStreamPlan.advance(line: x, caret: line.caret(at: prefix).primary, width: bounds.width)
     }
 
     static func outgoing(_ image: CGImage, in frame: CGRect, prefix: CGFloat, scale: CGFloat) -> CALayer {
@@ -187,7 +187,7 @@ final class TextStream {
         ghost.name = "loom.stream.outgoing"
         let suffix = CALayer()
         suffix.backgroundColor = opaque
-        suffix.frame = TextStreamPlan.suffix(of: frame.size, from: prefix, outset: TextLayer.outset)
+        suffix.frame = LoomTextStreamPlan.suffix(of: frame.size, from: prefix, outset: TextLayer.outset)
         ghost.mask = suffix
         return ghost
     }
@@ -196,7 +196,7 @@ final class TextStream {
         self.host = host
         self.outgoing = outgoing
         self.start = start
-        let plan = TextStreamPlan(size: host.bounds.size, outset: TextLayer.outset, start: start, interrupted: interrupted)
+        let plan = LoomTextStreamPlan(size: host.bounds.size, outset: TextLayer.outset, start: start, interrupted: interrupted)
         let curve = CAMediaTimingFunction(controlPoints: 0.3, 0.1, 0.4, 1)
         let edge = CAGradientLayer()
 
@@ -220,7 +220,7 @@ final class TextStream {
             let leave = CABasicAnimation(keyPath: "opacity")
             leave.fromValue = 1
             leave.toValue = 0
-            leave.duration = TextStreamPlan.fadeOut
+            leave.duration = LoomTextStreamPlan.fadeOut
             leave.timingFunction = CAMediaTimingFunction(name: .easeOut)
             outgoing.add(leave, forKey: "loom.stream.leave")
         }
@@ -238,7 +238,7 @@ final class TextStream {
             let show = CABasicAnimation(keyPath: "opacity")
             show.fromValue = 0
             show.toValue = 1
-            show.duration = TextStreamPlan.fadeIn
+            show.duration = LoomTextStreamPlan.fadeIn
             show.beginTime = begin
             show.fillMode = .backwards
             edge.add(show, forKey: "loom.stream.show")

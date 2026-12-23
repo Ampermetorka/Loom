@@ -49,6 +49,11 @@ extension Element {
 }
 
 extension LoomRuntime {
+    public func publishViewSize(_ size: CGSize) {
+        if let slot = document.meta["widthState"]?.asString { set(slot, .int(Int(size.width))) }
+        if let slot = document.meta["heightState"]?.asString { set(slot, .int(Int(size.height))) }
+    }
+
     @discardableResult
     public func publishGeometry(scrolled: Element? = nil, feedback: LoomGeometryFeedback = .accepted) -> Bool {
         guard hasGeometryBindings else { return false }

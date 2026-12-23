@@ -103,6 +103,9 @@ do {
         #endif
     }
     #endif
+    #if LOOM_PLATFORM_SERVICES && (os(Linux) || os(Windows))
+    Screen.beep = { Platform.current.sounds.beep() }
+    #endif
     #if os(Windows) && LOOM_PLATFORM_SERVICES
     Screen.copy = WindowsPlatform.copy
     loom_host_on_paste {

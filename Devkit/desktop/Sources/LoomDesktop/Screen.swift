@@ -86,6 +86,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var scrollRoute = LoomScrollRoute()
     var titleWheel = TitleWheel()
     var scrollPoint = CGPoint.zero
+    private(set) var scrollModifiers: UInt32 = 0
+    private var publishedSize: CGSize?
     var cancelScrollEnd: () -> Void = {}
     var pageSwipes: [ObjectIdentifier: PageSwipe] = [:]
     var slides: [ObjectIdentifier: Slide] = [:]
@@ -107,6 +109,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var unrevealed: Element?
     private(set) weak var focused: Element?
     private var wantedFocus: (id: String, selectAll: Bool)?
+    var wantedShakes: [String: Bool] = [:]
     private weak var leaving: Field?
     var nested: [String: Screen] = [:]
     private(set) weak var parent: Screen?
@@ -180,6 +183,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.isFixture = options.isFixture
         fixtureSteps = options.isFixture ? try scenario.steps() : []
         painter.changingNodes = document.contentTransitionNodes
+        painter.swappingNodes = document.containerTransitionNodes
         dress(nil)
     }
 
@@ -198,6 +202,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         (self.document, self.title, self.state, libraries, self.rightToLeft, updates) = (document, title, state, .standard, rightToLeft, [:])
         (self.size, initialSize) = (size, size)
         painter.changingNodes = document.contentTransitionNodes
+        painter.swappingNodes = document.containerTransitionNodes
         dress(nil)
     }
 
@@ -335,6 +340,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.silhouetteLimit = AlphaMorphologyPlan.limit(blur: 64, trust: runtime.trust)
         painter.scale = CGFloat(scale)
         takeUpdates()
+        if publishedSize != size {
+            publishedSize = size
+            runtime.publishViewSize(size)
+        }
         keepElements()
         let backend = GlassSetting.active
         if backend != laidOutGlass {
@@ -369,6 +378,12 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let wanted = wantedFocus, hasKeyboard() {
             wantedFocus = nil
             if focusField(wanted.id, selectAll: wanted.selectAll) { root = session.layout(in: size) }
+        }
+        if !wantedShakes.isEmpty {
+            let wanted = wantedShakes
+            wantedShakes = [:]
+            for (id, silent) in wanted { shake(id, silent: silent) }
+            root = session.layout(in: size)
         }
         if startSlides(at: time) { root = session.layout(in: size) }
         checkReorder()
@@ -1886,10 +1901,11 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     @discardableResult
-    func scroll(_ p: CGPoint, dx: Double, dy: Double, precise: Bool, isHeldBack: Bool = false) -> Bool {
+    func scroll(_ p: CGPoint, dx: Double, dy: Double, precise: Bool, isHeldBack: Bool = false, modifiers: UInt32 = 0) -> Bool {
         if !isHeldBack { announce(.wheel(dx: dx, dy: dy, precise: precise, momentum: false), at: p) }
         tooltips.dismiss()
         endGlide()
+        scrollModifiers = modifiers
         if let menu = painter.hostMenu {
             menu.scroll(p, dy: dy)
             loom_host_redraw()
@@ -1932,7 +1948,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let pointerChanged = hoveredChild !== under || (under == nil ? pointer != p : childPointer != p)
         if let child = under { enterChild(child, at: p) }
         if let child = child(p, stoppingAt: { Self.interactive($0) || Self.draggable($0) || $0 === handler?.element || $0 === swallower }),
-           child.scroll(child.local(p), dx: dx, dy: dy, precise: precise) {
+           child.scroll(child.local(p), dx: dx, dy: dy, precise: precise, modifiers: modifiers) {
             glideOwner = GlideOwner(screen: child)
             return true
         }
@@ -2428,9 +2444,23 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func submit(_ e: Element, _ text: String) {
-        guard !e.style.disabled, !isBusy(e), e.kind != .codeField || text.count >= Field.limit(e) else { return }
+        guard !e.style.disabled, !isBusy(e) else { return }
+        guard e.kind != .codeField || text.count >= Field.limit(e) else { return shakeEmptyCell(e) }
         if !e.style.secretField.isEmpty { submitted?(e.style.secretField, text) }
         if let action = e.style.onTap { runtime.perform(action: action, on: e, arguments: e.style.secretField.isEmpty ? [.string(text)] : [], directInput: true) }
+    }
+
+    func shakeEmptyCell(_ e: Element) {
+        guard !e.style.disabled, focus(e, selectAll: false), let field = painter.field, field.element === e, field.edit.length < Field.limit(e) else { return }
+        edited(field) { $0.place($0.length) }
+        painter.shakes.begin(e, cell: field.edit.length, at: clock.now)
+        loom_host_redraw()
+    }
+
+    private func refuse(_ e: Element, _ field: Field) {
+        painter.shakes.begin(e, cell: min(field.edit.caret, Field.limit(e) - 1), at: clock.now)
+        Self.beep()
+        loom_host_redraw()
     }
 
     private func removes(_ e: Element, before edit: LoomTextEdit) -> Bool {
@@ -2440,7 +2470,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return true
     }
 
-    private func input(_ key: String) -> Element? {
+    func input(_ key: String) -> Element? {
         var found: Element?
         forEachVisibleField { if found == nil, $0.style.id == key || $0.style.secretField == key { found = $0 } }
         return found
@@ -2808,7 +2838,9 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func typeCode(_ text: String, into field: Field, element e: Element) {
         guard !e.style.disabled, !isBusy(e) else { return }
-        for digit in text.compactMap(\.wholeNumberValue) where (0...9).contains(digit) {
+        let digits = text.compactMap(\.wholeNumberValue).filter { (0...9).contains($0) }
+        if digits.isEmpty { return refuse(e, field) }
+        for digit in digits {
             let filled = field.edit.selection, cell = min(filled.lowerBound, Field.limit(e) - 1)
             field.edit.replace(cell..<max(filled.upperBound, min(cell + 1, field.edit.length)), with: String(digit))
             _ = field.unsaved()
@@ -2834,6 +2866,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return true
     }
 
+    static var beep: () -> Void = {}
     static var copy: (String) -> Bool = { text in
         loom_host_copy(text)
         return true

@@ -373,6 +373,10 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
         var lineHeight: Double?
         var base: Face?
         var secret = false
+
+        var splits: Bool {
+            backgrounds.isEmpty && quotes.isEmpty && !marks.contains { $0.spoiler || $0.image != nil } && !spans.contains { $0.attachment != nil }
+        }
     }
 
     var palette: Palette { didSet { generation += 1 } }
@@ -464,20 +468,51 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
     func piece(_ value: Value, of placed: Placed) -> LoomTextPiece? {
         guard case let .list(bounds) = value, bounds.count == 2,
               let from = bounds[0].asInt, let to = bounds[1].asInt,
-              (-1_048_576...1_048_576).contains(from), (-1_048_576...1_048_576).contains(to),
-              placed.content.backgrounds.isEmpty, placed.content.quotes.isEmpty,
-              !placed.content.marks.contains(where: { $0.spoiler || $0.image != nil }),
-              !placed.content.spans.contains(where: { $0.attachment != nil }) else { return nil }
+              (-1_048_576...1_048_576).contains(from), (-1_048_576...1_048_576).contains(to), placed.content.splits else { return nil }
         guard from < to else { return LoomTextPiece(id: 0, count: 0) }
-        let key = PieceKey(id: placed.block.id, from: from, to: to)
+        return piece(of: placed.block, from: from, to: to, token: from <= -1 && to > -1) { Self.bytes(of: placed.text, from: from, to: to) }
+    }
+
+    func piece(_ letter: LoomTextMorph.Letter, of block: TextBlock) -> LoomTextPiece {
+        piece(of: block, from: letter.units.lowerBound, to: letter.units.upperBound, token: false) { UInt32(letter.bytes.lowerBound)..<UInt32(letter.bytes.upperBound) }
+    }
+
+    private func piece(of block: TextBlock, from: Int, to: Int, token: Bool, bytes: () -> Range<UInt32>) -> LoomTextPiece {
+        let key = PieceKey(id: block.id, from: from, to: to)
         if let known = pieces[key] {
             pieces[key]?.stamp = frame
             return known.piece
         }
-        let bytes = Self.bytes(of: placed.text, from: from, to: to)
-        let piece = loom_text_piece(placed.block.id, bytes.lowerBound, bytes.upperBound, from <= -1 && to > -1)
+        let bytes = bytes(), piece = loom_text_piece(block.id, bytes.lowerBound, bytes.upperBound, token)
         if piece.id != 0 { pieces[key] = (piece, frame) }
         return piece
+    }
+
+    func letters(_ placed: Placed, styles: inout [Span]) -> LoomTextMorph.Text? {
+        let block = placed.block, string = placed.string
+        guard placed.content.splits, !placed.content.secret, !block.truncated, block.strikes.isEmpty, string.utf8.count <= LoomTextMorph.maxLetters * 8 else { return nil }
+        let letters = LoomTextMorph.letters(of: string)
+        guard letters.count <= LoomTextMorph.maxLetters else { return nil }
+        var ends = 0
+        let spans = placed.content.spans.map { span in
+            ends += span.text.utf8.count
+            var style = span
+            style.text = ""
+            if let known = styles.firstIndex(of: style) { return (end: ends, style: known) }
+            styles.append(style)
+            return (end: ends, style: styles.count - 1)
+        }
+        var text = LoomTextMorph.Text(string), line = 0, span = 0
+        for letter in letters {
+            while line + 1 < block.lines, block.start(line + 1) <= letter.bytes.lowerBound { line += 1 }
+            while span + 1 < spans.count, spans[span].end <= letter.bytes.lowerBound { span += 1 }
+            guard letter.bytes.upperBound <= block.end(line), piece(letter, of: block).count > 0 else { continue }
+            let extent = block.extent(line, letter.bytes), baseline = Double(placed.origin.y) + block.baselines[line]
+            let left = Double(placed.origin.x) + block.lead(line, width: placed.width, align: placed.align) + extent.left
+            let frame = CGRect(x: left, y: baseline - block.ascent, width: extent.right - extent.left, height: block.ascent + block.descent)
+            text.add(letter, line: line, frame: frame, baseline: CGFloat(baseline), style: spans[span].style)
+        }
+        return text
     }
 
     static func bytes(of text: String, from: Int, to: Int) -> Range<UInt32> {
