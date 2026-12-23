@@ -491,6 +491,10 @@ public enum LoomStandardLibrary {
             i += 1
         }
         if i == 0 { return "\(Int(v)) B" }
+        if (v * 10).rounded() >= 10_240 && i < byteUnits.count - 1 {
+            v /= 1024
+            i += 1
+        }
         let tenths = (v * 10).rounded()
         if tenths < 9_007_199_254_740_992 {
             let scaled = Int64(tenths)
