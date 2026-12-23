@@ -210,7 +210,8 @@ package enum LoomDate {
         if value.isNull { return utc }
         guard let name = value.asString, name.utf8.count <= 64,
               name.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [43, 45, 47, 95].contains($0) }) else { return nil }
-        return TimeZone(identifier: name)
+        guard let zone = TimeZone(identifier: name), abs(zone.secondsFromGMT()) < 54_000 else { return nil }
+        return zone
     }
 
     private static let commonYearMonthOffsets = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365]

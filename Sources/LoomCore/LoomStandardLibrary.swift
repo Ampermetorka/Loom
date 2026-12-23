@@ -422,16 +422,16 @@ public enum LoomStandardLibrary {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    private static func formatDateTime(_ date: Date) -> String {
-        formatLock.lock()
-        defer { formatLock.unlock() }
-        return dateTimeFormatter.string(from: date)
-    }
+    private static func formatDateTime(_ date: Date) -> String { clockText(dateTimeFormatter, date) }
 
-    private static func formatTime(_ date: Date) -> String {
+    private static func formatTime(_ date: Date) -> String { clockText(timeFormatter, date) }
+
+    private static func clockText(_ formatter: DateFormatter, _ date: Date) -> String {
         formatLock.lock()
         defer { formatLock.unlock() }
-        return timeFormatter.string(from: date)
+        let zone = LoomLocaleFormatters.formatterZone(.current, at: date)
+        if formatter.timeZone != zone { formatter.timeZone = zone }
+        return formatter.string(from: date)
     }
 
     private static func formatNumber(_ value: Int64) -> String {
