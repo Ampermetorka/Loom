@@ -106,6 +106,7 @@ final class Painter {
     let tabs: TabGroup?
     var embed: ((String, Element, Canvas, CGRect, Radii) -> Bool)?
     var scene: ((Element, Canvas, CGRect, Radii, Area) -> Void)?
+    var game: ((Element, Canvas, CGRect, Area) -> Bool)?
     private(set) var wake: Double?
     private(set) var paced: Double?
     private var stands: [String: Stand] = [:]
@@ -258,8 +259,7 @@ final class Painter {
     static func window(_ e: Element, _ bodies: ElementBodies? = nil) -> Affine {
         var pose = pose(e, bodies), child = e
         while let x = child.parent {
-            pose = pose.pinned(child, in: x)
-            if x.kind.isScroll { pose = pose.then(.translation(-Double(x.scrollOffset.x), -Double(x.scrollOffset.y))) }
+            pose = pose.pinned(child, in: x).inside(x, bodies)
             if !x.kind.isTransparent { pose = pose.then(self.pose(x, bodies)) }
             child = x
         }
@@ -267,7 +267,7 @@ final class Painter {
     }
 
     static func content(_ e: Element, _ bodies: ElementBodies?) -> Affine {
-        e.kind.isScroll ? Affine.translation(-Double(e.scrollOffset.x), -Double(e.scrollOffset.y)).then(window(e, bodies)) : window(e, bodies)
+        Affine().inside(e, bodies).then(window(e, bodies))
     }
 
     func pose(_ e: Element) -> Affine {
@@ -318,7 +318,7 @@ final class Painter {
     }
 
     private func drawOld(_ children: SwappedChildren, of e: Element, _ canvas: Canvas, _ visible: Area, onlyGone: Bool = false) {
-        let outer = (goneForeground, drawsGone), scrolled = strips.count
+        let outer = (goneForeground, drawsGone), scrolled = strips.count, canvas = viewed(e, canvas)
         goneForeground = foreground(e)
         for child in children.old where child.isGone || !onlyGone {
             let look = look(child.element), now = (child.isGone ? nil : animated(child.element)?.frame.origin) ?? child.element.frame.origin
@@ -350,6 +350,7 @@ final class Painter {
     }
 
     private func drawOnce(_ e: Element, _ canvas: Canvas, _ visible: Area) {
+        let canvas = viewed(e, canvas)
         chains(in: e, canvas)
         if isCalm, !usesBlend, showsPlainly(e) {
             for child in e.children {
@@ -1106,6 +1107,7 @@ final class Painter {
             if let scene { scene(e, c, bounds, s.clip ? radii : Radii(), visible) } else { Log.note("no drawing for \(e.kind)") }
         default: break
         }
+        if look.isGame, game?(e, c, bounds, visible) == false { again(0) }
     }
 
     private func particles(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ particles: Particles) {

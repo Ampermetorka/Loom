@@ -164,6 +164,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var opened: ((String) -> Void)?
     #if os(Linux) || os(Windows)
     private(set) lazy var physicsSimulation = makePhysics()
+    private(set) lazy var gamePictures = physicsSimulation.map { GamePictures($0, images) }
     private var syncedBodies: BodySyncStamp?
     private var secretInputs: [String: DesktopSecretInput] = [:]
     private var refreshingInputs = false
@@ -338,7 +339,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func open() -> LoomLayoutSession {
         #if os(Linux) || os(Windows)
-        if LoomPhysicsSimulation.hasContainer(document) { Loom2D.registerFunctions() }
+        if LoomPhysicsSimulation.applies(to: document) { Loom2D.registerFunctions() }
         #endif
         let images = images, clock = clock
         let state = rightToLeft ? state.merging(["env.rtl": .bool(true)]) { $1 } : state
@@ -528,13 +529,14 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         nested = [:]
         #if os(Linux) || os(Windows)
         if let physics = physicsSimulation {
-            let stamp = BodySyncStamp(changes: runtime.changeCount, moves: session.engine.moveCount, rows: session.rowGeneration)
+            let stamp = BodySyncStamp(changes: runtime.changeCount, moves: session.engine.moveCount, rows: session.rowGeneration, scale: scale)
             if stamp != syncedBodies {
                 syncedBodies = stamp
                 physics.sync()
             }
             physics.followScrolls()
             painter.bodies = physics
+            if let gamePictures { painter.game = { [unowned self] in gamePictures.paint($0, $1, $2, turn: painter.turn, visible: $3) } }
         }
         #endif
         painter.settleToggles()
@@ -574,6 +576,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if os(Linux) || os(Windows)
         sound?.didRender()
         scenes?.finish(turn: painter.turn)
+        gamePictures?.finish(turn: painter.turn)
         #endif
         for e in painter.fireTimers { for event in FireTimer.of(e).events(e, at: painter.wall()) { if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [.string(event.rawValue)]) } } }
         for (e, event) in painter.mediaPlayers.takeEvents() { if let action = e.style.onChange { runtime.perform(action: action, on: e, arguments: [event]) } }
@@ -678,7 +681,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let inside = x >= 0 && y >= 0 && x < frame.size.width.native && y < frame.size.height.native
         if !inside && (leaf || look.bounded) { return nil }
         if !leaf, e.kind != .scene3D {
-            let within = e.kind.isScroll ? CGPoint(x: x + e.scrollOffset.x.native, y: y + e.scrollOffset.y.native) : local
+            let content = e.kind.isScroll ? CGPoint(x: x + e.scrollOffset.x.native, y: y + e.scrollOffset.y.native) : local
+            let within = painter.bodies?.camera(of: e)?.inverse?.apply(content) ?? content
             if painter.childrenReach(within, in: e, look), let found = hitChildren(e, within, match) { return found }
         }
         guard inside else { return nil }
@@ -2404,8 +2408,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func window(_ e: Element) -> Affine {
         var pose = painter.pose(e), child = e
         while let x = child.parent {
-            pose = pose.pinned(child, in: x)
-            if x.kind.isScroll { pose = pose.then(.translation(-Double(x.scrollOffset.x), -Double(x.scrollOffset.y))) }
+            pose = pose.pinned(child, in: x).inside(x, painter.bodies)
             if !x.kind.isTransparent { pose = pose.then(painter.pose(x)) }
             child = x
         }
