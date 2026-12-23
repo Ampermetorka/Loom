@@ -2290,23 +2290,35 @@ public final class LoomRuntime {
         static let unknown = LocalReads(whole: .max)
         var whole: UInt64 = 0
         var partial: UInt64 = 0
+        var names: UInt64 = 0
         var fields: [SlotField] = []
+
+        static func nameBit(_ name: String) -> UInt64 {
+            1 << (name.utf8.reduce(0) { $0 &* 31 &+ UInt64($1) } & 63)
+        }
 
         mutating func formUnion(_ other: LocalReads) {
             whole |= other.whole
             partial |= other.partial
+            names |= other.names
             for field in other.fields where !fields.contains(field) { fields.append(field) }
         }
 
         func touches(_ patch: LocalPatch) -> Bool {
             if patch.isWide || whole & (patch.wholeBits | patch.localBit) != 0 || partial & patch.wholeBits != 0 { return true }
-            return partial & patch.localBit != 0 && fields.contains { $0.slot == patch.local && patch.fields.contains($0.name) }
+            guard partial & patch.localBit != 0, names & patch.names != 0 else { return false }
+            return fields.contains { $0.slot == patch.local && patch.fields.contains($0.name) }
         }
     }
 
-    private struct SubtreeReads {
-        var props = LocalReads()
-        var isScoped = false
+    private final class SubtreeReads {
+        let props: LocalReads
+        let isScoped: Bool
+
+        init(props: LocalReads, isScoped: Bool) {
+            self.props = props
+            self.isScoped = isScoped
+        }
 
         func touches(_ patch: LocalPatch) -> Bool {
             (props.whole | props.partial) & patch.recordBits != 0 || props.touches(patch)
@@ -2320,6 +2332,7 @@ public final class LoomRuntime {
         let records: [LocalRecordChange]
         let localBit: UInt64
         let recordBits: UInt64
+        let names: UInt64
         let isWide: Bool
 
         lazy var slots = whole.slots + records.map(\.local) + (0..<LoomRuntime.bindLocalsPatch ~= local ? [local] : [])
@@ -2334,6 +2347,7 @@ public final class LoomRuntime {
             let recordLocals = records.reduce(into: SlotSet()) { $0.insert($1.local) }
             localBit = 0..<64 ~= local ? 1 << UInt64(local) : 0
             recordBits = recordLocals.bits
+            names = fields.reduce(0) { $0 | LocalReads.nameBit($1) }
             isWide = 64..<LoomRuntime.bindLocalsPatch ~= local || !whole.overflow.isEmpty || !recordLocals.overflow.isEmpty
         }
 
@@ -3726,7 +3740,7 @@ public final class LoomRuntime {
             case let .local(local):
                 guard 0..<64 ~= local else { return .unknown }
                 if n + 1 < code.count, case let .field(site) = code[n + 1] {
-                    reads.formUnion(LocalReads(partial: 1 << UInt64(local), fields: [SlotField(slot: Int(local), name: site.name)]))
+                    reads.formUnion(LocalReads(partial: 1 << UInt64(local), names: LocalReads.nameBit(site.name), fields: [SlotField(slot: Int(local), name: site.name)]))
                 } else {
                     reads.whole |= 1 << UInt64(local)
                 }
@@ -3745,15 +3759,17 @@ public final class LoomRuntime {
         if nodeReads.isEmpty { nodeReads = [SubtreeReads?](repeating: nil, count: nodes.count) }
         if let known = nodeReads[Int(id)] { return known }
         let node = nodes[Int(id)]
-        var reads = SubtreeReads(isScoped: node.kind == .bind || node.kind == .forEach)
+        var props = LocalReads()
+        var isScoped = node.kind == .bind || node.kind == .forEach
         for prop in node.props {
-            if case let .expr(x) = prop.value { reads.props.formUnion(expressionReads(x)) }
+            if case let .expr(x) = prop.value { props.formUnion(expressionReads(x)) }
         }
         for child in node.children {
             let inner = subtreeReads(child)
-            reads.props.formUnion(inner.props)
-            reads.isScoped = reads.isScoped || inner.isScoped
+            props.formUnion(inner.props)
+            isScoped = isScoped || inner.isScoped
         }
+        let reads = SubtreeReads(props: props, isScoped: isScoped)
         nodeReads[Int(id)] = reads
         return reads
     }

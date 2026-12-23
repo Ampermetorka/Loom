@@ -32,6 +32,10 @@ final class FastTreeTests: XCTestCase {
         "rec.inner == it.id ? s.count : rec.missing ?? t.count",
         "s.count > 40 && rec.inner != nil ? -s.count : list.count * 2",
         "rec.num + it.id * (rec.flag ? 1 : -1) + (rec.missing ?? 0)",
+        "clamp(n / 3, 0, 1) * 40 + max(56, 300 - tick)",
+        "cos(phase * 0.349) * (110 + (phase % 3) * 34) * (1 - n * 0.8) + sin(it.id)",
+        "min(it.id, n) > 2 ? floor(n * 1.5) : ceil(-n / 2) + round(n / 3) + abs(tick)",
+        "max(s, n) == s ? min(it.missing, tick) : clamp(phase, 4, 2) ?? 7",
     ]
 
     func values() -> [(slots: [String: Value], item: Value)] {
@@ -78,6 +82,33 @@ final class FastTreeTests: XCTestCase {
             }
         }
         XCTAssertGreaterThanOrEqual(trees, 15)
+    }
+
+    func testMathOnEveryKindOfScalarGivesWhatTheInterpreterGives() throws {
+        let calls = ["sin(a)", "cos(a)", "abs(a)", "round(a)", "floor(a)", "ceil(a)", "min(a, b)", "max(a, b)", "clamp(a, b, c)", "min(a, b, c)", "max(a)"]
+        let doc = try LoomCompiler.compile("state a = 0\nstate b = 0\nstate c = 0\n" + calls.map { "Text(\($0))" }.joined(separator: "\n"))
+        let values: [Value] = [
+            .null, .bool(true), .bool(false), .int(0), .int(3), .int(-3), .int(.min), .int(.max), .int(9_007_199_254_740_993),
+            .double(0), .double(-0.0), .double(2.5), .double(-2.5), .double(0.49999999999999994), .double(9_007_199_254_740_992), .double(9.3e18),
+            .double(.infinity), .double(-.infinity), .double(.nan), .string("4"), .string("x"), .list([.int(2), .double(1.5)]),
+        ]
+        var checked = 0
+        for ex in doc.exprs {
+            guard case .none = ex.fast, let tree = FastTree.build(ex.code) else { continue }
+            checked += 1
+            for a in values {
+                for b in values {
+                    for c in values {
+                        var x = 0, y = 0
+                        let expected = VM.interpret(ex, [a, b, c], [], nil, doc.exprs, 0, &x, VMStack.current)
+                        let result = tree.eval([a, b, c], [], nil, &y)
+                        XCTAssertEqual("\(result)", "\(expected)", "\(ex.code) of \(a), \(b), \(c)")
+                        XCTAssertEqual(x, y, "steps of \(ex.code) of \(a), \(b), \(c)")
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(checked, calls.count)
     }
 
     func testTreeStopsAtTheStepLimitLikeTheInterpreter() throws {

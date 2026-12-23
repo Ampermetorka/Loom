@@ -77,11 +77,12 @@ final class FastTree {
     }
 
     struct ScalarNode {
-        static let constant: UInt8 = 0, slot: UInt8 = 1, local: UInt8 = 2, field: UInt8 = 3, unary: UInt8 = 4, binary: UInt8 = 5, ternary: UInt8 = 6, slotField: UInt8 = 7, shortCircuit: UInt8 = 8
+        static let constant: UInt8 = 0, slot: UInt8 = 1, local: UInt8 = 2, field: UInt8 = 3, unary: UInt8 = 4, binary: UInt8 = 5, ternary: UInt8 = 6, slotField: UInt8 = 7, shortCircuit: UInt8 = 8, call: UInt8 = 9
         var kind: UInt8 = 0
         var tag: UInt8 = 0
         var unary: UnaryOp = .not
         var binary: BinaryOp = .add
+        var fn: Builtin = .abs
         var a: Int32 = 0
         var b: Int32 = 0
         var c: Int32 = 0
@@ -111,7 +112,7 @@ final class FastTree {
     }
 
     enum ScalarCode: UInt8 {
-        case constant, slot, local, field, slotField, unary, binary, branch, take, takeQuiet, jump, decide
+        case constant, slot, local, field, slotField, unary, binary, branch, take, takeQuiet, jump, decide, call
     }
 
     struct ScalarOp {
@@ -122,6 +123,7 @@ final class FastTree {
         var a: UInt8 = 0
         var b: UInt8 = 0
         var tag: UInt8 = 0
+        var fn: Builtin = .abs
         var target: UInt16 = 0
         var index: Int32 = 0
         var bits: UInt64 = 0
@@ -240,12 +242,12 @@ final class FastTree {
         }
         guard let parsed = parse(0, code.count, 0) else { return nil }
         var fields: [LoomFieldSite] = []
-        let scalars = scalarCode(nodes, parsed, &fields)
+        let scalars = scalarCode(nodes, kids, parsed, &fields)
         let usesEnvironment = nodes.contains { if case .call = $0 { return true } else if case .host = $0 { return true } else { return false } }
         return FastTree(nodes: nodes, kids: kids, scalars: scalars, fields: scalars.isEmpty ? [] : fields, root: parsed, usesEnvironment: usesEnvironment)
     }
 
-    private static func scalarCode(_ nodes: [Node], _ root: Int32, _ fields: inout [LoomFieldSite]) -> [ScalarNode] {
+    private static func scalarCode(_ nodes: [Node], _ kids: [Int32], _ root: Int32, _ fields: inout [LoomFieldSite]) -> [ScalarNode] {
         var scalar = [Bool](repeating: false, count: nodes.count)
         var code = [ScalarNode](repeating: ScalarNode(), count: nodes.count)
         for i in 0..<nodes.count {
@@ -298,13 +300,30 @@ final class FastTree {
                 c.c = x
                 c.a = a
                 c.b = b
+            case let .call(fn, first, count) where takesScalars(fn, Int(count)):
+                let args = kids[Int(first)..<Int(first + count)]
+                scalar[i] = args.allSatisfy { scalar[Int($0)] }
+                c.kind = ScalarNode.call
+                c.fn = fn
+                c.a = args[args.startIndex]
+                c.b = count > 1 ? args[args.startIndex + 1] : c.a
+                c.c = count > 2 ? args[args.startIndex + 2] : c.a
             default: break
             }
             code[i] = c
         }
         switch nodes[Int(root)] {
-        case .unary, .binary, .shortCircuit, .ternary: return scalar[Int(root)] ? code : []
+        case .unary, .binary, .shortCircuit, .ternary, .call: return scalar[Int(root)] ? code : []
         default: return []
+        }
+    }
+
+    private static func takesScalars(_ fn: Builtin, _ count: Int) -> Bool {
+        switch fn {
+        case .sin, .cos, .abs, .round, .floor, .ceil: return count == 1
+        case .min, .max: return count == 2
+        case .clamp: return count == 3
+        default: return false
         }
     }
 
@@ -343,6 +362,16 @@ final class FastTree {
                 o.binary = n.binary
                 o.a = UInt8(n.a)
                 o.b = UInt8(n.b)
+                total += 1
+            case ScalarNode.call:
+                emit(n.a)
+                if n.b != n.a { emit(n.b) }
+                if n.c != n.a { emit(n.c) }
+                o.op = .call
+                o.fn = n.fn
+                o.a = UInt8(n.a)
+                o.b = UInt8(n.b)
+                o.target = UInt16(n.c)
                 total += 1
             case ScalarNode.shortCircuit:
                 emit(n.a)
@@ -446,6 +475,11 @@ final class FastTree {
                     let a = r[Int(o.a)], b = r[Int(o.b)]
                     let v: Scalar
                     if case let .int(x) = a, case let .int(y) = b, let q = integers(o.binary, x, y) { v = q } else { v = Scalar(VM.mixed(o.binary, a.value, b.value)) }
+                    if case .other = v { return .other }
+                    r[Int(o.dst)] = v
+                case .call:
+                    s += 1
+                    let v = call(o.fn, r[Int(o.a)], r[Int(o.b)], r[Int(o.target)])
                     if case .other = v { return .other }
                     r[Int(o.dst)] = v
                 case .branch:
@@ -623,6 +657,32 @@ final class FastTree {
         case .or: return .int(x != 0 ? x : y)
         case .coalesce: return .int(x)
         case .div: return nil
+        }
+    }
+
+    @inline(never)
+    private static func call(_ fn: Builtin, _ x: Scalar, _ y: Scalar, _ z: Scalar) -> Scalar {
+        let a = x.value
+        switch fn {
+        case .sin: return a.asDouble.map { .double(sin($0)) } ?? .null
+        case .cos: return a.asDouble.map { .double(cos($0)) } ?? .null
+        case .abs:
+            if case let .int(i) = x, i != .min { return .int(Swift.abs(i)) }
+            return a.asDouble.map { .double(Swift.abs($0)) } ?? .null
+        case .round, .floor, .ceil:
+            if case .int = x { return x }
+            guard let number = a.asDouble else { return .null }
+            return Scalar(VM.toInt(number.rounded(fn == .floor ? .down : fn == .ceil ? .up : .toNearestOrAwayFromZero)))
+        case .min, .max:
+            if case .null = x { return y }
+            if case .null = y { return x }
+            let order = VM.compare(a, y.value) ?? 0
+            return (fn == .min ? order > 0 : order < 0) ? y : x
+        case .clamp:
+            guard let low = VM.compare(a, y.value), let high = VM.compare(a, z.value),
+                  let bounds = VM.compare(y.value, z.value), bounds <= 0 else { return .null }
+            return low < 0 ? y : high > 0 ? z : x
+        default: return .other
         }
     }
 
