@@ -394,9 +394,11 @@ final class FastTree {
     }
 
     @inline(never)
-    private static func run(_ program: [ScalarOp], _ fields: [LoomFieldSite], _ registers: Int, _ result: Int, _ slots: [Value], _ locals: ValueBuffer, _ steps: inout Int) -> Scalar {
+    private static func run(_ program: [ScalarOp], _ fields: [LoomFieldSite], _ registers: Int, _ result: Int, _ slots: [Value], _ locals: ValueBuffer, _ steps: inout Int, _ r: inout [Scalar]) -> Scalar {
         do {
-            var r = [Scalar](repeating: .null, count: Swift.max(registers, 1))
+            let count = Swift.max(registers, 1)
+            if r.count < count { r = [Scalar](repeating: .null, count: count) }
+            for i in 0..<count { r[i] = .null }
             var s = steps
             var pc = 0
             let end = program.count
@@ -475,8 +477,13 @@ final class FastTree {
     }
 
     func eval(_ slots: [Value], _ locals: ValueBuffer, _ env: LoomEnvironment?, _ steps: inout Int) -> Value {
+        var scratch: [Scalar] = []
+        return eval(slots, locals, env, &steps, &scratch)
+    }
+
+    func eval(_ slots: [Value], _ locals: ValueBuffer, _ env: LoomEnvironment?, _ steps: inout Int, _ scratch: inout [Scalar]) -> Value {
         if !program.isEmpty && steps + programSteps <= VM.stepLimit {
-            let v = FastTree.run(program, fields, registers, Int(root), slots, locals, &steps)
+            let v = FastTree.run(program, fields, registers, Int(root), slots, locals, &steps, &scratch)
             if case .other = v {} else { return v.value }
         }
         return usesEnvironment ? FastTree.eval(nodes, kids, root, slots, locals, HostTreeContext(environment: env), &steps) ?? .null : FastTree.eval(nodes, kids, root, slots, locals, PureTreeContext(), &steps) ?? .null
