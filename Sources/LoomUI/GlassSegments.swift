@@ -310,12 +310,7 @@ final class SegmentsLayer: LoomLayer {
         }
         let titles = LoomSegmentOption.read(s.steps).map(\.title)
         let index = LoomSegmentSelection.nearestIndex(of: s.value, count: titles.count)
-        let dark: Bool
-        switch LoomSurfaceValues.field(s.backdrop, "appearance")?.text {
-        case "dark": dark = true
-        case "light": dark = false
-        default: dark = theme.isDark
-        }
+        let dark = LoomGlassAppearance.isDark(s.backdrop, theme: theme.isDark)
         let key = LoomMetalGlass.stills ? LoomMetalGlass.stillKey : (renderer?.metalGlassKeyWindow ?? true)
         let control: LoomGlassSegmentedControl
         if let n = native {

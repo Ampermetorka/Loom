@@ -329,7 +329,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
         guard mountedRowProxy != false, link == nil, let view = view, let element = element else { return nil }
-        let actions = view.moveActions(for: element) + view.swipeActions(for: element) + view.sliderActions(for: element) + view.segmentActions(for: element) + view.chartActions(for: element) + view.namedActions(for: element)
+        let actions = view.moveActions(for: element).map(\.appKitAction) + view.swipeActions(for: element) + view.sliderActions(for: element) + view.segmentActions(for: element) + view.chartActions(for: element) + view.namedActions(for: element)
         if view.runtime.hasBusy {
             for action in actions {
                 let handler = action.handler

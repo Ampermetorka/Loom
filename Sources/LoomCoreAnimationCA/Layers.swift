@@ -623,3 +623,10 @@ public final class LoomCounterGlyph: CALayer {
         return a
     }
 }
+
+public class LoomEmitterLayer: CAEmitterLayer {
+    package var signature: Value = .null
+    package var playing = true
+    package var burstSeconds: Double?
+    public override func action(forKey event: String) -> CAAction? { NSNull() }
+}

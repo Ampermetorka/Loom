@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import LoomCore
 import LoomCoreAnimation
 import LoomGeometry
@@ -1141,7 +1141,7 @@ final class TextLayer: LoomLayer {
     private var stream: TextStream?
     private var shown: (size: CGSize, origin: CGPoint)?
 
-    static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static var reducesMotion: () -> Bool = { LoomMotionPreferences.reduceMotion }
 
     func beginLetters() -> LoomLetters? {
         if let l = letters { return l }
@@ -2196,7 +2196,7 @@ final class TextLayer: LoomLayer {
                     m.frame = frame
                     replaceSublayer(l, with: m)
                 }
-                media.hosted(in: renderer?.mediaOwnerView)
+                media.hosted(in: renderer?.mediaOwnerView?.appKitView)
                 key.scale = nil
                 key.tint = tint
                 emoji[i] = EmojiSlot(layer: m, key: key, media: media)
@@ -2281,8 +2281,8 @@ final class TextLayer: LoomLayer {
 
     func dropEmoji() { removeEmoji() }
 
-    func rehostEmoji(in view: NSView?) {
-        for slot in emoji { slot.media?.hosted(in: view) }
+    func rehostEmoji(in view: LoomHost?) {
+        for slot in emoji { slot.media?.hosted(in: view?.appKitView) }
     }
 
     private func removeSlot(_ slot: EmojiSlot) {
@@ -3099,14 +3099,13 @@ final class ImageLayer: LoomLayer {
         guard let (pw, ph) = LoomRuntimeLimits.bitmap(width: size.width, height: size.height, scale: scale, rounding: .towardZero),
               !symbolsOnly || pw * ph <= 512 * 512 else { return (nil, true) }
         let scheme = name.utf8.contains(58)
-        var image: NSImage? = symbolsOnly || scheme ? nil : icons?.image(named: name)?.nsImage
+        var image: LoomImage? = symbolsOnly || scheme ? nil : icons?.image(named: name)
         if image == nil, #available(macOS 11.0, *), !scheme, isSymbolName(name) {
-            let config = NSImage.SymbolConfiguration(pointSize: symbolSize > 0 ? symbolSize : min(size.width, size.height) * 0.8, weight: LoomTheme.weight(weight ?? "regular").native)
-            image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+            image = LoomImage(symbol: name, size: symbolSize > 0 ? symbolSize : min(size.width, size.height) * 0.8, weight: LoomTheme.weight(weight ?? "regular"))
         }
         if symbolsOnly && image == nil { return (nil, true) }
         let symbol = image != nil
-        if image == nil, !scheme, LoomRuntimeLimits.isPlainImageName(name) { image = LoomImageNames.named(name)?.nsImage }
+        if image == nil, !scheme, LoomRuntimeLimits.isPlainImageName(name) { image = LoomImageNames.named(name) }
         if image == nil, hidesMissingSymbol { return (nil, false) }
         guard let bitmap = LoomBitmap(width: pw, height: ph, space: LoomRasterSpace.sRGB) else { return (nil, true) }
         let ctx = bitmap.context
@@ -3115,10 +3114,7 @@ final class ImageLayer: LoomLayer {
         let canvas = pixels ? CGRect(x: 0, y: 0, width: pw, height: ph) : CGRect(origin: .zero, size: size)
         if let img = image {
             let r = pixels ? canvas : LoomSymbolStyle.drawRect(natural: img.size, in: size, shrinkOnly: symbolSize > 0)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-            img.draw(in: r)
-            NSGraphicsContext.restoreGraphicsState()
+            img.draw(in: r, of: ctx)
             if !original || symbol {
                 ctx.setBlendMode(.sourceIn)
                 ctx.setFillColor(color)
@@ -3187,7 +3183,7 @@ enum LoomSwitchMotion {
         return LoomTheme.rgb(0x8a8a8a, c.alpha)
     }
 
-    static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static var reduceMotion: Bool { LoomMotionPreferences.reduceMotion }
 }
 
 final class ToggleLayer: LoomLayer {

@@ -1271,7 +1271,7 @@ final class Renderer {
     private func snapshot(_ l: CALayer) -> CALayer? {
         let size = l.bounds.size
         guard size.width >= 1, size.height >= 1 else { return nil }
-        let scale = max(1, hostView?.window?.loomRasterScale ?? 2)
+        let scale = max(1, hostView?.hostScale ?? 2)
         guard let image = LoomRaster.capture(size: size, scale: scale, flipped: l.contentsAreFlipped(), pixelLimit: Renderer.ghostPixelLimit, render: { l.render(in: $0) }) else { return nil }
         let ghost = CALayer()
         ghost.contents = image
@@ -3569,23 +3569,11 @@ extension Renderer {
         return nil
     }
 
-    private func keyframeChain(for l: LoomLayer, stopAt stop: CALayer, row: LoomLayer?) -> (bubble: LoomLayer?, row: LoomLayer?) {
-        var first: LoomLayer? = l.keyframes != nil ? l : nil
-        var last: LoomLayer? = first
-        var current = l.superlayer
-        while let candidate = current, candidate !== stop {
-            if let loom = candidate as? LoomLayer, loom.keyframes != nil {
-                if first == nil { first = loom }
-                last = loom
-            }
-            if candidate === row { break }
-            current = candidate.superlayer
+    private func keyframeChain(for l: LoomLayer, stopAt stop: CALayer, row: LoomLayer?) -> LoomKeyframeChain<LoomLayer> {
+        LoomKeyframeChain(from: l, to: stop, row: row, parent: { $0.superlayer }) { layer in
+            guard let l = layer as? LoomLayer, l.keyframes != nil else { return nil }
+            return l
         }
-        if let row {
-            let bubble = first !== row ? first : nil
-            return (bubble, row.keyframes != nil ? row : nil)
-        }
-        return first !== last ? (first, last) : (first, nil)
     }
 
     private func syncViewportFlight(_ l: LoomLayer, stopAt stop: CALayer, row: LoomLayer?, resting: CGRect, attached g: CGRect, contentsFlipped: Bool) {

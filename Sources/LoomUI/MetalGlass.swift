@@ -1782,7 +1782,7 @@ extension Renderer {
             let center = NotificationCenter.default
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.didResignMainNotification] {
                 metalGlass.observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                    guard let self, let w = note.object as? NSWindow, w === self.hostView?.window else { return }
+                    guard let self, let w = note.object as? NSWindow, w === self.hostView?.owningWindow else { return }
                     self.refreshMetalGlassKeyState()
                 })
             }
@@ -1808,7 +1808,7 @@ extension Renderer {
     }
 
     var metalGlassKeyWindow: Bool {
-        guard let w = hostView?.window else { return true }
+        guard let w = hostView?.appKitView?.window else { return true }
         return w.isKeyWindow || w.isMainWindow
     }
 
@@ -1833,7 +1833,7 @@ extension Renderer {
     }
 
     func metalGlassSpace(still: Bool) -> LoomMetalGlassSpace {
-        LoomMetalGlassSpace.of(LoomMetalGlass.workingSpace ?? (still ? nil : hostView?.window?.colorSpace?.cgColorSpace))
+        LoomMetalGlassSpace.of(LoomMetalGlass.workingSpace ?? (still ? nil : hostView?.appKitView?.window?.colorSpace?.cgColorSpace))
     }
 
     func drawMetalControl(_ c: LoomGlassSegmentedControl?) {

@@ -11,13 +11,6 @@ final class LoomTransformLayer: CATransformLayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
 
-public class LoomEmitterLayer: CAEmitterLayer {
-    var signature: Value = .null
-    var playing = true
-    var burstSeconds: Double?
-    public override func action(forKey event: String) -> CAAction? { NSNull() }
-}
-
 final class LoomMaskHostLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { NSNull() }
 }
@@ -679,6 +672,12 @@ extension Renderer {
             fade.timingFunction = Renderer.cubeFadeCurve
             l.add(fade, forKey: "cubeFade")
         }
+    }
+}
+
+extension LoomView: LoomRowMotionHost {
+    public func rowImage(of layers: [CALayer], in frame: CGRect, relativeTo root: CALayer) -> CGImage? {
+        LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: root, scale: root.contentsScale)
     }
 }
 

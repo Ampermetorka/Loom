@@ -49,6 +49,8 @@ final class Field {
     static func secret(_ e: Element) -> Bool { e.style.secure || !e.style.secretField.isEmpty }
     static func limit(_ e: Element) -> Int { e.kind == .codeField ? max(1, e.style.columns) : max(0, e.style.limit) }
     static func multiline(_ e: Element) -> Bool { e.kind == .textField && e.style.lineLimit > 1 }
+    static func wraps(_ e: Element, empty: Bool) -> Bool { multiline(e) || empty && wrapsPlaceholder(e) }
+    static func wrapsPlaceholder(_ e: Element) -> Bool { e.kind == .textField && e.style.placeholderLines != 1 && !e.style.placeholder.isEmpty }
     static let margin = 5.0
     static func bare(_ e: Element) -> Bool { e.kind == .textField && [nil, .token("clear"), .rgba(0)].contains(e.style.background) }
     static func edge(_ e: Element) -> CGFloat { bare(e) ? 2 : 8 }
@@ -60,8 +62,10 @@ final class Field {
         if s.secure { shown = String(repeating: "•", count: shown.count) }
         let ink = shown.isEmpty ? type.palette.ink(s.tint, "secondary") : type.palette.ink(e.effectiveForeground, "text")
         let label = shown.isEmpty ? s.placeholder : shown
+        let wraps = wraps(e, empty: shown.isEmpty)
+        let limit = !wraps ? 1 : !shown.isEmpty ? 0 : wrapsPlaceholder(e) ? s.placeholderLines : s.lineLimit
         return type.block(Typesetter.Key(spans: [Span(text: label.isEmpty ? "\u{200b}" : label, face: type.palette.face(e.effectiveFont), ink: ink)],
-                                         width: multiline(e) ? Double(max(1, width)) : .infinity, limit: !multiline(e) ? 1 : shown.isEmpty ? s.lineLimit : 0, truncation: multiline(e) ? .end : .clip, editing: multiline(e) && !shown.isEmpty))
+                                         width: wraps ? Double(max(1, width)) : .infinity, limit: limit, truncation: wraps ? .end : .clip, editing: multiline(e) && !shown.isEmpty))
     }
 
     var edit: LoomTextEdit {
@@ -144,6 +148,7 @@ struct FieldLayout {
     init(_ e: Element, _ type: Typesetter, field: Field?, texts: FieldTexts) {
         let inset = Field.inset(e), edge = Field.edge(e), multiline = Field.multiline(e)
         edit = field?.edit ?? LoomTextEdit(texts.text(e))
+        let wrapped = Field.wraps(e, empty: edit.text.isEmpty)
         let plain = CGRect(x: e.rightToLeft ? edge : inset, y: 0, width: max(0, e.frame.width - edge - inset), height: e.frame.height)
         mirrored = e.rightToLeft && !multiline && (e.kind == .searchField || e.style.textAlign == .end)
         block = Field.block(e, type, width: plain.width, text: edit.text)
@@ -156,7 +161,7 @@ struct FieldLayout {
         left = Double(area.minX) + (mirrored ? max(0, Double(area.width) - textWidth - 1) : 0) - (field?.shift ?? 0)
         align = multiline ? e.style.textAlign : .start
         secure = e.style.secure
-        wraps = multiline
+        wraps = wrapped
         guard e.kind == .codeField else { return }
         let row = LoomCodeCells(count: max(1, e.style.columns), in: e.frame.size)
         cells = (0..<row.count).map(row.frame)

@@ -1219,65 +1219,6 @@ final class Painter {
         if sweep < 2 * .pi { again(1.0 / 60) }
     }
 
-    private func radial(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
-        let s = e.style, d = bounds.width, half = Double(d) / 2
-        let ink = palette.ink(s.foreground ?? s.tint, "white"), lineWidth = s.lineWidth ?? 2
-        c.fill(CGRect(x: 0, y: 0, width: d, height: d), Radii(half), palette.ink(s.background))
-        func stroke(_ points: [CGPoint], _ width: CGFloat) {
-            loom_path_begin()
-            c.move(Double(points[0].x), Double(points[0].y))
-            for p in points.dropFirst() { c.line(Double(p.x), Double(p.y)) }
-            loom_path_stroke(ink.faded(c.alpha).packed, Float(Double(width) * c.t.magnitude), 1, 1)
-        }
-        func lines(_ g: RadialProgressGlyphGeometry, stem: Bool) {
-            for part in stem ? [g.stem, g.first, g.second] : [g.first, g.second] {
-                stroke([part.from, part.to].map { CGPoint(x: $0.x, y: $0.y) }, g.lineWidth)
-            }
-        }
-        func icon(_ name: String) {
-            guard let size = images.size(name) else { return }
-            image(e, face(e, name), c, RadialProgressGlyphGeometry.iconFrame(diameter: d, size: size, offset: s.iconOffset), Radii())
-        }
-        func ring() {
-            let progress = max(0, min(1, Double(s.progress ?? s.value))), shown = s.twist ? max(progress, 0.05) : progress
-            let radius = RadialProgressGlyphGeometry.ringPathDiameter(diameter: d, lineWidth: lineWidth, twist: s.twist) / 2
-            let turn = s.twist ? time.truncatingRemainder(dividingBy: 2) * .pi : 0
-            let end = shown * 2 * .pi
-            if shown > 0 { c.arc(CGPoint(x: half, y: half), Double(radius), turn - .pi / 2 + (s.clockwise ? 0 : end), turn - .pi / 2 + (s.clockwise ? end : 2 * .pi), width: Double(lineWidth), ink) }
-            if s.twist { again(1.0 / 60) }
-        }
-        switch s.text {
-        case "remote", "download": lines(.arrow(diameter: d), stem: true)
-        case "fetching", "loading", "cancel":
-            if s.cancelIcon.isEmpty {
-                lines(.cross(diameter: d, ringInnerRadius: RadialProgressGlyphGeometry.ringInnerRadius(diameter: d, lineWidth: lineWidth, twist: s.twist)), stem: false)
-            } else {
-                icon(s.cancelIcon)
-            }
-            ring()
-        case "impossible", "impossibleFetching": ring()
-        case "success", "done", "check":
-            let check = RadialProgressCheckmark(diameter: d)
-            stroke([check.start, check.corner, check.tip].map { CGPoint(x: $0.x, y: $0.y) }, check.lineWidth)
-        case "play":
-            var inner = c
-            let k = Double(RadialProgressPlayShape.scale(diameter: d)), start = RadialProgressPlayShape.start
-            inner.t = Affine.translation(-7.5, -9).then(.scale(k, k)).then(.translation(half + 1.5, half)).then(c.t)
-            loom_path_begin()
-            inner.move(Double(start.x), Double(start.y))
-            for step in RadialProgressPlayShape.steps {
-                switch step {
-                case let .line(to: p): inner.line(Double(p.x), Double(p.y))
-                case let .curve(to: p, control1: a, control2: b): inner.cubic(Double(a.x), Double(a.y), Double(b.x), Double(b.y), Double(p.x), Double(p.y))
-                }
-            }
-            loom_path_close()
-            loom_path_fill(ink.faded(c.alpha).packed, false)
-        case "icon": icon(s.image)
-        default: break
-        }
-    }
-
     private func waveform(_ e: Element, _ c: Canvas, _ rect: CGRect) {
         guard let peaks = e.style.peaks.asList, !peaks.isEmpty else { return }
         let count = max(1, min(peaks.count, Int(rect.width / 4)))
