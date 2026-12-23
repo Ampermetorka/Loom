@@ -8,13 +8,17 @@ permissions:
 
 jobs:
   mac:
-    name: Loom2D on macOS
-    runs-on: macos-latest
-    timeout-minutes: 60
+    name: Loom2D on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 4b6bfdb72e32af3a4bd39b6757e20ee901011ff6
+          ref: 0c5a4aa024d63b93f4d45eacefca0b65524c538d
       - run: sudo xcode-select --switch /Applications/Xcode_26.2.app
       - run: rm Tests/LoomUITests/GPUIMirrorTracksTests.swift
       - name: Build
