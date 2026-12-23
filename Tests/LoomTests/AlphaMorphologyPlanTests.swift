@@ -1,7 +1,6 @@
 import Foundation
 import LoomCore
 import XCTest
-@testable import LoomUI
 
 final class AlphaMorphologyPlanTests: XCTestCase {
     func testTrustCapsAndSignedRadius() throws {

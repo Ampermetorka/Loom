@@ -55,6 +55,8 @@ final class Painter {
     private var dustTime = 0.0
     var dustLimit: Int?
     private(set) var particleOverlays: [ObjectIdentifier: ParticleOverlay] = [:]
+    var effectClocks: [ObjectIdentifier: EffectClock] = [:]
+    private weak var shaded: Element?
     private var window = CGRect.zero
     private(set) var screen = CGSize.zero
     var wallpapers: [ObjectIdentifier: WallpaperMotion] = [:]
@@ -103,6 +105,7 @@ final class Painter {
     var reducesMotion = false
     var isFixture = false
     var trusted = true
+    var silhouetteLimit: CGFloat = 64
     var wall: () -> Double = { Date().timeIntervalSince1970 }
     var fireTimers: [Element] = []
     let mediaPlayers = MediaPlayers()
@@ -171,6 +174,7 @@ final class Painter {
         liftedCanvas = nil
         if !look.hidden { draw(root, look, canvas, canvas.t.area(bounds)) }
         if let reorder, let liftedCanvas { lift(reorder, liftedCanvas) }
+        if !effectClocks.isEmpty { effectClocks = effectClocks.filter { $0.value.isNeeded } }
         if particleOverlays.values.contains(where: { $0.turn != turn }) {
             particleOverlays = particleOverlays.filter { $0.value.turn == turn }
         }
@@ -382,6 +386,24 @@ final class Painter {
     }
 
     private func draw(_ e: Element, _ look: Look, _ shown: Moving?, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, resting: Affine, _ visible: Area) {
+        let shades = EffectShade.layers(of: e, look, c, bounds, visible, in: self)
+        if !shades.isEmpty, bendCapture != .idle, c.t.area(bounds).touches(visible) {
+            bendCapture = .cancelled
+            return
+        }
+        let outside = shaded, visible = shades.last?.visible ?? visible
+        if !shades.isEmpty {
+            castShadow(e, c, bounds, boxRadii(e, bounds, radii), shown)
+            guard !visible.isEmpty else { return }
+            shaded = e
+            for shade in shades { shade.begin() }
+        }
+        defer {
+            if !shades.isEmpty {
+                shaded = outside
+                for shade in shades.reversed() where shade.finish(e, in: self) { again(1.0 / 60) }
+            }
+        }
         let hasMask = usesMask && e.style.mask != .null
         if hasMask, let strips = maskStrips(e, c, bounds) {
             if c.t.area(bounds).touches(visible) { again(1.0 / 60) }
@@ -660,18 +682,30 @@ final class Painter {
         return (r["x"]?.asDouble ?? 0, r["y"]?.asDouble ?? radius / 3, radius, ink, !e.style.pathData.isEmpty || r["path"] == .bool(false))
     }
 
-    private func box(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, _ shown: Moving? = nil, resting: Affine, in visible: Area) -> (() -> Void)? {
+    private func boxRadii(_ e: Element, _ bounds: CGRect, _ radii: Radii) -> Radii {
+        guard radii.isZero else { return radii }
+        switch e.kind {
+        case .textField: return Radii(6).clamped(bounds.size)
+        case .searchField: return Radii(Double(bounds.height) / 2)
+        default: return radii
+        }
+    }
+
+    private func castShadow(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, _ shown: Moving?) {
         let s = e.style
-        if e.kind == .searchField, s.stripWheel { return nil }
-        var radii = radii
-        defer { ripple(e, c, bounds, radii) }
-        if e.kind == .textField, radii.isZero { radii = Radii(6).clamped(bounds.size) }
-        if e.kind == .searchField, radii.isZero { radii = Radii(Double(bounds.height) / 2) }
         if let shadow = shadow(e, shown) {
             if !shadow.followsContent { c.shadow(bounds, radii, dx: shadow.dx, dy: shadow.dy, blur: shadow.radius, shadow.ink) }
         } else if s.shadow > 0 {
             c.shadow(bounds, radii, dx: 0, dy: Double(s.shadow) / 3, blur: Double(s.shadow), Ink(0, 0, 0, shown?.shadowOpacity ?? 0.18))
         }
+    }
+
+    private func box(_ e: Element, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, _ shown: Moving? = nil, resting: Affine, in visible: Area) -> (() -> Void)? {
+        let s = e.style
+        if e.kind == .searchField, s.stripWheel { return nil }
+        let radii = boxRadii(e, bounds, radii)
+        defer { ripple(e, c, bounds, radii) }
+        if shaded !== e { castShadow(e, c, bounds, radii, shown) }
         let look = glass.enabled && glassSegments(e) == nil ? glassLook(e) : nil
         if !s.pathData.isEmpty {
             if look == nil { flatOutline(e, c, bounds, frame: shown?.pathFrame) }

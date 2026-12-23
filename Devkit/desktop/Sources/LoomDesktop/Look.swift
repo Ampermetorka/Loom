@@ -58,6 +58,8 @@ final class Look {
     private var text: Text?
     var changes: ShownContent?
     let hasParticleOverlay: Bool
+    let effect: ShaderEffect?
+    let isShaded: Bool
     var checkmark: Checkmark?
     var linear: LinearBar?
 
@@ -66,6 +68,8 @@ final class Look {
         hasParticleOverlay = e.kind != .particles && s.particles != .null
         stamp = e.styleStamp
         self.palette = generation
+        effect = s.shader == .null ? nil : ShaderEffect(e)
+        isShaded = effect != nil || s.alphaMorphology != .null && ShaderEffect.covers(e)
         hidden = s.hidden
         let blending = s.blend
         blend = blending.isEmpty ? nil : Blend(blending)

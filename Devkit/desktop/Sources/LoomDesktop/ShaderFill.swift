@@ -27,8 +27,8 @@ enum ShaderFill: String {
 struct ShaderArguments {
     private(set) var values = [SIMD4<Float>](repeating: .zero, count: 8)
 
-    init(_ list: [Value], _ palette: Palette) {
-        func number(_ value: Value) -> Float { value.clampedFloat(in: -1e6...1e6) ?? 0 }
+    init(_ list: [Value], _ palette: Palette, limit: Double = 1e6) {
+        func number(_ value: Value) -> Float { value.clampedFloat(in: -limit...limit) ?? 0 }
         for (i, value) in list.prefix(values.count).enumerated() {
             switch value {
             case .int, .double, .bool: values[i].x = number(value)
@@ -39,6 +39,12 @@ struct ShaderArguments {
             default: break
             }
         }
+    }
+
+    init(_ plan: AlphaMorphologyPlan, _ ink: Ink) {
+        values[0] = SIMD4(Float(plan.radius), Float(plan.blur), Float(plan.threshold?.gain ?? 1), Float(plan.threshold?.bias ?? 0))
+        values[1] = SIMD4(Float(ink.r), Float(ink.g), Float(ink.b), Float(ink.a))
+        values[2].x = plan.invert ? 1 : 0
     }
 
     func ink(_ index: Int) -> Ink? {
@@ -180,7 +186,8 @@ extension Painter {
     func fill(_ shader: ShaderFill?, _ e: Element, _ c: Canvas, _ bounds: CGRect, _ radii: Radii, in visible: Area) -> Bool {
         guard case let .record(fields) = e.style.shader else { return false }
         guard let shader else {
-            Log.note("no drawing for shader \(fields["value"]?.text ?? "")")
+            let name = fields["value"]?.text ?? ""
+            if name != "identity", ShaderEffect(e) == nil { Log.note("no drawing for shader \(name)") }
             return false
         }
         guard !c.t.area(bounds).shared(visible).isEmpty else { return false }

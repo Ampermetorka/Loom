@@ -7,8 +7,8 @@ use gpui::{BgraImage, ImageFrame, RenderImage};
 use safer_ffi::prelude::*;
 use std::{array::from_fn, cell::RefCell, collections::HashMap, mem::take, sync::Arc, time::Duration};
 
-type Color = [f32; 4];
-type Arguments = [Color; 8];
+pub type Color = [f32; 4];
+pub type Arguments = [Color; 8];
 
 const SHARP_SIDE: u32 = 128;
 const COARSE_SIDE: u32 = 16;
@@ -21,19 +21,19 @@ const SKY: Color = [0.2, 0.7, 0.95, 1.];
 const MESH_PATH: [[f32; 2]; 8] =
     [[0.8, 0.1], [0.6, 0.2], [0.35, 0.25], [0.25, 0.6], [0.2, 0.9], [0.4, 0.8], [0.65, 0.75], [0.75, 0.4]];
 
-fn number(value: f32, fallback: f32) -> f32 {
+pub fn number(value: f32, fallback: f32) -> f32 {
     if value != 0. { value } else { fallback }
 }
 
-fn positive(value: f32, fallback: f32) -> f32 {
+pub fn positive(value: f32, fallback: f32) -> f32 {
     if value > 0. { value } else { fallback }
 }
 
-fn premultiplied([r, g, b, a]: Color, fallback: Color) -> Color {
+pub fn premultiplied([r, g, b, a]: Color, fallback: Color) -> Color {
     if a > 0. { [r * a, g * a, b * a, a] } else { fallback }
 }
 
-fn mix<const N: usize>(from: [f32; N], to: [f32; N], amount: f32) -> [f32; N] {
+pub fn mix<const N: usize>(from: [f32; N], to: [f32; N], amount: f32) -> [f32; N] {
     from_fn(|i| from[i] + (to[i] - from[i]) * amount)
 }
 
@@ -183,6 +183,11 @@ thread_local! {
 
 pub fn begin() {
     STORE.with_borrow_mut(Store::begin);
+}
+
+pub fn arguments() -> Arguments {
+    let given = STORE.with_borrow_mut(|s| take(&mut s.arguments));
+    from_fn(|i| given.get(i).copied().unwrap_or_default())
 }
 
 pub fn reset() {

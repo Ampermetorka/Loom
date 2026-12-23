@@ -1,7 +1,9 @@
 use super::{Group as Layer, Fill, PathStyleKey, Shape, Step, Stop, corners, loom_glass_supported, media, rect, stage};
 use crate::desktop::{
     blur::{self, blur},
-    text::{self, Mark},
+    shade::{Content, Kind, Shade},
+    shader,
+    text::{self, Mark, finite},
     turn::{MAX_CLIPS, Turned},
 };
 use gpui::{BgraImage, Bounds, Corners, EffectContents, EffectFormat, EffectImage, EffectTexture, Hsla, ImageFrame, Pixels, RenderGlyphParams, RenderImage, Rgba, point, px, rgba};
@@ -25,6 +27,9 @@ const MAX_PARTS: usize = 4096;
 const MAX_TURNED_SIDE: f32 = 4096.;
 const MAX_TURNED_AREA: f32 = 8_388_608.;
 const BOUNDLESS: f32 = 65_536.;
+const FAR: f32 = 1e5;
+const STILL_AREA: f32 = 4. * MAX_SIDE * MAX_SIDE;
+const MOVING_AREA: f32 = MAX_SIDE * MAX_SIDE / 2.;
 const KAPPA: f32 = 0.552_284_8;
 const GRID: f32 = 64.;
 
@@ -76,12 +81,19 @@ struct Source {
 
 type Sources = HashMap<(usize, u32), Source>;
 
+struct Canvas {
+    map: Pixmap,
+    pictures: Pictures,
+    used: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Layers {
     open: Vec<Capture>,
     drawn: Vec<Drawn>,
     held: HashMap<Vec<u32>, Held<Arc<RenderImage>>>,
     turned: HashMap<Vec<u32>, Held<Rc<EffectImage>>>,
+    canvases: HashMap<Vec<u32>, Canvas>,
     sources: Sources,
     clips: Vec<(Bounds<Pixels>, [f32; 4])>,
 }
@@ -114,6 +126,7 @@ impl Layers {
             retire(held.image);
         }
         self.turned.retain(|_, held| std::mem::take(&mut held.painted));
+        self.canvases.retain(|_, canvas| std::mem::take(&mut canvas.used));
         self.sources.retain(|_, source| std::mem::take(&mut source.used));
     }
 }
@@ -743,6 +756,21 @@ impl Bend<'_> {
 enum Effect<'a> {
     Blur(f32),
     Bend(Bend<'a>),
+    Shade(Shade<'a>, Bounds<Pixels>, Bounds<Pixels>),
+}
+
+fn paint_shade(shade: &Shade<'_>, view: &Bounds<Pixels>, region: &Bounds<Pixels>, map: &Pixmap) -> Option<Arc<RenderImage>> {
+    let ([left, top, right, bottom], [l, t, r, b]) = (edges(view), edges(region));
+    let across = map.width() as f32 / (r - l);
+    let down = map.height() as f32 / (b - t);
+    let content = Content {
+        pixels: map.data().as_chunks::<4>().0,
+        columns: map.width() as usize,
+        rows: map.height() as usize,
+        origin: [(left - l) * across, (top - t) * down],
+        density: [(right - left) / shade.size[0] * across, (bottom - top) / shade.size[1] * down],
+    };
+    bitmap(map.width(), map.height(), shade.draw(&content)?)
 }
 
 fn begin_layer(bend: bool) {
@@ -779,10 +807,27 @@ fn paint_layer(s: &mut super::Stage, start: usize, effect: Effect<'_>) -> bool {
             place.size.height = px(bend.height);
             (s.scale, 0., place)
         }
+        Effect::Shade(shade, view, region) => {
+            group.bounds = *region;
+            let [width, height] = [region.size.width, region.size.height].map(f32::from);
+            let area = if shade.moves() { MOVING_AREA } else { STILL_AREA };
+            let resolution = s.scale.min((area / (width * height)).sqrt()).min(MAX_TURNED_SIDE / width.max(height)).min(shade.finest() * shade.size[0] / f32::from(view.size.width));
+            if !resolution.is_finite() || resolution <= 0. {
+                return false;
+            }
+            (resolution, 0., *region)
+        }
     };
     let mut key = group.key(resolution, sigma, &s.layers.drawn);
-    if let Effect::Bend(bend) = &effect {
-        bend.sign(&mut key);
+    let mut content = None;
+    match &effect {
+        Effect::Blur(_) => {}
+        Effect::Bend(bend) => bend.sign(&mut key),
+        Effect::Shade(shade, view, region) => {
+            content = Some(key.clone());
+            key.extend(edges(view).into_iter().zip(edges(region)).map(|(a, b)| (a - b).to_bits()));
+            shade.sign(&mut key);
+        }
     }
     let data = match s.layers.held.get_mut(&key) {
         Some(held) => {
@@ -790,11 +835,16 @@ fn paint_layer(s: &mut super::Stage, start: usize, effect: Effect<'_>) -> bool {
             held.image.clone()
         }
         None => {
-            let Some(map) = group.draw(resolution, &s.layers.drawn, &mut s.layers.sources, false) else { return false };
+            let known = content.as_ref().and_then(|key| s.layers.canvases.remove(key)).map(|canvas| canvas.map);
+            let Some(map) = known.or_else(|| group.draw(resolution, &s.layers.drawn, &mut s.layers.sources, content.is_some())) else { return false };
             let image = match &effect {
                 Effect::Blur(sigma) => soften(&map, size, *sigma),
                 Effect::Bend(bend) => bend.draw(&map, resolution),
+                Effect::Shade(shade, view, region) => paint_shade(shade, view, region, &map),
             };
+            if let Some(key) = content {
+                s.layers.canvases.insert(key, Canvas { map, pictures: group.pictures(), used: true });
+            }
             let Some(image) = image else { return false };
             s.layers.held.insert(key, Held { image: image.clone(), pictures: group.pictures(), painted: true });
             image
@@ -996,6 +1046,46 @@ pub fn loom_bend_end(height: f32, fade: f32, above: f32, geometry: c_slice::Ref<
         }
         s.frame.items.truncate(start);
         s.layers.drawn.retain(|drawn| drawn.item < start);
+        false
+    })
+}
+
+#[ffi_export]
+pub fn loom_effect_begin(x: f32, y: f32, w: f32, h: f32, reach: f32) {
+    stage(|s| {
+        let view = rect(x, y, w, h);
+        let near = px(finite(reach).clamp(0., FAR));
+        let seen = s.clips.last().map_or(view, |clip| view.intersect(&clip.dilate(near)));
+        let scale = if s.scale > 0. { s.scale } else { 1. };
+        let [l, t, r, b] = edges(&seen);
+        let (left, top) = ((l * scale).floor() / scale, (t * scale).floor() / scale);
+        let region = rect(left, top, (r * scale).ceil() / scale - left, (b * scale).ceil() / scale - top);
+        let outer = std::mem::replace(&mut s.clips, vec![if seen.is_empty() { Bounds::default() } else { region }]);
+        s.layers.open.push(Capture { start: s.frame.items.len(), outer: Some(outer) });
+    });
+}
+
+#[ffi_export]
+pub fn loom_effect_end(kind: u32, time: f32, x: f32, y: f32, w: f32, h: f32, across: f32, down: f32, starts: c_slice::Ref<'_, f32>, columns: u32) -> bool {
+    let arguments = shader::arguments();
+    stage(|s| {
+        if !matches!(s.layers.open.last(), Some(Capture { outer: Some(_), .. })) {
+            return false;
+        }
+        let Some(Capture { start, outer: Some(outer) }) = s.layers.open.pop() else { return false };
+        let region = std::mem::replace(&mut s.clips, outer).first().copied().unwrap_or_default();
+        let shade = Kind::new(kind).map(|kind| Shade { kind, time: finite(time), size: [finite(across), finite(down)], arguments, starts: &starts, columns: columns as usize });
+        if let Some(shade) = shade
+            && !region.is_empty()
+            && paint_layer(s, start, Effect::Shade(shade, rect(x, y, w, h), region))
+        {
+            return true;
+        }
+        let clip = s.clips.last().copied().unwrap_or_default();
+        for item in &mut s.frame.items[start..] {
+            let seen = item.clip.intersect(&clip);
+            item.clip = if seen.is_empty() { Bounds::default() } else { seen };
+        }
         false
     })
 }
@@ -1513,6 +1603,146 @@ mod tests {
         assert_eq!([pixel(105, 105), pixel(120, 120)], [[255, 128, 128, 255], [128, 128, 255, 255]]);
         assert_eq!([pixel(151, 101), pixel(170, 120), pixel(188, 101)], [[0; 4], [0, 255, 0, 255], [0, 255, 0, 255]]);
         assert_eq!(turned.opacity, 0.5);
+        reset();
+    }
+
+    fn effect(kind: u32, time: f32, view: [f32; 4], given: &[[f32; 4]]) -> bool {
+        let [x, y, w, h] = view;
+        for v in given {
+            shader::loom_shader_argument(v[0], v[1], v[2], v[3]);
+        }
+        loom_effect_end(kind, time, x, y, w, h, w, h, [].as_slice().into(), 0)
+    }
+
+    #[test]
+    fn an_effect_replaces_the_content_of_its_view() {
+        let _guard = exclusive();
+        reset();
+        start();
+        square(0., 0.);
+        loom_effect_begin(100., 100., 40., 40., 0.);
+        square(80., 100.);
+        square(120., 100.);
+        assert!(effect(1, 0., [100., 100., 40., 40.], &[[0., 0., 1., 1.]]));
+        assert_eq!(count(), 2);
+        let (bounds, image) = images().pop().unwrap();
+        assert_eq!(bounds, rect(100., 100., 40., 40.));
+        assert_eq!((at(&image, 0.2, 0.5), at(&image, 0.9, 0.9)), ([255, 0, 0, 255], [255, 0, 0, 255]));
+        STAGE.with_borrow(|s| assert_eq!(s.clips.len(), 1));
+        reset();
+    }
+
+    #[test]
+    fn an_effect_draws_only_what_its_clip_shows() {
+        let _guard = exclusive();
+        reset();
+        start();
+        loom_clip_push(110., 0., 10., 400.);
+        loom_effect_begin(100., 100., 40., 40., 4.);
+        square(100., 100.);
+        assert!(effect(0, 0., [100., 100., 40., 40.], &[[1., 0., 0., 0.]]));
+        loom_clip_pop();
+        assert_eq!(images()[0].0, rect(106., 100., 18., 40.));
+        STAGE.with_borrow(|s| assert_eq!(s.frame.items[0].clip, rect(110., 0., 10., 400.)));
+        reset();
+    }
+
+    #[test]
+    fn a_moving_effect_draws_its_content_once() {
+        let _guard = exclusive();
+        reset();
+        let frame = |time: f32| {
+            start();
+            loom_effect_begin(100., 100., 40., 40., 4.);
+            square(100., 100.);
+            assert!(effect(4, time, [100., 100., 40., 40.], &[]));
+            let known = STAGE.with_borrow(|s| s.layers.canvases.values().map(|canvas| canvas.map.data().as_ptr()).collect::<Vec<_>>());
+            (known, images().pop().unwrap().1)
+        };
+        let (first, still) = frame(0.1);
+        assert_eq!(first.len(), 1);
+        sweep();
+        let (second, moved) = frame(0.2);
+        assert_eq!(first, second);
+        assert!(!Arc::ptr_eq(&still, &moved));
+        sweep();
+        assert!(Arc::ptr_eq(&moved, &frame(0.2).1));
+        sweep();
+        start();
+        sweep();
+        assert_eq!((held(), STAGE.with_borrow(|s| s.layers.canvases.len())), (0, 0));
+        reset();
+    }
+
+    #[test]
+    fn a_content_shadow_takes_the_shape_of_the_effect() {
+        let _guard = exclusive();
+        reset();
+        let wave = [[4., 0., 0., 0.], [1e6, 0., 0., 0.], [1., 0., 0., 0.]];
+        let frame = |time: f32| {
+            start();
+            loom_clip_push(0., 0., 300., 300.);
+            loom_shade_begin();
+            loom_effect_begin(100., 100., 40., 40., 4.);
+            square(100., 100.);
+            assert!(effect(4, time, [100., 100., 40., 40.], &wave));
+            assert!(loom_shade_end(60., 0., 0., 0x0000ffff));
+            loom_clip_pop();
+            sweep();
+            STAGE.with_borrow(|s| assert!(s.frame.items.iter().all(|item| item.clip == rect(0., 0., 300., 300.)) && s.layers.open.is_empty()));
+            let [(place, shadow), (view, shown)] = images().try_into().unwrap();
+            assert_eq!(view, rect(100., 100., 40., 40.));
+            let down = |y: f32| at(&shadow, (180. - f32::from(place.origin.x)) / f32::from(place.size.width), (y - f32::from(place.origin.y)) / f32::from(place.size.height));
+            ([down(120.), down(138.)], [at(&shown, 0.5, 0.5), at(&shown, 0.5, 0.95)], shadow)
+        };
+        let (cast, shown, still) = frame(0.);
+        assert_eq!((cast, shown), ([[255, 0, 0, 255]; 2], [[0, 0, 255, 255]; 2]));
+        assert!(Arc::ptr_eq(&still, &frame(0.).2));
+        let (cast, shown, _) = frame(std::f32::consts::FRAC_PI_2);
+        assert_eq!((cast, shown), ([[255, 0, 0, 255], [0; 4]], [[0, 0, 255, 255], [0; 4]]));
+        assert_eq!(held(), 2);
+        reset();
+    }
+
+    #[test]
+    fn content_that_cannot_be_captured_stays_as_it_was() {
+        let _guard = exclusive();
+        reset();
+        start();
+        loom_clip_push(0., 0., 120., 120.);
+        loom_effect_begin(100., 100., 40., 40., 30.);
+        loom_blend(1, false);
+        square(100., 100.);
+        assert!(!effect(1, 0., [100., 100., 40., 40.], &[]));
+        STAGE.with_borrow(|s| assert_eq!(s.frame.items[0].clip, rect(100., 100., 20., 20.)));
+        assert!(!effect(1, 0., [100., 100., 40., 40.], &[]));
+        loom_blend(0, false);
+        loom_effect_begin(100., 100., 40., 40., 0.);
+        square(100., 100.);
+        assert!(!effect(10, 0., [100., 100., 40., 40.], &[]));
+        loom_effect_begin(300., 300., 40., 40., 0.);
+        square(300., 300.);
+        assert!(!effect(1, 0., [300., 300., 40., 40.], &[]));
+        assert_eq!((count(), images().len(), held()), (2, 0, 0));
+        STAGE.with_borrow(|s| assert_eq!(s.clips.len(), 2));
+        reset();
+    }
+
+    #[test]
+    fn a_picture_keeps_its_detail_under_an_effect() {
+        let _guard = exclusive();
+        reset();
+        let stripes: Vec<u8> = (0..1024 * 1024).flat_map(|i| if i % 1024 % 2 == 0 { [0, 0, 255, 255] } else { [255, 0, 0, 255] }).collect();
+        let image = BgraImage::from_premultiplied_bgra(1024, 1024, stripes).unwrap();
+        let data = Arc::new(RenderImage::from_frames([ImageFrame { image, delay: Duration::ZERO }]));
+        begin(rect(0., 0., 512., 512.), 2.);
+        loom_effect_begin(0., 0., 512., 512., 0.);
+        let whole = rect(0., 0., 512., 512.);
+        super::super::image(media::Draw { bounds: whole, image: whole, radii: Corners::default(), data });
+        assert!(effect(1, 0., [0., 0., 512., 512.], &[[0., 0., 0., 1.], [0.0001, 0., 0., 0.]]));
+        let shown = images().pop().unwrap().1;
+        assert_eq!(shown.size(0).width.0, 1024);
+        assert_ne!(at(&shown, 0.25, 0.5), at(&shown, 0.251, 0.5));
         reset();
     }
 }
