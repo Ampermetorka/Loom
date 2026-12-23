@@ -375,6 +375,28 @@ final class AnimationTests: XCTestCase {
         XCTAssertNil(last.wake)
     }
 
+    func testABlurMovesBetweenBothRadii() throws {
+        let stage = try box(".blur(on ? 0 : 8).animation(duration: 1, curve: \"linear\")")
+        XCTAssertNil(try stage.paint(0).look.blur)
+        let first = try stage.paint(2, ["on": .bool(true)])
+        XCTAssertEqual(first.look.blur, 8)
+        XCTAssertNotNil(first.wake)
+        XCTAssertEqual(try XCTUnwrap(stage.paint(2.25).look.blur), 6, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(stage.paint(2.75, ["on": .bool(false)]).look.blur), 2, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(stage.paint(3.25).look.blur), 5, accuracy: 1e-9)
+        let last = try stage.paint(3.75)
+        XCTAssertNil(last.look.blur)
+        XCTAssertNil(last.wake)
+    }
+
+    func testABlurWithoutAnAnimationJumps() throws {
+        let stage = try box(".blur(on ? 0 : 8)")
+        try stage.paint(0)
+        let changed = try stage.paint(1, ["on": .bool(true)])
+        XCTAssertNil(changed.look.blur)
+        XCTAssertNil(changed.wake)
+    }
+
     func testAnInterruptedAnimationTurnsBackFromWhatItShows() throws {
         let stage = try box(".offset(x: on ? 100 : 0).animation(duration: 1, curve: \"linear\")")
         try stage.paint(0)

@@ -378,7 +378,7 @@ final class Animations {
         var paint = 0
         var rest: Rest?
         var center: Track<CGPoint>, size: Track<CGSize>, padding: Track<Insets>, opacity: Track<Double>, turn: Track<Turn>
-        var radii: Track<Radii>, fill: Track<Tone>, border: Track<Double>, edge: Track<Tone>
+        var radii: Track<Radii>, fill: Track<Tone>, border: Track<Double>, edge: Track<Tone>, blur: Track<Double>
 
         init(_ e: Element, _ look: Shown) {
             element = e
@@ -393,10 +393,11 @@ final class Animations {
             fill = Track(look.fill)
             border = Track(look.border)
             edge = Track(look.edge)
+            blur = Track(Look.blur(e))
         }
 
         var running: Bool {
-            center.running || size.running || padding.running || opacity.running || turn.running || radii.running || fill.running || border.running || edge.running
+            center.running || size.running || padding.running || opacity.running || turn.running || radii.running || fill.running || border.running || edge.running || blur.running
         }
     }
 
@@ -563,6 +564,8 @@ final class Animations {
         out.fill = motion.fill.aim(look.fill, state ? hover : recolor, at: time)
         out.border = max(0, motion.border.aim(look.border, curve, at: time))
         out.edge = motion.edge.aim(look.edge, recolor, at: time)
+        let blur = motion.blur.aim(Look.blur(e), curve, at: time)
+        if motion.blur.running { out.blur = max(0, blur) }
         return present(motion, out)
     }
 }
