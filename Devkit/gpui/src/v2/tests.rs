@@ -1620,6 +1620,32 @@ fn siblings_are_kept_until_their_parent_samples_both() {
 }
 
 #[test]
+fn replacing_an_unmasked_parent_keeps_its_child_targets_warm() {
+    let mut warm = surface(2310, 292);
+    for step in 0..8 {
+        let mut list = List::new();
+        let bounds = [0., 0., 2310., 292.];
+        list.quad(bounds, WHITE);
+        for _ in 0..7 {
+            list.push(9, &[F(0.875)]);
+        }
+        list.quad(bounds, RED);
+        list.quad([step as f32 * 8., 0., 16., 16.], BLUE);
+        for _ in 0..7 {
+            list.push(10, &[]);
+        }
+        let frame = list.finish();
+        let pixels = warm.read(&frame).unwrap();
+        assert!(pixels == surface(2310, 292).read(&frame).unwrap());
+        check(&pixels, 2310, 1000, 200, [255, 155, 155, 255]);
+        check(&pixels, 2310, step * 8 + 4, 8, [155, 155, 255, 255]);
+    }
+    let bytes = 2314 * 296 * 4;
+    assert_eq!(warm.cache.target_bytes(), (bytes, 2 * bytes));
+    assert_eq!(warm.cache.targets, 3);
+}
+
+#[test]
 fn a_masked_group_that_changes_size_matches_a_new_one() {
     let mut warm = surface(2800, 700);
     for step in 0..12 {

@@ -667,7 +667,9 @@ impl Cache {
         self.layer_bytes -= Self::layer_size(&layer);
         if let Some(mask) = layer.mask {
             self.return_target(size, Some(mask), true);
-        } else {
+        } else if self.pool.get(&size).and_then(|spares| spares.last())
+            .is_some_and(|(_, returned)| *returned < self.frame)
+        {
             self.drop_spares(size);
         }
         Some(layer.content)

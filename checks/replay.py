@@ -87,7 +87,10 @@ struct Cache {
     }
 }
 pub fn run() {
-    for (depth, siblings, masked) in [(0,1,true),(1,1,true),(6,1,true),(1,2,true),(6,1,false)] {
+    for (depth, siblings, masked, old, new) in [
+        (0,1,true,4,2), (1,1,true,6,3), (6,1,true,16,4),
+        (1,2,true,6,4), (6,1,false,7,3)
+    ] {
         let dims = if masked { (1156, 580) } else { (2314, 296) };
         let mut c = Cache {
             pool_budget: budget::pool_budget(1152,576),
@@ -105,8 +108,14 @@ pub fn run() {
             c.frame_end();
             let (layers, pool) = c.target_bytes();
             peak = peak.max(layers + pool);
-            if masked { assert_eq!(layers + pool, c.created * texture_bytes(dims)); }
+            assert_eq!(layers + pool, c.created * texture_bytes(dims));
         }
+        assert_eq!(c.created, if cfg!(candidate) {new} else {old});
+        assert!(c.take_replaced(dims, 1).is_none());
+        for l in c.layers.values_mut() { l.usage.begin(); }
+        assert!(c.take_replaced(dims, 0).is_none());
+        assert!(c.take_replaced(dims, 2).is_none());
+        assert!(c.take_replaced((dims.0 + 1,dims.1), 1).is_none());
         println!("depth={depth} siblings={siblings} masked={masked} allocated={} retained={} bytes={peak}", c.created, peak / texture_bytes(dims));
     }
 }
@@ -119,6 +128,6 @@ with tempfile.TemporaryDirectory() as d:
     (p / "budget.rs").write_text((root / "budget.rs").read_text())
     for name, s in [("before", sp.check_output(["git","show",base+":"+str(source)],text=True)), ("after",source.read_text())]:
         (p / "main.rs").write_text(harness(s))
-        sp.run(["rustc","--edition=2024","-O",str(p/"main.rs"),"-o",str(p/name)], check=True)
+        sp.run(["rustc","--edition=2024","-O","--cfg","candidate" if name=="after" else "baseline",str(p/"main.rs"),"-o",str(p/name)], check=True)
         print(name, flush=True)
         sp.run([str(p/name)], check=True)

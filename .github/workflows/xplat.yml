@@ -43,4 +43,5 @@ jobs:
           system_profiler SPDisplaysDataType
           cargo test --release --locked --lib changing_masks_reuse_the_pair -- --nocapture --test-threads=1
           cargo test --release --locked --lib siblings_are_kept_until -- --nocapture --test-threads=1
+          cargo test --release --locked --lib replacing_an_unmasked_parent -- --nocapture --test-threads=1
           cargo test --release --locked --lib -- --test-threads=1
