@@ -9,10 +9,11 @@ permissions:
 
 jobs:
   allocation:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, 'Intel after ARM')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
           fetch-depth: 15
@@ -29,13 +30,13 @@ jobs:
         run: python3 checks/order.py
   renderer:
     if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[allocator only]')
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 35
     defaults:
       run:
         working-directory: Devkit/gpui
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
