@@ -33,12 +33,13 @@ pub fn padded(extent: u32) -> u32 {
 }
 
 const PAGE_HEIGHTS: [u32; 5] = [SHORT_PAGE_HEIGHT, 512, 1024, 1280, PAGE];
+const GAP_HEIGHTS: [u32; 5] = [64, 128, 256, 512, 1024];
 
 #[derive(Default)]
 pub struct ScratchLevel {
     pub recent: [Option<usize>; 2],
     available: [Vec<usize>; PAGE_HEIGHTS.len()],
-    gaps: [BinaryHeap<(u32, usize)>; PAGE_HEIGHTS.len()],
+    gaps: [BinaryHeap<(u32, u32, usize)>; GAP_HEIGHTS.len()],
 }
 
 impl ScratchLevel {
@@ -56,20 +57,35 @@ impl ScratchLevel {
     }
 
     pub fn remember(&mut self, index: usize, height: u32, shelf: &ScratchShelf) {
-        let width = shelf.length - shelf.x;
-        let remaining = height - shelf.y;
-        if width > 2 * GUTTER && remaining >= SHORT_PAGE_HEIGHT {
-            self.gaps[Self::bucket(remaining)].push((width, index));
+        let bottom = shelf.y + shelf.row_height;
+        let spaces = [
+            (shelf.length - shelf.x, height - shelf.y),
+            (shelf.length, height - bottom),
+            (shelf.gap.width, shelf.gap.height),
+        ];
+        if let Some((width, free)) = spaces
+            .into_iter()
+            .filter(|&(w, h)| w > 2 * GUTTER && h >= GAP_HEIGHTS[0])
+            .max_by_key(|&(w, h)| w * h)
+        {
+            let bucket = Self::gap_class(free);
+            self.gaps[bucket].push((width, free, index));
         }
     }
 
+    fn gap_class(height: u32) -> usize {
+        GAP_HEIGHTS
+            .partition_point(|&h| h <= height)
+            .saturating_sub(1)
+    }
+
     fn gap_bucket(&self, w: u32, h: u32) -> Option<usize> {
-        let width = padded(w);
-        let needed = scratch_page_height(padded(h));
-        (Self::bucket(needed)..PAGE_HEIGHTS.len()).find(|&bucket| {
+        let (width, height) = (padded(w), padded(h));
+        let needed = Self::gap_class(height);
+        (needed..self.gaps.len()).find(|&bucket| {
             self.gaps[bucket]
                 .peek()
-                .is_some_and(|&(free, _)| free >= width)
+                .is_some_and(|&(w, h, _)| w >= width && h >= height)
         })
     }
 
@@ -79,7 +95,7 @@ impl ScratchLevel {
 
     pub fn take_gap(&mut self, w: u32, h: u32) -> Option<usize> {
         let bucket = self.gap_bucket(w, h)?;
-        self.gaps[bucket].pop().map(|(_, index)| index)
+        self.gaps[bucket].pop().map(|(_, _, index)| index)
     }
 
     pub fn clear(&mut self) {
@@ -118,12 +134,56 @@ pub fn take_target<T>(entries: &mut Vec<(Option<T>, u64)>, defer: bool) -> Optio
     Some(texture)
 }
 
+#[derive(Default)]
+struct ScratchGap {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+impl ScratchGap {
+    fn remember(&mut self, x: u32, y: u32, width: u32, height: u32) {
+        if width <= 2 * GUTTER || height <= 2 * GUTTER {
+            return;
+        }
+        if self.x + self.width == x && self.y == y && self.height == height {
+            self.width += width;
+        } else if width * height > self.width * self.height {
+            *self = Self {
+                x,
+                y,
+                width,
+                height,
+            };
+        }
+    }
+
+    fn take(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
+        if w > self.width || h > self.height {
+            return None;
+        }
+        let at = (self.x + GUTTER, self.y + GUTTER);
+        let right = (self.width - w) * self.height;
+        let below = (self.height - h) * self.width;
+        if right >= below {
+            self.x += w;
+            self.width -= w;
+        } else {
+            self.y += h;
+            self.height -= h;
+        }
+        Some(at)
+    }
+}
+
 pub struct ScratchShelf {
     length: u32,
     pub needed: u32,
     x: u32,
     y: u32,
     row_height: u32,
+    gap: ScratchGap,
 }
 
 impl Default for ScratchShelf {
@@ -134,7 +194,14 @@ impl Default for ScratchShelf {
 
 impl ScratchShelf {
     pub fn new(length: u32) -> Self {
-        Self { length, needed: 0, x: 0, y: 0, row_height: 0 }
+        Self {
+            length,
+            needed: 0,
+            x: 0,
+            y: 0,
+            row_height: 0,
+            gap: ScratchGap::default(),
+        }
     }
 
     pub fn alloc(&mut self, height: u32, w: u32, h: u32) -> Option<(u32, u32)> {
@@ -144,13 +211,25 @@ impl ScratchShelf {
         }
         let wrap = self.x + w > self.length;
         let y = if wrap { self.y + self.row_height } else { self.y };
+        if (wrap || y + h > height)
+            && let Some(at) = self.gap.take(w, h)
+        {
+            return Some(at);
+        }
         if y + h > height {
             return None;
         }
         if wrap {
+            self.gap
+                .remember(self.x, self.y, self.length - self.x, self.row_height);
             self.y = y;
             self.x = 0;
             self.row_height = 0;
+        } else if h < self.row_height {
+            self.gap.remember(self.x, y + h, w, self.row_height - h);
+        } else if h > self.row_height {
+            self.gap
+                .remember(0, y + self.row_height, self.x, h - self.row_height);
         }
         let at = (self.x + GUTTER, self.y + GUTTER);
         self.x += w;
@@ -338,6 +417,98 @@ mod tests {
         assert_eq!(page.alloc(256, 2000, 48), Some((2, 206)));
         assert_eq!(page.needed, 256);
         assert_eq!(page.alloc(256, 2000, 1), None);
+    }
+
+    #[test]
+    fn using_a_gap_before_wrapping_keeps_the_next_row_whole() {
+        let mut page = ScratchShelf::new(1024);
+        assert_eq!(page.alloc(1024, 612, 596), Some((2, 2)));
+        assert_eq!(page.alloc(1024, 404, 196), Some((618, 2)));
+        assert_eq!(page.alloc(1024, 404, 396), Some((618, 202)));
+        assert_eq!(page.needed, 600);
+        assert_eq!(page.alloc(1024, 1020, 420), Some((2, 602)));
+        assert_eq!(page.needed, 1024);
+        assert_eq!(page.alloc(1024, 1, 1), None);
+    }
+
+    #[test]
+    fn shorter_neighbors_share_the_space_below_them() {
+        let mut page = ScratchShelf::default();
+        assert_eq!(page.alloc(1024, 1020, 1000), Some((2, 2)));
+        assert_eq!(page.alloc(1024, 508, 396), Some((1026, 2)));
+        assert_eq!(page.alloc(1024, 508, 396), Some((1538, 2)));
+        assert_eq!(page.alloc(1024, 1021, 600), None);
+        assert_eq!(page.alloc(1024, 1020, 601), None);
+        assert_eq!(page.alloc(1024, 1020, 600), Some((1026, 402)));
+        assert_eq!(page.alloc(1024, 1, 17), None);
+        assert_eq!(page.needed, 1004);
+    }
+
+    #[test]
+    fn a_taller_neighbor_leaves_a_strip_under_the_previous_tiles() {
+        let mut page = ScratchShelf::new(1024);
+        assert_eq!(page.alloc(512, 252, 300), Some((2, 2)));
+        assert_eq!(page.alloc(512, 252, 260), Some((258, 2)));
+        assert_eq!(page.alloc(512, 508, 508), Some((514, 2)));
+        assert_eq!(page.alloc(512, 252, 204), Some((2, 306)));
+        assert_eq!(page.alloc(512, 252, 204), Some((258, 306)));
+        assert_eq!(page.alloc(512, 1, 1), None);
+    }
+
+    #[test]
+    fn a_wrapped_row_can_still_use_its_predecessors_tail() {
+        let mut page = ScratchShelf::new(1024);
+        assert_eq!(page.alloc(512, 620, 280), Some((2, 2)));
+        assert_eq!(page.alloc(512, 1020, 224), Some((2, 286)));
+        assert_eq!(page.alloc(512, 396, 280), Some((626, 2)));
+        assert_eq!(page.alloc(512, 1, 1), None);
+    }
+
+    #[test]
+    fn older_pages_offer_the_space_below_a_row_at_its_exact_height() {
+        let mut level = ScratchLevel::default();
+        let mut page = ScratchShelf::default();
+        assert_eq!(page.alloc(1024, 2020, 668), Some((2, 2)));
+        level.remember(7, 1024, &page);
+        assert_eq!(level.take_gap(2000, 349), None);
+        assert_eq!(level.take_gap(2000, 348), Some(7));
+        assert_eq!(page.alloc(1024, 2000, 348), Some((2, 674)));
+        assert_eq!(page.needed, 1024);
+    }
+
+    #[test]
+    fn mixed_slots_keep_their_gutters_on_every_page_size() {
+        let mut seed = 0x5eed_u32;
+        let mut pick = |limit| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            1 + (seed >> 8) % limit
+        };
+        for length in (SHORT_PAGE_LENGTH..=PAGE).step_by(256) {
+            for height in PAGE_HEIGHTS {
+                for _ in 0..32 {
+                    let mut page = ScratchShelf::new(length);
+                    let mut slots = Vec::new();
+                    let mut level = ScratchLevel::default();
+                    for _ in 0..64 {
+                        let (w, h) = (pick(length), pick(height));
+                        level.remember(0, height, &page);
+                        let promised = level.take_gap(w, h).is_some();
+                        level.clear();
+                        let Some((x, y)) = page.alloc(height, w, h) else {
+                            assert!(!promised);
+                            continue;
+                        };
+                        let (left, top) = (x - GUTTER, y - GUTTER);
+                        let (right, bottom) = (x + w + GUTTER, y + h + GUTTER);
+                        assert!(right <= length && bottom <= page.needed && page.needed <= height);
+                        for &(l, t, r, b) in &slots {
+                            assert!(right <= l || bottom <= t || left >= r || top >= b);
+                        }
+                        slots.push((left, top, right, bottom));
+                    }
+                }
+            }
+        }
     }
 
     #[test]
