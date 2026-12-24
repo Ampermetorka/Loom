@@ -267,6 +267,12 @@ public struct ChartBarBucket: Equatable {
     }
 }
 
+struct ChartBarColumn {
+    let x: Double
+    let width: Double
+    let index: Int
+}
+
 public struct ChartVerticalScale: Equatable {
     var start = 0.0
     var step = 1.0
