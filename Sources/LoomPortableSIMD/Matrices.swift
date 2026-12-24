@@ -78,7 +78,7 @@ public struct simd_float3x3: Sendable {
         return simd_float3x3(simd_cross(b, c) * scale, simd_cross(c, a) * scale, simd_cross(a, b) * scale).transpose
     }
 
-    @inlinable public static func * (matrix: simd_float3x3, vector: SIMD3<Float>) -> SIMD3<Float> {
+    @inlinable @inline(__always) public static func * (matrix: simd_float3x3, vector: SIMD3<Float>) -> SIMD3<Float> {
         matrix.columns.0 * vector.x + matrix.columns.1 * vector.y + matrix.columns.2 * vector.z
     }
 }

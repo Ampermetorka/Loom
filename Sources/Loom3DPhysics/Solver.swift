@@ -527,7 +527,7 @@ extension P3World {
                                       angular: SIMD4(dw, 1 / (1 + h * s.angularDamping))))
         }
 
-        prepareJoints(dt: dt, h: h, soft: jointSoft)
+        prepareJoints(h: h, soft: jointSoft)
         colorContacts()
         let bundleCount = bundles.count
         let awakeCount = awake.count
@@ -581,7 +581,7 @@ extension P3World {
                     }
                 }
                 colors({ self.warmStartJoints() }) { kernels.warmStart($0) }
-                colors({ self.solveJoints(h: h, useBias: true) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: true) }
+                colors({ self.solveJoints(useBias: true) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: true) }
                 r.parallel(awakeCount, block: 256) { lo, hi in
                     for k in lo..<hi {
                         let i = Int(awakeList[k])
@@ -590,14 +590,16 @@ extension P3World {
                         st[i].dp4 += h * st[i].v4 * SIMD4(1, 1, 1, 0)
                     }
                 }
-                colors({ self.solveJoints(h: h, useBias: false) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: false) }
+                colors({
+                    self.placeJoints(h: h, soft: jointSoft)
+                    self.solveJoints(useBias: false)
+                }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: false) }
             }
-            colors({}) { kernels.restitution($0, threshold: threshold) }
+            colors({ self.storeJoints() }) { kernels.restitution($0, threshold: threshold) }
             r.parallel(bundleCount, block: 32) { lo, hi in
                 self.storeBundles(lo..<hi)
             }
         }
         velocitySteps = steps
-        storeJointImpulses()
     }
 }

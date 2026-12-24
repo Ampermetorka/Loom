@@ -108,7 +108,7 @@ struct P3BodyFlags {
 }
 
 struct P3BodyState {
-    var v4 = SIMD4<Float>()
+    var v4 = SIMD4<Float>(0, 0, 0, 1)
     var w4 = SIMD4<Float>()
     var dp4 = SIMD4<Float>()
     var dq = SIMD4<Float>(0, 0, 0, 1)
@@ -130,8 +130,8 @@ struct P3BodyState {
         @inline(__always) set { dq = newValue.vector }
     }
     var flags: UInt32 {
-        @inline(__always) get { v4.w.bitPattern }
-        @inline(__always) set { v4.w = Float(bitPattern: newValue) }
+        @inline(__always) get { v4.w.bitPattern & 0x7F_FFFF }
+        @inline(__always) set { v4.w = Float(bitPattern: 0x3F80_0000 | newValue) }
     }
 }
 
@@ -276,6 +276,14 @@ public final class P3World {
     var joints = P3Buffer<P3Joint>(capacity: 16)
     var freeJoints = P3Buffer<Int32>(capacity: 4)
     var activeJoints = P3Buffer<Int32>(capacity: 16)
+    var jointImpulses = P3Buffer<Float>(capacity: 16)
+    var jointLevels = P3Buffer<Int32>(capacity: 16)
+    var jointStarts = P3Buffer<Int32>(capacity: 64)
+    var jointOrder = P3Buffer<P3JointPlace>(capacity: 16)
+    var jointSort = P3Buffer<P3JointPlace>(capacity: 16)
+    var jointBundles = P3Buffer<P3JointBundle>(capacity: 4)
+    var jointRows = P3Buffer<P3JointRow>(capacity: 4)
+    var wideImpulses = P3Buffer<FW>(capacity: 16)
     var islandParent = P3Buffer<Int32>(capacity: 64)
     var islandMin = P3Buffer<Float>(capacity: 64)
     var solvedContacts = P3Buffer<Int32>(capacity: 64)
@@ -309,6 +317,7 @@ public final class P3World {
         collideResults.free(); finalizeResults.free(); sweepResults.free()
         bundles.free(); bundlePoints.free(); bundleMeta.free(); colorCounts.free(); colorStart.free(); slots.free()
         joints.free(); freeJoints.free(); activeJoints.free(); islandParent.free(); islandMin.free(); solvedContacts.free()
+        jointImpulses.free(); jointLevels.free(); jointStarts.free(); jointOrder.free(); jointSort.free(); jointBundles.free(); jointRows.free(); wideImpulses.free()
     }
 
     public var memoryReport: [(String, Int)] {
@@ -329,6 +338,7 @@ public final class P3World {
             ("bundles", bundles.bytes), ("bundlePoints", bundlePoints.bytes), ("bundleMeta", bundleMeta.bytes),
             ("colorBits", colorBits.capacity * MemoryLayout<UInt32>.stride), ("slots", slots.bytes),
             ("joints", joints.bytes + activeJoints.bytes), ("islands", islandParent.bytes + islandMin.bytes), ("solvedContacts", solvedContacts.bytes),
+            ("jointBundles", jointImpulses.bytes + jointLevels.bytes + jointStarts.bytes + jointOrder.bytes + jointSort.bytes + jointBundles.bytes + jointRows.bytes + wideImpulses.bytes),
             ("events", beginEvents.capacity * MemoryLayout<P3ContactEvent>.stride + endEvents.capacity * MemoryLayout<P3ContactEvent>.stride + sensorBeginEvents.capacity * MemoryLayout<P3ContactEvent>.stride + sensorEndEvents.capacity * MemoryLayout<P3ContactEvent>.stride),
         ]
     }
