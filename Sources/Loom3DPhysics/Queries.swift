@@ -23,37 +23,38 @@ public enum P3QueryShape {
     }
 }
 
-private struct P3TriangleRay {
+struct P3TriangleRay {
     let origin: SIMD3<Double>
     let direction: SIMD3<Double>
-    let x: Int
-    let y: Int
-    let z: Int
+    private let axis: Int
 
     init?(from start: V3, to end: V3) {
         origin = SIMD3<Double>(start)
         direction = SIMD3<Double>(end) - origin
-        let axis = abs(direction.x) > abs(direction.y) ? 0 : 1
-        z = abs(direction[axis]) > abs(direction.z) ? axis : 2
-        guard direction[z] != 0 else { return nil }
-        x = (z + 1) % 3
-        y = (z + 2) % 3
+        let side = abs(direction.x) > abs(direction.y) ? 0 : 1
+        axis = abs(direction[side]) > abs(direction.z) ? side : 2
+        guard direction[axis] != 0 else { return nil }
     }
 
-    private func project(_ p: SIMD3<Double>) -> SIMD2<Double> {
-        let v = p - origin
-        return SIMD2(v[x] * direction[z] - v[z] * direction[x],
-                     v[y] * direction[z] - v[z] * direction[y])
+    @inline(__always) func project(_ p: V3) -> SIMD2<Double> {
+        let v = SIMD3<Double>(p) - origin, d = direction
+        switch axis {
+        case 0: return SIMD2(v.y * d.x - v.x * d.y, v.z * d.x - v.x * d.z)
+        case 1: return SIMD2(v.z * d.y - v.y * d.z, v.x * d.y - v.y * d.x)
+        default: return SIMD2(v.x * d.z - v.z * d.x, v.y * d.z - v.z * d.y)
+        }
     }
 
-    func intersect(_ a: V3, _ b: V3, _ c: V3, before limit: Double) -> (fraction: Double, normal: V3)? {
-        let p = SIMD3<Double>(a), q = SIMD3<Double>(b), r = SIMD3<Double>(c)
-        let u = project(p), v = project(q), w = project(r)
+    @inline(__always) func crosses(_ u: SIMD2<Double>, _ v: SIMD2<Double>, _ w: SIMD2<Double>) -> Bool {
         let ab = u.x * v.y - u.y * v.x
         let bc = v.x * w.y - v.y * w.x
         let ca = w.x * u.y - w.y * u.x
-        guard min(ab, bc, ca) >= 0 || max(ab, bc, ca) <= 0 else { return nil }
-        let n = simd_cross(q - p, r - p)
+        return min(ab, bc, ca) >= 0 || max(ab, bc, ca) <= 0
+    }
+
+    func meet(_ a: V3, _ b: V3, _ c: V3, before limit: Double) -> (fraction: Double, normal: V3)? {
+        let p = SIMD3<Double>(a)
+        let n = simd_cross(SIMD3<Double>(b) - p, SIMD3<Double>(c) - p)
         let denominator = simd_dot(n, direction)
         guard denominator != 0 else { return nil }
         let t = simd_dot(n, p - origin) / denominator
@@ -65,23 +66,25 @@ private struct P3TriangleRay {
 extension P3World {
     public func rayCastClosest(from p1: V3, to p2: V3, mask: UInt32 = 0xFFFF_FFFF) -> P3RayHit? {
         guard p3Valid(p1), p3Valid(p2) else { return nil }
-        var best: P3RayHit?
-        var maxF: Float = 1
-        @inline(__always) func visit(_ s: Int32, _ limit: Float) -> Float {
-            guard shapes[s].flags & P3ShapeFlags.sensor == 0, shapes[s].category & mask != 0 else { return -1 }
-            guard let hit = rayCastShape(s, p1, p2, limit) else { return -1 }
-            best = hit
-            return hit.fraction
+        let path = P3TreePath(from: p1, to: p2)
+        let shapes = self.shapes, sims = self.sims
+        var best: P3RayHit?, limit: Float = 1
+        for pass in 0..<2 {
+            let tree = pass == 0 ? staticTree : dynamicTree
+            var i = tree.root
+            while let s = tree.next(&i, crossing: path, before: limit) {
+                guard shapes[s].flags & P3ShapeFlags.sensor == 0, shapes[s].category & mask != 0,
+                      let hit = rayCastShape(s, shapes, sims, p1, p2, limit) else { continue }
+                best = hit
+                limit = hit.fraction
+            }
         }
-        staticTree.rayCast(from: p1, to: p2, maxFraction: maxF) { s, m in visit(s, m) }
-        if let b = best { maxF = b.fraction }
-        dynamicTree.rayCast(from: p1, to: p2, maxFraction: maxF) { s, m in visit(s, m) }
         return best
     }
 
-    func rayCastShape(_ s: Int32, _ p1: V3, _ p2: V3, _ maxF: Float) -> P3RayHit? {
+    private func rayCastShape(_ s: Int32, _ shapes: P3Buffer<P3ShapeData>, _ sims: P3Buffer<P3BodySim>, _ p1: V3, _ p2: V3, _ maxF: Float) -> P3RayHit? {
         let sh = shapes[s]
-        let xf = shapeTransform(s, sims[sh.body].transform)
+        let xf = sims[sh.body].transform.mul(sh.local)
         let a = xf.invApply(p1), b = xf.invApply(p2)
         let d = b - a
         var bestT = maxF
@@ -122,12 +125,13 @@ extension P3World {
             guard hit else { return nil }
             return hitAt(limit, normal: bestN)
         case .poly:
-            let p = polyView(sh.poly)
+            let poly = polys[sh.poly]
+            let planes = P3Rows(polyPlanes, from: poly.planeStart)
             var lower = -Float.infinity, upper = bestT
             var normal = V3.zero
             var inside = true
-            for f in 0..<p.fCount {
-                let pl = p.planes[f]
+            for f in 0..<Int(poly.fCount) {
+                let pl = planes[f]
                 let n = V3(pl.x, pl.y, pl.z)
                 let num = pl.w - dot3(n, a)
                 let den = dot3(n, d)
@@ -146,25 +150,17 @@ extension P3World {
                 bestN = normal
                 hit = true
             }
-        case .triangle, .heightfield:
+        case .triangle:
             guard let ray = P3TriangleRay(from: a, to: b) else { return nil }
-            var limit = Double(maxF)
-            func triangle(_ v0: V3, _ v1: V3, _ v2: V3) -> Double {
-                if let intersection = ray.intersect(v0, v1, v2, before: limit) {
-                    limit = intersection.fraction
-                    bestN = intersection.normal
-                    hit = true
-                }
-                return limit
-            }
-            if sh.kind == .triangle {
-                let p = polyView(sh.poly)
-                _ = triangle(p.verts[0], p.verts[1], p.verts[2])
-            } else if let patch = heightfieldPatch(sh.poly) {
-                patch.ray(from: ray.origin, direction: ray.direction, limit: limit, triangle)
-            }
-            guard hit else { return nil }
-            return hitAt(limit, normal: bestN)
+            let verts = P3Rows(polyVerts, from: polys[sh.poly].vStart)
+            let v0 = verts[0], v1 = verts[1], v2 = verts[2]
+            guard ray.crosses(ray.project(v0), ray.project(v1), ray.project(v2)),
+                  let found = ray.meet(v0, v1, v2, before: Double(maxF)) else { return nil }
+            return hitAt(found.fraction, normal: found.normal)
+        case .heightfield:
+            guard let ray = P3TriangleRay(from: a, to: b),
+                  let found = heightfieldPatch(sh.poly)?.meet(ray, before: Double(maxF)) else { return nil }
+            return hitAt(found.fraction, normal: found.normal)
         }
         guard hit else { return nil }
         let point = p1 + bestT * (p2 - p1)
@@ -184,9 +180,10 @@ extension P3World {
         guard shape.isValid, p3Valid(xf.p), p3Valid(xf.q) else { return }
         let proxy = queryProxy(shape)
         let box = proxy.bounds(in: xf)
+        let shapes = self.shapes, sims = self.sims
         @inline(__always) func visit(_ s: Int32) {
             guard shapes[s].category & mask != 0 else { return }
-            let other = shapeTransform(s, sims[shapes[s].body].transform)
+            let other = sims[shapes[s].body].transform.mul(shapes[s].local)
             var overlaps = false
             visitProxies(s, bounds: proxy.bounds(in: other.invMul(xf))) { target in
                 guard !overlaps else { return }
@@ -212,9 +209,10 @@ extension P3World {
         var best: P3ShapeCastHit?
         let len = len3(translation)
         guard len > 1e-9 else { return nil }
+        let shapes = self.shapes, sims = self.sims
         @inline(__always) func visit(_ s: Int32) {
-            guard shapes[s].body != body, shapes[s].category & mask != 0, shapes[s].flags & P3ShapeFlags.sensor == 0 else { return }
-            let other = shapeTransform(s, sims[shapes[s].body].transform)
+            guard shapes[s].fat.overlaps(box), shapes[s].body != body, shapes[s].category & mask != 0, shapes[s].flags & P3ShapeFlags.sensor == 0 else { return }
+            let other = sims[shapes[s].body].transform.mul(shapes[s].local)
             visitProxies(s, bounds: proxy.bounds(in: other.invMul(xf)).inflated(p3LinearSlop),
                          translation: invRotate(other.q, translation)) { otherProxy in
                 var t: Float = 0
@@ -238,8 +236,14 @@ extension P3World {
                 }
             }
         }
-        staticTree.visit(box) { visit($0) }
-        dynamicTree.visit(box) { visit($0) }
+        let middle = start.center, reach = simd_max(simd_abs(box.lower), simd_abs(box.upper))
+        let margin = p3AABBMargin + 8 * .ulpOfOne * max(reach.x, reach.y, reach.z)
+        let path = P3TreePath(from: middle, to: middle + translation, extents: start.inflated(margin).extents)
+        for pass in 0..<2 {
+            let tree = pass == 0 ? staticTree : dynamicTree
+            var i = tree.root
+            while let s = tree.next(&i, crossing: path, before: best?.fraction ?? 1) { visit(s) }
+        }
         return best
     }
 }

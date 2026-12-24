@@ -262,7 +262,6 @@ public final class P3World {
     var sweepResults = P3Buffer<Float>(capacity: 16)
     private final class WorkerScratch {
         var pairs: [SIMD2<Int32>] = []
-        var stack = [Int32](repeating: 0, count: 256)
         var collision = P3Scratch()
     }
 
@@ -326,7 +325,7 @@ public final class P3World {
             ("velocitySteps", velocitySteps.capacity * MemoryLayout<VelocityStep>.stride),
             ("moveBuffer", moveBuffer.bytes), ("awake", awake.bytes), ("fast", fast.bytes),
             ("collideResults", collideResults.bytes), ("finalizeResults", finalizeResults.bytes), ("sweepResults", sweepResults.bytes),
-            ("pairOut", workerScratch.reduce(0) { $0 + $1.pairs.capacity * MemoryLayout<SIMD2<Int32>>.stride + $1.stack.capacity * MemoryLayout<Int32>.stride }),
+            ("pairOut", workerScratch.reduce(0) { $0 + $1.pairs.capacity * MemoryLayout<SIMD2<Int32>>.stride }),
             ("bundles", bundles.bytes), ("bundlePoints", bundlePoints.bytes), ("bundleMeta", bundleMeta.bytes),
             ("colorBits", colorBits.capacity * MemoryLayout<UInt32>.stride), ("slots", slots.bytes),
             ("joints", joints.bytes + activeJoints.bytes), ("islands", islandParent.bytes + islandMin.bytes + islandAwake.bytes),
@@ -557,7 +556,7 @@ public final class P3World {
             let support = shapes[shape]
             if support.flags & P3ShapeFlags.sensor == 0 || sims[body].type == .static {
                 let box = support.tight.inflated(p3SpeculativeDistance)
-                dynamicTree.visit(box, stack: &workerScratch[0].stack) { id in
+                dynamicTree.visit(box) { id in
                     let other = shapes[id]
                     guard other.flags & P3ShapeFlags.sensor == 0, box.overlaps(other.tight), shouldCollide(shape, id) else { return }
                     wake(other.body)
@@ -969,8 +968,6 @@ public final class P3World {
         P3GeometryRows(verts: polyVerts, planes: polyPlanes, faces: polyFaces, faceVerts: polyFaceVerts, edges: polyEdges)
     }
 
-    @inline(__always) func polyView(_ p: Int32) -> P3PolyView { geometryRows.view(polys[p]) }
-
     public func contactImpulse(_ event: P3ContactEvent) -> Float {
         guard isLiveShape(event.shapeA), isLiveShape(event.shapeB) else { return 0 }
         let i = pairs.find(pairKey(event.shapeA, event.shapeB))
@@ -1107,7 +1104,7 @@ public final class P3World {
         let sm = sims
         let blockSize = (n + blocks - 1) / blocks
         let existing = pairs
-        @inline(__always) func collect(_ lo: Int, _ hi: Int, _ output: inout [SIMD2<Int32>], _ stack: inout [Int32]) {
+        @inline(__always) func collect(_ lo: Int, _ hi: Int, _ output: inout [SIMD2<Int32>]) {
             output.removeAll(keepingCapacity: true)
             for m in lo..<hi {
                 let s = moves[m]
@@ -1120,13 +1117,12 @@ public final class P3World {
                     guard self.shouldCollide(s, t) else { return }
                     if output.count < p3MaxContacts { output.append(SIMD2(s, t)) }
                 }
-                dynamicTree.visit(box, stack: &stack) { candidate($0) }
-                if sh[Int(s)].tree != 0 && sm[Int(sh[Int(s)].body)].type != .static { staticTree.visit(box, stack: &stack) { candidate($0) } }
+                dynamicTree.visit(box) { candidate($0) }
+                if sh[Int(s)].tree != 0 && sm[Int(sh[Int(s)].body)].type != .static { staticTree.visit(box) { candidate($0) } }
             }
         }
         @inline(__always) func find(_ lo: Int, _ hi: Int) {
-            let scratch = workerScratch[lo / blockSize]
-            collect(lo, hi, &scratch.pairs, &scratch.stack)
+            collect(lo, hi, &workerScratch[lo / blockSize].pairs)
         }
         if workers > 1 {
             p3Workers.run(workers: workers) { worker, sync in
@@ -1438,7 +1434,7 @@ public final class P3World {
         }
     }
 
-    func sweep(_ body: Int32, stack: inout [Int32]) -> Float {
+    func sweep(_ body: Int32) -> Float {
         let isBullet = states[body].flags & P3BodyFlags.bullet != 0
         let s0 = sims[body]
         let xf1 = P3Transform(p: s0.c0 - rotate(s0.q0, s0.localCenter), q: s0.q0)
@@ -1470,8 +1466,8 @@ public final class P3World {
                 s = shapes[s].next
             }
         }
-        staticTree.visit(box, stack: &stack) { visit($0) }
-        if isBullet { dynamicTree.visit(box, stack: &stack) { visit($0) } }
+        staticTree.visit(box) { visit($0) }
+        if isBullet { dynamicTree.visit(box) { visit($0) } }
         return tMin
     }
 
@@ -1485,11 +1481,11 @@ public final class P3World {
             p3Workers.run(workers: workers) { worker, sync in
                 let r = StageRunner(sync: sync, worker: worker, workers: workers)
                 r.distribute(count, block: 8) { lo, hi in
-                    for k in lo..<hi { results[k] = self.sweep(list[k], stack: &self.workerScratch[worker].stack) }
+                    for k in lo..<hi { results[k] = self.sweep(list[k]) }
                 }
             }
         } else {
-            for k in 0..<count { results[k] = sweep(list[k], stack: &workerScratch[0].stack) }
+            for k in 0..<count { results[k] = sweep(list[k]) }
         }
         for k in 0..<count {
             let body = list[k]

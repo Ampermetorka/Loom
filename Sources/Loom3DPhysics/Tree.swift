@@ -263,60 +263,79 @@ struct P3Tree {
         return iA
     }
 
+    @inline(__always) private func following(_ node: Int32, _ nodes: P3Buffer<P3TreeNode>) -> Int32 {
+        var i = node
+        while i != root {
+            let parent = nodes[i].parent
+            if nodes[parent].child2 == i { return nodes[parent].child1 }
+            i = parent
+        }
+        return -1
+    }
+
     @inline(__always) func visit(_ box: P3AABB, _ body: (Int32) -> Void) {
-        var stack = [Int32](repeating: 0, count: 256)
-        visit(box, stack: &stack, body)
-    }
-
-    @inline(__always) func visit(_ box: P3AABB, stack: inout [Int32], _ body: (Int32) -> Void) {
-        guard root != -1 else { return }
-        var top = 1
-        stack[0] = root
         let nodes = self.nodes
-        while top > 0 {
-            top -= 1
-            let i = Int(stack[top])
-            guard nodes[i].box.overlaps(box) else { continue }
-            if nodes[i].child1 == -1 {
+        var i = root
+        while i != -1 {
+            if nodes[i].box.overlaps(box) {
+                if !nodes[i].isLeaf {
+                    i = nodes[i].child2
+                    continue
+                }
                 body(nodes[i].data)
-            } else if top + 2 <= 256 {
-                stack[top] = nodes[i].child1
-                stack[top + 1] = nodes[i].child2
-                top += 2
             }
+            i = following(i, nodes)
         }
     }
 
-    func rayCast(from p1: V3, to p2: V3, maxFraction: Float, _ visit: (Int32, Float) -> Float) {
-        guard root != -1 else { return }
-        let d = p2 - p1
-        let parallel = d .== V3.zero
-        let inv = 1 / d.replacing(with: V3(repeating: 1), where: parallel)
-        var maxF = maxFraction
-        var stack = [Int32](repeating: 0, count: 256)
-        var top = 1
-        stack[0] = root
+    @inline(__always) func next(_ i: inout Int32, crossing path: P3TreePath, before limit: Float) -> Int32? {
         let nodes = self.nodes
-        while top > 0 {
-            top -= 1
-            let i = Int(stack[top])
-            let b = nodes[i].box
-            if any(parallel .& ((p1 .< b.lower) .| (p1 .> b.upper))) { continue }
-            let t1 = (b.lower - p1) * inv, t2 = (b.upper - p1) * inv
-            let tmin = simd_min(t1, t2).replacing(with: V3(repeating: -.infinity), where: parallel)
-            let tmax = simd_max(t1, t2).replacing(with: V3(repeating: .infinity), where: parallel)
-            let enter = max(max(tmin.x, tmin.y), max(tmin.z, 0))
-            let exit = min(min(tmax.x, tmax.y), min(tmax.z, maxF))
-            if enter > exit { continue }
-            if nodes[i].child1 == -1 {
-                let f = visit(nodes[i].data, maxF)
-                if f == 0 { return }
-                if f > 0 && f < maxF { maxF = f }
-            } else if top + 2 <= 256 {
-                stack[top] = nodes[i].child1
-                stack[top + 1] = nodes[i].child2
-                top += 2
+        while i != -1 {
+            let node = i
+            if path.crosses(nodes[node].box, before: limit) {
+                if !nodes[node].isLeaf {
+                    i = nodes[node].child2
+                    continue
+                }
+                i = following(node, nodes)
+                return nodes[node].data
             }
+            i = following(node, nodes)
         }
+        return nil
+    }
+}
+
+struct P3TreePath {
+    private let front: SIMD4<Float>
+    private let back: SIMD4<Float>
+    private let inverse: SIMD4<Float>
+    private let parallel: SIMDMask<SIMD4<Int32>>
+    private let level: Bool
+
+    @inline(__always) private static func lanes(_ v: V3) -> SIMD4<Float> { SIMD4(v, v.z) }
+
+    @inline(__always) init(from start: V3, to end: V3, extents: V3 = .zero) {
+        front = Self.lanes(start + extents)
+        back = Self.lanes(start - extents)
+        let d = Self.lanes(end - start)
+        let least = SIMD4<Float>(repeating: .leastNormalMagnitude)
+        parallel = (d .< least) .& (d .> -least)
+        level = any(parallel)
+        inverse = 1 / d.replacing(with: 1, where: parallel)
+    }
+
+    @inline(__always) func crosses(_ box: P3AABB, before limit: Float) -> Bool {
+        let lower = Self.lanes(box.lower), upper = Self.lanes(box.upper)
+        if level && any(parallel .& ((front .< lower) .| (back .> upper))) { return false }
+        let t1 = (lower - front) * inverse, t2 = (upper - back) * inverse
+        let backward = t2 .< t1
+        var enter = t1.replacing(with: t2, where: backward), exit = t2.replacing(with: t1, where: backward)
+        if level {
+            enter.replace(with: -.infinity, where: parallel)
+            exit.replace(with: .infinity, where: parallel)
+        }
+        let last = simd_max(enter.evenHalf, enter.oddHalf), first = simd_min(exit.evenHalf, exit.oddHalf)
+        return !(max(last.x, last.y, 0) > min(first.x, first.y, limit))
     }
 }

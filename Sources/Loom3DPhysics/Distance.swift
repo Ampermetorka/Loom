@@ -147,9 +147,11 @@ struct P3Simplex {
         return p
     }
 
-    var witness: (V3, V3) {
-        var a = V3.zero, b = V3.zero
-        for i in 0..<count { let v = get(i); a += v.a * v.wA; b += v.a * v.wB }
+    @inline(__always) var witness: (V3, V3) {
+        var a = V3.zero + v0.a * v0.wA, b = V3.zero + v0.a * v0.wB
+        if count > 1 { a += v1.a * v1.wA; b += v1.a * v1.wB }
+        if count > 2 { a += v2.a * v2.wA; b += v2.a * v2.wB }
+        if count > 3 { a += v3.a * v3.wA; b += v3.a * v3.wB }
         return (a, b)
     }
 
