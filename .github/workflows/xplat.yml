@@ -25,7 +25,10 @@ jobs:
           "$RUNNER_TEMP/slots"
       - name: Replay the allocation methods on both revisions
         run: python3 checks/replay.py
+      - name: Check pass order, error paths and storage accounting on mixed trees
+        run: python3 checks/order.py
   renderer:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[allocator only]')
     runs-on: macos-latest
     timeout-minutes: 35
     defaults:

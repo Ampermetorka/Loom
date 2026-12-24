@@ -123,11 +123,12 @@ pub fn run() {
 fn main() { v2::run(); }
 """
 
-with tempfile.TemporaryDirectory() as d:
-    p = Path(d)
-    (p / "budget.rs").write_text((root / "budget.rs").read_text())
-    for name, s in [("before", sp.check_output(["git","show",base+":"+str(source)],text=True)), ("after",source.read_text())]:
-        (p / "main.rs").write_text(harness(s))
-        sp.run(["rustc","--edition=2024","-O","--cfg","candidate" if name=="after" else "baseline",str(p/"main.rs"),"-o",str(p/name)], check=True)
-        print(name, flush=True)
-        sp.run([str(p/name)], check=True)
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d)
+        (p / "budget.rs").write_text((root / "budget.rs").read_text())
+        for name, s in [("before", sp.check_output(["git","show",base+":"+str(source)],text=True)), ("after",source.read_text())]:
+            (p / "main.rs").write_text(harness(s))
+            sp.run(["rustc","--edition=2024","-O","--cfg","candidate" if name=="after" else "baseline",str(p/"main.rs"),"-o",str(p/name)], check=True)
+            print(name, flush=True)
+            sp.run([str(p/name)], check=True)
