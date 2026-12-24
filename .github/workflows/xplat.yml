@@ -1,5 +1,6 @@
 name: Check GPUI texture lifetimes
 on:
+  workflow_dispatch:
   push:
     branches: [check-gpui-targets]
 
@@ -14,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 5
+          fetch-depth: 15
       - name: Test release budget and scratch allocator
         run: |
           rustc --version
