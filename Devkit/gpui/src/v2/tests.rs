@@ -1559,6 +1559,93 @@ fn a_large_texture_takes_the_place_of_spare_pages() {
 }
 
 #[test]
+fn changing_masks_reuse_the_pair_and_release_each_pass_inputs() {
+    for (depth, limit) in [(0, 2), (1, 3), (6, 4)] {
+        let mut warm = surface(1152, 576);
+        for step in 0..8 {
+            let mut list = List::new();
+            let bounds = [0., 0., 1152., 576.];
+            list.quad(bounds, WHITE);
+            for (op, color) in [(66, WHITE), (67, RED)] {
+                list.push(op, &[]);
+                for _ in 0..depth {
+                    list.push(9, &[F(if depth == 1 { 0.5 } else { 0.875 })]);
+                }
+                list.quad(bounds, color);
+                list.quad([step as f32 * 8., 0., 16., 16.], BLUE);
+                for _ in 0..depth {
+                    list.push(10, &[]);
+                }
+            }
+            list.push(68, &[]);
+            let frame = list.finish();
+            let pixels = warm.read(&frame).unwrap();
+            assert!(pixels == surface(1152, 576).read(&frame).unwrap());
+            if depth == 0 {
+                check(&pixels, 1152, step * 8 + 4, 8, [0, 0, 255, 255]);
+                check(&pixels, 1152, 1000, 300, [255, 0, 0, 255]);
+            } else if depth == 1 {
+                check(&pixels, 1152, 1000, 300, [255, 191, 191, 255]);
+            }
+            let (layers, pool) = warm.cache.target_bytes();
+            assert_eq!(layers, 2 * 1156 * 580 * 4);
+            assert!(layers + pool <= limit * 1156 * 580 * 4);
+            assert!(warm.cache.targets <= limit, "depth {depth}, step {step}");
+        }
+    }
+}
+
+#[test]
+fn siblings_are_kept_until_their_parent_samples_both() {
+    let mut warm = surface(1152, 576);
+    for step in 0..4 {
+        let mut list = List::new();
+        let bounds = [0., 0., 1152., 576.];
+        list.quad(bounds, WHITE);
+        list.push(66, &[]);
+        list.quad(bounds, WHITE);
+        list.push(67, &[]);
+        for color in [RED, BLUE] {
+            list.push(9, &[F(0.5)]);
+            list.quad(bounds, color);
+            list.quad([step as f32 * 8., 0., 16., 16.], GREEN);
+            list.push(10, &[]);
+        }
+        list.push(68, &[]);
+        let pixels = warm.read(&list.finish()).unwrap();
+        check(&pixels, 1152, 900, 300, [128, 64, 191, 255]);
+        check(&pixels, 1152, step * 8 + 4, 8, [64, 255, 64, 255]);
+    }
+    assert_eq!(warm.cache.targets, 4);
+}
+
+#[test]
+fn replacing_an_unmasked_parent_keeps_its_child_targets_warm() {
+    let mut warm = surface(2310, 292);
+    for step in 0..8 {
+        let mut list = List::new();
+        let bounds = [0., 0., 2310., 292.];
+        list.quad(bounds, WHITE);
+        for _ in 0..7 {
+            list.push(9, &[F(0.875)]);
+        }
+        list.quad(bounds, RED);
+        list.quad([step as f32 * 8., 0., 16., 16.], BLUE);
+        for _ in 0..7 {
+            list.push(10, &[]);
+        }
+        let frame = list.finish();
+        let pixels = warm.read(&frame).unwrap();
+        assert!(pixels == surface(2310, 292).read(&frame).unwrap());
+        check(&pixels, 2310, 1000, 200, [255, 155, 155, 255]);
+        check(&pixels, 2310, step * 8 + 4, 8, [155, 155, 255, 255]);
+    }
+    let bytes = 2314 * 296 * 4;
+    assert_eq!(warm.cache.target_bytes(), (bytes, 2 * bytes));
+    assert_eq!(warm.cache.targets, 3);
+}
+
+#[test]
 fn a_masked_group_that_changes_size_matches_a_new_one() {
     let mut warm = surface(2800, 700);
     for step in 0..12 {

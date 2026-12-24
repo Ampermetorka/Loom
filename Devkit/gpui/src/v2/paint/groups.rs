@@ -297,6 +297,7 @@ impl Painter<'_, '_> {
         };
         let mut scene = self.cache.spare_scenes.pop().unwrap_or_default();
         scene.clear();
+        let pass = self.cache.pass_start();
         let result = (|| {
             self.immediate += 1;
             let drawn = self.draw(&mut scene, state, range);
@@ -316,6 +317,7 @@ impl Painter<'_, '_> {
             Ok(texture)
         })();
         scene.clear();
+        self.cache.end_pass(pass);
         if self.cache.spare_scenes.len() < cache::SPARE_SCENE_LIMIT {
             self.cache.spare_scenes.push(scene);
         }
@@ -484,7 +486,7 @@ impl Painter<'_, '_> {
                 );
             } else {
                 self.cache
-                    .store_transient_layer(target, content.clone(), mask.clone());
+                    .recycle_after_pass(target, content.clone(), mask.clone());
             }
             (content, mask, own_uv(target))
         };
