@@ -661,11 +661,15 @@ impl Cache {
         let (_, layer) = self
             .layers
             .extract_if(|_, layer| {
-                layer.order == order && layer.size == size && layer.mask.is_none() && !layer.usage.used
+                layer.order == order && layer.size == size && !layer.usage.used
             })
             .next()?;
         self.layer_bytes -= Self::layer_size(&layer);
-        self.drop_spares(size);
+        if let Some(mask) = layer.mask {
+            self.return_target(size, Some(mask), true);
+        } else {
+            self.drop_spares(size);
+        }
         Some(layer.content)
     }
 
@@ -856,21 +860,27 @@ impl Cache {
         Some(layer)
     }
 
-    pub(super) fn store_transient_layer(
+    pub(super) fn pass_start(&self) -> usize {
+        self.recycled.len()
+    }
+
+    pub(super) fn recycle_after_pass(
         &mut self,
         size: (u32, u32),
         content: GpuTexture,
         mask: Option<GpuTexture>,
     ) {
-        self.transient.push(Layer {
-            content,
-            mask,
-            size,
-            rounded: false,
-            first: self.frame,
-            order: 0,
-            usage: FrameUse::new(false),
-        });
+        self.recycled.push((size, content, true));
+        if let Some(mask) = mask {
+            self.recycled.push((size, mask, true));
+        }
+    }
+
+    pub(super) fn end_pass(&mut self, start: usize) {
+        while self.recycled.len() > start {
+            let (size, texture, drawn) = self.recycled.pop().unwrap();
+            self.return_target(size, Some(texture), drawn);
+        }
     }
 
     /// Keeps a layer for later frames if it fits the budget, and otherwise
