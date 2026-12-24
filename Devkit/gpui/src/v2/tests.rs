@@ -2063,6 +2063,36 @@ fn a_widening_row_does_not_take_the_following_tall_groups_target() {
 }
 
 #[test]
+fn changing_panels_fill_the_gap_below_two_short_neighbors() {
+    let mut warm = surface(2048, 1024);
+    for step in 0..4 {
+        let mut list = List::new();
+        list.quad([0., 0., 2048., 1024.], WHITE);
+        for (bounds, color) in [
+            ([0., 0., 1000., 1000.], RED),
+            ([1000., 0., 500., 390.], GREEN),
+            ([1500., 0., 500., 390.], BLUE),
+            ([1000., 390., 1000., 600.], RED),
+        ] {
+            list.push(9, &[F(0.5)]);
+            list.quad(bounds, color);
+            list.quad([bounds[0] + step as f32 * 16., bounds[1], 12., 12.], WHITE);
+            list.push(10, &[]);
+        }
+        let frame = list.finish();
+        let pixels = warm.read(&frame).unwrap();
+        assert!(pixels == surface(2048, 1024).read(&frame).unwrap());
+        check(&pixels, 2048, 999, 389, [255, 128, 128, 255]);
+        check(&pixels, 2048, 1499, 389, [128, 255, 128, 255]);
+        check(&pixels, 2048, 1500, 389, [128, 128, 255, 255]);
+        check(&pixels, 2048, 1500, 390, [255, 128, 128, 255]);
+        check(&pixels, 2048, 1999, 990, [255; 4]);
+        assert_eq!(warm.cache.pooled_pages(1024), 1);
+        assert_eq!(warm.cache.target_bytes(), (0, page_bytes(2048, 1024)));
+    }
+}
+
+#[test]
 fn overflowing_short_groups_keep_short_scratch_pages() {
     let frame = |step: u32| {
         let mut list = List::new();
