@@ -87,8 +87,8 @@ struct Cache {
     }
 }
 pub fn run() {
-    let dims = (1156, 580);
-    for (depth, siblings) in [(0,1),(1,1),(6,1),(1,2)] {
+    for (depth, siblings, masked) in [(0,1,true),(1,1,true),(6,1,true),(1,2,true),(6,1,false)] {
+        let dims = if masked { (1156, 580) } else { (2314, 296) };
         let mut c = Cache {
             pool_budget: budget::pool_budget(1152,576),
             layer_budget: budget::layer_budget(1152,576),
@@ -99,15 +99,15 @@ pub fn run() {
             c.frame = i;
             for l in c.layers.values_mut() { l.usage.begin(); }
             let color = c.pass(dims, depth, siblings, 1);
-            let mask = c.pass(dims, depth, 1, 0);
-            c.store_layer(i.to_le_bytes().to_vec(), dims, false, color, Some(mask), false, 1);
+            let mask = masked.then(|| c.pass(dims, if siblings == 1 { depth } else { 0 }, 1, 0));
+            c.store_layer(i.to_le_bytes().to_vec(), dims, false, color, mask, false, 1);
             c.live.clear();
             c.frame_end();
             let (layers, pool) = c.target_bytes();
             peak = peak.max(layers + pool);
-            assert_eq!(layers + pool, c.created * texture_bytes(dims));
+            if masked { assert_eq!(layers + pool, c.created * texture_bytes(dims)); }
         }
-        println!("depth={depth} siblings={siblings} targets={} bytes={peak}", c.created);
+        println!("depth={depth} siblings={siblings} masked={masked} allocated={} retained={} bytes={peak}", c.created, peak / texture_bytes(dims));
     }
 }
 }
