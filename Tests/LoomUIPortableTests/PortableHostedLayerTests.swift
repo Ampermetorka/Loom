@@ -698,8 +698,11 @@ final class PortableHostedLayerTests: XCTestCase {
                 }
             }
         }
-        var masked = above, empty = above.empty()
-        masked.multiply { column, _ in Float(column) / 255 }
+        var masked = above, empty = above.empty(), coverage = LoomLayerCoverage(top: 0)
+        for column in 0 ..< 256 { coverage.add(column ..< column + 1, Float(column) / 255) }
+        coverage.endRow()
+        for _ in 1 ..< 4 { coverage.repeatRow() }
+        masked.keep(coverage)
         XCTAssertEqual(masked.pixels[255], above.pixels[255])
         XCTAssertEqual(masked.pixels[128].w, 64)
         XCTAssertEqual(masked.pixels[0], .zero)

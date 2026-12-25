@@ -44,6 +44,7 @@ struct LoomPixelGrid {
         stride(from: row.startIndex + 3, to: row.endIndex, by: 4).allSatisfy { row[$0] == 255 }
     }
 
+    @inline(__always)
     func bytes(_ x: Int, _ y: Int) -> SIMD4<UInt8> {
         pixels[pixel: max(0, min(height - 1, y)) * bytesPerRow + max(0, min(width - 1, x)) * 4]
     }
@@ -53,13 +54,12 @@ struct LoomPixelGrid {
     @inline(__always)
     static func color(_ bytes: SIMD4<UInt8>) -> SIMD4<Float> { SIMD4<Float>(SIMD4<Int32>(truncatingIfNeeded: bytes)) / 255 }
 
-    func smooth(_ x: Double, _ y: Double) -> SIMD4<Float> {
-        let column = LoomPixelTaps.floor(x - 0.5), row = LoomPixelTaps.floor(y - 0.5)
-        let fx = Float(LoomPixelTaps.blend(x - 0.5 - Double(column))), fy = Float(LoomPixelTaps.blend(y - 0.5 - Double(row)))
-        if fx == 0, fy == 0 { return pixel(column, row) }
-        let upper = pixel(column, row) * (1 - fx) + pixel(column + 1, row) * fx
-        let lower = pixel(column, row + 1) * (1 - fx) + pixel(column + 1, row + 1) * fx
-        return upper * (1 - fy) + lower * fy
+    func smooth(_ x: Double, _ y: Double) -> SIMD4<Float> { mixed(LoomPixelSpot(x), LoomPixelSpot(y)) }
+
+    @inline(__always)
+    func mixed(_ x: LoomPixelSpot, _ y: LoomPixelSpot) -> SIMD4<Float> {
+        func line(_ row: Int) -> SIMD4<Float> { x.blend == 0 ? pixel(x.first, row) : pixel(x.first, row) * (1 - x.blend) + pixel(x.first + 1, row) * x.blend }
+        return y.blend == 0 ? line(y.first) : line(y.first) * (1 - y.blend) + line(y.first + 1) * y.blend
     }
 
     @inline(__always)
@@ -141,6 +141,19 @@ struct LoomPixelGrid {
         let alpha = SIMD4<Int32>(repeating: max(0, min(255, color.w))), under = color.replacing(with: alpha, where: color .> alpha)
         return SIMD4<UInt8>(truncatingIfNeeded: under.replacing(with: SIMD4<Int32>.zero, where: under .< 0))
     }
+}
+
+struct LoomPixelSpot {
+    let first: Int
+    let blend: Float
+
+    init(_ at: Double) {
+        let at = max(-1e9, min(1e9, at)) - 0.5
+        first = LoomPixelTaps.floor(at)
+        blend = Float(LoomPixelTaps.blend(at - Double(first)))
+    }
+
+    init(whole: Int) { (first, blend) = (whole, 0) }
 }
 
 struct LoomPixelTaps {

@@ -26,16 +26,22 @@ struct LoomLayerCanvas {
         return min(scale, bySide, byArea)
     }
 
-    init?(covering device: CGRect) {
-        guard !device.isNull, device.minX.isFinite, device.minY.isFinite, device.maxX.isFinite, device.maxY.isFinite else { return nil }
+    static func holds(_ device: CGRect) -> Bool {
+        guard !device.isNull, device.minX.isFinite, device.minY.isFinite, device.maxX.isFinite, device.maxY.isFinite else { return false }
         let box = device.integral
-        guard box.width >= 1, box.height >= 1, box.width <= Self.largestSide, box.height <= Self.largestSide,
-              abs(box.minX) < 1e9, abs(box.minY) < 1e9, Int(box.width) * Int(box.height) <= Self.largestArea else { return nil }
+        return box.width >= 1 && box.height >= 1 && box.width <= largestSide && box.height <= largestSide
+            && abs(box.minX) < 1e9 && abs(box.minY) < 1e9 && Int(box.width) * Int(box.height) <= largestArea
+    }
+
+    init?(covering device: CGRect) {
+        guard Self.holds(device) else { return nil }
+        let box = device.integral
         (left, top, width, height) = (Int(box.minX), Int(box.minY), Int(box.width), Int(box.height))
         pixels = [SIMD4<UInt8>](repeating: .zero, count: width * height)
     }
 
     var frame: CGRect { CGRect(x: left, y: top, width: width, height: height) }
+    var whole: (columns: Range<Int>, rows: Range<Int>) { (left ..< left + width, top ..< top + height) }
 
     func empty() -> LoomLayerCanvas {
         var copy = self
@@ -47,7 +53,7 @@ struct LoomLayerCanvas {
         let shared = device.intersection(frame)
         guard !shared.isNull, shared.width > 0, shared.height > 0 else { return (0 ..< 0, 0 ..< 0) }
         let box = shared.integral
-        return ((Int(box.minX) - left ..< Int(box.maxX) - left).clamped(to: 0 ..< width), (Int(box.minY) - top ..< Int(box.maxY) - top).clamped(to: 0 ..< height))
+        return (Int(box.minX) ..< min(left + width, Int(box.maxX)), Int(box.minY) ..< min(top + height, Int(box.maxY)))
     }
 
     var isClear: Bool { pixels.allSatisfy { $0 == .zero } }
@@ -55,43 +61,109 @@ struct LoomLayerCanvas {
     mutating func replace(_ device: CGRect, with other: LoomLayerCanvas) {
         let area = covered(device.intersection(other.frame))
         for row in area.rows {
-            let from = (row + top - other.top) * other.width + area.columns.lowerBound + left - other.left
-            pixels.replaceSubrange(row * width + area.columns.lowerBound ..< row * width + area.columns.upperBound, with: other.pixels[from ..< from + area.columns.count])
+            let from = (row - other.top) * other.width + area.columns.lowerBound - other.left, start = (row - top) * width + area.columns.lowerBound - left
+            pixels.replaceSubrange(start ..< start + area.columns.count, with: other.pixels[from ..< from + area.columns.count])
         }
     }
 
-    func color(_ index: Int) -> Pixel { LoomPixelGrid.color(pixels[index]) }
-
-    private mutating func put(_ color: Pixel, at index: Int) { pixels[index] = LoomPixelGrid.levels(color * 255) }
+    @inline(__always)
+    private static func level(_ source: Pixel, over under: SIMD4<UInt8>) -> SIMD4<UInt8> {
+        LoomPixelGrid.levels((source + LoomPixelGrid.color(under) * (1 - source.w)) * 255)
+    }
 
     @inline(__always)
     mutating func blend(_ source: Pixel, at index: Int) {
         guard source.w > 0 else { return }
-        put(source + color(index) * (1 - source.w), at: index)
+        pixels[index] = Self.level(source, over: pixels[index])
+    }
+
+    @inline(__always)
+    mutating func blend(_ source: SIMD4<UInt8>, at index: Int) {
+        guard source.w > 0 else { return }
+        let under = pixels[index]
+        pixels[index] = source.w == 255 || under == .zero ? source : Self.level(LoomPixelGrid.color(source), over: under)
+    }
+
+    private mutating func fill(_ source: Pixel, _ columns: Range<Int>, _ row: Int) {
+        guard source.w > 0 else { return }
+        let start = (row - top) * width - left, plain = LoomPixelGrid.levels(source * 255)
+        for index in start + columns.lowerBound ..< start + columns.upperBound {
+            let under = pixels[index]
+            pixels[index] = source.w == 1 || under == .zero ? plain : Self.level(source, over: under)
+        }
+    }
+
+    mutating func fill(_ source: Pixel, over coverage: LoomLayerCoverage) {
+        guard source.w > 0 else { return }
+        for row in coverage.rows {
+            for index in coverage.runs(in: row) { fill(source * coverage.runs[index].value, coverage.runs[index].columns, row) }
+        }
+    }
+
+    mutating func fill(_ line: [Pixel], from first: Int, over coverage: LoomLayerCoverage, row: Int) {
+        let start = (row - top) * width - left
+        for index in coverage.runs(in: row) {
+            let run = coverage.runs[index]
+            if line.count == 1 { fill(line[0] * run.value, run.columns, row) } else {
+                for column in run.columns { blend(line[column - first] * run.value, at: start + column) }
+            }
+        }
     }
 
     mutating func composite(_ other: LoomLayerCanvas, opacity: Float) {
-        for index in pixels.indices where other.pixels[index].w > 0 {
-            if opacity == 1, other.pixels[index].w == 255 || pixels[index] == .zero {
-                pixels[index] = other.pixels[index]
-            } else {
-                blend(other.color(index) * opacity, at: index)
+        for index in pixels.indices { composite(other.pixels[index], opacity, at: index) }
+    }
+
+    @inline(__always)
+    mutating func composite(_ columns: Range<Int>, _ rows: Range<Int>, over coverage: LoomLayerCoverage?, _ source: (_ column: Int, _ row: Int) -> SIMD4<UInt8>) {
+        for row in rows {
+            let start = (row - top) * width - left
+            guard let coverage else {
+                for column in columns { blend(source(column, row), at: start + column) }
+                continue
+            }
+            for index in coverage.runs(in: row) {
+                let run = coverage.runs[index]
+                for column in run.columns.clamped(to: columns) { composite(source(column, row), run.value, at: start + column) }
             }
         }
     }
 
     @inline(__always)
-    mutating func multiply(_ coverage: (Int, Int) -> Float) {
+    private mutating func composite(_ source: SIMD4<UInt8>, _ opacity: Float, at index: Int) {
+        if opacity == 1 { return blend(source, at: index) }
+        guard source.w > 0 else { return }
+        blend(LoomPixelGrid.color(source) * opacity, at: index)
+    }
+
+    @inline(__always)
+    private mutating func fade(_ index: Int, to part: Float) {
+        guard part < 1 else { return }
+        pixels[index] = part > 0 ? LoomPixelGrid.levels(LoomPixelGrid.color(pixels[index]) * part * 255) : .zero
+    }
+
+    mutating func keep(_ coverage: LoomLayerCoverage) {
         for row in 0 ..< height {
-            for column in 0 ..< width where pixels[row * width + column].w > 0 {
-                let part = coverage(column, row)
-                if part < 1 { put(color(row * width + column) * part, at: row * width + column) }
+            var next = row * width
+            for index in coverage.runs(in: top + row) {
+                let run = coverage.runs[index], start = row * width - left
+                for index in next ..< start + run.columns.lowerBound { pixels[index] = .zero }
+                next = start + run.columns.upperBound
+                guard run.value < 1 else { continue }
+                for index in start + run.columns.lowerBound ..< next { fade(index, to: run.value) }
             }
+            for index in next ..< (row + 1) * width { pixels[index] = .zero }
         }
     }
 
+    mutating func keep(alphaOf stencil: LoomLayerCanvas) {
+        for index in pixels.indices { fade(index, to: Float(stencil.pixels[index].w) / 255) }
+    }
+
     mutating func cross(from old: LoomLayerCanvas, part: Float) {
-        for index in pixels.indices { put(old.color(index) * (1 - part) + color(index) * part, at: index) }
+        for index in pixels.indices {
+            pixels[index] = LoomPixelGrid.levels((LoomPixelGrid.color(old.pixels[index]) * (1 - part) + LoomPixelGrid.color(pixels[index]) * part) * 255)
+        }
     }
 
     func image() -> LoomPixelImage? {
@@ -237,8 +309,7 @@ enum LoomLayerRaster {
         if let mask = layer.mask {
             var stencil = canvas.empty()
             render(mask, into: &stencil, placement(mask).concatenating(transform), opacity: 1, depth: depth + 1)
-            let width = stencil.width
-            group.multiply { column, row in Float(stencil.pixels[row * width + column].w) / 255 }
+            group.keep(alphaOf: stencil)
         }
         canvas.composite(group, opacity: alpha)
     }
@@ -247,8 +318,7 @@ enum LoomLayerRaster {
         let bounds = ownBounds(layer), radius = layer.shownCornerRadius
         let round = Round(bounds, radius: radius, corners: layer.maskedCorners, transform)
         if let fill = layer.shownBackground {
-            let color = premultiplied(fill)
-            paint(&canvas, bounds, transform) { _, point in color * round.coverage(point) }
+            canvas.fill(premultiplied(fill), over: coverage(bounds, transform, on: canvas, [round]) { round.coverage($0) })
         }
         if let gradient = layer as? LoomGradientLayer {
             draw(gradient.look, round: round, into: &canvas, transform)
@@ -267,8 +337,7 @@ enum LoomLayerRaster {
             if layer.masksToBounds {
                 var group = canvas.empty()
                 for child in layer.paintedSublayers { render(child, into: &group, placement(child).concatenating(transform), opacity: 1, depth: depth + 1) }
-                let inverse = transform.inverted(), left = group.left, top = group.top
-                group.multiply { column, row in round.coverage(apply(inverse, CGPoint(x: CGFloat(left + column) + 0.5, y: CGFloat(top + row) + 0.5))).x }
+                group.keep(coverage(over: group.whole, transform, [round]) { round.coverage($0) })
                 canvas.composite(group, opacity: 1)
             } else {
                 for child in layer.paintedSublayers { render(child, into: &canvas, placement(child).concatenating(transform), opacity: 1, depth: depth + 1) }
@@ -278,7 +347,7 @@ enum LoomLayerRaster {
         if width > 0, let color = layer.shownBorderColor {
             let ink = premultiplied(color)
             let inner = Round(bounds.insetBy(dx: width, dy: width), radius: max(0, radius - width), corners: layer.maskedCorners, transform)
-            paint(&canvas, bounds, transform) { _, point in ink * (round.coverage(point) * (1 - inner.coverage(point).x)) }
+            canvas.fill(ink, over: coverage(bounds, transform, on: canvas, [round, inner]) { round.coverage($0) * (1 - inner.coverage($0)) })
         }
     }
 
@@ -294,8 +363,7 @@ enum LoomLayerRaster {
             unit = LoomLayerRaster.pixelsPerUnit(transform)
         }
 
-        @inline(__always)
-        func coverage(_ point: CGPoint) -> Pixel {
+        func coverage(_ point: CGPoint) -> Float {
             guard rect.width > 0, rect.height > 0 else { return .zero }
             let corner: CACornerMask = point.y < rect.midY ? (point.x < rect.midX ? .layerMinXMinYCorner : .layerMaxXMinYCorner)
                 : (point.x < rect.midX ? .layerMinXMaxYCorner : .layerMaxXMaxYCorner)
@@ -304,34 +372,82 @@ enum LoomLayerRaster {
             let down = abs(point.y - rect.midY) - (rect.height / 2 - radius)
             let farther = max(across, down), outside = min(across, down) > 0 ? hypot(across, down) : max(farther, 0)
             let distance = outside + min(farther, 0) - radius
-            return Pixel(repeating: Float(max(0, min(1, 0.5 - distance * unit))))
+            return Float(max(0, min(1, 0.5 - distance * unit)))
+        }
+
+        func side(across x: CGFloat) -> Int { side(x, rect.midX, rect.width / 2) }
+        func side(down y: CGFloat) -> Int { side(y, rect.midY, rect.height / 2) }
+
+        private func side(_ at: CGFloat, _ middle: CGFloat, _ half: CGFloat) -> Int {
+            func isInside(_ radius: CGFloat) -> Bool {
+                let past = abs(at - middle) - (half - radius)
+                return past <= 0 && 0.5 - (past - radius) * unit >= 1
+            }
+            return isInside(0) && isInside(radius) ? (at < middle ? 1 : 2) : 0
         }
     }
 
-    @inline(__always)
-    private static func paint(_ canvas: inout LoomLayerCanvas, _ rect: CGRect, _ transform: LoomTransform, _ color: (Int, CGPoint) -> Pixel) {
-        guard rect.width > 0, rect.height > 0, pixelsPerUnit(transform) > 0 else { return }
-        let inverse = transform.inverted(), area = canvas.covered(box(rect, transform))
-        for row in area.rows {
-            for column in area.columns {
-                let index = row * canvas.width + column
-                let point = apply(inverse, CGPoint(x: CGFloat(canvas.left + column) + 0.5, y: CGFloat(canvas.top + row) + 0.5))
-                canvas.blend(color(index, point), at: index)
-            }
+    private static func isUpright(_ transform: LoomTransform) -> Bool { transform.b == 0 && transform.c == 0 }
+
+    static func coverage(_ rect: CGRect, _ transform: LoomTransform, on canvas: LoomLayerCanvas, _ shapes: [Round], _ value: (CGPoint) -> Float) -> LoomLayerCoverage {
+        guard rect.width > 0, rect.height > 0, pixelsPerUnit(transform) > 0 else { return LoomLayerCoverage(top: 0) }
+        return coverage(over: canvas.covered(box(rect, transform)), transform, shapes, value)
+    }
+
+    static func coverage(over area: (columns: Range<Int>, rows: Range<Int>), _ transform: LoomTransform, _ shapes: [Round], _ value: (CGPoint) -> Float) -> LoomLayerCoverage {
+        let inverse = transform.inverted(), upright = isUpright(inverse)
+        func center(_ column: Int, _ row: Int) -> CGPoint { apply(inverse, CGPoint(x: CGFloat(column) + 0.5, y: CGFloat(row) + 0.5)) }
+        func part(_ side: (Round) -> Int) -> Int { !upright || shapes.contains { side($0) == 0 } ? 0 : shapes.reduce(1) { $0 * 2 + side($1) } }
+        var result = LoomLayerCoverage(top: area.rows.lowerBound), starts: [Int] = [], last = 0
+        for column in area.columns {
+            let x = center(column, 0).x, part = part { $0.side(across: x) }
+            if part == 0 || part != last { starts.append(column) }
+            last = part
         }
+        last = 0
+        for row in area.rows {
+            let y = center(0, row).y, part = part { $0.side(down: y) }
+            if part != 0, part == last {
+                result.repeatRow()
+                continue
+            }
+            last = part
+            for (index, column) in starts.enumerated() {
+                result.add(column ..< (index + 1 < starts.count ? starts[index + 1] : area.columns.upperBound), value(center(column, row)))
+            }
+            result.endRow()
+        }
+        return result
     }
 
     static func draw(_ picture: LoomPixelImage, in frame: CGRect, into canvas: inout LoomLayerCanvas, _ transform: LoomTransform, nearest: Bool, tint: LoomColor?, clip: Round?) {
         guard frame.width > 0, frame.height > 0, let grid = LoomPixelGrid(picture) else { return }
         let across = CGFloat(grid.width) / frame.width, down = CGFloat(grid.height) / frame.height
         let inside = Round(frame, radius: 0, transform), ink = tint.map { premultiplied($0) }
-        paint(&canvas, frame, transform) { _, point in
-            var covered = inside.coverage(point).x
-            if let clip { covered *= clip.coverage(point).x }
-            guard covered > 0 else { return .zero }
-            let x = (point.x - frame.minX) * across, y = (point.y - frame.minY) * down
-            let color: Pixel = nearest ? grid.pixel(Int(max(0, min(x, CGFloat(grid.width)))), Int(max(0, min(y, CGFloat(grid.height))))) : grid.smooth(x, y)
-            return (ink.map { $0 * color.w } ?? color) * covered
+        let covered = coverage(frame, transform, on: canvas, [inside] + (clip.map { [$0] } ?? [])) { point in
+            let covered = inside.coverage(point)
+            return clip.map { covered * $0.coverage(point) } ?? covered
+        }
+        let inverse = transform.inverted(), upright = isUpright(inverse), columns = covered.columns
+        func center(_ column: Int, _ row: Int) -> CGPoint { apply(inverse, CGPoint(x: CGFloat(column) + 0.5, y: CGFloat(row) + 0.5)) }
+        func spot(_ at: CGFloat, _ count: Int) -> LoomPixelSpot { nearest ? LoomPixelSpot(whole: Int(max(0, min(at, CGFloat(count))))) : LoomPixelSpot(at) }
+        let spots = upright ? columns.map { spot((center($0, 0).x - frame.minX) * across, grid.width) } : []
+        for row in covered.rows {
+            let line = spot((center(0, row).y - frame.minY) * down, grid.height), start = (row - canvas.top) * canvas.width - canvas.left
+            for index in covered.runs(in: row) {
+                let run = covered.runs[index]
+                for column in run.columns {
+                    let point = upright ? .zero : center(column, row)
+                    let x = upright ? spots[column - columns.lowerBound] : spot((point.x - frame.minX) * across, grid.width)
+                    let y = upright ? line : spot((point.y - frame.minY) * down, grid.height)
+                    if run.value == 1, ink == nil, x.blend == 0, y.blend == 0 {
+                        canvas.blend(grid.bytes(x.first, y.first), at: start + column)
+                    } else {
+                        let color = grid.mixed(x, y)
+                        canvas.blend((ink.map { $0 * color.w } ?? color) * run.value, at: start + column)
+                    }
+                }
+            }
         }
     }
 
@@ -342,7 +458,7 @@ enum LoomLayerRaster {
         let start = look.start, along = CGPoint(x: look.end.x - start.x, y: look.end.y - start.y)
         let length = along.x * along.x + along.y * along.y
         let turn = atan2(along.y, along.x)
-        paint(&canvas, CGRect(origin: .zero, size: look.size), transform) { _, point in
+        func color(_ point: CGPoint) -> Pixel {
             let x = point.x / look.size.width - start.x, y = point.y / look.size.height - start.y
             let part: CGFloat
             switch look.type {
@@ -356,8 +472,16 @@ enum LoomLayerRaster {
                 let angle = (atan2(y, x) - turn) / (2 * .pi)
                 part = angle - angle.rounded(.down)
             }
-            let index = Int((max(0, min(1, part)) * CGFloat(last)).rounded())
-            return table[index] * round.coverage(point)
+            return table[Int((max(0, min(1, part)) * CGFloat(last)).rounded())]
+        }
+        let covered = coverage(CGRect(origin: .zero, size: look.size), transform, on: canvas, [round]) { round.coverage($0) }
+        let inverse = transform.inverted(), straight = look.type == .axial && isUpright(inverse), columns = covered.columns
+        var line: [Pixel] = []
+        for row in covered.rows {
+            if line.isEmpty || !straight || along.y != 0 {
+                line = (straight && along.x == 0 ? columns.prefix(1) : columns).map { color(apply(inverse, CGPoint(x: CGFloat($0) + 0.5, y: CGFloat(row) + 0.5))) }
+            }
+            canvas.fill(line, from: columns.lowerBound, over: covered, row: row)
         }
     }
 
@@ -406,14 +530,14 @@ enum LoomLayerRaster {
         let unit = pixelsPerUnit(transform)
         guard unit > 0, unit.isFinite else { return }
         let lines = polylines(look.path, unit: unit)
-        if let fill = look.fill {
+        if let fill = look.fill.map({ premultiplied($0) }), fill.w > 0 {
             let polygons = lines.map { line in line.points.map { apply(transform, $0) } }
-            paint(&canvas, polygons, evenOdd: look.rule == .evenOdd, premultiplied(fill))
+            canvas.fill(fill, over: coverage(of: polygons, evenOdd: look.rule == .evenOdd, in: canvas.whole))
         }
-        if let stroke = look.stroke, look.lineWidth > 0 {
+        if let stroke = look.stroke.map({ premultiplied($0) }), stroke.w > 0, look.lineWidth > 0 {
             let kept = trimmed(lines, from: look.strokeStart, to: look.strokeEnd)
             let polygons = outline(kept, look, unit: unit).map { polygon in oriented(polygon.map { apply(transform, $0) }) }
-            paint(&canvas, polygons, evenOdd: false, premultiplied(stroke))
+            canvas.fill(stroke, over: coverage(of: polygons, evenOdd: false, in: canvas.whole))
         }
     }
 
@@ -558,60 +682,60 @@ enum LoomLayerRaster {
         let x: CGFloat
         let slope: CGFloat
         let way: Int
+
+        func x(at y: CGFloat) -> CGFloat { x + (y - top) * slope }
     }
 
-    static func paint(_ canvas: inout LoomLayerCanvas, _ polygons: [[CGPoint]], evenOdd: Bool, _ color: Pixel) {
-        guard color.w > 0 else { return }
-        var edges: [Edge] = []
+    static func coverage(of polygons: [[CGPoint]], evenOdd: Bool, in area: (columns: Range<Int>, rows: Range<Int>)) -> LoomLayerCoverage {
+        let left = area.columns.lowerBound, top = area.rows.lowerBound, width = area.columns.count
+        var result = LoomLayerCoverage(top: top), edges: [Edge] = []
         for polygon in polygons {
             for (first, second) in zip(polygon, polygon.dropFirst() + polygon.prefix(1)) {
                 guard first.y != second.y, first.x.isFinite, first.y.isFinite, second.x.isFinite, second.y.isFinite else { continue }
                 let down = first.y < second.y, a = down ? first : second, b = down ? second : first
-                edges.append(Edge(top: a.y - CGFloat(canvas.top), bottom: b.y - CGFloat(canvas.top), x: a.x - CGFloat(canvas.left), slope: (b.x - a.x) / (b.y - a.y), way: down ? 1 : -1))
+                edges.append(Edge(top: a.y - CGFloat(top), bottom: b.y - CGFloat(top), x: a.x - CGFloat(left), slope: (b.x - a.x) / (b.y - a.y), way: down ? 1 : -1))
             }
         }
         edges.sort { $0.top < $1.top }
-        guard let first = edges.first else { return }
-        let share = 1 / Float(samples)
-        var next = 0, active: [Edge] = [], crossings: [(x: CGFloat, way: Int)] = [], line = [Float](repeating: 0, count: canvas.width)
-        let start = Int(max(0, min(CGFloat(canvas.height), first.top)))
-        for row in start ..< canvas.height {
+        var next = 0, active: [Edge] = [], spans = LoomLayerSpans(left: left, width: width, samples: samples)
+        var crossings: [(x: CGFloat, way: Int)] = [], repeats = false
+        for row in 0 ..< area.rows.count {
+            let count = active.count, first = next
             active.removeAll { $0.bottom <= CGFloat(row) }
+            repeats = repeats && active.count == count
             while next < edges.count, edges[next].top < CGFloat(row + 1) {
                 if edges[next].bottom > CGFloat(row) { active.append(edges[next]) }
                 next += 1
             }
-            if active.isEmpty {
-                if next == edges.count { break }
+            if active.isEmpty, next == edges.count { break }
+            let isSteady = active.allSatisfy { $0.slope == 0 && $0.top <= CGFloat(row) && $0.bottom >= CGFloat(row + 1) }
+            if isSteady, repeats, next == first {
+                result.repeatRow()
                 continue
             }
-            var low = canvas.width, high = 0
-            for step in 0 ..< samples {
+            repeats = isSteady
+            if next > first { active.sort { $0.x(at: CGFloat(row)) < $1.x(at: CGFloat(row)) } }
+            for step in 0 ..< samples where !active.isEmpty {
                 let y = CGFloat(row) + (CGFloat(step) + 0.5) / CGFloat(samples)
                 crossings.removeAll(keepingCapacity: true)
-                for edge in active where edge.top <= y && y < edge.bottom { crossings.append((edge.x + (y - edge.top) * edge.slope, edge.way)) }
-                crossings.sort { $0.x < $1.x }
+                for edge in active where edge.top <= y && y < edge.bottom {
+                    var place = crossings.count
+                    crossings.append((edge.x(at: y), edge.way))
+                    while place > 0, crossings[place - 1].x > crossings[place].x {
+                        crossings.swapAt(place - 1, place)
+                        place -= 1
+                    }
+                }
                 var winding = 0
                 for index in crossings.indices.dropLast() {
                     winding += crossings[index].way
                     guard evenOdd ? winding & 1 != 0 : winding != 0 else { continue }
-                    let from = max(0, crossings[index].x), to = min(CGFloat(canvas.width), crossings[index + 1].x)
-                    guard to > from else { continue }
-                    let head = Int(from), tail = min(canvas.width - 1, Int(to))
-                    for column in head ... tail {
-                        let part = column > head && column < tail ? 1 : min(to, CGFloat(column + 1)) - max(from, CGFloat(column))
-                        if part > 0 { line[column] += Float(part) * share }
-                    }
-                    low = min(low, head)
-                    high = max(high, tail + 1)
+                    spans.add(from: crossings[index].x, to: crossings[index + 1].x)
                 }
             }
-            guard low < high else { continue }
-            for column in low ..< high where line[column] > 0 {
-                canvas.blend(color * min(1, line[column]), at: row * canvas.width + column)
-                line[column] = 0
-            }
+            spans.move(to: &result)
         }
+        return result
     }
 
     static func border(_ look: LoomBorderLook) -> LoomPixelImage? {
@@ -620,8 +744,7 @@ enum LoomLayerRaster {
         guard var canvas = LoomLayerCanvas(covering: box(bounds, device)) else { return nil }
         let ink = premultiplied(look.color), outer = Round(bounds, radius: look.radius, corners: look.corners, device)
         let inner = Round(bounds.insetBy(dx: look.width, dy: look.width), radius: max(0, look.radius - look.width), corners: look.corners, device)
-        let edge = max(look.radius, look.width) + 1 / scale, hollow = bounds.insetBy(dx: edge, dy: edge)
-        paint(&canvas, bounds, device) { _, point in hollow.contains(point) ? .zero : ink * (outer.coverage(point) * (1 - inner.coverage(point).x)) }
+        canvas.fill(ink, over: coverage(bounds, device, on: canvas, [outer, inner]) { outer.coverage($0) * (1 - inner.coverage($0)) })
         return canvas.image()
     }
 
