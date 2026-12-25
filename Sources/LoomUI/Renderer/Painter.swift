@@ -59,6 +59,7 @@ public final class Painter {
     var isActive: () -> Bool = { RenderWindows.current.isActive }
     private var active = false
     private var dustClock = PausableTime()
+    private var dustGrains = DustGrains()
     private var turnedSparks = TurnedSparks()
     private var concealed: [Concealed] = [] { didSet { settle() } }
     var leavesOutProtected = false { didSet { settle() } }
@@ -315,6 +316,7 @@ public final class Painter {
     func paint(_ root: Element, size: CGSize, background: Ink, on canvas: Canvas = Canvas(), visible: Area = .everywhere) -> Double? {
         images.beginFrame()
         defer { images.endFrame() }
+        dustGrains.beginFrame()
         (wake, paced) = (nil, nil)
         followPresented()
         (showsGuarded, isGuarded) = (false, false)
@@ -1969,7 +1971,7 @@ public final class Painter {
     private func draw(_ parts: [LayerPart], _ c: Canvas, at origin: CGPoint) {
         for part in parts {
             if part.dust != nil { spoil() }
-            if part.draw(on: c, at: origin, in: window, time: time) { again(Dust.frame) }
+            if part.draw(on: c, at: origin, in: window, time: time, &dustGrains) { again(Dust.frame) }
         }
     }
 
@@ -2173,14 +2175,14 @@ public final class Painter {
         guard let shown = hidden.first?.shown else { return }
         spoil()
         let rects = hidden.flatMap { placed.rects($0.start..<$0.end, for: .spoiler) }
-        Dust(rects, on: c, in: window).paint(c, palette.ink(foreground(e), "text").faded(1 - shown), time: dustClock.now)
+        Dust(rects, on: c, in: window).paint(c, palette.ink(foreground(e), "text").faded(1 - shown), time: dustClock.now, &dustGrains)
         if shown > 0 { again(1.0 / 60) } else if active { again(Dust.frame) }
     }
 
     func cover(_ rects: [CGRect], _ c: Canvas, _ ink: Ink) {
         guard !rects.isEmpty else { return }
         spoil()
-        Dust(rects, on: c, in: window).paint(c, ink, time: dustClock.now)
+        Dust(rects, on: c, in: window).paint(c, ink, time: dustClock.now, &dustGrains)
         if active { again(Dust.frame) }
     }
 

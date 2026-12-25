@@ -620,21 +620,22 @@ private extension LoomDustLayer {
     }
 
     func specks(at time: Double, _ draw: (CGRect, Double) -> Void) {
+        var grains = DustGrains()
         for patch in patches {
-            patch.specks(at: time) { x, y, side, alpha in
+            patch.specks(at: time, &grains) { x, y, side, alpha in
                 let speck = CGRect(x: x, y: y, width: side, height: side)
                 if patch.bounds.contains(speck) { draw(speck, alpha) }
             }
         }
     }
 
-    func painted(in frame: CGRect) -> (Canvas, CGRect) -> Bool {
-        { canvas, window in
+    func painted(in frame: CGRect) -> (Canvas, CGRect, inout DustGrains) -> Bool {
+        { canvas, window, grains in
             guard self.bounds.width > 0, self.bounds.height > 0, let ink = self.contentsTint.flatMap(Ink.init) else { return false }
             var canvas = canvas
             canvas.t = Affine.scale(Double(frame.width / self.bounds.width), Double(frame.height / self.bounds.height)).then(.translation(Double(frame.minX), Double(frame.minY))).then(canvas.t)
             let time = self.time(), dust = Dust(self.patches, at: time, on: canvas, in: window)
-            dust.paint(canvas, ink, time: time)
+            dust.paint(canvas, ink, time: time, &grains)
             return !self.isFrozen && !dust.patches.isEmpty
         }
     }

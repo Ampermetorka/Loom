@@ -76,7 +76,7 @@ struct Dust {
     static let frame = 1.0 / 30
     private static let most = 6000.0
     private static let speck = 10.0 / 9
-    private static let reach = Double(SpoilerDustRecipe.text.velocityRange) / 2
+    static let reach = Double(SpoilerDustRecipe.text.velocityRange) / 2
 
     struct Patch {
         let rect: CGRect
@@ -86,18 +86,15 @@ struct Dust {
         var from = -Double.infinity
         var until = Double.infinity
 
-        func specks(at time: Double, _ draw: (_ x: Double, _ y: Double, _ side: Double, _ alpha: Double) -> Void) {
+        func specks(at time: Double, _ grains: inout DustGrains, _ draw: (_ x: Double, _ y: Double, _ side: Double, _ alpha: Double) -> Void) {
             let last = Int((min(time, until) * births).rounded(.down)), first = Int((max(time - 1, from) * births).rounded(.down)) + 1
             guard first <= last else { return }
             let place = Area(rect)
-            for number in first...last {
-                var random = LoomParticleRandom(stream: seed, number: number)
-                let age = time - Double(number) / births
-                let x = place.left + random.unit() * place.width, y = place.top + random.unit() * place.height
-                let angle = random.unit() * 2 * .pi, travel = random.spread() * Dust.reach * age
-                let alpha = min(1, random.unit() + 0.5 + SpoilerDustPlan.twinkle(at: age))
-                guard alpha > 0 else { continue }
-                draw(x + cos(angle) * travel - Dust.speck / 2, y + sin(angle) * travel - Dust.speck / 2, Dust.speck, alpha)
+            grains.flow(first...last, seed: seed, births: births).forEach(first...last) { number, grain in
+                let age = time - Double(number) / births, alpha = min(1, grain.light + SpoilerDustPlan.twinkle(at: age))
+                guard alpha > 0 else { return }
+                let x = place.left + grain.x * place.width, y = place.top + grain.y * place.height, travel = grain.speed * age
+                draw(x + grain.cos * travel - Dust.speck / 2, y + grain.sin * travel - Dust.speck / 2, Dust.speck, alpha)
             }
         }
     }
@@ -115,10 +112,10 @@ struct Dust {
         self.patches = patches.filter { $0.until > time - 1 && canvas.place.bounds($0.rect).intersects(window) }
     }
 
-    func paint(_ c: Canvas, _ ink: Ink, time: Double) {
+    func paint(_ c: Canvas, _ ink: Ink, time: Double, _ grains: inout DustGrains) {
         for patch in patches {
             var specks = Specks(c, ink, within: Area(patch.bounds))
-            patch.specks(at: time) { specks.add(x: $0, y: $1, side: $2, $3) }
+            patch.specks(at: time, &grains) { specks.add(x: $0, y: $1, side: $2, $3) }
             specks.paint()
         }
     }

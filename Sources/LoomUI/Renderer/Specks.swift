@@ -8,6 +8,9 @@ struct Specks {
     private let bounds: Area
     private let isUpright: Bool
     private let cores: [Area]
+    private let t: Affine
+    private let scale: Double, opacity: Double
+    private let isExact: Bool
     private(set) var batch: [LoomSpeck] = []
 
     init(_ canvas: Canvas, _ ink: Ink, within bounds: Area) {
@@ -15,7 +18,7 @@ struct Specks {
         self.ink = ink
         self.bounds = bounds
         color = ink.packed & 0xffff_ff00
-        let t = canvas.t
+        (t, scale, opacity, isExact) = (canvas.t, canvas.scale, canvas.alpha, canvas.isExact)
         isUpright = t.b == 0 && t.c == 0 && t.a > 0 && t.d > 0 && canvas.blend == nil
         cores = canvas.clips.map(\.core)
     }
@@ -23,11 +26,11 @@ struct Specks {
     mutating func add(x: Double, y: Double, side: Double, _ alpha: Double) {
         guard side > 0, x >= bounds.left, y >= bounds.top, x + side <= bounds.right, y + side <= bounds.bottom else { return }
         guard isUpright else { return fill(x, y, side, alpha) }
-        let t = canvas.t, opacity = max(0, min(1, ink.a * alpha * canvas.alpha))
+        let opacity = max(0, min(1, ink.a * alpha * opacity))
         var area = Area(left: t.a * x + t.tx, top: t.d * y + t.ty, right: t.a * (x + side) + t.tx, bottom: t.d * (y + side) + t.ty)
         guard opacity > 0, !area.isEmpty else { return }
         if !cores.isEmpty {
-            let edges = canvas.edges(area), scale = canvas.scale
+            let edges = Canvas.edges(area, scale: scale, isExact: isExact)
             let isCut = cores.contains { (edges.left < $0.left || edges.right > $0.right) && (edges.top < $0.top || edges.bottom > $0.bottom) }
             guard !isCut else { return fill(x, y, side, alpha) }
             area = Area(left: edges.left / scale, top: edges.top / scale, right: edges.right / scale, bottom: edges.bottom / scale)
