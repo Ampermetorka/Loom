@@ -1,7 +1,16 @@
-# Builds Telegram.exe and puts everything it needs into out/app. A short drive keeps the link command within the limit of Windows.
+# Builds Telegram.exe with the small repairs of windows/patches and puts everything it needs into out/app. A short drive keeps the link command within the limit of Windows.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $flags = '--package-path', "$env:TREE\packages\TelegramHost", '--manifest-cache', 'none', '--configuration', 'debug', '--scratch-path', 'Z:\'
+$patches = [ordered]@{ 'widget-render' = $env:TREE; 'widget-sandbox' = "$env:TREE\third-party\widget-sandbox" }
+foreach ($name in $patches.Keys) {
+    $file = Resolve-Path "windows/patches/$name.patch"
+    $PSNativeCommandUseErrorActionPreference = $false
+    git -C $patches[$name] apply --check $file
+    $fits = $LASTEXITCODE -eq 0
+    $PSNativeCommandUseErrorActionPreference = $true
+    if ($fits) { git -C $patches[$name] apply $file; "$name is patched" } else { "::warning::$name.patch no longer fits, the build goes on without it" }
+}
 New-Item -ItemType Directory -Force "$env:ROOT\b" | Out-Null
 subst Z: "$env:ROOT\b"
 swift build @flags --product Telegram -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH

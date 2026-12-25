@@ -1,0 +1,13 @@
+diff --git a/packages/WidgetRenderXPC/Package.swift b/packages/WidgetRenderXPC/Package.swift
+index 4b0ffa9..c7c916a 100644
+--- a/packages/WidgetRenderXPC/Package.swift
++++ b/packages/WidgetRenderXPC/Package.swift
+@@ -115,7 +115,7 @@ if portableOnly {
+         && (try? String(contentsOfFile: sandbox + "/Package.swift", encoding: .utf8))?.contains("#if os(macOS)") != true {
+         missing.append("widget-sandbox")
+     }
+-#elseif !os(macOS)
++#elseif !os(macOS) && !os(Windows)
+     missing.append("Linux")
+ #endif
+     if missing.isEmpty {

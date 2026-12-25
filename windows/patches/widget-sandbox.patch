@@ -1,0 +1,40 @@
+diff --git a/packages/ios/Sources/WidgetSandbox/QuickJSContext.swift b/packages/ios/Sources/WidgetSandbox/QuickJSContext.swift
+index 12ba695..1acad5a 100644
+--- a/packages/ios/Sources/WidgetSandbox/QuickJSContext.swift
++++ b/packages/ios/Sources/WidgetSandbox/QuickJSContext.swift
+@@ -196,9 +196,7 @@ public final class QuickJSContext {
+ 
+     /// CPU time consumed by the calling thread, in seconds; unaffected by how busy the machine is.
+     public static func threadCPUTime() -> TimeInterval {
+-        var t = timespec()
+-        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)
+-        return TimeInterval(t.tv_sec) + TimeInterval(t.tv_nsec) / 1e9
++        return MainTimeMeter.threadCPUTime()
+     }
+ 
+     /// Interrupt deadline in `ProcessInfo.systemUptime` seconds; `.infinity` disables it.
+diff --git a/packages/ios/Sources/WidgetSandbox/WindowsSystem.swift b/packages/ios/Sources/WidgetSandbox/WindowsSystem.swift
+new file mode 100644
+index 0000000..303d5a0
+--- /dev/null
++++ b/packages/ios/Sources/WidgetSandbox/WindowsSystem.swift
+@@ -0,0 +1,19 @@
++#if os(Windows)
++import Foundation
++
++/// The first place of `needle` in `bytes`, as `memmem` of the other systems finds it.
++func memmem(_ bytes: UnsafeRawPointer, _ count: Int, _ needle: UnsafeRawPointer, _ width: Int) -> UnsafeRawPointer? {
++    guard width > 0 else { return bytes }
++    guard count >= width else { return nil }
++    let first = needle.load(as: UInt8.self)
++    for at in 0...(count - width) where bytes.load(fromByteOffset: at, as: UInt8.self) == first {
++        if memcmp(bytes + at, needle, width) == 0 { return bytes + at }
++    }
++    return nil
++}
++
++/// Waits for some microseconds.
++func usleep(_ microseconds: UInt32) {
++    Thread.sleep(forTimeInterval: Double(microseconds) / 1_000_000)
++}
++#endif

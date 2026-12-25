@@ -52,7 +52,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: out/app
-          key: app-${{ env.APP_STAMP }}-${{ hashFiles('windows/program.ps1', 'windows/collect.py') }}
+          key: app-${{ env.APP_STAMP }}-${{ hashFiles('windows/program.ps1', 'windows/collect.py', 'windows/patches/*') }}
       - name: Look for a finished engine
         id: engine
         if: steps.ready.outputs.cache-hit != 'true'
