@@ -88,9 +88,38 @@ jobs:
           path: ${{ env.WINDOW_PATHS }}
           key: window-${{ env.WINDOW_STAMP }}-${{ hashFiles('windows/window.ps1') }}
       - name: Program
+        id: try1
         if: steps.ready.outputs.cache-hit != 'true'
+        continue-on-error: true
         shell: pwsh
-        run: ./windows/program.ps1
+        run: ./windows/program.ps1 -Try 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.try1.outcome != 'skipped' }}
+        with:
+          name: log-1
+          path: out/log/1
+      - name: Program, second try
+        id: try2
+        if: steps.try1.outcome == 'failure'
+        continue-on-error: true
+        shell: pwsh
+        run: ./windows/program.ps1 -Try 2 -Minutes 100
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.try2.outcome != 'skipped' }}
+        with:
+          name: log-2
+          path: out/log/2
+      - name: Program, last try
+        id: try3
+        if: steps.try2.outcome == 'failure'
+        continue-on-error: false
+        shell: pwsh
+        run: ./windows/program.ps1 -Try 3 -Minutes 60
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.try3.outcome != 'skipped' }}
+        with:
+          name: log-3
+          path: out/log/3
       - uses: actions/upload-artifact@v4
         with:
           name: app
