@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: windows-app
-  cancel-in-progress: true
-
 jobs:
   calls:
     name: Call library
@@ -56,23 +52,45 @@ jobs:
         uses: actions/cache@v4
         with:
           path: out/app
-          key: app-${{ env.APP_STAMP }}-${{ hashFiles('windows/app.ps1', 'windows/collect.py') }}
+          key: app-${{ env.APP_STAMP }}-${{ hashFiles('windows/program.ps1', 'windows/collect.py') }}
+      - name: Look for a finished engine
+        id: engine
+        if: steps.ready.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.TELEGRAM_ENGINE }}
+          key: engine-${{ env.ENGINE_STAMP }}-${{ hashFiles('windows/engine.ps1') }}
       - name: Engine
-        if: steps.ready.outputs.cache-hit != 'true'
+        if: steps.ready.outputs.cache-hit != 'true' && steps.engine.outputs.cache-hit != 'true'
         shell: pwsh
-        run: ./windows/app.ps1 engine
+        run: ./windows/engine.ps1
+      - name: Keep the engine
+        if: steps.ready.outputs.cache-hit != 'true' && steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.TELEGRAM_ENGINE }}
+          key: engine-${{ env.ENGINE_STAMP }}-${{ hashFiles('windows/engine.ps1') }}
+      - name: Look for a finished window library
+        id: window
+        if: steps.ready.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.WINDOW_PATHS }}
+          key: window-${{ env.WINDOW_STAMP }}-${{ hashFiles('windows/window.ps1') }}
       - name: Window library
-        if: steps.ready.outputs.cache-hit != 'true'
+        if: steps.ready.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
         shell: pwsh
-        run: ./windows/app.ps1 window
+        run: ./windows/window.ps1
+      - name: Keep the window library
+        if: steps.ready.outputs.cache-hit != 'true' && steps.window.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.WINDOW_PATHS }}
+          key: window-${{ env.WINDOW_STAMP }}-${{ hashFiles('windows/window.ps1') }}
       - name: Program
         if: steps.ready.outputs.cache-hit != 'true'
         shell: pwsh
-        run: ./windows/app.ps1 program
-      - name: Put the files together
-        if: steps.ready.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: ./windows/app.ps1 collect
+        run: ./windows/program.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: app

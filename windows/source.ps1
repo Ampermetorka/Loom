@@ -27,10 +27,29 @@ if ($env:GITHUB_JOB -eq 'calls') {
     git -C $tree submodule --quiet update --init -- submodules/tg_owt submodules/tgcalls
     git -C $ios submodule --quiet update --init -- third-party/td/td
 } else {
+    git -C $tree submodule --quiet update --init --depth 1 -- third-party/widget-sandbox
     git -C $ios submodule --quiet update --init -- third-party/mtproto-engine
 }
 $engine = git -C $ios rev-parse HEAD
-$parts = git -C $tree ls-tree HEAD core-xprojects/calls submodules/tg_owt submodules/tgcalls packages/TelegramCallsCore/Sources/CCallEngine packages/CallsMediaIsolation/Sources/CCallParts
-$bytes = [Text.Encoding]::UTF8.GetBytes(($parts -join "`n") + $engine)
-$stamp = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 16)
-Add-Content $env:GITHUB_ENV "ROOT=$root", "TREE=$tree", "CALLS_STAMP=$stamp", "APP_STAMP=$commit-$($engine.Substring(0, 9))", 'PYTHONUTF8=1'
+
+# Names a state of some folders, so that a finished part is used again only while its sources stay the same.
+function Get-Stamp([string[]]$folders) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes(((git -C $tree ls-tree HEAD @folders) -join "`n") + $engine)
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).Substring(0, 16)
+}
+
+$window = "$tree\packages\Loom\Devkit\gpui\target\release"
+$values = [ordered]@{
+    ROOT = $root
+    TREE = $tree
+    PYTHONUTF8 = '1'
+    TELEGRAM_ENGINE = "$root\e"
+    LOOM_HOST_LIBRARY = $window.Replace('\', '/')
+    CLIENT_CALLS_LIBRARY = "$root\s".Replace('\', '/')
+    APP_STAMP = "$commit-$($engine.Substring(0, 9))"
+    CALLS_STAMP = Get-Stamp 'core-xprojects/calls', 'submodules/tg_owt', 'submodules/tgcalls', 'packages/TelegramCallsCore/Sources/CCallEngine', 'packages/CallsMediaIsolation/Sources/CCallParts'
+    ENGINE_STAMP = Get-Stamp 'tools/engine', 'packages/PlatformServices'
+    WINDOW_STAMP = Get-Stamp 'packages/Loom', 'packages/TelegramCallsCore/Sources/CCallEngine'
+}
+foreach ($name in $values.Keys) { Add-Content $env:GITHUB_ENV "$name=$($values[$name])" }
+Add-Content $env:GITHUB_ENV 'WINDOW_PATHS<<END', "$window\loom_gpui.*", "$root\s", 'END'
