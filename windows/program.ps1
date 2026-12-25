@@ -13,7 +13,13 @@ foreach ($name in $patches.Keys) {
 }
 New-Item -ItemType Directory -Force "$env:ROOT\b" | Out-Null
 subst Z: "$env:ROOT\b"
-swift build @flags --product Telegram -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+# One step can still hold a file that another one has to touch, so a build that failed goes on where it stopped.
+foreach ($attempt in 1..3) {
+    $PSNativeCommandUseErrorActionPreference = $attempt -eq 3
+    swift build @flags --product Telegram -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+    if ($LASTEXITCODE -eq 0) { break }
+}
+$PSNativeCommandUseErrorActionPreference = $true
 $built = (swift build @flags --show-bin-path 2>$null | Select-Object -Last 1).Trim()
 python -B windows/collect.py $env:TREE $env:TELEGRAM_ENGINE $built $env:CLIENT_CALLS_LIBRARY out/app
 Get-PSDrive -PSProvider FileSystem | Where-Object Name -in 'C', 'D' | ForEach-Object { "$($_.Name): $([math]::Round($_.Free / 1GB)) GB free" }
