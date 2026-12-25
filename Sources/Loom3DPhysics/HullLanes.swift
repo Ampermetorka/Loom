@@ -1,4 +1,5 @@
 import LoomSIMD
+import LoomWorkers
 
 @inline(__always) func laneMin(_ a: FW, _ b: FW) -> FW { a.replacing(with: b, where: b .< a) }
 @inline(__always) func laneMax(_ a: FW, _ b: FW) -> FW { a.replacing(with: b, where: b .> a) }

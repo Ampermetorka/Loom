@@ -1,12 +1,10 @@
 import Foundation
+import LoomWorkers
 
 
 typealias FW = SIMD4<Float>
 typealias IW = SIMD4<Int32>
 let p2Lanes = 4
-let p2ColorCount = 24
-let p2DynamicColorCount = 20
-let p2OverflowColor = p2ColorCount
 
 struct P2PointW {
     var ax = FW(), ay = FW(), bx = FW(), by = FW()
@@ -31,15 +29,6 @@ struct P2Bundle {
     var rollRes = FW(), rollMass = FW(), rollImp = FW()
     var mA = FW(), iA = FW(), mB = FW(), iB = FW()
     var biasRate = FW(), massScale = FW(), impulseScale = FW()
-}
-
-@inline(__always) func transpose(_ r0: FW, _ r1: FW, _ r2: FW, _ r3: FW) -> (FW, FW, FW, FW) {
-    let t0 = FW(lowHalf: r0.lowHalf, highHalf: r1.lowHalf)
-    let t1 = FW(lowHalf: r2.lowHalf, highHalf: r3.lowHalf)
-    let t2 = FW(lowHalf: r0.highHalf, highHalf: r1.highHalf)
-    let t3 = FW(lowHalf: r2.highHalf, highHalf: r3.highHalf)
-    return (FW(lowHalf: t0.evenHalf, highHalf: t1.evenHalf), FW(lowHalf: t0.oddHalf, highHalf: t1.oddHalf),
-            FW(lowHalf: t2.evenHalf, highHalf: t3.evenHalf), FW(lowHalf: t2.oddHalf, highHalf: t3.oddHalf))
 }
 
 struct P2VelW {
@@ -234,112 +223,52 @@ struct P2ContactKernels {
 
 extension P2World {
     func colorContacts() {
-        var bits: [UInt32] = []
-        swap(&bits, &colorBits)
-        defer { swap(&bits, &colorBits) }
-        if contacts.count > 0 {
-            if bits.count < sims.count { bits = Array(repeating: 0, count: sims.count) }
-            else { for i in 0..<sims.count { bits[i] = 0 } }
-        }
-        let countSlots = 2 * (p2ColorCount + 1)
-        colorCounts.removeAll()
-        colorCounts.resize(countSlots, 0)
+        var coloring = ContactColoring(mostPoints: 2)
+        swap(&coloring, &self.coloring)
+        defer { swap(&coloring, &self.coloring) }
+        coloring.begin(bodies: contacts.count > 0 ? sims.count : 0)
         let cs = contacts
-        let contactCount = contacts.count
         let st = states
-        let counts = colorCounts
-        solvedContacts.resize(contactCount, 0)
+        solvedContacts.resize(contacts.count, 0)
         let solved = solvedContacts
         var solvedCount = 0
-        for i in 0..<contactCount {
+        for i in 0..<contacts.count {
             guard cs[i].flags & (ContactFlags.touching | ContactFlags.sensor) == ContactFlags.touching else { continue }
             let a = Int(cs[i].bodyA), b = Int(cs[i].bodyB)
             let fa = st[a].flags, fb = st[b].flags
             guard (fa | fb) & BodyFlags.awake != 0 else { continue }
-            let dynA = fa & BodyFlags.dynamic != 0, dynB = fb & BodyFlags.dynamic != 0
-            var color = p2OverflowColor
-            if dynA && dynB {
-                let available = ~(bits[a] | bits[b]) & ((1 << p2DynamicColorCount) - 1)
-                if available != 0 {
-                    color = available.trailingZeroBitCount
-                    let mask: UInt32 = 1 << color
-                    bits[a] |= mask
-                    bits[b] |= mask
-                }
-            } else if dynA || dynB {
-                let body = dynA ? a : b
-                let available = ~bits[body] & ((1 << p2ColorCount) - 2)
-                if available != 0 {
-                    color = available.trailingZeroBitCount
-                    bits[body] |= 1 << color
-                }
-            }
-            let one = color != p2OverflowColor && cs[i].manifold.count < 2 ? 1 : 0
-            counts[2 * color + one] += 1
-            cs[i].color = UInt8(color << 1 | one)
+            let color = coloring.pick(a, b, dynamicA: fa & BodyFlags.dynamic != 0, dynamicB: fb & BodyFlags.dynamic != 0)
+            cs[i].color = coloring.count(color, points: color == ContactColoring.overflow || cs[i].manifold.count > 1 ? 2 : 1)
             solved[solvedCount] = Int32(i)
             solvedCount += 1
         }
-        colorStart.removeAll()
-        colorStart.resize(2 * (p2ColorCount + 1) + 1, 0)
-        let starts = colorStart
-        var total = 0
-        var pointTotal = 0
-        bundleMeta.removeAll()
-        for k in 0...p2ColorCount {
-            for one in 0...1 {
-                starts[2 * k + one] = Int32(total)
-                let n = Int(counts[2 * k + one])
-                let b = k == p2OverflowColor ? n : (n + p2Lanes - 1) / p2Lanes
-                let perBundle = one == 1 ? 1 : 2
-                for _ in 0..<b {
-                    bundleMeta.append(Int32(pointTotal << 1 | (one == 1 ? 0 : 1)))
-                    pointTotal += perBundle
-                }
-                total += b
-            }
-        }
-        starts[2 * (p2ColorCount + 1)] = Int32(total)
-        slots.removeAll()
-        slots.resize(total * p2Lanes, -1)
-        let fill = counts
-        for k in 0..<countSlots { fill[k] = 0 }
-        let sl = slots
+        let total = coloring.layOut()
         solvedContacts.resize(solvedCount, 0)
-        for k in 0..<solvedCount {
-            let i = Int(solved[k])
-            let key = Int(cs[i].color)
-            let n = Int(fill[key])
-            fill[key] += 1
-            let index = key >> 1 == p2OverflowColor ? (Int(starts[key]) + n) * p2Lanes : Int(starts[key]) * p2Lanes + n
-            sl[index] = Int32(i)
-        }
-        bundles.resize(total, P2Bundle())
-        bundlePoints.resize(pointTotal, P2PointW())
+        for k in 0..<solvedCount { coloring.place(solved[k], cs[solved[k]].color) }
+        bundles.resize(total.bundles, P2Bundle())
+        bundlePoints.resize(total.points, P2PointW())
     }
 
     func prepareBundles(_ range: Range<Int>, soft: P2Softness, staticSoft: P2Softness) {
         let st = states
         let sm = sims
-        let sl = slots
+        let coloring = self.coloring
         let cs = contacts
         let out = bundles
-        let meta = bundleMeta
         let pointBase = bundlePoints
         for k in range {
             let base = k * p2Lanes
-            let m = Int(meta[k])
-            let two = m & 1 != 0
-            let point = m >> 1
+            let (point, count) = coloring.span(k)
+            let two = count == 2
             out[k] = P2Bundle()
             out[k].point = Int32(point)
             pointBase[point] = P2PointW()
             if two { pointBase[point + 1] = P2PointW() }
             var flags: UInt32 = two ? BundleFlags.twoPoints : 0
             var writeA: UInt32 = 0, writeB: UInt32 = 0
-            let first = cs[Int(sl[base])]
+            let first = cs[Int(coloring.slots[base])]
             for j in 0..<p2Lanes {
-                let ci = sl[base + j]
+                let ci = coloring.slots[base + j]
                 guard ci >= 0 else {
                     out[k].a[j] = first.bodyA
                     out[k].b[j] = first.bodyB

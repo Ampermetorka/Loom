@@ -271,11 +271,7 @@ public final class P3World {
     private let workerScratch = (0..<p3Workers.maxWorkers).map { _ in WorkerScratch() }
     var bundles = P3Buffer<P3Bundle>(capacity: 64)
     var bundlePoints = P3Buffer<P3PointW>(capacity: 64)
-    var bundleMeta = P3Buffer<Int32>(capacity: 64)
-    var colorBits = [UInt32]()
-    var colorCounts = P3Buffer<Int32>(capacity: 4)
-    var colorStart = P3Buffer<Int32>(capacity: 4)
-    var slots = P3Buffer<Int32>(capacity: 256)
+    var coloring = ContactColoring(mostPoints: 4)
     var joints = P3Buffer<P3Joint>(capacity: 16)
     var freeJoints = P3Buffer<Int32>(capacity: 4)
     var activeJoints = P3Buffer<Int32>(capacity: 16)
@@ -287,7 +283,7 @@ public final class P3World {
     var jointBundles = P3Buffer<P3JointBundle>(capacity: 4)
     var jointRows = P3Buffer<P3JointRow>(capacity: 4)
     var wideImpulses = P3Buffer<FW>(capacity: 16)
-    var islandParent = P3Buffer<Int32>(capacity: 64)
+    var islandParent = BodyIslands()
     var islandMin = P3Buffer<Float>(capacity: 64)
     var solvedContacts = P3Buffer<Int32>(capacity: 64)
     var beginEvents = [P3ContactEvent]()
@@ -318,8 +314,8 @@ public final class P3World {
         polys.free(); polyLocalBox.free()
         contacts.free(); contactEnds.free(); moveBuffer.free(); awake.free(); fast.free()
         collideResults.free(); finalizeResults.free(); sweepResults.free()
-        bundles.free(); bundlePoints.free(); bundleMeta.free(); colorCounts.free(); colorStart.free(); slots.free()
-        joints.free(); freeJoints.free(); activeJoints.free(); islandParent.free(); islandMin.free(); solvedContacts.free()
+        bundles.free(); bundlePoints.free()
+        joints.free(); freeJoints.free(); activeJoints.free(); islandMin.free(); solvedContacts.free()
         jointImpulses.free(); jointLevels.free(); jointStarts.free(); jointOrder.free(); jointSort.free(); jointBundles.free(); jointRows.free(); wideImpulses.free()
     }
 
@@ -338,8 +334,7 @@ public final class P3World {
             ("moveBuffer", moveBuffer.bytes), ("awake", awake.bytes), ("fast", fast.bytes),
             ("collideResults", collideResults.bytes), ("finalizeResults", finalizeResults.bytes), ("sweepResults", sweepResults.bytes),
             ("pairOut", workerScratch.reduce(0) { $0 + $1.pairs.capacity * MemoryLayout<SIMD2<Int32>>.stride }),
-            ("bundles", bundles.bytes), ("bundlePoints", bundlePoints.bytes), ("bundleMeta", bundleMeta.bytes),
-            ("colorBits", colorBits.capacity * MemoryLayout<UInt32>.stride), ("slots", slots.bytes),
+            ("bundles", bundles.bytes), ("bundlePoints", bundlePoints.bytes), ("coloring", coloring.bytes),
             ("joints", joints.bytes + activeJoints.bytes), ("islands", islandParent.bytes + islandMin.bytes), ("solvedContacts", solvedContacts.bytes),
             ("jointBundles", jointImpulses.bytes + jointLevels.bytes + jointStarts.bytes + jointOrder.bytes + jointSort.bytes + jointBundles.bytes + jointRows.bytes + wideImpulses.bytes),
             ("events", beginEvents.capacity * MemoryLayout<P3ContactEvent>.stride + endEvents.capacity * MemoryLayout<P3ContactEvent>.stride + sensorBeginEvents.capacity * MemoryLayout<P3ContactEvent>.stride + sensorEndEvents.capacity * MemoryLayout<P3ContactEvent>.stride),
@@ -1646,11 +1641,14 @@ public final class P3World {
         }
         let st = states
         let sm = sims
-        let parent = islandParent
+        var parent = BodyIslands()
+        swap(&parent, &islandParent)
+        defer { swap(&parent, &islandParent) }
         let timeToSleep = def.timeToSleep
+        let bodies = awake, least = islandMin
         var awakeCount = 0
-        for k in 0..<awake.count {
-            let i = Int(awake[k])
+        for k in 0..<bodies.count {
+            let i = Int(bodies[k])
             let f = st[i].flags
             if f & P3BodyFlags.kinematic != 0 {
                 if f & P3BodyFlags.awake != 0 {
@@ -1658,10 +1656,10 @@ public final class P3World {
                 }
                 continue
             }
-            guard parent[i] >= 0 else { continue }
-            let r = Int(islandRoot(Int32(i), parent))
-            guard islandMin[r] < .infinity else { continue }
-            if islandMin[r] >= timeToSleep {
+            guard parent[Int32(i)] >= 0 else { continue }
+            let r = Int(parent.root(of: Int32(i)))
+            guard least[r] < .infinity else { continue }
+            if least[r] >= timeToSleep {
                 st[i].flags &= ~P3BodyFlags.awake
                 st[i].v = .zero
                 st[i].w = .zero
@@ -1676,38 +1674,27 @@ public final class P3World {
         awakeBodyCount = awakeCount
     }
 
-    @inline(__always) private func islandRoot(_ x: Int32, _ parent: P3Buffer<Int32>) -> Int32 {
-        var r = parent[x]
-        if r == x { return x }
-        while parent[r] != r { r = parent[r] }
-        var y = x
-        while parent[y] != r {
-            let next = parent[y]
-            parent[y] = r
-            y = next
-        }
-        return r
-    }
-
     @discardableResult
     private func joinIslands(wakingAllowed: Bool) -> Bool {
-        islandParent.resize(sims.count, -1)
+        islandParent.resize(sims.count)
+        var parent = BodyIslands()
+        swap(&parent, &islandParent)
+        defer { swap(&parent, &islandParent) }
         islandMin.resize(sims.count, Float.infinity)
         let st = states
         let sm = sims
-        let parent = islandParent, least = islandMin
+        let least = islandMin
         let bodies = awake, solved = solvedContacts, active = activeJoints
         for k in 0..<bodies.count {
             let i = Int(bodies[k])
-            parent[i] = st[i].flags & P3BodyFlags.dynamic != 0 ? Int32(i) : -1
+            parent[Int32(i)] = st[i].flags & P3BodyFlags.dynamic != 0 ? Int32(i) : -1
             least[i] = Float.infinity
         }
         @inline(__always) func connect(_ a: Int32, _ b: Int32) -> Bool {
             let fa = st[Int(a)].flags, fb = st[Int(b)].flags
             if fa & P3BodyFlags.dynamic != 0 && fb & P3BodyFlags.dynamic != 0 {
                 if !wakingAllowed && fa & fb & P3BodyFlags.awake == 0 { return false }
-                let ra = islandRoot(a, parent), rb = islandRoot(b, parent)
-                if ra < rb { parent[Int(rb)] = ra } else { parent[Int(ra)] = rb }
+                parent.join(a, b)
             } else if fa & P3BodyFlags.kinematic != 0 && fb & P3BodyFlags.dynamic != 0 {
                 if lenSq3(st[Int(a)].v) > 0 || lenSq3(st[Int(a)].w) > 0 { sm[Int(b)].sleepTime = 0 }
             } else if fb & P3BodyFlags.kinematic != 0 && fa & P3BodyFlags.dynamic != 0 {
@@ -1729,8 +1716,8 @@ public final class P3World {
         }
         for k in 0..<bodies.count {
             let i = Int(bodies[k])
-            guard parent[i] >= 0, st[i].flags & P3BodyFlags.awake != 0 else { continue }
-            let r = Int(islandRoot(Int32(i), parent))
+            guard parent[Int32(i)] >= 0, st[i].flags & P3BodyFlags.awake != 0 else { continue }
+            let r = Int(parent.root(of: Int32(i)))
             least[r] = min(least[r], sm[i].sleepTime)
         }
         return true

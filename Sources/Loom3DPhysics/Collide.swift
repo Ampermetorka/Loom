@@ -1,5 +1,6 @@
 import Foundation
 import LoomSIMD
+import LoomWorkers
 
 struct P3ManifoldPoint {
     var anchorA: V3 = .zero

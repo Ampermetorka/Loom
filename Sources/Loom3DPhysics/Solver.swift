@@ -5,10 +5,6 @@ import LoomSIMD
 typealias FW = SIMD4<Float>
 typealias IW = SIMD4<Int32>
 let p3Lanes = 4
-let p3ColorCount = 24
-let p3DynamicColorCount = 20
-let p3OverflowColor = p3ColorCount
-let p3PointClasses = 4
 
 struct P3PointW {
     var crAx = FW(), crAy = FW(), crAz = FW()
@@ -43,15 +39,6 @@ struct P3Bundle {
     var t1Mass = FW(), t2Mass = FW(), t1Imp = FW(), t2Imp = FW()
     var inAx = FW(), inAy = FW(), inAz = FW(), inBx = FW(), inBy = FW(), inBz = FW()
     var twistMass = FW(), twistImp = FW(), twistR = FW()
-}
-
-@inline(__always) func transpose(_ r0: FW, _ r1: FW, _ r2: FW, _ r3: FW) -> (FW, FW, FW, FW) {
-    let t0 = FW(lowHalf: r0.lowHalf, highHalf: r1.lowHalf)
-    let t1 = FW(lowHalf: r2.lowHalf, highHalf: r3.lowHalf)
-    let t2 = FW(lowHalf: r0.highHalf, highHalf: r1.highHalf)
-    let t3 = FW(lowHalf: r2.highHalf, highHalf: r3.highHalf)
-    return (FW(lowHalf: t0.evenHalf, highHalf: t1.evenHalf), FW(lowHalf: t0.oddHalf, highHalf: t1.oddHalf),
-            FW(lowHalf: t2.evenHalf, highHalf: t3.evenHalf), FW(lowHalf: t2.oddHalf, highHalf: t3.oddHalf))
 }
 
 struct P3VelW {
@@ -258,86 +245,30 @@ struct P3ContactKernels {
 
 extension P3World {
     func colorContacts() {
-        var bits: [UInt32] = []
-        swap(&bits, &colorBits)
-        defer { swap(&bits, &colorBits) }
-        if contacts.count > 0 {
-            if bits.count < sims.count { bits = Array(repeating: 0, count: sims.count) }
-            else { for i in 0..<sims.count { bits[i] = 0 } }
-        }
-        let classes = (p3ColorCount + 1) * p3PointClasses
-        colorCounts.removeAll()
-        colorCounts.resize(classes, 0)
+        var coloring = ContactColoring(mostPoints: 4)
+        swap(&coloring, &self.coloring)
+        defer { swap(&coloring, &self.coloring) }
+        coloring.begin(bodies: contacts.count > 0 ? sims.count : 0)
         let cs = contacts
-        let contactCount = contacts.count
         let st = states
-        let counts = colorCounts
-        solvedContacts.resize(contactCount, 0)
+        solvedContacts.resize(contacts.count, 0)
         let solved = solvedContacts
         var solvedCount = 0
-        for i in 0..<contactCount {
+        for i in 0..<contacts.count {
             guard cs[i].flags & (P3ContactFlags.touching | P3ContactFlags.sensor) == P3ContactFlags.touching else { continue }
             let a = Int(cs[i].bodyA), b = Int(cs[i].bodyB)
             let fa = st[a].flags, fb = st[b].flags
             guard (fa | fb) & P3BodyFlags.awake != 0 else { continue }
-            let dynA = fa & P3BodyFlags.dynamic != 0, dynB = fb & P3BodyFlags.dynamic != 0
-            var color = p3OverflowColor
-            if dynA && dynB {
-                let available = ~(bits[a] | bits[b]) & ((1 << p3DynamicColorCount) - 1)
-                if available != 0 {
-                    color = available.trailingZeroBitCount
-                    let mask: UInt32 = 1 << color
-                    bits[a] |= mask
-                    bits[b] |= mask
-                }
-            } else if dynA || dynB {
-                let body = dynA ? a : b
-                let available = ~bits[body] & ((1 << p3ColorCount) - 2)
-                if available != 0 {
-                    color = available.trailingZeroBitCount
-                    bits[body] |= 1 << color
-                }
-            }
-            let cls = Int(cs[i].manifold.count) - 1
-            counts[color * p3PointClasses + cls] += 1
-            cs[i].color = UInt8(color * p3PointClasses + cls)
+            let color = coloring.pick(a, b, dynamicA: fa & P3BodyFlags.dynamic != 0, dynamicB: fb & P3BodyFlags.dynamic != 0)
+            cs[i].color = coloring.count(color, points: Int(cs[i].manifold.count))
             solved[solvedCount] = Int32(i)
             solvedCount += 1
         }
-        colorStart.removeAll()
-        colorStart.resize(classes + 1, 0)
-        let starts = colorStart
-        var total = 0
-        var pointTotal = 0
-        bundleMeta.removeAll()
-        for key in 0..<classes {
-            starts[key] = Int32(total)
-            let n = Int(counts[key])
-            let b = key / p3PointClasses == p3OverflowColor ? n : (n + p3Lanes - 1) / p3Lanes
-            let perBundle = key % p3PointClasses + 1
-            for _ in 0..<b {
-                bundleMeta.append(Int32(pointTotal << 3 | perBundle))
-                pointTotal += perBundle
-            }
-            total += b
-        }
-        starts[classes] = Int32(total)
-        slots.removeAll()
-        slots.resize(total * p3Lanes, -1)
-        let fill = counts
-        for k in 0..<classes { fill[k] = 0 }
-        let sl = slots
+        let total = coloring.layOut()
         solvedContacts.resize(solvedCount, 0)
-        for k in 0..<solvedCount {
-            let i = Int(solved[k])
-            let key = Int(cs[i].color)
-            let n = Int(fill[key])
-            fill[key] += 1
-            let index = key / p3PointClasses == p3OverflowColor ? (Int(starts[key]) + n) * p3Lanes : Int(starts[key]) * p3Lanes + n
-            sl[index] = Int32(i)
-        }
-        bundles.resize(total, P3Bundle())
-        bundlePoints.resize(pointTotal, P3PointW())
+        for k in 0..<solvedCount { coloring.place(solved[k], cs[solved[k]].color) }
+        bundles.resize(total.bundles, P3Bundle())
+        bundlePoints.resize(total.points, P3PointW())
     }
 
     @inline(__always) func preparePoint(_ row: inout P3PointW, _ j: Int, _ mp: P3ManifoldPoint, _ n: V3, _ mA: Float, _ mB: Float, _ IA: M3, _ IB: M3, _ relV: Float) {
@@ -429,25 +360,22 @@ extension P3World {
     func prepareBundles(_ range: Range<Int>, soft: P3Softness, staticSoft: P3Softness) {
         let st = states
         let sm = sims
-        let sl = slots
+        let coloring = self.coloring
         let cs = contacts
         let out = bundles
-        let meta = bundleMeta
         let pointBase = bundlePoints
         for k in range {
             let base = k * p3Lanes
-            let m = Int(meta[k])
-            let count = m & 7
-            let point = m >> 3
+            let (point, count) = coloring.span(k)
             out[k] = P3Bundle()
             out[k].point = Int32(point)
             out[k].pointCount = Int32(count)
             for i in 0..<count { pointBase[point + i] = P3PointW() }
             var flags: UInt32 = 0
             var writeA: UInt32 = 0, writeB: UInt32 = 0
-            let first = cs[Int(sl[base])]
+            let first = cs[Int(coloring.slots[base])]
             for j in 0..<p3Lanes {
-                let ci = sl[base + j]
+                let ci = coloring.slots[base + j]
                 guard ci >= 0 else {
                     out[k].a[j] = first.bodyA
                     out[k].b[j] = first.bodyB
@@ -538,29 +466,9 @@ extension P3World {
         let maxLinear = def.maxLinearSpeed
         let maxBias = def.contactPushMaxVelocity
         let threshold = def.restitutionThreshold
-        let starts = colorStart
-        let overflowStart = Int(starts[p3OverflowColor * p3PointClasses]), overflowEnd = Int(starts[(p3OverflowColor + 1) * p3PointClasses])
+        let coloring = self.coloring
         p3Workers.run(workers: workers) { worker, sync in
             var r = StageRunner(sync: sync, worker: worker, workers: workers)
-            @inline(__always) func colors(_ serialFirst: () -> Void, _ body: (Int) -> Void) {
-                if workers == 1 {
-                    serialFirst()
-                    for k in overflowStart..<overflowEnd { body(k) }
-                    for k in 0..<overflowStart { body(k) }
-                    return
-                }
-                r.serial {
-                    serialFirst()
-                    for k in overflowStart..<overflowEnd { body(k) }
-                }
-                for c in 0..<p3ColorCount {
-                    let lo = Int(starts[c * p3PointClasses]), hi = Int(starts[(c + 1) * p3PointClasses])
-                    guard hi > lo else { continue }
-                    r.parallel(hi - lo, block: max(4, (hi - lo) / (workers * 4))) { a, b in
-                        for k in (lo + a)..<(lo + b) { body(k) }
-                    }
-                }
-            }
             r.parallel(bundleCount, block: 16) { lo, hi in
                 self.prepareBundles(lo..<hi, soft: soft, staticSoft: staticSoft)
             }
@@ -580,8 +488,8 @@ extension P3World {
                         st[i].w = w
                     }
                 }
-                colors({ self.warmStartJoints() }) { kernels.warmStart($0) }
-                colors({ self.solveJoints(useBias: true) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: true) }
+                r.colors(coloring, blocksPerWorker: 4, { self.warmStartJoints() }) { kernels.warmStart($0) }
+                r.colors(coloring, blocksPerWorker: 4, { self.solveJoints(useBias: true) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: true) }
                 r.parallel(awakeCount, block: 256) { lo, hi in
                     for k in lo..<hi {
                         let i = Int(awakeList[k])
@@ -590,12 +498,12 @@ extension P3World {
                         st[i].dp4 += h * st[i].v4 * SIMD4(1, 1, 1, 0)
                     }
                 }
-                colors({
+                r.colors(coloring, blocksPerWorker: 4, {
                     self.placeJoints(h: h, soft: jointSoft)
                     self.solveJoints(useBias: false)
                 }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: false) }
             }
-            colors({ self.storeJoints() }) { kernels.restitution($0, threshold: threshold) }
+            r.colors(coloring, blocksPerWorker: 4, { self.storeJoints() }) { kernels.restitution($0, threshold: threshold) }
             r.parallel(bundleCount, block: 32) { lo, hi in
                 self.storeBundles(lo..<hi)
             }

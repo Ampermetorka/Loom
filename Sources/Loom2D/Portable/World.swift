@@ -230,11 +230,7 @@ public final class P2World {
     var fast = P2Buffer<Int32>(capacity: 16)
     var bundles = P2Buffer<P2Bundle>(capacity: 64)
     var bundlePoints = P2Buffer<P2PointW>(capacity: 64)
-    var bundleMeta = P2Buffer<Int32>(capacity: 64)
-    var colorBits = [UInt32]()
-    var colorCounts = P2Buffer<Int32>(capacity: p2ColorCount + 1)
-    var colorStart = P2Buffer<Int32>(capacity: p2ColorCount + 2)
-    var slots = P2Buffer<Int32>(capacity: 256)
+    var coloring = ContactColoring(mostPoints: 2)
     var collideResults = P2Buffer<UInt8>(capacity: 256)
     var finalizeResults = P2Buffer<UInt8>(capacity: 64)
     var sweepResults = P2Buffer<Float>(capacity: 16)
@@ -255,7 +251,7 @@ public final class P2World {
     var joints = P2Buffer<P2Joint>(capacity: 16)
     var freeJoints = P2Buffer<Int32>(capacity: 4)
     var activeJoints = P2Buffer<Int32>(capacity: 16)
-    var islandParent = P2Buffer<Int32>(capacity: 64)
+    var islandParent = BodyIslands()
     var islandMin = P2Buffer<Float>(capacity: 64)
     var solvedContacts = P2Buffer<Int32>(capacity: 64)
     var beginEvents = [P2ContactEvent]()
@@ -277,8 +273,8 @@ public final class P2World {
     deinit {
         states.free(); sims.free(); freeBodies.free(); shapes.free(); freeShapes.free()
         contacts.free(); moveBuffer.free(); queryResults.free()
-        awake.free(); fast.free(); bundles.free(); bundlePoints.free(); bundleMeta.free(); colorCounts.free(); colorStart.free(); slots.free(); collideResults.free(); finalizeResults.free(); sweepResults.free(); joints.free(); freeJoints.free(); activeJoints.free()
-        islandParent.free(); islandMin.free(); solvedContacts.free()
+        awake.free(); fast.free(); bundles.free(); bundlePoints.free(); collideResults.free(); finalizeResults.free(); sweepResults.free(); joints.free(); freeJoints.free(); activeJoints.free()
+        islandMin.free(); solvedContacts.free()
     }
 
     public var memoryReport: [(String, Int)] {
@@ -301,11 +297,7 @@ public final class P2World {
             ("fast", fast.bytes),
             ("bundles", bundles.bytes),
             ("bundlePoints", bundlePoints.bytes),
-            ("bundleMeta", bundleMeta.bytes),
-            ("colorBits", colorBits.capacity * MemoryLayout<UInt32>.stride),
-            ("colorCounts", colorCounts.bytes),
-            ("colorStart", colorStart.bytes),
-            ("slots", slots.bytes),
+            ("coloring", coloring.bytes),
             ("collideResults", collideResults.bytes),
             ("finalizeResults", finalizeResults.bytes),
             ("sweepResults", sweepResults.bytes),
@@ -331,7 +323,7 @@ public final class P2World {
             if contacts[i].manifold.count == 1 { one += 1 }
         }
         var lanes = 0
-        for k in 0..<slots.count where slots[k] >= 0 { lanes += 1 }
+        for slot in coloring.slots where slot >= 0 { lanes += 1 }
         return (touching, one, bundles.count, lanes)
     }
     public var touchingContactCount: Int {
@@ -1095,29 +1087,9 @@ public final class P2World {
         let maxLinear = def.maxLinearSpeed
         let maxBias = def.contactPushMaxVelocity
         let threshold = def.restitutionThreshold
-        let starts = colorStart
-        let overflowStart = Int(starts[2 * p2OverflowColor]), overflowEnd = Int(starts[2 * p2OverflowColor + 2])
+        let coloring = self.coloring
         p2Workers.run(workers: workers) { worker, sync in
             var r = StageRunner(sync: sync, worker: worker, workers: workers)
-            @inline(__always) func colors(_ serialFirst: () -> Void, _ body: (Int) -> Void) {
-                if workers == 1 {
-                    serialFirst()
-                    for k in overflowStart..<overflowEnd { body(k) }
-                    for k in 0..<overflowStart { body(k) }
-                    return
-                }
-                r.serial {
-                    serialFirst()
-                    for k in overflowStart..<overflowEnd { body(k) }
-                }
-                for c in 0..<p2ColorCount {
-                    let lo = Int(starts[2 * c]), hi = Int(starts[2 * c + 2])
-                    guard hi > lo else { continue }
-                    r.parallel(hi - lo, block: max(4, (hi - lo + workers - 1) / workers)) { a, b in
-                        for k in (lo + a)..<(lo + b) { body(k) }
-                    }
-                }
-            }
             r.parallel(bundleCount, block: max(32, (bundleCount + workers - 1) / workers)) { lo, hi in
                 self.prepareBundles(lo..<hi, soft: soft, staticSoft: staticSoft)
             }
@@ -1136,8 +1108,8 @@ public final class P2World {
                         st[i].w = w
                     }
                 }
-                colors({ self.warmStartJoints() }) { kernels.warmStart($0) }
-                colors({ self.solveJoints(useBias: true) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: true) }
+                r.colors(coloring, blocksPerWorker: 1, { self.warmStartJoints() }) { kernels.warmStart($0) }
+                r.colors(coloring, blocksPerWorker: 1, { self.solveJoints(useBias: true) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: true) }
                 r.parallel(awakeCount, block: max(256, (awakeCount + workers - 1) / workers)) { lo, hi in
                     for k in lo..<hi {
                         let i = Int(awakeList[k])
@@ -1145,9 +1117,9 @@ public final class P2World {
                         st[i].dp += h * st[i].v
                     }
                 }
-                colors({ self.solveJoints(useBias: false) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: false) }
+                r.colors(coloring, blocksPerWorker: 1, { self.solveJoints(useBias: false) }) { kernels.solve($0, invH: invH, maxBias: maxBias, useBias: false) }
             }
-            colors({}) { kernels.restitution($0, threshold: threshold) }
+            r.colors(coloring, blocksPerWorker: 1, {}) { kernels.restitution($0, threshold: threshold) }
             r.parallel(bundleCount, block: max(64, (bundleCount + workers - 1) / workers)) { lo, hi in
                 self.storeBundles(lo..<hi)
             }
@@ -1363,11 +1335,14 @@ public final class P2World {
         }
         let st = states
         let sm = sims
-        let parent = islandParent
+        var parent = BodyIslands()
+        swap(&parent, &islandParent)
+        defer { swap(&parent, &islandParent) }
         let timeToSleep = def.timeToSleep
+        let bodies = awake, least = islandMin
         var awakeCount = 0
-        for k in 0..<awake.count {
-            let i = Int(awake[k])
+        for k in 0..<bodies.count {
+            let i = Int(bodies[k])
             let f = st[i].flags
             if f & BodyFlags.kinematic != 0 {
                 if f & BodyFlags.awake != 0 {
@@ -1375,10 +1350,10 @@ public final class P2World {
                 }
                 continue
             }
-            guard parent[i] >= 0 else { continue }
-            let r = Int(islandRoot(Int32(i), parent))
-            guard islandMin[r] < .infinity else { continue }
-            if islandMin[r] >= timeToSleep {
+            guard parent[Int32(i)] >= 0 else { continue }
+            let r = Int(parent.root(of: Int32(i)))
+            guard least[r] < .infinity else { continue }
+            if least[r] >= timeToSleep {
                 st[i].flags &= ~BodyFlags.awake
                 st[i].v = .zero
                 st[i].w = 0
@@ -1393,38 +1368,27 @@ public final class P2World {
         awakeBodyCount = awakeCount
     }
 
-    @inline(__always) private func islandRoot(_ x: Int32, _ parent: P2Buffer<Int32>) -> Int32 {
-        var r = parent[x]
-        if r == x { return x }
-        while parent[r] != r { r = parent[r] }
-        var y = x
-        while parent[y] != r {
-            let next = parent[y]
-            parent[y] = r
-            y = next
-        }
-        return r
-    }
-
     @discardableResult
     private func joinIslands(wakingAllowed: Bool) -> Bool {
-        islandParent.resize(sims.count, -1)
+        islandParent.resize(sims.count)
+        var parent = BodyIslands()
+        swap(&parent, &islandParent)
+        defer { swap(&parent, &islandParent) }
         islandMin.resize(sims.count, Float.infinity)
         let st = states
         let sm = sims
-        let parent = islandParent, least = islandMin
+        let least = islandMin
         let bodies = awake, solved = solvedContacts, active = activeJoints
         for k in 0..<bodies.count {
             let i = Int(bodies[k])
-            parent[i] = st[i].flags & BodyFlags.dynamic != 0 ? Int32(i) : -1
+            parent[Int32(i)] = st[i].flags & BodyFlags.dynamic != 0 ? Int32(i) : -1
             least[i] = Float.infinity
         }
         @inline(__always) func connect(_ a: Int32, _ b: Int32) -> Bool {
             let fa = st[Int(a)].flags, fb = st[Int(b)].flags
             if fa & BodyFlags.dynamic != 0 && fb & BodyFlags.dynamic != 0 {
                 if !wakingAllowed && fa & fb & BodyFlags.awake == 0 { return false }
-                let ra = islandRoot(a, parent), rb = islandRoot(b, parent)
-                if ra < rb { parent[Int(rb)] = ra } else { parent[Int(ra)] = rb }
+                parent.join(a, b)
             } else if fa & BodyFlags.kinematic != 0 && fb & BodyFlags.dynamic != 0 {
                 if lengthSquared(st[Int(a)].v) > 0 || st[Int(a)].w != 0 { sm[Int(b)].sleepTime = 0 }
             } else if fb & BodyFlags.kinematic != 0 && fa & BodyFlags.dynamic != 0 {
@@ -1443,8 +1407,8 @@ public final class P2World {
         }
         for k in 0..<bodies.count {
             let i = Int(bodies[k])
-            guard parent[i] >= 0, st[i].flags & BodyFlags.awake != 0 else { continue }
-            let r = Int(islandRoot(Int32(i), parent))
+            guard parent[Int32(i)] >= 0, st[i].flags & BodyFlags.awake != 0 else { continue }
+            let r = Int(parent.root(of: Int32(i)))
             least[r] = min(least[r], sm[i].sleepTime)
         }
         return true
