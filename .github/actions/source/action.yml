@@ -1,0 +1,9 @@
+name: Swift and the sources
+description: Installs Swift for Windows and checks out Telegram with the submodules that Windows needs
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: ./windows/swift.ps1
+    - shell: pwsh
+      run: ./windows/source.ps1

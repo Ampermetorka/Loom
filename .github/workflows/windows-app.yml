@@ -1,0 +1,113 @@
+name: Telegram for Windows
+
+on:
+  push:
+    branches: [windows-app]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-app
+  cancel-in-progress: true
+
+jobs:
+  calls:
+    name: Call library
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+      - name: Look for a finished library
+        id: ready
+        uses: actions/cache@v4
+        with:
+          path: out/calls
+          key: calls-${{ env.CALLS_STAMP }}-${{ hashFiles('windows/calls.ps1') }}
+      - name: Build
+        if: steps.ready.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./windows/calls.ps1
+      - name: Logs of a failed build
+        if: failure()
+        shell: pwsh
+        run: Get-ChildItem "$env:ROOT/c/x64/build/*.log" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_ -Tail 60 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calls
+          path: out/calls
+          if-no-files-found: error
+
+  app:
+    name: Telegram.exe
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/source
+      - name: Look for a finished build
+        id: ready
+        uses: actions/cache@v4
+        with:
+          path: out/app
+          key: app-${{ env.APP_STAMP }}-${{ hashFiles('windows/app.ps1', 'windows/collect.py') }}
+      - name: Engine
+        if: steps.ready.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./windows/app.ps1 engine
+      - name: Window library
+        if: steps.ready.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./windows/app.ps1 window
+      - name: Program
+        if: steps.ready.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./windows/app.ps1 program
+      - name: Put the files together
+        if: steps.ready.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./windows/app.ps1 collect
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: out/app
+          if-no-files-found: error
+
+  run:
+    name: Run and take pictures
+    needs: [calls, app]
+    if: ${{ !cancelled() && needs.app.result == 'success' }}
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: Telegram
+      - if: needs.calls.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: calls
+          path: Telegram
+      - name: Start the app
+        shell: pwsh
+        run: ./windows/run.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Telegram-windows-x64
+          path: Telegram

@@ -1,0 +1,10 @@
+[
+  {"name": "channel", "steps": ["--day", "--wait", "6", "--click", "150,124", "--wait", "4"]},
+  {"name": "saved", "steps": ["--day", "--wait", "6", "--click", "150,334", "--wait", "4"]},
+  {"name": "menu", "steps": ["--day", "--wait", "6", "--click", "150,196", "--wait", "4", "--click", "1063,32", "--wait", "2"]},
+  {"name": "compose", "steps": ["--day", "--wait", "6", "--click", "271,25", "--wait", "2"]},
+  {"name": "emoji", "steps": ["--day", "--wait", "6", "--click", "150,196", "--wait", "4", "--click", "1018,687", "--wait", "3"]},
+  {"name": "search", "steps": ["--night", "--wait", "6", "--click", "150,65", "--wait", "1", "--type", "lab", "--wait", "2"]},
+  {"name": "attach", "steps": ["--night", "--wait", "6", "--click", "150,196", "--wait", "4", "--click", "331,687", "--wait", "2"]},
+  {"name": "settings", "steps": ["--night", "--open", "settings.general", "--wait", "6"]}
+]
