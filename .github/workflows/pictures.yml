@@ -38,7 +38,9 @@ jobs:
           github-token: ${{ github.token }}
       - name: Start the app
         shell: pwsh
-        run: ./windows/run.ps1
+        run: |
+          if (Test-Path shots) { Move-Item shots before }
+          ./windows/run.ps1
       - name: Keep the pictures in the branch
         if: always()
         shell: pwsh
@@ -47,7 +49,7 @@ jobs:
         run: |
           git config user.name '${{ github.actor }}'
           git config user.email '${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com'
-          Rename-Item shots first; New-Item -ItemType Directory shots | Out-Null; Move-Item first shots/first
+          Rename-Item shots second; if (Test-Path before) { Move-Item before shots } else { New-Item -ItemType Directory shots | Out-Null }; Move-Item second shots/second
           git add -f shots
           git commit --quiet -m "Pictures of $(Get-Content source.txt -First 1)"
           foreach ($try in 1..3) {
