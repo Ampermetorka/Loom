@@ -3,6 +3,7 @@ name: Telegram for Windows
 on:
   push:
     branches: [windows-app]
+    paths-ignore: ['windows/helpers.py', '.github/workflows/**', 'shots/**']
   workflow_dispatch:
 
 permissions:
