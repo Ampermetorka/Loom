@@ -324,8 +324,13 @@ pub fn decode_ogg(input: &[u8], limits: Limits) -> Result<Payload, Error> {
         return Err(Error::LimitExceeded);
     }
     let frames = usize::try_from(end - skipped).map_err(|_| Error::LimitExceeded)?;
-    if frames >= 131072 && frames <= (1 << 22) / channels && packets.len() >= 64 {
-        return decoder.decode_parallel(rate, &packets, skipped as usize, end as usize);
+    if let Some(samples) = decoder.decode_parallel(&packets, skipped as usize, end as usize) {
+        return Ok(Payload {
+            rate: i64::from(rate),
+            channels: channels as i64,
+            frames: frames as i64,
+            samples: samples?,
+        });
     }
     crate::track::decode(
         rate,
