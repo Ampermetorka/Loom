@@ -1,4 +1,5 @@
 mod file;
+mod parallel;
 mod synthesis;
 mod tables;
 use crate::{Error, Limits, Payload, bits::Bits};
@@ -389,6 +390,7 @@ struct Decoder {
     store: Vec<u8>,
     next: usize,
     start: usize,
+    lost: bool,
 }
 impl Decoder {
     fn new(h: Header, n: usize) -> Self {
@@ -404,6 +406,7 @@ impl Decoder {
             store: Vec::new(),
             next: 0,
             start: 0,
+            lost: false,
         }
     }
     fn join(&mut self, g: Granule, mode: usize) {
@@ -479,17 +482,33 @@ impl Decoder {
         l.used = used;
         r.used = used;
     }
-    fn decode(&mut self, packet: &[u8], offset: usize, out: &mut [Vec<f32>]) -> Result<(), Error> {
-        let Some(frame) = Header::new(packet, 0) else {
-            return Ok(());
-        };
+    fn open(&mut self, packet: &[u8], offset: usize) -> Option<(Header, usize, usize)> {
+        let frame = Header::new(packet, 0)?;
         if self.next != offset {
             self.store.clear();
             self.start = 0;
         }
         self.next = offset + packet.len();
         let start: usize = if frame.crc { 6 } else { 4 };
-        let body = (start + frame.side()).min(packet.len());
+        Some((frame, start, (start + frame.side()).min(packet.len())))
+    }
+    fn close(&mut self) {
+        self.start = self.start.max(self.store.len().saturating_sub(511));
+        if self.start >= 2048 {
+            self.store.drain(..self.start);
+            self.start = 0;
+        }
+    }
+    fn pass(&mut self, packet: &[u8], offset: usize) {
+        if let Some((_, _, body)) = self.open(packet, offset) {
+            self.store.extend_from_slice(&packet[body..]);
+            self.close();
+        }
+    }
+    fn decode(&mut self, packet: &[u8], offset: usize, out: &mut [Vec<f32>]) -> Result<(), Error> {
+        let Some((frame, start, body)) = self.open(packet, offset) else {
+            return Ok(());
+        };
         let mut b = Bits::new(&packet[start.min(body)..body])?;
         let reach = b.read(if self.header.version == 0 { 9 } else { 8 }) as i64;
         b.skip(if self.header.version == 0 {
@@ -524,6 +543,7 @@ impl Decoder {
                     self.channels[i].spectrum.fill(0.0);
                     self.channels[i].used = 0;
                     lost[i] = true;
+                    self.lost = true;
                 } else {
                     let mut bits = Bits::new(&self.store)?;
                     bits.skip(place as usize);
@@ -552,11 +572,7 @@ impl Decoder {
                 c.render(g, &self.layouts[g.shape()], &mut out[i]);
             }
         }
-        self.start = self.start.max(self.store.len().saturating_sub(511));
-        if self.start >= 2048 {
-            self.store.drain(..self.start);
-            self.start = 0;
-        }
+        self.close();
         Ok(())
     }
 }
@@ -569,6 +585,14 @@ pub fn decode_mp3(input: &[u8], limits: Limits) -> Result<Payload, Error> {
         return Err(Error::BadMagic);
     }
     let f = File::new(input)?;
+    if let Some((frames, samples)) = f.split(input, limits) {
+        return Ok(Payload {
+            rate: i64::from(f.header.rate()),
+            channels: f.channels as i64,
+            frames: frames as i64,
+            samples,
+        });
+    }
     let mut d = Decoder::new(f.header, f.channels);
     let packets = f.packets.iter().map(|r| &input[r.clone()]).collect();
     let mut at = f.packets.iter();
