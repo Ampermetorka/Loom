@@ -47,7 +47,7 @@ pub(super) struct Book {
     pub entries: usize,
     pub has_values: bool,
     pub values: Vec<f32>,
-    fast: Vec<u32>,
+    fast: Box<[u32; 512]>,
     long: Vec<(u32, u32)>,
     numbers: Vec<usize>,
 }
@@ -88,22 +88,17 @@ impl Book {
         }
         let kind = b.read(4);
         let used = lengths.iter().filter(|&&n| n > 0).count();
-        let longest = lengths.iter().copied().max().unwrap_or(0);
         let mut book = Self {
             dimensions,
             entries,
             has_values: kind > 0,
             values: Vec::new(),
-            fast: Vec::new(),
+            fast: Box::new([0; 512]),
             long: Vec::new(),
             numbers: Vec::new(),
         };
         let mut free = [0u32; 33];
         let mut mask = 0u64;
-        let bits = longest.min(9);
-        if used > 0 {
-            book.fast.resize(1 << bits, 0);
-        }
         let mut dense = 0;
         for (entry, &length) in lengths.iter().enumerate() {
             if length == 0 {
@@ -141,7 +136,7 @@ impl Book {
                 code
             };
             dense += 1;
-            if length <= bits {
+            if length <= 9 {
                 for i in (code.reverse_bits() as usize..book.fast.len()).step_by(1 << length) {
                     book.fast[i] = place;
                 }
@@ -230,18 +225,59 @@ impl Book {
         Ok(book)
     }
     pub fn place(&self, b: &mut Bits<'_>) -> Option<usize> {
-        if self.fast.is_empty() {
-            return None;
-        }
-        let window = b.window();
-        let mut place = self.fast[(window as usize) & (self.fast.len() - 1)];
-        if place == 0 {
-            let code = (window as u32).reverse_bits();
-            let k = self.long.partition_point(|p| p.0 <= code).saturating_sub(1);
-            place = self.long.get(k)?.1;
-        }
+        let place = self.code(b.window())?;
         b.skip((place & 63) as usize);
         b.has(0).then_some((place >> 6) as usize)
+    }
+
+    #[inline(always)]
+    fn code(&self, window: u64) -> Option<u32> {
+        match self.fast[window as usize & 511] {
+            0 => self.long_code(window),
+            place => Some(place),
+        }
+    }
+
+    fn long_code(&self, window: u64) -> Option<u32> {
+        let code = (window as u32).reverse_bits();
+        let after = self.long.partition_point(|p| p.0 <= code);
+        Some(self.long.get(after.saturating_sub(1))?.1)
+    }
+
+    pub fn add<const N: usize>(&self, b: &mut Bits<'_>, to: &mut [f32]) -> Option<()> {
+        let values = self.values.as_chunks::<N>().0;
+        let (groups, rest) = to.as_chunks_mut::<N>();
+        let mut window = b.window();
+        let mut left = b.end.saturating_sub(b.position);
+        let mut used = 0;
+        let mut next = || {
+            if used > 25 {
+                b.skip(used);
+                window = b.window();
+                (left, used) = (left - used, 0);
+            }
+            let place = self.code(window)?;
+            window >>= place & 63;
+            used += (place & 63) as usize;
+            (used <= left).then_some((place >> 6) as usize)
+        };
+        let read = || {
+            for samples in groups {
+                let entry = &values[next()?];
+                for (sample, value) in samples.iter_mut().zip(entry) {
+                    *sample += value;
+                }
+            }
+            if !rest.is_empty() {
+                for (sample, value) in rest.iter_mut().zip(&values[next()?]) {
+                    *sample += value;
+                }
+            }
+            Some(())
+        };
+        let done = read();
+        b.skip(used);
+        done
     }
     pub fn decode(&self, b: &mut Bits<'_>) -> Option<usize> {
         let p = self.place(b)?;
@@ -348,6 +384,50 @@ mod tests {
         }
         write(0, 4);
         Book::new(&mut Bits::new(&bytes)?, &mut (1 << 20, 1 << 22))
+    }
+
+    fn added<const N: usize>(book: &mut Book, seed: &mut u64) {
+        book.dimensions = N;
+        book.values = (0..book.entries * N).map(|v| v as f32).collect();
+        for _ in 0..300 {
+            let mut next = || {
+                *seed = seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                (*seed >> 33) as usize
+            };
+            let bytes: Vec<_> = (0..next() % 40).map(|_| (next() | next()) as u8).collect();
+            let start = next() % (bytes.len() * 8 + 2);
+            let count = next() % 60;
+            let (mut quick, mut slow) = (vec![1.0; count], vec![1.0; count]);
+            let mut both = [(); 2].map(|_| Bits::new(&bytes).unwrap());
+            both.iter_mut().for_each(|bits| bits.skip(start));
+            let [first, second] = &mut both;
+            let found = book.add::<N>(first, &mut quick);
+            let expected = slow.chunks_mut(N).try_for_each(|samples| {
+                let entry = book.place(second)? * N;
+                for (sample, value) in samples.iter_mut().zip(&book.values[entry..]) {
+                    *sample += value;
+                }
+                Some(())
+            });
+            assert_eq!((found, quick), (expected, slow));
+            assert_eq!(first.position, second.position);
+        }
+    }
+
+    #[test]
+    fn many_codes_of_one_window_are_the_codes_read_one_by_one() {
+        let mut seed = 9;
+        let deep: Vec<_> = (1..=31).chain([32, 32]).collect();
+        let even = [6; 64];
+        for lengths in [&deep[..], &even, &[1, 1], &[0, 1], &[0, 0], &[2, 1, 2]] {
+            let mut book = length_book(lengths).unwrap();
+            added::<1>(&mut book, &mut seed);
+            added::<2>(&mut book, &mut seed);
+            added::<4>(&mut book, &mut seed);
+            added::<8>(&mut book, &mut seed);
+        }
     }
 
     #[test]

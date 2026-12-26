@@ -203,12 +203,12 @@ impl Decoder {
         }
         for &(a, c) in map.couples.iter().rev() {
             if heard[a] || heard[c] {
-                for i in 0..count {
-                    let x = self.spectra[a][i];
-                    let y = self.spectra[c][i];
+                let pair = self.spectra.get_disjoint_mut([a, c]);
+                let [first, second] = pair.map_err(|_| Error::BadFormat)?;
+                for (first, second) in first[..count].iter_mut().zip(&mut second[..count]) {
+                    let (x, y) = (*first, *second);
                     let other = if (x > 0.0) == (y > 0.0) { x - y } else { x + y };
-                    (self.spectra[a][i], self.spectra[c][i]) =
-                        if y > 0.0 { (x, other) } else { (other, x) };
+                    (*first, *second) = if y > 0.0 { (x, other) } else { (other, x) };
                 }
             }
         }

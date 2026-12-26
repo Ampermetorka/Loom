@@ -125,8 +125,15 @@ impl Residue {
                 entries,
             );
             for (i, &ch) in channels.iter().enumerate() {
-                for j in 0..count {
-                    planes[ch][j] = joined[j * channels.len() + i];
+                let plane = &mut planes[ch][..count];
+                if channels.len() == 2 {
+                    for (to, pair) in plane.iter_mut().zip(joined.as_chunks::<2>().0) {
+                        *to = pair[i];
+                    }
+                } else {
+                    for (to, all) in plane.iter_mut().zip(joined.chunks_exact(channels.len())) {
+                        *to = all[i];
+                    }
                 }
             }
         } else {
@@ -206,31 +213,11 @@ impl Residue {
                 }
             }
         } else {
-            fn add_words<const N: usize>(
-                b: &mut Bits<'_>,
-                book: &Book,
-                to: &mut [f32],
-            ) -> Option<()> {
-                let (groups, rest) = to.as_chunks_mut::<N>();
-                let values = book.values.as_chunks::<N>().0;
-                for samples in groups {
-                    let entry = &values[book.place(b)?];
-                    for k in 0..N {
-                        samples[k] += entry[k];
-                    }
-                }
-                if !rest.is_empty() {
-                    let entry = &values[book.place(b)?];
-                    for (sample, v) in rest.iter_mut().zip(entry) {
-                        *sample += v;
-                    }
-                }
-                Some(())
-            }
             match dim {
-                2 => return add_words::<2>(b, book, to),
-                4 => return add_words::<4>(b, book, to),
-                8 => return add_words::<8>(b, book, to),
+                1 => return book.add::<1>(b, to),
+                2 => return book.add::<2>(b, to),
+                4 => return book.add::<4>(b, to),
+                8 => return book.add::<8>(b, to),
                 _ => {}
             }
             for chunk in to.chunks_mut(dim) {

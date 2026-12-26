@@ -272,32 +272,22 @@ impl Floor {
                     if h < 0 {
                         continue;
                     }
+                    let end = next.min(plane.len());
+                    let part = plane.get_mut(x..end).unwrap_or_default();
                     if h == y {
                         let gain = LEVELS[y as usize];
-                        let end = next.min(plane.len());
-                        for v in plane.get_mut(x..end).into_iter().flatten() {
+                        for v in part {
                             *v *= gain;
                         }
                         x = next;
                         continue;
                     }
-                    let dx = (next - x) as i32;
-                    let diff = h - y;
-                    let base = diff / dx;
-                    let turn = if h < y { base - 1 } else { base + 1 };
-                    let rest = diff.abs() - base.abs() * dx;
-                    let mut error = 0;
-                    let mut level = y;
                     let levels = &*LEVELS;
-                    for v in plane.iter_mut().take(next).skip(x) {
-                        *v *= levels[level as usize];
-                        error += rest;
-                        if error >= dx {
-                            error -= dx;
-                            level += turn;
-                        } else {
-                            level += base;
-                        }
+                    let step = i64::from(h - y) * (1u64 << 40).div_ceil((next - x) as u64) as i64;
+                    let mut level = (i64::from(y) << 40) | if h < y { 0xff_ffff_ffff } else { 0 };
+                    for v in part {
+                        *v *= levels[usize::from((level >> 40) as u8)];
+                        level += step;
                     }
                     x = next;
                     y = h;
@@ -308,6 +298,51 @@ impl Floor {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plain(from: i32, to: i32, width: i32, plane: &mut [f32]) {
+        let base = (to - from) / width;
+        let rest = (to - from).abs() - base.abs() * width;
+        let (mut level, mut error) = (from, 0);
+        for gain in plane {
+            *gain = LEVELS[level as usize];
+            level += base;
+            error += rest;
+            if error >= width {
+                error -= width;
+                level += if to < from { -1 } else { 1 };
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_goes_through_the_same_levels_as_step_by_step() {
+        for width in [
+            1, 2, 3, 7, 64, 255, 256, 1000, 4095, 4096, 20_011, 32_767, 32_768,
+        ] {
+            let floor = Floor::Lines(Lines {
+                parts: Vec::new(),
+                step: 1,
+                range: 256,
+                points: vec![0, width],
+                order: vec![0, 1],
+                neighbors: Vec::new(),
+            });
+            let count = 4096.min(width as usize);
+            for from in (0..=255).step_by(15) {
+                for to in (0..=255).step_by(17).chain([1, 2, 254]) {
+                    let (mut found, mut expected) = (vec![1.0; count], vec![1.0; count]);
+                    floor.apply(&Shape::Lines(vec![from, to]), &mut found);
+                    plain(from, to, width, &mut expected);
+                    assert_eq!(found, expected, "{from} {to} {width}");
+                }
+            }
         }
     }
 }
