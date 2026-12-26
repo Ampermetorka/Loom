@@ -1,0 +1,2 @@
+2026-12-26 15:12:04.524 Telegram.exe[2936:5d4] OfflineAccountSeed: switched to the offline account
+2026-12-26 15:15:53.136 Telegram.exe[2936:1fdc] emoji panel churn/s: layers created=1 reused=0 players created=1 destroyed=1
