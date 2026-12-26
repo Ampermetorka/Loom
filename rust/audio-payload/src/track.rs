@@ -189,10 +189,14 @@ pub(crate) fn decode(
     })
 }
 
+pub(crate) fn peak(samples: &[f32]) -> u32 {
+    samples
+        .iter()
+        .fold(0, |peak, sample| peak.max(sample.to_bits() & 0x7fff_ffff))
+}
+
 pub(crate) fn clip(samples: &mut [f32]) -> Result<(), Error> {
-    let peak = samples.iter().fold(0u32, |peak, sample| {
-        peak.max(sample.to_bits() & 0x7fff_ffff)
-    });
+    let peak = peak(samples);
     if peak > 4.0f32.to_bits() {
         if peak >= f32::INFINITY.to_bits() {
             return Err(Error::BadSamples);

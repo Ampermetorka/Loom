@@ -1,4 +1,34 @@
-use crate::{Error, Limits, Payload};
+use crate::{Error, Limits, Payload, track::peak};
+
+static A_LAW: [f32; 256] = {
+    let mut samples = [0.0; 256];
+    let mut word = 0;
+    while word < 256 {
+        let value = word as i32 ^ 0x55;
+        let low = (value & 15) << 4;
+        let magnitude = match (value >> 4) & 7 {
+            0 => low + 8,
+            segment => (low + 264) << (segment - 1),
+        };
+        let sign = if value & 128 != 0 { 1 } else { -1 };
+        samples[word] = (sign * magnitude) as f32 / 32768.0;
+        word += 1;
+    }
+    samples
+};
+
+static MU_LAW: [f32; 256] = {
+    let mut samples = [0.0; 256];
+    let mut word = 0;
+    while word < 256 {
+        let value = 255 - word as i32;
+        let magnitude = ((((value & 15) << 3) + 132) << ((value >> 4) & 7)) - 132;
+        let sign = if value & 128 != 0 { -1 } else { 1 };
+        samples[word] = (sign * magnitude) as f32 / 32768.0;
+        word += 1;
+    }
+    samples
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Encoding {
@@ -16,61 +46,6 @@ impl Encoding {
             _ => 1,
         }
     }
-
-    fn sample(self, bytes: &[u8]) -> Result<f32, Error> {
-        Ok(match self {
-            Self::Integer { .. } => return Err(Error::BadFormat),
-            Self::Float { width, little } => {
-                let value = if width == 4 {
-                    let word = bytes.try_into().map_err(|_| Error::BadFormat)?;
-                    f64::from(if little {
-                        f32::from_le_bytes(word)
-                    } else {
-                        f32::from_be_bytes(word)
-                    })
-                } else {
-                    let word = bytes.try_into().map_err(|_| Error::BadFormat)?;
-                    if little {
-                        f64::from_le_bytes(word)
-                    } else {
-                        f64::from_be_bytes(word)
-                    }
-                };
-                if !(value.abs() <= 4.0) {
-                    return Err(Error::BadSamples);
-                }
-                value as f32
-            }
-            Self::Unsigned => (f32::from(bytes[0]) - 128.0) / 128.0,
-            Self::ALaw => {
-                let value = bytes[0] ^ 0x55;
-                let segment = (value >> 4) & 7;
-                let low = i32::from(value & 15) << 4;
-                let magnitude = if segment == 0 {
-                    low + 8
-                } else {
-                    (low + 264) << (segment - 1)
-                };
-                (if value & 128 != 0 {
-                    magnitude
-                } else {
-                    -magnitude
-                }) as f32
-                    / 32768.0
-            }
-            Self::MuLaw => {
-                let value = !bytes[0];
-                let segment = (value >> 4) & 7;
-                let magnitude = (((i32::from(value & 15) << 3) + 132) << segment) - 132;
-                (if value & 128 != 0 {
-                    -magnitude
-                } else {
-                    magnitude
-                }) as f32
-                    / 32768.0
-            }
-        })
-    }
 }
 
 impl Encoding {
@@ -82,60 +57,64 @@ impl Encoding {
         rate: i64,
         limits: Limits,
     ) -> Result<Payload, Error> {
-        let size = limits.payload_size(rate, channels, frames)?;
+        let count = (limits.payload_size(rate, channels, frames)? - 16) / 4;
         let mut samples = Vec::new();
         samples
-            .try_reserve_exact((size - 16) / 4)
+            .try_reserve_exact(count)
             .map_err(|_| Error::LimitExceeded)?;
+        let bytes = count
+            .checked_mul(self.width())
+            .and_then(|length| audio.get(..length))
+            .ok_or(Error::BadFormat)?;
         match self {
-            Self::Integer { width, little } => {
-                let count = (size - 16) / 4;
-                let bytes = audio
-                    .get(..count.checked_mul(width).ok_or(Error::LimitExceeded)?)
-                    .ok_or(Error::BadFormat)?;
+            Self::Integer { width, little } => match (width, little) {
+                (1, _) => planes(bytes, channels, &mut samples, |[b]: [u8; 1]| {
+                    (b as i8) as f32 / 128.0
+                }),
+                (2, false) => planes(bytes, channels, &mut samples, |w| {
+                    i16::from_be_bytes(w) as f32 / 32768.0
+                }),
+                (2, true) => planes(bytes, channels, &mut samples, |w| {
+                    i16::from_le_bytes(w) as f32 / 32768.0
+                }),
+                (3, false) => planes(bytes, channels, &mut samples, |[a, b, c]| {
+                    i32::from_be_bytes([a, b, c, 0]) as f32 / 2_147_483_648.0
+                }),
+                (3, true) => planes(bytes, channels, &mut samples, |[a, b, c]| {
+                    i32::from_le_bytes([0, a, b, c]) as f32 / 2_147_483_648.0
+                }),
+                (4, false) => planes(bytes, channels, &mut samples, |w| {
+                    i32::from_be_bytes(w) as f32 / 2_147_483_648.0
+                }),
+                (4, true) => planes(bytes, channels, &mut samples, |w| {
+                    i32::from_le_bytes(w) as f32 / 2_147_483_648.0
+                }),
+                _ => return Err(Error::BadFormat),
+            },
+            Self::Float { width, little } => {
                 match (width, little) {
-                    (1, _) => planes(bytes, channels, &mut samples, |[b]: [u8; 1]| {
-                        (b as i8) as f32 / 128.0
+                    (4, false) => planes(bytes, channels, &mut samples, f32::from_be_bytes),
+                    (4, true) => planes(bytes, channels, &mut samples, f32::from_le_bytes),
+                    (_, false) => planes(bytes, channels, &mut samples, |w| {
+                        narrow(f64::from_be_bytes(w))
                     }),
-                    (2, false) => planes(bytes, channels, &mut samples, |w| {
-                        i16::from_be_bytes(w) as f32 / 32768.0
+                    (_, true) => planes(bytes, channels, &mut samples, |w| {
+                        narrow(f64::from_le_bytes(w))
                     }),
-                    (2, true) => planes(bytes, channels, &mut samples, |w| {
-                        i16::from_le_bytes(w) as f32 / 32768.0
-                    }),
-                    (3, false) => planes(bytes, channels, &mut samples, |[a, b, c]| {
-                        i32::from_be_bytes([a, b, c, 0]) as f32 / 2_147_483_648.0
-                    }),
-                    (3, true) => planes(bytes, channels, &mut samples, |[a, b, c]| {
-                        i32::from_le_bytes([0, a, b, c]) as f32 / 2_147_483_648.0
-                    }),
-                    (4, false) => planes(bytes, channels, &mut samples, |w| {
-                        i32::from_be_bytes(w) as f32 / 2_147_483_648.0
-                    }),
-                    (4, true) => planes(bytes, channels, &mut samples, |w| {
-                        i32::from_le_bytes(w) as f32 / 2_147_483_648.0
-                    }),
-                    _ => return Err(Error::BadFormat),
+                }
+                if peak(&samples) > 4.0f32.to_bits() {
+                    return Err(Error::BadSamples);
                 }
             }
-            Self::Unsigned => {
-                let bytes = audio.get(..(size - 16) / 4).ok_or(Error::BadFormat)?;
-                planes(bytes, channels, &mut samples, |[word]| {
-                    (f32::from(word) - 128.0) / 128.0
-                });
-            }
-            _ => {
-                for channel in 0..channels {
-                    for word in audio
-                        .chunks_exact(self.width())
-                        .skip(channel)
-                        .step_by(channels)
-                        .take(frames)
-                    {
-                        samples.push(self.sample(word)?);
-                    }
-                }
-            }
+            Self::Unsigned => planes(bytes, channels, &mut samples, |[word]| {
+                (f32::from(word) - 128.0) / 128.0
+            }),
+            Self::ALaw => planes(bytes, channels, &mut samples, |[word]| {
+                A_LAW[usize::from(word)]
+            }),
+            Self::MuLaw => planes(bytes, channels, &mut samples, |[word]| {
+                MU_LAW[usize::from(word)]
+            }),
         }
         Ok(Payload {
             rate,
@@ -143,6 +122,14 @@ impl Encoding {
             frames: frames as i64,
             samples,
         })
+    }
+}
+
+fn narrow(value: f64) -> f32 {
+    if value.abs() <= 4.0 {
+        value as f32
+    } else {
+        f32::NAN
     }
 }
 
@@ -169,6 +156,89 @@ fn planes<const WIDTH: usize>(
                         .step_by(channels)
                         .map(|w| convert(*w)),
                 );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn law(word: u8, is_a: bool) -> f32 {
+        let word = if is_a { word ^ 0x55 } else { !word };
+        let segment = i32::from(word >> 4 & 7);
+        let low = i32::from(word & 15);
+        let magnitude = match (is_a, segment) {
+            (true, 0) => low * 16 + 8,
+            (true, _) => (low * 16 + 264) << (segment - 1),
+            _ => ((low * 8 + 132) << segment) - 132,
+        };
+        let sign = if (word & 128 != 0) == is_a { 1 } else { -1 };
+        (sign * magnitude) as f32 / 32768.0
+    }
+
+    #[test]
+    fn every_byte_of_the_two_laws_follows_the_formula() {
+        let bytes: Vec<u8> = (0..=255).collect();
+        for (encoding, is_a) in [(Encoding::ALaw, true), (Encoding::MuLaw, false)] {
+            for channels in [1, 2] {
+                let sound =
+                    encoding.decode(&bytes, 256 / channels, channels, 8000, Limits::STANDARD);
+                let expected: Vec<_> = (0..channels)
+                    .flat_map(|channel| bytes.iter().skip(channel).step_by(channels))
+                    .map(|&word| law(word, is_a).to_bits())
+                    .collect();
+                let found = sound.unwrap().samples;
+                assert_eq!(
+                    found.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_float_that_is_too_loud_refuses_the_file_at_every_place() {
+        let above = f64::from_bits(4f64.to_bits() + 1);
+        let quiet = [0.0, -0.0, 4.0, -4.0, 1e-310, 0.1];
+        let loud = [above, -above, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+        for (width, little) in [(4, false), (4, true), (8, false), (8, true)] {
+            let bytes = |values: &[f64]| -> Vec<u8> {
+                let word = |&value: &f64| {
+                    let mut word = if width == 8 {
+                        value.to_be_bytes().to_vec()
+                    } else if value.abs() == above {
+                        (4f32.to_bits() + 1).to_be_bytes().to_vec()
+                    } else {
+                        (value as f32).to_be_bytes().to_vec()
+                    };
+                    if little {
+                        word.reverse();
+                    }
+                    word
+                };
+                values.iter().flat_map(word).collect()
+            };
+            let read = |values: &[f64]| {
+                let frames = values.len() / 2;
+                let encoding = Encoding::Float { width, little };
+                encoding.decode(&bytes(values), frames, 2, 8000, Limits::STANDARD)
+            };
+            let values: Vec<_> = (0..38).map(|at| quiet[at % 6]).collect();
+            let expected = [0, 1].map(|channel| values.iter().skip(channel).step_by(2));
+            let expected = expected
+                .into_iter()
+                .flatten()
+                .map(|&v| (v as f32).to_bits());
+            let found = read(&values).unwrap().samples;
+            assert!(found.iter().map(|v| v.to_bits()).eq(expected));
+            for place in 0..values.len() {
+                for value in loud {
+                    let mut values = values.clone();
+                    values[place] = value;
+                    assert_eq!(read(&values), Err(Error::BadSamples));
+                }
             }
         }
     }

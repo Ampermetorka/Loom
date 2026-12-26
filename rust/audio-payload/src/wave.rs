@@ -1,4 +1,4 @@
-use crate::{Error, Limits, Payload};
+use crate::{Error, Limits, Payload, pcmfile::Encoding};
 
 pub fn decode_wave(input: &[u8], limits: Limits) -> Result<Payload, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
@@ -96,60 +96,59 @@ impl Format {
             return Err(Error::BadFormat);
         }
         let frames = audio.len() / stride;
-        if !self.float && self.padding_mask == 0 {
-            let encoding = if self.width == 1 {
-                crate::pcmfile::Encoding::Unsigned
-            } else {
-                crate::pcmfile::Encoding::Integer {
-                    width: self.width,
-                    little: true,
-                }
-            };
-            return encoding.decode(audio, frames, channels, self.rate.into(), limits);
-        }
         limits.payload_size(self.rate.into(), channels, frames)?;
-        let count = audio.len() / self.width;
-        let mut samples = Vec::new();
-        samples
-            .try_reserve_exact(count)
-            .map_err(|_| Error::LimitExceeded)?;
-        for channel in 0..channels {
-            for word in audio
-                .chunks_exact(self.width)
-                .skip(channel)
-                .step_by(channels)
-            {
-                samples.push(self.sample(word)?);
-            }
-        }
-        Ok(Payload {
-            rate: self.rate.into(),
-            channels: self.channels.into(),
-            frames: i64::try_from(frames).map_err(|_| Error::LimitExceeded)?,
-            samples,
-        })
-    }
-
-    fn sample(&self, word: &[u8]) -> Result<f32, Error> {
-        let mut bytes = [0; 8];
-        bytes[..word.len()].copy_from_slice(word);
-        let raw = u64::from_le_bytes(bytes);
-        if self.float {
-            let value = if self.width == 4 {
-                f64::from(f32::from_bits(raw as u32))
-            } else {
-                f64::from_bits(raw)
-            };
-            return if value.abs() <= 4.0 {
-                Ok(value as f32)
-            } else {
-                Err(Error::BadSamples)
-            };
-        }
-        let value = raw as u32 ^ if self.width == 1 { 128 } else { 0 };
-        if value & self.padding_mask != 0 {
+        if self.padding_mask != 0 && self.is_padding_used(audio) {
             return Err(Error::BadSamples);
         }
-        Ok(((value << (32 - self.width * 8)) as i32) as f32 / 2_147_483_648.0)
+        let (width, little) = (self.width, true);
+        let encoding = match width {
+            _ if self.float => Encoding::Float { width, little },
+            1 => Encoding::Unsigned,
+            _ => Encoding::Integer { width, little },
+        };
+        encoding.decode(audio, frames, channels, self.rate.into(), limits)
+    }
+
+    fn is_padding_used(&self, audio: &[u8]) -> bool {
+        let mut used = [0; 48];
+        let (groups, rest) = audio.as_chunks::<48>();
+        for group in groups.iter().map(|group| &group[..]).chain([rest]) {
+            for (bits, byte) in used.iter_mut().zip(group) {
+                *bits |= byte;
+            }
+        }
+        let masks = self.padding_mask.to_le_bytes();
+        let mut bytes = used.iter().enumerate();
+        bytes.any(|(place, bits)| bits & masks[place % self.width.min(4)] != 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_used_padding_bit_is_found_at_every_place() {
+        for (width, precision) in [(1, 3), (1, 7), (2, 12), (3, 1), (3, 20), (4, 24), (4, 31)] {
+            let spare = width * 8 - precision;
+            let format = Format {
+                rate: 8000,
+                channels: 1,
+                width,
+                float: false,
+                padding_mask: (1 << spare) - 1,
+            };
+            for count in [1, 2, 11, 12, 13, 47, 48, 49, 100] {
+                let word = (u32::MAX << spare).to_le_bytes();
+                let audio = word[..width].repeat(count);
+                assert!(format.decode(&audio, Limits::STANDARD).is_ok());
+                for bit in (0..count * width * 8).filter(|bit| bit % (width * 8) < spare) {
+                    let mut audio = audio.clone();
+                    audio[bit / 8] |= 1 << (bit % 8);
+                    let found = format.decode(&audio, Limits::STANDARD);
+                    assert_eq!(found, Err(Error::BadSamples), "{width} {count} {bit}");
+                }
+            }
+        }
     }
 }
