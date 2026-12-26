@@ -40,17 +40,30 @@ impl Codec {
                     |p, v| d.decode(p, v),
                 )
             }
-            Self::Alac(mut d) => decode(
-                rate,
-                channels,
-                packets,
-                d.frame_length,
-                skipped,
-                end,
-                file_size,
-                limits,
-                |p, v| d.decode(p, v),
-            ),
+            Self::Alac(mut d) => {
+                let longest = admit(rate, channels, &packets, skipped, end, file_size, limits)?;
+                if skipped == 0
+                    && let Some((frames, samples)) = d.split(&packets, end, longest)
+                {
+                    return Ok(Payload {
+                        rate: rate.into(),
+                        channels: channels as i64,
+                        frames: frames as i64,
+                        samples,
+                    });
+                }
+                decode(
+                    rate,
+                    channels,
+                    packets,
+                    d.frame_length,
+                    skipped,
+                    end,
+                    file_size,
+                    limits,
+                    |p, v| d.decode(p, v),
+                )
+            }
         }
     }
 }
@@ -72,17 +85,15 @@ pub(crate) fn planes(channels: usize, capacity: usize) -> Result<Vec<Vec<f32>>, 
         .collect()
 }
 
-pub(crate) fn decode(
+fn admit(
     rate: u32,
     channels: usize,
-    packets: Vec<&[u8]>,
-    packet_frames: usize,
+    packets: &[&[u8]],
     skipped: usize,
     end: usize,
     file_size: usize,
     limits: Limits,
-    mut read: impl FnMut(&[u8], &mut [Vec<f32>]) -> Result<(), Error>,
-) -> Result<Payload, Error> {
+) -> Result<usize, Error> {
     let rate = i64::from(rate);
     if skipped >= end
         || channels as i64 > limits.max_channels
@@ -98,11 +109,24 @@ pub(crate) fn decode(
     if total > file_size {
         return Err(Error::BadFormat);
     }
+    let budget = limits.max_payload_bytes.saturating_sub(16).max(0) / 4 / channels as i64;
+    Ok(limits.max_frames(rate).min(budget) as usize)
+}
+
+pub(crate) fn decode(
+    rate: u32,
+    channels: usize,
+    packets: Vec<&[u8]>,
+    packet_frames: usize,
+    skipped: usize,
+    end: usize,
+    file_size: usize,
+    limits: Limits,
+    mut read: impl FnMut(&[u8], &mut [Vec<f32>]) -> Result<(), Error>,
+) -> Result<Payload, Error> {
+    let longest = admit(rate, channels, &packets, skipped, end, file_size, limits)?;
+    let rate = i64::from(rate);
     let valid = end - skipped;
-    let longest = limits
-        .max_frames(rate)
-        .min(limits.max_payload_bytes.saturating_sub(16).max(0) / 4 / channels as i64)
-        as usize;
     let mut unheard = skipped;
     if unheard > longest {
         return Err(Error::LimitExceeded);

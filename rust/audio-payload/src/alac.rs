@@ -1,5 +1,6 @@
 use crate::{Error, bits::Bits};
 
+#[derive(Clone)]
 pub(crate) struct Alac {
     pub(crate) rate: u32,
     pub(crate) channels: usize,
@@ -44,6 +45,80 @@ impl Alac {
     }
 
     pub(crate) fn decode(&mut self, packet: &[u8], output: &mut [Vec<f32>]) -> Result<(), Error> {
+        let frames = self.packet(packet)?;
+        for (dest, plane) in output.iter_mut().zip(&self.planes) {
+            dest.try_reserve(frames).map_err(|_| Error::LimitExceeded)?;
+            dest.extend(plane[..frames].iter().map(|&v| self.sound(v)));
+        }
+        Ok(())
+    }
+
+    fn sound(&self, sample: i32) -> f32 {
+        (sample << (32 - self.depth)) as f32 / 2_147_483_648.0
+    }
+
+    fn fill(&mut self, packets: &[&[u8]], output: &mut [&mut [f32]]) -> Option<()> {
+        for (index, packet) in packets.iter().enumerate() {
+            let frames = self.packet(packet).ok()?;
+            for (dest, plane) in output.iter_mut().zip(&self.planes) {
+                let dest = dest.get_mut(index * self.frame_length..)?;
+                let count = dest.len().min(self.frame_length);
+                for (to, &from) in dest.iter_mut().zip(plane.get(..frames)?.get(..count)?) {
+                    *to = self.sound(from);
+                }
+            }
+        }
+        Some(())
+    }
+
+    pub(crate) fn split(
+        &self,
+        packets: &[&[u8]],
+        end: usize,
+        longest: usize,
+    ) -> Option<(usize, Vec<f32>)> {
+        let needed = end.div_ceil(self.frame_length).min(packets.len());
+        let (last, before) = packets[..needed].split_last()?;
+        let length = self.clone().packet(last).ok()?;
+        let frames = end.min(before.len() * self.frame_length + length);
+        if frames > longest || frames < end && needed < packets.len() {
+            return None;
+        }
+        let packets = &packets[..needed];
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        let share = packets.len().div_ceil(cores).max(8);
+        let mut samples = Vec::new();
+        samples
+            .try_reserve_exact(frames.checked_mul(self.channels)?)
+            .ok()?;
+        samples.resize(frames * self.channels, 0.0);
+        let mut parts: Vec<_> = packets.chunks(share).map(|own| (own, Vec::new())).collect();
+        for plane in samples.chunks_exact_mut(frames) {
+            for (part, own) in parts
+                .iter_mut()
+                .zip(plane.chunks_mut(share * self.frame_length))
+            {
+                part.1.push(own);
+            }
+        }
+        let mut parts = parts.into_iter();
+        let (packets, mut own) = parts.next()?;
+        std::thread::scope(|scope| {
+            let others: Vec<_> = parts
+                .map(|(packets, mut own)| {
+                    let read = move || self.clone().fill(packets, &mut own);
+                    std::thread::Builder::new().spawn_scoped(scope, read)
+                })
+                .collect();
+            self.clone().fill(packets, &mut own)?;
+            others
+                .into_iter()
+                .try_for_each(|other| other.ok()?.join().ok()?)
+        })?;
+        Some((frames, samples))
+    }
+
+    fn packet(&mut self, packet: &[u8]) -> Result<usize, Error> {
         let mut bits = Bits::new(packet)?;
         let mut channel = 0;
         let mut frames = None;
@@ -84,18 +159,10 @@ impl Alac {
                 }
                 7 => {
                     let n = frames.ok_or(Error::BadFormat)?;
-                    if channel != self.channels || output.len() != channel {
+                    if channel != self.channels {
                         return Err(Error::BadFormat);
                     }
-                    for (dest, plane) in output.iter_mut().zip(&self.planes) {
-                        dest.try_reserve(n).map_err(|_| Error::LimitExceeded)?;
-                        dest.extend(
-                            plane[..n]
-                                .iter()
-                                .map(|&v| (v << (32 - self.depth)) as f32 / 2_147_483_648.0),
-                        );
-                    }
-                    return Ok(());
+                    return Ok(n);
                 }
                 _ => return Err(Error::BadFormat),
             }
@@ -282,41 +349,178 @@ impl Predictor {
         for i in 1..(count + 1).min(output.len()) {
             output[i] = (residuals[i].wrapping_add(output[i - 1]) << spare) >> spare;
         }
+        self.taps.reverse();
         match count {
-            4 => self.apply::<4>(residuals, output, spare),
-            6 => self.apply::<6>(residuals, output, spare),
-            8 => self.apply::<8>(residuals, output, spare),
-            _ => self.apply::<0>(residuals, output, spare),
+            4 => self.follow::<4>(residuals, output, spare),
+            5 => self.follow::<5>(residuals, output, spare),
+            6 => self.follow::<6>(residuals, output, spare),
+            8 => self.follow::<8>(residuals, output, spare),
+            _ => self.follow::<0>(residuals, output, spare),
         }
     }
-    fn apply<const N: usize>(&mut self, residuals: &[i32], output: &mut [i32], spare: u32) {
-        let count = if N == 0 { self.taps.len() } else { N };
-        let taps = &mut self.taps[..count];
+
+    fn follow<const N: usize>(&mut self, residuals: &[i32], output: &mut [i32], spare: u32) {
+        let count = self.taps.len();
+        let mut known = self.taps.first_chunk::<N>().copied().unwrap_or([0; N]);
+        let taps = if N == count {
+            &mut known[..]
+        } else {
+            &mut self.taps[..]
+        };
         let half = (1i32 << self.shift) / 2;
-        for i in count + 1..output.len() {
-            let base = output[i - count - 1];
-            let mut sum = half;
-            for (k, tap) in taps.iter().enumerate() {
-                sum = sum.wrapping_add(tap.wrapping_mul(output[i - 1 - k].wrapping_sub(base)));
-            }
+        for i in count + 1..output.len().min(residuals.len()) {
+            let (before, after) = output.split_at_mut(i);
+            let Some((&base, recent)) = before[i - count - 1..].split_first() else {
+                return;
+            };
+            let sum = taps.iter().zip(recent).fold(half, |sum, (tap, sample)| {
+                sum.wrapping_add(tap.wrapping_mul(sample.wrapping_sub(base)))
+            });
             let mut error = residuals[i];
-            output[i] =
-                (error.wrapping_add(base).wrapping_add(sum >> self.shift) << spare) >> spare;
-            let sign = error.signum();
-            if sign == 0 {
+            let value = error.wrapping_add(base).wrapping_add(sum >> self.shift);
+            after[0] = (value << spare) >> spare;
+            if error == 0 {
                 continue;
             }
-            for k in (0..count).rev() {
-                let delta = base.wrapping_sub(output[i - 1 - k]);
-                let step = delta.signum() * sign;
-                taps[k] = i32::from(taps[k].wrapping_sub(step) as i16);
-                error = error.wrapping_sub(
-                    ((count - k) as i32).wrapping_mul(step.wrapping_mul(delta) >> self.shift),
-                );
-                if error.wrapping_mul(sign) <= 0 {
+            let sign = error >> 31;
+            let turn = |value: i32| (value ^ sign).wrapping_sub(sign);
+            for ((tap, sample), place) in taps.iter_mut().zip(recent).zip(1i32..) {
+                let delta = turn(base.wrapping_sub(*sample));
+                *tap = i32::from(tap.wrapping_sub(delta.signum()) as i16);
+                let size = turn(delta.wrapping_abs()) >> self.shift;
+                error = error.wrapping_sub(place.wrapping_mul(size));
+                if turn(error) <= 0 {
                     break;
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn next(seed: &mut u64) -> u64 {
+        *seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        *seed >> 33
+    }
+
+    fn plain(predictor: &mut Predictor, residuals: &[i32], output: &mut [i32], spare: u32) {
+        let count = predictor.taps.len();
+        output[0] = residuals[0];
+        for i in 1..=count {
+            output[i] = (residuals[i].wrapping_add(output[i - 1]) << spare) >> spare;
+        }
+        for i in count + 1..output.len() {
+            let base = output[i - count - 1];
+            let mut sum = (1i32 << predictor.shift) / 2;
+            for (k, tap) in predictor.taps.iter().enumerate() {
+                sum = sum.wrapping_add(tap.wrapping_mul(output[i - 1 - k].wrapping_sub(base)));
+            }
+            let mut error = residuals[i];
+            let value = error
+                .wrapping_add(base)
+                .wrapping_add(sum >> predictor.shift);
+            output[i] = (value << spare) >> spare;
+            let sign = error.signum();
+            for k in (0..count).rev() {
+                if error.wrapping_mul(sign) <= 0 {
+                    break;
+                }
+                let delta = base.wrapping_sub(output[i - 1 - k]);
+                let step = delta.signum() * sign;
+                predictor.taps[k] = i32::from(predictor.taps[k].wrapping_sub(step) as i16);
+                let size = step.wrapping_mul(delta) >> predictor.shift;
+                error = error.wrapping_sub(((count - k) as i32).wrapping_mul(size));
+            }
+        }
+    }
+
+    #[test]
+    fn every_order_predicts_like_the_plain_loop() {
+        let mut seed = 3;
+        for round in 0..1200 {
+            let count = 1 + round % 30;
+            let width = [16, 17, 25, 32][round / 30 % 4];
+            let small = next(&mut seed) as u32 % 28;
+            let mut residuals: Vec<_> = (0..300)
+                .map(|_| ((next(&mut seed) << 1) as i32) >> (32 - width).max(small))
+                .collect();
+            let taps: Vec<_> = (0..count).map(|_| next(&mut seed) as i32 >> 19).collect();
+            let shift = next(&mut seed) as u32 % 16;
+            let predictor = || Predictor {
+                mode: 0,
+                shift,
+                scale: 0,
+                taps: taps.clone(),
+            };
+            let (mut quick, mut slow) = (vec![0; 300], vec![0; 300]);
+            plain(&mut predictor(), &residuals, &mut slow, 32 - width);
+            predictor().restore(&mut residuals, &mut quick, width);
+            assert_eq!(quick, slow, "{count} taps, width {width}, shift {shift}");
+        }
+    }
+
+    fn packet(frames: usize, seed: &mut u64) -> Vec<u8> {
+        let mut bits = Vec::new();
+        let mut put = |value: u64, count: u32| {
+            bits.extend((0..count).rev().map(|bit| (value >> bit & 1) as u8));
+        };
+        put(1, 3);
+        put(0, 16);
+        put(1, 1);
+        put(0, 2);
+        put(1, 1);
+        put(frames as u64, 32);
+        for _ in 0..frames * 2 {
+            put(next(seed), 16);
+        }
+        put(7, 3);
+        let byte = |bits: &[u8]| {
+            bits.iter()
+                .enumerate()
+                .fold(0, |sum, (i, b)| sum | b << (7 - i))
+        };
+        bits.chunks(8).map(byte).collect()
+    }
+
+    #[test]
+    fn packets_read_at_once_give_what_one_pass_gives() {
+        let mut seed = 5;
+        let mut cookie = [0; 24];
+        cookie[2] = 1;
+        (cookie[5], cookie[8], cookie[9]) = (16, 14, 2);
+        let alac = Alac::new(&cookie).unwrap();
+        let sizes = |short: usize| (0..60).map(move |at| if at == short { 100 } else { 256 });
+        for (short, end, whole) in [
+            (60, 60 * 256, true),
+            (60, 60 * 256 - 90, true),
+            (59, 60 * 256, true),
+            (59, usize::MAX, true),
+            (60, 41 * 256 + 3, true),
+            (59, 1, true),
+            (30, 60 * 256, false),
+            (40, 41 * 256, false),
+        ] {
+            let packets: Vec<_> = sizes(short).map(|n| packet(n, &mut seed)).collect();
+            let packets: Vec<_> = packets.iter().map(Vec::as_slice).collect();
+            let mut planes = vec![Vec::new(); 2];
+            let mut reader = alac.clone();
+            for packet in &packets {
+                reader.decode(packet, &mut planes).unwrap();
+            }
+            let frames = planes[0].len().min(end);
+            let expected = [&planes[0][..frames], &planes[1][..frames]].concat();
+            let found = alac.split(&packets, end, 1 << 20);
+            assert_eq!(found.is_some(), whole, "{short} {end}");
+            assert!(found.is_none_or(|found| found == (frames, expected)));
+            assert_eq!(alac.split(&packets, end, frames - 1), None);
+            let mut damaged = packets.clone();
+            damaged[0] = &packets[0][..90];
+            assert_eq!(alac.split(&damaged, end, 1 << 20), None);
         }
     }
 }
