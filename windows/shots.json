@@ -1,10 +1,960 @@
-[
-  {"name": "channel", "steps": ["--day", "--wait", "6", "--click", "150,124", "--wait", "4"]},
-  {"name": "saved", "steps": ["--day", "--wait", "6", "--click", "150,334", "--wait", "4"]},
-  {"name": "menu", "steps": ["--day", "--wait", "6", "--click", "150,196", "--wait", "4", "--click", "1063,32", "--wait", "2"]},
-  {"name": "compose", "steps": ["--day", "--wait", "6", "--click", "271,25", "--wait", "2"]},
-  {"name": "emoji", "steps": ["--day", "--wait", "6", "--click", "150,196", "--wait", "4", "--click", "1018,687", "--wait", "3"]},
-  {"name": "search", "steps": ["--night", "--wait", "6", "--click", "150,65", "--wait", "1", "--type", "lab", "--wait", "2"]},
-  {"name": "attach", "steps": ["--night", "--wait", "6", "--click", "150,196", "--wait", "4", "--click", "331,687", "--wait", "2"]},
-  {"name": "settings", "steps": ["--night", "--open", "settings.general", "--wait", "6"]}
-]
+{
+ "builtin": [
+  {
+   "name": "b01-channel",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,124",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b02-group",
+   "size": "1100x720",
+   "steps": [
+    "--night",
+    "--wait",
+    "5",
+    "--click",
+    "150,194",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b03-alice",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,264",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b04-chat-menu",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,194",
+    "--wait",
+    "3",
+    "--click",
+    "1063,32",
+    "--wait",
+    "1",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b05-attach",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,194",
+    "--wait",
+    "3",
+    "--click",
+    "331,687",
+    "--wait",
+    "1",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b06-compose",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "271,25",
+    "--wait",
+    "1",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b07-contacts",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "60,684",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b08-calls",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "123,684",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b09-settings",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "248,684",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b10-appearance",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.appearance",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b11-notifications",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "248,684",
+    "--wait",
+    "2",
+    "--click",
+    "150,449",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b12-privacy",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "248,684",
+    "--wait",
+    "2",
+    "--click",
+    "150,490",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b13-data",
+   "size": "1100x720",
+   "steps": [
+    "--night",
+    "--wait",
+    "5",
+    "--click",
+    "248,684",
+    "--wait",
+    "2",
+    "--click",
+    "150,531",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b14-search",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,65",
+    "--wait",
+    "1",
+    "--type",
+    "lab",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b15-small-chat",
+   "size": "420x640",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,194",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b16-group-info",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,194",
+    "--wait",
+    "3",
+    "--click",
+    "420,32",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b17-emoji",
+   "size": "1100x720",
+   "steps": [
+    "--night",
+    "--wait",
+    "5",
+    "--click",
+    "150,264",
+    "--wait",
+    "3",
+    "--click",
+    "1018,687",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b18-small-appearance",
+   "size": "420x640",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.appearance",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b19-saved",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,334",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "b20-shortcuts",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.shortcuts",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c01-send",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,264",
+    "--wait",
+    "3",
+    "--click",
+    "560,688",
+    "--type",
+    "Hello there",
+    "--wait",
+    "3",
+    "--wait",
+    "2"
+   ]
+  },
+  {
+   "name": "c02-send-emoji",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,264",
+    "--wait",
+    "3",
+    "--click",
+    "760,120",
+    "--wait",
+    "3",
+    "--wait",
+    "2"
+   ]
+  },
+  {
+   "name": "c03-small-chatlist",
+   "size": "420x640",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c04-small-settings",
+   "size": "420x640",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "330,604",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c05-ctx-row",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--menu",
+    "150,194",
+    "--wait",
+    "1",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c06-ctx-msg",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,264",
+    "--wait",
+    "3",
+    "--menu",
+    "560,630",
+    "--wait",
+    "1",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c07-group-menu",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,194",
+    "--wait",
+    "3",
+    "--click",
+    "706,32",
+    "--wait",
+    "1",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c08-general-scroll",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.general",
+    "--wait",
+    "4",
+    "--scroll",
+    "700,500,0,-900",
+    "--wait",
+    "1",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c09-storage",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "storage.usage",
+    "--wait",
+    "5",
+    "--wait",
+    "2"
+   ]
+  },
+  {
+   "name": "c10-language",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.language",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c12-stickers",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "stickers.installed",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c13-newgroup",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "group.create",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c14-newchannel",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "channel.create",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c15-proxy",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "proxy.list",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c16-lite",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.litemode",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c17-passcode",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.passcode_settings",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c19-aitools",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.aitools",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c23-wallpaper",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "wallpaper.picker",
+    "--wait",
+    "5",
+    "--wait",
+    "2"
+   ]
+  },
+  {
+   "name": "c24-sessions",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.sessions",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c26-bizhours",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "business.hours",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c27-autodl",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.auto_download",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c28-export",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "export.account",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c29-about",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.about",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "c30-editinfo",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--open",
+    "settings.editAccountInfo",
+    "--wait",
+    "5",
+    "--wait",
+    "1"
+   ]
+  }
+ ],
+ "skin": [
+  {
+   "name": "k01-channel",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,80",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k02-group",
+   "size": "1100x720",
+   "steps": [
+    "--night",
+    "--wait",
+    "5",
+    "--click",
+    "150,147",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k03-alice",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,209",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k04-chat-menu",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,147",
+    "--wait",
+    "3",
+    "--click",
+    "1075,27",
+    "--wait",
+    "1",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k05-attach",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,147",
+    "--wait",
+    "3",
+    "--click",
+    "352,697",
+    "--wait",
+    "1",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k06-drawer",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "27,27",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k07-settings",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "27,27",
+    "--wait",
+    "2",
+    "--click",
+    "150,499",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k08-profile",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "27,27",
+    "--wait",
+    "2",
+    "--click",
+    "150,176",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k09-new-group",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "27,27",
+    "--wait",
+    "2",
+    "--click",
+    "150,235",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k10-contacts",
+   "size": "1100x720",
+   "steps": [
+    "--night",
+    "--wait",
+    "5",
+    "--click",
+    "27,27",
+    "--wait",
+    "2",
+    "--click",
+    "150,323",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k11-calls",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "27,27",
+    "--wait",
+    "2",
+    "--click",
+    "150,367",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k12-group-info",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,147",
+    "--wait",
+    "3",
+    "--click",
+    "420,27",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k13-search",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "200,27",
+    "--wait",
+    "1",
+    "--type",
+    "lab",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k14-small",
+   "size": "420x640",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,147",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k15-emoji",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "150,209",
+    "--wait",
+    "3",
+    "--click",
+    "1030,697",
+    "--wait",
+    "2",
+    "--wait",
+    "1"
+   ]
+  },
+  {
+   "name": "k16-new-channel",
+   "size": "1100x720",
+   "steps": [
+    "--day",
+    "--wait",
+    "5",
+    "--click",
+    "27,27",
+    "--wait",
+    "2",
+    "--click",
+    "150,279",
+    "--wait",
+    "3",
+    "--wait",
+    "1"
+   ]
+  }
+ ]
+}

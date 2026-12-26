@@ -93,7 +93,12 @@ jobs:
         if: steps.ready.outputs.cache-hit != 'true'
         continue-on-error: true
         shell: pwsh
-        run: ./windows/program.ps1 -Try 1
+        run: |
+          # A scan of a new file by Windows Defender ends a build step, so the folders of this throwaway machine are left out and the build goes on where it stopped.
+          Add-MpPreference -ExclusionPath 'D:\', 'Z:\' -ErrorAction SilentlyContinue
+          foreach ($try in 1..10) {
+              try { ./windows/program.ps1 -Try $try -Minutes 80; break } catch { "$_"; if ($try -eq 10) { throw } }
+          }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.try1.outcome != 'skipped' }}
         with:
@@ -129,8 +134,7 @@ jobs:
 
   run:
     name: Run and take pictures
-    needs: [calls, app]
-    if: ${{ !cancelled() && needs.app.result == 'success' }}
+    needs: [app]
     runs-on: windows-2022
     timeout-minutes: 60
     permissions:
@@ -152,11 +156,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: app
-          path: Telegram
-      - if: needs.calls.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          name: calls
           path: Telegram
       - name: Start the app
         shell: pwsh
