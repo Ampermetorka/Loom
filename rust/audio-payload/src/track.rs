@@ -27,6 +27,15 @@ impl Codec {
         let (rate, channels) = self.format();
         match self {
             Self::Aac(c) => {
+                let longest = admit(rate, channels, &packets, skipped, end, file_size, limits)?;
+                if let Some((frames, samples)) = c.split(&packets, skipped, end, longest) {
+                    return Ok(Payload {
+                        rate: rate.into(),
+                        channels: channels as i64,
+                        frames: frames as i64,
+                        samples,
+                    });
+                }
                 let mut d = Aac::new(c)?;
                 decode(
                     rate,

@@ -1,5 +1,6 @@
 mod books;
 mod channel;
+mod parallel;
 mod tables;
 use self::channel::{Channel, Windows};
 use crate::{Container, Error, Limits, Payload, bits::Bits, transform::Transform};
@@ -8,7 +9,7 @@ use std::{f64::consts::PI, sync::LazyLock};
 const RATES: [u32; 13] = [
     96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
 ];
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Config {
     pub rate: u32,
     index: usize,
@@ -181,6 +182,8 @@ fn power(i: i32) -> f32 {
     QUARTER[(1023 + i) as usize]
 }
 
+const SEED: u32 = 0x1f2e3d4c;
+
 pub(crate) struct Aac {
     config: Config,
     channels: Vec<Channel>,
@@ -191,6 +194,7 @@ pub(crate) struct Aac {
     short: Transform,
     block: Box<[f32; 2048]>,
     noise: u32,
+    steps: u32,
 }
 impl Aac {
     pub(crate) fn new(config: Config) -> Result<Self, Error> {
@@ -204,10 +208,22 @@ impl Aac {
             long: Transform::new(1024, 1024.0 * 32768.0).ok_or(Error::BadFormat)?,
             short: Transform::new(128, 128.0 * 32768.0).ok_or(Error::BadFormat)?,
             block: Box::new([0.0; 2048]),
-            noise: 0x1f2e3d4c,
+            noise: SEED,
+            steps: 0,
         })
     }
     pub(crate) fn decode(&mut self, packet: &[u8], planes: &mut [Vec<f32>]) -> Result<(), Error> {
+        self.read(packet)?;
+        for (index, plane) in planes.iter_mut().enumerate() {
+            let start = plane.len();
+            plane.try_reserve(1024).map_err(|_| Error::LimitExceeded)?;
+            plane.resize(start + 1024, 0.0);
+            self.render(index, &mut plane[start..])?;
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, packet: &[u8]) -> Result<(), Error> {
         let mut bits = Bits::new(packet)?;
         let mut filled = 0u8;
         loop {
@@ -340,9 +356,6 @@ impl Aac {
                     if filled.count_ones() as usize != self.channels.len() {
                         return Err(Error::BadFormat);
                     }
-                    for (index, plane) in planes.iter_mut().enumerate() {
-                        self.render(index, plane)?;
-                    }
                     return Ok(());
                 }
                 _ => return Err(Error::BadFormat),
@@ -365,6 +378,7 @@ impl Aac {
                     }
                 } else {
                     let mut sum = 0.0;
+                    self.steps = self.steps.wrapping_add(range.len() as u32);
                     for x in &mut self.spectrum[index][range.clone()] {
                         self.noise = self.noise.wrapping_mul(1664525).wrapping_add(1013904223);
                         *x = (self.noise as i32) as f32;
@@ -378,7 +392,7 @@ impl Aac {
             }
         }
     }
-    fn render(&mut self, index: usize, output: &mut Vec<f32>) -> Result<(), Error> {
+    fn render(&mut self, index: usize, output: &mut [f32]) -> Result<(), Error> {
         let c = &mut self.channels[index];
         let spectrum = &mut self.spectrum[index];
         c.shape_noise(self.config.index, spectrum);
@@ -404,14 +418,14 @@ impl Aac {
                 .ok_or(Error::BadFormat)?;
             if c.windows.sequence == 0 {
                 let windows = &*LONG;
-                output.try_reserve(1024).map_err(|_| Error::LimitExceeded)?;
-                output.extend(
-                    overlap[..1024]
-                        .iter()
-                        .zip(&self.block[..1024])
-                        .zip(&windows[previous])
-                        .map(|((&old, &value), &gain)| old + value * gain),
-                );
+                for (((sample, old), value), gain) in output
+                    .iter_mut()
+                    .zip(&overlap[..1024])
+                    .zip(&self.block[..1024])
+                    .zip(&windows[previous])
+                {
+                    *sample = old + value * gain;
+                }
                 for ((tail, value), gain) in overlap[..1024]
                     .iter_mut()
                     .zip(&self.block[1024..])
@@ -452,8 +466,7 @@ impl Aac {
                 *sample = block * w;
             }
         }
-        output.try_reserve(1024).map_err(|_| Error::LimitExceeded)?;
-        output.extend_from_slice(&overlap[..1024]);
+        output.copy_from_slice(&overlap[..1024]);
         overlap.copy_within(1024.., 0);
         overlap[1024..].fill(0.0);
         c.previous_shape = shape;
