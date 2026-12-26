@@ -33,6 +33,5 @@ jobs:
           $ErrorActionPreference = 'Stop'
           git -C $env:TREE submodule --quiet update --init --depth 1 -- submodules/tlottie submodules/libprisma
           git -C $env:TREE apply (Resolve-Path windows/patches/widget-render.patch)
-          git -C "$env:TREE\third-party\widget-sandbox" apply (Resolve-Path windows/patches/widget-sandbox.patch)
           python -B windows/helpers.py $env:TREE out/helpers
           Get-ChildItem out/helpers -Recurse -File | Format-Table FullName, Length
