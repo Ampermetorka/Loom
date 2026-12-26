@@ -1106,11 +1106,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func screen(in e: Element, takes p: CGPoint, under passed: [Screen] = []) -> Bool {
         guard e.kind == .media else { return false }
         let source = Painter.source(e), layer = raised[source]
-        if layer?.presented == nil, let child = layer?.screen ?? lifted[source] ?? nested[source], child.isReached?(child.local(p)) == false { return false }
-        if let layer { return !passed.contains { $0 === layer.screen } && (layer.presented.map { $0.isForeground && $0.takes(p) } ?? layer.screen.takesRaised(layer.screen.local(p), in: layer.plane)) }
-        if let child = lifted[source] { return !passed.contains { $0 === child } && child.takesOverSunk(child.local(p)) }
-        guard let child = nested[source], !child.ignoresPointer, !passed.contains(where: { $0 === child }) else { return false }
-        return !child.passesThroughNonInteractive || child.hit(child.local(p), Self.interactive) != nil || child.child(child.local(p)) != nil
+        guard let child = layer?.screen ?? lifted[source] ?? nested[source], !passed.contains(where: { $0 === child }) else { return false }
+        if let presented = layer?.presented { return presented.isForeground && presented.takes(p) }
+        let local = child.local(p), takes: Bool
+        if let layer {
+            takes = child.takesRaised(local, in: layer.plane)
+        } else if lifted[source] != nil {
+            takes = child.takesOverSunk(local)
+        } else {
+            takes = !child.ignoresPointer && (!child.passesThroughNonInteractive || child.hit(local, Self.interactive) != nil || child.child(local) != nil)
+        }
+        return takes && child.isReached?(local) != false
     }
 
     public func local(_ p: CGPoint) -> CGPoint {
@@ -2401,7 +2407,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard e.kind == .tokenField, !inputIsCovered, !e.style.disabled, !isBusy(e), e.maxScrollOffset > 0, dy != 0, abs(dy) >= abs(dx) else { return nil }
             return swallower == nil || Self.chain(e).contains { $0 === swallower } ? e : nil
         }
-        let under = child(p)
+        var scrollsAbove = false
+        let under = child(p) { e in
+            scrollsAbove = scrollsAbove || e.scrollsContent || e === handler?.element
+            return Self.interactive(e) || Self.draggable(e)
+        }
         let pointerChanged = hoveredChild !== under || (under == nil ? pointer != p : childPointer != p)
         latchWheel(over: under)
         if let child = under {
@@ -2409,7 +2419,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if pressedChild == nil { hoverAround(p) }
         }
         let isPassed = passWheel(HostWheel(dx: dx, dy: dy, precise: precise), at: p) { passed in
-            child(p, stoppingAt: { Self.interactive($0) || Self.draggable($0) || $0.scrollsContent || $0 === handler?.element }, under: passed)
+            (passed.isEmpty ? scrollsAbove ? nil : under : child(p, stoppingAt: { Self.interactive($0) || Self.draggable($0) || $0.scrollsContent || $0 === handler?.element }, under: passed))
                 .flatMap { child in swallower == nil || child.hostElement.map { painter.below(swallower, $0) } == true ? child : nil }
         }
         if isPassed { return true }

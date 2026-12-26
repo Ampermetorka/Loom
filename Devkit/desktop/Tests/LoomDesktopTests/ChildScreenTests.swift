@@ -413,6 +413,17 @@ final class ChildScreenTests: DesktopTextTestCase {
         XCTAssertFalse(page.scroll(CGPoint(x: 60, y: 20), dx: 0, dy: -30, precise: false))
     }
 
+    func testAListAboveAScreenKeepsItsWheel() throws {
+        let list = "ScrollView { Rect().frame(width: 200, height: 900) }.fillWidth().fillHeight()"
+        let page = try make("ZStack(alignment: .topLeading) { Media(\"below\").fillWidth().fillHeight(); \(list) }.fillWidth().fillHeight()"), below = try make(list)
+        page.embedded = { _ in below }
+        draw(page)
+        for precise in [false, true] { XCTAssertTrue(page.scroll(CGPoint(x: 20, y: 20), dx: 0, dy: -30, precise: precise)) }
+        draw(page)
+        let offsets = [page, below].map { screen in screen.hit(CGPoint(x: 20, y: 20)) { $0.kind == .scroll }?.element.scrollOffset.y }
+        XCTAssertEqual(offsets, [60, 0])
+    }
+
     func testAPressReachesAScreenInsideAScreenThatLetsPressesThrough() throws {
         let page = try make("ZStack(alignment: .topLeading) { for name in [\"below\", \"layer\"] key name { Media(name).fillWidth().fillHeight() } }.fillWidth().fillHeight()")
         let below = try make("Rect().fillWidth().fillHeight().onTap { emit(\"below\") }")
