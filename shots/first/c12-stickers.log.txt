@@ -1,0 +1,1 @@
+2026-12-26 14:36:11.224 Telegram.exe[508:1560] OfflineAccountSeed: switched to the offline account
