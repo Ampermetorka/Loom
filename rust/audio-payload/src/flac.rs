@@ -87,6 +87,7 @@ const FRAME_CRC: [[u16; 256]; 8] = {
     table
 };
 
+#[derive(Clone, Copy)]
 struct Header {
     number: u64,
     by_sample: bool,
@@ -459,11 +460,253 @@ fn is_tail(bytes: &[u8]) -> bool {
         || bytes.iter().all(|b| *b == 0)
 }
 
+struct Part {
+    first: Header,
+    last: Header,
+    left: usize,
+}
+
+struct Stream {
+    rate: u32,
+    channels: usize,
+    depth: u32,
+    block: usize,
+    total: usize,
+}
+
+impl Stream {
+    fn scratch(&self) -> Vec<Vec<i32>> {
+        vec![vec![0; self.block]; self.channels]
+    }
+
+    fn frame<'a>(
+        &self,
+        audio: &'a [u8],
+        previous: Option<&Header>,
+        room: usize,
+        scratch: &mut [Vec<i32>],
+    ) -> Result<(Header, &'a [u8]), Error> {
+        let mut bits = Bits::new(audio)?;
+        let head = Header::parse(&mut bits, self.rate, self.channels, self.depth, self.block)?;
+        if previous.is_some_and(|previous| !head.follows(previous)) {
+            return Err(Error::BadFormat);
+        }
+        if head.count > room {
+            return Err(Error::LimitExceeded);
+        }
+        for (index, buf) in scratch.iter_mut().enumerate() {
+            let side = if head.layout == 9 {
+                index == 0
+            } else {
+                head.layout >= 8 && index == 1
+            };
+            channel(
+                &mut bits,
+                &mut buf[..head.count],
+                self.depth + u32::from(side),
+            )?;
+        }
+        let end = bits.position.div_ceil(8);
+        let (frame, rest) = audio.split_at_checked(end).ok_or(Error::Truncated)?;
+        let (expected, rest) = rest.split_first_chunk::<2>().ok_or(Error::Truncated)?;
+        if frame_crc(frame) != u16::from_be_bytes(*expected) {
+            return Err(Error::BadFormat);
+        }
+        if head.layout >= 8 {
+            let (first, second) = scratch.split_at_mut(1);
+            for (a, b) in first[0][..head.count].iter_mut().zip(&mut second[0]) {
+                match head.layout {
+                    8 => *b = a.wrapping_sub(*b),
+                    9 => *a = a.wrapping_add(*b),
+                    _ => {
+                        let sum = (*a << 1) | (*b & 1);
+                        (*a, *b) = (sum.wrapping_add(*b) >> 1, sum.wrapping_sub(*b) >> 1);
+                    }
+                }
+            }
+        }
+        Ok((head, rest))
+    }
+
+    fn sound(&self, sample: i32) -> f32 {
+        (sample << (32 - self.depth)) as f32 / 2_147_483_648.0
+    }
+
+    fn position(&self, head: &Header) -> Option<usize> {
+        let number = usize::try_from(head.number).ok()?;
+        if head.by_sample {
+            Some(number)
+        } else {
+            number.checked_mul(self.block)
+        }
+    }
+
+    fn starts(&self, audio: &[u8]) -> Vec<(usize, usize)> {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        let length = (audio.len() / cores).max(PART);
+        let mut starts = vec![(0, 0)];
+        for from in (length..audio.len().saturating_sub(length / 2)).step_by(length) {
+            let after = starts.last().map_or(0, |last| last.1);
+            let found = (from..from + length / 2).find_map(|offset| {
+                let bytes = audio.get(offset..)?;
+                if !matches!(bytes, [255, 248 | 249, ..]) {
+                    return None;
+                }
+                let mut bits = Bits::new(bytes).ok()?;
+                let head =
+                    Header::parse(&mut bits, self.rate, self.channels, self.depth, self.block);
+                let place = self.position(&head.ok()?)?;
+                (place > after && place < self.total).then_some((offset, place))
+            });
+            starts.extend(found);
+        }
+        starts
+    }
+
+    fn part(&self, mut audio: &[u8], planes: &mut [&mut [f32]]) -> Option<Part> {
+        let count = planes[0].len();
+        let mut scratch = self.scratch();
+        let mut part: Option<Part> = None;
+        let mut done = 0;
+        while done < count {
+            let last = part.as_ref().map(|part| &part.last);
+            let (head, rest) = self.frame(audio, last, count - done, &mut scratch).ok()?;
+            for (plane, decoded) in planes.iter_mut().zip(&scratch) {
+                for (to, &from) in plane[done..done + head.count].iter_mut().zip(decoded) {
+                    *to = self.sound(from);
+                }
+            }
+            done += head.count;
+            audio = rest;
+            part = Some(Part {
+                first: part.map_or(head, |part| part.first),
+                last: head,
+                left: rest.len(),
+            });
+        }
+        part
+    }
+
+    fn split(&self, audio: &[u8]) -> Option<Vec<f32>> {
+        if self.total == 0 || self.total.checked_mul(self.channels)? > audio.len().checked_mul(4)? {
+            return None;
+        }
+        let starts = self.starts(audio);
+        let mut samples = Vec::new();
+        samples.try_reserve_exact(self.total * self.channels).ok()?;
+        samples.resize(self.total * self.channels, 0.0);
+        let mut planes: Vec<_> = samples.chunks_exact_mut(self.total).collect();
+        let mut parts = Vec::new();
+        for (offset, place) in starts.into_iter().rev() {
+            let tail: Vec<_> = planes
+                .iter_mut()
+                .map(|plane| std::mem::take(plane).split_at_mut(place))
+                .collect();
+            let (rest, own): (Vec<_>, Vec<_>) = tail.into_iter().unzip();
+            planes = rest;
+            parts.push((&audio[offset..], own));
+        }
+        let first = parts.pop();
+        let read = std::thread::scope(|scope| {
+            let others: Vec<_> = parts
+                .into_iter()
+                .map(|(audio, mut own)| {
+                    let read = move || self.part(audio, &mut own);
+                    (
+                        audio.len(),
+                        std::thread::Builder::new().spawn_scoped(scope, read),
+                    )
+                })
+                .collect();
+            let (audio, mut own) = first?;
+            let mut before = self.part(audio, &mut own)?;
+            for (length, other) in others.into_iter().rev() {
+                let next = other.ok()?.join().ok()??;
+                if before.left != length || !next.first.follows(&before.last) {
+                    return None;
+                }
+                before = next;
+            }
+            Some(())
+        });
+        read.map(|()| samples)
+    }
+
+    fn whole(&self, mut audio: &[u8], longest: usize) -> Result<Vec<f32>, Error> {
+        let capacity = self
+            .total
+            .min(audio.len().saturating_mul(8) / self.channels)
+            .min(1 << 20);
+        let mut planes = crate::track::planes(self.channels, capacity)?;
+        let mut scratch = self.scratch();
+        let mut last: Option<Header> = None;
+        while if self.total > 0 {
+            planes[0].len() < self.total
+        } else {
+            !is_tail(audio)
+        } {
+            let room = longest - planes[0].len();
+            let (head, rest) = self.frame(audio, last.as_ref(), room, &mut scratch)?;
+            for (plane, decoded) in planes.iter_mut().zip(&scratch) {
+                plane
+                    .try_reserve(head.count)
+                    .map_err(|_| Error::LimitExceeded)?;
+                plane.extend(
+                    decoded[..head.count]
+                        .iter()
+                        .map(|&sample| self.sound(sample)),
+                );
+            }
+            audio = rest;
+            last = Some(head);
+        }
+        let frames = planes[0].len();
+        if frames == 0 || self.total != 0 && frames != self.total {
+            return Err(Error::BadFormat);
+        }
+        let mut planes = planes.into_iter();
+        let mut samples = planes.next().ok_or(Error::BadFormat)?;
+        samples
+            .try_reserve_exact(
+                frames
+                    .checked_mul(self.channels - 1)
+                    .ok_or(Error::LimitExceeded)?,
+            )
+            .map_err(|_| Error::LimitExceeded)?;
+        for plane in planes {
+            samples.extend(plane);
+        }
+        Ok(samples)
+    }
+}
+
+const PART: usize = 64 << 10;
+
+fn frame_crc(frame: &[u8]) -> u16 {
+    let (blocks, tail) = frame.as_chunks::<8>();
+    let mut checksum = 0u16;
+    for &[a, b, c, d, e, f, g, h] in blocks {
+        let [high, low] = checksum.to_be_bytes();
+        checksum = FRAME_CRC[7][usize::from(a ^ high)]
+            ^ FRAME_CRC[6][usize::from(b ^ low)]
+            ^ FRAME_CRC[5][usize::from(c)]
+            ^ FRAME_CRC[4][usize::from(d)]
+            ^ FRAME_CRC[3][usize::from(e)]
+            ^ FRAME_CRC[2][usize::from(f)]
+            ^ FRAME_CRC[1][usize::from(g)]
+            ^ FRAME_CRC[0][usize::from(h)];
+    }
+    for byte in tail {
+        checksum = (checksum << 8) ^ FRAME_CRC[0][((checksum >> 8) as u8 ^ byte) as usize];
+    }
+    checksum
+}
+
 pub fn decode_flac(input: &[u8], limits: Limits) -> Result<Payload, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
-    let (info, mut audio) = metadata(input)?;
+    let (info, audio) = metadata(input)?;
     let block = u16::from_be_bytes([info[2], info[3]]) as usize;
     let format = u64::from_be_bytes(info[10..18].try_into().map_err(|_| Error::BadFormat)?);
     let rate = (format >> 44) as u32;
@@ -484,101 +727,21 @@ pub fn decode_flac(input: &[u8], limits: Limits) -> Result<Payload, Error> {
     if total > longest {
         return Err(Error::LimitExceeded);
     }
-    let capacity = total
-        .min(input.len().saturating_mul(8) / channels)
-        .min(1 << 20);
-    let mut planes = crate::track::planes(channels, capacity)?;
-    let mut scratch = vec![vec![0i32; block]; channels];
-    let mut last: Option<Header> = None;
-    while if total > 0 {
-        planes[0].len() < total
-    } else {
-        !is_tail(audio)
-    } {
-        let mut bits = Bits::new(audio)?;
-        let head = Header::parse(&mut bits, rate, channels, depth, block)?;
-        if last.as_ref().is_some_and(|prev| !head.follows(prev)) {
-            return Err(Error::BadFormat);
-        }
-        if head.count > longest - planes[0].len() {
-            return Err(Error::LimitExceeded);
-        }
-        for (index, buf) in scratch.iter_mut().enumerate() {
-            let side = if head.layout == 9 {
-                index == 0
-            } else {
-                head.layout >= 8 && index == 1
-            };
-            channel(&mut bits, &mut buf[..head.count], depth + u32::from(side))?;
-        }
-        let end = bits.position.div_ceil(8);
-        let (frame, rest) = audio.split_at_checked(end).ok_or(Error::Truncated)?;
-        let (expected, rest) = rest.split_first_chunk::<2>().ok_or(Error::Truncated)?;
-        let (blocks, tail) = frame.as_chunks::<8>();
-        let mut checksum = 0u16;
-        for &[a, b, c, d, e, f, g, h] in blocks {
-            let [high, low] = checksum.to_be_bytes();
-            checksum = FRAME_CRC[7][usize::from(a ^ high)]
-                ^ FRAME_CRC[6][usize::from(b ^ low)]
-                ^ FRAME_CRC[5][usize::from(c)]
-                ^ FRAME_CRC[4][usize::from(d)]
-                ^ FRAME_CRC[3][usize::from(e)]
-                ^ FRAME_CRC[2][usize::from(f)]
-                ^ FRAME_CRC[1][usize::from(g)]
-                ^ FRAME_CRC[0][usize::from(h)];
-        }
-        for byte in tail {
-            checksum = (checksum << 8) ^ FRAME_CRC[0][((checksum >> 8) as u8 ^ byte) as usize];
-        }
-        if checksum != u16::from_be_bytes(*expected) {
-            return Err(Error::BadFormat);
-        }
-        if head.layout >= 8 {
-            let (first, second) = scratch.split_at_mut(1);
-            for (a, b) in first[0][..head.count].iter_mut().zip(&mut second[0]) {
-                match head.layout {
-                    8 => *b = a.wrapping_sub(*b),
-                    9 => *a = a.wrapping_add(*b),
-                    _ => {
-                        let sum = (*a << 1) | (*b & 1);
-                        (*a, *b) = (sum.wrapping_add(*b) >> 1, sum.wrapping_sub(*b) >> 1);
-                    }
-                }
-            }
-        }
-        for (plane, decoded) in planes.iter_mut().zip(&scratch) {
-            plane
-                .try_reserve(head.count)
-                .map_err(|_| Error::LimitExceeded)?;
-            plane.extend(
-                decoded[..head.count]
-                    .iter()
-                    .map(|&sample| (sample << (32 - depth)) as f32 / 2_147_483_648.0),
-            );
-        }
-        audio = rest;
-        last = Some(head);
-    }
-    let frames = planes[0].len();
-    if frames == 0 || total != 0 && frames != total {
-        return Err(Error::BadFormat);
-    }
-    let mut planes = planes.into_iter();
-    let mut samples = planes.next().ok_or(Error::BadFormat)?;
-    samples
-        .try_reserve_exact(
-            frames
-                .checked_mul(channels - 1)
-                .ok_or(Error::LimitExceeded)?,
-        )
-        .map_err(|_| Error::LimitExceeded)?;
-    for plane in planes {
-        samples.extend(plane);
-    }
+    let stream = Stream {
+        rate,
+        channels,
+        depth,
+        block,
+        total,
+    };
+    let samples = match stream.split(audio) {
+        Some(samples) => samples,
+        None => stream.whole(audio, longest)?,
+    };
     Ok(Payload {
         rate: rate.into(),
         channels: channels as i64,
-        frames: frames as i64,
+        frames: (samples.len() / channels) as i64,
         samples,
     })
 }
@@ -586,6 +749,66 @@ pub fn decode_flac(input: &[u8], limits: Limits) -> Result<Payload, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn next(seed: &mut u64) -> u64 {
+        *seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        *seed >> 33
+    }
+
+    fn file(frames: usize, seed: &mut u64) -> (Vec<u8>, Vec<usize>) {
+        let mut bytes = Vec::new();
+        let mut starts = Vec::new();
+        for number in 0..frames {
+            let start = bytes.len();
+            starts.push(start);
+            bytes.extend([0xff, 0xf8, 0xc9, 0x18]);
+            bytes.extend([0xc0 | (number >> 6) as u8, 0x80 | (number & 63) as u8]);
+            bytes.push(header_crc(&bytes[start..]));
+            for _ in 0..2 {
+                bytes.push(2);
+                for _ in 0..4096 {
+                    bytes.extend((next(seed) as u16).to_be_bytes());
+                }
+            }
+            let checksum = frame_crc(&bytes[start..]);
+            bytes.extend(checksum.to_be_bytes());
+        }
+        (bytes, starts)
+    }
+
+    #[test]
+    fn parts_read_at_once_give_what_one_pass_gives() {
+        let mut seed = 7;
+        let (bytes, starts) = file(40, &mut seed);
+        let stream = Stream {
+            rate: 44100,
+            channels: 2,
+            depth: 16,
+            block: 4096,
+            total: 40 * 4096,
+        };
+        assert_eq!(
+            stream.split(&bytes),
+            stream.whole(&bytes, stream.total).ok()
+        );
+        assert!(stream.split(&bytes).is_some());
+        for round in 0..120 {
+            let mut bytes = bytes.clone();
+            let at = next(&mut seed) as usize % (bytes.len() - 9000);
+            let start = starts[1 + next(&mut seed) as usize % 38];
+            match round % 4 {
+                0 => bytes[at] ^= 1 << (at % 8),
+                1 => bytes.truncate(at),
+                2 => drop(bytes.drain(start..start + at % 9000)),
+                _ => drop(bytes.splice(start..start, vec![0; 1 + at % 90])),
+            }
+            if let Some(samples) = stream.split(&bytes) {
+                assert_eq!(Ok(samples), stream.whole(&bytes, stream.total));
+            }
+        }
+    }
 
     #[test]
     fn padded_prediction_preserves_every_order_and_accumulator_width() {
