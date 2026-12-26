@@ -1,4 +1,4 @@
-# Checks out the branch named in source.txt on the drive with the most room and writes down what the finished parts depend on.
+# Checks out the branch or commit named in source.txt on the drive with the most room and writes down what the finished parts depend on.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 swift --version

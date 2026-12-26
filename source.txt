@@ -1,1 +1,1 @@
-TelegramMessenger/telegram-macos loom
+TelegramMessenger/telegram-macos 385e319c7209376fcac9a7479dc941e6dcaf9ca7
