@@ -1093,6 +1093,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     private func makeSlots() {
+        let former = slots
+        /// The former views leave the window last: a field that loses the focus with them may update this view.
+        defer { withExtendedLifetime(former) {} }
         for element in mounted { slots?.host(of: element)?.hostView.map { round($0, 0); resetOpacity(of: $0) } }
         endCubeFollows()
         slots = nil
