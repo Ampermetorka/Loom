@@ -9,6 +9,7 @@ use crate::{
 use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage};
 
 mod blend;
+mod glass;
 mod layers;
 mod path;
 mod pictures;
@@ -81,6 +82,7 @@ fn render(
         glyphs,
         pictures,
         scale: surface.scale.into(),
+        effects: surface.effects,
         rounded_clip: false,
         transformed: false,
     };
@@ -95,6 +97,7 @@ struct Painter<'a> {
     glyphs: Option<&'a dyn GlyphSource>,
     pictures: Option<&'a dyn PictureSource>,
     scale: f64,
+    effects: bool,
     rounded_clip: bool,
     transformed: bool,
 }
@@ -172,7 +175,7 @@ impl Painter<'_> {
                 Command::Picture(i) => self.picture(image, self.list.pictures[i as usize], clip)?,
                 Command::GradientPicture(_) => return Err(Unsupported("gradient")),
                 Command::Path(i) => self.path(image, self.list.paths[i as usize], clip)?,
-                Command::Glass(_) => return Err(Unsupported("glass")),
+                Command::Glass(i) => self.glass(image, self.list.glass[i as usize], clip)?,
                 Command::Shadow(i) => self.box_shadow(image, self.list.shadows[i as usize], clip)?,
             }
         }

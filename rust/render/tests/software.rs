@@ -1141,3 +1141,177 @@ fn a_stroked_path_with_a_gradient_colours_only_the_stroke() {
     assert!(right[3] == 255 && right[0] > 200 && right[2] < 40, "{right:?}");
     assert_eq!((px(3, 0), px(3, 5)), ([0; 4], [0; 4]));
 }
+
+#[test]
+fn a_flat_glass_panel_draws_its_shadow_fill_and_border_and_refuses_a_lens() {
+    use loom_render::{
+        TableRange,
+        glass::Panel,
+        runtime::Theme,
+    };
+    let theme = Theme::standard(true);
+    let shape = BoxShape {
+        frame: Frame { x: 10., y: 10., width: 44., height: 24. },
+        radii: [8.; 4],
+        smooth: false,
+    };
+    let flat = Panel {
+        reduce_transparency: true,
+        ..Default::default()
+    }
+    .resolve(&theme, shape, None, TableRange::default())
+    .glass;
+    let screen = Surface { width: 64., height: 48., scale: 1., effects: true };
+    let bg = solid(0., 0., 64., 48., 0x2080c0ff);
+    let list = DisplayList {
+        commands: &[Command::Quad(0), Command::Glass(0)],
+        quads: &[bg],
+        glass: &[flat],
+        ..Default::default()
+    };
+    let image = paint(screen, list, &Display::default()).unwrap();
+    let px = |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 64 + x];
+    assert_eq!(px(32, 22), bgra_of(flat.panel.color));
+    assert_ne!(px(32, 10), px(32, 22));
+    assert!(px(32, 36)[0] < bgra_of(bg.color)[0]);
+
+    let lens = Panel::default()
+        .resolve(&theme, shape, None, TableRange { start: 0, count: 1 })
+        .glass;
+    let lens_list = DisplayList {
+        commands: &[Command::Glass(0)],
+        glass: &[lens],
+        programs: &[0],
+        ..Default::default()
+    };
+    assert_eq!(
+        paint(screen, lens_list, &Display::default()).err(),
+        Some(PaintError::Unsupported("glass lens"))
+    );
+    let hidden_lens = DisplayList {
+        commands: &[Command::Group { layer: 0, children: 1 }, Command::Glass(0)],
+        layers: &[Layer::Opacity(0.)],
+        ..lens_list
+    };
+    assert_eq!(
+        paint(screen, hidden_lens, &Display::default()).err(),
+        Some(PaintError::Unsupported("glass lens"))
+    );
+    let fallback = paint(Surface { effects: false, ..screen }, lens_list, &Display::default()).unwrap();
+    let mid = fallback.bgra().as_chunks::<4>().0[22 * 64 + 32];
+    assert!(mid[3] > 240 && mid[3] < 255, "{mid:?}");
+    let mut no_shadow = lens;
+    no_shadow.shadow = false;
+    let plain = paint(
+        Surface { effects: false, ..screen },
+        DisplayList { glass: &[no_shadow], ..lens_list },
+        &Display::default(),
+    )
+    .unwrap();
+    assert_eq!(plain.bgra().as_chunks::<4>().0[22 * 64 + 32][3], 240);
+}
+
+#[test]
+fn uneven_corners_keep_each_corner_in_both_shadow_and_flat_glass_panel() {
+    let uneven = loom_render::list::Shadow {
+        shape: BoxShape {
+            frame: Frame { x: 4., y: 4., width: 24., height: 16. },
+            radii: [0., 2., 7., 4.],
+            smooth: false,
+        },
+        offset: [0., 0.],
+        blur: 0.,
+        spread: 1.,
+        inset: false,
+        color: 0x000000ff,
+    };
+    let list = DisplayList {
+        commands: &[Command::Shadow(0)],
+        shadows: &[uneven],
+        ..Default::default()
+    };
+    let image = paint(
+        Surface { width: 32., height: 24., scale: 1., effects: true },
+        list,
+        &Display::default(),
+    )
+    .unwrap();
+    let alpha = |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 32 + x][3];
+    assert_eq!([alpha(3, 3), alpha(28, 20), alpha(3, 20)], [255, 0, 0]);
+    assert!((1..255).contains(&alpha(27, 3)));
+
+    let source = r##"
+ZStack {
+    Rect().fill("#149799").frame(width: 80, height: 48)
+    ZStack {}.frame(width: 56, height: 32).cornerRadius(topLeading: 2, topTrailing: 8, bottomLeading: 14, bottomTrailing: 6).backdrop("glass")
+}.frame(width: 80, height: 48)
+"##;
+    let mut layout = page(source, 80, 48);
+    for scale in [1usize, 2] {
+        let image = snapshot(&mut layout, 80, 48, scale);
+        let at = |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 80 * scale + x];
+        let tl = at(13 * scale, 9 * scale);
+        let bl = at(13 * scale, 38 * scale);
+        assert!(tl[2] > 200 && bl[2] < 100, "scale {scale}: tl={tl:?} bl={bl:?}");
+    }
+}
+
+#[test]
+fn baked_glass_draws_without_a_window_while_a_lens_page_is_refused() {
+    let baked = |extra: &str| {
+        format!(
+            r##"
+ZStack {{
+    Rect().fill("#6841B9").frame(width: 64, height: 48)
+    ZStack {{}}.frame(width: 40, height: 24).glass(look: "baked", radius: 10{extra})
+}}.frame(width: 64, height: 48)
+"##
+        )
+    };
+    let mut with_shadow = page(&baked(""), 64, 48);
+    let mut no_shadow = page(&baked(", shadow: false"), 64, 48);
+    let a = snapshot(&mut with_shadow, 64, 48, 2);
+    let b = snapshot(&mut no_shadow, 64, 48, 2);
+    let mid = |image: &loom_render::picture_layer::PictureLayer| {
+        image.bgra().as_chunks::<4>().0[48 * 128 + 64]
+    };
+    assert_eq!(mid(&a), [255, 255, 255, 255]);
+    assert!(mid(&b)[1] < 255 && mid(&b)[0] > 245);
+
+    for source in [
+        r#"ZStack { ZStack {}.frame(width: 40, height: 24).glass(radius: 10) }.frame(width: 64, height: 48)"#,
+        r#"ZStack { Path("M0 0 L20 0 L20 20 Z").frame(width: 20, height: 20).glass() }.frame(width: 64, height: 48)"#,
+    ] {
+        let mut layout = page(source, 64, 48);
+        let size = Size { width: 64., height: 48. };
+        let frame = Frame { width: 64., height: 48., ..Default::default() };
+        let grid = Grid { backing: 2., ..Grid::default() };
+        let mut scene = Scene::default();
+        layout.scene(size, grid, &mut scene);
+        let drawing = SceneDrawing::new(&scene, frame, &(), &Display::default()).unwrap();
+        let screen = Surface { width: 64., height: 48., scale: 2., effects: true };
+        assert_eq!(
+            paint(screen, drawing.list(), &drawing.content).err(),
+            Some(PaintError::Unsupported("glass lens"))
+        );
+    }
+
+    let mut reduced = page(
+        r#"ZStack { ZStack {}.frame(width: 40, height: 24).glass(radius: 10) }.frame(width: 64, height: 48)"#,
+        64,
+        48,
+    );
+    let size = Size { width: 64., height: 48. };
+    let frame = Frame { width: 64., height: 48., ..Default::default() };
+    let mut scene = Scene::default();
+    scene.set_reduced_transparency(true);
+    reduced.scene(size, Grid { backing: 1., ..Grid::default() }, &mut scene);
+    let drawing = SceneDrawing::new(&scene, frame, &(), &Display::default()).unwrap();
+    let image = paint(
+        Surface { width: 64., height: 48., scale: 1., effects: true },
+        drawing.list(),
+        &drawing.content,
+    )
+    .unwrap();
+    assert_eq!(image.bgra().as_chunks::<4>().0[24 * 64 + 32][3], 255);
+}
