@@ -147,6 +147,7 @@ pub struct Page<'doc> {
     layout: PageLayout,
     display: Display,
     access: Vec<AccessNode>,
+    speech: access::PageSpeech,
     surface: Surface,
     session_id: u64,
     resources: u64,
@@ -482,6 +483,7 @@ impl<'doc> Page<'doc> {
             layout,
             display,
             access: Vec::new(),
+            speech: access::PageSpeech::default(),
             surface,
             session_id: NEXT_ID
                 .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
@@ -1227,6 +1229,22 @@ impl<'doc> Page<'doc> {
             let at = hit.instance as usize;
             accepts(self.session.instances()[at].kind, scene.targets[at].control)
         }))
+    }
+
+    pub fn shows_busy(&mut self) -> Result<bool> {
+        self.speech.is_busy(&self.session)
+    }
+
+    pub fn announce(&mut self, text: &str) {
+        self.speech.said.add(text);
+    }
+
+    pub fn speech(&mut self, frame: u32, time: f64, is_covered: bool) -> Result<access::Speech> {
+        if !self.surface.accessibility {
+            self.speech.said.clear();
+            return Ok(access::Speech::default());
+        }
+        self.speech.told(&self.session, frame, time, is_covered)
     }
 
     pub fn read_accessibility(&mut self) -> Result<Vec<AccessNode>> {

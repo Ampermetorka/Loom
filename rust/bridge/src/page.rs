@@ -38,8 +38,6 @@ use std::{collections::HashMap, sync::Mutex};
 
 #[derive(Default)]
 struct ScrollPlaces {
-    busy: bool,
-    watches_busy: Option<bool>,
     revision: u64,
     range: std::ops::Range<u32>,
 }
@@ -1259,31 +1257,6 @@ pub(crate) fn element_into(id: u64, instance: u32, dst: &mut [u8]) -> LoomBridge
     bytes(|| Some(scratch))
 }
 
-fn visible_busy(session: &Session<'_>) -> Option<bool> {
-    let instances = session.instances();
-    let flag = |i: usize, key| {
-        let props = instances.get(i)?.properties.slice(session.properties())?;
-        Some(match props.iter().rev().find(|p| p.key == key) {
-            Some(p) => session.values().truth(p.value).ok()?,
-            None => false,
-        })
-    };
-    'rows: for i in 0..instances.len() {
-        if !flag(i, 259)? {
-            continue;
-        }
-        let mut at = Some(i);
-        while let Some(parent) = at {
-            if flag(parent, 41)? {
-                continue 'rows;
-            }
-            at = instances[parent].parent.map(|p| p as usize);
-        }
-        return Some(true);
-    }
-    Some(false)
-}
-
 #[repr(C)]
 #[derive(Default)]
 pub struct RevealLocation {
@@ -1451,6 +1424,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         let live = guard.as_mut()?;
         let slides = live.page.slide_targets();
         let (moving, due) = live.page.motion_schedule();
+        let is_busy = live.page.shows_busy().ok()?;
         let snapshot = live.page.snapshot().ok()?;
         let mut w = frame::Writer(vec![moving.into()]);
         w.floats(&[due])?;
@@ -1488,13 +1462,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
                 w.floats(&[place])?;
             }
         }
-        let watches_busy = *live.scrolls.watches_busy.get_or_insert_with(|| {
-            snapshot.session.document().tree.properties.iter().any(|p| p.key == 259)
-        });
-        if watches_busy && live.scrolls.revision != revision {
-            live.scrolls.busy = visible_busy(snapshot.session)?;
-        }
-        w.0[0] |= u8::from(live.scrolls.busy) << 1 | u8::from(snapshot.layout.is_moving()) << 2;
+        w.0[0] |= u8::from(is_busy) << 1 | u8::from(snapshot.layout.is_moving()) << 2;
         live.scrolls.revision = revision;
         live.scrolls.range = range;
         Some(w.0)
@@ -2076,6 +2044,21 @@ pub(crate) fn accessibility(id: u64) -> LoomBridgeAnswer {
         live.page.ensure_display().ok()?;
         frame::accessibility(live.page.snapshot().ok()?)
     })
+}
+
+pub(crate) fn speech(id: u64, frame: u32, time: f64, is_covered: bool) -> LoomBridgeAnswer {
+    bytes(|| {
+        let handle = find::<PageHandle>(id)?;
+        let mut guard = handle.try_lock().ok()?;
+        frame::speech(&guard.as_mut()?.page.speech(frame, time, is_covered).ok()?)
+    })
+}
+
+pub(crate) fn announce(id: u64, text: &str) -> Option<()> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    guard.as_mut()?.page.announce(text);
+    Some(())
 }
 
 pub(crate) fn frame(id: u64) -> LoomBridgeAnswer {

@@ -480,6 +480,35 @@ mod tests {
     }
 
     #[test]
+    fn a_host_reads_what_its_page_says_by_itself() {
+        let id = open("Rect().busy(true)");
+        let told = |frame, time| {
+            let answer = crate::page::speech(id, frame, time, false);
+            let bytes = find::<Vec<u8>>(answer.id).unwrap().to_vec();
+            assert!(crate::free(answer.id));
+            bytes
+        };
+        let packet = |lines: &[(u32, &str)], next: Option<f64>| {
+            let mut bytes = [b"LPA1".as_slice(), &(lines.len() as u32).to_le_bytes()].concat();
+            for (part, text) in lines {
+                bytes.extend(part.to_le_bytes());
+                bytes.extend((text.len() as u32).to_le_bytes());
+                bytes.extend(text.as_bytes());
+            }
+            bytes.push(u8::from(next.is_some()));
+            bytes.extend(next.map_or(Vec::new(), |next| next.to_le_bytes().to_vec()));
+            bytes
+        };
+        assert_eq!(told(1, 1.), packet(&[], Some(1.25)));
+        assert_eq!(told(2, 1.25), packet(&[(u32::MAX, "Loading")], None));
+        assert_eq!(crate::page::announce(id, "Отправлено"), Some(()));
+        assert_eq!(told(3, 2.), packet(&[(u32::MAX, "Loading"), (u32::MAX - 1, "Отправлено")], Some(4.)));
+        assert_eq!(told(4, 4.), packet(&[(u32::MAX, "Loading")], None));
+        assert!(crate::free(id));
+        assert_eq!(crate::page::announce(id, "Late"), None);
+    }
+
+    #[test]
     fn the_tokens_of_a_field_are_told_and_pressed() {
         let id = open("state shown = false\nstate q = \"\"\nif shown { TokenField(\"\", text: $q, tokens: [[\"id\": 1, \"title\": \"A\"], [\"id\": 1, \"title\": \"B\"]]).frame(width: 150, height: 40) }");
         {
