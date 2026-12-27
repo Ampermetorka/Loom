@@ -38,6 +38,13 @@ class RecordedEventsTestCase: RustPageTestCase {
         let calls: [String]
     }
 
+    override func setUp() {
+        super.setUp()
+        let lens = LoomControlLens.enabled
+        LoomControlLens.enabled = { false }
+        addTeardownBlock { LoomControlLens.enabled = lens }
+    }
+
     func play(_ tape: [RecordedEvent], on page: Page, isRust: Bool, settles: Bool = false) throws -> [Moment] {
         var moments: [Moment] = [], calls: [String] = []
         _ = try playInEngine(isRust: isRust, page.source, size: page.size, state: page.state) { hand in
