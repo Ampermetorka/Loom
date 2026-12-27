@@ -1495,9 +1495,7 @@ impl PageLayout {
         if self.revision == 0 {
             self.blend_paths = Some(std::sync::Arc::clone(&facts.blend_paths));
             self.margins = Margins::read(session)?;
-            if self.nearest_rows_only {
-                self.margins.keep_nearest();
-            }
+            self.margins.nearest = self.nearest_rows_only;
             self.layout.fractional_frames = self.margins.fractional;
             if let Some(duration) = self.margins.structural {
                 self.structural_animation = duration;

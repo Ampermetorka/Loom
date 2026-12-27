@@ -7,7 +7,6 @@ use std::{
 };
 
 pub(crate) mod localization;
-mod sites;
 use crate::repair::{Change, Findings, Fix, repair};
 
 #[derive(Clone, Debug)]
@@ -677,18 +676,4 @@ impl Findings for Report {
     fn fixes(&self) -> Vec<&Fix> {
         self.issues.iter().filter_map(|i| i.fix.as_ref()).collect()
     }
-}
-
-pub(crate) fn locations(
-    file: &Path,
-    source: &str,
-    doc: &loom_compiler::Document,
-    resolve: loom_compiler::Resolver<'_>,
-) -> Vec<Option<crate::Value>> {
-    sites::collect_paths(file, source, doc, resolve, true)
-        .into_iter()
-        .map(|site| {
-            site.map(|s| crate::Value::string(&format!("{}:{}:{}", s.file, s.line, s.column)))
-        })
-        .collect()
 }

@@ -24,7 +24,7 @@ impl Trace<'_, '_> {
         } else {
             dispatch(self.screen, &self.rows, &command)?;
         }
-        self.rows = rows(self.screen);
+        self.rows = rows(self.screen)?;
         self.controls = controls(&self.rows, self.frames);
         Ok(())
     }
@@ -206,7 +206,7 @@ pub fn run(
         |screen, scenario| {
             let missing = missing(screen, scenario);
             let frames = request.frames;
-            let rows = rows(screen);
+            let rows = rows(screen)?;
             let mut session = Trace {
                 screen,
                 controls: controls(&rows, frames),

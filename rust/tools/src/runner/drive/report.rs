@@ -297,7 +297,7 @@ pub fn difference(before: &[Control], after: &[Control]) -> (Vec<String>, Vec<us
     (removed, shown)
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
     pub rule: &'static str,
     pub element: String,

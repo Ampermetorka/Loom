@@ -325,7 +325,7 @@ impl<'a> Host<'a> {
         let timeout = request.double("timeout").unwrap_or(5.).clamp(0., 30.);
         let polls = (timeout * 10.).ceil() as usize;
         for poll in 0..=polls {
-            if found(screen, id.as_deref(), text.as_deref()) {
+            if found(screen, id.as_deref(), text.as_deref()).map_err(failed)? {
                 return Ok(payload([("found", Value::Bool(true))]));
             }
             if poll < polls {
@@ -547,19 +547,19 @@ fn secure(screen: &Screen<'_>, row: &Row) -> bool {
     }) || screen.flag(row.index, PropKey::Secure)
 }
 
-fn found(screen: &Screen<'_>, id: Option<&str>, text: Option<&str>) -> bool {
+fn found(screen: &mut Screen<'_>, id: Option<&str>, text: Option<&str>) -> Result<bool, String> {
     if let Some(id) = id
         && element(screen, id).is_none()
     {
-        return false;
+        return Ok(false);
     }
-    let Some(text) = text else { return true };
-    rows(screen).iter().any(|row| {
+    let Some(text) = text else { return Ok(true) };
+    Ok(rows(screen)?.iter().any(|row| {
         let visible = row.fields.as_record().is_some_and(|r| {
             r.get("visible").is_some_and(Value::is_truthy)
         });
         visible && !secure(screen, row) && screen.text(row.index).contains(text)
-    })
+    }))
 }
 
 /// The scroll view under a point, the innermost one.

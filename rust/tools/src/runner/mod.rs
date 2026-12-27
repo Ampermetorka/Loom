@@ -315,6 +315,23 @@ fn compiled_with(
     compiled.map_err(|e| e.to_string())
 }
 
+fn sites(
+    compiled: &loom_compiler::Compiled,
+    name: impl Fn(Option<&str>) -> String,
+) -> Vec<Option<Value>> {
+    let mut sites = vec![None; compiled.document.nodes.len()];
+    for (&node, site) in compiled.symbols.iter().flat_map(|s| &s.node_sites) {
+        let place = format!(
+            "{}:{}:{}",
+            name(site.file.as_deref()),
+            site.line,
+            site.column
+        );
+        sites[node as usize] = Some(Value::string(&place));
+    }
+    sites
+}
+
 fn registry<'a>(
     screen: &Path,
     env: &'a Environment,

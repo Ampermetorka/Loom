@@ -10,6 +10,8 @@ use crate::values::{Error, Result};
 use std::ops::Range;
 
 const STANDARD_AHEAD: f64 = 0.5;
+const SETTLED_AHEAD: f64 = 1.5;
+const SETTLED_STEP: u32 = 6;
 const ROW_PADDING: f64 = 0.25;
 const LEAST_KEPT: f64 = 1.5;
 const KEEP_SLACK: f64 = 0.5;
@@ -21,6 +23,8 @@ const PUBLISHING_ROUNDS: usize = 4;
 pub(super) struct Margins {
     list: Option<f64>,
     grid: Option<f64>,
+    pub nearest: bool,
+    settled: bool,
     pub fractional: bool,
     pub structural: Option<f64>,
 }
@@ -53,14 +57,13 @@ impl Margins {
         Ok(margins)
     }
 
-    pub fn keep_nearest(&mut self) {
-        self.list = Some(ROW_PADDING);
-        self.grid = None;
-    }
-
     fn ahead(self, grid: bool) -> f64 {
+        if self.nearest {
+            return ROW_PADDING;
+        }
         let asked = if grid { self.grid.or(self.list) } else { self.list };
-        asked.map_or(STANDARD_AHEAD, |a| a.max(ROW_PADDING))
+        let usual = if self.settled { SETTLED_AHEAD } else { STANDARD_AHEAD };
+        asked.map_or(usual, |a| a.max(ROW_PADDING))
     }
 }
 
@@ -193,7 +196,8 @@ fn keep_policy(tree: &Tree, rows: u32, margins: Margins, asked: Option<f64>) -> 
         None => ((ahead + 1.0).max(LEAST_KEPT), 0.0),
         Some(asked) => {
             let asked = if grid { asked.min(LEAST_KEPT) } else { asked };
-            (ahead.max(asked.max(ROW_PADDING)), KEEP_SLACK)
+            let slack = if margins.settled { 0.0 } else { KEEP_SLACK };
+            (ahead.max(asked.max(ROW_PADDING)), slack)
         }
     }
 }
@@ -262,6 +266,14 @@ fn wanted(
     let first = first_row(tree, rows, seen.top - seen.length * ahead);
     let end = state.offsets.partition_point(|&o| o <= limit);
     first as u32..end.max(first) as u32
+}
+
+fn wanted_step(tree: &Tree, rows: u32, seen: &Window, now: &Range<u32>, ahead: f64) -> Range<u32> {
+    let offsets = &tree.rows(rows).offsets;
+    let first = offsets.partition_point(|&o| o < seen.top - seen.length * ahead) as u32;
+    let end = offsets.partition_point(|&o| o <= seen.top + seen.length * (1.0 + ahead)) as u32;
+    let start = first.max(now.start.saturating_sub(SETTLED_STEP));
+    start.min(now.start)..end.min(now.end + SETTLED_STEP).max(now.end)
 }
 
 pub(super) struct Asked {
@@ -644,6 +656,13 @@ impl PageLayout {
         true
     }
 
+    pub fn build_settled_rows(&mut self) {
+        self.nearest_rows_only = false;
+        self.margins.nearest = false;
+        self.margins.settled = true;
+        self.rested = None;
+    }
+
     pub(super) fn ahead(&self, rows: u32) -> f64 {
         self.margins.ahead(is_grid(&self.layout.tree, rows))
     }
@@ -699,9 +718,13 @@ impl PageLayout {
             let margin = self.ahead(rows);
             let opening = self.openings.iter().find(|opening| opening.rows == id);
             let ahead = opening.zip(seen.as_ref()).map_or(margin, |(opening, seen)| opening.reach(margin, seen.length));
-            let next = opening
-                .and_then(|opening| opening.next.clone())
-                .unwrap_or_else(|| wanted(tree, rows, seen.as_ref(), before == 0, margin, ahead));
+            let next = match (opening.and_then(|opening| opening.next.clone()), &seen) {
+                (Some(next), _) => next,
+                (None, Some(seen)) if self.margins.settled && !now.is_empty() => {
+                    wanted_step(tree, rows, seen, &now, ahead)
+                }
+                _ => wanted(tree, rows, seen.as_ref(), before == 0, margin, ahead),
+            };
             let low = match (retained.first().copied(), (!now.is_empty()).then_some(now.start)) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),

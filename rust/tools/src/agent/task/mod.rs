@@ -10,7 +10,7 @@ use crate::{
     protocol::{encode, object},
     runner::{
         ast,
-        preview::{Issue, Page, Preview},
+        preview::{Finding, Page, Preview},
     },
     scenario::{Scenario, Scenarios},
 };
@@ -36,8 +36,8 @@ struct Review {
     passed: bool,
     tests: usize,
     failures: Vec<String>,
-    regressions: Vec<Issue>,
-    remaining: Vec<Issue>,
+    regressions: Vec<Finding>,
+    remaining: Vec<Finding>,
     lost: bool,
 }
 
@@ -415,7 +415,7 @@ impl<'a> Task<'a> {
         goal: &Goal,
         remaining: usize,
         entry: &mut Record,
-    ) -> Result<Option<(String, Vec<Issue>)>> {
+    ) -> Result<Option<(String, Vec<Finding>)>> {
         let source =
             ast::apply(best, edits.as_list().unwrap_or_default()).map_err(|e| shortened(&e))?;
         let compiled = self.check(&source)?;
@@ -428,7 +428,7 @@ impl<'a> Task<'a> {
                 "failures",
                 list(review.failures.iter().take(10).map(String::as_str)),
             );
-            let findings = review.regressions.iter().take(3).map(goal::finding);
+            let findings = review.regressions.iter().take(3).map(Finding::value);
             entry.set("findings", Value::list(findings.collect()));
             return Ok(None);
         }
@@ -450,7 +450,7 @@ impl<'a> Task<'a> {
     }
 }
 
-fn relevant(preview: Preview, goal: &Goal) -> Vec<Issue> {
+fn relevant(preview: Preview, goal: &Goal) -> Vec<Finding> {
     let mut issues = preview.issues;
     issues.retain(|issue| goal.covers(issue));
     issues

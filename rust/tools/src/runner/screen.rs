@@ -27,7 +27,7 @@ use loom_runtime::{
     host::{Binding, Effect, Kind},
     identity::InstanceId,
     journal::Recording,
-    model::{SlotId, Trust},
+    model::{Frame, SlotId, Trust},
     session::{EvaluatedProperty, Event, Input, Session},
 };
 use std::{collections::BTreeMap, rc::Rc, time::Instant};
@@ -141,6 +141,11 @@ struct Keyboard {
     page: ControlPage,
     controls: Controls,
     actions: Actions,
+}
+
+pub(super) struct Drawn {
+    pub frame: Frame,
+    pub interactive: bool,
 }
 
 pub(super) struct Screen<'a> {
@@ -819,6 +824,21 @@ impl Screen<'_> {
         Ok(())
     }
 
+    pub(super) fn settle_rows(&mut self) -> Result<(), String> {
+        self.viewport.page.build_settled_rows();
+        self.record()
+    }
+    pub(super) fn drawn(&mut self) -> Result<Vec<Drawn>, String> {
+        let page = &mut self.keyboard.get_or_insert_with(Default::default).page;
+        page.sync(&self.runtime, &mut self.viewport.page)
+            .map_err(reason)?;
+        let drawn = |i| Drawn {
+            frame: page.inspected_frame(i).unwrap_or_default(),
+            interactive: page.answers(i),
+        };
+        let count = self.runtime.instances().len() as u32;
+        Ok((0..count).map(drawn).collect())
+    }
     pub(super) fn select(&mut self, i: usize, index: usize) -> Result<bool, String> {
         self.controls(ControlInput::Pick {
             instance: i as u32,
@@ -892,6 +912,24 @@ impl Screen<'_> {
             .iter()
             .rev()
             .find(|p| p.key == key as u16)
+    }
+    pub fn fonts(&self, index: usize) -> impl Iterator<Item = (PropKey, Value)> + '_ {
+        const KEYS: [PropKey; 5] = [
+            PropKey::Font,
+            PropKey::FontSize,
+            PropKey::FontWeight,
+            PropKey::FontDesign,
+            PropKey::Monospaced,
+        ];
+        self.runtime.instances()[index]
+            .properties
+            .slice(self.runtime.properties())
+            .into_iter()
+            .flatten()
+            .filter_map(|p| {
+                let key = KEYS.into_iter().find(|k| *k as u16 == p.key)?;
+                Some((key, export(self.runtime.values(), p.value).ok()?))
+            })
     }
     pub fn property(&self, index: usize, key: PropKey) -> Option<Value> {
         export(self.runtime.values(), self.prop(index, key)?.value).ok()

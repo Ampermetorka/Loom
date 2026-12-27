@@ -1,22 +1,30 @@
 use super::{
-    Fields, Row, Screen, Value,
+    Fields, Row, Scenarios, Screen, Value, bounds, contains, everything, kind_of, name_of, played,
+    prepared,
     report::{Finding, insets},
+    scrolls,
+};
+use crate::{
+    arguments::Arguments,
+    protocol::{encode, object},
+    runner::viewport::measure,
 };
 use loom_compiler::{NodeKind, PropKey};
+use loom_runtime::model::Frame;
 
 pub fn all(screen: &Screen, rows: &[Row]) -> Vec<Finding> {
     let mut issues = insets(rows);
-    issues.extend(validate(screen, rows));
+    issues.extend(validate(screen, rows, bounds(screen)));
     issues
 }
 
-pub(in crate::runner) fn channels(color: loom_runtime::display::Rgba) -> [u32; 4] {
+fn channels(color: loom_runtime::display::Rgba) -> [u32; 4] {
     color.map(|c| (c.clamp(0., 1.) * 255.).round() as u32)
 }
-pub(in crate::runner) fn composite(ink: [u32; 4], paper: [u32; 3]) -> [u32; 3] {
+fn composite(ink: [u32; 4], paper: [u32; 3]) -> [u32; 3] {
     [0, 1, 2].map(|i| (ink[i] * ink[3] + paper[i] * (255 - ink[3]) + 127) / 255)
 }
-pub(in crate::runner) fn luminance(rgb: [u32; 3]) -> f64 {
+fn luminance(rgb: [u32; 3]) -> f64 {
     rgb.into_iter()
         .zip([0.2126, 0.7152, 0.0722])
         .map(|(byte, weight)| {
@@ -37,51 +45,111 @@ fn contrast(screen: &Screen, index: usize, background: [u32; 3]) -> Option<Strin
     let a = luminance(composite(ink, background));
     let b = luminance(background);
     let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
-    let size = screen
-        .property(index, PropKey::FontSize)
-        .and_then(|v| v.as_double())
-        .unwrap_or(0.);
-    let bold = size >= 18.67
-        && super::string(screen, index, PropKey::FontWeight)
-            .to_lowercase()
-            .contains("bold");
-    let minimum = if size >= 24. || bold { 3. } else { 4.5 };
+    let (size, bold) = font(screen, index);
+    let minimum = if size >= 24. || size >= 18.67 && bold {
+        3.
+    } else {
+        4.5
+    };
     (ratio < minimum).then(|| format!("{ratio:.2} below {minimum:.1}"))
 }
-
-pub fn validate(screen: &Screen, rows: &[Row]) -> Vec<Finding> {
-    let mut issues = vec![];
-    let name = |i: usize| {
-        rows[i]
-            .fields
-            .string("id")
-            .or_else(|| rows[i].fields.string("path"))
-            .unwrap_or_default()
+fn font(screen: &Screen, index: usize) -> (f64, bool) {
+    if readable(screen, index).is_none() {
+        return (0., false);
+    }
+    let (mut style, mut size, mut weight) = (None, None, None);
+    let (mut mono, mut named) = (false, false);
+    let limited = |v: &Value| {
+        v.as_double()
+            .filter(|n| n.is_finite())
+            .map(|n| n.clamp(0., 512.))
     };
+    let filled = |v: &Value| (*v != Value::Null).then(|| v.text());
+    for (key, value) in screen.fonts(index) {
+        match key {
+            PropKey::Font => match limited(&value) {
+                Some(points) if value.as_str().is_none() => size = Some(points),
+                _ => style = filled(&value),
+            },
+            PropKey::FontSize => size = limited(&value),
+            PropKey::FontWeight => weight = filled(&value),
+            PropKey::FontDesign => {
+                named = matches!(
+                    value.as_str(),
+                    Some("rounded" | "serif" | "monospaced" | "mono")
+                )
+            }
+            _ => mono = value.is_truthy(),
+        }
+    }
+    let (points, base) = match style.as_deref() {
+        Some("largeTitle") => (26., "bold"),
+        Some("title") => (20., "semibold"),
+        Some("title2") => (17., "semibold"),
+        Some("headline") => (15., "semibold"),
+        Some("callout" | "subheadline") => (12., "regular"),
+        Some("caption") => (11., "regular"),
+        Some("footnote") => (10., "regular"),
+        _ => (13., "regular"),
+    };
+    let weight = weight.as_deref().unwrap_or(base);
+    (
+        size.unwrap_or(points).clamp(1., 200.),
+        weight == "bold" || weight == "semibold" && (mono || named),
+    )
+}
+fn readable(screen: &Screen, index: usize) -> Option<String> {
+    let secret = screen.flag(index, PropKey::Secure)
+        || [PropKey::SecretText, PropKey::SecretField]
+            .iter()
+            .any(|&key| !super::string(screen, index, key).is_empty());
+    (!secret)
+        .then(|| screen.text(index))
+        .filter(|s| !s.is_empty())
+}
+fn truncation(screen: &Screen, index: usize) -> Option<String> {
+    let limit = screen
+        .property(index, PropKey::LineLimit)
+        .and_then(|v| v.as_double())
+        .filter(|n| *n >= 1.)? as usize;
+    let text = readable(screen, index)?;
+    let page = &screen.viewport.page;
+    let element = page.element(index)?;
+    let available =
+        (page.layout.tree.n(element).frame.width - page.insets(element).horizontal()).max(0.);
+    let (full, _) = measure(&text, 1e6);
+    let (_, lines) = measure(&text, available.max(1.));
+    (lines > limit || limit == 1 && full > available + 0.5)
+        .then(|| format!("{full:?} pt in {available:?} pt"))
+}
+
+pub fn validate(screen: &Screen, rows: &[Row], safe: Frame) -> Vec<Finding> {
+    let mut issues = vec![];
     let mut flag = |i: usize, rule, detail| {
         issues.push(Finding {
             rule,
             detail,
-            element: name(i).to_owned(),
+            element: rows[i].name().to_owned(),
             source: rows[i].fields.string("source").map(str::to_owned),
         })
     };
-    let size = screen.viewport.size;
-    let visible = |i: usize| rows[i].fields.field("visible").is_truthy();
-    let kind = |i: usize| rows[i].fields.string("kind").unwrap_or_default();
+    let visible = |i: usize| rows[i].is("visible");
+    let kind = |i: usize| kind_of(screen, rows[i].index);
+    let is = |i: usize, wanted| kind(i) == Some(wanted);
     let frame = |i: usize| {
         let f = rows[i].fields.field("frame").as_list().unwrap_or_default();
         [0, 1, 2, 3].map(|k| f.get(k).and_then(Value::as_double).unwrap_or_default())
     };
-    let mut inputs = (0..rows.len()).filter(|&i| kind(i) == "textField" && visible(i));
+    let empty = |i: usize| frame(i)[2] <= 0. || frame(i)[3] <= 0.;
+    let mut inputs = (0..rows.len()).filter(|&i| is(i, NodeKind::TextField) && visible(i));
     if let Some(i) = inputs.next()
         && inputs.next().is_none()
-        && frame(i)[2] > size.width * 0.7
-        && !(0..rows.len())
-            .any(|n| kind(n) != "textField" && rows[n].fields.field("tappable").is_truthy())
+        && frame(i)[2] > safe.width * 0.7
+        && !(0..rows.len()).any(|n| !is(n, NodeKind::TextField) && rows[n].is("tappable"))
     {
-        let [left, _, width, _] = frame(i);
-        let right = size.width - width - left;
+        let [x, _, width, _] = frame(i);
+        let left = x - safe.x;
+        let right = safe.x + safe.width - (x + width);
         if (left - right).abs() > 1. {
             flag(
                 i,
@@ -91,6 +159,7 @@ pub fn validate(screen: &Screen, rows: &[Row]) -> Vec<Finding> {
         }
     }
     let mut stack: Vec<usize> = vec![];
+    let mut scrolled = vec![false; rows.len()];
     let mut children = vec![vec![]; rows.len()];
     let page = &screen.viewport.page;
     let canvas = if page.theme.dark { [0; 3] } else { [255; 3] };
@@ -98,61 +167,73 @@ pub fn validate(screen: &Screen, rows: &[Row]) -> Vec<Finding> {
     for (i, row) in rows.iter().enumerate() {
         stack.truncate(row.fields.integer("depth").unwrap_or(0).max(0) as usize);
         if let Some(&parent) = stack.last() {
-            children[parent].push(i)
+            children[parent].push(i);
+            scrolled[i] = scrolled[parent] || scrolls(screen, rows[parent].index)
         }
         let mut background = stack.last().map_or(canvas, |&parent| backgrounds[parent]);
-        if let Some(element) = page.element(row.index)
-            && let Some(ink) = page.paint(element).background.shown()
-        {
-            background = composite(channels(page.theme.rgba(ink)), background);
+        if let Some(element) = page.element(row.index) {
+            let ink = page.paint(element).background;
+            if !ink.is_none() {
+                background = composite(channels(page.theme.color(ink, "text")), background)
+            }
         }
         backgrounds.push(background);
         stack.push(i)
     }
     for (i, row) in rows.iter().enumerate() {
         let fields = &row.fields;
-        if !visible(i) && !fields.field("offscreen").is_truthy() {
+        if !visible(i) && !row.is("offscreen") {
             continue;
         }
         let [x, y, w, h] = frame(i);
+        let place = Frame {
+            x,
+            y,
+            width: w,
+            height: h,
+        };
         let clips = fields.field("clippedBy").as_list();
-        if (x < 0. || y < 0. || x + w > size.width || y + h > size.height)
-            && (clips.is_none()
-                || !screen.ancestors(row.index).skip(1).any(|n| {
-                    let k = screen.runtime.instances()[n].kind;
-                    k == NodeKind::Scroll as u8 || k == NodeKind::List as u8
-                }))
-        {
+        if (clips.is_none() || !scrolled[i]) && !contains(safe, place) {
             flag(
                 i,
                 "overflow",
                 format!(
-                    "Outside safe area (0.0, 0.0, {:?}, {:?})",
-                    size.width, size.height
+                    "Outside safe area ({:?}, {:?}, {:?}, {:?})",
+                    safe.x, safe.y, safe.width, safe.height
                 ),
             )
         }
         if let Some(clips) = clips {
+            let unnamed = |name: &str| {
+                screen.ancestors(row.index).any(|i| {
+                    scrolls(screen, i)
+                        && super::string(screen, i, PropKey::Id).is_empty()
+                        && name_of(screen, i) == name
+                })
+            };
             let names = clips
                 .iter()
                 .filter_map(Value::as_str)
-                .filter(|n| {
-                    *n != "viewport" && !n.starts_with("scroll@") && !n.starts_with("list@")
-                })
+                .filter(|name| *name != "viewport" && !unnamed(name))
                 .collect::<Vec<_>>();
             if !names.is_empty() {
                 flag(i, "clipping", names.join(", "))
             }
         }
-        if !visible(i) || w <= 0. || h <= 0. {
+        if !visible(i) || empty(i) {
             continue;
         }
-        if kind(i) == "text"
+        if is(i, NodeKind::Text)
+            && let Some(detail) = truncation(screen, row.index)
+        {
+            flag(i, "truncation", detail)
+        }
+        if is(i, NodeKind::Text)
             && let Some(detail) = contrast(screen, row.index, backgrounds[i])
         {
             flag(i, "contrast", detail)
         }
-        if fields.field("tappable").is_truthy() && !fields.contains("disabled") && w.min(h) < 24. {
+        if row.is("tappable") && !fields.contains("disabled") && w.min(h) < 24. {
             flag(i, "target", format!("{w:?} × {h:?} pt"))
         }
         if let Some(gap) = screen
@@ -162,32 +243,112 @@ pub fn validate(screen: &Screen, rows: &[Row]) -> Vec<Finding> {
         {
             flag(i, "spacing", format!("{gap:?} pt"))
         }
-        if !matches!(kind(i), "vstack" | "hstack") {
+        if !matches!(kind(i), Some(NodeKind::Vstack | NodeKind::Hstack)) {
             continue;
         }
-        let leading =
-            kind(i) == "vstack" && super::string(screen, row.index, PropKey::Align) == "leading";
+        let leading = is(i, NodeKind::Vstack)
+            && super::string(screen, row.index, PropKey::Align) == "leading";
         let mut prior = None;
         for &next in &children[i] {
             let [x, y, w, h] = frame(next);
-            if !visible(next) || w <= 0. || h <= 0. || kind(next) == "spacer" {
+            if !visible(next) || empty(next) || is(next, NodeKind::Spacer) {
                 continue;
             }
             if let Some(prev) = prior {
                 let [a, b, c, d] = frame(prev);
                 if a < x + w && x < a + c && b < y + h && y < b + d {
-                    flag(next, "overlap", format!("Intersects {}", name(prev)))
+                    flag(next, "overlap", format!("Intersects {}", rows[prev].name()))
                 }
                 if leading && (a - x).abs() > 1. {
                     flag(
                         next,
                         "alignment",
-                        format!("Left edge {x:?} vs {a:?} of {}", name(prev)),
+                        format!("Left edge {x:?} vs {a:?} of {}", rows[prev].name()),
                     )
                 }
             }
             prior = Some(next);
         }
     }
+    if rows.last().is_some_and(|r| r.is("more")) {
+        flag(
+            rows.len() - 1,
+            "incomplete",
+            "Inspection limit reached".into(),
+        )
+    }
     issues
+}
+
+pub fn command(args: &[String]) -> Result<String, String> {
+    let options = [
+        "--repo",
+        "--inset",
+        "--scenario",
+        "--width",
+        "--profile",
+        "--prelude",
+        "--library",
+    ];
+    let parsed = Arguments::parse("validate", args, &options, &[])?;
+    let configured = parsed.runtime_environment()?;
+    parsed.require("validate", 1..=1)?;
+    let file = crate::files::screen(configured.root.as_deref(), parsed.words[0])
+        .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
+    let number = |name: &str| {
+        let value = parsed.values.get(name).map(|v| v.parse::<f64>());
+        value
+            .transpose()
+            .map_err(|_| format!("{name} takes a number"))
+    };
+    let width = number("--width")?;
+    let inset = number("--inset")?.unwrap_or(0.);
+    let case = parsed
+        .values
+        .get("--scenario")
+        .copied()
+        .unwrap_or("default");
+    let page = prepared(&file, &configured.env)?;
+    let mut scenario = Scenarios::load(&file)?.resolve(case)?.clone();
+    if !(1.0..=4096.).contains(&width.unwrap_or(1.)) || !(0.0..=1024.).contains(&inset) {
+        return Err("Invalid width or inset".into());
+    }
+    scenario.width = width.or(scenario.width);
+    let mut findings = vec![];
+    for theme in ["light", "dark"] {
+        scenario.theme = Some(theme.into());
+        let issues = played(&page, &scenario, |screen| {
+            let rows = everything(screen)?;
+            Ok(validate(screen, &rows, inner(bounds(screen), inset)))
+        })?;
+        findings.extend(issues.iter().map(|issue| {
+            let mut value = issue.value();
+            if let Value::Record(fields) = &mut value {
+                fields.set("theme", Value::string(theme))
+            }
+            value
+        }));
+    }
+    let findings = Value::list(findings);
+    Ok(encode(&if parsed.json {
+        object([("findings", findings), ("ok", Value::Bool(true))])
+    } else {
+        findings
+    }))
+}
+fn inner(area: Frame, inset: f64) -> Frame {
+    let (width, height) = (area.width - inset * 2., area.height - inset * 2.);
+    if width < 0. || height < 0. {
+        return Frame {
+            x: f64::INFINITY,
+            y: f64::INFINITY,
+            ..Default::default()
+        };
+    }
+    Frame {
+        x: area.x + inset,
+        y: area.y + inset,
+        width,
+        height,
+    }
 }

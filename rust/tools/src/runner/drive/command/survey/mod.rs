@@ -84,7 +84,7 @@ impl Visit<'_> {
         for action in &scenario.actions {
             screen.action(action)?
         }
-        let rows = rows(screen);
+        let rows = rows(screen)?;
         let mut session = Trace {
             screen,
             controls: controls(&rows, false),

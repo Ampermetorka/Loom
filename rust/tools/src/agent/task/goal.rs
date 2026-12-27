@@ -1,4 +1,4 @@
-use crate::{Value, protocol::object, runner::preview::Issue};
+use crate::{Value, runner::preview::Finding};
 
 const RULES: [(&str, &str); 9] = [
     ("alignment", "align"),
@@ -30,11 +30,11 @@ impl<'a> Goal<'a> {
         }
     }
 
-    pub fn covers(&self, issue: &Issue) -> bool {
+    pub fn covers(&self, issue: &Finding) -> bool {
         issue.rule == self.rule && self.element.is_none_or(|e| e == issue.element)
     }
 
-    pub fn proposals(&self, screen: &str, issue: &Issue) -> Vec<Value> {
+    pub fn proposals(&self, screen: &str, issue: &Finding) -> Vec<Value> {
         let site = issue
             .source
             .as_deref()
@@ -85,16 +85,4 @@ impl<'a> Goal<'a> {
             _ => vec![],
         }
     }
-}
-
-pub fn finding(issue: &Issue) -> Value {
-    let mut value = object([
-        ("rule", Value::string(issue.rule)),
-        ("element", Value::string(&issue.element)),
-        ("detail", Value::string(&issue.detail)),
-    ]);
-    if let (Value::Record(fields), Some(source)) = (&mut value, &issue.source) {
-        fields.set("source", Value::string(source))
-    }
-    value
 }

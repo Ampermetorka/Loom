@@ -796,3 +796,69 @@ VStack {
         assert_eq!(map[&node], map[&0]);
     }
 }
+
+fn text_places(source: &str, file: &str, module: &str) -> Vec<(String, u32, u32)> {
+    let resolve = |_: &str, _: Option<&str>| {
+        Ok(loom_compiler::ModuleSource {
+            id: "row.loom".into(),
+            text: module.into(),
+        })
+    };
+    let libraries = Libraries::standard();
+    let options = Options {
+        trust: loom_compiler::Trust::App,
+        prelude: None,
+        libraries: &libraries,
+        resolver: Some(&resolve),
+        source_id: Some(file),
+        lints: false,
+        pixels: false,
+    };
+    let assets = |_: &str, _: Option<&str>| Err(String::new());
+    let compiled = loom_compiler::compile_with_symbols(source, &options, &|_| None, &assets).unwrap();
+    let sites = compiled.symbols.unwrap().node_sites;
+    let nodes = compiled.document.nodes.iter().enumerate();
+    let texts = nodes.filter(|(_, node)| node.kind == loom_compiler::NodeKind::Text);
+    let mut places = texts
+        .map(|(index, _)| &sites[&(index as i32)])
+        .map(|site| (site.file.as_deref().unwrap().to_owned(), site.line, site.column))
+        .collect::<Vec<_>>();
+    places.sort();
+    places
+}
+
+#[test]
+fn conditional_loop_and_imported_component_recover_their_definition_sites() {
+    let source = r#"import "./row.loom"
+state open = true
+state items = [1,2]
+VStack {
+    if open {
+        let title = count(items)
+        Text(title)
+        for item in items key item {
+            Badge(value: item)
+        }
+    } else {
+        Text("Empty")
+    }
+}"#;
+    let module = "component Badge(value) {\n    Text(value)\n}";
+    assert_eq!(
+        text_places(source, "root.loom", module),
+        [("root.loom".into(), 7, 9), ("root.loom".into(), 12, 9), ("row.loom".into(), 2, 5)]
+    );
+}
+
+#[test]
+fn a_condition_that_a_component_call_decides_keeps_the_sites_around_it() {
+    let source = "import \"./row.loom\"\nBadge(online: false)";
+    let module = "component Badge(online) {\n    VStack {\n        Text(\"a\")\n        if online { Text(\"b\") }\n    }\n}";
+    assert_eq!(text_places(source, "root.loom", module), [("row.loom".into(), 3, 9)]);
+}
+
+#[test]
+fn tracks_text_passed_through_a_component() {
+    let source = "component Card() { if true { content } }\nCard { Text(\"hello\") }";
+    assert_eq!(text_places(source, "page.loom", ""), [("page.loom".into(), 2, 8)]);
+}
