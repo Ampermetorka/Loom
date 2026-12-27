@@ -534,6 +534,7 @@ mod tests {
     fn box_body(kind: BodyType) -> Body {
         Body {
             kind,
+            drag: false,
             platformer: None,
             shape: None,
             radius: None,

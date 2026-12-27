@@ -45,6 +45,7 @@ extension LoomPhysicsSimulation.JointRecord {
 
 public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     package let usesPageScene: Bool
+    private let pointerFlags: UInt32
     weak var view: LoomView?
     private let layered: LoomGame2D
     override var game: LoomGame2D { layered }
@@ -59,13 +60,16 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     init(view: LoomView) {
         self.view = view
         let doc = view.runtime.document
-        usesPageScene = view.presentsPageScenes && !doc.uses(.onDrag, .sound) &&
+        let flags: UInt32 = (view.runtime.hasHandler("tap") ? 8 : 0) | (view.runtime.hasHandler("drag") || view.runtime.hasHandler("drop") ? 16 : 0)
+        pointerFlags = flags
+        usesPageScene = view.presentsPageScenes && (flags == 0 || !doc.uses(.onTap)) && !doc.uses(.onDrag, .sound) &&
             !doc.handlers.contains { $0.name.hasPrefix("physics") || ["key", "keyUp", "fixedTick", "collide", "sensor", "settle"].contains($0.name) } &&
             !doc.functions.contains { $0.hasPrefix("game.") || ["p2d.keys", "p2d.watch"].contains($0) } &&
             !doc.nodes.contains { node in node.props.contains { prop in
                 guard prop.key == .body else { return false }
-                guard case let .constant(.record(body)) = prop.value else { return true }
-                return body["drag"]?.isTruthy == true || node.props.contains { $0.key == .onTap }
+                if node.props.contains(where: { $0.key == .onTap }) { return true }
+                guard case let .constant(.record(body)) = prop.value else { return false }
+                return body["drag"]?.isTruthy == true && ["cloth", "soft", "rope", "chain", "fluid", "particles"].contains(body["type"]?.asString ?? "")
             } }
         layered = LoomGame2D()
         usesCamera = view.runtime.document.nodes.contains { n in
@@ -332,9 +336,9 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
         focusObservers.removeAll()
     }
 
-    public func mouseDown(_ view: LoomView, at p: CGPoint, event: LoomInputEvent) -> Bool { pointerDown(at: p) }
-    public func mouseDragged(_ view: LoomView, at p: CGPoint) -> Bool { pointerDragged(to: p) }
-    public func mouseUp(_ view: LoomView, at p: CGPoint) -> Bool { pointerUp(at: p) }
+    public func mouseDown(_ view: LoomView, at p: CGPoint, event: LoomInputEvent) -> Bool { usesPageScene && view.presentsPageScenes ? view.scenePointer(pointerFlags | 4, p) != nil : pointerDown(at: p) }
+    public func mouseDragged(_ view: LoomView, at p: CGPoint) -> Bool { usesPageScene && view.presentsPageScenes ? view.scenePointer(pointerFlags | 5, p) != nil : pointerDragged(to: p) }
+    public func mouseUp(_ view: LoomView, at p: CGPoint) -> Bool { usesPageScene && view.presentsPageScenes ? view.scenePointer(pointerFlags | 6, p) != nil : pointerUp(at: p) }
 
     func drawRopes(alpha: Float) {
         for r in records {

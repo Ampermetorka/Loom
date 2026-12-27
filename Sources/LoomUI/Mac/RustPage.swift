@@ -1474,7 +1474,15 @@ final class LoomRustPage {
     func scenePointer(_ phase: UInt32, _ point: CGPoint) -> [Value]? {
         guard let page, let bytes = LoomRustHandle.bytes(LoomRustScenePointer(page.id, phase, point.x, point.y)) else { return nil }
         var reader = LoomRustReader(bytes)
-        guard let name = reader.text(), let x = reader.double(), let y = reader.double(), let z = reader.double() else { return nil }
+        guard let name = reader.text() else { return nil }
+        if phase >= 4 {
+            guard let args = reader.values() else { return nil }
+            if !name.isEmpty { _ = view.handle(name, args) }
+            resources += 1
+            sync(.update)
+            return args
+        }
+        guard let x = reader.double(), let y = reader.double(), let z = reader.double() else { return nil }
         return [.string(name), .double(x), .double(y), .double(z)]
     }
 

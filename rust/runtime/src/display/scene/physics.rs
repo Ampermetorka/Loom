@@ -1,5 +1,6 @@
 mod commands;
 mod confetti;
+mod grab;
 pub(crate) mod events;
 mod layers;
 pub(in crate::display) mod links;
@@ -99,6 +100,7 @@ enum Shape {
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::display) struct Body {
     kind: BodyType,
+    drag: bool,
     platformer: Option<platformer::Spec>,
     shape: Option<Shape>,
     radius: Option<f32>,
@@ -139,6 +141,7 @@ impl Body {
         let shape = f.input("shape")?;
         Ok(Self {
             kind,
+            drag: flag(f, "drag", false)?,
             platformer: if name.text() == Some("platformer") { Some(platformer::Spec::read(f)?) } else { None },
             shape: shape.text().map(|name| match name {
                 "circle" => Shape::Circle,
@@ -283,6 +286,7 @@ struct Simulation {
     heard: events::Heard,
     was_awake: bool,
     last_tick: f64,
+    grab: Option<grab::Grab>,
     confetti: confetti::Confetti,
     shown_alpha: f32,
     started: bool,
@@ -559,6 +563,7 @@ impl Simulation {
             soft_limit: if trust == Trust::Untrusted { 96 } else { 384 },
             soft_time: 0.,
             soft_alpha: 1.,
+            grab: None,
             confetti: confetti::Confetti::new(trust, config.seed),
             shown_alpha: 1.,
             started: false,
@@ -578,6 +583,9 @@ impl Simulation {
     }
 
     fn remove(&mut self, id: InstanceId) {
+        if self.grab.as_ref().is_some_and(|g| g.body == Some(id)) {
+            self.release_grab();
+        }
         if let Some(m) = self.members.remove(&id) {
             self.controllers.remove(m.id);
             self.untie(|owner, target| owner == m.id || target == Some(m.id));
@@ -687,6 +695,7 @@ mod tests {
     fn moving() -> Body {
         Body {
             kind: BodyType::Dynamic,
+            drag: false,
             platformer: None,
             shape: Some(Shape::Rounded),
             radius: Some(2.),
@@ -727,6 +736,33 @@ mod tests {
         worlds
             .place(WORLD, ITEM, item(None), V2::ZERO, 0.)
             .unwrap()
+    }
+
+    #[test]
+    fn dragging_a_body_moves_the_joint_and_releases_it_on_drop_or_removal() {
+        let mut sims = Simulations::default();
+        let mut box_item = item(None);
+        box_item.body.drag = true;
+        sims.begin(WORLD, FRAME, config(), Trust::App, 0.);
+        sims.place(WORLD, ITEM, box_item, V2::new(0.12, 0.12), 0.).unwrap();
+        sims.finish();
+        let scene = super::super::Scene {
+            simulations: Arc::new(std::sync::Mutex::new(sims)),
+            ..Default::default()
+        };
+        let send = |phase: u32, x| scene.physics_pointer(phase | 16, [x, 36.], |_| Some([20., 30.]));
+        assert!(send(4, 5.).is_none());
+        assert_eq!(send(4, 26.).unwrap().0, "");
+        let held = || scene.simulations.lock().unwrap().worlds[&WORLD].grab.as_ref().and_then(|g| g.joint);
+        assert!(held().is_some());
+        assert_eq!(send(5, 29.).unwrap().0, "");
+        assert_eq!(send(5, 34.).unwrap().0, "drag");
+        assert_eq!(send(6, 39.).unwrap().0, "drop");
+        assert!(held().is_none());
+        assert!(send(6, 39.).is_none());
+        assert!(send(4, 26.).is_some());
+        scene.simulations.lock().unwrap().worlds.get_mut(&WORLD).unwrap().remove(ITEM);
+        assert!(held().is_none());
     }
 
     #[test]

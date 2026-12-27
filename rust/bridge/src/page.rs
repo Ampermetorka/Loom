@@ -1424,6 +1424,28 @@ pub fn with_page_snapshot<T>(
 
 pub(crate) fn scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAnswer {
     bytes(|| {
+        if phase >= 4 {
+            let (name, label, fields) = with_page_snapshot(id, |s| {
+                s.display.drawing()?.physics_pointer(phase, [x, y], |key| {
+                    let index = s.session.instances().iter().position(|i| i.identity == key)?;
+                    Some(s.layout.element_origin(s.layout.element(index)?))
+                })
+            })??;
+            let mut out = frame::Writer(Vec::new());
+            out.string(name)?;
+            let named = matches!(name, "drag" | "drop");
+            let n = match name { "tap" | "drag" => 2, "drop" => 4, _ => 0 };
+            out.count(n + usize::from(named))?;
+            if named {
+                out.byte(5)?;
+                out.string(&label)?;
+            }
+            for &field in &fields[..n] {
+                out.byte(4)?;
+                out.floats(&[field])?;
+            }
+            return Some(out.0);
+        }
         let (name, point) = with_page_snapshot(id, |s| s.session.scene_pointer([x, y], phase))??;
         let mut out = frame::Writer(Vec::new());
         out.string(&name)?;
