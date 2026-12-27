@@ -570,7 +570,7 @@ final class LoomRustPage {
 
     private unowned let view: LoomView
     private let host: UInt64, root = Root(), display: LoomMacDisplay
-    private var page: LoomRustHandle?, opening: Opening?, sent: [Value] = [], surface: Surface?, resources = 1
+    private var page: LoomRustHandle?, opening: Opening?, surface: Surface?, resources = 1
     private var reason: String?, deadline = Double.infinity, isMoving = false, stopFrames: (() -> Void)?, commitObserver: CFRunLoopObserver?, observing = false
     private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), isWorking = false, waiting: (reason: LoomRustTimes.Reason, swift: Double)?
     private var scrollBranches: [Bool] = [], places: [Place] = [], slid: Int?, shown: CGFloat = 0
@@ -648,8 +648,8 @@ final class LoomRustPage {
                   let size = withExtendedLifetime(made.ancestors, { view.textSystem.measureControl(made.element, maxWidth: width.isFinite ? CGFloat(width) : .greatestFiniteMagnitude) }) else { return nil }
             return LoomRustPacket.size(size)
         case 7:
-            guard let slot = request.count(), let start = request.count(), let count = request.count(), slot < sent.count,
-                  case let .list(items) = sent[slot], start <= items.count else { return nil }
+            guard let slot = request.count(), let start = request.count(), let count = request.count(), slot < view.runtime.slots.count,
+                  case let .list(items) = view.runtime.slots[slot], start <= items.count else { return nil }
             return LoomRustPacket(.list(Array(items[start ..< min(start + count, items.count)]))).bytes
         case 8:
             guard let count = request.count() else { return nil }
@@ -825,8 +825,8 @@ final class LoomRustPage {
             }
         }
         for (name, color) in theme.colors { colors[name] = LoomTheme.srgbComponents(color).map { .list($0.map { .double(min(1, max(0, $0))) }) } }
-        let current = currentSurface(); sent = runtime.slots; surface = current
-        let slots = Value.list(sent.enumerated().map {
+        let current = currentSurface(); surface = current; runtime.setRustSync(true)
+        let slots = Value.list(runtime.slots.enumerated().map {
             if case let .list(items) = $0.element, items.count >= 256 { return .list([.int($0.offset), .null, .int(items.count)]) }
             return .list([.int($0.offset), $0.element])
         })
@@ -1153,7 +1153,7 @@ final class LoomRustPage {
 
     private func stop() {
         placeFields(inRust: false)
-        page = nil; isLive = false; hosted.indices.forEach(detachRoute); hosted = []
+        page = nil; isLive = false; view.runtime.setRustSync(false); hosted.indices.forEach(detachRoute); hosted = []
         root.removeFromSuperlayer(); display.lowerRoot.removeFromSuperlayer(); display.upperRoot.removeFromSuperlayer()
         paintSwift(opacity: 1)
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
@@ -1279,20 +1279,7 @@ final class LoomRustPage {
             else { guard settleScrolls(&elements), !deferred || distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
         } else {
             guard page != nil else { return }
-            let nextSurface = currentSurface(), slots = runtime.slots
-            var events: [Value] = []
-            if !LoomRustPage.sameStorage(slots, sent) {
-                if slots.count != sent.count { return fail("step", "the number of slots changed") }
-                for index in slots.indices {
-                    let old = sent[index], new = slots[index]
-                    if case let (.list(before), .list(after)) = (old, new) {
-                        guard !LoomRustPage.sameStorage(before, after) else { continue }
-                        let edits = LoomRustPage.splices(before, after)
-                        if !edits.isEmpty { events.append(.list([.int(7), .int(index), .null, .null, .list(edits)])) }
-                    } else if !LoomRustPage.same(old, new) { events.append(contentsOf: LoomRustPage.change(index, from: old, to: new)) }
-                }
-                sent = slots
-            }
+            let nextSurface = currentSurface(), events = runtime.takeRustEvents()
             if events.isEmpty, onlyScrolls(nextSurface) {
                 if looseFields.count > 0 { placeFields(looseFields.allObjects, inRust: true) }
                 return
