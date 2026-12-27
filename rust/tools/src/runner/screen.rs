@@ -226,6 +226,7 @@ impl Screen<'_> {
             } else if name.starts_with("format.")
                 || name.starts_with("text.")
                 || name.starts_with("time.")
+                || name.starts_with("motion.")
             {
                 continue;
             } else {

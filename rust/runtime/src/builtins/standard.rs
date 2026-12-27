@@ -490,6 +490,7 @@ pub(crate) fn resolve(
                 _ => return Ok(Null),
             }
         }
+        _ if name.starts_with("motion.") => return super::motion::call(c, a, name, args),
         _ => return Err(Error::Unsupported("standard library function")),
     };
     a.string(text)

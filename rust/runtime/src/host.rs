@@ -176,6 +176,11 @@ fn standard(name: &str) -> Option<Resolved<'static>> {
         ("text.measure", Kind::Pure, 1, 4),
         ("text.size", Kind::Pure, 1, 4),
         ("text.replacing", Kind::Pure, 3, 3),
+        ("motion.ease", Kind::Pure, 2, 2),
+        ("motion.springRemaining", Kind::Pure, 3, 3),
+        ("motion.springImpulse", Kind::Pure, 3, 3),
+        ("motion.springSettle", Kind::Pure, 4, 6),
+        ("motion.springSamples", Kind::Pure, 6, 6),
         ("time.dayStart", Kind::Pure, 3, 3),
         ("time.tzOffset", Kind::Pure, 0, 1),
     ];

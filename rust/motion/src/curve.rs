@@ -198,6 +198,14 @@ fn settling(mass: f64, stiffness: f64, damping: f64) -> f64 {
     if decay > 0.0 { min(4.0, max(0.1, 1000_f64.ln() / decay)) } else { 2.0 }
 }
 
+pub(crate) fn settle(limit: f64, step: f64, mut settled: impl FnMut(f64) -> bool) -> f64 {
+    let mut time = limit;
+    while time > 0.0 && settled(time) {
+        time -= step;
+    }
+    min(limit, max(0.0, time + step))
+}
+
 pub(crate) fn spring_remaining(omega: f64, damping: f64, time: f64) -> f64 {
     spring_response(omega, damping, time).0
 }
@@ -256,5 +264,27 @@ impl SpringCurve {
         }
         let (sine, cosine) = (self.turn * time).sin_cos();
         (self.fall * time).exp() * (cosine + self.lean * sine)
+    }
+
+    pub fn impulse(&self, time: f64) -> f64 {
+        if !(time.is_finite() && self.damping < 1.0 && self.turn > 0.0) {
+            return 0.0;
+        }
+        let peak = (self.turn / (self.damping * self.omega)).atan() / self.turn;
+        let scale = (self.turn * peak).sin();
+        if scale == 0.0 {
+            return 0.0;
+        }
+        (self.fall * (time - peak)).exp() * (self.turn * time).sin() / scale
+    }
+
+    pub fn settling_time(&self, distance: f64, tolerance: f64, rate: f64, limit: f64) -> f64 {
+        let distance = distance.abs();
+        let given = [distance, tolerance, rate, limit].iter().all(|n| n.is_finite());
+        if !given || rate <= 0.0 || limit <= 0.0 || distance <= tolerance {
+            return 0.0;
+        }
+        let step = 1.0 / max(1.0, min(1000.0, rate));
+        settle(min(limit, 60.0), step, |time| distance * self.remaining(time).abs() <= tolerance)
     }
 }

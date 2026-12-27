@@ -914,6 +914,18 @@ fn swift_reference() {
 }
 
 #[test]
+fn motion_curves_answer_as_in_swift() {
+    let native = if cfg!(target_os = "linux") {
+        include_str!("motion-linux.tsv")
+    } else if cfg!(target_os = "windows") {
+        include_str!("motion-windows.tsv")
+    } else {
+        ""
+    };
+    compare(include_str!("motion.tsv"), native);
+}
+
+#[test]
 fn skin_tone_output_limit() {
     let constants = Constants::default();
     let mut arena = Arena::default();

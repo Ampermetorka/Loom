@@ -44,6 +44,10 @@ fn clamped([a, b, c, d]: [f64; 4]) -> Option<Timing> {
     Some(Timing::Bezier([across(a), along(b), across(c), along(d)]))
 }
 
+fn space(c: char) -> bool {
+    matches!(c, '\t' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200b}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
+}
+
 fn cubic(name: &str) -> Option<Timing> {
     let inside = name.strip_suffix(')')?;
     let (function, arguments) = inside.split_at_checked(inside.find('(')?)?;
@@ -54,7 +58,7 @@ fn cubic(name: &str) -> Option<Timing> {
     let mut points = [0.0; 4];
     let mut count = 0;
     for part in arguments[1..].split(',').filter(|part| !part.is_empty()) {
-        *points.get_mut(count)? = crate::number::parse_double(part.trim_matches([' ', '\t']))?;
+        *points.get_mut(count)? = crate::number::parse_double(part.trim_matches(space))?;
         count += 1;
     }
     if count == 4 { clamped(points) } else { None }

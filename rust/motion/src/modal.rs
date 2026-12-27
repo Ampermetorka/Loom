@@ -1,4 +1,4 @@
-use crate::curve::{spring_remaining, spring_response};
+use crate::curve::{settle, spring_remaining, spring_response};
 use crate::number::{max, min};
 use crate::{Point, Rect, Size};
 
@@ -77,16 +77,8 @@ impl Channel {
             + self.initial_velocity * self.spring.impulse_velocity(t)
     }
     pub fn settling_time(self) -> f64 {
-        settle(|t| (self.value(t) - self.to).abs() <= self.tolerance)
+        settle(MAX_DURATION, 1. / SAMPLE_RATE, |t| (self.value(t) - self.to).abs() <= self.tolerance)
     }
-}
-fn settle(mut settled: impl FnMut(f64) -> bool) -> f64 {
-    let step = 1. / SAMPLE_RATE;
-    let mut time = MAX_DURATION;
-    while time > 0. && settled(time) {
-        time -= step;
-    }
-    min(MAX_DURATION, max(0., time + step))
 }
 
 #[derive(Clone, Debug)]
@@ -124,7 +116,9 @@ impl ModalMotion {
             spring: springs[i],
             tolerance: GEOMETRY_TOLERANCE,
         });
-        let duration = settle(|t| channels.iter().all(|c| (c.value(t) - c.to).abs() <= c.tolerance));
+        let duration = settle(MAX_DURATION, 1. / SAMPLE_RATE, |t| {
+            channels.iter().all(|c| (c.value(t) - c.to).abs() <= c.tolerance)
+        });
         Self { channels, duration, modal, start_size, start_fraction }
     }
     pub fn channels(&self) -> &[Channel; 4] {

@@ -197,6 +197,58 @@ test "mock" { scenario("fixed") advance(1000) handle("read") expect(instant == 7
 }
 
 #[test]
+fn motion_curves_have_values_and_a_scenario_can_replace_them() {
+    let dir = std::env::temp_dir().join(format!("loom-motion-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let window = dir.join("window.loom");
+    fs::write(
+        &window,
+        include_str!("../../../Tests/Fixtures/window-transition.loom"),
+    )
+    .unwrap();
+    fs::write(
+        window.with_extension("test.loom"),
+        r#"test "opening" {
+    expect("\(samples(source, frame).count) \(fixed(samples(source, frame).duration, 6))" == "72 0.583333")
+    expect(fixed(samples(source, frame).rows[10].cx, 6) == "121.409627")
+    expect(fixed(samples(source, frame).rows[10].w, 6) == "273.639149")
+    expect(fixed(samples(source, frame).rows[10].h, 6) == "338.066621")
+    expect(fixed(samples(source, frame).rows[10].o, 6) == "0.514587")
+    expect(fixed(reveal(samples(source, frame).rows, 0.5).scale[40], 6) == "1.027242")
+}
+test "closing" {
+    set(opening: false)
+    expect("\(samples(frame, source).count) \(fixed(samples(frame, source).duration, 6))" == "55 0.441667")
+    expect(fixed(samples(frame, source).rows[10].w, 6) == "191.112108")
+    expect(fixed(reveal(samples(frame, source).rows, 0.5).scale[60], 6) == "1.024586")
+}
+"#,
+    )
+    .unwrap();
+    let ease = dir.join("ease.loom");
+    fs::write(
+        &ease,
+        "import motion\nText(fixed(motion.ease(0.25, \"easeInOut\"), 6)).id(\"ease\")",
+    )
+    .unwrap();
+    fs::write(
+        ease.with_extension("test.loom"),
+        r#"test "own" { expect(element("ease").text == "0.129162") }
+test "mock" { scenario("half") expect(element("ease").text == "0.500000") }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        ease.with_extension("mock.json"),
+        r#"{"scenarios":{"half":{"libraries":{"motion.ease":0.5}}}}"#,
+    )
+    .unwrap();
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(report.summary(), "4 passed, 0 failed", "{}", report.json());
+}
+
+#[test]
 fn typing_extends_the_shown_text_and_opacity_hides_descendants() {
     let dir = std::env::temp_dir().join(format!("loom-field-opacity-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();

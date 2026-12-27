@@ -263,8 +263,7 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `text` | `trimCharacters`, `find`, `replacing`, `double`, `glyphCount`, `rightToLeft`, `containerSize`, `drawingSize`, `measure`, `size`, `clusters`, `frames`, `lines`, `font`, `ink` | Not yet | Reading typed text, and measuring shaped text. |
 | `time` | `tick`, `now`, `frame`, `sleep`, `cancelAwaits`, `tzOffset`, `dateParts` | Supported | |
 | `time` | `media`, `dayStart` | Not yet | |
-| `motion` | `reduced` | Supported | |
-| `motion` | `springRemaining`, `springImpulse`, `springSettle`, `springSamples`, `ease` | Not yet | Spring and easing curves, for a page to sample. |
+| `motion` | `reduced`, `springRemaining`, `springImpulse`, `springSettle`, `springSamples`, `ease` | Supported | |
 | `scroll` | `to`, `toOffset` | Supported | |
 | `scroll` | `by`, `reveal` | Supported | |
 | `ui` | `pass`, `focus`, `returnFocus` | Supported | Not in Swift Loom. The app can add its own functions to `ui`, but not replace these. |

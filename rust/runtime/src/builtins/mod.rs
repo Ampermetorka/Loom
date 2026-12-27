@@ -11,6 +11,7 @@ mod json;
 mod keys;
 mod locale;
 pub(crate) mod locale_integer;
+mod motion;
 pub(crate) mod numeric;
 #[path = "../spans/mod.rs"]
 pub(crate) mod spans;

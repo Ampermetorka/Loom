@@ -107,7 +107,7 @@ mod depth;
 mod naps;
 pub(crate) use naps::Naps;
 pub(crate) use defaults::Defaults;
-mod timing;
+pub(crate) mod timing;
 mod update;
 mod view_clock;
 mod wallpaper;
