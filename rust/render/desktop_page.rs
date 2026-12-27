@@ -432,7 +432,7 @@ impl NativePage {
                         },
                     ) {
                         Ok((block, _)) if field_lines.is_none() && !used_inline && output.written_backgrounds().is_empty()
-                            && output.written_spoilers().is_empty() && output.current_quote().is_none()
+                            && output.written_spoilers().is_empty() && output.written_quotes().is_empty()
                             && snapshot.layout.text_path(layer.element).is_some() =>
                         {
                             if let Some((spec, travelled)) = snapshot.layout.text_path(layer.element) {
@@ -482,17 +482,10 @@ impl NativePage {
                                 && !used_inline
                                 && search.is_none()
                                 && output.written_pictures().is_empty()
-                                && self.blocks.len() <= blocks_before + 1
                             {
-                                let quote_header = (self.blocks.len() == blocks_before + 1)
-                                    .then(|| self.blocks.pop())
-                                    .flatten();
-                                if let Some((block, header)) =
-                                    text_cache.store(cache_key, output, block, quote_header)
-                                {
-                                    if let Some(header) = header {
-                                        self.blocks.push(header);
-                                    }
+                                let headers = self.blocks.split_off(blocks_before);
+                                if let Some((block, headers)) = text_cache.store(cache_key, output, block, headers) {
+                                    self.blocks.extend(headers);
                                     self.blocks.push(block);
                                 }
                             } else {
