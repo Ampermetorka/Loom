@@ -1,4 +1,4 @@
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub mod check;
 mod check_command;
@@ -32,6 +32,8 @@ pub mod export;
 pub mod files;
 pub mod find;
 pub mod mcp;
+#[allow(unsafe_code)]
+mod process_clock;
 pub mod profile;
 pub mod protocol;
 pub mod runner;

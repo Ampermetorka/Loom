@@ -58,14 +58,26 @@ Scroll {
     for name in NAMES {
         assert!(report.field("measured").field(name).as_double().is_some());
     }
-    fs::write(&limits, r#"{"cpuMs":0,"frameMs":1e9,"hitches":1e9}"#).unwrap();
+    fs::write(
+        &limits,
+        r#"{"cpuMs":0,"prepareMs":0,"frameMs":1e9,"hitches":1e9}"#,
+    )
+    .unwrap();
     let (text, passed) = command(&words(&["--scenario", "update"])).unwrap();
     let report = json::parse(&text).unwrap();
     assert!(!passed);
     assert_eq!(report.field("ok"), &Value::Null);
     assert_eq!(report.string("switch"), Some("mock update"));
-    let over = report.field("regressions").as_list().unwrap()[0].as_str();
-    assert!(over.is_some_and(|s| s.starts_with("cpuMs ") && s.ends_with(" > 0.000")));
+    let regressions = report.field("regressions").as_list().unwrap();
+    let over = |name| {
+        regressions.iter().filter_map(Value::as_str).any(|line| {
+            line.strip_prefix(name)
+                .is_some_and(|rest| rest.starts_with(' ') && rest.ends_with(" > 0.000"))
+        })
+    };
+    let cpu = report.field("measured").field("cpuMs").as_double().unwrap();
+    assert_eq!(over("cpuMs"), cpu > 0.);
+    assert!(over("prepareMs"));
     let wide = report.field("limits");
     assert_eq!(wide.integer("firstFrameMs"), Some(50));
     fs::write(&limits, r#"{"seconds":1}"#).unwrap();

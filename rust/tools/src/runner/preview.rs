@@ -3,6 +3,7 @@ use super::{
     drive::{bounds, everything, validation::validate},
     prepare, sites,
 };
+use crate::process_clock::process_cpu_time;
 use crate::{
     budget::Budget,
     fixture,
@@ -163,6 +164,7 @@ impl<'a> Page<'a> {
     fn sample(&self, scenario: &Scenario) -> Result<(Vec<(&'static str, f64)>, bool), String> {
         let elapsed = |start: Instant| start.elapsed().as_secs_f64() * 1000.;
         let memory = resident_kilobytes();
+        let cpu = process_cpu_time();
         let start = Instant::now();
         let (mut values, scrolled) = self.play(scenario, |screen| {
             let first = elapsed(start);
@@ -193,7 +195,6 @@ impl<'a> Page<'a> {
             }
             frames.push(elapsed(begin));
             let mut values = vec![
-                ("cpuMs", elapsed(start)),
                 ("firstFrameMs", first),
                 ("frameMs", frames.iter().copied().fold(0., f64::max)),
                 (
@@ -202,6 +203,12 @@ impl<'a> Page<'a> {
                 ),
                 ("prepareMs", prepare),
             ];
+            if let Some(used) = process_cpu_time()
+                .zip(cpu)
+                .and_then(|(after, before)| after.checked_sub(before))
+            {
+                values.push(("cpuMs", used.as_secs_f64() * 1000.));
+            }
             if let Some((before, after)) = memory.zip(resident_kilobytes()) {
                 values.push(("memoryMB", (after - before).max(0.) / 1024.))
             }
