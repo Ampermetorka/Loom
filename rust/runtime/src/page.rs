@@ -1562,7 +1562,7 @@ impl<'doc> Page<'doc> {
             self.layout.focus_outline_at(&self.session, state.controls.focus, &mut state.view, surface.now, field, None)?;
         }
         self.layout.outlined_at(surface.now, self.session.revision());
-        if self.slides.display(&mut self.layout, stage, surface.viewport, surface.grid, &mut self.display)
+        if self.slides.display_rows(&mut self.layout, &mut self.session, host, stage, surface.viewport, surface.grid, &mut self.display)?
             && !self.display.skip_field_labels
             && !self.display.flat_dirty
         {

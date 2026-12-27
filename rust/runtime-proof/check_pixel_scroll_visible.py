@@ -15,6 +15,20 @@ STRIP = '''ScrollView(.horizontal) {
     }.frame(width: 160, height: 20)'''
 
 PAGES = dict(
+    distant="""state selected = 0
+on selectLast() { selected = 15 }
+ScrollView(.horizontal, reveal: "tab." + str(selected), justify: .center) {
+    List(.horizontal, spacing: 0) {
+        for i in range(16) key i {
+            ZStack {
+                Rect().fill("#777777").frame(width: 36, height: 36)
+                    .opacity(i == selected ? 1 : 0).animation(duration: 0.2, curve: "easeOut")
+                Text(str(i)).color(.accent)
+            }.frame(width: 36, height: 36).id("tab." + str(i))
+        }.rowHeight(36)
+    }.frame(height: 36)
+}.frame(width: 160, height: 36).background("#ffffff")
+""",
     leaving='''state leaving = false
 on leave() { leaving = true }
 VStack(spacing: 0) {

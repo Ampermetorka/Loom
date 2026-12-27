@@ -932,7 +932,7 @@ impl Report {
             page.wave_seed = capture.is_some().then_some(1);
             page.layout.scale = if capture.is_some() { scale } else { 2.0 };
             page.layout.right_to_left = *rtl;
-            page.row_keep = Some(4.0);
+            page.row_keep = capture.is_none().then_some(4.0);
             page.builds_rows_later = capture.is_some();
             page.theme = Theme::standard(*dark);
             page.without_tokens = capture.is_none();
@@ -1083,7 +1083,7 @@ impl Report {
                         return Err(state.err().unwrap_or_else(|| "missing open".into()));
                     }
                     self.record(0, state.err());
-                    let s = session.as_ref().ok_or("missing session")?;
+                    let s = session.as_mut().ok_or("missing session")?;
                     if let Some(capture) = capture {
                         let stage = loom_runtime::display::Stage {
                             active,
@@ -1092,7 +1092,9 @@ impl Report {
                         let grid = loom_runtime::display::Grid { factor: 1., backing: scale };
                         outline.update(&mut page, s)?;
                         if active { display.request_animation_frame(); }
-                        if slides.display(&mut page, stage, size, grid, &mut display) {
+                        if slides.display_rows(&mut page, s, measure, stage, size, grid, &mut display)
+                            .map_err(|e| format!("sliding rows: {e:?}"))?
+                        {
                             display.append_field_labels(&page, s).map_err(|e| format!("field labels: {e:?}"))?;
                         }
                         let seconds = display.drawing().and_then(|scene| scene.physics_ticks(stage.time)).map(|ticks| ticks.time).unwrap_or(f64::NAN);
