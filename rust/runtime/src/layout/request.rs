@@ -127,7 +127,7 @@ pub struct Destination {
 }
 
 impl PageLayout {
-    fn frame_in_page(&self, e: u32) -> Frame {
+    pub(super) fn frame_in_page(&self, e: u32) -> Frame {
         let tree = &self.layout.tree;
         let mut rect = tree.n(e).frame;
         let mut host = tree.host(e);

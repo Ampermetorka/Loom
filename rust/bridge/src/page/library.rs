@@ -64,7 +64,7 @@ pub(super) struct Library {
     asker: Option<Asker>,
 }
 
-fn input(w: &mut Writer, v: Input<'_>) -> Option<()> {
+pub(super) fn input(w: &mut Writer, v: Input<'_>) -> Option<()> {
     match v {
         Input::Null => w.byte(0),
         Input::Bool(b) => w.byte(if b { 2 } else { 1 }),

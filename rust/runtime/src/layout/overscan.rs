@@ -91,6 +91,20 @@ impl PageLayout {
         })
     }
 
+    pub fn can_follow_row_moves(&self, list: u32) -> bool {
+        self.is_left_out(list, true) || self.window(list, Size::default()).is_some_and(|w| !w.across && w.scroll.is_some())
+    }
+
+    pub fn visible_row_place(&self, list: u32, index: usize) -> Option<(f64, f64, crate::model::Frame)> {
+        if self.is_left_out(list, true) { return None }
+        let window = self.window(list, Size::default())?;
+        if window.across || window.scroll.is_none() { return None }
+        let table = self.layout.tree.rows(list);
+        let top = *table.offsets.get(index)? - window.top;
+        let height = super::rows::known(*table.heights.get(index)?, table.resolved_estimate());
+        (height > 0. && top < window.length && top + height > 0.).then_some((top, super::window::position(&self.layout.tree, window.scroll?), self.frame_in_page(window.scroll?)))
+    }
+
     pub fn visible_rows(&self, scroll: u32, slide: f64) -> Option<(u32, std::ops::Range<usize>)> {
         self.lists.iter().find_map(|&rows| {
             if !self.is_inside(rows, scroll) || self.is_left_out(rows, true) {

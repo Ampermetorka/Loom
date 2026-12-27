@@ -1738,7 +1738,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !scrollRaisedViews.isEmpty || runtime.pageSession == nil && (raisedView != nil || belowView != nil || !renderer.raised.isEmpty || !renderer.lowered.isEmpty) { return keepSwiftLayout("overlay") }
         if textSelection.element != nil || holdsFocusRing || activeTextSearches != 0 { return keepSwiftLayout("textOrFocus") }
         if !accessibilityElements.isEmpty || anchoredPopover != nil { return keepSwiftLayout("accessibilityOrPopover") }
-        if animatesEnteringListMoves || tracksListMoveRows { return keepSwiftLayout("listMoves") }
+        if animatesEnteringListMoves || tracksListMoveRows && (runtime.pageSession == nil || rustPage?.needsSwiftMoves == true) { return keepSwiftLayout("listMoves") }
         if runtime.dropTargets, runtime.pageSession == nil { return keepSwiftLayout("drop") }
         if !keyframeMirrors.isEmpty || !heldRows.isEmpty { return keepSwiftLayout("mirrorsOrPins") }
         return true
@@ -4344,7 +4344,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var animatesEnteringListMoves = false
     public var crossfadesListMoves = false
     public var fadesOffscreenListMoves = false
-    private var tracksListMoveRows: Bool { crossfadesListMoves || fadesOffscreenListMoves }
+    var tracksListMoveRows: Bool { crossfadesListMoves || fadesOffscreenListMoves }
     public var listMoveBackdrop: String?
 
     public var rigidListRows: Bool {
@@ -4566,8 +4566,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     static let listMoveBackdropKey = "loom.listMove.backdrop"
     static let listMoveRaiseKey = "loom.listMove.raise"
 
-    private func liftListMoves(_ rows: [Element]) {
-        guard !rows.isEmpty, let token = listMoveBackdrop, let color = appliedTheme.colorOrNil(.token(token)) else { return }
+    func liftListMoves(_ rows: [Element], layers: [CALayer] = []) {
+        guard !rows.isEmpty || !layers.isEmpty, let token = listMoveBackdrop, let color = appliedTheme.colorOrNil(.token(token)) else { return }
         func slide(of layer: CALayer) -> CAAnimation? {
             var longest: CAAnimation?
             for key in layer.animationKeys() ?? [] {
@@ -4595,7 +4595,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
             for child in element.children { liftTop(child) }
         }
-        rows.forEach(liftTop)
+        rows.forEach(liftTop); layers.forEach(lift)
     }
 
     private func animateEnteringListMoves(_ entrances: [(row: Element, shift: CGFloat)], duration: Double) {

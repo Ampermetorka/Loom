@@ -293,6 +293,52 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testOffscreenRowEntersInPlaceOnTheLiveRustList() throws {
+        try withRustUI {
+            let source = "state rows = []\nScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 20).fillWidth().background(.accent).id(\"row\" + str(row)) }.rowHeight(20) } }"
+            let (view, _) = try makeHostedView(source, state: ["rows": .list((0..<200).map(Value.int))], size: CGSize(width: 100, height: 100))
+            view.structuralAnimation = 0.4; view.fadesOffscreenListMoves = true
+            view.updateNow(); flush(view)
+            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertTrue(view.runtime.applyListOps("rows", [.move(key: .int(40), to: 1)]))
+            view.updateNow(); flush(view)
+            XCTAssertEqual(view.rustPage?.frame(of: "row40")?.minY, 20)
+            func enters(_ parent: CALayer) -> Bool {
+                guard !parent.isHidden, parent.opacity > 0 else { return false }
+                let fades = (parent.animationKeys() ?? []).compactMap { parent.animation(forKey: $0) as? CABasicAnimation }
+                if fades.contains(where: { $0.keyPath == "opacity" && $0.fromValue as? NSNumber == 0 && $0.duration == 0.4 }) { return true }
+                return (parent.sublayers ?? []).contains(where: enters)
+            }
+            XCTAssertTrue(enters(try XCTUnwrap(view.layer)))
+            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+        }
+    }
+
+    func testRustListRetiresAtTheOldPositionAndKeepsItsBackdropOnEntry() throws {
+        try withRustUI {
+            let source = "state rows = [\"rest\": []]\nScrollView { List(spacing: 0) { for r in rows.rest key r { Rect().background(.accent).frame(height: 20).fillWidth().id(\"r\" + str(r)) }.rowHeight(20) } }"
+            let (view, _) = try makeHostedView(source, state: ["rows": .record(["rest": .list((0..<200).map(Value.int))])], size: CGSize(width: 100, height: 100))
+            view.structuralAnimation = 0.4; view.fadesOffscreenListMoves = true; view.listMoveBackdrop = "card"
+            func matching(_ layer: CALayer, _ test: (CALayer) -> Bool) -> CALayer? {
+                if test(layer) { return layer }
+                for child in layer.sublayers ?? [] { if let match = matching(child, test) { return match } }
+                return nil
+            }
+            let root = try XCTUnwrap(view.layer)
+            XCTAssertTrue(view.runtime.applyListOps("rows", field: "rest", [.move(key: .int(1), to: 40)]))
+            view.updateNow(); flush(view)
+            XCTAssertEqual(try XCTUnwrap(view.rustPage?.frame(of: "r2")).minY, 20)
+            let ghost = try XCTUnwrap(matching(root) { $0.animation(forKey: "retire")?.duration == 0.4 && $0.opacity == 0 })
+            let copy = try XCTUnwrap(ghost.sublayers?.first)
+            XCTAssertEqual(copy.convert(copy.bounds, to: root).minY, 20, accuracy: 0.5)
+            XCTAssertTrue(view.runtime.applyListOps("rows", field: "rest", [.move(key: .int(40), to: 1)]))
+            view.updateNow(); flush(view)
+            XCTAssertEqual(try XCTUnwrap(view.rustPage?.frame(of: "r40")).minY, 20)
+            XCTAssertNotNil(matching(root) { layer in layer.animation(forKey: LoomView.listMoveRaiseKey)?.duration == 0.4 && (layer.sublayers ?? []).contains { $0.backgroundColor != nil && $0.animation(forKey: "retire")?.duration == 0.4 } })
+            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

@@ -7,6 +7,7 @@ pub(crate) mod host;
 mod input;
 pub(crate) mod interaction;
 mod library;
+mod list_moves;
 mod measurements;
 mod queries;
 mod scene_keys;
@@ -45,6 +46,7 @@ struct LivePage {
     selection: Option<selection::Selection>,
     scene_keys: [scene_keys::Keys; 2],
     scrolls: ScrollPlaces,
+    moves: list_moves::Moves,
     element_scratch: Vec<u8>,
     metrics: Measurements,
     library: std::sync::Arc<library::Library>,
@@ -1006,7 +1008,8 @@ fn configured(
                         selection: None,
                         scene_keys: Default::default(),
                         scrolls: ScrollPlaces::default(),
-                        element_scratch: Vec::new(),
+                        moves: Default::default(),
+                    element_scratch: Vec::new(),
                         page,
                         surface,
                         metrics: host,
@@ -1189,6 +1192,7 @@ pub(crate) fn open_hosted(
                     selection: None,
                     scene_keys: Default::default(),
                     scrolls: ScrollPlaces::default(),
+                    moves: Default::default(),
                     element_scratch: Vec::new(),
                     page,
                     surface,

@@ -591,7 +591,10 @@ final class LoomRustSession: LoomPageSession {
     func listCount(_ slot: Int) -> Int? { shared([.string("listCount"), .int(slot)]).asInt }
     func read(_ slot: Int) -> Value { shared([.string(snapshots.isEmpty ? "read" : "readShared"), .int(slot)]) }
     func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { shared([.string("evalShared"), .int(Int(expression)), .list(locals)]) }
-    func send(_ event: [Value]) -> [Int] { accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)]) ?? [] }
+    func send(_ event: [Value]) -> [Int] {
+        if event.first == .int(7) { owner?.captureMoves(event) }
+        return accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)]) ?? []
+    }
     func control(_ name: String, _ id: UInt64?) {
         if name == "resume" { _ = accept([.string(name)]) }
         else { _ = request([.string(name)] + (id.map { [.int(Int($0))] } ?? [])) }
@@ -1618,6 +1621,71 @@ final class LoomRustPage {
         return true
     }
 
+    private var moveLayers: [UInt64: [CALayer]] = [:]
+    private var capturedMoves = false
+    private(set) var needsSwiftMoves = false
+
+    fileprivate func captureMoves(_ event: [Value]) {
+        guard isLive, view.rustDeferredLayout, view.tracksListMoveRows, view.structuralAnimation > 0, event.count == 5, case let .list(ops) = event[4], let page else { return }
+        let keys = ops.compactMap { op -> Value? in
+            guard case let .list(fields) = op, fields.count >= 2, fields[0] == .int(4) else { return nil }
+            return fields[1]
+        }
+        guard !keys.isEmpty else { return }
+        if shown != 0 { surface = nil; sync(.scroll) }
+        guard var reply = observe([.string("captureMoves"), event[1], event[2], .list(keys)]) else {
+            needsSwiftMoves = true; view.wakeSwiftLayout(); return
+        }
+        while let index = reply.count(), let id = reply.integer(8) {
+            if moveLayers[id] == nil { moveLayers[id] = display.layers(page: page.id, node: .max, ordinal: UInt32(index)) }
+        }
+        capturedMoves = true
+    }
+
+    private func prepareMoves() -> () -> Void {
+        guard capturedMoves, let page else { return {} }
+        capturedMoves = false
+        defer { moveLayers.removeAll(keepingCapacity: true) }
+        guard var reply = observe([.string("presentMoves"), .bool(view.crossfadesListMoves)]) else { needsSwiftMoves = true; return {} }
+        let duration = view.structuralAnimation
+        guard duration > 0 else { return {} }
+        let curve = LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0)
+        var ghosts: [(CALayer, CGRect)] = [], motion: [(UInt8, UInt32, CGFloat)] = []
+        while let flags = reply.byte(), let id = reply.integer(8), let next = reply.integer(4), let shift = reply.double(), let adjust = reply.double(), let clip = reply.rect() {
+            if flags & 1 != 0 {
+                for layer in moveLayers[id] ?? [] where layer.superlayer != nil {
+                    guard let ghost = LoomLayerCopy(layer, presentation: false, drawsMissingContents: false)?.make() else { continue }
+                    ghost.frame = layer.convert(layer.bounds, to: root).offsetBy(dx: -clip.minX, dy: adjust - clip.minY)
+                    ghosts.append((ghost, clip))
+                }
+            }
+            if next < UInt32.max { motion.append((flags, UInt32(next), shift)) }
+        }
+        return {
+            var below: CALayer = self.root
+            for (ghost, clip) in ghosts {
+                let host = CALayer()
+                host.frame = clip; host.masksToBounds = true
+                host.addSublayer(ghost)
+                self.root.superlayer?.insertSublayer(host, above: below)
+                below = host
+                CATransaction.begin(); CATransaction.setCompletionBlock { host.removeFromSuperlayer() }
+                host.opacity = 0; host.add(CABasicAnimation("opacity", from: Float(1), to: Float(0), seconds: duration), forKey: "retire"); CATransaction.commit()
+            }
+            for (flags, next, shift) in motion {
+                let layers = self.display.layers(page: page.id, node: .max, ordinal: next)
+                for layer in layers {
+                    if flags & 2 != 0 { Renderer.fadeInListMove(layer, curve: curve) }
+                    if flags & 4 != 0 {
+                        let position = layer.position
+                        self.view.renderer.addResidual(layer, from: CGPoint(x: position.x, y: position.y + shift), to: position, oldSize: layer.bounds.size, newSize: layer.bounds.size, curve: curve)
+                    }
+                }
+                if flags & 8 != 0 { self.view.liftListMoves([], layers: layers) }
+            }
+        }
+    }
+
     private func showPinned() {
         pinnedLayers = [:]
         guard let pins = view.plugin(LoomRowPins.self) else { return }
@@ -1729,6 +1797,7 @@ final class LoomRustPage {
         pagePins.removeAll(); pinShifts.removeAll(); pinnedLayers.removeAll(); needsSwiftPins = false; pinsChanged = false
         placeFields(inRust: false)
         pageAudio?.endPageAudio()
+        moveLayers.removeAll(); capturedMoves = false; needsSwiftMoves = false
         displaySession = nil; page = nil; isLive = false; view.scrollIndex.live = nil; view.runtime.setRustSync(false); hosted.indices.forEach(detachRoute); hosted = []
         root.removeFromSuperlayer(); display.lowerRoot.removeFromSuperlayer(); display.upperRoot.removeFromSuperlayer()
         paintSwift(opacity: 1)
@@ -2152,11 +2221,13 @@ final class LoomRustPage {
         attach()
         root.frame = view.content.frame; display.lowerRoot.frame = view.content.frame; display.upperRoot.frame = view.content.frame
         sendRoutes(page.id)
+        let moveRows = prepareMoves()
         switch display.present(page: page.id, scale: view.renderer.scale) {
         case .fallback: return fail("draw", display.fallbackReason)
         case .changed: forgetRemoved()
         default: break
         }
+        moveRows()
         flashArrival(); showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeInputs()
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }

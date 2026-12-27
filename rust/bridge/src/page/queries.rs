@@ -4,7 +4,8 @@ use loom_runtime::{controls::Point, session::Input};
 pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
-    let page = &mut guard.as_mut()?.page;
+    let live = guard.as_mut()?;
+    let page = &mut live.page;
     let mut w = Writer(Vec::new());
     match *request {
         [Input::Text("native"), Input::List(kinds), ..] => {
@@ -89,6 +90,12 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }).collect::<Option<std::collections::HashMap<_,_>>>()?;
             page.position_pins(pins).ok()?;
             w.byte(1)?;
+        }
+        [Input::Text("captureMoves"), slot, field, Input::List(keys)] => {
+            live.moves.capture(page, slot, field, keys, &mut w)?;
+        }
+        [Input::Text("presentMoves"), Input::Bool(throughout)] => {
+            live.moves.present(page, throughout, &mut w)?;
         }
         [Input::Text("control"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
