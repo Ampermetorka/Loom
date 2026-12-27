@@ -2,8 +2,10 @@ use super::super as host;
 use super::{
     Batch, BoxShape, Command, DisplayList, Error, MAX_COMMANDS, Quad, layer, placement, stage,
 };
+use loom_render::clip::RoundedRect;
 use loom_render::drawing::SwapPose;
 use loom_render::geometry::Affine;
+use loom_render::page_text::{TextBackground, TextPart};
 use loom_render::runtime::{DisplayLayer, Op, Pose, RuntimeFrame, packed, rectangle, transform};
 use std::ops::Range;
 
@@ -404,62 +406,80 @@ pub(super) fn draw(
                         quad(batch, rectangle(op, opacity).ok_or(Error::Geometry)?)
                     })
                 };
+                let change = resources.text_parts(layer)?;
                 if let Some(clip) = clip {
                     let [x, y, width, height] = placement(exact.map_or(clip, |t| t.bounds(clip)));
                     host::loom_clip_push(x, y, width, height);
                 }
-                let marks = |batch: &mut Batch<'_>, covers_text| backgrounds.iter().filter(|mark| mark.covers_text == covers_text).try_for_each(|background| {
-                    if !background.valid() { return Err(Error::Geometry); }
-                    quad(batch, Quad {
-                        shape: BoxShape {frame: background.frame, radii: [background.radius; 4], smooth: false},
-                        color: super::faded(background.color, opacity), ..Default::default()
+                let marks = |batch: &mut Batch<'_>, backgrounds: &[TextBackground], covers_text, opacity| {
+                    backgrounds.iter().filter(|mark| mark.covers_text == covers_text).try_for_each(|background| {
+                        if !background.valid() { return Err(Error::Geometry); }
+                        quad(batch, Quad {
+                            shape: BoxShape {frame: background.frame, radii: [background.radius; 4], smooth: false},
+                            color: super::faded(background.color, opacity), ..Default::default()
+                        })
                     })
-                });
+                };
                 let dust = |batch: &mut Batch<'_>, spoilers: &[super::Frame], opacity| {
                     super::desktop_dust::paint(batch, input.display, spoilers, exact.unwrap_or(Affine::IDENTITY), color, opacity)
                 };
-                let uncovered = resources.layout().map_or(0., |layout| layout.uncovered(layer.element));
-                let fade = resources.text_fade(layer)?;
-                let painted = fills(batch, under).and_then(|_| marks(batch, false)).and_then(|_| {
-                    if let Some(fade) = fade {
-                        let (old, new) = lines.split_at_checked(fade.before).ok_or(Error::Index)?;
-                        let (old_spoilers, new_spoilers) = spoilers.split_at_checked(fade.spoilers_before).ok_or(Error::Index)?;
-                        return super::swap_groups::dissolved(batch, fade.progress, 1., |batch, leaving, strength| {
-                            let clip = fade.clips[usize::from(!leaving)];
-                            if clip.as_ref().is_some_and(is_empty) {
-                                return Ok(());
-                            }
-                            let _clip = clip.map(cut);
-                            let (lines, spoilers, uncovered) = if leaving {
-                                (old, old_spoilers, fade.uncovered_before)
-                            } else {
-                                (new, new_spoilers, uncovered)
-                            };
-                            let draw = |batch: &mut Batch<'_>, opacity| {
-                                batch.text_lines(lines, exact, opacity)?;
-                                dust(batch, spoilers, opacity * (1. - uncovered))
-                            };
-                            let opacity = opacity * strength;
-                            if !leaving {
-                                return draw(batch, opacity);
-                            }
-                            let pose = SwapPose { offset: [0.; 2], opacity };
-                            super::swap_groups::faded(batch, pose, |batch, _, opacity| draw(batch, opacity))
+                let part = |batch: &mut Batch<'_>, part: &TextPart, opacity: f64| {
+                    let backgrounds = part.backgrounds.slice(backgrounds).ok_or(Error::Index)?;
+                    marks(batch, backgrounds, false, opacity)?;
+                    batch.text_lines(part.lines.slice(lines).ok_or(Error::Index)?, exact, opacity)?;
+                    marks(batch, backgrounds, true, opacity)?;
+                    dust(batch, part.spoilers.slice(spoilers).ok_or(Error::Index)?, opacity * (1. - part.uncovered))
+                };
+                let clipped = |batch: &mut Batch<'_>, look: &TextPart, draw: &dyn Fn(&mut Batch<'_>) -> Result<(), Error>| {
+                    if look.clip.as_ref().is_some_and(is_empty) {
+                        return Ok(());
+                    }
+                    let _band = look.band.map(|band| {
+                        let shape = BoxShape { frame: exact.map_or(band, |t| t.bounds(band)), ..Default::default() };
+                        let scale = stage(|s| f64::from(s.scale));
+                        let [x, y, w, h] = placement(RoundedRect::pixels(shape, scale).points(scale).frame);
+                        host::loom_clip_push(x, y, w, h);
+                        TextClip
+                    });
+                    let _clip = look.clip.map(cut);
+                    draw(batch)
+                };
+                let painted = fills(batch, under).and_then(|_| {
+                    if let Some(progress) = change.dissolved {
+                        let [old, new] = change.parts else { return Err(Error::Index) };
+                        return super::swap_groups::dissolved(batch, progress, 1., |batch, leaving, strength| {
+                            let (look, opacity) = (if leaving { old } else { new }, opacity * strength);
+                            clipped(batch, look, &|batch| {
+                                if !leaving {
+                                    return part(batch, look, opacity);
+                                }
+                                let pose = SwapPose { offset: [0.; 2], opacity };
+                                super::swap_groups::faded(batch, pose, |batch, _, opacity| part(batch, look, opacity))
+                            })
                         });
                     }
-                    if turns.is_empty() {
-                        return batch.text_lines(lines, exact, opacity);
+                    if !change.parts.is_empty() {
+                        return change.parts.iter().try_for_each(|look| {
+                            clipped(batch, look, &|batch| part(batch, look, opacity * look.opacity))
+                        });
                     }
-                    let outer = exact.unwrap_or(Affine::IDENTITY);
-                    lines.iter().zip(turns).try_for_each(|(line, turned)| {
-                        super::scene_batch::letter(batch, [frame.x, frame.y], *turned, outer, opacity, *line)
-                    })
-                }).and_then(|_| marks(batch, true)).and_then(|_| fills(batch, over));
+                    marks(batch, backgrounds, false, opacity)?;
+                    if turns.is_empty() {
+                        batch.text_lines(lines, exact, opacity)?;
+                    } else {
+                        let outer = exact.unwrap_or(Affine::IDENTITY);
+                        lines.iter().zip(turns).try_for_each(|(line, turned)| {
+                            super::scene_batch::letter(batch, [frame.x, frame.y], *turned, outer, opacity, *line)
+                        })?;
+                    }
+                    marks(batch, backgrounds, true, opacity)
+                }).and_then(|_| fills(batch, over));
                 if clip.is_some() {
                     host::loom_clip_pop();
                 }
                 painted?;
-                if fade.is_none() {
+                if change.parts.is_empty() {
+                    let uncovered = resources.layout().map_or(0., |layout| layout.uncovered(layer.element));
                     dust(batch, spoilers, opacity * (1. - uncovered))?;
                 }
                 batch.spend(images.len())?;

@@ -1131,6 +1131,20 @@ pub(super) fn shape<'a>(
             }
         }
     }
+    if quotes.is_none() && super::desktop_morph::Labels::tracked(request) {
+        let origin = measured.origin(request);
+        let mut rows = laid.bands(origin, request, &measured)?;
+        for (row, (ascent, descent)) in rows.iter_mut().zip(laid.line_metrics()?) {
+            (row.ascent, row.descent) = (ascent, descent);
+        }
+        let area = loom_render::Frame {
+            x: request.inner.x,
+            y: origin[1],
+            width: request.inner.width.max(measured.size.width),
+            height: measured.answer(true).size.height,
+        };
+        output.place_bands(loom_render::page_text::TextBands::new(area, &rows));
+    }
     if let Some(search) = search {
         let assets = loom_render::page_images::PageImages::resolve_inline(
             search.requests(request),

@@ -11,7 +11,7 @@ use loom_render::{
     motion::letter_morph::{
         Change, Letter, MAX_LETTERS, Morph, Part, Pose, Shown, band_groups, changed_lines, is_same_offset,
     },
-    page_text::{TextFade, TextFastKey, TextOutput, TextRequest},
+    page_text::{Decorations, TextBands, TextFastKey, TextOutput, TextPart, TextRequest},
     text::Value,
     text_pairs::{Edit, letters, pairs, trimmed},
 };
@@ -93,7 +93,8 @@ struct Run {
     value: String,
     block: ShapedText,
     lines: Vec<TextLine>,
-    spoilers: Vec<Frame>,
+    bands: TextBands,
+    decorations: Decorations,
     uncovered: f64,
     looks: Vec<Look>,
     base: (u64, u32),
@@ -140,7 +141,8 @@ impl Run {
             value: String::new(),
             block: ShapedText::prepare("", face, &[], &[])?,
             lines: Vec::new(),
-            spoilers: Vec::new(),
+            bands: TextBands::default(),
+            decorations: Decorations::default(),
             uncovered: 0.,
             looks: Vec::new(),
             base: next.base,
@@ -152,13 +154,38 @@ impl Run {
         })
     }
 
-    fn write(&self, output: &mut TextOutput<'_>) -> Result<(), Error> {
-        self.lines.iter().try_for_each(|&line| output.line(line))?;
-        self.spoilers.iter().try_for_each(|&spoiler| output.spoiler(spoiler))
-    }
-
     fn draws_letters(&self) -> bool {
         self.splits && !self.block.truncated
+    }
+
+    fn write(&self, lines: Range<usize>, by @ [x, y]: [f64; 2], output: &mut TextOutput<'_>) -> Result<(), Error> {
+        output.decorate(&self.decorations, by)?;
+        self.lines.get(lines).ok_or(Error::Index)?.iter().try_for_each(|&line| {
+            output.line(TextLine {
+                x: (f64::from(line.x) + x) as f32,
+                baseline: (f64::from(line.baseline) + y) as f32,
+                ..line
+            })
+        })
+    }
+
+    fn part(&self, by: [f64; 2], opacity: f64) -> TextPart {
+        TextPart { clip: self.clip.map(|clip| moved(clip, by)), opacity, uncovered: self.uncovered, ..TextPart::default() }
+    }
+
+    fn write_all(&self, by: [f64; 2], output: &mut TextOutput<'_>) -> Result<(), Error> {
+        output.part(self.part(by, 1.), |output| self.write(0..self.lines.len(), by, output))
+    }
+
+    fn write_band(&self, lines: &Range<usize>, by: [f64; 2], opacity: f64, output: &mut TextOutput<'_>) -> Result<(), Error> {
+        if self.draws_letters() {
+            let part = TextPart { opacity, ..TextPart::default() };
+            return output.part(part, |output| self.write(lines.clone(), by, output));
+        }
+        let band = self.bands.frame(lines).ok_or(Error::Index)?;
+        let around = lines.start.saturating_sub(1)..(lines.end + 1).min(self.lines.len());
+        let part = TextPart { band: Some(moved(band, by)), ..self.part(by, opacity) };
+        output.part(part, |output| self.write(around, by, output))
     }
 
     fn row(&self, line: usize) -> Range<usize> {
@@ -244,6 +271,10 @@ impl Run {
             && fonts(self) == fonts(other)
             && self.rows() == other.rows()
     }
+}
+
+fn moved(frame: Frame, [x, y]: [f64; 2]) -> Frame {
+    Frame { x: frame.x + x, y: frame.y + y, ..frame }
 }
 
 impl Side {
@@ -381,14 +412,22 @@ impl Moving {
         done(source, morph, Drawn::Lines { old, new, kept })
     }
 
-    fn source_clip(&self, target: &Run) -> Option<Frame> {
-        let [x, y] = self.moved(target);
-        self.source.clip.map(|clip| Frame { x: clip.x + x, y: clip.y + y, ..clip })
+    fn has_parts(&self, target: &Run) -> bool {
+        let sides = [&self.source, target];
+        match self.drawn {
+            Drawn::Whole => true,
+            Drawn::Letters { .. } => false,
+            Drawn::Lines { .. } => sides.iter().all(|run| !run.bands.is_empty()) && sides.iter().any(|run| !run.draws_letters()),
+        }
     }
 
     fn clip(&self, target: &Run) -> Option<Frame> {
         let Drawn::Lines { .. } = self.drawn else { return None };
-        let (old, new) = self.source_clip(target).zip(target.clip)?;
+        if self.has_parts(target) {
+            return None;
+        }
+        let old = self.source.clip.map(|clip| moved(clip, self.moved(target)));
+        let (old, new) = old.zip(target.clip)?;
         let is_empty = |clip: Frame| clip.width <= 0. || clip.height <= 0.;
         Some(match (is_empty(old), is_empty(new)) {
             (true, _) => new,
@@ -416,27 +455,22 @@ impl Moving {
 
     fn draw(&self, target: &Run, elapsed: f64, output: &mut TextOutput<'_>) -> Result<(), Error> {
         let source = &self.source;
-        let moved @ [x, y] = self.moved(target);
+        let moved = self.moved(target);
         if let Drawn::Whole = self.drawn {
-            let progress = self.morph.steps(elapsed).next().map_or(0., |step| step.pose.opacity) as f32;
-            for &line in &source.lines {
-                output.line(TextLine { x: line.x + x as f32, baseline: line.baseline + y as f32, ..line })?;
-            }
-            for &spoiler in &source.spoilers {
-                output.spoiler(Frame { x: spoiler.x + x, y: spoiler.y + y, ..spoiler })?;
-            }
-            output.fade(TextFade {
-                before: source.lines.len(),
-                spoilers_before: source.spoilers.len(),
-                uncovered_before: source.uncovered,
-                progress,
-                clips: [self.source_clip(target), target.clip],
-            });
-            return target.write(output);
+            output.dissolve(self.morph.steps(elapsed).next().map_or(0., |step| step.pose.opacity) as f32);
+            source.write_all(moved, output)?;
+            return target.write_all([0.; 2], output);
+        }
+        let has_parts = self.has_parts(target);
+        if !has_parts {
+            output.decorate(&target.decorations, [0.; 2])?;
         }
         for step in self.morph.steps(elapsed) {
             let pose = step.pose;
             let mut lines = |run: &Run, [x, y]: [f64; 2], lines: &Range<usize>| {
+                if has_parts {
+                    return run.write_band(lines, [x + pose.x, y + pose.y], pose.opacity, output);
+                }
                 for &line in run.lines.get(lines.clone()).ok_or(Error::Index)? {
                     let mut line = line;
                     line.x = (f64::from(line.x) + x + pose.x) as f32;
@@ -468,7 +502,7 @@ impl Label {
             return moving.draw(&self.target, sample.elapsed, output);
         }
         output.set_clip(self.target.clip);
-        self.target.write(output)
+        self.target.write(0..self.target.lines.len(), [0.; 2], output)
     }
 }
 
@@ -547,7 +581,8 @@ impl Labels {
         let target = Run {
             value: request.text.clone(),
             lines: output.take_lines(),
-            spoilers: output.take_spoilers(),
+            bands: output.take_bands(),
+            decorations: output.take_decorations(),
             uncovered: request.uncovered,
             looks: spans.iter().map(look).collect(),
             base: (font(face, 0., 0.), face.color),
@@ -586,11 +621,14 @@ impl Labels {
 #[cfg(test)]
 mod tests {
     use super::super::resources::{Face, Row, Span};
-    use super::{Environment, Labels, ShapedText, TableRange, TextFade, TextMorph, TextOutput, TextRequest};
+    use super::{Environment, Labels, ShapedText, TableRange, TextBands, TextMorph, TextOutput, TextPart, TextRequest};
     use loom_render::{
         Frame,
         bindings::PageResources,
+        inline::Band,
         list::{Error, TextLine, Trust},
+        page_text::{QuoteBox, TextBackground},
+        quote_bar::QuoteBar,
         runtime::{AccessHost, Page, PageSurface, Size},
         text::{FirstLineIndent, LineGrid, TextAnswer, TextHost, TextItem},
     };
@@ -641,9 +679,11 @@ mod tests {
 
     struct Shown {
         lines: Vec<TextLine>,
+        backgrounds: Vec<Frame>,
         spoilers: Vec<Frame>,
         clip: Option<Frame>,
-        fade: Option<TextFade>,
+        parts: Vec<TextPart>,
+        dissolved: Option<f32>,
     }
 
     fn draws(steps: &[(&str, f64, Option<TextMorph>)]) -> Vec<Shown> {
@@ -698,6 +738,8 @@ mod tests {
                             .layout(&mut Vec::new(), 200., grid, indent, false)?
                             .paint(&request, |_| None, output)?;
                     }
+                    let row = Band { origin: [x, 25.], ascent: 14., descent: 4. };
+                    output.place_bands(TextBands::new(place(x), &[row]));
                     decorate(&mut request, output)?;
                     labels.begin(Environment {
                         session: 1,
@@ -717,12 +759,16 @@ mod tests {
                         None,
                         output,
                     )?;
+                    let (parts, dissolved) = output.take_parts();
                     drawn.push(Shown {
+                        backgrounds: output.written_backgrounds().iter().map(|background| background.frame).collect(),
+                        spoilers: output.written_spoilers().to_vec(),
                         lines: output.take_lines(),
-                        spoilers: output.take_spoilers(),
                         clip: output.current_clip(),
-                        fade: output.take_fade(),
+                        parts,
+                        dissolved,
                     });
+                    output.take_decorations();
                 }
                 Ok(())
             })
@@ -776,14 +822,15 @@ mod tests {
         let drawn = draws(&[(&long, 255., None), ("", 255., at(0.)), ("", 255., at(0.02))]);
         let [before, first, after] = &drawn[..] else { panic!("three draws") };
         assert_eq!(before.lines.len(), 1);
-        assert_eq!(before.fade, None);
-        assert_eq!(first.fade.map(|fade| fade.progress), Some(0.));
+        assert_eq!((before.dissolved, before.parts.len()), (None, 0));
+        assert_eq!(first.dissolved, Some(0.));
         for shown in [first, after] {
             assert!(shown.lines.iter().zip(&before.lines).all(|(now, was)| (now.x, now.baseline, now.opacity) == (was.x, was.baseline, 1.)));
         }
-        let fade = after.fade.unwrap();
-        assert!(fade.progress > 0. && fade.progress < 1.);
-        assert_eq!((fade.before, fade.clips), (after.lines.len(), [before.clip, Some(Frame::default())]));
+        assert!(after.dissolved.is_some_and(|progress| progress > 0. && progress < 1.));
+        let [old, new] = after.parts[..] else { panic!("two sides") };
+        assert_eq!((old.lines.count, new.lines.count), (1, 0));
+        assert_eq!([old.clip, new.clip], [before.clip, Some(Frame::default())]);
     }
 
     #[test]
@@ -794,9 +841,9 @@ mod tests {
         let [leaving, entering] = &both.lines[..] else { panic!("the old text and the new one, not {}", both.lines.len()) };
         assert_eq!((leaving.x, leaving.baseline), (old.lines[0].x, old.lines[0].baseline));
         assert_eq!([leaving.opacity, entering.opacity], [1., 1.]);
-        let fade = both.fade.unwrap();
-        assert_eq!(fade.before, 1);
-        assert!(fade.progress > 0.5 && fade.progress < 1.);
+        let [old, new] = both.parts[..] else { panic!("two sides") };
+        assert_eq!([old, new].map(|part| (part.lines.start, part.lines.count)), [(0, 1), (1, 1)]);
+        assert!(both.dissolved.is_some_and(|progress| progress > 0.5 && progress < 1.));
     }
 
     #[test]
@@ -810,11 +857,66 @@ mod tests {
         let [rest, first, both, last] = &drawn[..] else { panic!("four draws") };
         let places = |shown: &Shown| shown.spoilers.iter().map(|spoiler| spoiler.x).collect::<Vec<_>>();
         assert_eq!([rest, first, both, last].map(places), [vec![255.], vec![255., 255.], vec![243., 243.], vec![243.]]);
-        assert_eq!((rest.fade, last.fade), (None, None));
+        assert_eq!((rest.parts.len(), last.parts.len()), (0, 0));
         for (shown, begun) in [(first, false), (both, true)] {
-            let fade = shown.fade.unwrap();
-            assert_eq!((fade.before, fade.spoilers_before, fade.uncovered_before), (1, 1, 0.4));
-            assert_eq!(fade.progress > 0., begun);
+            let [old, new] = shown.parts[..] else { panic!("two sides") };
+            assert_eq!([old, new].map(|part| (part.lines.start, part.lines.count)), [(0, 1), (1, 1)]);
+            assert_eq!([old, new].map(|part| (part.spoilers.start, part.spoilers.count)), [(0, 1), (1, 1)]);
+            assert_eq!([old.uncovered, new.uncovered], [0.4, 0.]);
+            assert_eq!(shown.dissolved.unwrap() > 0., begun);
         }
+    }
+
+    fn tint(frame: Frame) -> TextBackground {
+        TextBackground { frame, radius: 2., color: 255, covers_text: false }
+    }
+
+    #[test]
+    fn a_tinted_word_leaves_and_enters_with_its_line() {
+        let at = |elapsed| Some(TextMorph { elapsed, ..Default::default() });
+        let steps = [("5.3 GB", 255., None), ("1.1 GB", 255., at(0.)), ("1.1 GB", 243., at(0.12)), ("1.1 GB", 243., None)];
+        let drawn = draws_decorated(&steps, |request, output| output.background(tint(request.inner)));
+        let [rest, first, both, last] = &drawn[..] else { panic!("four draws") };
+        assert_eq!((rest.parts.len(), last.parts.len()), (0, 0));
+        assert_eq!((rest.backgrounds[0].x, last.backgrounds[0].x), (255., 243.));
+        let [leaving] = first.parts[..] else { panic!("only the old text") };
+        assert_eq!((leaving.opacity, first.backgrounds[0].x, first.backgrounds[0].y), (1., 255., 10.));
+        let [leaving, entering] = both.parts[..] else { panic!("the old text and the new one") };
+        for (index, part) in [leaving, entering].into_iter().enumerate() {
+            let counts = [part.lines, part.backgrounds].map(|range| (range.start as usize, range.count));
+            assert_eq!(counts, [(index, 1); 2]);
+            assert!(part.opacity > 0. && part.opacity < 1.);
+            let band = part.band.unwrap();
+            assert_eq!((band.x, band.width, band.height), (243. - 64., 188., 148.));
+            assert!((band.y + 64. - both.backgrounds[index].y).abs() < 1e-9);
+        }
+        assert!(both.backgrounds[0].y < 10. && both.backgrounds[1].y > 10.);
+        assert_eq!(both.backgrounds.iter().map(|background| background.x).collect::<Vec<_>>(), [243., 243.]);
+    }
+
+    #[test]
+    fn a_tinted_word_becomes_a_plain_one_and_back() {
+        let at = |elapsed| Some(TextMorph { elapsed, ..Default::default() });
+        for tinted in ["5.3 GB", "1.1 GB"] {
+            let drawn = draws_decorated(&[("5.3 GB", 255., None), ("1.1 GB", 255., at(0.12))], |request, output| {
+                if request.text == tinted { output.background(tint(request.inner)) } else { Ok(()) }
+            });
+            let [old, new] = drawn[1].parts[..] else { panic!("two sides") };
+            let is_old = tinted.starts_with('5');
+            assert_eq!([old.backgrounds.count, new.backgrounds.count], [u32::from(is_old), u32::from(!is_old)]);
+            assert_eq!([old.band.is_some(), new.band.is_some()], [is_old, !is_old]);
+        }
+    }
+
+    #[test]
+    fn a_tinted_word_in_a_quote_is_drawn_once_while_its_text_changes() {
+        let at = |elapsed| Some(TextMorph { elapsed, ..Default::default() });
+        let drawn = draws_decorated(&[("5.3 GB", 255., None), ("1.1 GB", 255., at(0.12))], |request, output| {
+            output.take_bands();
+            output.quote(QuoteBox { frame: request.inner, fill: 0, bar: QuoteBar::new([0.; 4], None, None), header: None })?;
+            output.background(tint(request.inner))
+        });
+        let [_, both] = &drawn[..] else { panic!("two draws") };
+        assert_eq!((both.parts.len(), both.lines.len(), both.backgrounds.len()), (0, 2, 1));
     }
 }
