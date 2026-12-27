@@ -532,7 +532,7 @@ fn outline(rects: &[ControlRect]) -> Vec<Mark> {
     }
     pts.into_iter().map(at).collect()
 }
-fn segments(input: &[ControlRect], outer: f64, inner: f64) -> Vec<Mark> {
+fn outline_segments(input: &[ControlRect], outer: f64, inner: f64) -> Vec<Mark> {
     let n = input.len();
     if n < 3 {
         return Vec::new();
@@ -569,7 +569,7 @@ pub fn marks(kind: u8, rects: &[ControlRect], a: f64, b: f64) -> Vec<Mark> {
     match kind {
         0 => groups(rects, a),
         1 => outline(rects),
-        2 => segments(rects, a, b),
+        2 => outline_segments(rects, a, b),
         _ => Vec::new(),
     }
 }
@@ -607,7 +607,7 @@ mod mark_tests {
         assert_eq!(grouped[1].rect.y, 27.5);
         let points = outline(&[grouped[0].rect, grouped[1].rect]);
         assert_eq!(points.len(), 4);
-        let path = segments(&points.iter().map(|p| p.rect).collect::<Vec<_>>(), 8., 3.);
+        let path = outline_segments(&points.iter().map(|p| p.rect).collect::<Vec<_>>(), 8., 3.);
         assert_eq!(path.len(), 6);
         assert_eq!(path[1].radius, 5.);
         assert_eq!(path[5].kind, 3);
