@@ -1,10 +1,14 @@
-use super::{Prepared, Screen, prepare, registry};
+use super::{
+    Prepared, Screen,
+    drive::{bounds, everything, validation},
+    prepare, registry, sites,
+};
 use crate::{
-    Value,
-    arguments::{Arguments, OPTIONS},
+    Record, Value,
+    arguments::{Arguments, Configured, OPTIONS},
     check::Environment,
     files,
-    protocol::{encode, object},
+    protocol::{encode, object, printed},
     scenario::{Scenario, Scenarios},
 };
 use loom_render::{
@@ -29,18 +33,25 @@ pub struct Snapshot {
     pub width: u32,
     pub height: u32,
     pub png: Vec<u8>,
+    inspection: Option<Inspection>,
+}
+
+struct Inspection {
+    tree: String,
+    layout: String,
 }
 
 pub fn capture(file: &Path, env: &Environment, scenario: &Scenario) -> Result<Snapshot, String> {
     let libraries = registry(file, env)?;
-    let page = prepare_capture(file, env, &libraries)?;
-    capture_page(&page, scenario)
+    let page = prepare_capture(file, env, &libraries, false)?;
+    capture_page(&page, scenario, false)
 }
 
 fn prepare_capture<'a>(
     file: &Path,
     env: &'a Environment,
     libraries: &'a loom_compiler::libraries::Libraries,
+    include_tree: bool,
 ) -> Result<Prepared<'a>, String> {
     let source = fs::read_to_string(file).map_err(|error| error.to_string())?;
     let root = files::module_root(file);
@@ -54,17 +65,39 @@ fn prepare_capture<'a>(
         lints: false,
         pixels: false,
     };
-    let compiled = files::compile_file(source.trim_start_matches('\u{feff}'), &options, false)
-        .map_err(|error| error.to_string())?;
-    prepare(
+    let source = source.trim_start_matches('\u{feff}');
+    let compiled = if include_tree {
+        files::compile_symbols(file, source, &options)
+    } else {
+        files::compile_file(source, &options, false)
+    }
+    .map_err(|error| error.to_string())?;
+    let source_sites = include_tree.then(|| {
+        sites(&compiled, |module| {
+            let path = module.map_or(file, Path::new);
+            let relative = file
+                .parent()
+                .and_then(|folder| path.strip_prefix(folder).ok());
+            relative.unwrap_or(path).display().to_string()
+        })
+    });
+    let mut page = prepare(
         compiled.document,
         libraries,
         env,
         compiled.document_functions,
-    )
+    )?;
+    if let Some(sites) = source_sites {
+        page.sites = sites;
+    }
+    Ok(page)
 }
 
-fn capture_page(page: &Prepared<'_>, scenario: &Scenario) -> Result<Snapshot, String> {
+fn capture_page(
+    page: &Prepared<'_>,
+    scenario: &Scenario,
+    include_tree: bool,
+) -> Result<Snapshot, String> {
     scenario.validate(&page.compiled, page.registry)?;
     Screen::run(page, scenario, |screen| {
         for action in &scenario.actions {
@@ -95,16 +128,70 @@ fn capture_page(page: &Prepared<'_>, scenario: &Scenario) -> Result<Snapshot, St
                 PaintError::Unsupported(feature) => format!("screenshot cannot draw {feature}"),
                 PaintError::Invalid(error) => format!("could not draw screenshot: {error:?}"),
             })?;
-        snapshot(&image)
+        snapshot(&image, screen, include_tree)
     })
 }
 
-fn snapshot(image: &PictureLayer) -> Result<Snapshot, String> {
+fn snapshot(
+    image: &PictureLayer,
+    screen: &mut Screen<'_>,
+    include_tree: bool,
+) -> Result<Snapshot, String> {
     let area = image.area();
     let width = (area.columns.end - area.columns.start) as u32;
     let height = (area.rows.end - area.rows.start) as u32;
     let png = png::encode(width, height, image.bgra()).ok_or("could not encode screenshot PNG")?;
-    Ok(Snapshot { width, height, png })
+    let inspection = include_tree.then(|| inspect(screen)).transpose()?;
+    Ok(Snapshot {
+        width,
+        height,
+        png,
+        inspection,
+    })
+}
+
+fn inspect(screen: &mut Screen<'_>) -> Result<Inspection, String> {
+    let rows = everything(screen, true)?;
+    let layout = validation::validate(screen, &rows, bounds(screen));
+    let tree = rows.into_iter().map(|row| snapshot_row(&row.fields));
+    Ok(Inspection {
+        tree: printed(&Value::list(tree.collect())),
+        layout: printed(&Value::list(
+            layout.iter().map(|issue| issue.value()).collect(),
+        )),
+    })
+}
+
+fn snapshot_row(row: &Value) -> Value {
+    let Some(fields) = row.as_record() else {
+        return Value::Record(Record::empty());
+    };
+    let mut selected = Record::from_pairs(
+        fields
+            .iter()
+            .filter(|(name, _)| {
+                matches!(
+                    name.as_ref(),
+                    "id" | "kind"
+                        | "path"
+                        | "frame"
+                        | "text"
+                        | "visible"
+                        | "label"
+                        | "role"
+                        | "more"
+                )
+            })
+            .map(|(name, value)| (name.clone(), value.clone())),
+    );
+    if let Some(style) = fields.get("style").and_then(Value::as_record) {
+        let details = style
+            .iter()
+            .filter(|(name, _)| !name.ends_with("From"))
+            .map(|(name, value)| (name.clone(), value.clone()));
+        selected.set("style", Value::Record(Record::from_pairs(details)));
+    }
+    Value::Record(selected)
 }
 
 pub fn command(args: &[String]) -> Result<String, String> {
@@ -115,14 +202,19 @@ pub fn command_with_host(
     args: &[String],
     mut capture: impl FnMut(HostedShot<'_>) -> Result<Snapshot, String>,
 ) -> Result<String, String> {
-    command_using(args, |page, scenario| {
-        capture(HostedShot { page, scenario })
+    command_using(args, |page, scenario, include_tree| {
+        capture(HostedShot {
+            page,
+            scenario,
+            include_tree,
+        })
     })
 }
 
 pub struct HostedShot<'a> {
     page: &'a Prepared<'a>,
     pub scenario: &'a Scenario,
+    include_tree: bool,
 }
 
 impl HostedShot<'_> {
@@ -134,7 +226,11 @@ impl HostedShot<'_> {
         paint: impl FnOnce(Surface, PageSnapshot<'_, '_>) -> Result<PictureLayer, String>,
     ) -> Result<Snapshot, String> {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let Self { page, scenario } = self;
+        let Self {
+            page,
+            scenario,
+            include_tree,
+        } = self;
         scenario.validate(&page.compiled, page.registry)?;
         Screen::run_measured(page, scenario, host, Self::BACKING, |screen| {
             for action in &scenario.actions {
@@ -174,14 +270,14 @@ impl HostedShot<'_> {
                 viewport: size,
                 tooltip: None,
             };
-            snapshot(&paint(surface, frame)?)
+            snapshot(&paint(surface, frame)?, screen, include_tree)
         })
     }
 }
 
 fn command_using(
     args: &[String],
-    mut capture: impl FnMut(&Prepared<'_>, &Scenario) -> Result<Snapshot, String>,
+    mut capture: impl FnMut(&Prepared<'_>, &Scenario, bool) -> Result<Snapshot, String>,
 ) -> Result<String, String> {
     let mut options = OPTIONS.to_vec();
     options.extend(["--scenario", "--all"]);
@@ -196,12 +292,15 @@ fn command_using(
             "--all renders every scenario in both themes; leave out --scenario and --dark".into(),
         );
     }
-    if std::env::var("LOOM_SHOT_TREE").as_deref() == Ok("1") {
-        return Err("shot tree output is unavailable in the Rust renderer".into());
-    }
+    let include_tree = std::env::var("LOOM_SHOT_TREE").as_deref() == Ok("1");
     let configured = parsed.runtime_environment()?;
     let file = files::screen(configured.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("screen or path not found: {}", parsed.words[0]))?;
+    let protected = if include_tree {
+        protected_inputs(&file, &parsed, &configured)
+    } else {
+        Vec::new()
+    };
     let scenarios = Scenarios::load(&file)?;
     let render = |name, dark| -> Result<Scenario, String> {
         let mut scenario = scenarios.resolve(name)?.clone();
@@ -244,20 +343,11 @@ fn command_using(
             }
         }
         let libraries = registry(&file, &configured.env)?;
-        let page = prepare_capture(&file, &configured.env, &libraries)?;
+        let page = prepare_capture(&file, &configured.env, &libraries, include_tree)?;
         fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         for (filename, _, _) in &outputs {
-            let path = folder.join(filename);
-            match fs::symlink_metadata(&path) {
-                Ok(metadata) if !metadata.is_file() => {
-                    return Err(format!(
-                        "{}: expected a regular output file",
-                        path.display()
-                    ));
-                }
-                Ok(_) => {}
-                Err(error) if error.kind() == ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("{}: {error}", path.display())),
+            for path in output_paths(&folder.join(filename), include_tree) {
+                check_output(&path, &protected)?;
             }
         }
         let stage = OutputStage::new(&folder)?;
@@ -278,13 +368,15 @@ fn command_using(
             }
         }
         for (filename, scenario, _) in &outputs {
-            fs::write(stage.0.join(filename), capture(&page, scenario)?.png)
-                .map_err(|error| format!("{filename}: {error}"))?;
+            stage.write_shot(
+                Path::new(filename),
+                &capture(&page, scenario, include_tree)?,
+            )?;
         }
         let mut written = Vec::new();
         for (filename, _, _) in &outputs {
             let path = folder.join(filename);
-            stage.publish(filename, &path)?;
+            stage.publish_shot(Path::new(filename), &path, include_tree)?;
             written.push(Value::string(&path.to_string_lossy()));
         }
         if parsed.json {
@@ -315,18 +407,24 @@ fn command_using(
         return Err("the output path must name a file".into());
     }
     let path = output_path(destination)?;
-    if path
-        .canonicalize()
-        .ok()
-        .zip(file.canonicalize().ok())
-        .is_some_and(|(output, source)| output == source)
+    let source = file.canonicalize().ok();
+    if source.is_some()
+        && output_paths(&path, include_tree).any(|output| output.canonicalize().ok() == source)
     {
         return Err("the output path would overwrite the input source".into());
     }
+    if include_tree {
+        for output in output_paths(&path, true) {
+            check_output(&output, &protected)?;
+        }
+    }
     let libraries = registry(&file, &configured.env)?;
-    let page = prepare_capture(&file, &configured.env, &libraries)?;
-    let shot = capture(&page, &scenario)?;
-    save(&path, &shot.png)?;
+    let page = prepare_capture(&file, &configured.env, &libraries, include_tree)?;
+    let shot = capture(&page, &scenario, include_tree)?;
+    let stage = OutputStage::new(path.parent().ok_or("invalid screenshot path")?)?;
+    let name_in_stage = Path::new("image.png");
+    stage.write_shot(name_in_stage, &shot)?;
+    stage.publish_shot(name_in_stage, &path, include_tree)?;
     let theme = scenario.theme.as_deref().unwrap_or("light");
     if parsed.json {
         return Ok(encode(&object([
@@ -361,11 +459,60 @@ fn output_path(path: &str) -> Result<PathBuf, String> {
     Ok(output)
 }
 
-fn save(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let stage = OutputStage::new(path.parent().ok_or("invalid screenshot path")?)?;
-    fs::write(stage.0.join("image.png"), bytes)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    stage.publish("image.png", path)
+fn sidecar_paths(path: &Path) -> [PathBuf; 2] {
+    [
+        path.with_added_extension("json"),
+        path.with_added_extension("layout"),
+    ]
+}
+
+fn output_paths(path: &Path, include_tree: bool) -> impl Iterator<Item = PathBuf> {
+    std::iter::once(path.to_owned()).chain(
+        include_tree
+            .then(|| sidecar_paths(path))
+            .into_iter()
+            .flatten(),
+    )
+}
+
+fn protected_inputs(file: &Path, parsed: &Arguments<'_>, configured: &Configured) -> Vec<PathBuf> {
+    let neighbors = ["mock.json", "mock.loom", "libraries.json"]
+        .map(|extension| file.with_extension(extension));
+    let profile = parsed
+        .values
+        .get("--profile")
+        .map(|dir| Path::new(dir).join("profile.json"));
+    let prelude = configured
+        .prelude
+        .as_ref()
+        .and_then(|(path, _)| path.clone());
+    std::iter::once(file.to_owned())
+        .chain(neighbors)
+        .chain(parsed.libraries.iter().copied().map(PathBuf::from))
+        .chain(profile)
+        .chain(prelude)
+        .filter_map(|input| input.canonicalize().ok())
+        .collect()
+}
+
+fn check_output(path: &Path, protected: &[PathBuf]) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(_)
+            if !protected.is_empty()
+                && path
+                    .canonicalize()
+                    .is_ok_and(|resolved| protected.contains(&resolved)) =>
+        {
+            Err(format!("{}: would overwrite an input file", path.display()))
+        }
+        Ok(metadata) if metadata.is_file() => Ok(()),
+        Ok(_) => Err(format!(
+            "{}: expected a regular output file",
+            path.display()
+        )),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("{}: {error}", path.display())),
+    }
 }
 
 struct OutputStage(PathBuf);
@@ -384,8 +531,26 @@ impl OutputStage {
         }
     }
 
-    fn publish(&self, name: &str, path: &Path) -> Result<(), String> {
-        fs::rename(self.0.join(name), path).map_err(|error| format!("{}: {error}", path.display()))
+    fn write_shot(&self, name: &Path, shot: &Snapshot) -> Result<(), String> {
+        let write = |path: &Path, bytes: &[u8]| {
+            fs::write(self.0.join(path), bytes)
+                .map_err(|error| format!("{}: {error}", path.display()))
+        };
+        write(name, &shot.png)?;
+        if let Some(inspection) = &shot.inspection {
+            let [tree, layout] = sidecar_paths(name);
+            write(&tree, inspection.tree.as_bytes())?;
+            write(&layout, inspection.layout.as_bytes())?;
+        }
+        Ok(())
+    }
+
+    fn publish_shot(&self, name: &Path, path: &Path, include_tree: bool) -> Result<(), String> {
+        for (name, path) in output_paths(name, include_tree).zip(output_paths(path, include_tree)) {
+            fs::rename(self.0.join(name), &path)
+                .map_err(|error| format!("{}: {error}", path.display()))?;
+        }
+        Ok(())
     }
 }
 
