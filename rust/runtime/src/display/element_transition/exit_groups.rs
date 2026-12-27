@@ -417,15 +417,16 @@ impl PageLayout {
         self.exit_owner(parent, None).map(|_| moving)
     }
 
-    pub fn entering(&self, element: u32, [x, y]: [f64; 2]) -> Option<(f64, Affine)> {
+    pub fn entering(&self, element: u32, [x, y]: [f64; 2]) -> Option<(f64, f64, Affine)> {
         let pose = self.entrances.pose(element).filter(|pose| pose.opacity > 0. && self.leaves_whole(element))?;
+        let blur = pose.blur(0., self.limits.blur);
         if pose.scale == 1. && pose.offset.x == 0. && pose.offset.y == 0. {
-            return Some((pose.opacity, Affine::moved(0., 0.)));
+            return Some((pose.opacity, blur, Affine::moved(0., 0.)));
         }
         let Frame { width, height, .. } = self.layer(element, self.layout.tree.n(element).frame);
         let turn = Turn { scale: [pose.scale; 2], ..Turn::STILL };
         let turned = self.turned(element, turn, Frame { x, y, width, height });
-        Some((pose.opacity, turned.then(Affine::moved(pose.offset.x, pose.offset.y))))
+        Some((pose.opacity, blur, turned.then(Affine::moved(pose.offset.x, pose.offset.y))))
     }
 
     pub(in crate::display) fn leave_unseen(&mut self, element: u32) {

@@ -842,13 +842,13 @@ impl Painter<'_> {
             return self.inner(batch, first, end, canvas);
         }
         if batch.hosted_depth == 0 && !self.is_settling && outer.alpha > 0.001
-            && look.mix.is_none() && look.deep.is_none() && look.blur == 0. && even(outer.t)
-            && let Some((opacity, turn)) = self.layout.and_then(|layout| layout.entering(own, look.origin))
-            && placed(turn) == turns
+            && look.mix.is_none() && look.deep.is_none() && even(outer.t)
+            && let Some((opacity, blur, turn)) = self.layout.and_then(|layout| layout.entering(own, look.origin))
+            && look.blur == blur && placed(turn) == turns
             && scene.commands[at..end].iter().all(|command| can_wait(command.step))
         {
             let settled = Canvas { alpha: canvas.alpha / opacity, ..outer };
-            let look = Look { fades: settled.alpha < outer.alpha * 0.999 && !self.is_plain(at, end, own), ..look };
+            let look = Look { fades: settled.alpha < outer.alpha * 0.999 && !self.is_plain(at, end, own), blur: 0., ..look };
             let departing = self.departing.clone();
             self.is_settling = true;
             let kept = super::exit_groups::keep_settled(batch, scene, first..end, outer.alpha, |batch| self.mixed(batch, at..end, settled, look));

@@ -1313,6 +1313,50 @@ fn a_view_leaves_inside_a_small_or_turned_container() {
 }
 
 #[test]
+fn an_element_removed_while_its_entrance_blurs_it_is_blurred_once() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d06000a000473686f7707233030303030300723666666666666056375727665086475726174696f6e0965617365496e4f",
+        "75741d666164652b626c7572382f302e327c666164652b626c7572382f302e320a746f704c656164696e67046869646501020405",
+        "00010101000301010001000201000102010000010100000205110003110005020a0003c0020b0003c00100110007110005030a00",
+        "03500b00035069000378670003382b0008000506049a9999999999c93f330005070013000001010f000126010001020200030200",
+        "05080a0003c0020b0003c001020003040201000009000100070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(160., 96., 1.).unwrap();
+    let mut surface = PageSurface { viewport: Size { width: 160., height: 96. }, ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let mut row = |is_shown, now| {
+        surface.now = now;
+        let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_shown))], &[], surface, &mut host).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let picture = capture.expose().unwrap();
+        (40..80).map(|x| picture.get_pixel(x, 48).0[0]).collect::<Vec<_>>()
+    };
+    row(true, 1.);
+    row(true, 1.05);
+    let entering = row(true, 1.1);
+    let leaving = row(false, 1.1);
+    assert!(entering.iter().zip(&leaving).all(|(a, b)| a.abs_diff(*b) <= 1), "{entering:?} {leaving:?}");
+    let swift = [
+        (1.1, 128, [0, 1, 3, 6, 14, 25, 41, 60, 80, 97, 111, 119, 124]),
+        (1.12, 125, [2, 3, 6, 11, 18, 28, 40, 53, 68, 82, 95, 105, 112]),
+        (1.14, 117, [5, 8, 13, 18, 26, 35, 45, 56, 66, 77, 87, 95, 102]),
+        (1.16, 104, [7, 10, 14, 19, 26, 32, 40, 48, 56, 64, 73, 80, 85]),
+    ];
+    for (now, brightest, edge) in swift {
+        let drawn = row(false, now);
+        assert!(drawn[39].abs_diff(brightest) <= 1, "{now} {drawn:?}");
+        assert!(drawn[12..].iter().zip(edge).all(|(a, b)| a.abs_diff(b) <= 6), "{now} {drawn:?}");
+    }
+}
+
+#[test]
 fn a_view_that_shrinks_beside_a_rounded_corner_is_cut_where_it_is() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
