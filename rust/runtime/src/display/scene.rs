@@ -1080,6 +1080,11 @@ impl PageLayout {
             })
     }
 
+    pub fn mask_frame(&self, owner: u32) -> Option<Frame> {
+        let children = self.layout.tree.children(owner).iter();
+        children.copied().find(|&child| self.paints[child as usize].masks).map(|mask| self.layout.tree.n(mask).frame)
+    }
+
     pub fn is_bare_stroke_fill(&self, element: u32) -> bool {
         self.is_bare_fill(element)
             && self.movers.shown(element).is_none_or(|shown| shown.border <= 0. && shown.shadow.is_none())

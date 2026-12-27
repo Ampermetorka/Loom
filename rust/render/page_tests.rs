@@ -612,6 +612,28 @@ fn exiting_shadow_fades_before_alpha_is_packed() {
 }
 
 #[test]
+fn a_mask_larger_than_its_group_shows_nothing_beyond_the_group() {
+    let hex = concat!(
+        "4c4f4f4d040004000723666630303030072330303030303007636f6e74656e74000000000006110004110005010a0003",
+        "280b0003282c000318000200000100110003110005020a0003780b0003780002000161000201020200014f0005030201",
+        "030200020a0003c0010b0003c00101040500000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut host = NativeHost::default();
+    let surface = PageSurface { viewport: Size { width: 96., height: 96. }, ..Default::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let resources = PageResources::default();
+    let snapshot = page.snapshot().unwrap();
+    let scene = resources.scene(&snapshot, Prepared::default());
+    let mut capture = Capture::open(96., 96., 1.).unwrap();
+    let shot = capture.render(scene.revision(), scene.frame()).unwrap().unwrap();
+    let red: Vec<_> = shot.enumerate_pixels().filter(|(.., pixel)| pixel[0] > 0).map(|(x, y, _)| (x, y)).collect();
+    let expected: Vec<_> = (38..58).flat_map(|y| (50..59).map(move |x| (x, y))).collect();
+    assert_eq!(red, expected);
+}
+
+#[test]
 fn symbols_keep_their_picture_while_a_page_scrolls() {
     let _guard = media::tests::exclusive();
     let hex = include_str!("../runtime/tests/fixtures/kept-symbols.txt").trim();
