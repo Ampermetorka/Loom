@@ -19,8 +19,8 @@ extension LoomDocumentModalView.HostedControl: LoomHostedGlassGroup {
 
 final class RustPageChangeTests: XCTestCase {
     private var windows: [NSWindow] = []
-    private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, native: LoomUIContext? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
-        let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), native: native, layers: layers, trust: .app, rendersInitially: false)
+    private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, native: LoomUIContext? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
+        let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), native: native, media: media, layers: layers, trust: .app, rendersInitially: false)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = view; window.orderFrontRegardless()
         view.updateNow(); flush(view)
@@ -132,6 +132,27 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual(view.runtime.value(of: "over"), .int(-1))
             XCTAssertTrue(view.rustDeferredLayout)
             XCTAssertEqual(realizedCount(in: view), 0)
+        }
+    }
+
+    func testConditionalMediaOnlyNeedsAHostWhenItsRustRowAppears() throws {
+        try withRustUI {
+            let size = CGSize(width: 200, height: 120)
+            let source = "state shown = false\nScrollView { List(spacing: 0) { for i in range(200) key i { ZStack { if shown && i == 5 { Media(\"test\").frame(width: 70, height: 30) } }.frame(height: 40).fillWidth() }.rowHeight(40) } }"
+            let (view, _) = try makeHostedView(source, state: [:], size: size, media: { _, _ in EmptyControl() })
+            view.updateNow()
+            flush(view)
+            let scroll = try XCTUnwrap(view.firstScroll())
+            view.scroll(scroll, toOffset: 200, animated: false)
+            flush(view)
+            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertEqual(realizedCount(in: view), 0)
+            view.publish("shown", .bool(true)); view.updateNow(); flush(view)
+            XCTAssertEqual(view.natives.values.first?.view.frame.size, CGSize(width: 70, height: 30))
+            view.publish("shown", .bool(false)); view.updateNow(); flush(view)
+            XCTAssertTrue(view.natives.isEmpty)
+            view.updateNow(); flush(view)
+            XCTAssertTrue(view.rustDeferredLayout)
         }
     }
 

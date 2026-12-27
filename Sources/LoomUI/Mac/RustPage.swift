@@ -1563,6 +1563,7 @@ final class LoomRustPage {
         isWorking = true
         defer {
             isWorking = false
+            if isLive, view.rustDeferredLayout, view.rustNeedsNativeLayout, !view.rustNativeKinds.isEmpty { view.wakeSwiftLayout() }
             if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }
             if let page, let physics = view.plugins.first(where: { $0 is LoomPage2D }) as? LoomPage2D, physics.usesPageScene,
                !physics.pagePhysicsEvents.isEmpty, case let .list(notes) = sceneCall("p2d.events", physics.pagePhysicsEvents, false) {
@@ -1865,6 +1866,10 @@ final class LoomRustPage {
         showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true)
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
+        if view.runtime.pageSession != nil, !view.rustNativeKinds.isEmpty {
+            let packet = LoomRustPacket(.list([.string("native"), .list(view.rustNativeKinds)]))
+            view.rustNeedsNativeLayout = (try? loom_page_observe(page.id, packet.bytes, packet.bytes.count).bytes()) != [0]
+        }
         (isLive, hasFailed) = (true, false); view.restRows(true); schedule(); compareLater()
     }
 

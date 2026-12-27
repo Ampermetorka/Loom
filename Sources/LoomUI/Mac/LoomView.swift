@@ -54,6 +54,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var rustDeferredLayout = false
     private var wakingSwiftLayout = false, rustSyncsByRow = false
     private var rustDocumentBlocker: String?
+    private(set) var rustNativeKinds: [Value] = []
+    var rustNeedsNativeLayout = true
     private weak var rustLayoutChecked: LoomRuntime?
     weak var renderLayerHost: CALayer?
     var interactionProxies: [String: LoomInteractionView] = [:], interactionHidden: Set<String> = []
@@ -656,6 +658,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public var media: LoomNativeControlFactory? {
         didSet {
+            rustLayoutChecked = nil
             if media != nil || !childDocuments.isEmpty { renderer.nativeKinds.insert(.media) } else { renderer.nativeKinds.remove(.media) }
             syncFollowTracking()
             NotificationCenter.default.removeObserver(self, name: LoomMediaData.didChange, object: nil)
@@ -878,7 +881,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         textSystem.measureNativeControl = native?.measureNativeControl
         let hasMedia = media != nil || !childDocuments.isEmpty
         let kinds: Set<NodeKind> = hasMedia ? [.media, .searchField, .tokenField] : [.searchField, .tokenField]
-        renderer.nativeKinds = native.map { $0.nativeControls.union(kinds) } ?? kinds
+        let next = native.map { $0.nativeControls.union(kinds) } ?? kinds
+        if renderer.nativeKinds != next { rustLayoutChecked = nil; renderer.nativeKinds = next }
         syncFollowTracking()
     }
 
@@ -1696,17 +1700,19 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func documentNeedsSwiftLayout() -> String? {
         if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return "appearance" }
-        if rustLayoutChecked === runtime { return rustDocumentBlocker }
-        rustLayoutChecked = runtime
-        rustDocumentBlocker = documentBlocker()
-        return rustDocumentBlocker
+        if rustLayoutChecked !== runtime {
+            rustLayoutChecked = runtime
+            rustNeedsNativeLayout = runtime.pageSession == nil
+            let kinds = renderer.nativeKinds
+            rustNativeKinds = Set(runtime.document.nodes.map(\.kind)).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
+            rustDocumentBlocker = documentBlocker()
+        }
+        return rustDocumentBlocker ?? (!rustNativeKinds.isEmpty && rustNeedsNativeLayout ? "native" : nil)
     }
 
     private func documentBlocker() -> String? {
         if runtime.hasHandler("loadMore") { return "loadMore" }
-        let kinds = renderer.nativeKinds
         for node in runtime.document.nodes {
-            if node.kind.isInkedField || node.kind == .keyEntry || kinds.contains(node.kind) { return "native.\(node.kind)" }
             if let prop = node.props.first(where: { $0.key == .onChangeOf }) { return "\(prop.key)" }
         }
         return nil

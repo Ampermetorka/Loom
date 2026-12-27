@@ -7,6 +7,16 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let page = &mut guard.as_mut()?.page;
     let mut w = Writer(Vec::new());
     match *request {
+        [Input::Text("native"), Input::List(kinds)] => {
+            let mut wanted = [false; 256];
+            for &kind in kinds {
+                let Input::Int(k) = kind else { return None };
+                *wanted.get_mut(usize::try_from(k).ok()?)? = true;
+            }
+            let snapshot = page.snapshot().ok()?;
+            let native = snapshot.session.instances().iter().any(|i| wanted[usize::from(i.kind)]);
+            w.byte(native.into())?;
+        }
         [Input::Text("control"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.control_hit(point).ok()?.is_some().into())?;
