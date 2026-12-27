@@ -1654,6 +1654,32 @@ fn outline(s: &mut Stage, style: PathStyleKey) -> Option<Outline> {
     Some(outline)
 }
 
+impl Stage {
+    fn outline_at(&mut self, old: &Outline, by: Point<Pixels>) -> Option<Outline> {
+        let Contours { style, steps, dash, .. } = &*old.contours;
+        let (x, y) = (f32::from(by.x), f32::from(by.y));
+        self.steps.clear();
+        self.steps.extend(steps.iter().map(|step| match *step {
+            Step::Move(a, b) => Step::Move(a + x, b + y),
+            Step::Line(a, b) => Step::Line(a + x, b + y),
+            Step::Cubic([a, b, c, d, e, f]) => Step::Cubic([a + x, b + y, c + x, d + y, e + x, f + y]),
+            Step::Close => Step::Close,
+        }));
+        self.dash.clone_from(dash);
+        outline(self, *style)
+    }
+
+    fn placed_path(&mut self, old: &Outline, fill: &Fill, by: Point<Pixels>, stops: &[Stop]) -> Option<Shape> {
+        let path = if by == Point::default() { old.clone() } else { self.outline_at(old, by)? };
+        self.layers.record(self.keeps_steps(&path.area), self.frame.items.len(), &path.contours);
+        replay::moved(&Shape::Path(path, *fill), Point::default(), |start, len| {
+            let at = self.frame.stops.len() as u32;
+            self.frame.stops.extend_from_slice(&stops[start as usize..start as usize + len as usize]);
+            at
+        })
+    }
+}
+
 #[ffi_export]
 pub fn loom_path_fill(color: u32, even_odd: bool) {
     stage(|s| {

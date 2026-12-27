@@ -323,7 +323,7 @@ extern "C" fn loom_bridge_read_numbers(id: u64, buffer: *mut u32, count: usize) 
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_bridge_free(id: u64) -> bool {
+pub extern "C" fn loom_bridge_free(id: u64) -> bool {
     guard(false, || free(id))
 }
 
@@ -1830,7 +1830,7 @@ extern "C" fn loom_page_translations(data: *const u8, length: usize) -> LoomBrid
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_open(
+pub extern "C" fn loom_page_open(
     document: *const u8,
     length: usize,
     trust: u32,
@@ -2073,7 +2073,7 @@ extern "C" fn loom_page_step(id: u64, commands: *const u8, length: usize) -> Loo
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_advance(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
+pub extern "C" fn loom_page_advance(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         lend(commands, length, |data| {
             crate::page::step(id, data, crate::page::Output::Advance)
