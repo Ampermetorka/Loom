@@ -117,11 +117,7 @@ class RecordedEventsTestCase: RustPageTestCase {
         case .up: try hand.send(.leftMouseUp, place.x, place.y, at: time)
         case .touch, .swipe, .lift:
             let phase: CGScrollPhase = event.kind == .touch ? .began : event.kind == .swipe ? .changed : .ended, sign: CGFloat = LoomView.isScrollInverted ? 1 : -1
-            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(sign * event.distance.height), wheel2: Int32(sign * event.distance.width), wheel3: 0))
-            wheel.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-            wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
-            wheel.timestamp = UInt64(time * 1_000_000_000)
-            hand.view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)), at: place)
+            hand.view.scrollWheel(with: wheel(dy: Int32(sign * event.distance.height), dx: Int32(sign * event.distance.width), phase: Int64(phase.rawValue), at: time), at: place)
         }
     }
 

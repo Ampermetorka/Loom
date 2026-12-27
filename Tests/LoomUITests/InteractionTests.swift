@@ -301,10 +301,7 @@ final class InteractionTests: LoomUITestCase {
         let row = try XCTUnwrap(view.element(id: "row"))
         let frame = view.renderedFrame(row)
         for (phase, dx) in [(Int64(1), Int32(0)), (2, -80), (4, 0)] {
-            let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: dx, wheel3: 0))
-            cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-            cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
-            view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: cg)), at: CGPoint(x: frame.midX, y: frame.midY))
+            view.scrollWheel(with: wheel(dx: dx, phase: phase), at: CGPoint(x: frame.midX, y: frame.midY))
         }
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "inner"), .int(0))

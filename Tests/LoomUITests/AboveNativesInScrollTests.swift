@@ -129,11 +129,8 @@ final class AboveNativesInScrollTests: LoomUITestCase {
         let avatar = try XCTUnwrap(boxes["avatar"])
         XCTAssertTrue(hit(view, CGPoint(x: 70, y: 92)) === view, Self.behaviors[3])
         XCTAssertTrue(hit(view, CGPoint(x: 30, y: 20)) === avatar, Self.behaviors[3])
-        func event(_ type: NSEvent.EventType, _ p: CGPoint) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        }
-        view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 70, y: 92)))
-        view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 70, y: 92)))
+        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 70, y: 92)))
+        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 70, y: 92)))
         XCTAssertEqual(view.runtime.value(of: "taps")?.asInt, 1, Self.behaviors[3])
     }
 
@@ -173,17 +170,14 @@ final class AboveNativesInScrollTests: LoomUITestCase {
         inScroll.center = CGPoint(x: 80, y: 80)
         XCTAssertTrue(hit(view, CGPoint(x: 80, y: 80)) === view)
         XCTAssertTrue(hit(view, CGPoint(x: 40, y: 40)) === avatar)
-        func event(_ type: NSEvent.EventType, _ p: CGPoint) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        }
-        view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 80, y: 80)))
-        view.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 81, y: 80)))
-        view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 81, y: 80)))
+        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 80, y: 80)))
+        view.mouseDragged(with: event(view, .leftMouseDragged, CGPoint(x: 81, y: 80)))
+        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 81, y: 80)))
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "presses")?.asList?.count, 2)
         XCTAssertEqual(view.runtime.value(of: "dragged")?.asList?.first?.asList?.compactMap(\.asDouble), [81, 80])
-        view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 200, y: 300)))
-        view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 200, y: 300)))
+        view.mouseDown(with: event(view, .leftMouseDown, CGPoint(x: 200, y: 300)))
+        view.mouseUp(with: event(view, .leftMouseUp, CGPoint(x: 200, y: 300)))
         view.updateNow()
         XCTAssertEqual(view.runtime.value(of: "presses")?.asList?.count, 4)
         XCTAssertEqual(view.runtime.value(of: "presses")?.asList?.last, .list([.string("page"), .bool(false)]))

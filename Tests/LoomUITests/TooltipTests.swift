@@ -203,8 +203,7 @@ final class TooltipTests: LoomUITestCase {
         let view = try makeView(Self.list)
         let scroll = try XCTUnwrap(view.firstScroll())
         let tags = view.tooltipTags
-        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -20, wheel2: 0, wheel3: 0))
-        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: cg)), at: CGPoint(x: 100, y: 100))
+        view.scrollWheel(with: wheel(dy: -20), at: CGPoint(x: 100, y: 100))
         XCTAssertEqual(scroll.scrollOffset.y, 20)
         view.runtime.set("hide", .int(3))
         view.updateNow()

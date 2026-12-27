@@ -35,14 +35,6 @@ final class LayerScrollTests: VisibleWindowTestCase {
         -floor(clip * (1 - 1 / (1 + 0.075 * pulled / clip)))
     }
 
-    private func gesture(_ dy: Int32, phase: Int64 = 2, momentum: Int64 = 0) throws -> NSEvent {
-        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0))
-        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-        cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
-        cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
-        return try XCTUnwrap(NSEvent(cgEvent: cg))
-    }
-
     private func wheel(_ view: LoomView, _ event: NSEvent, at p: CGPoint) {
         view.scrollWheel(with: event, at: p)
         view.layerScrollMotion.flush()
@@ -132,8 +124,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
         wheel(view, try gesture(0, phase: 4), at: p)
         settle(view)
         XCTAssertEqual(scroll.scrollOffset.y, 0)
-        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 3, wheel2: 0, wheel3: 0))
-        wheel(view, try XCTUnwrap(NSEvent(cgEvent: cg)), at: p)
+        wheel(view, LoomUITests.wheel(dy: 3, lines: true), at: p)
         XCTAssertEqual(scroll.scrollOffset.y, 0)
     }
 

@@ -17,16 +17,8 @@ class RustPageTestCase: VisibleWindowTestCase {
         func frame(_ id: String) throws -> CGRect { view.absoluteFrame(try XCTUnwrap(view.element(id: id))) }
 
         func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, at time: Double = ProcessInfo.processInfo.systemUptime) throws {
-            let window = try XCTUnwrap(view.window)
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(CGPoint(x: x, y: y), to: nil), modifierFlags: [], timestamp: time, windowNumber: window.windowNumber,
-                                                         context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .leftMouseDown || type == .leftMouseDragged ? 1 : 0))
             isDown = type == .leftMouseDown || isDown && type != .leftMouseUp
-            switch type {
-            case .leftMouseDown: view.mouseDown(with: event)
-            case .leftMouseUp: view.mouseUp(with: event)
-            case .leftMouseDragged: view.mouseDragged(with: event)
-            default: view.mouseMoved(with: event)
-            }
+            LoomUITests.send(type, to: view, CGPoint(x: x, y: y), at: time)
             CATransaction.flush()
         }
 

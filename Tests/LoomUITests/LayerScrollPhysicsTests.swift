@@ -32,23 +32,6 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         return (view, window, scroll, layer)
     }
 
-    private func event(_ dy: CGFloat, dx: CGFloat = 0, phase: Int64, momentum: Int64 = 0, scrollCount: Int64 = 0, at time: Double) throws -> NSEvent {
-        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: dx == 0 ? 1 : 2, wheel1: Int32(dy.rounded()), wheel2: Int32(dx.rounded()), wheel3: 0))
-        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-        cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
-        cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
-        cg.setIntegerValueField(.scrollWheelEventScrollCount, value: scrollCount)
-        cg.timestamp = CGEventTimestamp(time * 1e9)
-        var e = try XCTUnwrap(NSEvent(cgEvent: cg))
-        if abs(e.timestamp - time) > 0.001 {
-            var info = mach_timebase_info()
-            mach_timebase_info(&info)
-            cg.timestamp = CGEventTimestamp(time * 1e9 * Double(info.denom) / Double(info.numer))
-            e = try XCTUnwrap(NSEvent(cgEvent: cg))
-        }
-        return e
-    }
-
     private func send(_ view: LoomView, _ dy: CGFloat, dx: CGFloat = 0, phase: Int64 = 0, momentum: Int64 = 0, scrollCount: Int64 = 0) throws {
         let e = try event(dy, dx: dx, phase: phase, momentum: momentum, scrollCount: scrollCount, at: clock)
         XCTAssertEqual(e.momentumPhase.rawValue, UInt(momentum == 3 ? 8 : momentum == 2 ? 4 : momentum == 1 ? 1 : 0))
@@ -589,8 +572,7 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         try flick(view, speed: 3000)
         advance(view, frames: 10)
         XCTAssertTrue(motion.glide.owned)
-        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0))
-        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: cg)), at: CGPoint(x: 100, y: 100))
+        view.scrollWheel(with: wheel(dy: -1, lines: true), at: CGPoint(x: 100, y: 100))
         XCTAssertFalse(motion.glide.owned, "a mouse wheel notch takes over")
     }
 
@@ -685,8 +667,7 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
         try send(view, 0, phase: 8)
         XCTAssertFalse(view.isScrollTouched(scroll), "fingers that lift without scrolling cancel the touch")
         try send(view, 0, phase: 128)
-        let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0))
-        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: cg)), at: CGPoint(x: 100, y: 100))
+        view.scrollWheel(with: wheel(dy: -1, lines: true), at: CGPoint(x: 100, y: 100))
         XCTAssertFalse(view.isScrollTouched(scroll), "a mouse wheel notch means no fingers are on a trackpad gesture")
         try send(view, 0, phase: 128)
         XCTAssertTrue(view.isScrollTouched(scroll))

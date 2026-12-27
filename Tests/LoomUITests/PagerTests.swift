@@ -42,13 +42,7 @@ final class PagerTests: OneWindowTestCase {
     static var clock: UInt64 = 1_000_000_000_000
 
     func wheel(finger: CGFloat = 0, dy: Int32 = 0, phase: Int64, momentum: Int64 = 0, ms: UInt64) -> NSEvent {
-        let dx = Int32(LoomView.isScrollInverted ? finger : -finger)
-        let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)!
-        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-        cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
-        cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
-        cg.timestamp = PagerTests.clock + ms * 1_000_000
-        return NSEvent(cgEvent: cg)!
+        fingerWheel(finger, dy: dy, phase: phase, momentum: momentum, at: PagerTests.clock + ms * 1_000_000)
     }
 
     let inside = CGPoint(x: 200, y: 180)
@@ -710,10 +704,7 @@ final class PagerTests: OneWindowTestCase {
             prepare(view)
             view.updateNow()
             LoomLayerTransaction.flush()
-            let context = try XCTUnwrap(CGContext(data: nil, width: 800, height: 660, bitsPerComponent: 8, bytesPerRow: 3200, space: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue))
-            context.scaleBy(x: 2, y: 2)
-            view.layer?.render(in: context)
-            return Data(bytes: try XCTUnwrap(context.data), count: 3200 * 660)
+            return try picture(of: XCTUnwrap(view.layer), view.bounds)
         }
         let dark = try pixels { $0.theme = .dark; $0.updateNow(); $0.runtime.set("page", .int(1)) }
         let expected = try pixels { $0.runtime.set("page", .int(1)); $0.updateNow(); $0.theme = .dark }
