@@ -17,7 +17,7 @@ use loom_runtime::{
     layout::{
         box_model::Size,
         engine::TextAnswer,
-        page::{TextHost, TextItem},
+        page::{TextHost, TextItem, TextPrep},
     },
     model::{SlotId, Trust},
     page::{Page, Scroll, Surface},
@@ -125,6 +125,10 @@ struct Hosted {
     controls: Map<Box<[u8]>, Option<Size>>,
     scratch: Vec<u8>,
     last_broke: Option<(InstanceId, Option<bool>)>,
+    learned_widths: Map<u32, f64>,
+    batch_supported: bool,
+    deferring: bool,
+    deferred: Vec<(u32, i64, f64)>,
 }
 
 impl Hosted {
@@ -160,26 +164,229 @@ impl Hosted {
         }
     }
 
+    fn note_wrapped_width(&mut self, node: u32, width: f64) {
+        if !width.is_finite() {
+            return;
+        }
+        match self.learned_widths.get(&node).copied() {
+            None => {
+                self.learned_widths.insert(node, width);
+            }
+            Some(known) if known == width || known.is_nan() => {}
+            Some(_) => {
+                self.learned_widths.insert(node, f64::NAN);
+            }
+        }
+    }
+
     fn text(&mut self, item: &TextItem<'_>, width: f64, session: &Session<'_>) -> Option<TextAnswer> {
+        let key_width = if width.is_finite() { width.floor().max(0.0) } else { f64::INFINITY };
         self.reset_scratch();
-        self.scratch.extend_from_slice(&width.to_le_bytes());
+        self.scratch.extend_from_slice(&key_width.to_le_bytes());
         self.scratch.extend_from_slice(&item.line_limit.to_le_bytes());
         host::append_element(session, item.instance, &mut self.scratch)?;
-        let id = session.instances().get(item.instance as usize).map(|i| i.identity);
+        let inst = session.instances().get(item.instance as usize);
+        let id = inst.map(|i| i.identity);
         if let Some(&(answer, broke)) = self.texts.get(self.scratch.as_slice()) {
             self.last_broke = id.map(|id| (id, broke));
             return Some(answer);
         }
-        let ([width, height], broke) = self.text_sizes(self.scratch.clone())?;
+        if key_width.is_finite() {
+            self.scratch[0..8].copy_from_slice(&f64::INFINITY.to_le_bytes());
+            if let Some(&(ideal, broke)) = self.texts.get(self.scratch.as_slice()) {
+                if broke == Some(false) && ideal.size.width <= key_width {
+                    self.last_broke = id.map(|id| (id, Some(false)));
+                    return Some(ideal);
+                }
+                if self.deferring && ideal.size.height > 0.0 {
+                    self.deferred.push((item.instance, item.line_limit, key_width));
+                    let mut lines = (ideal.size.width / key_width.max(1.0)).ceil().max(1.0);
+                    if item.line_limit > 0 {
+                        lines = lines.min(item.line_limit as f64);
+                    }
+                    self.last_broke = id.map(|id| (id, None));
+                    return Some(TextAnswer {
+                        size: Size {
+                            width: ideal.size.width.min(key_width),
+                            height: ideal.size.height * lines,
+                        },
+                        reusable: false,
+                    });
+                }
+            }
+            self.scratch[0..8].copy_from_slice(&key_width.to_le_bytes());
+        }
+        if self.deferring {
+            self.deferred.push((item.instance, item.line_limit, key_width));
+            self.last_broke = id.map(|id| (id, None));
+            let est_w = if key_width.is_finite() { key_width.min(180.0) } else { 40.0 };
+            return Some(TextAnswer {
+                size: Size { width: est_w, height: 18.0 },
+                reusable: false,
+            });
+        }
+        let ([w, h], broke) = self.text_sizes(self.scratch.clone())?;
         let answer = TextAnswer {
-            size: Size { width, height },
+            size: Size { width: w, height: h },
             reusable: true,
         };
         let key: Box<[u8]> = self.scratch.as_slice().into();
         self.charge(key.len());
         self.texts.insert(key, (answer, broke));
+        if key_width.is_finite() && broke == Some(false) && w < key_width {
+            self.scratch[0..8].copy_from_slice(&f64::INFINITY.to_le_bytes());
+            if !self.texts.contains_key(self.scratch.as_slice()) {
+                let ideal_key: Box<[u8]> = self.scratch.as_slice().into();
+                self.charge(ideal_key.len());
+                self.texts.insert(ideal_key, (answer, Some(false)));
+            }
+        } else if key_width.is_finite() && broke == Some(true)
+            && let Some(inst) = inst
+        {
+            self.note_wrapped_width(inst.node.0, key_width);
+        }
         self.last_broke = id.map(|id| (id, broke));
         Some(answer)
+    }
+
+    fn prepare_texts(&mut self, items: &[TextPrep], session: &Session<'_>) {
+        if !self.batch_supported || items.is_empty() {
+            return;
+        }
+        let mut req = Vec::with_capacity(items.len() * 96 + 4);
+        req.extend_from_slice(&0u32.to_le_bytes());
+        let mut elem_buf: Vec<u8> = Vec::with_capacity(items.len() * 64);
+        let mut entries: Vec<(u32, i64, usize, usize, bool, Option<f64>)> = Vec::with_capacity(items.len());
+        let mut expected_results = 0usize;
+        let instances = session.instances();
+        for &item in items {
+            let start = elem_buf.len();
+            if host::append_element(session, item.instance, &mut elem_buf).is_none() {
+                elem_buf.truncate(start);
+                continue;
+            }
+            let end = elem_buf.len();
+            let node = instances.get(item.instance as usize).map_or(u32::MAX, |i| i.node.0);
+            let mut finite_w = if item.width.is_finite() {
+                Some(item.width.floor().max(0.0))
+            } else if !item.exact {
+                self.learned_widths.get(&node).copied().filter(|w| w.is_finite())
+            } else {
+                None
+            };
+            let mut needs_ideal = finite_w.is_none();
+            self.reset_scratch();
+            self.scratch.extend_from_slice(&f64::INFINITY.to_le_bytes());
+            self.scratch.extend_from_slice(&item.line_limit.to_le_bytes());
+            self.scratch.extend_from_slice(&elem_buf[start..end]);
+            if let Some(&(ideal, broke)) = self.texts.get(self.scratch.as_slice()) {
+                needs_ideal = false;
+                if broke == Some(false) && finite_w.is_some_and(|w| ideal.size.width <= w) {
+                    finite_w = None;
+                }
+            }
+            if let Some(w) = finite_w {
+                self.scratch[0..8].copy_from_slice(&w.to_le_bytes());
+                if self.texts.contains_key(self.scratch.as_slice()) {
+                    finite_w = None;
+                }
+            }
+            if !needs_ideal && finite_w.is_none() {
+                elem_buf.truncate(start);
+                continue;
+            }
+            let elem_len = end - start;
+            let mut dup = false;
+            for &(_, ll, s, e, pi, pw) in &entries {
+                if ll == item.line_limit && e - s == elem_len && elem_buf[s..e] == elem_buf[start..end] {
+                    if pi {
+                        needs_ideal = false;
+                    }
+                    if pw == finite_w {
+                        finite_w = None;
+                    }
+                    if !needs_ideal && finite_w.is_none() {
+                        dup = true;
+                        break;
+                    }
+                }
+            }
+            if dup {
+                elem_buf.truncate(start);
+                continue;
+            }
+            let wc = u8::from(finite_w.is_some());
+            req.push(wc);
+            req.push(u8::from(needs_ideal));
+            if let Some(w) = finite_w {
+                req.extend_from_slice(&w.to_le_bytes());
+            }
+            let Ok(len_u32) = u32::try_from(elem_len) else {
+                elem_buf.truncate(start);
+                continue;
+            };
+            req.extend_from_slice(&len_u32.to_le_bytes());
+            req.extend_from_slice(&elem_buf[start..end]);
+            expected_results += usize::from(needs_ideal) + usize::from(wc);
+            entries.push((node, item.line_limit, start, end, needs_ideal, finite_w));
+        }
+        if entries.is_empty() {
+            return;
+        }
+        let Ok(count_u32) = u32::try_from(entries.len()) else { return };
+        req[0..4].copy_from_slice(&count_u32.to_le_bytes());
+        let Some(reply) = self.asker.ask(host::TEXT_BATCH, req) else {
+            self.batch_supported = false;
+            return;
+        };
+        if reply.len() != expected_results * 17 {
+            return;
+        }
+        let mut at = 0usize;
+        let mut take_one = |hosted: &mut Self, node: u32, line_limit: i64, req_w: f64, elem: &[u8]| {
+            let w = f64::from_le_bytes(reply[at..at + 8].try_into().unwrap());
+            let h = f64::from_le_bytes(reply[at + 8..at + 16].try_into().unwrap());
+            let tag = reply[at + 16];
+            at += 17;
+            if !(0.0..=1e7).contains(&w) || !(0.0..=1e7).contains(&h) || tag > 2 {
+                return;
+            }
+            let broke = match tag {
+                1 => Some(false),
+                2 => Some(true),
+                _ => None,
+            };
+            let answer = TextAnswer { size: Size { width: w, height: h }, reusable: true };
+            let mut key = Vec::with_capacity(16 + elem.len());
+            key.extend_from_slice(&req_w.to_le_bytes());
+            key.extend_from_slice(&line_limit.to_le_bytes());
+            key.extend_from_slice(elem);
+            let key: Box<[u8]> = key.into_boxed_slice();
+            hosted.charge(key.len());
+            hosted.texts.insert(key, (answer, broke));
+            if req_w.is_finite() && broke == Some(false) && w < req_w {
+                let mut ideal_key = Vec::with_capacity(16 + elem.len());
+                ideal_key.extend_from_slice(&f64::INFINITY.to_le_bytes());
+                ideal_key.extend_from_slice(&line_limit.to_le_bytes());
+                ideal_key.extend_from_slice(elem);
+                if !hosted.texts.contains_key(ideal_key.as_slice()) {
+                    let ideal_key: Box<[u8]> = ideal_key.into_boxed_slice();
+                    hosted.charge(ideal_key.len());
+                    hosted.texts.insert(ideal_key, (answer, Some(false)));
+                }
+            } else if req_w.is_finite() && broke == Some(true) && node != u32::MAX {
+                hosted.note_wrapped_width(node, req_w);
+            }
+        };
+        for &(node, line_limit, start, end, needs_ideal, finite_w) in &entries {
+            let elem = &elem_buf[start..end];
+            if needs_ideal {
+                take_one(self, node, line_limit, f64::INFINITY, elem);
+            }
+            if let Some(fw) = finite_w {
+                take_one(self, node, line_limit, fw, elem);
+            }
+        }
     }
 
     fn title(&mut self, title: &str, size: f32, weight: Option<&str>) -> Option<f64> {
@@ -403,6 +610,29 @@ impl TextHost for Measurements {
 
     fn page_image_uses_session(&self) -> bool {
         self.hosted.is_some()
+    }
+
+    fn wants_prepare_texts(&self) -> bool {
+        self.hosted.as_ref().is_some_and(|h| h.batch_supported)
+    }
+
+    fn prepare_texts(&mut self, items: &[TextPrep], session: &Session<'_>) {
+        if let Some(hosted) = self.hosted.as_mut() {
+            hosted.prepare_texts(items, session);
+        }
+    }
+
+    fn set_deferring_texts(&mut self, deferring: bool) {
+        if let Some(hosted) = self.hosted.as_mut() {
+            hosted.deferring = deferring;
+            if deferring {
+                hosted.deferred.clear();
+            }
+        }
+    }
+
+    fn take_deferred_texts(&mut self) -> Vec<(u32, i64, f64)> {
+        self.hosted.as_mut().map_or_else(Vec::new, |h| std::mem::take(&mut h.deferred))
     }
 
     fn text_broke(&mut self, id: InstanceId) -> Option<bool> {
@@ -691,6 +921,10 @@ pub(crate) fn open_hosted(
                         controls: Map::default(),
                         scratch: Vec::with_capacity(512),
                         last_broke: None,
+                        learned_widths: Map::default(),
+                        batch_supported: true,
+                        deferring: false,
+                        deferred: Vec::new(),
                     }),
                     ..Default::default()
                 };
@@ -1219,6 +1453,8 @@ fn perform(
             hosted.pictures.clear();
             hosted.controls.clear();
             hosted.last_broke = None;
+            hosted.learned_widths.clear();
+            hosted.deferred.clear();
         }
         hosted.asker
     });
