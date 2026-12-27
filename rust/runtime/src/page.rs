@@ -1183,6 +1183,86 @@ impl<'doc> Page<'doc> {
             .and_then(|state| state.view.movable_range_for_loop(loop_id, index, reach)))
     }
 
+    pub fn has_look_handlers(&mut self) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.has_look_handlers()))
+    }
+
+    pub fn look_handler_for_identity(
+        &mut self,
+        id: crate::identity::InstanceId,
+    ) -> Result<Option<crate::model::ActionId>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.look_handler_for_identity(id)))
+    }
+
+    pub fn look_target_at(
+        &mut self,
+        point: Point,
+    ) -> Result<Option<crate::controls::batch::LookTarget>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_mut()
+            .and_then(|state| state.view.look_target_at(point)))
+    }
+
+    pub fn perform_look(
+        &mut self,
+        id: crate::identity::InstanceId,
+        look: crate::controls::pointer_lock::Look,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        if self.failed {
+            return Err(Error::PageFault);
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| -> Result<bool> {
+            self.sync_controls()?;
+            let Some((instance, disabled, busy, _action)) = self
+                .interaction
+                .as_ref()
+                .and_then(|state| state.view.look_target_state(id))
+            else {
+                return Ok(false);
+            };
+            if look.locked && (disabled || busy) {
+                return Ok(false);
+            }
+            let captured = self
+                .interaction
+                .as_ref()
+                .map(|state| state.controls.capture_instances(self.session.instances()));
+            let before = self.session.revision();
+            let args = [
+                Input::Double(look.dx),
+                Input::Double(look.dy),
+                Input::Bool(look.locked),
+            ];
+            self.session.step(&[Event::ActivateWith {
+                instance,
+                property: crate::controls::pointer_lock::ON_LOOK,
+                arguments: &args,
+            }])?;
+            if self.session.revision() != before {
+                self.pager_turns.clear();
+                self.present_with_field(self.surface, host, false, None, captured)?;
+            }
+            Ok(true)
+        }))
+        .unwrap_or(Err(Error::PageFault));
+        self.settle(&result);
+        if matches!(result, Ok(true)) {
+            self.leave_unseen_focus(host)?;
+        }
+        result
+    }
+
     pub fn text_action_handler(
         &mut self,
         id: crate::identity::InstanceId,

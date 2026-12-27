@@ -1,7 +1,7 @@
 use super::{
     Point,
     actions::{Actions, Tap},
-    batch::{Change, Controls, Scene, SelectableTextTarget, Target, TextContentType, TextSelectionMode, TimedInput},
+    batch::{Change, Controls, LookTarget, Scene, SelectableTextTarget, Target, TextContentType, TextSelectionMode, TimedInput},
     choice::ChoiceInput,
     hit::{HitEdge, HitNode, HitTree, ProjectivePose},
     keyboard::{FocusNode, FocusOrder},
@@ -14,7 +14,7 @@ use crate::{
         page::{PageLayout, TextSpot},
         tree::{Kind as Element, NIL, Tree, bit},
     },
-    model::{Frame, TableRange, Value},
+    model::{ActionId, Frame, TableRange, Value},
     session::{EvaluatedProperty, Session},
     values::{Error, Result, Values},
 };
@@ -64,6 +64,7 @@ pub struct ControlPage {
     has_text_actions: bool,
     has_selectable_text: bool,
     has_declines_focus: bool,
+    has_look_handlers: bool,
     read: Option<(u64, [u64; 3])>,
     scrolls: Vec<Scrolled>,
     lists: Vec<u32>,
@@ -316,6 +317,7 @@ fn read_properties(
             238 => target.yields_to_controls = values.truth(v)?,
             239 => target.declines_focus = v != Value::Null && !values.truth(v)?,
             246 => target.scroller_insets = crate::layout::page::insets(values, v)?,
+            247 => target.on_look = p.action,
             253 => {
                 target.drag_threshold = values
                     .double(v)
@@ -394,6 +396,22 @@ fn skips_hit(nodes: &[HitNode], instance: u32) -> bool {
     false
 }
 
+fn is_descendant_of(nodes: &[HitNode], candidate: u32, ancestor: u32) -> bool {
+    let mut current = nodes.get(candidate as usize).and_then(|n| n.parent);
+    let mut steps = nodes.len();
+    while let Some(idx) = current {
+        if steps == 0 {
+            return false;
+        }
+        steps -= 1;
+        if idx == ancestor {
+            return true;
+        }
+        current = nodes.get(idx as usize).and_then(|n| n.parent);
+    }
+    false
+}
+
 impl ControlPage {
     pub fn sync(&mut self, session: &Session<'_>, page: &mut PageLayout) -> Result<()> {
         page.follow_page();
@@ -413,6 +431,7 @@ impl ControlPage {
         self.has_text_actions = false;
         self.has_selectable_text = false;
         self.has_declines_focus = false;
+        self.has_look_handlers = false;
         self.read = None;
         let instances = session.instances();
         self.by_element.clear();
@@ -446,6 +465,7 @@ impl ControlPage {
         let mut has_text_actions = false;
         let mut has_selectable_text = false;
         let mut has_declines_focus = false;
+        let mut has_look_handlers = false;
         let mut hover_questions = 0u8;
         let occluder = super::links::occluder(session)?;
         for (index, item) in instances.iter().enumerate() {
@@ -545,6 +565,7 @@ impl ControlPage {
             has_text_actions |= target.on_text_action.is_some();
             has_selectable_text |= target.is_text && target.selectable;
             has_declines_focus |= target.declines_focus;
+            has_look_handlers |= target.on_look.is_some();
             if let Some(parent) = item.parent {
                 target.control.busy |= self.targets[parent as usize].control.busy;
             }
@@ -705,6 +726,7 @@ impl ControlPage {
         self.has_text_actions = has_text_actions;
         self.has_selectable_text = has_selectable_text;
         self.has_declines_focus = has_declines_focus;
+        self.has_look_handlers = has_look_handlers;
         self.pin_headers(session, page)?;
         self.read = Some((session.revision(), page.shape()));
         self.ready = true;
@@ -1913,6 +1935,88 @@ impl ControlPage {
                 .map(|&row| self.is_movable_row_instance(row, depth))
         })
     }
+
+    pub fn has_look_handlers(&self) -> bool {
+        self.ready && self.has_look_handlers
+    }
+
+    pub fn look_handler_for_identity(&self, id: crate::identity::InstanceId) -> Option<ActionId> {
+        if !self.ready || !self.has_look_handlers {
+            return None;
+        }
+        let target = self.targets.iter().find(|t| t.identity == id)?;
+        if target.control.disabled || target.control.busy {
+            return None;
+        }
+        target.on_look
+    }
+
+    pub(crate) fn look_target_state(
+        &self,
+        id: crate::identity::InstanceId,
+    ) -> Option<(u32, bool, bool, ActionId)> {
+        if !self.ready || !self.has_look_handlers {
+            return None;
+        }
+        let (index, target) = self
+            .targets
+            .iter()
+            .enumerate()
+            .find(|(_, t)| t.identity == id)?;
+        let action = target.on_look?;
+        Some((index as u32, target.control.disabled, target.control.busy, action))
+    }
+
+    pub fn look_target_at(&mut self, point: Point) -> Option<LookTarget> {
+        if !self.ready || !self.has_look_handlers {
+            return None;
+        }
+        let mut walk = super::hit::HitWalk::default();
+        let tree = HitTree {
+            nodes: &mut self.nodes,
+            edges: &self.edges,
+            poses: &self.poses,
+            lazy: &[],
+            offsets: &[],
+            grid_starts: &[],
+            row_edges: &[],
+            content_poses: &[],
+        };
+        let targets = &self.targets;
+        let hit = walk.first(&tree, 0, point, |hit| {
+            if skips_hit(tree.nodes, hit.instance) {
+                return false;
+            }
+            targets
+                .get(hit.instance as usize)
+                .is_some_and(|t| t.on_look.is_some() && !t.control.disabled && !t.control.busy)
+        })?;
+        let top = walk.first(&tree, 0, point, |h| {
+            if skips_hit(tree.nodes, h.instance) {
+                return false;
+            }
+            h.instance == hit.instance
+                || is_descendant_of(tree.nodes, h.instance, hit.instance)
+                || targets
+                    .get(h.instance as usize)
+                    .is_some_and(|t| t.is_pointer_control())
+        });
+        let blocked = top.is_some_and(|h| {
+            h.instance != hit.instance && !is_descendant_of(tree.nodes, h.instance, hit.instance)
+        });
+        drop(tree);
+        if blocked {
+            return None;
+        }
+        let target = self.targets.get(hit.instance as usize)?;
+        let action = target.on_look?;
+        Some(LookTarget {
+            target: target.identity,
+            instance: hit.instance,
+            local: hit.point,
+            action,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -2562,6 +2666,41 @@ mod tests {
             )
             .unwrap();
             assert_eq!(target.move_disabled, expected);
+        }
+    }
+
+    #[test]
+    fn on_look_property_stores_action_id() {
+        use crate::{binary::Constants, values::Arena};
+        let arena = Arena::default();
+        let constants = Constants::default();
+        let values = Values {
+            constants: &constants,
+            arena: &arena,
+        };
+        for action in [Some(ActionId(7)), None] {
+            let prop = EvaluatedProperty {
+                key: 247,
+                value: Value::Null,
+                action,
+                binding: None,
+            };
+            let mut node = HitNode::default();
+            let mut focus = FocusNode::default();
+            let mut target = Target::default();
+            read_properties(
+                values,
+                &[prop],
+                Element::Rect,
+                &mut node,
+                &mut focus,
+                &mut target,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+            )
+            .unwrap();
+            assert_eq!(target.on_look, action);
         }
     }
 }

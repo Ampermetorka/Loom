@@ -40,6 +40,7 @@ pub enum GestureCaptureAction {
     Rotate,
 }
 
+pub const ON_LOOK: u16 = 247;
 pub const ESCAPE_KEY_CODE: u16 = 53;
 /// The command bit of the modifiers a host passes with a key.
 pub const COMMAND_BIT: u32 = 8;

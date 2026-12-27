@@ -54,6 +54,14 @@ pub struct SelectableTextTarget {
     pub select_whole: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LookTarget {
+    pub target: InstanceId,
+    pub instance: u32,
+    pub local: super::Point,
+    pub action: ActionId,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Target {
     pub identity: crate::identity::InstanceId,
@@ -88,6 +96,7 @@ pub struct Target {
     pub on_double_tap: Option<ActionId>,
     pub on_magnify: Option<ActionId>,
     pub on_rotate: Option<ActionId>,
+    pub on_look: Option<ActionId>,
     pub on_drop: bool,
     pub on_drop_hover: bool,
     pub drop_kinds: super::drops::DropKinds,

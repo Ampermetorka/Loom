@@ -7254,3 +7254,271 @@ VStack(alignment: .leading, spacing: 2) {
     assert!(!page.is_movable_row_for_identity(rows[2]).unwrap());
     assert_eq!(page.movable_range_for_loop(loop_id, 1, usize::MAX).unwrap(), Some(0..=1));
 }
+
+#[test]
+fn on_look_absent_on_plain_document() {
+    use loom_runtime::{
+        controls::{Point, pointer_lock::Look},
+        page::{Page, Surface},
+    };
+    let bytes = compiled("Rect().frame(width: 200, height: 200)\n");
+    let surface = Surface {
+        viewport: Size {
+            width: 200.,
+            height: 200.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let root_id = page.snapshot().unwrap().session.instances()[0].identity;
+    assert_eq!(page.has_look_handlers().unwrap(), false);
+    assert_eq!(page.look_target_at(Point { x: 50., y: 50. }).unwrap(), None);
+    assert_eq!(page.look_handler_for_identity(root_id).unwrap(), None);
+    assert_eq!(
+        page.perform_look(
+            root_id,
+            Look {
+                dx: 1.,
+                dy: 2.,
+                locked: true,
+            },
+            &mut Room,
+        )
+        .unwrap(),
+        false
+    );
+}
+
+#[test]
+fn on_look_resolves_target_and_delivers_dx_dy_locked_from_travel() {
+    use loom_runtime::{
+        controls::{Point, pointer_lock::Travel},
+        model::Value,
+        page::{Page, Surface},
+    };
+    let source = r##"
+state yaw = 0.0
+state pitch = 0.0
+state isLocked = false
+Rect().frame(width: 200, height: 120).onLook { yaw = yaw + dx; pitch = pitch + dy; isLocked = locked }
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 200.,
+            height: 120.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(page.has_look_handlers().unwrap());
+    let target = page
+        .look_target_at(Point { x: 40., y: 30. })
+        .unwrap()
+        .unwrap();
+    assert_eq!(target.local, Point { x: 40., y: 30. });
+    assert_eq!(
+        page.look_handler_for_identity(target.target).unwrap(),
+        Some(target.action)
+    );
+
+    let mut travel = Travel::default();
+    travel.add(20., -10.);
+    let look = travel.take().arguments(true, 2.0);
+    assert_eq!(look.dx, 10.);
+    assert_eq!(look.dy, -5.);
+    assert!(look.locked);
+    assert!(page.perform_look(target.target, look, &mut Room).unwrap());
+    {
+        let state = page.snapshot().unwrap().session.state();
+        assert_eq!(state[0], Value::Double(10.0));
+        assert_eq!(state[1], Value::Double(-5.0));
+        assert_eq!(state[2], Value::Bool(true));
+    }
+
+    travel.add(6., 4.);
+    let release = travel.take().arguments(false, 2.0);
+    assert_eq!(release.dx, 3.);
+    assert_eq!(release.dy, 2.);
+    assert!(!release.locked);
+    assert!(page.perform_look(target.target, release, &mut Room).unwrap());
+    let state = page.snapshot().unwrap().session.state();
+    assert_eq!(state[0], Value::Double(13.0));
+    assert_eq!(state[1], Value::Double(-3.0));
+    assert_eq!(state[2], Value::Bool(false));
+}
+
+#[test]
+fn on_look_suppressed_when_disabled_or_busy() {
+    use loom_runtime::{
+        controls::{Point, pointer_lock::Look},
+        model::{SlotId, Value},
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let source = r##"
+state off = false
+state busy = false
+state yaw = 0.0
+state isLocked = false
+VStack(spacing: 0) {
+    Rect().frame(width: 160, height: 100).disabled(off).onLook { yaw = yaw + dx; isLocked = locked }
+}.busy(busy).frame(width: 160, height: 100)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 160.,
+            height: 100.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let pt = Point { x: 40., y: 40. };
+    let target = page.look_target_at(pt).unwrap().unwrap();
+    assert_eq!(
+        page.look_handler_for_identity(target.target).unwrap(),
+        Some(target.action)
+    );
+
+    page.step(
+        &[Event::Set(SlotId(0), Input::Bool(true))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert_eq!(page.look_target_at(pt).unwrap(), None);
+    assert_eq!(page.look_handler_for_identity(target.target).unwrap(), None);
+    assert!(
+        !page
+            .perform_look(
+                target.target,
+                Look {
+                    dx: 5.,
+                    dy: 0.,
+                    locked: true,
+                },
+                &mut Room,
+            )
+            .unwrap()
+    );
+    assert_eq!(page.snapshot().unwrap().session.state()[2], Value::Double(0.0));
+    assert!(
+        page.perform_look(
+            target.target,
+            Look {
+                dx: 1.,
+                dy: 0.,
+                locked: false,
+            },
+            &mut Room,
+        )
+        .unwrap()
+    );
+    assert_eq!(page.snapshot().unwrap().session.state()[2], Value::Double(1.0));
+    assert_eq!(page.snapshot().unwrap().session.state()[3], Value::Bool(false));
+
+    page.step(
+        &[
+            Event::Set(SlotId(0), Input::Bool(false)),
+            Event::Set(SlotId(1), Input::Bool(true)),
+        ],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert_eq!(page.look_target_at(pt).unwrap(), None);
+    assert_eq!(page.look_handler_for_identity(target.target).unwrap(), None);
+    assert!(
+        !page
+            .perform_look(
+                target.target,
+                Look {
+                    dx: 4.,
+                    dy: 0.,
+                    locked: true,
+                },
+                &mut Room,
+            )
+            .unwrap()
+    );
+    assert_eq!(page.snapshot().unwrap().session.state()[2], Value::Double(1.0));
+
+    page.step(
+        &[Event::Set(SlotId(1), Input::Bool(false))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert_eq!(
+        page.look_target_at(pt).unwrap().map(|t| t.target),
+        Some(target.target)
+    );
+    assert!(
+        page.perform_look(
+            target.target,
+            Look {
+                dx: 2.,
+                dy: 0.,
+                locked: true,
+            },
+            &mut Room,
+        )
+        .unwrap()
+    );
+    assert_eq!(page.snapshot().unwrap().session.state()[2], Value::Double(3.0));
+    assert_eq!(page.snapshot().unwrap().session.state()[3], Value::Bool(true));
+}
+
+#[test]
+fn on_look_blocked_by_covering_control_and_passes_through_hit_through_or_child() {
+    use loom_runtime::{
+        controls::Point,
+        page::{Page, Surface},
+    };
+    let source = r##"
+state yaw = 0.0
+ZStack(alignment: .topLeading) {
+    VStack(alignment: .leading, spacing: 0) {
+        Button("Inside") { }.frame(width: 60, height: 40)
+    }.frame(width: 240, height: 120).onLook { yaw = yaw + dx }
+    HStack(alignment: .top, spacing: 20) {
+        Rect().frame(width: 60, height: 40).hitThrough(true)
+        Button("Cover") { }.frame(width: 60, height: 40)
+        Button("Ghost") { }.frame(width: 60, height: 40).hitThrough(true)
+    }.frame(width: 220, height: 40)
+}.frame(width: 240, height: 120)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 120.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let base = page
+        .look_target_at(Point { x: 110., y: 80. })
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        page.look_target_at(Point { x: 20., y: 20. })
+            .unwrap()
+            .map(|t| t.target),
+        Some(base.target)
+    );
+    assert_eq!(
+        page.look_target_at(Point { x: 110., y: 20. }).unwrap(),
+        None
+    );
+    assert_eq!(
+        page.look_target_at(Point { x: 190., y: 20. })
+            .unwrap()
+            .map(|t| t.target),
+        Some(base.target)
+    );
+}
