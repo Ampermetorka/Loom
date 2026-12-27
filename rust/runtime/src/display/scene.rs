@@ -577,7 +577,7 @@ impl Pen<'_> {
                 {
                     self.into.breaks += 1;
                 } else {
-                    self.into.commands.truncate(at as usize);
+                    self.into.cut_commands(at);
                 }
             }
         }
@@ -2397,7 +2397,7 @@ impl Traversal<'_> {
         }
         if pen.into.commands.len() == first { pen.into.turn_origins.truncate(first_turn); }
         if is_flat {
-            pen.into.commands.truncate(first);
+            pen.into.cut_commands(first as u32);
             pen.into.glass_groups.truncate(first_group);
             pen.into.glass.truncate(first_glass);
             pen.into.tabs.retain(|tab| (tab.command as usize) < first);

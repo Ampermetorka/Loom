@@ -10,6 +10,7 @@ use crate::session::{Event, Input, Session};
 
 const NAPS_PAGE: &str = include_str!("../../../tests/fixtures/scene-naps.txt");
 const EXITS_PAGE: &str = include_str!("../../../tests/fixtures/scene-exits.txt");
+const CUTS_PAGE: &str = include_str!("../../../tests/fixtures/scene-cuts.txt");
 const FRAME: f64 = 1.0 / 60.0;
 const EPS: f64 = 1e-9;
 
@@ -180,7 +181,7 @@ impl<'a> Shown<'a> {
 
 #[test]
 fn kept_scene_subtrees_match_fresh_across_non_dyadic_scrolls_and_updates() {
-    for (name, raw) in [("naps", NAPS_PAGE), ("exits", EXITS_PAGE)] {
+    for (name, raw) in [("naps", NAPS_PAGE), ("exits", EXITS_PAGE), ("cuts", CUTS_PAGE)] {
         let bytes = hex_bytes(raw);
         let mut kept = Shown::open(&bytes, false);
         let mut fresh = Shown::open(&bytes, true);
