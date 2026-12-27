@@ -4,7 +4,7 @@ use crate::{
     geometry::{Affine, Edges},
     list::{BoxShape, Command, DisplayList, Error, Layer, Quad, Surface},
     picture_layer::{CornerClip, PictureLayer},
-    runtime::{Display, Op, RuntimeFrame, rectangle},
+    runtime::{Display, Op, RuntimeFrame, packed, rectangle},
 };
 use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage};
 
@@ -15,6 +15,7 @@ mod path;
 mod pictures;
 mod shadow;
 mod text;
+mod vector;
 pub use pictures::{Bitmap, PictureSource};
 pub use text::{GlyphMask, GlyphSource};
 
@@ -175,12 +176,25 @@ impl Painter<'_> {
                                 self.text(image, layer, frame, color, align, bounds)?;
                                 continue;
                             }
-                            let quad = rectangle(op, layer.opacity).ok_or_else(|| {
-                                Unsupported(match op {
-                                    Op::Vector { .. } => "vector",
-                                    _ => "unresolved corners",
-                                })
-                            })?;
+                            if let Op::Vector { .. } = op {
+                                self.vector(image, layer, op, bounds)?;
+                                continue;
+                            }
+                            if let Op::Corners { frame, color } = op {
+                                let (radii, smooth) = self.runtime.resources.corners(layer)?;
+                                if !radii.iter().all(|r| r.is_finite() && *r >= 0.) {
+                                    return Err(Error::Geometry.into());
+                                }
+                                let quad = Quad {
+                                    shape: BoxShape { frame, radii, smooth },
+                                    color: packed(color, layer.opacity),
+                                    ..Default::default()
+                                };
+                                self.quad(image, quad, bounds)?;
+                                continue;
+                            }
+                            let quad = rectangle(op, layer.opacity)
+                                .ok_or(Unsupported("unresolved corners"))?;
                             self.quad(image, quad, bounds)?;
                         }
                         if let Some(page) = hosted {

@@ -1513,3 +1513,95 @@ fn a_wide_corner_is_drawn_as_the_curve_the_window_draws_not_cut_to_fit() {
         assert_eq!(both.bgra(), ring.bgra());
     }
 }
+
+#[test]
+fn an_inline_vector_is_drawn_into_its_frame_with_the_opacity_of_its_layer() {
+    use loom_render::{
+        list::Trust,
+        runtime::{Bindings, DisplayLayer, Op},
+        vector::{VectorPaint, VectorPicture},
+    };
+    struct Pictures(Vec<VectorPicture<'static>>);
+    impl Bindings for Pictures {
+        fn vector_source(&self, _: &DisplayLayer) -> Option<(&[VectorPicture<'_>], Trust)> {
+            Some((&self.0, Trust::App))
+        }
+    }
+    // a square of 4 x 4 in a view box of 2 x 2
+    let mut source = VectorPicture {
+        view_box: [0., 0., 2., 2.],
+        verbs: vec![0, 1, 1, 1, 4].into(),
+        ..Default::default()
+    };
+    source.nodes.to_mut().resize_with(1, Default::default);
+    let node = &mut source.nodes.to_mut()[0];
+    node.end = 1;
+    node.verb_count = 5;
+    node.fill_opacity = 1.;
+    node.fill = VectorPaint::Color(0xff0000ff);
+    node.stroke = VectorPaint::None;
+    for v in [0., 0., 2., 0., 2., 2., 0., 2.] {
+        source.points.push(v);
+    }
+    for v in [1., 0., 0., 1., 0., 0.] {
+        source.transforms.push(v);
+    }
+    let resources = Pictures(vec![source]);
+    let at = |x, y, width, height| Frame { x, y, width, height };
+    for (scale, opacity, expected) in [(1usize, 1., [0, 0, 255, 255]), (2, 1., [0, 0, 255, 255]), (1, 0.5, [0, 0, 128, 128])] {
+        let mut display = Display::default();
+        let layer = DisplayLayer {
+            element: 0,
+            instance: 0,
+            frame: frame(),
+            clip: frame(),
+            opacity,
+            ops: 0,
+        };
+        display.layers.push(layer);
+        display.ops.push(Op::Vector { frame: at(2., 1., 4., 4.), picture: 0, color: [0.; 4], tint: None });
+        let list = DisplayList {
+            commands: &[Command::Layers(loom_render::TableRange { start: 0, count: 1 })],
+            ..Default::default()
+        };
+        let image = paint_with_text(
+            surface(scale as f32),
+            list,
+            RuntimeFrame { display: &display, resources: &resources },
+            &Letters,
+        )
+        .unwrap();
+        let px = |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 8 * scale + x];
+        for (x, y, inside) in [(2, 1, true), (5, 4, true), (6, 1, false), (1, 1, false), (2, 5, false)] {
+            let got = px(x * scale + if inside && x == 5 { scale - 1 } else { 0 }, y * scale + if inside && y == 4 { scale - 1 } else { 0 });
+            assert_eq!(got, if inside { expected } else { [0; 4] }, "{x},{y} at {scale}x");
+        }
+    }
+}
+
+#[test]
+fn corners_the_page_resolves_are_drawn_like_a_box_with_those_radii() {
+    use loom_render::runtime::{Bindings, DisplayLayer, Op};
+    struct Resolved;
+    impl Bindings for Resolved {
+        fn corners(&self, _: &DisplayLayer) -> Result<([f32; 4], bool), Error> {
+            Ok(([3.; 4], true))
+        }
+    }
+    let mut display = Display::default();
+    display.layers.push(DisplayLayer { element: 0, instance: 0, frame: frame(), clip: frame(), opacity: 1., ops: 0 });
+    display.ops.push(Op::Corners { frame: frame(), color: [0., 0., 0., 1.] });
+    let list = DisplayList {
+        commands: &[Command::Layers(loom_render::TableRange { start: 0, count: 1 })],
+        ..Default::default()
+    };
+    for scale in [1f32, 2.] {
+        let image = paint_with_text(surface(scale), list, RuntimeFrame { display: &display, resources: &Resolved }, &Letters).unwrap();
+        let shape = BoxShape { frame: frame(), radii: [3.; 4], smooth: true };
+        assert_eq!(image.bgra(), boxed(shape, 0x000000ff, 0., 0, scale).unwrap().bgra());
+    }
+    assert_eq!(
+        paint(surface(1.), list, &display).err(),
+        Some(PaintError::Invalid(Error::Resource))
+    );
+}
