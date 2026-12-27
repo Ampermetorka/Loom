@@ -483,10 +483,17 @@ struct PureReplies<'a> {
     reader: &'a Reader<'a>,
     scripts: std::sync::Mutex<BTreeMap<&'a str, std::collections::VecDeque<(usize, Input<'a>)>>>,
     clock: std::sync::atomic::AtomicU64,
+    clock_moves_with_frames: bool,
     physics: std::sync::atomic::AtomicU64,
 }
 
 impl PureReplies<'_> {
+    fn begin_event(&self, seconds: f64) {
+        if !self.clock_moves_with_frames {
+            self.set_time(seconds);
+        }
+    }
+
     fn set_time(&self, seconds: f64) {
         self.clock.store(seconds.to_bits(), std::sync::atomic::Ordering::Relaxed);
     }
@@ -716,15 +723,15 @@ impl<'a> Host<'a> {
                 && next_reply.is_none_or(|due| seconds <= due / 1000.0));
             if let Some(seconds) = timer {
                 self.now = seconds * 1000.0;
-                pure.set_time(seconds);
+                pure.begin_event(seconds);
                 session.step(&[Event::Clock(seconds)]).map_err(|e| format!("clock: {e:?}"))?;
             } else if next_reply.is_none_or(|due| due > end) {
                 self.now = end;
-                pure.set_time(end / 1000.0);
+                pure.begin_event(end / 1000.0);
                 return Ok(());
             } else if let Some(due) = next_reply.filter(|&due| due > self.now) {
                 self.now = due;
-                pure.set_time(due / 1000.0);
+                pure.begin_event(due / 1000.0);
                 session.step(&[Event::Clock(due / 1000.0)]).map_err(|e| format!("clock: {e:?}"))?;
             } else {
                 let (_, event) = self.pending.remove(0);
@@ -865,6 +872,7 @@ impl Report {
                 reader: &reader,
                 scripts: Default::default(),
                 clock: Default::default(),
+                clock_moves_with_frames: capture.is_some(),
                 physics: std::sync::atomic::AtomicU64::new(f64::NAN.to_bits()),
             };
             for &id in replay_calls(calls, items, self.drawing_sources) {
@@ -905,9 +913,9 @@ impl Report {
                     });
                 }
                 let policy = tail.first();
-                if capture.is_some() && kind == Kind::Pure && *name == "p2d.time" && args.is_empty()
-                    && matches!(value, Input::Null) && matches!(policy, None | Some(Input::Null))
-                {
+                let is_idle_physics = *name == "p2d.time" && matches!(value, Input::Null) && matches!(policy, None | Some(Input::Null));
+                let is_mocked_clock = *name == "time.media" && matches!(policy, Some(Input::Text("fixed" | "sequence")));
+                if capture.is_some() && kind == Kind::Pure && args.is_empty() && (is_idle_physics || is_mocked_clock) {
                     continue;
                 }
                 if kind == Kind::Pure && (matches!(policy, Some(Input::Text("sequence"))) ||
@@ -1055,6 +1063,9 @@ impl Report {
                             }
                             host.advance(s, &reader, host.now, &pure)?;
                             page.build_more_rows();
+                            if capture.is_some() {
+                                pure.set_time(host.now / 1000.0);
+                            }
                             for pass in 0..16 {
                                 let prior = s.effects().len();
                                 if capture.is_some() || resized {
