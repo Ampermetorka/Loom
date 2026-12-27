@@ -246,12 +246,23 @@ use loom_runtime::controls::{
     keyboard::{COMMAND, CONTROL, OPTION, SHIFT},
     menu::{MenuAction, MenuKey, MenuKeyboard, MenuText, MenuTextUnavailable},
 };
+use loom_strings::{characters, equal};
+use loom_text_tools::{Kind, kind};
 
 struct Search;
 
+fn lowercased(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).collect()
+}
+
+fn starts_with(title: &str, query: &str) -> bool {
+    let mut letters = characters(title);
+    characters(query).all(|letter| letters.next().is_some_and(|next| equal(next, letter)))
+}
+
 impl MenuText for Search {
     fn typed<'a>(&self, text: &'a str) -> Result<&'a str, MenuTextUnavailable> {
-        Ok(text.trim_matches(|c: char| !c.is_alphanumeric()))
+        Ok(text.trim_matches(|c| kind(c) != Kind::Word))
     }
 
     fn find(
@@ -260,12 +271,12 @@ impl MenuText for Search {
         query: &str,
         enabled_only: bool,
     ) -> Result<Option<usize>, MenuTextUnavailable> {
-        let query = query.to_lowercase();
+        let query = lowercased(query);
         Ok(entries.iter().position(|e| {
             !e.separator
                 && !e.inert
                 && (!enabled_only || e.enabled)
-                && e.searchable.trim().to_lowercase().starts_with(&query)
+                && starts_with(&lowercased(e.searchable.trim()), &query)
         }))
     }
 }
@@ -416,6 +427,30 @@ mod keyboard_tests {
         for action in [result, next, other, enter] {
             assert!(crate::free(action.state.id));
         }
+    }
+
+    #[test]
+    fn typed_letters_find_the_same_row_as_in_swift() {
+        let found = |titles: [&'static str; 2], typed: &[&str]| {
+            let rows = titles.map(|searchable| MenuEntry {
+                searchable,
+                ..item(4)
+            });
+            let mut keyboard = MenuKeyboard::new(true);
+            typed.iter().fold(None, |row, letter| {
+                match keyboard.type_text(&Search, letter, 1., &rows, row) {
+                    Ok(MenuAction::Search(Some(next))) => Some(next),
+                    _ => row,
+                }
+            })
+        };
+        let split = ["E\u{301}cole", "Echo"];
+        assert_eq!(found(split, &["é"]), Some(0));
+        assert_eq!(found(split, &["e"]), Some(1));
+        assert_eq!(found(["École", "Echo"], &["e\u{301}"]), Some(0));
+        let tones = ["\u{e19}\u{e01}", "\u{e19}\u{e49}\u{e33}"];
+        assert_eq!(found(tones, &["\u{e19}", "\u{e49}", "\u{e33}"]), Some(1));
+        assert_eq!(found(["Αποδοχή", "Αποστολή"], &["Α", "Π", "Ο", "Σ"]), Some(1));
     }
 }
 
