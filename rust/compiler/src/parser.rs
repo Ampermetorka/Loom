@@ -1033,7 +1033,11 @@ impl Parser {
             let loc = Some(self.loc());
             let label = self.take_label();
             let value =
-                if self.is_symbol("{") { ArgValue::Action(self.action_block()?) } else { ArgValue::Expr(self.expr()?) };
+                if self.is_symbol("{") && !self.is_symbol_at("...", 1) {
+                    ArgValue::Action(self.action_block()?)
+                } else {
+                    ArgValue::Expr(self.expr()?)
+                };
             args.push(Arg { loc, label, value });
             self.comma_or(")")?;
         }

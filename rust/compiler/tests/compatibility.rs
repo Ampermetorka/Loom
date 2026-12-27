@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use loom_compiler::{Document, Options, Trust, compile, libraries::Libraries};
+use loom_compiler::{Document, NodeKind, Options, PropKey, Trust, compile, libraries::Libraries};
 
 fn compile_page(source: &str) -> Result<Document, String> {
     let options = Options {
@@ -53,6 +53,24 @@ fn member_completion_reports_declared_fields_and_cases() {
         compile_page("enum Tab { all, unread }\nstate tab: Tab = .@loomCompleteMember\nText(tab)").unwrap_err(),
         r#"TypeCompletion(fields: [("all", "Tab"), ("unread", "Tab")], isEnum: true)"#
     );
+}
+
+#[test]
+fn field_events_and_id_follow_the_one_input_across_component_copies() {
+    let page = compile_page(r#"
+        state name = ""
+        state count = 0
+        component Named(title) { VStack { Text(title) Text("label") TextField(text: $name) } }
+        VStack { Named("a").id("input").onChange { count += 1 } Named("a") Named("a").onFocus { count = 0 } }
+    "#).unwrap();
+    let inputs: Vec<_> = page.nodes.iter().filter(|n| n.kind == NodeKind::TextField).collect();
+    assert_eq!(inputs.len(), 3);
+    let has = |index: usize, key| inputs[index].props.iter().any(|p| p.key == key);
+    assert!(has(0, PropKey::Id));
+    assert!(has(0, PropKey::OnChange));
+    assert!(!has(1, PropKey::OnChange));
+    assert!(!has(1, PropKey::OnFocus));
+    assert!(has(2, PropKey::OnFocus));
 }
 
 #[test]
