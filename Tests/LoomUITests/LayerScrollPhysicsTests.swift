@@ -267,18 +267,7 @@ final class LayerScrollPhysicsTests: VisibleWindowTestCase {
     }
 
     func testAGlideRendersAScrollInsidePlainStacksWhereAFullRenderPutsIt() throws {
-        let source = """
-        ZStack(alignment: .topLeading) {
-            VStack(spacing: 0) {
-                Rect().fill("#cc3366").frame(height: 13.5).fillWidth()
-                ScrollView {
-                    List(spacing: 0) {
-                        for i in range(3000) { Text("Row \\(i)").frame(height: 44).fillWidth() }
-                    }
-                }
-            }.margin(leading: 7.25, top: 21.5)
-        }
-        """
+        let source = try Self.fixture("history-scroll-stack")
         let window = makeWindow(frame: NSRect(x: 0, y: 0, width: 300, height: 400))
         defer { window.close() }
         let view = try loomView(source, width: 300, height: 400)

@@ -1,0 +1,13 @@
+state rows = []
+state stagedExpansion = 0
+ScrollView(anchor: .bottom) {
+    List(spacing: 0) {
+        for row in rows key row.k {
+            ZStack(alignment: .topLeading) {
+                Text { Span("👀").emoji("\(row.k)") }.id("emoji\(row.k)")
+                Media("reaction:\(row.k)").frame(width: 20, height: 20).id("reaction\(row.k)")
+                Image("photo:\(row.k)").frame(width: 30, height: 30).id("photo\(row.k)")
+            }.frame(height: 80 + (row.staged ? stagedExpansion : 0)).fillWidth()
+        }
+    }
+}.fillWidth().fillHeight()

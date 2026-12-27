@@ -1,0 +1,10 @@
+ZStack(alignment: .topLeading) {
+    VStack(spacing: 0) {
+        Rect().fill("#cc3366").frame(height: 13.5).fillWidth()
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(3000) { Text("Row \(i)").frame(height: 44).fillWidth() }
+            }
+        }
+    }.margin(leading: 7.25, top: 21.5)
+}

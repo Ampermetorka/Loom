@@ -379,6 +379,25 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testQueuedSwiftPrefetchStopsWhenTheRustPageTakesTheRows() throws {
+        try withRustUI {
+            let (view, _) = try makeHostedView("state rows = range(200)\nScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 40) }.rowHeight(40) } }", state: [:], size: CGSize(width: 200, height: 160))
+            view.animatesEnteringListMoves = true
+            view.updateNow()
+            let scroll = try XCTUnwrap(view.firstScroll())
+            view.scroll(scroll, toOffset: 2800, animated: false)
+            XCTAssertTrue(view.hasPendingPrefetch)
+            view.animatesEnteringListMoves = false
+            view.updateNow()
+            XCTAssertTrue(view.rustDeferredLayout)
+            let passes = view.metrics.idlePasses
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            XCTAssertEqual(view.metrics.idlePasses, passes)
+            XCTAssertFalse(view.hasPendingPrefetch)
+            XCTAssertEqual(view.rustPage?.firstVisibleRow()?.index, 70)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

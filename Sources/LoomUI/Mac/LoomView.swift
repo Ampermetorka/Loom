@@ -4385,6 +4385,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func prefetchPass() {
         prefetchScheduled = false
         completeHeldUpdate()
+        if rustDeferredLayout, rustPage?.isLive == true, rustOwnsLayout {
+            prefetchPending = false
+            return
+        }
         let t0 = CACurrentMediaTime()
         defer {
             let ms = (CACurrentMediaTime() - t0) * 1000

@@ -23,14 +23,7 @@ final class ChatHistoryScrollOwnerTests: LoomUITestCase {
     }
 
     private func make(keys: ClosedRange<Int>, show: Bool = true, before: ((LoomView) -> Void)? = nil) throws -> (LoomView, NSWindow) {
-        let view = try loomView("""
-        state rows = []
-        ScrollView(anchor: .bottom) {
-            List(spacing: 0) {
-                for row in rows key row.k { Rect().fill("#3366cc").frame(height: row.h).fillWidth().id("m\\(row.k)") }
-            }
-        }.fillWidth().fillHeight()
-        """, width: 300, height: 400, encoded: true)
+        let view = try loomView(Self.fixture("history-scroll-owner"), width: 300, height: 400, encoded: true)
         view.hostedViewsFollowScroll = true
         view.runtime.rowHeightHint = { _, item in
             guard case let .record(r) = item, let h = r["h"]?.asDouble else { return nil }
@@ -189,21 +182,7 @@ final class ChatHistoryScrollOwnerTests: LoomUITestCase {
     }
 
     func testStagedOpenKeepsVisibleEmojiReactionsAndPhotosMounted() throws {
-        let view = try loomView("""
-        state rows = []
-        state stagedExpansion = 0
-        ScrollView(anchor: .bottom) {
-            List(spacing: 0) {
-                for row in rows key row.k {
-                    ZStack(alignment: .topLeading) {
-                        Text { Span("👀").emoji("\\(row.k)") }.id("emoji\\(row.k)")
-                        Media("reaction:\\(row.k)").frame(width: 20, height: 20).id("reaction\\(row.k)")
-                        Image("photo:\\(row.k)").frame(width: 30, height: 30).id("photo\\(row.k)")
-                    }.frame(height: 80 + (row.staged ? stagedExpansion : 0)).fillWidth()
-                }
-            }
-        }.fillWidth().fillHeight()
-        """, width: 300, height: 400)
+        let view = try loomView(Self.fixture("history-scroll-media"), width: 300, height: 400)
         view.hostedViewsFollowScroll = true
         view.renderMargins = (0, 0)
         view.structuralAnimation = 0
