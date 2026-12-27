@@ -1029,6 +1029,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
 
     private func pieceRenderer(_ root: CALayer) -> Renderer {
         let renderer = Renderer(theme: view.renderer.theme, root: root)
+        renderer.glassPoolBox = view.renderer.glassPoolBox
         renderer.scale = view.renderer.scale; renderer.textSystem = view.textSystem; renderer.images = view.renderer.images; renderer.trust = view.trust
         renderer.isPiece = true; renderer.shaderLibrary = view.renderer.shaderLibrary; renderer.portableShaders = view.renderer.portableShaders; renderer.hostedLayers = view.renderer.hostedLayers
         return renderer
@@ -1095,6 +1096,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard let rows = reader.rows() else { return nil }
         let bytes = owned ?? Array(raw[0 ..< count])
         if kind == .glass || kind == .glassGroup { return surface(id, rows, bytes, frame, theme, group: kind == .glassGroup) }
+        if !drawn.isEmpty, let old = drawn[id] { releaseGlass(old) }
         guard let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true) else { return nil }
         let layer = CALayer()
         if [.codeField, .timePicker, .scene3D].contains(made.element.kind) { fieldPlaces.add(layer); return layer }
@@ -1936,6 +1938,15 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
     }
 
+    private func releaseGlass(_ old: Drawn) {
+        func holdsGlass(_ layer: CALayer) -> Bool {
+            layer is LoomGlassLayer || (layer.sublayers?.contains(where: holdsGlass) ?? false)
+        }
+        guard let element = old.elements.first, holdsGlass(old.layer),
+              let empty = Element.detached([LoomElementRow(kind: .zstack, properties: [])], vectors: [], contentOnly: true)?.element else { return }
+        old.renderer.render(empty, removed: [element], animation: 0, rootFrame: .zero)
+    }
+
     private func clear(_ old: Drawn) {
         if let layer = old.layer as? FieldLayer, let e = layer.owner, layer.hosted == nil {
             let key = ObjectIdentifier(e)
@@ -1945,6 +1956,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             return
         }
         if let group = (old.layer as? LoomLayer)?.surface?.glassGroup { old.renderer.recycleGlassGroup(group); return }
+        if old.elements.count > 0, !(old.layer is LoomLayer) { return releaseGlass(old) }
         if let layer = old.layer as? LoomLayer {
             if old.elements.isEmpty { old.renderer.applyBackdropSurface(layer, LoomBackdropStyle(Style())) } else { old.renderer.unhost(layer) }
         }

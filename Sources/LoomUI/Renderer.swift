@@ -75,7 +75,11 @@ final class Renderer {
     var slicedMasks: [LoomSlicedImageMask] = []
     var cubes: [ObjectIdentifier: CGFloat] = [:]
     var cubeSettles: [ObjectIdentifier: CGFloat] = [:]
-    var glassPool: [LoomGlassKey: [LoomGlass]] = [:]
+    var glassPoolBox = LoomGlassPoolBox()
+    var glassPool: [LoomGlassKey: [LoomGlass]] {
+        get { glassPoolBox.items }
+        set { glassPoolBox.items = newValue }
+    }
     private(set) lazy var hostedGlassPool = LoomHostedGlassPool<LoomHostedGlassSlot>()
     var metalGlass = LoomMetalGlassBoard()
     var glassVisible: CGRect?
@@ -4017,4 +4021,8 @@ extension Renderer: LoomPausedLayerStore {
     func notePaused(_ layer: LoomPausableLayer) {
         if let layer = layer as? CALayer { pausedLayers.add(layer) }
     }
+}
+
+final class LoomGlassPoolBox {
+    var items: [LoomGlassKey: [LoomGlass]] = [:]
 }
