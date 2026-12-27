@@ -3360,7 +3360,7 @@ impl PageLayout {
             }
             if let Some(ring) = effects.ring {
                 let color = self.theme.color(paint.foreground.or(paint.tint), "accent");
-                return ring.draw(self.identity(e), frame, color, self.movers.loops(), pen);
+                return ring.draw(self.identity(e), frame, color, self.movers.time, pen);
             }
             if let Some(toggle) = effects.toggle {
                 let place = pen.toggle_position(self.identity(e), toggle.on, self.movers.loops());
@@ -3384,7 +3384,7 @@ impl PageLayout {
         }
         if kind == Kind::Spinner {
             let spinner = pen.into.spinners.entry(self.identity(e)).or_default();
-            let moving = self.movers.loops().is_some();
+            let moving = self.movers.time.is_some();
             let now = spinner.sample(self.movers.time.unwrap_or(0.), !moving);
             let color = self.color(paint.foreground.or(paint.tint), Named::Text);
             return super::spinner::fins(super::list::inset(frame, self.insets(e)), color, now, moving, pen);

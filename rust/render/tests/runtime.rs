@@ -1125,6 +1125,31 @@ Scene3D(shadows: false) {
 }
 
 #[test]
+fn a_spinner_and_a_ring_turn_under_reduced_motion() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let source = r##"
+state n = 0
+HStack { Spinner().frame(width: 32, height: 32) InfiniteProgress().frame(width: 32, height: 32) Text(str(n)) }
+"##;
+    let bytes = compiled(source);
+    let shown = |reduces_motion| {
+        let mut surface = Surface { viewport: Size { width: 200., height: 40. }, reduces_motion, now: 1.01, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        [1.05, 1.3, 1.7].map(|now| {
+            surface.now = now;
+            let view = page.step(&[Event::Set(SlotId(0), Input::Int((now * 100.) as i64))], &[], surface, &mut Room).unwrap();
+            let scene = view.display.drawing().unwrap();
+            let paths = (0..scene.paths.len()).filter_map(|path| scene.outline(path as u32)?.with_prefix(|_, points, _| format!("{points:?}")));
+            (format!("{:?} {:?}", scene.commands, paths.collect::<Vec<_>>()), scene.wake)
+        })
+    };
+    let still = shown(true);
+    assert_eq!(still, shown(false));
+    assert!(still[0].0 != still[1].0 && still[1].0 != still[2].0);
+    assert!(still.iter().all(|(_, wake)| wake.is_some()));
+}
+
+#[test]
 fn textured_panel_uses_its_own_bounds_and_draws_into_the_world() {
     use loom_compiler::{Options, libraries::Libraries};
     use loom_render::scene_pictures::{PanelTexture, ScenePictures};
