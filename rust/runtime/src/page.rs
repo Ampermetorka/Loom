@@ -610,7 +610,7 @@ impl<'doc> Page<'doc> {
             || self.slides.moving()
             || self.layout.is_moving()
             || self.layout.awaits_rows()
-            || self.layout.has_entrances()
+            || wake.is_none() && self.layout.has_entrances()
             || self.layout.asks_for_more()
             || self.layout.answers.is_due
             || self.layout.signs.is_due()
