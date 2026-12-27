@@ -1779,7 +1779,7 @@ impl Traversal<'_> {
                 let needs_update = owned_effects.as_deref()
                     .or_else(|| self.effects.get(&e).map(Arc::as_ref))
                     .and_then(|fx| fx.shader.as_ref())
-                    .is_some_and(|shader| shader.argument(slot) != value);
+                    .is_some_and(|shader| shader.needs_argument(slot, value));
                 if needs_update {
                     let target = owned_effects.get_or_insert_with(|| Arc::clone(self.effects.get(&e).unwrap()));
                     if let Some(shader) = &mut Arc::make_mut(target).shader {
