@@ -82,11 +82,14 @@ impl Windows {
     }
 }
 
+const MAX_FILTER_ORDER: usize = 12;
+
 struct Filter {
     window: usize,
     bands: Range<usize>,
     reversed: bool,
-    weights: Vec<f32>,
+    order: usize,
+    weights: [f32; MAX_FILTER_ORDER],
 }
 
 #[derive(Default)]
@@ -279,29 +282,30 @@ impl Channel {
             for _ in 0..filters {
                 let bottom = top.saturating_sub(bits.read(if short { 4 } else { 6 }) as usize);
                 let order = bits.read(if short { 3 } else { 5 }) as usize;
-                if order > if short { 7 } else { 12 } {
+                if order > if short { 7 } else { MAX_FILTER_ORDER } {
                     return Err(Error::BadFormat);
                 }
                 if order > 0 {
                     let reversed = bits.read(1) != 0;
                     let width = precision - bits.read(1) as u32;
-                    let mut weights = Vec::with_capacity(order);
-                    for _ in 0..order {
+                    let mut weights = [0.0; MAX_FILTER_ORDER];
+                    for step in 0..order {
                         let code = bits.signed(width);
                         let steps =
                             f64::from(1 << (precision - 1)) + if code >= 0 { -0.5 } else { 0.5 };
                         let reflection =
                             (f64::from(code) * std::f64::consts::PI / 2.0 / steps).sin() as f32;
-                        let scratch = weights.clone();
-                        for (i, weight) in weights.iter_mut().enumerate() {
-                            *weight = scratch[i] + reflection * scratch[scratch.len() - 1 - i];
+                        let previous = weights;
+                        for (i, weight) in weights[..step].iter_mut().enumerate() {
+                            *weight = previous[i] + reflection * previous[step - 1 - i];
                         }
-                        weights.push(reflection);
+                        weights[step] = reflection;
                     }
                     self.filters.push(Filter {
                         window,
                         bands: bottom..top,
                         reversed,
+                        order,
                         weights,
                     });
                 }
@@ -327,7 +331,7 @@ impl Channel {
             }
             for i in 0..lines.len() {
                 let mut x = lines[i];
-                for k in 0..i.min(filter.weights.len()) {
+                for k in 0..i.min(filter.order) {
                     x -= lines[i - 1 - k] * filter.weights[k];
                 }
                 lines[i] = x;
@@ -336,5 +340,38 @@ impl Channel {
                 lines.reverse();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adjacent_filters_keep_their_own_order_and_coefficients() {
+        let mut channel = Channel::default();
+        channel.windows.offsets = tables::LONG[tables::LONG_TABLES[4]];
+        let mut bytes = [162, 48, 18, 240, 0, 0, 0, 0, 12, 57];
+        let mut bits = Bits::new(&bytes).unwrap();
+        channel.read_filters(&mut bits).unwrap();
+        assert_eq!(bits.position, 80);
+        let [first, second] = channel.filters.as_slice() else {
+            panic!()
+        };
+        assert_eq!((first.order, second.order), (12, 1));
+        let coefficient =
+            |code: f64, scale: f64| (code * std::f64::consts::PI / scale).sin() as f32;
+        let a = coefficient(1.0, 15.0);
+        let b = coefficient(2.0, 15.0);
+        let c = coefficient(-1.0, 17.0);
+        let pair = a + b * a;
+        assert_eq!(first.weights[..3], [pair + c * b, b + c * pair, c]);
+        assert_eq!(second.weights[0], coefficient(1.0, 15.0));
+        assert!(second.reversed);
+        bytes[1] |= 4;
+        assert_eq!(
+            channel.read_filters(&mut Bits::new(&bytes).unwrap()),
+            Err(Error::BadFormat)
+        );
     }
 }
