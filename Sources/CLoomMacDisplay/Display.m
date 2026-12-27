@@ -450,6 +450,7 @@ static void paintDrawnBox(CALayer *layer, LoomDisplayLayer *dl, CGRect bounds, c
         dlSetBgRgba(dl, NO, NULL);
         dlClearMask(dl);
         dlSetCorners(dl, 0, kAllCorners, NO);
+        dlSetClips(dl, YES);
     } else {
         layer.backgroundColor = NULL;
         layer.mask = nil;
@@ -515,7 +516,6 @@ static void paintDrawnBox(CALayer *layer, LoomDisplayLayer *dl, CGRect bounds, c
         if (!CGRectEqualToRect(dl->_mContentsRect, crect)) { dl->_mContentsRect = crect; dl.contentsRect = crect; }
         if (dl->_mGravity != kCAGravityLeft && ![dl->_mGravity isEqualToString:kCAGravityLeft]) { dl->_mGravity = kCAGravityLeft; dl.contentsGravity = kCAGravityLeft; }
         dl->_dirty |= LoomDirtyContents;
-        dlSetClips(dl, YES);
     } else {
         layer.contentsScale = scale;
         layer.contentsRect = crect;
@@ -839,6 +839,7 @@ static LoomDisplayLayer *dequeuePlain(LoomMacDisplay *display, uint32_t kind) {
 
 static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if (!layer) return;
+    if (layer.animationKeys.count || layer.mask.name) { [layer removeFromSuperlayer]; retireObject(layer); return; }
     if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
         uint32_t d = dl->_dirty;
@@ -874,7 +875,7 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if ([layer isKindOfClass:LoomDisplayShapeLayer.class] && display->_shapePool.count < 64) {
         LoomDisplayShapeLayer *sl = (LoomDisplayShapeLayer *)layer;
         sl.path = NULL;
-        sl.fillColor = NULL;
+        sl.fillColor = CGColorGetConstantColor(kCGColorBlack);
         sl.strokeColor = NULL;
         sl.lineWidth = 1;
         if (sl->_usedPath) {
@@ -1271,6 +1272,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
     }
     switch (s->kind) {
         case rowPinned:
+            if (dl) dl->_dirty |= LoomDirtyUnpoolable;
             if (!display->_pinned) display->_pinned = [NSMapTable strongToWeakObjectsMapTable];
             [display->_pinned setObject:layer forKey:@((uint64_t)s->args[0] << 32 | (uint64_t)s->args[1])];
             break;

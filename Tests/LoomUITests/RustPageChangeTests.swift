@@ -572,6 +572,57 @@ final class RustPageChangeTests: XCTestCase {
 
     private func scrolls(in root: Element) -> [Element] { (root.kind.isScroll ? [root] : []) + root.children.flatMap(scrolls(in:)) }
 
+    func testALayerUsedAgainKeepsNothingOfItsFormerElement() throws {
+        try withRustUI {
+            let source = """
+            state step = 0
+            VStack(spacing: 0) {
+                if step == 0 {
+                    Rect().frame(width: 120, height: 40).background("#00ff00").cornerRadius(topLeading: 12, topTrailing: 12, bottomLeading: 12, bottomTrailing: 3).id("shape")
+                }
+                if step == 1 {
+                    VStack(spacing: 0) { Rect().frame(width: 120, height: 40).background("#ff0000") }.cornerRadius(topLeading: 12, topTrailing: 12, bottomLeading: 12, bottomTrailing: 3).clip().id("clipped")
+                }
+                if step == 2 {
+                    ZStack { Rect().frame(width: 120, height: 40).background("#0000ff") }.rowPin(id: "pin", from: 0, to: 1).id("pin")
+                    VStack(spacing: 0) { Rect().frame(width: 60, height: 20).background("#ff00ff") }.opacity(0.5).id("row")
+                }
+                if step == 3 {
+                    VStack(spacing: 0) { Rect().frame(width: 120, height: 40).background("#ff0000") }.opacity(0.5).id("first")
+                    VStack(spacing: 0) { Rect().frame(width: 120, height: 40).background("#ff0000") }.opacity(0.5).id("second")
+                }
+            }.align(.leading).fillWidth().fillHeight()
+            """
+            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 160))
+            defer { window.close() }
+            func show(_ step: Int) { view.runtime.set("step", .int(step)); view.updateNow(); flush(view) }
+            let page = try XCTUnwrap(view.rustPage)
+            XCTAssertTrue(page.isLive)
+            show(1)
+            let context = try XCTUnwrap(CGContext(data: nil, width: 200, height: 160, bitsPerComponent: 8, bytesPerRow: 800, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            view.layer?.render(in: context)
+            let picture = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
+            let red = (0 ..< 160).reduce(0) { sum, y in sum + (0 ..< 200).filter { x in picture.colorAt(x: x, y: y).map { $0.redComponent > 0.9 && $0.greenComponent < 0.1 && $0.blueComponent < 0.1 } == true }.count }
+            XCTAssertGreaterThan(red, 4000)
+            show(2)
+            let pin = try XCTUnwrap(page.pinnedLayer(of: try XCTUnwrap(view.element(id: "pin")))), row = try XCTUnwrap(view.element(id: "row"))
+            pin.transform = CATransform3DMakeTranslation(0, 60, 0)
+            let moving = try XCTUnwrap(page.layers(of: [row])[ObjectIdentifier(row)]), flight = CABasicAnimation(keyPath: "position.y")
+            flight.duration = 30; flight.isAdditive = true; flight.fromValue = 60; flight.toValue = 0
+            XCTAssertFalse(moving.isEmpty)
+            moving.forEach { $0.add(flight, forKey: "flight") }
+            CATransaction.flush()
+            show(3)
+            func layers(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(layers) }
+            let shown = try ["first", "second"].flatMap { id in
+                let element = try XCTUnwrap(view.element(id: id))
+                return try XCTUnwrap(page.layers(of: [element])[ObjectIdentifier(element)]).flatMap(layers)
+            }
+            XCTAssertGreaterThan(shown.count, 1)
+            XCTAssertTrue(shown.allSatisfy { CATransform3DIsIdentity($0.transform) && ($0.animationKeys() ?? []).isEmpty })
+        }
+    }
+
     private func apply(_ changes: [Value], to old: Value) throws -> (value: Value, rows: Int) {
         var result = old, rows = 0
         for change in changes {
