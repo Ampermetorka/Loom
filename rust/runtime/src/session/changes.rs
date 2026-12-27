@@ -39,7 +39,9 @@ fn all_identical(
     b: &[Value],
     remaining: &mut usize,
 ) -> Option<bool> {
-    for (&a, &b) in a.iter().zip(b) {
+    let shared = Value::shared_records(a.iter(), b.iter()).min(*remaining);
+    *remaining -= shared;
+    for (&a, &b) in a[shared..].iter().zip(&b[shared..]) {
         if !identical(values, a, b, remaining)? {
             return Some(false);
         }
@@ -249,5 +251,27 @@ impl Turn<'_, '_> {
         self.state.apply(update, &self.doc.constants);
         self.state.changed = None;
         true
+    }
+}
+
+#[test]
+fn rows_that_are_passed_over_count_against_the_limit() {
+    let (constants, mut arena) = (crate::binary::Constants::default(), Arena::default());
+    let Value::String(id) = arena.push_text("id").unwrap() else {
+        unreachable!()
+    };
+    let [shared, old, new] =
+        [1, 2, 2].map(|n| arena.record(&constants, &[id], &[Value::Int(n)]).unwrap());
+    assert_ne!(old, new);
+    let [old, new] = [old, new].map(|last| arena.list(&[shared, shared, shared, last]).unwrap());
+    let values = Values {
+        constants: &constants,
+        arena: &arena,
+    };
+    for limit in 0..9 {
+        let mut remaining = limit;
+        let same = identical(values, old, new, &mut remaining);
+        let expected = (limit >= 6).then_some(true);
+        assert_eq!((same, remaining), (expected, limit.saturating_sub(6)));
     }
 }

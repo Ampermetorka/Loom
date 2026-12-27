@@ -46,6 +46,15 @@ const _: () = assert!(size_of::<Option<Value>>() <= 16 && size_of::<PropertyValu
 const _: () = assert!(size_of::<crate::document::Instruction>() <= 16);
 
 impl Value {
+    pub(crate) fn shared_records<'a>(
+        a: impl Iterator<Item = &'a Self>,
+        b: impl Iterator<Item = &'a Self>,
+    ) -> usize {
+        a.zip(b)
+            .take_while(|pair| matches!(pair, (Value::Record(a), Value::Record(b)) if a == b))
+            .count()
+    }
+
     pub(crate) fn scalar(self) -> Option<Number> {
         match self {
             Value::Null => Some(Number::Null),

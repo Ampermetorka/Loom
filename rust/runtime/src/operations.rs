@@ -126,7 +126,12 @@ impl Values<'_> {
         if xs.len() != ys.len() {
             return Ok(false);
         }
-        for (&x, &y) in xs.iter().zip(ys) {
+        let shared = match depth {
+            ..128 => Value::shared_records(xs.iter(), ys.iter()).min(*left),
+            _ => 0,
+        };
+        *left -= shared;
+        for (&x, &y) in xs[shared..].iter().zip(&ys[shared..]) {
             if !self.equality(x, y, false, left, depth + 1)? {
                 return Ok(false);
             }
@@ -283,6 +288,32 @@ mod tests {
         ] {
             assert_eq!(values.number(value), expected);
         }
+    }
+
+    #[test]
+    fn rows_that_are_passed_over_count_against_the_limit() {
+        let (constants, mut arena) = (Constants::default(), Arena::default());
+        let String(id) = arena.push_text("id").unwrap() else {
+            unreachable!()
+        };
+        let [shared, old, new] =
+            [1, 2, 2].map(|n| arena.record(&constants, &[id], &[Int(n)]).unwrap());
+        assert_ne!(old, new);
+        let [old, new] =
+            [old, new].map(|last| arena.list(&[shared, shared, shared, last]).unwrap());
+        let values = Values {
+            constants: &constants,
+            arena: &arena,
+        };
+        let compare = |mut left, depth| (values.equality(old, new, false, &mut left, depth), left);
+        let refused = || Err(Error::Limit("comparison"));
+        for left in 0..6 {
+            assert_eq!(compare(left, 0), (refused(), 0));
+        }
+        assert_eq!(compare(6, 0), (Ok(true), 0));
+        assert_eq!(compare(9, 126), (Ok(true), 3));
+        assert_eq!(compare(9, 127), (refused(), 4));
+        assert_eq!(compare(9, 128), (refused(), 8));
     }
 
     #[test]

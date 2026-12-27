@@ -218,6 +218,20 @@ pub(super) fn equal_rows<'a>(
     }
 }
 
+fn passing_shared<'a>(
+    old: Option<&'a [Value]>,
+    new: Option<&'a [Value]>,
+    same: impl Fn(usize, usize) -> bool + 'a,
+) -> impl Fn(usize, usize) -> bool + 'a {
+    let (old, new) = old.zip(new).unwrap_or_default();
+    let front = Value::shared_records(old.iter(), new.iter());
+    let back = Value::shared_records(old.iter().rev(), new.iter().rev());
+    let tail = old.len() - back..old.len();
+    move |i, j| {
+        i == j && i < front || i + new.len() == j + old.len() && tail.contains(&i) || same(i, j)
+    }
+}
+
 pub(super) fn same(a: Values<'_>, x: Value, b: Values<'_>, y: Value, depth: usize) -> Option<bool> {
     if x == y && std::ptr::eq(a.arena, b.arena) {
         return Some(true);
@@ -404,6 +418,7 @@ impl Session<'_> {
                     (edit, covering)
                 });
             fast.unwrap_or_else(|| {
+                let same = passing_shared(items(values, seen), items(values, now), same);
                 let edit = Edit::find(m, n, &same);
                 (edit, edit.covering(m, same))
             })
@@ -413,5 +428,34 @@ impl Session<'_> {
             list.patched = None;
         }
         Ok(edits)
+    }
+}
+
+#[test]
+fn passing_shared_rows_answers_like_comparing_them() {
+    let mut seed = 5u32;
+    let mut next = |end: u32| {
+        seed = seed.wrapping_mul(0x915f_77f5).wrapping_add(1);
+        (seed >> 16) % end
+    };
+    for _ in 0..3000 {
+        let old: Vec<_> = (0..next(9)).map(|_| Value::Record(next(3))).collect();
+        let mut new = old.clone();
+        for _ in 0..next(4) {
+            let at = next(new.len() as u32 + 1) as usize;
+            let value = if next(4) == 0 { Value::Null } else { Value::Record(next(3)) };
+            match next(3) {
+                0 => new.insert(at, value),
+                1 => drop(new.drain(at..(at + 1).min(new.len()))),
+                _ => new.iter_mut().skip(at).take(1).for_each(|row| *row = value),
+            }
+        }
+        let same = |i: usize, j: usize| old[i] == new[j];
+        let quick = passing_shared(Some(&old), Some(&new), same);
+        for (i, j) in (0..old.len()).flat_map(|i| (0..new.len()).map(move |j| (i, j))) {
+            assert_eq!(quick(i, j), same(i, j), "{old:?} {new:?} {i} {j}");
+        }
+        let unknown = passing_shared(None, Some(&new), |_, _| false);
+        assert!((0..new.len()).all(|i| !unknown(i, i)));
     }
 }
