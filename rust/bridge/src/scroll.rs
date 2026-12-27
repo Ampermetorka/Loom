@@ -1733,3 +1733,70 @@ mod batch_tests {
         assert!(!activity(3, false, true, false, 0.).schedule);
     }
 }
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Drift {
+    moved: f64,
+    base: f64,
+    translate: bool,
+}
+pub fn drift(
+    owned: bool,
+    same: bool,
+    setting: bool,
+    base: f64,
+    current: f64,
+    previous: f64,
+    delta: f64,
+    explicit: bool,
+    limit: f64,
+    last_limit: f64,
+) -> Drift {
+    let moved = if explicit { delta } else { current - previous };
+    let translate = owned && same && !setting && (moved.abs() > 1e-6 || limit != last_limit);
+    Drift {
+        moved,
+        base: if translate { base + moved } else { base },
+        translate,
+    }
+}
+pub fn sample_glide(current: f64, last: f64, track: f64, tracked: bool, limit: f64) -> GlideTick {
+    let offset = if tracked {
+        track + (current - last)
+    } else {
+        current
+    };
+    GlideTick::new(offset, false, current, limit, false)
+}
+pub fn settle_after_stop(offset: f64, limit: f64, touch: bool) -> f64 {
+    if touch {
+        f64::NAN
+    } else {
+        release_bounce(offset, limit, 0.)
+    }
+}
+#[cfg(test)]
+mod drift_tests {
+    use super::*;
+    #[test]
+    fn moving_content_and_changing_extent_request_one_rebase() {
+        let changed = drift(true, true, false, 40., 120., 100., 0., false, 800., 800.);
+        assert!(changed.translate && changed.moved == 20. && changed.base == 60.);
+        assert!(drift(true, true, false, 40., 100., 100., 0., false, 820., 800.).translate);
+        assert!(!drift(true, true, true, 40., 120., 100., 0., false, 820., 800.).translate);
+        assert!(!drift(true, false, false, 40., 120., 100., 0., false, 820., 800.).translate);
+        let nested = drift(true, true, false, 40., 120., 100., 4., true, 820., 800.);
+        assert_eq!(nested.base, 44.);
+    }
+    #[test]
+    fn catch_uses_the_live_origin_unless_a_presentation_track_exists() {
+        let positioned = sample_glide(125., 100., 90., true, 500.);
+        assert!(positioned.position && !positioned.elastic && positioned.offset == 115.);
+        let live = sample_glide(125., 100., 0., false, 500.);
+        assert!(!live.position && live.offset == 125.);
+        assert_eq!(settle_after_stop(525., 500., false), 500.);
+        assert!(settle_after_stop(525., 500., true).is_nan());
+        assert!(settle_after_stop(125., 500., false).is_nan());
+    }
+}

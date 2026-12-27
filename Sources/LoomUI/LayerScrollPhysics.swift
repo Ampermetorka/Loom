@@ -47,8 +47,7 @@ final class LoomTrackpad {
         if let rust { return rust.use { loom_trackpad_step($0, track.edges, shown, lift) } }
         legacy?.geometry = track.geometry
         if let origin = legacy?.canonicalOrigin, abs(origin - shown) > 1e-6 { legacy?.moveCanonicalOrigin(to: shown) }
-        let origin = (lift ? legacy?.lift().origin : legacy?.synchronize().canonicalOrigin) ?? Double(shown)
-        let clamped = track.held(origin)
+        let origin = (lift ? legacy?.lift().origin : legacy?.synchronize().canonicalOrigin) ?? Double(shown), clamped = track.held(origin)
         if clamped != origin { legacy?.moveCanonicalOrigin(to: clamped) }
         return .init(origin: clamped, velocity: releaseVelocity, by: clamped - shown, place: track.stretches(shown) || track.stretches(clamped))
     }
@@ -56,8 +55,7 @@ final class LoomTrackpad {
 
 extension LoomLayerScrollMotion {
     func traceInput(_ event: LoomInputEvent) {
-        let sample = event.loomTrackpadSample
-        let now = LoomHostClock.now
+        let sample = event.loomTrackpadSample, now = LoomHostClock.now
         LoomGlideTrace.log("input phase=\(sample.phase.rawValue) momentum=\(sample.momentumPhase.rawValue) dy=\(LoomGlideTrace.f(CGFloat(-sample.acceleratedDeltaY))) raw=\(LoomGlideTrace.f(CGFloat(-sample.unacceleratedDeltaY))) count=\(sample.scrollCount) precise=\(event.hasPreciseScrollingDeltas ? 1 : 0) t=\(String(format: "%.4f", sample.timestamp - LoomTraceClock.origin)) age=\(String(format: "%.1f", (now - sample.timestamp) * 1000)) touched=\(touchedScroll == nil ? 0 : 1) glide=\(glide.owned ? 1 : 0)")
     }
 
@@ -71,7 +69,7 @@ extension LoomLayerScrollMotion {
         trackpad?.receive(event.loomTrackpadSample, momentum: true)
         guard policy?.momentumEnded ?? (momentum.contains(.ended) || momentum.contains(.cancelled)), let e = glide.element, let model = trackpad else { return true }
         let now = glide.now?() ?? LoomHostClock.now
-        var shown = e.scrollOffset.y
+        var shown = e.scrollPosition
         if view?.rustScrollSurface != true, let layer = e.renderObject as? ScrollLayer, let track = layer.glideTrack {
             shown = track.offset(at: layer.content.convertTime(now, from: nil))
         }
@@ -84,7 +82,7 @@ extension LoomLayerScrollMotion {
 
     func beginTrackpad(_ e: Element, _ sample: ScrollGestureVelocityModel.Event) {
         let scale = max(1, view?.rustScrollSurface == true ? view?.renderer.scale ?? 2 : (e.renderObject as? LoomMotionLayer)?.contentsScale ?? 2)
-        trackpad = LoomTrackpad(sample, track(e), e.scrollOffset.y, scale)
+        trackpad = LoomTrackpad(sample, track(e), e.scrollPosition, scale)
         (trackpadElement, trackpadGestureEnded) = (e, false)
     }
 
@@ -102,7 +100,7 @@ extension LoomLayerScrollMotion {
 
     private func move(_ e: Element, with trackpad: LoomTrackpad, lift: Bool = false) {
         guard let view else { return }
-        let step = trackpad.step(track(e), e.scrollOffset.y, lift: lift)
+        let step = trackpad.step(track(e), e.scrollPosition, lift: lift)
         guard step.by != 0 else { return }
         if step.place { place(e, step.origin) } else { view.scrollByUser(e, by: step.by) }
         movedUnderPointer = e
@@ -128,14 +126,14 @@ extension LoomLayerScrollMotion {
 
     @discardableResult
     func startPhysicsGlide(_ e: Element, velocity v: CGFloat) -> Bool {
-        guard let view, e.rendered, e.kind != .hscroll else { return false }
-        let layer = view.rustScrollSurface ? nil : e.renderObject as? ScrollLayer
-        guard view.rustScrollSurface || layer?.horizontal == false else { return false }
+        guard let view else { return false }
+        let live = view.rustScrollSurface, layer = live ? nil : e.renderObject as? ScrollLayer
+        guard loomRustControls ? loom_glide_launch(e.rendered, e.kind == .hscroll, live, layer?.horizontal == false)
+            : (e.rendered && e.kind != .hscroll && (live || layer?.horizontal == false)) else { return false }
         if glide.owned { stopGlide(touching: true, reason: "release") }
-        let t = glide.now?() ?? LoomHostClock.now
-        let model = e.scrollOffset.y
+        let t = glide.now?() ?? LoomHostClock.now, model = e.scrollPosition
         let plan = track(e).glide(at: t, from: model, velocity: v, scale: layer?.contentsScale ?? view.renderer.scale, frames: glideFrames(at: t))
-        guard plan.finish > t else { return false }
+        guard loomRustControls ? loom_glide_runs(plan.finish, t) : (plan.finish > t) else { return false }
         glide.release()
         (glide.element, glide.owned) = (e, true)
         glide.projectsLazyRows = layer != nil && view.runtime.lazyForEaches.contains { $0.verticalListPlace?.scroll === e }

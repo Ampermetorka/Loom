@@ -170,4 +170,11 @@ bool loom_wheel_flush(bool rendered, double delta);
 bool loom_wheel_track(bool horizontal, bool shown);
 LoomKnobPress loom_bar_down(LoomIndicatorKnob knob, double y, double top, double scale, bool jumps, double page);
 double loom_bar_drag(LoomIndicatorKnob knob, double y, double top, double scale, double grab);
+typedef struct { double moved, base; bool translate; } LoomGlideDrift;
+LoomGlideDrift loom_glide_drift(bool owned, bool same, bool setting, double base, double current, double previous, double delta, bool explicitDelta, double limit, double lastLimit);
+LoomGlideTick loom_glide_caught(double current, double previous, double track, bool tracked, double limit);
+double loom_glide_recover(double value, double limit, bool touching);
+bool loom_glide_launch(bool rendered, bool horizontal, bool live, bool vertical);
+bool loom_glide_runs(double finish, double now);
+uint8_t loom_glide_attached(bool rendered, bool live, bool layer, bool issued, bool track);
 #endif
