@@ -38,6 +38,10 @@ pub trait PureHost: Sync {
         None
     }
 
+    fn text_rows(&self, _text: &str, _max_width: f64) -> Option<Vec<usize>> {
+        None
+    }
+
     fn reply(&self, name: &str, values: Values<'_>, args: &[Value]) -> Result<Option<Input<'_>>>;
 }
 
@@ -363,7 +367,13 @@ impl<'a> Hosts<'a> {
         {
             return Ok(answer);
         }
-        let Some(entry) = entry else { return Ok(Value::Null) };
+        let Some(entry) = entry else {
+            let Some(host) = self.environment.as_deref().and_then(|env| env.pure) else {
+                return Ok(Value::Null);
+            };
+            let rows = crate::builtins::text_rows::answer(&doc.constants, arena, host, name, args)?;
+            return Ok(rows.unwrap_or(Value::Null));
+        };
         let b = entry;
         if entry.standard {
             let result = crate::builtins::standard::call(&doc.constants, arena, name, args);

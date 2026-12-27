@@ -3,6 +3,7 @@ use crate::builtins::{
     batch::{Host, Reply, Request},
     canonical::Forms,
     graphemes::Cluster,
+    text_rows,
 };
 use crate::model::Value;
 use crate::session::Input;
@@ -453,23 +454,10 @@ fn measured(
         constants: c,
         arena: a,
     };
-    let arg = |i: usize| args.get(i).copied().unwrap_or(Value::Null);
-    let text = match arg(0) {
-        spans @ (Value::List(_) | Value::Spans(_)) => crate::layout::page::plain_text(v, spans)?,
-        source => {
-            let style = match arg(1) {
-                font @ Value::Record(_) => v.lookup(font, "markdown")?,
-                _ => Value::Null,
-            };
-            v.with_markdown_runs(style, v.text(source)?, Value::Null, |text, _, _| text)?
-        }
-    };
+    let text = text_rows::source(v, args)?;
     let bounded = name != "text.drawingSize";
-    let width = v
-        .double(arg(2))
-        .filter(|w| bounded && w.is_finite() && *w > 0.)
-        .unwrap_or(f64::INFINITY);
-    let limit = v.integer(arg(3)).filter(|_| bounded).unwrap_or(0).max(0);
+    let width = text_rows::width(v, args.get(2).filter(|_| bounded));
+    let limit = text_rows::limit(v, args.get(3).filter(|_| bounded));
     let Some((size, lines)) = host.text_size(&text, width, limit) else {
         return Ok(None);
     };

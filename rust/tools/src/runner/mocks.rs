@@ -1,4 +1,7 @@
-use super::{values::export, viewport::Fallback};
+use super::{
+    values::export,
+    viewport::{Fallback, rows},
+};
 use crate::{Value, json, protocol::encode};
 use loom_runtime::{
     host::{PureHost, SourceHost},
@@ -95,6 +98,11 @@ impl PureHost for Mocks<'_> {
     fn text_size(&self, text: &str, max_width: f64, line_limit: i64) -> Option<([f64; 2], i64)> {
         let (size, lines) = self.letters?.size(text, max_width, line_limit);
         Some(([size.width, size.height], lines as i64))
+    }
+
+    fn text_rows(&self, text: &str, max_width: f64) -> Option<Vec<usize>> {
+        self.letters?;
+        Some(rows(text, max_width).map(|(end, _)| end).collect())
     }
 
     fn reply(&self, name: &str, values: Values<'_>, args: &[Runtime]) -> Result<Option<Input<'_>>> {

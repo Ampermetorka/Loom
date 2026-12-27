@@ -666,6 +666,82 @@ Text(text.replacing(source, needle, replacement) ?? "").id("result")
 }
 
 #[test]
+fn lines_and_clusters_of_a_text_agree_with_its_size() {
+    let dir = std::env::temp_dir().join(format!("loom-rows-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("page.loom");
+    fs::write(
+        &path,
+        r#"import text
+state words = "one two three four"
+func lines(source, width) = text.lines(source, 13, width)
+func agrees(source, width) {
+    let size = text.measure(source, 13, width)
+    let rows = lines(source, width)
+    let parts = text.clusters(source, 13, width)
+    let joined = map(range(count(rows)), i => sum(map(filter(parts, c => c.line == i), c => c.width)))
+    return count(rows) == size[2] && max(map(rows, l => l.width)) == size[0] && str(joined) == str(map(rows, l => l.width))
+}
+func row(source, width, i) {
+    let l = lines(source, width)[i]
+    return "\(l.index) \(l.length) \(l.width) \(l.baseline) \(str(l.ink)) [\(l.text)]"
+}
+func cluster(source, font, width, limit, i) {
+    let c = text.clusters(source, font, width, limit)[i]
+    return "\(c.index) \(c.length) \(c.line) \(c.x) \(c.width) \(c.top) \(c.baseline) \(c.size) \(c.glyphIndex) \(c.truncation) [\(c.text)]"
+}
+func written(source, width, limit) = join(map(text.clusters(source, 13, width, limit), c => c.text), "|")
+func emoji(source) = map(text.clusters(source), c => c.font == "ColorEmoji")
+Text(words)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "agree" {
+    expect(agrees(words, nil) && agrees(words, 60) && agrees(words, 7))
+    expect(agrees("a\n\nb  \n", 14) && agrees("é👩‍👧 мир", 21))
+    expect(agrees([["text": "one "], ["text": "two", "size": 20]], 30))
+}
+test "lines" {
+    expect(count(lines(words, 60)) == 3)
+    expect(row(words, 60, 0) == "0 8 56 16 [0, -16, 49, 16] [one two ]")
+    expect(row(words, 60, 2) == "16 2 14 16 [0, -16, 14, 16] [ur]")
+    expect(row(" 👍a\nb", nil, 0) == "0 5 21 16 [7, -16, 14, 16] [ 👍a\n]")
+    expect(row(" 👍a\nb", nil, 1) == "5 1 7 16 [0, -16, 7, 16] [b]")
+    expect(lines(" \n", nil)[0].ink == nil)
+    expect(str(lines("", nil)) == "[]" && str(lines(nil, nil)) == "[]" && str(lines([], nil)) == "[]")
+    expect(count(lines(padStart("", 16384, "a"), nil)) == 1)
+    expect(lines(padStart("", 16385, "a"), nil) == nil)
+}
+test "clusters" {
+    expect(written("a👩‍👧 b\nc", nil, nil) == "a|👩‍👧| |b|\n|c")
+    expect(cluster("a👍b\nc", 15, nil, nil, 2) == "3 1 0 14 7 0 16 15 2 false [b]")
+    expect(cluster("a👍b\nc", 15, nil, nil, 4) == "5 1 1 0 7 16 32 15 0 false [c]")
+    expect(cluster([["text": "ab"], ["text": "c", "size": 20]], ["size": 11], nil, nil, 1) == "1 1 0 7 7 0 16 11 1 false [b]")
+    expect(cluster([["text": "ab"], ["text": "c", "size": 20]], ["size": 11], nil, nil, 2) == "2 1 0 14 7 0 16 20 2 false [c]")
+    expect(written(words, 60, 2) == "o|n|e| |t|w|o| |t|h|r|e|e| |f|…")
+    expect(cluster(words, 13, 60, 2, 15) == "-1 0 1 49 7 16 32 13 7 true […]")
+    expect(written(words, 60, 3) == written(words, 60, nil))
+    expect(written("ab\ncd", nil, 1) == "a|b|…")
+    expect(str(emoji("a👍")) == "[false, true]")
+    expect(written("", nil, nil) == "")
+}
+test "script" { scenario("own") expect(str(lines("a", nil)) == "[7]") }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("mock.json"),
+        r#"{"scenarios":{"own":{"libraries":{"text.lines":[7]}}}}"#,
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "4 passed, 0 failed", "{}", report.json());
+}
+
+#[test]
 fn a_text_is_measured_with_the_letters_it_is_laid_out_with() {
     let dir = std::env::temp_dir().join(format!("loom-measured-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
