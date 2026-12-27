@@ -537,6 +537,7 @@ impl<'a> Turn<'a, '_> {
                 .ok_or(Error::InvalidReference)?,
             _ => locals,
         };
+        let _probe = crate::probe::evaluation(expr);
         if let Some(plan) = self.doc.program.expr_plan(expr)
             && let Some(value) = crate::vm::try_eval::<false>(
                 self.doc,
@@ -575,6 +576,7 @@ impl<'a> Turn<'a, '_> {
         stop: usize,
         held: &mut [Value; 4],
     ) -> Result<usize> {
+        let _probe = crate::probe::evaluation(expr);
         let mut machine = Machine {
             hosts: self.hosts,
             document: self.doc,
@@ -599,6 +601,7 @@ impl<'a> Turn<'a, '_> {
         start: usize,
         held: &[Value],
     ) -> Result<Value> {
+        let _probe = crate::probe::resumed(expr);
         Machine {
             hosts: self.hosts,
             document: self.doc,

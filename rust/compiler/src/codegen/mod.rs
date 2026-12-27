@@ -9,7 +9,7 @@ mod known_part;
 mod picture_size;
 mod idle;
 mod inspection;
-pub use inspection::{ComponentCall, DebugSymbols, SourceSite};
+pub use inspection::{ComponentCall, DebugSymbols, ExpressionSymbol, SourceSite};
 use inspection::ViewSites;
 mod lint;
 mod modifiers;
@@ -1435,6 +1435,12 @@ impl<'a> Codegen<'a> {
         }
         for f in pure_functions.iter().filter(|f| !higher_order(&f.name)) {
             let Some(&(index, _)) = self.user_functions.get(&f.name) else { continue };
+            let module = self.origin(&f.name);
+            if self.retain_expressions
+                && let Some(sites) = &mut self.view_sites
+            {
+                sites.note_function(index, &f.name, f.loc, module);
+            }
             let index = index as usize;
             if let Some(notes) = &mut self.notes {
                 notes.within = Some(f.name.clone());
@@ -1451,7 +1457,18 @@ impl<'a> Codegen<'a> {
         if let Some(notes) = &mut self.notes {
             notes.within = None;
         }
+        if let Some(sites) = &mut self.view_sites {
+            sites.function = None;
+        }
         Ok(())
+    }
+
+    fn note_lambda(&mut self, index: i32, what: std::fmt::Arguments<'_>, loc: Location, module: i32) {
+        if self.retain_expressions
+            && let Some(sites) = &mut self.view_sites
+        {
+            sites.note_lambda(index, what, loc, module);
+        }
     }
 
     fn function_code(&mut self, f: &PureFunction) -> Result<Vec<Instr>> {

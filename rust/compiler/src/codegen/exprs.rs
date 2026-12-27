@@ -806,6 +806,7 @@ impl Codegen<'_> {
         }
         inner.set_local_count(base + op.frame() as i32);
         let reference = self.expr_ref(&body, &inner)?;
+        self.note_lambda(reference, format_args!("{} lambda", op.name()), l, scope.module());
         Ok(Instr::Each(op, reference, base as u8))
     }
 
@@ -860,7 +861,9 @@ impl Codegen<'_> {
         self.emit(&args[3], &frame, &mut branch)?;
         branch[jump] = Instr::Jump(branch.len() as i32);
         self.exprs.push(Expr::new(branch));
-        code.push(Instr::Each(EachOp::Map, self.exprs.len() as i32 - 1, local as u8));
+        let reference = self.exprs.len() as i32 - 1;
+        self.note_lambda(reference, format_args!("match"), loc, scope.module());
+        code.push(Instr::Each(EachOp::Map, reference, local as u8));
         code.push(Instr::Push(Value::Int(0)));
         code.push(Instr::Index);
         Ok(())
@@ -1076,6 +1079,7 @@ impl Codegen<'_> {
                 self.emit_pure_bindings(lets, body, None, &BTreeSet::new(), &body_scope, loc, &mut frame)?;
                 self.intern(frame)
             };
+            self.note_lambda(reference, format_args!("closure call"), loc, caller.module());
             code.push(Instr::Each(EachOp::Map, reference, caller.local_count() as u8));
             code.push(Instr::Push(Value::Int(0)));
             code.push(Instr::Index);
