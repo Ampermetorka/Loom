@@ -1474,6 +1474,11 @@ final class LoomRustPage {
     }
 
     private var jumps: [ObjectIdentifier: (animation: CABasicAnimation, layers: [CALayer])] = [:]
+    func rowContent(_ e: Element) -> CGPoint? {
+        guard isLive, let page, let i = places.first(where: { $0.element === e })?.instance else { return nil }
+        let p = loom_row_content(page.id, UInt32(i), slid == i ? shown : 0)
+        return p.x.isFinite ? CGPoint(x: p.x, y: p.y) : nil
+    }
     func jumpLayers(_ e: Element) -> [CALayer] {
         guard let page, let place = places.first(where: { $0.element === e }) else { return [] }
         return display.layers(page: page.id, node: .max, ordinal: UInt32(place.instance))

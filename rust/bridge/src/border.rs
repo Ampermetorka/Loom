@@ -7132,3 +7132,9 @@ control_calls! {
     fn loom_reveal_pending(minimal:bool,same:bool,matching:bool,waiting:bool,answer:u8) -> u8 = 0, nav::pending(minimal,same,matching,waiting,answer);
     fn loom_reveal_due(minimal:bool,waiting:bool) -> bool = false, minimal && !waiting;
 }
+
+control_calls! {
+    fn loom_row_content(page:u64,instance:u32,slide:f64) -> ControlRect = ControlRect::default(), nav::row_content(page,instance,slide).unwrap_or(ControlRect{x:f64::NAN,..Default::default()});
+    fn loom_row_gap(animated:bool,old:ControlRect,new:ControlRect) -> bool = false, animated && old.width==new.width && old.height==new.height;
+    fn loom_row_timer(current:bool,phase:u8) -> bool = false, current && phase==0;
+}

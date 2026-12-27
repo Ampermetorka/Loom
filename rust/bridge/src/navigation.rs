@@ -882,6 +882,9 @@ pub struct DragState {
     landing: bool,
     drop_row: bool,
     moved: bool,
+    drag: u8,
+    release: u8,
+    cancel: u8,
 }
 pub fn drag_state(phase: u8, from: isize, hole: isize) -> DragState {
     DragState {
@@ -889,6 +892,21 @@ pub fn drag_state(phase: u8, from: isize, hole: isize) -> DragState {
         landing: phase == 2,
         drop_row: phase == 1,
         moved: hole != from,
+        drag: match phase {
+            0 => 1,
+            1 => 2,
+            _ => 0,
+        },
+        release: match phase {
+            1 => 1,
+            2 => 2,
+            _ => 0,
+        },
+        cancel: match (phase, from == hole) {
+            (0, _) => 0,
+            (_, true) => 1,
+            _ => 2,
+        },
     }
 }
 pub fn row_slot(slot: ControlRect, frame: ControlRect, mirror: f64) -> ControlRect {
@@ -1101,4 +1119,34 @@ fn pending_reveals_do_not_retry_missing_rows_or_confuse_replacements() {
     assert_eq!(pending(true, true, true, false, 1), 3);
     assert_eq!(pending(true, true, true, true, 1), 5);
     assert_eq!(pending(true, true, true, true, 4), 4);
+}
+
+pub fn row_content(page: u64, instance: u32, slide: f64) -> Option<ControlRect> {
+    crate::page::with_page_snapshot(page, |snapshot| {
+        let index = snapshot.layout.element(instance as usize)?;
+        let tree = &snapshot.layout.layout.tree;
+        let kind = tree.n(index).kind;
+        use loom_runtime::layout::tree::Kind;
+        if !matches!(kind, Kind::Scroll | Kind::HScroll) {
+            return None;
+        }
+        let (viewport, _) = snapshot.layout.reveal_location(instance, u32::MAX)?;
+        let offset = tree.offset(index);
+        Some(ControlRect {
+            x: viewport.x - offset.x,
+            y: viewport.y - offset.y - slide,
+            width: viewport.width,
+            height: viewport.height,
+        })
+    })?
+}
+
+#[test]
+fn landing_ignores_new_drags_and_consumes_the_release() {
+    let hold = drag_state(0, 3, 3);
+    assert_eq!((hold.drag, hold.release, hold.cancel), (1, 0, 0));
+    let lifted = drag_state(1, 3, 4);
+    assert_eq!((lifted.drag, lifted.release, lifted.cancel), (2, 1, 2));
+    let landed = drag_state(2, 3, 3);
+    assert_eq!((landed.drag, landed.release, landed.cancel), (0, 2, 1));
 }
