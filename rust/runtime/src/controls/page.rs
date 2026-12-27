@@ -62,6 +62,7 @@ pub struct ControlPage {
     ready: bool,
     has_text_actions: bool,
     has_selectable_text: bool,
+    has_declines_focus: bool,
     read: Option<(u64, [u64; 3])>,
     scrolls: Vec<Scrolled>,
     lists: Vec<u32>,
@@ -304,6 +305,7 @@ fn read_properties(
             236 => target.hides_indicators = v != Value::Null && !values.truth(v)?,
             243 => target.swallows_scroll = values.truth(v)?,
             238 => target.yields_to_controls = values.truth(v)?,
+            239 => target.declines_focus = v != Value::Null && !values.truth(v)?,
             246 => target.scroller_insets = crate::layout::page::insets(values, v)?,
             253 => {
                 target.drag_threshold = values
@@ -400,6 +402,7 @@ impl ControlPage {
         self.ready = false;
         self.has_text_actions = false;
         self.has_selectable_text = false;
+        self.has_declines_focus = false;
         self.read = None;
         let instances = session.instances();
         self.by_element.clear();
@@ -432,6 +435,7 @@ impl ControlPage {
         let mut reveal_drags = false;
         let mut has_text_actions = false;
         let mut has_selectable_text = false;
+        let mut has_declines_focus = false;
         let mut hover_questions = 0u8;
         let occluder = super::links::occluder(session)?;
         for (index, item) in instances.iter().enumerate() {
@@ -529,6 +533,7 @@ impl ControlPage {
             target.is_text = n.kind == Element::Text;
             has_text_actions |= target.on_text_action.is_some();
             has_selectable_text |= target.is_text && target.selectable;
+            has_declines_focus |= target.declines_focus;
             if let Some(parent) = item.parent {
                 target.control.busy |= self.targets[parent as usize].control.busy;
             }
@@ -688,6 +693,7 @@ impl ControlPage {
         }
         self.has_text_actions = has_text_actions;
         self.has_selectable_text = has_selectable_text;
+        self.has_declines_focus = has_declines_focus;
         self.pin_headers(page)?;
         self.read = Some((session.revision(), page.shape()));
         self.ready = true;
@@ -1762,6 +1768,48 @@ impl ControlPage {
             select_whole: target.select_whole,
         })
     }
+
+    pub fn has_declines_focus(&self) -> bool {
+        self.ready && self.has_declines_focus
+    }
+
+    pub fn declines_focus_for_identity(&self, id: crate::identity::InstanceId) -> bool {
+        self.ready
+            && self
+                .targets
+                .iter()
+                .find(|t| t.identity == id)
+                .is_some_and(|t| t.declines_focus)
+    }
+
+    pub fn declines_focus_at(&mut self, point: Point) -> bool {
+        if !self.ready || !self.has_declines_focus {
+            return false;
+        }
+        let mut walk = super::hit::HitWalk::default();
+        let tree = HitTree {
+            nodes: &mut self.nodes,
+            edges: &self.edges,
+            poses: &self.poses,
+            lazy: &[],
+            offsets: &[],
+            grid_starts: &[],
+            row_edges: &[],
+            content_poses: &[],
+        };
+        let targets = &self.targets;
+        let hit = walk.first(&tree, 0, point, |hit| {
+            if skips_hit(tree.nodes, hit.instance) {
+                return false;
+            }
+            targets
+                .get(hit.instance as usize)
+                .is_some_and(|t| t.declines_focus || t.is_pointer_control())
+        });
+        drop(tree);
+        hit.and_then(|h| self.targets.get(h.instance as usize))
+            .is_some_and(|t| t.declines_focus)
+    }
 }
 
 #[cfg(test)]
@@ -2317,6 +2365,52 @@ mod tests {
             .unwrap();
             assert_eq!(target.selectable, want_selectable);
             assert_eq!(target.select_whole, want_whole);
+        }
+    }
+
+    #[test]
+    fn takes_focus_property_declines_only_non_null_falsy_values() {
+        use crate::{binary::Constants, values::Arena};
+        let mut arena = Arena::default();
+        let s_empty = arena.push_text("").unwrap();
+        let s_yes = arena.push_text("yes").unwrap();
+        let constants = Constants::default();
+        let values = Values {
+            constants: &constants,
+            arena: &arena,
+        };
+        let cases = [
+            (Value::Null, false),
+            (Value::Bool(true), false),
+            (Value::Bool(false), true),
+            (Value::Int(0), true),
+            (Value::Int(1), false),
+            (s_empty, true),
+            (s_yes, false),
+        ];
+        for (value, expected) in cases {
+            let prop = EvaluatedProperty {
+                key: 239,
+                value,
+                action: None,
+                binding: None,
+            };
+            let mut node = HitNode::default();
+            let mut focus = FocusNode::default();
+            let mut target = Target::default();
+            read_properties(
+                values,
+                &[prop],
+                Element::Rect,
+                &mut node,
+                &mut focus,
+                &mut target,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+            )
+            .unwrap();
+            assert_eq!(target.declines_focus, expected);
         }
     }
 }

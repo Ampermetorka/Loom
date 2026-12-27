@@ -6964,3 +6964,116 @@ ZStack(alignment: .topLeading) {
 
     assert_eq!(page.selectable_text_at(Point { x: 20., y: 110. }).unwrap(), None);
 }
+
+#[test]
+fn takes_focus_declines_background_and_on_press_while_controls_above_take_focus() {
+    use loom_runtime::{
+        controls::Point,
+        page::{Page, Surface},
+    };
+    let surface = Surface {
+        viewport: Size {
+            width: 300.,
+            height: 260.,
+        },
+        ..Surface::default()
+    };
+
+    let plain_bytes = compiled(r#"Rect().frame(width: 80, height: 30)"#);
+    let mut plain = Page::open_bytes(&plain_bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(!plain.has_declines_focus().unwrap());
+    assert!(!plain.declines_focus_at(Point { x: 20., y: 15. }).unwrap());
+
+    let source = r##"
+state pressed = 0
+state taps = 0
+state note = ""
+ZStack(alignment: .topLeading) {
+    Rect().fill("#111111").frame(width: 80, height: 30).offset(x: 10, y: 10).takesFocus(false)
+    Rect().fill("#222222").frame(width: 80, height: 30).offset(x: 10, y: 50).onPress { pressed = pressed + 1 }.takesFocus(false)
+    Rect().fill("#333333").frame(width: 80, height: 30).offset(x: 10, y: 90).takesFocus(true)
+    ZStack(alignment: .topLeading) {
+        Rect().fill("#444444").frame(width: 200, height: 40).takesFocus(false)
+        Button("Ok") { taps = taps + 1 }.frame(width: 60, height: 28).offset(x: 120, y: 6)
+    }.frame(width: 200, height: 40).offset(x: 10, y: 130)
+    ZStack(alignment: .topLeading) {
+        Rect().fill("#555555").frame(width: 200, height: 40).takesFocus(false)
+        TextField("Note", text: $note).frame(width: 80, height: 28).offset(x: 110, y: 6)
+    }.frame(width: 200, height: 40).offset(x: 10, y: 180)
+}.frame(width: 300, height: 260)
+"##;
+    let bytes = compiled(source);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(page.has_declines_focus().unwrap());
+    assert!(page.declines_focus_at(Point { x: 20., y: 20. }).unwrap());
+    assert!(page.declines_focus_at(Point { x: 20., y: 60. }).unwrap());
+    assert!(!page.declines_focus_at(Point { x: 20., y: 100. }).unwrap());
+    assert!(!page.declines_focus_at(Point { x: 150., y: 150. }).unwrap());
+    assert!(page.declines_focus_at(Point { x: 30., y: 150. }).unwrap());
+    assert!(!page.declines_focus_at(Point { x: 150., y: 200. }).unwrap());
+    assert!(page.declines_focus_at(Point { x: 30., y: 200. }).unwrap());
+}
+
+#[test]
+fn takes_focus_reactive_toggle_and_hit_through_overlay() {
+    use loom_runtime::{
+        controls::Point,
+        layout::tree::Kind as Element,
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let source = r##"
+state keep = false
+state taps = 0
+ZStack(alignment: .topLeading) {
+    Rect().fill("#111111").frame(width: 80, height: 30).offset(x: 10, y: 10).zIndex(1).takesFocus(keep)
+    Button("Ghost") { taps = taps + 1 }.frame(width: 80, height: 30).offset(x: 10, y: 10).zIndex(2).hitThrough(true)
+}.frame(width: 200, height: 80)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 200.,
+            height: 80.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let rect_id = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .find(|inst| inst.kind == Element::Rect as u8)
+        .map(|inst| inst.identity)
+        .unwrap();
+    let p = Point { x: 20., y: 20. };
+
+    assert!(page.has_declines_focus().unwrap());
+    assert!(page.declines_focus_for_identity(rect_id).unwrap());
+    assert!(page.declines_focus_at(p).unwrap());
+
+    page.step(
+        &[Event::Set(SlotId(0), Input::Bool(true))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert!(!page.has_declines_focus().unwrap());
+    assert!(!page.declines_focus_for_identity(rect_id).unwrap());
+    assert!(!page.declines_focus_at(p).unwrap());
+
+    page.step(
+        &[Event::Set(SlotId(0), Input::Bool(false))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert!(page.has_declines_focus().unwrap());
+    assert!(page.declines_focus_for_identity(rect_id).unwrap());
+    assert!(page.declines_focus_at(p).unwrap());
+}

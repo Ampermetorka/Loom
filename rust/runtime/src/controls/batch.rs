@@ -107,6 +107,7 @@ pub struct Target {
     pub content_type: Option<TextContentType>,
     pub drag_threshold: Option<f64>,
     pub yields_to_controls: bool,
+    pub declines_focus: bool,
     pub is_scroll_control: bool,
     pub scroll: Option<ScrollPosition>,
     pub insets: [f64; 2],
@@ -129,6 +130,13 @@ impl Target {
 
     fn picks_color(&self) -> bool {
         self.is_picker && self.control.kind != Kind::Field && !self.control.disabled
+    }
+
+    pub fn is_pointer_control(&self) -> bool {
+        self.is_scroll_control
+            || self.control.interactive()
+            || self.on_press.is_some()
+            || self.control.kind == Kind::Field
     }
 }
 

@@ -978,6 +978,33 @@ impl<'doc> Page<'doc> {
             .and_then(|state| state.view.content_type_for_identity(id)))
     }
 
+    pub fn has_declines_focus(&mut self) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.has_declines_focus()))
+    }
+
+    pub fn declines_focus_for_identity(
+        &mut self,
+        id: crate::identity::InstanceId,
+    ) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.declines_focus_for_identity(id)))
+    }
+
+    pub fn declines_focus_at(&mut self, point: Point) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_mut()
+            .is_some_and(|state| state.view.declines_focus_at(point)))
+    }
+
     pub fn tooltip_regions(
         &mut self,
         clip: crate::model::Frame,
