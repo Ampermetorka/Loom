@@ -1372,7 +1372,7 @@ impl PageLayout {
         let next = self.dirty.revision + 1 == revision && self.revision != 0;
         match session.changed() {
             Some(changed) if next && !self.dirty.rows => self.dirty.some.extend_from_slice(changed),
-            None if next && session.rearranged().is_some() => {
+            None if self.revision != 0 && session.rearranged_since(self.dirty.revision).is_some() => {
                 let elements = &self.elements;
                 let known = self.dirty.some.drain(..).map(|index| elements[index as usize]);
                 self.dirty.elements.extend(known);
