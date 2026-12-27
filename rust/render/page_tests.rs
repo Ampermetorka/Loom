@@ -815,6 +815,7 @@ fn a_picture_plays_from_its_first_look_and_rests_after_its_last_frame() {
     use crate::desktop::media::{loom_image_duration, loom_image_open, loom_image_state, tests::fixture};
 
     let _guard = media::tests::exclusive();
+    media::reset();
     let path = safer_ffi::char_p::new(fixture("sample.gif"));
     let image = loom_image_open(path.as_ref());
     media::tests::wait_until(|| loom_image_state(image) == 1);
