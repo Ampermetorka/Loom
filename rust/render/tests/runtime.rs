@@ -3685,7 +3685,7 @@ fn a_search_field_draws_its_own_icons_when_the_theme_has_no_pictures() {
         bindings::{PageScene, Prepared},
         list::Revision,
         page_images::PageImages,
-        page_text::{PageText, field_clip},
+        page_text::{PageText, field_clip, icon_clip},
         search_field::SearchField,
         search_icon::SearchIcon,
     };
@@ -3696,10 +3696,11 @@ state query = "abc"
 VStack(spacing: 10) {
     SearchField(text: $empty, placeholder: "Search").frame(width: 200, height: 30)
     SearchField(text: $query, placeholder: "Search").frame(width: 200, height: 30)
-}.frame(width: 200, height: 70)
+    SearchField(text: $empty, placeholder: "Search").frame(width: 40, height: 30)
+}.frame(width: 200, height: 110)
 "##;
     let surface = Surface {
-        viewport: Size { width: 200., height: 70. },
+        viewport: Size { width: 200., height: 110. },
         ..Surface::default()
     };
     let bytes = compiled(source);
@@ -3723,7 +3724,7 @@ VStack(spacing: 10) {
     })
     .unwrap();
     let [glass, cross] = ["icon.searchField", "icon.searchClear"].map(|n| (n.to_owned(), true));
-    assert_eq!(asked, [glass.clone(), glass, cross]);
+    assert_eq!(asked, [glass.clone(), glass.clone(), cross, glass]);
     let revision = Revision::from(&snapshot);
     let scene = PageScene::new(
         &snapshot,
@@ -3738,6 +3739,8 @@ VStack(spacing: 10) {
         assert!(resources.attachments(layer).unwrap().is_empty());
         let icons = resources.text_icons(layer).unwrap().to_vec();
         let clip = field_clip(snapshot.layout, layer, layer.frame, &[], &icons);
+        let magnifier = icon_clip(snapshot.layout, layer, &[], &icons);
+        assert_eq!(magnifier, Some((icons.len() - 1..icons.len(), layer.frame)));
         fields.push((icons, clip.unwrap()));
     }
     let gray = snapshot.layout.theme.color_or(
@@ -3761,6 +3764,7 @@ VStack(spacing: 10) {
     assert!(search.x + search.width <= fields[1].1.x + 2.);
     assert!(fields[1].1.x + fields[1].1.width <= clear.x);
     assert!(clear.x + clear.width <= 200.);
+    assert!(fields[2].0[0].frame.x < layers[2].frame.x);
 }
 
 #[test]

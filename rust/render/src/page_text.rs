@@ -31,6 +31,24 @@ pub fn field_clip(
     }
 }
 
+pub fn icon_clip(
+    layout: &crate::runtime::PageLayout,
+    layer: &DisplayLayer,
+    images: &[Picture],
+    icons: &[IconMark],
+) -> Option<(std::ops::Range<usize>, Frame)> {
+    use loom_runtime::layout::tree::Kind;
+    let clipped = match layout.layout.tree.nodes.get(layer.element as usize)?.kind {
+        Kind::SearchField => {
+            let magnifier = crate::search_field::SearchField::magnifier(images, icons)?;
+            magnifier..magnifier + 1
+        }
+        Kind::TokenField => 0..images.len() + icons.len(),
+        _ => return None,
+    };
+    Some((clipped, layer.frame))
+}
+
 pub struct TextRequest<'a> {
     kind: u8,
     pub identity: InstanceId,
