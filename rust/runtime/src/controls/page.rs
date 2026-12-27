@@ -50,6 +50,7 @@ pub struct ControlPage {
     cursors: Vec<String>,
     tooltips: Vec<String>,
     allows: Vec<String>,
+    embed_states: Vec<super::child_document::ChildValue>,
     sliders: Vec<super::tracking::SliderInput>,
     pub(crate) choices: Vec<ChoiceInput>,
     pub scale: f64,
@@ -66,6 +67,7 @@ pub struct ControlPage {
     has_declines_focus: bool,
     has_look_handlers: bool,
     has_morph_radius: bool,
+    has_embed_state: bool,
     read: Option<(u64, [u64; 3])>,
     scrolls: Vec<Scrolled>,
     lists: Vec<u32>,
@@ -166,6 +168,7 @@ fn read_properties(
     cursors: &mut Vec<String>,
     tooltips: &mut Vec<String>,
     allows: &mut Vec<String>,
+    embed_states: &mut Vec<super::child_document::ChildValue>,
 ) -> Result<f64> {
     let control = &mut target.control;
     let mut z = 0.;
@@ -376,6 +379,15 @@ fn read_properties(
                     .filter(|v| v.is_finite())
                     .map(|v| v.clamp(0., 10.))
             }
+            269 => {
+                if v == Value::Null {
+                    target.embed_state = None;
+                } else {
+                    let state = super::child_document::ChildValue::read(values, v)?;
+                    embed_states.push(state);
+                    target.embed_state = Some((embed_states.len() - 1) as u32);
+                }
+            }
             278 => node.round_hit = matches!(v,Value::String(s) if values.string(s)? == "circle"),
             284 => target.checks_window = v == Value::Null || values.truth(v)?,
             287 => target.morph_radius = read_morph_radius(values, v)?,
@@ -550,6 +562,7 @@ impl ControlPage {
         self.has_declines_focus = false;
         self.has_look_handlers = false;
         self.has_morph_radius = false;
+        self.has_embed_state = false;
         self.read = None;
         let instances = session.instances();
         self.by_element.clear();
@@ -563,6 +576,7 @@ impl ControlPage {
         self.cursors.clear();
         self.tooltips.clear();
         self.allows.clear();
+        self.embed_states.clear();
         self.sliders.clear();
         self.choices.clear();
         self.logical.clear();
@@ -585,6 +599,7 @@ impl ControlPage {
         let mut has_declines_focus = false;
         let mut has_look_handlers = false;
         let mut has_morph_radius = false;
+        let mut has_embed_state = false;
         let mut hover_questions = 0u8;
         let occluder = super::links::occluder(session)?;
         for (index, item) in instances.iter().enumerate() {
@@ -675,6 +690,7 @@ impl ControlPage {
                 &mut self.cursors,
                 &mut self.tooltips,
                 &mut self.allows,
+                &mut self.embed_states,
             )?);
             target.is_shut_field = target.control.disabled
                 && matches!(n.kind, Element::TextField | Element::SearchField | Element::TokenField);
@@ -686,6 +702,7 @@ impl ControlPage {
             has_declines_focus |= target.declines_focus;
             has_look_handlers |= target.on_look.is_some();
             has_morph_radius |= target.morph_radius.is_some();
+            has_embed_state |= target.embed_state.is_some();
             if let Some(parent) = item.parent {
                 target.control.busy |= self.targets[parent as usize].control.busy;
             }
@@ -855,6 +872,7 @@ impl ControlPage {
         self.has_declines_focus = has_declines_focus;
         self.has_look_handlers = has_look_handlers;
         self.has_morph_radius = has_morph_radius;
+        self.has_embed_state = has_embed_state;
         self.pin_headers(session, page)?;
         self.read = Some((session.revision(), page.shape()));
         self.ready = true;
@@ -933,7 +951,7 @@ impl ControlPage {
     pub(crate) fn written(&self) -> String {
         let tree = (&self.nodes, &self.poses, &self.edges, &self.by_element);
         let focus = (&self.focus, &self.logical, self.order.items());
-        let read = (&self.targets, &self.cursors, &self.tooltips, &self.allows, &self.sliders, &self.choices, &self.z, &self.rows);
+        let read = (&self.targets, &self.cursors, &self.tooltips, &self.allows, &self.embed_states, &self.sliders, &self.choices, &self.z, &self.rows);
         format!("{:?}", (self.revision, tree, focus, read))
     }
 
@@ -1871,6 +1889,29 @@ impl ControlPage {
         self.ready && self.has_morph_radius
     }
 
+    pub fn has_embed_state(&self) -> bool {
+        self.ready && self.has_embed_state
+    }
+
+    pub fn embed_state(&self, instance: u32) -> Option<&super::child_document::ChildValue> {
+        if !self.ready {
+            return None;
+        }
+        let index = self.targets.get(instance as usize)?.embed_state?;
+        self.embed_states.get(index as usize)
+    }
+
+    pub fn embed_state_for_identity(
+        &self,
+        id: crate::identity::InstanceId,
+    ) -> Option<&super::child_document::ChildValue> {
+        if !self.ready {
+            return None;
+        }
+        let index = self.targets.iter().find(|t| t.identity == id)?.embed_state?;
+        self.embed_states.get(index as usize)
+    }
+
     pub fn morph_radius_for_identity(
         &self,
         id: crate::identity::InstanceId,
@@ -2706,6 +2747,7 @@ mod tests {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
             assert_eq!(target.selectable, want_selectable);
@@ -2750,6 +2792,7 @@ mod tests {
                 &mut node,
                 &mut focus,
                 &mut target,
+                &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
@@ -2799,6 +2842,7 @@ mod tests {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
             assert_eq!(target.move_disabled, expected);
@@ -2831,6 +2875,7 @@ mod tests {
                 &mut node,
                 &mut focus,
                 &mut target,
+                &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
@@ -2923,6 +2968,7 @@ mod tests {
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
+                &mut Vec::new(),
             )
             .unwrap();
             assert_eq!(target.morph_radius, expected, "value={value:?}");
@@ -2939,6 +2985,7 @@ mod tests {
                 &mut node,
                 &mut focus,
                 &mut target,
+                &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
                 &mut Vec::new(),
@@ -3005,5 +3052,74 @@ mod tests {
             prop(287, Value::Bool(true)),
         ]);
         assert_eq!(overwritten.morph_corner_radius(0.0, 100.0, 60.0), 0.0);
+    }
+
+    #[test]
+    fn embed_state_property_reads_values_and_handles_null() {
+        use super::super::child_document::ChildValue;
+        use crate::{binary::Constants, values::Arena};
+
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut key_id = |text: &str| match arena.push_text(text).unwrap() {
+            Value::String(id) => id,
+            _ => unreachable!(),
+        };
+        let k_title = key_id("title");
+        let k_count = key_id("count");
+        let k_flag = key_id("flag");
+        let s_card = arena.push_text("Wallet").unwrap();
+        let state_rec = arena
+            .record(
+                &constants,
+                &[k_title, k_count, k_flag],
+                &[s_card, Value::Int(3), Value::Bool(false)],
+            )
+            .unwrap();
+        let values = Values {
+            constants: &constants,
+            arena: &arena,
+        };
+        let prop = |key, value| EvaluatedProperty {
+            key,
+            value,
+            action: None,
+            binding: None,
+        };
+        let read_state = |props: &[EvaluatedProperty]| {
+            let mut node = HitNode::default();
+            let mut focus = FocusNode::default();
+            let mut target = Target::default();
+            let mut states = Vec::new();
+            read_properties(
+                values,
+                props,
+                Element::Media,
+                &mut node,
+                &mut focus,
+                &mut target,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut states,
+            )
+            .unwrap();
+            target.embed_state.and_then(|i| states.get(i as usize).cloned())
+        };
+
+        assert_eq!(read_state(&[]), None);
+        assert_eq!(read_state(&[prop(269, Value::Null)]), None);
+        assert_eq!(
+            read_state(&[prop(269, state_rec), prop(269, Value::Null)]),
+            None
+        );
+        assert_eq!(
+            read_state(&[prop(269, state_rec)]),
+            Some(ChildValue::Record(vec![
+                ("count".to_owned(), ChildValue::Int(3)),
+                ("flag".to_owned(), ChildValue::Bool(false)),
+                ("title".to_owned(), ChildValue::String("Wallet".to_owned())),
+            ]))
+        );
     }
 }

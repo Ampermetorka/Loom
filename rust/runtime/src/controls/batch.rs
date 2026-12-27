@@ -122,6 +122,7 @@ pub struct Target {
     pub cursor: Option<u32>,
     pub tooltip: Option<u32>,
     pub allow: Option<u32>,
+    pub embed_state: Option<u32>,
     pub content_type: Option<TextContentType>,
     pub morph_radius: Option<MorphRadius>,
     pub corner_radius: f64,

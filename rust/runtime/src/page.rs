@@ -1267,6 +1267,36 @@ impl<'doc> Page<'doc> {
             .is_some_and(|state| state.view.has_morph_radius()))
     }
 
+    pub fn has_embed_state(&mut self) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.has_embed_state()))
+    }
+
+    pub fn embed_state(
+        &mut self,
+        instance: u32,
+    ) -> Result<Option<&crate::controls::child_document::ChildValue>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.embed_state(instance)))
+    }
+
+    pub fn embed_state_for_identity(
+        &mut self,
+        id: crate::identity::InstanceId,
+    ) -> Result<Option<&crate::controls::child_document::ChildValue>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.embed_state_for_identity(id)))
+    }
+
     pub fn morph_radius_for_identity(
         &mut self,
         id: crate::identity::InstanceId,

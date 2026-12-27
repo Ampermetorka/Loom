@@ -8708,3 +8708,89 @@ VStack(spacing: 0) {
         .unwrap();
     assert_eq!(count_ripples(&page), 0);
 }
+
+#[test]
+fn embed_state_reads_media_records_updates_and_diffs_changes() {
+    use loom_runtime::{
+        controls::child_document::{ChildValue, write_changes},
+        identity::InstanceId,
+        layout::{box_model::Size, tree::Kind as Element},
+        model::{SlotId, Trust},
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let source = r##"
+state title = "Card"
+state count = 1
+VStack(spacing: 4) {
+    Media("wallet.card", state: ["title": title, "count": count]).frame(width: 100, height: 40).id("card")
+    Media("wallet.empty").frame(width: 100, height: 40).id("empty")
+    Media("wallet.flag", state: ["flag": false]).frame(width: 100, height: 40).id("flag")
+}.frame(width: 120, height: 140)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 120.,
+            height: 140.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(page.has_embed_state().unwrap());
+
+    let media: Vec<(u32, InstanceId)> = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .enumerate()
+        .filter(|(_, inst)| inst.kind == Element::Media as u8)
+        .map(|(i, inst)| (i as u32, inst.identity))
+        .collect();
+    assert_eq!(media.len(), 3);
+
+    let initial_card = page.embed_state_for_identity(media[0].1).unwrap().cloned().unwrap();
+    assert_eq!(
+        page.embed_state(media[0].0).unwrap(),
+        Some(&initial_card)
+    );
+    assert!(loom_runtime::controls::child_document::is_same(
+        Some(&initial_card),
+        &ChildValue::Record(vec![
+            ("title".to_owned(), ChildValue::String("Card".to_owned())),
+            ("count".to_owned(), ChildValue::Int(1)),
+        ])
+    ));
+    assert_eq!(page.embed_state_for_identity(media[1].1).unwrap(), None);
+    assert_eq!(page.embed_state(media[1].0).unwrap(), None);
+    assert_eq!(
+        page.embed_state_for_identity(media[2].1).unwrap(),
+        Some(&ChildValue::Record(vec![(
+            "flag".to_owned(),
+            ChildValue::Bool(false)
+        )]))
+    );
+    assert_eq!(page.embed_state_for_identity(InstanceId(u64::MAX)).unwrap(), None);
+
+    page.step(
+        &[Event::Set(SlotId(1), Input::Int(2))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    let updated_card = page.embed_state_for_identity(media[0].1).unwrap().cloned().unwrap();
+    let mut writes = Vec::new();
+    assert!(write_changes(&initial_card, &updated_card, |name, value| {
+        writes.push((name.to_owned(), value.clone()));
+    }));
+    assert_eq!(writes, vec![("count".to_owned(), ChildValue::Int(2))]);
+    assert!(!write_changes(&updated_card, &updated_card, |_, _| panic!()));
+
+    let plain_bytes = compiled(r#"Media("wallet.plain").frame(width: 40, height: 40)"#);
+    let mut plain_page = Page::open_bytes(&plain_bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(!plain_page.has_embed_state().unwrap());
+}
+
