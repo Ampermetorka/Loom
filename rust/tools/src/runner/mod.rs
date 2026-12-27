@@ -11,6 +11,7 @@ mod lookup;
 mod mocks;
 pub mod preview;
 mod screen;
+pub mod shot;
 pub mod strings;
 mod values;
 mod viewport;

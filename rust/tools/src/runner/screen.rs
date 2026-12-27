@@ -4,6 +4,7 @@ use super::{
     mocks::Mocks,
     run::Log,
     values::{export, reason, with_inputs},
+    viewport::{Fallback, LayoutHost, Viewport},
 };
 use crate::{
     Value,
@@ -145,7 +146,7 @@ struct Keyboard {
 pub(super) struct Screen<'a> {
     pub sites: &'a [Option<Value>],
     functions: &'a super::Functions,
-    pub viewport: super::viewport::Viewport,
+    pub viewport: Viewport<'a>,
     pub doc: &'a Document,
     pub runtime: Session<'a>,
     pub events: Vec<(String, Vec<Value>)>,
@@ -174,6 +175,27 @@ impl Screen<'_> {
         p: &Prepared,
         scenario: &Scenario,
         nearest_only: bool,
+        play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        Self::run_with_layout(p, scenario, nearest_only, &mut Fallback, None, play)
+    }
+
+    pub(super) fn run_measured<T>(
+        p: &Prepared,
+        scenario: &Scenario,
+        host: &mut dyn LayoutHost,
+        backing: f64,
+        play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        Self::run_with_layout(p, scenario, false, host, Some(backing), play)
+    }
+
+    fn run_with_layout<T>(
+        p: &Prepared,
+        scenario: &Scenario,
+        nearest_only: bool,
+        host: &mut dyn LayoutHost,
+        backing: Option<f64>,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         let doc = &p.compiled;
@@ -281,7 +303,7 @@ impl Screen<'_> {
             let mut screen = Screen {
                 sites: &p.sites,
                 functions: &p.functions,
-                viewport: super::viewport::Viewport::new(doc, scenario),
+                viewport: Viewport::new(doc, scenario, host, backing),
                 doc,
                 runtime,
                 events: vec![],
@@ -322,13 +344,28 @@ impl Screen<'_> {
         self.record()
     }
     pub(super) fn draw(&mut self, display: &mut Display) -> bool {
+        self.draw_at(Grid::default(), display)
+    }
+
+    pub(super) fn draw_at(&mut self, grid: Grid, display: &mut Display) -> bool {
         let mut stage = Stage::at(self.time / 1000.);
         stage.reduces_motion = self.reduces_motion();
         let size = self.viewport.size;
+        self.viewport.page.display_at(stage, size, grid, display)
+    }
+
+    pub(super) fn seconds(&self) -> f64 {
+        self.time / 1000.
+    }
+
+    pub(super) fn snapshot_scene(&mut self, grid: Grid, scene: &mut loom_runtime::display::Scene) {
+        let mut stage = Stage::at(self.time / 1000.);
+        stage.reduces_motion = self.reduces_motion();
         self.viewport
             .page
-            .display_at(stage, size, Grid::default(), display)
+            .scene_at(stage, self.viewport.size, grid, scene);
     }
+
     pub(super) fn follow(&self, at: usize, identity: InstanceId) -> Option<usize> {
         let nodes = self.runtime.instances();
         match nodes.get(at) {
@@ -336,6 +373,7 @@ impl Screen<'_> {
             _ => nodes.iter().position(|node| node.identity == identity),
         }
     }
+
     pub(super) fn layout(&mut self) -> Result<(), String> {
         for _ in 0..32 {
             let revision = self.runtime.revision();

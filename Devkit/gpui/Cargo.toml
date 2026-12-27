@@ -10,10 +10,16 @@ desktop = ["dep:loom-render", "dep:alsa", "dep:ashpd", "dep:clipboard-win", "dep
 pipewire-camera = ["desktop", "dep:pipewire"]
 demo = []
 capture = ["desktop", "dep:image", "gpui/test-support", "gpui_platform/headless-renderer", "gpui_platform/test-support"]
+desktop-tools = ["desktop", "dep:loom-tools"]
+
+[[bin]]
+name = "loom-tools"
+required-features = ["desktop-tools"]
 
 [dependencies]
 loom-bridge = { path = "../../rust/bridge", optional = true }
 loom-render = { path = "../../rust/render", optional = true }
+loom-tools = { path = "../../rust/tools", optional = true }
 futures = { version = "0.3", optional = true }
 gpui = { git = "https://github.com/TelegramMessenger/gpui", rev = "b30565e7db95ca31d2d253271d4e4f2016c04a1b", default-features = false }
 gpui_platform = { git = "https://github.com/TelegramMessenger/gpui", rev = "b30565e7db95ca31d2d253271d4e4f2016c04a1b", default-features = false, features = ["font-kit", "wayland", "x11"], optional = true }

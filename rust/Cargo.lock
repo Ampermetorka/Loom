@@ -318,6 +318,7 @@ dependencies = [
  "loom-compiler",
  "loom-numbers",
  "loom-regex",
+ "loom-render",
  "loom-runtime",
  "loom-strings",
  "loom-svg",

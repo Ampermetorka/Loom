@@ -33,7 +33,7 @@ use loom_render::clip::RoundedRect;
 #[path = "desktop_page.rs"]
 mod desktop_page;
 pub(crate) use desktop_page::DesktopPage;
-#[cfg(feature = "capture")]
+#[cfg(any(feature = "capture", feature = "desktop-tools"))]
 pub use desktop_page::{DesktopMeasurer, NativePage};
 
 #[path = "cut.rs"]
