@@ -74,6 +74,12 @@ struct Chosen {
     shows: bool,
 }
 
+pub(crate) enum ToldChart {
+    Count(usize),
+    Range(Span),
+    Names(Vec<String>),
+}
+
 fn looks(source: &ChartSource<'_>, values: Values<'_>) -> Result<[String; 3]> {
     Ok([values.text(source.options)?, values.text(source.range)?, values.text(source.visible)?])
 }
@@ -340,6 +346,18 @@ impl PageLayout {
         &mut self, session: &Session<'_>, instance: u32, index: usize,
     ) -> Result<Option<crate::access::SpokenChartChange>> {
         use crate::access::SpokenChartChange;
+        let change = self.chart_step(session, instance, index)?;
+        Ok(match change {
+            Some(Change::ChartRange { range, .. }) => Some(SpokenChartChange::Range(range)),
+            Some(Change::ChartSeries { .. }) => {
+                let ids = self.element(instance as usize).and_then(|element| self.charts.picked(element));
+                ids.map(|ids| SpokenChartChange::Series(ids.to_vec()))
+            }
+            _ => None,
+        })
+    }
+
+    pub(crate) fn chart_step(&mut self, session: &Session<'_>, instance: u32, index: usize) -> Result<Option<Change>> {
         let element = self.element(instance as usize).ok_or(Error::InvalidReference)?;
         let mut changes = Vec::new();
         match self.layout.tree.n(element).kind {
@@ -349,16 +367,27 @@ impl PageLayout {
                 let range = source.shown_range(minimum)?;
                 let Some(next) = spoken_period(range, minimum, index) else { return Ok(None) };
                 self.choose_range(session, instance, next, &mut changes)?;
-                Ok(Some(SpokenChartChange::Range([next.lower, next.upper])))
             }
             Element::ChartLegend => {
-                let _ = self.choose_series(session, instance, index, false, &mut changes)?;
-                Ok(if changes.is_empty() { None } else {
-                    self.charts.picked(element).map(|ids| SpokenChartChange::Series(ids.to_vec()))
-                })
+                self.choose_series(session, instance, index, false, &mut changes)?;
             }
-            _ => Ok(None),
+            _ => (),
         }
+        Ok(changes.pop())
+    }
+
+    pub(crate) fn told_chart(&self, session: &Session<'_>, element: u32) -> Result<ToldChart> {
+        let (source, _) = self.chart_source(session, element)?;
+        Ok(match self.layout.tree.n(element).kind {
+            Element::ChartPreview => ToldChart::Range(source.shown_range(source.settings()?.minimum)?),
+            Element::ChartLegend => {
+                let ids = source.ids()?;
+                let mask = source.visibility(&ids.iter().map(String::as_str).collect::<Vec<_>>())?;
+                let shown = source.names()?.into_iter().zip(mask).filter(|(_, shown)| *shown);
+                ToldChart::Names(shown.map(|(name, _)| name).collect())
+            }
+            _ => ToldChart::Count(source.ids()?.len()),
+        })
     }
 
     pub(crate) fn tick_charts(&mut self, stage: &crate::display::Stage) -> bool {

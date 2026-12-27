@@ -88,6 +88,7 @@ pub enum AccessAction {
     SetField(u32, f64),
     Token(u32),
     Reveal(Option<u32>),
+    Chart(u32),
     MoveBack,
     MoveForward,
 }
@@ -864,6 +865,16 @@ impl<'doc> Page<'doc> {
                     }
                 }
             }
+            if let AccessAction::Chart(index) = action {
+                change = if access::can_adjust_chart(&self.session, instance)? {
+                    self.layout.chart_step(&self.session, instance, index as usize)?
+                } else {
+                    None
+                };
+                if change.is_none() {
+                    return Ok(false);
+                }
+            }
             let captured = state.controls.capture(&mut self.session);
             let mut dispatch = |change| {
                 state.actions.dispatch_accessibility(
@@ -885,7 +896,7 @@ impl<'doc> Page<'doc> {
                 AccessAction::StepField(..) | AccessAction::SetField(..) if node.role == access::Role::TimePicker => {
                     access::change_time(&mut self.session, instance, action)
                 }
-                AccessAction::Token(_) => change.map_or(Ok(true), |change| dispatch(change).map(|_| true)),
+                AccessAction::Token(_) | AccessAction::Chart(_) => change.map_or(Ok(true), |change| dispatch(change).map(|_| true)),
                 _ if !node.has_actions() => Ok(false),
                 _ if let Some(target) = link => state.actions.follow_link(&mut self.session, instance, target).map(|()| true),
                 AccessAction::Press => dispatch(pressed),
