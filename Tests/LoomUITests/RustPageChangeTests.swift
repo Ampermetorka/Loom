@@ -743,6 +743,9 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testAPressMovesTheLayersTheRustPageShows() throws {
+        let reducesMotion = LoomControlTimeline.reducesMotion
+        defer { LoomControlTimeline.reducesMotion = reducesMotion }
+        LoomControlTimeline.reducesMotion = { false }
         try withRustUI {
             let source = try Self.fixture("rust-page-press")
             let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 60))
