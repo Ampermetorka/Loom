@@ -303,7 +303,7 @@ pub(super) fn spans<'a>(
                     },
                     placement: Default::default(),
                     sampling: Default::default(),
-                    mode: "fit".into(),
+                    mode: if is_emoji { "stretch" } else { "fit" }.into(),
                     tint_rgba: None,
                     accent_rgba: face.color,
                     current_rgba: face.color,
