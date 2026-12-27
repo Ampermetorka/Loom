@@ -1484,6 +1484,49 @@ fn an_element_removed_while_its_entrance_blurs_it_is_blurred_once() {
 }
 
 #[test]
+fn text_is_drawn_at_its_size_while_it_shrinks_beside_a_mask() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d06000a000573686f776e066d61736b65640447696674072366666666666607236666303030300a746f704c656164696e",
+        "670470617468134d302030204c32302030204c3230203230205a147c736872696e6b40302e352f312f6c696e6561720101070002",
+        "010202010002010101010100000a0300050000050319000320120005046900030c6700030800110003110005050a0003280b0003",
+        "2800110004110005050a0003180b0003286900030800020006020005060a0003280b0003284f0008000508690003980167000308",
+        "02010213000001030f00012601000104020004020005060a0003c8010b00033c3300050902000513000001060f00012601010107",
+        "020003020005060a0003c8010b00033c0108090000070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let half_gone = |is_masked| {
+        let mut capture = Capture::open(100., 30., 1.).unwrap();
+        let mut measure = DesktopMeasurer::new(1.);
+        let mut surface = PageSurface { viewport: Size { width: 100., height: 30. }, ..Default::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        let mut shown = |is_shown, now| {
+            surface.now = now;
+            let state = [StateInput::Bool(is_shown), StateInput::Bool(is_masked)];
+            let events: Vec<_> = state.into_iter().enumerate().map(|(slot, value)| PageEvent::Set(SlotId(slot as u32), value)).collect();
+            let snapshot = page.step(&events, &[], surface, &mut measure).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            capture.expose().unwrap()
+        };
+        shown(true, 1.);
+        shown(false, 2.);
+        shown(false, 2.5)
+    };
+    let (plain, masked) = (half_gone(false), half_gone(true));
+    let part = |image: &image::RgbaImage, across: std::ops::Range<u32>| {
+        across.flat_map(|x| (0..30).map(move |y| [x, y])).map(|[x, y]| image.get_pixel(x, y).0).collect::<Vec<_>>()
+    };
+    assert!(part(&plain, 0..60).iter().any(|pixel| pixel[1] > 60));
+    let (alone, beside) = (part(&plain, 0..60), part(&masked, 0..60));
+    assert!(alone.iter().flatten().zip(beside.iter().flatten()).all(|(a, b)| a.abs_diff(*b) <= 1));
+    assert!(part(&masked, 60..100).iter().any(|pixel| pixel[0] > 60 && pixel[1] == 0));
+}
+
+#[test]
 fn a_view_that_shrinks_beside_a_rounded_corner_is_cut_where_it_is() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 

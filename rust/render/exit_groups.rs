@@ -773,6 +773,7 @@ impl Groups {
                     && !reaches_corner
                     && source.items.clone().zip(items).all(|(index, i)| match i.shape {
                     Shape::Quad(..) | Shape::Text(..) | Shape::Image(_) | Shape::Path(..) => true,
+                    Shape::Group(group, _) => !matches!(group, crate::desktop::group::Group::Blur(_)),
                     Shape::Glass(_) => lens(index).is_some(),
                     ref shape => direct && shifts(shape),
                 });
@@ -929,6 +930,10 @@ impl Groups {
                                 clip = if geometry.is_some() || covers(&item.clip, &item.shape) { *seen } else { stretched(&clip, size, place).intersect(seen) };
                             } else if let Some(seen) = &seen {
                                 clip = if geometry.is_some() { *seen } else { clip.intersect(seen) };
+                            }
+                            if scales && let Shape::Group(_, bounds) = &mut shape {
+                                *bounds = super::layer::whole_pixels(*bounds, s.scale).intersect(seen.as_ref().unwrap_or(bounds));
+                                clip = *bounds;
                             }
                             if let Shape::Path(outline, _) = &shape {
                                 s.layers.record(s.keeps_steps(&outline.area), s.frame.items.len(), &outline.contours);
