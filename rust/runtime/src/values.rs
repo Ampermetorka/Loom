@@ -944,7 +944,7 @@ impl Arena {
                     .push(LazyChunk::new(backing.clone(), first_row, row_count));
             }
             let list_start = self.items.len();
-            room(&mut self.items, count);
+            room(&mut self.items, count + (count / 8).min(256));
             for (i, &(_, row_count)) in chunks.iter().enumerate() {
                 let chunk_idx = first_chunk + i;
                 for r in 0..row_count as usize {
