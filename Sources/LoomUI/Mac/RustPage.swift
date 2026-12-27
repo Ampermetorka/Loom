@@ -58,7 +58,11 @@ struct LoomRustPacket {
     let bytes: [UInt8]
 
     init(_ value: Value) {
+        #if compiler(>=6.4)
         if #available(macOS 26.0, *) { bytes = Self.encodeFast(value) } else { bytes = Self.encodeFallback(value) }
+        #else
+        bytes = Self.encodeFallback(value)
+        #endif
     }
 
     static func size(_ size: CGSize) -> [UInt8] {
@@ -115,6 +119,7 @@ struct LoomRustPacket {
         }
     }
 
+    #if compiler(>=6.4)
     @available(macOS 26.0, *)
     private static func encodeFast(_ value: Value) -> [UInt8] {
         var shapes = ShapeTable(), spans: [Value] = []
@@ -185,7 +190,6 @@ struct LoomRustPacket {
     @inline(__always)
     private static func copy(_ src: Span<UInt8>, from start: Int, count n: Int, into span: inout MutableSpan<UInt8>, at p: Int) -> Int {
         guard p >= 0, start >= 0, n >= 0, p <= span.count - n, start <= src.count - n else { preconditionFailure() }
-        #if compiler(>=6.4)
         if n >= 64 {
             for i in 0 ..< n { span[p + i] = src[start + i] }
         } else if n >= 16 {
@@ -207,9 +211,6 @@ struct LoomRustPacket {
         } else {
             for i in 0 ..< n { span[p + i] = src[start + i] }
         }
-        #else
-        for i in 0 ..< n { span[p + i] = src[start + i] }
-        #endif
         return p + n
     }
 
@@ -355,6 +356,7 @@ struct LoomRustPacket {
             return write(list, into: &span, at: p, shapes: shapes, keys: keys, longSpan: longSpan, spans: spans, spanIndex: &spanIndex, lastId: &lastId, lastIndex: &lastIndex)
         }
     }
+    #endif
 
     static func encodeFallback(_ value: Value) -> [UInt8] {
         var shapes = ShapeTable(), spans: [Value] = []
