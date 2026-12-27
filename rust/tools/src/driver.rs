@@ -39,6 +39,7 @@ pub fn handles(args: &[String]) -> bool {
                     | "task"
                     | "validate"
                     | "tree"
+                    | "query"
                     | "skin-check"
                     | "mcp"
                     | "lsp"
@@ -195,6 +196,9 @@ pub fn run_with_shot(
             command_result(args, crate::runner::drive::validate(args))
         }
         [cmd, args @ ..] if cmd == "tree" => command_result(args, crate::runner::drive::tree(args)),
+        [cmd, args @ ..] if cmd == "query" => {
+            command_result(args, crate::runner::drive::query(args))
+        }
         [cmd, args @ ..] if cmd == "new" => command_result(args, crate::scaffold::command(args)),
         [cmd, args @ ..] if cmd == "drive" || cmd == "survey" => match if cmd == "drive" {
             crate::runner::drive::command(args)
@@ -326,6 +330,8 @@ fn command_result(args: &[String], result: Result<String, String>) -> ExitCode {
         Err(e) => {
             if args.iter().any(|s| s == "--json") {
                 println!(r#"{{"error":{},"ok":false}}"#, crate::docs::quote(&e))
+            } else if e.ends_with('\n') && !e.ends_with("\r\n") {
+                eprint!("{e}")
             } else {
                 eprintln!("{e}")
             }
