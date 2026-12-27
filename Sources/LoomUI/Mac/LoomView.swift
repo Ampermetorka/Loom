@@ -1718,7 +1718,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             else { rustNativeBlocker = !protected.isEmpty ? "native.textField" : native.isEmpty ? nil : "native" }
             rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
         }
-        if runtime.pageSession == nil || !runtime.lazyForEaches.isEmpty {
+        if runtime.pageSession == nil || runtime.hasLoadMore || !runtime.lazyForEaches.isEmpty {
             if runtime.hasGeometryBindings { return "geometry" }
             if let rustDocumentBlocker { return rustDocumentBlocker }
         }
