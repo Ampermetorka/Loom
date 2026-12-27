@@ -15,7 +15,7 @@ use crate::{
         page::{PageLayout, TextHost},
     },
     model::{SlotId, Trust},
-    session::{Event, Input, OpenError, Session},
+    session::{Event, HostRows, Input, OpenError, Session},
     values::{Error, Result},
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -103,7 +103,7 @@ pub struct Page<'doc> {
     resources: u64,
     revision: u64,
     failed: bool,
-    inset: bool,
+    host_changed: bool,
     looks_ahead: bool,
     media: Option<MediaTime>,
 }
@@ -135,6 +135,7 @@ struct OpenConfig {
     skip_exits: bool,
     native_loops: bool,
     host_insets: Option<[f64; 2]>,
+    host_rows: Vec<HostRows>,
     wallpaper: Option<(crate::display::HostWallpaper, i64)>,
 }
 
@@ -247,6 +248,7 @@ impl<'doc> Page<'doc> {
             environment,
             surface,
             host_insets,
+            Vec::new(),
             wallpaper,
             host,
         )
@@ -262,6 +264,7 @@ impl<'doc> Page<'doc> {
         environment: crate::environment::Environment<'doc>,
         surface: Surface,
         host_insets: Option<[f64; 2]>,
+        host_rows: Vec<HostRows>,
         wallpaper: (crate::display::HostWallpaper, i64),
         host: &mut (impl TextHost + AccessHost),
     ) -> std::result::Result<Self, OpenError> {
@@ -278,6 +281,7 @@ impl<'doc> Page<'doc> {
                 skip_exits: true,
                 native_loops: true,
                 host_insets,
+                host_rows,
                 wallpaper: Some(wallpaper),
             },
             host,
@@ -356,6 +360,7 @@ impl<'doc> Page<'doc> {
         if config.host_insets.is_some() {
             layout.set_host_insets(config.host_insets);
         }
+        layout.set_host_rows(config.host_rows);
         if let Some((backdrop, phase)) = config.wallpaper {
             layout.set_wallpaper(backdrop, phase);
         }
@@ -375,7 +380,7 @@ impl<'doc> Page<'doc> {
             resources: 0,
             revision: 0,
             failed: false,
-            inset: false,
+            host_changed: false,
             looks_ahead: false,
         };
         catch_unwind(AssertUnwindSafe(|| page.present(surface, host, false)))
@@ -421,8 +426,12 @@ impl<'doc> Page<'doc> {
         if insets.is_some_and(|all| all.iter().any(|n| !(0.0..=1e7).contains(n))) {
             return Err(Error::InvalidReference);
         }
-        self.inset = self.layout.set_host_insets(insets) || self.inset;
+        self.host_changed |= self.layout.set_host_insets(insets);
         Ok(())
+    }
+
+    pub fn set_host_rows(&mut self, rows: Vec<HostRows>) {
+        self.host_changed |= self.layout.set_host_rows(rows);
     }
 
     pub fn set_looks_ahead(&mut self, on: bool) {
@@ -890,7 +899,7 @@ impl<'doc> Page<'doc> {
             self.session.advance_physics(self.display.drawing(), surface.now)?;
         }
         self.pager_turns.clear();
-        let mut changed = std::mem::take(&mut self.inset)
+        let mut changed = std::mem::take(&mut self.host_changed)
             || prior != self.session.revision()
             || self.display.drawing().is_some_and(|s| s.wake.is_some_and(|delay| surface.now >= self.surface.now + delay))
             || self.slides.moving() && self.surface.now != surface.now

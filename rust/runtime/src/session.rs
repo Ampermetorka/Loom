@@ -23,6 +23,7 @@ pub use row_facts::RowFacts;
 pub use row_inputs::RowInputs;
 pub use row_windows::Rearranged;
 mod rows;
+pub use rows::HostRows;
 mod settle;
 use crate::identity::{Identities, InstanceId};
 use std::collections::HashMap;

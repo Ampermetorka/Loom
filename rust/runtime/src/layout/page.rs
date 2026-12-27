@@ -17,7 +17,7 @@ use crate::display::{
 use crate::controls::Point;
 use crate::identity::InstanceId;
 use crate::model::{Frame, Value};
-use crate::session::{Edit, EvaluatedProperty, Instance, Kept, RowFacts, RowInputs, Session};
+use crate::session::{Edit, EvaluatedProperty, HostRows, Instance, Kept, RowFacts, RowInputs, Session};
 use std::collections::hash_map::Entry;
 use crate::values::{Error, Result, Values};
 use std::hash::{Hash, Hasher};
@@ -248,6 +248,7 @@ pub struct PageLayout {
     pub(crate) wallpaper: (HostWallpaper, i64),
     pub(crate) native_loops: bool,
     pub(super) host_insets: Option<[f64; 2]>,
+    host_rows: Vec<HostRows>,
     pub(super) inset_scroll: u32,
     pub(crate) spaces: GradientSpaces,
     pub(crate) outline: Option<super::focus_outline::FocusOutline>,
@@ -341,6 +342,7 @@ impl Default for PageLayout {
             wallpaper: Default::default(),
             native_loops: false,
             host_insets: None,
+            host_rows: Vec::new(),
             inset_scroll: NIL,
             spaces: Default::default(),
             outline: None,
@@ -914,6 +916,19 @@ impl PageLayout {
             self.rested = None;
         }
         moved
+    }
+
+    pub(super) fn host_rows(&self, list: u32) -> Option<&HostRows> {
+        self.host_rows.iter().find(|rows| rows.node == self.node(list))
+    }
+
+    pub(crate) fn set_host_rows(&mut self, rows: Vec<HostRows>) -> bool {
+        let changed = self.host_rows != rows;
+        if changed {
+            self.host_rows = rows;
+            self.rested = None;
+        }
+        changed
     }
 
     pub(crate) fn first_scroll(&self, e: u32) -> Option<u32> {
