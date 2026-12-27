@@ -37,6 +37,8 @@ pub use code_digits::{CodeFieldDigit, CodeFieldSample};
 pub(crate) use code_digits::DecimalCharacters;
 mod color_picker;
 mod radial;
+mod remembered;
+pub(crate) use remembered::View;
 pub use radial::PlacedIcon;
 mod checkmark;
 mod morphology;

@@ -328,7 +328,6 @@ pub(super) struct Strip {
     position: Option<f64>,
     icons: Vec<Icons>,
     widths: Vec<f64>,
-    pub drawn: bool,
 }
 
 impl Strip {
@@ -353,7 +352,6 @@ impl Strip {
     }
 
     pub fn update(&mut self, titles: &SegmentTitles, time: Option<f64>) -> bool {
-        self.drawn = true;
         let count = titles.labels.len();
         let overlaps = titles.overlapping;
         let index = SegmentSelection::index(titles.value, count, overlaps);
@@ -418,14 +416,14 @@ impl Strip {
 
 impl super::Scene {
     pub(crate) fn touch_titles(&mut self, id: InstanceId, touch: Touch, time: Option<f64>) {
-        if let Some(strip) = self.strips.get_mut(&id) {
+        if let Some(strip) = self.strips.get_mut(id) {
             strip.touch(touch, time);
         }
     }
 
     pub(crate) fn let_titles_go(&mut self, held: Option<InstanceId>, time: Option<f64>) -> bool {
         let mut changed = false;
-        for (&id, strip) in &mut self.strips {
+        for (id, strip) in self.strips.iter_mut() {
             if strip.state.tracking() && Some(id) != held {
                 strip.touch(Touch::Cancel, time);
                 changed = true;
@@ -436,18 +434,20 @@ impl super::Scene {
 
     pub fn moved_selection(&self, page: &PageLayout, element: u32) -> Option<f64> {
         let (titles, _) = page.segment_titles(element)?;
-        let position = self.strips.get(&page.identity(element))?.position?;
+        let position = self.strips.get(page.identity(element))?.position?;
         (titles.position.is_none() && titles.picked().map(|i| i as f64) != Some(position)).then_some(position)
     }
 
     pub(crate) fn strip_limit(&self, id: InstanceId) -> Option<f64> {
-        let strip = self.strips.get(&id)?;
-        strip.drawn.then_some(strip.state.layout.maximum)
+        let strip = self.strips.get(id)?;
+        self.strips.is_drawn(id).then_some(strip.state.layout.maximum)
     }
 
     pub(crate) fn turn_strip(&mut self, id: InstanceId, x: f64, y: f64, shift: bool) -> Option<bool> {
-        let strip = self.strips.get_mut(&id).filter(|s| s.drawn)?;
-        let change = strip.state.wheel(x, y, shift)?;
+        if !self.strips.is_drawn(id) {
+            return None;
+        }
+        let change = self.strips.get_mut(id)?.state.wheel(x, y, shift)?;
         Some(!matches!(change, Change::None))
     }
 
@@ -456,7 +456,7 @@ impl super::Scene {
             return 0.;
         }
         self.strips
-            .get(&page.identity(element))
+            .get(page.identity(element))
             .map_or(0., |strip| strip.state.scroll_offset)
     }
 
@@ -464,7 +464,7 @@ impl super::Scene {
         let Some((titles, _)) = page.segment_titles(element) else {
             return Vec::new();
         };
-        if let Some(strip) = self.strips.get(&page.identity(element)) {
+        if let Some(strip) = self.strips.get(page.identity(element)) {
             let icons = strip.icons.iter().enumerate();
             return icons.flat_map(|(tab, icons)| icons.placed(tab)).collect();
         }
@@ -483,7 +483,7 @@ impl super::Scene {
         layout: &Layout,
     ) -> Option<Frame> {
         let (titles, _) = page.segment_titles(element)?;
-        if let Some(strip) = self.strips.get(&page.identity(element)) {
+        if let Some(strip) = self.strips.get(page.identity(element)) {
             layout.pill(strip.state.scroll_offset, strip.position?)
         } else {
             titles.selected(layout)

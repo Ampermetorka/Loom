@@ -11,6 +11,7 @@ use super::tree::{EMPTY_REVEAL, Kind, NIL, ParentChange, Tree, bit};
 use super::window::{Asked, Margins, Pin, PinnedRow};
 use crate::hashing::{Map, WordHasher};
 use crate::display::{
+    View,
     Defaults, EffectTable, Effects, GradientSpace, GradientSpaces, HostWallpaper, Ink,
     MotionLimits, Movers, Paint, Pose, Reach, Rgba, Theme,
 };
@@ -1318,6 +1319,14 @@ impl PageLayout {
 
     pub fn identity(&self, element: u32) -> InstanceId {
         self.bound[element as usize].identity
+    }
+
+    pub(crate) fn view(&self, element: u32) -> View {
+        View { element, id: self.identity(element) }
+    }
+
+    pub(crate) fn has(&self, view: View) -> bool {
+        self.layout.tree.is_live(view.element) && self.identity(view.element) == view.id
     }
 
     pub(crate) fn live(&self, id: InstanceId) -> Option<u32> {

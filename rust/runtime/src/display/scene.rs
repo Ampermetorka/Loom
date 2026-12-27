@@ -18,6 +18,7 @@ use super::motion::{FRAME, Radii, Shown, ShownShadow, Stage, Tone, Turn};
 use super::list::{Grid, MAX_DEPTH, MAX_LAYERS, Op, Reach, crossing, empty};
 use super::defaults::Named;
 use super::paint::Paint;
+use super::remembered::{Remembered, View};
 use super::update::Scrolled;
 use super::theme::{Ink, Rgba};
 use super::shader::{SceneShader, ShaderClock, ShaderFrame};
@@ -197,30 +198,30 @@ pub struct Scene {
     pub letters: Vec<Arc<str>>,
     pub shaders: Vec<SceneShader>,
     pub(super) turns: Map<InstanceId, Turns>,
-    spinners: Map<InstanceId, super::spinner::Spinner>,
-    rings: Map<InstanceId, super::infinite::Motion>,
-    pub(super) strips: Map<InstanceId, super::segments::Strip>,
-    pub(super) pies: Map<InstanceId, super::pie::Motion>,
-    waves: Map<InstanceId, Box<super::glass_wave::Motion>>,
-    voices: Map<InstanceId, Box<super::voice_blob::Motion>>,
-    code_digits: Map<InstanceId, super::code_digits::CodeDigits>,
+    spinners: Remembered<super::spinner::Spinner>,
+    rings: Remembered<super::infinite::Motion>,
+    pub(super) strips: Remembered<super::segments::Strip>,
+    pub(super) pies: Remembered<super::pie::Motion>,
+    waves: Remembered<Box<super::glass_wave::Motion>>,
+    voices: Remembered<Box<super::voice_blob::Motion>>,
+    code_digits: Remembered<super::code_digits::CodeDigits>,
     voice_serial: u64,
     waves_shown: Vec<(u32, u64)>,
     pub waves_leaving: Vec<super::LeavingWave>,
     timer_wall: Option<f64>,
     timer_wall_override: Option<f64>,
     pub(crate) timer_events: Vec<super::fire_timer::TimerEvent>,
-    timers: Map<InstanceId, super::fire_timer::Motion>,
-    meters: Map<InstanceId, super::radial::Motion>,
-    pickers: Map<InstanceId, super::color_picker::Picker>,
-    bars: Map<InstanceId, super::linear_bar::Motion>,
+    timers: Remembered<super::fire_timer::Motion>,
+    meters: Remembered<super::radial::Motion>,
+    pickers: Remembered<super::color_picker::Picker>,
+    bars: Remembered<super::linear_bar::Motion>,
     checkmarks: Map<InstanceId, super::checkmark::Checkmark>,
     toggle_positions: Map<InstanceId, super::toggle::Position>,
     held_switch: Option<(InstanceId, Option<(bool, f64)>)>,
     chosen_switches: Vec<(InstanceId, bool)>,
-    clocks: Map<InstanceId, ShaderClock>,
+    clocks: Remembered<ShaderClock>,
     named_clocks: Map<Arc<str>, ShaderClock>,
-    emissions: Map<InstanceId, super::sparks::Emission>,
+    emissions: Remembered<super::sparks::Emission>,
     pub specks: Vec<super::Speck>,
     dusts: Map<InstanceId, super::media_dust::Fade>,
     dust_clock: super::media_dust::Clock,
@@ -267,6 +268,24 @@ impl super::Display {
 }
 
 impl Scene {
+    fn remember_living(&mut self, page: &PageLayout) {
+        let lives = |view| page.has(view);
+        self.spinners.begin(lives);
+        self.rings.begin(lives);
+        self.strips.begin(lives);
+        self.pies.begin(lives);
+        self.waves.begin(lives);
+        self.voices.begin(lives);
+        self.code_digits.begin(lives);
+        self.timers.begin(lives);
+        self.meters.begin(lives);
+        self.pickers.begin(lives);
+        self.bars.begin_with(lives, super::linear_bar::Motion::keep_playback);
+        self.emissions.begin(|view| lives(view) && page.layout.tree.n(view.element).kind == Kind::Particles);
+        self.clocks.begin(|view| lives(view) && page.effects.get(&view.element).is_some_and(|fx| fx.shader().is_some()));
+        self.named_clocks.retain(|name, _| self.clocks.iter().any(|clock| clock.shared.as_ref() == Some(name)));
+    }
+
     pub(crate) fn next(&self, shown_at: f64) -> Option<f64> {
         self.wake.map(|wake| shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) })
     }
@@ -316,11 +335,11 @@ impl Scene {
     }
 
     pub fn wave(&self, instance: u32) -> Option<&super::glass_wave::Sample> {
-        self.waves.values().find(|wave| wave.drawn && wave.instance == instance).map(|wave| &wave.sample)
+        self.waves.drawn().find(|wave| wave.instance == instance).map(|wave| &wave.sample)
     }
 
     pub fn code_field(&self, instance: u32) -> Option<&super::code_digits::CodeFieldSample> {
-        self.code_digits.values().find(|digits| digits.drawn && digits.instance == instance).map(|digits| &digits.sample)
+        self.code_digits.drawn().find(|digits| digits.instance == instance).map(|digits| &digits.sample)
     }
 
     pub(crate) fn switches(
@@ -338,7 +357,7 @@ impl Scene {
     }
 
     pub(crate) fn preview_bar(&mut self, id: InstanceId, fraction: Option<f64>) -> bool {
-        self.bars.get_mut(&id).is_some_and(|bar| bar.preview(fraction))
+        self.bars.get_mut(id).is_some_and(|bar| bar.preview(fraction))
     }
 
     pub fn checkmark_pose(&self, id: InstanceId) -> Option<[f64; 2]> {
@@ -351,7 +370,7 @@ impl Scene {
 
     fn follow_leaving_waves(&mut self, now: f64) {
         for id in self.exits.waves.drain(..) {
-            if let Some(voice) = self.voices.get_mut(&InstanceId(id)).filter(|voice| !voice.drawn) {
+            if let Some(voice) = self.voices.keep_undrawn(InstanceId(id)) {
                 let paths = voice.leave(now, &mut self.traces, &mut self.paths);
                 self.waves_leaving.push(super::LeavingWave { id, paths });
             }
@@ -383,7 +402,7 @@ impl Scene {
         local: [f64; 2],
         time: f64,
     ) -> Option<String> {
-        self.pies.entry(id).or_default().click(pie, frame, local, time)
+        self.pies.get_mut(id)?.click(pie, frame, local, time)
     }
 
     pub fn body(&self) -> usize {
@@ -607,8 +626,8 @@ impl Scene {
 }
 
 impl Pen<'_> {
-    pub(super) fn bar(&mut self, id: InstanceId) -> &mut super::linear_bar::Motion {
-        self.into.bars.entry(id).or_default()
+    pub(super) fn bar(&mut self, view: View) -> &mut super::linear_bar::Motion {
+        self.into.bars.of(view)
     }
 
     pub(super) fn scrubber(&mut self, part: super::linear_bar::Scrubber, frame: Frame) {
@@ -672,48 +691,26 @@ impl Pen<'_> {
         self.into.shaders.len() as u32 - 1
     }
 
-    pub(super) fn shader_clock(&mut self, id: InstanceId, name: Option<&str>) -> &mut ShaderClock {
-        let clock = if let Some(name) = name {
-            if !self.into.named_clocks.contains_key(name) {
-                self.into.named_clocks.insert(name.into(), ShaderClock::default());
-            }
-            self.into.named_clocks.get_mut(name).unwrap()
-        } else {
-            self.into.clocks.entry(id).or_default()
-        };
-        clock.drawn = true;
-        clock
+    pub(super) fn has_shader_clock(&self, view: View) -> bool {
+        self.into.clocks.get(view.id).is_some()
     }
 
-    pub(super) fn shader_clock_if(
-        &mut self,
-        id: InstanceId,
-        name: Option<&str>,
-        create: bool,
-    ) -> Option<&mut ShaderClock> {
-        let clock = if let Some(name) = name {
-            if create && !self.into.named_clocks.contains_key(name) {
-                self.into.named_clocks.insert(name.into(), ShaderClock::default());
-            }
-            self.into.named_clocks.get_mut(name)?
-        } else if create {
-            self.into.clocks.entry(id).or_default()
-        } else {
-            self.into.clocks.get_mut(&id)?
-        };
-        clock.drawn = true;
-        Some(clock)
+    pub(super) fn shader_clock(&mut self, view: View, name: Option<&Arc<str>>) -> &mut ShaderClock {
+        let own = self.into.clocks.of(view);
+        if own.shared.as_ref() != name {
+            *own = ShaderClock::default();
+            own.shared = name.cloned();
+        }
+        match name {
+            Some(name) => self.into.named_clocks.entry(name.clone()).or_default(),
+            None => own,
+        }
     }
 
-    pub(super) fn ring(&mut self, id: InstanceId) -> Option<&mut super::infinite::Motion> {
+    pub(super) fn ring(&mut self, view: View) -> Option<&mut super::infinite::Motion> {
         let Scene { rings, open, exits, native_loops, .. } = &mut *self.into;
         let is_unseen = !*native_loops && open.iter().any(|&group| exits.unseen.binary_search(&(group as usize)).is_ok());
-        if is_unseen && !rings.contains_key(&id) {
-            return None;
-        }
-        let ring = rings.entry(id).or_default();
-        ring.element = self.element;
-        Some(ring)
+        (!is_unseen || rings.get(view.id).is_some()).then(|| rings.of(view))
     }
 
     fn path_glass(&mut self, path: u32, frame: Frame, even_odd: bool, glass: super::GlassStyle, theme: &super::Theme) {
@@ -994,26 +991,13 @@ impl PageLayout {
         into.begin_wallpapers();
         into.swaps.begin();
         keep_drawn(&mut into.sprites, |item| &mut item.drawn);
-        keep_drawn(&mut into.spinners, |spinner| &mut spinner.drawn);
-        into.rings.retain(|&id, ring| self.layout.tree.is_live(ring.element) && self.identity(ring.element) == id);
-        keep_drawn(&mut into.strips, |p| &mut p.drawn);
-        keep_drawn(&mut into.pies, |p| &mut p.drawn);
-        keep_drawn(&mut into.waves, |wave| &mut wave.drawn);
-        keep_drawn(&mut into.voices, |voice| &mut voice.drawn);
-        keep_drawn(&mut into.code_digits, |digits| &mut digits.drawn);
-        keep_drawn(&mut into.bars, |bar| &mut bar.drawn);
-        keep_drawn(&mut into.timers, |timer| &mut timer.drawn);
-        keep_drawn(&mut into.meters, |p| &mut p.drawn);
-        keep_drawn(&mut into.pickers, |p| &mut p.drawn);
         keep_drawn(&mut into.checkmarks, |p| &mut p.drawn);
         keep_drawn(&mut into.toggle_positions, |p| &mut p.drawn);
-        keep_drawn(&mut into.emissions, |state| &mut state.drawn);
         keep_drawn(&mut into.dusts, |fade| &mut fade.drawn);
         if let Some(stage) = stage {
             into.dust_clock.advance(stage.time, stage.active);
         }
-        keep_drawn(&mut into.clocks, |clock| &mut clock.drawn);
-        keep_drawn(&mut into.named_clocks, |clock| &mut clock.drawn);
+        into.remember_living(self);
         let clip = Frame { x: 0.0, y: 0.0, width: viewport.width, height: viewport.height };
         if self.root() != NIL {
             self.reaches.resize(self.paints.len(), Reach::UNKNOWN);
@@ -2455,8 +2439,8 @@ impl Traversal<'_> {
                 if let Some(emitter) = &effects.emitter() {
                     let now = scope.stage.map_or(0., |stage| stage.time);
                     let runs = scope.stage.is_some_and(|stage| stage.active);
-                    let id = self.identity(e);
-                    let mut emission = pen.into.emissions.remove(&id).unwrap_or_else(|| super::sparks::Emission::new(Arc::clone(emitter), now, runs));
+                    let view = self.view(e);
+                    let mut emission = pen.into.emissions.take(view).unwrap_or_else(|| super::sparks::Emission::new(Arc::clone(emitter), now, runs));
                     emission.advance(emitter, now, runs);
                     let now = emission.now;
                     let flow = &mut emission.flow;
@@ -2487,7 +2471,7 @@ impl Traversal<'_> {
                         }
                         true
                     });
-                    pen.into.emissions.insert(id, emission);
+                    pen.into.emissions.put(view, emission);
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() { pen.again(wake); }
                 }
                 let shades = effects.motions.as_ref().and_then(|motions| motions.keyframes.as_ref()).is_some_and(|keys| keys.shades());
@@ -3470,7 +3454,7 @@ impl PageLayout {
                 reduces_motion: self.movers.is_calm,
                 turn: self.movers.paint,
             };
-            shader.open(self.identity(e), shell, frame, pen);
+            shader.open(self.view(e), shell, frame, pen);
         }
         let mask_operand = effects.mask()?;
         let kind = mask_operand.kind();
@@ -3682,12 +3666,12 @@ impl PageLayout {
                 turn: self.movers.paint,
             };
             if shader.replaces_fill() {
-                return shader.fill(self.identity(pen.element), shell, shader_frame, pen);
+                return shader.fill(self.view(pen.element), shell, shader_frame, pen);
             }
             if !filled {
                 self.surface_fill(kind, paint, Some(effects), shell, moved, pen);
             }
-            shader.fill(self.identity(pen.element), shell, shader_frame, pen);
+            shader.fill(self.view(pen.element), shell, shader_frame, pen);
         } else if !filled {
             self.surface_fill(kind, paint, Some(effects), shell, moved, pen);
         }
@@ -3862,18 +3846,15 @@ impl PageLayout {
                         .then_some(local)
                 });
                 let active = scope.stage.is_none_or(|stage| stage.active);
-                let id = self.identity(e);
+                let view = self.view(e);
                 let (sectors, running) = pen
                     .into
                     .pies
-                    .entry(id)
-                    .or_default()
+                    .of(view)
                     .sample(pie, inks, frame, pointer, self.movers.loops(), active);
                 if running { pen.again(FRAME); }
                 let arts = pie.draw(sectors, frame, paint, &self.theme, pen);
-                if let Some(motion) = pen.into.pies.get_mut(&id) {
-                    motion.set_arts(arts);
-                }
+                pen.into.pies.of(view).set_arts(arts);
                 return;
             }
             if kind == Kind::Chart
@@ -3891,7 +3872,7 @@ impl PageLayout {
             }
             if kind == Kind::GlassWave && let Some(wave) = effects.wave().as_deref() {
                 let ends = wave.colors.map(|ink| self.theme.color(ink.or(paint.foreground), "accent"));
-                let state = pen.into.waves.entry(self.identity(e)).or_default();
+                let state = pen.into.waves.of(self.view(e));
                 let moving = state.update(pen.instance, wave, ends, self.wave_seed, self.movers.time.unwrap_or_default(), self.movers.is_calm, frame);
                 let flat = state.sample.flat_bar(frame);
                 if moving { pen.again(FRAME); }
@@ -3899,7 +3880,7 @@ impl PageLayout {
                 return pen.put(Step::Control { kind, frame });
             }
             if kind == Kind::VoiceBlob && let Some(voice) = effects.voice().as_deref() {
-                let model = pen.into.voices.entry(self.identity(e)).or_insert_with(|| {
+                let model = pen.into.voices.of_new(self.view(e), || {
                     pen.into.voice_serial = pen.into.voice_serial.wrapping_add(1);
                     Box::new(super::voice_blob::Motion::new(pen.into.voice_serial))
                 });
@@ -3914,25 +3895,25 @@ impl PageLayout {
                     .into
                     .timer_wall
                     .get_or_insert_with(|| pen.into.timer_wall_override.unwrap_or_else(super::fire_timer::wall));
-                let id = self.identity(e);
-                let mut motion = pen.into.timers.remove(&id).unwrap_or_default();
+                let view = self.view(e);
+                let mut motion = pen.into.timers.take(view).unwrap_or_default();
                 let fallback = self.theme.color(paint.foreground.or(paint.tint), "accent");
                 let trusted = self.physics_trust == crate::model::Trust::App;
                 let now = self.movers.time.unwrap_or_default();
                 let instance = pen.instance;
-                timer.draw(&mut motion, instance, id, trusted, frame, now, wall, grid, fallback, pen);
-                pen.into.timers.insert(id, motion);
+                timer.draw(&mut motion, instance, view.id, trusted, frame, now, wall, grid, fallback, pen);
+                pen.into.timers.put(view, motion);
                 return;
             }
             if kind == Kind::RadialProgress && let Some(meter) = effects.radial().cloned() {
                 let now = self.movers.loops();
-                let motion = pen.into.meters.entry(self.identity(e)).or_default();
+                let motion = pen.into.meters.of(self.view(e));
                 let model = motion.sample(meter, frame.width, grid, now);
                 let (icons, holes) = (motion.icons(), motion.holes());
                 return super::radial::draw(model, &icons, holes, frame, paint, &self.theme, now, pen);
             }
             if let Some(text) = effects.picker() {
-                let color = pen.into.pickers.entry(self.identity(e)).or_default().show(text);
+                let color = pen.into.pickers.of(self.view(e)).show(text);
                 return super::color_picker::draw(color, frame, pen);
             }
             if kind == Kind::Image && let Some(on) = effects.checkmark {
@@ -3940,7 +3921,7 @@ impl PageLayout {
                 if mark.update(on, self.movers.loops()) { pen.again(FRAME); }
             }
             if let Some(titles) = effects.segments().as_deref() {
-                let strip = pen.into.strips.entry(self.identity(e)).or_default();
+                let strip = pen.into.strips.of(self.view(e));
                 if let Some(widths) = self.segment_widths.get(&e).filter(|w| w.len() == titles.labels.len()) {
                     strip.place(titles, frame, self.layout.tree.n(e).has(bit::RTL), widths);
                 }
@@ -3950,7 +3931,7 @@ impl PageLayout {
                 let color = self.theme.color(paint.foreground.or(paint.tint), "accent");
                 let unseen = pen.unseen;
                 pen.unseen |= self.movers.clocks.stands(&self.layout.tree, e);
-                ring.draw(self.identity(e), frame, color, self.clocked(e), pen);
+                ring.draw(self.view(e), frame, color, self.clocked(e), pen);
                 pen.unseen = unseen;
                 return;
             }
@@ -3969,7 +3950,7 @@ impl PageLayout {
                         effects.motions.as_ref().and_then(|m| m.moves())
                     });
                     super::linear_bar::Animation {
-                        id: self.identity(e),
+                        view: self.view(e),
                         time,
                         media: time + self.movers.media_offset,
                         curve,
@@ -3980,7 +3961,7 @@ impl PageLayout {
             }
         }
         if kind == Kind::Spinner {
-            let spinner = pen.into.spinners.entry(self.identity(e)).or_default();
+            let spinner = pen.into.spinners.of(self.view(e));
             let moving = self.movers.time.is_some();
             let now = spinner.sample(self.movers.time.unwrap_or(0.), !moving);
             let color = self.color(paint.foreground.or(paint.tint), Named::Text);
@@ -3997,7 +3978,7 @@ impl PageLayout {
                 .unwrap_or("");
             let caret = active.map(|(_, caret)| caret);
             let now = self.movers.time.unwrap_or(0.);
-            let digits = pen.into.code_digits.entry(self.identity(e)).or_default();
+            let digits = pen.into.code_digits.of(self.view(e));
             let moving = digits.update(pen.instance, count, text, caret, active.is_some(), disabled, now);
             pen.into.breaks += 1;
             if moving {
@@ -4041,7 +4022,7 @@ impl PageLayout {
         let x = if self.layout.tree.n(e).has(bit::RTL) { field.width - place.x - place.width } else { place.x };
         let frame = Frame { x: field.x + x, y: field.y + place.y, ..place };
         let moving = self.movers.time.is_some();
-        let now = pen.into.spinners.entry(self.identity(e)).or_default().sample(self.movers.time.unwrap_or(0.), !moving);
+        let now = pen.into.spinners.of(self.view(e)).sample(self.movers.time.unwrap_or(0.), !moving);
         super::spinner::fins(frame, self.color(ink, Named::Text), now, moving, pen);
     }
 
