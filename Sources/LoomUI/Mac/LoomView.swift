@@ -239,7 +239,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var tooltipRects: [CGRect] = []
     var tooltipOwners: [NSView.ToolTipTag: NSMutableString] = [:]
     var tooltipTags: [NSView.ToolTipTag] = []
-    var scrollMotionStep = false
+    var scrollMotionStep = false { didSet { if scrollMotionStep { Self.scrolledAt = CACurrentMediaTime() } } }
+    private static let scrollRest = 0.25
+    private static var scrolledAt = -Double.infinity
+    private var waitsForScroll = false
     var tooltipSyncDue: CFTimeInterval = 0
     var tooltipSyncScheduled = false
     var revealsHeldLayouts = false
@@ -494,12 +497,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func applyPendingTheme() { if let request = themeSchedule.take() { applyTheme(request) } }
 
     private func refreshAfterReveal(_ refresh: () -> Void) {
-        guard themeSchedule.waiting != nil, !isHiddenOrHasHiddenAncestor else {
+        guard themeSchedule.waiting != nil || waitsForScroll, !isHiddenOrHasHiddenAncestor else {
             refresh()
             return
         }
         LoomLayerTransaction.begin(animated: false)
         applyPendingTheme()
+        waitsForScroll = false
         if scheduled, committed, !updating { update(force: false) }
         refresh()
         LoomLayerTransaction.commit()
@@ -1334,7 +1338,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func scheduleFlush() {
-        DispatchQueue.main.async { [weak self] in if let self, self.scheduled { self.update(force: false, offMainShaping: self.shapesOffMain) } }
+        DispatchQueue.main.async { [weak self] in self?.flushScheduled() }
+    }
+
+    private func flushScheduled() {
+        guard scheduled else { waitsForScroll = false; return }
+        let wait = Self.scrolledAt + Self.scrollRest - CACurrentMediaTime()
+        waitsForScroll = wait > 0 && (window == nil || isHiddenOrHasHiddenAncestor)
+        guard waitsForScroll else { return update(force: false, offMainShaping: shapesOffMain) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in if self?.waitsForScroll == true { self?.flushScheduled() } }
     }
 
     public var shapesOffMain = true

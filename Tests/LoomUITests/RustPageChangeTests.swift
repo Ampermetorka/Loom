@@ -244,6 +244,30 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testPagesOutOfSightWaitForTheScrollAndCatchUpWhenShown() throws {
+        try withRustUI {
+            let source = "state rows = 1\nScrollView { List(spacing: 0) { for i in range(rows) key i { Rect().frame(height: 40) }.rowHeight(40) } }"
+            let (chat, _) = try makeHostedView(source, state: ["rows": .int(100)], size: CGSize(width: 200, height: 120))
+            let (hidden, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 120))
+            let detached = LoomView(document: try LoomCompiler.compile(source), frame: CGRect(x: 0, y: 0, width: 200, height: 120))
+            hidden.isHidden = true; detached.updateNow()
+            let scroll = try XCTUnwrap(chat.firstScroll())
+            func turn(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
+            func waiting(_ view: LoomView) -> Bool { view.hasPendingUpdate }
+            chat.scrollMotionStep = true; chat.scroll(scroll, toOffset: 40, animated: false); chat.scrollMotionStep = false
+            for view in [chat, hidden, detached] { view.set("rows", .int(200)) }
+            turn(0.02)
+            XCTAssertFalse(waiting(chat)); XCTAssertTrue(waiting(hidden)); XCTAssertTrue(waiting(detached))
+            hidden.isHidden = false
+            XCTAssertFalse(waiting(hidden)); XCTAssertTrue(waiting(detached))
+            XCTAssertEqual(hidden.value(of: "rows"), .int(200))
+            turn(0.4)
+            XCTAssertFalse(waiting(detached))
+            hidden.isHidden = true; hidden.set("rows", .int(300)); turn(0.02)
+            XCTAssertFalse(waiting(hidden))
+        }
+    }
+
     func testHeldRustRowSurvivesPrependsAndReleaseBeforeCommit() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-held-row"), state: [:], size: CGSize(width: 200, height: 120))
