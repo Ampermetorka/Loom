@@ -102,36 +102,38 @@ final class RustPageChangeTests: XCTestCase {
 
     func testSwiftOffReportsLiveLayoutRequester() throws {
         try withTrialLog { url in
-            let (view, _) = try makeHostedView("Rect().id(\"trial\")", state: [:], size: CGSize(width: 80, height: 60))
+            func open(_ source: String, _ size: CGSize, line: UInt = #line) throws -> LoomView {
+                let (page, _) = try makeHostedView(source, state: [:], size: size)
+                XCTAssertEqual(page.layoutMeasures, 0, line: line)
+                return page
+            }
+            let view = try open("Rect().id(\"trial\")", CGSize(width: 80, height: 60))
             XCTAssertEqual(view.rustPage?.isLive, true)
             XCTAssertEqual(view.renderPasses, 0)
-            XCTAssertEqual(view.layoutMeasures, 0)
             XCTAssertEqual(try XCTUnwrap(view.element(id: "trial")).frame, view.bounds)
-            let (switches, _) = try makeHostedView("state on = false\nToggle(isOn: $on)", state: [:], size: view.bounds.size)
-            XCTAssertEqual(switches.layoutMeasures, 0)
+            let switches = try open("state on = false\nToggle(isOn: $on)", view.bounds.size)
             XCTAssertEqual(switches.renderPasses, 0)
             switches.activate(switches.runtime.root, flipping: switches.runtime.root)
             XCTAssertEqual(switches.runtime.value(of: "on"), .bool(true))
-            let (tabs, _) = try makeHostedView(Self.fixture("rust-page-sized-tabs"), state: [:], size: CGSize(width: 240, height: 160))
+            let tabs = try open(Self.fixture("rust-page-sized-tabs"), CGSize(width: 240, height: 160))
             XCTAssertEqual(tabs.frame(ofElement: "action")?.width, 60)
             XCTAssertEqual(tabs.renderPasses, 1)
-            XCTAssertEqual(tabs.layoutMeasures, 0)
-            let (plane, _) = try makeHostedView("Rect().fill(.accent).aboveNatives()", state: [:], size: view.bounds.size)
-            XCTAssertEqual(plane.layoutMeasures, 0)
+            let plane = try open("Rect().fill(.accent).aboveNatives()", view.bounds.size)
             XCTAssertEqual(plane.renderPasses, 0)
             XCTAssertEqual(plane.rustPage?.hasUpperPlane, true)
-            let (mixed, _) = try makeHostedView(#"state draft = ""\#nVStack { TextField(text: $draft); StepSlider(value: 0, steps: ["A", "B"]) }"#, state: [:], size: CGSize(width: 220, height: 100))
-            XCTAssertEqual(mixed.layoutMeasures, 0)
+            let mixed = try open(#"state draft = ""\#nVStack { TextField(text: $draft); StepSlider(value: 0, steps: ["A", "B"]) }"#, CGSize(width: 220, height: 100))
             XCTAssertEqual(mixed.fields.count, 1)
+            let secure = try open(Self.fixture("rust-page-secure-time"), CGSize(width: 220, height: 100))
+            XCTAssertEqual(secure.fields.values.first?.frame.width, 170 - 2 * secure.textFieldInset)
+            XCTAssertNotNil((secure.element(id: "time")?.renderObject as? TimePickerLayer)?.inkPlace)
             let (bound, _) = try makeHostedView(Self.fixture("rust-page-bound-size"), state: [:], size: view.bounds.size)
             bound.publish("revision", .int(1)); bound.updateNow(); flush(bound)
             XCTAssertEqual(bound.value(of: "seen"), .int(1))
             XCTAssertEqual(bound.frame(ofElement: "action")?.width, 76)
             XCTAssertEqual(bound.renderPasses, 0)
-            let (label, _) = try makeHostedView("Text(\"hello\")", state: [:], size: view.bounds.size)
+            let label = try open("Text(\"hello\")", view.bounds.size)
             XCTAssertEqual(label.rustPage?.isLive, true)
             XCTAssertNil(label.element(id: "absent"))
-            XCTAssertEqual(label.layoutMeasures, 0)
             let (rows, _) = try makeHostedView(Self.fixture("rust-page-keyed-buttons"), state: ["rows": .list([])], size: view.bounds.size)
             rows.publish("rows", .list([.record(["id": .int(7), "body": .string("seven")])]))
             rows.updateNow(); XCTAssertNil(rows.element(id: "r0")); XCTAssertTrue(rows.rustDeferredLayout)
@@ -922,11 +924,9 @@ final class RustPageChangeTests: XCTestCase {
             let size = CGSize(width: 300, height: 240)
             let (view, _) = try makeHostedView(Self.fixture("rust-page-fields"), state: [:], size: size), (other, _) = try makeHostedView(Self.fixture("rust-page-fields"), state: [:], size: size)
             XCTAssertEqual(view.renderPasses, 1)
+            if LoomSwiftTrial.enabled { XCTAssertEqual(view.layoutMeasures, 0) }
             func update(_ step: String, live: Bool = true, line: UInt = #line) throws {
-                for turn in 1 ... 2 {
-                    view.updateNow(); flush(view)
-                    try assertFieldsAreSeen(view, live: live, "\(step), update \(turn)", line: line)
-                }
+                for turn in 1 ... 2 { view.updateNow(); flush(view); try assertFieldsAreSeen(view, live: live, "\(step), update \(turn)", line: line) }
             }
             try assertFieldsAreSeen(view, "opened")
             try update("no change")

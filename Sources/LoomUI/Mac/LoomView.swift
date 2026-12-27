@@ -51,18 +51,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let layoutEngine: LayoutEngine
     let pipeline: LoomPipeline, renderer: Renderer, content = CALayer()
     private(set) var rustPage: LoomRustPage?
-    var rustDeferredLayout = false
     private var wakingSwiftLayout = false, rustSyncsByRow = false
-    private var rustDocumentBlocker: String?
+    private var rustDocumentBlocker: String?, rustLayoutHasFields = false
     private(set) var rustNativeQuery: [UInt8]?
-    var rustNativeBlocker: String?
+    var rustNativeBlocker: String?, rustDeferredLayout = false
     private(set) var rustMediaSlots = false
     func readNativeState(_ page: LoomRustHandle) {
         let state = rustNativeQuery.map(page.nativeState) ?? 0
         rustMediaSlots = state == 3
         rustNativeBlocker = state == 2 ? "native.textField" : state == 1 ? "native" : nil
     }
-    private var rustLayoutHasFields = false
     private weak var rustLayoutChecked: LoomRuntime?
     weak var renderLayerHost: CALayer?
     var interactionProxies: [String: LoomInteractionView] = [:], interactionHidden: Set<String> = []
@@ -1555,9 +1553,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if openingRustPage, !placesRows, LoomSwiftTrial.enabled, plugins.isEmpty {
             renderer.resizeRoot(contentFrame)
             syncRustPage(.open)
-            rustFrames = rustNativeBlocker == nil && rustPage?.adoptOpeningFrames() == true
+            rustFrames = rustPage?.adoptOpeningFrames() == true
+            if rustNativeBlocker != nil { rustDeferredLayout = false }
             if rustFrames { placedForInput = runtime }
-            rustDraws = rustFrames && renderer.needsNoLayers(runtime.root, onlyFresh: false, opening: rustPage)
+            rustDraws = rustFrames && rustDeferredLayout && renderer.needsNoLayers(runtime.root, onlyFresh: false, opening: rustPage)
         }
         func layoutPass(initial: Bool) {
             let scrolls = initial && rustOwns ? runtime.lazyForEaches.compactMap { $0.listPlace?.scroll }.filter { $0.contentSize != .zero }.map { ($0, $0.scrollOffset, $0.contentSize) } : []
@@ -1698,7 +1697,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard finishLazyRowRemovals(removed) else { return }
         anchoredPopover?.refreshAnchor(settled: !contentResized)
         if !wakingSwiftLayout { updating = wasUpdating }
-        if !wakingSwiftLayout && (!rustFrames || placesRows) { syncRustPage(.update, swift: (t3 - t0) * 1000) }
+        if rustFrames, !rustDeferredLayout { rustPage?.placeFields(inRust: true) }
+        else if !wakingSwiftLayout && (!rustFrames || placesRows) { syncRustPage(.update, swift: (t3 - t0) * 1000) }
         onUpdate?(metrics)
         checkLoadMore()
     }
@@ -1728,7 +1728,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if runtime.hasGeometryBindings { return "geometry" }
             if let rustDocumentBlocker { return rustDocumentBlocker }
         }
-        return rustNativeBlocker
+        return !committed && LoomSwiftTrial.enabled && runtime.pageSession != nil && runtime.lazyForEaches.isEmpty && !runtime.hasPagers && plugins.isEmpty ? nil : rustNativeBlocker
     }
 
     var rustOwnsLayout: Bool {

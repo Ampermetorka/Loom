@@ -1,0 +1,6 @@
+state password = ""
+state time = ["hours": 0, "minutes": 0, "seconds": nil]
+VStack {
+    TextField(text: $password).secure(true).frame(width: 170, height: 24)
+    TimePicker(time: time).frame(width: 120, height: 30).id("time")
+}

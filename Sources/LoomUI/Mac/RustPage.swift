@@ -1487,7 +1487,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         view.syncFields(resizeOnly: true)
     }
 
-    private func placeFields(_ fields: [Element]? = nil, inRust: Bool) {
+    func placeFields(_ fields: [Element]? = nil, inRust: Bool) {
         let places = inRust ? fieldPlaces.allObjects.filter { (fields == nil || $0.sublayers?.isEmpty != false) && isShown($0) } : []
         looseFields.removeAllObjects()
         guard !inRust || !places.isEmpty else { return }
