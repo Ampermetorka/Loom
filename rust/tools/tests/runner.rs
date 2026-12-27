@@ -582,3 +582,49 @@ Text(text.trimCharacters(label) ?? "").id("label")
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(summary, "1 passed, 0 failed", "{json}");
 }
+
+#[test]
+fn text_replacing_runs_natively_without_mocks() {
+    let dir = std::env::temp_dir().join(format!("loom-replacing-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("replacing.loom");
+    fs::write(
+        &path,
+        r#"import text
+state source = ""
+state needle = ""
+state replacement = ""
+Text(text.replacing(source, needle, replacement) ?? "").id("result")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        "test \"replacing\" {\n\
+            set(source: \"caf\u{00E9}\", needle: \"e\u{0301}\", replacement: \"e\")\n\
+            expect(element(\"result\").text == \"cafe\")\n\
+            set(source: \"Привет мир\", needle: \"мир\", replacement: \"всем\")\n\
+            expect(element(\"result\").text == \"Привет всем\")\n\
+            set(source: \"a\r\nb\", needle: \"\\n\", replacement: \" \")\n\
+            expect(element(\"result\").text == \"a\r\nb\")\n\
+            set(source: \"a\r\nb\", needle: \"\r\n\", replacement: \" \")\n\
+            expect(element(\"result\").text == \"a b\")\n\
+            set(source: \"👨‍👩‍👧 👨\", needle: \"👨\", replacement: \"M\")\n\
+            expect(element(\"result\").text == \"👨‍👩‍👧 M\")\n\
+            set(source: \"🇺🇸🇺🇸\", needle: \"🇸🇺\", replacement: \"X\")\n\
+            expect(element(\"result\").text == \"🇺🇸🇺🇸\")\n\
+            set(source: \"ééé\", needle: \"e\u{0301}e\u{0301}\", replacement: \"x\")\n\
+            expect(element(\"result\").text == \"xé\")\n\
+            set(source: \"aaa\", needle: \"aa\", replacement: \"ba\")\n\
+            expect(element(\"result\").text == \"baa\")\n\
+            set(source: \"abc\", needle: \"\", replacement: \"x\")\n\
+            expect(element(\"result\").text == \"abc\")\n\
+        }\n",
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    let summary = report.summary();
+    let json = report.json();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(summary, "1 passed, 0 failed", "{json}");
+}

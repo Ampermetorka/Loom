@@ -200,7 +200,7 @@ fn named_day(c: &Constants<'_>, a: &mut Arena, seconds: f64, facts: &[Value]) ->
     a.string(result)
 }
 
-fn find_utf16(source: &str, needle: &str) -> Option<usize> {
+fn canonical_pattern(needle: &str) -> Option<(Vec<Cow<'_, str>>, Vec<usize>)> {
     let pat: Vec<_> = loom_strings::characters(needle)
         .map(loom_strings::canonical)
         .collect();
@@ -218,9 +218,14 @@ fn find_utf16(source: &str, needle: &str) -> Option<usize> {
         }
         failure[i] = matched;
     }
+    Some((pat, failure))
+}
+
+fn find_utf16(source: &str, needle: &str) -> Option<usize> {
+    let (pat, failure) = canonical_pattern(needle)?;
     let mut starts = vec![0usize; pat.len()];
     let mut utf16_pos = 0usize;
-    matched = 0;
+    let mut matched = 0usize;
     for (idx, cluster) in loom_strings::characters(source).enumerate() {
         starts[idx % pat.len()] = utf16_pos;
         let canonical = loom_strings::canonical(cluster);
@@ -236,6 +241,56 @@ fn find_utf16(source: &str, needle: &str) -> Option<usize> {
         utf16_pos += cluster.encode_utf16().count();
     }
     None
+}
+
+fn replace_native(source: &str, needle: &str, replacement: &str) -> MatchResult {
+    let Some((pat, failure)) = canonical_pattern(needle) else {
+        return MatchResult::Original;
+    };
+    let mut starts = vec![0usize; pat.len()];
+    let mut output = Text::new();
+    let replacement_units = replacement.encode_utf16().count();
+    let mut byte_pos = 0usize;
+    let mut cursor = 0usize;
+    let mut utf16_len = 0usize;
+    let mut matched = 0usize;
+    let mut changed = false;
+    for (idx, cluster) in loom_strings::characters(source).enumerate() {
+        starts[idx % pat.len()] = byte_pos;
+        let canonical = loom_strings::canonical(cluster);
+        while matched > 0 && canonical.as_ref() != pat[matched].as_ref() {
+            matched = failure[matched - 1];
+        }
+        if canonical.as_ref() == pat[matched].as_ref() {
+            matched += 1;
+            if matched == pat.len() {
+                let lo = starts[(idx + 1 - pat.len()) % pat.len()];
+                let hi = byte_pos + cluster.len();
+                let slice = &source[cursor..lo];
+                utf16_len += slice.encode_utf16().count() + replacement_units;
+                if utf16_len > 65536 {
+                    return MatchResult::Missing;
+                }
+                if &source[lo..hi] != replacement {
+                    changed = true;
+                }
+                output.push_str(slice);
+                output.push_str(replacement);
+                cursor = hi;
+                matched = 0;
+            }
+        }
+        byte_pos += cluster.len();
+    }
+    if cursor == 0 || !changed {
+        return MatchResult::Original;
+    }
+    let tail = &source[cursor..];
+    if utf16_len + tail.encode_utf16().count() > 65536 {
+        return MatchResult::Missing;
+    }
+    output.push_str(tail);
+    MatchResult::Replaced(output)
 }
 
 enum MatchResult {
@@ -585,11 +640,15 @@ pub(crate) fn resolve(
                 return a.string(trimmed.replace('\u{2028}', "\n"));
             }
             if !s.is_ascii() || !needle.is_ascii() || s.contains("\r\n") {
-                if name == "text.find" && facts.is_empty() {
+                let find = name == "text.find";
+                if find && facts.is_empty() {
                     return Ok(find_utf16(s, needle).map_or(Null, |i| Int(i as i64)));
                 }
-                let find = name == "text.find";
-                let value = ranges(v, facts, s, (!find).then_some(replacement))?;
+                let value = if !find && facts.is_empty() {
+                    replace_native(s, needle, replacement)
+                } else {
+                    ranges(v, facts, s, (!find).then_some(replacement))?
+                };
                 return match value {
                     MatchResult::Missing => Ok(Null),
                     MatchResult::Original => Ok(first),
@@ -886,6 +945,179 @@ mod tests {
         assert_eq!(
             super::resolve(&constants, &mut arena, "text.find", &[source, needle], &[range]),
             Ok(Int(7))
+        );
+    }
+
+    #[test]
+    fn text_replacing_runs_natively_with_canonical_and_grapheme_matching() {
+        let cases = [
+            ("a\n\n\n\nb", "\n\n\n", "\n\n", "a\n\n\nb"),
+            ("\r\n\n\n\n", "\n\n\n", "\n\n", "\r\n\n\n"),
+            ("\n\r\n\n\n", "\n\n\n", "\n\n", "\n\r\n\n\n"),
+            ("a\r\nb\nc", "\n", " ", "a\r\nb c"),
+            ("a\r\nb", "\r\n", " ", "a b"),
+            ("a\r\nb", "\r", " ", "a\r\nb"),
+            ("a\r\nb", "\r\n", "\r\n", "a\r\nb"),
+            ("cafe\u{301} café", "é", "e", "cafe cafe"),
+            ("caf\u{00E9}", "cafe\u{0301}", "cafe\u{0301}", "cafe\u{0301}"),
+            ("cafe\u{0301}", "e\u{0301}", "e\u{0301}", "cafe\u{0301}"),
+            ("cafe\u{0301}", "e", "E", "cafe\u{0301}"),
+            ("e\u{301}\u{302}", "e\u{301}", "x", "e\u{301}\u{302}"),
+            ("a\u{0323}\u{0302}z", "a\u{0302}\u{0323}", "X", "Xz"),
+            ("\u{D55C}\u{AE00}", "\u{1112}\u{1161}\u{11AB}", "X", "X\u{AE00}"),
+            ("\u{037E}", ";", "!", "!"),
+            ("Привет мир", "мир", "всем", "Привет всем"),
+            ("👨‍👩‍👧 👨", "👨", "M", "👨‍👩‍👧 M"),
+            ("🇺🇸🇺🇸", "🇸🇺", "X", "🇺🇸🇺🇸"),
+            ("👍🏽👍", "👍", "!", "👍🏽!"),
+            ("aaa", "aa", "ba", "baa"),
+            ("aaa\r\n", "aa", "ba", "baa\r\n"),
+            ("aaaa", "aa", "a", "aa"),
+            ("ééé", "e\u{0301}e\u{0301}", "x", "xé"),
+            ("abc", "", "x", "abc"),
+            ("", "a", "b", ""),
+        ];
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        for (source, needle, replacement, expected) in cases {
+            let source_val = arena.push_text(source).unwrap();
+            let needle_val = arena.push_text(needle).unwrap();
+            let replacement_val = arena.push_text(replacement).unwrap();
+            let result = call(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[source_val, needle_val, replacement_val],
+            )
+            .unwrap();
+            assert_eq!(
+                text_of(&constants, &arena, result),
+                expected,
+                "{source:?} {needle:?} {replacement:?}"
+            );
+            if source == expected {
+                assert_eq!(
+                    result, source_val,
+                    "unchanged text should return original handle for {source:?}"
+                );
+            }
+        }
+        let exact_ok = format!("{}éé", "a".repeat(32767));
+        let source_val = arena.push_text(&exact_ok).unwrap();
+        let needle_val = arena.push_text("a").unwrap();
+        let replacement_val = arena.push_text("bb").unwrap();
+        let result = call(
+            &constants,
+            &mut arena,
+            "text.replacing",
+            &[source_val, needle_val, replacement_val],
+        )
+        .unwrap();
+        assert_eq!(
+            text_of(&constants, &arena, result).encode_utf16().count(),
+            65536
+        );
+        let over_tail = format!("{}é", "a".repeat(32768));
+        let over_tail_val = arena.push_text(&over_tail).unwrap();
+        assert_eq!(
+            call(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[over_tail_val, needle_val, replacement_val],
+            ),
+            Ok(Null)
+        );
+        let over_mid = format!("{}é", "a".repeat(32769));
+        let over_mid_val = arena.push_text(&over_mid).unwrap();
+        assert_eq!(
+            call(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[over_mid_val, needle_val, replacement_val],
+            ),
+            Ok(Null)
+        );
+        let over_in = format!("{}é", "a".repeat(65536));
+        let over_in_val = arena.push_text(&over_in).unwrap();
+        assert_eq!(
+            call(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[over_in_val, needle_val, replacement_val],
+            ),
+            Ok(Null)
+        );
+        let over_needle = arena.push_text(&"a".repeat(65537)).unwrap();
+        assert_eq!(
+            call(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[source_val, over_needle, replacement_val],
+            ),
+            Ok(Null)
+        );
+        let over_rep = arena.push_text(&"a".repeat(65537)).unwrap();
+        assert_eq!(
+            call(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[source_val, needle_val, over_rep],
+            ),
+            Ok(Null)
+        );
+        assert_eq!(
+            call(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[Int(1), needle_val, replacement_val],
+            ),
+            Ok(Null)
+        );
+    }
+
+    #[test]
+    fn text_replacing_keeps_facts_path_when_facts_are_provided() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let source = arena.push_text("Привет мир").unwrap();
+        let needle = arena.push_text("мир").unwrap();
+        let replacement = arena.push_text("всем").unwrap();
+        let range = arena.list(&[Int(13), Int(19)]).unwrap();
+        let out = super::resolve(
+            &constants,
+            &mut arena,
+            "text.replacing",
+            &[source, needle, replacement],
+            &[range],
+        )
+        .unwrap();
+        assert_eq!(text_of(&constants, &arena, out), "Привет всем");
+        let empty = arena.list(&[]).unwrap();
+        assert_eq!(
+            super::resolve(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[source, needle, replacement],
+                &[empty],
+            ),
+            Ok(source)
+        );
+        assert_eq!(
+            super::resolve(
+                &constants,
+                &mut arena,
+                "text.replacing",
+                &[source, needle, replacement],
+                &[Int(1)],
+            ),
+            Err(Error::Unsupported("Foundation string ranges"))
         );
     }
 
