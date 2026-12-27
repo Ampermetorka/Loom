@@ -573,8 +573,8 @@ pub(crate) fn shown_element_into(
 }
 
 fn turned(page: &Snapshot<'_, '_>, instance: u32) -> bool {
-    let is_text = page.session.instances().get(instance as usize).is_some_and(|i| i.kind == Kind::Text as u8);
-    is_text && page.layout.element(instance as usize).is_some_and(|e| page.layout.indents_from_right(e))
+    let says = page.session.instances().get(instance as usize).is_some_and(|i| [Kind::Text as u8, Kind::StepSlider as u8].contains(&i.kind));
+    says && page.layout.element(instance as usize).is_some_and(|e| page.layout.indents_from_right(e))
 }
 
 pub(crate) fn element_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
@@ -1301,7 +1301,7 @@ pub(crate) mod tests {
     #[test]
     fn a_text_of_a_right_to_left_page_says_its_direction_to_the_host() {
         use loom_compiler::{Options, Trust, libraries::Libraries};
-        let source = r#"VStack { Text("Hi") Text("Hi").layoutDirection(.leftToRight) }"#;
+        let source = "state i = 0\nVStack { Text(\"Hi\") Text(\"Hi\").layoutDirection(.leftToRight) StepSlider(value: $i, steps: [\"a\", \"b\"]) }";
         let options = Options {
             trust: Trust::App,
             prelude: None,
@@ -1318,7 +1318,7 @@ pub(crate) mod tests {
             surface[at + 1] = flags;
             let page = super::super::open_hosted(Some(&document), 2, Some(&surface), Asker::new(1, native));
             assert_eq!(page.state, crate::DONE);
-            let said = [1, 2].map(|instance| {
+            let said = [1, 2, 3].map(|instance| {
                 let row = super::super::element(page.id, instance);
                 let bytes = crate::find::<Vec<u8>>(row.id).unwrap();
                 assert!(crate::free(row.id));
@@ -1327,7 +1327,7 @@ pub(crate) mod tests {
             assert!(crate::free(page.id));
             said
         };
-        assert_eq!(says(0), [false, false]);
-        assert_eq!(says(2), [true, false]);
+        assert_eq!(says(0), [false, false, false]);
+        assert_eq!(says(2), [true, false, true]);
     }
 }

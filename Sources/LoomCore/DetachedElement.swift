@@ -98,7 +98,7 @@ extension Element {
                     }
                 }
             }
-            if row.kind == .text, element.storedStyle.layoutDirection == Style.rightToLeftDirection { element.storedDirection = Element.directionRTL }
+            if row.kind == .text || row.kind == .stepSlider, element.storedStyle.layoutDirection == Style.rightToLeftDirection { element.storedDirection = Element.directionRTL }
             if let child = chain.last {
                 element.children = [child]
                 child.parent = element

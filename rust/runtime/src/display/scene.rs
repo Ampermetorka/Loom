@@ -1039,7 +1039,8 @@ impl PageLayout {
         let Some(pose) = self.poses.get(&e) else { return Turn::STILL };
         let node = self.layout.tree.n(e);
         let [all, across, down] = pose.scale;
-        let across = if pose.flips && node.has(bit::RTL) { -across } else { across };
+        let flips = pose.flips && node.has(bit::RTL) && !(self.native_loops && node.kind == Kind::StepSlider);
+        let across = if flips { -across } else { across };
         let [x, y] = pose.offset;
         let offset = [if node.has(bit::MIRRORED) { -x } else { x }, y];
         Turn { scale: [all * across, all * down], angle: pose.rotation, offset }
