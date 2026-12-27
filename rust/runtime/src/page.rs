@@ -2084,6 +2084,7 @@ impl<'doc> Page<'doc> {
             .as_ref()
             .map(|state| state.controls.capture(&mut self.session));
         let prior = self.session.revision();
+        self.layout.hear_typing(&self.session, events);
         self.session.step_with_more(&mut self.layout, events)?;
         let scene_frame = surface.now > self.surface.now && self.session.scene_moving();
         if surface.now > self.surface.now {
@@ -2224,6 +2225,15 @@ impl<'doc> Page<'doc> {
         self.layout.build_more_rows();
         self.session
             .show(&mut self.layout, host, surface.viewport)?;
+        self.session.project(|session| {
+            for _ in 0..4 {
+                if !self.layout.follow_added_tokens(session, host)? {
+                    break;
+                }
+                session.arrange(&mut self.layout, host, surface.viewport)?;
+            }
+            Ok(())
+        })?;
         self.layout.place_held_rows(&mut self.session, host, surface.viewport)?;
         self.session.dispatch_scrolls(&mut self.layout)?;
         let moved = self.layout.move_scrolls(

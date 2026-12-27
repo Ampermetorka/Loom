@@ -98,6 +98,7 @@ pub struct Source {
 pub(crate) struct DocumentFacts {
     pub(crate) heard: crate::display::PhysicsHeard,
     pub(crate) has_appearance: bool,
+    pub(crate) has_token_fields: bool,
     pub(crate) loads_more: bool,
     pub(crate) skip_field_labels: bool,
     pub(crate) reads_media: bool,
@@ -181,6 +182,7 @@ impl Document<'_> {
                     Some(Kind::TextField | Kind::SearchField | Kind::TokenField)
                 )
             });
+            let has_token_fields = self.tree.nodes.iter().any(|node| Kind::from_code(node.kind) == Some(Kind::TokenField));
             let reads_media = self
                 .functions
                 .iter()
@@ -195,6 +197,7 @@ impl Document<'_> {
             DocumentFacts {
                 heard: crate::display::PhysicsHeard::of(self),
                 has_appearance,
+                has_token_fields,
                 loads_more,
                 skip_field_labels,
                 reads_media,

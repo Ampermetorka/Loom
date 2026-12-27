@@ -14,13 +14,15 @@ use crate::{
         tree::{Kind, bit},
     },
     model::{Frame, Value},
-    session::Session,
+    session::{Event, Input as StateInput, Session},
     values::{Error, Result},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const STEPS: u16 = 65;
 const ON_REMOVE: u16 = 167;
+const ON_CHANGE: u16 = 36;
+const BINDING: u16 = 37;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TokenKey {
@@ -48,6 +50,14 @@ pub(crate) struct TokenInput {
     removed: Vec<(InstanceId, TokenKey)>,
     held: Option<Held>,
     pub waiting: Option<(InstanceId, TokenKey)>,
+    lists: HashMap<InstanceId, List>,
+    typed: HashMap<InstanceId, String>,
+    revision: Option<u64>,
+}
+
+struct List {
+    ids: HashSet<i64>,
+    text: String,
 }
 
 pub(crate) fn steps(session: &Session<'_>, instance: u32) -> Result<Value> {
@@ -126,6 +136,69 @@ impl PageLayout {
             self.tokens.places.insert(node.identity, places);
         }
         Ok(())
+    }
+
+    pub(crate) fn hear_typing(&mut self, session: &Session<'_>, events: &[Event<'_>]) {
+        for event in events {
+            if let &Event::ActivateWith { instance, property: ON_CHANGE, arguments: &[StateInput::Text(text)] } = event
+                && let Some(node) = session.instances().get(instance as usize)
+                && Kind::from_code(node.kind) == Some(Kind::TokenField)
+            {
+                self.tokens.typed.insert(node.identity, text.to_owned());
+            }
+        }
+    }
+
+    pub(crate) fn follow_added_tokens(&mut self, session: &mut Session<'_>, host: &mut impl TextHost) -> Result<bool> {
+        if !session.document().facts().has_token_fields || self.tokens.revision == Some(session.revision()) && self.tokens.typed.is_empty() {
+            return Ok(false);
+        }
+        self.tokens.revision = Some(session.revision());
+        let mut typed = std::mem::take(&mut self.tokens.typed);
+        let mut old = std::mem::take(&mut self.tokens.lists);
+        let mut grown = Vec::new();
+        for (at, node) in session.instances().iter().enumerate() {
+            if Kind::from_code(node.kind) != Some(Kind::TokenField) {
+                continue;
+            }
+            let ids = tokens::read(session.values(), steps(session, at as u32)?)?.map(|token| Ok(token?.id));
+            let list = List { ids: ids.collect::<Result<_>>()?, text: self.content(session, at as u32)?.0 };
+            if let Some(before) = old.remove(&node.identity).filter(|before| !list.ids.is_subset(&before.ids))
+                && self.element(at).is_some_and(|e| !self.is_out_of_sight(e))
+            {
+                let known = typed.remove(&node.identity).unwrap_or(before.text);
+                grown.push((at as u32, known == list.text && !list.text.is_empty()));
+            }
+            self.tokens.lists.insert(node.identity, list);
+        }
+        if grown.is_empty() {
+            return Ok(false);
+        }
+        self.measure_tokens(session, host)?;
+        let mut cleared = Vec::new();
+        for (instance, clears) in grown {
+            let node = &session.instances()[instance as usize];
+            if let (Some(places), Some(e)) = (self.tokens.places.get(&node.identity), self.element(instance as usize)) {
+                let end = self.token_scroll(e, places.height).1;
+                self.layout.tree.own_scroll(e).offset.y = end;
+            }
+            self.drop_token(instance);
+            if !clears {
+                continue;
+            }
+            let props = node.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
+            let slot = property(props, BINDING).and_then(|p| p.binding);
+            cleared.extend(slot.map(|slot| Event::Set(slot, StateInput::Text(""))));
+            if property(props, ON_CHANGE).is_some_and(|p| p.action.is_some()) {
+                cleared.push(Event::ActivateWith { instance, property: ON_CHANGE, arguments: &[StateInput::Text("")] });
+            }
+        }
+        self.redraw();
+        if cleared.is_empty() {
+            return Ok(false);
+        }
+        session.step(&cleared)?;
+        Ok(true)
     }
 
     pub(crate) fn follow_held_token(&mut self, session: &Session<'_>) -> Result<()> {
