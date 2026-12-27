@@ -6499,3 +6499,54 @@ control_calls! {
     fn loom_selection_piece(previous:ShownRange,line:isize,lower:isize,upper:isize,a:isize,i:isize,b:isize,j:isize) -> ShownRange = NO_RANGE, find_text::select_piece((previous.start,previous.end),line,(lower,upper),(a,i),(b,j)).map_or(NO_RANGE,|(start,end)|ShownRange{start,end});
     fn loom_selection_stale(has_box:bool,unchanged:bool) -> bool = false, has_box && !unchanged;
 }
+control_calls! {
+    fn loom_scroll_fraction(view:scroll::Viewport) -> f64 = 0., view.position().scrolled_percent();
+    fn loom_scroll_page_percent(view:scroll::Viewport) -> f64 = 100., view.position().page_percent();
+    fn loom_scroll_page_length(view:scroll::Viewport) -> f64 = 1., view.position().page_length;
+    fn loom_scroll_turn(view:scroll::Viewport,direction:u8) -> f64 = f64::NAN, view.turn(direction);
+    fn loom_scroll_at_percent(view:scroll::Viewport,percent:f64) -> f64 = f64::NAN, view.position().at_percent(percent);
+    fn loom_scroll_move(view:scroll::Viewport,delta:f64) -> f64 = f64::NAN, view.motion(delta);
+    fn loom_scroll_bottom(value:f64,limit:f64) -> bool = false, value>=limit-0.5;
+    fn loom_glide_tick(id:u64,time:f64,current:f64,limit:f64,prepare:bool) -> scroll::GlideTick = scroll::GlideTick::new(current,true,current,limit,false), crate::with::<GlidePlan,_>(id,|p|scroll::GlideTick::at(p,time,current,limit,prepare)).unwrap_or_else(||scroll::GlideTick::new(current,true,current,limit,false));
+}
+control_calls! {
+    fn loom_scroll_ratio(view:scroll::Viewport) -> f64 = 0., { let p=view.position(); if p.furthest>0. { p.value/p.furthest } else {0.} };
+    fn loom_wheel_policy(phase:u64,momentum:u64,precise:bool,can_defer:bool,hold:bool) -> scroll::WheelPolicy = scroll::WheelPolicy::default(), scroll::WheelPolicy::event(phase,momentum,precise,can_defer,hold);
+    fn loom_wheel_direct(period:f64,divisor:f64,elapsed:f64) -> bool = false, scroll::steps_directly(period,divisor,elapsed);
+    fn loom_wheel_reversed(queued:f64,dy:f64) -> bool = false, scroll::reversed(queued,dy);
+    fn loom_wheel_queue(queued:f64,dy:f64,offset:f64,limit:f64) -> f64 = queued+dy, scroll::wheel_queue(queued,dy,offset,limit);
+    fn loom_wheel_idle(busy:bool,tracking:bool,elapsed:f64,gesture_hold:f64,idle_hold:f64) -> bool = false, !busy && elapsed>if tracking { gesture_hold } else { idle_hold };
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_glide_index(times:*const f64,count:usize,offsets:usize,time:f64)->isize{
+    guard(-1,|| lend(times,count.min(offsets),|values| {
+        values.and_then(|v|loom_runtime::controls::track::GlideTrack::sample_index(v,time)).map_or(-1,|i|i as isize)
+    }))
+}
+
+control_calls! {
+    fn loom_scroll_catch(value:f64,limit:f64,residual:f64) -> ControlRect = ControlRect::default(), scroll::caught(value,limit,residual);
+    fn loom_glide_value(sample:f64,translation:f64,position:f64,lead:f64) -> f64 = 0., scroll::glide_value(sample,translation,position,lead);
+}
+control_calls! {
+    fn loom_scroll_start(plan:JumpPlan,far:bool) -> f64 = 0., loom_motion::NavigationPlan::from(plan).start(far);
+    fn loom_scroll_far(plan:JumpPlan,presented:f64,settled:f64,viewport:f64) -> bool = false, loom_motion::NavigationPlan::from(plan).is_far_after_settling(presented,settled,viewport);
+    fn loom_scroll_remaining(deadline:f64,now:f64,duration:f64,has_deadline:bool) -> f64 = duration, loom_motion::NavigationPlan::remaining(has_deadline.then_some(deadline),now,duration);
+    fn loom_scroll_left(end:f64,now:f64) -> f64 = 0., (end-now).max(0.);
+    fn loom_scroll_spring(duration:f64,settle:f64) -> ControlRect = ControlRect::default(), scroll::spring_parameters(duration,settle);
+    fn loom_scroll_max(content:f64,viewport:f64) -> f64 = 0., (content-viewport).max(0.);
+    fn loom_scroll_offset(value:f64,content:f64,viewport:f64) -> f64 = 0., loom_motion::clamped(value,(content-viewport).max(0.));
+    fn loom_scroll_leading(value:f64,limit:f64,horizontal:bool,rtl:bool,pager:bool) -> f64 = value, if horizontal && rtl && !pager {limit-value} else {value};
+}
+
+control_calls! {
+    fn loom_indicator_width(style:scroll::IndicatorStyle,hover:bool) -> f64 = 3., style.width(hover);
+    fn loom_indicator_inset(style:scroll::IndicatorStyle) -> f64 = 2., style.inset();
+    fn loom_indicator_radius(style:scroll::IndicatorStyle,width:f64,hover:bool) -> f64 = 0., style.radius(width,hover);
+    fn loom_indicator_insets(style:scroll::IndicatorStyle,top:f64,bottom:f64,chrome_top:f64,chrome_bottom:f64) -> ControlRect = ControlRect::default(), style.insets(top,bottom,chrome_top,chrome_bottom);
+    fn loom_indicator_track(style:scroll::IndicatorStyle,height:f64,content:f64,top:f64,bottom:f64,chrome_top:f64,chrome_bottom:f64,margin:f64,minimum:f64) -> scroll::Track = scroll::Track::default(), scroll::indicator_track(style,height,content,top,bottom,chrome_top,chrome_bottom,margin,minimum);
+    fn loom_indicator_frame(knob:scroll::Knob,expanded:bool,scale:f64) -> ControlRect = ControlRect::default(), knob.frame(expanded,scale);
+    fn loom_indicator_contains(knob:scroll::Knob,x:f64,y:f64,top:f64,length:f64) -> bool = false, knob.contains(x,y,top,length);
+    fn loom_indicator_drag(knob:scroll::Knob,y:f64,grab:f64,scale:f64) -> f64 = 0., knob.drag(y,grab,scale);
+}

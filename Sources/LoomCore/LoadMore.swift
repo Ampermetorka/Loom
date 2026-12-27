@@ -1,7 +1,9 @@
+import CLoomBridge
 import LoomGeometry
 
 extension Element {
     public func leadingScrollOffset(_ x: CGFloat) -> CGFloat {
+        if loomRustControls { return loom_scroll_leading(x, furthestScrollOffset, kind == .hscroll, rightToLeft, isPager) }
         guard kind == .hscroll, rightToLeft, !isPager else { return x }
         return furthestScrollOffset - x
     }

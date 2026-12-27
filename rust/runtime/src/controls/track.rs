@@ -64,22 +64,22 @@ pub struct GlideTrack<'a> {
 }
 
 impl GlideTrack<'_> {
+    pub fn sample_index(times: &[f64], time: f64) -> Option<usize> {
+        let first = *times.first()?;
+        Some(if time < first {
+            0
+        } else if time >= times[times.len() - 1] {
+            times.len() - 1
+        } else {
+            times.partition_point(|&t| t <= time).saturating_sub(1)
+        })
+    }
+
     pub fn offset(self, time: f64) -> f64 {
         let samples = self.samples;
         let count = samples.times.len().min(samples.offsets.len());
-        if count == 0 {
-            return -self.position;
-        }
-        let index = if time < samples.times[0] {
-            0
-        } else if time >= samples.times[count - 1] {
-            count - 1
-        } else {
-            samples.times[..count]
-                .partition_point(|&t| t <= time)
-                .saturating_sub(1)
-        };
-        self.translation + samples.offsets[index]
+        Self::sample_index(&samples.times[..count], time)
+            .map_or(-self.position, |i| self.translation + samples.offsets[i])
     }
 
     pub fn residual(self, time: f64, lead: f64) -> f64 {

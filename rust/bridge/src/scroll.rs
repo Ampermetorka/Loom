@@ -726,3 +726,338 @@ mod tests {
         );
     }
 }
+
+use loom_runtime::controls::scroll::{PageDirection, ScrollPosition};
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Viewport {
+    value: f64,
+    limit: f64,
+    length: f64,
+    leading: f64,
+    trailing: f64,
+    horizontal: bool,
+}
+
+impl Viewport {
+    pub fn position(self) -> ScrollPosition {
+        ScrollPosition {
+            value: self.value,
+            furthest: self.limit,
+            viewport: self.length,
+            page_length: ScrollPosition::page_step(
+                self.length,
+                if self.horizontal {
+                    [0., 0.]
+                } else {
+                    [self.leading, self.trailing]
+                },
+            ),
+            horizontal: self.horizontal,
+            sticks_to_bottom: false,
+        }
+    }
+
+    pub fn turn(self, direction: u8) -> f64 {
+        let page = match direction {
+            0 => PageDirection::Left,
+            1 => PageDirection::Right,
+            2 => PageDirection::Up,
+            _ => PageDirection::Down,
+        };
+        self.position().turning(page, None).unwrap_or(f64::NAN)
+    }
+
+    pub fn motion(self, delta: f64) -> f64 {
+        let mut position = self.position();
+        if position.move_by(delta) {
+            position.value
+        } else {
+            f64::NAN
+        }
+    }
+}
+
+#[repr(C)]
+pub struct GlideTick {
+    offset: f64,
+    done: bool,
+    elastic: bool,
+    position: bool,
+}
+
+impl GlideTick {
+    pub fn at(plan: &GlidePlan, time: f64, current: f64, limit: f64, prepare: bool) -> Self {
+        let done = time >= plan.finish();
+        let offset = if done { plan.rest() } else { plan.offset(time) };
+        Self::new(offset, done, current, limit, prepare && !done)
+    }
+    pub fn new(offset: f64, done: bool, current: f64, limit: f64, prepare: bool) -> Self {
+        let elastic = offset < 0. || offset > limit;
+        Self {
+            offset,
+            done,
+            elastic,
+            position: prepare || current != offset || elastic,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct WheelPolicy {
+    clear_touch: bool,
+    momentum: bool,
+    momentum_ended: bool,
+    gesture: bool,
+    deferred: bool,
+    lifted: bool,
+    touch_down: bool,
+    may_begin: bool,
+    began: bool,
+    defer_start: bool,
+    defer_change: bool,
+}
+
+impl WheelPolicy {
+    pub fn event(phase: u64, momentum: u64, precise: bool, can_defer: bool, hold: bool) -> Self {
+        let contains = |flags: u64, mask: Phase| flags & mask.0 != 0;
+        let ended = |flags| contains(flags, Phase::ENDED) || contains(flags, Phase::CANCELLED);
+        let may_begin = contains(phase, Phase::MAY_BEGIN);
+        let began = contains(phase, Phase::BEGAN);
+        let phase = Phase(phase);
+        let defer_start = phase == Phase::BEGAN && can_defer && hold;
+        let defer_change = phase == Phase::CHANGED && can_defer;
+        Self {
+            clear_touch: phase == Phase::NONE && momentum == 0,
+            momentum: phase == Phase::NONE && momentum != 0,
+            momentum_ended: ended(momentum),
+            gesture: precise && phase != Phase::NONE,
+            deferred: defer_change
+                || (can_defer && phase == Phase::NONE)
+                || (precise && defer_start),
+            lifted: ended(phase.0),
+            touch_down: may_begin || began,
+            may_begin,
+            began,
+            defer_start,
+            defer_change,
+        }
+    }
+}
+
+pub fn steps_directly(period: f64, divisor: f64, elapsed: f64) -> bool {
+    let native = if period > 0. {
+        period / divisor.max(1.)
+    } else {
+        1. / 120.
+    };
+    elapsed >= native * 0.75
+}
+
+pub fn wheel_queue(queued: f64, dy: f64, offset: f64, limit: f64) -> f64 {
+    let start = loom_motion::clamped(offset, limit);
+    queued.max(-start).min(limit - start) + dy
+}
+
+pub fn reversed(queued: f64, dy: f64) -> bool {
+    (queued < 0. && dy > 0.) || (queued > 0. && dy < 0.)
+}
+pub fn caught(value: f64, limit: f64, residual: f64) -> ControlRect {
+    let viewport = Viewport {
+        value,
+        limit,
+        length: 0.,
+        leading: 0.,
+        trailing: 0.,
+        horizontal: false,
+    };
+    let caught = viewport.position().caught(residual);
+    ControlRect {
+        x: caught.offset,
+        y: caught.overshoot.unwrap_or(f64::NAN),
+        ..Default::default()
+    }
+}
+
+pub fn glide_value(sample: f64, translation: f64, position: f64, lead: f64) -> f64 {
+    let offset = if sample.is_nan() {
+        -position
+    } else {
+        translation + sample
+    };
+    if lead.is_nan() {
+        offset
+    } else {
+        lead - offset - position
+    }
+}
+impl From<JumpPlan> for NavigationPlan {
+    fn from(plan: JumpPlan) -> Self {
+        Self {
+            origin: plan.origin,
+            far: plan.far,
+            settle_may_near: plan.may_near,
+            resets_residuals: plan.reset,
+            far_from: plan.far_from,
+            near_from: plan.near_from,
+            trail_from: plan.trail_from,
+            trail_until: plan.trail_until,
+            to_bottom: plan.bottom,
+        }
+    }
+}
+pub fn spring_parameters(duration: f64, settle: f64) -> ControlRect {
+    let omega = settle / duration.max(0.05);
+    ControlRect {
+        x: omega * omega,
+        y: 2. * omega,
+        ..Default::default()
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct IndicatorStyle {
+    width: f64,
+    expanded: f64,
+    inset: f64,
+    radius: f64,
+    top: f64,
+    bottom: f64,
+    styled: bool,
+}
+fn value_or(value: f64, fallback: f64) -> f64 {
+    if value.is_nan() { fallback } else { value }
+}
+impl IndicatorStyle {
+    pub fn width(self, hover: bool) -> f64 {
+        let width = value_or(self.width, Scroller::WIDTH);
+        if hover {
+            value_or(self.expanded, Scroller::HOVER_WIDTH.max(width))
+        } else {
+            width
+        }
+    }
+    pub fn inset(self) -> f64 {
+        value_or(self.inset, Scroller::INSET)
+    }
+    pub fn radius(self, width: f64, hover: bool) -> f64 {
+        if hover {
+            width / 2.
+        } else {
+            value_or(self.radius, width / 2.).min(width / 2.)
+        }
+    }
+    pub fn insets(self, top: f64, bottom: f64, chrome_top: f64, chrome_bottom: f64) -> ControlRect {
+        let inset = |scroll: f64, chrome: f64, extra: f64| {
+            if extra.is_nan() {
+                scroll
+            } else {
+                scroll.max(chrome) + extra
+            }
+        };
+        ControlRect {
+            x: inset(top, chrome_top, self.top),
+            y: inset(bottom, chrome_bottom, self.bottom),
+            ..Default::default()
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Track {
+    top: f64,
+    length: f64,
+    start: f64,
+    track: f64,
+    needed: bool,
+}
+pub fn indicator_track(
+    style: IndicatorStyle,
+    height: f64,
+    content: f64,
+    top: f64,
+    bottom: f64,
+    chrome_top: f64,
+    chrome_bottom: f64,
+    margin: f64,
+    minimum: f64,
+) -> Track {
+    let insets = style.insets(top, bottom, chrome_top, chrome_bottom);
+    let (top, bottom) = if style.styled {
+        (insets.x, insets.y)
+    } else {
+        (top.max(0.), bottom.max(0.))
+    };
+    let length = height - top - bottom;
+    let start = top + margin;
+    let track = if minimum > 0. {
+        minimum.max(length - margin * 2.)
+    } else {
+        length - margin * 2.
+    };
+    let bar = Scroller {
+        start,
+        track,
+        visible: height,
+        content,
+    };
+    Track {
+        top,
+        length,
+        start,
+        track,
+        needed: (minimum > 0. || length > margin * 2.) && bar.needed(),
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Knob {
+    bar: ScrollBar,
+    style: IndicatorStyle,
+    width: f64,
+    normal: f64,
+    hover: f64,
+    offset: f64,
+}
+impl Knob {
+    pub fn frame(self, expanded: bool, scale: f64) -> ControlRect {
+        let bar = Scroller::from(self.bar);
+        let rounded = |value: f64| {
+            if scale.is_nan() {
+                value
+            } else {
+                (value * scale).round() / scale
+            }
+        };
+        let height = rounded(bar.length(self.offset));
+        let y = rounded(bar.position(self.offset, height));
+        let width = value_or(
+            if expanded { self.hover } else { self.normal },
+            self.style.width(expanded),
+        );
+        ControlRect {
+            x: self.width - self.style.inset() - width,
+            y,
+            width,
+            height,
+        }
+    }
+    pub fn contains(self, x: f64, y: f64, top: f64, length: f64) -> bool {
+        let edge = self.width - Scroller::REACH;
+        let left = if self.style.styled {
+            edge.min(self.frame(false, f64::NAN).x)
+                .min(self.frame(true, f64::NAN).x)
+        } else {
+            edge
+        };
+        x >= left && x <= self.width && y >= top && y < top + length
+    }
+    pub fn drag(self, y: f64, grab: f64, scale: f64) -> f64 {
+        Scroller::from(self.bar).offset(y, grab, self.frame(false, scale).height)
+    }
+}
