@@ -39,7 +39,7 @@ final class LoomLazyTextFindRows {
     }
 
     func row(at index: Int, glyphs: Int, projection: LoomTextFindProjection) -> LoomLazyTextFindRow? {
-        guard let row = rows[index], row.glyphs <= glyphs, row.words.allSatisfy({ projection.localize?($0.key, $0.args) == $0.text }) else { return nil }
+        guard let row = rows[index], loomRustControls ? loom_find_reuse(row.glyphs, glyphs) : row.glyphs <= glyphs, row.words.allSatisfy({ projection.localize?($0.key, $0.args) == $0.text }) else { return nil }
         return row
     }
 

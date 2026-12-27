@@ -6978,3 +6978,13 @@ control_calls! {
     fn loom_row_start(horizontal:bool,frame:ControlRect,x:f64,y:f64) -> f64 = 0., if horizontal {frame.x-x}else{frame.y-y};
     fn loom_row_corner(radius:f64,width:f64,height:f64) -> f64 = 0., radius.min(width/2.).min(height/2.);
 }
+
+control_calls! {
+    fn loom_find_walk(processed:isize,total:isize,first:isize,rows:isize,glyphs:isize,results:isize,now:f64,deadline:f64) -> isize = -2, find_text::walk(processed,total,first,rows,glyphs,results,now,deadline);
+    fn loom_find_within(start:isize,count:isize,offset:isize,length:isize,total:isize) -> isize = -1, find_text::within(start,count,offset,length,total);
+    fn loom_find_balance(glyphs:isize,spent:isize) -> isize = 0, glyphs.saturating_sub(spent);
+    fn loom_find_reuse(cost:isize,glyphs:isize) -> bool = false, cost<=glyphs;
+    fn loom_find_retain(cached:bool,spoiler:bool) -> bool = false, !cached && !spoiler;
+    fn loom_find_accepts(accepted:bool,selection:bool,included:bool) -> bool = false, accepted && (!selection || included);
+    fn loom_find_center(mid:f64,parent:f64) -> f64 = 0., mid-parent;
+}

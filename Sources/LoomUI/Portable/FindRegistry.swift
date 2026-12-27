@@ -33,7 +33,8 @@ struct FindRegistry<Entry: FindEntry> {
     }
 
     func accepts(_ matches: [LoomRenderedTextMatch], selected: LoomRenderedTextMatch?) -> Bool {
-        matches.allSatisfy { entry(for: $0) != nil } && selected.map(matches.contains) != false
+        let valid = matches.allSatisfy { entry(for: $0) != nil }
+        return loomRustControls ? loom_find_accepts(valid, selected != nil, selected.map(matches.contains) == true) : valid && selected.map(matches.contains) != false
     }
 
     mutating func add(_ glyphs: LoomFindGlyphGroup, of text: NSString, entry: (NSRange, LoomFindGlyphGroup) -> Entry) -> [LoomRenderedTextSegment] {
@@ -46,10 +47,7 @@ struct FindRegistry<Entry: FindEntry> {
         return segments
     }
 
-    mutating func invalidate() {
-        generation = UUID()
-        entries.removeAll()
-    }
+    mutating func invalidate() { generation = UUID(); entries.removeAll() }
 
     mutating func startNotifying(_ isObserved: Bool) -> Bool {
         guard loomRustControls ? loom_find_notify(isObserved, isNotifying) : (isObserved && !isNotifying) else { return false }

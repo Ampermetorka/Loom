@@ -697,3 +697,57 @@ mod copy_tests {
         assert_eq!(set_selection(true, true, 0, 4, 4), 2);
     }
 }
+
+pub fn walk(
+    processed: isize,
+    total: isize,
+    first: isize,
+    rows: isize,
+    glyphs: isize,
+    results: isize,
+    now: f64,
+    deadline: f64,
+) -> isize {
+    let policy = scan(total, first, rows, glyphs, results, false);
+    if processed >= policy.end {
+        return -1;
+    }
+    if processed > first && now >= deadline {
+        return -2;
+    }
+    if !policy.can_scan {
+        return -3;
+    }
+    processed
+}
+
+pub fn within(start: isize, count: isize, offset: isize, length: isize, total: isize) -> isize {
+    if !shown_text::holds(offset, length, total) {
+        return -1;
+    }
+    offset
+        .checked_sub(start)
+        .filter(|&i| shown_text::holds(i, length, count))
+        .unwrap_or(-1)
+}
+#[cfg(test)]
+mod walk_tests {
+    use super::*;
+    #[test]
+    fn pauses_before_charging_the_next_projection() {
+        let next = |index, now, glyphs| walk(index, 100, 7, 4, glyphs, 1, now, 1.);
+        assert_eq!(next(7, 1., 100), 7);
+        assert_eq!(next(8, 1., 0), -2);
+        assert_eq!(next(8, 0., 0), -3);
+        assert_eq!(next(11, 2., 0), -1);
+        assert_eq!(walk(7, 30, 7, 8, 1, 16384, 0., 1.), -3);
+    }
+    #[test]
+    fn scrolled_matches_must_still_fit_the_segment_and_current_text() {
+        assert_eq!(within(4, 6, 8, 2, 10), 4);
+        assert_eq!(within(4, 6, 8, 2, 9), -1);
+        assert_eq!(within(4, 6, 9, 2, 12), -1);
+        assert_eq!(within(4, 6, 3, 2, 12), -1);
+        assert_eq!(within(isize::MIN, 6, 3, 2, 12), -1);
+    }
+}
