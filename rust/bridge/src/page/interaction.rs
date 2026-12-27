@@ -4,6 +4,7 @@ use loom_runtime::{
         Point,
         actions::Tap,
         batch::{Change, Input as Control, TimedInput},
+        keyboard::SHIFT,
         wheel::Phase,
     },
     display::Sign,
@@ -134,15 +135,14 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             if rows.is_empty() || rows.len() > 32 {
                 return None;
             }
-            let events = rows
-                .iter()
-                .map(|&v| {
-                    Some(TimedInput {
-                        time: surface.now,
-                        event: control(v)?,
-                    })
-                })
-                .collect::<Option<Vec<_>>>()?;
+            let mut events = Vec::with_capacity(rows.len() + 1);
+            for &row in rows {
+                let event = control(row)?;
+                if matches!(event, Control::ClickPress { .. }) && modifiers & SHIFT != 0 {
+                    events.push(TimedInput { time: surface.now, event: Control::HoldShift });
+                }
+                events.push(TimedInput { time: surface.now, event });
+            }
             let updates = Measurements::new(*measurements)?;
             let live = guard.as_mut()?;
             let prior = live.page.snapshot().ok()?.revision;
@@ -372,6 +372,33 @@ mod tests {
         }
         check(26.);
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_press_with_shift_on_the_track_of_a_scroll_bar_jumps() {
+        let press = |modifiers: u32| {
+            let id = open("ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight()");
+            let mut packet = b"LPI1\x06\x04\0\0\0".to_vec();
+            let list = |values: &[i64]| {
+                let mut bytes = vec![6];
+                bytes.extend((values.len() as u32).to_le_bytes());
+                bytes.extend(values.iter().flat_map(|value| [&[3][..], &value.to_le_bytes()].concat()));
+                bytes
+            };
+            packet.extend(list(&[200, 100, 0, 1, 1, 0, 1, 1]));
+            packet.extend(list(&[]));
+            packet.extend(list(&[195, 50, modifiers.into()]));
+            packet.extend(b"\x06\x01\0\0\0");
+            packet.extend(list(&[0, 195, 50, 1]));
+            let answer = dispatch(id, Some(&packet));
+            assert_eq!(answer.state, crate::DONE);
+            assert!(crate::free(answer.id));
+            let offset = crate::with_page_snapshot(id, |s| s.layout.layout.offset(s.layout.root()).y).unwrap();
+            assert!(crate::free(id));
+            offset
+        };
+        assert_eq!(press(0), 76.);
+        assert_eq!(press(SHIFT), 450.);
     }
 
     #[test]

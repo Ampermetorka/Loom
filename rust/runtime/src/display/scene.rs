@@ -2777,6 +2777,9 @@ impl Traversal<'_> {
                 None
             };
             self.edge(e, kind, &paint, effects, shell, shown.as_ref(), &mut pen);
+            if kind == Kind::Scroll {
+                self.put_scroller(e, frame, &mut pen);
+            }
         }
         if let Some((group, MaskKind::Content)) = stencil {
             self.show_stencil(group, e, mask_scope.as_ref().unwrap_or(scope), grid, pen.into);

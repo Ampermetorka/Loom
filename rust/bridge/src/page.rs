@@ -2355,8 +2355,10 @@ pub(crate) mod motion_tests {
     fn check(id: u64, count: usize) -> Vec<u8> {
         use loom_runtime::layout::tree::Kind;
         let expected = with_page_snapshot(id, |s| {
-            let mut bytes = vec![u8::from(s.moves_on)];
-            bytes.extend(s.session.next_deadline().unwrap_or(f64::INFINITY).to_le_bytes());
+            let wake = s.display.drawing().and_then(|scene| scene.wake);
+            let due = wake.map_or(f64::INFINITY, |wake| s.seconds + wake);
+            let mut bytes = vec![u8::from(s.moves_on && wake.is_none())];
+            bytes.extend(s.session.next_deadline().unwrap_or(f64::INFINITY).min(due).to_le_bytes());
             for (at, instance) in s.session.instances().iter().enumerate() {
                 if instance.kind == Kind::Scroll as u8 || instance.kind == Kind::HScroll as u8 {
                     let e = s.layout.element(at).unwrap();

@@ -1116,7 +1116,9 @@ fn a_page_scrolled_between_two_pixels_keeps_its_pictures_on_whole_ones() {
                 (0..s.session.instances().len()).find(scrolls).unwrap() as u32
             };
             let distance = pixels / scale - std::mem::replace(&mut offset, pixels / scale);
-            let snapshot = page.step(&[], &[Scroll { instance, distance }], surface, &mut host).unwrap();
+            page.step(&[], &[Scroll { instance, distance }], surface, &mut host).unwrap();
+            surface.now += 2.;
+            let snapshot = page.step(&[], &[], surface, &mut host).unwrap();
             let scene = native.proof_scene(&snapshot).unwrap();
             let screen = Surface { width: 100., height: 100., scale: scale as f32, effects: false };
             presenter.update(screen, scene.revision(), scene.frame()).unwrap();
@@ -1132,6 +1134,42 @@ fn a_page_scrolled_between_two_pixels_keeps_its_pictures_on_whole_ones() {
             assert_eq!(show(pixels), (rest - shown, pixels.fract() != 0.), "{scale} {pixels}");
         }
     }
+}
+
+#[test]
+fn a_scroll_bar_is_drawn_over_the_rows_and_grows_under_the_pointer() {
+    use loom_render::runtime::{PageInput, Point, TimedInput};
+    let hex = "4c4f4f4d0400020008696e66696e6974790000000000021100020a0003c8010b0003a006000c00020d0005010f00050101000100000700";
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(100., 100., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { dark: true, viewport: Size { width: 100., height: 100. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |now: f64, x: Option<f64>| {
+        surface.now = now;
+        let hover = x.map(|x| PageInput::Hover { point: Point { x, y: 50. }, leave_local: None, content_changed: false });
+        let inputs: Vec<_> = hover.into_iter().map(|event| TimedInput { time: now, event }).collect();
+        let (snapshot, _) = page.step_inputs(&[], &inputs, surface, &mut measure, |_, _, _| unreachable!()).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let image = capture.expose().unwrap();
+        let bare = image[(50, 12)].0;
+        let changed = |at: &(u32, u32)| image[*at].0 != bare;
+        let across = (0..100).map(|x| (x, 12)).filter(changed).map(|at| at.0).collect::<Vec<_>>();
+        let down = (0..100).map(|y| (96, y)).filter(changed).count();
+        (across, down, image[(96, 12)].0)
+    };
+    assert!(shown(1., None).0.is_empty());
+    let (across, down, held) = shown(2., Some(95.));
+    assert_eq!((across, down), ((91..98).collect(), 25));
+    let (across, _, thin) = shown(3., Some(50.));
+    assert_eq!((across, thin), ((95..98).collect(), held));
+    let (across, _, faint) = shown(4.15, None);
+    assert_eq!(across, (95..98).collect::<Vec<_>>());
+    assert_ne!(faint, held);
+    assert!(shown(4.4, None).0.is_empty());
 }
 
 #[test]
