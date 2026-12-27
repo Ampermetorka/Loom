@@ -3944,11 +3944,14 @@ fn the_edited_field_of_a_time_picker_is_filled() {
     use loom_render::step_fills::{Label, StepFills};
     use loom_runtime::{
         controls::{actions::Tap, batch::{Input, TimedInput}},
+        model::SlotId,
         page::{Page, Surface},
+        session::{Event, Input as Value},
     };
     let source = r##"
+state off = false
 VStack(spacing: 0) {
-    TimePicker(time: ["hours": 9, "minutes": 30, "seconds": 5]).frame(width: 140, height: 30)
+    TimePicker(time: ["hours": 9, "minutes": 30, "seconds": 5]).disabled(off).frame(width: 140, height: 30)
     TimePicker(time: ["hours": 1, "minutes": 2]).frame(width: 140, height: 30)
     TimePicker(time: ["hours": 1, "minutes": 2]).disabled(true).frame(width: 140, height: 30)
     TimePicker(time: ["hours": 1, "minutes": 2]).busy(true).frame(width: 140, height: 30)
@@ -3976,8 +3979,11 @@ VStack(spacing: 0) {
         let (accent, selected) = (theme(&page, "accent"), theme(&page, "accentText"));
         let mut send = |event| {
             let inputs = [TimedInput { time: 0., event }];
+            let (before, frame) = (shown(&page), page.snapshot().unwrap().revision);
             page.step_inputs(&[], &inputs, surface, &mut Room, |_, _, _| Tap::default()).unwrap();
-            shown(&page)
+            let after = shown(&page);
+            assert_eq!(page.snapshot().unwrap().revision != frame, after != before);
+            after
         };
         let filled = |shown: &[(Vec<(Frame, f32, u32)>, Vec<u32>)], picker: usize, field: usize| {
             let (quads, inks) = &shown[picker];
@@ -4002,6 +4008,56 @@ VStack(spacing: 0) {
         assert_eq!(send(Input::Focus(None)), still);
         assert_eq!(send(Input::Focus(Some(pickers[2]))), still);
         assert_eq!(send(Input::Key("right")), still);
+        filled(&send(Input::Focus(Some(pickers[0]))), 0, 0);
+        page.step(&[Event::Set(SlotId(0), Value::Bool(true))], &[], surface, &mut Room).unwrap();
+        assert!(shown(&page).iter().all(|(quads, _)| quads.is_empty()));
+        page.step(&[Event::Set(SlotId(0), Value::Bool(false))], &[], surface, &mut Room).unwrap();
+        assert_eq!(shown(&page), still);
+        let inputs = [TimedInput { time: 0., event: Input::Key("right") }];
+        page.step_inputs(&[], &inputs, surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+        assert_eq!(shown(&page), still);
+    }
+}
+
+#[test]
+fn a_disabled_field_loses_the_focus_and_a_disabled_button_keeps_it() {
+    use loom_runtime::{
+        controls::{actions::Tap, batch::{Input, TimedInput}, field::TextEdit, field_display::FieldUpdate},
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input as Value},
+    };
+    for (control, is_field) in [
+        ("TextField(\"Name\", text: $words)", true),
+        ("SearchField(\"Search\", text: $words)", true),
+        ("TokenField(\"Find\", text: $words, tokens: [])", true),
+        ("Button(\"Go\") { }", false),
+    ] {
+        let source = format!("state off = false\nstate words = \"ab\"\n{control}.disabled(off).frame(width: 140, height: 30)\n");
+        let bytes = compiled(&source);
+        let surface = Surface { viewport: Size { width: 140., height: 30. }, accessibility: true, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let focused = |page: &Page| page.snapshot().unwrap().access.iter().find(|node| node.focused).map(|node| node.instance);
+        let send = |page: &mut Page, event| {
+            page.step_inputs(&[], &[TimedInput { time: 0., event }], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+        };
+        let mut edit = TextEdit::new("ab", 0, false);
+        edit.select(0, 2);
+        edit.mark("cd", Some(0..1));
+        send(&mut page, Input::Traverse { forward: true });
+        let instance = focused(&page).unwrap();
+        let identity = page.snapshot().unwrap().session.instances()[instance as usize].identity;
+        let typed = |page: &mut Page| {
+            send(page, Input::Field(FieldUpdate { identity, edit: &edit, key_window: true }));
+            let layout = page.snapshot().unwrap().layout;
+            layout.active_field(instance).is_some_and(|field| field.edit.marked().is_some())
+        };
+        assert_eq!(typed(&mut page), is_field, "{control}");
+        for off in [true, false] {
+            page.step(&[Event::Set(SlotId(0), Value::Bool(off))], &[], surface, &mut Room).unwrap();
+            assert_eq!(focused(&page), (!is_field).then_some(instance), "{control}, disabled: {off}");
+            assert!(!typed(&mut page), "{control}, disabled: {off}");
+        }
     }
 }
 

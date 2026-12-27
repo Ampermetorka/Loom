@@ -88,6 +88,16 @@ impl PageLayout {
         }
     }
 
+    pub fn closes_field(&self, controls: &ControlPage, instance: u32) -> bool {
+        controls.targets().get(instance as usize).is_some_and(|target| target.control.disabled)
+            && self.element(instance as usize).is_some_and(|e| {
+                matches!(
+                    self.layout.tree.n(e).kind,
+                    Element::TextField | Element::SearchField | Element::TokenField | Element::TimePicker
+                )
+            })
+    }
+
     pub fn move_time_field(&mut self, key: &str, busy: bool, enabled: bool) -> bool {
         let moved = match (&mut self.outline, time_key_name(key, false, busy, enabled)) {
             (Some(FocusOutline::Time { entry, .. }), TimeKey::Move(right)) => {

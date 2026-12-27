@@ -143,7 +143,11 @@ impl KeyboardOutline {
             self.focused = None;
         }
         page.focus_outline_in_window(session, focus, &mut self.controls, false)
-            .map_err(|e| format!("focus outline: {e:?}"))
+            .map_err(|e| format!("focus outline: {e:?}"))?;
+        if focus.is_some_and(|instance| page.closes_field(&self.controls, instance)) {
+            self.focused = None;
+        }
+        Ok(())
     }
 }
 
