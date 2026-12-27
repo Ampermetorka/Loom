@@ -345,6 +345,10 @@ impl Predictor {
         }
     }
     fn restore(mut self, residuals: &mut [i32], output: &mut [i32], width: u32) {
+        if residuals.iter().all(|&value| value == 0) {
+            output.fill(0);
+            return;
+        }
         let spare = 32 - width;
         if self.mode != 0 {
             Self::sum(residuals, spare);
@@ -603,5 +607,27 @@ mod tests {
             damaged[0] = &packets[0][..90];
             assert_eq!(split(&mut alac, &damaged, end, 1 << 20), None);
         }
+    }
+
+    #[test]
+    fn a_silent_packet_clears_the_plane_but_a_quiet_last_sample_survives() {
+        let mut cookie = [0; 24];
+        cookie[2] = 16;
+        cookie[5..10].copy_from_slice(&[16, 40, 10, 14, 1]);
+        let mut alac = Alac::new(&cookie).unwrap();
+        let quiet = [
+            0, 0, 0, 0, 0, 19, 12, 0, 170, 0, 172, 0, 170, 0, 170, 0, 172, 0, 170, 255, 135, 255,
+            56,
+        ];
+        let silence = [
+            0, 0, 16, 0, 0, 2, 0, 0, 0, 15, 8, 1, 0, 0, 0, 0, 0, 0, 0, 255, 128, 127, 240,
+        ];
+        assert_eq!(alac.packet(&quiet).unwrap(), 4096);
+        assert!(alac.planes[0][..4095].iter().all(|&x| x == 0));
+        assert_eq!(alac.planes[0][4095], -1);
+        alac.planes[0].fill(7);
+        assert_eq!(alac.packet(&silence).unwrap(), 256);
+        assert_eq!(&alac.planes[0][..256], &[0; 256]);
+        assert_eq!(alac.planes[0][256], 7);
     }
 }
