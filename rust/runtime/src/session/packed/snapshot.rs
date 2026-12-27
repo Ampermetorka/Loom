@@ -16,6 +16,7 @@ struct Column {
     position: usize,
     data: Vec<u8>,
     offsets: Vec<u32>,
+    ends: Vec<u32>,
 }
 
 impl Snapshot {
@@ -148,11 +149,14 @@ impl Snapshot {
         if data.len() > 2 * STRING_BYTES {
             return None;
         }
-        let mut cursor = Cursor(data.strip_prefix(b"LPI2\x06")?);
+        let runs = data.starts_with(b"LPR1\x06");
+        let mut cursor = Cursor(if runs { &data[5..] } else { data.strip_prefix(b"LPI2\x06")? });
         if cursor.count()? != self.count {
             return None;
         }
-        let mut offsets = Vec::with_capacity(self.count);
+        let mut offsets = Vec::with_capacity(if runs { self.bounds.len() } else { self.count });
+        let mut ends = Vec::new();
+        let mut repeated_bytes = 0;
         let mut stats = PassStats::default();
         let mut nested = NestedShapes::default();
         let mut shapes = WireShapes::default();
@@ -161,6 +165,21 @@ impl Snapshot {
             if i % CHUNK_ROWS == 0 {
                 stats = PassStats::default();
             }
+            if runs {
+                if ends.last().is_some_and(|&end| i < end as usize) {
+                    stats.amounts.bytes += repeated_bytes;
+                    if stats.amounts.bytes > self.bounds[i / CHUNK_ROWS].1 {
+                        return None;
+                    }
+                    continue;
+                }
+                let end = i + 1 + cursor.byte()? as usize;
+                if end > self.count {
+                    return None;
+                }
+                ends.push(end as u32);
+            }
+            let before = stats.amounts.bytes;
             if !matches!(cursor.0.first(), Some(0..=5 | 8 | 10..=12)) {
                 return None;
             }
@@ -175,6 +194,7 @@ impl Snapshot {
                 true,
                 None,
             )?;
+            repeated_bytes = stats.amounts.bytes - before;
             if stats.amounts.bytes > self.bounds[i / CHUNK_ROWS].1 {
                 return None;
             }
@@ -183,6 +203,7 @@ impl Snapshot {
             position,
             data,
             offsets,
+            ends,
         })
     }
 
@@ -232,10 +253,9 @@ impl Snapshot {
 
 impl Column {
     fn value(&self, index: usize) -> Option<&[u8]> {
-        let end = self
-            .offsets
-            .get(index + 1)
-            .map_or(self.data.len(), |&i| i as usize);
+        let runs = !self.ends.is_empty();
+        let index = if runs { self.ends.partition_point(|&end| end as usize <= index) } else { index };
+        let end = self.offsets.get(index + 1).map_or(self.data.len(), |&i| i as usize - usize::from(runs));
         self.data.get(*self.offsets.get(index)? as usize..end)
     }
 }
@@ -308,6 +328,35 @@ mod tests {
             }
             Some(out)
         })
+    }
+
+    #[test]
+    fn repeated_labels_keep_exact_slices_and_validate_each_block() {
+        let project = |body: &[u8]| {
+            let mut packet = b"LPR1\x06".to_vec();
+            packet.extend(256u32.to_le_bytes());
+            packet.extend(body);
+            Snapshot {
+                read: Arc::new(move |_, _, _| Some(packet.clone())),
+                slot: SlotId(3),
+                count: 256,
+                names: vec!["day".into()].into_boxed_slice(),
+                bounds: vec![(64, 192); 8],
+                columns: OnceLock::new(),
+            }.project(0)
+        };
+        let labels = project(&[32, 12, 1, b'a', 222, 12, 1, b'b']).unwrap();
+        for i in 0..256 {
+            assert_eq!(labels.value(i).unwrap(), &[12, 1, if i < 33 { b'a' } else { b'b' }]);
+        }
+        assert!(labels.value(256).is_none());
+        assert!(project(&[255, 8]).is_some());
+        assert!(project(&[254, 8]).is_none());
+        assert!(project(&[0, 8, 255, 8]).is_none());
+        assert!(project(&[255, 8, 8]).is_none());
+        assert!(project(&[255, 12, 1, 255]).is_none());
+        assert!(project(&[255, 9]).is_none());
+        assert!(project(&[30, 8, 224, 12, 7, 65, 65, 65, 65, 65, 65, 65]).is_none());
     }
 
     #[test]

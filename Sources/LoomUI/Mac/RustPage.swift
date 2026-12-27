@@ -29,25 +29,32 @@ struct LoomRustPacket {
     }
 
     static func size(_ size: CGSize) -> [UInt8] {
-        let w = Double(size.width).bitPattern, h = Double(size.height).bitPattern
-        return [
-            0x4c, 0x50, 0x49, 0x31, 6, 2, 0, 0, 0,
-            4, UInt8(truncatingIfNeeded: w), UInt8(truncatingIfNeeded: w &>> 8), UInt8(truncatingIfNeeded: w &>> 16), UInt8(truncatingIfNeeded: w &>> 24), UInt8(truncatingIfNeeded: w &>> 32), UInt8(truncatingIfNeeded: w &>> 40), UInt8(truncatingIfNeeded: w &>> 48), UInt8(truncatingIfNeeded: w &>> 56),
-            4, UInt8(truncatingIfNeeded: h), UInt8(truncatingIfNeeded: h &>> 8), UInt8(truncatingIfNeeded: h &>> 16), UInt8(truncatingIfNeeded: h &>> 24), UInt8(truncatingIfNeeded: h &>> 32), UInt8(truncatingIfNeeded: h &>> 40), UInt8(truncatingIfNeeded: h &>> 48), UInt8(truncatingIfNeeded: h &>> 56),
-        ]
+        var bytes: [UInt8] = [0x4c, 0x50, 0x49, 0x31, 6, 2, 0, 0, 0]
+        bytes.reserveCapacity(27)
+        appendNumber(4, Double(size.width).bitPattern, to: &bytes)
+        appendNumber(4, Double(size.height).bitPattern, to: &bytes)
+        return bytes
     }
 
     static func column(_ items: [Value], _ field: Int, into out: inout [UInt8]) -> Bool {
         guard case let .record(first)? = items.first, field < first.count else { return false }
-        var shapes: [LoomShape] = [], width = 3
-        if case let .string(text) = first.values[field] { width = text.utf8.count + 4 }
+        let runs = if case let .string(text) = first.values[field], items.count > 1, case let .record(next) = items[1],
+           field < next.count, case let .string(other) = next.values[field] { text.utf8.elementsEqual(other.utf8) } else { false }
+        var shapes: [LoomShape] = [], at = 0, previous: String?
         out.removeAll(keepingCapacity: true)
-        out.reserveCapacity(min(2 << 20, 9 + width * items.count))
-        out.append(contentsOf: [0x4c, 0x50, 0x49, 0x32, 6])
+        out.reserveCapacity(9 + (runs ? items.count : 3 * items.count))
+        out.append(contentsOf: runs ? [0x4c, 0x50, 0x52, 0x31, 6] : [0x4c, 0x50, 0x49, 0x32, 6])
         appendNumber(UInt32(items.count), to: &out)
         for case let .record(row) in items {
             guard field < row.count else { return false }
-            switch row.values[field] { case .list, .record, .spans: return false; default: break }
+            switch row.values[field] {
+            case .list, .record, .spans: return false
+            case let .string(text) where runs:
+                if let previous, out[at] < 255, text.utf8.elementsEqual(previous.utf8) { out[at] += 1; continue }
+                previous = text
+            default: previous = nil
+            }
+            if runs { at = out.count; out.append(0) }
             append(row.values[field], to: &out, compact: true, shapes: &shapes)
             if out.count > 2 << 20 { return false }
         }
@@ -56,17 +63,15 @@ struct LoomRustPacket {
     static func snapshot(_ items: [Value]) -> [UInt8]? {
         guard case let .record(first)? = items.first, first.count > 0, first.count <= 32 else { return nil }
         let shape = first.shape, keyBytes = shape.keys.reduce(0) { $0 + $1.utf8.count + 8 }
-        var bounds: [Value] = []
+        var bounds: [Value] = [], amount = 0, bytes = 0
         bounds.reserveCapacity((items.count + 31) / 32)
-        var amount = 0, bytes = 0
         for i in items.indices {
             guard case let .record(row) = items[i], row.shape === shape else { return nil }
             bytes += keyBytes
             guard tally(row.values, amount: &amount, bytes: &bytes, depth: 1) else { return nil }
             if i % 32 == 31 || i + 1 == items.count {
                 bounds.append(.int(amount << 32 | bytes))
-                amount = 0
-                bytes = 0
+                (amount, bytes) = (0, 0)
             }
         }
         return LoomRustPacket(.list([.list(shape.keys.map(Value.string)), .list(bounds)]), compact: true).bytes
@@ -465,8 +470,7 @@ final class LoomRustPage {
     }
     private static let textAnswers: NSCache<NSNumber, OpeningText> = {
         let cache = NSCache<NSNumber, OpeningText>()
-        cache.countLimit = 160
-        cache.totalCostLimit = 4 << 20
+        cache.countLimit = 160; cache.totalCostLimit = 4 << 20
         return cache
     }()
     private var pendingTextRasters: [() -> Void] = []
@@ -590,13 +594,9 @@ final class LoomRustPage {
             }
             return
         }
-        let items: [Value]
-        if snapshot, let rows = snapshots[slot] { items = rows }
-        else {
-            guard !snapshot, slot < view.runtime.slots.count, case let .list(rows) = view.runtime.slots[slot] else { return }
-            snapshots[slot] = nil; items = rows
-        }
-        guard start <= items.count, count <= items.count - start else { return }
+        if !snapshot { snapshots[slot] = nil }
+        let rows = snapshot ? snapshots[slot].map(Value.list) : view.runtime.slots.indices.contains(slot) ? view.runtime.slots[slot] : nil
+        guard case let .list(items) = rows, start <= items.count, count <= items.count - start else { return }
         let n = LoomRustPacket.encodeChunk(items, range: start ..< start + count, into: &chunkBytes, shapes: &chunkShapes)
         _ = LoomRustReply(request, chunkBytes, n)
     }
