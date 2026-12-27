@@ -123,10 +123,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
 
     override func accessibilityRole() -> NSAccessibility.Role? { scrollArea ? .scrollArea : info?.role.native ?? .unknown }
     override func accessibilityLabel() -> String? {
-        if scrollArea {
-            let explicit = element?.style.accessibilityLabel ?? ""
-            return explicit.isEmpty ? nil : explicit
-        }
+        if scrollArea { return element?.style.accessibilityLabel.isEmpty == false ? element?.style.accessibilityLabel : nil }
         let label = info?.label
         if element?.style.accessibilityRole == "staticTextValue", label?.isEmpty == true { return nil }
         return label
@@ -327,6 +324,13 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
                       (try? loom_access_commands(item).bytes()) == data else { return false }
                 if kind == 5 || kind == 6 { return self?.adjust(up: kind == 5, step: true) ?? false }
                 if kind == 7 || kind == 8 { view.pickSegment(e, index, changed: kind == 7); return true }
+                if kind == 9 {
+                    guard let data = try? loom_access_chart(item, UInt32(index)).bytes() else { return false }
+                    var answer = LoomRustReader(data), ids: [String] = []
+                    if answer.byte() == 0 { guard let low = answer.double(), let high = answer.double(), low <= high else { return false }; view.runtime.writeChartRange(e, low...high) }
+                    else { while !answer.isAtEnd { guard let id = answer.text() else { return false }; ids.append(id) }; view.runtime.writeChartVisible(e, ids) }
+                    view.updateNow(); return true
+                }
                 if kind <= 2 { return e.reorderableRow.map { view.accessibilityMove($0.row, by: kind == 1 ? -1 : 1) } ?? false }
                 guard let action, !target.style.disabled, !target.style.hidden,
                       kind == 3 ? (Int(target.node) == index && target.style.onReveal == action) : target.style.onAccessibilityAction == action else { return false }
@@ -334,12 +338,7 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
                 return true
             })
         }
-        let charts = view.chartSteps(for: e).map { name, step in
-            LoomAccessibilityAction(name: name) { [weak view, weak e] in guard let view, let e, !view.isBusy(e) else { return false }; return view.performChartStep(step, on: e) }
-        }
-        guard controlsAt <= result.count else { return [] }
-        result.insert(contentsOf: charts, at: controlsAt)
-        return result
+        return controlsAt <= result.count ? result : []
     }
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {

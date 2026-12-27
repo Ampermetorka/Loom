@@ -1688,9 +1688,10 @@ pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
     }).ok()?;
     use loom_runtime::access::{ControlAction, control_actions};
     let controls = control_actions(snapshot.session, snapshot.layout, item.instance).ok()?;
+    let charts = snapshot.layout.spoken_chart_commands(snapshot.session, item.instance).ok()?;
     let split = offered.iter().take_while(|(offer, _)| !matches!(offer.action, AccessAction::Named(_))).count();
     let mut out = frame::Writer(Vec::new());
-    out.count(split.checked_add(controls.len())?)?;
+    out.count(split.checked_add(controls.len())?.checked_add(charts.len())?)?;
     let mut named = Vec::new();
     for control in controls {
         let (code, name, index) = match control {
@@ -1698,6 +1699,9 @@ pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
             ControlAction::Segment { index, changed, title } => (if changed { 7 } else { 8 }, title, index),
         };
         named.push((code, name, index, String::new(), item.identity));
+    }
+    for (index, name) in charts.into_iter().enumerate() {
+        named.push((9, name, index.try_into().ok()?, String::new(), item.identity));
     }
     let mut commands = Vec::new();
     for (offer, swipe) in offered {
@@ -1721,6 +1725,28 @@ pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
         out.u32(index)?;
         out.string(&key)?;
         out.put(&identity.to_le_bytes())?;
+    }
+    Some(out.0)
+}
+
+pub(crate) fn spoken_chart(item: SpokenItem, index: u32) -> Option<Vec<u8>> {
+    use loom_runtime::access::SpokenChartChange;
+    let handle = find::<PageHandle>(item.page)?;
+    let mut guard = handle.try_lock().ok()?;
+    let page = &mut guard.as_mut()?.page;
+    let current = page.snapshot().ok()?.session.instances().get(item.instance as usize)?;
+    if current.identity.0 != item.identity { return None; }
+    let mut out = frame::Writer(Vec::new());
+    match page.spoken_chart_step(item.instance, index as usize).ok()?? {
+        SpokenChartChange::Range([lower, upper]) => {
+            out.byte(0)?;
+            out.put(&lower.to_le_bytes())?;
+            out.put(&upper.to_le_bytes())?;
+        }
+        SpokenChartChange::Series(ids) => {
+            out.byte(1)?;
+            for id in ids { out.string(&id)?; }
+        }
     }
     Some(out.0)
 }

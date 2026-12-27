@@ -165,6 +165,15 @@ fn as_string(values: Values<'_>, value: Value) -> Result<Option<String>> {
     })
 }
 
+pub(crate) fn can_adjust_chart(session: &Session<'_>, instance: u32) -> Result<bool> {
+    Ok(!actions::holds(session, instance, key::DISABLED)? && !actions::waits(session, instance)?)
+}
+
+pub enum SpokenChartChange {
+    Range([f64; 2]),
+    Series(Vec<String>),
+}
+
 pub enum ControlAction {
     Slider(bool),
     Segment { index: u32, changed: bool, title: String },

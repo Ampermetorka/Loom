@@ -563,6 +563,13 @@ impl<'doc> Page<'doc> {
         }))
     }
 
+    pub fn spoken_chart_step(&mut self, instance: u32, index: usize) -> Result<Option<access::SpokenChartChange>> {
+        if !access::can_adjust_chart(&self.session, instance)? {
+            return Ok(None);
+        }
+        self.layout.spoken_chart_step(&self.session, instance, index)
+    }
+
     pub fn spoken_nodes(&mut self, host: &impl AccessHost) -> Result<Vec<AccessNode>> {
         let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
         let mut nodes = self.layout.access(&self.session, host, focus)?;

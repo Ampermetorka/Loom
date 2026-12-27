@@ -23,6 +23,7 @@ typedef struct { uint64_t page, identity; uint32_t instance; bool focused, linke
 typedef struct { uint8_t press, adjust; bool menu, focus, reveal; int8_t selected; bool changes; double value; } LoomSpokenRights;
 LoomSpokenRights loom_access_rights(LoomSpokenItem item, int32_t direction);
 LoomBridgeAnswer loom_access_tree(uint64_t id, bool sensitive, LoomSpokenSurface surface, double x, double y);
+LoomBridgeAnswer loom_access_chart(LoomSpokenItem item, uint32_t index);
 LoomBridgeAnswer loom_access_commands(LoomSpokenItem item);
 LoomControlRect loom_access_bounds(LoomSpokenItem item, LoomSpokenSurface surface, bool clipped);
 uint8_t loom_access_press(bool disabled, bool text, bool link, bool handler, bool single, bool field, bool toggle);

@@ -198,6 +198,27 @@ fn card(tree: &Tree, element: u32) -> [Option<u32>; 2] {
     card
 }
 
+fn spoken_period(range: Span, minimum: f64, index: usize) -> Option<Span> {
+    let width = range.upper - range.lower;
+    let span = match index {
+        0 => (width * 0.7).max(minimum).min(1.),
+        1 => (width / 0.7).min(1.),
+        2 => return Some(Span::new(0., 1.)),
+        _ => return None,
+    };
+    let lower = ((range.lower + range.upper - span) * 0.5).min(1. - span).max(0.);
+    Some(Span::new(lower, lower + span))
+}
+
+#[test]
+fn spoken_periods_clamp_to_the_domain_and_the_minimum() {
+    let end = Span::new(0.75, 1.);
+    assert_eq!(spoken_period(end, 0.25, 0), Some(end));
+    assert_eq!(spoken_period(end, 0.25, 1).unwrap().upper, 1.);
+    assert_eq!(spoken_period(end, 0.25, 2), Some(Span::new(0., 1.)));
+    assert!(spoken_period(end, 0.25, 3).is_none());
+}
+
 fn contains(frame: Frame, point: Point) -> bool {
     point.x >= frame.x
         && point.x < frame.x + frame.width
@@ -230,6 +251,43 @@ impl PageLayout {
         }
         self.redraw();
         Ok(())
+    }
+
+    pub fn spoken_chart_commands(&self, session: &Session<'_>, instance: u32) -> Result<Vec<String>> {
+        let mut commands = Vec::new();
+        let Some(element) = self.element(instance as usize) else { return Ok(commands) };
+        if !crate::access::can_adjust_chart(session, instance)? { return Ok(commands); }
+        match self.layout.tree.n(element).kind {
+            Element::ChartPreview => commands.extend(["Shorter Period", "Longer Period", "Reset Range"].map(String::from)),
+            Element::ChartLegend => commands = self.chart_source(session, element)?.0.names()?,
+            _ => (),
+        }
+        Ok(commands)
+    }
+
+    pub(crate) fn spoken_chart_step(
+        &mut self, session: &Session<'_>, instance: u32, index: usize,
+    ) -> Result<Option<crate::access::SpokenChartChange>> {
+        use crate::access::SpokenChartChange;
+        let element = self.element(instance as usize).ok_or(Error::InvalidReference)?;
+        let mut changes = Vec::new();
+        match self.layout.tree.n(element).kind {
+            Element::ChartPreview => {
+                let (source, _) = self.chart_source(session, element)?;
+                let minimum = source.settings()?.minimum;
+                let range = source.shown_range(minimum)?;
+                let Some(next) = spoken_period(range, minimum, index) else { return Ok(None) };
+                self.choose_range(session, instance, next, &mut changes)?;
+                Ok(Some(SpokenChartChange::Range([next.lower, next.upper])))
+            }
+            Element::ChartLegend => {
+                self.choose_series(session, instance, index, false, &mut changes)?;
+                Ok(if changes.is_empty() { None } else {
+                    self.charts.picked(element).map(|ids| SpokenChartChange::Series(ids.to_vec()))
+                })
+            }
+            _ => Ok(None),
+        }
     }
 
     fn choose_range(
