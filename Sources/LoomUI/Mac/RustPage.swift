@@ -1148,11 +1148,25 @@ final class LoomRustPage {
         return LoomRustAdvance(page.id, packet.bytes, packet.bytes.count).state == 0
     }
 
+    private var scrollingToRow = false
+    func enqueue(_ request: LoomScrollRequest) -> Bool {
+        guard isLive, let page else { return false }
+        let kind: UInt8, anchor: String, value: CGFloat
+        switch request.target {
+        case let .anchor(name, offset): (kind, anchor, value) = (0, name, offset)
+        case let .reveal(gap): (kind, anchor, value) = (1, "", gap)
+        case let .offset(y): (kind, anchor, value) = (2, "", y)
+        case let .by(dy): (kind, anchor, value) = (3, "", dy)
+        }
+        guard loom_scroll_enqueue(page.id, Array(request.id.utf8), request.id.utf8.count, kind, Array(anchor.utf8), anchor.utf8.count, value, request.animated) else { return false }
+        scrollingToRow = true
+        return true
+    }
     private func readMotion() -> [Scroll]? {
         guard let page, let bytes = LoomRustHandle.bytes(LoomRustMotion(page.id)) else { return nil }
         var reader = LoomRustReader(bytes)
         guard let moving = reader.byte(), let due = reader.double() else { return nil }
-        (isMoving, hasBusy, deadline) = (moving & 1 != 0, moving & 2 != 0, due)
+        (isMoving, hasBusy, scrollingToRow, deadline) = (moving & 1 != 0, moving & 2 != 0, moving & 4 != 0, due)
         var scrolls: [Scroll] = []
         while !reader.isAtEnd {
             guard let instance = reader.count(), let node = reader.integer(4) else { return nil }
@@ -2005,13 +2019,13 @@ final class LoomRustPage {
         } else {
             guard page != nil else { return }
             let nextSurface = currentSurface(), events = runtime.takeRustEvents()
-            if events.isEmpty, (runtime.pageSession as? LoomRustSession)?.dirty != true, onlyScrolls(nextSurface) {
+            if !scrollingToRow, events.isEmpty, (runtime.pageSession as? LoomRustSession)?.dirty != true, onlyScrolls(nextSurface) {
                 if looseFields.count > 0 { placeFields(looseFields.allObjects, inRust: true) }
                 return
             }
             (slid, shown) = (nil, 0)
             self.surface = nextSurface
-            if deferred {
+            if deferred || scrollingToRow {
                 let moves = places.compactMap { $0.request(deferred: true) }
                 guard let current = places.count > 1 && !moves.isEmpty ? distances(&elements) : moves, step(events, current) else { return fail("step", reason) }
                 guard distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) }

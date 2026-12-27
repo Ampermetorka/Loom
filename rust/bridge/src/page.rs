@@ -1260,6 +1260,13 @@ fn visible_busy(session: &Session<'_>) -> Option<bool> {
     Some(false)
 }
 
+pub(crate) fn request_scroll(id: u64, request: loom_runtime::layout::request::ScrollRequest) -> Option<()> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    guard.as_mut()?.page.request_scroll(request);
+    Some(())
+}
+
 pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
     use loom_runtime::layout::tree::Kind as Element;
     bytes(|| {
@@ -1311,7 +1318,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         if watches_busy && live.scrolls.revision != revision {
             live.scrolls.busy = visible_busy(snapshot.session)?;
         }
-        w.0[0] |= u8::from(live.scrolls.busy) << 1;
+        w.0[0] |= u8::from(live.scrolls.busy) << 1 | u8::from(snapshot.layout.is_moving()) << 2;
         live.scrolls.revision = revision;
         live.scrolls.range = range;
         Some(w.0)
@@ -2088,6 +2095,20 @@ pub(crate) mod motion_tests {
         assert!(spoken_commands(item(u64::MAX)).is_none());
         assert_eq!(spoken_commands(item(identity)).unwrap(), 0u32.to_le_bytes());
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn the_host_sees_queued_scrolls_until_the_page_consumes_them() {
+        let id = page("4c4f4f4d040002000573686f776e00010101000101010000051100020a0003500b0003904e000c00010b0003e802010013000001010f0001260100010200000001030400000700");
+        let request = crate::scroll::request("missing", 2, "", 20., false).unwrap();
+        assert_eq!(request_scroll(id, request.clone()), Some(()));
+        let queued = motion(id);
+        assert_eq!(crate::find::<Vec<u8>>(queued.id).unwrap()[0] & 4, 4);
+        assert!(crate::free(queued.id));
+        assert_eq!(step(id, Some(&packet(Some(true), None)), Output::Advance).state, crate::DONE);
+        check(id, 1);
+        assert!(crate::free(id));
+        assert_eq!(request_scroll(id, request), None);
     }
 
     #[test]

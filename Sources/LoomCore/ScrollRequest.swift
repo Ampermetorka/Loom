@@ -19,33 +19,18 @@ public struct LoomScrollRequest: Equatable, Sendable {
         "scroll.reveal": parseScrollReveal
     ]
 
+    private static func parse(_ args: [Value], target: (Value?) -> Target?) -> LoomScrollRequest? {
+        guard let id = args.first?.asString, let aim = target(args.dropFirst().first) else { return nil }
+        return .init(id: id, target: aim, animated: args.dropFirst(2).first?.isTruthy ?? true)
+    }
     public static func parseScrollTo(_ args: [Value]) -> LoomScrollRequest? {
-        guard let id = args.first?.asString else { return nil }
-        let anchor = args.count > 1 ? args[1].asString ?? "" : ""
-        let animated = args.count > 2 ? args[2].isTruthy : true
-        let offset = args.count > 3 ? args[3].asDouble ?? 0 : 0
-        return LoomScrollRequest(id: id, target: .anchor(anchor, offset: offset.isFinite ? CGFloat(offset) : 0), animated: animated)
+        let offset = args.dropFirst(3).first?.asDouble ?? 0
+        return parse(args) { .anchor($0?.asString ?? "", offset: offset.isFinite ? CGFloat(offset) : 0) }
     }
-
-    public static func parseScrollBy(_ args: [Value]) -> LoomScrollRequest? {
-        guard let id = args.first?.asString else { return nil }
-        guard args.count > 1, let delta = args[1].asDouble, delta.isFinite else { return nil }
-        let animated = args.count > 2 ? args[2].isTruthy : true
-        return LoomScrollRequest(id: id, target: .by(CGFloat(delta)), animated: animated)
-    }
-
-    public static func parseScrollToOffset(_ args: [Value]) -> LoomScrollRequest? {
-        guard let id = args.first?.asString else { return nil }
-        guard args.count > 1, let offset = args[1].asDouble, offset.isFinite else { return nil }
-        let animated = args.count > 2 ? args[2].isTruthy : true
-        return LoomScrollRequest(id: id, target: .offset(CGFloat(offset)), animated: animated)
-    }
-
+    public static func parseScrollBy(_ args: [Value]) -> LoomScrollRequest? { parse(args) { $0?.asDouble.flatMap { $0.isFinite ? .by(CGFloat($0)) : nil } } }
+    public static func parseScrollToOffset(_ args: [Value]) -> LoomScrollRequest? { parse(args) { $0?.asDouble.flatMap { $0.isFinite ? .offset(CGFloat($0)) : nil } } }
     public static func parseScrollReveal(_ args: [Value]) -> LoomScrollRequest? {
-        guard let id = args.first?.asString else { return nil }
-        let gap = args.count > 1 ? args[1].asDouble ?? 0 : 0
-        let animated = args.count > 2 ? args[2].isTruthy : true
-        return LoomScrollRequest(id: id, target: .reveal(gap: gap.isFinite ? CGFloat(gap) : 0), animated: animated)
+        parse(args) { let gap = $0?.asDouble ?? 0; return .reveal(gap: gap.isFinite ? CGFloat(gap) : 0) }
     }
 }
 

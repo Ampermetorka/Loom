@@ -515,6 +515,10 @@ impl<'doc> Page<'doc> {
         self.display.set_timer_wall(wall);
     }
 
+    pub fn request_scroll(&mut self, request: crate::layout::request::ScrollRequest) {
+        self.layout.scroll_to(request);
+    }
+
     pub fn slide_targets(&mut self) -> Vec<(u32, f64)> {
         self.slides.targets(&mut self.layout)
     }

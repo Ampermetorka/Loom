@@ -1860,3 +1860,42 @@ mod navigation_live {
         assert!(!expired.active && expired.value == 300. && expired.remaining == 0.);
     }
 }
+
+pub fn request(
+    id: &str,
+    kind: u8,
+    anchor: &str,
+    number: f64,
+    animated: bool,
+) -> Option<request::ScrollRequest> {
+    use request::Aim;
+    let value = if number.is_finite() { number } else { 0. };
+    let aim = match kind {
+        0 => Aim::Anchor(Anchor::named(anchor), value),
+        1 => Aim::Reveal(value),
+        2 if number.is_finite() => Aim::Offset(number),
+        3 if number.is_finite() => Aim::By(number),
+        _ => return None,
+    };
+    Some(request::ScrollRequest {
+        id: id.to_owned(),
+        aim,
+        animated,
+    })
+}
+#[cfg(test)]
+mod action_tests {
+    use super::*;
+    #[test]
+    fn direct_actions_keep_the_same_defaults_as_document_effects() {
+        let aim = |kind, value| request("entry", kind, "end", value, true).map(|r| r.aim);
+        assert_eq!(
+            aim(0, f64::NAN),
+            Some(request::Aim::Anchor(Anchor::End, 0.))
+        );
+        assert_eq!(aim(1, 10.), Some(request::Aim::Reveal(10.)));
+        assert_eq!(aim(2, 25.), Some(request::Aim::Offset(25.)));
+        assert_eq!(aim(3, -5.), Some(request::Aim::By(-5.)));
+        assert_eq!(aim(3, f64::INFINITY), None);
+    }
+}

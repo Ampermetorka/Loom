@@ -7057,3 +7057,10 @@ control_calls! {
     fn loom_scroll_displayed(old:f64,residual:f64,start:f64,duration:f64,now:f64) -> scroll::LiveFlight = scroll::LiveFlight::default(), scroll::displayed(old,residual,start,duration,now);
     fn loom_scroll_jump_displacement(old:f64,shown:f64,target:f64,viewport:f64,limit:f64,replacing:bool,settled:f64,scale:f64) -> f64 = 0., scroll::jump_displacement(old,shown,target,viewport,limit,replacing,settled,scale);
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, anchor:*const u8, length:usize, value:f64, animated:bool)->bool{
+    guard(false, || shown_string(id,count,|name|shown_string(anchor,length,|a|{
+        crate::page::request_scroll(page,scroll::request(name,kind,a,value,animated)?)
+    })).is_some())
+}
