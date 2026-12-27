@@ -64,7 +64,7 @@ pub(super) fn paint(
     rows: &[Row],
     metrics: &[(f64, f64)],
     bands: &[Band],
-    fixed_height: Option<f64>,
+    line_height: f64,
     origin_x: f64,
     output: &mut TextOutput<'_>,
 ) -> Result<(), Error> {
@@ -132,9 +132,7 @@ pub(super) fn paint(
                         continue;
                     }
                     let width = (right - left).ceil() + 2. * highlight.padding;
-                    let line_height = fixed_height
-                        .unwrap_or(bands[index].ascent + bands[index].descent)
-                        .floor();
+                    let line_height = line_height.floor();
                     let height = line_height + 5.;
                     let top = y - line_height + 2. * (line_height * 0.12).floor() - 2.;
                     (
