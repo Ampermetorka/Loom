@@ -6926,3 +6926,16 @@ control_calls! {
     fn loom_glide_period(rate:f64) -> f64 = 1./60., 1./rate.max(1.);
     fn loom_glide_shift(current:f64,previous:f64) -> f64 = 0., current-previous;
 }
+
+control_calls! {
+    fn loom_selection_set(element:bool,permitted:bool,start:isize,length:isize,limit:isize) -> u8 = 0, find_text::set_selection(element,permitted,start,length,limit);
+    fn loom_selection_active(element:bool,start:isize) -> bool = false, element && start!=isize::MAX;
+    fn loom_selection_clear(same:bool,anchor:bool) -> bool = false, same || anchor;
+    fn loom_selection_selected(permitted:bool,length:isize,same:bool) -> bool = false, permitted && length>0 && same;
+    fn loom_selection_copy(permitted:bool,hosted:bool) -> u8 = 0, if !permitted {0} else if hosted {1} else {2};
+    fn loom_selection_attributed(start:isize,length:isize,limit:isize) -> bool = false, length>0 && shown_text::holds(start,length,limit);
+    fn loom_text_menu_kind(text:bool,hidden:bool,local:bool,parent:bool,selectable:bool) -> u8 = 0, find_text::menu_kind(text,hidden,local,parent,selectable);
+    fn loom_text_menu_plan(anywhere:bool,start:isize,length:isize,limit:isize,link:bool,header:bool,selection:bool,native:bool) -> find_text::CopyPlan = find_text::CopyPlan::default(), find_text::copy_plan(anywhere,start,length,limit,link,header,selection,native);
+    fn loom_text_menu_present(paragraph:bool,selection:bool,disabled:bool) -> u8 = 0, if !paragraph && !selection {1} else if disabled {0} else {2};
+    fn loom_text_menu_select(selectable:bool,same:bool) -> bool = false, selectable && !same;
+}

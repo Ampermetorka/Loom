@@ -18,7 +18,7 @@ final class LoomTextSelection {
     var anchor: CGPoint?, downLocation: CGPoint?
     weak var observedWindow: LoomHostWindow?
 
-    var hasSelection: Bool { element != nil && range.location != NSNotFound }
+    var hasSelection: Bool { loomRustControls ? loom_selection_active(element != nil, range.location) : element != nil && range.location != NSNotFound }
 }
 
 extension LoomView {
@@ -33,8 +33,7 @@ extension LoomView {
     }
 
     private func textPoint(_ e: Element, _ box: TextBox, local: CGPoint) -> CGPoint {
-        let inset = e.style.padding
-        let content = CGRect(x: inset.leading, y: inset.top, width: e.frame.width - inset.horizontal, height: e.frame.height - inset.vertical)
+        let inset = e.style.padding, content = CGRect(x: inset.leading, y: inset.top, width: e.frame.width - inset.horizontal, height: e.frame.height - inset.vertical)
         let origin = LoomTextSelectionRules.origin(of: box.size, in: content, align: e.style.textAlign)
         return CGPoint(x: local.x - origin.x, y: local.y - origin.y)
     }
@@ -63,12 +62,16 @@ extension LoomView {
     }
 
     public func setTextSelection(_ e: Element?, _ range: NSRange) {
-        guard e == nil || textSelectionPermitted else { return }
-        if let e, range.location != NSNotFound {
-            guard let box = textBox(e), LoomTextSelectionRules.holds(range, length: box.string.length) else { return }
-        }
         let previous = textSelection.element
-        textSelection.element = range.location == NSNotFound ? nil : e
+        if loomRustControls {
+            let action = loom_selection_set(e != nil, textSelectionPermitted, range.location, range.length, e.flatMap { textBox($0)?.string.length } ?? -1)
+            guard action != 0 else { return }
+            textSelection.element = action == 1 ? nil : e
+        } else {
+            guard e == nil || textSelectionPermitted else { return }
+            if let e, range.location != NSNotFound { guard let box = textBox(e), LoomTextSelectionRules.holds(range, length: box.string.length) else { return } }
+            textSelection.element = range.location == NSNotFound ? nil : e
+        }
         textSelection.range = textSelection.element == nil ? LoomTextSelectionRules.none : range
         textSelection.string = textSelection.element.flatMap { textBox($0)?.string } ?? ""
         if let page = rustPage, page.isLive { return page.showSelection() }
@@ -94,7 +97,7 @@ extension LoomView {
     }
 
     public func clearTextSelection(in element: Element) {
-        guard textSelection.element === element || textSelection.anchorElement === element else { return }
+        guard loomRustControls ? loom_selection_clear(textSelection.element === element, textSelection.anchorElement === element) : textSelection.element === element || textSelection.anchorElement === element else { return }
         clearTextSelection()
     }
 
@@ -130,8 +133,7 @@ extension LoomView {
 
     func selectionMouseDown(_ event: LoomInputEvent, _ p: CGPoint) -> Bool {
         guard textSelectionPermitted else { clearTextSelection(); return false }
-        let shift = event.eventModifiers.contains(.shift)
-        let native = usesNativeParagraphTextInteraction
+        let shift = event.eventModifiers.contains(.shift), native = usesNativeParagraphTextInteraction
         if loomRustControls ? loom_selection_press(event.clickCount, shift, native, false, false).clear : !shift { clearTextSelection() }
         guard let (e, box, local) = selectableText(at: p) else { return false }
         let press = loomRustControls ? loom_selection_press(event.clickCount, shift, native, e.style.disabled, e.style.selectWhole) : nil
@@ -159,8 +161,8 @@ extension LoomView {
 
     func selectionMouseUp(_ event: LoomInputEvent) -> Bool {
         guard textSelectionPermitted else { clearTextSelection(); return false }
-        let p = convert(event.locationInWindow, from: nil)
-        let anchored = textSelection.anchorElement, pressed = textSelection.anchor, shift = event.eventModifiers.contains(.shift)
+        let p = convert(event.locationInWindow, from: nil), shift = event.eventModifiers.contains(.shift)
+        let anchored = textSelection.anchorElement, pressed = textSelection.anchor
         (textSelection.anchor, textSelection.anchorElement, textSelection.downLocation) = (nil, nil, nil)
         let release = loomRustControls ? loom_selection_press(event.clickCount, shift, usesNativeParagraphTextInteraction, false, false) : nil
         if release?.multiple ?? (event.clickCount >= 2),

@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -8,26 +9,13 @@ public struct LoomMarkdownLink: Hashable {
 public typealias LoomTextMenuPresenter = (LoomView, LoomTextMenu) -> Void
 
 public struct LoomTextMenu {
-    public let event: LoomPlatformEvent
-    public let text: String
-    public let link: String?
-    public let attributedText: NSAttributedString?
-    public let linkValue: Any?
-    public let linkText: String?
-    public let selectionRange: NSRange?
-    public let selectionOnly: Bool
-    public let spans: LoomRichText?
+    public let event: LoomPlatformEvent, text: String, link: String?, attributedText: NSAttributedString?
+    public let linkValue: Any?, linkText: String?, selectionRange: NSRange?, selectionOnly: Bool, spans: LoomRichText?
 
     public init(event: LoomPlatformEvent, text: String, link: String?, attributedText: NSAttributedString? = nil, linkValue: Any? = nil, linkText: String? = nil, selectionRange: NSRange? = nil, selectionOnly: Bool = false, spans: LoomRichText? = nil) {
-        self.event = event
-        self.text = text
-        self.link = link
-        self.attributedText = attributedText
-        self.linkValue = linkValue ?? link
-        self.linkText = linkText ?? link
-        self.selectionRange = selectionRange
-        self.selectionOnly = selectionOnly
-        self.spans = spans
+        (self.event, self.text, self.link, self.attributedText) = (event, text, link, attributedText)
+        (self.linkValue, self.linkText) = (linkValue ?? link, linkText ?? link)
+        (self.selectionRange, self.selectionOnly, self.spans) = (selectionRange, selectionOnly, spans)
     }
 }
 
@@ -39,8 +27,7 @@ public extension LoomUIContext {
 }
 
 struct LoomCopiedText {
-    let string: NSString
-    let isHosted: Bool
+    let string: NSString, isHosted: Bool
     let attributed: (NSRange) -> NSAttributedString?
     let spans: (NSRange) -> LoomRichText?
 }
@@ -56,27 +43,26 @@ extension TextKey {
 
 extension LoomView {
     public var selectedTextRange: NSRange? {
-        guard textSelectionPermitted, let range = activeTextSelection?.range, range.length > 0 else { return nil }
+        guard let range = activeTextSelection?.range, loomRustControls ? loom_selection_selected(textSelectionPermitted, range.length, true) : textSelectionPermitted && range.length > 0 else { return nil }
         return range
     }
 
     public var selectedText: String? { selectedPart.flatMap { LoomShownTextSelection.copy(in: $0.text.string, utf16: $0.range) } }
     public var selectedSpans: LoomRichText? { selectedPart.flatMap { $0.text.spans($0.range) } }
     public var selectedAttributedText: NSAttributedString? { selectedPart.flatMap { attributedText(in: $0.range, of: $0.element, $0.text) } }
-    public func hasTextSelection(in element: Element) -> Bool { selectedTextRange != nil && activeTextSelection?.element === element }
+    public func hasTextSelection(in element: Element) -> Bool {
+        if loomRustControls { return loom_selection_selected(textSelectionPermitted, activeTextSelection?.range.length ?? 0, activeTextSelection?.element === element) }
+        return selectedTextRange != nil && activeTextSelection?.element === element
+    }
 
     func adoptTextActions(_ context: LoomUIContext?) {
-        textMenu = context?.textMenu
-        copyText = context?.copyText
-        copyAttributedText = context?.copyAttributedText
+        (textMenu, copyText, copyAttributedText) = (context?.textMenu, context?.copyText, context?.copyAttributedText)
     }
 
     func copySelectedText() -> Bool {
-        guard textSelectionPermitted else { return false }
-        if let hostedTextSelection {
-            hostedTextSelection.copy()
-            return true
-        }
+        let action = loomRustControls ? loom_selection_copy(textSelectionPermitted, hostedTextSelection != nil) : nil
+        guard action.map({ $0 != 0 }) ?? textSelectionPermitted else { return false }
+        if let hostedTextSelection, action == nil || action == 1 { hostedTextSelection.copy(); return true }
         guard let text = selectedText else { return false }
         return takesCopy(text, selectedAttributedText)
     }
@@ -90,12 +76,13 @@ extension LoomView {
                       word: (_ nativeSelection: Bool) -> NSRange?) -> Bool {
         guard let present = textMenu, textSelectionPermitted else { return false }
         let selectionOnly = selectionOnlyTextMenu?(e) == true
-        let nativeSelection = nativeParagraphText != nil || selectionOnly
-        if nativeSelection, e.style.disabled { return false }
+        let mode = loomRustControls ? loom_text_menu_present(nativeParagraphText != nil, selectionOnly, e.style.disabled) : nil
+        let nativeSelection = mode.map { $0 == 2 } ?? (nativeParagraphText != nil || selectionOnly)
+        if mode.map({ $0 == 0 }) ?? (nativeSelection && e.style.disabled) { return false }
         let selected = hasTextSelection(in: e) ? selectedTextRange : nil
         guard let selection = LoomTextMenuSelection(kind: kind, string: text.string, selected: selected, hasLink: link != nil, linkRange: link?.range, linkHeader: link?.header,
                                                     selectionOnly: selectionOnly, nativeSelection: nativeSelection, word: { word(nativeSelection) }) else { return false }
-        if e.style.selectable, let range = selection.range, selected != range { setTextSelection(e, range) }
+        if let range = selection.range, loomRustControls ? loom_text_menu_select(e.style.selectable, selected == range) : e.style.selectable && selected != range { setTextSelection(e, range) }
         let attributed = selection.attributedRange.flatMap { attributedText(in: $0, of: e, text) }
         menuEvent = event
         defer { menuEvent = nil }
@@ -111,8 +98,8 @@ extension LoomView {
 
     private func attributedText(in range: NSRange, of e: Element, _ text: LoomCopiedText) -> NSAttributedString? {
         func part(of source: NSAttributedString) -> NSAttributedString? {
-            guard range.location >= 0, range.location < source.length,
-                  range.length > 0, range.length <= source.length - range.location else { return nil }
+            guard loomRustControls ? loom_selection_attributed(range.location, range.length, source.length)
+                : range.location >= 0 && range.location < source.length && range.length > 0 && range.length <= source.length - range.location else { return nil }
             return source.attributedSubstring(from: range)
         }
         if let source = originalTextForCopy?(e), source.string.utf16.elementsEqual((text.string as String).utf16) { return part(of: source) }

@@ -613,3 +613,87 @@ mod mark_tests {
         assert_eq!(path[5].kind, 3);
     }
 }
+
+use loom_runtime::controls::shown_text;
+pub fn set_selection(
+    element: bool,
+    permitted: bool,
+    start: isize,
+    length: isize,
+    limit: isize,
+) -> u8 {
+    if !element {
+        return 1;
+    }
+    if !permitted {
+        return 0;
+    }
+    if start == isize::MAX {
+        return 1;
+    }
+    if shown_text::holds(start, length, limit) {
+        2
+    } else {
+        0
+    }
+}
+pub fn menu_kind(text: bool, hidden: bool, local: bool, parent: bool, selectable: bool) -> u8 {
+    if !text || hidden {
+        0
+    } else if local || parent {
+        1
+    } else if selectable {
+        2
+    } else {
+        0
+    }
+}
+#[repr(C)]
+#[derive(Default)]
+pub struct CopyPlan {
+    source: u8,
+    all: bool,
+    attributed: bool,
+}
+pub fn copy_plan(
+    anywhere: bool,
+    start: isize,
+    length: isize,
+    limit: isize,
+    link: bool,
+    header: bool,
+    selection: bool,
+    native: bool,
+) -> CopyPlan {
+    let source = if length > 0 && shown_text::holds(start, length, limit) {
+        1
+    } else if link {
+        2
+    } else if anywhere {
+        3
+    } else {
+        0
+    };
+    CopyPlan {
+        source,
+        all: !selection && !header,
+        attributed: !native && !header,
+    }
+}
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+    #[test]
+    fn selection_precedes_a_link_and_a_word() {
+        let plan = |start, link| copy_plan(true, start, 2, 4, link, false, false, false);
+        assert_eq!(plan(1, true).source, 1);
+        assert_eq!(plan(3, true).source, 2);
+        assert_eq!(plan(isize::MAX, false).source, 3);
+        let no = copy_plan(false, 0, 0, 4, false, true, false, false);
+        assert!(!no.attributed && !no.all && no.source == 0);
+        assert_eq!(set_selection(true, false, 0, 4, 4), 0);
+        assert_eq!(set_selection(false, false, 0, 4, 4), 1);
+        assert_eq!(set_selection(true, true, 3, 2, 4), 0);
+        assert_eq!(set_selection(true, true, 0, 4, 4), 2);
+    }
+}
