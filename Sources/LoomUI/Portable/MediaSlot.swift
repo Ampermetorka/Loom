@@ -2,6 +2,8 @@ import Foundation
 import LoomCore
 
 public protocol LoomMediaSlot: AnyObject {
+    func updateControl(_ control: LoomNativeControl, theme: LoomTheme, animated: Bool)
+    func release(from view: LoomView)
     var frame: CGRect { get }
     func rect(in view: LoomView) -> CGRect
     var image: String { get }
@@ -29,6 +31,8 @@ public protocol LoomMediaSlot: AnyObject {
 }
 
 extension Element: LoomMediaSlot {
+    public func release(from view: LoomView) { _ = view.releaseNative(for: self) }
+    public func updateControl(_ control: LoomNativeControl, theme: LoomTheme, animated: Bool) { control.update(self, theme: theme, animated: animated) }
     public func rect(in view: LoomView) -> CGRect { view.rect(of: self) }
     public var image: String { style.image }
     public var value: Double { style.value }
@@ -132,6 +136,12 @@ public extension LoomMountedControl {
 }
 
 public protocol LoomInputAttributes {
+    var minValue: Double { get }
+    var maxValue: Double { get }
+    var value: Double { get }
+    var tint: ColorRef? { get }
+    var accessibilityLabel: String { get }
+    var accessibilityValue: Value { get }
     var id: String { get }
     var text: String { get }
     var prefix: String { get }
@@ -159,15 +169,19 @@ extension ElementStyle: LoomInputAttributes {}
 
 public protocol LoomInputSlot: AnyObject {
     var input: any LoomInputAttributes { get }
+    var effectiveFont: FontSpec { get }
+    var isTextField: Bool { get }
     var effectiveForeground: ColorRef? { get }
 }
 extension Element: LoomInputSlot {
     public var input: any LoomInputAttributes { style }
+    public var isTextField: Bool { kind == .textField }
 }
 
-public protocol LoomInputProvider: LoomHostProvider {
+public protocol LoomInputProvider: LoomHostProvider, LoomInputReceiver {}
+public protocol LoomInputReceiver: LoomNativeControl {
     func updateInput(_ slot: any LoomInputSlot, theme: LoomTheme, animated: Bool)
 }
-public extension LoomInputProvider {
+public extension LoomInputReceiver {
     func update(_ element: Element, theme: LoomTheme, animated: Bool) { updateInput(element, theme: theme, animated: animated) }
 }
