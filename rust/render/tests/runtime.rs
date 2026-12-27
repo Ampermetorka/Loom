@@ -3202,12 +3202,13 @@ ZStack(alignment: .bottom) {
 }
 
 #[test]
-fn a_view_that_leaves_shrinks_around_the_center_where_it_is_shown() {
+fn a_view_that_leaves_shrinks_around_its_anchor_where_it_is_shown() {
     use loom_runtime::{page::{Page, Surface}, session::{Event, Input}};
-    for (look, center) in [
+    for (look, anchor) in [
         ("", [50., 40.]),
         (".offset(x: 6, y: -4)", [56., 36.]),
-        (".anchor(x: 0, y: 0).scale(0.5)", [45., 35.]),
+        (".anchor(x: 0, y: 0).scale(0.5)", [40., 30.]),
+        (".anchor(x: 1, y: 0.5).scale(0.5).offset(x: 6, y: -4)", [66., 36.]),
         (".keyframes(scale: [0, 1], duration: 1)", [50., 40.]),
         (".offset(x: 6, y: -4).keyframes(scale: [0, 1], duration: 1)", [56., 36.]),
     ] {
@@ -3231,10 +3232,10 @@ ZStack(alignment: .topLeading) {{
         surface.now = 1.75;
         let shown = page.step(&[], &[], surface, &mut Room).unwrap();
         let [sample] = &shown.display.drawing().unwrap().exits.samples[..] else { panic!("{look}") };
-        let frame = sample.frame;
+        let (frame, [across, down]) = (sample.frame, sample.anchor);
         assert!(sample.pose.scale < 1., "{look}");
-        assert_eq!([frame.x + frame.width / 2., frame.y + frame.height / 2.], center, "{look}");
-        assert_eq!(sample.zoom, look.contains("keyframes").then_some((1.5, center)), "{look}");
+        assert_eq!([frame.x + frame.width * across, frame.y + frame.height * down], anchor, "{look}");
+        assert_eq!(sample.zoom, look.contains("keyframes").then_some((1.5, anchor)), "{look}");
     }
 }
 

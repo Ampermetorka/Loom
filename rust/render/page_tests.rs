@@ -792,11 +792,26 @@ fn an_element_shrinks_to_its_anchor_as_it_leaves() {
         "05090013000001010f000126010001020200030200050a0a0003c0020b0003c00102000304010b00",
         "0000070000",
     );
-    let boxes = edges_drawn(hex, &[(0., Some("hide")), (0.05, None), (0.1, None), (0.13, None)]);
+    let half = concat!(
+        "4c4f4f4d06000c000473686f77072330303030303007236666666666660178017905637572766508",
+        "6475726174696f6e07656173654f75741c736f667447726f7740302e30312f302e347c736f667453",
+        "6872696e6b0a746f704c656164696e67046869646502020405020607000101020002010100010001",
+        "010100000105110003110005020a0003c0020b0003c00100110009110005030a0003c8010b000338",
+        "690003506700032855000800049a9999999999c93f03022e0004000000000000e03f2b0008010508",
+        "049a9999999999c93f330005090013000001010f000126010001020200030200050a0a0003c0020b",
+        "0003c00102000304010b000000070000",
+    );
+    let steps = [(0., Some("hide")), (0.05, None), (0.1, None), (0.13, None)];
+    let boxes = edges_drawn(hex, &steps);
     let swift = [([40., 20., 140., 48.], 255), ([48., 31.5, 107.5, 48.], 159), ([54.5, 40.5, 82., 48.], 80), ([56.5, 43., 75., 48.], 43)];
     for (drawn, (place, alpha)) in boxes[1..].iter().zip(swift) {
         let [(edges, a)] = drawn[..] else { panic!("one box in each frame: {boxes:?}") };
         assert!(edges.iter().zip(place).all(|(edge, at)| (edge - at).abs() <= 1.) && (a - alpha).abs() <= 1, "{boxes:?}");
+    }
+    for (drawn, whole) in edges_drawn(half, &steps)[1..].iter().zip(&boxes[1..]) {
+        let ([(edges, a)], [(place, alpha)]) = (&drawn[..], &whole[..]) else { panic!("one box in each frame") };
+        let nearer = [60., 48., 60., 48.].iter().zip(place).map(|(anchor, at)| (anchor + at) / 2.);
+        assert!(edges.iter().zip(nearer).all(|(edge, at)| (edge - at).abs() <= 1.) && a == alpha, "{edges:?} {place:?}");
     }
 }
 
