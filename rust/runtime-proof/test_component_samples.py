@@ -42,3 +42,32 @@ class ComponentSamples(unittest.TestCase):
                 host.write_text('import "./body.loom"\nBody()')
                 with self.assertRaises(ValueError):
                     record(row, host, "swift", root / "other")
+
+    def test_host_palette_keeps_every_script_and_rejects_token_replacement(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            source = root / "caret.loom"
+            source.write_text('Rect().fill("cursor")')
+            host = root / "caret.tokens.json"
+            host.write_text('{"cursor":"accent"}')
+            bundle = root / "bundles/9"
+            bundle.mkdir(parents=True)
+            (bundle / "script.json").write_text("original")
+            (bundle / "page.loomb").write_bytes(b"clear")
+            row = dict(page=str(source), bundle=str(bundle), corpus=str(root), recorded=True)
+
+            def compile_host(swift, page, target, env, base):
+                self.assertEqual(page.read_text(), 'meta tokens = ["cursor": "accent"]\n' + source.read_text())
+                target.mkdir(parents=True)
+                (target / "page.loomb").write_bytes(b"colored")
+
+            with patch("component_samples.prepare_fixture", side_effect=compile_host), \
+                    patch("component_samples.prepare"):
+                result = record(row, host, "swift", root / "samples")
+                saved = Path(result["bundle"])
+                self.assertEqual((saved / "script.json").read_text(), "original")
+                self.assertEqual((saved / "page.loomb").read_bytes(), b"colored")
+                self.assertEqual((bundle / "page.loomb").read_bytes(), b"clear")
+                source.write_text('meta tokens = ["cursor": "white"]\nRect().fill("cursor")')
+                with self.assertRaises(ValueError):
+                    record(row, host, "swift", root / "other")
