@@ -104,6 +104,7 @@ impl Engine {
                 let frame = url.strip_prefix("app://site/frame-").map(|kind| format!("<body style='margin:0'><iframe src='go-{kind}' style='border:0'></iframe>"));
                 let body = match url {
                     "app://site/first" => PAGE,
+                    "app://site/look" => "<style>body{background:#fff}@media(prefers-color-scheme:dark){body{background:#123}}</style><body><script>const look = matchMedia('(prefers-color-scheme:dark)'), seen = [look.matches]; look.onchange = () => seen.push(look.matches)</script>",
                     "app://site/form" => FORM,
                     "app://site/clipboard" | "app://other/clipboard" => CLIPBOARD,
                     "app://site/form-frame" => "<body style='margin:0'><input style='position:absolute;left:20px;top:10px;width:80px;height:20px;padding:0;border:0'>",
@@ -198,6 +199,19 @@ fn a_page_is_drawn_and_takes_clicks_the_wheel_and_text() {
     engine.send(json!({"do": "wheel", "x": 180, "y": 80, "dx": 0, "dy": 2}));
     let moved = engine.call("while (!window.scrollY) await new Promise(requestAnimationFrame); return true", json!({}), false);
     assert_eq!(moved["value"], true);
+}
+
+#[test]
+fn a_page_has_the_look_of_the_app_and_follows_it() {
+    let mut engine = Engine::start(json!({}));
+    for (step, (is_dark, color)) in [(true, [0x33, 0x22, 0x11]), (false, [255, 255, 255]), (true, [0x33, 0x22, 0x11])].into_iter().enumerate() {
+        engine.send(json!({"do": "size", "width": 200, "height": 160, "scale": 1, "dark": is_dark}));
+        if step == 0 {
+            engine.load("app://site/look");
+        }
+        engine.color(100, 80, color);
+    }
+    assert_eq!(engine.call("return seen", json!({}), false)["value"], json!([true, false, true]));
 }
 
 #[test]

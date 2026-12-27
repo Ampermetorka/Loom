@@ -676,6 +676,9 @@ impl Page {
                 view.set_background_color(&gdk::RGBA::new(part(0), part(1), part(2), part(3)));
             }
             "size" => {
+                if let Some(is_dark) = command["dark"].as_bool() {
+                    window::dress(is_dark);
+                }
                 let side = |name| input::number(command, name).clamp(1.0, MAX_SIDE).round() as i32;
                 view.set_zoom_level(input::number(command, "scale").clamp(0.25, 8.0));
                 view.set_size_request(side("width"), side("height"));

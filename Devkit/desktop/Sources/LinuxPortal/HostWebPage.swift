@@ -43,6 +43,7 @@ public struct HostWebField: Equatable {
 public protocol HostWebPane: PlatformHost {
     var page: HostWebPage? { get set }
     var pasteTitle: String { get }
+    var isDark: Bool { get }
     func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void)
     func withdrawOptions()
     func pageOffersKey(_ name: String, modifiers: UInt32) -> Bool
@@ -55,9 +56,7 @@ private final class HostWebHistoryItem: PlatformWebHistoryItem {
 
 public final class HostWebPage: LinuxWebPage {
     private struct Place: Equatable {
-        let width: Int
-        let height: Int
-        let scale: Double
+        let width, height: Int, scale: Double, isDark: Bool
     }
 
     private static let step = 40.0
@@ -89,12 +88,12 @@ public final class HostWebPage: LinuxWebPage {
     func send(_ action: String, _ values: [String: Any] = [:]) -> Bool { HostWebEngine.shared.send(action, page: id, values) }
 
     public func show(in _: UInt32, area: CGRect, clip _: CGRect) {
-        guard let width = pane?.bounds.width, width > 0 else { return }
-        let next = Place(width: Int(area.width.rounded()), height: Int(area.height.rounded()), scale: Double(area.width / width))
+        guard let pane, case let width = pane.bounds.width, width > 0 else { return }
+        let next = Place(width: Int(area.width.rounded()), height: Int(area.height.rounded()), scale: Double(area.width / width), isDark: pane.isDark)
         guard next != place, next.width > 0, next.height > 0 else { return }
         place = next
         scale = next.scale
-        send("size", ["width": next.width, "height": next.height, "scale": next.scale])
+        send("size", ["width": next.width, "height": next.height, "scale": next.scale, "dark": next.isDark])
     }
 
     public func hide() {

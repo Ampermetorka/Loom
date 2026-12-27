@@ -103,6 +103,7 @@ final class WebViewTests: XCTestCase {
         let isConcealed = false, isFlipped = true, hostWindow: PlatformWindow? = nil, parentHost: PlatformHost? = nil, subhosts: [PlatformHost] = []
         func pageOffersKey(_ name: String, modifiers: UInt32) -> Bool { log.append("\(name) \(modifiers)"); return takesKey(name) }
         let pasteTitle = "Insert"
+        var isDark = false
         var choice: Int?
         func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) {
             log.append("\(options.map(\.title)) \(area == nil)")
@@ -201,6 +202,17 @@ final class WebViewTests: XCTestCase {
             typing.press("f", flags: 2)
             XCTAssertEqual(typing.pane.log.count, 2)
             XCTAssertEqual(typing.heard(), "Ctrl+70")
+        }
+    }
+
+    func testAPageIsDarkWhenTheAppIsDark() throws {
+        try typing { typing in
+            typing.pane.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+            for isDark in [true, false, true] {
+                typing.pane.isDark = isDark
+                typing.browser.page?.show(in: 0, area: typing.pane.bounds, clip: typing.pane.bounds)
+                typing.browser.wait { typing.browser.ask("return matchMedia('(prefers-color-scheme: dark)').matches") as? Bool == isDark }
+            }
         }
     }
 
