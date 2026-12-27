@@ -7171,3 +7171,8 @@ control_calls! {
 extern "C" fn loom_scroll_instance(page:u64,id:*const u8,count:usize,named:bool)->isize{
     guard(-1, || shown_string(id,count,|name|crate::page::scroll_instance(page,named.then_some(name))).unwrap_or(-1))
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_popover_anchor(page:u64,id:*const u8,count:usize,visible:ControlRect)->ControlRect {
+    guard(ControlRect::default(), || shown_string(id,count,|name|crate::page::popover_anchor(page,name,visible)).unwrap_or_default())
+}

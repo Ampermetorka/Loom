@@ -66,6 +66,7 @@ typedef struct { LoomControlRect body, arrow; uint8_t side; } LoomPopoverLayout;
 LoomBridgeAnswer loom_popover_open(const uint8_t *_Nonnull data, size_t count);
 LoomPopoverLayout loom_popover_position(uint64_t id, double width, double height, LoomControlRect anchor, double w, double h, uint8_t edge, bool arrow, double radius);
 LoomControlRect loom_popover_origin(LoomControlRect body, LoomControlRect arrow);
+LoomControlRect loom_popover_anchor(uint64_t page, const uint8_t *_Nonnull id, size_t count, LoomControlRect visible);
 bool loom_popover_source(bool window, bool same);
 bool loom_popover_clip_parent(bool scroll, bool clip, bool transparent);
 LoomBubbleFrame loom_menu_pose(double opened, double closed, double time, bool still, double radius, double width, double height);

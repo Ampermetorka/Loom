@@ -2006,6 +2006,11 @@ final class LoomRustPage {
         return reader?.byte() == 0
     }
 
+    func popoverAnchor(_ id: String) -> CGRect? {
+        guard let page else { return nil }
+        let r = loom_popover_anchor(page.id, Array(id.utf8), id.utf8.count, .init(view.projectedRect(fromView: view.visibleRect)))
+        return r.width == 0 ? nil : view.viewRect(fromProjection: CGRect(x: r.x, y: r.y, width: r.width, height: r.height))
+    }
     func frame(of id: String) -> CGRect? {
         let rendered = (view.runtime.pageSession as? LoomRustSession)?.changesFromRender == true && !view.runtime.hasPendingTreeChanges
         guard !id.isEmpty, var reader = answer([.string("frame"), .string(id)], geometry: true, allowsPending: rendered) else { return nil }
