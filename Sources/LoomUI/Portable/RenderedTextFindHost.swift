@@ -27,7 +27,6 @@ extension LoomView {
     public func clearFindHighlights() { precondition(Thread.isMainThread); renderedTextState?.clearHighlights() }
     public func renderedRowsDidChange() { invalidateRenderedText() }
     public func spoilersDidChange() { textVisibilityGeneration &+= 1; invalidateRenderedText() }
-
     public func rects(for match: LoomRenderedTextMatch) -> [CGRect] {
         precondition(Thread.isMainThread)
         guard let entry = findEntry(match), let viewport = findViewportTransform(for: entry) else { return [] }
@@ -37,8 +36,10 @@ extension LoomView {
     public func reveal(_ match: LoomRenderedTextMatch) -> Bool {
         precondition(Thread.isMainThread)
         guard let entry = findEntry(match) else { return false }
-        let shown = reveal(entry.rects(of: match), of: entry.element, scale: findRevealScale) { findScrollConverter(for: entry, in: $0) }
-        didRevealFindMatch(); return shown
+        let rects = entry.rects(of: match)
+        if let page = searchPage { return page.revealText(entry, rects) }
+        defer { didRevealFindMatch() }
+        return reveal(rects, of: entry.element, scale: findRevealScale) { findScrollConverter(for: entry, in: $0) }
     }
     @discardableResult
     public func setFindHighlights(_ matches: [LoomRenderedTextMatch], selected: LoomRenderedTextMatch? = nil, color: LoomColor, selectedColor: LoomColor) -> Bool {
@@ -50,25 +51,19 @@ extension LoomView {
         for run in FindHighlights<FindHighlightTarget>.runs(matches) {
             guard let first = run.first, let entry = findEntry(first), let target = findHighlightTarget(for: entry) else { return false }
             guard let rectsForMatch = findHighlightRects(for: entry, target: target) else { continue }
-            for match in run {
-                let rects = rectsForMatch(match)
-                if !rects.isEmpty { highlights.add(rects, to: target, selected: match == selected) }
-            }
+            for match in run { highlights.add(rectsForMatch(match), to: target, selected: match == selected) }
         }
         installFindHighlights(highlights, color: color, selectedColor: selectedColor, in: state)
         return true
     }
-
     func findEntry(_ match: LoomRenderedTextMatch) -> LoomRenderedTextEntry? {
         guard !hasPendingUpdate, !isHiddenOrHasHiddenAncestor, let entry = renderedTextState?.registry.entry(for: match),
               let element = entry.element, validateFindEntry(entry, element: element) else { return nil }
         return entry
     }
-
     func projectionTheme(images: ((String) -> LoomPixelImage?)?) -> LoomTheme {
         var projection = theme
-        (projection.images, projection.prefetchImages, projection.wallpaperProvider, projection.hostTextContentFilter) = (images, nil, nil, nil)
-        return projection
+        (projection.images, projection.prefetchImages, projection.wallpaperProvider, projection.hostTextContentFilter) = (images, nil, nil, nil); return projection
     }
     static func collectRenderedText<Context>(
         _ root: Element, state: LoomRenderedTextState, budget: inout Int, hidden: Bool, initial: Context, opacity: (Element) -> CGFloat = { $0.style.opacity }, step: (Element, Context) -> Context,
@@ -107,7 +102,7 @@ extension LoomView {
 
     func reveal(_ rects: [CGRect], of element: Element?, scale: CGFloat, into content: (Element) -> ((CGRect) -> CGRect)?) -> Bool {
         guard var reveal = FindReveal(rects) else { return false }
-        let scrolls = (loomRustControls && element?.kind.isScroll == true ? element : element?.parent).map { sequence(first: $0, next: \.parent).filter(\.kind.isScroll) } ?? []
+        let scrolls = (element?.parent).map { sequence(first: $0, next: \.parent).filter(\.kind.isScroll) } ?? []
         for scroll in scrolls {
             guard let convert = content(scroll) else { return false }
             if scroll.kind == .scroll {

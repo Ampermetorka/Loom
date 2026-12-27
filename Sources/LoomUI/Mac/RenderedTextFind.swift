@@ -86,13 +86,7 @@ extension LoomView {
         return (clip, { presented.convert($0, to: destination) })
     }
     func findScrollConverter(for entry: LoomRenderedTextEntry, in scroll: Element) -> ((CGRect) -> CGRect)? {
-        guard let layer = entry.layer else { return nil }
-        if entry.rust, let root = self.layer {
-            let frame = rect(of: scroll), position = scroll.scrollPosition
-            let dx = (scroll.kind == .hscroll ? position : 0) - frame.minX, dy = (scroll.kind == .scroll ? position : 0) - frame.minY
-            return { layer.convert($0, to: root).offsetBy(dx: dx, dy: dy) }
-        }
-        guard let content = (scroll.renderObject as? ScrollLayer)?.content else { return nil }
+        guard let layer = entry.layer, let content = (scroll.renderObject as? ScrollLayer)?.content else { return nil }
         return { layer.convert($0, to: content) }
     }
     func findHighlightRects(for entry: LoomRenderedTextEntry, target: CALayer) -> ((LoomRenderedTextMatch) -> [CGRect])? {

@@ -3,6 +3,7 @@ import Foundation
 import LoomCore
 
 protocol LoomPageSearch {
+    func revealText(_ entry: LoomRenderedTextEntry, _ rects: [CGRect]) -> Bool
     func searchScope(_ list: Element) -> LoomTextFindScope?
     func searchRow(_ list: Element, _ index: Int, _ budget: Int) -> LoomLazyTextFindRow?
     func showRow(_ list: Element, _ index: Int) -> Bool

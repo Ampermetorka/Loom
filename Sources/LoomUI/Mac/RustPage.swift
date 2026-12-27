@@ -2197,6 +2197,16 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageSearch {
         guard !isWorking, var r = observe([.string("findScope"), .int(Int(list.node))]), let count = r.count(), let width = r.double(), let version = r.integer(8), let id = r.integer(8) else { return nil }
         return LoomTextFindScope(count, width, version, id)
     }
+    func revealText(_ entry: LoomRenderedTextEntry, _ rects: [CGRect]) -> Bool {
+        guard let path = entry.searchPath, path.count == 2, let layer = entry.layer, let root = view.layer else { return false }
+        let frames: [Value] = rects.map { let f = layer.convert($0, to: root); return .list([.double(f.minX), .double(f.minY), .double(f.width), .double(f.height)]) }
+        guard var r = observe([.string("findReveal"), .int(path[0]), .int(path[1]), .double(view.findRevealScale), .list(frames)]) else { return false }
+        while !r.isAtEnd {
+            guard let at = r.count(), let across = r.byte(), let target = r.double(), let scroll = places.first(where: { $0.instance == at })?.element else { return false }
+            if across != 0 { view.scroll(scroll, byX: target) } else { view.scroll(scroll, toOffset: target, animated: false) }
+        }
+        return true
+    }
     func showRow(_ list: Element, _ index: Int) -> Bool {
         guard var r = observe([.string("findRowTarget"), .int(Int(list.node)), .int(index)]), let at = r.count(), let offset = r.double(), let scroll = places.first(where: { $0.instance == at })?.element else { return false }
         view.scroll(scroll, toOffset: offset, animated: false); view.updateNow(); return true

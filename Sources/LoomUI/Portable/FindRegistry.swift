@@ -95,7 +95,7 @@ struct FindHighlights<Layer: AnyObject> {
     }
 
     mutating func add(_ rects: [CGRect], to layer: Layer, selected: Bool) {
-        let index = places[ObjectIdentifier(layer)] ?? marks.count
+        guard !rects.isEmpty else { return }; let index = places[ObjectIdentifier(layer)] ?? marks.count
         if index == marks.count {
             places[ObjectIdentifier(layer)] = index; marks.append((layer, [], []))
         }

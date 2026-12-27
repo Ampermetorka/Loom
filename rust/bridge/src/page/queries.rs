@@ -250,6 +250,35 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         [Input::Text("contains"), Input::Text(name), Input::Bool(pending)] => {
             w.byte(page.snapshot().ok()?.session.may_have_element(name, pending).ok()?.into())?;
         }
+        [Input::Text("findReveal"), Input::Int(node), Input::Int(name), scale, Input::List(rects)] => {
+            let snapshot = page.snapshot().ok()?;
+            let items = snapshot.session.instances();
+            let at = items.iter().enumerate().position(|(i, item)| {
+                i64::from(item.node.0) == node && i64::from(crate::mac_display::name(items, i)) == name
+            })?;
+            let frame = |value| {
+                let [x, y, width, height] = *super::list(value)? else { return None; };
+                let rect = loom_runtime::model::Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
+                (rect.width >= 0. && rect.height > 0. && (rect.x + rect.width).is_finite() && (rect.y + rect.height).is_finite()).then_some(rect)
+            };
+            let (head, rest) = rects.split_first()?;
+            let first = frame(*head)?;
+            let mut span = first;
+            for &row in rest {
+                let r = frame(row)?;
+                let right = (span.x + span.width).max(r.x + r.width);
+                let bottom = (span.y + span.height).max(r.y + r.height);
+                span.x = span.x.min(r.x);
+                span.y = span.y.min(r.y);
+                span.width = right - span.x;
+                span.height = bottom - span.y;
+            }
+            for (at, across, target) in snapshot.layout.reveal_text(at, first, span, number(scale)?)? {
+                w.u32(at)?;
+                w.byte(u8::from(across))?;
+                w.floats(&[target])?;
+            }
+        }
         [Input::Text("findScope"), Input::Int(node)] => {
             let snapshot = page.snapshot().ok()?;
             let (_, id, width) = search_list(&snapshot, u32::try_from(node).ok()?)?;
@@ -557,6 +586,13 @@ fn find_reads_one_unmounted_row_without_changing_the_live_window() {
     let get = |name, row| query(id, &[Input::Text(name), Input::Int(i64::from(node)), Input::Int(row)]);
     let scope = query(id, &[Input::Text("findScope"), Input::Int(i64::from(node))]).unwrap();
     assert_eq!(u32::from_le_bytes(scope[..4].try_into().unwrap()), 200);
+    let node_of_text = u32::from_le_bytes(before[5..9].try_into().unwrap());
+    let ordinal = u32::from_le_bytes(before[9..13].try_into().unwrap());
+    let rect = [Input::Int(1), Input::Int(40), Input::Int(52), Input::Int(16)];
+    let target = query(id, &[Input::Text("findReveal"), Input::Int(node_of_text.into()), Input::Int(ordinal.into()), Input::Int(2), Input::List(&[Input::List(&rect)])]).unwrap();
+    assert_eq!(target.len(), 13);
+    assert_eq!(target[4], 0);
+    assert!(f64::from_le_bytes(target[5..].try_into().unwrap()).is_finite());
     let live = get("findRow", 0).unwrap();
     assert!(live.windows(6).any(|s| s == b"term 0"));
     let next = get("findRow", 177).unwrap();
