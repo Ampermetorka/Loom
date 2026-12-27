@@ -1,8 +1,4 @@
-use crate::{
-    Error, Limits, Payload, Sound,
-    sound::{Reader, place},
-    track::peak,
-};
+use crate::{Error, Limits, Payload, Sound, sound::place, track::peak};
 use std::ops::Range;
 
 static A_LAW: [f32; 256] = {
@@ -71,11 +67,8 @@ impl Encoding {
         let raw = Raw {
             encoding: self,
             audio: place(input, bytes)?,
-            rate,
-            channels,
-            frames,
         };
-        Ok(Sound::new(rate, channels, frames, raw))
+        Ok(Sound::plain(rate, channels, frames, raw))
     }
 
     fn convert(self, bytes: &[u8], channels: usize, samples: &mut impl Room) -> bool {
@@ -124,45 +117,52 @@ impl Encoding {
     }
 }
 
-struct Raw {
+pub(crate) struct Raw {
     encoding: Encoding,
     audio: Range<usize>,
-    rate: i64,
-    channels: usize,
-    frames: usize,
 }
 
-impl Reader for Raw {
-    fn fill(&self, input: &[u8], samples: &mut [f32]) -> Option<()> {
-        let bytes = input.get(self.audio.clone())?;
-        let is_read = self
-            .encoding
-            .convert(bytes, self.channels, &mut &mut *samples);
-        (is_read && !self.encoding.is_loud(samples)).then_some(())
+impl Raw {
+    pub(crate) fn read(
+        &self,
+        input: &[u8],
+        channels: usize,
+        samples: &mut [f32],
+    ) -> Result<(), Error> {
+        let bytes = input.get(self.audio.clone()).ok_or(Error::BadFormat)?;
+        if !self.encoding.convert(bytes, channels, &mut &mut *samples) {
+            return Err(Error::BadFormat);
+        }
+        if self.encoding.is_loud(samples) {
+            return Err(Error::BadSamples);
+        }
+        Ok(())
     }
 
-    fn whole(&self, input: &[u8]) -> Result<Payload, Error> {
+    pub(crate) fn whole(
+        &self,
+        input: &[u8],
+        rate: i64,
+        channels: usize,
+        frames: usize,
+    ) -> Result<Payload, Error> {
         let bytes = input.get(self.audio.clone()).ok_or(Error::BadFormat)?;
         let mut samples = Vec::new();
         samples
-            .try_reserve_exact(self.frames * self.channels)
+            .try_reserve_exact(frames * channels)
             .map_err(|_| Error::LimitExceeded)?;
-        if !self.encoding.convert(bytes, self.channels, &mut samples) {
+        if !self.encoding.convert(bytes, channels, &mut samples) {
             return Err(Error::BadFormat);
         }
         if self.encoding.is_loud(&samples) {
             return Err(Error::BadSamples);
         }
         Ok(Payload {
-            rate: self.rate,
-            channels: self.channels as i64,
-            frames: self.frames as i64,
+            rate,
+            channels: channels as i64,
+            frames: frames as i64,
             samples,
         })
-    }
-
-    fn is_plain(&self) -> bool {
-        true
     }
 }
 
@@ -272,6 +272,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn plain_reads_check_the_range_and_the_current_samples_each_time() {
+        let format = Encoding::Float {
+            width: 4,
+            little: true,
+        };
+        let mut bytes = vec![0; 7];
+        for value in [1.0f32, 2.0, 3.0, 4.0] {
+            bytes.extend(value.to_le_bytes());
+        }
+        let sound = format
+            .open(&bytes, &bytes[7..], 2, 2, 8000, Limits::STANDARD)
+            .unwrap();
+        let mut out = [7.0; 4];
+        assert_eq!(sound.read(&bytes[..22], &mut out), Err(Error::BadFormat));
+        assert_eq!(sound.read(&bytes, &mut out[..3]), Err(Error::BadFormat));
+        assert_eq!(out, [7.0; 4]);
+        bytes[19..].copy_from_slice(&5.0f32.to_le_bytes());
+        assert_eq!(sound.read(&bytes, &mut out), Err(Error::BadSamples));
+        bytes[19..].copy_from_slice(&(-4.0f32).to_le_bytes());
+        assert_eq!(sound.read(&bytes, &mut out), Ok(2));
+        assert_eq!(out, [1.0, 3.0, 2.0, -4.0]);
+        assert_eq!(sound.payload(&bytes).unwrap().samples, out);
     }
 
     #[test]

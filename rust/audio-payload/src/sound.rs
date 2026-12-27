@@ -1,16 +1,14 @@
-use crate::{Error, Payload};
+use crate::{Error, Payload, pcmfile::Raw};
 use std::ops::Range;
 
 pub(crate) trait Reader: Send + Sync {
     fn fill(&self, input: &[u8], samples: &mut [f32]) -> Option<()>;
     fn whole(&self, input: &[u8]) -> Result<Payload, Error>;
-    fn is_plain(&self) -> bool {
-        false
-    }
 }
 
 enum Source {
     Read(Payload),
+    Plain(Raw),
     Later(Box<dyn Reader>),
 }
 
@@ -34,6 +32,15 @@ impl Sound {
             channels,
             frames,
             source,
+        }
+    }
+
+    pub(crate) fn plain(rate: i64, channels: usize, frames: usize, raw: Raw) -> Self {
+        Self {
+            rate,
+            channels,
+            frames,
+            source: Source::Plain(raw),
         }
     }
 
@@ -63,6 +70,10 @@ impl Sound {
         let again;
         let sound = match &self.source {
             Source::Read(sound) => sound,
+            Source::Plain(raw) => {
+                raw.read(input, self.channels, samples)?;
+                return Ok(self.frames);
+            }
             Source::Later(reader) => {
                 if reader.fill(input, samples).is_some() {
                     return Ok(self.frames);
@@ -81,10 +92,10 @@ impl Sound {
     pub(crate) fn payload(self, input: &[u8]) -> Result<Payload, Error> {
         let reader = match self.source {
             Source::Read(sound) => return Ok(sound),
+            Source::Plain(raw) => return raw.whole(input, self.rate, self.channels, self.frames),
             Source::Later(reader) => reader,
         };
-        if !reader.is_plain()
-            && let Some(mut samples) = silence(self.frames, self.channels)
+        if let Some(mut samples) = silence(self.frames, self.channels)
             && reader.fill(input, &mut samples).is_some()
         {
             return Ok(Payload {
