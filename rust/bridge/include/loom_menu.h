@@ -40,4 +40,26 @@ uint8_t loom_menu_focus(intptr_t row, intptr_t revision, intptr_t now, intptr_t 
 intptr_t loom_menu_dismiss(intptr_t level, intptr_t count, intptr_t selected, intptr_t row);
 size_t loom_menu_path(int64_t *_Nonnull levels, size_t count, intptr_t row);
 double loom_menu_width(double screen, double minimum);
+
+typedef struct { double fraction, scale, opacity, radius; } LoomBubbleFrame;
+typedef struct { double fraction; LoomControlRect rect; double opacity; } LoomMenuRevealFrame;
+double loom_bubble_duration(void);
+size_t loom_menu_frames(double seconds, size_t count);
+double loom_bubble_open(size_t index, size_t count);
+double loom_bubble_opacity(double open);
+double loom_bubble_pill(double radius, double width, double height);
+LoomBubbleFrame loom_bubble_key(double open, double fraction, double scale, double pill, double radius);
+LoomBubbleFrame loom_bubble_frame(double time, double scale, double radius, double width, double height);
+double loom_bubble_fade(double time);
+double loom_menu_unfold(double fraction, double share);
+LoomMenuRevealFrame loom_menu_reveal(size_t index, size_t count, LoomControlRect shape, bool leading, bool upper, bool custom, LoomControlRect sample);
+LoomControlRect loom_menu_fade(double y, bool upper, double band);
+bool loom_menu_owner(bool inside, bool full);
+uint8_t loom_menu_direction(double x, double y, LoomControlRect shape);
+typedef struct { intptr_t hovered, highlighted; bool stop; } LoomHitRow;
+LoomHitRow loom_menu_row(intptr_t index, LoomControlRect rect, double x, double y, bool highlight, intptr_t hovered, intptr_t highlighted);
+bool loom_menu_selectable(bool separator, bool inert);
+bool loom_menu_submenu(bool empty, bool loader);
+bool loom_menu_opens(bool children, bool same, bool source, bool title);
+intptr_t loom_menu_match(const uint8_t *_Nonnull rows, size_t count, uint8_t kind, intptr_t selected, bool repeated, bool plain);
 #endif

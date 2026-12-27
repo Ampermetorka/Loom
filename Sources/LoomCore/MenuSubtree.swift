@@ -3,8 +3,7 @@ import Foundation
 
 package struct LoomMenuSizing {
     package static let screenMargin: CGFloat = 200
-    package let scrolls: Bool
-    package let size: CGSize
+    package let scrolls: Bool, size: CGSize
 
     package static func widthLimit(screenWidth: CGFloat, minWidth: CGFloat) -> CGFloat? {
         if loomRustControls {
@@ -191,6 +190,12 @@ public enum LoomMenuSubtree {
         var hovered: Int?, highlighted: Int?
         for index in entries.indices where entries[index].selectable {
             guard let rect = rects(index) else { continue }
+            if loomRustControls {
+                let hit = loom_menu_row(index, .init(rect), point.x, point.y, includingHighlight, hovered ?? -1, highlighted ?? -1)
+                (hovered, highlighted) = (hit.hovered < 0 ? nil : hit.hovered, hit.highlighted < 0 ? nil : hit.highlighted)
+                if hit.stop { break }
+                continue
+            }
             if hovered == nil, rect.contains(point) { hovered = index }
             if includingHighlight, highlighted == nil, rect.insetBy(dx: 5, dy: 1).contains(point) {
                 highlighted = index

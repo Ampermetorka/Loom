@@ -6599,3 +6599,31 @@ control_calls! {
 control_calls! {
     fn loom_access_press(disabled:bool,text:bool,link:bool,handler:bool,single:bool,field:bool,toggle:bool) -> u8 = 0, access::press(disabled,text,link,handler,single,field,toggle);
 }
+
+control_calls! {
+    fn loom_bubble_duration() -> f64 = 0.2, menu::bubble_duration();
+    fn loom_menu_frames(seconds:f64,n:usize) -> usize = 2, menu::frame_count(seconds,n);
+    fn loom_bubble_open(i:usize,n:usize) -> f64 = 1., menu::open(i,n);
+    fn loom_bubble_opacity(t:f64) -> f64 = 1., menu::opacity(t);
+    fn loom_bubble_pill(r:f64,w:f64,h:f64) -> f64 = r, menu::pill(r,w,h);
+    fn loom_bubble_key(t:f64,f:f64,s:f64,p:f64,r:f64) -> menu::Bubble = menu::Bubble::default(), menu::bubble(t,f,s,p,r);
+    fn loom_bubble_frame(t:f64,s:f64,r:f64,w:f64,h:f64) -> menu::Bubble = menu::Bubble::default(), menu::frame(t,s,r,w,h);
+    fn loom_bubble_fade(t:f64) -> f64 = -1., menu::fade(t);
+    fn loom_menu_unfold(f:f64,share:f64) -> f64 = 1., menu::unfold(f,share);
+    fn loom_menu_reveal(i:usize,n:usize,r:ControlRect,l:bool,u:bool,c:bool,s:ControlRect) -> menu::Reveal = menu::Reveal::default(), menu::reveal(i,n,r,l,u,c,s);
+    fn loom_menu_fade(y:f64,upper:bool,band:f64) -> ControlRect = ControlRect::default(), menu::fade_band(y,upper,band);
+    fn loom_menu_owner(inside:bool,full:bool) -> bool = false, inside || full;
+    fn loom_menu_direction(x:f64,y:f64,shape:ControlRect) -> u8 = 0, u8::from(x<=shape.x+shape.width*0.5) | (u8::from(y<=shape.y+shape.height*0.5)<<1);
+}
+
+control_calls! {
+    fn loom_menu_row(i:isize,rect:ControlRect,x:f64,y:f64,highlight:bool,hovered:isize,highlighted:isize) -> menu::HitRow = menu::HitRow::default(), menu::hit_row(i,rect,x,y,highlight,hovered,highlighted);
+    fn loom_menu_selectable(separator:bool,inert:bool) -> bool = false, !separator && !inert;
+    fn loom_menu_submenu(empty:bool,loader:bool) -> bool = false, !empty || loader;
+    fn loom_menu_opens(children:bool,same:bool,source:bool,title:bool) -> bool = false, children && same && (source || title);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_match(rows:*const u8,count:usize,kind:u8,selected:isize,repeat:bool,plain:bool)->isize {
+    guard(-1, || menu_rows(rows,count,-1,|bits| menu::match_index(bits,kind,selected,repeat,plain)))
+}
