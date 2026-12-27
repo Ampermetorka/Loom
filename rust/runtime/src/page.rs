@@ -756,6 +756,28 @@ impl<'doc> Page<'doc> {
             .is_some_and(|state| state.view.takes_click(point, paints_background)))
     }
 
+    pub fn named_instance(&self, name: &str) -> Option<u32> {
+        let element = self.layout.find(&self.session, name).ok()??;
+        self.layout.instance(element)
+    }
+
+    pub fn control_frame(&mut self, instance: u32) -> Result<crate::model::Frame> {
+        self.sync_controls()?;
+        let state = self.interaction.as_ref().ok_or(Error::PageFault)?;
+        Ok(state.view.absolute_frame(instance))
+    }
+
+    pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        let mut walk = crate::controls::hit::HitWalk::default();
+        Ok(walk.first(&scene.tree, scene.root, point, |hit| {
+            let control = scene.targets[hit.instance as usize].control;
+            control.interactive() && !control.busy
+        }))
+    }
+
     pub fn foreground_hit(&mut self, point: Point) -> Result<bool> {
         self.sync_controls()?;
         Ok(self

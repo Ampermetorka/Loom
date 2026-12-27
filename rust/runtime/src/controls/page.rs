@@ -1038,7 +1038,7 @@ impl ControlPage {
             .unwrap_or(0.)
     }
 
-    fn absolute_frame(&self, instance: u32) -> crate::model::Frame {
+    pub(crate) fn absolute_frame(&self, instance: u32) -> crate::model::Frame {
         let Some(node) = self.nodes.get(instance as usize) else {
             return crate::model::Frame::default();
         };

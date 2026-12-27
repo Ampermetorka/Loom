@@ -5326,10 +5326,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return documentTextInput?.acceptsFirstMouse(event) ?? true
     }
 
+    private func hitsControl(at point: CGPoint) -> Bool {
+        if hitTestDepthContainerID == nil, nativeKinds.isDisjoint(with: [.toggle, .segments, .stepSlider]), let hit = rustPage?.hasControl(at: projectedPoint(fromView: point)) { return hit }
+        prepareInput()
+        return hit(runtime.root, point, isInteractive) != nil
+    }
+
     public func hasControl(at point: CGPoint) -> Bool {
         guard !isHidden, bounds.contains(point) else { return false }
-        prepareInput()
-        if hit(runtime.root, point, isInteractive) != nil { return true }
+        if hitsControl(at: point) { return true }
         var native = hitTest(superview.map { convert(point, to: $0) } ?? point)
         while let view = native, view !== self {
             if view is NSControl || view is NSText { return true }
@@ -5340,9 +5345,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override var mouseDownCanMoveWindow: Bool {
         guard let window else { return super.mouseDownCanMoveWindow }
-        prepareInput()
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        return hit(runtime.root, point, isInteractive) == nil && super.mouseDownCanMoveWindow
+        return !hitsControl(at: point) && super.mouseDownCanMoveWindow
     }
 
     public var horizontalScrollClaim: ((NSPoint) -> Bool)?
@@ -5600,7 +5604,7 @@ extension LoomView: LoomControlTimelineHost {
     }
 
     public func controlParameters(id: String, elapsed: Double) -> [String: Double]? {
-        element(id: id)?.style.keyframes?.controlParameters(after: elapsed)
+        keyframes(of: id)?.controlParameters(after: elapsed)
     }
 }
 

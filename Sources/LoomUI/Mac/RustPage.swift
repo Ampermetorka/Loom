@@ -2,6 +2,8 @@ import AppKit
 import CLoomBridge
 import LoomBridge
 import CLoomMacDisplay
+import CLoomBridge
+import LoomBridge
 import LoomCore
 
 final class LoomRustHandle {
@@ -1566,6 +1568,44 @@ final class LoomRustPage {
     }
 
     private func slide(_ instance: Int, by distance: CGFloat) -> Bool { page.map { display.slide(page: $0.id, scroll: UInt32(instance), distance: Double(distance), scale: view.renderer.scale) } ?? false }
+    private func answer(_ request: [Value], geometry: Bool = false) -> LoomRustReader? {
+        guard isLive, !isWorking, Self.isOn, view.rustDeferredLayout else { return nil }
+        flushPendingSync()
+        guard isLive, let page, !geometry || shown == 0 else { return nil }
+        let bytes = LoomRustPacket(.list(request)).bytes
+        guard let result = try? loom_page_observe(page.id, bytes, bytes.count).bytes() else { return nil }
+        return LoomRustReader(result)
+    }
+
+    func hasControl(at point: CGPoint) -> Bool? {
+        guard var reader = answer([.string("control"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
+        return reader.byte().map { $0 != 0 }
+    }
+
+    func frame(of id: String) -> CGRect? {
+        guard !id.isEmpty, var reader = answer([.string("frame"), .string(id)], geometry: true),
+              let x = reader.double(), let y = reader.double(), let width = reader.double(), let height = reader.double() else { return nil }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    func style(of id: String) -> ElementStyle? {
+        guard !id.isEmpty, var reader = answer([.string("style"), .string(id)]), let rows = reader.rows() else { return nil }
+        return Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: false)?.element.style
+    }
+
+    func keyframes(of id: String) -> LoomKeyframes? {
+        guard !id.isEmpty, var reader = answer([.string("keyframes"), .string(id)]), let value = reader.value() else { return nil }
+        return LoomKeyframes.parse(value)
+    }
+
+    func visibleRows(in scroll: Element) -> (node: Int32, range: Range<Int>)? {
+        flushPendingSync()
+        guard let place = places.first(where: { $0.element === scroll }),
+              var reader = answer([.string("rows"), .int(place.instance), .double(slid == place.instance ? shown : 0)]),
+              let node = reader.count().flatMap(Int32.init(exactly:)), let start = reader.count(), let end = reader.count(), start <= end else { return nil }
+        return (node, start ..< end)
+    }
+
     func firstVisibleRow() -> (node: Int32, index: Int, place: CGFloat)? { places.first?.row.map { ($0.node, $0.index, $0.place - (slid == places.first?.instance ? shown : 0)) } }
 
     private func settleScrolls(_ elements: inout [Int32: [Element]]?) -> Bool {

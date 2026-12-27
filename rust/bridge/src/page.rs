@@ -8,6 +8,7 @@ mod input;
 pub(crate) mod interaction;
 mod library;
 mod measurements;
+mod queries;
 mod scene_keys;
 use super::{LoomBridgeAnswer, bytes, find, keep};
 use input::{integer, list, number, packet, text};
@@ -1532,8 +1533,9 @@ pub(crate) fn vectors(id: u64) -> LoomBridgeAnswer {
 pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| {
         packet(request?, |input| {
-            let &[Input::Bool(metadata), slots] = list(input)? else {
-                return None;
+            let request = list(input)?;
+            let &[Input::Bool(metadata), slots] = request else {
+                return queries::query(id, request);
             };
             let slots = list(slots)?;
             with_page_snapshot(id, |snapshot| {

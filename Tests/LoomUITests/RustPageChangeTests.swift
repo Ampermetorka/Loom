@@ -115,11 +115,78 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testLivePageAnswersHitFrameAndStyleAfterADeferredChange() throws {
+        let source = """
+        state wide = false
+        HStack(spacing: 10) {
+            Rect().frame(width: 30, height: 40)
+            Rect().frame(width: wide ? 120 : 40, height: 30).opacity(wide ? 0.75 : 0.25).onTap { }.id("target")
+        }
+        """
+        try comparePages(source) { reference, page in
+            for wide in [false, true] {
+                for view in [reference, page] {
+                    view.runtime.set("wide", .bool(wide))
+                    view.updateNow()
+                    flush(view)
+                }
+                let frame = try XCTUnwrap(reference.frame(ofElement: "target"))
+                XCTAssertEqual(page.frame(ofElement: "target"), frame)
+                XCTAssertEqual(page.style(ofElement: "target")?.opacity, reference.style(ofElement: "target")?.opacity)
+                for x in [frame.minX - 2, frame.midX, frame.maxX + 2] {
+                    let point = CGPoint(x: x, y: frame.midY)
+                    XCTAssertEqual(page.rustPage?.hasControl(at: point), reference.hasControl(at: point))
+                    XCTAssertEqual(page.hasControl(at: point), reference.hasControl(at: point))
+                }
+                XCTAssertTrue(page.rustDeferredLayout)
+            }
+        }
+    }
+
+    func testLivePageAnswersKeyframesFromUpdatedState() throws {
+        let source = """
+        state change = false
+        Text("Flight").keyframes(opacity: [1, change ? 0.2 : 0], duration: 0.3).id("flight")
+        """
+        try comparePages(source) { reference, page in
+            for view in [reference, page] { view.runtime.set("change", .bool(true)); view.updateNow(); flush(view) }
+            let expected = try XCTUnwrap(reference.keyframes(of: "flight"))
+            XCTAssertEqual(page.keyframes(of: "flight"), expected)
+            let layer = CALayer()
+            XCTAssertTrue(page.mirrorKeyframes(of: "flight", onto: layer))
+            XCTAssertEqual(page.keyframeMirrors.first?.applied, expected)
+        }
+    }
+
+    func testVisibleRowsIncludePartialRowsAndExcludeSpacing() throws {
+        let source = """
+        state rows = []
+        ScrollView { List(spacing: 6) { for item in rows key item.id { Text(item.body).frame(height: 40).id("r\\(item.id)") } } }
+        """
+        try comparePages(source, state: ["rows": Self.rows]) { reference, page in
+            let scroll = try XCTUnwrap(firstScroll(in: page.runtime.root))
+            for y: CGFloat in [0, 12, 42, 920, 931, 2] {
+                reference.scroll(try XCTUnwrap(firstScroll(in: reference.runtime.root)), toOffset: y, animated: false)
+                page.scroll(scroll, toOffset: y, animated: false)
+                flush(reference); flush(page)
+                let expected = (0 ..< 200).filter { index in
+                    guard let row = reference.element(id: "r\(index)") else { return false }
+                    let frame = reference.rect(of: row)
+                    return frame.maxY > 0 && frame.minY < reference.bounds.height
+                }
+                XCTAssertEqual(Array(try XCTUnwrap(page.rustPage?.visibleRows(in: scroll)).range), expected, "offset \(y)")
+            }
+        }
+    }
+
     func testAFlightIsMirroredWhileTheSwiftLayoutStillSleeps() throws {
         try withRustUI {
             let (view, _) = try makeHostedView("Rect().frame(width: 40, height: 20).keyframes(opacity: [1, 0], duration: 0.3).id(\"flight\")", state: [:], size: CGSize(width: 100, height: 60))
             XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout)
-            XCTAssertTrue(view.mirrorKeyframes(of: "flight", onto: CALayer())); XCTAssertFalse(view.rustDeferredLayout)
+            XCTAssertTrue(view.mirrorKeyframes(of: "flight", onto: CALayer()))
+            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertNotNil(view.element(id: "flight"))
+            XCTAssertFalse(view.rustDeferredLayout)
         }
     }
 

@@ -1,0 +1,43 @@
+use super::{PageHandle, find, frame::Writer, host, number};
+use loom_runtime::{controls::Point, session::Input};
+
+pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let page = &mut guard.as_mut()?.page;
+    let mut w = Writer(Vec::new());
+    match *request {
+        [Input::Text("control"), x, y] => {
+            let point = Point { x: number(x)?, y: number(y)? };
+            w.byte(page.control_hit(point).ok()?.is_some().into())?;
+        }
+        [Input::Text("rows"), Input::Int(instance), slide] => {
+            let snapshot = page.snapshot().ok()?;
+            let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
+            let (node, range) = snapshot.layout.visible_rows(scroll, number(slide)?)?;
+            w.u32(node)?;
+            w.count(range.start)?;
+            w.count(range.end)?;
+        }
+        [Input::Text("frame"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let f = page.control_frame(at).ok()?;
+            w.floats(&[f.x, f.y, f.width, f.height])?;
+        }
+        [Input::Text("style"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let snapshot = page.snapshot().ok()?;
+            host::append_element(snapshot.session, at, &mut w.0)?;
+        }
+        [Input::Text("keyframes"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let session = page.snapshot().ok()?.session;
+            let item = session.instances().get(at as usize)?;
+            let props = item.properties.slice(session.properties())?;
+            let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
+            w.value(session.values(), frames.value, 0)?;
+        }
+        _ => return None,
+    }
+    Some(w.0)
+}
