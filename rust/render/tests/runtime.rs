@@ -4467,3 +4467,62 @@ VStack(alignment: .leading, spacing: 0) {
     assert_eq!(clip_check(false), vec!["moved"]);
     assert!(clip_check(true).is_empty());
 }
+
+#[test]
+fn area_chart_fades_to_the_plot_floor_before_stroking_the_series() {
+    use loom_render::list::PathStyle;
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled(
+        r#"Chart(type: .area, series: [["id": "visits", "values": [9, 3, 5]]], x: [1, 2, 3])"#,
+    );
+    let surface = Surface {
+        viewport: Size {
+            width: 200.,
+            height: 160.,
+        },
+        ..Surface::default()
+    };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let snap = page.snapshot().unwrap();
+    let chart = snap
+        .display
+        .drawing()
+        .unwrap()
+        .commands
+        .iter()
+        .find_map(|c| c.chart(snap.session, snap.layout).unwrap())
+        .unwrap();
+    let bounds = Frame {
+        x: 0.,
+        y: 0.,
+        width: 200.,
+        height: 160.,
+    };
+    let drawing = StepFills::step_chart(&chart, &snap, bounds, |_, _, _| {
+        Ok(Label {
+            block: 1,
+            width: 10.,
+            height: 12.,
+            ascent: 9.,
+        })
+    })
+    .unwrap()
+    .expect("area chart");
+    let list = drawing.list();
+    assert_eq!(list.paths.len(), 2);
+    let fill = list.paths[0];
+    assert!(matches!(fill.style, PathStyle::Fill { even_odd: false }));
+    assert!(matches!(list.paths[1].style, PathStyle::Stroke { .. }));
+    assert_eq!(fill.verbs.slice(list.verbs).unwrap().last(), Some(&4));
+    let xy = fill.coordinates.slice(list.coordinates).unwrap();
+    assert_eq!(&xy[xy.len() - 4..], &[184., 125., 16., 125.]);
+    let gradient = fill.gradient.unwrap();
+    assert_eq!(gradient.angle, 180.);
+    let stops = gradient.stops.slice(list.stops).unwrap();
+    assert_eq!(stops.len(), 2);
+    assert!(stops[0].color & 255 > 0);
+    assert_eq!(stops[1].color & 255, 0);
+    assert_eq!(stops[1].color >> 8, list.paths[1].color >> 8);
+    assert!(chart.stroke_preview(bounds, 2., false).unwrap().is_some());
+}
