@@ -107,6 +107,20 @@ pub(super) fn moved(shape: &Shape, by: Point<Pixels>, stops: impl FnOnce(u32, u1
 pub(super) fn set_down(shape: &Shape, by: Point<Pixels>, outer: &Bounds<Pixels>, stops: impl FnOnce(u32, u16) -> u32) -> Option<Shape> {
     match shape {
         Shape::Group(group, bounds) => Some(Shape::Group(*group, (*bounds + by).intersect(outer))),
+        Shape::Turned(t) if by == Point::default() => Some(Shape::Turned(t.clone())),
+        Shape::Turned(t) => Some(Shape::Turned(Rc::new(super::Turned {
+            id: t.id,
+            place: t.place.moved(by.x.into(), by.y.into()),
+            reach: t.reach + by,
+            picture: t.picture.clone(),
+            clips: t.clips.iter().map(|(clip, radii)| (*clip + by, *radii)).collect(),
+            opacity: t.opacity,
+        }))),
+        Shape::Masked(inner, bands) => {
+            let inner = set_down(inner, by, outer, stops)?;
+            let bands = if by == Point::default() { bands.clone() } else { bands.iter().map(|band| *band + by).collect() };
+            Some(Shape::Masked(Box::new(inner), bands))
+        }
         shape => moved(shape, by, stops),
     }
 }
@@ -264,6 +278,56 @@ mod tests {
         assert!(groups.iter().all(|(bounds, clip)| bounds == clip));
         assert_eq!(groups[0].0, rect(33.5, 27., 86.5, 63.));
         assert_eq!(groups[1].0, rect(43.5, 37., 40., 40.));
+    }
+
+    #[test]
+    fn turned_text_a_picture_and_a_mask_move_with_the_page() {
+        use crate::desktop::stage::{image, loom_shadow, soft::{loom_reveal_begin, loom_reveal_end, loom_turn_begin, loom_turn_clip, loom_turn_end}};
+
+        let _guard = exclusive();
+        reset();
+        text::reset();
+        text::tests::install_bundled();
+        set_window_effects(true);
+        let page = frame(|| {
+            assert!(loom_turn_begin());
+            text::loom_text_begin();
+            text::loom_text_span(c"Turn".into(), c"IBM Plex Sans".into(), 14., 400., 0, 0xff, 0., 0.);
+            text::loom_text_line(0, u32::MAX, false, 0, 0);
+            loom_text_paint(text::loom_text_end(), 0, 10., 24., 1., 1., false, 0);
+            loom_turn_clip(10., 10., 40., 40., 4., 4., 4., 4.);
+            assert!(loom_turn_end(0., 1., -1., 0., 50., 0., 1.));
+            assert!(loom_turn_begin());
+            image(Draw::whole(rect(10., 10., 40., 30.), crate::desktop::media::tests::dummy_image(4, 3)));
+            assert!(loom_turn_end(0., 1., -1., 0., 100., 0., 0.5));
+            loom_reveal_begin();
+            loom_shadow(0., 60., 40., 40., 0., 0., 0., 0., 0., 0., 3., 0., true, 0x000000ff);
+            assert!(loom_reveal_end(20., 20., 8., false, 1., 0., 0., 1., 10., 70.));
+        });
+        set_window_effects(false);
+        text::reset();
+        let outer = rect(0., 0., 200., 200.);
+        let offsets = [Point::default(), point(px(12.), px(8.))];
+        let placements = offsets.map(|by| page.items().iter().map(|item| set_down(&item.shape, by, &outer, |start, _| start)).collect::<Vec<_>>());
+        for (by, placed) in offsets.into_iter().zip(placements) {
+            let [Some(_), Some(Shape::Turned(text)), Some(Shape::Turned(picture)), Some(Shape::Masked(inner, bands))] = &placed[..] else {
+                panic!("the turned text, picture or mask was left behind at {by:?}");
+            };
+            for (item, next) in page.items()[1..3].iter().zip([text, picture]) {
+                let Shape::Turned(first) = &item.shape else { panic!() };
+                assert_eq!(Rc::ptr_eq(first, next), by == Point::default());
+                assert!(Rc::ptr_eq(&first.picture, &next.picture));
+                assert!(next.place == first.place.moved(by.x.into(), by.y.into()));
+                assert_eq!(next.reach, first.reach + by);
+                assert_eq!(next.opacity, first.opacity);
+            }
+            assert_eq!(text.clips, [(rect(10., 10., 40., 40.) + by, [4.; 4])]);
+            let Shape::Masked(_, original) = &page.items()[3].shape else { panic!() };
+            assert_eq!(Arc::ptr_eq(original, bands), by == Point::default());
+            assert!(!bands.is_empty() && bands.iter().copied().eq(original.iter().map(|b| *b + by)));
+            assert!(matches!(**inner, Shape::Shadow(bounds, ..) if bounds == rect(0., 60., 40., 40.) + by));
+        }
+        reset();
     }
 
     #[test]
