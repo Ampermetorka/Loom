@@ -201,6 +201,8 @@ typedef struct { double distance; uint8_t action; } LoomSlideStep;
 double loom_slide_delta(double current, double x, double y, bool horizontal, double anchor, double top, double leading);
 LoomSlideStep loom_slide_step(double distance, bool missing, bool moved, bool vertical, double bounce, double scale);
 double loom_slide_request(double distance, double bounce);
+double loom_slide_wake(double current, double limit, double distance, double shown);
+double loom_slide_adopt(double offset, double overscroll, bool vertical);
 double loom_slide_align(double distance, double scale);
 bool loom_slide_due(bool moving, double deadline, double now);
 uint8_t loom_glide_course(bool owned, double now, double finish, bool tracking, bool ended, double last, double delay);

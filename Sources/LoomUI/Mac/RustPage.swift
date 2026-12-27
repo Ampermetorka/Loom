@@ -1318,8 +1318,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
             view.wakeSwiftLayout(); elements = nil
         }
         places.removeAll(keepingCapacity: true); guard !scrolls.isEmpty else { return [] }
-        var known = elements ?? scrollElements()
-        var counts: [Int32: Int] = [:]
+        var known = elements ?? scrollElements(), counts: [Int32: Int] = [:]
         if adoptOffset, scrolls.contains(where: { let i = counts[$0.node, default: 0]; counts[$0.node] = i + 1; return i >= (known[$0.node]?.count ?? 0) }) {
             view.wakeSwiftLayout(); known = scrollElements()
         }
@@ -1356,14 +1355,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         for var place in places {
             guard let element = place.element, element.rendered else { continue }
             place.rows = place.row.flatMap { row in view.runtime.lazyForEaches.first { $0.node == row.node && $0.verticalListPlace?.scroll === element } }
-            for _ in 0 ..< 4 {
+            for _ in 0 ..< (loomRustControls ? 1 : 4) {
                 guard let distance = place.distance(deferred: false) else { break }
-                let target = element.clampedScrollOffset(element.scrollPosition - distance + (slid == place.instance ? shown : 0))
-                if abs(element.scrollPosition - target) <= 0.01 { break }
-                element.settleScroll(at: target)
-                element.touchToRoot()
-                moved = true
-                view.settleLazyRowsForRustWake()
+                let shift = slid == place.instance ? shown : 0
+                let target = loomRustControls ? CGFloat(loom_slide_wake(element.scrollPosition, element.furthestScrollOffset, distance, shift)) : element.clampedScrollOffset(element.scrollPosition - distance + shift)
+                if loomRustControls ? target.isNaN : abs(element.scrollPosition - target) <= 0.01 { break }
+                element.settleScroll(at: target); element.touchToRoot(); moved = true
+                if !loomRustControls { view.settleLazyRowsForRustWake() }
             }
         }
         return moved
@@ -2288,10 +2286,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
     func firstVisibleRow() -> (node: Int32, index: Int, place: CGFloat)? { places.first?.row.map { ($0.node, $0.index, $0.place - (slid == places.first?.instance ? shown : 0)) } }
 
     private func settleScrolls(_ elements: inout [Int32: [Element]]?) -> Bool {
+        if loomRustControls {
+            guard let moves = distances(&elements), moves.isEmpty || step([], moves) else { return false }
+            return distances(&elements, adoptOffset: true) != nil
+        }
         for _ in 0 ..< 10 {
             guard let scrolls = distances(&elements) else { return false }
-            if scrolls.isEmpty { return true }
-            guard step([], scrolls) else { return false }
+            if scrolls.isEmpty { return true }; guard step([], scrolls) else { return false }
         }
         return true
     }
@@ -2302,13 +2303,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         reason = nil; remeasureMedia()
         var elements: [Int32: [Element]]?
         if next != opening {
-            let sameDocument = opening?.document == next.document
-            opening = next
+            let sameDocument = opening?.document == next.document; opening = next
             guard open() else { return fail("open", reason) }
             pinShifts.removeAll()
             if !sameDocument { places = []; pagePins.removeAll() }
             if deferred, !sameDocument { guard distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
-            else { guard settleScrolls(&elements), !deferred || distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
+            else { guard settleScrolls(&elements), loomRustControls || !deferred || distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
         } else {
             guard page != nil else { return }
             let nextSurface = currentSurface(), events = runtime.takeRustEvents()
@@ -2318,8 +2318,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
             }
             (slid, shown) = (nil, 0)
             self.surface = nextSurface
-            if deferred || scrollingToRow {
-                let moves = places.compactMap { $0.request(deferred: true) }
+            if loomRustControls || deferred || scrollingToRow {
+                let moves = places.compactMap { $0.request(deferred: deferred || scrollingToRow) }
                 guard let current = places.count > 1 && !moves.isEmpty ? distances(&elements) : moves, step(events, current) else { return fail("step", reason) }
                 guard distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) }
             } else {
