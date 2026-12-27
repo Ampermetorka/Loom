@@ -6342,70 +6342,74 @@ VStack(alignment: .leading, spacing: 0) {
     assert_eq!(page.tooltip_at(p_empty).unwrap(), None);
 
     let mut tips = TooltipState::default();
-    let t1 = page.tooltip_target_at(p_first).unwrap();
+    let t1 = page.tooltip_target_at(p_first).unwrap().map(|x| x.0);
     tips.aim(t1, Some(p_first), 0.);
-    tips.advance(0.8, |id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.1));
+    tips.advance(0.8);
     assert!(!tips.is_shown());
 
-    tips.advance(1.1, |id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.1));
+    tips.advance(1.1);
     assert_eq!(
-        tips.current(|id| page.tooltip_for_identity(id).ok().flatten()),
+        tips.current(|id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.0)),
         Some(ShownTooltip { text: "First", at: p_first })
     );
 
     tips.aim(t1, Some(Point { x: 150., y: 40. }), 1.2);
     assert_eq!(
-        tips.current(|id| page.tooltip_for_identity(id).ok().flatten()),
+        tips.current(|id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.0)),
         Some(ShownTooltip { text: "First", at: p_first })
     );
 
-    let t2 = page.tooltip_target_at(p_second).unwrap();
+    let t2 = page.tooltip_target_at(p_second).unwrap().map(|x| x.0);
     tips.aim(t2, Some(p_second), 1.3);
     assert_eq!(
-        tips.current(|id| page.tooltip_for_identity(id).ok().flatten()),
+        tips.current(|id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.0)),
         Some(ShownTooltip { text: "Second", at: p_second })
     );
 
     tips.dismiss();
     tips.aim(t2, Some(Point { x: 25., y: 70. }), 2.0);
-    tips.advance(4.0, |id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.1));
+    tips.advance(4.0);
     assert!(!tips.is_shown());
 
     tips.exit();
-    let t1_again = page.tooltip_target_at(p_first).unwrap();
+    let t1_again = page.tooltip_target_at(p_first).unwrap().map(|x| x.0);
     tips.aim(t1_again, Some(p_first), 4.0);
-    tips.advance(5.1, |id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.1));
+    tips.advance(5.1);
     assert!(tips.is_shown());
 
     page.step(&[Event::Set(SlotId(1), Input::Bool(true))], &[], surface, &mut Room)
         .unwrap();
     assert_eq!(page.tooltip_at(p_first).unwrap(), None);
     assert_eq!(
-        tips.current(|id| page.tooltip_for_identity(id).ok().flatten()),
+        tips.current(|id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.0)),
         Some(ShownTooltip { text: "First", at: p_first })
     );
 
     page.step(&[Event::Set(SlotId(1), Input::Bool(false))], &[], surface, &mut Room)
         .unwrap();
     assert_eq!(
-        tips.current(|id| page.tooltip_for_identity(id).ok().flatten()),
+        tips.current(|id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.0)),
         Some(ShownTooltip { text: "First", at: p_first })
     );
 
     page.step(&[Event::Set(SlotId(0), Input::Double(100.))], &[], surface, &mut Room)
         .unwrap();
-    assert_eq!(tips.current(|id| page.tooltip_for_identity(id).ok().flatten()), None);
+    tips.follow(|id, at| {
+        let (_, frame) = page.tooltip_for_identity(id).unwrap().unwrap();
+        (frame.y..frame.y + frame.height).contains(&at.y)
+    });
+    assert_eq!(tips.current(|id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.0)), None);
 
     tips.exit();
     let moved_p = Point { x: 20., y: 120. };
-    let t_moved = page.tooltip_target_at(moved_p).unwrap();
+    let t_moved = page.tooltip_target_at(moved_p).unwrap().map(|x| x.0);
     tips.aim(t_moved, Some(moved_p), 6.0);
-    tips.advance(7.1, |id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.1));
+    tips.advance(7.1);
     assert!(tips.is_shown());
 
     page.step(&[Event::Set(SlotId(2), Input::Bool(true))], &[], surface, &mut Room)
         .unwrap();
-    assert_eq!(tips.current(|id| page.tooltip_for_identity(id).ok().flatten()), None);
+    assert_eq!(tips.current(|id| page.tooltip_for_identity(id).ok().flatten().map(|x| x.0)), None);
 }
 
 #[test]

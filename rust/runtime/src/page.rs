@@ -128,6 +128,7 @@ struct Interaction {
     drops: DropTargets,
     text_action_hover: crate::controls::text_actions::TextActionHover,
     revision: u64,
+    resting: crate::controls::tooltip::RestingPointer,
 }
 
 impl Drop for Page<'_> {
@@ -700,6 +701,18 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<Snapshot<'_, 'doc>> {
+        self.step_events(events, scrolls, surface, host)?;
+        self.look_again(surface, host)?;
+        self.snapshot()
+    }
+
+    fn step_events(
+        &mut self,
+        events: &[Event<'_>],
+        scrolls: &[Scroll],
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<()> {
         if self.failed {
             if !std::mem::take(&mut self.retries) {
                 return Err(Error::PageFault);
@@ -728,7 +741,7 @@ impl<'doc> Page<'doc> {
             };
             self.control(&[report], surface, host, |_, _, _| Tap::default())?;
         }
-        self.snapshot()
+        Ok(())
     }
 
     pub fn refresh_environment(
@@ -980,11 +993,12 @@ impl<'doc> Page<'doc> {
         {
             return Err(Error::InvalidReference);
         }
-        self.step(events, &[], surface, host)?;
+        self.step_events(events, &[], surface, host)?;
         self.layout.answers.is_paused = true;
         let controlled = self.control(inputs, surface, host, tap);
         self.layout.answers.is_paused = false;
         controlled?;
+        self.look_again(surface, host)?;
         self.interaction.as_mut().ok_or(Error::PageFault)?.controls.ask_for_hover();
         let changes = self
             .interaction
@@ -1344,7 +1358,7 @@ impl<'doc> Page<'doc> {
 
     pub fn tooltip(&self) -> Option<crate::controls::tooltip::ShownTooltip<'_>> {
         let view = &self.interaction.as_ref()?.view;
-        self.tips()?.current(|id| view.tooltip_for_identity(id))
+        self.tips()?.current(|id| view.tooltip_for_identity(id).map(|(text, _)| text))
     }
 
     fn tips(&self) -> Option<&crate::controls::tooltip::TooltipState> {
@@ -1359,9 +1373,61 @@ impl<'doc> Page<'doc> {
         if let Some(state) = &mut self.interaction
             && let Some(tips) = &mut state.controls.tips
         {
-            tips.advance(now, |id| state.view.frame_for_identity(id));
+            tips.advance(now);
         }
         Ok(())
+    }
+
+    fn places(&self) -> [u64; 2] {
+        [self.session.revision(), self.layout.layout.tree.shape()]
+    }
+
+    fn follow_places(&mut self) -> Result<()> {
+        let Some(is_shown) = self.tips().map(|tips| tips.is_shown()) else {
+            return Ok(());
+        };
+        let is_moving = self.layout.is_moving() || self.slides.moving() || self.layout.has_entrances();
+        let places = self.places();
+        let is_new = self.interaction.as_mut().is_some_and(|state| state.resting.stir(places, is_moving));
+        if !is_shown {
+            return Ok(());
+        }
+        self.sync_controls()?;
+        if is_new
+            && let Some(Interaction { controls, view, .. }) = self.interaction.as_deref_mut()
+            && let Some(tips) = &mut controls.tips
+        {
+            tips.follow(|id, point| view.is_over(id, point));
+        }
+        Ok(())
+    }
+
+    fn look_again(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
+        let Some(point) = self.interaction.as_ref().and_then(|state| state.controls.resting_pointer()) else {
+            return Ok(());
+        };
+        let (is_moving, due) = self.motion_schedule();
+        let draws_soon = is_moving || due - surface.now <= 1. / 30.;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        if !state.resting.looks_again(point, surface.now, draws_soon) {
+            return Ok(());
+        }
+        self.failed = true;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            self.sync_controls()?;
+            let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+            let scene = state.view.scene().ok_or(Error::PageFault)?;
+            if state.controls.look_again(&scene, point, surface.now) {
+                let captured = state.controls.capture(&mut self.session);
+                self.present_with_field(surface, host, false, None, Some(captured))?;
+            }
+            let places = self.places();
+            self.interaction.as_mut().ok_or(Error::PageFault)?.resting.settle(places);
+            Ok(())
+        }))
+        .unwrap_or(Err(Error::PageFault));
+        self.settle(&result);
+        result
     }
 
     pub fn allow_for_identity(
@@ -2463,9 +2529,7 @@ impl<'doc> Page<'doc> {
             .revision
             .checked_add(1)
             .ok_or(Error::Limit("revision"))?;
-        if self.tips().is_some_and(|tips| tips.is_shown()) {
-            self.sync_controls()?;
-        }
+        self.follow_places()?;
         self.failed = false;
         Ok(())
     }

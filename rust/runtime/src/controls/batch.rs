@@ -342,7 +342,6 @@ impl Input<'_> {
         matches!(
             self,
             Self::Field(_)
-                | Self::ContextMenu { .. }
                 | Self::Press { .. }
                 | Self::ClickPress { .. }
                 | Self::DragBegin { .. }
@@ -721,10 +720,12 @@ impl Controls {
             self.links.follow(&input.event);
             self.bar_time = input.time;
             self.aim_bar(scene, input.event, is_held);
-            if let Some(tips) = &mut self.tips
-                && input.event.closes_tooltip()
-            {
-                tips.dismiss();
+            if let Some(tips) = &mut self.tips {
+                match input.event {
+                    Input::ContextMenu { .. } => tips.leave_for_menu(),
+                    event if event.closes_tooltip() => tips.dismiss(),
+                    _ => (),
+                }
             }
             if (self.edge.is_some() || self.wheel_pulled) && self.follow_edge(scene, input) {
                 continue;
@@ -2355,18 +2356,28 @@ impl Controls {
         })
     }
 
-    fn hover(&mut self, scene: &Scene<'_>, p: Point, leave: Option<Point>, content: bool, relights: bool, time: f64) {
+    pub(crate) fn resting_pointer(&self) -> Option<Point> {
+        self.tips.as_ref().filter(|_| self.is_free())?.pointer()
+    }
+
+    fn is_free(&self) -> bool {
+        self.press.is_none() && self.drag.as_ref().is_none_or(|drag| !drag.active)
+    }
+
+    pub(crate) fn look_again(&mut self, scene: &Scene<'_>, p: Point, time: f64) -> bool {
+        let old = (self.hover_color, self.hover_content);
+        self.look(scene, p, true, time);
+        old != (self.hover_color, self.hover_content)
+    }
+
+    fn look(&mut self, scene: &Scene<'_>, p: Point, relights: bool, time: f64) -> [Option<Hit>; 7] {
         use super::pointer::{HoverCandidate, HoverTargets};
-        if std::mem::take(&mut self.hover_is_removed) {
-            self.changes.push(Change::LeaveHovered);
-        }
         let questions = scene
             .targets
             .get(scene.root as usize)
             .and_then(|t| t.hover_questions)
             .unwrap_or(u8::MAX);
-        let rests = self.press.is_none() && self.drag.as_ref().is_none_or(|drag| !drag.active);
-        let asks_tips = self.tips.is_some() && rests;
+        let asks_tips = self.tips.is_some() && self.is_free();
         let mut targets = HoverTargets::new(if asks_tips { questions } else { questions & !64 });
         if !targets.complete() && !self.holds_bar() {
             self.walk.first(&scene.tree, scene.root, p, |hit| {
@@ -2388,31 +2399,35 @@ impl Controls {
             });
         }
         targets.drop_busy();
-        let hit_for = |index: usize| {
-            targets.targets[index].map(|h| Hit {
+        let hits = targets.targets.map(|target| {
+            target.map(|h| Hit {
                 instance: h.instance,
                 point: h.local,
             })
-        };
+        });
         if let Some(tips) = &mut self.tips {
-            let target = hit_for(6).map(|h| {
-                let place = super::page::absolute_frame(&*scene.tree.nodes, scene.tree.edges, scene.tree.poses, h.instance);
-                (scene.targets[h.instance as usize].identity, place)
-            });
+            let target = hits[6].map(|h| scene.targets[h.instance as usize].identity);
             tips.aim(target, Some(p), time);
         }
-        let color = hit_for(1).map(|h| h.instance);
+        let color = hits[1].map(|h| h.instance);
         if relights && color != self.hover_color {
             self.hover_color = color;
             self.changes.push(Change::HoverColor(color));
         }
-        let content_target = hit_for(2).map(|h| h.instance);
+        let content_target = hits[2].map(|h| h.instance);
         if relights && content_target != self.hover_content {
             self.hover_content = content_target;
             self.changes.push(Change::HoverContent(content_target));
         }
-        self.scrub_hover(scene, hit_for(3));
-        let hit = hit_for(0);
+        hits
+    }
+
+    fn hover(&mut self, scene: &Scene<'_>, p: Point, leave: Option<Point>, content: bool, relights: bool, time: f64) {
+        if std::mem::take(&mut self.hover_is_removed) {
+            self.changes.push(Change::LeaveHovered);
+        }
+        let [hit, _, _, scrubbed, ..] = self.look(scene, p, relights, time);
+        self.scrub_hover(scene, scrubbed);
         let next = hit.map(|h| h.instance);
         if self.hover == next {
             if let Some(h) = hit
