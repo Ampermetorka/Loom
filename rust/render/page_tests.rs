@@ -61,6 +61,60 @@ impl TextHost for NativeHost {
 }
 impl AccessHost for NativeHost {}
 
+#[test]
+fn a_decoded_picture_needs_no_window() {
+    use loom_render::software::{PaintError, paint_with_pictures};
+
+    let _guard = media::tests::exclusive();
+    let handle = media::loom_image_create();
+    let size = Frame {
+        width: 2.,
+        height: 1.,
+        ..Frame::default()
+    };
+    let surface = Surface {
+        width: 2.,
+        height: 1.,
+        scale: 1.,
+        effects: true,
+    };
+    let frame = RuntimeFrame {
+        display: &Display::default(),
+        resources: &(),
+    };
+    let list = DisplayList {
+        commands: &[Command::Picture(0)],
+        pictures: &[Picture {
+            handle,
+            time: 0.,
+            shape: BoxShape {
+                frame: size,
+                ..BoxShape::default()
+            },
+            image: size,
+            tint: None,
+            opacity: 1.,
+            grows: 1.,
+        }],
+        ..DisplayList::default()
+    };
+    let draw = || paint_with_pictures(surface, list, frame, None, &DesktopPictures);
+    assert_eq!(
+        draw().err(),
+        Some(PaintError::Unsupported("missing picture"))
+    );
+    let bytes = [0, 0, 255, 255, 128, 0, 0, 128];
+    assert!(media::loom_image_push_rows(
+        handle,
+        2,
+        1,
+        8,
+        Some(bytes.as_slice().into())
+    ));
+    assert_eq!(draw().unwrap().bgra(), bytes);
+    media::loom_image_close(handle);
+}
+
 fn software_text_page(
     bytes: &[u8],
     scale: f32,

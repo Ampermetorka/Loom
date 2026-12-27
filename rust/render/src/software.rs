@@ -10,8 +10,10 @@ use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage}
 
 mod blend;
 mod layers;
+mod pictures;
 mod shadow;
 mod text;
+pub use pictures::{Bitmap, PictureSource};
 pub use text::{GlyphMask, GlyphSource};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +37,7 @@ pub fn paint(
         display: content,
         resources: &(),
     };
-    render(surface, list, runtime, None)
+    render(surface, list, runtime, None, None)
 }
 
 pub fn paint_with_text(
@@ -44,7 +46,17 @@ pub fn paint_with_text(
     runtime: RuntimeFrame<'_>,
     glyphs: &dyn GlyphSource,
 ) -> Result<PictureLayer, PaintError> {
-    render(surface, list, runtime, Some(glyphs))
+    render(surface, list, runtime, Some(glyphs), None)
+}
+
+pub fn paint_with_pictures(
+    surface: Surface,
+    list: DisplayList<'_>,
+    runtime: RuntimeFrame<'_>,
+    glyphs: Option<&dyn GlyphSource>,
+    pictures: &dyn PictureSource,
+) -> Result<PictureLayer, PaintError> {
+    render(surface, list, runtime, glyphs, Some(pictures))
 }
 
 fn render(
@@ -52,6 +64,7 @@ fn render(
     list: DisplayList<'_>,
     runtime: RuntimeFrame<'_>,
     glyphs: Option<&dyn GlyphSource>,
+    pictures: Option<&dyn PictureSource>,
 ) -> Result<PictureLayer, PaintError> {
     surface.validate()?;
     runtime.compose(list).validate()?;
@@ -65,8 +78,10 @@ fn render(
         list,
         runtime,
         glyphs,
+        pictures,
         scale: surface.scale.into(),
         rounded_clip: false,
+        transformed: false,
     };
     painter.draw(&mut image, list.commands, Edges::frame(frame))?;
     Ok(image)
@@ -77,8 +92,10 @@ struct Painter<'a> {
     list: DisplayList<'a>,
     runtime: RuntimeFrame<'a>,
     glyphs: Option<&'a dyn GlyphSource>,
+    pictures: Option<&'a dyn PictureSource>,
     scale: f64,
     rounded_clip: bool,
+    transformed: bool,
 }
 
 impl Painter<'_> {
@@ -127,6 +144,10 @@ impl Painter<'_> {
                             return Err(Unsupported("hosted content"));
                         }
                         for &op in ops {
+                            if let Op::Picture { frame, radius } = op {
+                                self.placed_picture(image, layer, frame, radius, bounds)?;
+                                continue;
+                            }
                             if let Op::Text {
                                 frame,
                                 color,
@@ -138,7 +159,6 @@ impl Painter<'_> {
                             }
                             let quad = rectangle(op, layer.opacity).ok_or_else(|| {
                                 Unsupported(match op {
-                                    Op::Picture { .. } => "picture",
                                     Op::Vector { .. } => "vector",
                                     _ => "unresolved corners",
                                 })
@@ -148,7 +168,7 @@ impl Painter<'_> {
                     }
                 }
                 Command::Text(i) => self.line(image, self.list.text[i as usize], clip)?,
-                Command::Picture(_) => return Err(Unsupported("picture")),
+                Command::Picture(i) => self.picture(image, self.list.pictures[i as usize], clip)?,
                 Command::GradientPicture(_) => return Err(Unsupported("gradient")),
                 Command::Path(_) => return Err(Unsupported("path")),
                 Command::Glass(_) => return Err(Unsupported("glass")),
@@ -186,7 +206,13 @@ impl Painter<'_> {
                 None,
                 1.,
             ),
-            Layer::Transform(t) => return self.turned(image, t, children, clip),
+            Layer::Transform(t) => {
+                return Self {
+                    transformed: self.transformed || t != Affine::IDENTITY,
+                    ..*self
+                }
+                .turned(image, t, children, clip);
+            }
             Layer::Mask { content, .. } => return self.masked(image, content, children, clip),
             Layer::Cut { bounds, mode } => return self.cut(image, bounds, mode, children, clip),
             Layer::CrossFade { before, progress } => {

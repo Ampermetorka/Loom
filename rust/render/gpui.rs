@@ -10,6 +10,35 @@ pub use loom_render::{Frame, TableRange, list::*};
 use loom_render::drawing::{SwapMove, SwapPose};
 pub use loom_render::runtime::{Bindings, Display, DisplayLayer, Input, Op, RuntimeFrame};
 pub use soft::with_glyphs;
+use loom_render::software::{Bitmap, PaintError, PictureSource};
+
+pub struct DesktopPictures;
+
+impl PictureSource for DesktopPictures {
+    fn pixels(
+        &self,
+        handle: u32,
+        draw: &mut dyn FnMut(Bitmap<'_>) -> Result<(), PaintError>,
+    ) -> Result<(), PaintError> {
+        use PaintError::Unsupported;
+        if media::loom_image_frame_count(handle) > 1 || media::loom_image_duration(handle) > 0. {
+            return Err(Unsupported("animated picture"));
+        }
+        let image = media::still(handle).ok_or(Unsupported("missing picture"))?;
+        let size = image.size(0);
+        let (w, h) = (size.width.0 as usize, size.height.0 as usize);
+        if w != media::loom_image_width(handle) as usize
+            || h != media::loom_image_height(handle) as usize
+        {
+            return Err(Unsupported("reduced picture"));
+        }
+        if !image.is_premultiplied(0) {
+            return Err(Unsupported("straight alpha picture"));
+        }
+        let bytes = image.as_bytes(0).ok_or(Error::Resource)?;
+        draw(Bitmap::new(bytes, w, h, w * 4).ok_or(Error::Resource)?)
+    }
+}
 
 #[cfg(feature = "capture")]
 #[path = "capture.rs"]
