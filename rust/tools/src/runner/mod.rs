@@ -1,5 +1,6 @@
 pub mod ast;
 pub mod bench;
+pub mod budget;
 mod commands;
 pub mod contracts;
 pub mod drive;
@@ -279,11 +280,22 @@ fn compiled<'a>(
     env: &'a Environment,
     symbols: bool,
 ) -> Result<(loom_compiler::Compiled, std::borrow::Cow<'a, Libraries>), String> {
+    let libraries = registry(file, env)?;
+    let compiled = compiled_with(file, source, env, &libraries, symbols)?;
+    Ok((compiled, libraries))
+}
+
+fn compiled_with(
+    file: &Path,
+    source: &str,
+    env: &Environment,
+    libraries: &Libraries,
+    symbols: bool,
+) -> Result<loom_compiler::Compiled, String> {
     let root = files::module_root(file);
     let resolve = |name: &str, from: Option<&str>| env.resolve(root, name, from);
-    let libraries = registry(file, env)?;
     let options = Options {
-        libraries: &libraries,
+        libraries,
         trust: env.trust,
         prelude: env.prelude.as_ref(),
         resolver: Some(&resolve),
@@ -297,7 +309,7 @@ fn compiled<'a>(
     } else {
         files::compile_file(source, &options, false)
     };
-    Ok((compiled.map_err(|e| e.to_string())?, libraries))
+    compiled.map_err(|e| e.to_string())
 }
 
 fn registry<'a>(

@@ -13,7 +13,12 @@ use crate::{
 };
 use loom_compiler::{Compiled, NodeKind, PropKey};
 use loom_runtime::controls::{Point, page::ControlPage};
-use std::{collections::HashMap, fs, path::Path, time::Instant};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::Path,
+    time::Instant,
+};
 
 const ROWS: usize = 5000;
 const FRAME_LIMIT_MS: f64 = 500.;
@@ -85,6 +90,13 @@ impl Preview {
 
 pub struct Page<'a> {
     prepared: Prepared<'a>,
+}
+
+pub struct Measured {
+    pub values: BTreeMap<String, f64>,
+    pub over: Vec<String>,
+    pub samples: usize,
+    pub scrolled: bool,
 }
 
 impl<'a> Page<'a> {
@@ -163,13 +175,17 @@ impl<'a> Page<'a> {
         Ok((count, failures))
     }
 
-    pub fn measure(&self, scenario: &Scenario, budget: &Budget) -> Result<Vec<String>, String> {
+    pub fn measure(&self, scenario: &Scenario, budget: &Budget) -> Result<Measured, String> {
         self.play(scenario, |_| Ok(()))?;
         let mut samples = vec![];
+        let mut scrolled = false;
         for _ in 0..3 {
-            samples.push(self.sample(scenario)?)
+            let (sample, moved) = self.sample(scenario)?;
+            samples.push(sample);
+            scrolled |= moved;
         }
         let mut over = vec![];
+        let mut values = BTreeMap::new();
         for (key, limit) in &budget.limits {
             let mut numbers = samples
                 .iter()
@@ -183,25 +199,32 @@ impl<'a> Page<'a> {
             }
             numbers.sort_by(f64::total_cmp);
             let value = numbers[numbers.len() / 2];
+            values.insert(key.clone(), value);
             if value > *limit {
                 over.push(format!("{key} {value:.3} > {limit:.3}"))
             }
         }
-        Ok(over)
+        Ok(Measured {
+            values,
+            over,
+            samples: samples.len(),
+            scrolled,
+        })
     }
 
-    fn sample(&self, scenario: &Scenario) -> Result<Vec<(&'static str, f64)>, String> {
+    fn sample(&self, scenario: &Scenario) -> Result<(Vec<(&'static str, f64)>, bool), String> {
         let elapsed = |start: Instant| start.elapsed().as_secs_f64() * 1000.;
         let memory = resident_kilobytes();
         let start = Instant::now();
-        let mut values = self.play(scenario, |screen| {
+        let (mut values, scrolled) = self.play(scenario, |screen| {
             let first = elapsed(start);
             let prepare = (screen.opened - start).as_secs_f64() * 1000.;
             for action in &scenario.actions {
                 screen.action(action)?
             }
             let mut frames = vec![];
-            if let Some(scroll) = first_scroll(screen) {
+            let scroll = first_scroll(screen);
+            if let Some(scroll) = scroll {
                 for step in 0..12 {
                     let begin = Instant::now();
                     if screen
@@ -234,10 +257,10 @@ impl<'a> Page<'a> {
             if let Some((before, after)) = memory.zip(resident_kilobytes()) {
                 values.push(("memoryMB", (after - before).max(0.) / 1024.))
             }
-            Ok(values)
+            Ok((values, scroll.is_some()))
         })?;
         values.sort_by_key(|(key, _)| *key);
-        Ok(values)
+        Ok((values, scrolled))
     }
 }
 

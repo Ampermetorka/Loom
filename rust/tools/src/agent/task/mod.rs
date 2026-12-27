@@ -263,7 +263,9 @@ impl<'a> Task<'a> {
         }
         let budget =
             crate::budget::Budget::load(&self.beside.with_extension("budget.json"), &presentation)?;
-        review.failures.extend(after.measure(&scenario, &budget)?);
+        review
+            .failures
+            .extend(after.measure(&scenario, &budget)?.over);
         review.passed = review.failures.is_empty();
         Ok(review)
     }
