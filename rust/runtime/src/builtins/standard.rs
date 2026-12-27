@@ -348,10 +348,15 @@ pub(crate) fn resolve(
                     a.string(source.into_owned())
                 };
             }
-            let [String(id)] = facts else {
-                return Err(Error::Unsupported("Unicode emoji properties"));
+            let removed = if facts.is_empty() {
+                super::emoji::without_native(&source)
+            } else {
+                let [String(id)] = facts else {
+                    return Err(Error::Unsupported("Unicode emoji properties"));
+                };
+                super::emoji::without(&source, v.string(*id)?.as_bytes())?
             };
-            match super::emoji::without(&source, v.string(*id)?.as_bytes())? {
+            match removed {
                 Some(s) => s,
                 None if matches!(first, String(_)) => return Ok(first),
                 None => source.into_owned(),
@@ -670,7 +675,6 @@ mod tests {
             );
         }
     }
-
     #[test]
     fn text_glyph_count_coerces_non_strings() {
         let constants = Constants::default();
@@ -685,5 +689,37 @@ mod tests {
                 Ok(expected)
             );
         }
+    }
+
+    #[test]
+    fn text_without_emoji_runs_natively_and_preserves_host_fact_validation() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let untouched = arena.push_text("Привет").unwrap();
+        assert_eq!(
+            call(&constants, &mut arena, "text.withoutEmoji", &[untouched]),
+            Ok(untouched)
+        );
+        let input = arena.push_text("Привет 🌍").unwrap();
+        let output = call(&constants, &mut arena, "text.withoutEmoji", &[input]).unwrap();
+        assert_eq!(
+            Values {
+                constants: &constants,
+                arena: &arena,
+            }
+            .text(output)
+            .unwrap(),
+            "Привет "
+        );
+        assert_eq!(
+            resolve(
+                &constants,
+                &mut arena,
+                "text.withoutEmoji",
+                &[input],
+                &[Int(1)]
+            ),
+            Err(Error::Unsupported("Unicode emoji properties"))
+        );
     }
 }

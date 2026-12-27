@@ -449,3 +449,51 @@ Text(label).id("label").disabled(text.glyphCount(label) == 1)
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(summary, "1 passed, 0 failed", "{json}");
 }
+
+#[test]
+fn text_without_emoji_runs_natively_without_mocks() {
+    let dir = std::env::temp_dir().join(format!("loom-without-emoji-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("emoji.loom");
+    fs::write(
+        &path,
+        r#"import text
+state label = ""
+Text(text.withoutEmoji(label)).id("label")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        "test \"without emoji\" {\n\
+            set(label: \"Hello 123 #tag *star*\")\n\
+            expect(element(\"label\").text == \"Hello 123 #tag *star*\")\n\
+            set(label: \"Hi 😀🚀 world\")\n\
+            expect(element(\"label\").text == \"Hi  world\")\n\
+            set(label: \"A❤️B👨‍👩‍👧‍👦C🇺🇸D\")\n\
+            expect(element(\"label\").text == \"ABCD\")\n\
+            set(label: \"1️⃣2#️⃣3©️4©5\")\n\
+            expect(element(\"label\").text == \"234©5\")\n\
+            set(label: \"Привет 🌍\")\n\
+            expect(element(\"label\").text == \"Привет \")\n\
+            set(label: \"A\u{261D}\u{1F3FD}B\u{270C}\u{1F3FB}C\u{270D}\u{1F3FF}D\")\n\
+            expect(element(\"label\").text == \"ABCD\")\n\
+            set(label: \"1\u{1F3FD}\")\n\
+            expect(element(\"label\").text == \"1\u{1F3FD}\")\n\
+            set(label: \"A\u{303D}\u{FE0F}B\u{1FAEB}C\u{1FAF9}\u{1F3FD}D\")\n\
+            expect(element(\"label\").text == \"ABCD\")\n\
+            set(label: \"A\u{303D}B\")\n\
+            expect(element(\"label\").text == \"A\u{303D}B\")\n\
+            set(label: \"A\u{1F9D4}\u{200D}\u{2642}B\u{1F469}\u{1F3FD}\u{200D}\u{2695}C\")\n\
+            expect(element(\"label\").text == \"ABC\")\n\
+            set(label: \"A\u{2642}B\u{2764}C\")\n\
+            expect(element(\"label\").text == \"A\u{2642}B\u{2764}C\")\n\
+        }\n",
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    let summary = report.summary();
+    let json = report.json();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(summary, "1 passed, 0 failed", "{json}");
+}

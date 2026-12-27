@@ -238,9 +238,86 @@ pub(crate) fn glyph_count(text: &str) -> Option<usize> {
     Some(total)
 }
 
+fn is_emoji_modifier(scalar: u32) -> bool {
+    matches!(scalar, 0x1f3fb..=0x1f3ff)
+}
+
+fn is_emoji_scalar(ch: char) -> bool {
+    let scalar = u32::from(ch);
+    (!ch.is_ascii() && loom_strings::emoji_properties(ch) & 3 == 3) || standalone(scalar)
+}
+
+fn is_only_emoji(character: &str) -> bool {
+    let mut needs_variation_selector = false;
+    let mut takes_skin_tone = false;
+    let mut is_joined = false;
+    for ch in character.chars() {
+        let scalar = u32::from(ch);
+        if needs_variation_selector {
+            if scalar != 0xfe0f && !(takes_skin_tone && is_emoji_modifier(scalar)) {
+                return false;
+            }
+            needs_variation_selector = false;
+            continue;
+        }
+        takes_skin_tone = is_emoji_modifier_base(ch);
+        let emoji = is_emoji_scalar(ch);
+        if !emoji && optional(scalar) {
+            needs_variation_selector = !is_joined;
+        } else if !emoji && scalar != 0x200d {
+            return false;
+        }
+        is_joined = scalar == 0x200d;
+    }
+    !needs_variation_selector
+}
+
+pub(super) fn without_native(source: &str) -> Option<std::string::String> {
+    if source.is_ascii() {
+        return None;
+    }
+    let mut output = std::string::String::new();
+    let mut retained = 0;
+    let mut offset = 0;
+    for character in loom_strings::characters(source) {
+        if is_only_emoji(character) {
+            output.push_str(&source[retained..offset]);
+            retained = offset + character.len();
+        }
+        offset += character.len();
+    }
+    if retained == 0 {
+        return None;
+    }
+    output.push_str(&source[retained..]);
+    Some(output)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn without_native_matches_swift_without_emoji() {
+        for (source, expected) in [
+            ("", None),
+            ("Hello 123 #tag *star*", None),
+            ("Привет", None),
+            ("Hi 😀🚀 world", Some("Hi  world")),
+            ("A❤️B👨‍👩‍👧‍👦C🇺🇸D", Some("ABCD")),
+            ("1️⃣2#️⃣3©️4©5", Some("234©5")),
+            ("Привет 🌍", Some("Привет ")),
+            ("😀", Some("")),
+            ("😀a", Some("a")),
+            ("A\u{261D}\u{1F3FD}B\u{270C}\u{1F3FB}C\u{270D}\u{1F3FF}D", Some("ABCD")),
+            ("1\u{1F3FD}", None),
+            ("A\u{303D}\u{FE0F}B\u{1FAEB}C\u{1FAF9}\u{1F3FD}D", Some("ABCD")),
+            ("A\u{303D}B", None),
+            ("A\u{1F9D4}\u{200D}\u{2642}B\u{1F469}\u{1F3FD}\u{200D}\u{2695}C", Some("ABC")),
+            ("A\u{2642}B\u{2764}C", None),
+        ] {
+            assert_eq!(without_native(source).as_deref(), expected, "{source:?}");
+        }
+    }
 
     #[test]
     fn normalization_uses_scalar_properties_without_host_facts() {
