@@ -414,17 +414,22 @@ impl<H: TextHost> Mover<'_, '_, H> {
             let goal = self.goal(page, e)?;
             let found = page.destination(request.aim, e, goal);
             let Some(to) = found.filter(|d| d.offset.is_finite()) else { continue };
-            page.cancel_scroll(to.scroll);
             let scroll = page.identity(to.scroll);
             let tree = &page.layout.tree;
-            let current = position(tree, to.scroll);
-            let mut end = clamped(to.offset, furthest(tree, to.scroll));
+            let (current, limit) = (position(tree, to.scroll), furthest(tree, to.scroll));
+            let mut end = clamped(to.offset, limit);
             let up = tree.n(to.scroll).kind == Kind::Scroll;
             let animates = request.animated
                 && !self.moment.reduces_motion
                 && !tree.is_pager(to.scroll)
                 && current != end
                 && page.is_seen(e);
+            let over = current - clamped(current, limit);
+            if up && NavigationPlan::ignores_overscroll(animates, over, current, end, limit) {
+                self.stick(page, scroll, to.sticks_to_bottom);
+                continue;
+            }
+            page.cancel_scroll(to.scroll);
             let (mut from, mut to_bottom) = (current, false);
             if !animates || up {
                 self.put(page, to.scroll, end);
@@ -433,6 +438,9 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 let Some(s) = page.live(scroll).filter(|_| animates) else { continue };
                 let tree = &page.layout.tree;
                 end = position(tree, s);
+                if NavigationPlan::is_settled(current, end) {
+                    continue;
+                }
                 let plan = NavigationPlan::new(Jump {
                     old: current,
                     presented: current,
