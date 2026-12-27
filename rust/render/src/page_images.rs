@@ -318,7 +318,7 @@ impl PageImages {
                 self.instances.push((layer.instance, None));
                 return Ok(());
             }
-            if let Some((old, progress)) = snapshot.layout.image_fade(layer.element) {
+            if let Some((old, tint, progress)) = snapshot.layout.image_fade(layer.element) {
                 let place = transform(layer.frame, layer_pose(snapshot.layout, layer))?.then(parent);
                 if used == self.drawings.len() {
                     self.drawings.push(ImageDrawing::default());
@@ -328,6 +328,7 @@ impl PageImages {
                     let mut face = page.image(snapshot.layout, layer, op)?;
                     if leaving {
                         face.name = old.into();
+                        face.tint_rgba = tint.map(|ink| crate::runtime::packed(ink, 1.));
                     }
                     if let Some(asset) = resolve(&mut face, Some(layer.instance))? {
                         drawing.append(

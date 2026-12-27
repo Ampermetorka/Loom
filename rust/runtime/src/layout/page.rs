@@ -1910,7 +1910,8 @@ impl PageLayout {
             if next.has_image_fade {
                 let fade = last(props, &[127]);
                 if fade.is_some() {
-                    self.image_fades.update(e, session.values(), fade, last(props, &[IMAGE]))?;
+                    let tint = next.paint.tint.shown().map(|ink| self.theme.rgba(ink));
+                    self.image_fades.update(e, session.values(), fade, last(props, &[IMAGE]), tint)?;
                     side |= side::IMAGE_FADE;
                 } else if side & side::IMAGE_FADE != 0 {
                     self.image_fades.forget(e);

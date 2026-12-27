@@ -1,4 +1,4 @@
-use super::Stage;
+use super::{Rgba, Stage};
 use crate::hashing::Map;
 use crate::layout::page::PageLayout;
 use crate::model::Value;
@@ -7,6 +7,7 @@ use loom_motion::Curve;
 
 struct Change {
     old: String,
+    tint: Option<Rgba>,
     duration: f64,
     start: Option<f64>,
     progress: f32,
@@ -14,13 +15,13 @@ struct Change {
 
 #[derive(Default)]
 pub(crate) struct ImageFades {
-    names: Map<u32, String>,
+    images: Map<u32, (String, Option<Rgba>)>,
     changes: Map<u32, Change>,
 }
 
 impl ImageFades {
     pub(crate) fn forget(&mut self, element: u32) {
-        self.names.remove(&element);
+        self.images.remove(&element);
         self.changes.remove(&element);
     }
 
@@ -30,6 +31,7 @@ impl ImageFades {
         values: Values<'_>,
         value: Option<Value>,
         name: Option<Value>,
+        tint: Option<Rgba>,
     ) -> Result<()> {
         let Some(mut seconds) = value else {
             self.forget(element);
@@ -54,29 +56,33 @@ impl ImageFades {
             Some(Value::String(id)) => values.string(id)?,
             Some(other) => &values.text(other)?,
         };
-        self.observe(element, name, duration);
+        self.observe(element, name, tint, duration);
         Ok(())
     }
 
-    fn observe(&mut self, element: u32, name: &str, duration: f64) {
+    fn observe(&mut self, element: u32, name: &str, tint: Option<Rgba>, duration: f64) {
         if duration <= 0. || !duration.is_finite() {
             self.forget(element);
             return;
         }
-        if self.names.get(&element).is_some_and(|s| s == name) {
+        if let Some((shown, color)) = self.images.get_mut(&element)
+            && shown == name
+        {
+            *color = tint;
             return;
         }
-        if let Some(old) = self.names.insert(element, name.to_owned()) {
-            let old = self
+        if let Some(previous) = self.images.insert(element, (name.to_owned(), tint)) {
+            let (old, tint) = self
                 .changes
                 .remove(&element)
                 .filter(|c| c.start.is_none())
-                .map_or(old, |c| c.old);
+                .map_or(previous, |c| (c.old, c.tint));
             if old != name {
                 self.changes.insert(
                     element,
                     Change {
                         old,
+                        tint,
                         duration,
                         start: None,
                         progress: 0.,
@@ -112,11 +118,11 @@ impl ImageFades {
 }
 
 impl PageLayout {
-    pub fn image_fade(&self, element: u32) -> Option<(&str, f32)> {
+    pub fn image_fade(&self, element: u32) -> Option<(&str, Option<Rgba>, f32)> {
         self.image_fades
             .changes
             .get(&element)
-            .map(|c| (c.old.as_str(), c.progress))
+            .map(|c| (c.old.as_str(), c.tint, c.progress))
     }
 
     pub(crate) fn content_moving(&self) -> bool {
@@ -131,10 +137,10 @@ mod tests {
     #[test]
     fn samples_only_displayed_changes_and_stops_after_the_final_frame() {
         let mut fades = ImageFades::default();
-        fades.observe(1, "first", 0.25);
+        fades.observe(1, "first", None, 0.25);
         assert!(!fades.tick(Stage::at(0.)));
-        fades.observe(1, "skipped", 0.25);
-        fades.observe(1, "next", 0.25);
+        fades.observe(1, "skipped", None, 0.25);
+        fades.observe(1, "next", None, 0.25);
         assert!(fades.tick(Stage::at(2.)));
         assert_eq!(fades.changes[&1].old, "first");
         assert!(!fades.tick(Stage::at(2.)));
@@ -142,7 +148,7 @@ mod tests {
         assert_eq!(fades.changes[&1].progress, 0.5);
         assert!(fades.tick(Stage::at(2.25)));
         assert!(!fades.tick(Stage::at(2.3)));
-        fades.observe(1, "", 0.25);
+        fades.observe(1, "", None, 0.25);
         fades.forget(1);
         assert!(!fades.tick(Stage::at(2.4)));
     }
