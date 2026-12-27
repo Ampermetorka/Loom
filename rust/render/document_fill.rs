@@ -153,7 +153,9 @@ impl Painter<'_> {
                 1.,
             )
         };
-        if !program.blurs.is_empty() && canvas.t.straight() {
+        let scale = super::stage(|s| s.scale);
+        let visible = || program.blurs.iter().filter(|p| p.radius[0].max(p.radius[1]) * scale > 0.01);
+        if visible().next().is_some() && canvas.t.straight() {
             let [x, y, w, h] = placement(canvas.t.bounds(shell.frame));
             let [a, b, c, d] = shell.radii.map(|r| (r * canvas.t.magnitude()) as f32);
             soft::loom_fill_begin(x, y, w, h);
@@ -165,7 +167,7 @@ impl Painter<'_> {
                 Source::Document(_) => paint(batch, plain, 1.),
                 _ => super::unclipped(batch, |batch| paint(batch, plain, 1.)),
             };
-            for pass in &program.blurs {
+            for pass in visible() {
                 let [left, top, width, height] = pass.within;
                 soft::loom_fill_pass(
                     pass.radius[0],

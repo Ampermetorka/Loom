@@ -959,6 +959,10 @@ impl Effects {
         self.extra.as_deref().and_then(|e| e.shader.as_deref())
     }
 
+    pub(super) fn shader_mut(&mut self) -> Option<&mut Shader> {
+        self.extra.as_deref_mut().and_then(|e| e.shader.as_deref_mut())
+    }
+
     #[inline(always)]
     pub(crate) fn shimmer(&self) -> Option<&super::shimmer::Shimmer> {
         self.extra.as_deref().and_then(|e| e.shimmer.as_deref())

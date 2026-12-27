@@ -255,15 +255,17 @@ pub struct ShaderPass {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shader {
-    name: Arc<str>,
-    arguments: ShaderArguments,
+    pub(super) name: Arc<str>,
+    pub(super) arguments: ShaderArguments,
+    pub(super) animates_arguments: bool,
+    pub(super) glides: bool,
     animated: bool,
     fills: bool,
     still: bool,
     trusted: bool,
     pub is_partial: bool,
-    passes: Vec<ShaderPass>,
-    blurs: Vec<super::FillBlur>,
+    pub(super) passes: Vec<ShaderPass>,
+    pub(super) blurs: Vec<super::FillBlur>,
     clock: Option<ClockSpec>,
     mosaic: Option<(Arc<[f32]>, u32)>,
     textures: [Option<ShaderTexture>; 2],
@@ -1235,7 +1237,7 @@ impl Shader {
         } else {
             None
         };
-        let mut is_partial = truthy("animatesArgs")? || given("place")?;
+        let mut is_partial = given("place")?;
         if fills {
             is_partial |= (has_instances && instances.is_none()) || given("passes")? || partial_textures;
         } else if name != "mosaic" {
@@ -1251,6 +1253,8 @@ impl Shader {
         Ok(Some(Self {
             name: name.into(),
             arguments: arguments(fields, theme, clamped_limit)?,
+            animates_arguments: truthy("animatesArgs")?,
+            glides: false,
             animated: truthy("animated")? && !(fills && name == "gradient"),
             fills,
             still: truthy("still")?,
@@ -1264,6 +1268,10 @@ impl Shader {
             glyph_atlas,
             is_partial,
         }))
+    }
+
+    pub(super) fn can_glide(&self) -> bool {
+        self.animates_arguments || !self.passes.is_empty() || !self.blurs.is_empty()
     }
 
     pub(super) fn needs_argument(&self, slot: usize, value: [f32; 4]) -> bool {
@@ -1309,7 +1317,7 @@ impl Shader {
         } else if let Some(wait) = wake {
             pen.again(wait);
         }
-        let seconds = if self.still && !moving {
+        let seconds = if self.still && !self.animated && !self.glides {
             0.0
         } else {
             (elapsed % LOOP) as f32
@@ -1318,7 +1326,7 @@ impl Shader {
             name: self.name.clone(),
             arguments: self.arguments,
             seconds,
-            moving,
+            moving: moving || self.glides,
             passes: self.passes.clone(),
             blurs: self.blurs.clone(),
             starts: Vec::new(),
@@ -1339,7 +1347,7 @@ impl Shader {
         if name == "mosaic" && moves && self.animated && frame.reduces_motion {
             return;
         }
-        if name == "grayscale" && self.blurs.is_empty() && self.arguments[0][0] <= 0.0 {
+        if name == "grayscale" && self.blurs.is_empty() && !self.glides && self.arguments[0][0] <= 0.0 {
             return;
         }
         let (starts, columns) = match name {
@@ -1398,7 +1406,7 @@ impl Shader {
             name: self.name.clone(),
             arguments: self.arguments,
             seconds,
-            moving,
+            moving: moving || self.glides,
             passes: Vec::new(),
             blurs: self.blurs.clone(),
             starts,

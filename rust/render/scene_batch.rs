@@ -1586,13 +1586,7 @@ impl Painter<'_> {
         if !canvas.t.straight() || bounds.width <= 0. || bounds.height <= 0. {
             return self.inner(batch, body.start, body.end, canvas);
         }
-        let scale = stage(|s| s.scale).max(1.);
-        let passes: Vec<_> = shader
-            .blurs
-            .iter()
-            .copied()
-            .filter(|p| p.radius[0].max(p.radius[1]) * scale > 0.01)
-            .collect();
+        let passes = &shader.blurs;
         if code == 0 && passes.is_empty() && shader.arguments[0][0] <= 0. {
             return self.inner(batch, body.start, body.end, canvas);
         }

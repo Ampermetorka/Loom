@@ -1,0 +1,16 @@
+state far = false
+state seen = true
+on go() { far = !far }
+on appear() { far = true
+    seen = true }
+on leave() { seen = false }
+VStack(spacing: 0) {
+    MetalView("meshGradient", far ? "#0000ff" : "#ff0000", animatesArgs: true).frame(width: 40, height: 10).animation(duration: 1, curve: "linear")
+    MetalView("aurora", far ? 1 : 0, still: true, animatesArgs: true).frame(width: 40, height: 10).animation(duration: 1, curve: "linear")
+    MetalView("blob", far ? 1 : 0).frame(width: 40, height: 10).animation(duration: 1, curve: "linear")
+    MetalView("gradient", "#ff0000", passes: [["blur": far ? 8 : 0, "within": [far ? 10 : 0, 0, 20, 10]]]).frame(width: 40, height: 10).animation(duration: 1, curve: "linear")
+    Rect().background("#00ff00").frame(width: 40, height: 10).colorEffect("grayscale", far ? 0 : 1, animatesArgs: true).animation(duration: 1, curve: "linear")
+    Rect().background("#00ff00").frame(width: 40, height: 10).layerEffect("identity", passes: [["blur": far ? 8 : 0]]).animation(duration: 1, curve: "linear")
+    Rect().background("#00ff00").frame(width: 40, height: 10).layerEffect("wave", 1, passes: far ? [["blur": 8, "edge": "extend"]] : [["blur": 2]]).animation(duration: 1, curve: "linear")
+    MetalView("aurora", far ? 1 : 0, animatesArgs: true).frame(width: 40, height: 10).opacity(seen ? 1 : 0).animation(duration: 1, curve: "linear")
+}

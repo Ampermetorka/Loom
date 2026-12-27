@@ -1,0 +1,7 @@
+state far = false
+on go() { far = !far }
+VStack(spacing: 0) {
+    MetalView("aurora", far ? 1 : 0, animatesArgs: true).frame(width: 40, height: 10).animation(duration: 1, curve: "linear").speed(0.5)
+    MetalView("aurora", far ? 1 : 0, still: true, animatesArgs: true).frame(width: 40, height: 10).animation(duration: 1, curve: "linear").speed(0)
+    VStack { MetalView("aurora", far ? 1 : 0, animatesArgs: true).frame(width: 40, height: 10).animation(duration: 1, curve: "linear") }.speed(4).replicate(count: 2, y: 10, delay: 0.5)
+}
