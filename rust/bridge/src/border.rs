@@ -6726,3 +6726,28 @@ control_calls! {
     fn loom_nav_morph(reduced:bool,content:bool,control:ControlRect,modal:ControlRect) -> bool = false, loom_motion::modal::ModalMorphRun::can_start(reduced,content,control.menu_rect(),modal.menu_rect());
     fn loom_nav_stop(g:isize,now:isize,opening:bool,lands:bool) -> u8 = 0, if g!=now{0}else if opening || lands {2}else{1};
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_row_range(index:isize,count:isize,reach:isize,first:isize,rows:*const u8,n:usize,lazy:bool,headers:*const usize,h:usize)->nav::RowRange {
+    guard(nav::NO_RANGE,||lend(rows,n,|rows|lend(headers,h,|headers|{
+        let (Some(rows),Some(headers))=(rows,headers) else{return nav::NO_RANGE};
+        nav::row_range(index,count,reach,first,rows,lazy.then_some(headers))
+    })))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_row_target(x:f64,y:f64,mirror:f64,leading:f64,top:f64,horizontal:bool,grid:bool,lazy:bool,hole:isize,slots:*const ControlRect,n:usize)->nav::RowHit {
+    guard(nav::NO_HIT,||lend(slots,n,|slots|slots.map_or(nav::NO_HIT,|slots|nav::row_target(x,y,mirror,leading,top,horizontal,grid,lazy,hole,slots))))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_lift_extent(slots:*const ControlRect,n:usize)->ControlRect {
+    guard(ControlRect::default(),||lend(slots,n,|slots|slots.map_or_else(ControlRect::default,nav::lift_extent)))
+}
+
+control_calls! {
+    fn loom_next_row(index:isize,hole:isize,low:isize,high:isize,lazy:bool) -> isize = hole, nav::next_row(index,hole,low,high,lazy);
+    fn loom_row_fate(busy:bool,current:bool,phase:u8) -> u8 = 0, nav::row_fate(busy,current,phase);
+    fn loom_row_emit(emit:bool,from:isize,to:isize,current:bool) -> bool = false, emit && from!=to && current;
+    fn loom_lift_shift(x:f64,y:f64,dx:f64,dy:f64) -> ControlRect = ControlRect::default(), ControlRect{x:x-dx,y:y-dy,..ControlRect::default()};
+}

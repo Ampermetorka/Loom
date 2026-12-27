@@ -714,3 +714,167 @@ pub fn landing(frame: ControlRect, viewport: ControlRect, area: f64, x: f64, y: 
         .coverage(loom_motion::Point { x, y })
     }
 }
+
+use loom_runtime::controls::reorder::{self, Fate};
+use loom_runtime::model::Frame;
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct RowRange {
+    low: isize,
+    high: isize,
+}
+pub const NO_RANGE: RowRange = RowRange { low: -1, high: -1 };
+pub fn row_range(
+    index: isize,
+    count: isize,
+    reach: isize,
+    first: isize,
+    rows: &[u8],
+    headers: Option<&[usize]>,
+) -> RowRange {
+    let (Ok(index), Ok(count), Ok(first)) = (
+        usize::try_from(index),
+        usize::try_from(count),
+        usize::try_from(first),
+    ) else {
+        return NO_RANGE;
+    };
+    reorder::movable_range(index, count, reach.max(0) as usize, headers, |i| match rows
+        .get(i.checked_sub(first)?)?
+    {
+        0 => None,
+        2 => Some(true),
+        _ => Some(false),
+    })
+    .map_or(NO_RANGE, |r| RowRange {
+        low: *r.start() as isize,
+        high: *r.end() as isize,
+    })
+}
+#[repr(C)]
+#[derive(Default)]
+pub struct RowHit {
+    pub index: isize,
+    x: f64,
+    y: f64,
+}
+pub const NO_HIT: RowHit = RowHit {
+    index: -1,
+    x: 0.,
+    y: 0.,
+};
+pub fn row_target(
+    x: f64,
+    y: f64,
+    mirror: f64,
+    leading: f64,
+    top: f64,
+    horizontal: bool,
+    grid: bool,
+    lazy: bool,
+    hole: isize,
+    slots: &[ControlRect],
+) -> RowHit {
+    let mode = Mode {
+        horizontal,
+        grid,
+        lazy,
+        ..Mode::default()
+    };
+    let slots = slots.iter().copied().map(Frame::from).collect::<Vec<_>>();
+    let mut inner = Point::default();
+    let index = mode.target(
+        Point { x, y },
+        mirror.is_finite().then_some(mirror),
+        Point { x: leading, y: top },
+        &slots,
+        hole.max(0) as usize,
+        |p| {
+            inner = p;
+            None
+        },
+    );
+    RowHit {
+        index: index.map_or(-1, |i| i as isize),
+        x: inner.x,
+        y: inner.y,
+    }
+}
+pub fn next_row(index: isize, hole: isize, low: isize, high: isize, lazy: bool) -> isize {
+    if low < 0 || high < low {
+        return hole;
+    }
+    let Some(drag) = Drag::new(
+        hole as usize,
+        low as usize..=high as usize,
+        Point::default(),
+        Frame::default(),
+        Mode {
+            lazy,
+            ..Mode::default()
+        },
+    ) else {
+        return hole;
+    };
+    let mut probe = None;
+    let target = drag.destination(index, |next| {
+        probe = Some(next);
+        false
+    });
+    probe.map_or(target as isize, |next| !(next as isize))
+}
+pub fn row_fate(busy: bool, current: bool, phase: u8) -> u8 {
+    let Some(mut drag) = Drag::new(
+        0,
+        0..=0,
+        Point::default(),
+        Frame::default(),
+        Mode::default(),
+    ) else {
+        return 0;
+    };
+    match phase {
+        1 => drag.lift(Point::default()),
+        2 => drag.land(),
+        _ => {}
+    }
+    match drag.fate(busy, current) {
+        Fate::Continue => 0,
+        Fate::Revert => 1,
+        Fate::End => 2,
+    }
+}
+pub fn lift_extent(slots: &[ControlRect]) -> ControlRect {
+    let mut result = None;
+    for r in slots {
+        if r.x == f64::INFINITY || r.y == f64::INFINITY {
+            continue;
+        }
+        let (x, y, end, bottom) = (
+            r.x.min(r.x + r.width),
+            r.y.min(r.y + r.height),
+            r.x.max(r.x + r.width),
+            r.y.max(r.y + r.height),
+        );
+        result = Some(result.map_or(
+            (x, y, end, bottom),
+            |(l, t, right, b): (f64, f64, f64, f64)| {
+                (x.min(l), y.min(t), end.max(right), bottom.max(b))
+            },
+        ));
+    }
+    result.map_or(
+        ControlRect {
+            x: f64::INFINITY,
+            y: f64::INFINITY,
+            ..ControlRect::default()
+        },
+        |(x, y, r, b)| ControlRect {
+            x,
+            y,
+            width: r - x,
+            height: b - y,
+        },
+    )
+}

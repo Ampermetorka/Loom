@@ -67,4 +67,13 @@ double loom_nav_landing(LoomControlRect frame, LoomControlRect viewport, double 
 bool loom_nav_moves(double width, double height);
 bool loom_nav_morph(bool reduced, bool content, LoomControlRect control, LoomControlRect modal);
 uint8_t loom_nav_stop(intptr_t generation, intptr_t current, bool opening, bool lands);
+typedef struct { intptr_t low, high; } LoomRowRange;
+typedef struct { intptr_t index; double x, y; } LoomRowHit;
+LoomRowRange loom_row_range(intptr_t index, intptr_t count, intptr_t reach, intptr_t first, const uint8_t *_Nonnull rows, size_t n, bool lazy, const size_t *_Nonnull headers, size_t h);
+LoomRowHit loom_row_target(double x, double y, double mirror, double leading, double top, bool horizontal, bool grid, bool lazy, intptr_t hole, const LoomControlRect *_Nonnull slots, size_t n);
+intptr_t loom_next_row(intptr_t index, intptr_t hole, intptr_t low, intptr_t high, bool lazy);
+uint8_t loom_row_fate(bool busy, bool current, uint8_t phase);
+bool loom_row_emit(bool emit, intptr_t from, intptr_t to, bool current);
+LoomControlRect loom_lift_shift(double x, double y, double dx, double dy);
+LoomControlRect loom_lift_extent(const LoomControlRect *_Nonnull slots, size_t n);
 #endif
