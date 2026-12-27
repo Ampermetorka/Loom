@@ -4948,6 +4948,58 @@ VStack(spacing: 0) {
 }
 
 #[test]
+fn a_picture_that_leaves_knows_what_was_painted_after_it() {
+    use loom_render::hosted_exit::{Exits, MediaFrame, painted};
+    use loom_runtime::{page::{Page, Surface}, session::{Event, Input}};
+    let source = r##"
+state shown = true
+ZStack {
+    Rect().fill("#ff0000").border("#000000").frame(width: 40, height: 40)
+    if shown {
+        Media("cat").frame(width: 30, height: 30).animation(duration: 0.4, curve: "linear").transition(.fade)
+    }
+    Rect().fill("#00ff00").border("#000000").frame(width: 20, height: 20)
+    Circle().fill("#0000ff").border("#000000").frame(width: 10, height: 10)
+}.frame(width: 64, height: 64)
+"##;
+    let bytes = compiled(source);
+    let mut surface = Surface { viewport: Size { width: 64., height: 64. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    surface.now = 1.;
+    let shown = page.step(&[], &[], surface, &mut Room).unwrap();
+    let order: Vec<_> = painted(&shown).collect();
+    let is_picture = |index: u32| shown.layout.element(index as usize).is_some_and(|e| shown.layout.layout.tree.n(e).kind == loom_render::Kind::Media);
+    let at = order.iter().position(|&(index, _)| is_picture(index)).unwrap();
+    let (departure, owner_parent) = shown.layout.media_departure(order[at].0 as usize).unwrap();
+    let after: Vec<_> = order[at + 1..].iter().map(|&(_, id)| id).collect();
+    assert_eq!(after.len(), 2);
+    let mut exits = Exits::default();
+    exits.begin(&shown).unwrap();
+    exits.remember(departure, MediaFrame {
+        element: order[at].1,
+        source: "cat".into(),
+        mode: "fill".into(),
+        current: 0xffffffff,
+        width: 30.,
+        height: 30.,
+        picture: None,
+        sinks: false,
+        followers: Vec::new(),
+        owner_parent,
+    }).unwrap();
+    exits.remember_order(&shown);
+    surface.now = 1.1;
+    let next = page.step(&[Event::Set(SlotId(0), Input::Bool(false))], &[], surface, &mut Room).unwrap();
+    exits.begin(&next).unwrap();
+    let mut seen = Vec::new();
+    exits.sample(|frame, _| {
+        seen.push(frame.followers.clone());
+        Ok::<_, ()>(())
+    }).unwrap();
+    assert_eq!(seen, [after]);
+}
+
+#[test]
 fn delayed_replicate_lags_child_keyframes_per_copy() {
     use loom_render::drawing::{Effect, Step};
     use loom_runtime::page::{Page, Surface};

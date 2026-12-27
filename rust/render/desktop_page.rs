@@ -145,19 +145,9 @@ impl NativePage {
         let places = paint
             .media_places(snapshot.layout, snapshot.display, true)
             .map_err(|e| format!("hosted slot: {e:?}"))?;
-        let mut order: Vec<(u32, u64, usize)> = Vec::new();
-        if (!places.is_empty() || exits.has_active())
-            && let Some(drawing) = snapshot.display.drawing()
-        {
-            let instances = snapshot.session.instances();
-            let mut seen = std::collections::HashSet::new();
-            for (at, cmd) in drawing.commands.iter().enumerate() {
-                if let Some(inst) = instances.get(cmd.instance as usize)
-                    && seen.insert(inst.identity.0)
-                {
-                    order.push((cmd.instance, inst.identity.0, at));
-                }
-            }
+        let mut order: Vec<(u32, u64)> = Vec::new();
+        if exits.has_active() {
+            order.extend(loom_render::hosted_exit::painted(snapshot));
         }
         for media in places {
             let (layer, slot) = (media.layer, media.slot);
@@ -178,14 +168,10 @@ impl NativePage {
             let style = snapshot.layout.paint(layer.element);
             let current = packed(snapshot.layout.theme.color(style.foreground, "text"), 1.);
             let index = layer.instance as usize;
-            let position = order.iter().position(|&(inst, ..)| inst == layer.instance);
-            let followers: Vec<u64> = position
-                .map(|at| order[at + 1..].iter().take(512).map(|&(_, id, _)| id).collect())
-                .unwrap_or_default();
             let element = snapshot.session.instances().get(index).map_or(0, |i| i.identity.0);
             let mut remember = |picture| {
                 if let Some((departure, owner_parent)) = snapshot.layout.media_departure(index) {
-                    let mut saved = loom_render::hosted_exit::MediaFrame {
+                    let saved = loom_render::hosted_exit::MediaFrame {
                         element,
                         source: slot.source.to_string(),
                         mode: mode.to_string(),
@@ -199,8 +185,8 @@ impl NativePage {
                     };
                     let animated = ["lottie:", "sticker:", "emoji:"].iter().any(|p| saved.source.starts_with(p));
                     if (animated || saved.picture.is_none())
-                        && let Some(at) = position.map(|i| order[i].2)
                         && let Some(scene) = snapshot.display.drawing()
+                        && let Some(at) = scene.commands.iter().position(|command| command.instance == layer.instance)
                     {
                         for source in &scene.exits.sources {
                             if source.id != element && (source.start..source.end).contains(&at) {
@@ -211,8 +197,8 @@ impl NativePage {
                             }
                         }
                     }
-                    saved.followers = followers.clone();
                     exits.remember(departure, saved).map_err(|e| format!("hosted exits: {e:?}"))?;
+                    exits.remember_order(snapshot);
                 }
                 Ok::<_, String>(())
             };
@@ -292,7 +278,7 @@ impl NativePage {
             picture.handle = image.id;
             picture.time = players.time(saved.element, &saved.source, image.id);
             if !saved.sinks
-                && let Some(&(before, ..)) = order.iter().find(|&&(_, id, _)| saved.followers.contains(&id))
+                && let Some(&(before, ..)) = order.iter().find(|&&(_, id)| saved.followers.contains(&id))
             {
                 leaving_before.push((before, picture));
             } else {

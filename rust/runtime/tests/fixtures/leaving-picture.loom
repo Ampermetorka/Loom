@@ -1,0 +1,7 @@
+state shown = true
+on hide() { shown = false }
+ZStack {
+    Rect().fill("#ff0000").frame(width: 40, height: 40)
+    if shown { Media("cat").frame(width: 30, height: 30).transition("|fade/0.4/linear") }
+    Rect().fill("#00ff00").frame(width: 20, height: 20).transition("|fade/0.4/linear")
+}.frame(width: 64, height: 64)

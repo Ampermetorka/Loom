@@ -837,6 +837,40 @@ fn a_picture_plays_from_its_first_look_and_rests_after_its_last_frame() {
 }
 
 #[test]
+fn a_picture_that_leaves_stays_under_what_was_above_it() {
+    use loom_render::runtime::PageEvent;
+    use media::named_pictures::{HostPicture, loom_host_page_media_source};
+    thread_local! { static CAT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+    extern "C" fn cat(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+        HostPicture { id: CAT.get(), width: 2., height: 2., ..Default::default() }
+    }
+    let _guard = media::tests::exclusive();
+    let hex = include_str!("../runtime/tests/fixtures/leaving-picture.txt").trim();
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let decoded = resources::DecodedPicture::rgba(2, 2, &[255; 16]).unwrap();
+    CAT.set(decoded.handle().unwrap());
+    loom_host_page_media_source(Some(cat));
+    let mut host = NativeHost::default();
+    let surface = PageSurface { viewport: Size { width: 64., height: 64. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let (mut native, mut presenter) = (NativePage::default(), Presenter::default());
+    let mut widths = |now: f64, events: &[PageEvent<'_>]| -> Vec<f32> {
+        let surface = PageSurface { now, ..surface };
+        let snapshot = page.step(events, &[], surface, &mut host).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        presenter.update(Surface { width: 64., height: 64., scale: 1., effects: false }, scene.revision(), scene.frame()).unwrap();
+        presenter.scene.as_ref().unwrap().items().iter().filter_map(|item| match &item.shape {
+            Shape::Quad(bounds, ..) => Some(bounds.size.width.into()),
+            Shape::Image(draw) => Some(draw.bounds.size.width.into()),
+            _ => None,
+        }).collect()
+    };
+    let seen = [widths(0., &[]), widths(0.1, &[PageEvent::Handler("hide", &[])])];
+    loom_host_page_media_source(None);
+    assert_eq!(seen, [[40., 30., 20.]; 2]);
+}
+
+#[test]
 fn an_element_shrinks_to_its_anchor_as_it_leaves() {
     let hex = concat!(
         "4c4f4f4d06000c000473686f77072330303030303007236666666666660178017905637572766508",
