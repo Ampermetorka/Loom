@@ -135,8 +135,13 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             if rows.is_empty() || rows.len() > 32 {
                 return None;
             }
+            let mut pointed = None;
             let mut events = Vec::with_capacity(rows.len() + 1);
             for &row in rows {
+                if let Some(&[Input::Int(20), x, y, Input::Bool(buttons)]) = list(row) {
+                    pointed = point(x, y).map(|at| (at, buttons));
+                    continue;
+                }
                 let event = control(row)?;
                 if matches!(event, Control::ClickPress { .. }) && modifiers & SHIFT != 0 {
                     events.push(TimedInput { time: surface.now, event: Control::HoldShift });
@@ -168,23 +173,30 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 return None;
             }
             live.surface = surface;
-            let mut w = frame::Writer(b"LPU1".to_vec());
-            let looks = changes.iter().filter_map(|change| match *change {
-                Change::Focus(i) => Some((0, i)),
-                Change::PressLook(i) => Some((1, i)),
-                Change::HoverColor(i) => Some((2, i)),
-                Change::HoverContent(i) => Some((3, i)),
-                _ => None,
-            });
+            let consumed = changes.contains(&Change::Consumed);
             let changed = prior != snap.revision || !snap.session.effects().is_empty();
-            w.byte(changes.contains(&Change::Consumed) as u8)?;
-            w.count(looks.clone().count())?;
+            if changed {
+                super::selection::check(&mut live.selection, &snap, &live.metrics);
+            }
+            let mut looks = changes
+                .iter()
+                .filter_map(|change| match *change {
+                    Change::Focus(i) => Some((0, i)),
+                    Change::PressLook(i) => Some((1, i)),
+                    Change::HoverColor(i) => Some((2, i)),
+                    Change::HoverContent(i) => Some((3, i)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            if let Some((at, buttons)) = pointed {
+                looks.push((4, live.page.cursor_kind_at(at, buttons).ok()?));
+            }
+            let mut w = frame::Writer(b"LPU1".to_vec());
+            w.byte(consumed as u8)?;
+            w.count(looks.len())?;
             for (tag, instance) in looks {
                 w.byte(tag)?;
                 w.u32(instance.unwrap_or(u32::MAX))?;
-            }
-            if changed {
-                super::selection::check(&mut live.selection, &snap, &live.metrics);
             }
             live.select_text(&events, modifiers, &mut w)?;
             if changed {
