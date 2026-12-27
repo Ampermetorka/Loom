@@ -142,4 +142,13 @@ bool loom_scroll_stretches(LoomScrollEdges edges, bool scroll, double offset, do
 bool loom_scroll_placed(double over, double old, double offset, double placed);
 double loom_scroll_bounce_speed(double delta, double now, double last);
 double loom_scroll_shown(double value, double delta, double limit);
+intptr_t loom_pin_survivor(const double *_Nonnull positions, size_t count, bool grid);
+LoomControlRect loom_pin_window(double offset, double top, bool rtl, double width, double height, bool across);
+bool loom_pin_visible(double offset, double height, double first, bool sticky, bool header);
+uint8_t loom_pin_unmeasured(bool enabled, bool empty, double first, double total);
+double loom_pin_shift(double current, double offset);
+double loom_course_time(uint64_t id, double from, double v, double top, double bottom, double height, double now);
+double loom_course_interval(double value);
+LoomBridgeAnswer loom_follow_samples(const double *_Nonnull times, const double *_Nonnull offsets, size_t count, double origin, const double *_Nonnull kinks, size_t length);
+double loom_follow_fraction(double time, double start, double span);
 #endif

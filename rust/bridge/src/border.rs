@@ -6868,3 +6868,32 @@ control_calls! {
     fn loom_selection_radius(height:f64) -> f64 = 0., if height.is_finite() && height>0. {height*0.25}else{0.};
     fn loom_selection_band(baseline:f64,height:f64,descent:f64,leading:f64) -> ControlRect = ControlRect::default(), find_text::selection_band(baseline,height,descent,leading);
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_pin_survivor(positions:*const f64,count:usize,grid:bool)->isize{
+    guard(-1,||{
+        if count>1_048_576 {return -1;}
+        lend(positions,count,|ys|ys.map_or(-1,|ys|scroll::pin_survivor(ys,grid)))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_follow_samples(times:*const f64,offsets:*const f64,count:usize,origin:f64,kinks:*const f64,length:usize)->LoomBridgeAnswer{
+    guard(FAILED_ANSWER,||{
+        if count>1_048_576 || length>1_048_576 {return FAILED_ANSWER;}
+        lend(times,count,|t|lend(offsets,count,|y|lend(kinks,length,|k|{
+            let (Some(t),Some(y),Some(k))=(t,y,k) else{return FAILED_ANSWER;};
+            scroll::follow(t,y,origin,k)
+        })))
+    })
+}
+
+control_calls! {
+    fn loom_pin_window(offset:f64,top:f64,rtl:bool,width:f64,height:f64,across:bool) -> ControlRect = ControlRect::default(), scroll::pin_window(offset,top,rtl,width,height,across);
+    fn loom_pin_visible(offset:f64,height:f64,first:f64,sticky:bool,header:bool) -> bool = false, loom_runtime::layout::page::PageLayout::can_pin_row(offset,height,first,sticky,header);
+    fn loom_pin_unmeasured(enabled:bool,empty:bool,first:f64,total:f64) -> u8 = 0, if !enabled || !empty || first<0. {0} else if first>=total {1} else {2};
+    fn loom_pin_shift(current:f64,offset:f64) -> f64 = 0., current-offset;
+    fn loom_course_time(id:u64,from:f64,v:f64,top:f64,bottom:f64,height:f64,now:f64) -> f64 = f64::INFINITY, scroll::course(id,from,v,top,bottom,height,now);
+    fn loom_course_interval(value:f64) -> f64 = 0.25, if value.is_finite(){value.max(1./60.)}else{0.25};
+    fn loom_follow_fraction(time:f64,start:f64,span:f64) -> f64 = 0., (time-start)/span;
+}

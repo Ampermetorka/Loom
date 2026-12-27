@@ -1359,3 +1359,152 @@ pub fn stretches(edges: ScrollEdges, scroll: bool, offset: f64, delta: f64) -> b
         })
         && stretch::reaches(edges.into(), offset - delta)
 }
+
+use loom_runtime::layout::page::PageLayout;
+
+pub fn pin_survivor(positions: &[f64], grid: bool) -> isize {
+    let mut valid = positions
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, y)| !y.is_nan());
+    let choice = if grid || positions.len() == 1 {
+        valid.next()
+    } else {
+        PageLayout::stable_row(&valid.collect::<Vec<_>>(), &mut Vec::new())
+    };
+    choice.map_or(-1, |(index, _)| index as isize)
+}
+pub fn pin_window(
+    offset: f64,
+    top: f64,
+    rtl: bool,
+    width: f64,
+    height: f64,
+    across: bool,
+) -> ControlRect {
+    let first = (if rtl { -offset } else { offset }) - top;
+    let last = first + if across { width } else { height };
+    ControlRect {
+        x: first,
+        y: last,
+        ..Default::default()
+    }
+}
+
+pub fn stay(
+    plan: Option<&GlidePlan>,
+    from: f64,
+    velocity: f64,
+    top: f64,
+    bottom: f64,
+    height: f64,
+    now: f64,
+) -> f64 {
+    let forward = plan.map_or(velocity >= 0., |p| p.rest() >= p.anchor());
+    let time = |offset: f64| {
+        if let Some(plan) = plan {
+            return plan.time_reaching(offset).max(now);
+        }
+        let distance = if forward {
+            offset - from
+        } else {
+            from - offset
+        };
+        if distance <= 0. {
+            now
+        } else if velocity == 0. {
+            f64::INFINITY
+        } else {
+            now + distance / velocity.abs()
+        }
+    };
+    let above = top - height;
+    let (enters, leaves) = if forward {
+        (time(above), time(bottom))
+    } else {
+        (time(bottom), time(above))
+    };
+    if leaves.is_finite() {
+        leaves - enters
+    } else {
+        f64::INFINITY
+    }
+}
+
+fn crossed(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> Option<GlideSamples> {
+    let count = times.len().min(offsets.len());
+    if count > 1_048_576 || kinks.len() > 1_048_576 {
+        return None;
+    }
+    let mut sorted = kinks
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .collect::<Vec<_>>();
+    sorted.sort_by(f64::total_cmp);
+    let mut result = GlideSamples::default();
+    result.times.reserve(count);
+    result.offsets.reserve(count);
+    for i in 0..count {
+        let track = origin + offsets[i];
+        if i > 0 && !sorted.is_empty() {
+            let prev = origin + offsets[i - 1];
+            let low = sorted.partition_point(|&v| v <= prev.min(track));
+            let high = sorted.partition_point(|&v| v < prev.max(track));
+            if high > low {
+                if high - low + result.times.len() > 1_048_576 {
+                    return None;
+                }
+                for at in low..high {
+                    let kink = sorted[if prev < track {
+                        at
+                    } else {
+                        low + (high - 1 - at)
+                    }];
+                    let p = (kink - prev) / (track - prev);
+                    result
+                        .times
+                        .push(times[i - 1] + (times[i] - times[i - 1]) * p);
+                    result.offsets.push(prev + (track - prev) * p);
+                }
+            }
+        }
+        result.times.push(times[i]);
+        result.offsets.push(track);
+    }
+    Some(result)
+}
+pub fn follow(times: &[f64], offsets: &[f64], origin: f64, kinks: &[f64]) -> LoomBridgeAnswer {
+    keep(
+        |s: &GlideSamples| s.times.len(),
+        || crossed(times, offsets, origin, kinks),
+    )
+}
+pub fn course(id: u64, from: f64, v: f64, top: f64, bottom: f64, height: f64, now: f64) -> f64 {
+    if id == 0 {
+        return stay(None, from, v, top, bottom, height, now);
+    }
+    with::<GlidePlan, _>(id, |plan| {
+        stay(Some(plan), from, v, top, bottom, height, now)
+    })
+    .unwrap_or(f64::INFINITY)
+}
+
+#[cfg(test)]
+mod anchor_tests {
+    use super::*;
+    #[test]
+    fn offset_crossings_follow_backwards_and_forwards_in_order() {
+        let result = crossed(&[1., 2., 3.], &[10., 0., 10.], 5., &[7., 13., 7., 5., 15.]).unwrap();
+        assert_eq!(result.offsets, [15., 13., 7., 7., 5., 7., 7., 13., 15.]);
+        assert_eq!(result.times, [1., 1.2, 1.8, 1.8, 2., 2.2, 2.2, 2.8, 3.]);
+    }
+    #[test]
+    fn order_preserves_the_earliest_surviving_anchor() {
+        assert_eq!(pin_survivor(&[50., f64::NAN, 5., 8., 8.], false), 2);
+        assert_eq!(pin_survivor(&[50., f64::NAN, 5., 8., 8.], true), 0);
+        assert_eq!(pin_survivor(&[f64::NAN], false), -1);
+        assert_eq!(stay(None, 50., -10., 30., 55., 5., 0.), 2.5);
+    }
+}

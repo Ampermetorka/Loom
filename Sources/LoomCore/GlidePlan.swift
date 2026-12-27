@@ -140,32 +140,29 @@ package struct LoomGlidePlan {
         return CGFloat(position)
     }
 
+    package func stay(_ top: CGFloat, _ bottom: CGFloat, _ height: CGFloat, _ now: Double) -> Double? {
+        rust?.use { loom_course_time($0, 0, 0, top, bottom, height, now) }
+    }
+    static func read(_ answer: LoomBridgeAnswer) -> (times: [TimeInterval], offsets: [CGFloat]) {
+        guard let samples = try? LoomBridgeObject(answer) else { return ([], []) }
+        var times = [Double](repeating: 0, count: answer.length), offsets = times
+        guard samples.use({ loom_glide_read($0, &times, &offsets, answer.length) }) else { return ([], []) }
+        return (times, offsets.map { CGFloat($0) })
+    }
     package func samples(from start: TimeInterval, until limit: TimeInterval? = nil) -> (times: [TimeInterval], offsets: [CGFloat]) {
-        if let rust {
-            let answer = rust.use { loom_glide_samples($0, start, limit ?? finish) }
-            guard let samples = try? LoomBridgeObject(answer) else { return ([], []) }
-            var times = [Double](repeating: 0, count: answer.length), offsets = times
-            guard samples.use({ loom_glide_read($0, &times, &offsets, answer.length) }) else { return ([], []) }
-            return (times, offsets.map { CGFloat($0) })
-        }
+        if let rust { return Self.read(rust.use { loom_glide_samples($0, start, limit ?? finish) }) }
         let done = max(min(finish, limit ?? finish), start), last = done == .infinity ? start : done
         let half = frames.period / 2
-        var index = frames.nearestIndex(to: start)
-        var value = offset(at: frames.frame(index))
-        var times: [TimeInterval] = [start]
-        var offsets: [CGFloat] = [value]
+        var index = frames.nearestIndex(to: start), value = offset(at: frames.frame(index))
+        var times: [TimeInterval] = [start], offsets: [CGFloat] = [value]
         while true {
             index += 1
-            let frame = frames.frame(index)
-            let key = frame - half
+            let frame = frames.frame(index), key = frame - half
             guard key < last else { break }
             let y = offset(at: frame)
             guard y != value else { continue }
             value = y
-            if key <= start {
-                offsets[0] = y
-                continue
-            }
+            if key <= start { offsets[0] = y; continue }
             times.append(key)
             offsets.append(y)
         }

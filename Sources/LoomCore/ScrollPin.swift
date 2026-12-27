@@ -24,7 +24,7 @@ package struct LoomScrollPin {
 
     package var takesRows: Bool { loomRustControls ? loom_pin_rows(edge, held) : !edge && !held }
     package var staysAtBottom: Bool { loomRustControls ? loom_pin_bottom(edge, scroll.anchorsBottom, populated) : edge && scroll.anchorsBottom && populated }
-    package var shift: CGFloat { scroll.scrollPosition - offset }
+    package var shift: CGFloat { loomRustControls ? loom_pin_shift(scroll.scrollPosition, offset) : scroll.scrollPosition - offset }
 
     package static func hasPlacedRows(_ list: Element) -> Bool {
         if loomRustControls { return loom_pin_placed(list.rowCount, list.offsetsLaidOut, list.rowOffsets.count, list.rowHeightList.count) }
@@ -33,36 +33,36 @@ package struct LoomScrollPin {
 
     package mutating func pinRows(of list: Element, top: CGFloat, shownOffset: CGFloat, settled: Element?, sticky pinned: Element? = nil, limit: Int, unmeasured: Bool = false) {
         guard let built = list.lazyRows, limit == 1 || scroll.kind != .hscroll || scroll.style.text.isEmpty else { return }
-        let offsets = list.rowOffsets
-        let sticky = pinned ?? list.pinnedRow?.row
+        let offsets = list.rowOffsets, sticky = pinned ?? list.pinnedRow?.row
         if let settled, settled.parent === list, let index = settled.locals.last?.asInt, index >= 0, index < offsets.count,
            built[index] === settled, settled !== sticky {
             rows = [(settled, list, top + offsets[index])]
             return
         }
-        let heights = list.rowHeightList
-        let visibleTop = (scroll.startsAtRight ? -shownOffset : shownOffset) - top, visibleBottom = visibleTop + (scroll.kind == .hscroll ? scroll.frame.width : scroll.frame.height)
+        let heights = list.rowHeightList, across = scroll.kind == .hscroll
+        let window = loomRustControls ? loom_pin_window(shownOffset, top, scroll.startsAtRight, scroll.frame.width, scroll.frame.height, across) : nil
+        let visibleTop = window.map { CGFloat($0.x) } ?? ((scroll.startsAtRight ? -shownOffset : shownOffset) - top)
+        let visibleBottom = window.map { CGFloat($0.y) } ?? (visibleTop + (across ? scroll.frame.width : scroll.frame.height))
         let low = offsets.prefixEnd { $0 < visibleTop }
         var index = list.gridRowStart(max(0, low - 1))
         while index < offsets.count && offsets[index] < visibleBottom && rows.count < limit {
             let height = heights[index]
-            if let row = built[index], row !== sticky, height > 0.5, offsets[index] + height > visibleTop + 0.5,
-               !list.isLazyGrid || !list.gridSectionStart(index).header {
+            if let row = built[index], loomRustControls ? loom_pin_visible(offsets[index], height, visibleTop, row === sticky, list.isLazyGrid && list.gridSectionStart(index).header)
+                : row !== sticky && height > 0.5 && offsets[index] + height > visibleTop + 0.5 && (!list.isLazyGrid || !list.gridSectionStart(index).header) {
                 rows.append((row, list, top + offsets[index]))
             }
             index += 1
         }
-        guard unmeasured, rows.isEmpty, visibleTop >= 0 else { return }
-        if visibleTop >= list.totalHeight {
+        let pick = loomRustControls ? loom_pin_unmeasured(unmeasured, rows.isEmpty, visibleTop, list.totalHeight) : nil
+        guard pick.map({ $0 != 0 }) ?? (unmeasured && rows.isEmpty && visibleTop >= 0) else { return }
+        if pick.map({ $0 == 1 }) ?? (visibleTop >= list.totalHeight) {
             rows = [(list, list, top + list.totalHeight)]
         } else if case let index = list.gridRowStart(max(0, offsets.prefixEnd { $0 <= visibleTop } - 1)), let row = built[index], row !== sticky {
             rows = [(row, list, top + offsets[index])]
         }
     }
 
-    package mutating func sortRows() {
-        if rows.count > 1 { rows.sort { $0.y < $1.y } }
-    }
+    package mutating func sortRows() { if rows.count > 1 { rows.sort { $0.y < $1.y } } }
 
     package func survivor(excluding moved: Set<ObjectIdentifier>) -> (index: Int, y: CGFloat)? {
         LoomListAnchor.survivor(count: rows.count, inGrid: rows.first?.list.isLazyGrid == true, excluding: moved, row: { rows[$0].row }, at: { place(of: rows[$0]) })

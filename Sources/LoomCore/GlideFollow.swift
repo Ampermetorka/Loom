@@ -6,19 +6,19 @@ public enum LoomGlideFollow {
                                  position: (CGFloat) -> CGFloat?) -> (times: [TimeInterval], values: [CGFloat]) {
         let count = min(pathTimes.count, pathOffsets.count)
         guard count > 0 else { return ([], []) }
-        var times: [TimeInterval] = []
-        var values: [CGFloat] = []
-        times.reserveCapacity(count + kinks.count * 2)
-        values.reserveCapacity(count + kinks.count * 2)
         var last = base
+        if loomRustControls {
+            let path = LoomGlidePlan.read(loom_follow_samples(pathTimes, pathOffsets.map { Double($0) }, count, origin, kinks.map { Double($0) }, kinks.count))
+            return (path.times, path.offsets.map { last = position($0) ?? last; return last - base })
+        }
+        var times: [TimeInterval] = [], values: [CGFloat] = []
+        times.reserveCapacity(count + kinks.count * 2); values.reserveCapacity(count + kinks.count * 2)
         var crossings: [CGFloat] = []
         crossings.reserveCapacity(kinks.count)
         for index in 0 ..< count {
-            let time = pathTimes[index]
-            let track = origin + pathOffsets[index]
+            let time = pathTimes[index], track = origin + pathOffsets[index]
             if index > 0 {
-                let previous = origin + pathOffsets[index - 1]
-                let previousTime = pathTimes[index - 1]
+                let previous = origin + pathOffsets[index - 1], previousTime = pathTimes[index - 1]
                 crossings.removeAll(keepingCapacity: true)
                 for kink in kinks where (previous - kink) * (track - kink) < 0 {
                     crossings.append((kink - previous) / (track - previous))
@@ -47,7 +47,7 @@ package struct LoomGlideTrail: Equatable {
 
     package let times: [TimeInterval], positions: [CGFloat], base: CGFloat, begin: TimeInterval, span: TimeInterval
 
-    package var keyTimes: [Double] { times.map { ($0 - times[0]) / span } }
+    package var keyTimes: [Double] { times.map { loomRustControls ? loom_follow_fraction($0, times[0], span) : ($0 - times[0]) / span } }
 
     package func matches(_ times: [TimeInterval], _ values: [CGFloat], base: CGFloat) -> Bool {
         guard times.count == self.times.count, values.count == positions.count else { return false }
