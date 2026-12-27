@@ -241,6 +241,7 @@ pub(crate) fn accessibility_action(
                 Some((AccessAction::StepField(integer(field)?, is_up), Tap::default()))
             }
             (10, &[field, value]) => Some((AccessAction::SetField(integer(field)?, scalar(value)?), Tap::default())),
+            (11, &[index]) => Some((AccessAction::Token(integer(index)?), Tap::default())),
             _ => None,
         })?;
         let handle = find::<PageHandle>(id)?;
@@ -312,6 +313,12 @@ mod tests {
             _ => unreachable!(),
         }
         send(id, action, &packet)
+    }
+
+    fn act_on_one(id: u64, index: i64) -> bool {
+        let mut packet = b"LPI1\x06\x01\0\0\0\x03".to_vec();
+        packet.extend(index.to_le_bytes());
+        send(id, 11, &packet)
     }
 
     fn send(id: u64, action: u32, packet: &[u8]) -> bool {
@@ -409,6 +416,45 @@ mod tests {
         assert!(bytes.ends_with(&end), "{:?}", &bytes[36..]);
         assert!(crate::free(answer.id));
         assert!(!act(id, 0, &[0.; 4]));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn the_tokens_of_a_field_are_told_and_pressed() {
+        let id = open("state shown = false\nstate q = \"\"\nif shown { TokenField(\"\", text: $q, tokens: [[\"id\": 1, \"title\": \"A\"], [\"id\": 1, \"title\": \"B\"]]).frame(width: 150, height: 40) }");
+        {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let size = loom_runtime::layout::box_model::Size { width: 10., height: 16. };
+            for title in ["A", "B"] {
+                let answers = (0..4).map(|instance| ((instance, 1, 150f64.to_bits()), loom_runtime::layout::engine::TextAnswer { size, reusable: true }));
+                live.metrics.texts.insert(title.into(), answers.collect());
+            }
+            let shown = loom_runtime::session::Event::Set(loom_runtime::model::SlotId(0), Input::Bool(true));
+            perform(live, live.surface, &[shown], &[], Output::Advance).unwrap();
+            assert!(!live.metrics.missing);
+        }
+        let told = |chosen: Option<usize>| {
+            let answer = accessibility(id);
+            let bytes = find::<Vec<u8>>(answer.id).unwrap();
+            assert_eq!(bytes[36], Role::Tokens as u8);
+            let mut part = [1u32 << 5 | 1 << 12, 2].map(u32::to_le_bytes).concat();
+            for (index, title) in [b'A', b'B'].into_iter().enumerate() {
+                part.extend(1u32.to_le_bytes());
+                part.extend([title, u8::from(chosen == Some(index))]);
+            }
+            assert_eq!(bytes.windows(part.len()).filter(|window| *window == part).count(), 1, "{:?}", &bytes[36..]);
+            assert!(crate::free(answer.id));
+        };
+        told(None);
+        assert!(act_on_one(id, 1));
+        told(Some(1));
+        for index in [2, -1] {
+            assert!(!act_on_one(id, index));
+        }
+        assert!(!act(id, 0, &[0.; 4]));
+        told(Some(1));
         assert!(crate::free(id));
     }
 

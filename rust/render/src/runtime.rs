@@ -14,7 +14,7 @@ pub use loom_runtime::{
     layout::page::PageLayout,
     layout::style::Align,
     model::SlotId,
-    page::{Page, Scroll, Snapshot, Surface as PageSurface, hosted::recolor_animation},
+    page::{AccessAction, Page, Scroll, Snapshot, Surface as PageSurface, hosted::recolor_animation},
     session::{Event as PageEvent, Input as StateInput},
 };
 

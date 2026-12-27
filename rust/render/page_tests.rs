@@ -2009,6 +2009,39 @@ fn a_chosen_token_is_drawn_in_the_shade_of_swift() {
 }
 
 #[test]
+fn tokens_are_told_where_they_are_drawn_and_chosen_by_a_press() {
+    use loom_render::runtime::{AccessAction, Tap};
+    let hex = "4c4f4f4d060006000171026964057469746c6505416c69636503426f620102020300010105000000000125000521000500250200410006020800030205040800030405050a000390030b00033c00000000070000";
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(200., 30., 2.).unwrap();
+    let mut measure = DesktopMeasurer::new(2.);
+    let surface = PageSurface { viewport: Size { width: 200., height: 30. }, accessibility: true, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |page: &Page<'_>| {
+        let scene = native.proof_scene(&page.snapshot().unwrap()).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let image = capture.expose().unwrap();
+        move |x: f64, y: f64| image[((x * 2.) as u32, (y * 2.) as u32)].0
+    };
+    let places = page.token_frames(0, &mut measure).unwrap().unwrap();
+    let pixel = shown(&page);
+    let field = pixel(190., 15.);
+    assert_eq!(places.tokens.len(), 2);
+    for frame in &places.tokens {
+        let (right, middle) = (frame.x + frame.width, frame.y + frame.height / 2.);
+        assert!([frame.x + 1., right - 1.].into_iter().all(|x| pixel(x, middle) != field), "{frame:?}");
+        assert!([frame.x - 1., right + 1.].into_iter().all(|x| pixel(x, middle) == field), "{frame:?}");
+    }
+    let revision = page.snapshot().unwrap().revision;
+    assert!(page.accessibility_action(revision, 0, AccessAction::Token(1), Tap::default(), &mut measure).unwrap());
+    let chosen = shown(&page);
+    let changed = |i: usize| chosen(places.tokens[i].x + 4., 8.) != pixel(places.tokens[i].x + 4., 8.);
+    assert_eq!([0, 1].map(changed), [false, true]);
+}
+
+#[test]
 fn the_fields_of_a_time_picker_are_told_where_they_are_drawn() {
     use loom_render::runtime::{PageInput, TimedInput};
     let hex = "4c4f4f4d06000500017405686f757273076d696e75746573077365636f6e6473010302030400010108000312030a030e00020101000102000101000001012700044201002403000a000398020b00033c00000000070000";

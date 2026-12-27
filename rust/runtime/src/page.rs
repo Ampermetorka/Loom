@@ -80,6 +80,7 @@ pub enum AccessAction {
     ScrollTo(f64),
     StepField(u32, bool),
     SetField(u32, f64),
+    Token(u32),
     MoveBack,
     MoveForward,
 }
@@ -791,7 +792,7 @@ impl<'doc> Page<'doc> {
         let on_control = matches!(
             action,
             AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::ScrollTo(_) | AccessAction::Link(_) | AccessAction::Segment(_)
-                | AccessAction::StepField(..) | AccessAction::SetField(..)
+                | AccessAction::StepField(..) | AccessAction::SetField(..) | AccessAction::Token(_)
         );
         if revision != self.revision || on_control && !node.enabled {
             return Ok(false);
@@ -822,6 +823,22 @@ impl<'doc> Page<'doc> {
             if on_control && target.control.disabled || target.control.busy {
                 return Ok(false);
             }
+            let pressed = Change::Activate { instance, local: Some(tap.local) };
+            let mut change = None;
+            if let AccessAction::Token(index) = action {
+                let keys = if node.role == access::Role::Tokens { crate::controls::token_input::token_keys(&self.session, instance)? } else { Vec::new() };
+                let Some(&token) = keys.get(index as usize) else { return Ok(false) };
+                if access::answers_press(&self.session, instance)? {
+                    change = Some(pressed);
+                } else {
+                    self.layout.measure_tokens(&self.session, host)?;
+                    self.layout.choose_token(&self.session, instance, Some(token), &mut Vec::new())?;
+                    if state.controls.focus != Some(instance) {
+                        state.controls.set_focus(Some(instance));
+                        change = Some(Change::Focus(Some(instance)));
+                    }
+                }
+            }
             let captured = state.controls.capture(&mut self.session);
             let mut dispatch = |change| {
                 state.actions.dispatch_accessibility(
@@ -839,12 +856,10 @@ impl<'doc> Page<'doc> {
                 AccessAction::StepField(..) | AccessAction::SetField(..) if node.role == access::Role::TimePicker => {
                     access::change_time(&mut self.session, instance, action)
                 }
+                AccessAction::Token(_) => change.map_or(Ok(true), |change| dispatch(change).map(|_| true)),
                 _ if !node.has_actions() => Ok(false),
                 _ if let Some(target) = link => state.actions.follow_link(&mut self.session, instance, target).map(|()| true),
-                AccessAction::Press => dispatch(Change::Activate {
-                    instance,
-                    local: Some(tap.local),
-                }),
+                AccessAction::Press => dispatch(pressed),
                 AccessAction::Increment => dispatch(Change::Adjust {
                     instance,
                     direction: 1,
@@ -1806,6 +1821,12 @@ impl<'doc> Page<'doc> {
     pub fn shown_text(&self, instance: u32, host: &mut impl TextHost) -> Result<Option<ShownText>> {
         let spot = self.layout.text_spot(&self.session, instance, Point::default())?;
         Ok(spot.and_then(|spot| host.shown_text(spot, &self.session)))
+    }
+
+    pub fn token_frames(&mut self, row: u32, host: &mut impl TextHost) -> Result<Option<access::TokenFrames>> {
+        let Some(node) = self.access.get(row as usize).filter(|node| node.role == access::Role::Tokens) else { return Ok(None) };
+        self.layout.measure_tokens(&self.session, host)?;
+        Ok(self.layout.token_frames(&self.session, node.instance))
     }
 
     fn sync_controls(&mut self) -> Result<()> {

@@ -6,6 +6,7 @@ use super::{
     tokens::{self, Action, Hit, Key},
 };
 use crate::{
+    access::TokenFrames,
     builtins::text::is_right_to_left,
     identity::InstanceId,
     layout::{
@@ -49,7 +50,7 @@ pub(crate) struct TokenInput {
     pub waiting: Option<(InstanceId, TokenKey)>,
 }
 
-fn steps(session: &Session<'_>, instance: u32) -> Result<Value> {
+pub(crate) fn steps(session: &Session<'_>, instance: u32) -> Result<Value> {
     let node = session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
     let props = node.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
     Ok(property(props, STEPS).map_or(Value::Null, |p| p.value))
@@ -176,6 +177,26 @@ impl PageLayout {
         Ok(hit.map(|Hit { token, clear }| (keys[token as usize], clear)))
     }
 
+    pub(crate) fn token_frames(&self, session: &Session<'_>, instance: u32) -> Option<TokenFrames> {
+        let places = self.tokens.places.get(&session.instances()[instance as usize].identity)?;
+        let e = self.element(instance as usize)?;
+        let (field, padding) = (self.layout.tree.n(e).frame, self.layout.tree.style(e).padding);
+        let top = padding.top - self.token_scroll(e, places.height).0;
+        let shown = |frame: &Frame| {
+            let span = |from: f64, length: f64, room: f64| (from.max(0.), (from + length).min(room));
+            let (left, right) = span(frame.x + padding.leading, frame.width, field.width);
+            let (up, down) = span(frame.y + top, frame.height, field.height);
+            if right <= left || down <= up {
+                return Frame::default();
+            }
+            Frame { x: left, y: up, width: right - left, height: down - up }
+        };
+        Some(TokenFrames {
+            tokens: places.chips.iter().map(shown).collect(),
+            input: shown(&places.input),
+        })
+    }
+
     fn reveal_token(&mut self, field: InstanceId, e: u32, index: Option<usize>) {
         let Some(places) = self.tokens.places.get(&field) else { return };
         let frame = index.and_then(|index| places.chips.get(index)).unwrap_or(&places.input);
@@ -189,7 +210,7 @@ impl PageLayout {
         tree.own_scroll(e).offset.y = top.min(lowest).clamp(0., overflow);
     }
 
-    fn choose_token(&mut self, session: &Session<'_>, instance: u32, token: Option<TokenKey>, changes: &mut Vec<Change>) -> Result<()> {
+    pub(crate) fn choose_token(&mut self, session: &Session<'_>, instance: u32, token: Option<TokenKey>, changes: &mut Vec<Change>) -> Result<()> {
         let field = session.instances()[instance as usize].identity;
         let index = match token {
             Some(token) => token_keys(session, instance)?.iter().position(|key| *key == token),
