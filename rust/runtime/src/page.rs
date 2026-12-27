@@ -93,6 +93,7 @@ struct Interaction {
     actions: Actions,
     view: ControlPage,
     drops: DropTargets,
+    text_action_hover: crate::controls::text_actions::TextActionHover,
     revision: u64,
 }
 
@@ -887,6 +888,135 @@ impl<'doc> Page<'doc> {
             .as_ref()
             .map(|state| state.view.tooltip_regions(clip))
             .unwrap_or_default())
+    }
+
+    pub fn has_text_action(&mut self) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.has_text_actions()))
+    }
+
+    pub fn text_action_handler(
+        &mut self,
+        id: crate::identity::InstanceId,
+    ) -> Result<Option<crate::controls::text_actions::TextActionHandler>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.text_action_handler(id)))
+    }
+
+    pub fn text_action_target_at(
+        &mut self,
+        point: Point,
+    ) -> Result<Option<crate::controls::text_actions::TextActionTarget>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_mut()
+            .and_then(|state| state.view.text_action_target_at(point)))
+    }
+
+    pub fn hovered_text_action(&self) -> Option<&crate::controls::text_actions::TextActionHit> {
+        self.interaction
+            .as_ref()
+            .and_then(|state| state.text_action_hover.current())
+    }
+
+    pub fn perform_text_action(
+        &mut self,
+        hit: &crate::controls::text_actions::TextActionHit,
+        phase: &str,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        if self.failed {
+            return Err(Error::PageFault);
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| -> Result<bool> {
+            self.sync_controls()?;
+            let Some((disabled, busy, handler)) = self
+                .interaction
+                .as_ref()
+                .and_then(|state| state.view.text_action_target_state(hit.target))
+            else {
+                return Ok(false);
+            };
+            if phase != "exit" && (disabled || busy) {
+                return Ok(false);
+            }
+            let captured = self
+                .interaction
+                .as_ref()
+                .map(|state| state.controls.capture_instances(self.session.instances()));
+            let before = self.session.revision();
+            hit.payload.with_input(|payload| {
+                let args = [
+                    Input::Text(phase),
+                    Input::Text(hit.id.as_str()),
+                    payload,
+                    Input::Double(hit.frame.x),
+                    Input::Double(hit.frame.y),
+                    Input::Double(hit.frame.width),
+                    Input::Double(hit.frame.height),
+                ];
+                self.session.step(&[Event::ActivateWith {
+                    instance: handler.owner_instance,
+                    property: crate::controls::text_actions::ON_TEXT_ACTION,
+                    arguments: &args,
+                }])
+            })?;
+            if self.session.revision() != before {
+                self.pager_turns.clear();
+                self.present_with_field(self.surface, host, false, None, captured)?;
+            }
+            Ok(true)
+        }))
+        .unwrap_or(Err(Error::PageFault));
+        self.failed = result.is_err();
+        if matches!(result, Ok(true)) {
+            self.leave_unseen_focus(host)?;
+        }
+        result
+    }
+
+    pub fn reveal_spoiler(
+        &mut self,
+        target: crate::identity::InstanceId,
+        frame: crate::model::Frame,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        let hit = crate::controls::text_actions::TextActionHit::new(target, 0, "spoiler")
+            .with_frame(frame);
+        self.perform_text_action(&hit, "reveal", host)
+    }
+
+    pub fn update_text_action_hover(
+        &mut self,
+        next: Option<crate::controls::text_actions::TextActionHit>,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        if self.failed {
+            return Err(Error::PageFault);
+        }
+        self.sync_controls()?;
+        let Some(transition) = self
+            .interaction
+            .as_mut()
+            .and_then(|state| state.text_action_hover.update(next))
+        else {
+            return Ok(false);
+        };
+        let mut dispatched = false;
+        if let Some(old) = transition.exit {
+            dispatched |= self.perform_text_action(&old, "exit", host)?;
+        }
+        if let Some(now) = transition.enter {
+            dispatched |= self.perform_text_action(&now, "enter", host)?;
+        }
+        Ok(dispatched)
     }
 
     pub fn take_unhandled_link(&mut self) -> Option<String> {

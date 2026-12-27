@@ -5235,3 +5235,259 @@ FireTimer(deadline: deadline, timeout: 10.0, sparksWhilePaused: sparks)
     assert!(!page.motion_schedule().0);
     assert!(page.motion_schedule().1.is_infinite());
 }
+
+#[test]
+fn text_action_ancestor_lookup_disabled_hit_through_clip_zindex_and_transform() {
+    use loom_runtime::{
+        controls::{Point, text_actions::TextActionHit},
+        page::{Page, Surface},
+    };
+    let surface = Surface {
+        viewport: Size {
+            width: 300.,
+            height: 200.,
+        },
+        ..Surface::default()
+    };
+
+    let plain_bytes = compiled(r#"Text("no handler").frame(width: 100, height: 20)"#);
+    let mut plain = Page::open_bytes(&plain_bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(!plain.has_text_action().unwrap());
+    assert_eq!(plain.text_action_target_at(Point { x: 10., y: 10. }).unwrap(), None);
+
+    let source = r##"
+state outerCount = 0
+state innerCount = 0
+ZStack(alignment: .topLeading) {
+    Text("outer").frame(width: 80, height: 20).offset(x: 10, y: 10)
+    Text("disabled").frame(width: 80, height: 20).offset(x: 10, y: 40).disabled(true)
+    ZStack(alignment: .topLeading) {
+        Text("inner").frame(width: 80, height: 20)
+    }.frame(width: 80, height: 20).offset(x: 10, y: 70).onTextAction { innerCount = innerCount + 1 }
+    Text("under").frame(width: 80, height: 20).offset(x: 110, y: 10).zIndex(1)
+    Text("top").frame(width: 80, height: 20).offset(x: 110, y: 10).zIndex(2).hitThrough(true)
+    Text("low").frame(width: 80, height: 20).offset(x: 110, y: 40).zIndex(1)
+    Text("high").frame(width: 80, height: 20).offset(x: 110, y: 40).zIndex(5)
+    ZStack(alignment: .topLeading) {
+        Text("clipped").frame(width: 60, height: 20).offset(x: 100, y: 0)
+    }.frame(width: 40, height: 20).offset(x: 10, y: 120).clip()
+    Text("outside").frame(width: 80, height: 20).offset(x: 10, y: 160)
+}.frame(width: 300, height: 200).onTextAction { outerCount = outerCount + 1 }
+"##;
+    let bytes = compiled(source);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(page.has_text_action().unwrap());
+
+    let outer = page.text_action_target_at(Point { x: 20., y: 20. }).unwrap().unwrap();
+    assert_eq!(page.text_action_target_at(Point { x: 2., y: 2. }).unwrap(), None);
+    let outer_handler = page.text_action_handler(outer.target).unwrap().unwrap();
+    assert_eq!(outer_handler.owner, outer.owner);
+    assert_eq!(outer_handler.action, outer.action);
+
+    assert_eq!(page.text_action_target_at(Point { x: 20., y: 50. }).unwrap(), None);
+    let disabled_id = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .zip(page.snapshot().unwrap().layout.layout.tree.nodes.iter())
+        .find(|(_, node)| node.frame.y == 0. && node.frame.width == 80.)
+        .map(|(inst, _)| inst.identity);
+    assert!(disabled_id.is_some());
+
+    let inner = page.text_action_target_at(Point { x: 20., y: 80. }).unwrap().unwrap();
+    assert_ne!(inner.owner, outer.owner);
+    let inner_handler = page.text_action_handler(inner.target).unwrap().unwrap();
+    assert_eq!(inner_handler.owner, inner.owner);
+
+    let through = page.text_action_target_at(Point { x: 120., y: 20. }).unwrap().unwrap();
+    assert_eq!(through.owner, outer.owner);
+    assert_ne!(through.target, outer.target);
+    let z_top = page.text_action_target_at(Point { x: 120., y: 50. }).unwrap().unwrap();
+    assert_ne!(z_top.target, through.target);
+
+    assert_eq!(page.text_action_target_at(Point { x: 120., y: 130. }).unwrap(), None);
+
+    let disabled_bytes = compiled(
+        r#"
+state count = 0
+VStack {
+    Text("off").frame(width: 80, height: 20).disabled(true)
+}.frame(width: 100, height: 40).onTextAction { count = count + 1 }
+"#,
+    );
+    let mut disabled_page =
+        Page::open_bytes(&disabled_bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let off_id = disabled_page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .last()
+        .unwrap()
+        .identity;
+    assert_eq!(
+        disabled_page.text_action_target_at(Point { x: 10., y: 10. }).unwrap(),
+        None
+    );
+    let off_hit = TextActionHit::new(off_id, 0, "mention");
+    assert!(!disabled_page.perform_text_action(&off_hit, "tap", &mut Room).unwrap());
+    let snap = disabled_page.snapshot().unwrap();
+    assert_eq!(snap.session.values().double(snap.session.state()[0]), Some(0.));
+}
+
+#[test]
+fn text_action_perform_tap_menu_hover_sequence_and_reveal_spoiler() {
+    use loom_runtime::{
+        controls::{
+            Point,
+            text_actions::{TextActionHit, TextActionValue},
+        },
+        model::Value,
+        page::{Page, Surface},
+    };
+    let source = r##"
+state count = 0
+state log = ""
+state lastPhase = ""
+state lastId = ""
+state lastPayload = 0
+state lastRect = []
+ZStack(alignment: .topLeading) {
+    Text("Ping @alex").frame(width: 200, height: 24).offset(x: 10, y: 10)
+}.frame(width: 240, height: 60).onTextAction {
+    count = count + 1
+    log = log + phase + ":" + id + ";"
+    lastPhase = phase
+    lastId = id
+    lastPayload = payload
+    lastRect = [x, y, width, height]
+}
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 60.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let hit_target = page
+        .text_action_target_at(Point { x: 20., y: 20. })
+        .unwrap()
+        .unwrap();
+
+    let mention = TextActionHit::new(hit_target.target, 0, "mention")
+        .with_payload(TextActionValue::Record(vec![(
+            "peer".into(),
+            TextActionValue::Int(42),
+        )]))
+        .with_frame(Frame {
+            x: 4.,
+            y: 8.,
+            width: 20.,
+            height: 12.,
+        });
+    let copy = TextActionHit::new(hit_target.target, 1, "copy")
+        .with_payload(TextActionValue::String("code".into()))
+        .with_cursor("crosshair")
+        .with_frame(Frame {
+            x: 100.,
+            y: 0.,
+            width: 40.,
+            height: 16.,
+        });
+    assert_eq!(mention.cursor_name(), "pointingHand");
+    assert_eq!(mention.cursor_kind(), 1);
+    assert_eq!(copy.cursor_name(), "crosshair");
+    assert_eq!(copy.cursor_kind(), 7);
+
+    let read_state = |page: &Page<'_>| {
+        let snap = page.snapshot().unwrap();
+        let vals = snap.session.values();
+        let st = snap.session.state();
+        let count = vals.double(st[0]).unwrap();
+        let log = vals.text(st[1]).unwrap().to_owned();
+        let phase = vals.text(st[2]).unwrap().to_owned();
+        let id = vals.text(st[3]).unwrap().to_owned();
+        let payload = st[4];
+        let rect = match st[5] {
+            Value::List(range) => vals
+                .list(range)
+                .unwrap()
+                .iter()
+                .map(|v| vals.double(*v).unwrap())
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        (count, log, phase, id, payload, rect)
+    };
+
+    assert!(page.perform_text_action(&mention, "tap", &mut Room).unwrap());
+    let (count, _, phase, id, payload, rect) = read_state(&page);
+    assert_eq!(count, 1.);
+    assert_eq!(phase, "tap");
+    assert_eq!(id, "mention");
+    assert_eq!(rect, vec![4., 8., 20., 12.]);
+    {
+        let snap = page.snapshot().unwrap();
+        let vals = snap.session.values();
+        let Value::Record(rec_id) = payload else {
+            panic!("expected record payload");
+        };
+        let (keys, items) = vals.record(rec_id).unwrap();
+        let peer = keys
+            .iter()
+            .zip(items.iter())
+            .find(|&(&k, _)| vals.string(k).unwrap() == "peer")
+            .map(|(_, &v)| v)
+            .unwrap();
+        assert_eq!(vals.double(peer), Some(42.));
+    }
+
+    assert!(page.perform_text_action(&copy, "menu", &mut Room).unwrap());
+    let (count, _, phase, id, payload, rect) = read_state(&page);
+    assert_eq!(count, 2.);
+    assert_eq!(phase, "menu");
+    assert_eq!(id, "copy");
+    assert_eq!(page.snapshot().unwrap().session.values().text(payload).unwrap(), "code");
+    assert_eq!(rect, vec![100., 0., 40., 16.]);
+
+    assert!(page.update_text_action_hover(Some(mention.clone()), &mut Room).unwrap());
+    let same_diff_frame = mention.clone().with_frame(Frame {
+        x: 6.,
+        y: 8.,
+        width: 22.,
+        height: 12.,
+    });
+    assert!(!page.update_text_action_hover(Some(same_diff_frame), &mut Room).unwrap());
+    assert!(page.update_text_action_hover(Some(copy.clone()), &mut Room).unwrap());
+    assert!(page.update_text_action_hover(None, &mut Room).unwrap());
+    assert!(!page.update_text_action_hover(None, &mut Room).unwrap());
+
+    let (count, log, phase, id, _, _) = read_state(&page);
+    assert_eq!(count, 6.);
+    assert_eq!(phase, "exit");
+    assert_eq!(id, "copy");
+    assert_eq!(
+        log,
+        "tap:mention;menu:copy;enter:mention;exit:mention;enter:copy;exit:copy;"
+    );
+
+    let spoiler_frame = Frame {
+        x: 1.5,
+        y: 2.5,
+        width: 120.,
+        height: 18.,
+    };
+    assert!(page.reveal_spoiler(hit_target.target, spoiler_frame, &mut Room).unwrap());
+    let (count, _, phase, id, payload, rect) = read_state(&page);
+    assert_eq!(count, 7.);
+    assert_eq!(phase, "reveal");
+    assert_eq!(id, "spoiler");
+    assert_eq!(payload, Value::Null);
+    assert_eq!(rect, vec![1.5, 2.5, 120., 18.]);
+}
