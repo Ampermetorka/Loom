@@ -122,6 +122,6 @@ pub use loom_runtime::{
 };
 pub use loom_runtime::layout::{
     engine::TextAnswer,
-    page::{ImageItem, TextHost, TextItem, TextSpot},
+    page::{ImageItem, TextHost, TextItem, TextPress, TextSpot},
     text::{FirstLineIndent, LineGrid},
 };

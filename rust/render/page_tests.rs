@@ -1853,3 +1853,37 @@ fn a_secure_field_shows_its_caret_and_selection_between_the_dots() {
         assert!(ends[0].abs_diff(places[1]) <= 1 && ends[1].abs_diff(places[3]) <= 1, "{scale} {ends:?} {places:?}");
     }
 }
+
+#[test]
+fn pressed_hidden_words_fade_in_and_then_look_like_plain_words() {
+    let hidden = "4c4f4f4d06000b0004746578740473656520046c696e6b0773706f696c65720161044848484804206e6f770723303030303030076c656164696e670723666666666666020101030304010000000000010300077d00060308000502080105050205060800050719000328120005080a0003c0020b000350020005091100050a00000000070000";
+    let plain = "4c4f4f4d06000a0004746578740473656520046c696e6b0161044848484804206e6f770723303030303030076c656164696e6707236666666666660201010203010000000000010300077d000603080005020801050405050800050619000328120005070a0003c0020b000350020005081100050900000000070000";
+    let bytes = |hex: &str| -> Vec<u8> {
+        (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+    };
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let mut capture = Capture::open(160., 40., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let viewport = Size { width: 160., height: 40. };
+    let at = |now| PageSurface { viewport, now, inactive: true, ..Default::default() };
+    let mut shown = |page: &mut Page<'_>, native: &mut NativePage, measure: &mut DesktopMeasurer, now| {
+        let snapshot = page.step(&[], &[], at(now), measure).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap().into_raw()
+    };
+    let [hidden, plain] = [bytes(hidden), bytes(plain)];
+    let mut page = Page::open_bytes(&plain, Trust::App, &[], &[], at(0.), &mut measure).unwrap();
+    let whole = shown(&mut page, &mut NativePage::default(), &mut measure, 0.);
+    let mut page = Page::open_bytes(&hidden, Trust::App, &[], &[], at(0.), &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let covered = shown(&mut page, &mut native, &mut measure, 0.);
+    assert_eq!(clicked_link(&mut page, at(1.), &mut measure, 10., 20.), None);
+    assert_eq!(shown(&mut page, &mut native, &mut measure, 2.), covered);
+    assert_eq!(clicked_link(&mut page, at(3.), &mut measure, 60., 20.), None);
+    let half = shown(&mut page, &mut native, &mut measure, 3.1);
+    assert!(covered != whole && half != covered && half != whole);
+    assert!(shown(&mut page, &mut native, &mut measure, 3.2) == whole);
+    assert_eq!(clicked_link(&mut page, at(4.), &mut measure, 60., 20.).as_deref(), Some("a"));
+}

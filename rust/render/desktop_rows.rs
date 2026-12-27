@@ -1,4 +1,5 @@
 use super::{Error, TableRange, resources};
+use loom_render::text::TextPress;
 use resources::{Face, Paragraphs, Row, Span};
 use std::{
     borrow::Cow,
@@ -591,12 +592,14 @@ pub(super) struct Laid<'a> {
 }
 
 impl<'t> Laid<'t> {
-    pub fn link_at(
+    pub fn press_at(
         &self,
         request: &loom_render::page_text::TextRequest<'_>,
         [x, y]: [f64; 2],
-    ) -> Result<Option<&'t str>, Error> {
-        if self.links.is_empty() && self.quotes.is_none() {
+    ) -> Result<Option<TextPress>, Error> {
+        let link = |target: &str| Ok(Some(TextPress::Link(target.to_owned())));
+        let covers = request.uncovered == 0. && !self.spoilers.is_empty();
+        if self.links.is_empty() && self.quotes.is_none() && !covers {
             return Ok(None);
         }
         let mut widths = Vec::new();
@@ -607,23 +610,25 @@ impl<'t> Laid<'t> {
         };
         let header = self.quotes.as_ref().and_then(|quotes| quotes.link_headers(request).find(|(_, frame)| holds(*frame)));
         if let Some((target, _)) = header {
-            return Ok(Some(target));
+            return link(target);
         }
         let metrics = self.line_metrics()?;
         let lines = self.lines(&metrics, &bands);
-        let mut is_covered = false;
-        lines.spoilers(&self.spoilers, self.fixed.unwrap_or(self.height), |frame| {
-            is_covered |= holds(frame);
-            Ok(())
-        })?;
-        if is_covered {
-            return Ok(None);
+        if covers {
+            let mut is_covered = false;
+            lines.spoilers(&self.spoilers, self.fixed.unwrap_or(self.height), |frame| {
+                is_covered |= holds(frame);
+                Ok(())
+            })?;
+            if is_covered {
+                return Ok(Some(TextPress::Hidden));
+            }
         }
-        for link in &self.links {
+        for shown in &self.links {
             let mut is_here = false;
-            lines.link(link.bytes, |frame| is_here |= holds(frame))?;
+            lines.link(shown.bytes, |frame| is_here |= holds(frame))?;
             if is_here {
-                return Ok(Some(link.target));
+                return link(shown.target);
             }
         }
         Ok(None)
@@ -807,7 +812,13 @@ pub(super) fn lay<'a>(
                 height: asset.map(|asset| asset.size.height),
                 tint: asset.and_then(|asset| asset.tint),
                 emoji: false,
-                shown: if span.face.color & 255 == 0 { 0. } else { 1. },
+                shown: if spoilers.contains(&span.bytes) {
+                    request.uncovered
+                } else if span.face.color & 255 == 0 {
+                    0.
+                } else {
+                    1.
+                },
             })
         };
         let mut indices = Vec::new();

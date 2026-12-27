@@ -429,6 +429,10 @@ pub enum Change {
         instance: u32,
         link: u32,
     },
+    Uncover {
+        instance: u32,
+        size: [f64; 2],
+    },
     Hover {
         instance: u32,
         action: ActionId,
@@ -699,7 +703,8 @@ impl Controls {
                     } else {
                         1
                     };
-                    if let Some(hit) = self.pressed(scene, point)
+                    if !self.links.uncovers()
+                        && let Some(hit) = self.pressed(scene, point)
                         && let t = scene.targets[hit.instance as usize]
                         && t.takes_press()
                         && !t.is_picker

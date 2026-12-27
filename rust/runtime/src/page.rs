@@ -1742,7 +1742,7 @@ impl<'doc> Page<'doc> {
                     &mut self.layout,
                     inputs,
                     tap,
-                    |spot, session| host.text_link(spot, session),
+                    |spot, session| host.text_press(spot, session),
                 )?;
                 let changes = interaction.controls.changes();
                 let mut changed = interaction.view.row_dirty || before != session.revision();
@@ -1757,7 +1757,11 @@ impl<'doc> Page<'doc> {
                 for &change in changes {
                     changed |= matches!(
                         change,
-                        Change::Focus(_) | Change::PressLook(_) | Change::HoverColor(_) | Change::HoverContent(_)
+                        Change::Focus(_)
+                            | Change::PressLook(_)
+                            | Change::HoverColor(_)
+                            | Change::HoverContent(_)
+                            | Change::Uncover { .. }
                     );
                     if let Change::Activate { instance, local: Some(point) } = change
                         && let Some(target) = interaction.view.targets().get(instance as usize)

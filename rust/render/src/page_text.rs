@@ -69,6 +69,7 @@ pub struct TextRequest<'a> {
     pub natural: bool,
     pub indents_from_right: bool,
     pub is_keyframed: bool,
+    pub uncovered: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -79,6 +80,7 @@ pub struct TextPlace {
     pub alignment: Align,
     pub natural: bool,
     pub indents_from_right: bool,
+    pub uncovered: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -96,6 +98,7 @@ pub struct TextFastKey {
     pub alignment: Align,
     pub natural: bool,
     pub indents_from_right: bool,
+    pub uncovered: f64,
 }
 
 pub struct TextLayerKey<'a> {
@@ -163,6 +166,7 @@ fn requested_with_font<T>(
                 natural: place.natural,
                 indents_from_right: place.indents_from_right,
                 is_keyframed: false,
+                uncovered: place.uncovered,
             })
         })
         .map_err(|_| Error::Resource)
@@ -616,6 +620,7 @@ impl PageText {
             let mut shift = 0.;
             let natural = s.layout.paint(layer.element).natural;
             let indents_from_right = s.layout.indents_from_right(layer.element);
+            let uncovered = s.layout.uncovered(layer.element);
             let is_field = matches!(
                 node.kind,
                 loom_runtime::layout::tree::Kind::TextField
@@ -656,6 +661,7 @@ impl PageText {
                     alignment: align,
                     natural,
                     indents_from_right,
+                    uncovered,
                 };
                 let mut output = TextOutput {
                     first_line: lines,
@@ -734,6 +740,7 @@ impl PageText {
                     alignment: align,
                     natural,
                     indents_from_right,
+                    uncovered,
                 };
                 requested_with_font(s.session, layer.instance, props, font, text, spans, place, |request| {
                     shape(cache, layer, None, request, Some(&key), &mut output)
@@ -785,6 +792,7 @@ impl PageText {
                     alignment: align,
                     natural,
                     indents_from_right,
+                    uncovered,
                 };
                 requested_with_font(s.session, layer.instance, props, font, text, spans, place, |request| {
                     shape(
@@ -892,6 +900,7 @@ impl PageText {
                         natural: s.layout.paint(element).natural,
                         indents_from_right: s.layout.indents_from_right(element),
                         is_keyframed: true,
+                        uncovered: 0.,
                     };
                     let first = self.lines.len();
                     shape(&layer, request, &mut TextOutput {

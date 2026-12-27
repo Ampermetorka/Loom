@@ -18,6 +18,8 @@ pub(crate) use text_morph::TextMorphs;
 mod text_path;
 pub use text_path::TextPath;
 pub(crate) use text_path::TextPaths;
+mod uncover;
+pub(crate) use uncover::{Hidden, UncoveredTexts};
 mod text_roll;
 pub use text_roll::TextRoll;
 pub(crate) use text_roll::TextRolls;

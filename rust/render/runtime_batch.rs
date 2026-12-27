@@ -425,13 +425,14 @@ pub(super) fn draw(
                     host::loom_clip_pop();
                 }
                 painted?;
+                let uncovered = resources.layout().map_or(0., |layout| layout.uncovered(layer.element));
                 super::desktop_dust::paint(
                     batch,
                     input.display,
                     spoilers,
                     exact.unwrap_or(Affine::IDENTITY),
                     color,
-                    opacity,
+                    opacity * (1. - uncovered),
                 )?;
                 batch.spend(images.len())?;
                 let icon_clip = resources.layout().and_then(|layout| {

@@ -3,6 +3,7 @@ use super::{
     batch::{Change, Controls, Pinch, Target},
     keyboard::{COMMAND, CONTROL, OPTION, SHIFT},
     step_slider::StepSlider,
+    text_actions::ON_TEXT_ACTION,
     wheel::Phase,
     widgets::{Kind, SegmentSelection, Slider, ToggleWrite, toggle_write},
 };
@@ -127,15 +128,20 @@ fn number(s: &Session<'_>, props: &[EvaluatedProperty], key: u16) -> Option<f64>
         .filter(|v| !v.is_nan())
 }
 
-fn link_call(s: &Session<'_>, text: u32, link: usize) -> Result<Option<Call>> {
+fn holder(s: &Session<'_>, text: u32, key: u16) -> Result<Option<u32>> {
     let mut around = Some(text);
     while let Some(id) = around {
-        if action(properties(s, id)?, ON_LINK).is_some() {
-            return Ok(Some(Call::Link { instance: Some(id), link }));
+        if action(properties(s, id)?, key).is_some() {
+            return Ok(Some(id));
         }
         around = s.instances()[id as usize].parent.filter(|parent| *parent < id);
     }
-    Ok(s.has_handler(LINK_HANDLER).then_some(Call::Link { instance: None, link }))
+    Ok(None)
+}
+
+fn link_call(s: &Session<'_>, text: u32, link: usize) -> Result<Option<Call>> {
+    let instance = holder(s, text, ON_LINK)?;
+    Ok((instance.is_some() || s.has_handler(LINK_HANDLER)).then_some(Call::Link { instance, link }))
 }
 
 pub(crate) fn answers_link(session: &Session<'_>, text: u32) -> Result<bool> {
@@ -279,6 +285,18 @@ impl Actions {
         self.links = vec![target];
         let open = Change::OpenLink { instance, link: 0 };
         self.dispatch(session, &[], &[open], |_, _, _| Tap::default())?;
+        Ok(())
+    }
+
+    fn report_uncovered(&mut self, s: &Session<'_>, text: u32, [width, height]: [f64; 2]) -> Result<()> {
+        use Input::{Double, Null, Text};
+        if let Some(id) = holder(s, text, ON_TEXT_ACTION)? {
+            self.call(
+                id,
+                ON_TEXT_ACTION,
+                &[Text("reveal"), Text("spoiler"), Null, Double(0.), Double(0.), Double(width), Double(height)],
+            );
+        }
         Ok(())
     }
 
@@ -516,6 +534,7 @@ impl Actions {
                 } => self.adjust(s, instance, target(instance)?, direction)?,
                 Change::Hold { instance, action } => self.send(s, instance, 117, action, &[])?,
                 Change::OpenLink { instance, link } => self.open_link(s, instance, link as usize)?,
+                Change::Uncover { instance, size } => self.report_uncovered(s, instance, size)?,
                 Change::PressHandler {
                     instance,
                     action,

@@ -5,7 +5,7 @@ use loom_render::{
     runtime::{Align, Size, Theme},
     text::{
         AccessHost, EvaluatedProperty, ImageItem, InstanceId, Session, TextAnswer, TextHost,
-        TextItem, TextLink, TextSpot, Value, Values,
+        TextItem, TextLink, TextPress, TextSpot, Value, Values,
     },
 };
 use std::collections::HashMap;
@@ -142,6 +142,7 @@ fn place(width: f64) -> TextPlace {
         alignment: Align::Start,
         natural: false,
         indents_from_right: false,
+        uncovered: 0.,
     }
 }
 
@@ -175,6 +176,7 @@ impl DesktopMeasurer {
             alignment: spot.align,
             natural: spot.natural,
             indents_from_right: spot.indents_from_right,
+            uncovered: spot.uncovered,
         };
         let props = item.properties.slice(session.properties())?;
         requested(session, spot.instance, props, spot.text, spot.spans, place, |request| {
@@ -324,9 +326,9 @@ impl TextHost for DesktopMeasurer {
         }
     }
 
-    fn text_link(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<String> {
+    fn text_press(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<TextPress> {
         let at = [spot.point.x, spot.point.y];
-        self.linked(spot, session, |laid, request| Ok(laid.link_at(request, at)?.map(str::to_owned)))?
+        self.linked(spot, session, |laid, request| laid.press_at(request, at))?
     }
 
     fn link_frames(&mut self, spot: TextSpot, links: &[TextLink], session: &Session<'_>) -> Vec<Option<Frame>> {

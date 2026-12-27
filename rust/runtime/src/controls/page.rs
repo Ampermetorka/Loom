@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     layout::{
-        page::{PageLayout, TextSpot},
+        page::{PageLayout, TextPress, TextSpot},
         tree::{Kind as Element, NIL, Tree, bit},
     },
     model::{ActionId, Frame, TableRange, Value},
@@ -920,7 +920,7 @@ impl ControlPage {
         page: &mut PageLayout,
         inputs: &[TimedInput<'_>],
         tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
-        mut link: impl FnMut(TextSpot, &Session<'_>) -> Option<String>,
+        mut press: impl FnMut(TextSpot, &Session<'_>) -> Option<TextPress>,
     ) -> Result<&'a [Change]> {
         if self.revision != session.revision() {
             return Err(Error::InvalidReference);
@@ -971,11 +971,13 @@ impl ControlPage {
             }
             links.route(&input.event, changes, |point, pressing| {
                 let hit = super::links::text_at(scene, walk, point, pressing)?;
+                let frame = scene.tree.nodes[hit.instance as usize].frame;
                 match page.text_spot(session, hit.instance, hit.point) {
                     Ok(spot) => Some(Link {
                         text: scene.targets[hit.instance as usize].identity,
                         instance: hit.instance,
-                        target: link(TextSpot { press_index, ..spot? }, session)?,
+                        size: [frame.width, frame.height],
+                        target: press(TextSpot { press_index, ..spot? }, session)?,
                     }),
                     Err(error) => {
                         failure = Some(error);
@@ -1000,6 +1002,11 @@ impl ControlPage {
             return Ok(controls.changes());
         }
         for &change in controls.changes() {
+            if let Change::Uncover { instance, .. } = change
+                && let Some(input) = inputs.last()
+            {
+                page.uncover(session, instance, input.time)?;
+            }
             if let Change::Scroll {
                 instance,
                 offset,

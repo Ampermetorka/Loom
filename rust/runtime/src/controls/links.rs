@@ -5,6 +5,7 @@ use super::{
 };
 use crate::{
     identity::InstanceId,
+    layout::page::TextPress,
     model::Value,
     session::{EvaluatedProperty, Session},
     values::{Result, Values},
@@ -17,7 +18,8 @@ const SLACK: f64 = 4.;
 pub struct Link {
     pub text: InstanceId,
     pub instance: u32,
-    pub target: String,
+    pub size: [f64; 2],
+    pub target: TextPress,
 }
 
 struct Pressed {
@@ -53,6 +55,10 @@ impl LinkPress {
         self.held.is_some() || self.is_answered
     }
 
+    pub fn uncovers(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.link.target == TextPress::Hidden)
+    }
+
     pub fn opened(&mut self) -> Vec<String> {
         std::mem::take(&mut self.opened)
     }
@@ -71,16 +77,19 @@ impl LinkPress {
             } => {
                 if let Some(Pressed { link, at, clicks }) = self.held.take()
                     && !cancelled
-                    && clicks == 1
-                    && (point.x - at.x).hypot(point.y - at.y) < SLACK
+                    && (link.target == TextPress::Hidden
+                        || clicks == 1 && (point.x - at.x).hypot(point.y - at.y) < SLACK)
                     && let Some(now) = find(point, false)
                     && (now.text, &now.target) == (link.text, &link.target)
                 {
-                    changes.push(Change::OpenLink {
-                        instance: now.instance,
-                        link: self.opened.len() as u32,
+                    let Link { instance, size, target, .. } = now;
+                    changes.push(match target {
+                        TextPress::Hidden => Change::Uncover { instance, size },
+                        TextPress::Link(address) => {
+                            self.opened.push(address);
+                            Change::OpenLink { instance, link: self.opened.len() as u32 - 1 }
+                        }
                     });
-                    self.opened.push(now.target);
                 }
             }
             Input::DragBegin { point } => {

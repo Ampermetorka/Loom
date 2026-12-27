@@ -517,6 +517,7 @@ impl PageLayout {
         }
         let skip_flat = into.scene_only && !self.matching.watches();
         let ticks = self.text_morphs.tick(stage)
+            | self.uncovered_texts.tick(stage)
             | self.counters.tick(stage)
             | self.text_paths.tick(stage, &self.movers.clocks, &self.layout.tree)
             | (!self.native_loops && self.text_rolls.tick(stage, &self.movers.clocks, &self.layout.tree))

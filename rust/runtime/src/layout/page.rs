@@ -171,6 +171,7 @@ pub struct TextSpot {
     pub align: Align,
     pub natural: bool,
     pub indents_from_right: bool,
+    pub uncovered: f64,
     pub point: Point,
 }
 
@@ -205,6 +206,12 @@ impl TextSpot {
             _ => None,
         }
     }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum TextPress {
+    Hidden,
+    Link(String),
 }
 
 #[derive(Clone, Copy)]
@@ -257,6 +264,9 @@ pub trait TextHost {
     }
     fn link_frames(&mut self, _: TextSpot, links: &[TextLink], _: &Session<'_>) -> Vec<Option<Frame>> {
         vec![None; links.len()]
+    }
+    fn text_press(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<TextPress> {
+        self.text_link(spot, session).map(TextPress::Link)
     }
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
         None
@@ -335,6 +345,7 @@ pub struct PageLayout {
     pub(crate) text_morphs: crate::display::TextMorphs,
     pub(crate) text_paths: crate::display::TextPaths,
     pub(crate) text_rolls: crate::display::TextRolls,
+    pub(crate) uncovered_texts: crate::display::UncoveredTexts,
     pub(crate) watched: Map<u32, crate::display::Watched>,
     pub(crate) entrances: crate::display::Entrances,
     pub(crate) partings: crate::display::Partings,
@@ -495,6 +506,7 @@ impl Default for PageLayout {
             text_morphs: Default::default(),
             text_paths: Default::default(),
             text_rolls: Default::default(),
+            uncovered_texts: Default::default(),
             watched: Default::default(),
             entrances: Default::default(),
             partings: Default::default(),
@@ -968,9 +980,22 @@ fn content_into(values: Values<'_>, kind: Kind, props: &[EvaluatedProperty], tex
     Ok(spans)
 }
 
+fn hidden(values: Values<'_>, props: &[EvaluatedProperty]) -> Result<crate::display::Hidden> {
+    let (text, spans) = content(values, Kind::Text, props)?;
+    crate::display::Hidden::read(values, last(props, &[MARKDOWN]).unwrap_or(Value::Null), text, spans)
+}
+
 impl PageLayout {
     pub fn holds_tab(&self) -> bool {
         self.tabs.grabs()
+    }
+
+    pub(crate) fn uncover(&mut self, session: &Session<'_>, instance: u32, time: f64) -> Result<()> {
+        let item = session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
+        let props = item.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
+        let e = self.element(instance as usize).ok_or(Error::InvalidReference)?;
+        self.uncovered_texts.begin(e, hidden(session.values(), props)?, time);
+        Ok(())
     }
 
     pub fn content(&self, session: &Session<'_>, instance: u32) -> Result<(String, Value)> {
@@ -987,7 +1012,7 @@ impl PageLayout {
     }
 
     pub(crate) fn dusts_words(&self, e: u32) -> bool {
-        !self.native_loops && self.bound[e as usize].side & side::HIDDEN_WORDS != 0
+        !self.native_loops && self.bound[e as usize].side & side::HIDDEN_WORDS != 0 && self.uncovered(e) < 1.
     }
 
     pub fn indents_from_right(&self, e: u32) -> bool {
@@ -1020,6 +1045,7 @@ impl PageLayout {
             align: self.text_align(e),
             natural: self.paint(e).natural,
             indents_from_right: self.indents_from_right(e),
+            uncovered: self.uncovered(e),
             point,
         }))
     }
@@ -1709,6 +1735,7 @@ impl PageLayout {
                 self.text_paths.update(e, None);
             }
             self.text_rolls.forget(e);
+            self.uncovered_texts.forget(e);
             if has_segment_widths {
                 self.segment_widths.remove(&e);
             }
@@ -1924,6 +1951,13 @@ impl PageLayout {
         if kind == Kind::Text {
             self.text_paths.update(e, next.effects.as_ref().and_then(|fx| fx.text_path()));
             self.text_rolls.update(e, next.effects.as_ref().and_then(|fx| fx.text_roll()));
+            if self.uncovered_texts.holds(e) {
+                let hides = side & side::HIDDEN_WORDS != 0;
+                let hidden = hides.then(|| hidden(session.values(), props)).transpose()?;
+                if self.uncovered_texts.follow(e, hidden.as_ref()) {
+                    self.repaint(e);
+                }
+            }
             if next.has_text_morph
                 && matches!(last(props, &[149]), Some(Value::String(key)) if session.values().string(key)? == "textMorph")
             {

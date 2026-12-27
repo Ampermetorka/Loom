@@ -80,7 +80,7 @@ struct FastSignature {
     alignment: u8,
     natural: bool,
     indents_from_right: bool,
-    dims: [u64; 10],
+    dims: [u64; 11],
 }
 
 impl FastSignature {
@@ -103,6 +103,7 @@ impl FastSignature {
                 key.color[1].to_bits(),
                 key.color[2].to_bits(),
                 key.color[3].to_bits(),
+                key.uncovered.to_bits(),
             ],
         }
     }
@@ -416,6 +417,7 @@ fn encode_key(buf: &mut Vec<u8>, key: &TextLayerKey<'_>) -> bool {
             fast.color[1],
             fast.color[2],
             fast.color[3],
+            fast.uncovered,
         ];
         for value in dims {
             push(buf, &value.to_bits().to_le_bytes())?;
@@ -481,7 +483,7 @@ mod tests {
             alignment: 0,
             natural: false,
             indents_from_right: false,
-            dims: [100, 20, 0, 0, 100, 20, 0, 0, 0, 1],
+            dims: [100, 20, 0, 0, 100, 20, 0, 0, 0, 1, 0],
         }
     }
 

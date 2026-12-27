@@ -247,11 +247,14 @@ pub(super) fn spans<'a>(
                 face.size
             }
         });
-        if let Some(target) = link.filter(|_| !concealed) {
+        let shown = if concealed { request.uncovered } else { 1. };
+        if let Some(target) = link.filter(|_| shown > 0.) {
             links.push(super::desktop_highlights::Link { bytes: range, target });
         }
-        if concealed {
+        if shown < 1. {
             spoilers.push(range);
+        }
+        if shown == 0. {
             face.color &= 0xffffff00;
         }
         let hidden = face.color & 255 == 0;
@@ -339,13 +342,14 @@ pub(super) fn spans<'a>(
                 highlights.push(super::desktop_highlights::Highlight {
                     shape,
                     bytes: range,
-                    color: if concealed { 0 } else { color },
+                    color: if shown == 0. { 0 } else { super::faded(color, shown) },
                     padding,
                     ascent: metrics.ascent.into(),
                     descent: metrics.descent.into(),
                 });
             }
         }
+        face.color = super::faded(face.color, shown);
         if has_legacy_strike && face.flags & 4 != 0 {
             face.flags &= !4;
             highlights.push(super::desktop_highlights::Highlight {
