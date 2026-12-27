@@ -2366,9 +2366,6 @@ impl Traversal<'_> {
                     pen.into.emissions.insert(id, emission);
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() { pen.again(wake); }
                 }
-                if let Some(dust) = effects.dust() {
-                    self.put_dust(e, dust.clone(), frame, clip, scope.stage, &mut pen);
-                }
                 let bends = shown.is_some_and(|shown| [shown.line_width, shown.phase].iter().any(Option::is_some));
                 let shades = effects.motions.as_ref().and_then(|motions| motions.keyframes.as_ref()).is_some_and(|keys| keys.shades());
                 if bends && kind == Kind::Svg || shades && self.native_loops {
@@ -2393,6 +2390,16 @@ impl Traversal<'_> {
         }
         if shows && !clips_itself(kind) {
             self.put_content(e, kind, &paint, effects, content, ink, grid, clip, &mut pen);
+        }
+        if seen && let Some(dust) = effects.and_then(|fx| fx.dust()) {
+            let is_open = pen.level() > body;
+            if !is_open && (self.paints[e as usize].clips || matches!(kind, Kind::Scroll | Kind::HScroll)) {
+                pen.open(Effect::Clip(shell));
+            }
+            self.put_dust(e, dust.clone(), frame, clip, scope.stage, &mut pen);
+            if !is_open {
+                pen.close(body);
+            }
         }
         let emits_particles = seen && is_plain(kind) && effects.is_some_and(|fx| fx.missing == key::PARTICLES || fx.emitter().as_ref().is_some_and(|emitter| !emitter.is_plain()));
         let mut next = if clips { self.seen_through(e, clip, frame) } else { clip };
