@@ -2,7 +2,7 @@ use crate::parse_double;
 
 use crate::CompileError;
 use crate::syntax::Location;
-use crate::text::{is_letter, is_number, is_whitespace, source_columns};
+use crate::text::{first_column, is_letter, is_number, is_whitespace};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum TokenKind {
@@ -33,10 +33,45 @@ impl Token {
 pub(crate) const OPEN: &str = "\u{1}";
 pub(crate) const CLOSE: &str = "\u{2}";
 
+const IDENTIFIER: u8 = 1;
+const DIGIT: u8 = 2;
+const BLANK: u8 = 4;
+const QUOTED: u8 = 8;
+const RAW: u8 = 16;
+const REMARK: u8 = 32;
+const SPACING: u8 = 64;
+const CLASSES: [u8; 256] = {
+    let mut classes = [0; 256];
+    let mut b = 0;
+    while b < 128 {
+        let c = b as u8;
+        classes[b] = match c {
+            b'\n' | b'\r' => 0,
+            b'"' => REMARK,
+            b'\\' => RAW | REMARK,
+            b'*' => QUOTED | RAW,
+            1 | 2 => QUOTED | REMARK,
+            _ => QUOTED | RAW | REMARK,
+        };
+        if c.is_ascii_alphanumeric() || c == b'_' || c == b'@' {
+            classes[b] |= IDENTIFIER;
+        }
+        if c.is_ascii_digit() {
+            classes[b] |= DIGIT;
+        }
+        if matches!(c, b' ' | b'\t' | b';') {
+            classes[b] |= BLANK;
+        }
+        if matches!(c, b'\n' | b'\r' | 11 | 12 | b'/') {
+            classes[b] |= SPACING;
+        }
+        b += 1;
+    }
+    classes
+};
+
 pub struct Lexer<'a> {
     source: &'a str,
-    columns: Vec<(u32, u32)>,
-    count: usize,
     i: usize,
     pub(crate) line: u32,
     pub(crate) col: u32,
@@ -59,16 +94,8 @@ enum Region {
 
 impl<'a> Lexer<'a> {
     pub fn new(source: &'a str, offset_base: u64, line: u32) -> Self {
-        let columns = if source.is_ascii() && !source.as_bytes().contains(&b'\r') {
-            Vec::new()
-        } else {
-            source_columns(source)
-        };
-        let count = if columns.is_empty() { source.len() } else { columns.len() };
         Lexer {
             source,
-            columns,
-            count,
             i: 0,
             line,
             col: 1,
@@ -83,19 +110,19 @@ impl<'a> Lexer<'a> {
     }
 
     fn at(&self, k: usize) -> &'a str {
-        if self.columns.is_empty() {
+        let bytes = self.source.as_bytes();
+        if bytes[k].is_ascii() && bytes[k] != b'\r' && bytes.get(k + 1).is_none_or(u8::is_ascii) {
             return &self.source[k..k + 1];
         }
-        let (s, e) = self.columns[k];
-        &self.source[s as usize..e as usize]
-    }
-
-    fn byte(&self, k: usize) -> usize {
-        if self.columns.is_empty() { k } else { self.columns.get(k).map_or(self.source.len(), |p| p.0 as usize) }
+        first_column(&self.source[k..])
     }
 
     fn is(&self, k: usize, text: &str) -> bool {
-        k < self.count && self.at(k) == text
+        self.source.as_bytes().get(k) == text.as_bytes().first() && self.at(k) == text
+    }
+
+    fn ended(&self) -> bool {
+        self.i >= self.source.len()
     }
 
     fn current(&self) -> &'a str {
@@ -111,12 +138,13 @@ impl<'a> Lexer<'a> {
     }
 
     fn is_percent_end(&self, from: usize) -> bool {
+        let count = self.source.len();
         let mut j = from;
-        while j < self.count {
+        while j < count {
             match self.at(j) {
                 ")" | "," | "]" | "}" | ":" | ";" | "\n" | "\r\n" => return true,
-                c if is_whitespace(c) => j += 1,
-                "/" if j + 1 < self.count => {
+                c if is_whitespace(c) => j += c.len(),
+                "/" if j + 1 < count => {
                     if self.is(j + 1, "/") {
                         return true;
                     }
@@ -124,10 +152,10 @@ impl<'a> Lexer<'a> {
                         return false;
                     }
                     j += 2;
-                    while j + 1 < self.count && (!self.is(j, "*") || !self.is(j + 1, "/")) {
-                        j += 1;
+                    while j < count && !(self.is(j, "*") && self.is(j + 1, "/")) {
+                        j += self.at(j).len();
                     }
-                    if j + 1 >= self.count {
+                    if j >= count {
                         return false;
                     }
                     j += 2;
@@ -139,7 +167,11 @@ impl<'a> Lexer<'a> {
     }
 
     fn advance(&mut self) {
-        let c = self.current();
+        self.step(self.current());
+    }
+
+    fn step(&mut self, c: &str) {
+        self.i += c.len();
         self.u16 += if c.len() == 1 { 1 } else { c.encode_utf16().count() as u64 };
         if Self::is_newline(c) {
             self.line += 1;
@@ -147,7 +179,19 @@ impl<'a> Lexer<'a> {
         } else {
             self.col += 1;
         }
-        self.i += 1;
+    }
+
+    fn run(&mut self, class: u8) -> &'a str {
+        let rest = &self.source.as_bytes()[self.i..];
+        let mut count = rest.iter().position(|&b| CLASSES[usize::from(b)] & class == 0).unwrap_or(rest.len());
+        if count > 0 && rest.get(count).is_some_and(|b| !b.is_ascii()) {
+            count -= 1;
+        }
+        let text = &self.source[self.i..self.i + count];
+        self.i += count;
+        self.u16 += count as u64;
+        self.col += count as u32;
+        text
     }
 
     fn is_identifier_start(c: &str) -> bool {
@@ -165,15 +209,31 @@ impl<'a> Lexer<'a> {
     }
 
     fn at_raw_quote(&self) -> bool {
-        self.is(self.i, "\"") && self.is(self.i + 1, "\"") && self.is(self.i + 2, "\"")
+        self.source.as_bytes()[self.i..].starts_with(b"\"\"\"")
+    }
+
+    fn skip_identifier(&mut self) {
+        loop {
+            self.run(IDENTIFIER);
+            match self.source.as_bytes().get(self.i) {
+                Some(&b) if !b.is_ascii() || CLASSES[usize::from(b)] & IDENTIFIER != 0 => {}
+                _ => return,
+            }
+            let c = self.current();
+            if !Self::is_identifier_part(c) {
+                return;
+            }
+            self.step(c);
+        }
     }
 
     fn scan_interpolation(&mut self) -> bool {
         let mut regions = vec![Region::Expression(1)];
-        while self.i < self.count {
+        while !self.ended() {
             let Some(region) = regions.last_mut() else { break };
             let c = self.current();
-            let next = (self.i + 1 < self.count).then(|| self.at(self.i + 1));
+            let after = self.i + c.len();
+            let next = (after < self.source.len()).then(|| self.at(after));
             match region {
                 Region::Expression(depth) => match c {
                     "(" => *depth += 1,
@@ -241,7 +301,7 @@ impl<'a> Lexer<'a> {
     }
 
     pub(crate) fn read_tokens(&mut self, document: bool) -> Result<Vec<Token>, CompileError> {
-        let mut produced = Vec::with_capacity(self.count / 3 + 1);
+        let mut produced = Vec::with_capacity(self.source.len() / 3 + 1);
         loop {
             let token = match self.token() {
                 Ok(token) => token,
@@ -267,7 +327,7 @@ impl<'a> Lexer<'a> {
                 }
                 Err(error) => return Err(error),
             };
-            let ended = token.kind == TokenKind::Eof;
+            let ended = matches!(token.kind, TokenKind::Eof);
             produced.push(token);
             if ended {
                 return Ok(produced);
@@ -286,7 +346,7 @@ impl<'a> Lexer<'a> {
             comments.truncate(start_comments);
         }
         self.one_line_strings = true;
-        let mut produced = Vec::with_capacity(self.count / 3 + 1);
+        let mut produced = Vec::with_capacity(self.source.len() / 3 + 1);
         let mut errors = Vec::new();
         loop {
             self.skip_trivia();
@@ -306,7 +366,7 @@ impl<'a> Lexer<'a> {
                     let raw = self.at_raw_quote();
                     let quoted = self.is(self.i, "\"");
                     self.advance();
-                    while quoted && self.i < self.count && (raw || !Self::is_newline(self.current())) {
+                    while quoted && !self.ended() && (raw || !Self::is_newline(self.current())) {
                         self.advance();
                     }
                     if quoted {
@@ -320,34 +380,32 @@ impl<'a> Lexer<'a> {
     fn token(&mut self) -> Result<Token, CompileError> {
         self.skip_trivia();
         let loc = Location { line: self.line, column: self.col, offset: self.u16 };
-        if self.i >= self.count {
+        if self.ended() {
             return Ok(Token::new(TokenKind::Eof, loc, self.u16));
         }
         let c = self.current();
         if Self::is_identifier_start(c) {
-            let start = self.byte(self.i);
-            while self.i < self.count && Self::is_identifier_part(self.current()) {
-                self.advance();
-            }
-            Ok(Token::new(TokenKind::Ident(self.source[start..self.byte(self.i)].to_owned()), loc, self.u16))
+            let start = self.i;
+            self.skip_identifier();
+            Ok(Token::new(TokenKind::Ident(self.source[start..self.i].to_owned()), loc, self.u16))
         } else if is_number(c) {
             let mut s = String::new();
             let mut is_int = true;
-            while self.i < self.count {
-                let d = self.current();
-                let continues = is_number(d)
-                    || d == "_"
-                    || (d == "." && is_int && self.i + 1 < self.count && is_number(self.at(self.i + 1)));
-                if !continues {
+            loop {
+                s.push_str(self.run(DIGIT));
+                if self.ended() {
                     break;
                 }
-                if d == "." {
-                    is_int = false;
+                let d = self.current();
+                let point = d == "." && is_int && self.i + 1 < self.source.len() && is_number(self.at(self.i + 1));
+                if !point && d != "_" && !is_number(d) {
+                    break;
                 }
+                is_int &= !point;
                 if d != "_" {
                     s.push_str(d);
                 }
-                self.advance();
+                self.step(d);
             }
             let Some(v) = parse_double(&s) else {
                 return Err(self.error(format!("bad number {s}"), loc));
@@ -359,7 +417,7 @@ impl<'a> Lexer<'a> {
             }
             if self.is(self.i, "p")
                 && self.is(self.i + 1, "x")
-                && !(self.i + 2 < self.count && Self::is_identifier_part(self.at(self.i + 2)))
+                && !(self.i + 2 < self.source.len() && Self::is_identifier_part(self.at(self.i + 2)))
             {
                 self.advance();
                 self.advance();
@@ -374,13 +432,14 @@ impl<'a> Lexer<'a> {
             self.advance();
             self.advance();
             self.advance();
-            if self.i < self.count && Self::is_newline(self.current()) {
+            if !self.ended() && Self::is_newline(self.current()) {
                 self.advance();
             }
             let content_line = self.line;
             let mut s = String::new();
             loop {
-                if self.i >= self.count {
+                s.push_str(self.run(RAW));
+                if self.ended() {
                     return Err(self.error("unterminated \"\"\" string".into(), loc));
                 }
                 if self.at_raw_quote() {
@@ -391,7 +450,7 @@ impl<'a> Lexer<'a> {
                 }
                 let d = self.current();
                 s.push_str(if d == OPEN || d == CLOSE { " " } else { d });
-                self.advance();
+                self.step(d);
             }
             let mut token = Token::new(TokenKind::String(s), loc, self.u16);
             token.content_line = content_line;
@@ -401,7 +460,8 @@ impl<'a> Lexer<'a> {
             let mut s = String::new();
             let mut interpolations = Vec::new();
             loop {
-                if self.i >= self.count || (self.one_line_strings && Self::is_newline(self.current())) {
+                s.push_str(self.run(QUOTED));
+                if self.ended() || (self.one_line_strings && Self::is_newline(self.current())) {
                     return Err(self.error("unterminated string".into(), loc));
                 }
                 let d = self.current();
@@ -409,7 +469,7 @@ impl<'a> Lexer<'a> {
                     self.advance();
                     break;
                 }
-                if d == "\\" && self.i + 1 < self.count {
+                if d == "\\" && self.i + 1 < self.source.len() {
                     let n = self.at(self.i + 1);
                     let escape = (self.line, self.col);
                     self.advance();
@@ -424,9 +484,7 @@ impl<'a> Lexer<'a> {
                                 return Err(self.error("unterminated string".into(), loc));
                             }
                             s.push_str(OPEN);
-                            for k in start..self.i {
-                                s.push_str(self.at(k));
-                            }
+                            s.push_str(&self.source[start..self.i]);
                             s.push_str(CLOSE);
                             self.advance();
                         }
@@ -444,7 +502,7 @@ impl<'a> Lexer<'a> {
                     self.spanning_strings.push(loc);
                 }
                 s.push_str(d);
-                self.advance();
+                self.step(d);
             }
             let mut token = Token::new(TokenKind::String(s), loc, self.u16);
             token.interpolations = interpolations;
@@ -510,10 +568,9 @@ impl<'a> Lexer<'a> {
                         break;
                     }
                 }
-                Err(_) if self.i == start && self.i < self.count => self.advance(),
+                Err(_) if self.i == start && !self.ended() => self.advance(),
                 Err(_) => {
-                    let byte = self.byte(start);
-                    for raw in self.source[byte..].split_inclusive('\n') {
+                    for raw in self.source[start..].split_inclusive('\n') {
                         let body = raw.strip_suffix("\r\n").or_else(|| raw.strip_suffix('\n')).unwrap_or(raw);
                         let mut part = Lexer::new(body, offset, line);
                         part.comments = Some(Vec::new());
@@ -537,17 +594,23 @@ impl<'a> Lexer<'a> {
     }
 
     fn skip_trivia(&mut self) {
-        while self.i < self.count {
+        loop {
+            let Some(&b) = self.source.as_bytes().get(self.i) else { return };
+            let class = CLASSES[usize::from(b)];
+            if class & BLANK != 0 && !self.run(BLANK).is_empty() {
+                continue;
+            }
+            if b.is_ascii() && class & (SPACING | BLANK) == 0 {
+                return;
+            }
             let c = self.current();
             if is_whitespace(c) || c == ";" {
-                self.advance();
+                self.step(c);
                 continue;
             }
             if c == "/" && self.is(self.i + 1, "/") {
                 let start = self.u16;
-                while self.i < self.count && !Self::is_newline(self.current()) {
-                    self.advance();
-                }
+                self.skip_line();
                 if let Some(comments) = &mut self.comments {
                     comments.push((start, self.u16));
                 }
@@ -555,24 +618,42 @@ impl<'a> Lexer<'a> {
             }
             if c == "/" && self.is(self.i + 1, "*") {
                 let opening = Location { line: self.line, column: self.col, offset: self.u16 };
-                let start = self.u16;
                 self.advance();
                 self.advance();
-                while self.i + 1 < self.count && !(self.is(self.i, "*") && self.is(self.i + 1, "/")) {
-                    self.advance();
-                }
-                if self.i + 1 >= self.count {
-                    self.unclosed_comment = Some(opening);
-                }
-                for _ in self.i..self.count.min(self.i + 2) {
+                loop {
+                    self.run(REMARK);
+                    if self.ended() {
+                        self.unclosed_comment = Some(opening);
+                        break;
+                    }
+                    if self.is(self.i, "*") && self.is(self.i + 1, "/") {
+                        self.advance();
+                        self.advance();
+                        break;
+                    }
                     self.advance();
                 }
                 if let Some(comments) = &mut self.comments {
-                    comments.push((start, self.u16));
+                    comments.push((opening.offset, self.u16));
                 }
                 continue;
             }
             return;
+        }
+    }
+
+    fn skip_line(&mut self) {
+        let rest = &self.source[self.i..];
+        let line = rest.find('\n').map_or(rest, |end| rest[..end].strip_suffix('\r').unwrap_or(&rest[..end]));
+        if line.is_ascii() {
+            self.i += line.len();
+            self.u16 += line.len() as u64;
+            self.col += line.len() as u32;
+            return;
+        }
+        let end = self.i + line.len();
+        while self.i < end {
+            self.advance();
         }
     }
 }
@@ -580,6 +661,7 @@ impl<'a> Lexer<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::source_columns;
 
     fn kinds(source: &str) -> Vec<TokenKind> {
         Lexer::new(source, 0, 1).tokens().unwrap().into_iter().map(|t| t.kind).collect()
@@ -645,6 +727,90 @@ mod tests {
         let tokens = Lexer::new("\"e\u{301}😀\" x\r\n  y", 0, 1).tokens().unwrap();
         assert_eq!(tokens[1].loc, Location { line: 1, column: 6, offset: 7 });
         assert_eq!(tokens[2].loc, Location { line: 2, column: 3, offset: 12 });
+    }
+
+    #[test]
+    fn random_sources_keep_every_position() {
+        const PARTS: [&str; 40] = [
+            "a",
+            "_b1",
+            "Text",
+            "@x",
+            "\u{e9}t\u{e9}",
+            "e\u{301}",
+            "a\u{200d}b",
+            "\u{1f469}\u{200d}\u{1f467}",
+            "\u{1f1e6}\u{1f1e7}",
+            "\u{1f1e6}",
+            "12",
+            "1_000",
+            "2.5",
+            "3.x",
+            "50%",
+            "7px",
+            "7pxs",
+            "\u{663}",
+            " ",
+            "  ",
+            ";",
+            "\t",
+            "\n",
+            "\r\n",
+            "\r",
+            "\r\r\n",
+            "\u{a0}",
+            "// c\n",
+            "// \u{e9}\r\n",
+            "/* c */",
+            "/* \u{e9}\n*/",
+            "/",
+            "*",
+            "\"s\"",
+            "\"\u{e9}\\n\\(a + \"b\")\"",
+            "\"\"\"r\n\u{1}\"\"\"",
+            "\"",
+            "\\",
+            "(",
+            ")",
+        ];
+        let mut state = 11u64;
+        let mut next = |limit: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (state >> 33) as usize % limit
+        };
+        let (mut read, mut refused) = (0, 0);
+        for _ in 0..6000 {
+            let source: String = (0..next(14)).map(|_| PARTS[next(PARTS.len())]).collect();
+            let mut places = std::collections::BTreeMap::new();
+            let mut at = Location { line: 1, column: 1, offset: 0 };
+            for (start, end) in source_columns(&source) {
+                places.insert(at.offset, (at, start as usize));
+                let text = &source[start as usize..end as usize];
+                at.offset += text.encode_utf16().count() as u64;
+                at.column += 1;
+                if text == "\n" || text == "\r\n" {
+                    (at.line, at.column) = (at.line + 1, 1);
+                }
+            }
+            places.insert(at.offset, (at, source.len()));
+            let (tokens, errors) = Lexer::new(&source, 0, 1).tokens_and_errors();
+            for token in &tokens {
+                let (place, start) = places[&token.loc.offset];
+                assert_eq!(token.loc, place, "{source:?}");
+                let text = &source[start..places[&token.end].1];
+                match &token.kind {
+                    TokenKind::Ident(name) => assert_eq!(name, text, "{source:?}"),
+                    TokenKind::Symbol(symbol) => assert_eq!(*symbol, text, "{source:?}"),
+                    TokenKind::Eof => assert_eq!((place, text), (at, ""), "{source:?}"),
+                    _ => assert!(!text.is_empty(), "{source:?}"),
+                }
+            }
+            for error in &errors {
+                assert!(places.values().any(|(p, _)| (p.line, p.column) == (error.line, error.column)), "{source:?}");
+            }
+            if errors.is_empty() { read += 1 } else { refused += 1 }
+        }
+        assert!(read > 1000 && refused > 1000, "{read} {refused}");
     }
 
     #[test]

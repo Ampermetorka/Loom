@@ -8,32 +8,56 @@ pub(crate) fn source_columns(source: &str) -> Vec<(u32, u32)> {
     boundaries(source, true)
 }
 
-fn boundaries(source: &str, split_delimiters: bool) -> Vec<(u32, u32)> {
-    let mut out: Vec<(u32, u32)> = Vec::with_capacity(source.len());
-    let mut previous: Option<char> = None;
-    let mut regional = 0;
-    for (start, c) in source.char_indices() {
-        let end = (start + c.len_utf8()) as u32;
-        let joins = match previous {
+#[derive(Default)]
+struct Joining {
+    previous: Option<char>,
+    regional: usize,
+}
+
+impl Joining {
+    fn joins(&mut self, c: char, length: usize, split_delimiters: bool) -> bool {
+        let joins = match self.previous {
             Some('"' | ')') if split_delimiters => false,
-            Some('\r') => c == '\n' && out.last().is_some_and(|(s, e)| e - s == 1),
+            Some('\r') => c == '\n' && length == 1,
             Some(p) if is_control(p) => false,
             Some('\u{200D}') => !is_control(c),
-            Some(_) => extends(c) || (is_regional(c) && regional % 2 == 1),
+            Some(_) => extends(c) || (is_regional(c) && self.regional % 2 == 1),
             None => false,
         };
-        if joins {
+        if !joins {
+            self.regional = 0;
+        }
+        if is_regional(c) {
+            self.regional += 1;
+        }
+        self.previous = Some(c);
+        joins
+    }
+}
+
+fn boundaries(source: &str, split_delimiters: bool) -> Vec<(u32, u32)> {
+    let mut out: Vec<(u32, u32)> = Vec::with_capacity(source.len());
+    let mut joining = Joining::default();
+    for (start, c) in source.char_indices() {
+        let end = (start + c.len_utf8()) as u32;
+        let length = out.last().map_or(0, |(s, e)| (e - s) as usize);
+        if joining.joins(c, length, split_delimiters) {
             out.last_mut().unwrap().1 = end;
         } else {
             out.push((start as u32, end));
-            regional = 0;
         }
-        if is_regional(c) {
-            regional += 1;
-        }
-        previous = Some(c);
     }
     out
+}
+
+pub(crate) fn first_column(source: &str) -> &str {
+    let mut joining = Joining::default();
+    for (at, c) in source.char_indices() {
+        if !joining.joins(c, at, true) && at > 0 {
+            return &source[..at];
+        }
+    }
+    source
 }
 
 fn is_control(c: char) -> bool {
@@ -104,6 +128,44 @@ mod tests {
 
     fn split(source: &str) -> Vec<&str> {
         clusters(source).into_iter().map(|(s, e)| &source[s as usize..e as usize]).collect()
+    }
+
+    #[test]
+    fn columns_found_one_by_one_match_the_table() {
+        const CHARS: [char; 16] = [
+            'a',
+            '"',
+            ')',
+            '\r',
+            '\n',
+            '\0',
+            '\u{85}',
+            '\u{301}',
+            '\u{200d}',
+            '\u{1f469}',
+            '\u{1f3fb}',
+            '\u{1f1e6}',
+            '\u{1f1e7}',
+            '\u{fe0f}',
+            '\u{e9}',
+            ' ',
+        ];
+        let mut state = 1u64;
+        let mut next = |limit: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (state >> 33) as usize % limit
+        };
+        for _ in 0..20_000 {
+            let source: String = (0..next(12)).map(|_| CHARS[next(CHARS.len())]).collect();
+            let mut found = Vec::new();
+            let mut at = 0;
+            while at < source.len() {
+                let end = at + first_column(&source[at..]).len();
+                found.push((at as u32, end as u32));
+                at = end;
+            }
+            assert_eq!(found, source_columns(&source), "{source:?}");
+        }
     }
 
     #[test]

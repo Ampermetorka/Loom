@@ -86,6 +86,7 @@ pub struct Parser {
     errors: Option<Vec<CompileError>>,
     environment_slots: Vec<(String, Location)>,
     return_chain_too_long: bool,
+    rereads: bool,
     pub(crate) found_unclosed_brace: bool,
     collect_warnings: bool,
     warnings: Vec<CompileError>,
@@ -130,6 +131,7 @@ impl Parser {
             errors: None,
             environment_slots: Vec::new(),
             return_chain_too_long: false,
+            rereads: false,
             found_unclosed_brace: false,
             collect_warnings: false,
             warnings: Vec::new(),
@@ -262,11 +264,17 @@ impl Parser {
         Ok(())
     }
 
+    fn take_ident(&mut self, offset: usize) -> Option<String> {
+        let keeps = self.rereads || self.errors.is_some();
+        match &mut self.tokens.get_mut(self.p + offset)?.kind {
+            TokenKind::Ident(s) if keeps => Some(s.clone()),
+            TokenKind::Ident(s) => Some(std::mem::take(s)),
+            _ => None,
+        }
+    }
+
     fn ident(&mut self) -> Result<String> {
-        let TokenKind::Ident(s) = &self.tok().kind else {
-            return Err(self.error("expected identifier"));
-        };
-        let s = s.clone();
+        let Some(s) = self.take_ident(0) else { return Err(self.error("expected identifier")) };
         self.next();
         Ok(s)
     }
@@ -288,7 +296,7 @@ impl Parser {
     }
 
     fn take_label(&mut self) -> Option<String> {
-        let label = self.current_ident().filter(|_| self.is_symbol_at(":", 1)).map(str::to_owned);
+        let label = if self.is_symbol_at(":", 1) { self.take_ident(0) } else { None };
         if label.is_some() {
             self.next();
             self.next();
@@ -621,7 +629,9 @@ impl Parser {
         }
         if self.is_symbol("{") {
             let errors = self.errors.take();
+            let rereads = std::mem::replace(&mut self.rereads, true);
             let result = self.function_body(f, name, params, generics, l);
+            self.rereads = rereads;
             self.errors = errors;
             return result;
         }
@@ -1500,7 +1510,7 @@ impl Parser {
             }
             count += 1;
             if self.is_symbol(".")
-                && let Some(f) = self.peek_ident(1).map(str::to_owned)
+                && let Some(f) = self.take_ident(1)
             {
                 if self.is_symbol_at("(", 2) && is_named(&f) {
                     self.next();
@@ -1641,6 +1651,11 @@ impl Parser {
     #[inline(never)]
     fn string_literal(&mut self, l: Location) -> Result<Expr> {
         let TokenKind::String(s) = &self.tok().kind else { unreachable!() };
+        if !s.as_bytes().contains(&OPEN.as_bytes()[0]) {
+            let literal = Value::string(s);
+            self.next();
+            return Ok(Expr::Literal(literal));
+        }
         let s = s.clone();
         let starts = self.tok().interpolations.clone();
         self.next();
