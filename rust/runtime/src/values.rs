@@ -202,6 +202,7 @@ impl Arena {
     }
 
     pub(crate) fn release_row_items(&mut self) -> Vec<Value> {
+        lazy::release_chunk_buffers(&mut self.chunks);
         if self.items.capacity() * size_of::<Value>() > 256 * 1024 {
             return Vec::new();
         }
