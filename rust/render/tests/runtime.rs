@@ -3986,7 +3986,7 @@ ScrollView { List(spacing: 0) {
     page.show(&mut session, &mut Lines, size).unwrap();
     page.display_at(Stage::at(0.), size, Grid::default(), &mut display);
     let scroll = page.layout.tree.nodes.iter().position(|n| n.kind == Kind::Scroll).unwrap() as u32;
-    assert!(page.scroll_by(scroll, 50.));
+    assert!(page.scroll_by(scroll, 10.));
     for (now, shown) in [(1., true), (2., false), (2.1, false)] {
         session.step(&[Event::Set(SlotId(0), Input::Bool(shown))]).unwrap();
         page.show(&mut session, &mut Lines, size).unwrap();
@@ -3997,6 +3997,71 @@ ScrollView { List(spacing: 0) {
         let row = scene.commands.iter().rposition(|c| matches!(c.step, Step::Fill { color, .. } if (color[1] - 0.8).abs() < 1e-6)).unwrap();
         assert!(row < header, "{now}");
         assert!(scene.exits.samples.iter().all(|sample| sample.before.is_none_or(|before| before > header)), "{now}");
+    }
+}
+
+#[test]
+fn a_view_that_leaves_a_header_whose_row_is_scrolled_away_is_gone_at_once() {
+    use loom_render::hosted_exit::{Exits, MediaFrame};
+    use loom_runtime::{page::{Page, Scroll, Surface}, session::{Event, Input}};
+    let bytes = compiled(r##"
+state shown = true
+ScrollView { List(spacing: 0) {
+    for i in range(50) key i {
+        if i == 0 {
+            HStack(spacing: 0) {
+                if shown {
+                    Rect().fill("#cc6633").frame(width: 20, height: 10).animation(duration: 0.4, curve: "linear").transition(.fade)
+                    Media("cat").frame(width: 20, height: 10).animation(duration: 0.4, curve: "linear").transition(.fade)
+                }
+            }.frame(width: 100, height: 20).background("#003399").sticky()
+        } else {
+            Rect().fill("#33cc66").frame(width: 100, height: 20)
+        }
+    }
+} }.frame(width: 100, height: 100)
+"##);
+    for (before, meanwhile, leaving) in [(0., 0., 1), (19., 0., 1), (20., 0., 0), (50., 0., 0), (0., 20., 0), (50., -50., 1)] {
+        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        surface.now = 0.5;
+        page.step(&[], &[], surface, &mut Room).unwrap();
+        let instance = page.scroll_instance(None).unwrap();
+        surface.now = 1.;
+        page.step(&[], &[Scroll { instance, distance: before }], surface, &mut Room).unwrap();
+        surface.now = 2.;
+        let shown = page.step(&[], &[], surface, &mut Room).unwrap();
+        let picture = (0..shown.session.instances().len())
+            .find(|&at| shown.layout.element(at).is_some_and(|e| shown.layout.layout.tree.n(e).kind == loom_render::Kind::Media))
+            .unwrap();
+        let (departure, owner_parent) = shown.layout.media_departure(picture).unwrap();
+        assert!(owner_parent.is_some());
+        let mut exits = Exits::default();
+        exits.begin(&shown).unwrap();
+        exits.remember(departure, MediaFrame {
+            element: shown.session.instances()[picture].identity.0,
+            source: "cat".into(),
+            mode: "fill".into(),
+            current: 0xffffffff,
+            width: 20.,
+            height: 10.,
+            picture: None,
+            sinks: false,
+            followers: Vec::new(),
+            owner_parent,
+        }).unwrap();
+        for (now, distance) in [(3., meanwhile), (3.1, 0.)] {
+            surface.now = now;
+            let next = page.step(&[Event::Set(SlotId(0), Input::Bool(false))], &[Scroll { instance, distance }], surface, &mut Room).unwrap();
+            assert_eq!(next.display.drawing().unwrap().exits.samples.len(), leaving, "views, {before} and {meanwhile} at {now}");
+            exits.begin(&next).unwrap();
+            let mut pictures = 0;
+            exits.sample(|_, _| {
+                pictures += 1;
+                Ok::<_, ()>(())
+            }).unwrap();
+            assert_eq!(pictures, leaving, "pictures, {before} and {meanwhile} at {now}");
+        }
     }
 }
 

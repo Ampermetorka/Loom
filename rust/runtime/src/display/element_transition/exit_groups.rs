@@ -779,6 +779,7 @@ impl ExitGroups {
                 || page.present(source.element, source.id)
                 || source.row.is_some_and(|row| page.only_out_of_sight(&row))
                 || self.active.iter().any(|entry| entry.exit.id() == source.id)
+                || source.parent.is_some_and(|(parent, id)| page.present(parent, id) && !page.is_in_shown_rows(parent, size))
             {
                 continue;
             }
