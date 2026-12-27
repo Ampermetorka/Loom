@@ -135,15 +135,15 @@ impl Hosted {
     fn media_time(&self) -> Option<f64> {
         let mut request = host::named("time.media")?;
         request.extend(0u32.to_le_bytes());
-        packet(&self.asker.ask(host::FUNCTION, request)?, number)
+        self.asker.ask_with(host::FUNCTION, &mut request, |reply| packet(reply, number))
     }
 
-    fn sizes(&self, kind: u32, request: Vec<u8>) -> Option<[f64; 2]> {
-        input::size(&self.asker.ask(kind, request)?)
+    fn sizes(&mut self, kind: u32) -> Option<[f64; 2]> {
+        self.asker.ask_with(kind, &mut self.scratch, input::size)
     }
 
-    fn text_sizes(&self, request: Vec<u8>) -> Option<([f64; 2], Option<bool>)> {
-        input::text_size(&self.asker.ask(host::TEXT, request)?)
+    fn text_sizes(&mut self) -> Option<([f64; 2], Option<bool>)> {
+        self.asker.ask_with(host::TEXT, &mut self.scratch, input::text_size)
     }
 
     fn charge(&mut self, size: usize) {
@@ -225,7 +225,7 @@ impl Hosted {
                 reusable: false,
             });
         }
-        let ([w, h], broke) = self.text_sizes(self.scratch.clone())?;
+        let ([w, h], broke) = self.text_sizes()?;
         let answer = TextAnswer {
             size: Size { width: w, height: h },
             reusable: true,
@@ -335,57 +335,60 @@ impl Hosted {
         }
         let Ok(count_u32) = u32::try_from(entries.len()) else { return };
         req[0..4].copy_from_slice(&count_u32.to_le_bytes());
-        let Some(reply) = self.asker.ask(host::TEXT_BATCH, req) else {
-            self.batch_supported = false;
-            return;
-        };
-        if reply.len() != expected_results * 17 {
-            return;
-        }
-        let mut at = 0usize;
-        let mut take_one = |hosted: &mut Self, node: u32, line_limit: i64, req_w: f64, elem: &[u8]| {
-            let w = f64::from_le_bytes(reply[at..at + 8].try_into().unwrap());
-            let h = f64::from_le_bytes(reply[at + 8..at + 16].try_into().unwrap());
-            let tag = reply[at + 16];
-            at += 17;
-            if !(0.0..=1e7).contains(&w) || !(0.0..=1e7).contains(&h) || tag > 2 {
-                return;
+        let asker = self.asker;
+        let replied = asker.ask_with(host::TEXT_BATCH, &mut req, |reply| {
+            if reply.len() != expected_results * 17 {
+                return Some(());
             }
-            let broke = match tag {
-                1 => Some(false),
-                2 => Some(true),
-                _ => None,
-            };
-            let answer = TextAnswer { size: Size { width: w, height: h }, reusable: true };
-            let mut key = Vec::with_capacity(16 + elem.len());
-            key.extend_from_slice(&req_w.to_le_bytes());
-            key.extend_from_slice(&line_limit.to_le_bytes());
-            key.extend_from_slice(elem);
-            let key: Box<[u8]> = key.into_boxed_slice();
-            hosted.charge(key.len());
-            hosted.texts.insert(key, (answer, broke));
-            if req_w.is_finite() && broke == Some(false) && w < req_w {
-                let mut ideal_key = Vec::with_capacity(16 + elem.len());
-                ideal_key.extend_from_slice(&f64::INFINITY.to_le_bytes());
-                ideal_key.extend_from_slice(&line_limit.to_le_bytes());
-                ideal_key.extend_from_slice(elem);
-                if !hosted.texts.contains_key(ideal_key.as_slice()) {
-                    let ideal_key: Box<[u8]> = ideal_key.into_boxed_slice();
-                    hosted.charge(ideal_key.len());
-                    hosted.texts.insert(ideal_key, (answer, Some(false)));
+            let mut at = 0usize;
+            let mut take_one = |hosted: &mut Self, node: u32, line_limit: i64, req_w: f64, elem: &[u8]| {
+                let w = f64::from_le_bytes(reply[at..at + 8].try_into().unwrap());
+                let h = f64::from_le_bytes(reply[at + 8..at + 16].try_into().unwrap());
+                let tag = reply[at + 16];
+                at += 17;
+                if !(0.0..=1e7).contains(&w) || !(0.0..=1e7).contains(&h) || tag > 2 {
+                    return;
                 }
-            } else if req_w.is_finite() && broke == Some(true) && node != u32::MAX {
-                hosted.note_wrapped_width(node, req_w);
+                let broke = match tag {
+                    1 => Some(false),
+                    2 => Some(true),
+                    _ => None,
+                };
+                let answer = TextAnswer { size: Size { width: w, height: h }, reusable: true };
+                let mut key = Vec::with_capacity(16 + elem.len());
+                key.extend_from_slice(&req_w.to_le_bytes());
+                key.extend_from_slice(&line_limit.to_le_bytes());
+                key.extend_from_slice(elem);
+                let key: Box<[u8]> = key.into_boxed_slice();
+                hosted.charge(key.len());
+                hosted.texts.insert(key, (answer, broke));
+                if req_w.is_finite() && broke == Some(false) && w < req_w {
+                    let mut ideal_key = Vec::with_capacity(16 + elem.len());
+                    ideal_key.extend_from_slice(&f64::INFINITY.to_le_bytes());
+                    ideal_key.extend_from_slice(&line_limit.to_le_bytes());
+                    ideal_key.extend_from_slice(elem);
+                    if !hosted.texts.contains_key(ideal_key.as_slice()) {
+                        let ideal_key: Box<[u8]> = ideal_key.into_boxed_slice();
+                        hosted.charge(ideal_key.len());
+                        hosted.texts.insert(ideal_key, (answer, Some(false)));
+                    }
+                } else if req_w.is_finite() && broke == Some(true) && node != u32::MAX {
+                    hosted.note_wrapped_width(node, req_w);
+                }
+            };
+            for &(node, line_limit, start, end, needs_ideal, finite_w) in &entries {
+                let elem = &elem_buf[start..end];
+                if needs_ideal {
+                    take_one(self, node, line_limit, f64::INFINITY, elem);
+                }
+                if let Some(fw) = finite_w {
+                    take_one(self, node, line_limit, fw, elem);
+                }
             }
-        };
-        for &(node, line_limit, start, end, needs_ideal, finite_w) in &entries {
-            let elem = &elem_buf[start..end];
-            if needs_ideal {
-                take_one(self, node, line_limit, f64::INFINITY, elem);
-            }
-            if let Some(fw) = finite_w {
-                take_one(self, node, line_limit, fw, elem);
-            }
+            Some(())
+        });
+        if replied.is_none() {
+            self.batch_supported = false;
         }
     }
 
@@ -397,7 +400,7 @@ impl Hosted {
         if let Some(&(known, _)) = self.texts.get(self.scratch.as_slice()) {
             return Some(known.size.width);
         }
-        let ([width, height], broke) = self.text_sizes(self.scratch.clone())?;
+        let ([width, height], broke) = self.text_sizes()?;
         let key: Box<[u8]> = self.scratch.as_slice().into();
         self.charge(key.len());
         self.texts.insert(
@@ -419,7 +422,7 @@ impl Hosted {
         if let Some(&known) = self.pictures.get(self.scratch.as_slice()) {
             return Some(known);
         }
-        let [width, height] = self.sizes(host::PICTURE, self.scratch.clone())?;
+        let [width, height] = self.sizes(host::PICTURE)?;
         let size = Size { width, height };
         let key: Box<[u8]> = self.scratch.as_slice().into();
         self.charge(key.len());
@@ -434,7 +437,7 @@ impl Hosted {
         if let Some(&known) = self.controls.get(self.scratch.as_slice()) {
             return known;
         }
-        let size = self.sizes(host::CONTROL, self.scratch.clone()).map(|[width, height]| Size { width, height });
+        let size = self.sizes(host::CONTROL).map(|[width, height]| Size { width, height });
         let key: Box<[u8]> = self.scratch.as_slice().into();
         self.charge(key.len());
         self.controls.insert(key, size);
@@ -451,7 +454,7 @@ impl Hosted {
         request.extend_from_slice(&node.0.to_le_bytes());
         request.extend_from_slice(&u32::try_from(before).ok()?.to_le_bytes());
         host::append_element(session, instance, &mut request)?;
-        let [width, height] = self.sizes(host::MEDIA, request)?;
+        let [width, height] = self.asker.ask_with(host::MEDIA, &mut request, input::size)?;
         Some(Size { width, height })
     }
 }
@@ -942,6 +945,7 @@ pub(crate) fn open_hosted(
                         &mut metrics,
                     )
                 } else {
+                    let mut req = Vec::with_capacity(12);
                     let mut fetch =
                         |slot: SlotId, start: usize, count: usize, buf: &mut Vec<u8>| -> bool {
                             let (Ok(start), Ok(count)) =
@@ -949,11 +953,11 @@ pub(crate) fn open_hosted(
                             else {
                                 return false;
                             };
-                            let mut req = Vec::with_capacity(12);
+                            req.clear();
                             req.extend_from_slice(&u32::from(slot.0).to_le_bytes());
                             req.extend_from_slice(&start.to_le_bytes());
                             req.extend_from_slice(&count.to_le_bytes());
-                            asker.ask_into(host::SLOT_CHUNK, req, buf)
+                            asker.ask_into(host::SLOT_CHUNK, &mut req, buf)
                         };
                     Page::open_hosted_with_chunks(
                         document,

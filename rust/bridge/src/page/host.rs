@@ -9,9 +9,11 @@ use loom_runtime::{
     values::Values,
 };
 use std::{
+    any::Any,
+    cell::RefCell,
     collections::BTreeMap,
     hash::Hasher,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
 };
 
 pub(crate) type Call = extern "C" fn(u64, u32, u64, usize);
@@ -192,6 +194,103 @@ pub(crate) fn element_look(
 
 static ANSWERS: Mutex<BTreeMap<u64, (bool, Vec<u8>)>> = Mutex::new(BTreeMap::new());
 
+const FAST_ASK_BIT: u64 = 1u64 << 63;
+const FAST_INLINE_CAP: usize = 64;
+const FAST_MAX_RETAIN: usize = 65_536;
+
+struct FastSlot {
+    id: u64,
+    request: Vec<u8>,
+    reply_inline: [u8; FAST_INLINE_CAP],
+    reply_inline_len: u8,
+    reply_heap: Vec<u8>,
+    replied: u8,
+    force_heap: bool,
+}
+
+impl FastSlot {
+    fn new() -> Self {
+        Self {
+            id: 0,
+            request: Vec::new(),
+            reply_inline: [0; FAST_INLINE_CAP],
+            reply_inline_len: 0,
+            reply_heap: Vec::new(),
+            replied: 0,
+            force_heap: false,
+        }
+    }
+
+    fn reply(&self) -> Option<&[u8]> {
+        match self.replied {
+            1 => Some(&self.reply_inline[..usize::from(self.reply_inline_len)]),
+            2 => Some(&self.reply_heap),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct FastAsks {
+    seq: u64,
+    active: Vec<FastSlot>,
+    pool: Vec<FastSlot>,
+}
+
+thread_local! {
+    static FAST_ASKS: RefCell<FastAsks> = RefCell::new(FastAsks::default());
+}
+
+struct FastGuard<'a> {
+    request: &'a mut Vec<u8>,
+    into: Option<&'a mut Vec<u8>>,
+    active: bool,
+}
+
+impl Drop for FastGuard<'_> {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        FAST_ASKS.with(|cell| {
+            let mut state = cell.borrow_mut();
+            if let Some(mut slot) = state.active.pop() {
+                std::mem::swap(&mut slot.request, self.request);
+                slot.request.clear();
+                if let Some(buf) = self.into.as_deref_mut() {
+                    std::mem::swap(&mut slot.reply_heap, buf);
+                }
+                if slot.reply_heap.capacity() > FAST_MAX_RETAIN {
+                    slot.reply_heap = Vec::new();
+                } else {
+                    slot.reply_heap.clear();
+                }
+                slot.replied = 0;
+                slot.force_heap = false;
+                if state.pool.len() < 4 {
+                    state.pool.push(slot);
+                }
+            }
+        });
+    }
+}
+
+pub(crate) const fn is_fast_id(id: u64) -> bool {
+    id & FAST_ASK_BIT != 0
+}
+
+pub(crate) fn with_fast_request<R>(id: u64, work: impl FnOnce(&[u8]) -> R) -> Option<R> {
+    FAST_ASKS.with(|cell| {
+        let state = cell.borrow();
+        let slot = state.active.iter().rev().find(|s| s.id == id)?;
+        Some(work(&slot.request))
+    })
+}
+
+pub(crate) fn find_fast_request(id: u64) -> Option<Arc<dyn Any + Send + Sync>> {
+    with_fast_request(id, |bytes| Arc::new(bytes.to_vec()) as Arc<dyn Any + Send + Sync>)
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Asker {
     host: u64,
@@ -203,40 +302,101 @@ impl Asker {
         Self { host, call }
     }
 
-    pub(crate) fn ask(&self, kind: u32, request: Vec<u8>) -> Option<Vec<u8>> {
-        let kept = crate::bytes(|| Some(request));
-        (self.call)(self.host, kind, kept.id, kept.length);
-        crate::free(kept.id);
-        ANSWERS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&kept.id)
-            .and_then(|(replied, buf)| replied.then_some(buf))
+    pub(crate) fn ask_with<R>(
+        &self,
+        kind: u32,
+        request: &mut Vec<u8>,
+        parse: impl FnOnce(&[u8]) -> Option<R>,
+    ) -> Option<R> {
+        let (id, len) = FAST_ASKS.with(|cell| {
+            let mut state = cell.borrow_mut();
+            state.seq = state.seq.wrapping_add(1) & !FAST_ASK_BIT;
+            if state.seq == 0 {
+                state.seq = 1;
+            }
+            let id = FAST_ASK_BIT | state.seq;
+            let mut slot = state.pool.pop().unwrap_or_else(FastSlot::new);
+            slot.id = id;
+            slot.replied = 0;
+            slot.force_heap = false;
+            std::mem::swap(&mut slot.request, request);
+            let len = slot.request.len();
+            state.active.push(slot);
+            (id, len)
+        });
+        let mut guard = FastGuard { request, into: None, active: true };
+        (self.call)(self.host, kind, id, len);
+        guard.active = false;
+        let mut slot = FAST_ASKS.with(|cell| cell.borrow_mut().active.pop())?;
+        std::mem::swap(&mut slot.request, guard.request);
+        let out = slot.reply().and_then(parse);
+        slot.request.clear();
+        if slot.reply_heap.capacity() > FAST_MAX_RETAIN {
+            slot.reply_heap = Vec::new();
+        } else {
+            slot.reply_heap.clear();
+        }
+        slot.replied = 0;
+        slot.force_heap = false;
+        FAST_ASKS.with(|cell| {
+            let mut state = cell.borrow_mut();
+            if state.pool.len() < 4 {
+                state.pool.push(slot);
+            }
+        });
+        out
     }
 
-    pub(crate) fn ask_into(&self, kind: u32, request: Vec<u8>, buf: &mut Vec<u8>) -> bool {
-        let kept = crate::bytes(|| Some(request));
+    pub(crate) fn ask_into(&self, kind: u32, request: &mut Vec<u8>, buf: &mut Vec<u8>) -> bool {
         buf.clear();
-        ANSWERS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(kept.id, (false, std::mem::take(buf)));
-        (self.call)(self.host, kind, kept.id, kept.length);
-        crate::free(kept.id);
-        if let Some((replied, out)) = ANSWERS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&kept.id)
-        {
-            *buf = out;
-            replied
-        } else {
-            false
+        let (id, len) = FAST_ASKS.with(|cell| {
+            let mut state = cell.borrow_mut();
+            state.seq = state.seq.wrapping_add(1) & !FAST_ASK_BIT;
+            if state.seq == 0 {
+                state.seq = 1;
+            }
+            let id = FAST_ASK_BIT | state.seq;
+            let mut slot = state.pool.pop().unwrap_or_else(FastSlot::new);
+            slot.id = id;
+            slot.replied = 0;
+            slot.force_heap = true;
+            std::mem::swap(&mut slot.request, request);
+            std::mem::swap(&mut slot.reply_heap, buf);
+            let len = slot.request.len();
+            state.active.push(slot);
+            (id, len)
+        });
+        let mut guard = FastGuard { request, into: Some(buf), active: true };
+        (self.call)(self.host, kind, id, len);
+        guard.active = false;
+        let Some(mut slot) = FAST_ASKS.with(|cell| cell.borrow_mut().active.pop()) else {
+            return false;
+        };
+        std::mem::swap(&mut slot.request, guard.request);
+        if let Some(out) = guard.into.as_deref_mut() {
+            std::mem::swap(&mut slot.reply_heap, out);
         }
+        let replied = slot.replied == 2;
+        slot.request.clear();
+        if slot.reply_heap.capacity() > FAST_MAX_RETAIN {
+            slot.reply_heap = Vec::new();
+        } else {
+            slot.reply_heap.clear();
+        }
+        slot.replied = 0;
+        slot.force_heap = false;
+        FAST_ASKS.with(|cell| {
+            let mut state = cell.borrow_mut();
+            if state.pool.len() < 4 {
+                state.pool.push(slot);
+            }
+        });
+        replied
     }
 
     pub(crate) fn refuse(&self, reason: String) {
-        self.ask(REFUSAL, reason.into_bytes());
+        let mut bytes = reason.into_bytes();
+        self.ask_with(REFUSAL, &mut bytes, |_| Some(()));
     }
 }
 
@@ -244,6 +404,24 @@ pub(crate) fn answer(request: u64, bytes: Option<&[u8]>) -> bool {
     let Some(bytes) = bytes.filter(|bytes| bytes.len() <= 16 << 20) else {
         return false;
     };
+    if is_fast_id(request) {
+        return FAST_ASKS.with(|cell| {
+            let mut state = cell.borrow_mut();
+            let Some(slot) = state.active.iter_mut().rev().find(|s| s.id == request) else {
+                return false;
+            };
+            if !slot.force_heap && bytes.len() <= FAST_INLINE_CAP {
+                slot.reply_inline[..bytes.len()].copy_from_slice(bytes);
+                slot.reply_inline_len = bytes.len() as u8;
+                slot.replied = 1;
+            } else {
+                slot.reply_heap.clear();
+                slot.reply_heap.extend_from_slice(bytes);
+                slot.replied = 2;
+            }
+            true
+        });
+    }
     if crate::find::<Vec<u8>>(request).is_none() {
         return false;
     }
@@ -892,6 +1070,56 @@ pub(crate) mod tests {
 
         let refused = super::super::open_hosted(Some(&document), 2, Some(&w.0), Asker::new(99, streamed_host));
         assert_eq!(refused.state, crate::REFUSED);
+        assert!(ANSWERS.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn fast_asks_handle_inline_heap_reentrant_and_refused_replies() {
+        extern "C" fn reentrant(host: u64, kind: u32, request: u64, length: usize) {
+            assert!(is_fast_id(request));
+            let mut copy = vec![0u8; length];
+            let read_ok = with_fast_request(request, |bytes| {
+                copy.copy_from_slice(bytes);
+                bytes.len() == length
+            })
+            .unwrap_or(false);
+            assert!(read_ok);
+            match host {
+                1 => {
+                    assert!(answer(request, Some(b"ok")));
+                }
+                2 => {
+                    let big = vec![0x5au8; 200];
+                    assert!(answer(request, Some(&big)));
+                }
+                3 => {
+                    let inner = Asker::new(1, reentrant);
+                    let mut nested = b"inner".to_vec();
+                    let got = inner.ask_with(kind, &mut nested, |reply| Some(reply.to_vec()));
+                    assert_eq!(got.as_deref(), Some(b"ok".as_slice()));
+                    assert_eq!(nested, b"inner");
+                    assert!(answer(request, Some(&copy)));
+                }
+                _ => {}
+            }
+        }
+
+        let mut buf = b"hello".to_vec();
+        let out = Asker::new(1, reentrant).ask_with(TEXT, &mut buf, |reply| Some(reply.to_vec()));
+        assert_eq!(out.as_deref(), Some(b"ok".as_slice()));
+        assert_eq!(buf, b"hello");
+
+        let out = Asker::new(2, reentrant).ask_with(TEXT_BATCH, &mut buf, |reply| Some(reply.len()));
+        assert_eq!(out, Some(200));
+        assert_eq!(buf, b"hello");
+
+        let out = Asker::new(3, reentrant).ask_with(FUNCTION, &mut buf, |reply| Some(reply.to_vec()));
+        assert_eq!(out.as_deref(), Some(b"hello".as_slice()));
+        assert_eq!(buf, b"hello");
+
+        let out = Asker::new(4, reentrant).ask_with(TEXT, &mut buf, |reply| Some(reply.to_vec()));
+        assert_eq!(out, None);
+        assert_eq!(buf, b"hello");
         assert!(ANSWERS.lock().unwrap().is_empty());
     }
 }
