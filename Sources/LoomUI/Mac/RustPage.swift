@@ -487,6 +487,20 @@ package struct LoomRustReader {
     }
 }
 
+private final class GrownText {
+    private let box: TextBox, key: TextRasterizer.Key
+    let streamed: StreamedText?
+    var bands: [CALayer]
+
+    init(_ box: TextBox, _ key: TextRasterizer.Key, after old: GrownText?) {
+        let old = old.flatMap { box.continues($0.box) ? $0 : nil }
+        (self.box, self.key) = (box, key)
+        streamed = old.map { $0.streamed ?? StreamedText() }
+        bands = old?.bands ?? []
+        if let old { TextRasterizer.shared.discard(old.key) }
+    }
+}
+
 final class LoomRustSession: LoomPageSession {
     private struct Host { weak var session: LoomRustSession? }
     private static var hosts: [UInt64: Host] = [:], next: UInt64 = 0
@@ -1002,7 +1016,21 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             guard size.width > 0, size.height > 0, !(s.pushesContent && box.string.length == 0) else { return paint(nil, .center) }
             let plan = TextRasterizer.plan(box, color: color, size: size, scale: scale, inset: Insets(), align: s.textAlign, space: LoomRasterSpace.sRGB)
             let gravity = TextRasterizer.Plan.gravity(plan.mode)
-            if let cached = TextRasterizer.shared.hit(plan.key, box: box) { return paint(cached, gravity) }
+            let cached = TextRasterizer.shared.hit(plan.key, box: box)
+            if StreamedText.fillsBands(box, plan) {
+                return LoomMacPaintGrown(scale, gravity) { layer, kept in
+                    let grown = GrownText(box, plan.key, after: kept as? GrownText)
+                    if let cached { grown.bands = []; layer.contents = cached; return grown }
+                    let origin = grown.streamed == nil ? nil : StreamedText.origin(box, plan, in: size)
+                    TextRasterizer.shared.draw(plan, box: box, color: color, scale: scale, async: false, streamed: origin == nil ? nil : grown.streamed, banded: origin != nil, store: !TextLayer.storable(box)) { drawing in
+                        if case let .bands(bands) = drawing, let origin { StreamedText.show(bands, on: layer, layers: &grown.bands, at: origin, scale: scale); return }
+                        grown.bands = []
+                        if case let .image(image) = drawing { layer.contents = image } else { layer.contents = nil }
+                    }
+                    return grown
+                }
+            }
+            if let cached { return paint(cached, gravity) }
             if let entry, pendingTextRasters.count < Self.textAnswers.countLimit {
                 pendingTextRasters.append {
                     guard let image = TextRasterizer.shared.hit(plan.key, box: box) else { return }
@@ -1901,7 +1929,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let origin = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: letters.bounds.size), inset: Insets(), align: element.style.textAlign)
         LoomLayerTransaction.begin(animated: false)
         defer { LoomLayerTransaction.commit() }
-        let content = letters.sublayers?.last { $0 !== selectionMark }, plane = content == nil ? parent : letters
+        let content = letters.sublayers?.first { $0 !== selectionMark }, plane = content == nil ? parent : letters
         selectionMark.position = content == nil ? CGPoint(x: letters.position.x + origin.x, y: letters.position.y + origin.y) : origin
         selectionMark.contentsScale = view.renderer.scale
         selectionMark.path = path
