@@ -40,6 +40,7 @@ struct Place {
 
 pub struct Source {
     pub scope: usize,
+    pub is_unseen: bool,
     scale: Option<ExitScale>,
     motion: Option<ExitMotion>,
     host: Host,
@@ -186,6 +187,7 @@ struct Order {
 
 #[derive(Default)]
 pub struct ExitGroups {
+    pub unseen: Vec<usize>,
     pub sources: Vec<Source>,
     pub samples: Vec<Sample>,
     pub skipped: Vec<(u64, u32)>,
@@ -753,15 +755,21 @@ impl ExitGroups {
                     open.clear();
                     continue;
                 }
-                let scaling = commands.get(start..at).and_then(|steps| {
+                let is_unseen = self.unseen.binary_search(&start).is_ok();
+                let fade = if is_unseen {
+                    page.movers.channel_track(command.element, Channel::Opacity).map(ExitOpacity::unseen)
+                } else {
+                    commands.get(start..at).and_then(|steps| page.exit_fade(steps, now))
+                };
+                let fade = fade.map(|fade| (start..at, fade));
+                let hidden = is_unseen.then_some(command.element);
+                let shown = start + usize::from(is_unseen);
+                let command = commands.get(shown).unwrap_or(command);
+                let scaling = commands.get(shown..at).and_then(|steps| {
                     let ([fill] | [_, fill]) = steps else { return None };
                     let Step::Fill { shell, .. } = fill.step else { return None };
                     page.exit_scale(command, &commands[..start], fill.element, now, Some(shell.frame))
                 });
-                let fade = commands
-                    .get(start..at)
-                    .and_then(|steps| page.exit_fade(steps, now))
-                    .map(|fade| (start..at, fade));
                 let color = commands.get(start..at).and_then(|steps| page.exit_color(steps, now)).map(|color| (start..at, color));
                 let kept = open.iter().zip(chain.iter().rev()).take_while(|((element, _), owner)| element == *owner).count();
                 open.truncate(kept);
@@ -781,6 +789,7 @@ impl ExitGroups {
                 for &element in chain.iter().rev().skip(kept) {
                     let index = self.source(page, element, commands, (first, host), start..at, now);
                     if let Some(source) = index.and_then(|index| self.sources.get_mut(index)) {
+                        source.is_unseen = hidden == Some(element);
                         if command.element != source.element && let Some(scale) = &scaling {
                             source.scales.push((start..at, scale.clone()));
                         }
@@ -803,7 +812,7 @@ impl ExitGroups {
         for &(at, id) in waves {
             let at = at as usize;
             for source in self.sources.iter_mut().filter(|source| (source.start..source.end).contains(&at)) {
-                let around = commands.get(source.start..at).unwrap_or_default();
+                let around = commands.get(source.start + usize::from(source.is_unseen)..at).unwrap_or_default();
                 if !around.iter().any(|c| c.step.is_layer() && matches!(c.step, Step::Group { end, .. } if end as usize > at)) {
                     source.waves.push(id);
                 }
@@ -872,7 +881,8 @@ impl ExitGroups {
         let parent = page.layout.tree.host(element).map(|e| (e, page.identity(e).0));
         let parent_origin = parent.map_or([0.; 2], |(parent, _)| page.content_origin(parent, true));
         let frame = page.shown_frame_at(element, parent_origin);
-        let steps = commands.get(range.clone())?;
+        let is_unseen = self.unseen.binary_search(&range.start).is_ok();
+        let steps = commands.get(range.start + usize::from(is_unseen)..range.end)?;
         let motion = if let Some(placement) = page.exit_geometry(element, frame, steps, &departure) {
             Some(ExitMotion::Geometry(placement))
         } else if !page.movers.motions.is_empty()
@@ -887,6 +897,7 @@ impl ExitGroups {
             scale: page.exit_scale(steps.first()?, &commands[..range.start], element, now, None),
             motion,
             scope,
+            is_unseen: false,
             host,
             parent,
             parent_origin,

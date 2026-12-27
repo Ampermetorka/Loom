@@ -3631,6 +3631,34 @@ HStack(spacing: 0) {
 }
 
 #[test]
+fn a_view_that_its_keyframes_still_hide_is_kept_for_its_exit_and_asks_for_no_pictures() {
+    use loom_runtime::page::{Page, Surface};
+    for (transition, kept) in [(".transition(\"|fade/1\")", true), ("", false)] {
+        let source = format!(r##"
+meta structuralAnimation = 0
+ZStack {{
+    ZStack {{
+        Rect().fill("#ff0000").frame(width: 10, height: 10)
+        Media("inside").frame(width: 10, height: 10)
+    }}.keyframes(opacity: [0, 1], duration: 1){transition}
+}}.frame(width: 64, height: 64)
+"##);
+        let bytes = compiled(&source);
+        let mut surface = Surface { viewport: Size { width: 64., height: 64. }, now: 1., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        for (now, hidden, expected) in [(1., kept, 0), (1.5, false, 1)] {
+            surface.now = now;
+            let shown = page.step(&[], &[], surface, &mut Room).unwrap();
+            let drawing = shown.display.drawing().unwrap();
+            assert_eq!(drawing.exits.unseen.len(), usize::from(hidden), "{transition} at {now}");
+            assert_eq!(drawing.exits.sources.iter().filter(|source| source.is_unseen).count(), usize::from(hidden));
+            let places = loom_render::page_paint::PagePaint::new(shown.session).presented_media_places(shown.layout, shown.display).unwrap();
+            assert_eq!(places.len(), expected, "{transition} at {now}");
+        }
+    }
+}
+
+#[test]
 fn a_search_field_draws_its_own_icons_when_the_theme_has_no_pictures() {
     use loom_render::{
         bindings::{PageScene, Prepared},
