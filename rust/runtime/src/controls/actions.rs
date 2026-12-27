@@ -280,21 +280,25 @@ impl Actions {
     }
 
     fn adjust(&mut self, s: &Session<'_>, id: u32, t: Target, direction: i32) -> Result<()> {
+        if !t.control.busy && !t.control.disabled {
+            if let Some(value) = self.adjustment(s, id, t.control.kind, direction)? {
+                self.change(id, properties(s, id)?, value);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn adjustment(&self, s: &Session<'_>, id: u32, kind: Kind, direction: i32) -> Result<Option<Input<'static>>> {
         let props = properties(s, id)?;
         let current = self.current(s, props)?;
-        if t.control.busy || t.control.disabled {
-            return Ok(());
-        }
-        match t.control.kind {
+        match kind {
             Kind::Slider => {
                 let slider = Slider {
                     min: number(s, props, 31).unwrap_or(0.),
                     max: number(s, props, 32).unwrap_or(1.),
                     step: number(s, props, 128),
                 };
-                if let Some(next) = slider.adjust(current, direction) {
-                    self.change(id, props, Input::Double(next));
-                }
+                return Ok(slider.adjust(current, direction).map(Input::Double));
             }
             Kind::StepSlider => {
                 if let Some(Value::List(steps)) = property(props, 65).map(|p| p.value) {
@@ -302,13 +306,13 @@ impl Actions {
                     let index = StepSlider::index(current, count);
                     let next = StepSlider::index(index as f64 + direction as f64, count);
                     if next != index {
-                        self.change(id, props, Input::Int(next as i64));
+                        return Ok(Some(Input::Int(next as i64)));
                     }
                 }
             }
             _ => (),
         }
-        Ok(())
+        Ok(None)
     }
 
     fn collect(

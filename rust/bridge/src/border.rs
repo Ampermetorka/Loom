@@ -7099,3 +7099,7 @@ control_calls! {
     fn loom_find_node(count:usize,kind:u8,pager:bool,width:f64,height:f64,plain:bool,runs:bool) -> u8 = 0, find_text::supported_node(count,kind,pager,width,height,plain,runs);
     fn loom_find_runs(images:bool,host:bool) -> bool = false, images && !host;
 }
+
+control_calls! {
+    fn loom_access_rights(item:crate::page::SpokenItem, direction:i32) -> crate::page::SpokenRights = crate::page::SpokenRights::default(), crate::page::spoken_rights(item, direction).unwrap_or_default();
+}

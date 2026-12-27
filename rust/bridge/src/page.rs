@@ -1622,6 +1622,54 @@ pub struct SpokenItem {
     page: u64,
     identity: u64,
     instance: u32,
+    focused: bool,
+    linked: bool,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct SpokenRights {
+    press: u8,
+    adjust: u8,
+    menu: bool,
+    focus: bool,
+    reveal: bool,
+    selected: i8,
+    changes: bool,
+    value: f64,
+}
+
+pub(crate) fn spoken_rights(item: SpokenItem, direction: i32) -> Option<SpokenRights> {
+    use loom_runtime::{access::Allowed, layout::tree::Kind, model::{Trust, Value}};
+    with_page_snapshot(item.page, |s| {
+        let current = s.session.instances().get(item.instance as usize)?;
+        if current.identity.0 != item.identity { return None; }
+        let allowed = Allowed::for_item(s.session, item.instance, item.focused, item.linked).ok()?;
+        let properties = current.properties.slice(s.session.properties())?;
+        let property = |key| properties.iter().rev().find(|p| p.key == key);
+        let action = |key| property(key).is_some_and(|p| p.action.is_some());
+        let kind = Kind::from_code(current.kind)?;
+        let focus = allowed.has(Allowed::FOCUS);
+        let press = if focus { 5 } else if allowed.has(Allowed::PRESS) {
+            crate::access::press(false, false, false, s.session.trust() == Trust::App && action(223), item.linked, false, kind == Kind::Toggle)
+        } else { 0 };
+        let adjust = if !allowed.has(Allowed::ADJUST) { 0 } else if action(255) { 1 } else if kind == Kind::StepSlider { 2 } else { 3 };
+        let selected = match property(218).map(|p| p.value) {
+            None | Some(Value::Null) => -1,
+            Some(value) => i8::from(s.session.values().truth(value).ok()?),
+        };
+        use loom_runtime::{controls::{actions::Actions, widgets}, session::Input};
+        let mut value = None;
+        if adjust >= 2 && direction != 0 {
+            let control = if adjust == 2 { widgets::Kind::StepSlider } else { widgets::Kind::Slider };
+            value = match Actions::default().adjustment(s.session, item.instance, control, direction.signum()).ok()? {
+                Some(Input::Int(i)) => Some(i as f64),
+                Some(Input::Double(x)) => Some(x),
+                _ => None,
+            };
+        }
+        Some(SpokenRights { changes: value.is_some(), value: value.unwrap_or_default(), press, adjust, menu: allowed.has(Allowed::MENU), focus, reveal: allowed.has(Allowed::REVEAL), selected })
+    })?
 }
 
 pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
@@ -1713,6 +1761,8 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
             let role=if node.role==Role::Toggle {Role::CheckBox} else {node.role};
             out.byte(role as u8)?;
             out.byte(u8::from(node.enabled))?;
+            out.byte(u8::from(node.focused))?;
+            out.byte(u8::from(node.link.is_some()))?;
             out.string(&node.help)?;
             if let Some(on)=node.on {
                 let mut label=node.label.clone();
@@ -2082,7 +2132,10 @@ pub(crate) mod motion_tests {
         let handle = find::<PageHandle>(id).unwrap();
         let identity = handle.try_lock().unwrap().as_ref().unwrap().page
             .snapshot().unwrap().session.instances()[0].identity.0;
-        let item = |identity| SpokenItem { page: id, identity, instance: 0 };
+        let item = |identity| SpokenItem { page: id, identity, instance: 0, focused: false, linked: false };
+        assert!(spoken_rights(item(u64::MAX), 0).is_none());
+        let rights = spoken_rights(item(identity), 0).unwrap();
+        assert_eq!((rights.press, rights.adjust, rights.menu, rights.selected), (0, 0, false, -1));
         let mut surface = SpokenSurface {
             bounds: ControlRect { width: 400., height: 400., ..Default::default() },
             slide: u32::MAX, shown: 0.,

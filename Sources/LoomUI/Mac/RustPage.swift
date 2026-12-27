@@ -1548,7 +1548,7 @@ final class LoomRustPage {
         for _ in 0..<count {
             guard let node = reader.integer(4), let ordinal = reader.integer(4), let element = elements[node << 32 | ordinal],
                   let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
-                  let enabled = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
+                  let enabled = reader.byte(), let focused = reader.byte(), let linked = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
             let value: LoomAccessibilityValue?
             switch type {
             case 0: value = nil
@@ -1558,7 +1558,7 @@ final class LoomRustPage {
             default: return nil
             }
             let info = LoomAccessibilityInfo(role: role, label: label, value: value, help: help.isEmpty ? nil : help, enabled: enabled != 0)
-            rows.append((element, parent, info, .init(page: page.id, identity: identity, instance: UInt32(index))))
+            rows.append((element, parent, info, .init(page: page.id, identity: identity, instance: UInt32(index), focused: focused != 0, linked: linked != 0)))
         }
         return reader.isAtEnd ? (rows, hit) : nil
     }
@@ -1877,9 +1877,7 @@ final class LoomRustPage {
                   let label = reader.text(), let help = reader.text(), let frame = reader.rect() else { return nil }
             guard frame.intersects(view.bounds) else { continue }
             let item = spokenItems[identity] ?? LoomRustSpokenItem()
-            item.view = view
-            item.identity = identity
-            item.frame = frame
+            (item.view, item.identity, item.frame) = (view, identity, frame)
             item.setAccessibilityParent(scroll ?? view as AnyObject)
             item.setAccessibilityRole(role == 1 ? .button : .staticText)
             item.setAccessibilityLabel(label)
@@ -1890,8 +1888,7 @@ final class LoomRustPage {
         }
         guard !items.isEmpty else { return nil }
         for (id, old) in spokenItems where kept[id] == nil { old.view = nil }
-        spokenItems = kept
-        spokenScroll = scroll
+        (spokenItems, spokenScroll) = (kept, scroll)
         guard let scroll else { return items }
         scroll.scrollArea = true; scroll.groupChildren = items
         return [scroll.adopted(by: view, view.runtime.root, parent: view)]
