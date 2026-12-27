@@ -1,6 +1,6 @@
 use super::stages;
 use gpui::{
-    App, Bounds, DecorationRun, Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, GlyphId, Hsla, LineLayout, Pixels, PlatformTextSystem, Point, ShapedGlyph, ShapedGlyphs, ShapedRun, SharedString,
+    App, Bounds, DecorationRun, Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, GlyphId, Hsla, LineLayout, Pixels, PlatformTextSystem, Point, ShapedGlyph, ShapedGlyphs, ShapedLine, ShapedRun, SharedString,
     SUBPIXEL_VARIANTS_X, TextAlign, TextRun, TextSystem, Window, WindowTextSystem, fill, font, point, px, rgba, size,
 };
 use icu_properties::{
@@ -8,6 +8,7 @@ use icu_properties::{
     props::{BidiMirroringGlyph, LineBreak},
 };
 use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter};
+use kept_lines::KeptLines;
 use safer_ffi::prelude::*;
 use std::{
     borrow::Cow,
@@ -353,6 +354,7 @@ thread_local! {
 
 static SHARED: Mutex<Option<Arc<dyn PlatformTextSystem>>> = Mutex::new(None);
 
+mod kept_lines;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod registered;
 
@@ -1852,14 +1854,15 @@ impl Block {
     #[allow(clippy::too_many_arguments)]
     pub fn paint(&self, line: usize, x: f32, baseline: f32, scale: f32, zooms: bool, opacity: f32, ink: Option<Hsla>, window: &mut Window, cx: &mut App) {
         let mut letters = Letters::default();
-        self.paint_with(line, x, baseline, scale, zooms, opacity, ink, &mut letters, window, cx);
+        self.paint_with(0, line, x, baseline, scale, zooms, opacity, ink, &mut letters, window, cx);
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn paint_with(&self, line: usize, x: f32, baseline: f32, scale: f32, zooms: bool, opacity: f32, ink: Option<Hsla>, letters: &mut Letters, window: &mut Window, cx: &mut App) {
+    pub(super) fn paint_with(&self, block: u32, line: usize, x: f32, baseline: f32, scale: f32, zooms: bool, opacity: f32, ink: Option<Hsla>, letters: &mut Letters, window: &mut Window, cx: &mut App) {
         if !(opacity > 0.) {
             return;
         }
+        let look = Look { block, line, x, scale, device: window.scale_factor(), zooms, opacity, ink };
         let (Some(area), Some((line, segments, part))) = (self.area(line, x, baseline, scale), self.drawing(line)) else { return };
         if !area.intersects(&window.content_mask().bounds) {
             return;
@@ -1871,7 +1874,9 @@ impl Block {
                 }
             });
         }
-        let device = window.scale_factor();
+        if let Some(kept) = &mut letters.kept && kept.line(look, segments, part, window).paint(baseline, window, cx) {
+            return;
+        }
         let count: usize = segments.iter().filter_map(|s| s.layout.as_ref()).flat_map(|layout| part.runs(layout)).map(|run| part.glyphs(run).len()).sum();
         if count == 0 {
             return;
@@ -1887,6 +1892,25 @@ impl Block {
                 }
             });
         }
+        look.gather(segments, part, baseline, letters, |letters| letters.paint(window, cx));
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    block: u32,
+    line: usize,
+    x: f32,
+    scale: f32,
+    device: f32,
+    zooms: bool,
+    opacity: f32,
+    ink: Option<Hsla>,
+}
+
+impl Look {
+    fn gather(&self, segments: &[Segment], part: &Part, baseline: f32, letters: &mut Letters, mut finish: impl FnMut(&mut Letters)) {
+        let Self { x, scale, device, zooms, opacity, ink, .. } = *self;
         letters.reset();
         for s in segments {
             let Some(layout) = &s.layout else { continue };
@@ -1897,7 +1921,7 @@ impl Block {
                     let emoji = glyphs[0].is_emoji;
                     let side = raster_size(size, zooms, emoji, device);
                     if side != letters.line.font_size {
-                        letters.paint(window, cx);
+                        finish(letters);
                         letters.line.font_size = side;
                     }
                     let mut out = letters.take_glyphs(glyphs.len());
@@ -1921,8 +1945,13 @@ impl Block {
                 }
             }
         }
-        letters.paint(window, cx);
+        finish(letters);
     }
+}
+
+#[cfg(test)]
+pub fn prepared_lines() -> usize {
+    kept_lines::PREPARED.get()
 }
 
 const SPARE_GLYPH_RUNS: usize = 16;
@@ -1932,9 +1961,34 @@ pub(super) struct Letters {
     line: LineLayout,
     colors: Vec<DecorationRun>,
     spare_glyphs: Vec<Vec<ShapedGlyph>>,
+    kept: Option<KeptLines>,
 }
 
 impl Letters {
+    pub(super) fn that_repeat() -> Self {
+        Self { kept: Some(KeptLines::default()), ..Self::default() }
+    }
+
+    pub(super) fn repeat(&self) -> bool {
+        self.kept.is_some()
+    }
+
+    pub(super) fn begin_frame(&mut self) {
+        if let Some(kept) = &mut self.kept {
+            kept.begin_frame();
+        }
+    }
+
+    fn keep(&mut self, font: &Font, window: &Window) -> Option<ShapedLine> {
+        if self.line.runs.is_empty() {
+            return None;
+        }
+        let runs: Vec<_> = self.colors.drain(..).map(|run| TextRun { color: run.color, ..plain_run(1, font) }).collect();
+        let mut line = window.text_system().shape_line(" ".repeat(runs.len()).into(), px(1.), &runs, None);
+        *line = Arc::new(std::mem::take(&mut self.line));
+        Some(line)
+    }
+
     fn reset(&mut self) {
         self.line.font_size = Pixels::ZERO;
         self.recycle_runs();
