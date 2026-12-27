@@ -6442,3 +6442,191 @@ ZStack(alignment: .topLeading) {
         Some(packed(locked.layout.theme.token("secondary"), 1.))
     );
 }
+
+#[test]
+fn field_allow_static_and_reactive_sync_rejection_and_non_ascii_digits() {
+    use loom_runtime::{
+        controls::{
+            characters::Characters,
+            field::{EditKind, FieldEditor, Grapheme, TextEdit},
+        },
+        layout::tree::Kind as Element,
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    use std::borrow::Cow;
+
+    struct DigitChars;
+
+    impl Characters for DigitChars {
+        fn non_ascii(&self, text: &str) -> Option<Cow<'_, [Grapheme]>> {
+            let items = text
+                .chars()
+                .map(|c| {
+                    let decimal = match c {
+                        '0'..='9' => Some((c as u8) - b'0'),
+                        '\u{0660}'..='\u{0669}' => Some((c as u32 - 0x0660) as u8),
+                        _ => None,
+                    };
+                    Grapheme {
+                        bytes: c.len_utf8(),
+                        letter: c.is_alphabetic(),
+                        number: decimal.is_some(),
+                        decimal,
+                        newline: c == '\n' || c == '\r',
+                        whitespace: c.is_whitespace(),
+                    }
+                })
+                .collect();
+            Some(Cow::Owned(items))
+        }
+    }
+
+    let source = r##"
+state amount = ""
+state dynText = ""
+state plain = ""
+state pattern = "[0-9]"
+VStack(alignment: .leading, spacing: 4) {
+    TextField("Amount", text: $amount).allow("[0-9.,]")
+    TextField("Dynamic", text: $dynText).allow(pattern)
+    TextField("Plain", text: $plain)
+}.frame(width: 240, height: 140)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 140.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let fields: Vec<_> = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .filter(|inst| inst.kind == Element::TextField as u8)
+        .map(|inst| inst.identity)
+        .collect();
+    assert_eq!(fields.len(), 3);
+    let (amount_id, dyn_id, plain_id) = (fields[0], fields[1], fields[2]);
+
+    assert_eq!(page.allow_for_identity(amount_id).unwrap(), Some("[0-9.,]"));
+    assert_eq!(page.allow_for_identity(dyn_id).unwrap(), Some("[0-9]"));
+    assert_eq!(page.allow_for_identity(plain_id).unwrap(), None);
+
+    assert!(page.allows_field_text(amount_id, "12.5,0").unwrap());
+    assert!(page.allows_field_text(amount_id, "").unwrap());
+    assert!(!page.allows_field_text(amount_id, "abc").unwrap());
+    assert!(page.allows_field_text(plain_id, "anything!").unwrap());
+
+    let mut edit = TextEdit::new("", 0, false);
+    assert!(page.sync_field_allow(amount_id, &mut edit).unwrap());
+    assert_eq!(edit.allow, "[0-9.,]");
+    assert!(!page.sync_field_allow(amount_id, &mut edit).unwrap());
+
+    assert!(edit.replace_range(&DigitChars, None, "12.5", EditKind::Typing).unwrap());
+    assert_eq!(edit.text(), "12.5");
+    edit.select(1, 3);
+    assert!(!edit.replace_range(&DigitChars, None, "abc", EditKind::Typing).unwrap());
+    assert_eq!(edit.text(), "12.5");
+    assert_eq!(edit.selection(), 1..3);
+
+    edit.select(4, 4);
+    assert!(edit.replace_range(&DigitChars, None, "\u{0660}\u{0661}\u{0662}", EditKind::Typing).unwrap());
+    assert_eq!(edit.text(), "12.5012");
+
+    let mut editor = FieldEditor::new("", false, 0, 1);
+    assert!(page.sync_field_allow(amount_id, &mut editor.edit).unwrap());
+    assert!(editor.edit.replace_range(&DigitChars, None, "\u{0660}\u{0661}\u{0662}", EditKind::Typing).unwrap());
+    assert_eq!(editor.edit.text(), "012");
+    editor.edit.select(0, 2);
+    assert!(!editor.edit.replace_range(&DigitChars, None, "x", EditKind::Typing).unwrap());
+    assert_eq!(editor.edit.text(), "012");
+    assert_eq!(editor.edit.selection(), 0..2);
+
+    let mut dyn_edit = TextEdit::new("", 0, false);
+    assert!(page.sync_field_allow(dyn_id, &mut dyn_edit).unwrap());
+    assert_eq!(dyn_edit.allow, "[0-9]");
+    assert!(dyn_edit.replace_range(&DigitChars, None, "7", EditKind::Typing).unwrap());
+    assert!(!dyn_edit.replace_range(&DigitChars, None, "a", EditKind::Typing).unwrap());
+
+    page.step(
+        &[Event::Set(SlotId(3), Input::Text("[a-z]"))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert_eq!(page.allow_for_identity(dyn_id).unwrap(), Some("[a-z]"));
+    assert!(page.sync_field_allow(dyn_id, &mut dyn_edit).unwrap());
+    assert_eq!(dyn_edit.allow, "[a-z]");
+    assert!(!dyn_edit.replace_range(&DigitChars, None, "9", EditKind::Typing).unwrap());
+    assert!(dyn_edit.replace_range(&DigitChars, None, "ab", EditKind::Typing).unwrap());
+    assert_eq!(dyn_edit.text(), "7ab");
+
+    page.step(
+        &[Event::Set(SlotId(3), Input::Text(""))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert_eq!(page.allow_for_identity(dyn_id).unwrap(), None);
+    assert!(page.sync_field_allow(dyn_id, &mut dyn_edit).unwrap());
+    assert_eq!(dyn_edit.allow, "");
+    assert!(dyn_edit.replace_range(&DigitChars, None, "\u{0660}\u{0661}\u{0662}!", EditKind::Typing).unwrap());
+    assert_eq!(dyn_edit.text(), "7ab\u{0660}\u{0661}\u{0662}!");
+}
+
+#[test]
+fn field_allow_marked_commit_guard_matches_swift() {
+    use loom_runtime::{
+        controls::{field::TextEdit, filter::can_commit_marked},
+        layout::tree::Kind as Element,
+        page::{Page, Surface},
+    };
+    let source = r##"
+state restricted = ""
+state plain = ""
+VStack(alignment: .leading, spacing: 4) {
+    TextField("Num", text: $restricted).allow("[0-9]")
+    TextField("Any", text: $plain)
+}.frame(width: 240, height: 100)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 100.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let fields: Vec<_> = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .filter(|inst| inst.kind == Element::TextField as u8)
+        .map(|inst| inst.identity)
+        .collect();
+    assert_eq!(fields.len(), 2);
+
+    let mut edit = TextEdit::new("12", 4, false);
+    assert!(page.sync_field_allow(fields[0], &mut edit).unwrap());
+    edit.mark("3", None);
+    assert!(edit.marked().is_some());
+    assert!(!can_commit_marked(true, &edit.allow, edit.limit, edit.text().chars().count()));
+    assert!(can_commit_marked(false, &edit.allow, edit.limit, 10));
+
+    assert!(page.sync_field_allow(fields[1], &mut edit).unwrap());
+    assert!(can_commit_marked(true, &edit.allow, 0, 10));
+    assert!(can_commit_marked(true, &edit.allow, 4, 4));
+    assert!(!can_commit_marked(true, &edit.allow, 2, 3));
+}

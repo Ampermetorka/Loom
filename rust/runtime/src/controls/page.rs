@@ -48,6 +48,7 @@ pub struct ControlPage {
     targets: Vec<Target>,
     cursors: Vec<String>,
     tooltips: Vec<String>,
+    allows: Vec<String>,
     sliders: Vec<super::tracking::SliderInput>,
     pub(crate) choices: Vec<ChoiceInput>,
     pub scale: f64,
@@ -127,6 +128,7 @@ fn read_properties(
     target: &mut Target,
     cursors: &mut Vec<String>,
     tooltips: &mut Vec<String>,
+    allows: &mut Vec<String>,
 ) -> Result<f64> {
     let control = &mut target.control;
     let mut z = 0.;
@@ -218,6 +220,15 @@ fn read_properties(
             }
             157 => target.on_swipe = p.action,
             160 => target.on_hover = p.action,
+            161 => {
+                let text = values.text(v)?;
+                if text.is_empty() {
+                    target.allow = None;
+                } else {
+                    allows.push(text);
+                    target.allow = Some((allows.len() - 1) as u32);
+                }
+            }
             171 => target.scrub_hover = p.action.is_some(),
             174 => {
                 z = super::swift_max(
@@ -373,6 +384,7 @@ impl ControlPage {
         self.targets.clear();
         self.cursors.clear();
         self.tooltips.clear();
+        self.allows.clear();
         self.sliders.clear();
         self.choices.clear();
         self.logical.clear();
@@ -479,6 +491,7 @@ impl ControlPage {
                 &mut target,
                 &mut self.cursors,
                 &mut self.tooltips,
+                &mut self.allows,
             )?);
             target.is_shut_field = target.control.disabled
                 && matches!(n.kind, Element::TextField | Element::SearchField | Element::TokenField);
@@ -695,7 +708,7 @@ impl ControlPage {
     pub(crate) fn written(&self) -> String {
         let tree = (&self.nodes, &self.poses, &self.edges, &self.by_element);
         let focus = (&self.focus, &self.logical, self.order.items());
-        let read = (&self.targets, &self.cursors, &self.tooltips, &self.sliders, &self.choices, &self.z, &self.rows);
+        let read = (&self.targets, &self.cursors, &self.tooltips, &self.allows, &self.sliders, &self.choices, &self.z, &self.rows);
         format!("{:?}", (self.revision, tree, focus, read))
     }
 
@@ -1610,6 +1623,32 @@ impl ControlPage {
             owner_instance: handler.owner_instance,
             action: handler.action,
         })
+    }
+
+    pub fn allow_for_identity(&self, id: crate::identity::InstanceId) -> Option<&str> {
+        if !self.ready {
+            return None;
+        }
+        let target = self.targets.iter().find(|t| t.identity == id)?;
+        let pattern = target
+            .allow
+            .and_then(|i| self.allows.get(i as usize))
+            .map_or("", String::as_str);
+        (!pattern.is_empty()).then_some(pattern)
+    }
+
+    pub fn sync_field_allow(
+        &self,
+        id: crate::identity::InstanceId,
+        edit: &mut super::field::TextEdit,
+    ) -> bool {
+        let next = self.allow_for_identity(id).unwrap_or("");
+        if edit.allow == next {
+            return false;
+        }
+        edit.allow.clear();
+        edit.allow.push_str(next);
+        true
     }
 }
 
