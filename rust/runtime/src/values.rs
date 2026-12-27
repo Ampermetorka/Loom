@@ -1037,7 +1037,7 @@ impl<'a> Values<'a> {
             return Ok(Cow::Borrowed(text));
         }
         match self.arena.forms.as_deref() {
-            Some(forms) => forms.key(text).map(Cow::Borrowed),
+            Some(forms) => Ok(forms.key(text)),
             None => Ok(loom_strings::canonical(text)),
         }
     }

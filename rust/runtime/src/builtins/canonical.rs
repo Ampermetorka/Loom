@@ -21,18 +21,8 @@ impl Forms {
         }
         Ok(Self(forms))
     }
-    pub(crate) fn key<'a>(&'a self, s: &'a str) -> Result<&'a str> {
-        if s.is_ascii() {
-            Ok(s)
-        } else {
-            self.canonical(s)
-        }
-    }
-    fn canonical(&self, s: &str) -> Result<&str> {
-        self.0
-            .get(s)
-            .map(|s| s.as_str())
-            .ok_or(Error::Unsupported("canonical string forms"))
+    pub(crate) fn key<'a>(&'a self, s: &'a str) -> Cow<'a, str> {
+        self.spelling(s)
     }
     pub(super) fn spelling<'a>(&'a self, s: &'a str) -> Cow<'a, str> {
         if s.is_ascii() {
@@ -133,5 +123,61 @@ impl Forms {
             }
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Forms;
+    use crate::binary::Constants;
+    use crate::model::Value;
+    use crate::values::{Arena, Values};
+    use std::borrow::Cow;
+    use std::sync::Arc;
+
+    #[test]
+    fn key_prefers_host_forms_and_falls_back_to_loom_strings_canonical() {
+        let forms = Forms::new([("e\u{301}".to_owned(), "host-e".to_owned())]).unwrap();
+
+        let ascii = forms.key("plain");
+        assert!(matches!(ascii, Cow::Borrowed("plain")));
+
+        let overridden = forms.key("e\u{301}");
+        assert!(matches!(overridden, Cow::Borrowed("host-e")));
+
+        assert_eq!(forms.key("cafe\u{301}").as_ref(), "caf\u{e9}");
+        assert_eq!(forms.key("\u{1100}\u{1161}").as_ref(), "\u{ac00}");
+        assert_eq!(forms.key("\u{037e}").as_ref(), ";");
+        assert_eq!(forms.key("\u{438}\u{306}").as_ref(), "\u{439}");
+
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        arena.forms = Some(Arc::new(forms));
+        let cafe_id = match arena.push_text("cafe\u{301}").unwrap() {
+            Value::String(id) => id,
+            _ => panic!("expected string value"),
+        };
+        let override_id = match arena.push_text("e\u{301}").unwrap() {
+            Value::String(id) => id,
+            _ => panic!("expected string value"),
+        };
+        let hangul_id = match arena.push_text("\u{1100}\u{1161}").unwrap() {
+            Value::String(id) => id,
+            _ => panic!("expected string value"),
+        };
+        let values = Values {
+            constants: &constants,
+            arena: &arena,
+        };
+
+        assert_eq!(values.canonical("plain").unwrap().as_ref(), "plain");
+        assert_eq!(values.canonical("e\u{301}").unwrap().as_ref(), "host-e");
+        assert_eq!(values.canonical("cafe\u{301}").unwrap().as_ref(), "caf\u{e9}");
+        assert_eq!(values.canonical("\u{037e}").unwrap().as_ref(), ";");
+        assert_eq!(values.canonical("\u{438}\u{306}").unwrap().as_ref(), "\u{439}");
+
+        assert_eq!(values.key(override_id).unwrap().as_ref(), "host-e");
+        assert_eq!(values.key(cafe_id).unwrap().as_ref(), "caf\u{e9}");
+        assert_eq!(values.key(hangul_id).unwrap().as_ref(), "\u{ac00}");
     }
 }
