@@ -1520,8 +1520,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if selectionMark.superlayer === space { selectionMark.removeFromSuperlayer(); showSelection() }
     }
 
+    var isColored: Bool { !fills.isEmpty || !ripples.isEmpty }
     private func placeFills() {
-        guard !fills.isEmpty || !ripples.isEmpty else { return }
+        guard isColored else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
         for (key, fill) in fills where fill.element == nil { fill.layer.removeFromSuperlayer(); fills[key] = nil }
         dropFadedRipples()
@@ -1605,8 +1606,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         layer.insertSublayer(root, above: view.content)
         display.lowerRoot.actions = root.actions
         display.upperRoot.actions = root.actions
-        display.upperRoot.masksToBounds = true
-        display.lowerRoot.masksToBounds = true
+        display.upperRoot.masksToBounds = true; display.lowerRoot.masksToBounds = true
         display.lowerRoot.zPosition = LoomView.belowPlaneZ
         layer.insertSublayer(display.lowerRoot, at: 0)
     }

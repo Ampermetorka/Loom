@@ -1478,14 +1478,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !updating, tokens.isStale(in: runtime) { applyTheme(LoomThemeRequest(tokenBase ?? appliedTheme)) }
         if !committed, runtime.pageSession != nil { runtime.publishViewSize(bounds.size) }
         let rustOwns = rustOwnsLayout
-        if rustOwns, rustPage?.isLive == true, !force, committed, !updating,
-           reorderAnimation == nil, curve == nil, rowMotion == nil, content.frame.size == bounds.size,
+        if rustOwns, rustPage?.isLive == true, !requestedForce, !renderer.rescaling, committed, !updating,
+           reorderAnimation == nil, curve == nil, rowMotion == nil, content.frame.size == bounds.size || rustPage?.isColored == false,
            !runtime.hasPendingTreeChanges, pendingHostTextLayout.isEmpty, heldUpdate == nil, !revealsHeldLayouts,
            scrollRequests.isEmpty, scrollOffsetsToPreserve.isEmpty,
            !applyScrollInsets() {
-            let changed = runtime.hasPendingChanges
-            runtime.deferFlushForRust()
-            rustDeferredLayout = true
+            let resized = content.frame.size != bounds.size, changed = resized || runtime.hasPendingChanges
+            runtime.deferFlushForRust(); rustDeferredLayout = true
+            if resized { placedForInput = nil; renderer.resizeRoot(CGRect(origin: .zero, size: bounds.size)); raisedView?.fit(bounds); belowView?.fit(bounds) }
             syncRustPage(.update)
             if changed && rustDeferredLayout { onUpdate?(metrics) }
             return

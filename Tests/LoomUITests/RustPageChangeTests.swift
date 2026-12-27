@@ -407,11 +407,11 @@ final class RustPageChangeTests: XCTestCase {
             let source = "state visible = true\nstate payload = []\nZStack(alignment: .topLeading) { Rect().fillWidth().fillHeight().belowNatives()\n if visible { Rect().frame(width: 85, height: 40).margin(leading: 12, top: 20).aboveNatives().dropKinds(\"files\").onDrop { payload = files }.id(\"zone\") } }"
             let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 120))
             let shield = try XCTUnwrap(view.dropShield), zone = try XCTUnwrap(view.rustPage?.frame(of: "zone"))
-            XCTAssertEqual(shield.frame, zone)
-            XCTAssertTrue(shield.registeredDraggedTypes.contains(.fileURL))
-            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertEqual(shield.frame, zone); XCTAssertTrue(view.rustDeferredLayout); XCTAssertTrue(shield.registeredDraggedTypes.contains(.fileURL))
             view.publish("visible", .bool(false)); view.updateNow(); flush(view)
             XCTAssertNil(view.dropShield); XCTAssertTrue(view.rustDeferredLayout)
+            view.setFrameSize(CGSize(width: view.bounds.width + 40, height: view.bounds.height + 20)); view.updateNow(); flush(view)
+            XCTAssertEqual(view.raisedView?.content.frame.size, view.bounds.size)
         }
     }
 
@@ -1575,8 +1575,8 @@ final class RustPageChangeTests: XCTestCase {
                 let (view, _) = try makeHostedView(test.source, state: ["rows": rows], size: CGSize(width: 420, height: 400))
                 let list = try XCTUnwrap(firstScroll(in: view.runtime.root))
                 for offset in stride(from: 1000, through: 9000, by: 2000) { view.scroll(list, toOffset: CGFloat(offset), animated: false); flush(view) }
-                let before = try firstRow(view, count: count)
-                test.change(view); flush(view); view.updateNow(); flush(view)
+                let before = try firstRow(view, count: count), measures = view.layoutMeasures
+                test.change(view); flush(view); view.updateNow(); flush(view); if isRust { XCTAssertEqual(view.layoutMeasures, measures, test.name) }
                 let after = try firstRow(view, count: count)
                 XCTAssertLessThanOrEqual(abs(before.index - after.index), 1, "\(test.name), rust \(isRust)")
                 XCTAssertGreaterThan(list.scrollPosition, 4000, "\(test.name), rust \(isRust)")
