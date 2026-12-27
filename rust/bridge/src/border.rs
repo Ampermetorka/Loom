@@ -4851,6 +4851,46 @@ mod page_tests {
     }
 
     #[test]
+    fn the_segments_of_a_row_are_told_and_selected() {
+        let hex = "4c4f4f4d0400040003746162014101420001010300000000011a000341000602050205032502000a00039003000000000700";
+        let doc: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let packed = |fields: &[Vec<u8>]| [b"LPI1".to_vec(), list(fields)].concat();
+        let read = |answer: LoomBridgeAnswer| {
+            assert_eq!(answer.state, DONE);
+            let mut bytes = vec![0; answer.length];
+            assert!(loom_bridge_read(answer.id, bytes.as_mut_ptr(), bytes.len()));
+            assert!(loom_bridge_free(answer.id));
+            bytes
+        };
+        let surface = list(&[350, 660, 0, 1, 1, 8, 4, 0].map(int));
+        let cfg = packed(&[surface, list(&[]), list(&[]), list(&[])]);
+        let page = loom_page_open(doc.as_ptr(), doc.len(), 2, cfg.as_ptr(), cfg.len());
+        assert_eq!(page.state, DONE);
+        let tells = |selected: usize| {
+            let mut told = (1u32 << 5 | 1 << 12).to_le_bytes().to_vec();
+            told.extend(2u32.to_le_bytes());
+            for (index, title) in [b'A', b'B'].into_iter().enumerate() {
+                told.extend(1u32.to_le_bytes());
+                told.extend([title, u8::from(index == selected), 0]);
+            }
+            assert!(read(loom_page_accessibility(page.id)).ends_with(&told));
+        };
+        let select = |index| {
+            let data = packed(&[int(index)]);
+            let revision = crate::with_page_snapshot(page.id, |s| s.revision).unwrap();
+            loom_page_accessibility_action(page.id, revision, 0, 7, data.as_ptr(), data.len())
+        };
+        tells(0);
+        assert_eq!(select(2).state, REFUSED);
+        assert!(read(select(1)).starts_with(b"LPF1"));
+        tells(1);
+        assert!(loom_bridge_free(page.id));
+    }
+
+    #[test]
     fn host_palette_reaches_the_open_page_and_refreshes_in_place() {
         let doc = document();
         let palette = |red| {

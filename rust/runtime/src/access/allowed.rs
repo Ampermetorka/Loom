@@ -20,6 +20,10 @@ impl Allowed {
         self.0 & action.0 == action.0
     }
 
+    pub(super) fn only(self, actions: &[Self]) -> Self {
+        Self(self.0 & actions.iter().fold(0, |all, action| all | action.0))
+    }
+
     fn with(self, action: Self, offered: bool) -> Self {
         if offered { Self(self.0 | action.0) } else { self }
     }
@@ -61,6 +65,12 @@ fn takes_press(session: &Session<'_>, instance: u32, kind: Kind, disabled: bool)
 }
 
 pub fn allowed(session: &Session<'_>, node: &AccessNode) -> Result<Allowed> {
+    let found = control(session, node)?;
+    let is_split = Kind::from_code(session.instances()[node.instance as usize].kind) == Some(Kind::Segments);
+    Ok(if is_split { found.only(&[Allowed::REVEAL]) } else { found })
+}
+
+pub(super) fn control(session: &Session<'_>, node: &AccessNode) -> Result<Allowed> {
     let instance = node.instance;
     if waits(session, instance)? {
         return Ok(Allowed::default());

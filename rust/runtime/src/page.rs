@@ -71,6 +71,7 @@ pub enum AccessAction {
     Named(u32),
     Swipe(u32),
     Link(u32),
+    Segment(u32),
     MoveBack,
     MoveForward,
 }
@@ -677,7 +678,10 @@ impl<'doc> Page<'doc> {
         let Some(node) = self.access.get(row as usize) else {
             return Ok(false);
         };
-        let on_control = matches!(action, AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::Link(_));
+        let on_control = matches!(
+            action,
+            AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::Link(_) | AccessAction::Segment(_)
+        );
         if revision != self.revision || on_control && !node.enabled {
             return Ok(false);
         }
@@ -691,6 +695,7 @@ impl<'doc> Page<'doc> {
                     let Some(link) = links.into_iter().nth(index as usize) else { return Ok(false) };
                     Some(link.target)
                 }
+                AccessAction::Segment(index) if !self.layout.has_segment(node.element, index as usize) => return Ok(false),
                 _ => None,
             };
             let state = self.interaction.get_or_insert_with(Box::default);
@@ -729,6 +734,10 @@ impl<'doc> Page<'doc> {
                 AccessAction::Decrement => dispatch(Change::Adjust {
                     instance,
                     direction: -1,
+                }),
+                AccessAction::Segment(index) => dispatch(Change::Pick {
+                    instance,
+                    index: index as usize,
                 }),
                 AccessAction::Link(_) => Ok(false),
                 AccessAction::Named(_)

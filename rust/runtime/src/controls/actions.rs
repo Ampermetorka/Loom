@@ -641,7 +641,7 @@ impl Actions {
         const ON_ACCESSIBILITY_PRESS: u16 = 223;
         const ON_ACCESSIBILITY_ADJUST: u16 = 255;
         let change = match change {
-            Change::Activate { instance, .. }
+            Change::Activate { instance, .. } | Change::Pick { instance, .. }
                 if session.trust() == Trust::App
                     && action(properties(session, instance)?, ON_ACCESSIBILITY_PRESS).is_some() =>
             {

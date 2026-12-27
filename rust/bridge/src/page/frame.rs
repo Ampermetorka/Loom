@@ -1,5 +1,5 @@
 use loom_runtime::{
-    access::{allowed, offered_actions, text_links},
+    access::{allowed, offered_actions, segments, text_links},
     page::AccessAction,
     display::Op,
     host::Effect,
@@ -347,7 +347,8 @@ pub(super) fn accessibility(s: Snapshot<'_, '_>) -> Option<Vec<u8>> {
                 AccessAction::Press
                 | AccessAction::Increment
                 | AccessAction::Decrement
-                | AccessAction::Link(_) => return None,
+                | AccessAction::Link(_)
+                | AccessAction::Segment(_) => return None,
             };
             w.byte(kind)?;
             w.u32(index)?;
@@ -361,6 +362,17 @@ pub(super) fn accessibility(s: Snapshot<'_, '_>) -> Option<Vec<u8>> {
             w.string(&link.text)?;
             w.string(&link.target)?;
             w.byte(link.is_answered as u8)?;
+        }
+        let split = segments(s.session, s.layout, s.display.drawing(), node).ok()?;
+        w.u32(split.allowed.0)?;
+        w.count(split.items.len())?;
+        for segment in split.items {
+            w.string(&segment.title)?;
+            w.byte(segment.is_selected as u8)?;
+            w.byte(segment.frame.is_some() as u8)?;
+            if let Some(frame) = segment.frame {
+                w.rect(frame)?;
+            }
         }
     }
     Some(w.0)

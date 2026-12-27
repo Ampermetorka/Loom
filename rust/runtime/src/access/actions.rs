@@ -214,7 +214,9 @@ pub(crate) fn perform(
         }
         AccessAction::MoveBack => return shift(session, layout, instance, -1),
         AccessAction::MoveForward => return shift(session, layout, instance, 1),
-        AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::Link(_) => return Ok(false),
+        AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::Link(_) | AccessAction::Segment(_) => {
+            return Ok(false);
+        }
     };
     session.step(&[Event::ActivateWith { instance, property, arguments: &[argument] }])?;
     Ok(true)

@@ -186,13 +186,14 @@ pub(crate) fn accessibility_action(
                 };
                 Some((action, tap))
             }
-            (3..=6, &[index]) => {
+            (3..=7, &[index]) => {
                 let action = match (action, integer(index)?) {
                     (3, index) => AccessAction::Named(index),
                     (4, place) => AccessAction::Swipe(place),
                     (5, 0) => AccessAction::MoveBack,
                     (5, 1) => AccessAction::MoveForward,
                     (6, index) => AccessAction::Link(index),
+                    (7, index) => AccessAction::Segment(index),
                     _ => return None,
                 };
                 Some((action, Tap::default()))

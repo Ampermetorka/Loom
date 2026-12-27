@@ -4,12 +4,14 @@ mod charts;
 mod content;
 mod links;
 mod role;
+mod segments;
 
 pub(crate) use actions::perform;
 pub use actions::{OfferedAction, offered_actions, visit_actions};
 pub use allowed::{Allowed, allowed};
 pub use links::{TextLink, text_links};
 pub use role::{Reading, Role};
+pub use segments::{Segment, Segments, segments};
 
 use crate::layout::page::PageLayout;
 use crate::layout::style::flag;
@@ -52,7 +54,6 @@ mod key {
     pub const CHART_OPTIONS: u16 = 211;
     pub const SELECTED: u16 = 218;
     pub const ON_PRESS: u16 = 223;
-    pub const OVERLAPPING: u16 = 224;
     pub const SECRET_FIELD: u16 = 241;
     pub const SECRET_TEXT: u16 = 244;
     pub const ON_ADJUST: u16 = 255;
@@ -441,7 +442,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 }
             }
             Kind::Segments => {
-                view.value = self.segment(e)?.filter(|title| !title.is_empty());
+                view.value = self.segment(e).filter(|title| !title.is_empty());
             }
             kind @ (Kind::Chart | Kind::ChartPreview | Kind::ChartLegend) => {
                 let (label, value) = match kind {
@@ -493,25 +494,9 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         Ok(())
     }
 
-    fn segment(&self, e: u32) -> Result<Option<String>> {
-        let values = self.session.values();
-        let options = items(values, self.value(e, key::STEPS)?)?;
-        let value = self.number(e)?;
-        let last = options.len().saturating_sub(1) as f64;
-        let picked = if self.truth(e, key::OVERLAPPING)? || value == -1.0 {
-            let exact = value.trunc();
-            (exact >= 0.0 && exact <= last).then_some(exact as usize)
-        } else {
-            Some(value.clamp(0.0, last) as usize)
-        };
-        let Some(&option) = picked.and_then(|at| options.get(at)) else {
-            return Ok(None);
-        };
-        let field = |name| named(values, option, name).and_then(|v| v.map_or(Ok(None), |v| as_string(values, v)));
-        if let (Some(_), Some(title)) = (field("id")?, field("title")?) {
-            return Ok(Some(title));
-        }
-        values.text(option).map(Some)
+    fn segment(&self, e: u32) -> Option<String> {
+        let (titles, _) = self.page.segment_titles(e)?;
+        titles.labels.get(titles.picked()?).cloned()
     }
 
     fn read_content(&mut self, e: u32, role: Role, name: &str, explicit: Value, view: &mut Spoken) -> Result<()> {
