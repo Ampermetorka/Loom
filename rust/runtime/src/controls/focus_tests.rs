@@ -220,10 +220,47 @@ fn old_view_before_new_on_move() {
 #[test]
 fn missing_leave_location_uses_last_point() {
     let mut f = Fixture::default();
+    assert_eq!(f.events(&[(1, 1, 2, false)], false), ["a in 1 2"]);
+    f.nodes[0].children = TableRange { start: 1, count: 2 };
+    assert_eq!(f.events(&[(0, 0, 0, false)], false), ["a out 1 2"]);
+}
+
+#[test]
+fn a_view_hears_where_the_pointer_left_it() {
+    let mut f = Fixture::default();
     assert_eq!(
-        f.events(&[(1, 1, 2, false), (0, 0, 0, false)], false),
-        ["a in 1 2", "a out 1 2"]
+        f.events(
+            &[(1, 1, 2, false), (2, 3, 4, false), (0, 5, -6, false)],
+            false
+        ),
+        ["a in 1 2", "a out 33 4", "b in 3 4", "b out -55 -6"]
     );
+    for hidden in [false, true] {
+        (f.nodes[1].frame.y, f.nodes[1].hidden) = (0., false);
+        assert_eq!(f.events(&[(1, 1, 2, false)], false), ["a in 1 2"]);
+        (f.nodes[1].frame.y, f.nodes[1].hidden) = (-40., hidden);
+        assert_eq!(f.events(&[(1, 1, 2, true)], false), ["a out 1 42"]);
+    }
+}
+
+#[test]
+fn a_view_that_is_left_for_the_scroll_bar_hears_its_last_point() {
+    let mut f = Fixture::default();
+    f.nodes[0].frame.width = 150.;
+    f.targets[0].scroll = Some(super::scroll::ScrollPosition {
+        value: 0.,
+        furthest: 90.,
+        viewport: 30.,
+        page_length: 6.,
+        horizontal: false,
+        sticks_to_bottom: false,
+    });
+    for (beside, left) in [(5, "a out 95 2"), (25, "a out 1 2")] {
+        assert_eq!(
+            f.events(&[(1, 1, 2, false), (4, beside, 2, false)], false),
+            ["a in 1 2", left]
+        );
+    }
 }
 
 #[test]

@@ -536,15 +536,24 @@ impl HitWalk {
         tree: &HitTree<'_>,
         root: u32,
         instance: u32,
+        p: Point,
+    ) -> Option<Point> {
+        let local = self.point_inside(tree, root, instance, p)?;
+        let hides = |id: &u32| tree.nodes.get(*id as usize).is_some_and(|node| node.hidden);
+        (!self.ancestors.iter().any(hides)).then_some(local)
+    }
+
+    pub fn point_inside(
+        &mut self,
+        tree: &HitTree<'_>,
+        root: u32,
+        instance: u32,
         mut p: Point,
     ) -> Option<Point> {
         self.ancestors.clear();
         let mut id = instance;
         loop {
             let node = tree.nodes.get(id as usize)?;
-            if node.hidden {
-                return None;
-            }
             self.ancestors.push(id);
             if id == root {
                 break;

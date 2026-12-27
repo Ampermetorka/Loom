@@ -26,10 +26,8 @@ const HELD: &str = include_str!("fixtures/press-held.txt");
 const HELD_SWIFT: &str = include_str!("fixtures/press-held-swift.txt");
 const LAYERS: &str = include_str!("fixtures/press-layers.txt");
 const LAYERS_SWIFT: &str = include_str!("fixtures/press-layers-swift.txt");
-const STILL_DIFFERENT: [(&str, &str); 4] = [
+const STILL_DIFFERENT: [(&str, &str); 2] = [
     ("a disabled view", "down 30 60 | | - | -"),
-    ("in and out", "move 270 100 | hover(false,35,21) | - | only"),
-    ("in and out while a button is held", "drag 30 20 | hover(false,35,20) | tap | -"),
     ("a view that goes away under the press", "down 30 180 | press(true,30,20) nextover(true) | - | next"),
 ];
 const ID: u16 = 48;

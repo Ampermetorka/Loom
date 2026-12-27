@@ -2025,6 +2025,17 @@ impl Controls {
         true
     }
 
+    fn point_in_left_view(&mut self, scene: &Scene<'_>, p: Point) -> Option<Point> {
+        let old = self.hover.filter(|_| !self.holds_bar())?;
+        let hears_point = scene
+            .targets
+            .get(old as usize)
+            .is_some_and(|t| t.hover_point);
+        (hears_point && scene.bar_at(&mut self.walk, p).is_none())
+            .then(|| self.walk.point_inside(&scene.tree, scene.root, old, p))
+            .flatten()
+    }
+
     fn scrub_hover(&mut self, scene: &Scene<'_>, hit: Option<Hit>) {
         if scene.sliders.is_empty()
             || self
@@ -2126,6 +2137,7 @@ impl Controls {
             }
             return;
         }
+        let leave = leave.or_else(|| self.point_in_left_view(scene, p));
         if let Some(old) = self.hover
             && self.emit_hover(scene, old, false, leave)
             && content
