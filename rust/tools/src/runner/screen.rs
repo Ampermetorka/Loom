@@ -27,6 +27,7 @@ use loom_runtime::{
     host::{Binding, Effect, Kind},
     identity::InstanceId,
     journal::Recording,
+    layout::tree::Kind as LayoutKind,
     model::{Frame, SlotId, Trust},
     session::{EvaluatedProperty, Event, Input, Instance, Session},
 };
@@ -797,6 +798,18 @@ impl Screen<'_> {
             for (focus, focused) in [(previous, false), (current, true)] {
                 if let Some((at, identity)) = focus
                     && let Some(i) = self.follow(at, identity)
+                    && self.runtime.instances().get(i).is_some_and(|instance| {
+                        matches!(
+                            LayoutKind::from_code(instance.kind),
+                            Some(
+                                LayoutKind::TextField
+                                    | LayoutKind::SearchField
+                                    | LayoutKind::TokenField
+                                    | LayoutKind::CodeField
+                                    | LayoutKind::KeyEntry
+                            )
+                        )
+                    })
                     && self
                         .prop(i, PropKey::OnFocus)
                         .is_some_and(|p| p.action.is_some())

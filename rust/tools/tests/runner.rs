@@ -201,6 +201,40 @@ test "escape" { focus("one") key("escape") key("space") expect(chosen == "") }
 }
 
 #[test]
+fn focus_callbacks_are_limited_to_supported_fields() {
+    let dir = std::env::temp_dir().join(format!("loom-focus-tests-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("focus.loom");
+    fs::write(
+        &path,
+        r#"state name = ""
+state focus_events = 0
+state activated = 0
+VStack {
+    Button("Activate") { activated = activated + 1 }.id("button").onFocus { focus_events = focus_events + 100 }
+    TextField("Name", text: $name).id("field").onFocus { if focused { focus_events = focus_events + 1 } else { focus_events = focus_events + 10 } }
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "direct button focus is not a field callback" { focus("button") expect(focus_events == 0) }
+test "tab to a button skips the callback without losing activation" { key("tab") expect(focus_events == 0) key("return") expect(activated == 1) }
+test "tab focus reaches field" { focus("button") key("tab") expect(focus_events == 1) }
+test "field focus loss retains its callback payload" { focus("field") focus("button") expect(focus_events == 11) }
+test "button remains activatable" { focus("button") key("space") expect(activated == 1) }
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&dir, &Environment::default(), None, None)
+        .unwrap()
+        .summary();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report, "5 passed, 0 failed");
+}
+
+#[test]
 fn unmocked_media_clock_is_monotonic_and_a_scenario_can_replace_it() {
     let dir = std::env::temp_dir().join(format!("loom-media-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
