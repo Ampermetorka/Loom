@@ -1000,6 +1000,10 @@ fn read<T: Default>(id: u32, f: impl FnOnce(&Media) -> T) -> T {
     STORE.with_borrow(|s| s.items.get(id.wrapping_sub(1) as usize).map_or_else(T::default, f))
 }
 
+pub fn awaits_pixels(id: u32) -> bool {
+    read(id, |m| !m.failed && m.pixels.is_none())
+}
+
 #[ffi_export]
 pub fn loom_image_state(id: u32) -> u32 {
     read(id, |m| if m.failed { 2 } else { u32::from(m.handle != 0 || m.pixels.is_some()) })

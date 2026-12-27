@@ -672,7 +672,7 @@ impl DesktopPage {
                 self.presenter
                     .update(surface, scene.revision(), scene.frame())?;
                 self.active_children = active;
-                self.last = Some(stamp);
+                self.last = (!self.presenter.awaits).then_some(stamp);
                 self.pending = self.presenter.scene.clone();
                 Ok(())
             })
