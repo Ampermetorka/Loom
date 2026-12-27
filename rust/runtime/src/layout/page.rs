@@ -398,6 +398,7 @@ pub struct PageLayout {
     pub(super) removed: Vec<u32>,
     pub(super) flights: Flights,
     pub(super) lists: Vec<u32>,
+    pub(crate) scrolls: Vec<u32>,
     pub(super) margins: Margins,
     keys: Map<u32, (u64, Vec<u64>)>,
     row_buffers: Option<RowLayoutBuffers>,
@@ -564,6 +565,7 @@ impl Default for PageLayout {
             removed: Vec::new(),
             flights: Flights::default(),
             lists: Vec::new(),
+            scrolls: Vec::new(),
             margins: Margins::default(),
             keys: Map::default(),
             row_buffers: None,
@@ -1692,6 +1694,9 @@ impl PageLayout {
         if self.by_identity_synced {
             self.by_identity.insert(instance.identity, e);
         }
+        if matches!(kind, Kind::Scroll | Kind::HScroll) {
+            self.scrolls.push(e);
+        }
         self.dirty.elements.push(e);
         e
     }
@@ -1780,6 +1785,10 @@ impl PageLayout {
             if has_row_flights {
                 self.row_flights.retain(|row| row.element() != e);
             }
+        }
+        if !self.scrolls.is_empty() {
+            let bound = &self.bound;
+            self.scrolls.retain(|&e| bound[e as usize].instance != u32::MAX);
         }
         self.layout.tree.remove_batch(&self.removed);
         self.layout.tree.recycle();

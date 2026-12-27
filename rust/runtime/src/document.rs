@@ -105,6 +105,11 @@ pub(crate) struct DocumentFacts {
     pub(crate) doc_has_targets: bool,
     pub(crate) matches_views: bool,
     pub(crate) animates: bool,
+    pub(crate) has_reveal: bool,
+    pub(crate) has_swipe: bool,
+    pub(crate) has_wheel_handler: bool,
+    pub(crate) has_swallows_scroll: bool,
+    pub(crate) has_segments: bool,
     pub(crate) blend_paths: std::sync::Arc<[bool]>,
 }
 
@@ -167,22 +172,37 @@ impl Document<'_> {
             let mut loads_more = false;
             let mut doc_has_targets = false;
             let mut matches_views = false;
+            let mut has_reveal = false;
+            let mut has_swipe = false;
+            let mut has_wheel_handler = false;
+            let mut has_swallows_scroll = false;
             for p in &self.tree.properties {
                 match p.key {
                     267 | 268 => has_appearance = true,
                     217 => loads_more = true,
                     73 => matches_views = true,
+                    138 => has_reveal = true,
+                    157 => has_swipe = true,
                     228 | 229 => doc_has_targets = true,
+                    235 => has_wheel_handler = true,
+                    243 => has_swallows_scroll = true,
                     _ => {}
                 }
             }
-            let skip_field_labels = !self.tree.nodes.iter().any(|node| {
-                matches!(
-                    Kind::from_code(node.kind),
-                    Some(Kind::TextField | Kind::SearchField | Kind::TokenField)
-                )
-            });
-            let has_token_fields = self.tree.nodes.iter().any(|node| Kind::from_code(node.kind) == Some(Kind::TokenField));
+            let mut skip_field_labels = true;
+            let mut has_token_fields = false;
+            let mut has_segments = false;
+            for node in &self.tree.nodes {
+                match Kind::from_code(node.kind) {
+                    Some(Kind::TextField | Kind::SearchField) => skip_field_labels = false,
+                    Some(Kind::TokenField) => {
+                        skip_field_labels = false;
+                        has_token_fields = true;
+                    }
+                    Some(Kind::Segments) => has_segments = true,
+                    _ => {}
+                }
+            }
             let reads_media = self
                 .functions
                 .iter()
@@ -204,6 +224,11 @@ impl Document<'_> {
                 doc_has_targets,
                 matches_views,
                 animates,
+                has_reveal,
+                has_swipe,
+                has_wheel_handler,
+                has_swallows_scroll,
+                has_segments,
                 blend_paths,
             }
         })

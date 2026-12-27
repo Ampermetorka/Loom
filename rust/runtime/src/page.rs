@@ -1040,6 +1040,9 @@ impl<'doc> Page<'doc> {
 
     pub fn segment_wheel_at(&mut self, point: Point) -> Result<Option<(u64, f64)>> {
         use crate::layout::tree::Kind;
+        if !self.session.document().facts().has_segments {
+            return Ok(None);
+        }
         let Some(hit) = self.hit_where(point, |kind, _| kind == Kind::Segments as u8)? else { return Ok(None) };
         let id = self.session.instances()[hit.instance as usize].identity;
         Ok(self.display.drawing().and_then(|scene| scene.strip_limit(id)).map(|limit| (id.0, limit)))
@@ -1053,6 +1056,10 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn swipe_target(&mut self, point: Point, row: bool) -> Result<Option<u32>> {
+        let facts = self.session.document().facts();
+        if row && !facts.has_reveal || !row && !facts.has_swipe {
+            return Ok(None);
+        }
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = state.view.scene().ok_or(Error::PageFault)?;
@@ -1060,6 +1067,9 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn wheel_handler(&mut self, point: Point) -> Result<Option<u32>> {
+        if !self.session.document().facts().has_wheel_handler {
+            return Ok(None);
+        }
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = state.view.scene().ok_or(Error::PageFault)?;
@@ -1067,7 +1077,7 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn wheel_blocked(&mut self, point: Point, paging: bool) -> Result<bool> {
-        if paging {
+        if paging || !self.session.document().facts().has_swallows_scroll {
             return Ok(false);
         }
         self.sync_controls()?;
@@ -1078,6 +1088,21 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn wheel_hit(&mut self, point: Option<Point>, horizontal: bool, bounce: bool) -> Result<Option<u32>> {
+        let can_bypass = self
+            .interaction
+            .as_ref()
+            .is_none_or(|state| state.revision != self.revision && !state.view.has_host_pins());
+        if can_bypass
+            && let Some(found) = crate::controls::page::ControlPage::wheel_hit_direct(
+                &self.session,
+                &mut self.layout,
+                point,
+                horizontal,
+                bounce,
+            )?
+        {
+            return Ok(found);
+        }
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = state.view.scene().ok_or(Error::PageFault)?;

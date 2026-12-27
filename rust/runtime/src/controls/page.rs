@@ -104,6 +104,19 @@ fn read_scroll(tree: &Tree, e: u32, node: &mut HitNode, target: &mut Target) {
     target.scroll = Some(position);
 }
 
+fn elastic_policy(values: Values<'_>, value: Value) -> Result<(bool, bool)> {
+    Ok(match value {
+        Value::Bool(yes) => (yes, yes),
+        Value::String(id) => match values.string(id)? {
+            "none" | "off" | "false" => (false, false),
+            "top" | "leading" => (true, false),
+            "bottom" | "trailing" => (false, true),
+            _ => (true, true),
+        },
+        _ => (true, true),
+    })
+}
+
 pub(crate) fn scroll_position(tree: &Tree, e: u32) -> (ScrollPosition, Point, [f64; 2]) {
     let frame = tree.n(e).frame;
     let horizontal = tree.n(e).kind == Element::HScroll;
@@ -334,16 +347,7 @@ fn read_properties(
                 };
             }
             225 => {
-                let (start, end) = match v {
-                    Value::Bool(yes) => (yes, yes),
-                    Value::String(id) => match values.string(id)? {
-                        "none" | "off" | "false" => (false, false),
-                        "top" | "leading" => (true, false),
-                        "bottom" | "trailing" => (false, true),
-                        _ => (true, true),
-                    },
-                    _ => (true, true),
-                };
+                let (start, end) = elastic_policy(values, v)?;
                 target.scroll_policy.elastic_start = start;
                 target.scroll_policy.elastic_end = end;
             }
@@ -542,6 +546,242 @@ fn is_descendant_of(nodes: &[HitNode], candidate: u32, ancestor: u32) -> bool {
 }
 
 impl ControlPage {
+    pub(crate) fn has_host_pins(&self) -> bool {
+        !self.host_pins.is_empty()
+    }
+
+    pub(crate) fn wheel_hit_direct(
+        session: &Session<'_>,
+        page: &mut PageLayout,
+        point: Option<Point>,
+        horizontal: bool,
+        bounce: bool,
+    ) -> Result<Option<Option<u32>>> {
+        if !page.tilts.is_empty() {
+            return Ok(None);
+        }
+        page.follow_page();
+        let instances = session.instances();
+        let tree = &page.layout.tree;
+        let root = page.root();
+        if root == NIL || page.element(instances.len()).is_some() || page.element(0) != Some(root) {
+            return Ok(None);
+        }
+        let values = session.values();
+        struct ScrollCandidate {
+            element: u32,
+            non_elastic: bool,
+            elastic: bool,
+        }
+        let mut candidates: Vec<ScrollCandidate> = Vec::new();
+        let mut first_none: Option<u32> = None;
+        for &e in &page.scrolls {
+            if !tree.is_live(e) {
+                return Ok(None);
+            }
+            let Some(index) = page.instance(e) else {
+                return Ok(None);
+            };
+            let Some(item) = instances.get(index as usize) else {
+                return Ok(None);
+            };
+            let kind = tree.n(e).kind;
+            if page.element(index as usize) != Some(e) || kind as u8 != item.kind {
+                return Ok(None);
+            }
+            let is_horizontal = kind == Element::HScroll;
+            if is_horizontal != horizontal {
+                continue;
+            }
+            let props = item.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
+            let pager = tree.is_pager(e);
+            let (mut elastic_start, mut elastic_end) = (!is_horizontal, !is_horizontal);
+            let mut hidden = false;
+            for p in props {
+                match p.key {
+                    41 => hidden = values.truth(p.value)?,
+                    225 => (elastic_start, elastic_end) = elastic_policy(values, p.value)?,
+                    _ => {}
+                }
+            }
+            let (pos, _, _) = scroll_position(tree, e);
+            let non_elastic = !(horizontal && pager) && pos.furthest > 0.;
+            let elastic = !(horizontal && pager) && (elastic_start || elastic_end);
+            if point.is_none() {
+                if !hidden && non_elastic && first_none.is_none_or(|best| index < best) {
+                    first_none = Some(index);
+                }
+            } else if non_elastic || bounce && elastic {
+                candidates.push(ScrollCandidate { element: e, non_elastic, elastic });
+            }
+        }
+        let Some(point) = point else {
+            return Ok(Some(first_none));
+        };
+        if candidates.is_empty() {
+            return Ok(Some(None));
+        }
+        struct Ancestor {
+            element: u32,
+            instance: u32,
+            hidden: bool,
+            clips: bool,
+            non_elastic: bool,
+            elastic: bool,
+        }
+        let mut ancestors: Vec<Ancestor> = Vec::new();
+        for c in &candidates {
+            let mut cur = c.element;
+            let mut steps = instances.len();
+            loop {
+                if steps == 0 {
+                    return Ok(None);
+                }
+                steps -= 1;
+                if let Some(existing) = ancestors.iter_mut().find(|a| a.element == cur) {
+                    if cur == c.element {
+                        existing.non_elastic |= c.non_elastic;
+                        existing.elastic |= c.elastic;
+                    }
+                    break;
+                }
+                if !tree.is_live(cur) {
+                    return Ok(None);
+                }
+                let Some(index) = page.instance(cur) else {
+                    return Ok(None);
+                };
+                let Some(item) = instances.get(index as usize) else {
+                    return Ok(None);
+                };
+                let n = tree.n(cur);
+                if page.element(index as usize) != Some(cur)
+                    || n.kind as u8 != item.kind
+                    || item.parent.map_or(index != 0, |p| p >= index || page.element(p as usize) != Some(n.parent))
+                {
+                    return Ok(None);
+                }
+                if tree.is_pager(cur)
+                    || n.kind == Element::Fits
+                    || tree.is_lazy(cur) && (page.pinned_views(cur).is_some() || tree.children(cur).len() > 8)
+                    || page.pose(cur) != crate::display::Pose::default()
+                    || page.resting_cube_side(cur).is_some()
+                    || !n.kind.transparent()
+                        && page.effects.get(&cur).is_some_and(|fx| {
+                            fx.matrix().is_some() || fx.tilt().is_some() || fx.scroll_path().is_some()
+                        })
+                {
+                    return Ok(None);
+                }
+                let props = item.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
+                let mut hidden = false;
+                let mut clips = false;
+                for p in props {
+                    match p.key {
+                        41 => hidden = values.truth(p.value)?,
+                        42 => clips = values.truth(p.value)?,
+                        174 => return Ok(None),
+                        278 if matches!(p.value, Value::String(s) if values.string(s)? == "circle") => {
+                            return Ok(None);
+                        }
+                        _ => {}
+                    }
+                }
+                ancestors.push(Ancestor {
+                    element: cur,
+                    instance: index,
+                    hidden,
+                    clips,
+                    non_elastic: cur == c.element && c.non_elastic,
+                    elastic: cur == c.element && c.elastic,
+                });
+                if cur == root {
+                    break;
+                }
+                if n.parent == NIL {
+                    return Ok(None);
+                }
+                cur = n.parent;
+            }
+        }
+        if candidates.len() > 1 {
+            for a in &ancestors {
+                let kids = tree.children(a.element);
+                let branches = kids.iter().filter(|&&k| ancestors.iter().any(|x| x.element == k)).count();
+                if branches > 1 {
+                    for &child in kids {
+                        let Some(index) = page.instance(child) else {
+                            return Ok(None);
+                        };
+                        let Some(props) = instances
+                            .get(index as usize)
+                            .and_then(|item| item.properties.slice(session.properties()))
+                        else {
+                            return Ok(None);
+                        };
+                        if props.iter().any(|p| p.key == 174) {
+                            return Ok(None);
+                        }
+                    }
+                }
+            }
+        }
+        fn walk(
+            tree: &Tree,
+            ancestors: &[Ancestor],
+            element: u32,
+            point: Point,
+            careful: bool,
+            elastic: bool,
+        ) -> Option<u32> {
+            let info = ancestors.iter().find(|a| a.element == element)?;
+            if info.hidden {
+                return None;
+            }
+            let n = tree.n(element);
+            let transparent = n.kind.transparent();
+            let (inside, child_point, next_careful) = if transparent {
+                (false, point, careful)
+            } else {
+                let (inside, local) = super::hit::in_frame(n.frame, point);
+                let escapes = !matches!(
+                    n.kind,
+                    Element::List | Element::HList | Element::Scroll | Element::HScroll
+                ) && !info.clips;
+                if !inside && !(careful && escapes) {
+                    return None;
+                }
+                let next = if matches!(n.kind, Element::Scroll | Element::HScroll) {
+                    let off = tree.offset(element);
+                    Point { x: local.x + off.x, y: local.y + off.y }
+                } else {
+                    local
+                };
+                (inside, next, true)
+            };
+            for &child in tree.children(element).iter().rev() {
+                if ancestors.iter().any(|a| a.element == child)
+                    && let Some(hit) = walk(tree, ancestors, child, child_point, next_careful, elastic)
+                {
+                    return Some(hit);
+                }
+            }
+            if inside && if elastic { info.elastic } else { info.non_elastic } {
+                return Some(info.instance);
+            }
+            None
+        }
+        for elastic in [false, true] {
+            if elastic && !bounce {
+                break;
+            }
+            if let Some(hit) = walk(tree, &ancestors, root, point, true, elastic) {
+                return Ok(Some(Some(hit)));
+            }
+        }
+        Ok(Some(None))
+    }
+
     pub fn sync(&mut self, session: &Session<'_>, page: &mut PageLayout) -> Result<()> {
         page.follow_page();
         self.unpin();
