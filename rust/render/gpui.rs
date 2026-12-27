@@ -344,7 +344,7 @@ struct Batch<'a> {
     previous: Option<&'a exit_groups::Groups>,
     sources: Vec<exit_groups::Source>,
     arrivals: Vec<(usize, usize, std::rc::Rc<exit_groups::Arrival>)>,
-    exit_media: std::collections::BTreeMap<usize, u64>,
+    exit_media: std::collections::BTreeMap<usize, exit_groups::Hosted>,
     exit_drops: std::collections::BTreeMap<usize, scene_batch::Frost>,
     exit_shadows: std::collections::BTreeMap<usize, f64>,
     lenses: Vec<(usize, std::rc::Rc<exit_groups::Lens>)>,

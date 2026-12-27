@@ -509,8 +509,8 @@ pub(super) fn draw(
             .then(|| stage(|s| s.frame.items.len()));
         batch.picture(picture, opacity)?;
         if let Some(at) = mark && let Some(layout) = resources.layout()
-            && stage(|s| s.frame.items.len()) == at + 1 {
-            batch.exit_media.insert(at, layout.identity(layer.element).0);
+            && let Some(hosted) = super::exit_groups::Hosted::drawn(layout.identity(layer.element).0, at) {
+            batch.exit_media.insert(at, hosted);
         }
     }
     if let Some(page) = input.hosted(layer.instance) {

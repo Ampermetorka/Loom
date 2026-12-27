@@ -1450,6 +1450,48 @@ fn a_view_leaves_inside_a_see_through_or_blurred_container() {
 }
 
 #[test]
+fn a_picture_plays_on_under_the_opacity_blend_blur_and_corners_of_a_view_that_leaves() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+    use media::named_pictures::{HostPicture, loom_host_page_media_source};
+    use safer_ffi::prelude::char_p;
+    use std::cell::Cell;
+
+    thread_local! { static HANDLE: Cell<u32> = const { Cell::new(0) }; }
+    extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, width: f64, height: f64, _: f64, _: u32) -> HostPicture {
+        HostPicture { id: HANDLE.get(), width, height, ..Default::default() }
+    }
+
+    let hex = include_str!("tests/fixtures/leaving-pictures.txt").trim_end();
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(100., 20., 1.).unwrap();
+    let mut surface = PageSurface { viewport: Size { width: 100., height: 20. }, ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let filled = |color: [u8; 4]| resources::DecodedPicture::rgba(2, 2, &color.repeat(4)).unwrap();
+    let pictures = [filled([255, 0, 0, 255]), filled([0, 0, 255, 255])];
+    let [red, blue] = pictures.each_ref().map(|picture| picture.handle().unwrap());
+    loom_host_page_media_source(Some(answer));
+    let mut shown = |is_shown, handle, now| {
+        HANDLE.set(handle);
+        surface.now = now;
+        let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_shown))], &[], surface, &mut host).unwrap();
+        let scene = native.proof_scene_with_slots(&snapshot, |_| Ok(())).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let picture = capture.expose().unwrap();
+        [10, 30, 50, 70, 90].map(|x| {
+            let [red, _, blue, _] = picture.get_pixel(x, 10).0;
+            if blue > red { "blue" } else { "red" }
+        })
+    };
+    assert_eq!(shown(true, red, 1.), ["red"; 5]);
+    assert_eq!(shown(false, red, 2.), ["red"; 5]);
+    assert_eq!(shown(false, blue, 2.5), ["blue"; 5], "plain, opacity, blend, blur, corners");
+    loom_host_page_media_source(None);
+}
+
+#[test]
 fn a_view_leaves_inside_a_small_or_turned_container() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
