@@ -1588,11 +1588,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if rustDraws, !hosts.isEmpty { renderer.drawHosts(hosts) }
         }
         func layoutPass(initial: Bool) {
-            let scrolls = initial && rustOwns ? runtime.lazyForEaches.compactMap { $0.listPlace?.scroll }.filter { $0.contentSize != .zero }.map { ($0, $0.scrollOffset, $0.contentSize) } : []
+            let scrolls = initial && rustOwns ? runtime.lazyForEaches.compactMap { $0.listPlace?.scroll }.filter { $0.contentSize != .zero }.map { ($0, $0.scrollOffset, $0.contentSize, max(0, $0.overscroll)) } : []
             layoutShapingInParallel(size)
             applyPins(pins, keep: true, excluding: movedRows)
             applyHeldPosition()
-            for (scroll, offset, content) in scrolls { (scroll.scrollOffset, scroll.contentSize) = (offset, content) }
+            for (scroll, offset, content, pull) in scrolls { scroll.contentSize = content; scroll.scrollOffset = CGPoint(x: offset.x, y: pull > 0 ? scroll.maxScrollOffset + pull : min(offset.y, scroll.maxScrollOffset)) }
             if initial, !motion.isEmpty { renderer.rowMotionOrigins = rowMotionBlocks(motion) }
             if !initial || !rustOwns { removed += settleLazyRows(excludingAnchors: preservedOffsets) }
             settleAnchors.removeAll()
