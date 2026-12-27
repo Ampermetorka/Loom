@@ -9,6 +9,7 @@ mod gesture;
 mod glide;
 mod keyframes;
 mod linear;
+mod media_clock;
 mod momentum;
 mod navigation;
 mod number;
@@ -39,6 +40,7 @@ pub use keyframes::{
 pub use linear::{
     Align, LinearGeometry, LinearGlide, LinearOptions, LinearParts, LinearPlayback, LinearStep, Playback, Range,
 };
+pub use media_clock::{MediaClock, MediaEvent, MediaShown, MediaSource, MediaTimeline};
 pub use momentum::{Momentum, MomentumInput};
 pub use navigation::{Flight, Jump, NavigationPlan, REVEAL_DURATION, clamped, slide_curve};
 pub use press::{

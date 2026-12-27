@@ -548,6 +548,31 @@ fn a_glass_that_clips_itself_is_not_merged_with_its_group() {
 }
 
 #[test]
+fn a_picture_plays_from_its_first_look_and_rests_after_its_last_frame() {
+    use crate::desktop::media::{loom_image_duration, loom_image_open, loom_image_state, tests::fixture};
+
+    let _guard = media::tests::exclusive();
+    let path = safer_ffi::char_p::new(fixture("sample.gif"));
+    let image = loom_image_open(path.as_ref());
+    media::tests::wait_until(|| loom_image_state(image) == 1);
+    let length = loom_image_duration(image);
+    let mut players = resources::MediaPlayers::default();
+    let mut look = |name: &str, now: f64, active: bool| {
+        players.begin(now, active, [7].into_iter());
+        let time = players.time(7, name, image);
+        (time, players.moves(), players.waits(active))
+    };
+    let (first, moves, waits) = look("gif:a:once", 40., true);
+    assert!(first < length / 2. && moves && !waits);
+    let (last, moves, waits) = look("gif:a:once", 40. + 2. * length, true);
+    assert!(last > first && last < length && !moves && waits);
+    assert_eq!(look("gif:b", 90., true).0, first);
+    assert!(!look("gif:b", 99., false).1);
+    assert_eq!(look("gif:a:last", 99., true), (last, false, true));
+    assert!(!players.waits(false));
+}
+
+#[test]
 fn exiting_shadow_fades_before_alpha_is_packed() {
     use loom_render::runtime::PageEvent;
 
