@@ -1,3 +1,5 @@
+import CLoomBridge
+import LoomBridge
 import LoomGeometry
 import Foundation
 
@@ -6,17 +8,13 @@ public enum LoomSwipeStart {
 }
 
 public struct LoomSwipeSpring {
-    public var value: Double = 0
-    public var velocity: Double = 0
-    public var target: Double = 0
-    public var response: Double = 0.5
-    public var damping: Double = 1
+    public var value: Double = 0, velocity: Double = 0, target: Double = 0
+    public var response: Double = 0.5, damping: Double = 1
 
     public var isAtRest: Bool { abs(value - target) < 0.001 && abs(velocity) < 0.01 }
 
     public mutating func snap(to value: Double) {
-        self.value = value.isFinite ? value : 0
-        target = self.value
+        self.value = value.isFinite ? value : 0; target = self.value
         velocity = 0
     }
 
@@ -29,14 +27,9 @@ public struct LoomSwipeSpring {
 }
 
 public struct LoomSwipeParameters {
-    public var width: Double = 0
-    public var buttonWidth: Double = 50
-    public var spacing: Double = 10
-    public var edgeInset: Double = 10
-    public var sideInset: Double = 0
-    public var count: Int = 0
-    public var isDestructive = false
-    public var displayScale: Double = 2
+    public var width: Double = 0, buttonWidth: Double = 50, spacing: Double = 10
+    public var edgeInset: Double = 10, sideInset: Double = 0
+    public var count: Int = 0, isDestructive = false, displayScale: Double = 2
 
     public init(width: Double = 0, buttonWidth: Double = 50, spacing: Double = 10, edgeInset: Double = 10, sideInset: Double = 0, count: Int = 0, isDestructive: Bool = false, displayScale: Double = 2) {
         (self.width, self.buttonWidth, self.spacing, self.edgeInset) = (width, buttonWidth, spacing, edgeInset)
@@ -70,10 +63,7 @@ public struct LoomSwipeParameters {
 }
 
 public struct LoomSwipeGeometry {
-    public var center: Double
-    public var width: Double
-    public var scale: Double
-    public var opacity: Double
+    public var center: Double, width: Double, scale: Double, opacity: Double
 
     public static func calculate(reveal: Double, expansion: Double, parameters p: LoomSwipeParameters) -> [LoomSwipeGeometry] {
         (0..<p.count).map { at($0, reveal: reveal, expansion: expansion, parameters: p) }
@@ -113,36 +103,59 @@ public struct LoomSwipeGeometry {
 
 public struct LoomSwipeMotion {
     public enum State: Equatable {
-        case closed
-        case dragging
-        case settling(open: Bool)
-        case open
-        case filling
+        case closed, dragging, settling(open: Bool), open, filling
     }
 
-    public var parameters = LoomSwipeParameters()
-    public private(set) var state: State = .closed
-    public private(set) var isArmed = false
-    public private(set) var body = LoomSwipeSpring()
-    public private(set) var surface = LoomSwipeSpring(response: 0.66, damping: 0.95)
-    public private(set) var surfaceOpacity = LoomSwipeSpring(response: 0.66, damping: 0.95)
-    public private(set) var expansion = LoomSwipeSpring()
-    public private(set) var scales: [LoomSwipeSpring] = []
-    public private(set) var opacities: [LoomSwipeSpring] = []
-    private var initial = 0.0
-    private var confirmationAdjustment = 0.0
-    private var gestureOriginAdjustment = 0.0
-    private var continuingSpring = false
-    private var lastFingerTarget: Double?
+    fileprivate var driver = loomRustControls ? try? LoomBridgeObject(loom_swipe_open(0)) : nil
+    private var info: LoomSwipeInfo? { driver.map { loom_swipe_info($0.id) } }
+    private mutating func writing() -> UInt64 {
+        if !isKnownUniquelyReferenced(&driver) { driver = try? LoomBridgeObject(loom_swipe_open(driver?.id ?? 0)) }
+        return driver?.id ?? 0
+    }
+    private func sample(_ track: UInt8, _ index: Int = 0) -> LoomSwipeSpring {
+        let s = loom_swipe_sample(driver?.id ?? 0, index, track)
+        return .init(value: s.value, velocity: s.velocity, target: s.target, response: s.response, damping: s.damping)
+    }
+    private var settings = LoomSwipeParameters(), phase = State.closed, armed = false
+    private var row = LoomSwipeSpring(), background = LoomSwipeSpring(response: 0.66, damping: 0.95)
+    private var alpha = LoomSwipeSpring(response: 0.66, damping: 0.95), confirmation = LoomSwipeSpring()
+    private var sizes: [LoomSwipeSpring] = [], fades: [LoomSwipeSpring] = []
+    public var parameters: LoomSwipeParameters {
+        get {
+            guard let driver else { return settings }
+            let p = loom_swipe_parameters(driver.id)
+            return .init(width: p.width, buttonWidth: p.button_width, spacing: p.spacing, edgeInset: p.edge, sideInset: p.side, count: p.count, isDestructive: p.destructive, displayScale: p.scale)
+        }
+        set {
+            guard loomRustControls else { settings = newValue; return }
+            let p = newValue
+            _ = loom_swipe_configure(writing(), .init(width: p.width, button_width: p.buttonWidth, spacing: p.spacing, edge: p.edgeInset, side: p.sideInset, count: p.count, destructive: p.isDestructive, scale: p.displayScale))
+        }
+    }
+    public private(set) var state: State {
+        get { info.map { [State.closed, .dragging, .settling(open: false), .settling(open: true), .open, .filling][Int($0.state)] } ?? phase }
+        set { phase = newValue }
+    }
+    public private(set) var isArmed: Bool { get { info?.armed ?? armed } set { armed = newValue } }
+    public private(set) var body: LoomSwipeSpring { get { loomRustControls ? sample(0) : row } set { row = newValue } }
+    public private(set) var surface: LoomSwipeSpring { get { loomRustControls ? sample(1) : background } set { background = newValue } }
+    public private(set) var surfaceOpacity: LoomSwipeSpring { get { loomRustControls ? sample(2) : alpha } set { alpha = newValue } }
+    public private(set) var expansion: LoomSwipeSpring { get { loomRustControls ? sample(3) : confirmation } set { confirmation = newValue } }
+    public private(set) var scales: [LoomSwipeSpring] { get { info.map { (0..<$0.count).map { sample(4, $0) } } ?? sizes } set { sizes = newValue } }
+    public private(set) var opacities: [LoomSwipeSpring] { get { info.map { (0..<$0.count).map { sample(5, $0) } } ?? fades } set { fades = newValue } }
+    private var initial = 0.0, confirmationAdjustment = 0.0, gestureOriginAdjustment = 0.0
+    private var continuingSpring = false, lastFingerTarget: Double?
 
     public var isAtRest: Bool {
-        body.isAtRest && surface.isAtRest && surfaceOpacity.isAtRest && expansion.isAtRest && scales.allSatisfy(\.isAtRest) && opacities.allSatisfy(\.isAtRest)
+        if let info { return info.rest }
+        return body.isAtRest && surface.isAtRest && surfaceOpacity.isAtRest && expansion.isAtRest && scales.allSatisfy(\.isAtRest) && opacities.allSatisfy(\.isAtRest)
     }
-    public var wantsOpen: Bool { state == .dragging || body.target > 0 }
-    public var isExpanded: Bool { isArmed || state == .filling }
+    public var wantsOpen: Bool { info?.open ?? (state == .dragging || body.target > 0) }
+    public var isExpanded: Bool { info?.expanded ?? (isArmed || state == .filling) }
 
     public mutating func configure(_ parameters: LoomSwipeParameters) {
         self.parameters = parameters
+        if loomRustControls { return }
         if scales.count != parameters.count {
             scales = Array(repeating: LoomSwipeSpring(response: 0.5, damping: 0.7), count: parameters.count)
             opacities = Array(repeating: LoomSwipeSpring(), count: parameters.count)
@@ -151,6 +164,7 @@ public struct LoomSwipeMotion {
     }
 
     public mutating func begin(highlightAlpha: Double = 0) {
+        if loomRustControls { _ = loom_swipe_command(writing(), 0, highlightAlpha, 0, 0, false, false); return }
         let settling: Bool
         if case .settling = state {
             settling = abs(body.value - body.target) > 0.5 || abs(body.velocity) > 5
@@ -163,16 +177,15 @@ public struct LoomSwipeMotion {
         let trackingTarget = body.target - advance * expansion.target
         initial = parameters.resisted(trackingPosition, inverse: true)
         gestureOriginAdjustment = settling ? parameters.resisted(trackingTarget, inverse: true) - initial : 0
-        confirmationAdjustment = 0
-        lastFingerTarget = nil
-        isArmed = false
-        state = .dragging
+        confirmationAdjustment = 0; lastFingerTarget = nil
+        isArmed = false; state = .dragging
         surface.target = 1
         if highlightAlpha > surfaceOpacity.value { surfaceOpacity.snap(to: highlightAlpha) }
         surfaceOpacity.target = 1
     }
 
     public mutating func change(translation: Double, velocity: Double, distanceFromCommitEdge: Double, reduceMotion: Bool = false) {
+        if loomRustControls { _ = loom_swipe_command(writing(), 1, translation, velocity, distanceFromCommitEdge, reduceMotion, false); return }
         guard state == .dragging else { return }
         var proposed = initial + translation + gestureOriginAdjustment + confirmationAdjustment
         let confirmation = parameters.confirmationDistance
@@ -200,6 +213,7 @@ public struct LoomSwipeMotion {
     }
 
     @discardableResult public mutating func end(translation: Double, velocity: Double, cancelled: Bool, animated: Bool = true) -> Bool {
+        if loomRustControls { return loom_swipe_command(writing(), 2, translation, velocity, 0, cancelled, animated) }
         guard state == .dragging else { return false }
         let commit = !cancelled && isArmed
         let open = commit || (abs(velocity) > 50 ? velocity > 50 : initial + translation + gestureOriginAdjustment > parameters.openDistance / 2)
@@ -208,9 +222,9 @@ public struct LoomSwipeMotion {
     }
 
     public mutating func settle(to target: Double, velocity: Double, animated: Bool, filling: Bool = false) {
+        if loomRustControls { _ = loom_swipe_command(writing(), 3, target, velocity, 0, animated, filling); return }
         state = filling ? .filling : .settling(open: target > 0)
-        isArmed = false
-        continuingSpring = false
+        isArmed = false; continuingSpring = false
         body.target = target
         body.velocity = Self.transferredVelocity(velocity, position: body.value, target: target)
         surface.target = target > 0 ? 1 : 0
@@ -236,25 +250,22 @@ public struct LoomSwipeMotion {
     }
 
     public mutating func snapToTargets() {
-        body.snap(to: body.target)
-        surface.snap(to: surface.target)
-        surfaceOpacity.snap(to: surfaceOpacity.target)
-        expansion.snap(to: expansion.target)
+        if loomRustControls { _ = loom_swipe_command(writing(), 4, 0, 0, 0, false, false); return }
+        body.snap(to: body.target); surface.snap(to: surface.target)
+        surfaceOpacity.snap(to: surfaceOpacity.target); expansion.snap(to: expansion.target)
         for i in scales.indices {
-            scales[i].snap(to: scales[i].target)
-            opacities[i].snap(to: opacities[i].target)
+            scales[i].snap(to: scales[i].target); opacities[i].snap(to: opacities[i].target)
         }
     }
 
     public mutating func advance(by dt: Double) {
+        if loomRustControls { _ = loom_swipe_command(writing(), 5, dt, 0, 0, false, false); return }
         if state != .dragging || isArmed || continuingSpring { body.advance(by: dt) }
-        surface.advance(by: dt)
-        surfaceOpacity.advance(by: dt)
+        surface.advance(by: dt); surfaceOpacity.advance(by: dt)
         retargetButtons()
         expansion.advance(by: dt)
         for i in scales.indices {
-            scales[i].advance(by: dt)
-            opacities[i].advance(by: dt)
+            scales[i].advance(by: dt); opacities[i].advance(by: dt)
         }
         if isAtRest { snapToTargets(); didSettle() }
     }
@@ -264,6 +275,7 @@ public struct LoomSwipeMotion {
     }
 
     public mutating func reset() {
+        if loomRustControls { _ = loom_swipe_command(writing(), 6, 0, 0, 0, false, false); return }
         let parameters = self.parameters
         self = Self()
         configure(parameters)
@@ -271,15 +283,9 @@ public struct LoomSwipeMotion {
 }
 
 public struct LoomSwipeMetrics {
-    public var scale: CGFloat
-    public var shapeSize: CGSize
-    public var slotWidth: CGFloat
-    public var titleWidth: CGFloat
-    public var iconMaxSide: CGFloat
-    public var cornerRadius: CGFloat
-    public var expandedIconInset: CGFloat
-    public var spacing: CGFloat
-    public var edgeInset: CGFloat
+    public var scale: CGFloat, shapeSize: CGSize, slotWidth: CGFloat, titleWidth: CGFloat
+    public var iconMaxSide: CGFloat, cornerRadius: CGFloat, expandedIconInset: CGFloat
+    public var spacing: CGFloat, edgeInset: CGFloat
 
     public var titleSpacing: CGFloat { 4 * scale }
     public var titleGap: CGFloat { 6 * scale }
@@ -323,60 +329,46 @@ public struct LoomSwipeMetrics {
 }
 
 public struct LoomSwipeButtonFrame {
-    public var slot: CGRect
-    public var opacity: CGFloat
-    public var scale: CGFloat
-    public var background: CGRect
-    public var radius: CGFloat
-    public var icon: CGRect
-    public var title: CGRect
-    public var titleOpacity: CGFloat
+    public var slot: CGRect, opacity: CGFloat, scale: CGFloat
+    public var background: CGRect, radius: CGFloat
+    public var icon: CGRect, title: CGRect, titleOpacity: CGFloat
 }
 
 public struct LoomSwipeFrame {
-    public var offset: CGFloat
-    public var strip: CGRect
-    public var buttons: [LoomSwipeButtonFrame]
-    public var surfaceOpacity: CGFloat
+    public var offset: CGFloat, strip: CGRect
+    public var buttons: [LoomSwipeButtonFrame], surfaceOpacity: CGFloat
 }
 
 public struct LoomSwipeLayout {
     public typealias Header = (offset: CGFloat, strip: CGRect, distance: CGFloat, surfaceOpacity: CGFloat)
 
     public struct Icon {
-        public var size: CGSize
-        public var offset: CGFloat
-        public var fits: Bool
+        public var size: CGSize, offset: CGFloat, fits: Bool
 
         public init(size: CGSize, offset: CGFloat = 0, fits: Bool = true) {
-            self.size = size
-            self.offset = offset
-            self.fits = fits
+            (self.size, self.offset, self.fits) = (size, offset, fits)
         }
     }
 
     public struct Button {
-        public var titleSize: CGSize
-        public var icon: Icon?
+        public var titleSize: CGSize, icon: Icon?
 
         public init(titleSize: CGSize, icon: Icon?) {
-            self.titleSize = titleSize
-            self.icon = icon
+            (self.titleSize, self.icon) = (titleSize, icon)
         }
     }
 
-    public let metrics: LoomSwipeMetrics
-    public let buttons: [Button]
-    public let direction: CGFloat
-    public let size: CGSize
-    public let scale: CGFloat
+    public let metrics: LoomSwipeMetrics, buttons: [Button], direction: CGFloat, size: CGSize, scale: CGFloat
+    fileprivate let placed: LoomBridgeObject?
 
     public init(metrics: LoomSwipeMetrics, buttons: [Button], direction: CGFloat, size: CGSize, scale: CGFloat) {
-        self.metrics = metrics
-        self.buttons = buttons
-        self.direction = direction
-        self.size = size
-        self.scale = scale
+        (self.metrics, self.buttons, self.direction, self.size, self.scale) = (metrics, buttons, direction, size, scale)
+        guard loomRustControls else { placed = nil; return }
+        let m = metrics, p = LoomSwipePlacement(scale: m.scale, shape_w: m.shapeSize.width, shape_h: m.shapeSize.height, slot: m.slotWidth, title: m.titleWidth,
+            icon: m.iconMaxSide, radius: m.cornerRadius, expansion: m.expandedIconInset, spacing: m.spacing, edge: m.edgeInset, direction: direction, width: size.width, height: size.height, pixels: scale)
+        let labels = buttons.map { b in LoomSwipeLabel(title_w: b.titleSize.width, title_h: b.titleSize.height, icon_w: Double(b.icon?.size.width ?? 0), icon_h: Double(b.icon?.size.height ?? 0),
+            offset: Double(b.icon?.offset ?? 0), icon: b.icon == nil ? 0 : 1, fits: b.icon?.fits == true ? 1 : 0) }
+        placed = try? LoomBridgeObject(loom_swipe_layout(p, labels, labels.count))
     }
 
     public func parameters(isDestructive: Bool) -> LoomSwipeParameters {
@@ -384,14 +376,20 @@ public struct LoomSwipeLayout {
     }
 
     public func header(_ m: LoomSwipeMotion) -> Header {
-        let s = scale
-        let value = (CGFloat(m.body.value) * s).rounded() / s
-        let distance = max(0, value)
+        if let placed, let driver = m.driver {
+            let h = loom_swipe_header(placed.id, driver.id)
+            return (CGFloat(h.offset), h.strip.swipeRect, CGFloat(h.distance), CGFloat(h.opacity))
+        }
+        let s = scale, value = (CGFloat(m.body.value) * s).rounded() / s, distance = max(0, value)
         let strip = direction > 0 ? CGRect(x: 0, y: 0, width: distance, height: size.height) : CGRect(x: size.width - distance, y: 0, width: distance, height: size.height)
         return (direction * value, strip, distance, CGFloat(min(1, max(0, m.surfaceOpacity.value))))
     }
 
     public func buttonFrame(_ m: LoomSwipeMotion, _ index: Int, distance: CGFloat) -> LoomSwipeButtonFrame {
+        if let placed, let driver = m.driver {
+            let b = loom_swipe_button(placed.id, driver.id, index, distance)
+            return .init(slot: b.slot.swipeRect, opacity: b.opacity, scale: b.scale, background: b.background.swipeRect, radius: b.radius, icon: b.icon.swipeRect, title: b.title.swipeRect, titleOpacity: b.title_opacity)
+        }
         let s = scale
         let isLeft = direction > 0
         let order = isLeft ? index : buttons.count - 1 - index
@@ -417,10 +415,7 @@ public struct LoomSwipeLayout {
 
     private func place(_ b: Button, slot: CGRect, isLeft: Bool, isPrimary: Bool, expanded: CGFloat, stretched: Bool, scale motionScale: CGFloat, opacity motionOpacity: CGFloat) -> LoomSwipeButtonFrame {
         let bounds = CGRect(origin: .zero, size: slot.size)
-        let m = metrics
-        let pill = m.shapeSize
-        let titleSize = b.titleSize
-        let inside = b.icon == nil
+        let m = metrics, pill = m.shapeSize, titleSize = b.titleSize, inside = b.icon == nil
         let shapeY = inside ? floorPx((bounds.height - pill.height) / 2) : floorPx((bounds.height - (pill.height + m.titleSpacing + titleSize.height)) / 2)
         let shapeX = stretched ? (isLeft ? 0 : bounds.width - pill.width) : floorPx((m.slotWidth - pill.width) / 2)
         let shape = CGRect(x: shapeX, y: shapeY, width: pill.width, height: pill.height)
@@ -465,7 +460,12 @@ public extension LoomSwipeMotion {
     static func playsIcon(scale: Double, opacity: Double, playing: Bool) -> Bool { min(scale, opacity) >= 0.1 || playing && scale > 0.01 }
 
     func playsIcon(_ index: Int, in layout: LoomSwipeLayout, playing: Bool) -> Bool {
+        if let driver, let placed = layout.placed { return loom_swipe_icon(placed.id, driver.id, index, playing) }
         let order = layout.direction > 0 ? index : layout.buttons.count - 1 - index
         return Self.playsIcon(scale: scales[order].value, opacity: opacities[order].value, playing: playing)
     }
+}
+
+private extension LoomControlRect {
+    var swipeRect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
 }

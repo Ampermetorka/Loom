@@ -7313,3 +7313,27 @@ control_calls! {
     fn loom_reveal_probe(event:scroll::RevealInput) -> scroll::RevealDecision = Default::default(), scroll::probe_reveal(event);
     fn loom_reveal_turn(event:scroll::RevealInput,present:bool,rtl:bool,same:bool,active:bool,open:bool) -> scroll::RevealDecision = Default::default(), scroll::reveal_turn(event,present,rtl,same,active,open);
 }
+
+control_calls! {
+    fn loom_swipe_open(id:u64) -> LoomBridgeAnswer = FAILED_ANSWER, scroll::swipe_open(id);
+    fn loom_swipe_configure(id:u64,p:scroll::SwipeConfig) -> bool = false, scroll::swipe_configure(id,p);
+    fn loom_swipe_command(id:u64,action:u8,a:f64,b:f64,c:f64,flag:bool,second:bool) -> bool = false, scroll::swipe_command(id,action,a,b,c,flag,second);
+    fn loom_swipe_parameters(id:u64) -> scroll::SwipeConfig = Default::default(), scroll::swipe_parameters(id);
+    fn loom_swipe_info(id:u64) -> scroll::SwipeInfo = Default::default(), scroll::swipe_info(id);
+    fn loom_swipe_sample(id:u64,index:usize,track:u8) -> scroll::SwipeSample = Default::default(), scroll::swipe_sample(id,index,track);
+}
+
+impl Number for scroll::SwipeLabel {}
+#[unsafe(no_mangle)]
+extern "C" fn loom_swipe_layout(p:scroll::SwipePlacement,labels:*const scroll::SwipeLabel,count:usize)->LoomBridgeAnswer{
+    guard(FAILED_ANSWER, || {
+        if count>16384{return REFUSED_ANSWER;}
+        lend(labels,count,|rows|rows.map_or(REFUSED_ANSWER,|rows|scroll::swipe_layout(p,rows)))
+    })
+}
+
+control_calls! {
+    fn loom_swipe_header(layout:u64,motion:u64) -> scroll::SwipeHeader = Default::default(), scroll::swipe_header(layout,motion).unwrap_or_default();
+    fn loom_swipe_button(layout:u64,motion:u64,index:usize,distance:f64) -> scroll::SwipeButtonFrame = Default::default(), scroll::swipe_button(layout,motion,index,distance).unwrap_or_default();
+    fn loom_swipe_icon(layout:u64,motion:u64,index:usize,playing:bool) -> bool = false, scroll::swipe_icon(layout,motion,index,playing).unwrap_or(false);
+}

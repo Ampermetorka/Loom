@@ -2446,3 +2446,392 @@ fn reveal_holds_the_initial_event_and_replays_it_only_on_vertical_motion() {
     assert!(suppressed.used);
     assert_eq!(suppressed.state.kind, 0);
 }
+
+use loom_motion::{SwipeMotion, SwipeParameters, SwipeSpring, SwipeState};
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct SwipeConfig {
+    width: f64,
+    button_width: f64,
+    spacing: f64,
+    edge: f64,
+    side: f64,
+    count: usize,
+    destructive: bool,
+    scale: f64,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct SwipeInfo {
+    state: u8,
+    armed: bool,
+    rest: bool,
+    open: bool,
+    expanded: bool,
+    count: usize,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct SwipeSample {
+    value: f64,
+    velocity: f64,
+    target: f64,
+    response: f64,
+    damping: f64,
+}
+
+pub fn swipe_open(id: u64) -> LoomBridgeAnswer {
+    keep(
+        |_| 0,
+        || {
+            let next = if id == 0 {
+                SwipeMotion::default()
+            } else {
+                find::<Mutex<SwipeMotion>>(id)?.lock().ok()?.clone()
+            };
+            Some(Mutex::new(next))
+        },
+    )
+}
+
+fn swipe_apply<T>(id: u64, apply: impl FnOnce(&mut SwipeMotion) -> T) -> Option<T> {
+    let object = find::<Mutex<SwipeMotion>>(id)?;
+    let mut motion = object.lock().ok()?;
+    Some(apply(&mut motion))
+}
+
+pub fn swipe_configure(id: u64, p: SwipeConfig) -> bool {
+    if p.count > 16384 {
+        return false;
+    }
+    swipe_apply(id, |motion| {
+        motion.configure(SwipeParameters {
+            width: p.width,
+            button_width: p.button_width,
+            spacing: p.spacing,
+            edge_inset: p.edge,
+            side_inset: p.side,
+            count: p.count,
+            is_destructive: p.destructive,
+            display_scale: p.scale,
+        })
+    })
+    .is_some()
+}
+
+pub fn swipe_command(
+    id: u64,
+    action: u8,
+    a: f64,
+    b: f64,
+    c: f64,
+    flag: bool,
+    second: bool,
+) -> bool {
+    swipe_apply(id, |motion| {
+        match action {
+            0 => motion.begin(a),
+            1 => motion.change(a, b, c, flag),
+            2 => return motion.end(a, b, flag, second),
+            3 => motion.settle(a, b, flag, second),
+            4 => motion.snap_to_targets(),
+            5 => motion.advance(a),
+            6 => motion.reset(),
+            _ => return false,
+        }
+        true
+    })
+    .unwrap_or(false)
+}
+
+pub fn swipe_info(id: u64) -> SwipeInfo {
+    swipe_apply(id, |motion| SwipeInfo {
+        state: match motion.state() {
+            SwipeState::Closed => 0,
+            SwipeState::Dragging => 1,
+            SwipeState::Settling { open: false } => 2,
+            SwipeState::Settling { open: true } => 3,
+            SwipeState::Open => 4,
+            SwipeState::Filling => 5,
+        },
+        armed: motion.is_armed(),
+        rest: motion.is_at_rest(),
+        open: motion.wants_open(),
+        expanded: motion.is_expanded(),
+        count: motion.buttons().len(),
+    })
+    .unwrap_or_default()
+}
+
+pub fn swipe_sample(id: u64, index: usize, track: u8) -> SwipeSample {
+    swipe_apply(id, |motion| {
+        let s: &SwipeSpring = match track {
+            0 => motion.body(),
+            1 => motion.surface(),
+            2 => motion.surface_opacity(),
+            3 => motion.expansion(),
+            4 => &motion.buttons().get(index)?.scale,
+            5 => &motion.buttons().get(index)?.opacity,
+            _ => return None,
+        };
+        Some(SwipeSample {
+            value: s.value,
+            velocity: s.velocity,
+            target: s.target,
+            response: s.response,
+            damping: s.damping,
+        })
+    })
+    .flatten()
+    .unwrap_or_default()
+}
+
+#[test]
+fn simulated_swipe_frames_do_not_mutate_the_current_drag() {
+    let id = swipe_open(0).id;
+    let mut config = SwipeConfig {
+        width: 320.,
+        button_width: 50.,
+        edge: 10.,
+        spacing: 10.,
+        count: 3,
+        scale: 2.,
+        ..Default::default()
+    };
+    assert!(swipe_configure(id, config));
+    assert!(swipe_command(id, 0, 0., 0., 0., false, false));
+    assert!(swipe_command(id, 1, 120., 50., 400., false, false));
+    let position = swipe_sample(id, 0, 0).value;
+    let simulation = swipe_open(id).id;
+    assert_eq!(swipe_info(simulation).count, 3);
+    assert_eq!(swipe_sample(simulation, 0, 0).value, position);
+    assert!(swipe_command(simulation, 3, 0., 0., 0., false, false));
+    assert_eq!(swipe_sample(simulation, 0, 0).value, 0.);
+    assert_eq!(swipe_info(id).state, 1);
+    assert_eq!(swipe_sample(id, 0, 0).value, position);
+    config.count = usize::MAX;
+    assert!(!swipe_configure(id, config));
+    assert!(crate::free(simulation) && crate::free(id));
+}
+
+pub fn swipe_parameters(id: u64) -> SwipeConfig {
+    swipe_apply(id, |motion| {
+        let p = motion.parameters();
+        SwipeConfig {
+            width: p.width,
+            button_width: p.button_width,
+            spacing: p.spacing,
+            edge: p.edge_inset,
+            side: p.side_inset,
+            count: p.count,
+            destructive: p.is_destructive,
+            scale: p.display_scale,
+        }
+    })
+    .unwrap_or_default()
+}
+
+use loom_motion::{ButtonLabel, Size as SwipeSize, SwipeIcon, SwipeLayout, SwipeMetrics};
+
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct SwipeLabel {
+    title_w: f64,
+    title_h: f64,
+    icon_w: f64,
+    icon_h: f64,
+    offset: f64,
+    icon: u8,
+    fits: u8,
+}
+
+#[derive(Default)]
+#[repr(C)]
+pub struct SwipePlacement {
+    scale: f64,
+    shape_w: f64,
+    shape_h: f64,
+    slot: f64,
+    title: f64,
+    icon: f64,
+    radius: f64,
+    expansion: f64,
+    spacing: f64,
+    edge: f64,
+    direction: f64,
+    width: f64,
+    height: f64,
+    pixels: f64,
+}
+
+#[derive(Default)]
+#[repr(C)]
+pub struct SwipeHeader {
+    offset: f64,
+    strip: ControlRect,
+    distance: f64,
+    opacity: f64,
+}
+
+#[derive(Default)]
+#[repr(C)]
+pub struct SwipeButtonFrame {
+    slot: ControlRect,
+    opacity: f64,
+    scale: f64,
+    background: ControlRect,
+    radius: f64,
+    icon: ControlRect,
+    title: ControlRect,
+    title_opacity: f64,
+}
+
+pub fn swipe_layout(p: SwipePlacement, labels: &[SwipeLabel]) -> LoomBridgeAnswer {
+    keep(
+        |_| 0,
+        || {
+            if labels.len() > 16384 || !p.pixels.is_finite() || p.pixels <= 0. {
+                return None;
+            }
+            let metrics = SwipeMetrics {
+                scale: p.scale,
+                shape: SwipeSize {
+                    width: p.shape_w,
+                    height: p.shape_h,
+                },
+                slot_width: p.slot,
+                title_width: p.title,
+                icon_side: p.icon,
+                corner_radius: p.radius,
+                expanded_icon_inset: p.expansion,
+                spacing: p.spacing,
+                edge_inset: p.edge,
+            };
+            let buttons = labels
+                .iter()
+                .map(|b| ButtonLabel {
+                    title: SwipeSize {
+                        width: b.title_w,
+                        height: b.title_h,
+                    },
+                    icon: (b.icon != 0).then_some(SwipeIcon {
+                        size: SwipeSize {
+                            width: b.icon_w,
+                            height: b.icon_h,
+                        },
+                        offset: b.offset,
+                        fits: b.fits != 0,
+                    }),
+                })
+                .collect();
+            Some(SwipeLayout {
+                metrics,
+                buttons,
+                direction: p.direction,
+                size: SwipeSize {
+                    width: p.width,
+                    height: p.height,
+                },
+                scale: p.pixels,
+            })
+        },
+    )
+}
+
+pub fn swipe_header(layout: u64, motion: u64) -> Option<SwipeHeader> {
+    let layout = find::<SwipeLayout>(layout)?;
+    swipe_apply(motion, |m| {
+        let h = layout.header(m);
+        SwipeHeader {
+            offset: h.offset,
+            strip: h.strip.into(),
+            distance: h.distance,
+            opacity: h.surface_opacity,
+        }
+    })
+}
+
+pub fn swipe_button(
+    layout: u64,
+    motion: u64,
+    index: usize,
+    distance: f64,
+) -> Option<SwipeButtonFrame> {
+    let layout = find::<SwipeLayout>(layout)?;
+    if index >= layout.buttons.len() {
+        return None;
+    }
+    swipe_apply(motion, |m| {
+        let b = layout.button_frame(m, index, distance);
+        SwipeButtonFrame {
+            slot: b.slot.into(),
+            opacity: b.opacity,
+            scale: b.scale,
+            background: b.background.into(),
+            radius: b.radius,
+            icon: b.icon.into(),
+            title: b.title.into(),
+            title_opacity: b.title_opacity,
+        }
+    })
+}
+
+pub fn swipe_icon(layout: u64, motion: u64, index: usize, playing: bool) -> Option<bool> {
+    let layout = find::<SwipeLayout>(layout)?;
+    swipe_apply(motion, |m| {
+        loom_motion::icon_plays_in(m, index, &layout, playing)
+    })
+}
+
+#[test]
+fn right_edge_swipe_places_the_strip_and_buttons_on_the_motion_grid() {
+    let motion = swipe_open(0).id;
+    let layout = swipe_layout(
+        SwipePlacement {
+            scale: 1.,
+            shape_w: 50.,
+            shape_h: 40.,
+            slot: 50.,
+            title: 50.,
+            icon: 32.,
+            radius: 12.,
+            expansion: 4.,
+            spacing: 10.,
+            edge: 10.,
+            direction: -1.,
+            width: 300.,
+            height: 68.,
+            pixels: 2.,
+        },
+        &[SwipeLabel {
+            title_w: 35.,
+            title_h: 12.,
+            ..Default::default()
+        }; 2],
+    )
+    .id;
+    assert!(swipe_configure(
+        motion,
+        SwipeConfig {
+            width: 300.,
+            button_width: 50.,
+            spacing: 10.,
+            edge: 10.,
+            side: 0.,
+            count: 2,
+            destructive: false,
+            scale: 2.
+        }
+    ));
+    assert!(swipe_command(motion, 3, 130., 0., 0., false, false));
+    let h = swipe_header(layout, motion).unwrap();
+    assert_eq!((h.strip.x, h.strip.width, h.offset), (170., 130., -130.));
+    let a = swipe_button(layout, motion, 0, h.distance).unwrap();
+    let b = swipe_button(layout, motion, 1, h.distance).unwrap();
+    assert!(a.slot.x < b.slot.x);
+    assert!(swipe_button(layout, motion, 2, h.distance).is_none());
+    assert!(crate::free(layout) && crate::free(motion));
+}
