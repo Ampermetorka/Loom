@@ -18,38 +18,21 @@ final class RustFirstBounceTests: XCTestCase {
         XCTAssertEqual(scroll.overscroll, distance)
     }
 
-    func testAFreshListFollowsAPullAtItsTop() throws {
-        try withList(rows: 300) { stage, scroll, place in
+    private func checkPulls(_ distances: [CGFloat], rows: Int = 300, opensAtEnd: Bool = false) throws {
+        try withList(rows: rows, opensAtEnd: opensAtEnd) { stage, scroll, place in
+            XCTAssertEqual(scroll.scrollOffset.y, opensAtEnd ? scroll.maxScrollOffset : 0)
+            XCTAssertTrue(rows > 3 ? scroll.maxScrollOffset > 1000 : scroll.maxScrollOffset == 0)
             let rest = try XCTUnwrap(place())
-            for distance in [-2, -40, -182, -15, 0] as [CGFloat] {
-                pull(stage, scroll, by: distance)
+            for distance in distances {
+                pull(stage, scroll, by: distance, atEnd: opensAtEnd)
                 XCTAssertEqual(try XCTUnwrap(place()), rest - distance, "\(distance)")
             }
         }
     }
 
-    func testAListOpenedAtItsEndFollowsAPullThere() throws {
-        try withList(rows: 300, opensAtEnd: true) { stage, scroll, place in
-            XCTAssertEqual(scroll.scrollOffset.y, scroll.maxScrollOffset)
-            XCTAssertGreaterThan(scroll.scrollOffset.y, 1000)
-            let rest = try XCTUnwrap(place())
-            for distance in [2, 40, 182, 15, 0] as [CGFloat] {
-                pull(stage, scroll, by: distance, atEnd: true)
-                XCTAssertEqual(try XCTUnwrap(place()), rest - distance, "\(distance)")
-            }
-        }
-    }
-
-    func testAListShorterThanItsWindowFollowsAPullBothWays() throws {
-        try withList(rows: 3) { stage, scroll, place in
-            XCTAssertEqual(scroll.maxScrollOffset, 0)
-            let rest = try XCTUnwrap(place())
-            for distance in [-40, 40, -7, 0] as [CGFloat] {
-                pull(stage, scroll, by: distance)
-                XCTAssertEqual(try XCTUnwrap(place()), rest - distance, "\(distance)")
-            }
-        }
-    }
+    func testAFreshListFollowsAPullAtItsTop() throws { try checkPulls([-2, -40, -182, -15, 0]) }
+    func testAListOpenedAtItsEndFollowsAPullThere() throws { try checkPulls([2, 40, 182, 15, 0], opensAtEnd: true) }
+    func testAListShorterThanItsWindowFollowsAPullBothWays() throws { try checkPulls([-40, 40, -7, 0], rows: 3) }
 
     func testAPullThatGoesOverIntoAScrollEndsWhereTheScrollEnds() throws {
         try withList(rows: 300) { stage, scroll, place in

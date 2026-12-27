@@ -24,12 +24,12 @@ struct EventRecording: Decodable {
     }
 
     struct Event: Decodable {
-        enum Kind: String, Decodable { case wheel, touch, down, move, up }
+        enum Kind: String, Decodable { case wheel, touch, down, move, up, jump }
         enum Phase: String, Decodable { case began, changed, ended }
         let at: Double, kind: Kind
-        var by: CGFloat?, sideways: CGFloat?, phase: Phase?, x: CGFloat?, y: CGFloat?, clicks: Int?
+        var by: CGFloat?, sideways: CGFloat?, phase: Phase?, x: CGFloat?, y: CGFloat?, clicks: Int?, target: String?, edge: String?
 
-        var name: String { [kind.rawValue, phase?.rawValue, by.map { "by \($0)" }, sideways.map { "sideways \($0)" }, x.map { "x \($0)" }, y.map { "y \($0)" }, "at \(at) s"].compactMap { $0 }.joined(separator: " ") }
+        var name: String { [kind.rawValue, target, edge, phase?.rawValue, by.map { "by \($0)" }, sideways.map { "sideways \($0)" }, x.map { "x \($0)" }, y.map { "y \($0)" }, "at \(at) s"].compactMap { $0 }.joined(separator: " ") }
     }
 
     let about: String, page: Page, frames: Int
@@ -70,6 +70,7 @@ final class EventStage {
 
     static func open<Result>(_ page: EventRecording.Page, in engine: EventEngine, _ body: (EventStage) throws -> Result) throws -> Result {
         let wasOn = LoomRustPage.isOn, ignoredOcclusion = LoomView.framesIgnoreOcclusion, button = LoomView.primaryButtonDown, old = getenv("TG_RUST_UI").map { String(cString: $0) }
+        _ = loomRustControls
         (LoomRustPage.isOn, LoomView.framesIgnoreOcclusion) = (engine == .rust, true)
         setenv("TG_RUST_UI", engine == .rust ? "1" : "0", 1)
         defer {
@@ -139,6 +140,10 @@ final class EventStage {
             guard (event.kind == .touch) == (event.phase != nil) else { throw EventReplayError(reason: "\(event.name) needs a phase only for a touch") }
             let phase = event.phase.map { $0 == .began ? 1 : $0 == .changed ? 2 : 4 } ?? 0
             view.scrollWheel(with: wheel(dy: Int32(-(event.by ?? 0)), dx: Int32(-(event.sideways ?? 0)), phase: Int64(phase), at: clock), at: CGPoint(x: page.width / 2, y: page.height / 2))
+        case .jump:
+            guard let target = event.target else { throw EventReplayError(reason: "\(event.name) needs a target") }
+            if let edge = event.edge { view.requestScroll(LoomScrollRequest(id: target, target: .anchor(edge, offset: 0), animated: false)) } else { view.reveal(id: target, animated: false, flash: false) }
+            view.updateNow()
         case .down, .move, .up:
             guard let x = event.x, let y = event.y else { throw EventReplayError(reason: "\(event.name) needs a place") }
             isPressed = event.kind == .down || isPressed && event.kind == .move

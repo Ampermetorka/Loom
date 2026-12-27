@@ -23,10 +23,8 @@ final class ColorPickerTests: XCTestCase {
         state seen = []
         VStack(spacing: 0, alignment: .leading) { ColorPicker(color: color).frame(width: \(Int(width)), height: \(Int(height))).id("p").onChange { \(keep ? "color = newValue; " : "")seen = seen + [newValue] } }
         """)
-        let window = RetinaTestWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
         let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: width, height: height), trust: .app)
-        window.contentView = view
+        let window = RetinaTestWindow(view)
         view.updateNow()
         return (window, view)
     }
@@ -168,11 +166,9 @@ final class ColorPickerTests: XCTestCase {
         }.busy(saving)
         """)
         let frame = NSRect(x: 0, y: 0, width: 350, height: 122)
-        let window = RetinaTestWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer { window.close() }
         let view = LoomView(document: doc, frame: frame)
-        window.contentView = view
+        let window = RetinaTestWindow(view)
+        defer { window.close() }
         view.updateNow()
         let p = try picker(view)
         let start = CGPoint(x: 70, y: 97)
@@ -254,10 +250,8 @@ final class ColorPickerTests: XCTestCase {
             Rect().frame(width: 60, height: 60).background("#ff0000").onTap { taps = taps + 1 }
         }
         """)
-        let window = RetinaTestWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 122), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
         let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 350, height: 122), trust: .app)
-        window.contentView = view
+        let window = RetinaTestWindow(view)
         view.updateNow()
         gesture(view, [CGPoint(x: 30, y: 30)])
         XCTAssertEqual(view.runtime.value(of: "taps")?.asInt, 0)
@@ -273,10 +267,8 @@ final class ColorPickerTests: XCTestCase {
             ColorPicker(color: color).frame(width: 350, height: 122).id("b")
         }
         """)
-        let window = RetinaTestWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 244), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
         let view = LoomView(document: doc, context: LoomUIContext(theme: .light, localize: { $0 }), frame: NSRect(x: 0, y: 0, width: 350, height: 244), trust: .app)
-        window.contentView = view
+        let window = RetinaTestWindow(view)
         view.updateNow()
         let a = try XCTUnwrap(view.element(id: "a")?.renderObject as? ColorPickerLayer)
         let b = try XCTUnwrap(view.element(id: "b")?.renderObject as? ColorPickerLayer)

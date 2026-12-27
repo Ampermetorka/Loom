@@ -3,7 +3,9 @@ use super::page::PageLayout;
 use super::tree::{Kind, Point, bit};
 use super::window::{furthest, position, starts_right};
 use crate::model::{Frame, Value};
+use crate::session::Session;
 use crate::values::{Result, Values};
+use loom_motion::{NavigationPlan, clamped};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Anchor {
@@ -185,6 +187,31 @@ impl PageLayout {
             host = tree.host(h);
         }
         None
+    }
+
+    pub fn scroll_moved_by(
+        &self,
+        session: &mut Session<'_>,
+        request: &ScrollRequest,
+    ) -> Result<Option<(u32, f64)>> {
+        let (scroll, edge) = if let Some(e) = self.find(session, &request.id)? {
+            let Some(to) = self.destination(request.aim, e, None) else { return Ok(None) };
+            let limit = furthest(&self.layout.tree, to.scroll);
+            let edge = if NavigationPlan::is_settled(clamped(to.offset, limit), 0.0) {
+                -1.0
+            } else if NavigationPlan::is_settled(clamped(to.offset, limit), limit) {
+                1.0
+            } else {
+                0.0
+            };
+            (Some(to.scroll), edge)
+        } else {
+            let row = self.matching_row(session, &request.id, None)?;
+            let list = row.and_then(|(list, _)| self.live(list));
+            let across = matches!(request.aim, Aim::Anchor(..));
+            (list.and_then(|list| self.nearest(list, across)), 0.0)
+        };
+        Ok(scroll.and_then(|scroll| self.instance(scroll)).map(|scroll| (scroll, edge)))
     }
 
     pub fn destination(&self, aim: Aim, e: u32, goal: Option<f64>) -> Option<Destination> {

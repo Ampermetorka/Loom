@@ -100,9 +100,7 @@ final class TextInkCropTests: XCTestCase {
 
     func testTextLayerShowsTheCentredCrop() throws {
         let view = try loomView(#"VStack { Text("Popcorn").id("p") }.padding(10)"#, width: 200, height: 100, encoded: true)
-        let window = RetinaTestWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
+        let window = RetinaTestWindow(view, style: .titled)
         defer { window.close() }
         view.updateNow()
         var layer: TextLayer?

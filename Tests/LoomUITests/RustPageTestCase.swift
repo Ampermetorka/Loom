@@ -50,9 +50,7 @@ class RustPageTestCase: VisibleWindowTestCase {
             if let old { setenv("TG_RUST_UI", old, 1) } else { unsetenv("TG_RUST_UI") }
         }
         let view = try loomView(source, width: size.width, height: size.height, state: state, trust: .app, encoded: true)
-        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
+        let window = makeWindow(view)
         window.orderFrontRegardless()
         defer {
             window.contentView = nil

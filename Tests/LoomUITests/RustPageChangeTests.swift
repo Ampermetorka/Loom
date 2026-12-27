@@ -21,10 +21,8 @@ final class RustPageChangeTests: XCTestCase {
     private var windows: [NSWindow] = []
     private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, native: LoomUIContext? = nil, media: LoomNativeControlFactory? = nil, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
         let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), native: native, media: media, layers: layers, trust: .app, rendersInitially: false)
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.contentView = view; window.orderFrontRegardless()
+        let window = makeWindow(view); window.orderFrontRegardless(); windows.append(window)
         view.updateNow(); flush(view)
-        windows.append(window)
         return (view, window)
     }
 
@@ -261,8 +259,7 @@ final class RustPageChangeTests: XCTestCase {
             }, retire: { life in
                 XCTAssertTrue(retired.insert(life).inserted); if active[life.key] === life { active[life.key] = nil }
             }))
-            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; windows.append(window); window.contentView = view; window.orderFrontRegardless()
+            let window = makeWindow(view); windows.append(window); window.orderFrontRegardless()
             view.updateNow(); flush(view)
             XCTAssertNotNil(active[.int(0)])
             let scroll = try XCTUnwrap(view.firstScroll())
@@ -1600,8 +1597,7 @@ final class RustPageChangeTests: XCTestCase {
             }, retire: { life in
                 if let key = life.key.asInt, leases[key]?.life === life { leases[key] = nil }
             }))
-            let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false; window.contentView = view; window.orderFrontRegardless(); defer { window.close() }
+            let window = makeWindow(view); window.orderFrontRegardless(); defer { window.close() }
             view.updateNow(); flush(view); XCTAssertEqual(view.rustPage?.isLive, true)
             let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root)), maxY = max(0, scroll.contentSize.height - scroll.frame.height)
             func pixels(_ layer: CALayer) throws -> (red: Int, blue: Int, empty: Int, bytes: Data) {

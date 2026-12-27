@@ -101,9 +101,7 @@ final class NativeHostingTests: LoomUITestCase {
         let view = LoomView(document: try Document(data: LoomCompiler.compile(source).encoded()), frame: container.bounds, trust: .app)
         configure(view)
         container.addSubview(view)
-        let window = NSWindow(contentRect: container.frame, styleMask: style, backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
-        window.contentView = container
+        let window = makeWindow(container, style: style, deferred: true)
         windows.append(window)
         view.updateNow()
         CATransaction.flush()

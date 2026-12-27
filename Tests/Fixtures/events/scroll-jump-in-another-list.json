@@ -1,0 +1,24 @@
+{
+  "about": "A flick in the left list and a jump in the right one while the left one glides",
+  "page": {
+    "loom": [
+      "state rows = []",
+      "HStack(spacing: 0) {",
+      "    ScrollView { List(spacing: 0) { for item in rows key item.id { Rect().fill(item.color).frame(height: item.height).fillWidth().id(\"left-\" + str(item.id)) } } }.frame(width: 200, height: 400)",
+      "    ScrollView { List(spacing: 0) { for item in rows key item.id { Rect().fill(item.color).frame(height: item.height).fillWidth().id(\"right-\" + str(item.id)) } } }.frame(width: 100, height: 400)",
+      "}"
+    ],
+    "width": 300, "height": 400, "rows": 300, "heights": [30, 35, 160, 40, 45, 220, 50, 55, 60, 340, 33, 28]
+  },
+  "frames": 90,
+  "events": [
+    {"at": 0.05, "kind": "touch", "phase": "began", "by": 4},
+    {"at": 0.0667, "kind": "touch", "phase": "changed", "by": 14},
+    {"at": 0.0833, "kind": "touch", "phase": "changed", "by": 30},
+    {"at": 0.1, "kind": "touch", "phase": "changed", "by": 46},
+    {"at": 0.1167, "kind": "touch", "phase": "changed", "by": 52},
+    {"at": 0.1333, "kind": "touch", "phase": "changed", "by": 40},
+    {"at": 0.15, "kind": "touch", "phase": "ended", "by": 0},
+    {"at": 0.3333, "kind": "jump", "target": "right-150", "edge": "top"}
+  ]
+}

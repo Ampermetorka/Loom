@@ -232,5 +232,6 @@ typedef struct { double value, remaining; bool active; } LoomLiveFlight;
 LoomLiveFlight loom_scroll_displayed(double old, double residual, double start, double duration, double now);
 double loom_scroll_jump_displacement(double old, double shown, double target, double viewport, double limit, bool replacing, double settled, double scale);
 intptr_t loom_scroll_instance(uint64_t page, const uint8_t *_Nonnull id, size_t count, bool named);
-bool loom_scroll_enqueue(uint64_t page, const uint8_t *_Nonnull id, size_t count, uint8_t kind, const uint8_t *_Nonnull anchor, size_t length, double value, bool animated);
+typedef struct { double edge; intptr_t scroll; bool taken; } LoomScrollJump;
+LoomScrollJump loom_scroll_enqueue(uint64_t page, const uint8_t *_Nonnull id, size_t count, uint8_t kind, const uint8_t *_Nonnull anchor, size_t length, double value, bool animated, bool queues);
 #endif

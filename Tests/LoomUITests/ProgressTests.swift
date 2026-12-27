@@ -121,9 +121,7 @@ final class ProgressTests: XCTestCase {
         state p = 0.1
         ZStack { RadialProgress("fetching", progress: p).frame(width: 40, height: 40).background("#00000099").id("r") }
         """)
-        let window = RetinaTestWindow(contentRect: v.frame, styleMask: [.borderless], backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
-        window.contentView = v
+        let window = RetinaTestWindow(v, deferred: true)
         defer { window.close() }
         let l = try XCTUnwrap(v.element(id: "r")?.renderObject as? RadialProgressLayer)
         l.tick(at: l.horizon)

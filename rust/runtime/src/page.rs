@@ -584,6 +584,13 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    pub fn scroll_moved_by(&mut self, request: &crate::layout::request::ScrollRequest) -> Option<(u32, f64)> {
+        if self.failed {
+            return None;
+        }
+        self.layout.scroll_moved_by(&mut self.session, request).ok()?
+    }
+
     pub fn slide_targets(&mut self) -> Vec<(u32, f64)> {
         self.slides.targets(&mut self.layout)
     }

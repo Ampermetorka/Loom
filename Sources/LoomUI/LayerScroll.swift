@@ -343,6 +343,14 @@ final class LoomLayerScrollMotion {
         (touchedScroll, trackpadGestureEnded) = (nil, true)
     }
 
+    var moving: Element? { glide.element ?? pending?.element ?? (trackpad == nil ? nil : trackpadElement) }
+
+    func yield(_ e: Element, toEdge edge: CGFloat) {
+        guard e.overscroll * edge <= 0 else { return }
+        reset(e)
+        if e.overscroll != 0 { place(e, e.scrollPosition - e.overscroll, force: true) }
+    }
+
     func reset(_ e: Element) {
         resetGlide(e)
         if pending?.element === e { pending = nil }

@@ -8,8 +8,7 @@ final class VectorTests: XCTestCase {
     func render(_ source: String, theme: LoomTheme = .light, size: CGSize = CGSize(width: 300, height: 300)) throws -> (LoomView, NSWindow) {
         let doc = try Document(data: LoomCompiler.compile(source).encoded())
         let view = LoomView(document: doc, theme: theme, frame: NSRect(origin: .zero, size: size))
-        let window = RetinaTestWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = view
+        let window = RetinaTestWindow(view, style: .titled)
         view.updateNow()
         return (view, window)
     }
@@ -73,7 +72,6 @@ final class VectorTests: XCTestCase {
             ZStack { \(drawing).frame(width: 50%, height: 50%).id("both") }.frame(width: 200, height: 80)
         }
         """, size: CGSize(width: 200, height: 240))
-        window.isReleasedWhenClosed = false
         defer { window.close() }
 
         for (id, expectedSize) in [("width", CGSize(width: 100, height: 50)),

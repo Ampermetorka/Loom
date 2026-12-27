@@ -7183,13 +7183,13 @@ control_calls! {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, anchor:*const u8, length:usize, value:f64, animated:bool)->bool{
-    guard(false, || shown_string(id,count,|name|shown_string(anchor,length,|a|{
+extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, anchor:*const u8, length:usize, value:f64, animated:bool, queues:bool)->crate::page::ScrollJump{
+    guard(crate::page::ScrollJump::default(), || shown_string(id,count,|name|shown_string(anchor,length,|a|{
         let number = if matches!(kind, 5 | 6) {
             crate::page::reveal_location(page, a, u32::MAX).map_or(0., |r| r.frame.height)
         } else { value };
-        crate::page::request_scroll(page,scroll::request(name,kind,a,number,animated)?)
-    })).is_some())
+        crate::page::request_scroll(page,scroll::request(name,kind,a,number,animated)?,queues)
+    })).unwrap_or_default())
 }
 
 control_calls! {
