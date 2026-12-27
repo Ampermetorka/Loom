@@ -2,6 +2,9 @@ import CLoomBridge
 import LoomCore
 import Foundation
 
+private extension LoomRenderedTextMatch {
+    var hit: LoomFindMatch { .init(generation: segmentID.generation.uuid, index: segmentID.index, start: range.location, length: range.length) }
+}
 protocol FindEntry {
     var sourceRange: NSRange { get }
     var glyphs: LoomFindGlyphGroup { get }
@@ -33,8 +36,12 @@ struct FindRegistry<Entry: FindEntry> {
     }
 
     func accepts(_ matches: [LoomRenderedTextMatch], selected: LoomRenderedTextMatch?) -> Bool {
-        let valid = matches.allSatisfy { entry(for: $0) != nil }
-        return loomRustControls ? loom_find_accepts(valid, selected != nil, selected.map(matches.contains) == true) : valid && selected.map(matches.contains) != false
+        if loomRustControls {
+            guard selected.map({ $0.segmentID.generation == generation && $0.segmentID.index >= 0 }) != false else { return false }
+            let chosen = selected?.hit ?? LoomFindMatch(generation: generation.uuid, index: -1, start: 0, length: 0)
+            return loom_find_validate(matches.map(\.hit), matches.count, chosen, entries.map { Int64($0.sourceRange.length) }, entries.count)
+        }
+        return matches.allSatisfy { entry(for: $0) != nil } && selected.map(matches.contains) != false
     }
 
     mutating func add(_ glyphs: LoomFindGlyphGroup, of text: NSString, entry: (NSRange, LoomFindGlyphGroup) -> Entry) -> [LoomRenderedTextSegment] {
@@ -84,11 +91,15 @@ struct FindHighlights<Layer: AnyObject> {
     private var places: [ObjectIdentifier: Int] = [:]
 
     static func runs(_ matches: [LoomRenderedTextMatch]) -> [ArraySlice<LoomRenderedTextMatch>] {
+        if loomRustControls {
+            var ends = [Int64](repeating: 0, count: matches.count), start = 0
+            let count = loom_find_groups(matches.map(\.hit), matches.count, &ends, matches.count)
+            return ends.prefix(count).map { end in defer { start = Int(end) }; return matches[start..<Int(end)] }
+        }
         var runs: [ArraySlice<LoomRenderedTextMatch>] = [], rest = matches[...]
         while let first = rest.first {
             let run = rest.prefix { $0.segmentID == first.segmentID }
-            runs.append(run)
-            rest = rest.dropFirst(run.count)
+            runs.append(run); rest = rest.dropFirst(run.count)
         }
         return runs
     }
@@ -96,8 +107,7 @@ struct FindHighlights<Layer: AnyObject> {
     mutating func add(_ rects: [CGRect], to layer: Layer, selected: Bool) {
         let index = places[ObjectIdentifier(layer)] ?? marks.count
         if index == marks.count {
-            places[ObjectIdentifier(layer)] = index
-            marks.append((layer, [], []))
+            places[ObjectIdentifier(layer)] = index; marks.append((layer, [], []))
         }
         if selected { marks[index].selected += rects } else { marks[index].normal += rects }
     }

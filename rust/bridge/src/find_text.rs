@@ -924,3 +924,51 @@ fn copying_tries_the_rich_handler_before_plain_text_and_then_the_host() {
     assert_eq!(copier(1,true,false),0);
     assert_eq!(copier(2,true,true),0);
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Match {
+    generation: [u8; 16],
+    index: isize,
+    start: isize,
+    length: isize,
+}
+
+pub fn accepts(hits: &[Match], current: Match, lengths: &[i64]) -> bool {
+    let mut found = current.index < 0;
+    for hit in hits {
+        let Some(&limit) = lengths.get(hit.index as usize) else { return false };
+        if hit.generation != current.generation || hit.length <= 0 || !loom_runtime::controls::shown_text::holds(hit.start,hit.length,limit as isize) {
+            return false;
+        }
+        found |= *hit == current;
+    }
+    found
+}
+
+pub fn runs(hits: &[Match], ends: &mut [i64]) -> usize {
+    let mut used = 0;
+    for (i, hit) in hits.iter().enumerate() {
+        if hits.get(i+1).is_none_or(|next| next.index != hit.index || next.generation != hit.generation) {
+            ends[used] = (i+1) as i64;
+            used += 1;
+        }
+    }
+    used
+}
+
+#[test]
+fn runs_keep_search_order_and_refuse_stale_generations() {
+    let a = Match { length: 1, ..Default::default() };
+    let b = Match { index: 1, ..a };
+    let c = Match { generation: [1;16], ..a };
+    let mut ends = [0;5];
+    assert_eq!(runs(&[a,a,b,a,c], &mut ends),4);
+    assert_eq!(ends,[2,3,4,5,0]);
+    assert!(accepts(&[a,b], b, &[1,2]));
+    assert!(!accepts(&[a,b], c, &[1,2]));
+    assert!(!accepts(&[a,c], a, &[1]));
+    assert!(!accepts(&[a,b], b, &[1]));
+    assert!(!accepts(&[a,b], Match {start:1,..b}, &[1,2]));
+    assert!(!accepts(&[a,b], a, &[0,2]));
+}

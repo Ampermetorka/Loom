@@ -7195,3 +7195,19 @@ control_calls! {
 control_calls! {
     fn loom_selection_copier(after:u8,rich:bool,plain:bool) -> u8 = 0, find_text::copier(after,rich,plain);
 }
+
+numbers!(find_text::Match);
+#[unsafe(no_mangle)]
+extern "C" fn loom_find_groups(hits:*const find_text::Match,count:usize,ends:*mut i64,capacity:usize)->usize{
+    guard(0, || {
+        if count>1_048_576 || capacity!=count || overlaps(hits,count,ends,capacity) {return 0;}
+        lend(hits,count,|data|lend_mut(ends,capacity,|out|data.zip(out).map_or(0,|(hits,ends)|find_text::runs(hits,ends))))
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn loom_find_validate(hits:*const find_text::Match,count:usize,selection:find_text::Match,lengths:*const i64,size:usize)->bool{
+    guard(false, || {
+        if count>1_048_576 || size>1_048_576 {return false;}
+        lend(hits,count,|data|lend(lengths,size,|limits|data.zip(limits).is_some_and(|(hits,lengths)|find_text::accepts(hits,selection,lengths))))
+    })
+}
