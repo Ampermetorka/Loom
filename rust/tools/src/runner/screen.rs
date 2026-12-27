@@ -246,6 +246,7 @@ impl Screen<'_> {
             );
             let environment = Environment::new(&strings, &[])
                 .map_err(reason)?
+                .with_millisecond_clock()
                 .with_pure_host(&mocks)
                 .with_fact_host(
                     &[HeadlessImages::SYMBOL, HeadlessImages::SIZE],
