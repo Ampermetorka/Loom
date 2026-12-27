@@ -224,9 +224,9 @@ pub fn samples(id: u64, start: f64, limit: f64) -> LoomBridgeAnswer {
             let plan = find::<GlidePlan>(id)?;
             let end = plan.finish().min(limit).max(start);
             let frames = plan.frames();
-            let count = (end - start) / frames.period();
+            let last = if end == f64::INFINITY { start } else { end };
+            let count = (last - start) / frames.period();
             if !start.is_finite()
-                || !end.is_finite()
                 || !count.is_finite()
                 || count > 65_536.
                 || !((start.abs() + frames.phase().abs()) / frames.period() < 1e15)
@@ -676,6 +676,16 @@ mod tests {
             assert_eq!(samples(plan.plan.id, start, plan.finish), REFUSED_ANSWER);
         }
         assert!(free(plan.plan.id));
+    }
+
+    #[test]
+    fn a_glide_without_an_end_keeps_its_start_and_its_rest() {
+        let plan = glide(f64::INFINITY, 500., 3000., TRACK, 2., 10., 1. / 120.);
+        let keys = samples(plan.plan.id, 10., plan.finish);
+        let frames = find::<GlideSamples>(keys.id).unwrap();
+        assert_eq!(frames.times, [10., f64::INFINITY]);
+        assert_eq!(frames.offsets.last(), Some(&plan.rest));
+        assert!(free(keys.id) && free(plan.plan.id));
     }
 
     #[test]

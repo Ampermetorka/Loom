@@ -1,4 +1,3 @@
-import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -20,10 +19,6 @@ enum LoomMenuPointer {
 
     static func openingPressTarget<Level>(dragged: Bool, levels: [Level], contains: (Level) -> Bool,
                                           row: (Level) -> Int?) -> (Level, Int)? {
-        if loomRustControls {
-            let i = loom_menu_last_level(levels.map { contains($0) ? 1 : 0 }, levels.count, dragged)
-            return i < 0 ? nil : row(levels[i]).map { (levels[i], $0) }
-        }
         guard dragged, let level = levels.last(where: contains), let row = row(level) else { return nil }
         return (level, row)
     }
