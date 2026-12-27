@@ -2027,7 +2027,7 @@ pub struct CapturedInstances {
 
 impl CapturedInstances {
     pub fn pointed(&self) -> crate::layout::Pointed {
-        let [.., colored, _, content, pressed, _, _] = self.ids;
+        let [pressed, colored, content, ..] = self.ids;
         crate::layout::Pointed { pressed, colored, content }
     }
 }
@@ -2042,6 +2042,9 @@ impl Controls {
     pub fn capture_instances(&self, instances: &[crate::session::Instance]) -> CapturedInstances {
         let (scroll, momentum) = self.scroll.indices();
         let active = [
+            self.press_look,
+            self.hover_color,
+            self.hover_content,
             self.focus,
             self.hover,
             self.press.as_ref().map(|p| p.instance),
@@ -2051,10 +2054,7 @@ impl Controls {
             momentum,
             self.pinches[0].instance,
             self.pinches[1].instance,
-            self.hover_color,
             self.wheel_owner,
-            self.hover_content,
-            self.press_look,
             self.view_swipe.map(|v| v.0),
             self.row_swipe.map(|v| v.instance),
             self.wheel_roll.map(|v| v.0),
@@ -2088,6 +2088,9 @@ impl Controls {
             }
         }
         let [
+            press_look,
+            color,
+            hover_content,
             focus,
             hover,
             press,
@@ -2097,10 +2100,7 @@ impl Controls {
             momentum,
             magnify,
             rotate,
-            color,
             wheel_owner,
-            hover_content,
-            press_look,
             view_swipe,
             row_swipe,
             wheel_roll,
