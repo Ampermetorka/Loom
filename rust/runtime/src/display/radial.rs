@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 const ARC: f64 = 0.5522847498;
+const SHORTEST_ARC: f64 = 0.001;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Meter {
@@ -177,6 +178,11 @@ impl Motion {
         self.drawn = true;
         let time = now.unwrap_or_default();
         let model = &mut self.model;
+        let shape = |model: &RadialProgress| {
+            let flags = (model.twist, model.clockwise, model.has_cancel_icon);
+            (model.diameter, model.line_width, flags)
+        };
+        let before = shape(model);
         model.diameter = diameter;
         model.line_width = meter.width;
         model.twist = meter.twist;
@@ -191,6 +197,8 @@ impl Motion {
         {
             let animated = self.last.is_some() && meter.animated;
             model.set(meter.state, animated, time, animated && now.is_none());
+        } else if shape(model) != before {
+            model.advance(time);
         }
         for icon in meter.icon.iter().chain(&meter.cancel) {
             self.icons.retain(|known| known.id != icon.id);
@@ -199,8 +207,9 @@ impl Motion {
         let extra = self.icons.len().saturating_sub(KEPT_ICONS);
         self.icons.drain(..extra);
         self.last = Some(meter);
-        model.advance(time);
-        *model
+        let mut shown = *model;
+        shown.advance(time);
+        shown
     }
 
     pub fn holes(&self) -> Holes {
@@ -338,8 +347,10 @@ pub(super) fn draw(
         let mut ink = color;
         ink[3] *= shot.ring_alpha;
         let radius = model.ring_radius();
-        let ring = pen.trace(|tracer| arc_path(shape, radius, start, stop, tracer));
-        pen.round_stroke(frame, ring, model.line_width, ink);
+        if (stop - start).abs() > SHORTEST_ARC {
+            let ring = pen.trace(|tracer| arc_path(shape, radius, start, stop, tracer));
+            pen.round_stroke(frame, ring, model.line_width, ink);
+        }
     }
     if has_holes {
         if !holes.cutout {
@@ -580,6 +591,46 @@ mod tests {
         let model = motion.sample(download(), 40., Grid::default(), Some(0.));
         assert!(model.swap_track().is_none());
         assert_eq!(model.frame(0.).body.content, Content::Glyph(Glyph::Remote));
+    }
+
+    fn loading(progress: f64) -> Meter {
+        let mut meter = download();
+        meter.state = RadialState { glyph: Glyph::Fetching, progress, force: false };
+        meter
+    }
+
+    fn strokes(motion: &mut Motion, meter: Meter, time: f64) -> usize {
+        let mut scene = crate::display::Scene::default();
+        let disc = Frame { x: 10., y: 20., width: 44., height: 44. };
+        let model = motion.sample(meter, 44., Grid::default(), Some(time));
+        let (paint, theme) = (Paint::default(), Theme::standard(false));
+        draw(model, &motion.icons(), motion.holes(), disc, &paint, &theme, Some(time), &mut scene.pen(7, 3));
+        scene.commands.iter().filter(|command| matches!(command.step, Step::Path { .. })).count()
+    }
+
+    #[test]
+    fn a_ring_is_gone_as_soon_as_its_download_is_cancelled() {
+        let mut motion = Motion::default();
+        assert_eq!(strokes(&mut motion, download(), 0.), 2);
+        for time in [1., 1.2, 2.] {
+            strokes(&mut motion, loading(0.5), time);
+        }
+        assert_eq!(strokes(&mut motion, loading(0.5), 2.5), 3);
+        assert_eq!(strokes(&mut motion, download(), 3.), 2);
+        assert_eq!(strokes(&mut motion, download(), 3.1), 3);
+        assert_eq!(strokes(&mut motion, download(), 4.), 2);
+    }
+
+    #[test]
+    fn a_ring_that_turns_backwards_leaves_no_dot_when_it_is_full() {
+        let mut meter = loading(0.62);
+        meter.clockwise = false;
+        let mut motion = Motion::default();
+        strokes(&mut motion, meter.clone(), 1.);
+        assert_eq!(strokes(&mut motion, meter.clone(), 2.), 3);
+        meter.state.progress = 1.;
+        strokes(&mut motion, meter.clone(), 3.);
+        assert_eq!(strokes(&mut motion, meter, 4.), 2);
     }
 
     #[test]
