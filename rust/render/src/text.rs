@@ -121,6 +121,7 @@ pub use loom_runtime::{
     letters::characters,
     session::{EvaluatedProperty, Session},
 };
+pub use loom_runtime::display::FoundMark;
 pub use loom_runtime::layout::{
     engine::TextAnswer,
     page::{ImageItem, ShownLetter, ShownText, TextHost, TextItem, TextPress, TextSpot},

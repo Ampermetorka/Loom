@@ -474,6 +474,16 @@ pub(super) fn draw(
                     let outer = exact.unwrap_or(Affine::IDENTITY);
                     icon.draw(outer, |list| drawing(batch, list, opacity, None))?;
                 }
+                let found = resources.layout().map_or(&[][..], |layout| layout.found_marks(layer.element));
+                batch.spend(found.len())?;
+                for &(mark, ink) in found {
+                    let frame = super::Frame { x: frame.x + mark.x, y: frame.y + mark.y, ..mark };
+                    quad(batch, Quad {
+                        shape: BoxShape { frame, ..Default::default() },
+                        color: packed(ink, opacity),
+                        ..Default::default()
+                    })?;
+                }
             }
             Op::Vector {
                 frame,

@@ -10,7 +10,7 @@ use crate::{
         page::ControlPage,
         pickers::TimeLayout,
     },
-    display::{Display, Exits, Grid, Sign},
+    display::{Display, Exits, FoundMark, Grid, Sign},
     document::decode,
     layout::{
         box_model::Size,
@@ -1816,6 +1816,10 @@ impl<'doc> Page<'doc> {
     pub fn time_frames(&self, row: u32, host: &mut impl TextHost) -> Result<Vec<Frame>> {
         let Some(node) = self.access.get(row as usize) else { return Ok(Vec::new()) };
         access::time_frames(&self.session, &self.layout, node, |text| host.line_size(text, TimeLayout::FONT_SIZE, TimeLayout::FONT_WEIGHT, None))
+    }
+
+    pub fn mark_found(&mut self, marks: &[FoundMark]) {
+        self.host_changed |= self.layout.mark_found(marks);
     }
 
     pub fn shown_text(&self, instance: u32, host: &mut impl TextHost) -> Result<Option<ShownText>> {

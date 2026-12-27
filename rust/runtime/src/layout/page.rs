@@ -364,6 +364,7 @@ pub struct PageLayout {
     pub(crate) text_paths: crate::display::TextPaths,
     pub(crate) text_rolls: crate::display::TextRolls,
     pub(crate) uncovered_texts: crate::display::UncoveredTexts,
+    pub(crate) found_marks: crate::display::FoundMarks,
     pub(crate) watched: Map<u32, crate::display::Watched>,
     pub(crate) entrances: crate::display::Entrances,
     pub(crate) partings: crate::display::Partings,
@@ -526,6 +527,7 @@ impl Default for PageLayout {
             text_paths: Default::default(),
             text_rolls: Default::default(),
             uncovered_texts: Default::default(),
+            found_marks: Default::default(),
             watched: Default::default(),
             entrances: Default::default(),
             partings: Default::default(),
@@ -1198,6 +1200,10 @@ impl PageLayout {
         changed
     }
 
+    pub(crate) fn content_print(&self, e: u32) -> u64 {
+        self.bound[e as usize].content
+    }
+
     pub(crate) fn redraw(&mut self) {
         self.worn += 1;
     }
@@ -1751,6 +1757,7 @@ impl PageLayout {
             }
             self.text_rolls.forget(e);
             self.uncovered_texts.forget(e);
+            self.found_marks.forget(e);
             if has_segment_widths {
                 self.segment_widths.remove(&e);
             }

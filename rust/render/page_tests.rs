@@ -2029,6 +2029,55 @@ fn a_legacy_strike_is_one_bar_over_the_text() {
 }
 
 #[test]
+fn found_words_are_marked_over_the_text_until_it_changes() {
+    use loom_render::{Frame, runtime::{PageEvent, SlotId, StateInput}, text::FoundMark};
+    let hex = "4c4f4f4d0400060005776f7264730b666f756e6420776f7264730a746f704c656164696e67072366666666666607233030303030300001010502000101010000020300050001001900031a030003042c0003142d00032800020005020005030a0003f0010b000378110005041200050501000100000700";
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let mut capture = Capture::open(120., 60., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 120., height: 60. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |page: &mut Page<'_>, text: &str| {
+        surface.now += 1.;
+        let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Text(text))], &[], surface, &mut measure).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap()
+    };
+    let plain = shown(&mut page, "found words");
+    let instances = page.snapshot().unwrap().session.instances();
+    let instance = instances.iter().position(|item| item.kind == loom_render::Kind::Text as u8).unwrap() as u32;
+    let frames = vec![Frame { x: 4., y: 1., width: 12., height: 9. }, Frame { x: 30., y: 2., width: 5., height: 6. }];
+    let mark = |color| FoundMark { instance, frames: frames.clone(), color };
+    let is_marked = |x: u32, y: u32| frames.iter().any(|frame| {
+        let (x, y) = (f64::from(x) - 10. - frame.x, f64::from(y) - 20. - frame.y);
+        (0. ..frame.width).contains(&x) && (0. ..frame.height).contains(&y)
+    });
+
+    page.mark_found(&[mark([1., 0., 0., 0.4])]);
+    let marked = shown(&mut page, "found words");
+    for (x, y, pixel) in marked.enumerate_pixels() {
+        let under = plain[(x, y)].0;
+        let ink = if is_marked(x, y) { [255., 0., 0.].map(|ink| Some(ink * 0.4)) } else { [None; 3] };
+        for (channel, ink) in ink.into_iter().enumerate() {
+            let expected = ink.map_or(f64::from(under[channel]), |ink| ink + f64::from(under[channel]) * 0.6);
+            assert!((f64::from(pixel[channel]) - expected).abs() < 1.6, "{x} {y} {channel}: {} {expected}", pixel[channel]);
+        }
+    }
+
+    let other = shown(&mut page, "other words");
+    page.mark_found(&[]);
+    assert!(shown(&mut page, "other words") == other);
+    assert!(shown(&mut page, "found words") == plain);
+    page.mark_found(&[mark([1., 0., 0., 1.]), mark([0., 0., 1., 1.])]);
+    let covered = shown(&mut page, "found words");
+    assert!(covered.enumerate_pixels().all(|(x, y, pixel)| !is_marked(x, y) || pixel.0 == [0, 0, 255, 255]));
+}
+
+#[test]
 fn a_chosen_token_is_drawn_in_the_shade_of_swift() {
     use loom_render::runtime::{PageInput, TimedInput};
     let hex = "4c4f4f4d0600070001770446696e64026964057469746c6503416e6e02426f0102030400010105000000000125000621000502250200410006020800030205050800030405064200060103020a000390030b00033c00000000070000";
