@@ -334,6 +334,34 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testPinnedLivePhotosAndTheEditorKeepTheirPageInRust() throws {
+        try withRustUI {
+            let size = CGSize(width: 200, height: 160)
+            let make = { [self] (rust: Bool) throws -> (LoomView, LoomView, [String: LoomViewSlot]) in
+                LoomRustPage.isOn = rust
+                let slots = try ["live:0", "live:10", "live:30", "composer:field"].reduce(into: [String: LoomViewSlot]()) {
+                    $0[$1] = LoomViewSlot(LoomView(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false))
+                }
+                let (list, _) = try makeHostedView("ScrollView { List(spacing: 0) { for i in range(200) key i { Rect().frame(height: 30 + i % 3) }.rowHeight(30 + i % 3) } }", state: [:], size: size)
+                let (page, _) = try makeHostedView(Self.fixture("media-slot-pinned"), state: [:], size: size, media: { e, _ in slots[e.style.image] })
+                page.pinRows(to: list)
+                return (list, page, slots)
+            }
+            let (list, reference, expected) = try make(false), (rows, page, actual) = try make(true)
+            for step in 0..<60 {
+                let lift = step / 20 * 7
+                if step % 20 == 0 { for view in [reference, page] { view.publish("lift", .int(lift)); view.updateNow() } }
+                scrollAndFlush(list, try XCTUnwrap(list.firstScroll()), to: CGFloat(step * 31)); flush(reference)
+                scrollAndFlush(rows, try XCTUnwrap(rows.firstScroll()), to: CGFloat(step * 31)); flush(page)
+                for (name, slot) in actual { XCTAssertEqual(slot.view.frame, expected[name]?.view.frame, "\(name) at \(step * 31)") }
+                XCTAssertEqual(actual["composer:field"]?.view.frame.minY, CGFloat(120 - lift))
+            }
+            XCTAssertGreaterThan(Set(expected.values.map(\.view.frame.minY)).count, 2)
+            XCTAssertTrue(page.rustDeferredLayout)
+            XCTAssertEqual(page.layoutMeasures, 0); XCTAssertEqual(page.renderPasses, 0)
+        }
+    }
+
     func testLivePageOwnsLazyRowResourceLifetimes() throws {
         try withRustUI {
             let functions = LoomLibraries([LoomLibrary(name: "app", summary: "", functions: [LoomFunction("app.rowData", ["k"], kind: .pure, access: .app, summary: "")])])
