@@ -182,7 +182,7 @@ fn check() {
     };
     assert_eq!(open(), "");
     click(&Connection::connect_to_env().unwrap());
-    let link = open();
+    let (link, start) = (open(), open());
     assert!(portal::loom_portal_open_file(c"/dev/null".into(), false));
     let file = tokens.recv_timeout(PATIENCE).unwrap();
     assert!(portal::loom_portal_show_items(c"file:///dev/null".into()));
@@ -208,6 +208,14 @@ fn check() {
     assert!(!is_raised(MOMENT));
     icon.call::<_, _, ()>("ProvideXdgActivationToken", &(folder.as_str(),)).unwrap();
     icon.call::<_, _, ()>("Activate", &(0, 0)).unwrap();
+    assert!(is_raised(PATIENCE));
+
+    leave();
+    let mut start = Command::new("sleep").arg("60").env("XDG_ACTIVATION_TOKEN", start).spawn().unwrap();
+    activation::loom_host_launched_by(start.id());
+    start.kill().unwrap();
+    start.wait().unwrap();
+    tell(&RAISE);
     assert!(is_raised(PATIENCE));
 
     leave();

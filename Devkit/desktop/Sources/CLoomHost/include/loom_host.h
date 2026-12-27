@@ -498,6 +498,7 @@ void loom_host_presence(void (*_Nonnull changed)(bool active, bool visible));
 void loom_host_low_memory(void (*_Nonnull low)(void));
 void loom_host_activate(void);
 void loom_host_activate_main(void);
+void loom_host_launched_by(uint32_t process);
 void loom_host_hide(void);
 void loom_host_stay_in_tray(bool wanted);
 void loom_host_start_hidden(bool wanted);

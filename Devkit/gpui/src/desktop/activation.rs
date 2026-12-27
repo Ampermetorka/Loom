@@ -1,8 +1,10 @@
 use super::programs;
 use gpui::{App, Window};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
+use safer_ffi::prelude::*;
 use std::{
     collections::HashSet,
+    fs,
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
@@ -67,6 +69,20 @@ pub fn clicked(token: &str) {
     *CLICK.lock().unwrap_or_else(PoisonError::into_inner) = Click::new(token, Instant::now());
 }
 
+fn launch_token(process: u32) -> Option<String> {
+    let environment = fs::read(format!("/proc/{process}/environ")).ok()?;
+    let value = |name: &str| environment.split(|byte| *byte == 0).find_map(|entry| entry.strip_prefix(name.as_bytes()));
+    let mut values = ["XDG_ACTIVATION_TOKEN=", "DESKTOP_STARTUP_ID="].into_iter().filter_map(value);
+    String::from_utf8(values.find(|token| !token.is_empty())?.into()).ok()
+}
+
+#[ffi_export]
+pub fn loom_host_launched_by(process: u32) {
+    if let Some(token) = launch_token(process) {
+        clicked(&token);
+    }
+}
+
 pub fn follow(window: &Window, cx: &App) {
     if let Ok(display) = window.display_handle() {
         wayland::follow(display);
@@ -99,6 +115,7 @@ pub fn activate(window: &Window) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn a_startup_id_ends_with_the_time_of_the_click() {
@@ -123,6 +140,21 @@ mod tests {
         clicked("kwin-7");
         assert_eq!(take().as_deref(), Some("kwin-7"));
         assert_eq!(take(), None);
+    }
+
+    #[test]
+    fn another_start_brings_the_token_of_its_click() {
+        let started = |environment: &[(&str, &str)]| {
+            let mut start = Command::new("sleep").arg("60").env_clear().envs(environment.iter().copied()).spawn().unwrap();
+            let token = launch_token(start.id());
+            start.kill().unwrap();
+            start.wait().unwrap();
+            token
+        };
+        assert_eq!(started(&[("DESKTOP_STARTUP_ID", "kwin_TIME5"), ("XDG_ACTIVATION_TOKEN", "kwin-7")]).as_deref(), Some("kwin-7"));
+        assert_eq!(started(&[("DESKTOP_STARTUP_ID", "kwin_TIME5"), ("XDG_ACTIVATION_TOKEN", "")]).as_deref(), Some("kwin_TIME5"));
+        assert_eq!(started(&[("OLD_XDG_ACTIVATION_TOKEN", "kwin-7")]), None);
+        assert_eq!(launch_token(0), None);
     }
 
     #[test]

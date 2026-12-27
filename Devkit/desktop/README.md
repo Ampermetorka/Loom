@@ -888,7 +888,7 @@ The notification server plays the sound file of an alert itself. GNOME reads onl
 
 `HostNotificationBus.isInhibited` reads the property `Inhibited` of the server, which is the "Do not disturb" of Plasma. The answer is `nil` if the server doesn't have the property. An app needs it when the server can't play sounds and the app plays them itself.
 
-Each alert names the desktop file of the app in the `desktop-entry` hint. After a click the server may send an `ActivationToken` first. The host keeps the token for 5 seconds, and the next `activate()` uses it up. On X11 the window manager gets the time of the click from it, on Wayland the compositor gets the token through `xdg_activation_v1`. Without it the desktop leaves the window behind the others and only marks it.
+Each alert names the desktop file of the app in the `desktop-entry` hint. After a click the server may send an `ActivationToken` first. The host keeps the token for 5 seconds, and the next `activate()` uses it up. On X11 the window manager gets the time of the click from it, on Wayland the compositor gets the token through `xdg_activation_v1`. Without it the desktop leaves the window behind the others and only marks it. A second start that hands its links to the running app has the token of its own click in its environment: `loom_host_launched_by` takes it from there by the number of that process.
 
 ## Linux window activation
 
