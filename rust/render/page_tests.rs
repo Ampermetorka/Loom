@@ -811,6 +811,35 @@ fn a_glass_that_clips_itself_is_not_merged_with_its_group() {
 }
 
 #[test]
+fn a_glass_that_left_the_window_is_not_drawn() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d060008000573686f776e086d6174657269616c0672616469757305676c61737308696e66696e69747929736c696465",
+        "426f74746f6d2f312f6c696e6561727c736c696465426f74746f6d2f312f6c696e6561720a746f704c656164696e6701020203",
+        "0001010200010101000006050000001100030a0003500b000328570008000504031400000004010003000d0005050f00050533",
+        "00050602000113000001020f00012601000103020003020005070d0005050f0005050104050000070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut host = NativeHost::default();
+    let mut surface = PageSurface { viewport: Size { width: 96., height: 96. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let screen = Surface { width: 96., height: 96., scale: 1., effects: true };
+    let resources = PageResources::default();
+    let mut presenter = Presenter::default();
+    let mut lenses = |is_shown, now| {
+        surface.now = now;
+        let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_shown))], &[], surface, &mut host).unwrap();
+        let scene = resources.scene(&snapshot, Prepared::default());
+        presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+        let items = presenter.scene.as_ref().unwrap().items();
+        items.iter().filter(|item| matches!(item.shape, Shape::Glass(_))).count()
+    };
+    assert_eq!([(true, 1.), (false, 2.), (false, 2.1), (false, 2.9)].map(|(is_shown, now)| lenses(is_shown, now)), [1, 1, 1, 0]);
+}
+
+#[test]
 fn a_picture_plays_from_its_first_look_and_rests_after_its_last_frame() {
     use crate::desktop::media::{loom_image_duration, loom_image_open, loom_image_state, tests::fixture};
 

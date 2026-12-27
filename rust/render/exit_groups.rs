@@ -817,8 +817,9 @@ impl Groups {
                 let mut replay = |opacity: f64| {
                     let (scale, by) = if scales { (size, [x, y]) } else { (1., [0.; 2]) };
                     for lens in &source.joined {
-                        let bytes = lens.program_at(opacity, scale, by).ok_or(Error::Effect)?;
-                        crate::desktop::glass::loom_glass(bytes.as_slice().into());
+                        if let Some(bytes) = lens.program_at(opacity, scale, by) {
+                            crate::desktop::glass::loom_glass(bytes.as_slice().into());
+                        }
                     }
                     let repositions = scales || geometry.is_some();
                     let seen = stage(|s| s.visible_clip(None)).filter(|_| repositions || batch.has_edge);
@@ -932,9 +933,10 @@ impl Groups {
                                 if factor != 1. || scales || slid.is_some() {
                                     let slid = slid.unwrap_or_default().by;
                                     let by = [by[0] + slid[0] * scale, by[1] + slid[1] * scale];
-                                    let bytes = lens(index)
-                                        .and_then(|lens| lens.program_at(factor, scale, by))
-                                        .ok_or(Error::Effect)?;
+                                    let lens = lens(index).ok_or(Error::Effect)?;
+                                    let Some(bytes) = lens.program_at(factor, scale, by) else {
+                                        continue;
+                                    };
                                     *glass = crate::desktop::glass::Glass::with_content(&bytes)
                                         .ok_or(Error::Effect)?;
                                 }
