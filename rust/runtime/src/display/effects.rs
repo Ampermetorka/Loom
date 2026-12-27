@@ -1,4 +1,5 @@
 use super::backdrop::BackdropFilter;
+use super::depth::{Depth, Spin};
 use super::keyframes::Keyframes;
 use super::motion::{Motions, Shown};
 use super::mask::MaskOperand;
@@ -213,6 +214,7 @@ pub(crate) struct ExtraEffects {
     pub(crate) replicas: Option<Box<Replicas>>,
     pub(crate) morphology: Option<Box<super::Morphology>>,
     pub(crate) matrix: Option<std::sync::Arc<loom_motion::transforms::Matrix>>,
+    pub(super) depth: Option<Arc<Depth>>,
     pub(crate) tilt: Option<Arc<super::pointer_tilt::Tilt>>,
     pub(super) glass_group: Option<f64>,
     pub(crate) glass: Option<Box<super::GlassStyle>>,
@@ -280,7 +282,6 @@ pub struct Effects {
     pub anchor: Option<Anchor>,
     pub guarded: bool,
     pub(super) one_sided: bool,
-    pub(super) hides_turned_back: bool,
     pub time_offset: f64,
     pub missing: u16,
     pub plain_shadow: f64,
@@ -314,7 +315,6 @@ static EMPTY_EFFECTS: Effects = Effects {
     anchor: None,
     guarded: false,
     one_sided: false,
-    hides_turned_back: false,
     time_offset: 0.0,
     missing: 0,
     plain_shadow: 0.0,
@@ -520,23 +520,19 @@ pub(super) fn matrix_of(count: usize, number: impl Fn(usize) -> f64) -> Option<l
     }
 }
 
-fn rotation_3d(fields: &Fields<'_>) -> Result<Option<loom_motion::transforms::Matrix>> {
-    use loom_motion::transforms::Matrix;
+fn rotation_3d(fields: &Fields<'_>) -> Result<Option<Spin>> {
     let raw = fields.find("value")?.or(fields.find("angle")?).unwrap_or(fields.record);
     let Some(angle) = fields.values.double(raw).filter(|n| n.is_finite() && *n != 0.) else {
         return Ok(None);
     };
-    let mut axis = [0.; 3];
+    let mut degrees = [0.; 3];
     let name = fields.input("axis")?;
     let name = name.text().unwrap_or("y");
     let i = if name.eq_ignore_ascii_case("x") { 0 } else if name.eq_ignore_ascii_case("z") { 2 } else { 1 };
-    axis[i] = angle;
+    degrees[i] = angle;
     let distance = fields.find("perspective")?.and_then(|v| fields.values.double(v)).unwrap_or(500.);
-    let mut matrix = Matrix::IDENTITY;
-    if distance.is_normal() && distance > 0. {
-        matrix.0[11] = -1. / distance;
-    }
-    Ok(Some(matrix.rotated(angle.abs() / 180. * std::f64::consts::PI, axis)))
+    let depth = if distance.is_normal() && distance > 0. { -1. / distance } else { 0. };
+    Ok(Some(Spin { degrees, depth }))
 }
 
 fn corners(fields: &Fields<'_>, radius: f64) -> Result<Option<Corners>> {
@@ -1008,6 +1004,11 @@ impl Effects {
     }
 
     #[inline(always)]
+    pub(super) fn depth(&self) -> Option<&Depth> {
+        self.extra.as_deref().and_then(|e| e.depth.as_deref())
+    }
+
+    #[inline(always)]
     pub(crate) fn tilt(&self) -> Option<&Arc<super::pointer_tilt::Tilt>> {
         self.extra.as_deref().and_then(|e| e.tilt.as_ref())
     }
@@ -1061,7 +1062,6 @@ impl Effects {
             && self.anchor.is_none()
             && !self.guarded
             && !self.one_sided
-            && !self.hides_turned_back
             && self.time_offset == 0.0
             && self.missing == 0
             && self.plain_shadow == 0.0
@@ -1560,16 +1560,11 @@ impl Effects {
         if let Some(record) = bends {
             found.corners = corners(&Fields { values, record }, radius)?;
         }
-        let combined_matrix = match (matrix, spin) {
-            (Some(base), Some(rotation)) => Some(base.concat(rotation)),
-            (matrix, spin) => matrix.or(spin),
-        }.map(std::sync::Arc::new);
-        if let Some(m) = combined_matrix {
-            found.extra_mut().matrix = Some(m);
+        if matrix.is_some() || spin.is_some() {
+            let depth = Depth { matrix, spin: spin.unwrap_or_default() };
+            let extra = found.extra_mut();
+            (extra.matrix, extra.depth) = (depth.whole().map(Arc::new), Some(Arc::new(depth)));
         }
-        found.hides_turned_back = found.one_sided
-            && found.motions.as_ref().and_then(|motions| motions.keyframes.as_ref()).is_some_and(|keys| keys.turns());
-        found.one_sided &= found.matrix().is_some_and(|m| m.faces_away());
         found.plain_shadow = plain;
         if found.shadow.is_none() && plain > 0.0 {
             found.shadow = Some(Shadow {
@@ -1610,9 +1605,9 @@ impl Effects {
     }
 
     pub(crate) fn stand_alone(&mut self) {
-        (self.blur, self.mixing, self.one_sided, self.hides_turned_back) = (0., None, false, false);
+        (self.blur, self.mixing, self.one_sided) = (0., None, false);
         if let Some(extra) = self.extra.as_deref_mut() {
-            (extra.matrix, extra.tilt) = (None, None);
+            (extra.matrix, extra.depth, extra.tilt) = (None, None, None);
             if *extra == ExtraEffects::default() {
                 self.extra = None;
             }

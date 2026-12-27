@@ -382,6 +382,43 @@ fn matrix_keyframes_move_a_layer_through_its_own_matrix_and_hide_its_back() {
 }
 
 #[test]
+fn a_turn_in_depth_and_a_matrix_move_with_the_animation_of_their_element() {
+    let data = bytes(include_str!("fixtures/leaning.txt").trim_end());
+    let scene = |calls: &[(f64, &str, f64)], time: f64| {
+        let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let (mut page, mut scene) = (PageLayout::default(), Scene::default());
+        page.show(&mut session, &mut Cells, VIEWPORT).unwrap();
+        page.scene_at(Stage::at(0.), VIEWPORT, Grid::default(), &mut scene);
+        for &(at, handler, to) in calls {
+            session.step(&[Event::Handler(handler, &[Input::Double(to)])]).unwrap();
+            page.show(&mut session, &mut Cells, VIEWPORT).unwrap();
+            page.scene_at(Stage::at(at), VIEWPORT, Grid::default(), &mut scene);
+        }
+        page.scene_at(Stage::at(time), VIEWPORT, Grid::default(), &mut scene);
+        scene
+    };
+    let matrices = |calls: &[(f64, &str, f64)], time: f64| {
+        let scene = scene(calls, time);
+        let numbers = scene.matrices.iter().flat_map(|matrix| matrix.0);
+        numbers.map(|number| (number * 1e6).round()).collect::<Vec<_>>()
+    };
+    let turned = |angle| matrices(&[(1., "turn", angle)], 2.);
+    assert_eq!(matrices(&[(1., "turn", 60.)], 1.), []);
+    assert_eq!(matrices(&[(1., "turn", 60.)], 1.2), turned(30.));
+    assert_eq!(matrices(&[(1., "turn", 60.), (1.2, "turn", 0.)], 1.4), turned(15.));
+    assert_eq!(matrices(&[(1., "turn", 60.), (2., "turn", 0.)], 2.1), turned(45.));
+    assert_eq!(matrices(&[(1., "turn", 60.), (2., "turn", 0.)], 2.5), []);
+    assert_eq!(matrices(&[(1., "turn", 60.), (1.2, "grow", 2.)], 1.4), turned(45.));
+    assert_eq!(matrices(&[(1., "turn", 60.), (1.2, "pin", 1.)], 1.4), turned(45.));
+    let widened = |to| matrices(&[(1., "widen", to)], 2.);
+    assert_eq!(matrices(&[(1., "widen", 3.)], 1.2), widened(2.));
+    assert_eq!(matrices(&[(1., "widen", 3.), (2., "widen", 1.)], 2.1), widened(2.5));
+    let draws = |calls: &[(f64, &str, f64)], times: [f64; 3]| times.map(|time| !scene(calls, time).commands.is_empty());
+    assert_eq!(draws(&[(1., "widen", -1.)], [1.1, 1.2, 1.3]), [true, false, true]);
+    assert_eq!(draws(&[(0.5, "hide", 1.), (1., "turn", 180.)], [1.1, 1.3, 1.5]), [true, false, false]);
+}
+
+#[test]
 fn an_animated_insertion_moves_its_neighbours() {
     let data = bytes(include_str!("fixtures/animated-insert.txt").trim_end());
     let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();

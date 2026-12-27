@@ -1018,11 +1018,7 @@ impl PageLayout {
 
     #[inline(always)]
     fn shows_back(&self, e: u32, effects: &Effects) -> bool {
-        if effects.hides_turned_back && let Some(keyed) = self.movers.keyed_matrix(e) {
-            keyed.faces_away()
-        } else {
-            effects.one_sided
-        }
+        effects.one_sided && self.movers.matrix(e, Some(effects)).is_some_and(|matrix| matrix.faces_away())
     }
 
     pub(super) fn pivot(&self, e: u32, frame: Frame) -> [f64; 2] {
@@ -2176,10 +2172,24 @@ impl Traversal<'_> {
         let mirrored = self.layout.tree.n(e).has(bit::RTL);
         let unit = effects.and_then(|fx| fx.anchor).map_or([0.5; 2], |a| a.unit(mirrored));
         let anchor = [frame.x + unit[0] * frame.width, frame.y + unit[1] * frame.height];
-        let keyed_matrix = if is_alone || shown.is_none() { None } else { self.movers.keyed_matrix(e).copied() };
+        let turned = match shown {
+            _ if is_alone => None,
+            Some(_) => self.movers.matrix(e, effects),
+            None => effects.and_then(|fx| fx.matrix().map(Arc::as_ref)),
+        };
+        let turned = turned.copied();
+        if face.is_none()
+            && turned.is_some_and(|matrix| flat_around(&matrix, anchor).inverse().is_none())
+            && self.movers.bends(e, effects)
+        {
+            if scope.stage.is_none() && !matches!(self, Self::Displayed(_)) {
+                return;
+            }
+            is_flat = true;
+        }
         let own_matrix = match &face {
             Some(face) => face.matrix.as_ref(),
-            None => keyed_matrix.as_ref().or(effects.and_then(|fx| fx.matrix().map(Arc::as_ref))),
+            None => turned.as_ref(),
         };
         let pose = leaning.iter().filter(|m| is_flat_matrix(m)).fold(pose, |pose, matrix| {
             let flat = flat_around(matrix, anchor);
@@ -2886,7 +2896,6 @@ impl Traversal<'_> {
             || fx.guarded
             || fx.bends_below
             || fx.one_sided
-            || fx.hides_turned_back
             || fx.pie().is_some()
             || fx.loading_chart.is_some()
             || fx.sprite().is_some()
