@@ -4550,6 +4550,74 @@ ZStack {{
 }
 
 #[test]
+fn a_text_and_a_field_show_in_the_first_frame_of_a_growing_box() {
+    use loom_render::drawing::Step;
+    use loom_runtime::{
+        layout::tree::Kind,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let bytes = compiled(r##"
+state open = false
+state query = "abc"
+VStack(spacing: 0, align: .leading) {
+    Text("Row").frame(width: open ? 120 : 0, height: 20).animation(0.3)
+    TextField($query).frame(width: open ? 120 : 0, height: 20).animation(0.3)
+    SearchField($query).frame(width: open ? 120 : 0, height: 20).animation(0.3)
+    Text("Row").frame(width: open ? 120 : 10, height: 20).animation(0.3).offset(x: -40)
+}
+"##);
+    let mut surface = Surface {
+        viewport: Size { width: 160., height: 80. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let _ = page.snapshot().unwrap();
+    surface.now = 1.;
+    let first = page
+        .step(&[Event::Set(SlotId(0), Input::Bool(true))], &[], surface, &mut Room)
+        .unwrap();
+    let shown: Vec<_> = first
+        .display
+        .drawing()
+        .unwrap()
+        .commands
+        .iter()
+        .filter_map(|command| match command.step {
+            Step::Content(loom_runtime::display::Op::Text { .. }) => Some(Kind::Text),
+            Step::Control { kind, .. } => Some(kind),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown, [Kind::Text, Kind::TextField, Kind::SearchField, Kind::Text]);
+}
+
+#[test]
+fn a_text_in_an_empty_box_changes_its_words_with_its_transition() {
+    use loom_runtime::{
+        page::{Page, Surface},
+        session::Event,
+    };
+    let bytes = compiled(r##"
+state open = false
+on toggle() { withAnimation(0.3) { open = !open } }
+VStack(spacing: 0, align: .leading) {
+    HStack(spacing: 0) { Text(open ? "Open" : "Closed").contentTransition("fade").frame(width: open ? 90 : 0, height: 20) }
+}
+"##);
+    let mut surface = Surface {
+        viewport: Size { width: 160., height: 80. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let _ = page.snapshot().unwrap();
+    surface.now = 1.;
+    let first = page.step(&[Event::Handler("toggle", &[])], &[], surface, &mut Room).unwrap();
+    let swaps = first.display.drawing().unwrap().swaps();
+    assert_eq!(swaps.iter().filter(|swap| swap.motion.is_some()).count(), 1);
+}
+
+#[test]
 fn a_search_field_draws_its_own_icons_when_the_theme_has_no_pictures() {
     use loom_render::{
         bindings::{PageScene, Prepared},

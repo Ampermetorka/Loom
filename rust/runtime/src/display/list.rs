@@ -1174,7 +1174,8 @@ impl PageLayout {
         let linear_slider = initial_effects
             .and_then(|fx| fx.slider())
             .is_some_and(super::slider::Slider::is_linear);
-        let mut sides = if hidden || transparent || empty(frame) && !linear_slider {
+        let swaps_words = || matches!(self.watched.get(&e), Some(super::Watched::Text { style, .. }) if style.as_ref() != "stream");
+        let mut sides = if hidden || transparent || empty(frame) && !linear_slider && !swaps_words() {
             NOWHERE
         } else if linear_slider && empty(frame) {
             widened(around(frame), 60.0)
