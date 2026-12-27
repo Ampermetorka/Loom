@@ -169,6 +169,7 @@ pub struct Scene {
     pub paths: Vec<super::PathSource>,
     pub(super) traces: super::outline::Traces,
     pub glass_groups: Vec<(TableRange, f64)>,
+    pub glass_group_hosts: Vec<(u32, Frame)>,
     pub glass:Vec<(TableRange,super::GlassStyle)>,
     pub tabs: Vec<super::TabLook>,
     pub gradients: Vec<SceneGradient>,
@@ -237,6 +238,50 @@ pub struct Scene {
 impl Scene {
     pub(crate) fn next(&self, shown_at: f64) -> Option<f64> {
         self.wake.map(|wake| shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) })
+    }
+
+    pub fn blending_group(&self, session: &crate::session::Session<'_>, at: usize, glass: &super::GlassStyle) -> Option<usize> {
+        use super::paint::key as paint;
+        use crate::model::Value;
+        const PRESS_COLOR: u16 = 59;
+        const RASTERIZE: u16 = 113;
+        const HOVER_COLOR: u16 = 115;
+        const PAGER: u16 = 192;
+        const ABOVE_NATIVES: u16 = 201;
+        const BELOW_NATIVES: u16 = 237;
+        const ROW_PIN: u16 = 292;
+        if self.glass_groups.is_empty() || glass.baked || glass.clip { return None; }
+        let end = self.glass_groups.partition_point(|(range, _)| range.start as usize <= at);
+        let index = self.glass_groups[..end].iter().rposition(|(range, _)| at < (range.start + range.count) as usize)?;
+        if self.glass_groups[index].1 <= 0. { return None; }
+        let owner = self.glass_group_hosts.get(index)?.0;
+        let instance = self.commands.get(at)?.instance;
+        let mut next = instance;
+        while next != owner {
+            let item = session.instances().get(next as usize)?;
+            match Kind::from_code(item.kind)? {
+                Kind::List | Kind::HList | Kind::Scroll | Kind::HScroll | Kind::Particles => return None,
+                Kind::Rect | Kind::Circle | Kind::Image | Kind::Svg | Kind::Divider if next != instance => return None,
+                _ => {}
+            }
+            for p in item.properties.slice(session.properties())? {
+                if p.action.is_some() || p.value == Value::Null { continue; }
+                let blocked = match p.key {
+                    paint::BACKGROUND | PRESS_COLOR | HOVER_COLOR | key::GRADIENT | key::SHADOW_STYLE | key::ROTATION_3D |
+                    key::MASK | key::PATH_DATA | key::PARTICLES | key::REPLICATE | key::TRANSFORM | key::ANCHOR |
+                    key::BLEND | key::STROKE | key::DASH | key::BORDER_SIDES | RASTERIZE | key::SHADER | key::PHYSICS |
+                    key::BODY | key::CUBE | ROW_PIN | key::SCROLL_PATH => true,
+                    paint::BORDER_WIDTH | key::SHADOW | paint::ROTATION | key::BLUR => session.values().double(p.value) != Some(0.),
+                    paint::OPACITY | paint::SCALE | paint::SCALE_X | paint::SCALE_Y => session.values().double(p.value) != Some(1.),
+                    paint::CLIP | key::MASK_CONTENT | ABOVE_NATIVES | BELOW_NATIVES | PAGER => session.values().truth(p.value).ok()?,
+                    key::BACKDROP => next != instance,
+                    _ => false,
+                };
+                if blocked { return None; }
+            }
+            next = item.parent?;
+        }
+        Some(index)
     }
 
     pub fn wave(&self, instance: u32) -> Option<&super::glass_wave::Sample> {
@@ -353,6 +398,7 @@ impl Scene {
         self.waves_shown.clear();
         self.waves_leaving.clear();
         self.glass_groups.clear();
+        self.glass_group_hosts.clear();
         self.glass.clear();
         self.tabs.clear();
         self.masks.clear();
@@ -2304,6 +2350,7 @@ impl Traversal<'_> {
                 let index = pen.into.glass_groups.len();
                 let start = pen.into.commands.len() as u32;
                 pen.into.glass_groups.push((TableRange { start, count: 0 }, spacing));
+                pen.into.glass_group_hosts.push((pen.instance, frame));
                 index
             });
             let above = pen.level();
@@ -2461,6 +2508,7 @@ impl Traversal<'_> {
         if is_flat {
             pen.into.cut_commands(first as u32);
             pen.into.glass_groups.truncate(first_group);
+            pen.into.glass_group_hosts.truncate(first_group);
             pen.into.glass.truncate(first_glass);
             pen.into.tabs.retain(|tab| (tab.command as usize) < first);
             pen.into.turn_origins.truncate(first_turn);

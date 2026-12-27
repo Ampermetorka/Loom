@@ -57,9 +57,9 @@ extension Element {
 
     private static let glassKeys: Set<PropKey> = [.backdrop, .cornerRadius, .corners, .pathData]
 
-    package static func detachedGlass(_ rows: [LoomElementRow]) -> Element? {
+    package static func detachedGlass(_ rows: [LoomElementRow], group: Bool = false) -> Element? {
         guard let row = rows.first else { return nil }
-        return detached([LoomElementRow(kind: .zstack, properties: row.properties.filter { glassKeys.contains($0.0) })], vectors: [], contentOnly: false)?.element
+        return detached([LoomElementRow(kind: .zstack, properties: row.properties.filter { group ? $0.0 == .glassGroup : glassKeys.contains($0.0) })], vectors: [], contentOnly: false)?.element
     }
 
     package func place(_ size: CGSize) {

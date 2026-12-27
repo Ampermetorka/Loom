@@ -9,7 +9,7 @@ typedef NS_ENUM(uint32_t, LoomMacDisplayResult) {
 
 typedef NS_ENUM(uint32_t, LoomMacResource) {
     LoomMacResourceText = 9, LoomMacResourcePicture, LoomMacResourceMedia,
-    LoomMacResourceVector, LoomMacResourceControl, LoomMacResourceShader = 29, LoomMacResourceGlass = 40
+    LoomMacResourceVector, LoomMacResourceControl, LoomMacResourceShader = 29, LoomMacResourceGlass = 40, LoomMacResourceGlassGroup = 46
 };
 
 id LoomMacPaintImage(CGImageRef _Nullable image, CGFloat scale, CALayerContentsGravity gravity, BOOL clips, CGRect center, BOOL antialiased);

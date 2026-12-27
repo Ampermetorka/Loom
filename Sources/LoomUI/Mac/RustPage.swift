@@ -863,7 +863,7 @@ final class LoomRustPage {
     private func pieceRenderer(_ root: CALayer, glass: Bool = false) -> Renderer {
         let renderer = Renderer(theme: view.renderer.theme, root: root)
         renderer.scale = view.renderer.scale; renderer.textSystem = view.textSystem; renderer.images = view.renderer.images; renderer.trust = view.trust
-        if glass { renderer.glassFactory = view.renderer.glassFactory; renderer.hostView = view.renderer.hostView }
+        if glass { renderer.glassFactory = view.renderer.glassFactory; renderer.glassGroupFactory = view.renderer.glassGroupFactory; renderer.hostView = view.renderer.hostView }
         else { renderer.isPiece = true; renderer.shaderLibrary = view.renderer.shaderLibrary; renderer.portableShaders = view.renderer.portableShaders; renderer.hostedLayers = view.renderer.hostedLayers }
         return renderer
     }
@@ -887,7 +887,7 @@ final class LoomRustPage {
         }
         guard let rows = reader.rows() else { return nil }
         let bytes = owned ?? Array(raw[0 ..< count])
-        if kind == .glass { return surface(id, rows, bytes, frame, theme) }
+        if kind == .glass || kind == .glassGroup { return surface(id, rows, bytes, frame, theme, group: kind == .glassGroup) }
         guard let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true) else { return nil }
         let layer = CALayer()
         if [.codeField, .timePicker, .scene3D].contains(made.element.kind) { fieldPlaces.add(layer); return layer }
@@ -903,13 +903,17 @@ final class LoomRustPage {
         return layer
     }
 
-    private func surface(_ id: UInt64, _ rows: [LoomElementRow], _ bytes: [UInt8], _ frame: CGRect, _ theme: Int) -> CALayer? {
-        guard let element = Element.detachedGlass(rows) else { return nil }
-        let old = drawn[id], renderer = old?.renderer ?? pieceRenderer(CALayer(), glass: true)
+    private func surface(_ id: UInt64, _ rows: [LoomElementRow], _ bytes: [UInt8], _ frame: CGRect, _ theme: Int, group: Bool) -> CALayer? {
+        guard let element = Element.detachedGlass(rows, group: group) else { return nil }
+        let old = drawn[id], renderer = old?.renderer ?? pieceRenderer(group ? LoomLayer() : CALayer(), glass: true)
         if renderer.theme.identity != theme { renderer.theme = view.renderer.theme }
         renderer.scale = view.renderer.scale
         element.place(frame.size)
-        renderer.render(element, removed: old.map { [$0.element] } ?? [], animation: 0, rootFrame: CGRect(origin: .zero, size: frame.size))
+        if let layer = renderer.root as? LoomLayer {
+            renderer.applyGlassGroup(layer, element)
+        } else {
+            renderer.render(element, removed: old.map { [$0.element] } ?? [], animation: 0, rootFrame: CGRect(origin: .zero, size: frame.size))
+        }
         drawn[id] = Drawn(request: bytes, size: frame.size, theme: theme, element: element, ancestors: [], renderer: renderer, layer: renderer.root)
         return renderer.root
     }
@@ -1437,13 +1441,22 @@ final class LoomRustPage {
     }
 
     private func clear(_ old: Drawn) {
+        if let group = (old.layer as? LoomLayer)?.surface?.glassGroup { old.renderer.recycleGlassGroup(group); return }
         guard old.renderer.glassFactory != nil, let empty = Element.detachedGlass([LoomElementRow(kind: .zstack, properties: [])]) else { return }
         old.renderer.render(empty, removed: [old.element], animation: 0, rootFrame: .zero)
     }
 
     private func forgetRemoved() {
         guard !drawn.isEmpty else { return }
-        for (id, old) in drawn where old.layer.superlayer == nil { clear(old); drawn[id] = nil }
+        for (id, old) in drawn {
+            if old.layer.superlayer == nil { clear(old); drawn[id] = nil; continue }
+            guard let layer = old.layer as? LoomLayer, let group = layer.surface?.glassGroup else { continue }
+            let members = layer.sublayers?.last?.sublayers?.compactMap { $0.rustGlassLayer?.surface?.hostedGlass } ?? []
+            old.renderer.reconcileGlassMembers(group, members)
+            group.membershipDirty = false
+            old.renderer.mountBlendingGlassTier(layer)
+            old.renderer.placeGlassGroups()
+        }
     }
 
     func flushPendingSync() { if let waiting { show(waiting.reason, swift: waiting.swift) } }

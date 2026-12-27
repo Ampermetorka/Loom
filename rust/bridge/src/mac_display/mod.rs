@@ -2,6 +2,8 @@ mod border;
 #[cfg(test)]
 mod card_tests;
 #[cfg(test)]
+mod glass_tests;
+#[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
 mod shader_tests;
@@ -548,6 +550,7 @@ const ROOTS: [u64; 3] = [0, LOWER_ROOT, UPPER_ROOT];
 const MOST_ROUTES: usize = 64;
 const PINNED: u32 = 43;
 const DISPLACEMENT: u32 = 44;
+const GLASS_GROUP: u32 = 46;
 const BELOW_NATIVES: u16 = 237;
 const ABOVE_NATIVES: u16 = 201;
 const ROW_PIN: u16 = 292;
@@ -902,10 +905,11 @@ impl Presenter {
         let mut shimmer_done = std::collections::HashSet::new();
         let mut native_controls = std::collections::HashSet::new();
         let page = PagePaint::new(s.session);
-        let glass: HashMap<usize, usize> = scene
+        let mut containers = Vec::with_capacity(scene.glass_groups.len());
+        let glass: HashMap<usize, _> = scene
             .glass
             .iter()
-            .map(|(range, _)| (range.start as usize, (range.start + range.count) as usize))
+            .map(|(range, style)| (range.start as usize, ((range.start + range.count) as usize, style)))
             .collect();
         let mut painted = 0;
         for (i, cmd) in scene.commands.iter().enumerate() {
@@ -928,7 +932,8 @@ impl Presenter {
                 Step::Backdrop { shell, filter } if filter.plate().is_some() => Some(shell),
                 _ => None,
             };
-            if let Some(&end) = glass.get(&i) {
+            let surface = glass.get(&i);
+            if let Some(&(end, _)) = surface {
                 painted = end;
                 panel = scene.commands[i..end].iter().find_map(|c| match c.step {
                     Step::Fill { shell, .. } => Some(shell),
@@ -991,6 +996,10 @@ impl Presenter {
                 tree.push_child(parent, id)?;
                 parent = tree.nodes.len() - 1;
                 groups.push((end, parent, plane));
+            }
+            while let Some((range, _)) = scene.glass_groups.get(containers.len()) {
+                if range.start as usize > i { break; }
+                containers.push((parent, tree.nodes.get(parent)?.1.children.len(), None));
             }
             let item = s.session.instances().get(cmd.instance as usize)?;
             debug_assert_eq!(item.identity.0 >> COPY_SHIFT, 0);
@@ -1204,6 +1213,31 @@ impl Presenter {
                     style.kind = 40;
                     style.rect(snap_frame(panel?.frame));
                     node.resource = s.resources;
+                    if let Some((_, glass)) = surface
+                        && let Some(index) = scene.blending_group(s.session, i, glass)
+                        && let Some((owner, start, container)) = containers.get_mut(index)
+                        && *owner == parent
+                    {
+                        let (instance, frame) = scene.glass_group_hosts[index];
+                        let frame = snapped(frame, scale);
+                        parent = if let Some(at) = *container {
+                            at
+                        } else {
+                            let identity = s.session.instances().get(instance as usize)?.identity.0 | copy;
+                            let (place, id) = reserve(identity, GLASS_GROUP)?;
+                            let mut host = Node { identity, instance, resource: s.resources, ..Node::default() };
+                            host.style.kind = GLASS_GROUP;
+                            host.style.rect(frame);
+                            host.style.args[0] = scene.glass_groups[index].1;
+                            let at = tree.nodes.len();
+                            tree.add(id, host, place);
+                            tree.nodes[parent].1.children.insert(*start, id);
+                            *container = Some(at);
+                            at
+                        };
+                        style.frame[0] -= frame.x;
+                        style.frame[1] -= frame.y;
+                    }
                 }
                 Step::Fill { shell, .. } if outside_shimmers.contains(&cmd.element) => {
                     style.control(snap_frame(shell.frame), item.kind);

@@ -1167,7 +1167,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             }
             BOOL mask = s->kind == 18;
             uint32_t resource = s->kind == displacementGroup ? LoomMacResourceGlass : s->kind == shaderGroup ? LoomMacResourceShader : s->kind;
-            if (!mask && resource != LoomMacResourceShader && resource != LoomMacResourceGlass && (resource < LoomMacResourceText || resource > LoomMacResourceControl)) return true;
+            if (!mask && resource != LoomMacResourceShader && resource != LoomMacResourceGlass && resource != LoomMacResourceGlassGroup && (resource < LoomMacResourceText || resource > LoomMacResourceControl)) return true;
             id prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame) : nil;
             CALayer *content = [prepared isKindOfClass:CALayer.class] ? prepared : nil;
             NSString *name = nil;
@@ -1234,7 +1234,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 parent.sublayers = order;
                 return true;
             }
-            if (s->kind == shaderGroup || s->kind == displacementGroup) parent = getLayer(display->_inputs, identifier);
+            if (s->kind == shaderGroup || s->kind == displacementGroup || s->kind == LoomMacResourceGlassGroup) parent = getLayer(display->_inputs, identifier);
             if (count == 0) {
                 if (s->kind == 19) {
                     if (parent.sublayers.count) parent.sublayers = nil;
@@ -2049,7 +2049,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 if (s->args[2]) text.truncationMode = kCATruncationEnd;
                 content = text;
             }
-            if (s->kind == shaderGroup || s->kind == displacementGroup) {
+            if (s->kind == shaderGroup || s->kind == displacementGroup || s->kind == LoomMacResourceGlassGroup) {
                 if (dl) dl->_dirty |= LoomDirtyUnpoolable;
                 if (!display->_inputs) display->_inputs = CFDictionaryCreateMutable(NULL, 8, NULL, &kCFTypeDictionaryValueCallBacks);
                 CALayer *input = getLayer(display->_inputs, identifier) ?: CALayer.layer;
@@ -2057,7 +2057,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 input.bounds = CGRectMake(s->frame[0],s->frame[1],s->frame[2],s->frame[3]);
                 input.position = CGPointZero;
                 CALayer *source = getLayer(display->_preparedSources, identifier);
-                if (s->kind == displacementGroup) {
+                if (s->kind == LoomMacResourceGlassGroup) {
+                    source = content;
+                    input.bounds = bounds;
+                } else if (s->kind == displacementGroup) {
                     source = content.sublayers.firstObject;
                     input.bounds = CGRectMake(s->args[0], s->args[1], s->args[2], s->args[3]);
                     input.position = CGPointMake(s->args[0] - s->frame[0], s->args[1] - s->frame[1]);
