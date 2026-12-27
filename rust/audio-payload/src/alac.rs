@@ -95,6 +95,10 @@ impl Alac {
         let frames = samples.len() / self.channels;
         let needed = frames.div_ceil(self.frame_length);
         let before = packets.get(..needed.checked_sub(1)?)?;
+        if before.is_empty() {
+            let (left, right) = samples.split_at_mut(frames);
+            return self.place(frames, 0, &mut [left, right]);
+        }
         let whole = before.len() * self.frame_length;
         let share = before
             .len()
@@ -114,7 +118,7 @@ impl Alac {
         }
         self.place(frames - whole, 0, &mut ends)?;
         let mut parts = parts.into_iter();
-        let (packets, mut own) = parts.next().unwrap_or_default();
+        let (packets, mut own) = parts.next()?;
         std::thread::scope(|scope| {
             let others: Vec<_> = parts
                 .map(|(packets, mut own)| {
@@ -526,18 +530,18 @@ mod tests {
         assert_eq!(quick, slow);
     }
 
-    fn packet(frames: usize, seed: &mut u64) -> Vec<u8> {
+    fn packet(frames: usize, channels: usize, seed: &mut u64) -> Vec<u8> {
         let mut bits = Vec::new();
         let mut put = |value: u64, count: u32| {
             bits.extend((0..count).rev().map(|bit| (value >> bit & 1) as u8));
         };
-        put(1, 3);
+        put((channels - 1) as u64, 3);
         put(0, 16);
         put(1, 1);
         put(0, 2);
         put(1, 1);
         put(frames as u64, 32);
-        for _ in 0..frames * 2 {
+        for _ in 0..frames * channels {
             put(next(seed), 16);
         }
         put(7, 3);
@@ -562,6 +566,22 @@ mod tests {
     }
 
     #[test]
+    fn one_mono_packet_can_end_inside_the_frame() {
+        let mut cookie = [0; 24];
+        cookie[2] = 1;
+        (cookie[5], cookie[8], cookie[9]) = (16, 14, 1);
+        let mut alac = Alac::new(&cookie).unwrap();
+        let data = packet(100, 1, &mut 5);
+        let mut expected = [Vec::new()];
+        alac.decode(&data, &mut expected).unwrap();
+        for end in [1, 37, 100] {
+            let (frames, samples) = split(&mut alac, &[&data], end, 100).unwrap();
+            assert_eq!(frames, end);
+            assert_eq!(samples, expected[0][..end]);
+        }
+    }
+
+    #[test]
     fn packets_read_at_once_give_what_one_pass_gives() {
         let mut seed = 5;
         let mut cookie = [0; 24];
@@ -580,12 +600,14 @@ mod tests {
             (60, 40, 41 * 256, false),
             (1, 1, 256, true),
             (1, 0, usize::MAX, true),
+            (1, 0, 37, true),
+            (2, 1, 256, true),
             (2, 1, 300, true),
             (9, 9, 9 * 256, true),
             (10, 9, usize::MAX, true),
         ] {
             let packets: Vec<_> = (0..count)
-                .map(|at| packet(size(at, short), &mut seed))
+                .map(|at| packet(size(at, short), 2, &mut seed))
                 .collect();
             let packets: Vec<_> = packets.iter().map(Vec::as_slice).collect();
             let mut planes = vec![Vec::new(); 2];
