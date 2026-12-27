@@ -362,6 +362,29 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testAPluginThatOnlyListensLeavesTheListWithRustUntilItTakesAPress() throws {
+        final class Listener: LoomViewPlugin {
+            var renders = 0, scrolls = 0, holds = false
+            var blocksScrollFastPath: Bool { holds }
+            func detach(_ view: LoomView) {}
+            func didRender(_ view: LoomView) { renders += 1 }
+            func didScroll(_ view: LoomView, _ scroll: Element) { scrolls += 1 }
+        }
+        try withRustUI {
+            let (view, _) = try makeHostedView("state count = 200\nScrollView { List(spacing: 0) { for i in range(count) key i { Rect().frame(height: 40) }.rowHeight(40) } }", state: [:], size: CGSize(width: 200, height: 160))
+            let listener = Listener()
+            view.plugins = [listener]
+            view.publish("count", .int(300)); view.updateNow(); flush(view)
+            XCTAssertEqual(listener.renders, 1)
+            scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 900)
+            XCTAssertEqual(listener.scrolls, 1)
+            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(view.layoutMeasures, 0); XCTAssertEqual(realizedCount(in: view), 0)
+            listener.holds = true
+            view.publish("count", .int(400)); view.updateNow(); flush(view)
+            XCTAssertFalse(view.rustDeferredLayout); XCTAssertEqual(listener.renders, 2)
+        }
+    }
+
     func testLivePageOwnsLazyRowResourceLifetimes() throws {
         try withRustUI {
             let functions = LoomLibraries([LoomLibrary(name: "app", summary: "", functions: [LoomFunction("app.rowData", ["k"], kind: .pure, access: .app, summary: "")])])

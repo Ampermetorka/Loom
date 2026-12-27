@@ -1487,6 +1487,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             runtime.deferFlushForRust(); rustDeferredLayout = true
             if resized { placedForInput = nil; renderer.resizeRoot(CGRect(origin: .zero, size: bounds.size)); raisedView?.fit(bounds); belowView?.fit(bounds) }
             syncRustPage(.update)
+            for p in plugins where listens(p) { p.didRender(self) }
             if changed && rustDeferredLayout { onUpdate?(metrics) }
             return
         }
@@ -1757,7 +1758,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return !committed && trial && pluginsRunInRust() ? nil : rustNativeBlocker
     }
 
-    private func pluginsRunInRust(besides allowed: (LoomViewPlugin) -> Bool = { _ in false }) -> Bool { plugins.allSatisfy { ($0 as? LoomPageScene)?.usesPageScene == true || allowed($0) } }
+    private func listens(_ plugin: LoomViewPlugin) -> Bool { plugin.needs.isEmpty && !plugin.blocksScrollFastPath && !(plugin is LoomPageScene) }
+    private func pluginsRunInRust(besides allowed: (LoomViewPlugin) -> Bool = { _ in false }) -> Bool { plugins.allSatisfy { ($0 as? LoomPageScene)?.usesPageScene == true || allowed($0) || listens($0) } }
 
     var rustOwnsLayout: Bool {
         guard presentsPageScenes, !wakingSwiftLayout else { return false }
@@ -5019,6 +5021,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             reportScroll(e)
             guard source === runtime else { return }
             rustPage?.sync(.scroll)
+            for p in plugins where listens(p) { p.didScroll(self, e) }
             if !resumingNavigation { notifyScrollObservers(e, runtime: source) }
             return
         }
