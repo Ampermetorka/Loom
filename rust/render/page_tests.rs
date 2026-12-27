@@ -1402,6 +1402,57 @@ fn a_glyph_range_draws_only_its_part_of_the_text() {
 }
 
 #[test]
+fn a_change_in_a_see_through_group_is_as_strong_as_the_group() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let boxes = concat!(
+        "4c4f4f4d06000c000573686f776e08737472656e6774680142014107233030666630300723666630303030046661646505637572",
+        "7665086475726174696f6e066c696e656172072366666666666601020809000201010204000000000000f03f0003010100050100",
+        "080400050307050005040101010009110003110005050a0003280b000328001300000100110003110005060a0003280b00032800",
+        "13000001020f0001260100020103020002950005072b000800050a030201040300060001011200050b0a0003280b000328950005",
+        "072b000800050a030200010001010003000205060200011601020107080000070000",
+    );
+    let turned = concat!(
+        "4c4f4f4d06000a000573686f776e08737472656e6774680723303066663030072366663030303001410466616465056375727665",
+        "086475726174696f6e066c696e656172010207080002010102030200020101000101010009110003110005030a0003200b000320",
+        "001300000100110003110005040a0003180b00031800030003000005051900031a2f00033c000100010100030402020313000001",
+        "040f0001260100020105020002950005062b0008000509030201060200030a0003500b0003281601010107080000070000",
+    );
+    let _guard = media::tests::exclusive();
+    for (hex, strengths) in [(boxes, &[(0.5, 0.5), (1., 0.5), (0.5, 1.)][..]), (turned, &[(0.5, 0.5), (1., 0.5)])] {
+        let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let halfway = |before: f64, after: f64| {
+            let mut capture = Capture::open(40., 20., 1.).unwrap();
+            let mut surface = PageSurface { viewport: Size { width: 40., height: 20. }, ..Default::default() };
+            let mut measure = DesktopMeasurer::new(1.);
+            let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+            let mut native = NativePage::default();
+            let mut show = |is_changed, strength, now| {
+                surface.now = now;
+                let events = [PageEvent::Set(SlotId(0), StateInput::Bool(is_changed)), PageEvent::Set(SlotId(1), StateInput::Double(strength))];
+                let snapshot = page.step(&events, &[], surface, &mut measure).unwrap();
+                let scene = native.proof_scene(&snapshot).unwrap();
+                capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+                capture.expose().unwrap()
+            };
+            show(false, before, 1.);
+            show(true, after, 2.);
+            show(true, after, 2.5)
+        };
+        let whole = halfway(1., 1.);
+        assert!(whole.get_pixel(14, 8).0[..2].iter().all(|&side| side > 50));
+        for &(before, after) in strengths {
+            let shown = halfway(before, after);
+            for (x, y, pixel) in whole.enumerate_pixels() {
+                let other = shown.get_pixel(x, y);
+                let near = (0..3).all(|at| (f64::from(pixel[at]) * after - f64::from(other[at])).abs() <= 1.);
+                assert!(near, "{before} to {after} at {x} {y}: {pixel:?} {other:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_view_leaves_inside_a_see_through_or_blurred_container() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
