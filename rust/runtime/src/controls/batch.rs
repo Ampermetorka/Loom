@@ -225,6 +225,7 @@ pub enum Input<'a> {
     },
     CancelPress,
     ReportSteps,
+    Leave,
     DragBegin {
         point: Point,
     },
@@ -479,6 +480,7 @@ pub struct Controls {
     wheel_owner: Option<u32>,
     rolls_wheel: bool,
     wheel_roll: Option<(u32, super::scroll::WheelRoll)>,
+    title_wheel: super::segments_wheel::TitleWheel,
     view_swipe: Option<(u32, f64)>,
     row_swipe: Option<super::reveal::Gesture>,
     pub(super) open_rows: Vec<(crate::identity::InstanceId, [super::swipe::Resume; 2])>,
@@ -962,9 +964,10 @@ impl Controls {
                         });
                     }
                 }
-                Input::ReportSteps => {
+                Input::ReportSteps | Input::Leave => {
                     let Self { steps, changes, .. } = self;
-                    steps.report(input.time, |id, index| {
+                    let until = if matches!(input.event, Input::Leave) { f64::INFINITY } else { input.time };
+                    steps.report(until, |id, index| {
                         if let Some(at) = scene.targets.iter().position(|t| t.identity == id) {
                             let instance = at as u32;
                             changes.push(Change::Pick { instance, index });
@@ -1085,6 +1088,7 @@ impl Controls {
                     self.view_swipe = None;
                     self.wheel_router.reset();
                     self.wheel_owner = None;
+                    self.title_wheel = Default::default();
                     if let Some(instance) = self.scroll.cancel()
                         && let Some(t) = scene.targets.get(instance as usize)
                         && !t.control.disabled
@@ -1230,6 +1234,7 @@ impl Controls {
                     match outcome {
                         ScrollOutcome::Pass => {
                             if phase == Phase::Cancelled || momentum == Phase::Cancelled {
+                                self.title_wheel = Default::default();
                                 self.wheel_router.reset();
                                 self.wheel_owner = None;
                             } else {
@@ -1248,10 +1253,22 @@ impl Controls {
                                 if self.wheel_slider(scene, point, dy) {
                                     continue;
                                 }
+                                let event = super::segments_wheel::WheelEvent {
+                                    phase: phase.flags(),
+                                    momentum: momentum.flags(),
+                                    delta: Point { x: dx, y: dy },
+                                    ..Default::default()
+                                };
+                                let Some(delta) =
+                                    self.wheel_titles(scene, point, event, precise, input.time)
+                                else {
+                                    self.changes.push(Change::Consumed);
+                                    continue;
+                                };
                                 self.wheel_containers(
                                     scene,
                                     point,
-                                    Point { x: dx, y: dy },
+                                    delta,
                                     precise,
                                     input.time,
                                 );
@@ -1536,6 +1553,49 @@ impl Controls {
         true
     }
 
+    fn wheel_titles(
+        &mut self,
+        scene: &Scene<'_>,
+        point: Point,
+        event: super::segments_wheel::WheelEvent,
+        precise: bool,
+        time: f64,
+    ) -> Option<Point> {
+        if scene.choices.is_empty() || precise && self.wheel_router.locked(time) {
+            return Some(event.delta);
+        }
+        let mut wheel = std::mem::take(&mut self.title_wheel);
+        let mut find = || {
+            let hit = self.hit(scene, point, |id, t| {
+                t.control.kind == Kind::Segments
+                    && ChoiceInput::find(scene.choices, id).is_some_and(|c| c.overflow() > 0.)
+            })?;
+            let overflow = ChoiceInput::find(scene.choices, hit.instance)?.overflow();
+            Some((scene.targets[hit.instance as usize].identity, overflow))
+        };
+        let mut scrolled = None;
+        let scroll = |id, distance| scrolled = Some((id, distance));
+        let left = if precise && event.phase.0 == 0 && event.momentum.0 == 0 {
+            match find() {
+                Some((id, _)) => wheel.turn(id, event.delta, time, self.wheel_router.timeout(), scroll),
+                None => Some(event.delta),
+            }
+        } else {
+            wheel.route(event, find, scroll)
+        };
+        self.title_wheel = wheel;
+        if let Some((id, distance)) = scrolled
+            && let Some(at) = scene.targets.iter().position(|t| t.identity == id)
+        {
+            let unit = if precise { 1. } else { 40. };
+            self.changes.push(Change::TouchTitles {
+                instance: at as u32,
+                touch: Touch::Scroll(distance * unit),
+            });
+        }
+        left
+    }
+
     fn cancel_tracking(&mut self, scene: &mut Scene<'_>) {
         self.set_press_look(None);
         self.steps.cancel();
@@ -1608,7 +1668,7 @@ impl Controls {
         };
         match event {
             Input::MovePress { point, .. } => *pointer = point,
-            Input::ReportSteps => (),
+            Input::ReportSteps | Input::Leave => (),
             Input::Release { .. } => {
                 self.press = None;
                 return true;
@@ -1632,7 +1692,7 @@ impl Controls {
                 *held = None;
             }
         }
-        !matches!(event, Input::ReportSteps)
+        !matches!(event, Input::ReportSteps | Input::Leave)
     }
 
     fn end_press_handler(&mut self, scene: &Scene<'_>, point: Option<Point>) {

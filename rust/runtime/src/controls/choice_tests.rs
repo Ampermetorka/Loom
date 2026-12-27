@@ -12,7 +12,7 @@ use crate::{
         page::{TextHost, TextItem},
         tree::Kind,
     },
-    model::Trust,
+    model::{SlotId, Trust},
     page::{AccessAction, Page, Surface},
     session::{Event, Input as Argument},
 };
@@ -50,6 +50,10 @@ struct Test {
 impl Test {
     fn new(right_to_left: bool) -> Self {
         let text = include_str!("../../tests/fixtures/choices.txt").trim();
+        Self::open(text, right_to_left)
+    }
+
+    fn open(text: &str, right_to_left: bool) -> Self {
         let bytes: Vec<_> = (0..text.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
@@ -84,6 +88,13 @@ impl Test {
 
     fn busy(&mut self, on: bool) {
         let event = Event::Handler("work", &[Argument::Bool(on)]);
+        self.page
+            .step(&[event], &[], self.surface, &mut Host)
+            .unwrap();
+    }
+
+    fn set(&mut self, slot: usize, on: bool) {
+        let event = Event::Set(SlotId(slot as u32), Argument::Bool(on));
         self.page
             .step(&[event], &[], self.surface, &mut Host)
             .unwrap();
@@ -140,6 +151,38 @@ impl Test {
         self.release(x, y, false);
     }
 
+    fn swipe(&mut self, dx: f64, dy: f64, phase: Phase) {
+        let dx = if self.surface.right_to_left { -dx } else { dx };
+        self.send(Input::Wheel {
+            point: Point { x: 90., y: 45. },
+            dx,
+            dy,
+            phase,
+            momentum: Phase::None,
+            precise: phase != Phase::None,
+            modifiers: 0,
+            inverted: false,
+        });
+    }
+
+    fn turn(&mut self, dx: f64, dy: f64, precise: bool, modifiers: u32) -> f64 {
+        let dx = if self.surface.right_to_left { -dx } else { dx };
+        self.surface.now += 0.01;
+        self.send(Input::Wheel {
+            point: Point { x: 90., y: 15. },
+            dx,
+            dy,
+            phase: Phase::None,
+            momentum: Phase::None,
+            precise,
+            modifiers,
+            inverted: false,
+        });
+        let tree = &self.page.snapshot().unwrap().layout.layout.tree;
+        let list = tree.nodes.iter().position(|n| n.kind == Kind::Scroll).unwrap();
+        tree.offset(list as u32).y
+    }
+
     fn wheel(&mut self, y: f64, dy: f64, precise: bool) {
         self.send(Input::Wheel {
             point: Point { x: 90., y },
@@ -161,6 +204,8 @@ const HELD: usize = 4;
 const STEP: usize = 5;
 const MARK: usize = 6;
 const LEVEL: usize = 7;
+const OFF: usize = 8;
+const GONE: usize = 9;
 
 #[test]
 fn segments_choose_by_press_and_drag() {
@@ -203,6 +248,61 @@ fn wide_titles_scroll_under_the_finger_and_choose_what_is_shown() {
         test.click(170., 45.);
         assert_eq!(test.state()[WIDE], "3");
     }
+}
+
+#[test]
+fn a_page_tells_that_it_shows_choices() {
+    let test = Test::new(false);
+    assert!(test.page.snapshot().unwrap().has_tabs_or_steps());
+}
+
+#[test]
+fn a_sideways_wheel_scrolls_wide_titles() {
+    for right_to_left in [false, true] {
+        let mut test = Test::new(right_to_left);
+        test.swipe(-1., 0., Phase::Began);
+        test.swipe(-149., 2., Phase::Changed);
+        test.swipe(0., 0., Phase::Ended);
+        assert_eq!(test.state()[WIDE], "0");
+        test.click(170., 45.);
+        assert_eq!(test.state()[WIDE], "2");
+        test.swipe(-20., 0., Phase::None);
+        test.click(170., 45.);
+        assert_eq!(test.state()[WIDE], "3");
+        let mut test = Test::new(right_to_left);
+        test.swipe(-1., 9., Phase::Began);
+        test.swipe(-150., 160., Phase::Changed);
+        test.swipe(0., 0., Phase::Ended);
+        test.swipe(-3., 5., Phase::None);
+        test.click(170., 45.);
+        assert_eq!(test.state()[WIDE], "1");
+    }
+}
+
+#[test]
+fn a_wheel_without_phases_keeps_its_first_direction() {
+    let text = include_str!("../../tests/fixtures/title-wheel.txt").trim();
+    for right_to_left in [false, true] {
+        let mut test = Test::open(text, right_to_left);
+        assert_eq!(test.turn(-20., 0., true, 0), 0.);
+        for _ in 0..50 {
+            assert_eq!(test.turn(-3., -4., true, 0), 0.);
+        }
+        assert_eq!(test.turn(-10., 0., true, 0), 0.);
+        test.click(100., 15.);
+        assert_eq!(test.state()[0], "2");
+        test.wait(0.3);
+        assert_eq!(test.turn(-1., -2., true, 0), 0.);
+        assert_eq!(test.turn(0., -3., true, 0), 5.);
+        assert_eq!(test.turn(-20., -1., true, 0), 6.);
+    }
+}
+
+#[test]
+fn shift_leaves_a_vertical_wheel_to_the_list() {
+    let text = include_str!("../../tests/fixtures/title-wheel.txt").trim();
+    let mut test = Test::open(text, false);
+    assert!(test.turn(0., -1., false, crate::controls::keyboard::SHIFT) > 0.);
 }
 
 #[test]
@@ -271,6 +371,42 @@ fn an_arrow_key_goes_on_from_the_step_that_waits() {
     assert_eq!(test.state()[STEP], "3");
     assert!(!test.wait(0.5));
     assert_eq!(test.state()[LOG], "s");
+}
+
+#[test]
+fn a_step_that_waits_is_reported_once_when_the_page_leaves() {
+    let mut test = Test::new(false);
+    test.click(160., 124.);
+    assert_eq!(test.state()[STEP], "0");
+    test.send(Input::Leave);
+    assert_eq!(test.state()[STEP], "3");
+    test.send(Input::Leave);
+    assert!(!test.wait(1.));
+    assert_eq!(test.state()[LOG], "s");
+}
+
+#[test]
+fn a_step_that_waits_is_dropped_when_its_slider_is_disabled_or_goes_away() {
+    for slot in [OFF, GONE] {
+        for leaves in [false, true] {
+            let mut test = Test::new(false);
+            test.click(90., 164.);
+            test.wait(0.1);
+            test.set(slot, true);
+            if leaves {
+                test.send(Input::Leave);
+            }
+            test.wait(0.5);
+            assert_eq!(test.state()[MARK], "0");
+            test.set(slot, false);
+            test.send(Input::Leave);
+            test.wait(0.5);
+            assert_eq!(test.state()[MARK], "0");
+            test.click(90., 164.);
+            test.send(Input::Leave);
+            assert_eq!(test.state()[MARK], "2");
+        }
+    }
 }
 
 #[test]

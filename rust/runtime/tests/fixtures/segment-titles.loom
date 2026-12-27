@@ -1,0 +1,5 @@
+state titles = [["id": "a", "title": "One"], ["id": "b", "title": "Two"]]
+VStack {
+    Segments(titles: titles, selected: 0, overlapping: true).id("overlap")
+    Segments(titles: titles, selected: 0, fit: true).id("fit")
+}

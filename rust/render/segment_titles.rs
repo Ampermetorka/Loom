@@ -89,6 +89,14 @@ impl Painter<'_> {
     ) -> Result<(), Error> {
         let page = self.layout.ok_or(Error::Resource)?;
         let (titles, rtl) = page.segment_titles(element).ok_or(Error::Resource)?;
+        let shape = BoxShape {
+            frame,
+            radii: [(frame.height / 2.) as f32; 4],
+            smooth: false,
+        };
+        if let Some(back) = page.paint(element).background.shown() {
+            fill(batch, canvas, shape, page.theme.rgba(back))?;
+        }
         if titles.labels.is_empty() {
             return Ok(());
         }
@@ -174,11 +182,7 @@ impl Painter<'_> {
             super::clipped(
                 batch,
                 canvas,
-                BoxShape {
-                    frame,
-                    radii: [(frame.height / 2.) as f32; 4],
-                    smooth: false,
-                },
+                shape,
                 draw,
             )
         } else {

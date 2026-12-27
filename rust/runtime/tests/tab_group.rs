@@ -556,10 +556,12 @@ fn a_held_tab_is_drawn_last_over_its_own_plate_and_lands_in_its_new_slot() {
     bar.show(0.);
     bar.press(item(0));
     bar.show(1.);
+    assert!(!bar.page.holds_tab());
     bar.drag(Point {
         x: item(1).x + 30.,
         y: 34.,
     });
+    assert!(bar.page.holds_tab());
     bar.show(1.);
     bar.show(2.);
     let tabs = bar.painted(TAB);
@@ -598,6 +600,7 @@ fn a_held_tab_is_drawn_last_over_its_own_plate_and_lands_in_its_new_slot() {
         y: 34.,
     });
     assert_eq!(bar.log(), "p0a;p-1;m01;");
+    assert!(!bar.page.holds_tab());
     bar.show(2.);
     bar.show(2.1);
     let passed = loom_motion::Curve::named("easeOut", 0.22, 0.).progress(0.1);

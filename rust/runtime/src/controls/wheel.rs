@@ -141,6 +141,17 @@ impl Phase {
         }
     }
 
+    pub fn flags(self) -> super::swipe_wheel::EventPhase {
+        super::swipe_wheel::EventPhase(match self {
+            Self::None => 0,
+            Self::MayBegin => 32,
+            Self::Began => 1,
+            Self::Changed => 4,
+            Self::Ended => 8,
+            Self::Cancelled => 16,
+        })
+    }
+
     fn ends(self) -> bool {
         matches!(self, Self::Ended | Self::Cancelled)
     }

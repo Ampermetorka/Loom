@@ -96,10 +96,11 @@ pub(super) fn prepare(
     steps: &mut Vec<(u32, StepFills)>,
     blocks: &mut Vec<ShapedText>,
     paragraphs: &mut Paragraphs,
+    images: &loom_render::page_images::PageImages,
     snapshot: &Snapshot<'_, '_>,
 ) -> Result<(), Error> {
     let mut line = styled_lines(blocks, paragraphs);
-    StepFills::prepare(steps, snapshot, |text, size, weight| {
+    StepFills::prepare_pictured(steps, snapshot, images, |text, size, weight| {
         line(text, size, weight, None, StepFont::System)
     })?;
     let Some(scene) = snapshot.display.drawing() else {

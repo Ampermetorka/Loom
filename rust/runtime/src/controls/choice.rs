@@ -142,6 +142,12 @@ impl ChoiceInput {
         state.touch(Touch::Drag(point));
     }
 
+    pub(super) fn overflow(&self) -> f64 {
+        let mut state = Segments::default();
+        self.follow(&mut state);
+        state.layout.maximum
+    }
+
     pub(super) fn title(&self, point: Point) -> Option<usize> {
         let state = self.press(point)?;
         let slots: Vec<_> = state.layout.slots(state.scroll_offset).collect();

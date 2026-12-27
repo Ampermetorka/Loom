@@ -78,6 +78,9 @@ impl Router {
                 .last
                 .is_some_and(|last| time >= last && time - last <= self.timeout)
     }
+    pub fn timeout(&self) -> f64 {
+        self.timeout
+    }
     pub fn locked(&self, time: f64) -> bool {
         self.axis.is_some() && self.continues(time)
     }

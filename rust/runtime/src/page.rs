@@ -6,6 +6,7 @@ use crate::{
         actions::{Actions, Tap},
         batch::{CapturedInstances, Change, Controls, TimedInput},
         drops::{DropContents, DropShield, DropTargets, accepts, lands},
+        hover::{CursorName, cursor_kind},
         page::ControlPage,
     },
     display::{Display, Grid, Sign},
@@ -14,6 +15,7 @@ use crate::{
         box_model::Size,
         flights::{Moment, Turn},
         page::{PageLayout, TextHost},
+        tree::Kind,
     },
     model::{Frame, SlotId, Trust},
     session::{Event, HostRows, Input, OpenError, Session},
@@ -89,6 +91,19 @@ pub struct Snapshot<'s, 'doc> {
     pub layout: &'s PageLayout,
     pub display: &'s Display,
     pub access: &'s [AccessNode],
+}
+
+impl Snapshot<'_, '_> {
+    pub fn has_tabs_or_steps(&self) -> bool {
+        let layers = self.display.layers.iter().map(|layer| layer.element);
+        let scene = self.display.drawing();
+        let commands = scene.into_iter().flat_map(|scene| &scene.commands);
+        self.layout.tabs.element().is_some()
+            || layers.chain(commands.map(|command| command.element)).any(|element| {
+                let kind = self.layout.layout.tree.n(element).kind;
+                matches!(kind, Kind::Segments | Kind::StepSlider)
+            })
+    }
 }
 
 #[derive(Default)]
@@ -1022,6 +1037,9 @@ impl<'doc> Page<'doc> {
 
     pub fn cursor_at(&mut self, point: Point, button_pointer: bool) -> Result<Option<&str>> {
         self.sync_controls()?;
+        if self.layout.holds_tab() {
+            return Ok(Some(CursorName::ClosedHand.as_str()));
+        }
         Ok(self
             .interaction
             .as_mut()
@@ -1029,11 +1047,9 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn cursor_kind_at(&mut self, point: Point, button_pointer: bool) -> Result<Option<u32>> {
-        self.sync_controls()?;
         Ok(self
-            .interaction
-            .as_mut()
-            .and_then(|state| state.view.cursor_kind_at(point, button_pointer)))
+            .cursor_at(point, button_pointer)?
+            .map(cursor_kind))
     }
 
     pub fn tooltip_at(&mut self, point: Point) -> Result<Option<&str>> {

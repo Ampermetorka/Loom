@@ -130,7 +130,9 @@ impl PageImages {
                 .tree
                 .nodes
                 .iter()
-                .any(|node| node.kind == crate::Kind::Segments as u8);
+                .any(|node| {
+                    node.kind == crate::Kind::Segments as u8 || node.kind == crate::Kind::StepSlider as u8
+                });
         }
         if let Some(scene) = snapshot.display.drawing() {
             total += scene.arts.len();
@@ -196,6 +198,22 @@ impl PageImages {
                     };
                     if let Some(asset) = resolve(&mut request, None)? {
                         self.masks.insert(operand, asset);
+                    }
+                    continue;
+                }
+                if let Step::Control { kind: crate::Kind::StepSlider, frame } = command.step {
+                    let (element, instance) = (command.element, command.instance);
+                    let layer = DisplayLayer { element, instance, frame, clip: frame, opacity: 1., ops: 0 };
+                    for (index, name) in crate::step_fills::StepFills::pictures(snapshot, instance)? {
+                        total += 1;
+                        if total > MAX_COMMANDS {
+                            return Err(Error::Limit);
+                        }
+                        let Some(mut request) = scrubber::icon(snapshot, &layer, &name) else { continue };
+                        request.optional = true;
+                        if let Some(asset) = resolve(&mut request, Some(instance))? {
+                            self.segment_icons.insert((element, index), asset);
+                        }
                     }
                     continue;
                 }

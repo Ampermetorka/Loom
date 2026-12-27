@@ -126,6 +126,7 @@ struct TabGroup {
     now: f64,
     is_stale: bool,
     reports: Vec<Report>,
+    grabs: bool,
 }
 
 fn sides(frame: Frame) -> [f64; 4] {
@@ -163,6 +164,7 @@ impl TabGroup {
             now: 0.,
             is_stale: true,
             reports: Vec::new(),
+            grabs: false,
         }
     }
 
@@ -395,7 +397,8 @@ impl TabGroup {
                 }
                 Move::Drop => self.picked_lens = None,
                 Move::Report(report) => self.reports.push(report),
-                Move::Hold(_) | Move::Grab(_) | Move::Glow(_) | Move::Lift(_) => {}
+                Move::Grab(grabs) => self.grabs = grabs,
+                Move::Hold(_) | Move::Glow(_) | Move::Lift(_) => {}
             }
         }
     }
@@ -422,6 +425,10 @@ impl Tabs {
         self.group
             .as_ref()
             .is_some_and(|tabs| tabs.bar.state.gesture().is_some())
+    }
+
+    pub fn grabs(&self) -> bool {
+        self.group.as_ref().is_some_and(|tabs| tabs.grabs)
     }
 
     pub fn element(&self) -> Option<u32> {

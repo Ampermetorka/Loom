@@ -14,6 +14,7 @@ use loom_runtime::{
 use crate::{
     Frame, Kind,
     list::{BoxShape, Command, DisplayList, Error, MAX_COMMANDS, Quad, TextLine},
+    page_images::PageImages,
     runtime::{Snapshot, packed},
 };
 use loom_runtime::{display::Step, model::Value};
@@ -29,6 +30,7 @@ pub struct StepFills {
     stops: Vec<crate::list::ColorStop>,
     verbs: Vec<u8>,
     coordinates: Vec<f32>,
+    pictures: Vec<crate::list::Picture>,
 }
 
 pub struct Label {
@@ -50,6 +52,7 @@ impl StepFills {
             stops: &self.stops,
             verbs: &self.verbs,
             coordinates: &self.coordinates,
+            pictures: &self.pictures,
             ..Default::default()
         }
     }
@@ -96,6 +99,37 @@ impl StepFills {
     pub fn prepare(
         items: &mut Vec<(u32, Self)>,
         page: &Snapshot<'_, '_>,
+        line: impl FnMut(&str, f32, f32) -> Result<Label, Error>,
+    ) -> Result<(), Error> {
+        Self::prepare_pictured(items, page, &PageImages::default(), line)
+    }
+
+    pub(crate) fn pictures(
+        page: &Snapshot<'_, '_>,
+        instance: u32,
+    ) -> Result<Vec<(usize, String)>, Error> {
+        let item = page.session.instances().get(instance as usize).ok_or(Error::Index)?;
+        let props = item.properties.slice(page.session.properties()).ok_or(Error::Index)?;
+        let choices = props.iter().rev().find(|p| p.key == 65 && p.action.is_none());
+        let values = page.session.values();
+        let options = step_slider::options(values, choices.map_or(Value::Null, |p| p.value));
+        let mut names = Vec::new();
+        for (index, option) in options.map_err(|_| Error::Index)?.enumerate() {
+            let image = option.map_err(|_| Error::Index)?.image;
+            if image != Value::Null {
+                let name = values.text(image).map_err(|_| Error::Index)?;
+                if !name.is_empty() {
+                    names.push((index, name.to_string()));
+                }
+            }
+        }
+        Ok(names)
+    }
+
+    pub fn prepare_pictured(
+        items: &mut Vec<(u32, Self)>,
+        page: &Snapshot<'_, '_>,
+        images: &PageImages,
         mut line: impl FnMut(&str, f32, f32) -> Result<Label, Error>,
     ) -> Result<(), Error> {
         items.clear();
@@ -154,7 +188,7 @@ impl StepFills {
                 .unwrap_or(0.);
 
             budget = budget
-                .checked_sub(titles.len().saturating_mul(2) + 3)
+                .checked_sub(titles.len().saturating_mul(3) + 3)
                 .ok_or(Error::Limit)?;
             items.push((
                 cmd.instance,
@@ -167,6 +201,7 @@ impl StepFills {
                     prop(154),
                     value,
                     page.display.thumb(item.identity),
+                    images,
                     &mut line,
                 )?,
             ));
@@ -184,6 +219,7 @@ impl StepFills {
         off_tint: Value,
         value: f64,
         thumb: Option<f64>,
+        images: &PageImages,
         line: &mut impl FnMut(&str, f32, f32) -> Result<Label, Error>,
     ) -> Result<Self, Error> {
         let mut drawing = Self::default();
@@ -286,29 +322,84 @@ impl StepFills {
         }
         if titled && track.per > 0. {
             let mut next = 0;
+            let mut previous = None;
+            let last = step_slider::options(values, choices).map_err(|_| Error::Index)?.last();
+            let last = last.transpose().map_err(|_| Error::Index)?;
+            let read = |value| match value {
+                Value::Null => Ok(Default::default()),
+                value => values.text(value).map_err(|_| Error::Index),
+            };
+            let icon = |i, image: &str| {
+                let size = || images.segment_icons.get(&(element, i)).map_or(Size::default(), |a| a.size);
+                (!image.is_empty()).then(size)
+            };
             for (i, option) in options.enumerate() {
                 if i < next && i + 1 != count {
                     continue;
                 }
-                let title = option.map_err(|_| Error::Index)?.title;
-                if title == Value::Null {
-                    continue;
-                }
-                let text = values.text(title).map_err(|_| Error::Index)?;
-                if text.is_empty() {
+                let option = option.map_err(|_| Error::Index)?;
+                let (text, image) = (read(option.title)?, read(option.image)?);
+                if text.is_empty() && image.is_empty() {
                     continue;
                 }
                 next = i.saturating_add(track.stride());
-                let label = line(&text, 12., 400.)?;
+                let label = line(if text.is_empty() { "\u{200b}" } else { &text }, 12., 400.)?;
                 let size = Size {
                     width: label.width.ceil(),
                     height: label.height,
                 };
-                let target = place(if count == 1 {
-                    track.caption(size)
+                let asset = images.segment_icons.get(&(element, i));
+                let (title, image) = if count == 1 {
+                    (track.caption(size), None)
                 } else {
-                    track.title(i, size, None).0
-                });
+                    let mut room = None;
+                    if i + 2 == count
+                        && let Some((before, last)) = previous.zip(last)
+                    {
+                        let (text, image) = (read(last.title)?, read(last.image)?);
+                        if !text.is_empty() || !image.is_empty() {
+                            let label = line(if text.is_empty() { "\u{200b}" } else { &text }, 12., 400.)?;
+                            let size = Size { width: label.width.ceil(), height: label.height };
+                            let end = track.title(i + 1, size, icon(i + 1, &image), None);
+                            room = Some(Geometry::title_room(before, end));
+                        }
+                    }
+                    track.title(i, size, icon(i, &image), room)
+                };
+                previous = Some(title);
+                if title.width <= 0. && image.is_none_or(|image| image.width <= 0.) {
+                    continue;
+                }
+                if let Some((asset, image)) = asset.zip(image.map(place))
+                    && image.width > 0.
+                    && image.height > 0.
+                {
+                    let mut placed = crate::placement::ImageDrawing::default();
+                    placed.prepare(
+                        crate::list::Picture {
+                            handle: asset.handle,
+                            time: asset.time,
+                            shape: BoxShape {
+                                frame: image,
+                                ..Default::default()
+                            },
+                            image,
+                            tint: asset.tint,
+                            opacity: 1.,
+                            grows: asset.grows,
+                        },
+                        crate::placement::Placement::Fit,
+                        asset.size,
+                        crate::geometry::Affine::IDENTITY,
+                        layout.scale,
+                        asset.viewport,
+                    )?;
+                    for &picture in placed.list().pictures {
+                        drawing.commands.push(Command::Picture(drawing.pictures.len() as u32));
+                        drawing.pictures.push(picture);
+                    }
+                }
+                let target = place(title);
                 drawing.label(label, target.x, target.y, secondary);
             }
         }

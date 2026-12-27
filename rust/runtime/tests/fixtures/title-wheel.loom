@@ -1,0 +1,7 @@
+state wide = 0
+ScrollView {
+    VStack(spacing: 0) {
+        Segments(titles: ["Every message", "Archived messages", "Unread", "New"], binding: $wide).frame(width: 180, height: 30)
+        Rect().fill("#3a86ff").frame(width: 180, height: 600)
+    }
+}.frame(width: 180, height: 300)

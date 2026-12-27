@@ -396,7 +396,7 @@ impl NativePage {
             self.letters.begin();
             self.rolls.begin(snapshot.session_id);
             self.counters.begin(snapshot.session_id);
-            desktop_steps::prepare(&mut self.resources.steps, &mut self.blocks, &mut self.paragraphs, snapshot).map_err(|e| ("step labels".into(), e))?;
+            desktop_steps::prepare(&mut self.resources.steps, &mut self.blocks, &mut self.paragraphs, &self.resources.images, snapshot).map_err(|e| ("step labels".into(), e))?;
             let theme_gen = snapshot.layout.theme.generation();
             if self.palette.as_ref().is_none_or(|(known, _)| *known != theme_gen) {
                 self.palette = None;
@@ -718,6 +718,14 @@ impl DesktopPage {
     ) -> Result<(), Error> {
         if !x.is_finite() || !y.is_finite() {
             return Err(Error::Geometry);
+        }
+        static TABS: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| std::env::var_os("TG_RUST_UI_TABS").is_some_and(|v| v == "1"));
+        let mut handles = std::iter::once(handle).chain(self.children[..self.used].iter().map(|c| c.1));
+        if !*TABS
+            && handles.any(|id| loom_bridge::with_page_snapshot(id, |s| s.has_tabs_or_steps()) == Some(true))
+        {
+            return Err(Error::Effect);
         }
         self.draw(handle, surface)?;
         let scene = self.take().ok_or(Error::Resource)?;

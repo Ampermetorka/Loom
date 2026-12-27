@@ -383,15 +383,34 @@ impl Geometry {
             s.height,
         )
     }
-    pub fn title(&self, index: usize, s: Size, image: Option<Size>) -> (Frame, Option<Frame>) {
+    pub fn title_room(previous: Frame, end: (Frame, Option<Frame>)) -> (f64, f64) {
+        (previous.x + previous.width + 4., end.1.unwrap_or(end.0).x - 6.)
+    }
+
+    pub fn title(
+        &self,
+        index: usize,
+        s: Size,
+        image: Option<Size>,
+        room: Option<(f64, f64)>,
+    ) -> (Frame, Option<Frame>) {
         let y = self.square(index).y - 15. - s.height;
         let low = swift_min(self.start, self.end);
         let high = swift_max(self.start, self.end);
         let width = image.map_or(s.width, |i| i.width + 2. + s.width);
-        let x = swift_min(
+        let mut x = swift_min(
             swift_max(self.center(index) - width / 2., low),
             swift_max(low, high - width),
         );
+        if let Some((from, to)) = room
+            && x + width > to
+        {
+            x = to - width;
+            if x < from {
+                let none = frame(to, y, 0., s.height);
+                return (none, image.map(|_| none));
+            }
+        }
         (
             frame(image.map_or(x, |i| x + i.width + 2.), y, s.width, s.height),
             image.map(|i| frame(x, y, i.width, i.height)),

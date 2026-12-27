@@ -260,7 +260,7 @@ fn steps_stop_at_both_ends() {
     assert_eq!(s.step(1), None);
 }
 fn titles(g: &Geometry) -> [f64; 4] {
-    std::array::from_fn(|i| g.title(i, size(40., 14.), None).0.x)
+    std::array::from_fn(|i| g.title(i, size(40., 14.), None, None).0.x)
 }
 #[test]
 fn titles_fit_with_images() {
@@ -271,7 +271,7 @@ fn titles_fit_with_images() {
     assert_eq!(g.dot(0), frame(28., 45., 4., 4.));
     assert_eq!(titles(&g), [14., 123., 236., 346.]);
     assert_eq!(
-        g.title(1, s, Some(size(12., 10.))),
+        g.title(1, s, Some(size(12., 10.)), None),
         (frame(130., 13., 40., 14.), Some(frame(116., 13., 12., 10.)))
     );
     assert_eq!(g.caption(s), frame(180., 12., 40., 14.));
@@ -338,4 +338,18 @@ fn crowded_steps_keep_track_without_marks() {
     assert_eq!(g.line_width, 0.);
     assert!(g.marks().is_empty());
     assert_eq!(g.position(400.), 0.);
+}
+#[test]
+fn the_title_beside_the_last_one_keeps_clear_of_it() {
+    let g = geometry(3, true, 260., 2., 14., 14., &[]);
+    let first = g.title(0, size(20., 14.), None, None).0;
+    let end = g.title(2, size(70., 14.), None, None);
+    let room = Geometry::title_room(first, end);
+    assert_eq!(room, (first.x + 24., end.0.x - 6.));
+    let free = g.title(1, size(20., 14.), None, None);
+    assert_eq!(g.title(1, size(20., 14.), None, Some(room)), free);
+    let wide = g.title(1, size(120., 14.), None, Some(room)).0;
+    assert_eq!((wide.x + wide.width, wide.width), (room.1, 120.));
+    let (title, image) = g.title(1, size(120., 14.), Some(size(40., 14.)), Some(room));
+    assert_eq!((title.width, image), (0., Some(title)));
 }

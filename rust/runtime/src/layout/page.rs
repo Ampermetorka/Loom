@@ -666,6 +666,10 @@ pub(super) fn describe(
                 style.leaf.width = count as f64;
                 style.set_flag(flag::TITLED, titled);
                 style_touched = true;
+                if kind == Kind::Segments {
+                    prop.key.hash(&mut hasher);
+                    hash_value(values, prop.value, &mut hasher, 0)?;
+                }
             }
             _ if style.apply(prop.key, v) => style_touched = true,
             _ if !affects_layout(prop.key) => {}
@@ -965,6 +969,10 @@ fn content_into(values: Values<'_>, kind: Kind, props: &[EvaluatedProperty], tex
 }
 
 impl PageLayout {
+    pub fn holds_tab(&self) -> bool {
+        self.tabs.grabs()
+    }
+
     pub fn content(&self, session: &Session<'_>, instance: u32) -> Result<(String, Value)> {
         let mut text = String::new();
         let spans = self.content_into(session, instance, &mut text)?;

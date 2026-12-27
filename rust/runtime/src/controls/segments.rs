@@ -271,6 +271,7 @@ pub enum Touch {
     Press(Point),
     Drag(Point),
     Release(Point),
+    Scroll(f64),
     Cancel,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -549,6 +550,7 @@ impl Segments {
             Touch::Press(_) => Change::None,
             Touch::Drag(p) => self.drag(p),
             Touch::Release(p) => self.release(p).1,
+            Touch::Scroll(distance) => self.wheel(distance, 0., false).unwrap_or(Change::None),
             Touch::Cancel => self.cancel(),
         }
     }

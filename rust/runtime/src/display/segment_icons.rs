@@ -33,10 +33,16 @@ impl SegmentIcon {
     pub(super) fn frame(&self, style: Style, text_width: f64, label: Point, scale: f64) -> Frame {
         let frame = match self.place {
             Place::Slot(slot) => style.icon_frame(slot, text_width, label, scale),
-            Place::Left(x) => Frame {
-                x,
-                ..style.icon_frame(0, text_width, label, scale)
-            },
+            Place::Left(x) => {
+                let label = Point {
+                    y: label.y.max(18.),
+                    ..label
+                };
+                Frame {
+                    x,
+                    ..style.icon_frame(0, text_width, label, scale)
+                }
+            }
         };
         if self.opacity >= 1. {
             return frame;
@@ -147,5 +153,22 @@ impl SegmentTitles {
         style
             .icon_frame(slot, text, Point { x: width, y: 18. }, 1.)
             .x
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_leaving_icon_keeps_its_height_over_a_title_without_icons() {
+        let style = SegmentTitles::default().style(Frame::default(), false);
+        let label = Point { x: 40., y: 17. };
+        let icon = SegmentIcon {
+            place: Place::Left(42.),
+            ..SegmentIcon::resting(0, 0, "star")
+        };
+        let frame = icon.frame(style, 40., label, 2.);
+        assert_eq!((frame.x, frame.y, frame.height), (42., 0., 18.));
     }
 }

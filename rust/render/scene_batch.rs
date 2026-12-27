@@ -2320,7 +2320,7 @@ impl Painter<'_> {
                 let flip = Affine { a: -1., tx: 2. * frame.x + frame.width, ..Affine::IDENTITY };
                 canvas.t = flip.then(canvas.t);
                 let mirrored = canvas.t.a * canvas.t.d < canvas.t.b * canvas.t.c;
-                let label = |c: &Draw| matches!(c, Draw::Text(_));
+                let label = |c: &Draw| matches!(c, Draw::Text(_) | Draw::Picture(_));
                 for commands in fills.commands.chunk_by(|a, b| label(a) == label(b)) {
                     let mut draw = |batch: &mut Batch<'_>, c: Canvas| {
                         list(batch, c, DisplayList { commands, ..fills }, c.alpha)

@@ -504,6 +504,10 @@ fn build_template(
                         style.leaf.width = count as f64;
                         style.set_flag(flag::TITLED, titled);
                         style_touched = true;
+                        if kind == Kind::Segments {
+                            prop.key.hash(&mut content_hasher);
+                            hash_value(values, raw, &mut content_hasher, 0)?;
+                        }
                     }
                     _ if style.apply(prop.key, v) => style_touched = true,
                     _ if !affects_layout(prop.key) => {}

@@ -387,6 +387,9 @@ impl NamedPictures {
                 hosted = true;
             }
         }
+        if image.id == 0 && request.optional {
+            return Ok(None);
+        }
         if image.id == 0
             && let Some(name) = name.as_ref()
         {
@@ -406,9 +409,6 @@ impl NamedPictures {
             return self.resolve(request, scale, source);
         }
         if image.id == 0 {
-            if request.optional {
-                return Ok(None);
-            }
             let name = request.name.as_ref();
             self.missing.insert(name.to_owned());
             if self.proof_appearance.is_none() && self.reported.insert(name.to_owned()) {

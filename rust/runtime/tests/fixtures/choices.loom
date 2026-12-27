@@ -6,13 +6,17 @@ state held = 0
 state step = 0
 state mark = 0
 state level = 50.0
+state off = false
+state gone = false
 on work(on) { busy = on }
 VStack(spacing: 0) {
     Segments(titles: ["A", "B", "C"], binding: $tab).onChange { log = log + "c" }.onTap { log = log + "t" }.frame(width: 180, height: 30)
     Segments(titles: ["Every message", "Archived messages", "Unread", "New"], binding: $wide).frame(width: 180, height: 30)
     Segments(titles: ["A", "B", "C"], binding: $held).busy(busy).frame(width: 180, height: 30)
     StepSlider(value: step, steps: ["A", "B", "C", "D"]).onChange { step = newValue; log = log + "s" }.busy(busy).frame(width: 180, height: 40)
-    StepSlider(value: mark, steps: ["A", "B", "C", "D"], markers: [11, 15]).onChange { mark = newValue }.frame(width: 180, height: 40)
+    if !gone {
+        StepSlider(value: mark, steps: ["A", "B", "C", "D"], markers: [11, 15]).onChange { mark = newValue }.disabled(off).frame(width: 180, height: 40)
+    }
     Slider(value: $level, min: 0, max: 100).vertical().frame(width: 30, height: 100)
     Segments(titles: ["A", "B", "C"], binding: $held).disabled(true).frame(width: 180, height: 30)
 }.frame(width: 180, height: 300)
