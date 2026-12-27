@@ -298,6 +298,9 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         [Input::Text("contains"), Input::Text(name), Input::Bool(pending)] => {
             w.byte(page.snapshot().ok()?.session.may_have_element(name, pending).ok()?.into())?;
         }
+        [Input::Text("built"), Input::Text(name)] => {
+            w.byte(page.snapshot().ok()?.session.has_built_element(name).ok()?.into())?;
+        }
         [Input::Text("findReveal"), Input::Int(node), Input::Int(name), scale, Input::List(rects), ref rest @ ..] => {
             let local = match rest {
                 [] => false,

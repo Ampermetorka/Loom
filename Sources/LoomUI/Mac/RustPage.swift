@@ -2468,8 +2468,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return regions
     }
 
-    func excludesElement(_ id: String) -> Bool {
-        var reader = answer([.string("contains"), .string(id), .bool(view.runtime.hasPendingChanges)], allowsPending: true)
+    func excludesElement(_ id: String, built: Bool = false) -> Bool {
+        var reader = built && !view.runtime.hasPendingChanges ? answer([.string("built"), .string(id)]) : answer([.string("contains"), .string(id), .bool(view.runtime.hasPendingChanges)], allowsPending: true)
         return reader?.byte() == 0
     }
 

@@ -304,6 +304,25 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testLookingForARowThatIsNotBuiltLeavesThePageInRust() throws {
+        try withRustUI {
+            for offset in [5.0, 410, 2000] {
+                func open() throws -> LoomView {
+                    let (view, _) = try makeHostedView(Self.fixture("rust-named-rows"), state: [:], size: CGSize(width: 200, height: 120))
+                    scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: offset)
+                    return view
+                }
+                let (reference, page) = (try open(), try open())
+                reference.wakeSwiftLayout()
+                let absent = (0..<100).filter { page.rustPage?.excludesElement("r\($0)", built: true) == true }
+                XCTAssertGreaterThan(absent.count, 90)
+                for row in absent { XCTAssertNil(page.element(id: "r\(row)")) }
+                XCTAssertTrue(page.rustDeferredLayout, "\(offset)")
+                for row in 0..<100 { XCTAssertEqual(page.element(id: "r\(row)")?.frame, reference.element(id: "r\(row)")?.frame, "\(offset) \(row)") }
+            }
+        }
+    }
+
     func testConditionalMediaOnlyNeedsAHostWhenItsRustRowAppears() throws {
         try withRustUI {
             let source = "state ready = false\nstate shown = false\nScrollView { List(spacing: 0) { for i in range(200) key i { ZStack { if shown && i == 5 { Media(\"test\").frame(width: 70, height: 30) } }.frame(height: 40).fillWidth() }.rowHeight(40) } }"
