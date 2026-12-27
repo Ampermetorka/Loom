@@ -968,6 +968,42 @@ fn a_view_leaves_inside_a_see_through_or_blurred_container() {
     }
 }
 
+#[test]
+fn a_view_that_shrinks_beside_a_rounded_corner_is_cut_where_it_is() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d040007000573686f776e0261740723666630303030147c736872696e6b40302e322f312f6c696e6561720a746f704c65",
+        "6164696e670723303066663030000201020204000000000000154000020101010101000004110006110005030a0003300b000330",
+        "2c01002d0100330005040013000001000f00012601010101020006020005050a0003500b00035011000506130003202a00020102",
+        "0300000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let half_gone = |at| {
+        let mut capture = Capture::open(40., 40., 1.).unwrap();
+        let mut surface = PageSurface { viewport: Size { width: 40., height: 40. }, ..Default::default() };
+        let mut host = NativeHost::default();
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let mut native = NativePage::default();
+        let mut row = |is_shown, now| {
+            surface.now = now;
+            let events = [PageEvent::Set(SlotId(0), StateInput::Bool(is_shown)), PageEvent::Set(SlotId(1), StateInput::Double(at))];
+            let snapshot = page.step(&events, &[], surface, &mut host).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            let picture = capture.expose().unwrap();
+            (0..40).map(|x| picture.get_pixel(x, 14).0[0]).collect::<Vec<_>>()
+        };
+        row(true, 1.);
+        row(false, 2.);
+        row(false, 2.5)
+    };
+    let covered = |span: std::ops::Range<usize>| (0..40).map(|x| if span.contains(&x) { 128 } else { 0 }).collect::<Vec<_>>();
+    assert_eq!(half_gone(5.25), covered(10..24));
+    assert_eq!(half_gone(-4.), covered(1..15));
+}
+
 fn clicked_link(page: &mut Page<'_>, surface: PageSurface, measure: &mut DesktopMeasurer, x: f64, y: f64) -> Option<String> {
     use loom_render::runtime::{PageInput, Point, Tap, TimedInput};
     let point = Point { x, y };
