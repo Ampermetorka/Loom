@@ -4008,15 +4008,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let strip = stripWheel.target(of: event, releasing: &releasedStripEvents, strip: { horizontalScroll(at: p) }) {
             guard shouldScroll?(event) ?? true else { return }
             if stretchStrip(strip, with: event) { return }
-            let previous = strip.scrollOffset.x
+            let previous = loomRustControls ? strip.scrollPosition : strip.scrollOffset.x
             scroll(strip, byX: LoomLayerScrolling.wheelDistance(event, strip: strip))
-            if strip.scrollOffset.x != previous { refreshHover(scrolled: strip) }
+            if (loomRustControls ? strip.scrollPosition : strip.scrollOffset.x) != previous { refreshHover(scrolled: strip) }
             return
         }
         releaseStretchedStrip()
         if !releasedStripEvents.isEmpty {
-            let events = releasedStripEvents
-            releasedStripEvents.removeAll()
+            let events = releasedStripEvents; releasedStripEvents.removeAll()
             for earlier in events where shouldScroll?(earlier) ?? true { _ = layerScrollMotion.wheel(earlier, at: p, scrolling: nil) }
         }
         guard shouldScroll?(event) ?? true else { return }
@@ -4941,6 +4940,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             hasStrips = runtime.document.nodes.contains { $0.kind == .hscroll && $0.prop(.pager) == nil }
         }
         guard hasStrips else { return nil }
+        if loomRustControls, let page = rustPage, page.isLive { return page.wheelHit(p, horizontal: true, bouncing: false) }
         return hit(runtime.root, p, { $0.kind == .hscroll && !$0.style.pager && $0.contentSize.width > $0.frame.width })?.0
     }
 

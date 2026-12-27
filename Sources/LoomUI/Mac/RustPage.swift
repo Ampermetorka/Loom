@@ -1492,6 +1492,11 @@ final class LoomRustPage {
     }
 
     private var jumps: [ObjectIdentifier: (animation: CABasicAnimation, layers: [CALayer])] = [:]
+    func wheelHit(_ p: CGPoint?, horizontal: Bool, bouncing: Bool) -> Element? {
+        guard let page, !places.isEmpty else { return nil }
+        let hit = loom_wheel_hit(page.id, Double(p?.x ?? .nan), Double(p?.y ?? .nan), horizontal, bouncing)
+        return places.first { $0.instance == hit }?.element
+    }
     func rowContent(_ e: Element) -> CGPoint? {
         guard isLive, let page, let i = places.first(where: { $0.element === e })?.instance else { return nil }
         let p = loom_row_content(page.id, UInt32(i), slid == i ? shown : 0)

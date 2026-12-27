@@ -7159,3 +7159,9 @@ extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const 
         if status==DONE {run} else {scroll::PathRun::default()}
     })
 }
+
+control_calls! {
+    fn loom_wheel_hit(page:u64,x:f64,y:f64,horizontal:bool,bounce:bool) -> isize = -1, crate::page::wheel_hit(page,x,y,horizontal,bounce).unwrap_or(-1);
+    fn loom_wheel_defer(holds:bool,frames:bool) -> bool = false, holds && frames;
+    fn loom_wheel_catch(gesture:bool,owned:bool) -> bool = false, !gesture && owned;
+}

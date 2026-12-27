@@ -1283,6 +1283,14 @@ pub struct RevealLocation {
     found: bool,
 }
 
+pub(crate) fn wheel_hit(id: u64, x: f64, y: f64, horizontal: bool, bounce: bool) -> Option<isize> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let point = (x.is_finite() && y.is_finite()).then_some(loom_runtime::controls::Point { x, y });
+    let found = guard.as_mut()?.page.wheel_hit(point, horizontal, bounce).ok()?;
+    Some(found.map_or(-1, |index| index as isize))
+}
+
 pub(crate) fn reveal_ready(id: u64, name: &str) -> Option<bool> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
@@ -2263,10 +2271,15 @@ pub(crate) mod motion_tests {
     fn motion_finds_the_first_scroll_after_an_empty_frame() {
         let id = page("4c4f4f4d040002000573686f776e00010101000101010000051100020a0003500b0003904e000c00010b0003e802010013000001010f0001260100010200000001030400000700");
         let empty = check(id, 0);
+        assert_eq!(wheel_hit(id, 1., 1., false, false), Some(-1));
         for shown in [true, false, true] {
             let result = step(id, Some(&packet(Some(shown), None)), Output::Advance);
             assert_eq!(result.state, crate::DONE);
             let bytes = check(id, usize::from(shown));
+            assert_eq!(wheel_hit(id, 210., 680., false, true).unwrap() >= 0, shown);
+            assert_eq!(wheel_hit(id, 210., 680., true, false), Some(-1));
+            assert_eq!(wheel_hit(id, 1., 1., false, true), Some(-1));
+            assert_eq!(wheel_hit(id, f64::NAN, f64::NAN, false, false).unwrap() >= 0, shown);
             if !shown {
                 assert_eq!(bytes, empty);
             }

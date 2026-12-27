@@ -77,7 +77,7 @@ final class LoomLayerScrollMotion {
         if policy?.clearTouch ?? (event.eventPhase.isEmpty && event.eventMomentum.isEmpty) { touchedScroll = nil }
         if absorbSystemMomentum(event, policy) { return true }
         let gesture = policy?.gesture ?? (event.hasPreciseScrollingDeltas && !event.eventPhase.isEmpty)
-        if !gesture, glide.owned { stopGlide(touching: false, reason: "wheel") }
+        if loomRustControls ? loom_wheel_catch(gesture, glide.owned) : !gesture && glide.owned { stopGlide(touching: false, reason: "wheel") }
         func step() -> Bool { gesture ? gestureStep(event, policy, at: p, scrolling: target) : wheelStep(event, at: p, scrolling: target) }
         if policy?.deferred ?? deferredToFrames(event) { return step() }
         var handled = false
@@ -93,7 +93,7 @@ final class LoomLayerScrollMotion {
         return steady && view.canDeferToFrames
     }
 
-    private var defersGestureStart: Bool { Self.holdsGestureRate && framesTicking }
+    private var defersGestureStart: Bool { loomRustControls ? loom_wheel_defer(Self.holdsGestureRate, framesTicking) : Self.holdsGestureRate && framesTicking }
 
     private func wheelStep(_ event: LoomInputEvent, at p: CGPoint, scrolling target: Element?) -> Bool {
         guard let view else { return false }
@@ -239,8 +239,7 @@ final class LoomLayerScrollMotion {
     private func endWheel() {
         wheelEnd?.cancel()
         guard let e = wheeled else { return }
-        wheeled = nil
-        view?.notifyLiveScroll(e, started: false, gesture: false)
+        wheeled = nil; view?.notifyLiveScroll(e, started: false, gesture: false)
     }
 
     func place(_ e: Element, _ y: CGFloat, force: Bool = false) {
@@ -275,8 +274,7 @@ final class LoomLayerScrollMotion {
 
     private func refreshHover() {
         guard let e = movedUnderPointer else { return }
-        movedUnderPointer = nil
-        view?.refreshHover(scrolled: e)
+        movedUnderPointer = nil; view?.refreshHover(scrolled: e)
     }
 
     private func tickStep(_ dt: Double) {
@@ -284,13 +282,8 @@ final class LoomLayerScrollMotion {
         let paced = pendingStep, traced = LoomGlideTrace.enabled, began = traced ? LoomHostClock.now : 0
         flush()
         let flushed = traced ? LoomHostClock.now : 0
-        for (id, s) in states where s.element == nil {
-            s.liveEnd?.cancel()
-            states[id] = nil
-        }
-        let reaped = traced ? LoomHostClock.now : 0
-        let active = tickGlide()
-        let glided = traced ? LoomHostClock.now : 0
+        for (id, s) in states where s.element == nil { s.liveEnd?.cancel(); states[id] = nil }
+        let reaped = traced ? LoomHostClock.now : 0, active = tickGlide(), glided = traced ? LoomHostClock.now : 0
         if let paced { blendPacedStep(paced.element, from: paced.offset, by: paced.dy) }
         if traced, LoomHostClock.now - began > 0.004 {
             LoomGlideTrace.log("scroll.tick total=\(String(format: "%.2f", (LoomHostClock.now - began) * 1000)) flush=\(String(format: "%.2f", (flushed - began) * 1000)) glide=\(String(format: "%.2f", (glided - reaped) * 1000)) blend=\(String(format: "%.2f", (LoomHostClock.now - glided) * 1000))")
@@ -443,6 +436,7 @@ extension LoomView {
     }
 
     func layerScrollTarget(at p: CGPoint?, bouncing: Bool = false) -> Element? {
+        if loomRustControls, let page = rustPage, page.isLive { return page.wheelHit(p, horizontal: false, bouncing: bouncing) }
         if let p {
             if loomRustControls {
                 if let e = hit(runtime.root, p, { loom_wheel_target($0.kind == .scroll, $0.frame.height, $0.contentSize.height, false, false) })?.0 { return e }

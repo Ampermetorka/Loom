@@ -848,6 +848,29 @@ impl<'doc> Page<'doc> {
         self.hit_where(point, |_, control| control.interactive() && !control.busy)
     }
 
+    pub fn wheel_hit(&mut self, point: Option<Point>, horizontal: bool, bounce: bool) -> Result<Option<u32>> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        let matches = |index: usize, elastic: bool| {
+            let target = &scene.targets[index];
+            let policy = &target.scroll_policy;
+            target.scroll.is_some_and(|s| s.horizontal == horizontal && !(horizontal && policy.pager)
+                && if elastic { policy.elastic_start || policy.elastic_end } else { s.furthest > 0. })
+        };
+        let Some(point) = point else {
+            return Ok(scene.tree.nodes.iter().enumerate().position(|(i,n)| !n.hidden && matches(i,false)).map(|i| i as u32));
+        };
+        let mut walk = crate::controls::hit::HitWalk::default();
+        for elastic in [false, true] {
+            if elastic && !bounce { break; }
+            if let Some(hit) = walk.first(&scene.tree, scene.root, point, |hit| matches(hit.instance as usize, elastic)) {
+                return Ok(Some(hit.instance));
+            }
+        }
+        Ok(None)
+    }
+
     pub fn text_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
         use crate::layout::tree::Kind;
         self.hit_where(point, |kind, _| matches!(Kind::from_code(kind), Some(Kind::Text)))
