@@ -68,3 +68,9 @@ On the farm, pixels.py shares completed Swift streams in ~/farm/handover/loom-ru
 A file that exports components without mounting them needs a parent. Place a small calling document under HOSTS at the module's relative path, for example `HOSTS/Devkit/desktop/fixtures/row.loom` starting with `import "./row.loom"` and a call with sample arguments. Run `python3 -B rust/runtime-proof/component_samples.py MANIFEST HOSTS SWIFT_RECORDER OUTPUT`. It stages each host alongside the selected source and its sibling Loom modules, preserving the host profile and bundle number. Compare `OUTPUT/drawing.jsonl` with the same catalog and both recorders. Keep the original comparison and record these additional results separately. A host exercises only the components and inputs it calls.
 
 When the missing input is a host palette, supply a sibling path ending in `.tokens.json` in HOSTS in place of the `.loom` host. For example, `HOSTS/generated/caret.tokens.json` containing `{"cursor":"accent"}` binds a color for `generated/caret.loom`. The sample compiles a separate copy with the token declaration and reuses the original bundle's scripts and mocks. It refuses pages that already declare tokens.
+
+## Static host samples
+
+Run `python3 -B rust/runtime-proof/hosted_samples.py RESULTS.jsonl OUTPUT` on selected matching pages with empty Media slots. It binds named samples to projected point sizes for each scale with a matching empty request. Use `--missing-pictures` instead for a named picture that stopped capture before a complete frame. That mode takes the exact resource error for each scale. Both modes leave Lottie to the animation host.
+
+Use `OUTPUT/page-keys.json` as a page index with `picture_catalog.py --manifest`. Include the existing resources for those bundles. Run both recorders against the same new catalog and retain the original results. This tests placement of a static sample. It cannot verify the appearance of a live child view.

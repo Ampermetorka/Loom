@@ -43,3 +43,16 @@ class HostedSampleTests(unittest.TestCase):
                 validate(file)
                 data = file.read_bytes()
                 self.assertGreater(len(set(data[i:i+4] for i in range(20, len(data), 4))), 1)
+
+    def test_unavailable_picture_keys_are_bound_only_for_the_requested_page_and_scale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pack = Path(temp) / "pack"
+            result = dict(page="/test/generated/detail.loom", status="unavailable")
+            result["1"] = dict(status="unavailable", error='Error: "frame 6: picture theme:close: Resource"')
+            result["2"] = dict(status="unavailable", error='Error: "frame 6: protected capture: Resource"')
+            prepare_samples([result], pack, missing_pictures=True)
+            images = json.loads((pack / "page-keys.json").read_text())["generated/detail.loom"]["images"]
+            self.assertEqual([(e["name"], e["mode"], e["scale"]) for e in images],
+                             [("theme:close", "day", 1), ("theme:close", "night", 1)])
+            for entry in images:
+                validate(pack / entry["file"])
