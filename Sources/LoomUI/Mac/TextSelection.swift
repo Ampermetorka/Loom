@@ -5,6 +5,7 @@ import LoomCoreAnimationCA
 
 extension TextBox {
     func selectedSpans(_ range: NSRange) -> LoomRichText? {
+        if loomRustControls { return loom_selection_context(-1, -1, hostSpans != nil, false).useHost ? hostSpans?.rich.slice(range) : key.selectedSpans(range, of: string) }
         if let hostSpans { return hostSpans.rich.slice(range) }; return key.selectedSpans(range, of: string)
     }
     var copied: LoomCopiedText { LoomCopiedText(string: string, isHosted: key.host != nil, attributed: attributed, spans: selectedSpans) }
@@ -56,8 +57,9 @@ extension LoomView {
         textSelection.hasSelection ? textSelection.element.map { ($0, textSelection.range) } : nil
     }
 
+    var selectionContext: LoomSelectionContext { loom_selection_context((permitsTextSelection?()).map { $0 ? 1 : 0 } ?? -1, -1, false, textSelection.element != nil || textSelection.anchorElement != nil) }
     func selectionColor(for element: Element) -> CGColor {
-        if window?.isKeyWindow == false { return LoomSelectionColors.inactive }
+        if loomRustControls ? loom_selection_context(-1, window.map { $0.isKeyWindow ? 1 : 0 } ?? -1, false, false).inactive : window?.isKeyWindow == false { return LoomSelectionColors.inactive }
         return textSelectionColor?(element) ?? theme.colorOrNil(.token("selection")) ?? theme.color(.token("accent"), default: "accent").copy(alpha: 0.3) ?? LoomSelectionColors.system
     }
 
@@ -102,7 +104,7 @@ extension LoomView {
 
     public func clearTextSelection() {
         (textSelection.anchor, textSelection.anchorElement) = (nil, nil)
-        if textSelection.element != nil { setTextSelection(nil, LoomTextSelectionRules.none) }
+        if loomRustControls ? textSelection.hasSelection : textSelection.element != nil { setTextSelection(nil, LoomTextSelectionRules.none) }
     }
 
     func refreshSelectionColor() {

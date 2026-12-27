@@ -3219,11 +3219,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var selectionOnlyTextMenu: ((Element) -> Bool)?
     public var textSelectionColor: ((Element) -> CGColor?)?
     public var permitsTextSelection: (() -> Bool)? {
-        didSet {
-            if !textSelectionPermitted { clearTextSelection() }
-        }
+        didSet { if loomRustControls ? selectionContext.reset : !textSelectionPermitted { clearTextSelection() } }
     }
-    var textSelectionPermitted: Bool { permitsTextSelection?() != false }
+    var textSelectionPermitted: Bool { loomRustControls ? selectionContext.enabled : permitsTextSelection?() != false }
     public var copyText: LoomTextCopier?
     public var copyAttributedText: LoomAttributedTextCopier?
     public var originalTextForCopy: ((Element) -> NSAttributedString?)?

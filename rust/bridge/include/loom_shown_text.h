@@ -58,6 +58,8 @@ bool loom_selection_lines(const LoomSelectionLine *_Nonnull lines, size_t count,
 size_t loom_selection_marks(uint8_t kind, const LoomControlRect *_Nonnull rects, size_t count, double a, double b, LoomSelectionMark *_Nonnull output, size_t capacity);
 double loom_selection_radius(double height);
 LoomControlRect loom_selection_band(double baseline, double height, double descent, double leading);
+typedef struct { bool enabled, reset, inactive, useHost; } LoomSelectionContext;
+LoomSelectionContext loom_selection_context(int8_t permission, int8_t key, bool hosted, bool selected);
 uint8_t loom_selection_set(bool element, bool permitted, intptr_t start, intptr_t length, intptr_t limit);
 bool loom_selection_active(bool element, intptr_t start);
 bool loom_selection_clear(bool same, bool anchor);

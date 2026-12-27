@@ -7097,6 +7097,7 @@ control_calls! {
 }
 
 control_calls! {
+    fn loom_selection_context(permission:i8,key:i8,hosted:bool,selected:bool) -> find_text::SelectionContext = find_text::SelectionContext::default(), find_text::selection_context(permission,key,hosted,selected);
     fn loom_selection_set(element:bool,permitted:bool,start:isize,length:isize,limit:isize) -> u8 = 0, find_text::set_selection(element,permitted,start,length,limit);
     fn loom_selection_active(element:bool,start:isize) -> bool = false, element && start!=isize::MAX;
     fn loom_selection_clear(same:bool,anchor:bool) -> bool = false, same || anchor;

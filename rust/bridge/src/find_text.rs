@@ -1145,3 +1145,35 @@ fn selection_block_uses_neighbor_for_the_inside_turn() {
         (10., 20., 6., 24.)
     );
 }
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SelectionContext {
+    pub enabled: bool,
+    pub reset: bool,
+    pub inactive: bool,
+    pub use_host: bool,
+}
+
+pub fn selection_context(
+    permission: i8,
+    key: i8,
+    hosted: bool,
+    selected: bool,
+) -> SelectionContext {
+    SelectionContext {
+        enabled: permission != 0,
+        reset: selected && permission == 0,
+        inactive: key == 0,
+        use_host: hosted,
+    }
+}
+
+#[test]
+fn selection_uses_the_window_and_keeps_an_absent_permission_provider_enabled() {
+    let active = selection_context(-1, -1, false, true);
+    assert!(active.enabled && !active.inactive && !active.reset && !active.use_host);
+    let hidden = selection_context(0, 0, true, true);
+    assert!(!hidden.enabled && hidden.inactive && hidden.reset && hidden.use_host);
+    assert!(!selection_context(0, 1, false, false).reset);
+}
