@@ -982,6 +982,13 @@ impl<'doc> Page<'doc> {
         Ok(state.controls.swipe_hit(&scene, point, row).map(|hit| hit.instance))
     }
 
+    pub fn wheel_handler(&mut self, point: Point) -> Result<Option<u32>> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        Ok(state.controls.wheel_handler(&scene, point))
+    }
+
     pub fn wheel_blocked(&mut self, point: Point, paging: bool) -> Result<bool> {
         if paging {
             return Ok(false);

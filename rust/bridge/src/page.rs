@@ -1313,10 +1313,18 @@ pub(crate) fn turn_segments(target: SegmentTarget, x: f64, y: f64, shift: bool) 
 }
 
 pub(crate) fn swipe_target(id: u64, x: f64, y: f64, row: bool) -> Option<u64> {
+    wheel_target(id, x, y, Some(row))
+}
+
+pub(crate) fn wheel_target(id: u64, x: f64, y: f64, swipe: Option<bool>) -> Option<u64> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     let page = &mut guard.as_mut()?.page;
-    let index = page.swipe_target(loom_runtime::controls::Point { x, y }, row).ok()?? as usize;
+    let point = loom_runtime::controls::Point { x, y };
+    let index = match swipe {
+        Some(row) => page.swipe_target(point, row),
+        None => page.wheel_handler(point),
+    }.ok()?? as usize;
     let instances = page.snapshot().ok()?.session.instances();
     let node = instances.get(index)?.node.0;
     Some((u64::from(node) << 32) | u64::from(crate::mac_display::name(instances, index)))
@@ -2595,3 +2603,16 @@ mod measurement_tests {
 
 #[cfg(test)]
 mod history_tests;
+
+#[test]
+fn disabled_scroll_handlers_do_not_claim_the_gesture() {
+    let id = motion_tests::test_page(r#"state n = 0
+VStack(spacing: 0) {
+    Rect().frame(width: 80, height: 40).onScroll { n += 1 }
+    Rect().frame(width: 80, height: 40).onScroll { n += 1 }.disabled(true)
+}"#);
+    assert!(wheel_target(id, 210., 660., None).is_some());
+    assert!(wheel_target(id, 210., 700., None).is_none());
+    assert!(wheel_target(id, 210., 660., Some(false)).is_none());
+    assert!(crate::free(id));
+}

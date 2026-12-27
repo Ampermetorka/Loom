@@ -1241,20 +1241,7 @@ impl Controls {
                         continue;
                     }
                     let mut route = std::mem::take(&mut self.scroll);
-                    let outcome = route.route(phase, momentum, || {
-                        if scene
-                            .targets
-                            .get(scene.root as usize)
-                            .is_some_and(|t| t.has_scroll_handlers == Some(false))
-                        {
-                            return None;
-                        }
-                        self.hit(scene, point, |_, t| {
-                            t.on_scroll.is_some() && !t.control.disabled
-                        })
-                        .filter(|h| !self.yields(scene, h.instance, point, true))
-                        .map(|h| h.instance)
-                    });
+                    let outcome = route.route(phase, momentum, || self.wheel_handler(scene, point));
                     self.scroll = route;
                     match outcome {
                         ScrollOutcome::Pass => {
@@ -1789,6 +1776,21 @@ impl Controls {
                         || t.control.kind == Kind::Field)
         })
         .is_some_and(|h| !within(h.instance))
+    }
+
+    pub(crate) fn wheel_handler(&mut self, scene: &Scene<'_>, point: Point) -> Option<u32> {
+        if scene
+            .targets
+            .get(scene.root as usize)
+            .is_some_and(|t| t.has_scroll_handlers == Some(false))
+        {
+            return None;
+        }
+        self.hit(scene, point, |_, t| {
+            t.on_scroll.is_some() && !t.control.disabled
+        })
+        .filter(|h| !self.yields(scene, h.instance, point, true))
+        .map(|h| h.instance)
     }
 
     pub(crate) fn wheel_blocked(&mut self, scene: &Scene<'_>, point: Point) -> bool {

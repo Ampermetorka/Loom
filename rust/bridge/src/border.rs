@@ -7341,5 +7341,6 @@ control_calls! {
 }
 
 control_calls! {
+    fn loom_wheel_handler(page:u64,x:f64,y:f64) -> u64 = u64::MAX, crate::page::wheel_target(page,x,y,None).unwrap_or(u64::MAX);
     fn loom_swipe_target(page:u64,x:f64,y:f64,row:bool) -> u64 = u64::MAX, crate::page::swipe_target(page,x,y,row).unwrap_or(u64::MAX);
 }

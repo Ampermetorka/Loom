@@ -184,10 +184,10 @@ package extension LoomGestureHost {
         e.rightToLeft && !isMirrored(e) ? e.frame.width - x : x
     }
 
-    func gestureScroll(at p: CGPoint, phase: LoomEventPhase, momentum: LoomEventPhase, dx: CGFloat, dy: CGFloat, timestamp: TimeInterval, precise: Bool = true, modifiers: LoomModifierFlags = [], inverted: Bool = false) -> Bool {
+    func gestureScroll(at p: CGPoint, find: (() -> Element?)? = nil, phase: LoomEventPhase, momentum: LoomEventPhase, dx: CGFloat, dy: CGFloat, timestamp: TimeInterval, precise: Bool = true, modifiers: LoomModifierFlags = [], inverted: Bool = false) -> Bool {
         guard runtime.scrollHandlers else { return false }
         gestures.scrollPoint = p
-        switch gestures.scroll.route(phase: phase, momentum: momentum, find: { scrollHandler(at: p) }) {
+        switch gestures.scroll.route(phase: phase, momentum: momentum, find: find ?? { self.scrollHandler(at: p) }) {
         case .passes: return false
         case .swallowed: return true
         case let .delivers(delivery): return deliverScroll(to: delivery.element, at: p, dx: dx, dy: dy, timestamp: timestamp, precise: precise, phase: delivery.phase, momentum: delivery.momentum, modifiers: modifiers, inverted: inverted)
@@ -209,10 +209,8 @@ package extension LoomGestureHost {
         _ = gestureMagnify(at: gestures.pinchPoint, phase: .cancelled, magnification: 0)
         _ = gestureRotate(at: gestures.pinchPoint, phase: .cancelled, degrees: 0)
         let target = gestures.scroll.cancel()
-        gestures.magnifyTarget = nil
-        gestures.rotateTarget = nil
-        gestures.magnifyResolved = false
-        gestures.rotateResolved = false
+        (gestures.magnifyTarget, gestures.rotateTarget) = (nil, nil)
+        (gestures.magnifyResolved, gestures.rotateResolved) = (false, false)
         guard let e = target else { return }
         _ = deliverScroll(to: e, at: gestures.scrollPoint, dx: 0, dy: 0, timestamp: ProcessInfo.processInfo.systemUptime, precise: true, phase: "cancelled", modifiers: [])
     }

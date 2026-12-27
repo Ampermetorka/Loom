@@ -1571,9 +1571,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         if step == 2 { surface = nil; sync(.scroll); flushPendingSync() }
         return step != 0
     }
-    func swipeTarget(at p: CGPoint, row: Bool) -> Element? {
+    func wheelTarget(at p: CGPoint, swipeRow: Bool? = nil) -> Element? {
         guard let page else { return nil }
-        let point = view.projectedPoint(fromView: p), target = loom_swipe_target(page.id, point.x, point.y, row)
+        let point = view.projectedPoint(fromView: p)
+        let target = swipeRow.map { loom_swipe_target(page.id, point.x, point.y, $0) } ?? loom_wheel_handler(page.id, point.x, point.y)
         guard target != .max else { return nil }
         var found: Element?
         forEachName(where: { UInt32(bitPattern: $0.node) == UInt32(target >> 32) }) { e, name in

@@ -4049,7 +4049,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func swipeScrollWheel(_ event: LoomInputEvent, at p: CGPoint) -> Bool {
         let result = viewSwipe.wheel(phase: event.eventPhase, dx: event.scrollingDeltaX, dy: event.scrollingDeltaY) {
-            if loomRustControls, let page = rustPage, page.isLive { return page.swipeTarget(at: p, row: false) }
+            if loomRustControls, let page = rustPage, page.isLive { return page.wheelTarget(at: p, swipeRow: false) }
             return hit(runtime.root, p, LoomViewSwipe.takes)?.0
         }
         if let (e, action, direction) = result.fired { runtime.perform(action: action, on: e, arguments: [.int(direction)]) }

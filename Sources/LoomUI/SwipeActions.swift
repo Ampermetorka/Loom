@@ -581,7 +581,7 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
 
 extension LoomView {
     func revealElement(at p: CGPoint) -> Element? {
-        if loomRustControls, let page = rustPage, page.isLive { return page.swipeTarget(at: p, row: true) }
+        if loomRustControls, let page = rustPage, page.isLive { return page.wheelTarget(at: p, swipeRow: true) }
         return hit(runtime.root, p, { element in
             guard let options = element.swipeFields, LoomSwipeOptionLists.isOffered(options), revealEdgeClaims(element, options, at: p) else { return false }
             return !LoomSwipeOptionLists.drags(options) || !overflowingStrip(at: p)
