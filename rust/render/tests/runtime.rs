@@ -1363,6 +1363,15 @@ Scene3D(gravity: [0,-10,0]) {
         let values = next.session.values();
         let state = next.session.state();
         assert_eq!(values.double(state[1]), Some(expected));
+        let velocity = next.session.scene_call("g3d.body", &[Input::Text("ball")], false, |v, body| {
+            let loom_runtime::model::Value::Record(id) = body else { return None };
+            let (keys, fields) = v.record(id).ok()?;
+            let index = keys.iter().position(|&k| v.string(k).ok() == Some("velocity"))?;
+            let loom_runtime::model::Value::List(items) = fields[index] else { return None };
+            v.double(v.list(items).ok()?[1])
+        }).unwrap();
+        assert_eq!(velocity, Some(expected));
+        assert!(next.session.scene_call("other.body", &[], false, |_, _| ()).is_err());
         if down {
             assert!(values.double(state[0]).unwrap() > 2.);
         } else {
@@ -4620,4 +4629,30 @@ fn area_chart_fades_to_the_plot_floor_before_stroking_the_series() {
     assert_eq!(stops[1].color & 255, 0);
     assert_eq!(stops[1].color >> 8, list.paths[1].color >> 8);
     assert!(chart.stroke_preview(bounds, 2., false).unwrap().is_some());
+}
+
+#[test]
+fn a_scene_without_handlers_requests_only_its_moving_frames() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::page::{Page, Surface};
+    for paused in [false, true] {
+        let bytes = compiled(&format!(r#"
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), paused: {paused}) {{
+    Emitter3D(image: "spark", rate: 20, life: 3, velocity: 1, size: 0.5, warmUp: 0.6)
+}}.frame(width: 64, height: 64)
+"#));
+        let surface = Surface { viewport: Size { width: 64., height: 64. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let mut pictures = ScenePictures::default();
+        let start = page.snapshot().unwrap();
+        let revision = start.revision;
+        pictures.prepare_with_sprites(&start, 1., true, |_, _| Ok(None), |name| {
+            assert_eq!(name, "spark");
+            loom_render::scene_pictures::PanelTexture::sprite(2, 2, vec![255; 16]).ok()
+        }, |_| Ok(None)).unwrap();
+        assert_eq!(pictures.images().len(), 1);
+        assert_eq!(page.motion_schedule().0, !paused);
+        let next = page.step(&[], &[], Surface { now: 0.1, ..surface }, &mut Room).unwrap();
+        assert_eq!(next.revision != revision, !paused);
+    }
 }

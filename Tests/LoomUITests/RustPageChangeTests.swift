@@ -25,6 +25,23 @@ final class RustPageChangeTests: XCTestCase {
         try body()
     }
 
+    func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
+        try withRustUI {
+            let (view, window) = try makeHostedView("""
+            VStack {
+                Particles(image: "star", birthRate: 20, lifetime: 1).frame(width: 40, height: 40)
+                Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)
+            }
+            """, state: [:], size: CGSize(width: 100, height: 100))
+            defer { window.close() }
+            XCTAssertEqual(view.rustPage?.isLive, true)
+            XCTAssertTrue(view.rustDeferredLayout)
+            view.effectBudget = .plugin
+            view.updateNow(); flush(view)
+            XCTAssertFalse(view.rustDeferredLayout)
+        }
+    }
+
     func testAFlightIsMirroredWhileTheSwiftLayoutStillSleeps() throws {
         try withRustUI {
             let (view, window) = try makeHostedView("Rect().frame(width: 40, height: 20).keyframes(opacity: [1, 0], duration: 0.3).id(\"flight\")", state: [:], size: CGSize(width: 100, height: 60))

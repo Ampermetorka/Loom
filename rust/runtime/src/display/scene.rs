@@ -1050,6 +1050,10 @@ impl PageLayout {
         self.effects.get(&element)?.mask.as_ref()
     }
 
+    pub fn draws_particles(&self, element: u32) -> bool {
+        self.effects.get(&element).is_some_and(|fx| fx.emitter.is_some() || fx.dust.is_some())
+    }
+
     pub fn is_bare_fill(&self, element: u32) -> bool {
         self.layout.tree.nodes.get(element as usize).is_some_and(|node| node.kids.count == 0)
             && self.paints.get(element as usize).is_some_and(|paint| paint.border <= 0.)
@@ -2138,7 +2142,7 @@ impl Traversal<'_> {
                     pen.into.emissions.insert(id, emission);
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() { pen.again(wake); }
                 }
-                if let Some(dust) = effects.dust && !pen.into.native_loops {
+                if let Some(dust) = effects.dust {
                     self.put_dust(e, dust, frame, clip, scope.stage, &mut pen);
                 }
                 let bends = shown.is_some_and(|shown| [shown.line_width, shown.phase].iter().any(Option::is_some));
