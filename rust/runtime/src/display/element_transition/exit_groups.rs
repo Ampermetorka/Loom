@@ -202,7 +202,7 @@ impl PageLayout {
         !self.entrances.styles.is_empty() || self.structural_animation > 0. || self.animates
     }
 
-    fn exit_scale(&self, command: &Command, element: u32, time: f64, fill: Option<Frame>) -> Option<ExitScale> {
+    fn exit_scale(&self, command: &Command, before: &[Command], element: u32, time: f64, fill: Option<Frame>) -> Option<ExitScale> {
         if self.movers.motions.is_empty() {
             return None;
         }
@@ -230,14 +230,18 @@ impl PageLayout {
         {
             return None;
         }
-        let [cx, cy] = if let Some(frame) = fill {
+        let [x, y] = if let Some(frame) = fill {
             self.pivot(element, frame)
         } else {
             let node = self.layout.tree.n(element);
-            let (frame, [x, y]) = (node.frame, self.content_origin(node.parent, true));
+            let (frame, [x, y]) = (node.frame, self.content_origin(node.parent, false));
             [x + frame.x + frame.width / 2., y + frame.y + frame.height / 2.]
         };
-        ExitScale::capture(track, time, [t.tx + t.a * cx, t.ty + t.d * cy])
+        let center = before.iter().rev().fold(Affine::moved(x, y).then(t), |center, outer| match outer.step {
+            Step::Group { effect: Effect::Transform(t), end } if end as usize > before.len() => center.then(t),
+            _ => center,
+        });
+        ExitScale::capture(track, time, [center.tx, center.ty])
     }
 
     fn exit_geometry(&self, element: u32, frame: Frame, commands: &[Command], departure: &Departure) -> Option<Box<ExitPlacement>> {
@@ -740,7 +744,7 @@ impl ExitGroups {
                 let scaling = commands.get(start..at).and_then(|steps| {
                     let ([fill] | [_, fill]) = steps else { return None };
                     let Step::Fill { shell, .. } = fill.step else { return None };
-                    page.exit_scale(command, fill.element, now, Some(shell.frame))
+                    page.exit_scale(command, &commands[..start], fill.element, now, Some(shell.frame))
                 });
                 let fade = commands
                     .get(start..at)
@@ -858,7 +862,7 @@ impl ExitGroups {
             None
         };
         self.sources.push(Source {
-            scale: page.exit_scale(steps.first()?, element, now, None),
+            scale: page.exit_scale(steps.first()?, &commands[..range.start], element, now, None),
             motion,
             scope,
             host,

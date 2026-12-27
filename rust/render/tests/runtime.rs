@@ -2838,6 +2838,46 @@ ZStack(alignment: .topLeading) {{
 }
 
 #[test]
+fn a_growing_view_keeps_its_center_inside_moved_stacks_when_it_or_its_parent_leaves() {
+    use loom_runtime::{page::{Page, Surface}, session::{Event, Input}};
+    for (inner, outer, center) in [
+        ("", "", [50., 40.]),
+        (".offset(x: 6, y: -4)", "", [56., 36.]),
+        (".offset(x: 6, y: -4)", ".offset(x: 8, y: 8)", [64., 44.]),
+    ] {
+        let source = format!(r##"
+meta structuralAnimation = 0
+state shown = true
+ZStack(alignment: .topLeading) {{
+    ZStack(alignment: .topLeading) {{
+        if shown {{
+            Rect().fill("#ff0000").frame(width: 20, height: 20).keyframes(scale: [0, 1], duration: 1).transition("|fade/1/linear")
+        }}
+    }}.frame(width: 40, height: 40){inner}.margin(leading: 40, top: 30)
+    ZStack(alignment: .topLeading) {{
+        ZStack(alignment: .topLeading) {{
+            Rect().fill("#00ff00").frame(width: 20, height: 20).keyframes(scale: [0, 1], duration: 1)
+        }}.frame(width: 40, height: 40).transition("|fade/1/linear")
+    }}.frame(width: 40, height: 40){inner}.margin(leading: 40, top: 30)
+}}.frame(width: 100, height: 100){outer}
+"##);
+        let bytes = compiled(&source);
+        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 1., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        surface.now = 1.5;
+        let shown = page.step(&[], &[], surface, &mut Room).unwrap();
+        let sources = &shown.display.drawing().unwrap().exits.sources;
+        let children: Vec<_> = sources.iter().flat_map(|source| &source.scales).map(|(_, scale)| scale.sample(1.75)).collect();
+        assert_eq!(children, [Some((1.5, center))], "{inner} {outer}");
+        page.step(&[Event::Set(SlotId(0), Input::Bool(false))], &[], surface, &mut Room).unwrap();
+        surface.now = 1.75;
+        let shown = page.step(&[], &[], surface, &mut Room).unwrap();
+        let [sample] = &shown.display.drawing().unwrap().exits.samples[..] else { panic!("{inner} {outer}") };
+        assert_eq!(sample.zoom, Some((1.5, center)), "{inner} {outer}");
+    }
+}
+
+#[test]
 fn last_transitioning_element_keeps_its_follower_order_while_exiting() {
     use loom_runtime::{
         model::SlotId,
