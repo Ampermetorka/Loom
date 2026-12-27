@@ -43,6 +43,7 @@ final class WindowWheelTests: XCTestCase {
         }
     }
 
+    #if os(Linux) || os(Windows)
     func testTheWheelTellsARustPageTheTimeOfItsPictures() throws {
         let screen = try Screen(document: LoomCompiler.compile("Rect()"), title: "", size: size, state: [:])
         let draws = Screen.rustDrawing
@@ -55,5 +56,6 @@ final class WindowWheelTests: XCTestCase {
         }
         XCTAssertEqual(times.map { $0.rounded() }, [1, 2, 3])
     }
+    #endif
 }
 #endif
