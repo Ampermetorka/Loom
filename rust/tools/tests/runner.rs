@@ -169,6 +169,50 @@ Scroll {
 }
 
 #[test]
+fn manual_scroll_stops_an_animated_scroll_request() {
+    let dir = std::env::temp_dir().join(format!("loom-interrupt-scroll-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("page.loom");
+    fs::write(
+        &path,
+        r#"import scroll
+meta width = 300
+meta height = 200
+on fly() { scroll.toOffset("rows", 100, true) }
+Scroll { Rect().width(80).height(800) }.id("rows")"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "manual scroll interrupts a moving flight" {
+    handle("fly")
+    advance(30)
+    expect(element("rows").scrollOffset > 0)
+    expect(element("rows").scrollOffset < 100)
+    scroll(id: "rows", to: 40)
+    advance(1000)
+    expect(element("rows").scrollOffset == 40)
+}
+test "scrolling to the current position stops the flight" {
+    handle("fly")
+    expect(element("rows").scrollOffset == 0)
+    scroll(id: "rows", to: 0)
+    advance(1000)
+    expect(element("rows").scrollOffset == 0)
+}
+test "an uninterrupted flight reaches its target" {
+    handle("fly")
+    advance(1000)
+    expect(element("rows").scrollOffset == 100)
+}"#,
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "3 passed, 0 failed", "{}", report.json());
+}
+
+#[test]
 fn keyboard_traverses_and_activates_buttons_before_page_handlers() {
     let dir = std::env::temp_dir().join(format!("loom-controls-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
