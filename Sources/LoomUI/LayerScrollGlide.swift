@@ -240,17 +240,13 @@ extension LoomLayerScrollMotion {
 }
 
 extension LoomView {
-    @_spi(LoomBench) public func setGlideReplayClock(_ clock: (() -> TimeInterval)?) {
-        layerScrollMotion.glide.now = clock
-    }
-
-    @_spi(LoomBench) public func stepGlideReplay(_ interval: TimeInterval) {
-        layerScrollMotion.tick(interval)
-    }
+    @_spi(LoomBench) public func setGlideReplayClock(_ clock: (() -> TimeInterval)?) { layerScrollMotion.glide.now = clock }
+    @_spi(LoomBench) public func stepGlideReplay(_ interval: TimeInterval) { layerScrollMotion.tick(interval) }
 
     public static var glideAnimationKey: String { LoomLayerScrolling.glideKey }
 
     public func glidePath(of e: Element) -> LoomGlidePath? {
+        if loomRustControls, let page = rustPage, page.isLive { return LoomRowPins.flightPath(of: e, page: page) }
         guard let layer = e.renderObject as? ScrollLayer else { return nil }
         if let track = layer.glideTrack, !track.times.isEmpty {
             let base = track.position - layer.glideLead

@@ -1876,7 +1876,10 @@ pub fn request(
         2 if number.is_finite() => Aim::Offset(number),
         3 if number.is_finite() => Aim::By(number),
         4 => Aim::Centered(if value > 0. { value } else { 1. }),
-        5 | 6 => Aim::Minimal { top: kind == 5, previous: value },
+        5 | 6 => Aim::Minimal {
+            top: kind == 5,
+            previous: value,
+        },
         _ => return None,
     };
     Some(request::ScrollRequest {
@@ -1900,7 +1903,101 @@ mod action_tests {
         assert_eq!(aim(3, -5.), Some(request::Aim::By(-5.)));
         assert_eq!(aim(3, f64::INFINITY), None);
         assert_eq!(aim(4, 2.), Some(request::Aim::Centered(2.)));
-        assert_eq!(aim(5, 12.), Some(request::Aim::Minimal { top: true, previous: 12. }));
-        assert_eq!(aim(6, 5.), Some(request::Aim::Minimal { top: false, previous: 5. }));
+        assert_eq!(
+            aim(5, 12.),
+            Some(request::Aim::Minimal {
+                top: true,
+                previous: 12.
+            })
+        );
+        assert_eq!(
+            aim(6, 5.),
+            Some(request::Aim::Minimal {
+                top: false,
+                previous: 5.
+            })
+        );
     }
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct PathFrame {
+    time: f64,
+    x: f64,
+    y: f64,
+    scale: f64,
+    opacity: f64,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct PathRun {
+    count: usize,
+    scales: bool,
+    fades: bool,
+}
+
+pub fn path_at(stops: &[f64], at: f64) -> Option<PathFrame> {
+    let [x, y, scale, opacity] =
+        loom_runtime::display::ScrollPath::from_samples(0., stops)?.sample(at);
+    Some(PathFrame {
+        time: 0.,
+        x,
+        y,
+        scale,
+        opacity,
+    })
+}
+
+pub fn path_run(
+    stops: &[f64],
+    base: f64,
+    times: &[f64],
+    offsets: &[f64],
+    out: &mut [PathFrame],
+) -> Option<PathRun> {
+    if times.len() != offsets.len() || out.len() != times.len() || times.len() < 2 {
+        return None;
+    }
+    let path = loom_runtime::display::ScrollPath::from_samples(base, stops)?;
+    let mut count = 0;
+    let (moves, scales, fades) = path.ride(offsets, |index, [x, y, scale, opacity]| {
+        out[count] = PathFrame {
+            time: times[index],
+            x,
+            y,
+            scale,
+            opacity,
+        };
+        count += 1;
+    });
+    Some(PathRun {
+        count: if moves { count } else { 0 },
+        scales,
+        fades,
+    })
+}
+
+#[test]
+fn path_tracks_keep_plateau_edges_and_rebase_the_scale() {
+    let stops = [0., 0., 1., 2., 1., 10., 20., 3., 3., 0.];
+    let mut frames = [PathFrame::default(); 6];
+    let times = [0., 1., 2., 3., 4., 5.];
+    let path = path_run(&stops, 0., &times, &[0., 0., 0., 5., 10., 10.], &mut frames).unwrap();
+    assert!(path.fades && path.scales);
+    assert_eq!(path.count, 5);
+    assert_eq!(frames[1].time, 2.);
+    assert_eq!(
+        (frames[2].x, frames[2].y, frames[2].scale, frames[2].opacity),
+        (10., 1., 1.25, 0.5)
+    );
+    assert_eq!(
+        path_run(&stops, 0., &times, &[0.; 6], &mut frames)
+            .unwrap()
+            .count,
+        0
+    );
+    assert!(path_at(&stops[..9], 5.).is_none());
+    assert!(path_at(&[0.; 10], 5.).is_none());
 }

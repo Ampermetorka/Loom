@@ -63,7 +63,7 @@ final class LoomRowPins: LoomViewPlugin {
         }
         var result: (moved: Bool, changes: [LoomRowPinHeldChange]) = (false, [])
         let live = source.rustPage?.isLive == true
-        let glide = (live ? nil : source.glidePath(of: scroll)) ?? flightPath(of: scroll, page: live && loomRustControls ? source.rustPage : nil)
+        let glide = (live ? nil : source.glidePath(of: scroll)) ?? Self.flightPath(of: scroll, page: live && loomRustControls ? source.rustPage : nil)
         LoomLayerTransaction.still {
             result = state.place(scroll: scroll, rows: rows, scale: view.content.contentsScale, heldAlong: [offset] + (glide?.offsets ?? []).map { offset + $0 }, awayAt: offset, allowHop: !live && view.window != nil && !reducesMotion) { plan, step in
                 if step.moved && (!live || step.element.renderObject != nil || step.shift == 0 || !LoomView.isPosed(step.element)) { view.refreshTransform(step.element) }

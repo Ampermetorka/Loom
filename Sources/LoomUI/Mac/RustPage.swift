@@ -1156,6 +1156,7 @@ final class LoomRustPage {
     }
 
     private var scrollingToRow = false, flashOnArrival: String?
+    var hostedPaths: [LoomScrollPathContent] { drawn.values.compactMap { ($0.layer as? LoomLayer)?.hosted as? LoomScrollPathContent } }
     func revealReady(_ id: String) -> Bool? { isLive ? page.map { loom_reveal_ready($0.id, Array(id.utf8), id.utf8.count) } : nil }
     func revealLocation(_ id: String, in scroll: Element? = nil) -> LoomRevealLocation? {
         guard isLive, let page else { return nil }
@@ -2094,6 +2095,7 @@ final class LoomRustPage {
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
         if runtime.pageSession != nil, let query = view.rustNativeQuery { view.rustNativeBlocker = page.nativeBlocker(query) }
         (isLive, hasFailed) = (true, false); view.restRows(true); schedule(); compareLater()
+        if loomRustControls, runtime.document.hasScrollPaths, !drawn.isEmpty { view.plugin(LoomScrollPaths.self)?.didRender(view) }
     }
 
     private func paintSwift(opacity: Float) {

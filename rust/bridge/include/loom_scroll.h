@@ -149,6 +149,10 @@ uint8_t loom_pin_unmeasured(bool enabled, bool empty, double first, double total
 double loom_pin_shift(double current, double offset);
 double loom_course_time(uint64_t id, double from, double v, double top, double bottom, double height, double now);
 double loom_course_interval(double value);
+typedef struct { double time, x, y, scale, opacity; } LoomPathFrame;
+typedef struct { size_t count; bool scales, fades; } LoomPathRun;
+LoomPathFrame loom_path_at(const double *_Nonnull stops, size_t length, double at);
+LoomPathRun loom_path_run(const double *_Nonnull stops, size_t length, double base, const double *_Nonnull times, const double *_Nonnull offsets, size_t count, LoomPathFrame *_Nonnull out);
 LoomBridgeAnswer loom_follow_samples(const double *_Nonnull times, const double *_Nonnull offsets, size_t count, double origin, const double *_Nonnull kinks, size_t length);
 double loom_follow_fraction(double time, double start, double span);
 typedef struct { double distance; uint8_t action; } LoomSlideStep;

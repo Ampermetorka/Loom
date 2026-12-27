@@ -7136,3 +7136,26 @@ control_calls! {
     fn loom_row_gap(animated:bool,old:ControlRect,new:ControlRect) -> bool = false, animated && old.width==new.width && old.height==new.height;
     fn loom_row_timer(current:bool,phase:u8) -> bool = false, current && phase==0;
 }
+
+numbers!(scroll::PathFrame);
+#[unsafe(no_mangle)]
+extern "C" fn loom_path_at(stops:*const f64,length:usize,at:f64)->scroll::PathFrame {
+    guard(scroll::PathFrame::default(),||{
+        if length>5_242_880 {return scroll::PathFrame::default();}
+        lend(stops,length,|s|s.and_then(|s|scroll::path_at(s,at))).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const f64,offsets:*const f64,count:usize,out:*mut scroll::PathFrame)->scroll::PathRun {
+    guard(scroll::PathRun::default(), || {
+        let mut run=scroll::PathRun::default();
+        if length>5_242_880 || count>1_048_576 {return run;}
+        let status=change((stops,length),(times,count),(offsets,count),(out,count),|stops,times,offsets,output|{
+            let Some(result)=scroll::path_run(stops,base,times,offsets,output) else{return false;};
+            run=result;
+            true
+        });
+        if status==DONE {run} else {scroll::PathRun::default()}
+    })
+}

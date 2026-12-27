@@ -17,7 +17,7 @@ struct Place {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ScrollPath {
+pub struct ScrollPath {
     offset: f64,
     stops: Vec<f64>,
     places: Vec<Place>,
@@ -63,7 +63,7 @@ fn numbers(fields: &Fields<'_>, name: &str) -> Result<Option<Vec<f64>>> {
 }
 
 impl ScrollPath {
-    pub fn read(fields: &Fields<'_>) -> Result<Option<Self>> {
+    pub(super) fn read(fields: &Fields<'_>) -> Result<Option<Self>> {
         let offset = fields.find("offset")?.and_then(|value| fields.values.double(value)).filter(|n| n.is_finite());
         let (Some(offset), Some(stops)) = (offset, numbers(fields, "at")?) else { return Ok(None) };
         if stops.is_empty() || !stops.is_sorted_by(|a, b| a < b) {
@@ -88,6 +88,46 @@ impl ScrollPath {
         Ok(Some(Self { offset, stops, places }))
     }
 
+    pub fn from_samples(offset: f64, samples: &[f64]) -> Option<Self> {
+        if samples.is_empty() || samples.len() % 5 != 0 || !offset.is_finite() || !samples.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let mut stops = Vec::with_capacity(samples.len() / 5);
+        let mut places = Vec::with_capacity(stops.capacity());
+        for point in samples.chunks_exact(5) {
+            if stops.last().is_some_and(|last| *last >= point[0]) { return None; }
+            stops.push(point[0]);
+            places.push(Place { x: point[1], y: point[2], scale: point[3], opacity: point[4] });
+        }
+        Some(Self { offset, stops, places })
+    }
+
+    pub fn sample(&self, offset: f64) -> [f64; 4] {
+        let p = self.place(offset);
+        [p.x, p.y, p.scale, p.opacity]
+    }
+
+    pub fn ride(&self, offsets: &[f64], mut emit: impl FnMut(usize, [f64; 4])) -> (bool, bool, bool) {
+        let base = self.place(self.offset);
+        let (mut moves, mut scales, mut fades) = (false, false, false);
+        let mut last = None;
+        let mut current = offsets.first().map(|&y| self.place(y));
+        for (index, _) in offsets.iter().enumerate() {
+            let Some(shown) = current else { break };
+            let next = offsets.get(index + 1).map(|&y| self.place(y));
+            if current != last || current != next {
+                let change = Self::shift(base, shown, false);
+                moves |= shown != base;
+                scales |= change.scale != 1.;
+                fades |= change.opacity.is_some();
+                emit(index, [change.shift[0], change.shift[1], change.scale, shown.opacity]);
+            }
+            last = current;
+            current = next;
+        }
+        (moves, scales, fades)
+    }
+
     fn place(&self, offset: f64) -> Place {
         let next = self.stops.partition_point(|&stop| stop <= offset);
         let Some(&to) = self.places.get(next) else { return self.places[self.places.len() - 1] };
@@ -110,13 +150,17 @@ impl ScrollPath {
         if shown == base {
             return None;
         }
+        Some(Self::shift(base, shown, is_mirrored))
+    }
+
+    fn shift(base: Place, shown: Place, is_mirrored: bool) -> PathShift {
         let across = shown.x - base.x;
-        Some(PathShift {
+        PathShift {
             is_mirrored,
             scale: if base.scale > 0. { shown.scale / base.scale } else { 1. },
             shift: [if is_mirrored { -across } else { across }, shown.y - base.y],
             opacity: (shown.opacity != base.opacity).then_some(shown.opacity),
-        })
+        }
     }
 }
 

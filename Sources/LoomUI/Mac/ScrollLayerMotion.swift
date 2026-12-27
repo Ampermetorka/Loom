@@ -10,9 +10,7 @@ extension LoomLayerScrolling {
 }
 
 public struct LoomGlidePath {
-    public let times: [CFTimeInterval]
-    public let offsets: [CGFloat]
-    public let content: CALayer
+    public let times: [CFTimeInterval], offsets: [CGFloat], content: CALayer
 }
 
 extension LoomRowPins {
@@ -22,7 +20,7 @@ extension LoomRowPins {
 
     func hitTransform(for element: Element) -> LoomPluginTransform? { transform(for: element) }
 
-    func flightPath(of scroll: Element, page: LoomRustPage? = nil) -> LoomGlidePath? {
+    static func flightPath(of scroll: Element, page: LoomRustPage? = nil) -> LoomGlidePath? {
         let layer = page == nil ? scroll.renderObject as? ScrollLayer : nil, key = layer?.activeNavigation?.key ?? "loom.scroll.jump"
         guard let content = page?.jumpLayer(scroll) ?? layer?.content, let animation = content.animation(forKey: key) else { return nil }
         let end = layer?.activeNavigation?.end ?? animation.beginTime + animation.duration
