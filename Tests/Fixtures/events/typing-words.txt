@@ -159,14 +159,21 @@
   redo false
   reads.focused "Focus: name"
 > {"at": 3.6, "kind": "key", "key": "left", "modifiers": ["ctrl"]}
-  selection 0 0
+  selection 6 6
 > {"at": 3.7, "kind": "key", "key": "left", "modifiers": ["ctrl"]}
+  selection 0 0
 > {"at": 3.8, "kind": "key", "key": "end"}
   selection 10 10
 > {"at": 3.9, "kind": "key", "key": "backspace", "modifiers": ["ctrl"]}
+  ! change "name" "hello "
+  text "hello "
+  selection 6 6
+  undo 1
+  reads.name "hello "
+  reads.last "Last: hello"
+> {"at": 4.0, "kind": "key", "key": "backspace", "modifiers": ["ctrl"]}
   ! change "name" ""
   text ""
   selection 0 0
-  undo 1
   reads.name ""
-> {"at": 4.0, "kind": "key", "key": "backspace", "modifiers": ["ctrl"]}
+  reads.last "Last:"

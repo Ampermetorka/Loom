@@ -2,11 +2,13 @@
 
 mod capitals;
 mod characters;
+mod emoji;
 mod keys;
 mod percent;
 
 pub use capitals::capitalized;
 pub use characters::{character_length, characters, splits_between};
+pub use emoji::{emoji_properties, is_emoji};
 pub use keys::key_order;
 pub use percent::percent_encoded;
 
