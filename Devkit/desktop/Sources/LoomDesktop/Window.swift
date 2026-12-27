@@ -121,19 +121,11 @@ enum Desktop {
     }
 }
 
-#if os(Android)
-private var lastHostContentInsetBottom: CGFloat = -1
-#endif
-
 func frame(_ width: Float, _ height: Float, _ scale: Float, _ time: Double) {
     defer { RunLoopAlarm.follow() }
     let size = CGSize(width: Double(width), height: Double(height))
     #if os(Android)
-    let bottom = CGFloat(loom_host_content_inset_bottom())
-    if bottom != lastHostContentInsetBottom {
-        lastHostContentInsetBottom = bottom
-        Desktop.stage?.window.applyKeyboardContentInset(bottom: bottom)
-    }
+    Desktop.stage?.window.coveredHeight = CGFloat(loom_host_content_inset_bottom())
     #endif
     Desktop.size = size
     SystemDisplay.followRenderer()

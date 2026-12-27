@@ -471,6 +471,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var claimsHitBeforeSubviews: ((CGPoint) -> Bool)?
     public var claimsUnhandledHit: ((CGPoint) -> Bool)?
     public var passesThroughNonInteractive = false
+    public var drawsBelow: CGFloat = 0
     public var bypassesLoomParentResponder = false
     public var onUpdate: ((LoomMetrics) -> Void)?
     public private(set) var metrics = LoomMetrics()

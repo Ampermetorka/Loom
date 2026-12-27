@@ -486,19 +486,6 @@ public enum LoomListMerge {
 
     @inlinable
     public static func mergeSorted<T, ID: Hashable>(
-        left: [T],
-        right: ArraySlice<T>,
-        id: (T) -> ID,
-        isEqual: (T, T) -> Bool,
-        comesBefore: (T, T) -> Bool,
-        allUpdated: Bool = false,
-        assumeLeftSorted: Bool = false
-    ) -> Result<T>? {
-        mergeSorted(left: left[...], right: right, id: id, isEqual: isEqual, comesBefore: comesBefore, allUpdated: allUpdated, assumeLeftSorted: assumeLeftSorted)
-    }
-
-    @inlinable
-    public static func mergeSorted<T, ID: Hashable>(
         left: ArraySlice<T>,
         right: ArraySlice<T>,
         id: (T) -> ID,
@@ -595,17 +582,6 @@ public enum LoomListMerge {
         allUpdated: Bool = false
     ) -> Result<T> {
         mergeKeyed(left: left[...], right: right[...], id: id, isEqual: isEqual, allUpdated: allUpdated)
-    }
-
-    @inlinable
-    public static func mergeKeyed<T, ID: Hashable>(
-        left: [T],
-        right: ArraySlice<T>,
-        id: (T) -> ID,
-        isEqual: (T, T) -> Bool,
-        allUpdated: Bool = false
-    ) -> Result<T> {
-        mergeKeyed(left: left[...], right: right, id: id, isEqual: isEqual, allUpdated: allUpdated)
     }
 
     @inlinable

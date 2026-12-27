@@ -91,6 +91,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var hitTestRegions: [CGRect]?, allowsHitTest: ((CGPoint) -> Bool)?, hostHitTest: ((CGPoint, () -> NSView?) -> NSView?)?
     public var onHostPrimaryPointer: ((NSEvent, CGPoint) -> Bool)?, onHostSecondaryPointer: ((NSEvent, CGPoint) -> Bool)?
     public var claimsUnhandledHit: ((CGPoint) -> Bool)?, claimsHitBeforeSubviews: ((CGPoint) -> Bool)?
+    public var drawsBelow: CGFloat = 0
     public var hostedSubviewPressRegions: [LoomHostedSubviewPressRegion] = []
     private var hostedSubviewPress: LoomHostedSubviewPress?
     public var tracksPointerInActiveApp = false { didSet { if tracksPointerInActiveApp != oldValue { installPointerTrackingAreas() } } }

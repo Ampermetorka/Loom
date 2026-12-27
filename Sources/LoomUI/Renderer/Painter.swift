@@ -98,6 +98,7 @@ public final class Painter {
     var themePattern: (image: LoomPixelImage, picture: OwnedDerivedImage, turn: Int)?
     private var window = CGRect.zero
     private(set) var screen = CGSize.zero
+    var below: CGFloat = 0
     var wallpapers: [ObjectIdentifier: WallpaperMotion] = [:]
     var wallpaperPictures: [WallpaperMotion.PictureKey: WallpaperMotion.Picture] = [:]
     let portableFills: PortableFills
@@ -374,7 +375,7 @@ public final class Painter {
         liftedCanvas = nil
         hold(on: canvas)
         front = holdsContent ? (root, canvas) : nil
-        if !look.hidden { draw(root, look, canvas, canvas.t.area(bounds).shared(visible)) }
+        if !look.hidden { draw(root, look, canvas, canvas.t.area(bounds.lowered(by: below)).shared(visible)) }
         if let reorder, let liftedCanvas { lift(reorder, liftedCanvas) }
         if !effectClocks.isEmpty { effectClocks = effectClocks.filter { $0.value.isNeeded } }
         let oldest = oldestTurn

@@ -707,6 +707,7 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
     package weak var dragTarget: LoomHostView?
     public let windowNumber: Int
     public var origin = CGPoint.zero
+    public var coveredHeight: CGFloat = 0
     public var backingScaleFactor: CGFloat = 1 { didSet { if backingScaleFactor != oldValue { root.backingChanged() } } }
     public var isVisible = true {
         didSet {
@@ -751,7 +752,6 @@ open class LoomViewWindow: NSObject, LoomHostWindow {
 
     package func pointerLeft(at point: CGPoint) { pointer = point }
     open func setFrameOrigin(_ origin: CGPoint) { self.origin = origin }
-    open func applyKeyboardContentInset(bottom: CGFloat) {}
     public func convertPoint(toScreen point: CGPoint) -> CGPoint { CGPoint(x: point.x + origin.x, y: point.y + origin.y) }
     public func convertPoint(fromScreen point: CGPoint) -> CGPoint { CGPoint(x: point.x - origin.x, y: point.y - origin.y) }
     open func makeKeyAndOrderFront(_ sender: Any?) { (isVisible, isKeyWindow) = (true, true) }

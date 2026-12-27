@@ -156,6 +156,7 @@ extension NSView {
 
 extension NSWindow {
     var hasOwnSheetOrMenu: Bool { !sheets.isEmpty }
+    public var coveredHeight: CGFloat { 0 }
 }
 
 enum LoomSwipeInput {

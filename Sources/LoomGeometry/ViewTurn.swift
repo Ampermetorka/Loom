@@ -34,6 +34,7 @@ public struct LoomViewTurn: Equatable {
 }
 
 package extension CGRect {
+    func lowered(by height: CGFloat) -> CGRect { isNull ? self : CGRect(x: minX, y: minY, width: width, height: self.height + height) }
     func box(_ place: (CGPoint) -> CGPoint) -> CGRect {
         guard !isNull else { return self }
         let corners = [minX, maxX].flatMap { x in [minY, maxY].map { place(CGPoint(x: x, y: $0)) } }

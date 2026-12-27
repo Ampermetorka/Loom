@@ -207,9 +207,10 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Opt
     text::install(window.text_system().clone());
     glass::set_window_effects(window.supports_backdrop_effects() && glass::is_allowed());
     glass::ask_renderer(now(), || window.gpu_specs().map(|specs| specs.is_software_emulated));
-    stage::begin(bounds, window.scale_factor());
+    let behind = covered(window);
+    stage::begin(Bounds::new(bounds.origin, size(bounds.size.width, bounds.size.height + behind)), window.scale_factor());
     let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-    frame::set_content_inset_bottom(f32::from(covered(window)));
+    frame::set_content_inset_bottom(f32::from(behind));
     surface::set_visible(window.is_visible());
     place::report(window, cx);
     let drawn = surface::measure(w, h);
@@ -826,6 +827,7 @@ impl Render for Screen {
         panes::enter(window);
         drops::accept(div())
             .size_full()
+            .pb(covered(window))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, window, cx| {
                 panes::enter(window);
                 if drag_out::ends_with(&event.keystroke.key) {
@@ -905,7 +907,7 @@ impl Render for Screen {
                         }) {
                             shield::settle(window, cx, panes::shield(true));
                         }
-                        frame::fill_below(bounds, window, covered(window));
+                        frame::fill_below(bounds, window);
                         match stills {
                             Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
                             None => scene.paint(window, cx),
@@ -2071,12 +2073,13 @@ mod tests {
     }
 
     #[test]
-    fn the_page_extends_under_the_keyboard_without_a_solid_fill_below() {
+    fn the_page_ends_above_the_keyboard_and_its_color_goes_on_below() {
         thread_local! {
             static SIZES: RefCell<Vec<(f32, f32)>> = RefCell::default();
         }
         extern "C" fn page(width: f32, height: f32, _: f32, _: f64) {
             frame::loom_host_frame_inset(c"".into(), 0x336699ff);
+            stage::loom_quad(0., 0., 240., height + frame::loom_host_content_inset_bottom(), 0., 0., 0., 0., 0x224466ff, 0., 0);
             SIZES.with_borrow_mut(|sizes| sizes.push((width, height)));
         }
         let _guard = media::tests::exclusive();
@@ -2088,17 +2091,20 @@ mod tests {
             cx.update_window(handle.into(), |_, window, cx| {
                 window.refresh();
                 window.draw(cx).clear(cx);
-                let color = gpui::Background::from(gpui::rgba(0x336699ff));
-                let strips = window.painted_quads().into_iter().filter(|quad| quad.background == color);
-                let strips: Vec<_> = strips.map(|quad| quad.bounds.map(|side| side.as_f32() / window.scale_factor())).collect();
-                (SIZES.take().last().copied(), strips)
+                let quads = window.painted_quads();
+                let shown = |color| {
+                    let shown = quads.iter().filter(|quad| quad.background == gpui::Background::from(gpui::rgba(color)));
+                    shown.map(|quad| quad.bounds.intersect(&quad.content_mask.bounds).map(|side| side.as_f32() / window.scale_factor())).collect::<Vec<_>>()
+                };
+                (SIZES.take().last().copied(), shown(0x336699ff), shown(0x224466ff))
             })
             .unwrap()
         };
-        assert_eq!(shown(0.), (Some((480., 320.)), vec![]));
-        assert_eq!(shown(120.), (Some((480., 320.)), vec![]));
+        let drawn = vec![Bounds::new(gpui::point(0., 0.), size(240., 320.))];
+        assert_eq!(shown(0.), (Some((480., 320.)), vec![], drawn.clone()));
+        assert_eq!(shown(120.), (Some((480., 200.)), vec![Bounds::new(gpui::point(0., 200.), size(480., 120.))], drawn.clone()));
         assert_eq!(frame::loom_host_content_inset_bottom(), 120.);
-        assert_eq!(shown(0.), (Some((480., 320.)), vec![]));
+        assert_eq!(shown(0.), (Some((480., 320.)), vec![], drawn));
         assert_eq!(frame::loom_host_content_inset_bottom(), 0.);
         TEST_COVERED.set(None);
         forget();
