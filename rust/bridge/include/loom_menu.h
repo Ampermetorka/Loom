@@ -72,4 +72,14 @@ LoomBubbleFrame loom_menu_pose(double opened, double closed, double time, bool s
 typedef struct { double rim, hairline, ground; bool glass, hosts, raster, veiled; } LoomPanelLook;
 LoomPanelLook loom_panel_look(bool wantsGlass, bool veil, bool glass, bool dark, bool hosts, bool raster);
 double loom_menu_time(double seconds);
+typedef struct { bool same, visible, main; } LoomMenuWindow;
+uint8_t loom_menu_main(bool took, bool active, bool same, bool visible, LoomMenuWindow previous, LoomMenuWindow key);
+bool loom_menu_eligible(LoomMenuWindow window);
+bool loom_menu_visible(bool closed, bool excluded);
+size_t loom_menu_title(size_t length, bool remove);
+bool loom_menu_equal(bool title, bool state);
+bool loom_menu_return(bool down, uint16_t key);
+uint8_t loom_menu_command(uint32_t first, size_t length, uint16_t key, bool command);
+intptr_t loom_menu_last_level(const uint8_t *_Nonnull rows, size_t count, bool enabled);
+bool loom_menu_purify(const uint8_t *_Nonnull rows, size_t count, uint8_t *_Nonnull kept);
 #endif

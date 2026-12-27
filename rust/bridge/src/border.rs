@@ -6897,3 +6897,21 @@ control_calls! {
     fn loom_course_interval(value:f64) -> f64 = 0.25, if value.is_finite(){value.max(1./60.)}else{0.25};
     fn loom_follow_fraction(time:f64,start:f64,span:f64) -> f64 = 0., (time-start)/span;
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_last_level(rows:*const u8,count:usize,enabled:bool)->isize {
+    guard(-1, || menu_rows(rows,count,-1,|bits| menu::last_level(bits,enabled)))
+}
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_purify(rows:*const u8,count:usize,kept:*mut u8)->bool {
+    guard(false, || !overlaps(rows,count,kept,count) && menu_rows(rows,count,false,|bits| lend_mut(kept,count,|out|out.is_some_and(|out|menu::purify(bits,out)))))
+}
+control_calls! {
+    fn loom_menu_main(took:bool,active:bool,same:bool,visible:bool,previous:menu::Window,key:menu::Window) -> u8 = 0, menu::restore(took,active,same,visible,previous,key);
+    fn loom_menu_eligible(window:menu::Window) -> bool = false, window.candidate().eligible();
+    fn loom_menu_visible(closed:bool,excluded:bool) -> bool = false, loom_runtime::controls::menu::shown(closed,excluded);
+    fn loom_menu_title(length:usize,remove:bool) -> usize = 0, if remove && length>loom_runtime::controls::menu::TITLE_LIMIT {loom_runtime::controls::menu::TITLE_LIMIT} else {0};
+    fn loom_menu_equal(title:bool,state:bool) -> bool = false, title && state;
+    fn loom_menu_return(down:bool,key:u16) -> bool = false, down && matches!(key,36|76);
+    fn loom_menu_command(first:u32,length:usize,key:u16,command:bool) -> u8 = 0, menu::command(first,length,key,command);
+}

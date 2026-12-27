@@ -5,9 +5,10 @@ struct LoomMenuKeepOpenToken<Owner: AnyObject> {
     private weak var owner: Owner?
 
     mutating func arm(from candidates: [Owner], matching: (Owner) -> Bool) {
-        if let match = candidates.last(where: matching) {
-            owner = match
-        }
+        if loomRustControls {
+            let i = loom_menu_last_level(candidates.map { matching($0) ? 1 : 0 }, candidates.count, true)
+            if i >= 0 { owner = candidates[i] }
+        } else if let match = candidates.last(where: matching) { owner = match }
     }
 
     mutating func consume(for candidate: Owner) -> Bool {
@@ -40,8 +41,7 @@ enum LoomMenuEventPolicy {
     }
 
     struct OutsideClickMonitorDecision: Equatable {
-        let swallows: Bool
-        let removesMonitor: Bool
+        let swallows: Bool, removesMonitor: Bool
     }
 
     enum Action: Equatable {
@@ -62,12 +62,9 @@ enum LoomMenuEventPolicy {
         if inExpandedTopPanel { return true }
         guard fromParent else { return false }
         switch event {
-        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:
-            return true
-        case let .keyDown(keyCode):
-            return keyCode == 53
-        default:
-            return false
+        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp: return true
+        case let .keyDown(keyCode): return keyCode == 53
+        default: return false
         }
     }
 
@@ -103,11 +100,8 @@ enum LoomMenuEventPolicy {
         if context.isSidePanel { return .passThrough }
         let blockedParentEvent = context.blocksParentInput && context.isParentEvent
         if context.hasRoutedEvent, handsOffTopPanelInput(
-            blocksParentInput: context.blocksParentInput,
-            hasExpandedTopPanel: context.hasExpandedTopPanel,
-            inExpandedTopPanel: context.inExpandedTopPanel,
-            fromParent: blockedParentEvent,
-            event: event
+            blocksParentInput: context.blocksParentInput, hasExpandedTopPanel: context.hasExpandedTopPanel,
+            inExpandedTopPanel: context.inExpandedTopPanel, fromParent: blockedParentEvent, event: event
         ) {
             return .passThrough
         }

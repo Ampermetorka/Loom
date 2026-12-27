@@ -1040,3 +1040,122 @@ pub fn panel(
         veiled: veil,
     }
 }
+
+use menu_events::{KeepOpen, RestoreMain, WindowCandidate};
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Window {
+    pub same: bool,
+    pub visible: bool,
+    pub main: bool,
+}
+impl Window {
+    pub fn candidate(self) -> WindowCandidate {
+        WindowCandidate {
+            is_self: self.same,
+            visible: self.visible,
+            can_become_main: self.main,
+        }
+    }
+}
+pub fn restore(
+    took: bool,
+    active: bool,
+    same: bool,
+    visible: bool,
+    previous: Window,
+    key: Window,
+) -> u8 {
+    match menu_events::restore_main(
+        took,
+        active,
+        same,
+        visible,
+        Some(previous.candidate()),
+        Some(key.candidate()),
+    ) {
+        RestoreMain::None => 0,
+        RestoreMain::Previous => 1,
+        RestoreMain::Key => 2,
+    }
+}
+pub fn last_level(levels: &[u8], enabled: bool) -> isize {
+    if !enabled {
+        return -1;
+    }
+    output(KeepOpen::last_match(levels, |&hit| hit != 0))
+}
+pub fn purify(bits: &[u8], result: &mut [u8]) -> bool {
+    if bits.len() != result.len() {
+        return false;
+    }
+    let mut previous = true;
+    let mut last = None;
+    for (i, &flags) in bits.iter().enumerate() {
+        let separator = flags & 1 != 0;
+        let keep = !separator || !previous;
+        result[i] = u8::from(keep);
+        if keep {
+            last = Some(i);
+        }
+        previous = separator;
+    }
+    if previous && let Some(i) = last {
+        result[i] = 0;
+    }
+    true
+}
+pub fn command(first: u32, length: usize, code: u16, command: bool) -> u8 {
+    if !command {
+        return 0;
+    }
+    if (33..=126).contains(&first) {
+        if length != 1 {
+            return 0;
+        }
+        return match (first as u8).to_ascii_lowercase() {
+            b's' => 1,
+            b'c' => 2,
+            b'e' => 3,
+            b'r' => 4,
+            _ => 0,
+        };
+    }
+    match code {
+        1 => 1,
+        8 => 2,
+        14 => 3,
+        15 => 4,
+        _ => 5,
+    }
+}
+
+#[cfg(test)]
+mod levels_tests {
+    use super::*;
+    #[test]
+    fn keyboard_and_window_ownership() {
+        assert_eq!(last_level(&[1, 1, 0], true), 1);
+        assert_eq!(last_level(&[1], false), -1);
+        assert_eq!(command(0, 0, 14, true), 3);
+        assert_eq!(command(88, 1, 14, true), 0);
+        assert_eq!(command(83, 1, 14, true), 1);
+        let eligible = Window {
+            same: false,
+            visible: true,
+            main: true,
+        };
+        assert_eq!(restore(true, true, true, true, eligible, eligible), 1);
+        assert_eq!(
+            restore(true, true, false, false, Window::default(), eligible),
+            2
+        );
+    }
+    #[test]
+    fn separators_are_only_between_groups() {
+        let mut kept = [0; 7];
+        assert!(purify(&[1, 0, 1, 1, 0, 1, 1], &mut kept));
+        assert_eq!(kept, [0, 1, 1, 0, 1, 0, 0]);
+    }
+}
