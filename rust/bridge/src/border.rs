@@ -7517,3 +7517,26 @@ extern "C" fn loom_find_ink(text:*const u16,units:usize,hidden:*const find_text:
         })))).unwrap_or(0)
     })
 }
+
+control_calls! {
+    fn loom_menu_slider(low:f64,high:f64,value:f64,has_mid:bool,mid:f64) -> menu::SliderBounds = menu::SliderBounds::default(), menu::slider(low,high,value,has_mid,mid);
+    fn loom_menu_tile_size(size:f64) -> f64 = 26., if size.is_finite() && size > 0. { size } else { 26. };
+    fn loom_menu_shadow(glass:bool,supports:bool) -> bool = false, glass && supports;
+    fn loom_menu_element_opens(has_menu:bool,disabled:bool) -> bool = false, has_menu && !disabled;
+    fn loom_menu_point(frame:ControlRect,has_local:bool,lx:f64,ly:f64) -> ControlRect = ControlRect::default(), menu::menu_point(frame,has_local,lx,ly);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_segment(x:f64,frames:*const ControlRect,count:usize)->isize {
+    guard(-1, || if count > 65_536 { -1 } else { lend(frames, count, |f| f.map_or(-1, |f| menu::segment_slot(x, f))) })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_reveal_valid(values:*const f64,count:usize,band:f64)->bool {
+    guard(false, || count <= 480 && lend(values, count, |v| v.is_some_and(|v| menu::reveal_valid(v, band))))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_typed(text:*const u8,count:usize)->menu::Span {
+    guard(menu::Span::default(), || if count > 1_048_576 { menu::Span::default() } else { shown_string(text, count, |s| Some(menu::typed_span(s))).unwrap_or_default() })
+}
