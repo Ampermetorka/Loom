@@ -1507,11 +1507,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             (e.renderObject as? StepSliderLayer)?.cancelTracking()
         }
         if let revealLists, reorderAnimation != nil || revealLists.differ(in: runtime) { recheckPendingMinimalReveal() }
-        if let held = heldUpdate {
+        if var held = heldUpdate {
             heldUpdate = nil
-            var merged = held
-            merged.merge(result)
-            result = merged
+            held.merge(result)
+            result = held
         }
         if runtime.mergeLazyRowRemovals(into: &result.removed) { result.needsLayout = true }
         if revealsHeldLayouts { revealsHeldLayouts = false; result.needsLayout = true }
@@ -1544,6 +1543,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             && pins.isEmpty && motion.isEmpty && reorderAnimation == nil && curve == nil && !runtime.hasGeometryBindings
             && !layoutEngine.hasDeferredResize && renderer.presentations.isEmpty && renderer.screenWallpapers.count == 0
             && natives.values.allSatisfy { $0.view.autoresizingMask.isEmpty || $0.view.superview?.autoresizesSubviews == false }
+        let rustDraws = LoomSwiftTrial.enabled && first && rustOwns && runtime.pageSession != nil && plugins.isEmpty
+            && removed.isEmpty && renderer.needsNoLayers(runtime.root, onlyFresh: false)
         if scope.laysOut(result) {
             if textsAlone || resizesRootAlone { layoutEngine.recordMoves() }
             runtime.realizeRevealedRows()
@@ -1610,7 +1611,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         for r in resumes { renderer.setPinOffset(ObjectIdentifier(r.scroll), r.flight.destination(in: r.scroll)) }
         let textsPlaced = moved != nil && !insetsChanged && !contentResized && !layoutEngine.hasDeferredResize
         let drawing = LoomUpdateDrawing(scope: scope, change: change, needsLayout: result.needsLayout, removesRows: !removed.isEmpty, hasCurve: curve != nil)
-        if let resizedContainers {
+        if rustDraws { renderer.resizeRoot(contentFrame) }
+        else if let resizedContainers {
             renderer.resizeRoot(contentFrame)
             settleMotionMarks(resizedContainers)
             for e in resizedContainers { e.touched = false }

@@ -7,10 +7,7 @@ struct LoomRestingRows {
 
     var isEmpty: Bool { resting.isEmpty && awake.isEmpty }
 
-    mutating func turn(on: Bool) {
-        isOn = on
-        awake.removeAll()
-    }
+    mutating func turn(on: Bool) { isOn = on; awake.removeAll() }
 
     mutating func forget(_ row: Element) {
         guard !isEmpty else { return }
@@ -70,7 +67,7 @@ extension Renderer {
         return true
     }
 
-    private func needsNoLayers(_ element: Element, onlyFresh: Bool) -> Bool {
+    func needsNoLayers(_ element: Element, onlyFresh: Bool) -> Bool {
         LoomRestingRows.needsNoLayer(element) && !isHostedElsewhere(element)
             && element.children.allSatisfy { onlyFresh && !LoomRestingRows.isFresh($0) || needsNoLayers($0, onlyFresh: onlyFresh) }
     }

@@ -1570,7 +1570,7 @@ final class Renderer {
 
     private func startDrawing(_ asyncText: Bool, scroll: Bool, animation: Double, explicit: Bool, flushCurve: LoomCurve?, caller: StaticString = #function) {
         let view = hostView as? LoomView
-        if view?.renderer === self { view?.traceSwift(scroll ? "draw.scroll" : initial ? "draw.open" : "draw.update", caller) }
+        if view?.renderer === self { view?.traceSwift(scroll ? "draw.scroll" : view?.committed == true ? "draw.update" : "draw.open", caller) }
         view?.invalidateRenderedText()
         view?.dropStaleTextSelection()
         if !shiftedLayers.isEmpty {

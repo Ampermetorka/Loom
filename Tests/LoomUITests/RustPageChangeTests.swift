@@ -57,6 +57,7 @@ final class RustPageChangeTests: XCTestCase {
             }
             let (view, _) = try makeHostedView("Rect().id(\"trial\")", state: [:], size: CGSize(width: 80, height: 60))
             XCTAssertEqual(view.rustPage?.isLive, true)
+            XCTAssertEqual(view.renderPasses, 0)
             XCTAssertNotNil(view.element(id: "trial")); XCTAssertTrue(view.rustDeferredLayout)
             view.wakeSwiftLayout()
             XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("\t\(#function)\tlayout."))
