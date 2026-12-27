@@ -2,6 +2,7 @@ use super::effects::Effects;
 use super::keyframes::{Channel, Keyframes, Playing, Settling};
 use super::letters::{Moment, ShownLetters, Timeline};
 use super::theme::{Ink, Rgba, Theme};
+use super::scene::is_plain;
 use super::update::{Updates, is_near};
 use crate::hashing::Map;
 use crate::layout::page::PageLayout;
@@ -364,6 +365,7 @@ pub(crate) struct Motion {
     trim: Track<[f64; 2]>,
     shadow: MovingShadow,
     playing: Option<Playing>,
+    looped: Option<super::Loop>,
     settling: Option<Settling>,
     settled: bool,
     pub(super) followed: Option<(Arc<super::Effects>, Arc<super::Effects>)>,
@@ -546,6 +548,7 @@ impl Motion {
             trim: Track::new(traits.trim),
             shadow: MovingShadow::new(shown.shadow),
             playing: None,
+            looped: None,
             settling: None,
             settled: false,
         }
@@ -769,6 +772,9 @@ pub(crate) struct Movers {
     pub lag: f64,
     pub tail: f64,
     pub is_calm: bool,
+    pub hands_loops: bool,
+    pub begins_loops: bool,
+    pub shows_exits: bool,
     pub updates: Updates,
     pub naps: super::Naps,
 }
@@ -911,6 +917,10 @@ impl Movers {
 
     pub fn shown(&self, e: u32) -> Option<Shown> {
         self.motions.get(&e).filter(|motion| motion.paint == self.paint)?.shown
+    }
+
+    pub(super) fn looped(&self, e: u32) -> Option<&super::Loop> {
+        self.motions.get(&e).filter(|motion| motion.paint == self.paint)?.looped.as_ref()
     }
 
     pub fn add(&mut self, e: u32, mut motion: Motion) {
@@ -1347,6 +1357,7 @@ impl PageLayout {
             movers.glides = true;
             movers.is_turned |= is_turned || motion.starts(played);
         }
+        let looped = motion.looped.take();
         motion.keyed_path = None;
         motion.mask_progress = None;
         motion.shade_progress = None;
@@ -1396,7 +1407,12 @@ impl PageLayout {
         let mut is_scrubbed = false;
         let mut keeps_shown = false;
         if let Some(playing) = &mut motion.playing {
-            let progress = motions.scrub.or_else(|| playing.progress(played));
+            if movers.hands_loops && motions.scrub.is_none() && motion.settling.is_none() {
+                let has_line = traits.is_path && is_plain(kind) && !matches!(effects.mask(), Some(super::MaskOperand::Path { .. }));
+                motion.looped = super::Loop::of(playing, shown.turn, has_line, traits.is_mirrored, lag, looped, movers.begins_loops).filter(|_| !traits.flips);
+                keeps_shown = motion.looped.is_some();
+            }
+            let progress = motions.scrub.or_else(|| playing.progress(played)).filter(|_| motion.looped.is_none());
             if playing.source.is_timed() {
                 let timeline = timeline.filter(|_| motions.scrub.is_none());
                 let moment = playing.moment(timeline, progress, played);

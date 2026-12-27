@@ -205,6 +205,7 @@ enum {
     CALayerContentsGravity _mGravity;
     CGRect _mCenter;
     CGRect _mContentsRect;
+    NSData *_loops;
 }
 @end
 
@@ -228,6 +229,7 @@ enum {
 @interface LoomDisplayShapeLayer : CAShapeLayer {
 @public
     BOOL _usedPath;
+    NSData *_loops;
 }
 @end
 
@@ -792,6 +794,7 @@ id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gra
     NSMutableArray<LoomDisplayLayer *> *_poolRes;
     NSMutableArray<LoomDisplayLayer *> *_plainPool;
     NSMutableArray<LoomDisplayShapeLayer *> *_shapePool;
+    NSMutableDictionary<NSData *, CAKeyframeAnimation *> *_loops;
     NSMutableArray<LoomDisplayGradientLayer *> *_gradientPool;
     NSUInteger _clean28, _clean4, _cleanRes, _cleanPlain, _cleanShape, _cleanGrad;
     NSString *_fallbackReason;
@@ -861,8 +864,63 @@ static LoomDisplayLayer *dequeuePlain(LoomMacDisplay *display, uint32_t kind) {
     return dl;
 }
 
+static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, NSString *path, const double (*rows)[7], size_t count) {
+    double look[7];
+    memcpy(look, rows[0], sizeof(look));
+    look[3] = 0;
+    NSMutableData *key = [NSMutableData dataWithBytes:look length:sizeof(look)];
+    [key appendBytes:rows[1] length:count * sizeof(look)];
+    CAKeyframeAnimation *play = display->_loops[key];
+    if (play) return play;
+    NSMutableArray *values = [NSMutableArray arrayWithCapacity:count];
+    NSMutableArray *times = [NSMutableArray arrayWithCapacity:count];
+    NSMutableArray *curves = [NSMutableArray arrayWithCapacity:count];
+    for (size_t i = 1; i <= count; ++i) {
+        const double *row = rows[i];
+        [times addObject:@(row[1])];
+        [values addObject:@(row[2])];
+        if (i < count) [curves addObject:[CAMediaTimingFunction functionWithControlPoints:row[3] :row[4] :row[5] :row[6]]];
+    }
+    play = [CAKeyframeAnimation animationWithKeyPath:path];
+    play.values = values;
+    play.keyTimes = times;
+    play.timingFunctions = curves;
+    play.duration = look[4];
+    play.autoreverses = look[5] != 0;
+    play.repeatCount = look[6];
+    play.fillMode = kCAFillModeBackwards;
+    play.removedOnCompletion = NO;
+    if (!display->_loops || display->_loops.count >= 32) display->_loops = [NSMutableDictionary new];
+    display->_loops[key] = play;
+    return play;
+}
+
+static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong *known, const uint8_t *bytes, size_t length) {
+    const double (*rows)[7] = (const double (*)[7])bytes;
+    size_t total = length / sizeof(*rows);
+    while (total && rows[0][0] != 7) { rows++; total--; }
+    if (!total && !*known) return;
+    if (total && [*known isEqualToData:[NSData dataWithBytesNoCopy:(void *)rows length:total * sizeof(*rows) freeWhenDone:NO]]) return;
+    static NSString *const paths[] = {@"opacity",@"transform.scale",@"transform.scale.x",@"transform.scale.y",@"transform.rotation.z",
+                                      @"transform.translation.x",@"transform.translation.y",@"strokeStart",@"strokeEnd"};
+    if (*known) for (size_t i = 0; i < sizeof(paths) / sizeof(*paths); ++i) [layer removeAnimationForKey:paths[i]];
+    *known = total ? [NSData dataWithBytes:rows length:total * sizeof(*rows)] : nil;
+    for (size_t at = 0; at < total; ++at) {
+        const double *head = rows[at];
+        NSUInteger path = (NSUInteger)head[1];
+        size_t count = (size_t)head[2];
+        if (head[0] != 7 || path >= sizeof(paths) / sizeof(*paths) || count < 2 || count >= total - at) return;
+        CAKeyframeAnimation *play = loopOf(display, paths[path], rows + at, count);
+        play.beginTime = [layer convertTime:CACurrentMediaTime() + (head[3] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
+        [layer addAnimation:play forKey:paths[path]];
+        at += count;
+    }
+}
+
 static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if (!layer) return;
+    if ([layer isKindOfClass:LoomDisplayLayer.class]) playLoops(display,layer,&((LoomDisplayLayer *)layer)->_loops,NULL,0);
+    else if ([layer isKindOfClass:LoomDisplayShapeLayer.class]) playLoops(display,layer,&((LoomDisplayShapeLayer *)layer)->_loops,NULL,0);
     if (layer.animationKeys.count || layer.mask.name) { [layer removeFromSuperlayer]; retireObject(layer); return; }
     if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
@@ -1810,6 +1868,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             shape.lineDashPattern = dash;
             shape.lineCap = @[kCALineCapButt,kCALineCapRound,kCALineCapSquare][(s->flags >> 4) & 3];
             shape.lineJoin = @[kCALineJoinMiter,kCALineJoinRound,kCALineJoinBevel][(s->flags >> 6) & 3];
+            if (s->kind == 20) playLoops(display,shape,&((LoomDisplayShapeLayer *)shape)->_loops,bytes,length);
             break;
         }
         case 34: {
@@ -1973,6 +2032,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case 5:
             if (dl) dlSetOpacity(dl, (float)s->args[0]);
             else layer.opacity = s->args[0];
+            if (dl) playLoops(display,dl,&dl->_loops,bytes,length);
             break;
         case 6:
             layer.affineTransform = CGAffineTransformMake(s->args[0],s->args[1],s->args[2],s->args[3],s->args[4],s->args[5]);
@@ -1982,6 +2042,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             } else {
                 layer.opacity = s->flags & 64 ? s->color[3] : 1;
             }
+            if (dl) playLoops(display,dl,&dl->_loops,bytes,length);
             break;
         case 8: {
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;

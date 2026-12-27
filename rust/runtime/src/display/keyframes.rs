@@ -167,6 +167,15 @@ impl Keyframes {
         self.matrices.is_some()
     }
 
+    pub(super) fn repeats_plainly(&self) -> bool {
+        self.only_numbers && self.repeats() && self.options.repeat_count == f32::INFINITY && !self.is_constant()
+            && self.numbers.iter().all(|n| n.segments.covers_all() && n.values.iter().all(|v| v.is_finite()))
+    }
+
+    pub(super) fn tracks(&self) -> impl Iterator<Item = (Channel, &[f64], &Segments)> {
+        self.numbers.iter().map(|n| (n.channel, n.values.as_slice(), &n.segments))
+    }
+
     pub(super) fn is_timed(&self) -> bool {
         self.is_sampled || self.letters.is_some()
     }
@@ -510,6 +519,15 @@ impl Playing {
 
     pub fn move_on(&mut self, by: f64) {
         self.clock.move_on(by);
+    }
+
+    pub fn goes_as(&self, other: &Self) -> bool {
+        self.clock == other.clock && (Arc::ptr_eq(&self.source, &other.source) || self.source == other.source)
+    }
+
+    pub fn timing(&self) -> [f64; 4] {
+        let options = &self.source.options;
+        [self.clock.origin(), self.clock.duration(), f64::from(u8::from(options.autoreverse)), f64::from(options.repeat_count)]
     }
 
     pub fn progress(&self, now: f64) -> Option<f64> {

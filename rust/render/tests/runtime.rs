@@ -2351,6 +2351,243 @@ VStack {
     assert!(page.set_host_insets(Some([f64::NAN, 0.])).is_err());
 }
 
+fn looped_value(rows: &[[f64; 7]], code: f64, now: f64) -> Option<f64> {
+    let at = rows.iter().position(|row| row[0] == 7. && row[1] == code)?;
+    let [_, _, count, start, duration, reverses, repeats] = rows[at];
+    assert_eq!(repeats, f64::INFINITY);
+    let keys = &rows[at + 1..=at + count as usize];
+    assert!(keys.iter().all(|key| key[0] == 8.));
+    let phase = (now - start).max(0.) % (duration * (1. + reverses)) / duration;
+    let phase = if phase > 1. { 2. - phase } else { phase };
+    let next = keys.iter().position(|key| phase < key[1]).unwrap_or(keys.len() - 1).max(1);
+    let (from, to) = (keys[next - 1], keys[next]);
+    let share = ((phase - from[1]) / (to[1] - from[1])).min(1.);
+    let curve = [from[3], from[4], from[5], from[6]];
+    let share = if curve == [0., 0., 1., 1.] { share } else { loom_motion::bezier(curve, share) };
+    Some(from[2] + (to[2] - from[2]) * share)
+}
+
+fn looks(scene: &loom_runtime::display::Scene, now: f64) -> Vec<(u32, [f64; 6])> {
+    use loom_runtime::display::{Affine, Effect, LoopPart, Step};
+    scene.commands.iter().enumerate().filter_map(|(at, command)| {
+        let known = scene.loop_at(at);
+        let rows = |part| known.map_or_else(Vec::new, |(known, _)| known.rows(part));
+        let look = match command.step {
+            Step::Group { effect: Effect::Opacity(opacity), .. } => {
+                let opacity = looped_value(&rows(LoopPart::Fade), 0., now).unwrap_or(opacity);
+                [opacity, 0., 0., 0., 0., 0.]
+            }
+            Step::Group { effect: Effect::Transform(t) | Effect::Replica { transform: t, .. }, .. } => {
+                let rows = rows(LoopPart::Turn);
+                let t = known.filter(|_| !rows.is_empty()).map_or(t, |(_, [x, y])| {
+                    let value = |code| looped_value(&rows, code, now);
+                    let rest = Affine::moved(x, y).then(t).then(Affine::moved(-x, -y));
+                    assert_eq!((rest.b, rest.c), (0., 0.));
+                    let all = value(1.);
+                    let scale = [value(2.).or(all).unwrap_or(rest.a), value(3.).or(all).unwrap_or(rest.d)];
+                    let shift = [value(5.).unwrap_or(rest.tx), value(6.).unwrap_or(rest.ty)];
+                    Affine::moved(-x, -y).then(Affine::scaled(scale[0], scale[1])).then(Affine::turned(value(4.).unwrap_or(0.)))
+                        .then(Affine::moved(x + shift[0], y + shift[1]))
+                });
+                if (t.a - 1.).abs() + t.b.abs() + t.c.abs() + (t.d - 1.).abs() + t.tx.abs() + t.ty.abs() < 1e-9 {
+                    return None;
+                }
+                [t.a, t.b, t.c, t.d, t.tx, t.ty]
+            }
+            Step::Path { stroke: Some(stroke), .. } => {
+                let rows = rows(LoopPart::Line);
+                let [start, end] = stroke.trim.unwrap_or([0., 1.]);
+                [looped_value(&rows, 7., now).unwrap_or(start), looped_value(&rows, 8., now).unwrap_or(end), 0., 0., 0., 0.]
+            }
+            _ => return None,
+        };
+        (look != [1., 0., 0., 0., 0., 0.]).then_some((command.element, look))
+    }).collect()
+}
+
+const LOOPS: [&str; 7] = [
+    r##"Circle().fill("#ff0000").frame(width: 5, height: 5).keyframes(opacity: [0.3, 1, 0.3], scale: [0.8, 1.1, 0.8], duration: 0.9, repeat: true, phase: "global", offset: 0.15)"##,
+    r##"Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes(rotation: [0, 360], duration: 2, repeat: true, curve: "linear")"##,
+    r##"Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes(x: [0, 9], y: [3, 1, 4], times: [0, 0.2, 1], duration: 0.7, repeat: true, autoreverse: true, curve: "easeInOut", delay: 0.4)"##,
+    r##"Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes(scaleX: [1, 2], scaleY: [0.5, 1], duration: 0.7, repeat: true)"##,
+    r##"Text("A").opacity(0).keyframes(opacity: [0, 1, 0.5], duration: 1.1, repeat: true)"##,
+    r##"Path("M1 1 L19 1 L19 19").contentMode("original").border("#ffffffff", 2).frame(width: 20, height: 20).keyframes(strokeStart: [0, 0.4], strokeEnd: [0.5, 1], duration: 1.3, repeat: true, curve: "easeIn")"##,
+    r##"Rect().gradient(colors: ["#ff0000", "#00ff00"], angle: 90).frame(width: 40, height: 40).mask {
+        ZStack(alignment: .topLeading) {
+            Path("M20 1 L39 20 L20 39").contentMode("original").border("#ffffffff", 2).stroke(start: 0, end: 0.0333).frame(width: 40, height: 40)
+                .keyframes(strokeStart: [0, 0.0333, 0.0333, 0], times: [0, 0.45, 0.55, 1], duration: 2.5, repeat: true, curve: "linear")
+        }.frame(width: 40, height: 40).replicate(count: 30, rotation: 12, delay: 0.025).keyframes(rotation: [0, 360], duration: 4, repeat: true, curve: "linear")
+    }"##,
+];
+
+fn looping(source: &str) -> [loom_runtime::page::Page<'static>; 2] {
+    use loom_runtime::page::Page;
+    let bytes: &'static [u8] = Vec::leak(compiled(source));
+    let mut pages = [(); 2].map(|()| Page::open_bytes(bytes, Trust::App, &[], &[], beat(99.), &mut Room).unwrap());
+    pages[1].set_native_loops();
+    for page in &mut pages {
+        let narrow = loom_runtime::page::Surface { viewport: Size { width: 90., height: 100. }, ..beat(99.1) };
+        page.step(&[], &[], narrow, &mut Room).unwrap();
+        page.step(&[], &[], beat(99.2), &mut Room).unwrap();
+        page.step(&[], &[], beat(99.6), &mut Room).unwrap();
+    }
+    pages
+}
+
+fn beat(now: f64) -> loom_runtime::page::Surface {
+    loom_runtime::page::Surface { viewport: Size { width: 100., height: 100. }, now, ..Default::default() }
+}
+
+fn assert_same_looks(pages: &mut [loom_runtime::page::Page<'_>; 2], now: f64, name: &str) {
+    pages[0].step(&[], &[], beat(now), &mut Room).unwrap();
+    let [sampled, looped] = pages.each_ref().map(|page| looks(page.snapshot().unwrap().display.drawing().unwrap(), now));
+    assert_eq!(sampled.len(), looped.len(), "{name} at {now}: {sampled:?} {looped:?}");
+    for (a, b) in sampled.iter().zip(&looped) {
+        let near = a.0 == b.0 && a.1.iter().zip(&b.1).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(near, "{name} at {now}: {a:?} {b:?}");
+    }
+}
+
+#[test]
+fn endless_keyframes_given_to_the_display_look_the_same_at_every_moment() {
+    for source in LOOPS {
+        let mut pages = looping(&format!("VStack {{ {source} }}"));
+        let revision = pages[1].snapshot().unwrap().revision;
+        assert!(pages[0].snapshot().unwrap().moves_on && !pages[1].snapshot().unwrap().moves_on, "{source}");
+        for frame in 1..400 {
+            assert_same_looks(&mut pages, 100.01 + f64::from(frame) * 0.0173, source);
+        }
+        assert_eq!(pages[1].step(&[], &[], beat(120.), &mut Room).unwrap().revision, revision);
+    }
+}
+
+#[test]
+fn a_movement_is_given_to_the_display_when_the_rest_of_the_page_stands_still() {
+    use loom_runtime::{model::SlotId, session::{Event, Input}};
+    let source = r##"
+state step = 0
+VStack {
+    if step > 0 { Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes(rotation: [0, 360], duration: 2, repeat: true, curve: "linear") }
+    Text("\(step)")
+}
+"##;
+    let mut pages = looping(source);
+    let handed = |page: &loom_runtime::page::Page<'_>| (0..9).any(|at| page.snapshot().unwrap().display.drawing().unwrap().loop_at(at).is_some());
+    for step in 1..6 {
+        for page in &mut pages {
+            page.step(&[Event::Set(SlotId(0), Input::Int(step))], &[], beat(100.1), &mut Room).unwrap();
+        }
+        assert!(!handed(&pages[1]) && pages[1].snapshot().unwrap().moves_on);
+        assert_same_looks(&mut pages, 100.1, "busy");
+    }
+    pages[1].step(&[], &[], beat(100.3), &mut Room).unwrap();
+    assert!(!handed(&pages[1]) && pages[1].snapshot().unwrap().moves_on);
+    pages[1].step(&[], &[], beat(100.5), &mut Room).unwrap();
+    assert!(handed(&pages[1]) && !pages[1].snapshot().unwrap().moves_on);
+    for page in &mut pages {
+        page.step(&[Event::Set(SlotId(0), Input::Int(7))], &[], beat(100.6), &mut Room).unwrap();
+    }
+    assert!(handed(&pages[1]));
+    assert_same_looks(&mut pages, 100.6, "busy again");
+}
+
+#[test]
+fn keyframes_the_display_can_not_play_still_ask_for_frames() {
+    for keys in [
+        "width: [10, 20], duration: 1, repeat: true",
+        "opacity: [0, 1], duration: 1, repeat: 3",
+        "opacity: [0, 1], width: [10, 20], duration: 1, repeat: true",
+        "scale: [1, 2], scaleX: [2, 1], duration: 1, repeat: true",
+        "scaleX: [2, 1], rotation: [0, 90], duration: 1, repeat: true",
+        "opacity: [0, 1], times: [0.2, 0.7], duration: 1, repeat: true",
+    ] {
+        let mut pages = looping(&format!(r##"VStack {{ Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes({keys}) }}"##));
+        assert!(pages[1].step(&[], &[], beat(100.1), &mut Room).unwrap().moves_on, "{keys}");
+        assert!((0..9).all(|at| pages[1].snapshot().unwrap().display.drawing().unwrap().loop_at(at).is_none()));
+    }
+}
+
+#[test]
+fn a_loop_that_stops_starts_again_or_is_calmed_looks_the_same() {
+    use loom_runtime::{model::SlotId, session::{Event, Input}};
+    let source = r##"
+state plays = true
+VStack {
+    if plays { Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes(rotation: [0, 360], duration: 2, repeat: true, curve: "linear") }
+    Rect().fill("#ff0000").frame(width: 20, height: 10).keyframes(opacity: plays ? [0.2, 1] : [0.9, 0.4], x: plays ? [0, 9] : [1, 5], duration: 0.7, repeat: true, settle: 0.2)
+}
+"##;
+    let mut pages = looping(source);
+    let mut now = 100.;
+    for plays in [false, true, false] {
+        for _ in 0..7 {
+            now += 0.031;
+            assert_same_looks(&mut pages, now, "before");
+        }
+        for page in &mut pages {
+            page.step(&[Event::Set(SlotId(0), Input::Bool(plays))], &[], beat(now), &mut Room).unwrap();
+        }
+        while pages[1].snapshot().unwrap().moves_on {
+            assert_same_looks(&mut pages, now, "settling");
+            now += 0.017;
+            pages[1].step(&[], &[], beat(now), &mut Room).unwrap();
+        }
+        assert_same_looks(&mut pages, now, "settled");
+    }
+    let calm = loom_runtime::page::Surface { reduces_motion: true, ..beat(now + 0.1) };
+    let [sampled, looped] = pages.each_mut().map(|page| {
+        let shown = page.step(&[], &[], calm, &mut Room).unwrap();
+        assert!(!shown.moves_on);
+        looks(shown.display.drawing().unwrap(), now + 0.1)
+    });
+    assert_eq!(sampled, looped);
+}
+
+#[test]
+fn an_element_that_leaves_during_an_endless_movement_goes_from_the_place_it_shows() {
+    use loom_runtime::{model::SlotId, session::{Event, Input}};
+    let turning = |look: &str| format!(r##"Rect().fill("#ff0000").frame(width: 20, height: 10){look}.keyframes(rotation: [0, 360], x: [0, 30], opacity: [0.2, 1], duration: 2, repeat: true, curve: "linear")"##);
+    let plain = turning("");
+    let named = r##"Rect().fill("#ff0000").frame(width: 20, height: 10).matchedGeometry("mark")"##;
+    let next = r##"Rect().fill("#00ff00").frame(width: 40, height: 20).matchedGeometry("mark").animation(duration: 1, curve: "linear")"##;
+    for (source, exits, is_handed) in [
+        (format!(r#"if shown {{ {} }}"#, turning(".transition(\"|fade/1/linear\")")), true, false),
+        (format!(r#"if shown {{ VStack {{ {plain} }}.transition("|fade/1/linear") }}"#), true, false),
+        (format!(r#"Text("A").transition("|fade/1/linear") if shown {{ {plain} }}"#), true, false),
+        (format!(r#"for row in shown ? [1, 2] : [1] key row {{ {} }}"#, turning(".transition(\"|fade/1/linear\")")), true, false),
+        (format!(r#"if shown {{ {} }} else {{ {next} }}"#, turning(".matchedGeometry(\"mark\")")), false, false),
+        (format!(r#"if shown {{ VStack {{ {named} }}.keyframes(x: [0, 30], duration: 2, repeat: true) }} else {{ {next} }}"#), false, false),
+        (format!(r#"if shown {{ {plain} }}"#), true, true),
+        (format!(r#"if shown {{ {} }}"#, turning(".transition(\"|fade/1/linear\")")), false, true),
+    ] {
+        let mut pages = looping(&format!("meta structuralAnimation = 0\nstate shown = true\nVStack {{ {source} }}"));
+        let mut now = 99.6;
+        for page in &mut pages {
+            page.set_skip_exits(!exits);
+        }
+        for _ in 0..10 {
+            now += 0.053;
+            pages[1].step(&[], &[], beat(now), &mut Room).unwrap();
+            assert_same_looks(&mut pages, now, &source);
+        }
+        assert_eq!(pages[1].snapshot().unwrap().moves_on, !is_handed, "{source}");
+        for page in &mut pages {
+            page.step(&[Event::Set(SlotId(0), Input::Bool(false))], &[], beat(now), &mut Room).unwrap();
+        }
+        for _ in 0..12 {
+            let [sampled, looped] = pages.each_mut().map(|page| {
+                let shown = page.step(&[], &[], beat(now), &mut Room).unwrap();
+                shown.display.drawing().map(|scene| {
+                    let leaving = scene.exits.samples.iter().map(|sample| (sample.frame, sample.pose.opacity, sample.pose.scale)).collect::<Vec<_>>();
+                    (scene.commands.clone(), leaving)
+                })
+            });
+            assert_eq!(sampled, looped, "{source} at {now}");
+            now += 0.1;
+        }
+    }
+}
+
 #[test]
 fn a_spinner_wakes_the_page_only_when_the_display_does_not_turn_it() {
     use loom_runtime::page::{Page, Surface};

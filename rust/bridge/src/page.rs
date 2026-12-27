@@ -2030,6 +2030,12 @@ pub(crate) mod motion_tests {
         answer.id
     }
 
+    pub(crate) fn hosted(id: u64) -> u64 {
+        let handle = find::<PageHandle>(id).unwrap();
+        handle.lock().unwrap().as_mut().unwrap().page.set_native_loops();
+        id
+    }
+
     #[test]
     fn motion_reports_busy_content_except_below_hidden_ancestors() {
         let id = test_page("state hide = false\nVStack { Rect().busy(true) }.hidden(hide)");

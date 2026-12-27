@@ -6,6 +6,8 @@ mod glass_tests;
 #[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
+mod loop_tests;
+#[cfg(test)]
 mod shader_tests;
 #[cfg(test)]
 mod slide_tests;
@@ -20,7 +22,7 @@ use places::Change;
 use tree::{Place, Tree};
 use crate::{LoomBridgeAnswer, find, keep, with_page_snapshot};
 use loom_render::page_paint::PagePaint;
-use loom_runtime::display::{Affine, AlphaFilter, Effect, MaskKind, MaskOperand, Mixing, Op, Outline, Scene, Shell, Step};
+use loom_runtime::display::{Affine, AlphaFilter, Effect, Loop, LoopPart, MaskKind, MaskOperand, Mixing, Op, Outline, Scene, Shell, Step};
 use loom_runtime::hashing::Map;
 use loom_runtime::layout::tree::Kind;
 use loom_runtime::model::{Frame, Value};
@@ -158,6 +160,7 @@ struct Node {
     stops: Vec<[f64; 5]>,
     operands: Vec<f64>,
     path: PathRows,
+    looped: Option<Box<(Loop, LoopPart)>>,
     pixels: Option<std::sync::Arc<loom_runtime::display::Pixels>>,
 }
 
@@ -259,7 +262,14 @@ fn send_style(sink: Sink, context: usize, event: u32, id: u64, style: &Style) ->
 }
 
 fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
-    let (bytes, length) = if let Some(rgb) = node.rgba.as_deref().filter(|_| event == 2) {
+    let looped = node.looped.as_ref().filter(|_| event == 2).map(|looped| {
+        let mut rows = node.path.as_slice().to_vec();
+        rows.extend(looped.0.rows(looped.1));
+        rows
+    });
+    let (bytes, length) = if let Some(rows) = &looped {
+        (rows.as_ptr().cast(), rows.len() * size_of::<[f64; 7]>())
+    } else if let Some(rgb) = node.rgba.as_deref().filter(|_| event == 2) {
         (rgb.as_ptr(), rgb.len())
     } else if let Some(image) = node.pixels.as_ref().filter(|_| event == 2) {
         (image.bgra.as_ptr(), image.bgra.len())
@@ -979,6 +989,7 @@ impl Presenter {
             }
             if matches!(cmd.step, Step::Shadow { .. } | Step::Group { .. })
                 && let Some(own) = own_blur(&scene.commands, i)
+                && (i..own.at).all(|at| scene.loop_at(at).is_none())
             {
                 painted = own.at;
                 blurred = Some(own);
@@ -1015,6 +1026,7 @@ impl Presenter {
                                 identity: source.identity,
                                 instance: source.instance,
                                 operands: source.operands.clone(),
+                                looped: source.looped.clone(),
                                 style,
                                 ..Node::default()
                             });
@@ -1976,6 +1988,11 @@ impl Presenter {
                             style.kind = 5;
                             style.args[0] = 1.;
                         }
+                        Effect::Opacity(a) if scene.loop_at(i).is_some() => {
+                            style.kind = 5;
+                            style.args[0] = a;
+                            node.looped = Some(Box::new((scene.loop_at(i)?.0.clone(), LoopPart::Fade)));
+                        }
                         Effect::Opacity(a) => {
                             let clip_matches_end = |shell: Shell, c_stop: usize| {
                                 c_stop == stop as usize
@@ -2041,6 +2058,12 @@ impl Presenter {
                         Effect::Transform(t) => {
                             style.kind = 6;
                             style.args = [t.a, t.b, t.c, t.d, t.tx, t.ty];
+                            if let Some((turns, [x, y])) = scene.loop_at(i) {
+                                (style.frame[0], style.frame[1]) = (x, y);
+                                style.args[4] += x * t.a + y * t.c - x;
+                                style.args[5] += x * t.b + y * t.d - y;
+                                node.looped = Some(Box::new((turns.clone(), LoopPart::Turn)));
+                            }
                         }
                         Effect::Shadow {
                             offset,
@@ -2410,6 +2433,9 @@ impl Presenter {
                         for &dash in line.dash.slice(&scene.dashes)? {
                             node.path.push([5., dash, 0., 0., 0., 0., 0.]);
                         }
+                        if let Some((line, _)) = scene.loop_at(i) {
+                            node.looped = Some(Box::new((line.clone(), LoopPart::Line)));
+                        }
                     }
                 }
                 Step::Pattern { shell, pattern, frame } => {
@@ -2661,6 +2687,7 @@ fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option
             match before {
                 Some(o) if o.pixels == n.pixels
                     && o.path == n.path
+                    && o.looped == n.looped
                     && o.rgba == n.rgba
                     && o.stops == n.stops
                     && o.operands == n.operands

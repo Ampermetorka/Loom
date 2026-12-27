@@ -117,6 +117,9 @@ impl Matches {
     pub fn named(&self, e: u32) -> bool {
         self.clock.is_some() && !self.ids.is_empty() && self.ids.contains_key(&e)
     }
+    pub fn names(&self) -> impl Iterator<Item = u32> {
+        self.ids.keys().copied()
+    }
     pub fn note(&mut self, e: u32, frame: Frame, radii: [f64; 4]) {
         if self.named(e) {
             self.shown.insert(e, frame);

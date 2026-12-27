@@ -56,6 +56,8 @@ pub(crate) use element_transition::Partings;
 pub use motion::{ExitColor, ExitSlides, Slid};
 pub use voice_blob::LeavingWave;
 mod keyframes;
+mod loops;
+pub use loops::{Loop, LoopPart};
 mod letters;
 pub use letters::ShownLetters;
 mod rect_mask;
