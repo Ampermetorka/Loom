@@ -870,7 +870,6 @@ impl ControlPage {
             let mut target = Target {
                 identity: item.identity,
                 rtl: n.has(bit::RTL),
-                mirrored_coordinates: n.has(bit::MIRRORED),
                 is_scroll_control: matches!(
                     n.kind,
                     Element::List | Element::HList | Element::Scroll | Element::HScroll
@@ -944,7 +943,9 @@ impl ControlPage {
             has_morph_radius |= target.morph_radius.is_some();
             has_embed_state |= target.embed_state.is_some();
             if let Some(parent) = item.parent {
-                target.control.busy |= self.targets[parent as usize].control.busy;
+                let parent = &self.targets[parent as usize];
+                target.control.busy |= parent.control.busy;
+                target.mirrored_coordinates = parent.mirrored_coordinates;
             }
             let pose = page.pose(e);
             let effects = (!node.transparent).then(|| page.effects.get(&e)).flatten();
@@ -990,8 +991,12 @@ impl ControlPage {
                 node.pose = Some(self.poses.len() as u32);
                 self.poses.push(super::pose::cube_side(face, n.frame));
             }
-            if let Some(slot) = node.pose.filter(|_| node.pose != posed) {
-                self.own_poses.push((slot, own));
+            if let Some(slot) = node.pose {
+                let pose = &self.poses[slot as usize];
+                target.mirrored_coordinates ^= pose.xx * pose.yy < pose.xy * pose.yx;
+                if node.pose != posed {
+                    self.own_poses.push((slot, own));
+                }
             }
             match target.control.kind {
                 Kind::Toggle => {
