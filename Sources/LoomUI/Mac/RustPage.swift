@@ -583,7 +583,7 @@ final class LoomRustPage {
         var anchor: (layer: CALayer, offset: CGPoint)?
         init(element: Element) { self.element = element }
     }
-    private var fills: [ObjectIdentifier: Fill] = [:]
+    private var fills: [ObjectIdentifier: Fill] = [:], ripples: [Fill] = []
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
     private let selectionMark = CAShapeLayer()
@@ -1018,7 +1018,34 @@ final class LoomRustPage {
         layer.add(fade, forKey: "loom.fill")
     }
 
+    func rippleHost(of element: Element) -> CALayer? {
+        guard isLive else { return nil }
+        let host = Fill(element: element)
+        CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+        dropFadedRipples()
+        place(host)
+        guard host.layer.superlayer != nil else { return nil }
+        ripples.append(host)
+        return host.layer
+    }
+
+    private func dropFadedRipples() {
+        ripples.removeAll { host in
+            guard host.element == nil || host.layer.sublayers?.isEmpty != false else { return false }
+            host.layer.removeFromSuperlayer()
+            return true
+        }
+    }
+
     private func place(_ fill: Fill) {
+        if let element = fill.element, let color = fills[ObjectIdentifier(element)]?.layer, color !== fill.layer, let space = color.superlayer {
+            space.insertSublayer(fill.layer, above: color)
+            fill.layer.frame = color.frame
+            fill.layer.cornerRadius = color.cornerRadius
+            if #available(macOS 10.15, *) { fill.layer.cornerCurve = color.cornerCurve }
+            fill.anchor = (color, .zero)
+            return
+        }
         guard let element = fill.element, let shown = layers(of: [element])[ObjectIdentifier(element)], let first = shown.first, let space = first.superlayer else { return }
         let layer = fill.layer, frame = view.rect(of: element), inner = first.convert(frame, from: view.content), holds = shown.count == 1 && first.sublayers?.isEmpty == false && first.bounds.insetBy(dx: -1, dy: -1).contains(inner)
         if holds { first.insertSublayer(layer, at: 0) } else if (view.renderer.theme.colorOrNil(element.style.background)?.alpha ?? 0) > 0 { space.insertSublayer(layer, above: first) } else { space.insertSublayer(layer, below: first) }
@@ -1030,10 +1057,11 @@ final class LoomRustPage {
     }
 
     private func placeFills() {
-        guard !fills.isEmpty else { return }
+        guard !fills.isEmpty || !ripples.isEmpty else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
-        for (key, fill) in fills {
-            guard fill.element != nil else { fill.layer.removeFromSuperlayer(); fills[key] = nil; continue }
+        for (key, fill) in fills where fill.element == nil { fill.layer.removeFromSuperlayer(); fills[key] = nil }
+        dropFadedRipples()
+        for fill in Array(fills.values) + ripples {
             guard let space = fill.layer.superlayer, let (anchor, offset) = fill.anchor, anchor.superlayer === space else { place(fill); continue }
             fill.layer.position = CGPoint(x: anchor.position.x + offset.x, y: anchor.position.y + offset.y)
         }
