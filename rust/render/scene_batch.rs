@@ -2195,7 +2195,7 @@ impl Painter<'_> {
                 }
                 self.control(batch, command.element, command.instance, kind, frame, canvas)
             }
-            Step::Backdrop { shell, filter } => self.backdrop(batch, canvas, shell, filter),
+            Step::Backdrop { shell, filter } => self.backdrop(batch, canvas, at, shell, filter),
             Step::Pixels {
                 shell,
                 picture,
@@ -2754,8 +2754,21 @@ impl Painter<'_> {
         if style.baked && self.scene.allows_lenses() {
             return self.baked(batch, canvas, range, &style);
         }
-        if self.lens(batch, canvas, range.clone(), style) {
+        static FLAT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            let mut args = std::env::args_os();
+            let requested = args.find(|arg| arg == "--glass").and_then(|_| args.next());
+            requested.or_else(|| std::env::var_os("LOOM_GLASS")).is_some_and(|v| v == "flat")
+        });
+        if !*FLAT && self.lens(batch, canvas, range.clone(), style) {
             return Ok(());
+        }
+        if style.lens && (!batch.effects || *FLAT)
+            && let Some(control) = self.scene.commands.get(range.end)
+            && let Step::Control { kind: Kind::Segments, frame } = control.step
+            && control.element == self.scene.commands[range.start].element
+            && let Some(color) = self.layout.and_then(|page| page.segment_plate(control.element))
+        {
+            return fill(batch, canvas, BoxShape { frame, radii: [(frame.height / 2.) as f32; 4], smooth: false }, color);
         }
         let mut panel = Quad::default();
         for command in &self.scene.commands[range.clone()] {
@@ -2763,7 +2776,7 @@ impl Painter<'_> {
                 Step::Fill { shell, color } => {
                     panel.shape = shape(shell);
                     panel.color = packed(color, canvas.alpha);
-                    let covers = style.force_blur
+                    let covers = *FLAT || style.force_blur
                         && style.custom_tint
                         && style.tint.is_some_and(|tint| tint[3] >= 1.);
                     if !covers && self.scene.allows_lenses() && self.frosted(batch, canvas, shell, self.frost(style)) {
@@ -2777,6 +2790,10 @@ impl Painter<'_> {
                 step => self.step(batch, range.start, step, canvas)?,
             }
         }
+        Self::panel(batch, canvas, panel)
+    }
+
+    fn panel(batch: &mut Batch<'_>, canvas: Canvas, panel: Quad) -> Result<(), Error> {
         let Frame { width, height, .. } = panel.shape.frame;
         if width <= 0. || height <= 0. || panel.color & 255 == 0 && panel.border == 0. {
             return Ok(());
@@ -2869,11 +2886,25 @@ impl Painter<'_> {
         &mut self,
         batch: &mut Batch<'_>,
         canvas: Canvas,
+        at: usize,
         shell: Shell,
         filter: BackdropFilter,
     ) -> Result<(), Error> {
         if filter.blurs() && self.frosted(batch, canvas, shell, filter) {
             return Ok(());
+        }
+        if matches!(filter.cover, Cover::Plain(_))
+            && let Some((panel, shadow, color, border)) = self.layout.and_then(|page|
+                page.tinted_blur_panel(self.scene.commands[at].element, shell, self.scene))
+        {
+            if let Some(shadow) = shadow { self.step(batch, at, shadow, canvas)?; }
+            return Self::panel(batch, canvas, Quad {
+                shape: shape(panel),
+                color: packed(color, canvas.alpha),
+                border: if border.is_some() { 0.5 } else { 0. },
+                border_color: border.map_or(0, |ink| packed(ink, canvas.alpha)),
+                ..Default::default()
+            });
         }
         filter
             .covered(shell, false)
@@ -2949,6 +2980,62 @@ impl Frost {
         };
         loom_backdrop(x, y, w, h, a, b, c, d, look, FADE_LEVELS.as_slice().into())
     }
+}
+
+#[test]
+fn the_flat_glass_setting_keeps_the_panel_fill() {
+    use crate::desktop::glass::{loom_glass_supported, set_window_effects};
+    let _guard = crate::desktop::media::tests::exclusive();
+    let mut scene = Scene::default();
+    let frame = Frame { x: 8., y: 8., width: 40., height: 30. };
+    let shell = Shell { frame, radii: [8.; 4], smooth: false };
+    let color = [0.2, 0.4, 0.6, 1.];
+    let style = GlassStyle {
+        lens: false, baked: false, dark: false, follows_system: true, radius: None, tint: None, strength: 1.,
+        border: false, shadow: false, force_blur: false, custom_tint: false, clip: false, clear: false,
+    };
+    scene.commands.push(drawing::Command { element: 0, instance: 0, step: Step::Fill { shell, color } });
+    scene.glass.push((TableRange { start: 0, count: 1 }, style));
+    let input = RuntimeFrame { display: &Default::default(), resources: &() };
+    let effects = loom_glass_supported();
+    set_window_effects(true);
+    let mut local = host::Stage::default();
+    host::swap(&mut local);
+    host::begin(host::rect(0., 0., 64., 64.), 1.);
+    page(&mut Batch::new(DisplayList::default(), true), input, &scene, Affine::IDENTITY, 1.).unwrap();
+    let built = host::end();
+    host::swap(&mut local);
+    set_window_effects(effects);
+    let flat = std::env::var_os("LOOM_GLASS").is_some_and(|v| v == "flat");
+    assert_eq!(matches!(built.items()[0].shape, host::Shape::Quad(..)), flat);
+}
+
+#[cfg(feature = "capture")]
+#[test]
+fn segments_without_a_backdrop_use_the_surface_when_effects_are_off() {
+    use loom_render::{list::Trust, runtime::{Page, PageSurface, Size}};
+    let _guard = crate::desktop::media::tests::exclusive();
+    let hex = include_str!("../runtime/tests/fixtures/choices.txt").trim();
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let surface = PageSurface { viewport: Size { width: 180., height: 300. }, ..Default::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut super::DesktopMeasurer::new(1.)).unwrap();
+    let snapshot = page.snapshot().unwrap();
+    let mut drawing = Scene::default();
+    let scene = snapshot.layout.native_display_scene(snapshot.display, &mut drawing).unwrap();
+    let (range, style) = scene.glass[0];
+    let start = range.start as usize;
+    let input = RuntimeFrame { display: snapshot.display, resources: snapshot.layout };
+    let (mut painter, canvas) = Painter::new(input, scene, Affine::IDENTITY, 1.).unwrap();
+    let mut local = host::Stage::default();
+    host::swap(&mut local);
+    host::begin(host::rect(0., 0., 180., 300.), 1.);
+    painter.glass(&mut Batch::new(DisplayList::default(), false), canvas, start..start + range.count as usize, style).unwrap();
+    let built = host::end();
+    host::swap(&mut local);
+    let [item] = built.items() else { panic!("expected one plate") };
+    let host::Shape::Quad(bounds, radii, host::Fill::Solid(ink), ..) = &item.shape else { panic!("expected a solid plate") };
+    assert_eq!(radii.top_left, bounds.size.height / 2.);
+    assert_eq!(u32::from(gpui::Rgba::from(*ink)), packed(snapshot.layout.theme.token("surface"), 1.));
 }
 
 #[cfg(test)]

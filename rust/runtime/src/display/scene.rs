@@ -719,7 +719,7 @@ impl Pen<'_> {
         let tint = glass.shown_tint(self.into.glass_tints);
         let fill = super::glass_fill(theme, glass.dark, tint, glass.strength, self.into.reduced_transparency);
         let stroke = glass.border.then_some(Stroke {
-            width: 0.5, color: if glass.dark { [1., 1., 1., 0.12] } else { [0., 0., 0., 0.06] },
+            width: 0.5, color: flat_border(glass.dark),
             dash: TableRange::default(), phase: 0., trim: None, cap: Cap::Butt, join: Join::Miter,
         });
         let start = self.into.commands.len() as u32;
@@ -910,6 +910,10 @@ fn keep_drawn<K, V>(map: &mut Map<K, V>, mut drawn: impl FnMut(&mut V) -> &mut b
     if !map.is_empty() {
         map.retain(|_, item| std::mem::take(drawn(item)));
     }
+}
+
+fn flat_border(dark: bool) -> Rgba {
+    if dark { [1., 1., 1., 0.12] } else { [0., 0., 0., 0.06] }
 }
 
 impl PageLayout {
@@ -1287,6 +1291,28 @@ impl PageLayout {
 
     pub fn draws_particles(&self, element: u32) -> bool {
         self.effects.get(&element).is_some_and(|fx| fx.emitter().is_some() || fx.dust().is_some())
+    }
+
+    pub fn tinted_blur_panel(&self, element: u32, shell: Shell, scene: &Scene) -> Option<(Shell, Option<Step>, Rgba, Option<Rgba>)> {
+        let glass = self.effects.get(&element)?.glass()?;
+        let panel = glass.shell(shell);
+        let (shadow, fill) = self.flat_coat(scene, glass, panel);
+        Some((panel, shadow, fill, glass.border.then(|| flat_border(glass.dark))))
+    }
+
+    fn flat_coat(&self, scene: &Scene, glass: super::GlassStyle, shell: Shell) -> (Option<Step>, Rgba) {
+        let shadow = glass.shadow.then_some(Step::Shadow { shell, offset: [0., 1.], radius: 6., color: [0., 0., 0., 0.12] });
+        let fill = glass.tint.filter(|c| glass.force_blur && glass.custom_tint && c[3] >= 1.).unwrap_or_else(||
+            super::glass_fill(&self.theme, glass.dark, scene.glass_tint(glass), glass.strength, scene.reduced_transparency));
+        (shadow, fill)
+    }
+
+    pub fn segment_plate(&self, element: u32) -> Option<Rgba> {
+        if !self.effects.get(&element)?.extra.as_deref()?.implicit_segment_panel {
+            return None;
+        }
+        let paint = self.paints.get(element as usize)?;
+        Some(self.theme.color(paint.background, "surface"))
     }
 
     pub fn is_bare_fill(&self, element: u32) -> bool {
@@ -3601,7 +3627,7 @@ impl PageLayout {
         }
         let shader = effects.shader();
         let mut filled = false;
-        if let Some(mut glass) = effects.glass() {
+        if let Some(mut glass) = effects.glass().filter(|_| effects.backdrop().is_none() || pen.into.reduced_transparency) {
             let mut panel = glass.shell(shell);
             let baked = glass.baked && !pen.into.reduced_transparency;
             if baked && empty(panel.frame) {
@@ -3627,11 +3653,9 @@ impl PageLayout {
                 }
                 color
             } else {
-                if glass.shadow {
-                    pen.put(Step::Shadow { shell: panel, offset: [0., 1.], radius: 6., color: [0., 0., 0., 0.12] });
-                }
-                glass.tint.filter(|c| glass.force_blur && glass.custom_tint && c[3] >= 1.).unwrap_or_else(||
-                    super::glass_fill(theme, glass.dark, glass.shown_tint(pen.into.glass_tints), glass.strength, pen.into.reduced_transparency))
+                let (shadow, fill) = self.flat_coat(pen.into, glass, panel);
+                if let Some(shadow) = shadow { pen.put(shadow); }
+                fill
             };
             pen.put(Step::Fill { shell: panel, color: fill });
             if glass.border {
@@ -3645,8 +3669,7 @@ impl PageLayout {
                 let color = match (glass.dark, baked) {
                     (true, true) => [1., 1., 1., 0.08],
                     (false, true) => [0., 0., 0., 0.05],
-                    (true, false) => [1., 1., 1., 0.12],
-                    (false, false) => [0., 0., 0., 0.06],
+                    (dark, false) => flat_border(dark),
                 };
                 let stroke = Stroke { width: 0.5, color, dash: TableRange::default(), phase: 0., trim: None,
                     cap: Cap::Butt, join: Join::Miter };
