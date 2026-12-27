@@ -511,7 +511,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
             }
             kind @ (Kind::Chart | Kind::ChartPreview | Kind::ChartLegend) => {
                 let (label, value) = match kind {
-                    Kind::ChartPreview => charts::range(values, self.value(e, key::CHART_RANGE)?)?,
+                    Kind::ChartPreview => charts::range(values, self.value(e, key::CHART_RANGE)?, self.page.charts.range(e))?,
                     Kind::ChartLegend => charts::legend(values, self.value(e, key::SERIES)?)?,
                     _ => {
                         let options = self.value(e, key::CHART_OPTIONS)?;

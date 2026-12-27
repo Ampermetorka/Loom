@@ -695,6 +695,7 @@ impl ControlPage {
         let mut dirty = false;
         controls.open_rows.clear();
         controls.open_rows.extend(page.swiped_rows());
+        let charts = !page.charts.is_empty();
         let has_overlays = !page.row_flights.is_empty() || page.tabs.element().is_some();
         let mut failure = None;
         controls.batch_with(&mut scene, inputs, |walk, scene, input, links, changes| {
@@ -718,6 +719,15 @@ impl ControlPage {
                     }
                 }
             }
+            if charts {
+                match super::charts::route(page, session, scene, walk, input, changes) {
+                    Ok(chosen) => dirty |= chosen,
+                    Err(error) => {
+                        failure = Some(error);
+                        return true;
+                    }
+                }
+            }
             links.route(&input.event, changes, |point, pressing| {
                 let hit = super::links::text_at(scene, walk, point, pressing)?;
                 match page.text_spot(session, hit.instance, hit.point) {
@@ -735,6 +745,9 @@ impl ControlPage {
         });
         if let Some(error) = failure {
             return Err(error);
+        }
+        if charts {
+            super::charts::click(page, session, &scene, controls.changes_mut())?;
         }
         if let Some(gesture) = controls.passed_row.take()
             && let Some(row) = page.element(gesture.instance as usize)

@@ -742,6 +742,10 @@ impl TextHost for Measurements {
         self.hosted.as_mut()?.title(title, size, Some("medium"))
     }
 
+    fn weighted_width(&mut self, title: &str, size: f32, weight: &str) -> Option<f64> {
+        self.hosted.as_mut()?.title(title, size, Some(weight))
+    }
+
     fn marker_width(&mut self, size: f32) -> Option<f64> {
         self.hosted.as_mut()?.title("A", size, None)
     }

@@ -135,6 +135,7 @@ pub(super) mod side {
     pub(super) const STEP_SCALE: u16 = 1 << 8;
     pub(super) const LEGEND: u16 = 1 << 9;
     pub(super) const REFRESHED: u16 = 1 << 10;
+    pub(super) const CHART: u16 = 1 << 11;
 }
 
 #[derive(Clone, Copy)]
@@ -179,6 +180,7 @@ pub trait TextHost {
     fn media_time(&mut self) -> Option<f64> { None }
     fn segment_width(&mut self, _label: &str, _size: f32) -> Option<f64> { None }
     fn marker_width(&mut self, _size: f32) -> Option<f64> { None }
+    fn weighted_width(&mut self, _label: &str, _size: f32, _weight: &str) -> Option<f64> { None }
     fn text(&mut self, item: TextItem<'_>, max_width: f64) -> TextAnswer;
     fn styled_text(&mut self, item: TextItem<'_>, width: f64, _: Values<'_>, _: &[EvaluatedProperty]) -> TextAnswer {
         self.text(item, width)
@@ -278,6 +280,7 @@ pub struct PageLayout {
     pub(crate) cubes: crate::display::Cubes,
     pub(crate) tabs: crate::display::Tabs,
     pub(crate) step_scales: crate::display::StepScales,
+    pub(crate) charts: crate::controls::charts::Charts,
     pub(crate) counters: crate::display::Counters,
     pub(crate) image_fades: crate::display::ImageFades,
     pub(crate) text_morphs: crate::display::TextMorphs,
@@ -370,6 +373,7 @@ impl Default for PageLayout {
             cubes: Default::default(),
             tabs: Default::default(),
             step_scales: Default::default(),
+            charts: Default::default(),
             counters: Default::default(),
             image_fades: Default::default(),
             text_morphs: Default::default(),
@@ -1500,6 +1504,9 @@ impl PageLayout {
                 if side & side::STEP_SCALE != 0 {
                     self.step_scales.forget(e);
                 }
+                if side & side::CHART != 0 {
+                    self.charts.forget(e);
+                }
                 if side & side::IMAGE_FADE != 0 {
                     self.image_fades.forget(e);
                 }
@@ -1701,8 +1708,12 @@ impl PageLayout {
         } else if side & side::ENTRANCE != 0 {
             self.entrances.style(e, "");
         }
+        if matches!(kind, Kind::Chart | Kind::ChartPreview | Kind::ChartLegend) {
+            self.charts.update(e, kind, session.values(), props);
+            side |= side::CHART;
+        }
         if kind == Kind::Chart {
-            self.step_scales.update(e, session.values(), props);
+            self.step_scales.update(e, session.values(), props, &self.charts);
             side |= side::STEP_SCALE;
         }
         if kind == Kind::Image {
@@ -2224,6 +2235,10 @@ impl PageLayout {
         match measure.failure {
             Some(error) => Err(error),
             None => {
+                if !self.charts.is_empty() {
+                    let bound = &self.bound;
+                    self.charts.measure(&self.layout, session, |e| bound[e as usize].instance, host);
+                }
                 if self.is_calm() {
                     self.laid = Some(self.layout_key(viewport));
                 }

@@ -128,7 +128,7 @@ impl ChartSource<'_> {
         Ok(loom_charts::VisualStyle::parse(self.option("style")?.unwrap_or("")).is_glass())
     }
 
-    fn zoom_label(&self) -> Result<Option<(String, bool)>> {
+    pub(crate) fn zoom_label(&self) -> Result<Option<(String, bool)>> {
         let zoomed = self.option_value("zoomed")?.unwrap_or(Value::Null);
         if !self.values.truth(zoomed)? {
             return Ok(None);

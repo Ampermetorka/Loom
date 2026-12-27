@@ -253,6 +253,22 @@ pub enum Change {
         instance: u32,
         value: f64,
     },
+    ChartRange {
+        instance: u32,
+        range: [f64; 2],
+    },
+    ChartSeries {
+        instance: u32,
+        visible: [u64; 4],
+    },
+    ChartZoom {
+        instance: u32,
+        x: f64,
+        index: usize,
+    },
+    ChartZoomOut {
+        instance: u32,
+    },
     Scrub {
         instance: u32,
         action: ActionId,
@@ -422,6 +438,10 @@ impl Controls {
 
     pub fn needs_hover_search(&self) -> bool {
         self.hover.is_none() && self.changes.contains(&Change::SearchHoverAgain)
+    }
+
+    pub(super) fn changes_mut(&mut self) -> &mut [Change] {
+        &mut self.changes
     }
 
     pub fn changes(&self) -> &[Change] {
@@ -604,7 +624,7 @@ impl Controls {
                         }
                         if state.activates_on_press
                             && t.control.can_activate()
-                            && t.control.kind != Kind::Segments
+                            && !matches!(t.control.kind, Kind::Segments | Kind::ChartPreview | Kind::ChartLegend)
                         {
                             self.changes.push(Change::Activate {
                                 instance: hit.instance,
@@ -797,12 +817,12 @@ impl Controls {
                             | Kind::Slider
                             | Kind::StepSlider
                             | Kind::ChartPreview
+                            | Kind::ChartLegend
                     ) {
                         continue;
                     }
                     if press.state.travel.is_drag
                         && (c.kind != Kind::Toggle || c.disabled)
-                        && c.kind != Kind::ChartLegend
                     {
                         continue;
                     }

@@ -170,6 +170,10 @@ impl TextHost for DesktopMeasurer {
         self.label_width(label, size, 500.)
     }
 
+    fn weighted_width(&mut self, label: &str, size: f32, weight: &str) -> Option<f64> {
+        self.label_width(label, size, if weight == "semibold" { 600. } else { 400. })
+    }
+
     fn text(&mut self, item: TextItem<'_>, _: f64) -> TextAnswer {
         let face = resources::Face {
             family: ".SystemUIFont",
