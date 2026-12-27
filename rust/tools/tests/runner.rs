@@ -895,3 +895,147 @@ test "during layout" {
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(report.summary(), "2 passed, 0 failed", "{}", report.json());
 }
+
+#[test]
+fn load_more_fires_during_layout_and_scroll_respecting_guards() {
+    let dir = std::env::temp_dir().join(format!("loom-load-more-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let short = dir.join("short.loom");
+    fs::write(
+        &short,
+        r#"import scroll
+meta width = 300
+meta height = 200
+state items = [1, 2]
+state more = true
+state loading = false
+state note = ""
+state loads = 0
+state lastId = ""
+on loadMore(id) {
+    loads += 1
+    lastId = id
+    emit("asked", id)
+    scroll.reveal(id)
+}
+ScrollView {
+    List(spacing: 0) {
+        for i in items key i { Rect().width(80).height(40).id("row-" + i) }
+    }
+}.frame(width: 300, height: 200).loadMore(hasMore: more, loading: loading, token: count(items))
+"#,
+    )
+    .unwrap();
+    fs::write(
+        short.with_extension("mock.json"),
+        r#"{
+            "libraries": {
+                "scroll.reveal": {"value": null}
+            },
+            "scenarios": {
+                "loading": {"state": {"loading": true}},
+                "done": {"state": {"more": false}}
+            }
+        }"#,
+    )
+    .unwrap();
+    fs::write(
+        short.with_extension("test.loom"),
+        r#"test "short list fires on open, skips unchanged token or loading, and re-arms on new token" {
+    expect(loads == 1)
+    expect(lastId == "list")
+    expectEvent("asked", args: ["list"], count: 1)
+    expectCall("scroll.reveal", args: ["list"], count: 1)
+    set(note: "unrelated")
+    expect(loads == 1)
+    expectCall("scroll.reveal", count: 1)
+    set(loading: true, items: [1, 2, 3])
+    expect(loads == 1)
+    expectCall("scroll.reveal", count: 1)
+    set(loading: false)
+    expect(loads == 2)
+    expectCall("scroll.reveal", count: 2)
+    set(items: [1, 2, 3, 4])
+    expect(loads == 3)
+    expectCall("scroll.reveal", count: 3)
+    set(more: false, items: [1, 2, 3, 4, 5])
+    expect(loads == 3)
+    expectCall("scroll.reveal", count: 3)
+}
+test "does not fire when loading is true on open" {
+    scenario("loading")
+    expect(loads == 0)
+    expectEvent("asked", count: 0)
+    expectCall("scroll.reveal", count: 0)
+    set(note: "still loading")
+    expect(loads == 0)
+}
+test "does not fire when hasMore is false on open" {
+    scenario("done")
+    expect(loads == 0)
+    expectEvent("asked", count: 0)
+    expectCall("scroll.reveal", count: 0)
+    set(items: [1, 2, 3])
+    expect(loads == 0)
+}
+"#,
+    )
+    .unwrap();
+
+    let long = dir.join("long.loom");
+    fs::write(
+        &long,
+        r#"meta width = 300
+meta height = 200
+state items = range(10)
+state loads = 0
+state lastId = ""
+on loadMore(id) {
+    loads += 1
+    lastId = id
+    emit("asked", id)
+}
+ScrollView {
+    VStack(spacing: 0) {
+        for i in items key i { Rect().width(80).height(100).id("row-" + i) }
+    }
+}.frame(width: 300, height: 200).id("scroller").loadMore(id: "feed", threshold: 100, hasMore: true, loading: false, token: count(items))
+"#,
+    )
+    .unwrap();
+    fs::write(
+        long.with_extension("test.loom"),
+        r#"test "long list waits until scroll enters threshold and emits custom id" {
+    expect(loads == 0)
+    expectEvent("asked", count: 0)
+    scroll(id: "scroller", to: 650)
+    expect(loads == 0)
+    expectEvent("asked", count: 0)
+    scroll(id: "scroller", to: 710)
+    expect(loads == 1)
+    expect(lastId == "feed")
+    expectEvent("asked", args: ["feed"], count: 1)
+    scroll(id: "scroller", to: 750)
+    expect(loads == 1)
+}
+"#,
+    )
+    .unwrap();
+
+    let env = Environment::default();
+    let short_report = runner::run(&short, &env, None, None).unwrap();
+    let long_report = runner::run(&long, &env, None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        short_report.summary(),
+        "3 passed, 0 failed",
+        "{}",
+        short_report.json()
+    );
+    assert_eq!(
+        long_report.summary(),
+        "1 passed, 0 failed",
+        "{}",
+        long_report.json()
+    );
+}

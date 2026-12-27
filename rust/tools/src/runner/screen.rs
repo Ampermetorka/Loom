@@ -404,6 +404,17 @@ impl Screen<'_> {
                 .run_appearance_handlers(&mut self.viewport.page)
                 .map_err(|e| error(self.doc, e))?
             {
+                self.viewport
+                    .page
+                    .look_for_more(&self.runtime)
+                    .map_err(reason)?;
+                if self.viewport.page.asks_for_more() {
+                    self.runtime
+                        .step_with_more(&mut self.viewport.page, &[])
+                        .map_err(|e| error(self.doc, e))?;
+                    self.collect()?;
+                    continue;
+                }
                 if let Some(keyboard) = &mut self.keyboard {
                     keyboard.follow(self.runtime.instances())
                 }
