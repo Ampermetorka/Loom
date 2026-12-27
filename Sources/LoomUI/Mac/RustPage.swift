@@ -698,7 +698,7 @@ final class LoomRustPage {
     private var deadline = Double.infinity, isMoving = false, stopFrames: (() -> Void)?, commitObserver: CFRunLoopObserver?, observing = false
     private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), isWorking = false, waiting: (reason: LoomRustTimes.Reason, swift: Double)?
     private var scrollBranches: [Bool] = [], places: [Place] = [], slid: Int?, shown: CGFloat = 0
-    private(set) var isLive = false, hasFailed = false
+    private(set) var isLive = false, hasFailed = false, hasBusy = false
     var shownContent: CALayer? { isLive ? root : nil }
     private var comparison: DispatchWorkItem?, isTicking = false
     private weak var adopted: CALayer?
@@ -1024,8 +1024,7 @@ final class LoomRustPage {
         guard let page, let bytes = LoomRustHandle.bytes(LoomRustMotion(page.id)) else { return nil }
         var reader = LoomRustReader(bytes)
         guard let moving = reader.byte(), let due = reader.double() else { return nil }
-        isMoving = moving != 0
-        deadline = due
+        (isMoving, hasBusy, deadline) = (moving & 1 != 0, moving & 2 != 0, due)
         var scrolls: [Scroll] = []
         while !reader.isAtEnd {
             guard let instance = reader.count(), let node = reader.integer(4) else { return nil }
@@ -1535,6 +1534,7 @@ final class LoomRustPage {
         if !pendingTextRasters.isEmpty { pendingTextRasters.forEach { $0() }; pendingTextRasters.removeAll() }
         let spent = (CACurrentMediaTime() - start) * 1000
         LoomRustTimes.spent += spent
+        if isLive, view.rustDeferredLayout, view.runtime.hasBusy { view.syncBusyAnnouncement() }
         if isLive { LoomRustTimes.note(view.runtime.document, opened ? reason : .open, swift: swift, rust: spent) }
         #if DEBUG
         let runtime = view.runtime

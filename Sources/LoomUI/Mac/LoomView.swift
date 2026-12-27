@@ -1680,7 +1680,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if revealSession != nil || !closingReveals.isEmpty { syncReveal() }
         if !rustOwns { schedulePrefetch() }
         if structural && !accessibilityElements.isEmpty { NSAccessibility.post(element: self, notification: .layoutChanged) }
-        if runtime.hasBusy, structural || runtime.busyGeneration != busyAnnouncement.seenGeneration { syncBusyAnnouncement() }
+        if !rustOwns, runtime.hasBusy, structural || runtime.busyGeneration != busyAnnouncement.seenGeneration { syncBusyAnnouncement() }
         let t3 = CACurrentMediaTime()
         metrics.lastFlush = (t1 - t0) * 1000
         metrics.lastLayout = (t2 - t1) * 1000
@@ -1712,9 +1712,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func syncRustPage(_ reason: LoomRustTimes.Reason, swift: Double = 0) {
         guard LoomRustPage.isOn, canPresentSceneEffects else { return }
-        let page = rustPage ?? LoomRustPage(self)
-        rustPage = page
-        page.sync(reason, swift: swift)
+        if rustPage == nil { rustPage = LoomRustPage(self) }
+        rustPage?.sync(reason, swift: swift)
     }
 
     private func documentNeedsSwiftLayout() -> Bool {
@@ -1739,7 +1738,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             && scrollObservers.entries.isEmpty && onScroll == nil && !handlesLiveScroll
             && raisedView == nil && belowView == nil && renderer.raised.isEmpty && renderer.lowered.isEmpty && scrollRaisedViews.isEmpty
             && textSelection.element == nil && !holdsFocusRing && activeTextSearches == 0 && accessibilityElements.isEmpty && !hasTooltips && anchoredPopover == nil
-            && !animatesEnteringListMoves && !tracksListMoveRows && !runtime.hasBusy && !runtime.dropTargets
+            && !animatesEnteringListMoves && !tracksListMoveRows && !runtime.dropTargets
             && keyframeMirrors.isEmpty && rowPinFollowers.isEmpty && heldRows.isEmpty
     }
 

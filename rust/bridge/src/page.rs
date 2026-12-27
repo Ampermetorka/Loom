@@ -33,6 +33,8 @@ use std::{collections::HashMap, sync::Mutex};
 
 #[derive(Default)]
 struct ScrollPlaces {
+    busy: bool,
+    watches_busy: Option<bool>,
     revision: u64,
     range: std::ops::Range<u32>,
 }
@@ -1221,6 +1223,31 @@ pub(crate) fn element_into(id: u64, instance: u32, dst: &mut [u8]) -> LoomBridge
     bytes(|| Some(scratch))
 }
 
+fn visible_busy(session: &Session<'_>) -> Option<bool> {
+    let instances = session.instances();
+    let flag = |i: usize, key| {
+        let props = instances.get(i)?.properties.slice(session.properties())?;
+        Some(match props.iter().rev().find(|p| p.key == key) {
+            Some(p) => session.values().truth(p.value).ok()?,
+            None => false,
+        })
+    };
+    'rows: for i in 0..instances.len() {
+        if !flag(i, 259)? {
+            continue;
+        }
+        let mut at = Some(i);
+        while let Some(parent) = at {
+            if flag(parent, 41)? {
+                continue 'rows;
+            }
+            at = instances[parent].parent.map(|p| p as usize);
+        }
+        return Some(true);
+    }
+    Some(false)
+}
+
 pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
     use loom_runtime::layout::tree::Kind as Element;
     bytes(|| {
@@ -1266,7 +1293,15 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
                 w.floats(&[place])?;
             }
         }
-        live.scrolls = ScrollPlaces { revision, range };
+        let watches_busy = *live.scrolls.watches_busy.get_or_insert_with(|| {
+            snapshot.session.document().tree.properties.iter().any(|p| p.key == 259)
+        });
+        if watches_busy && live.scrolls.revision != revision {
+            live.scrolls.busy = visible_busy(snapshot.session)?;
+        }
+        w.0[0] |= u8::from(live.scrolls.busy) << 1;
+        live.scrolls.revision = revision;
+        live.scrolls.range = range;
         Some(w.0)
     })
 }
@@ -1913,6 +1948,19 @@ pub(crate) mod motion_tests {
         let answer = open(Some(&doc), 2, Some(&packet(None, None)));
         assert_eq!(answer.state, crate::DONE);
         answer.id
+    }
+
+    #[test]
+    fn motion_reports_busy_content_except_below_hidden_ancestors() {
+        let id = test_page("state hide = false\nVStack { Rect().busy(true) }.hidden(hide)");
+        for hide in [false, true, false] {
+            assert_eq!(step(id, Some(&packet(Some(hide), None)), Output::Advance).state, crate::DONE);
+            let answer = motion(id);
+            let bytes = crate::find::<Vec<u8>>(answer.id).unwrap();
+            assert_eq!(bytes[0] & 2 != 0, !hide);
+            assert!(crate::free(answer.id));
+        }
+        assert!(crate::free(id));
     }
 
     #[test]
