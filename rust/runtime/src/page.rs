@@ -29,6 +29,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
+pub enum ContextMenu {
+    None,
+    Fallback,
+    Hit(crate::controls::hit::Hit),
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Surface {
     pub viewport: Size,
@@ -986,15 +992,35 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn context_hit(&mut self, point: Point, text_menu: bool) -> Result<Option<crate::controls::hit::Hit>> {
+        Ok(match self.context_menu(point, text_menu)? {
+            ContextMenu::Hit(hit) => Some(hit),
+            ContextMenu::None | ContextMenu::Fallback => None,
+        })
+    }
+
+    pub fn context_menu(&mut self, point: Point, text_menu: bool) -> Result<ContextMenu> {
         if text_menu && self.text_hit(point)?.is_some() {
-            return Ok(None);
+            return Ok(ContextMenu::Fallback);
         }
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = state.view.scene().ok_or(Error::PageFault)?;
-        Ok(state.controls.menu_hit(&scene, point).filter(|h| {
-            scene.targets[h.instance as usize].control.kind != crate::controls::widgets::Kind::Segments
-        }))
+        Ok(match state.controls.menu_hit(&scene, point) {
+            Some(hit) => ContextMenu::Hit(hit),
+            None => ContextMenu::None,
+        })
+    }
+
+    pub fn strip_slot(&self, id: crate::identity::InstanceId, x: f64) -> Option<usize> {
+        self.display.drawing()?.strip_slot(id, x)
+    }
+
+    pub fn strip_slots(&self, id: crate::identity::InstanceId) -> Option<Vec<crate::model::Frame>> {
+        self.display.drawing()?.strip_slots(id)
+    }
+
+    pub fn measure_root<H: TextHost>(&mut self, host: &mut H, proposal: Size) -> Result<Size> {
+        self.layout.measure_root(&self.session, host, proposal)
     }
 
     pub fn needs_platform_pointer(&mut self, point: Point, press: bool) -> Result<bool> {

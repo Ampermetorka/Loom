@@ -3267,10 +3267,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func rightMouseDown(with event: NSEvent) {
-        if loomRustControls, rustDeferredLayout, onHostSecondaryPointer == nil, !usesNativeParagraphTextInteraction,
-           let hit = rustPage?.tap(at: convert(event.locationInWindow, from: nil), menu: true) {
-            releasePointerLock()
-            if openMenu(hit.element, event: event, local: hit.local) { return }
+        if rustDeferredLayout, onHostSecondaryPointer == nil, !usesNativeParagraphTextInteraction,
+           let page = rustPage {
+            switch page.contextMenu(at: convert(event.locationInWindow, from: nil)) {
+            case let .hit(hit): releasePointerLock(); if openMenu(hit.element, event: event, local: hit.local, segment: hit.segment) { return }
+            case .none: releasePointerLock(); super.rightMouseDown(with: event); return
+            case .fallback: break
+            }
         }
         prepareInput()
         if !takesSecondaryPress(event) { super.rightMouseDown(with: event) }
@@ -3809,10 +3812,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func segmentFrames(id: String) -> [CGRect] {
+        if let frames = rustPage?.segmentFrames(id: id) { return frames }
         guard let e = element(id: id), e.kind == .segments else { return [] }
-        if e.style.overlapping, let box = e.textLayout as? SegmentsBox {
-            return box.overlappingFrames
-        }
+        if e.style.overlapping, let box = e.textLayout as? SegmentsBox { return box.overlappingFrames }
         return (pressLayer(e) as SegmentsLayer?)?.slotFrames ?? []
     }
 

@@ -2525,6 +2525,31 @@ impl PageLayout {
             }
         }
     }
+
+    pub fn measure_root<H: TextHost>(
+        &mut self,
+        session: &Session<'_>,
+        host: &mut H,
+        proposal: Size,
+    ) -> Result<Size> {
+        self.laid = None;
+        self.sync(session)?;
+        if self.root == NIL {
+            return Err(Error::InvalidReference);
+        }
+        let mut measure = PageMeasurer {
+            segment_widths: Some(&mut self.segment_widths),
+            session,
+            bound: &self.bound,
+            host,
+            failure: None,
+        };
+        let answer = self.layout.root_size(&mut measure, self.root, proposal);
+        match measure.failure {
+            Some(error) => Err(error),
+            None => Ok(answer),
+        }
+    }
 }
 
 struct PageMeasurer<'a, 'd, H> {
