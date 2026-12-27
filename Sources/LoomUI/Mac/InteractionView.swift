@@ -43,7 +43,7 @@ extension LoomView: LoomInteractionHost {
 }
 
 extension CALayer {
-    var rustGlassLayer: LoomLayer? { sublayers?.first?.sublayers?.first as? LoomLayer }
+    var rustGlassLayer: LoomLayer? { sublayers?.first as? LoomLayer }
 }
 
 extension LoomView {

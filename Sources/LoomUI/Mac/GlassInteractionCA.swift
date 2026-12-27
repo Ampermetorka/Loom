@@ -189,10 +189,6 @@ final class LoomGlassTouch {
         self.start = start
     }
 
-    static func isInteractive(_ e: Element) -> Bool {
-        LoomGlassTouchPlan.isInteractive(e)
-    }
-
     static func target(_ e: Element) -> Element? {
         LoomGlassTouchPlan.target(e)
     }
@@ -228,7 +224,7 @@ final class LoomGlassTouch {
         let action = LoomGlassTouchPolicy.decide(
             start: start, point: p, tracking: tracking, animated: animated,
             hasLayer: layer != nil || view?.rustPage?.isLive == true, metalUsable: LoomMetalGlass.usable, hasMetalGlass: view != nil && layer?.surface?.metalGlass != nil,
-            isInteractive: Self.isInteractive(e), layerSize: layer?.bounds.size ?? view?.rect(of: e).size ?? .zero
+            isInteractive: LoomGlassTouchPlan.isInteractive(e), layerSize: layer?.bounds.size ?? view?.rect(of: e).size ?? .zero
         )
         switch action {
         case let .missingLayer(release):

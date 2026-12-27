@@ -2070,7 +2070,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     source = content;
                     input.bounds = bounds;
                 } else if (s->kind == displacementGroup) {
-                    source = content.sublayers.firstObject;
+                    source = content;
                     input.bounds = CGRectMake(s->args[0], s->args[1], s->args[2], s->args[3]);
                     input.position = CGPointMake(s->args[0] - s->frame[0], s->args[1] - s->frame[1]);
                     input.name = @"loom.displacementMap";

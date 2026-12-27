@@ -3548,7 +3548,7 @@ final class Renderer {
         if s.cube != .null || (!cubes.isEmpty && cubes[ObjectIdentifier(l)] != nil) { applyCube(e, l) }
         if LoomCubeGeometry.container(of: e) != nil { applyCubeFace(e, l) }
         if e.kind == .svg { applyVector(l, e) }
-        if s.glassGroup >= 0 || l.surface?.glassGroup != nil { applyGlassGroup(l, e) }
+        if s.glassGroup >= 0 || l.surface?.glassGroup != nil { applyGlassGroup(l, spacing: s.glassGroup) }
         if s.hasSurface || e.kind == .segments || e.kind == .scene3D || e.kind == .particles || l.surface != nil || l.customTiming { applySurface(l, e) }
         if let i = l as? ImageLayer { i.source = images } else if e.kind == .segments, let sg = l as? SegmentsLayer {
             if sg.images !== images { sg.images = images }

@@ -10,6 +10,15 @@ package struct LoomElementRow {
     }
 }
 
+package struct LoomBackdropStyle {
+    package let backdrop: Value, mask: Value, corners: Value, pathData: String, glassSize: String
+    package let cornerRadius: CGFloat, glassGroup: CGFloat
+
+    package init(_ s: borrowing Style) {
+        (backdrop, mask, corners, pathData, glassSize, cornerRadius, glassGroup) = (s.backdrop, s.mask, s.corners, s.pathData, s.glassSize, s.cornerRadius, s.glassGroup)
+    }
+}
+
 extension Element {
     package static func isBoxKey(_ key: PropKey) -> Bool {
         switch key {
@@ -53,13 +62,6 @@ extension Element {
         }
         guard let element = chain.first else { return nil }
         return (element, Array(chain.dropFirst()))
-    }
-
-    private static let glassKeys: Set<PropKey> = [.backdrop, .cornerRadius, .corners, .pathData]
-
-    package static func detachedGlass(_ rows: [LoomElementRow], group: Bool = false) -> Element? {
-        guard let row = rows.first else { return nil }
-        return detached([LoomElementRow(kind: .zstack, properties: row.properties.filter { group ? $0.0 == .glassGroup : glassKeys.contains($0.0) })], vectors: [], contentOnly: false)?.element
     }
 
     package func place(_ size: CGSize) {

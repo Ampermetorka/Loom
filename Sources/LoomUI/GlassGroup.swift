@@ -62,8 +62,7 @@ extension Renderer {
     static let glassTierLimit = LoomGlassTierLayoutPlan.tierLimit
     private static let glassPressKey = "loom.glassGroupPress"
 
-    func applyGlassGroup(_ l: LoomLayer, _ e: Element) {
-        let spacing = e.style.glassGroup
+    func applyGlassGroup(_ l: LoomLayer, spacing: CGFloat) {
         let update = GlassGroupLifecyclePolicy.Update(existing: l.surface?.glassGroup?.spacing, spacing: spacing,
                                                       hasFactory: glassGroupFactory != nil, hasHost: hostView != nil)
         if update.recycle, let existing = l.surface?.glassGroup {
@@ -471,17 +470,19 @@ extension Renderer {
         }
         for (layer, slot, spec) in pendingBlendingGlass {
             if let element = layer.owner, element.renderObject === layer, layer.surface?.hostedGlass === slot {
-                placeHostedGlass(slot, on: layer, element: element, spec: spec)
+                element.withStyle { placeHostedGlass(slot, on: layer, style: LoomBackdropStyle($0), element: element, spec: spec) }
             }
         }
         pendingBlendingGlass.removeAll(keepingCapacity: true)
-        for g in liveGlassGroups.values where !blendingOnly || g.blends {
-            for tier in g.tiers {
-                for m in tier.members { placeGlassMember(m, in: tier) }
-                if tier.pendingSize != nil { settleGlassTierSize(tier) }
-            }
-        }
+        for group in liveGlassGroups.values where !blendingOnly || group.blends { placeGlassGroup(group) }
         LoomLayerTransaction.commit()
+    }
+
+    func placeGlassGroup(_ group: LoomHostedGlassGroupSlot) {
+        for tier in group.tiers {
+            for member in tier.members { placeGlassMember(member, in: tier) }
+            if tier.pendingSize != nil { settleGlassTierSize(tier) }
+        }
     }
 
     func mountBlendingGlassTier(_ layer: LoomLayer?) {
@@ -530,7 +531,7 @@ extension Renderer {
     private static func glassPressAnchor(of layer: CALayer, in group: CALayer) -> CGPoint? {
         guard let parent = layer.superlayer else { return nil }
         var position = layer.position
-        if let owner = (layer as? LoomLayer)?.owner, !LoomGlassTouch.isInteractive(owner),
+        if let owner = (layer as? LoomLayer)?.owner, !LoomGlassTouchPlan.isInteractive(owner),
            let style = localTransform(owner, owner.style, pose: true) {
             position.x += style.m41
             position.y += style.m42
@@ -555,7 +556,7 @@ extension Renderer {
             current = layer.superlayer
         }
         return LoomGlassMemberPress.anchors(path) { layer in
-            guard let element = (layer as? LoomLayer)?.owner, element.style.pressScale != 1 || LoomGlassTouch.isInteractive(element),
+            guard let element = (layer as? LoomLayer)?.owner, element.style.pressScale != 1 || LoomGlassTouchPlan.isInteractive(element),
                   let anchor = Self.glassPressAnchor(of: layer, in: group) else { return nil }
             return (ObjectIdentifier(layer), anchor)
         }
