@@ -6,22 +6,19 @@ public struct LoomSwipeTracker: Equatable {
     public enum Direction: Equatable { case back, forward }
     public enum Phase: UInt8, Equatable { case began = 1, changed, committed, cancelled }
 
-    struct Scroll {
-        let phase: LoomEventPhase, deltaX: CGFloat, deltaY: CGFloat, time: TimeInterval
-    }
+    struct Scroll { let phase: LoomEventPhase, deltaX: CGFloat, deltaY: CGFloat, time: TimeInterval }
 
     public static let commitFraction: CGFloat = 0.25, flingWindow: TimeInterval = 0.08
     public static let flingMinimumDistance: CGFloat = 36, flingMinimumVelocity: CGFloat = 600, flingProjection: CGFloat = 0.10
 
     public let direction: Direction
     public private(set) var distance: CGFloat = 0, phase = Phase.began, velocity: CGFloat = 0
-    public var moved: Bool { phase != .began }
+    public var moved: Bool { loomRustControls ? loom_nav_moved(phase.rawValue) : phase != .began }
     private var lastTime: TimeInterval
 
     public static func fingerDelta(scrollingDeltaX: CGFloat, inverted: Bool, rightToLeft: Bool) -> CGFloat {
         if loomRustControls { return loom_swipe_delta(scrollingDeltaX, inverted, rightToLeft) }
-        let delta = inverted ? scrollingDeltaX : -scrollingDeltaX
-        return rightToLeft ? -delta : delta
+        return inverted != rightToLeft ? scrollingDeltaX : -scrollingDeltaX
     }
 
     public static func isConsumed<Node: AnyObject>(at point: CGPoint, startingAt hit: Node?, parent: KeyPath<Node, Node?>) -> Bool {
@@ -36,7 +33,7 @@ public struct LoomSwipeTracker: Equatable {
     }
 
     public init(fingerDelta: CGFloat, at time: TimeInterval) {
-        direction = fingerDelta > 0 ? .back : .forward
+        direction = (loomRustControls ? loom_nav_backward(fingerDelta, time) : fingerDelta > 0) ? .back : .forward
         lastTime = time
     }
 
@@ -44,11 +41,10 @@ public struct LoomSwipeTracker: Equatable {
         if loomRustControls {
             let result = loom_nav_advance(.init(), 0, UInt64(scroll.phase.rawValue), scroll.deltaX, scroll.deltaY, scroll.time, inverted, rightToLeft, 0, false)
             guard result.phase != 0 else { return nil }
-            self.init(fingerDelta: result.back ? 1 : -1, at: result.time)
-            return
+            (direction, lastTime) = (result.back ? .back : .forward, result.time); return
         }
         guard scroll.phase == .began, Self.begins(scrollingDeltaX: scroll.deltaX, scrollingDeltaY: scroll.deltaY) else { return nil }
-        self.init(fingerDelta: Self.fingerDelta(scrollingDeltaX: scroll.deltaX, inverted: inverted, rightToLeft: rightToLeft), at: scroll.time)
+        (direction, lastTime) = (Self.fingerDelta(scrollingDeltaX: scroll.deltaX, inverted: inverted, rightToLeft: rightToLeft) > 0 ? .back : .forward, scroll.time)
     }
 
     func advanced(by scroll: Scroll?, inverted: Bool, rightToLeft: Bool, width: CGFloat, flings: Bool) -> Self? {
@@ -81,12 +77,8 @@ public struct LoomSwipeTracker: Equatable {
             (distance, velocity, lastTime, phase) = (step.distance, step.velocity, step.time, .changed)
             return
         }
-        if moved {
-            distance += direction == .back ? fingerDelta : -fingerDelta
-        } else {
-            phase = .changed
-            distance = 0
-        }
+        if moved { distance += direction == .back ? fingerDelta : -fingerDelta }
+        else { (phase, distance) = (.changed, 0) }
         if time > lastTime {
             let elapsed = time - lastTime
             let sample = fingerDelta / max(1.0 / 120, elapsed)
@@ -96,21 +88,18 @@ public struct LoomSwipeTracker: Equatable {
     }
 
     public mutating func settle(at available: CGFloat) {
-        if phase == .began || phase == .changed { distance = available }
+        if loomRustControls { distance = loom_nav_settle(sample, phase.rawValue, available) }
+        else if phase == .began || phase == .changed { distance = available }
     }
 
     public func ending(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Self {
-        guard phase == .began || phase == .changed else { return self }
         var result = self
-        result.phase = shouldCommit(width: width, at: time, cancelled: cancelled, flings: flings) ? .committed : .cancelled
+        if loomRustControls { result.phase = Phase(rawValue: loom_nav_end(sample, phase.rawValue, width, time, cancelled, flings)) ?? .cancelled }
+        else if phase == .began || phase == .changed { result.phase = shouldCommit(width: width, at: time, cancelled: cancelled, flings: flings) ? .committed : .cancelled }
         return result
     }
 
-    public var aborted: Self {
-        var result = self
-        result.phase = .cancelled
-        return result
-    }
+    public var aborted: Self { var result = self; result.phase = .cancelled; return result }
 
     public func shouldCommit(width: CGFloat, at time: TimeInterval, cancelled: Bool, flings: Bool) -> Bool {
         if loomRustControls { return loom_swipe_commit(sample, width, time, cancelled, flings) }

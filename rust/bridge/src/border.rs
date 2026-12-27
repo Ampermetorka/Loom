@@ -6812,7 +6812,11 @@ control_calls! {
     fn loom_nav_initial(frame:ControlRect,left:f64,top:f64) -> ControlRect = ControlRect::default(), nav::initial(frame,left,top);
     fn loom_nav_columns(w:f64,l:f64,t:f64,k:f64,rtl:bool,own:f64,host:f64,reserved:bool,hosted:bool) -> nav::Columns = nav::Columns::default(), nav::columns(w,l,t,k,rtl,own,host,reserved,hosted);
     fn loom_nav_advance(sample:nav::Sample,phase:u8,event:u64,x:f64,y:f64,time:f64,inverted:bool,rtl:bool,width:f64,flings:bool) -> nav::SwipeUpdate = nav::SwipeUpdate::default(), nav::advance(sample,phase,event,x,y,time,inverted,rtl,width,flings);
-    fn loom_nav_swipe(back:bool,phase:u8,moving:bool,covered:bool,claimed:bool) -> u8 = 0, if !back || (phase==1 && (moving || covered || claimed)) {0}else{phase};
+    fn loom_nav_swipe(back:bool,phase:u8,previous:u8,answer:bool) -> u8 = 0, nav::navigate(back,phase,previous,answer);
+    fn loom_nav_backward(delta:f64,time:f64) -> bool = false, nav::backward(delta,time);
+    fn loom_nav_moved(phase:u8) -> bool = false, nav::moved(phase);
+    fn loom_nav_settle(sample:nav::Sample,phase:u8,distance:f64) -> f64 = 0., nav::settle(sample,phase,distance);
+    fn loom_nav_end(sample:nav::Sample,phase:u8,width:f64,time:f64,cancelled:bool,flings:bool) -> u8 = 4, nav::end(sample,phase,width,time,cancelled,flings);
 }
 
 control_calls! {

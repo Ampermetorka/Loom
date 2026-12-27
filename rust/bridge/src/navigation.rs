@@ -545,12 +545,7 @@ pub fn advance(
         SwipeTracker::begin(input, inverted, rtl)
     } else {
         let mut tracker = sample.tracker();
-        tracker.phase = match phase {
-            1 => SwipePhase::Began,
-            2 => SwipePhase::Changed,
-            3 => SwipePhase::Committed,
-            _ => SwipePhase::Cancelled,
-        };
+        tracker.phase = read_phase(phase);
         tracker.advanced(
             (event != u64::MAX).then_some(input),
             inverted,
@@ -562,12 +557,7 @@ pub fn advance(
     let Some(t) = next else {
         return SwipeUpdate::default();
     };
-    let phase = match t.phase {
-        SwipePhase::Began => 1,
-        SwipePhase::Changed => 2,
-        SwipePhase::Committed => 3,
-        SwipePhase::Cancelled => 4,
-    };
+    let phase = write_phase(t.phase);
     SwipeUpdate {
         distance: t.distance,
         velocity: t.velocity,
@@ -972,4 +962,104 @@ mod drag_tests {
         let union = row_slot(slot, frame, f64::NAN);
         assert_eq!((union.x, union.width), (5., 45.));
     }
+}
+
+fn read_phase(phase: u8) -> SwipePhase {
+    match phase {
+        1 => SwipePhase::Began,
+        2 => SwipePhase::Changed,
+        3 => SwipePhase::Committed,
+        _ => SwipePhase::Cancelled,
+    }
+}
+
+fn write_phase(phase: SwipePhase) -> u8 {
+    match phase {
+        SwipePhase::Began => 1,
+        SwipePhase::Changed => 2,
+        SwipePhase::Committed => 3,
+        SwipePhase::Cancelled => 4,
+    }
+}
+
+pub fn backward(delta: f64, time: f64) -> bool {
+    SwipeTracker::new(delta, time).direction == Direction::Back
+}
+
+pub fn moved(phase: u8) -> bool {
+    read_phase(phase) != SwipePhase::Began
+}
+
+pub fn settle(sample: Sample, phase: u8, distance: f64) -> f64 {
+    let mut tracker = sample.tracker();
+    tracker.phase = read_phase(phase);
+    tracker.settle(distance);
+    tracker.distance
+}
+
+pub fn end(sample: Sample, phase: u8, width: f64, time: f64, cancelled: bool, flings: bool) -> u8 {
+    let mut tracker = sample.tracker();
+    tracker.phase = read_phase(phase);
+    write_phase(tracker.ending(width, time, cancelled, flings).phase)
+}
+
+pub fn navigate(back: bool, phase: u8, previous: u8, answer: bool) -> u8 {
+    const MOVING: u8 = 1;
+    const COVERED: u8 = 2;
+    const CLAIMED: u8 = 3;
+    const ANNOUNCE: u8 = 4;
+    const AVAILABLE: u8 = 5;
+    const BEGIN: u8 = 6;
+    const TRACK: u8 = 7;
+    const UNLOCK: u8 = 8;
+    const RETURN: u8 = 9;
+    const OPEN: u8 = 10;
+    const ABORT: u8 = 11;
+    const SETTLE: u8 = 12;
+    use SwipePhase::*;
+    if !back {
+        return 0;
+    }
+    match (read_phase(phase), previous, answer) {
+        (Began, 0, _) => MOVING,
+        (_, 0, _) => ANNOUNCE,
+        (Began, MOVING, false) => COVERED,
+        (Began, COVERED, false) => CLAIMED,
+        (Began, CLAIMED, false) => ANNOUNCE,
+        (Began, ANNOUNCE, _) => AVAILABLE,
+        (Began, AVAILABLE, true) => BEGIN,
+        (Changed, ANNOUNCE, _) => TRACK,
+        (Committed, ANNOUNCE, _) => UNLOCK,
+        (Committed, UNLOCK, _) => COVERED,
+        (Committed, COVERED, false) => RETURN,
+        (Committed, COVERED | RETURN, _) => OPEN,
+        (Committed, OPEN, true) => ABORT,
+        (Cancelled, ANNOUNCE, _) => SETTLE,
+        _ => 0,
+    }
+}
+
+#[test]
+fn swipe_queries_observe_the_stage_after_callbacks() {
+    let steps = |phase, positive: &[u8]| {
+        let mut seen = vec![];
+        let mut step = 0;
+        loop {
+            step = navigate(true, phase, step, positive.contains(&step));
+            if step == 0 {
+                break;
+            }
+            seen.push(step);
+            assert!(seen.len() < 8);
+        }
+        seen
+    };
+    assert_eq!(navigate(false, 1, 0, false), 0);
+    assert_eq!(steps(1, &[1]), [1]);
+    assert_eq!(steps(1, &[3]), [1, 2, 3]);
+    assert_eq!(steps(1, &[5]), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(steps(2, &[]), [4, 7]);
+    assert_eq!(steps(3, &[2, 10]), [4, 8, 2, 10, 11]);
+    assert_eq!(steps(3, &[]), [4, 8, 2, 9, 10]);
+    assert_eq!(steps(4, &[]), [4, 12]);
 }
