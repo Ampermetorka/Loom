@@ -47,7 +47,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     return Some(out.0);
                 }
-                [Input::Text("eval"), index, args] => {
+                [Input::Text(mode @ ("eval" | "evalShared")), index, args] => {
                     let expression = ExprId(integer(index)?);
                     let args = list(args)?;
                     return live
@@ -55,6 +55,13 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         .with_session(|s| {
                             s.evaluate(expression, args, |values, value| {
                                 let mut out = frame::Writer(Vec::new());
+                                if mode == "evalShared" {
+                                    if let Some(slot) = values.snapshot_slot(value) {
+                                        out.0.push(9);
+                                        out.0.extend_from_slice(&slot.0.to_le_bytes());
+                                        return Ok(Some(out.0));
+                                    }
+                                }
                                 Ok(out.value(values, value, 0).map(|()| out.0))
                             })
                         })

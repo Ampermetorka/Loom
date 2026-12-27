@@ -371,7 +371,7 @@ package struct LoomRustReader {
         return items
     }
 
-    package mutating func value() -> Value? {
+    package mutating func value(snapshots: [Int: [Value]] = [:]) -> Value? {
         guard let tag = byte() else { return nil }
         switch tag {
         case 0: return .null
@@ -380,6 +380,7 @@ package struct LoomRustReader {
         case 4: return double().map { .double($0) }
         case 5: return text().map { .string($0) }
         case 6: return values().map { .list($0) }
+        case 9: return count().flatMap { snapshots[$0] }.map(Value.list)
         case 7:
             guard let count = count() else { return nil }
             var fields = Dictionary<String, Value>(minimumCapacity: min(count, 64))
@@ -480,8 +481,7 @@ final class LoomRustSession: LoomPageSession {
     }
 
     init?(_ runtime: LoomRuntime, owner: LoomRustPage? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null) {
-        Self.next += 1
-        id = Self.next
+        id = Self.next + 1; Self.next = id
         self.runtime = runtime; self.owner = owner
         Self.hosts[id] = Host(session: self)
         let document = [UInt8]((owner == nil ? runtime.document : runtime.document.withoutBehaviour()).encoded())
@@ -569,8 +569,8 @@ final class LoomRustSession: LoomPageSession {
         return reader?.value() ?? .null
     }
     func evaluate(_ expression: Int32, _ locals: [Value]) -> Value {
-        var reader = request([.string("eval"), .int(Int(expression)), .list(locals)])
-        return reader?.value() ?? .null
+        var reader = request([.string("evalShared"), .int(Int(expression)), .list(locals)])
+        return reader?.value(snapshots: snapshots) ?? .null
     }
     func send(_ event: [Value]) -> [Int] {
         accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)]) ?? []

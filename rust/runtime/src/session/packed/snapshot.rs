@@ -32,6 +32,27 @@ impl Span {
     }
 }
 
+impl crate::values::Values<'_> {
+    pub fn snapshot_slot(self, value: Value) -> Option<SlotId> {
+        let Value::List(range) = value else { return None };
+        let rows = self.list(range).ok()?;
+        let &Value::Record(first) = rows.first()? else { return None };
+        let (source, _) = self.arena.lazy_row(first)?;
+        let snapshot = source.data.snapshot.as_ref()?;
+        if rows.len() != snapshot.count {
+            return None;
+        }
+        for (index, &row) in rows.iter().enumerate() {
+            let Value::Record(id) = row else { return None };
+            let (backing, position) = self.arena.lazy_row(id)?;
+            if !Arc::ptr_eq(source, backing) || position != index {
+                return None;
+            }
+        }
+        Some(snapshot.slot)
+    }
+}
+
 impl Snapshot {
     pub(crate) fn open(
         constants: &Constants<'_>,
@@ -442,6 +463,9 @@ mod tests {
             constants: &constants,
             arena: &arena,
         };
+        assert_eq!(view.snapshot_slot(Value::List(range)), Some(SlotId(3)));
+        let partial = TableRange { count: 255, ..range };
+        assert_eq!(view.snapshot_slot(Value::List(partial)), None);
         let rows = view.list(range).unwrap();
         let Value::Record(first) = rows[0] else {
             panic!()
@@ -460,6 +484,16 @@ mod tests {
         }
         assert_eq!(calls.load(Relaxed), 2);
         assert_eq!(arena.materialized_chunks(), 2);
+        let mut edited = rows.to_vec();
+        edited.swap(112, 113);
+        let reordered = arena.list(&edited).unwrap();
+        edited[112] = Value::Null;
+        let replaced = arena.list(&edited).unwrap();
+        let view = Values { constants: &constants, arena: &arena };
+        assert_eq!(view.snapshot_slot(reordered), None);
+        assert_eq!(view.snapshot_slot(replaced), None);
+        assert_eq!(view.snapshot_slot(Value::List(range)), Some(SlotId(3)));
+        assert_eq!(calls.load(Relaxed), 2);
     }
 
     #[test]
