@@ -941,6 +941,12 @@ impl<'a> Codegen<'a> {
 
     fn host_function(&mut self, name: &str, argc: usize, kind: FunctionKind, l: Location, module: i32) -> Result<i32> {
         let (library, member) = name.split_once('.').unwrap_or((name, ""));
+        if self.modules.as_ref().and_then(|m| m.aliases.get(&module)).is_some_and(|names| names.contains(library)) {
+            return Err(error(
+                format!("{name} is not a function {library} exports: a module exports pure functions only, whose body is an expression or lets and ifs where every path returns"),
+                Some(l),
+            ));
+        }
         if !self.imports_library(library, module) {
             return Err(error(format!("add `import {library}` to use {name}"), Some(l)));
         }
