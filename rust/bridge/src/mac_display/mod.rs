@@ -20,7 +20,7 @@ use places::Change;
 use tree::{Place, Tree};
 use crate::{LoomBridgeAnswer, find, keep, with_page_snapshot};
 use loom_render::page_paint::PagePaint;
-use loom_runtime::display::{AlphaFilter, Effect, MaskKind, MaskOperand, Mixing, Op, Outline, Scene, Shell, Step};
+use loom_runtime::display::{Affine, AlphaFilter, Effect, MaskKind, MaskOperand, Mixing, Op, Outline, Scene, Shell, Step};
 use loom_runtime::hashing::Map;
 use loom_runtime::layout::tree::Kind;
 use loom_runtime::model::{Frame, Value};
@@ -753,6 +753,45 @@ fn shadow_group_end(
     at
 }
 
+struct OwnBlur {
+    at: usize,
+    end: Option<usize>,
+    opacity: f64,
+    turn: Option<Affine>,
+    shadow: Option<([f64; 2], f64, [f64; 4])>,
+}
+
+fn plain_blur(cmd: &loom_runtime::display::Command) -> Option<Shell> {
+    match cmd.step {
+        Step::Backdrop { shell, filter } if filter.plate().is_none() && filter.fade().is_none() => Some(shell),
+        _ => None,
+    }
+}
+
+fn own_blur(commands: &[loom_runtime::display::Command], start: usize) -> Option<OwnBlur> {
+    let mut found = OwnBlur { at: start, end: None, opacity: 1., turn: None, shadow: None };
+    let mut cast = None;
+    loop {
+        let cmd = commands.get(found.at).filter(|cmd| cmd.instance == commands[start].instance)?;
+        match cmd.step {
+            Step::Group { effect, end } if cast.is_none() && found.end.is_none_or(|known| known == end as usize) => {
+                match effect {
+                    Effect::Opacity(opacity) => found.opacity *= opacity,
+                    Effect::Transform(turn) if found.turn.is_none() => found.turn = Some(turn),
+                    _ => return None,
+                }
+                found.end = Some(end as usize);
+            }
+            Step::Shadow { shell, offset, radius, color } if cast.is_none() => {
+                cast = Some(shell);
+                found.shadow = Some((offset, radius, color));
+            }
+            _ => return plain_blur(cmd).filter(|&shell| cast.is_none_or(|cast| cast == shell)).map(|_| found),
+        }
+        found.at += 1;
+    }
+}
+
 impl Presenter {
     fn collect(
         &mut self,
@@ -912,6 +951,16 @@ impl Presenter {
             .map(|(range, style)| (range.start as usize, ((range.start + range.count) as usize, style)))
             .collect();
         let mut painted = 0;
+        let mut blurred = None;
+        let mut last_blur = 0;
+        let mut around_blurs = std::collections::HashSet::new();
+        for (at, cmd) in scene.commands.iter().enumerate().filter(|(_, cmd)| plain_blur(cmd).is_some()) {
+            last_blur = at;
+            let mut around = s.session.instances().get(cmd.instance as usize)?.parent;
+            while let Some(instance) = around.filter(|&instance| around_blurs.insert(instance)) {
+                around = s.session.instances().get(instance as usize)?.parent;
+            }
+        }
         for (i, cmd) in scene.commands.iter().enumerate() {
             *command = Some((i, cmd.element, cmd.instance));
             let letters;
@@ -928,8 +977,17 @@ impl Presenter {
             if i < painted || absorbed.remove(&i) {
                 continue;
             }
+            if matches!(cmd.step, Step::Shadow { .. } | Step::Group { .. })
+                && let Some(own) = own_blur(&scene.commands, i)
+            {
+                painted = own.at;
+                blurred = Some(own);
+                continue;
+            }
             let mut panel = match cmd.step {
-                Step::Backdrop { shell, filter } if filter.plate().is_some() => Some(shell),
+                Step::Backdrop { shell, filter } if filter.plate().is_some() || filter.fade().is_some() => {
+                    Some(shell)
+                }
                 _ => None,
             };
             let surface = glass.get(&i);
@@ -1383,6 +1441,9 @@ impl Presenter {
                     let shell = snap_shell(shell);
                     style.kind = 23;
                     style.shell(shell);
+                    if drawn_corners {
+                        style.radii = [0.; 4];
+                    }
                     if path_corners {
                         style.flags |= 8;
                     }
@@ -1391,9 +1452,20 @@ impl Presenter {
                         filter.saturation,
                         filter.brightness,
                     ]);
-                    if let Some(fade) = filter.fade() {
-                        let edge = fade.edge.min(shell.frame.height).max(0.);
-                        style.args[3] = if fade.rises { -edge } else { edge };
+                    if let Some(own) = blurred.take() {
+                        if let Some((offset, radius, color)) = own.shadow {
+                            style.color = color;
+                            style.args[3..].copy_from_slice(&[offset[0], offset[1], radius]);
+                        }
+                        if own.end.is_some() {
+                            let Frame { x, y, .. } = shell.frame;
+                            let t = own.turn.unwrap_or(Affine { a: 1., b: 0., c: 0., d: 1., tx: 0., ty: 0. });
+                            let still = |v: f64| (v * 1e6).round() / 1e6;
+                            let tx = still(t.a * x + t.c * y + t.tx - x);
+                            let ty = still(t.b * x + t.d * y + t.ty - y);
+                            node.operands.extend([own.opacity, t.a, t.b, t.c, t.d, tx, ty]);
+                        }
+                        end = own.end;
                     }
                 }
                 Step::Shade { shell, .. } if gradient_tracks.contains(&cmd.element) => {
@@ -1600,7 +1672,19 @@ impl Presenter {
                     {
                         continue;
                     }
-                    if drawn_corners {
+                    let holder = last_blur > i
+                        && around_blurs.contains(&cmd.instance)
+                        && native_radius(shell).is_some()
+                        && !scene.commands.get(i + 1).is_some_and(|next| {
+                            next.instance == cmd.instance && matches!(next.step, Step::Group { effect: Effect::Clip(_), .. })
+                        });
+                    if holder {
+                        style.kind = 4;
+                        style.shell(snap_shell(shell));
+                        style.flags |= 2 | 32;
+                        style.color = color;
+                        end = Some(shadow_group_end(&scene.commands, s.session.instances(), i + 1, groups.last()?.0, cmd.instance));
+                    } else if drawn_corners {
                         let hard = box_edges()?.0;
                         if scene.commands.get(i + 1).is_some_and(|next| {
                             next.instance == cmd.instance
@@ -2815,7 +2899,7 @@ fn a_displacement_surface_contains_its_map_on_the_first_frame() {
 }
 
 #[test]
-fn named_materials_use_the_mac_surface_while_plain_and_variable_blur_keep_their_filters() {
+fn named_materials_and_a_fading_blur_use_the_mac_surface_while_a_plain_blur_keeps_its_filters() {
     extern "C" fn accept(_: usize, _: u32, _: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
         true
     }
@@ -2825,7 +2909,7 @@ fn named_materials_use_the_mac_surface_while_plain_and_variable_blur_keep_their_
     let state = find::<Mutex<Presenter>>(id.id).unwrap();
     let state = state.lock().unwrap();
     let kinds: Vec<_> = state.previous.nodes.iter().filter(|(id, _)| !is_root(*id)).map(|(_, node)| node.style.kind).collect();
-    assert_eq!(kinds, [40, 23, 23]);
+    assert_eq!(kinds, [40, 23, 40]);
     drop(state);
     assert!(crate::free(id.id) && crate::free(page));
 }
@@ -3041,5 +3125,55 @@ fn a_row_shown_by_another_host_returns_to_its_list() {
         assert_eq!(present(id.id, page, 2., 0, keep_order), Some(1));
         assert_eq!(picture(id.id), first);
     }
+    assert!(crate::free(id.id) && crate::free(page));
+}
+
+#[test]
+fn a_plain_blur_carries_the_opacity_the_turn_and_the_shadow_of_its_element() {
+    use loom_runtime::display::{BackdropFilter, Command, Cover, Fade};
+    let shell = |x| Shell { frame: Frame { x, y: 8., width: 40., height: 20. }, radii: [4.; 4], smooth: false };
+    let plain = BackdropFilter { blur: 12., saturation: 1., brightness: 0., tone: [0.; 4], darken: [0.; 4], tint: [0.; 4], cover: Cover::Plain([1.; 4]), corner: 0. };
+    let own = |step| Command { element: 1, instance: 1, step };
+    let group = |effect, end| own(Step::Group { effect, end });
+    let turn = Affine { a: 0., b: 1., c: -1., d: 0., tx: 30., ty: 0. };
+    let shadow = own(Step::Shadow { shell: shell(6.), offset: [0., 2.], radius: 8., color: [0., 0., 0., 0.3] });
+    let blur = |x, filter| own(Step::Backdrop { shell: shell(x), filter });
+    let read = |commands: &[Command]| own_blur(commands, 0).map(|own| (own.at, own.end, own.opacity, own.turn, own.shadow.is_some()));
+    let all = [group(Effect::Transform(turn), 5), group(Effect::Opacity(0.5), 5), shadow, blur(6., plain)];
+    assert_eq!(read(&all), Some((3, Some(5), 0.5, Some(turn), true)));
+    assert_eq!(read(&all[1..]), Some((2, Some(5), 0.5, None, true)));
+    assert_eq!(read(&all[2..]), Some((1, None, 1., None, true)));
+    let other = Command { instance: 2, ..all[3] };
+    for refused in [
+        vec![group(Effect::Opacity(0.5), 5), group(Effect::Transform(turn), 4), blur(6., plain)],
+        vec![group(Effect::Opacity(0.5), 5), group(Effect::Blur(3.), 5), blur(6., plain)],
+        vec![group(Effect::Opacity(0.5), 5), other],
+        vec![shadow, blur(7., plain)],
+        vec![shadow, blur(6., BackdropFilter { cover: Cover::Material([1.; 4]), ..plain })],
+        vec![shadow, blur(6., BackdropFilter { cover: Cover::Fade(Fade { edge: 9., rises: false }), ..plain })],
+        vec![shadow],
+    ] {
+        assert_eq!(read(&refused), None);
+    }
+}
+
+#[test]
+fn a_filled_element_holds_the_blur_inside_it_and_the_blur_keeps_its_opacity() {
+    extern "C" fn accept(_: usize, _: u32, _: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        true
+    }
+    let page = crate::page::motion_tests::page("4c4f4f4d06000400072366663030303004626c75720723303066663030010102000000000004110003110005010a0003100b000310000200040a0003080b000308570008000308160004000000000000e03f000200030a00030c0b00030c110005030101020000020002030000070000");
+    let id = open();
+    assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
+    let state = find::<Mutex<Presenter>>(id.id).unwrap();
+    let state = state.lock().unwrap();
+    let nodes = &state.previous.nodes;
+    let of = |kind| nodes.iter().filter(|(id, node)| !is_root(*id) && node.style.kind == kind).collect::<Vec<_>>();
+    let (blur, holder) = (of(23), of(4));
+    assert_eq!((blur.len(), holder.len(), of(5).len()), (1, 1, 0));
+    assert_eq!(holder[0].1.children, [blur[0].0]);
+    assert_eq!(holder[0].1.style.flags, 2 | 32);
+    assert_eq!(blur[0].1.operands, [0.5, 1., 0., 0., 1., 0., 0.]);
+    drop(state);
     assert!(crate::free(id.id) && crate::free(page));
 }

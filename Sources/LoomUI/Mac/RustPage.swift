@@ -1783,7 +1783,7 @@ final class LoomRustPage {
         ([view.content, view.belowView?.content, view.raisedView?.content] + view.scrollRaisedViews.values.map(\.content)).forEach { $0?.opacity = opacity }
     }
 
-    func paintBackground(shown: Bool = false) { if shown || isLive { root.backgroundColor = view.content.backgroundColor } }
+    func paintBackground(shown: Bool = false) { if shown || isLive { display.backgroundColor = view.content.backgroundColor } }
 
     private func compareLater() {
         guard LoomRustCompare.folder != nil, !isTicking || comparison == nil else { return }
