@@ -74,3 +74,7 @@ When the missing input is a host palette, supply a sibling path ending in `.toke
 Run `python3 -B rust/runtime-proof/hosted_samples.py RESULTS.jsonl OUTPUT` on selected matching pages with empty Media slots. It binds named samples to projected point sizes for each scale with a matching empty request. Use `--missing-pictures` instead for a named picture that stopped capture before a complete frame. That mode takes the exact resource error for each scale. Both modes leave Lottie to the animation host.
 
 Use `OUTPUT/page-keys.json` as a page index with `picture_catalog.py --manifest`. Include the existing resources for those bundles. Run both recorders against the same new catalog and retain the original results. This tests placement of a static sample. It cannot verify the appearance of a live child view.
+
+## Model host
+
+A recording bundle can include a trusted `sample.tgm` model payload for `Model("sample")`. Both pixel hosts register it before the first checkpoint. Use a separate bundle with the original scripts and an additional scenario that selects the model. Run `python3 -B rust/runtime-proof/check_pixel_model.py SWIFT_RECORDER NATIVE_RECORDER` to compare a triangle with ambient light at both scales. The test fails if both hosts omit the mesh.

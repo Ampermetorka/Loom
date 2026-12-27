@@ -121,9 +121,12 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
     let tests = dir.appendingPathComponent("page.test.loom")
     let blocks = FileManager.default.fileExists(atPath: tests.path) ? try LoomFixtureBlock.parse(String(contentsOf: tests, encoding: .utf8), keyword: "test") : []
     let baseRegistry = try tools.fixtureRegistry(for: file)
-    let mode = CommandLine.arguments[1]
-    let project = mode == "project" || mode == "drawing-hosts", pixels = mode == "pixels"
-    let core = project || mode == "core"
+    let mode = CommandLine.arguments[1], pixels = mode == "pixels"
+    let project = mode == "project" || mode == "drawing-hosts", core = project || mode == "core"
+    let model = dir.appendingPathComponent("sample.tgm")
+    if pixels && FileManager.default.fileExists(atPath: model.path) {
+        ModelLibrary.registerPayload(name: "sample", data: try Data(contentsOf: model))
+    }
     let hosts = project || (pixels && CommandLine.arguments.count == 5) ? try FileHandle(forWritingTo: URL(fileURLWithPath: CommandLine.arguments[pixels ? 4 : 3])) : nil
     defer { try? hosts?.close() }
     var step = 0
@@ -361,18 +364,15 @@ do {
     let args = Array(CommandLine.arguments.dropFirst())
     if args == ["locale"] { try serveLocale(); exit(0) }
     guard args.count >= 2 else { throw LoomToolError("usage: loom-runtime-record prepare PAGE BUNDLE | record BUNDLE | bench BUNDLE") }
-    let profile = try ProcessInfo.processInfo.environment["LOOM_PROOF_PROFILE"].map { try LoomHostProfileFile.load(URL(fileURLWithPath: $0)) } ?? .engine
-    if let folder = ProcessInfo.processInfo.environment["LOOM_PROOF_PROFILE"] {
-        let modules = URL(fileURLWithPath: folder).appendingPathComponent("modules")
-        if FileManager.default.fileExists(atPath: modules.path) {
-            for url in try FileManager.default.contentsOfDirectory(at: modules, includingPropertiesForKeys: nil) where url.pathExtension == "loom" {
-                LoomHostModules.register("telegram:" + url.deletingPathExtension().lastPathComponent, text: try String(contentsOf: url, encoding: .utf8))
-            }
+    let root = ProcessInfo.processInfo.environment["LOOM_PROOF_PROFILE"].map { URL(fileURLWithPath: $0) }
+    let profile = try root.map { try LoomHostProfileFile.load($0) } ?? .engine
+    if let modules = root?.appendingPathComponent("modules"), FileManager.default.fileExists(atPath: modules.path) {
+        for url in try FileManager.default.contentsOfDirectory(at: modules, includingPropertiesForKeys: nil) where url.pathExtension == "loom" {
+            LoomHostModules.register("telegram:" + url.deletingPathExtension().lastPathComponent, text: try String(contentsOf: url, encoding: .utf8))
         }
     }
     var tooling = profile.tooling
     tooling.stringsPath = "Localizable.strings"
-    let root = ProcessInfo.processInfo.environment["LOOM_PROOF_PROFILE"].map { URL(fileURLWithPath: $0) }
     let tools = LoomDeveloperTools(root: root, libraries: [LoomGallery.messageFinderLibrary, tooling.galleryMessages], profile: profile.with(tooling: tooling))
     LoomStandardLibrary.reduceMotionOverride = false
     LoomView.makeSurface = { ProofSurface($0) }
