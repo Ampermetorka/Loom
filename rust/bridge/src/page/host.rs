@@ -41,6 +41,47 @@ fn is_inherited(key: u16) -> bool {
     matches!(key, 18 | 24 | 25 | 26 | 53 | 107 | 108 | 172 | 256)
 }
 
+fn is_text_inherited(key: u16, keep_ink: bool) -> bool {
+    matches!(key, 24 | 25 | 26 | 53 | 107 | 108 | 172 | 256) || (keep_ink && key == INK_KEY)
+}
+
+fn is_text_measure_key(key: u16, keep_ink: bool) -> bool {
+    matches!(
+        key,
+        0 | 24..=28
+            | 30
+            | 33
+            | 37
+            | 53..=55
+            | 63
+            | 64
+            | 67
+            | 107
+            | 108
+            | 125
+            | 131..=134
+            | 139
+            | 145
+            | 151
+            | 156
+            | 166
+            | 172
+            | 173
+            | 175
+            | 215
+            | 216
+            | 241
+            | 244
+            | 256
+            | 257
+            | 265
+            | 271
+            | 272
+            | 286
+            | 291
+    ) || (keep_ink && key == INK_KEY)
+}
+
 fn hash_value(values: Values<'_>, value: Value, depth: usize, h: &mut WordHasher) -> Option<()> {
     if depth > 64 {
         return None;
@@ -438,6 +479,67 @@ pub(crate) fn answer(request: u64, bytes: Option<&[u8]>) -> bool {
 
 pub(crate) fn append_element(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
     append_rows(page, instance, None, None, bytes)
+}
+
+pub(crate) fn append_text_measure(
+    page: &Session<'_>,
+    instance: u32,
+    bytes: &mut Vec<u8>,
+) -> Option<()> {
+    let mut w = Writer(std::mem::take(bytes));
+    let result = (|| -> Option<()> {
+        let own_item = page.instances().get(instance as usize)?;
+        let own_slice = own_item.properties.slice(page.properties())?;
+        let keep_ink = own_slice.iter().any(|p| {
+            p.action.is_none()
+                && matches!(p.key, 67 | 125)
+                && !matches!(p.value, Value::Null)
+        });
+        w.byte(own_item.kind)?;
+        let count_pos = w.0.len();
+        w.u32(0)?;
+        let mut count = 0u32;
+        for p in own_slice {
+            if p.action.is_none() && is_text_measure_key(p.key, keep_ink) {
+                count = count.checked_add(1)?;
+                w.put(&p.key.to_le_bytes())?;
+                w.value(page.values(), p.value, 0)?;
+            }
+        }
+        w.0[count_pos..count_pos + 4].copy_from_slice(&count.to_le_bytes());
+
+        let mut next = own_item.parent;
+        let mut depth = 1usize;
+        while let Some(at) = next {
+            depth += 1;
+            if depth > 512 {
+                return None;
+            }
+            let item = page.instances().get(at as usize)?;
+            let slice = item.properties.slice(page.properties())?;
+            next = item.parent;
+            let mut anc_count = 0u32;
+            let mut anc_pos = 0usize;
+            for p in slice {
+                if p.action.is_none() && is_text_inherited(p.key, keep_ink) {
+                    if anc_count == 0 {
+                        w.byte(item.kind)?;
+                        anc_pos = w.0.len();
+                        w.u32(0)?;
+                    }
+                    anc_count = anc_count.checked_add(1)?;
+                    w.put(&p.key.to_le_bytes())?;
+                    w.value(page.values(), p.value, 0)?;
+                }
+            }
+            if anc_count > 0 {
+                w.0[anc_pos..anc_pos + 4].copy_from_slice(&anc_count.to_le_bytes());
+            }
+        }
+        Some(())
+    })();
+    *bytes = w.0;
+    result
 }
 
 pub(crate) fn lettered(instance: u32, copy: u8) -> Option<u32> {
