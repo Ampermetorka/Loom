@@ -23,6 +23,26 @@ ZStack {
   }
  }
 }''', [{"handle": {"name": "change", "args": []}}])
+    replay_exit(swift, native, "unseen lazy rows in successive exits", '''state phase = 0
+on change() { phase = 1 }
+on hide() { phase = 2 }
+component Row(i) {
+    if i == 5 || i == 8 {
+        HStack { Spacer() }.frame(height: 0).fillWidth()
+    } else {
+        ZStack { Rect().fill(i <= 4 ? "#3377ee" : "#dd3355").frame(width: 148, height: 16) }.transition("|fade/0.2")
+    }
+}
+ZStack {
+    Rect().fill("#ffffff").frame(width: 156, height: 76)
+    ScrollView {
+        List(spacing: 0) {
+            for i in (phase == 1 ? [5, 6] : []) key i { Row(i: i) }
+            for i in (phase == 0 ? [1] : phase == 1 ? [7] : []) key i { Row(i: i) }
+            for i in (phase == 0 ? [2, 3, 4] : phase == 1 ? [8, 9] : []) key i { Row(i: i) }
+        }
+    }.fillHeight()
+}.fillWidth().fillHeight()''', [{"handle": {"name": "change", "args": []}}])
     replay_exit(swift, native, "explicit exit", group("", '.transition("fade/0.2/linear|fade/0.2/linear")'))
     replay_exit(swift, native, "timed exit", group("meta structuralAnimation = 0.2", ""))
     replay_exit(swift, native, "resize before the parent first appears", '''state phase = 0

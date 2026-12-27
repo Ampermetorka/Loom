@@ -18,6 +18,7 @@ struct Child {
     id: u64,
     depth: f64,
     is_view: bool,
+    shown: bool,
 }
 
 #[derive(Default)]
@@ -58,7 +59,15 @@ impl PageLayout {
         } else if !self.partings.former.contains_key(&id) {
             let mut children = std::mem::take(&mut self.partings.children);
             let start = children.len();
-            children.extend(self.layout.tree.children(e).iter().map(|&child| Child::of(self, child)));
+            let mut rows = Map::default();
+            let screen = self.entrances.screen.filter(|_| self.layout.tree.is_lazy(e));
+            children.extend(self.layout.tree.children(e).iter().map(|&element| {
+                let mut child = Child::of(self, element);
+                if let Some((_, size, _)) = screen {
+                    child.shown &= self.shows_row(element, size, &mut rows);
+                }
+                child
+            }));
             self.partings.former.insert(id, start..children.len());
             self.partings.children = children;
         }
@@ -105,6 +114,7 @@ impl Child {
             element,
             id: page.identity(element).0,
             depth: page.paints[element as usize].depth + 0.,
+            shown: !page.layout.tree.style(element).has(flag::HIDDEN),
             is_view: !page.layout.tree.n(element).kind.transparent(),
         }
     }
@@ -129,7 +139,7 @@ fn gather_former(page: &PageLayout, (parent, id): (u32, u64), units: &mut Vec<Ch
     let mut visit = |child: Child| {
         let is_here = page.present(child.element, child.id);
         let child = if is_here { Child::of(page, child.element) } else { child };
-        if is_here && page.layout.tree.style(child.element).has(flag::HIDDEN) {
+        if !child.shown {
             return;
         }
         if child.is_view || child.depth != 0. || !is_here {
