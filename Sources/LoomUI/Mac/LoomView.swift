@@ -1827,6 +1827,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             settleLazyRowsForRustWake()
             renderer.render(runtime.root, removed: [], animation: 0)
         }
+        rustPage?.holdSwiftScrolls()
     }
 
     func pressLayer<L: CALayer>(_ e: Element) -> L? {
@@ -4958,6 +4959,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func moveScroll(_ e: Element, by dy: CGFloat) {
         if swiftSleeps { wakeSwiftLayout() }
+        restSwiftScrolls()
         if e.moveScroll(by: dy) { applyScroll(e) }
     }
 
@@ -5013,13 +5015,23 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var resumingNavigation = false
     public private(set) var scrollAppliedWithinListWindow = false
 
+    private var scrollsRestSwiftLayout: Bool {
+        rustPage?.isLive == true && rustOwnsLayout && !isLiveResizing && !runtime.isPreparingLazyRowResource && !retiringLazyRuntime
+    }
+
+    func restSwiftScrolls() {
+        guard loomRustControls, !rustDeferredLayout, scrollsRestSwiftLayout else { return }
+        rustDeferredLayout = true
+        rustPage?.adoptRustScrolls()
+    }
+
     func applyScroll(_ e: Element) {
         applyingScrollDepth += 1; scrollAppliedWithinListWindow = false
         defer {
             if loomRustControls, !scrollMotionStep { rustPage?.flushPendingSync() }
             applyingScrollDepth -= 1
         }
-        if rustPage?.isLive == true, rustOwnsLayout, !isLiveResizing, !runtime.isPreparingLazyRowResource, !retiringLazyRuntime {
+        if scrollsRestSwiftLayout {
             rustDeferredLayout = true
             let source = runtime; invalidateRenderedText()
             if hasTooltips, scrollMotionStep { deferTooltipSync() }

@@ -383,7 +383,9 @@ final class LoomLayerScrollMotion {
     }
 
     func scrollerMouseDown(at p: CGPoint) -> Bool {
-        guard let view, let (e, l, track, r) = scrollerTarget(at: p) else { return false }
+        guard let view, let hit = scrollerTarget(at: p) else { return false }
+        view.restSwiftScrolls()
+        let (e, l, track, r) = scrollerTarget(at: p) ?? hit
         if hovered !== l { hovered?.setIndicatorExpanded(false); hovered = l }
         l?.setIndicatorExpanded(true)
         if view.rustScrollSurface && loomRustControls {
@@ -405,9 +407,9 @@ final class LoomLayerScrollMotion {
 
     func scrollerMouseDragged(at p: CGPoint) -> Bool {
         guard let view, let drag = knobDrag else { return false }
-        let e = drag.element
+        let e = drag.element, top = view.rect(of: e).minY
+        view.restSwiftScrolls()
         guard let (l, track) = scroller(e, in: view) else { knobDrag = nil; return false }
-        let top = view.rect(of: e).minY
         let offset = view.rustScrollSurface && loomRustControls ? CGFloat(loom_bar_drag(track.indicator(e.scrollPosition), p.y, top, view.renderer.scale, drag.grabFraction))
             : track.offset(at: p.y - top, grab: drag.grabFraction, from: e.scrollOffset.y, scale: max(1, l?.contentsScale ?? view.renderer.scale))
         view.scroll(e, toOffset: offset, animated: false)
@@ -426,6 +428,7 @@ final class LoomLayerScrollMotion {
     func keyDown(_ event: LoomInputEvent) -> Bool {
         guard let view, let name = LoomKeyNames.navigation(event.keyCode), let e = view.layerScrollTarget(at: nil),
               let step = LoomFocusedControlKey.scrollStep(for: name, back: event.eventModifiers.contains(.shift), page: e.pageDistance) else { return false }
+        view.restSwiftScrolls()
         let target = loomRustControls ? CGFloat(loom_scroll_shown(e.scrollPosition, step, e.maxScrollOffset)) : e.clampedScrollOffset(e.scrollOffset.y + step)
         view.scroll(e, toOffset: target, animated: !event.isARepeat)
         view.scrollBar(of: e)?.flashIndicator()

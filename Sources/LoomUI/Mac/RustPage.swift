@@ -778,6 +778,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let offset: CGPoint, row: Row?, count: Int
         var isSameList: Bool { rows.map { $0.rowCount == count } ?? false }
         var bounce: CGFloat { element.map { $0.rendered && $0.kind == .scroll ? $0.overscroll : 0 } ?? 0 }
+        var shift: CGFloat = 0, content = CGSize.zero, size = CGSize.zero
 
         func distance(deferred: Bool) -> CGFloat? {
             guard let element, element.rendered else { return nil }
@@ -786,7 +787,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 if loomRustControls { return loom_slide_delta(element.scrollPosition, offset.x, offset.y, false, row.place, top, place.top) }
                 return row.place - (top + place.top - element.scrollPosition)
             }
-            if loomRustControls { return loom_slide_delta(element.scrollPosition, offset.x, offset.y, element.kind == .hscroll, .nan, 0, 0) }
+            if loomRustControls { return loom_slide_delta(element.scrollPosition - shift, offset.x, offset.y, element.kind == .hscroll, .nan, 0, 0) }
             return element.kind == .hscroll ? element.scrollOffset.x - offset.x : element.scrollPosition - offset.y
         }
 
@@ -1418,6 +1419,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if adoptOffset || view.rustDeferredLayout, lostScroll(from: places, to: scrolls) {
             view.wakeSwiftLayout(); elements = nil
         }
+        let shifted = adoptOffset || !view.rustDeferredLayout ? [] : places.filter { $0.shift != 0 }
         places.removeAll(keepingCapacity: true); guard !scrolls.isEmpty else { return [] }
         var known = elements ?? scrollElements(), counts: [Int32: Int] = [:]
         if !adoptOffset, view.rustDeferredLayout { known.merge(pageStrips.mapValues { [$0] }) { built, _ in built } }
@@ -1443,7 +1445,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if isBuilt { pageStrips[scroll.node] = nil }
             if adoptOffset || isBuilt { contentResized = contentResized || element.contentSize != scroll.content; element.adoptRustScroll(content: scroll.content, size: scroll.size, offset: scroll.offset) }
             let lists = adoptOffset || deferred ? [] : (scroll.row.map { row in view.runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? [])
-            let place = Place(element: element, rows: lists.count == 1 ? lists[0] : nil, instance: scroll.instance, offset: scroll.offset, row: scroll.row, count: lists.first?.rowCount ?? 0)
+            var place = Place(element: element, rows: lists.count == 1 ? lists[0] : nil, instance: scroll.instance, offset: scroll.offset, row: scroll.row, count: lists.first?.rowCount ?? 0)
+            place.shift = shifted.first { $0.instance == scroll.instance && $0.element === element }?.shift ?? 0
+            (place.content, place.size) = (scroll.content, scroll.size)
             places.append(place)
             if !adoptOffset, !isBuilt, let request = place.request(deferred: deferred) { result.append(request) }
         }
@@ -1477,6 +1481,24 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             }
         }
         return moved
+    }
+
+    func holdSwiftScrolls() {
+        for index in places.indices {
+            guard loomRustControls, places[index].row != nil, let element = places[index].element, element.rendered else { continue }
+            places[index].shift = element.scrollPosition - places[index].offset.y - (slid == places[index].instance ? shown : 0)
+        }
+    }
+
+    func adoptRustScrolls() {
+        for index in places.indices {
+            let place = places[index]
+            guard let element = place.element, element.rendered, element.kind != .hscroll else { continue }
+            let target = element.scrollPosition - place.shift
+            element.adoptRustScroll(content: place.content, size: place.size, offset: place.offset)
+            element.settleScroll(at: target)
+            places[index].shift = 0
+        }
     }
 
     func adopt(_ overlay: CALayer, frame: CGRect) {

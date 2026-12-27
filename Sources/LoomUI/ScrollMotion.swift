@@ -4,7 +4,9 @@ import LoomCore
 
 extension LoomView {
     public func scroll(_ e: Element, toOffset y: CGFloat, animated: Bool, duration: Double = 0.35, timing explicitTiming: LoomTiming? = nil, completion: ((Bool) -> Void)? = nil) {
-        let target = LoomScrollNavigationPlan.clampedTarget(y, maxOffset: e.maxScrollOffset)
+        let isEnd = y > 0 && y == e.maxScrollOffset
+        restSwiftScrolls()
+        let target = LoomScrollNavigationPlan.clampedTarget(isEnd ? e.maxScrollOffset : y, maxOffset: e.maxScrollOffset)
         if LoomScrollNavigationPlan.shouldIgnoreUnanimatedOverscroll(for: e, animated: animated, target: target) { completion?(true); return }
         releaseHeldPositionForNavigation(e); layerScroll?.reset(e)
         let old = e.scrollPosition
