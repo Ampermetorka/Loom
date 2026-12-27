@@ -110,6 +110,9 @@ pub trait Bindings {
     fn text_clip(&self, _layer: &DisplayLayer) -> Result<Option<crate::Frame>, Error> {
         Ok(None)
     }
+    fn text_emoji(&self, _layer: &DisplayLayer) -> Result<usize, Error> {
+        Ok(0)
+    }
     fn text_backgrounds(&self, _layer: &DisplayLayer) -> Result<&[crate::page_text::TextBackground], Error> {
         Ok(&[])
     }

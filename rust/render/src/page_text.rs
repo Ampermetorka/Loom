@@ -262,6 +262,7 @@ pub struct TextOutput<'a> {
     first_background: usize,
     first_spoiler: usize,
     first_picture: usize,
+    emoji: &'a mut usize,
     first_icon: usize,
     first_quote: usize,
     quotes: &'a mut Vec<QuoteBox>,
@@ -409,6 +410,12 @@ impl<'a> TextOutput<'a> {
         Ok(())
     }
 
+    pub fn emoji(&mut self, picture: Picture) -> Result<(), Error> {
+        self.attachment(picture)?;
+        *self.emoji += 1;
+        Ok(())
+    }
+
     pub fn slide_search(&mut self, id: InstanceId, x: f64, focused: bool) -> f64 {
         self.slides.offset(id, x, focused)
     }
@@ -460,6 +467,7 @@ struct Entry {
     lines: TableRange,
     turns: TableRange,
     pictures: TableRange,
+    emoji: usize,
     icons: TableRange,
     backgrounds: TableRange,
     spoilers: TableRange,
@@ -517,6 +525,7 @@ pub struct TextLayer<'a> {
     pub lines: &'a [TextLine],
     pub turns: &'a [TurnedLine],
     pub attachments: &'a [Picture],
+    pub emoji: usize,
     pub icons: &'a [IconMark],
     pub backgrounds: &'a [TextBackground],
     pub spoilers: &'a [Frame],
@@ -618,6 +627,7 @@ impl PageText {
                     first_background: backgrounds,
                     first_spoiler: spoilers,
                     first_picture: self.pictures.len(),
+                    emoji: &mut 0,
                     first_icon: self.icons.len(),
                     clip: &mut clip,
                     backgrounds: &mut self.backgrounds,
@@ -642,6 +652,7 @@ impl PageText {
                         lines: appended(lines, self.lines.len())?,
                         turns: empty,
                         pictures: empty,
+                        emoji: 0,
                         icons: empty,
                         backgrounds: appended(backgrounds, self.backgrounds.len())?,
                         spoilers: appended(spoilers, self.spoilers.len())?,
@@ -673,6 +684,7 @@ impl PageText {
                     lines: empty,
                     turns: empty,
                     pictures: empty,
+                    emoji: 0,
                     icons: empty,
                     backgrounds: empty,
                     spoilers: empty,
@@ -696,6 +708,7 @@ impl PageText {
             let backgrounds = self.backgrounds.len();
             let spoilers = self.spoilers.len();
             let quotes = self.quotes.len();
+            let mut emoji = 0;
             let mut clip = None;
             let mut shift = 0.;
             let mut fade = None;
@@ -751,6 +764,7 @@ impl PageText {
                     first_background: backgrounds,
                     first_spoiler: spoilers,
                     first_picture: pictures,
+                    emoji: &mut emoji,
                     first_icon: icons,
                     clip: &mut clip,
                     backgrounds: &mut self.backgrounds,
@@ -773,6 +787,7 @@ impl PageText {
                         instance: layer.instance,
                         lines: appended(lines, self.lines.len())?, turns: appended(turns, self.turns.len())?,
                         pictures: appended(pictures, self.pictures.len())?,
+                        emoji,
                         icons: appended(icons, self.icons.len())?,
                         backgrounds: appended(backgrounds, self.backgrounds.len())?,
                         spoilers: appended(spoilers, self.spoilers.len())?,
@@ -804,6 +819,7 @@ impl PageText {
                         lines: appended(lines, self.lines.len())?,
                 turns: appended(turns, self.turns.len())?,
                         pictures: appended(pictures, self.pictures.len())?,
+                        emoji,
                         icons: appended(icons, self.icons.len())?,
                         backgrounds: appended(backgrounds, self.backgrounds.len())?,
                         spoilers: appended(spoilers, self.spoilers.len())?,
@@ -892,6 +908,7 @@ impl PageText {
                             first_background: backgrounds,
                             first_spoiler: spoilers,
                             first_picture: pictures,
+                            emoji: &mut emoji,
                             first_icon: icons,
                             clip: &mut clip,
                             backgrounds: &mut self.backgrounds,
@@ -917,6 +934,7 @@ impl PageText {
                 lines: appended(lines, self.lines.len())?,
                 turns: appended(turns, self.turns.len())?,
                 pictures: appended(pictures, self.pictures.len())?,
+                emoji,
                 icons: appended(icons, self.icons.len())?,
                 backgrounds: appended(backgrounds, self.backgrounds.len())?,
                 spoilers: appended(spoilers, self.spoilers.len())?,
@@ -997,6 +1015,7 @@ impl PageText {
                         first_background: self.backgrounds.len(),
                         first_spoiler: self.spoilers.len(),
                         first_picture: self.pictures.len(),
+                        emoji: &mut 0,
                         first_icon: self.icons.len(),
                         first_quote: 0,
                         quotes: &mut Vec::new(),
@@ -1058,6 +1077,7 @@ impl PageText {
             lines: entry.lines.slice(&self.lines).ok_or(Error::Index)?,
             turns: entry.turns.slice(&self.turns).ok_or(Error::Index)?,
             attachments: entry.pictures.slice(&self.pictures).ok_or(Error::Index)?,
+            emoji: entry.emoji,
             icons: entry.icons.slice(&self.icons).ok_or(Error::Index)?,
             backgrounds: entry
                 .backgrounds
@@ -1082,6 +1102,9 @@ impl PageText {
     }
     pub fn spoilers(&self, layer: &DisplayLayer) -> Result<&[Frame], Error> {
         self.entry(layer)?.spoilers.slice(&self.spoilers).ok_or(Error::Index)
+    }
+    pub fn emoji(&self, layer: &DisplayLayer) -> Result<usize, Error> {
+        Ok(self.entry(layer)?.emoji)
     }
     pub fn attachments(&self, layer: &DisplayLayer) -> Result<&[Picture], Error> {
         self.entry(layer)?

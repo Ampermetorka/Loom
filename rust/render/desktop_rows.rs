@@ -832,8 +832,6 @@ pub(super) fn lay<'a>(
                 emoji: false,
                 shown: if spoilers.contains(&span.bytes) {
                     request.uncovered
-                } else if span.face.color & 255 == 0 {
-                    0.
                 } else {
                     1.
                 },
@@ -1120,7 +1118,7 @@ pub(super) fn shape<'a>(
             for (mut picture, asset) in pictures.into_iter().zip(assets) {
                 if let Some(asset) = asset {
                     (picture.handle, picture.tint) = (asset.handle, asset.tint);
-                    output.attachment(picture)?;
+                    output.emoji(picture)?;
                 }
             }
         }

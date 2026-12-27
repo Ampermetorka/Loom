@@ -414,6 +414,7 @@ fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
         lines: &[letter()],
         turns: &[],
         attachments: &[],
+        emoji: 0,
         icons: &[],
         backgrounds: &[],
         spoilers: &[],

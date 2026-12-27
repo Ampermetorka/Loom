@@ -2361,6 +2361,71 @@ fn colored_words_of_a_clear_text_are_drawn() {
     assert!(clear == pieces);
 }
 
+fn ink_areas(picture: &image::RgbaImage, ink: [u8; 3]) -> Vec<[u32; 4]> {
+    let inked = picture.enumerate_pixels().filter(|(_, _, pixel)| pixel.0[..3] == ink);
+    let mut left: Vec<_> = inked.map(|(x, y, _)| [x, y]).collect();
+    let mut areas = Vec::new();
+    while let Some(start) = left.pop() {
+        let (mut from, mut to, mut near) = (start, start, vec![start]);
+        while let Some(at) = near.pop() {
+            for axis in 0..2 {
+                (from[axis], to[axis]) = (from[axis].min(at[axis]), to[axis].max(at[axis]));
+            }
+            near.extend(left.extract_if(.., |[x, y]| x.abs_diff(at[0]) + y.abs_diff(at[1]) == 1));
+        }
+        areas.push([from[0], from[1], to[0] + 1 - from[0], to[1] + 1 - from[1]]);
+    }
+    areas.sort_unstable();
+    areas
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
+fn the_emoji_and_pictures_of_a_text_are_drawn_where_swift_draws_them() {
+    use media::named_pictures::{HostPicture, loom_host_page_image_source};
+    use safer_ffi::prelude::char_p;
+
+    thread_local! { static PICTURE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+        HostPicture { id: PICTURE.get(), width: 16., height: 12., ..Default::default() }
+    }
+
+    const INKS: [(&str, [u8; 3]); 4] = [("blue", [0, 0, 255]), ("green", [0, 255, 0]), ("red", [255, 0, 0]), ("yellow", [255, 255, 0])];
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let ink = |at: usize| INKS[[[2, 0], [1, 3]][at / 32 / 12][at % 32 / 16]].1;
+    let pixels: Vec<_> = (0..32 * 24).flat_map(|at| { let [r, g, b] = ink(at); [r, g, b, 255] }).collect();
+    let picture = resources::DecodedPicture::rgba(32, 24, &pixels).unwrap();
+    PICTURE.set(picture.handle().unwrap());
+    let mut capture = Capture::open(200., 300., 1.).unwrap();
+    let mut wrong = Vec::new();
+    let pages = include_str!("tests/inline_pictures.txt").split("page ").skip(1);
+    for part in pages.clone() {
+        let mut lines = part.lines();
+        let [name, direction, hex] = lines.next().unwrap().split(' ').collect::<Vec<_>>()[..] else { panic!("{part}") };
+        let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let viewport = Size { width: 200., height: 300. };
+        let surface = PageSurface { viewport, right_to_left: direction == "rtl", ..Default::default() };
+        let mut measure = DesktopMeasurer::new(1.);
+        loom_host_page_image_source(Some(supply));
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&page.snapshot().unwrap()).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        loom_host_page_image_source(None);
+        let shown = capture.expose().unwrap();
+        let answers: HashMap<_, _> = lines.map(|line| line.split_once(' ').unwrap()).collect();
+        for (name_of_ink, ink) in INKS {
+            let ours: Vec<_> = ink_areas(&shown, ink).iter().map(|area| area.map(|side| side.to_string()).join(",")).collect();
+            let swift = answers.get(name_of_ink).copied().unwrap_or_default();
+            if ours.join(" ") != swift {
+                wrong.push(format!("{name} {name_of_ink}: {ours:?} {swift}"));
+            }
+        }
+    }
+    assert_eq!((pages.count(), wrong), (37, Vec::new()));
+}
+
 #[test]
 fn a_legacy_strike_is_one_bar_over_the_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};

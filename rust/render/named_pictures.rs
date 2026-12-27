@@ -126,6 +126,14 @@ struct HostRequest {
 }
 
 impl HostRequest {
+    fn answered(name: &str, mode: &str, size: [f64; 2], scale: f64, current: u32) -> Option<Self> {
+        let name = char_p::Box::try_from(name.to_string()).ok()?;
+        let mode = char_p::Box::try_from(mode.to_string()).ok()?;
+        let mut request = Self { name, mode, size, scale, current, answer: HostPicture::default() };
+        request.answer = request.ask();
+        (request.answer.id != 0).then_some(request)
+    }
+
     fn ask(&self) -> HostPicture {
         let [width, height] = self.size;
         RESOLVE.get().map(|resolve| {
@@ -471,40 +479,31 @@ impl NamedPictures {
         }
         let frame = request.shape.frame;
         let [width, height] = request.asked.unwrap_or([frame.width, frame.height]);
-        let name = char_p::Box::try_from(request.name.to_string()).ok();
-        let mode = char_p::Box::try_from(request.mode.to_string()).ok();
-        let mut image = RESOLVE
-            .get()
-            .zip(name.as_ref())
-            .zip(mode.as_ref())
-            .map(|((resolve, name), mode)| {
-                resolve(
-                    name.as_ref().into(),
-                    mode.as_ref().into(),
-                    width,
-                    height,
-                    scale,
-                    request.current_rgba,
-                )
-            })
-            .unwrap_or_default();
+        let emoji = request.inline_emoji.then(|| format!("emoji:{}", request.name));
+        let own = (emoji.is_none() || request.name.contains(':')).then_some((request.name.as_ref(), request.mode.as_ref()));
+        let asks = own.into_iter().chain(emoji.as_deref().map(|name| (name, "")));
+        let host = asks
+            .clone()
+            .find_map(|(name, mode)| HostRequest::answered(name, mode, [width, height], scale, request.current_rgba));
+        let mut image = host.as_ref().map(|host| host.answer).unwrap_or_default();
         self.owned.extend(ticket(image));
         if image.ticket != 0 && request.bitmap {
             return Ok(None);
         }
         let mut absent = None;
         if image.id == 0 && self.proof_appearance.is_none() {
-            let used = self.absent.entry(Asked {
-                name: request.name.to_string(),
-                mode: request.mode.to_string(),
-                size: [width, height].map(f64::to_bits),
-                scale: scale.to_bits(),
-                current: request.current_rgba,
-            }).or_default();
-            used.set(self.frame);
-            absent = Some(used.clone());
+            for (name, mode) in asks {
+                let used = self.absent.entry(Asked {
+                    name: name.to_string(),
+                    mode: mode.to_string(),
+                    size: [width, height].map(f64::to_bits),
+                    scale: scale.to_bits(),
+                    current: request.current_rgba,
+                }).or_default();
+                used.set(self.frame);
+                absent = Some(used.clone());
+            }
         }
-        let answer = image;
         if image.id == 0 && request.inline_emoji {
             let Some(dark) = self.proof_appearance else { return Ok(None) };
             if !request.name.contains(':') || self.proof(request.name.as_ref(), dark).id == 0 {
@@ -531,7 +530,7 @@ impl NamedPictures {
             return Ok(None);
         }
         if image.id == 0
-            && let Some(name) = name.as_ref()
+            && let Ok(name) = char_p::Box::try_from(request.name.to_string())
         {
             let element = source.and_then(|(page, instance)| instance.map(|i| (page, i)));
             image = self.symbol_fill(request, name.as_ref(), scale, element)?;
@@ -580,11 +579,8 @@ impl NamedPictures {
         }
         if id != image.id {
             self.origin = Origin::Other;
-        } else if answer.id == id && answer.ticket == 0
-            && let (Some(name), Some(mode)) = (name, mode)
-        {
-            let (size, current) = ([width, height], request.current_rgba);
-            self.origin = Origin::Host(HostRequest { name, mode, size, scale, current, answer });
+        } else if let Some(host) = host.filter(|host| host.answer.id == id && host.answer.ticket == 0) {
+            self.origin = Origin::Host(host);
         }
         Ok(Some(ImageAsset {
             handle: id,
@@ -755,6 +751,33 @@ mod tests {
         assert_eq!((asset.size.width * 2.).fract(), 0.);
         assert_eq!((asset.size.height * 2.).fract(), 0.);
         assert_eq!(request.placement, loom_render::placement::Placement::Stretch);
+    }
+
+    #[test]
+    fn an_emoji_in_a_text_is_asked_for_by_its_number_until_it_comes() {
+        extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, width: f64, height: f64, _: f64, _: u32) -> HostPicture {
+            HostPicture { id: 7, width, height, ..Default::default() }
+        }
+        let _guard = super::super::tests::exclusive();
+        let resolved = |name: &'static str, inline_emoji, asks: &[(&str, &str)]| {
+            let mut images = NamedPictures::default();
+            images.session = loom_image_session();
+            let mut request = ImageRequest { name: name.into(), mode: "stretch".into(), inline_emoji, ..request() };
+            assert!(images.resolve(&mut request, 2., None).unwrap().is_none());
+            let asked: HashSet<_> = images.absent.keys().map(|asked| (asked.name.as_str(), asked.mode.as_str())).collect();
+            assert_eq!(asked, asks.iter().copied().collect());
+            assert!(images.absent.keys().all(|asked| (asked.size, asked.scale) == ([24_f64.to_bits(); 2], 2_f64.to_bits())));
+            assert!(!images.has_arrived());
+            loom_host_page_image_source(Some(supply));
+            let arrived = images.has_arrived();
+            let asset = images.resolve(&mut request, 2., None).unwrap().unwrap();
+            loom_host_page_image_source(None);
+            assert!(arrived && images.absent.is_empty());
+            assert_eq!((asset.handle, asset.size.width, asset.size.height), (7, 24., 24.));
+        };
+        resolved("5368324170671202286", true, &[("emoji:5368324170671202286", "")]);
+        resolved("lottie:coin", true, &[("lottie:coin", "stretch"), ("emoji:lottie:coin", "")]);
+        resolved("not/a/known-picture", false, &[("not/a/known-picture", "stretch")]);
     }
 
     #[test]
