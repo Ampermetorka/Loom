@@ -36,6 +36,16 @@ fn shared(out: &mut frame::Writer, values: Values<'_>, value: Value) -> Option<(
     Some(())
 }
 
+fn changed(out: &mut frame::Writer, session: &Session<'_>, slot: SlotId, known: u64) -> Option<()> {
+    let revision = session.slot_revision(slot)?;
+    if known == revision {
+        return out.byte(0);
+    }
+    out.byte(1)?;
+    out.u64(revision)?;
+    shared(out, session.values(), *session.state().get(slot.0 as usize)?)
+}
+
 fn outcome(session: &Session<'_>, before: u64) -> Option<Vec<u8>> {
     let mut out = frame::Writer(Vec::new());
     out.u32(session.animation_ms())?;
@@ -82,6 +92,13 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     return Some(out.0);
                 }
+                [Input::Text("changed"), index, Input::List(known)] => {
+                    let mut out = frame::Writer(Vec::new());
+                    for (slot, &known) in (integer(index)?..).zip(known.iter()) {
+                        changed(&mut out, session, SlotId(slot), integer(known)?)?;
+                    }
+                    return Some(out.0);
+                }
                 [Input::Text("read"), index] => {
                     let mut out = frame::Writer(Vec::new());
                     if matches!(index, Input::Null) {
@@ -101,6 +118,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 [Input::Text(mode @ ("eval" | "evalShared")), index, args] => {
                     let expression = ExprId(integer(index)?);
                     let args = list(args)?;
+                    let state = session.state().to_vec();
                     return live
                         .page
                         .with_session(|s| {
@@ -111,6 +129,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                                         out.0.push(9);
                                         out.0.extend_from_slice(&slot.0.to_le_bytes());
                                         return Ok(Some(out.0));
+                                    }
+                                    let is_list = matches!(value, Value::List(_));
+                                    if let Some(slot) = state.iter().position(|&kept| is_list && kept == value) {
+                                        return Ok(out.byte(11).and_then(|()| out.count(slot)).map(|()| out.0));
                                     }
                                 }
                                 Ok(out.value(values, value, 0).map(|()| out.0))

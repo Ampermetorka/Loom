@@ -24,7 +24,7 @@ impl Writer {
     pub(super) fn u32(&mut self, n: u32) -> Option<()> {
         self.put(&n.to_le_bytes())
     }
-    fn u64(&mut self, n: u64) -> Option<()> {
+    pub(super) fn u64(&mut self, n: u64) -> Option<()> {
         self.put(&n.to_le_bytes())
     }
     pub(super) fn count(&mut self, n: usize) -> Option<()> {

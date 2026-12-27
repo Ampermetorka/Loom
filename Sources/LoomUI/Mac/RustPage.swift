@@ -416,6 +416,11 @@ package struct LoomRustReader {
         }
     }
 
+    mutating func slot() -> Int? {
+        guard at < end, bytes[at] == 11 else { return nil }
+        at += 1; return count()
+    }
+
     mutating func skipValue() -> Bool {
         guard let tag = byte() else { return false }
         switch tag {
@@ -492,7 +497,7 @@ final class LoomRustSession: LoomPageSession {
     private(set) var handle: LoomRustHandle?
     private var wake: DispatchWorkItem?, due = Double.infinity
     private(set) var dirty = true, changesFromRender = false
-    private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:]
+    private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:], reads: [Int: (revision: Int, value: Value)] = [:]
 
     static func start(_ runtime: LoomRuntime) -> LoomPageSession? {
         LoomRustPage.isOn && Thread.isMainThread && runtime.trust == .app ? LoomRustSession(runtime) : nil
@@ -581,16 +586,31 @@ final class LoomRustSession: LoomPageSession {
         return LoomRustHandle.bytes(LoomRustAdvance(handle.id, packet, packet.count)).map { LoomRustReader($0) }
     }
     func snapshot() -> [Value] {
+        let count = runtime?.document.state.count ?? 0
+        if Thread.isMainThread { return changed(0 ..< count) }
         var reader = request([.string("read"), .null])
-        return reader?.values() ?? Array(repeating: .null, count: runtime?.document.state.count ?? 0)
+        return reader?.values() ?? Array(repeating: .null, count: count)
+    }
+    private func changed(_ slots: Range<Int>) -> [Value] {
+        guard var reader = request([.string("changed"), .int(slots.lowerBound), .list(slots.map { .int(reads[$0]?.revision ?? 0) })]) else { return slots.map { _ in .null } }
+        return slots.map { slot in
+            if reader.byte() != 0 {
+                let revision = reader.integer(8).map(Int.init), value = reader.value(snapshots: snapshots)
+                reads[slot] = revision.flatMap { revision in value.map { (revision, $0) } }
+            }
+            return reads[slot]?.value ?? .null
+        }
     }
     private func shared(_ command: [Value]) -> Value {
         var reader = request(command)
         return reader?.value(snapshots: snapshots) ?? .null
     }
     func listCount(_ slot: Int) -> Int? { shared([.string("listCount"), .int(slot)]).asInt }
-    func read(_ slot: Int) -> Value { shared([.string(snapshots.isEmpty ? "read" : "readShared"), .int(slot)]) }
-    func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { shared([.string("evalShared"), .int(Int(expression)), .list(locals)]) }
+    func read(_ slot: Int) -> Value { Thread.isMainThread ? changed(slot ..< slot + 1)[0] : shared([.string(snapshots.isEmpty ? "read" : "readShared"), .int(slot)]) }
+    func evaluate(_ expression: Int32, _ locals: [Value]) -> Value {
+        var reader = request([.string("evalShared"), .int(Int(expression)), .list(locals)])
+        return reader?.slot().map(read) ?? reader?.value(snapshots: snapshots) ?? .null
+    }
     func send(_ event: [Value]) -> [Int] {
         if event.first == .int(7) { owner?.captureMoves(event) }
         return accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)]) ?? []

@@ -597,6 +597,34 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testALongListIsReadOnceUntilItChanges() throws {
+        let source = "state rows = []\nstate name = \"\"\nScrollView { List { for item in rows key item.id { Text(item.body).frame(height: 40) } } }\non add(id) { rows.append([\"id\": id, \"body\": \"added\"]) }"
+        func row(_ id: Int, _ body: String) -> Value { .record(["id": .int(id), "body": .string(body)]) }
+        var rows = (0..<300).map { row($0, "row \($0)") }
+        try withRustUI {
+            let (view, _) = try makeHostedView(source, state: ["rows": .list(rows)], size: CGSize(width: 300, height: 400))
+            let runtime = view.runtime
+            XCTAssertNotNil(runtime.pageSession)
+            func check(_ step: String) {
+                XCTAssertEqual(runtime.value(of: "rows"), .list(rows), step)
+                XCTAssertEqual(runtime.slots[0], .list(rows), step)
+                guard let first = runtime.value(of: "rows")?.asList, let second = runtime.value(of: "rows")?.asList else { return XCTFail(step) }
+                XCTAssertTrue(LazyEdit.sameListStorage(first, second), "\(step): the list was copied again")
+            }
+            check("open")
+            runtime.set("name", .string("other")); check("another value")
+            runtime.handle("add", [.int(900)]); rows.append(row(900, "added")); check("handler")
+            runtime.handle("add", [.int(901)]); rows.append(row(901, "added")); check("handler again")
+            rows[20] = row(20, "changed"); rows[250] = row(250, "changed"); runtime.set("rows", .list(rows)); check("two rows")
+            runtime.pageSession?.control("suspend", nil); check("suspended")
+            runtime.pageSession?.control("resume", nil); runtime.handle("add", [.int(902)]); rows.append(row(902, "added")); check("resumed")
+            view.updateNow(); check("drawn")
+            rows.remove(at: 0); rows.insert(row(1_000, "new"), at: 100); rows.insert(row(1_001, "new"), at: 101); runtime.set("rows", .list(rows)); check("moved rows")
+            rows.reverse(); runtime.set("rows", .list(rows)); view.updateNow(); check("reversed")
+            rows = []; runtime.set("rows", .list(rows)); XCTAssertEqual(runtime.value(of: "rows"), .list([]))
+        }
+    }
+
     func testReadingVisibleRowsDoesNotHydrateTheSwiftList() throws {
         try comparePages(Self.fixture("rust-page-keyed-buttons"), state: ["rows": Self.rows]) { reference, page in
             func spoken(_ view: LoomView) throws -> [NSAccessibilityElement] {

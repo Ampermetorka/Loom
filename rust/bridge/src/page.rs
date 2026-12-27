@@ -3,6 +3,8 @@
 pub(crate) mod audio;
 mod frame;
 mod state;
+#[cfg(test)]
+mod state_tests;
 pub(crate) mod host;
 mod input;
 pub(crate) mod interaction;
