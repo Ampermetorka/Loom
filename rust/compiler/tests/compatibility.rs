@@ -117,6 +117,20 @@ fn module_duplicates_point_to_the_declaration_and_entry_names_use_their_own_name
 }
 
 #[test]
+fn asynchronous_writes_use_the_same_type_checks_as_inline_actions() {
+    let conditional = r#"import api
+state n: int = 0
+Button("Go") {
+    n = n == 0 ? await api.fetch(1) : "bad"
+}"#;
+    assert_eq!(compile_page(conditional).unwrap_err(), "4:5: expected int, got string");
+    for statement in [r#"values.append("no")"#, r#"values[0] = "no""#, r#"n += "no""#] {
+        let source = format!("state values: [int] = [0]\nstate n: int = 0\nasync func wait() {{ n = 0 }}\non go() {{ await wait(); {statement} }}\nText(n)");
+        assert!(compile_page(&source).unwrap_err().ends_with("expected int, got string"));
+    }
+}
+
+#[test]
 fn nested_module_types_and_function_bodies_use_their_defining_module() {
     let resolver = |path: &str, _: Option<&str>| Ok(ModuleSource {
         id: path.to_owned(),

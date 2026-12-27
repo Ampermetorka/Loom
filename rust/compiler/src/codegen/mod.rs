@@ -341,6 +341,7 @@ pub(crate) struct CpsContext {
     return_local: i32,
     helper_depth: usize,
     in_timer: bool,
+    mutation_checked: bool,
 }
 
 impl CpsContext {
@@ -354,6 +355,7 @@ impl CpsContext {
             return_local: -1,
             helper_depth: 0,
             in_timer: false,
+            mutation_checked: false,
         }
     }
 }
