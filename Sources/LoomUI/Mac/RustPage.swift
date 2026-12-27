@@ -814,11 +814,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
     func inputLayer(_ e: Element) -> FieldLayer? { fieldLayers[ObjectIdentifier(e)] }
     func hostedInput(for e: Element) -> Element? {
-        guard e.kind == .textField, !fieldLayers.isEmpty else { return nil }
-        return inputLayer(e)?.owner ?? fieldLayers.values.first { $0.owner?.kind == .textField && $0.owner?.node == e.node && $0.owner?.locals.elementsEqual(e.locals) == true }?.owner
+        guard e.kind == .textField || e.kind == .searchField, !fieldLayers.isEmpty else { return nil }
+        return inputLayer(e)?.owner ?? fieldLayers.values.first { $0.owner?.kind == e.kind && $0.owner?.node == e.node && $0.owner?.locals.elementsEqual(e.locals) == true }?.owner
     }
     func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil || mediaFrames[key] != nil }
-    func inputField(id: String) -> Element? { fieldLayers.values.first { $0.owner?.kind == .textField && $0.owner?.style.id == id }?.owner }
+    func inputField(id: String) -> Element? { fieldLayers.values.first { ($0.owner?.kind == .textField || $0.owner?.kind == .searchField) && $0.owner?.style.id == id }?.owner }
     func inputFrame(_ e: Element) -> CGRect? { mediaFrames[ObjectIdentifier(e)] ?? inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }
 
     private var mediaElements: [UInt64: Element] = [:], mediaFrames: [ObjectIdentifier: CGRect] = [:], mediaBytes: [UInt8]?
@@ -1053,11 +1053,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [e], renderer: view.renderer, layer: layer)
             return layer
         }
-        if kind == .control, raw.first == NodeKind.textField.rawValue {
+        if kind == .control, raw.first == NodeKind.textField.rawValue || raw.first == NodeKind.searchField.rawValue {
             guard var meta = observe([.string("field"), .int(Int(instance))]), let index = meta.count(),
                   view.runtime.document.nodes.indices.contains(index), let locals = meta.values() else { return nil }
             let node = view.runtime.document.nodes[index]
-            if node.hostsPlainTextField {
+            if node.hostsPlainTextField || node.kind == .searchField {
                 let layer = old?.layer as? FieldLayer ?? FieldLayer()
                 layer.bounds.size = frame.size
                 guard view.rustDeferredLayout else {
@@ -1067,8 +1067,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 if cached === layer, layer.owner?.locals.elementsEqual(locals) == true { return layer }
                 var style = Style()
                 guard let leaf = reader.readLeaf(into: &style) else { return nil }
-                let previous = layer.owner ?? view.renderer.controls.values.first { $0.kind == .textField && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !ownsField(ObjectIdentifier($0)) }
-                return host(Element.hostedField(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground), layer)
+                let previous = layer.owner ?? view.renderer.controls.values.first { $0.kind == node.kind && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !ownsField(ObjectIdentifier($0)) }
+                return host(Element.hostedField(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
             }
         }
         if let cached { return cached }
@@ -1336,6 +1336,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         measured.removeAll(); resources += 1
     }
 
+    private var pageStrips: [Int32: Element] = [:]
     private func distances(_ elements: inout [Int32: [Element]]?, adoptOffset: Bool = false) -> [Value]? {
         guard let scrolls = readMotion() else { return nil }
         if adoptOffset || view.rustDeferredLayout, lostScroll(from: places, to: scrolls) {
@@ -1343,6 +1344,17 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
         places.removeAll(keepingCapacity: true); guard !scrolls.isEmpty else { return [] }
         var known = elements ?? scrollElements(), counts: [Int32: Int] = [:]
+        if adoptOffset, view.rustDeferredLayout, !view.runtime.hasPagers, let page {
+            for s in scrolls where known[s.node] == nil && view.runtime.document.nodes.indices.contains(Int(s.node)) {
+                let node = view.runtime.document.nodes[Int(s.node)]
+                guard node.kind == .hscroll, let bytes = LoomRustHandle.bytes(LoomRustElement(page.id, UInt32(s.instance))) else { continue }
+                var reader = LoomRustReader(bytes), style = Style()
+                guard let leaf = reader.readLeaf(into: &style), leaf.kind == .hscroll else { continue }
+                let strip = Element.hostedField(pageStrips[s.node], node: s.node, props: node.props, locals: [], style: style, font: leaf.font, foreground: leaf.foreground, kind: .hscroll)
+                pageStrips[s.node] = strip
+                known[s.node] = [strip]
+            }
+        }
         if adoptOffset, scrolls.contains(where: { let i = counts[$0.node, default: 0]; counts[$0.node] = i + 1; return i >= (known[$0.node]?.count ?? 0) }) {
             view.wakeSwiftLayout(); known = scrollElements()
         }
@@ -2139,6 +2151,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return Tap(identity: identity, element: element, point: point, local: CGPoint(x: lx, y: ly))
     }
 
+    func searchField(at point: CGPoint) -> Element? {
+        let p = view.projectedPoint(fromView: point)
+        guard var reader = answer([.string("searchField"), .double(p.x), .double(p.y)], geometry: true), let identity = reader.integer(8) else { return nil }
+        return (drawn[identity << 8 | UInt64(LoomMacResource.control.rawValue)]?.layer as? FieldLayer)?.owner
+    }
+
     func hasControl(at point: CGPoint) -> Bool? {
         guard var reader = answer([.string("control"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
         return reader.byte().map { $0 != 0 }
@@ -2393,7 +2411,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             let sameDocument = opening?.document == next.document; opening = next
             guard open() else { return fail("open", reason) }
             pinShifts.removeAll()
-            if !sameDocument { places = []; pagePins.removeAll() }
+            if !sameDocument { places = []; pagePins.removeAll(); pageStrips.removeAll() }
             if deferred, !sameDocument { guard distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
             else { guard settleScrolls(&elements), loomRustControls || !deferred || distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
         } else {

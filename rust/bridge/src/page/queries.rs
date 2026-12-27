@@ -1,5 +1,5 @@
 use super::{PageHandle, find, frame::Writer, host, number};
-use loom_runtime::{controls::Point, session::Input};
+use loom_runtime::{controls::Point, layout::tree::Kind, session::Input};
 
 pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let handle = find::<PageHandle>(id)?;
@@ -75,7 +75,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         }
         [Input::Text("fieldOrder")] => {
             for item in page.snapshot().ok()?.session.instances() {
-                if item.kind == loom_runtime::layout::tree::Kind::TextField as u8 {
+                if item.kind == Kind::TextField as u8 || item.kind == Kind::SearchField as u8 {
                     w.put(&item.identity.0.to_le_bytes())?;
                 }
             }
@@ -84,7 +84,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let at = u32::try_from(instance).ok()?;
             let session = page.snapshot().ok()?.session;
             let item = session.instances().get(at as usize)?;
-            if item.kind != loom_runtime::layout::tree::Kind::TextField as u8 {
+            if item.kind != Kind::TextField as u8 && item.kind != Kind::SearchField as u8 {
                 return None;
             }
             let locals = session.instance_locals(at)?;
@@ -141,6 +141,10 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         }
         [Input::Text("presentMoves"), Input::Bool(throughout)] => {
             live.moves.present(page, throughout, &mut w)?;
+        }
+        [Input::Text("searchField"), x, y] => {
+            let point = Point { x: number(x)?, y: number(y)? };
+            w.put(&page.search_field_at(point).ok()??.to_le_bytes())?;
         }
         [Input::Text("control"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };

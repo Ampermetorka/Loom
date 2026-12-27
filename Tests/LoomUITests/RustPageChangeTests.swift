@@ -32,6 +32,7 @@ final class RustPageChangeTests: XCTestCase {
     private func realizedCount(in view: LoomView) -> Int { view.runtime.lazyForEaches.reduce(0) { $0 + ($1.lazyRows?.compactMap { $0 }.count ?? 0) } }
 
     private func withRustUI<T>(_ isOn: Bool = true, _ body: () throws -> T) rethrows -> T {
+        _ = loomRustControls
         let wasOn = LoomRustPage.isOn, oldUI = getenv("TG_RUST_UI").map { String(cString: $0) }
         setenv("TG_RUST_UI", isOn ? "1" : "0", 1); LoomRustPage.isOn = isOn
         defer { LoomRustPage.isOn = wasOn; if let oldUI { setenv("TG_RUST_UI", oldUI, 1) } else { unsetenv("TG_RUST_UI") } }
@@ -213,6 +214,51 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual(view.runtime.value(of: "dropped"), .list([.int(5), .string("/tmp/row.txt")]))
             XCTAssertEqual(view.runtime.value(of: "over"), .int(-1))
             XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+        }
+    }
+
+    func testRustPagesLazyRowsOncePerTokenWithoutSwiftRows() throws {
+        try withRustUI {
+            let (view, _) = try makeHostedView(Self.fixture("rust-page-load-more"), state: [:], size: CGSize(width: 200, height: 120))
+            let scroll = try XCTUnwrap(view.firstScroll())
+            XCTAssertEqual(view.value(of: "loads"), .int(0))
+            view.set("ready", .bool(true)); view.updateNow(); flush(view)
+            XCTAssertTrue(view.rustDeferredLayout)
+            let strip = try XCTUnwrap(view.rustPage?.wheelHit(CGPoint(x: 120, y: 45), horizontal: true, bouncing: false))
+            XCTAssertEqual(strip.kind, .hscroll)
+            let search = try XCTUnwrap(view.searchField(at: CGPoint(x: 60, y: 15)))
+            XCTAssertEqual(search.frame.size, CGSize(width: 180, height: 30))
+            view.set("query", .string("term")); view.updateNow(); flush(view)
+            XCTAssertEqual(search.query, "term")
+            scrollAndFlush(view, scroll, to: 3940)
+            XCTAssertNil(view.searchField(at: CGPoint(x: 60, y: 15)))
+            for count in 1...2 {
+                if count == 2 { view.set("token", .int(2)) }
+                view.updateNow(); flush(view)
+                for _ in 0..<2 { view.rustPage?.sync(.motion); view.rustPage?.flushPendingSync() }
+                XCTAssertEqual(view.value(of: "loads"), .int(count))
+                XCTAssertEqual(view.value(of: "offset")?.asDouble, 3940)
+                XCTAssertEqual(view.value(of: "reported")?.asDouble, 3940)
+                XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+            }
+        }
+    }
+
+    func testHeldRustRowSurvivesPrependsAndReleaseBeforeCommit() throws {
+        try withRustUI {
+            let (view, _) = try makeHostedView(Self.fixture("rust-held-row"), state: [:], size: CGSize(width: 200, height: 120))
+            let scroll = try XCTUnwrap(view.firstScroll())
+            scrollAndFlush(view, scroll, to: 410)
+            view.setScrollPosition(.init(key: .int(10), offset: -10), updateImmediately: false)
+            view.set("rows", .list((-2..<100).map(Value.int)))
+            view.updateNow()
+            view.setScrollPosition(nil)
+            flush(view)
+            XCTAssertEqual(scroll.scrollOffset.y, 490)
+            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertEqual(realizedCount(in: view), 0)
+            scrollAndFlush(view, scroll, to: 100)
+            XCTAssertEqual(scroll.scrollOffset.y, 100)
         }
     }
 
@@ -430,6 +476,8 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertNil(child.superview)
                 XCTAssertTrue(view.natives.isEmpty && aux.superview == nil)
                 if mode { XCTAssertTrue(view.rustDeferredLayout) }
+                view.publish("member", .string("history")); view.updateNow()
+                XCTAssertTrue(child.superview === view && aux.superview === view)
             }
         }
     }
@@ -1250,8 +1298,9 @@ final class RustPageChangeTests: XCTestCase {
             view.updateNow(); flush(view)
             XCTAssertEqual(list.rowCount, 0); XCTAssertNil(list.stickyRows)
             XCTAssertTrue(view.reveal(id: "s45", animated: false, flash: false)); flush(view)
-            XCTAssertEqual(list.rowCount, 120); XCTAssertEqual(list.stickyRows?.count, 12)
+            XCTAssertEqual(list.rowCount, 0); XCTAssertGreaterThan(try XCTUnwrap(view.rustPage?.frame(of: "s45")).height, 0)
             XCTAssertEqual(try XCTUnwrap(view.element(id: "s45")).frame.height > 0, true)
+            XCTAssertEqual(list.rowCount, 120); XCTAssertEqual(list.stickyRows?.count, 12)
         }
     }
 

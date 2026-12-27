@@ -1717,17 +1717,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustLayoutChecked !== runtime {
             rustLayoutChecked = runtime
             let kinds = hostsPageMedia ? renderer.nativeKinds.subtracting([.media]) : renderer.nativeKinds, nodes = runtime.document.nodes
-            rustLayoutHasFields = nodes.contains { $0.hostsPlainTextField }
+            rustLayoutHasFields = nodes.contains { $0.hostsPlainTextField || $0.kind == .searchField || ($0.kind == .media && kinds.contains(.media)) }
             let protected: [Value] = nodes.indices.compactMap { nodes[$0].kind == .textField && !nodes[$0].hostsPlainTextField ? .int($0) : nil }
             pageKinds = Set(nodes.map(\.kind))
-            let native: [Value] = pageKinds.subtracting([.textField]).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
+            let native: [Value] = pageKinds.subtracting(runtime.lazyForEaches.isEmpty ? [.textField] : [.textField, .searchField]).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty && protected.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native), .list(protected)])).bytes
             if let page = (runtime.pageSession as? LoomRustSession)?.handle { readNativeState(page) }
             else { rustMediaSlots = false; rustNativeBlocker = !protected.isEmpty ? "native.textField" : native.isEmpty ? nil : "native" }
             rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
         }
         let trial = LoomSwiftTrial.enabled && runtime.pageSession != nil
-        if !trial, runtime.pageSession == nil || runtime.hasLoadMore || !runtime.lazyForEaches.isEmpty { return runtime.hasGeometryBindings ? "geometry" : rustDocumentBlocker ?? rustNativeBlocker }
+        if !trial, runtime.pageSession == nil || runtime.hasLoadMore && runtime.lazyForEaches.isEmpty { return runtime.hasGeometryBindings ? "geometry" : rustDocumentBlocker ?? rustNativeBlocker }
         return !committed && trial && !runtime.hasPagers && plugins.isEmpty ? nil : rustNativeBlocker
     }
 
@@ -5024,7 +5024,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func applyScroll(_ e: Element) {
         applyingScrollDepth += 1; scrollAppliedWithinListWindow = false
-        defer { applyingScrollDepth -= 1 }
+        defer {
+            if loomRustControls, !scrollMotionStep { rustPage?.flushPendingSync() }
+            applyingScrollDepth -= 1
+        }
         if rustPage?.isLive == true, rustOwnsLayout, !isLiveResizing, !runtime.isPreparingLazyRowResource, !retiringLazyRuntime {
             rustDeferredLayout = true
             let source = runtime; invalidateRenderedText()
@@ -5032,7 +5035,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             reportScroll(e)
             guard source === runtime else { return }
             rustPage?.sync(.scroll)
-            if loomRustControls, !scrollMotionStep { rustPage?.flushPendingSync() }
             if !resumingNavigation { notifyScrollObservers(e, runtime: source) }
             return
         }
