@@ -56,6 +56,7 @@ pub struct NativePage {
     labels: desktop_morph::Labels,
     letters: desktop_letters::Letters,
     rolls: desktop_roll::Rolls,
+    tokens: desktop_tokens::Fields,
     counters: desktop_counter::Counters,
     pictures: resources::NamedPictures,
     players: resources::MediaPlayers,
@@ -340,7 +341,11 @@ impl NativePage {
                 hosted_pictures: &self.slots,
                 ..Default::default()
             },
-        ).with_scene_generation(self.scenes.generation()))
+        ).with_scene_generation(self.generation()))
+    }
+
+    fn generation(&self) -> u64 {
+        self.scenes.generation().wrapping_add(self.tokens.generation)
     }
 
     fn prepare_resources(
@@ -355,7 +360,13 @@ impl NativePage {
             };
         }
         self.pictures.proof_appearance = strict.then_some(snapshot.layout.theme.dark);
-        if self.resources.text.revision() != Some(snapshot.into()) {
+        self.tokens.time = if strict {
+            snapshot.seconds
+        } else {
+            crate::desktop::window::staged_at()
+        };
+        let changed = self.resources.text.revision() != Some(snapshot.into());
+        if changed {
             let session_key = (snapshot.session_id, snapshot.session.revision());
             if self.unprotected == Some(session_key) {
                 if !snapshot.display.is_complete() {
@@ -395,6 +406,8 @@ impl NativePage {
             self.labels.begin(env);
             self.letters.begin();
             self.rolls.begin(snapshot.session_id);
+            self.tokens
+                .begin(snapshot.session_id, &mut self.resources.token_fields);
             self.counters.begin(snapshot.session_id);
             desktop_steps::prepare(&mut self.resources.steps, &mut self.blocks, &mut self.paragraphs, &self.resources.images, snapshot).map_err(|e| ("step labels".into(), e))?;
             let theme_gen = snapshot.layout.theme.generation();
@@ -427,7 +440,17 @@ impl NativePage {
                     |(text_cache, _), key, output| Ok(snapshot.layout.text_path(key.fast.element).is_none() && snapshot.layout.text_roll(key.fast.element).is_none() && text_cache.reuse(key, output)?),
                     |(text_cache, labels), layer, field_lines, mut request, cache_key, output| {
                     if snapshot.layout.layout.tree.n(layer.element).kind == loom_render::Kind::TokenField {
-                        desktop_tokens::prepare(snapshot, layer, &mut request, output, &mut self.blocks, &mut self.paragraphs, |batch| self.pictures.prepare(batch, snapshot))?;
+                        desktop_tokens::prepare(
+                            &mut self.tokens,
+                            &mut self.resources.token_fields,
+                            snapshot,
+                            layer,
+                            &mut request,
+                            output,
+                            &mut self.blocks,
+                            &mut self.paragraphs,
+                            |batch| self.pictures.prepare(batch, snapshot),
+                        )?;
                     }
                     let search = loom_render::search_field::SearchField::read(snapshot, layer, &request)?;
                     let blocks_before = self.blocks.len();
@@ -543,6 +566,8 @@ impl NativePage {
             self.rolls.finish();
             prepared.map_err(|e| (resource.unwrap_or_else(|| "text rows".into()), e))?;
         }
+        self.tokens
+            .advance(&mut self.resources.token_fields, changed);
         let mut panel_resource = None;
         self.scenes
             .prepare(
@@ -631,10 +656,12 @@ impl DesktopPage {
             let stamp = (surface, Revision::from(&snapshot));
             if self.last == Some(stamp)
                 && !self.root.scenes.refining()
+                && !self.root.tokens.moving
                 && self.root.players.waits(loom_host_active())
                 && self.children.iter().enumerate().all(|(i, (_, id, page))| {
                     self.active_children & (1 << i) == 0
                         || (!page.scenes.refining()
+                            && !page.tokens.moving
                             && page.players.waits(loom_host_active())
                             && loom_bridge::with_page_snapshot(*id, |s| {
                                 page.resources.text.revision() == Some((&s).into())
@@ -695,7 +722,7 @@ impl DesktopPage {
                             ..Default::default()
                         },
                     )
-                    .with_scene_generation(self.root.scenes.generation())
+                    .with_scene_generation(self.root.generation())
                     .track_children(&mut self.revisions, &stamps)?;
                 self.presenter
                     .update(surface, scene.revision(), scene.frame())?;
@@ -729,6 +756,13 @@ impl DesktopPage {
         }
         self.draw(handle, surface)?;
         let scene = self.take().ok_or(Error::Resource)?;
+        if self.root.tokens.moving
+            || self.children.iter().enumerate().any(|(i, (_, _, page))| {
+                self.active_children & (1 << i) != 0 && page.tokens.moving
+            })
+        {
+            crate::desktop::window::loom_host_wake(1. / 60.);
+        }
         self.put(&scene, surface, x, y, background)
     }
 
@@ -872,7 +906,7 @@ fn borrow_children(
                 hosted_pictures: &page.slots,
                 ..Default::default()
             },
-        ).with_scene_generation(page.scenes.generation());
+        ).with_scene_generation(page.generation());
         let mut frames = Vec::with_capacity(previous.len() + 1);
         frames.extend_from_slice(previous);
         frames.push((scene.frame(), scene.revision()));

@@ -1,0 +1,253 @@
+use loom_render::{
+    Frame,
+    page_text::tokens,
+    token_field::{Chip, Colors, Drawing, TokenField, View},
+};
+
+fn chip(part: u32, x: f64, y: f64) -> Chip {
+    Chip {
+        id: i64::from(part),
+        part,
+        block: part + 100,
+        frame: Frame {
+            x,
+            y,
+            width: 62.,
+            height: 22.,
+        },
+        label: [9., 16.],
+        clear: 41.,
+        failed: false,
+    }
+}
+
+fn view(time: f64) -> View {
+    View {
+        time,
+        bounds: Frame {
+            width: 340.,
+            height: 82.,
+            ..Frame::default()
+        },
+        colors: Colors {
+            accent: 1,
+            selected: 2,
+            red: 3,
+            selected_red: 4,
+            text: 5,
+            clear: 6,
+        },
+        ..View::default()
+    }
+}
+
+fn drawings(field: &TokenField, time: f64) -> Vec<Drawing> {
+    field.visible(view(time)).collect()
+}
+
+#[test]
+fn first_frame_is_at_rest_with_the_label_and_clear_mark_inside_the_chip() {
+    let mut field = TokenField::default();
+    let first = chip(1, 5., 4.);
+    field.update(&[first], 340., 0., false);
+    assert!(!field.moving());
+    let shown = drawings(&field, 0.);
+    assert_eq!(shown.len(), 1);
+    let item = shown[0];
+    assert_eq!(item.frame, first.frame);
+    assert_eq!(item.fill, 1);
+    assert_eq!(item.line.tint, Some(5));
+    assert_eq!((item.line.x, item.line.baseline), (14., 20.));
+    assert_eq!(
+        item.clear,
+        Frame {
+            x: 46.,
+            y: 8.5,
+            width: 13.,
+            height: 13.
+        }
+    );
+}
+
+#[test]
+fn duplicate_ids_share_failure_but_selection_belongs_to_one_part() {
+    let mut field = TokenField::default();
+    let mut chips = [chip(1, 5., 4.), chip(2, 72., 4.)];
+    chips[1].id = 1;
+    let selected = View {
+        selected: Some(2),
+        ..view(1.)
+    };
+    for (failed, inks) in [(false, [1, 2]), (true, [3, 4]), (false, [1, 2])] {
+        for item in &mut chips {
+            item.failed = failed;
+        }
+        field.update(&chips, 340., 1., true);
+        assert_eq!(
+            field.visible(selected).map(|d| d.fill).collect::<Vec<_>>(),
+            inks
+        );
+    }
+}
+
+#[test]
+fn interrupted_travel_and_removal_start_where_the_label_was_visible() {
+    let mut field = TokenField::default();
+    let a = chip(1, 139., 30.);
+    let b = chip(1, 5., 4.);
+    field.update(&[a], 340., 0., false);
+    field.update(&[b], 340., 1., false);
+    assert_eq!(drawings(&field, 1.)[0].frame, a.frame);
+    let midway = drawings(&field, 1.07)[0];
+    assert!(midway.frame.x > 5. && midway.frame.x < 139.);
+    assert!(midway.frame.y > 4. && midway.frame.y < 30.);
+    field.update(&[a], 340., 1.07, false);
+    assert_eq!(drawings(&field, 1.07)[0].frame, midway.frame);
+    let before = drawings(&field, 1.12)[0];
+    field.update(&[], 340., 1.12, false);
+    assert_eq!(drawings(&field, 1.12)[0].frame, before.frame);
+    let leaving = drawings(&field, 1.22)[0];
+    assert!(leaving.line.scale < 1. && leaving.line.opacity < 1.);
+    assert_eq!(leaving.line.block, a.block);
+    assert!(field.advance(1.33));
+    assert!(!field.moving());
+    assert_eq!(field.blocks().count(), 0);
+}
+
+#[test]
+fn a_new_chip_pops_about_its_center_and_a_departing_one_is_painted_first() {
+    let mut field = TokenField::default();
+    field.update(&[chip(1, 5., 4.)], 340., 0., false);
+    field.update(&[chip(2, 5., 4.)], 340., 1., false);
+    let frame = drawings(&field, 1.05);
+    assert_eq!(
+        frame.iter().map(|d| d.line.block).collect::<Vec<_>>(),
+        [101, 102]
+    );
+    assert!(frame[1].line.scale > 0.6 && frame[1].line.scale < 1.);
+    for d in frame {
+        assert!((d.frame.x + d.frame.width / 2. - 36.).abs() < 1e-8);
+        assert!((d.frame.y + d.frame.height / 2. - 15.).abs() < 1e-8);
+        assert!((d.clear.width / d.frame.width - 13. / 62.).abs() < 1e-8);
+    }
+    field.advance(2.);
+    assert!(!field.moving());
+    assert_eq!(drawings(&field, 2.).len(), 1);
+}
+
+#[test]
+fn failure_shakes_once_and_clearing_it_stops_the_shake() {
+    let mut field = TokenField::default();
+    let item = chip(1, 5., 4.);
+    let failed = Chip {
+        failed: true,
+        ..item
+    };
+    field.update(&[item], 340., 0., false);
+    field.update(&[failed], 340., 1., false);
+    assert_eq!(drawings(&field, 1.)[0].frame.x, 2.);
+    field.update(&[failed], 340., 1.04, false);
+    assert!((drawings(&field, 1.04)[0].frame.x - 8.).abs() < 1e-9);
+    field.advance(1.33);
+    assert!(!field.moving());
+    field.update(&[item], 340., 2., false);
+    field.update(&[failed], 340., 3., false);
+    assert!(field.moving());
+    field.update(&[item], 340., 3.01, false);
+    assert_eq!(drawings(&field, 3.01)[0].frame.x, 5.);
+    assert!(!field.moving());
+}
+
+#[test]
+fn removing_the_last_failed_chip_clears_its_marker_while_the_label_fades() {
+    let mut field = TokenField::default();
+    let item = Chip {
+        failed: true,
+        ..chip(1, 5., 4.)
+    };
+    field.update(&[item], 340., 0., false);
+    field.update(&[], 340., 0.04, false);
+    let shown = drawings(&field, 0.04);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].fill, 1);
+    assert_eq!(shown[0].frame, item.frame);
+    assert_eq!(field.blocks().collect::<Vec<_>>(), [item.block]);
+    assert!(field.advance(0.25));
+    assert_eq!(field.blocks().count(), 0);
+}
+
+#[test]
+fn reduced_motion_slides_and_fades_without_scaling_or_shaking() {
+    let mut field = TokenField::default();
+    field.update(&[chip(1, 5., 4.), chip(3, 72., 4.)], 340., 0., true);
+    let failed = Chip {
+        failed: true,
+        ..chip(2, 5., 4.)
+    };
+    field.update(&[failed, chip(1, 72., 4.)], 340., 1., true);
+    let frame = drawings(&field, 1.1);
+    assert_eq!(frame.len(), 3);
+    assert!(frame.iter().all(|d| d.line.scale == 1.));
+    assert_eq!(frame[1].frame.x, 5.);
+    assert!((0.0..1.0).contains(&frame[1].line.opacity));
+    assert!((5.0..72.0).contains(&frame[2].frame.x));
+    field.advance(1.21);
+    assert!(!field.moving());
+}
+
+#[test]
+fn changing_width_lands_immediately_even_during_a_move() {
+    let mut field = TokenField::default();
+    field.update(&[chip(1, 5., 4.)], 340., 0., false);
+    field.update(&[chip(1, 72., 4.)], 340., 1., false);
+    let target = chip(1, 5., 30.);
+    field.update(&[target], 130., 1.05, false);
+    assert_eq!(drawings(&field, 1.05)[0].frame, target.frame);
+    assert!(!field.moving());
+}
+
+#[test]
+fn empty_then_one_then_a_hundred_chips_only_emit_the_scrolled_rows() {
+    let mut field = TokenField::default();
+    field.update(&[], 145., 0., false);
+    assert_eq!(field.visible(view(0.)).count(), 0);
+    field.update(&[chip(1, 5., 4.)], 145., 1., false);
+    assert_eq!(field.visible(view(1.)).count(), 0);
+    assert_eq!(field.visible(view(1.1)).count(), 1);
+    let flow = tokens::flow(&[62.; 100], 145., false);
+    let chips: Vec<_> = flow
+        .origins
+        .iter()
+        .enumerate()
+        .map(|(i, at)| chip(i as u32 + 1, at.x, at.y))
+        .collect();
+    field.update(&chips, 145., 2., false);
+    field.advance(3.);
+    let mut viewport = view(3.);
+    viewport.bounds.height = 30.;
+    viewport.origin[1] = -26. * 48.;
+    let rows: Vec<_> = field.visible(viewport).map(|d| d.line.block).collect();
+    assert_eq!(rows, [197, 198]);
+    viewport.origin[1] -= 10.;
+    assert_eq!(field.visible(viewport).count(), 4);
+}
+
+#[test]
+fn a_mirrored_title_and_clear_mark_move_with_their_parent() {
+    let mut field = TokenField::default();
+    let mirrored = Chip {
+        label: [25., 16.],
+        clear: 8.,
+        ..chip(1, 273., 4.)
+    };
+    field.update(&[mirrored], 340., 0., false);
+    let parent = View {
+        origin: [3., 6.],
+        ..view(0.)
+    };
+    let item = field.visible(parent).next().unwrap();
+    assert_eq!(item.frame.x, 276.);
+    assert_eq!(item.line.x, 301.);
+    assert_eq!(item.clear.x, 284.);
+    assert_eq!(item.clear.y, 14.5);
+}

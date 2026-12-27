@@ -11,9 +11,62 @@ use loom_render::{
     search_field::SearchField,
     search_icon::SearchIcon,
     text::Value,
+    token_field::{Chip, Colors, Layer, TokenField, View},
 };
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(super) struct Fields {
+    session: u64,
+    identities: Vec<u64>,
+    previous: HashMap<u64, TokenField>,
+    labels: crate::desktop::text::batch::Retained,
+    pub time: f64,
+    pub generation: u64,
+    pub moving: bool,
+}
+
+impl Fields {
+    pub fn begin(&mut self, session: u64, layers: &mut Vec<(u32, Layer)>) {
+        self.previous.clear();
+        if self.session == session {
+            self.previous.extend(
+                self.identities
+                    .drain(..)
+                    .zip(layers.drain(..).map(|(_, layer)| layer.field)),
+            );
+        } else {
+            self.identities.clear();
+            layers.clear();
+            self.session = session;
+        }
+    }
+
+    pub fn advance(&mut self, layers: &mut [(u32, Layer)], prepared: bool) {
+        if !self.moving && !prepared {
+            return;
+        }
+        let mut retain = prepared;
+        self.moving = false;
+        for (_, layer) in layers.iter_mut() {
+            layer.view.time = self.time;
+            retain |= layer.field.advance(self.time);
+            self.moving |= layer.field.moving();
+        }
+        if retain {
+            self.previous.clear();
+            self.labels
+                .replace(layers.iter().flat_map(|(_, layer)| layer.field.blocks()));
+        }
+        if !prepared {
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+}
 
 pub(super) fn prepare(
+    fields: &mut Fields,
+    layers: &mut Vec<(u32, Layer)>,
     snapshot: &Snapshot<'_, '_>,
     layer: &DisplayLayer,
     request: &mut TextRequest<'_>,
@@ -31,7 +84,8 @@ pub(super) fn prepare(
             .map_or(Value::Null, |p| p.value)
     };
     let items = tokens::read(request.values, value(65)).map_err(|_| Error::Index)?;
-    if items.len() == 0 {
+    let desktop = cfg!(any(target_os = "linux", target_os = "windows"));
+    if items.len() == 0 && !desktop {
         return Ok(());
     }
     let tree = &snapshot.layout.layout.tree;
@@ -70,9 +124,79 @@ pub(super) fn prepare(
     let failed = tokens::failed_ids(request.values, value(66))
         .map_err(|_| Error::Index)?
         .collect::<std::collections::HashSet<_>>();
-    let clear = SearchField::icon(request, "icon.searchClear", 13., Some(tint), text);
-    let icons = PageImages::resolve_inline(vec![clear], resolve)?;
+    let icons = if labels.is_empty() && !fields.previous.contains_key(&request.identity.0) {
+        Vec::new()
+    } else {
+        let clear = SearchField::icon(request, "icon.searchClear", 13., Some(tint), text);
+        PageImages::resolve_inline(vec![clear], resolve)?
+    };
     let icon = icons.first().and_then(Option::as_ref);
+    if !labels.is_empty() {
+        let input = tokens::input(flow.end, width, top, rtl);
+        request.inner = Frame {
+            x: left + input.x,
+            ..input
+        };
+    }
+    if desktop {
+        let mut parts = HashMap::<i64, u32>::new();
+        let chips: Vec<_> = labels
+            .into_iter()
+            .zip(widths)
+            .zip(flow.origins)
+            .map(|(((id, label), w), point)| {
+                let part = parts.entry(id).or_default();
+                *part += 1;
+                Chip {
+                    id,
+                    part: *part,
+                    frame: Frame {
+                        x: if rtl { width - point.x - w } else { point.x },
+                        y: point.y,
+                        width: w,
+                        height: 22.,
+                    },
+                    block: label.block,
+                    label: [
+                        if rtl { w - label.width - 9. } else { 9. },
+                        ((22. - label.height) / 2.).round() + label.ascent,
+                    ],
+                    clear: if rtl { 8. } else { w - 21. },
+                    failed: failed.contains(&id),
+                }
+            })
+            .collect();
+        let mut field = fields
+            .previous
+            .remove(&request.identity.0)
+            .unwrap_or_default();
+        let reduced = snapshot.layout.is_still();
+        field.update(&chips, width, fields.time, reduced);
+        fields.identities.push(request.identity.0);
+        layers.push((
+            layer.instance,
+            Layer {
+                field,
+                view: View {
+                    origin: [left, top],
+                    bounds: layer.frame,
+                    time: fields.time,
+                    reduced,
+                    colors: Colors {
+                        accent,
+                        red,
+                        text,
+                        clear: tint,
+                        ..Default::default()
+                    },
+                    selected: None,
+                },
+                editor: request.inner,
+                icon: icons.into_iter().next().flatten(),
+            },
+        ));
+        return Ok(());
+    }
     let placed = |x: f64, w: f64| left + if rtl { width - x - w } else { x };
     for (((id, label), w), point) in labels.into_iter().zip(widths).zip(flow.origins) {
         let y = top + point.y;
@@ -108,10 +232,5 @@ pub(super) fn prepare(
         };
         SearchIcon::Clear.place(icon, clear, tint, output)?;
     }
-    let input = tokens::input(flow.end, width, top, rtl);
-    request.inner = Frame {
-        x: left + input.x,
-        ..input
-    };
     Ok(())
 }

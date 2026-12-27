@@ -25,6 +25,9 @@ pub struct HostedPage<'a> {
 }
 
 pub trait Bindings {
+    fn token_field(&self, _instance: u32) -> Option<&crate::token_field::Layer> {
+        None
+    }
     fn particle_art(&self, _art: u32) -> Option<&crate::page_images::ImageAsset> { None }
     fn pattern_image(&self, _pattern: u32) -> Option<&crate::page_images::ImageAsset> { None }
     fn mask_image(&self, _operand: u32) -> Option<&crate::page_images::ImageAsset> { None }

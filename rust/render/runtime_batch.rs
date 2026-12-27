@@ -293,6 +293,17 @@ pub(super) fn draw(
                 color,
                 align,
             } => {
+                let tokens = resources.token_field(layer.instance);
+                let _field_clip = if let Some(tokens) = tokens {
+                    let bounds = tokens.view.bounds;
+                    let [x, y, w, h] = placement(exact.map_or(bounds, |t| t.bounds(bounds)));
+                    host::loom_clip_push(x, y, w, h);
+                    let clip = TextClip;
+                    batch.tokens(tokens, exact, opacity)?;
+                    Some(clip)
+                } else {
+                    None
+                };
                 let cached = resources.text_layer(layer).transpose()?;
                 let text_clip = if let Some(entry) = cached {
                     entry.clip
@@ -371,9 +382,12 @@ pub(super) fn draw(
                 let turns = cached.map_or(&[][..], |entry| entry.turns);
                 batch.spend(lines.len())?;
                 let shift = resources.search_shift(layer)?;
-                let clip = resources.layout().and_then(|layout| {
-                    loom_render::page_text::field_clip(layout, layer, frame, images, icons)
-                }).map(|clip| super::Frame { x: clip.x + shift, ..clip });
+                let clip = tokens
+                    .map(|layer| layer.editor)
+                    .or_else(|| {
+                        loom_render::page_text::field_clip(resources.layout()?, layer, frame, images, icons)
+                    })
+                    .map(|clip| super::Frame { x: clip.x + shift, ..clip });
                 let field = resources.layout().and_then(|layout| {
                     desktop_field::paint(layout, layer, clip?, op, lines)
                 });

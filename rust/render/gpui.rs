@@ -54,6 +54,8 @@ thread_local! {
 mod desktop_dust;
 #[path = "runtime_batch.rs"]
 mod runtime_batch;
+#[path = "token_batch.rs"]
+mod token_batch;
 #[path = "scene_batch.rs"]
 mod scene_batch;
 

@@ -1,3 +1,4 @@
+import CLoomHost
 import Foundation
 import LoomCore
 
@@ -22,11 +23,24 @@ final class TokenList {
     var removed: Set<UInt32> = []
     private let source: Value
     private let lastPart: UInt32
-    private let width: CGFloat
+    let width: CGFloat
     private let mirrored: Bool
+    #if (os(Linux) || os(Windows)) && !LOOM_ANDROID_DEMO
+    var drawing: OpaquePointer?
+    var markers: Value?
+    var image = LoomPageImage()
+    deinit {
+        if let drawing { loom_tokens_close(drawing) }
+        if image.ticket != 0 { loom_image_close_derived(LoomDerivedImage(id: image.id, ticket: image.ticket)) }
+    }
+    #endif
 
     init(_ e: Element, _ type: Typesetter, width: CGFloat, after old: TokenList?) {
         source = e.style.steps
+        #if (os(Linux) || os(Windows)) && !LOOM_ANDROID_DEMO
+        drawing = old?.drawing ?? loom_tokens_open()
+        old?.drawing = nil
+        #endif
         self.width = width
         let mirrored = e.rightToLeft
         self.mirrored = mirrored
@@ -134,8 +148,32 @@ extension Painter {
         let chosen = palette.colors["accentSelect"] ?? accent.shaded(0.85), chosenRed = Ink(red.r + 0.1, red.g + 0.1, red.b + 0.1, red.a)
         let clear = LoomSearchFieldIcons<SearchIcon>.clearImage(themeImage: searchImage, glyph: .glyph(.clear, text)).tinted(text.faded(0.7))
         c.clipping(bounds, Radii()) { clipped in
-            var inner = clipped
-            inner.t = Affine.translation(Double(origin.x), Double(origin.y)).then(clipped.t)
+            #if (os(Linux) || os(Windows)) && !LOOM_ANDROID_DEMO
+            if let drawing = list.drawing, let zoom = clipped.t.zoom, clipped.blend == nil, !clipped.isExact, !clipped.isBetween, clipped.clips.count <= 16 {
+                if list.markers != s.markers {
+                    let chips = list.tokens.map { token in
+                        let label = token.label, lead = label.lead(0, width: label.size.width, align: .start)
+                        return LoomChip(id: Int64(token.id), part: token.part, block: label.id, x: token.frame.minX, y: token.frame.minY, width: token.frame.width,
+                                        label: token.text.x - token.frame.minX + lead, baseline: token.text.y - token.frame.minY + (label.baselines.first ?? 0),
+                                        clear: token.clear.minX - token.frame.minX, failed: failed.contains(token.id))
+                    }
+                    loom_tokens_set(drawing, chips, chips.count, list.width, time, reducesMotion)
+                    list.markers = s.markers
+                }
+                if case let .image(name, _) = clear, list.image.id == 0 {
+                    list.image = images.pageImage(name, mode: "fit", size: CGSize(width: 13, height: 13), scale: scale, current: text, painter: self)
+                }
+                for clip in clipped.clips {
+                    let r = clip.rect, k = clip.radii
+                    loom_tokens_clip(drawing, r.minX, r.minY, r.maxX, r.maxY, k.tl, k.tr, k.br, k.bl, k.isSmooth)
+                }
+                let colors = LoomChipColors(accent: accent.packed, selected: chosen.packed, red: red.packed, selected_red: chosenRed.packed, text: text.packed, clear: text.faded(0.7).packed)
+                if loom_tokens_paint(drawing, clipped.t.tx, clipped.t.ty, bounds.width, bounds.height, origin.x, origin.y,
+                                     zoom, clipped.alpha, time, reducesMotion, selected ?? 0, colors, list.image.id) { again(1.0 / 60) }
+                return input(clipped)
+            }
+            #endif
+            let inner = clipped.moved(Double(origin.x), Double(origin.y))
             for token in list.tokens where token.frame.intersects(visible) {
                 let isFailed = failed.contains(token.id), isSelected = token.part == selected
                 inner.fill(token.frame, Radii(Double(token.frame.height) / 2), isSelected ? isFailed ? chosenRed : chosen : isFailed ? red : accent)

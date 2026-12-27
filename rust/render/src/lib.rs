@@ -29,6 +29,7 @@ pub mod runtime;
 pub mod sampling;
 pub mod stroke;
 pub mod text;
+pub mod token_field;
 pub mod vector;
 
 pub mod picture;

@@ -34,6 +34,7 @@ pub struct SceneEffect {
 
 #[derive(Default)]
 pub struct Prepared<'a> {
+    pub token_fields: &'a [(u32, crate::token_field::Layer)],
     pub steps: &'a [(u32, crate::step_fills::StepFills)],
     pub scene_pictures: &'a [(u32,u32)],
     pub effects: &'a [SceneEffect],
@@ -64,6 +65,13 @@ impl Prepared<'_> {
 }
 
 impl Bindings for Prepared<'_> {
+    fn token_field(&self, instance: u32) -> Option<&crate::token_field::Layer> {
+        self.token_fields
+            .iter()
+            .find(|entry| entry.0 == instance)
+            .map(|entry| &entry.1)
+    }
+
     fn particle_art(&self, art: u32) -> Option<&crate::page_images::ImageAsset> {
         self.image_rows?.0.arts.get(art as usize)?.as_ref()
     }
@@ -294,6 +302,7 @@ impl Bindings for Prepared<'_> {
 
 #[derive(Default)]
 pub struct PageResources {
+    pub token_fields: Vec<(u32, crate::token_field::Layer)>,
     pub steps: Vec<(u32, crate::step_fills::StepFills)>,
     pub departing_pictures: Vec<(bool, Picture)>,
     pub departing_before: Vec<(u32, Picture)>,
@@ -311,6 +320,7 @@ impl PageResources {
     ) -> PageScene<'a> {
         let revision = snapshot.into();
         prepared.steps = &self.steps;
+        prepared.token_fields = &self.token_fields;
         prepared.departing_pictures = &self.departing_pictures;
         prepared.departing_before = &self.departing_before;
         prepared.scene_pictures = &self.scene_pictures;
