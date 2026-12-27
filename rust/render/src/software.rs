@@ -10,6 +10,7 @@ use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage}
 
 mod blend;
 mod layers;
+mod shadow;
 mod text;
 pub use text::{GlyphMask, GlyphSource};
 
@@ -151,7 +152,7 @@ impl Painter<'_> {
                 Command::GradientPicture(_) => return Err(Unsupported("gradient")),
                 Command::Path(_) => return Err(Unsupported("path")),
                 Command::Glass(_) => return Err(Unsupported("glass")),
-                Command::Shadow(_) => return Err(Unsupported("shadow")),
+                Command::Shadow(i) => self.box_shadow(image, self.list.shadows[i as usize], clip)?,
             }
         }
         Ok(())

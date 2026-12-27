@@ -969,3 +969,64 @@ fn a_blend_mixes_the_children_into_the_picture_by_the_formulas_of_the_window() {
     // Where the picture was clear, the children are kept as they are.
     assert_eq!(blended(1, false, 0x00000000, 0x336699ff), [153, 102, 51, 255]);
 }
+
+fn shadowed(shadow: loom_render::list::Shadow, scale: f32) -> loom_render::picture_layer::PictureLayer {
+    let list = DisplayList {
+        commands: &[Command::Shadow(0)],
+        shadows: &[shadow],
+        ..Default::default()
+    };
+    paint(surface(scale), list, &Display::default()).unwrap()
+}
+
+fn shadow(blur: f32, offset: [f32; 2], spread: f32, radius: f32) -> loom_render::list::Shadow {
+    loom_render::list::Shadow {
+        shape: BoxShape {
+            frame: Frame { x: 2., y: 1., width: 3., height: 3. },
+            radii: [radius; 4],
+            smooth: false,
+        },
+        offset,
+        blur,
+        spread,
+        inset: false,
+        color: 0x000000ff,
+    }
+}
+
+#[test]
+fn a_box_shadow_is_the_box_moved_grown_and_blurred() {
+    for scale in [1_usize, 2] {
+        let s = scale as f32;
+        // Sharp: the box moved by (1, 1) and grown by half a point on every side.
+        let image = shadowed(shadow(0., [1., 1.], 0.5, 0.), s);
+        let at = |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 8 * scale + x];
+        let device = |points: f32| (points * s) as usize;
+        assert_eq!(at(device(3.), device(2.)), [0, 0, 0, 255]);
+        assert_eq!(at(device(5.), device(4.)), [0, 0, 0, 255]);
+        assert_eq!(at(device(2.5) - 1, device(2.5)), [0; 4]);
+        assert_eq!(at(device(6.5) + 1, device(2.5)), [0; 4]);
+    }
+    // Blurred with sigma 2 px, a 6 px box peaks at 0.866^2 and is 0.43 of that on its edge.
+    let soft = shadowed(shadow(1., [0., 0.], 0., 0.), 2.);
+    let at = |x: usize, y: usize| soft.bgra().as_chunks::<4>().0[y * 16 + x][3];
+    assert!((170..210).contains(&at(7, 5)), "{}", at(7, 5));
+    assert!((100..160).contains(&at(4, 5)), "{}", at(4, 5));
+    assert!(at(1, 5) > 0 && at(1, 5) < 40);
+}
+
+#[test]
+fn rounded_clear_and_inset_shadows() {
+    let rounded = shadowed(shadow(0., [0., 0.], 0., 1.5), 1.);
+    // The corner pixel of a 3 x 3 box with a radius of 1.5 is only partly covered.
+    let corner = rounded.bgra().as_chunks::<4>().0[8 + 2][3];
+    assert!(corner > 0 && corner < 200, "{corner}");
+    assert_eq!(rounded.bgra().as_chunks::<4>().0[2 * 8 + 3], [0, 0, 0, 255]);
+    let mut clear = shadow(2., [0., 0.], 0., 0.);
+    clear.color = 0x00000000;
+    assert!(shadowed(clear, 1.).bgra().iter().all(|&v| v == 0));
+    let mut inset = shadow(2., [0., 0.], 0., 0.);
+    inset.inset = true;
+    let list = DisplayList { commands: &[Command::Shadow(0)], shadows: &[inset], ..Default::default() };
+    assert_eq!(paint(surface(1.), list, &Display::default()).err(), Some(PaintError::Unsupported("inset shadow")));
+}
