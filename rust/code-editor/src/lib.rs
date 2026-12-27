@@ -3,6 +3,11 @@
 #![forbid(unsafe_code)]
 
 mod buffer;
+mod geometry;
+mod layout;
+mod minimap;
+mod popup;
+mod scanner;
 mod draft;
 mod lines;
 mod marks;
@@ -20,3 +25,10 @@ pub use matches::CodeMatches;
 pub use range::NsRange;
 pub use scan::{imports, is_in_string};
 pub use typing::{CodeEdit, CodeTyping, Syntax};
+pub use geometry::{Point, Rect, Size};
+pub use layout::{CodeLayout, Row};
+pub use minimap::{DEFAULT_WIDTH, Layout as MinimapLayout, Raster, Role};
+pub use popup::{
+    Access, CompletionItem, CompletionList, DocEntry, EditorEntryRow, EditorPopupLayout, ItemKind, ParameterDoc, Title, popup_summary,
+};
+pub use scanner::{InlineColor, color_tokens, image_calls};
