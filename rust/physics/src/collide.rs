@@ -4,14 +4,13 @@ use crate::distance::{closest_on_segment, closest_segment_segment, p3_distance_d
 use crate::heightfield::{HeightSamples, HeightfieldPatch};
 use crate::heightfield_collision::heightfield_manifold;
 use crate::hull_lanes::{
-    EdgeArcs, HullLanes, HullSweep, TriangleLanes, V3W, lane_max, lane_min, lowest_f4,
+    EdgeArcs, HullLanes, HullRims, HullSweep, TriangleLanes, V3W, lane_max, lane_min, lowest_f4,
 };
 use crate::math::{
     F4, LINEAR_SLOP, SPECULATIVE_DISTANCE, Transform, V3, any_perpendicular, inv_rotate, rotate,
-    transpose4,
 };
 use crate::shapes::{
-    Edge, Face, GeometryRows, LANES, MAX_POLY_FACES, MAX_POLY_VERTICES, PolyData, PolyView, Proxy,
+    Edge, Face, GeometryRows, MAX_POLY_FACES, MAX_POLY_VERTICES, PolyData, PolyView, Proxy,
     ShapeKind,
 };
 use crate::world_types::{Manifold, ManifoldPoint, SatCache, ShapeData};
@@ -189,7 +188,7 @@ pub struct Scratch {
     pub clip_a: Vec<ClipVertex>,
     pub clip_b: Vec<ClipVertex>,
     pub terrain_points: Vec<ClipVertex>,
-    pub arcs: Vec<EdgeArcs>,
+    pub rims: HullRims,
     pub lanes_a: HullLanes,
     pub lanes_b: HullLanes,
     pub sweep: HullSweep,
@@ -210,7 +209,7 @@ impl Scratch {
             clip_a: vec![ClipVertex::default(); 4 * MAX_POLY_VERTICES],
             clip_b: vec![ClipVertex::default(); 4 * MAX_POLY_VERTICES],
             terrain_points: vec![ClipVertex::default(); 32],
-            arcs: vec![EdgeArcs::default(); MAX_POLY_VERTICES],
+            rims: HullRims::new(),
             lanes_a: HullLanes::new(),
             lanes_b: HullLanes::new(),
             sweep: HullSweep::new(),
@@ -611,11 +610,6 @@ impl Collide {
         m
     }
 
-    #[inline(always)]
-    pub fn face_separation(plane: F4, hull: &HullLanes) -> f32 {
-        hull.lowest(plane.xyz()) - plane.0[3]
-    }
-
     pub fn supporting_edge(edges: &[Edge], count: usize, verts: &[V3], direction: V3) -> usize {
         let mut best = f32::NEG_INFINITY;
         let mut edge = 0usize;
@@ -924,6 +918,7 @@ impl Collide {
         if !terrain {
             scratch.lanes_a.load(av);
         }
+        let toward = xf.apply(b.centroid()) - a.centroid();
         let mut face_a_sep = f32::NEG_INFINITY;
         let mut face_a = 0usize;
         if terrain {
@@ -939,13 +934,7 @@ impl Collide {
                 }
             }
         } else {
-            for (f, &plane) in ap.iter().enumerate() {
-                let s = Self::face_separation(plane, &scratch.lanes_b);
-                if s > face_a_sep {
-                    face_a_sep = s;
-                    face_a = f;
-                }
-            }
+            (face_a_sep, face_a) = scratch.lanes_b.widest(ap, toward);
             if face_a_sep > SPECULATIVE_DISTANCE {
                 cache.feature = 1;
                 cache.index_a = face_a as i16;
@@ -953,7 +942,7 @@ impl Collide {
                 return m;
             }
         }
-        let mut face_b_sep = f32::NEG_INFINITY;
+        let mut face_b_sep;
         let mut face_b = 0usize;
         let mut near = V3::ZERO;
         let mut far = V3::ZERO;
@@ -972,13 +961,9 @@ impl Collide {
                 far = scratch.lanes_a.corner(n, if face_b == 0 { hi } else { lo });
             }
         } else {
-            for f in 0..(b.f_count as usize) {
-                let s = Self::face_separation(scratch.planes[f], &scratch.lanes_a);
-                if s > face_b_sep {
-                    face_b_sep = s;
-                    face_b = f;
-                }
-            }
+            (face_b_sep, face_b) = scratch
+                .lanes_a
+                .widest(&scratch.planes[..b.f_count as usize], -toward);
         }
         if face_b_sep > SPECULATIVE_DISTANCE {
             cache.feature = 2;
@@ -997,7 +982,7 @@ impl Collide {
                 face_a_sep.max(face_b_sep),
                 &scratch.lanes_a,
                 &scratch.lanes_b,
-                &mut scratch.arcs,
+                &mut scratch.rims,
             );
         } else if !Self::triangle_contains_contact(
             near,
@@ -1109,7 +1094,7 @@ impl Collide {
         face_sep: f32,
         hull_a: &HullLanes,
         hull_b: &HullLanes,
-        arcs: &mut [EdgeArcs],
+        rims: &mut HullRims,
     ) -> (f32, V3, i32, i32) {
         if b.e_count <= 0 {
             return (face_sep, V3::ZERO, -1, -1);
@@ -1118,76 +1103,44 @@ impl Collide {
         let ap = &rows.planes[a.plane_start as usize..(a.plane_start + a.f_count) as usize];
         let ae = &rows.edges[a.e_start as usize..(a.e_start + a.e_count) as usize];
         let be = &rows.edges[b.e_start as usize..(b.e_start + b.e_count) as usize];
-        let last = (b.e_count as usize) - 1;
-        let groups = last / LANES + 1;
         let c_a = a.centroid();
-        for (g, slot) in arcs.iter_mut().enumerate().take(groups) {
-            let first = g * LANES;
-            let e0 = be[first];
-            let e1 = be[(first + 1).min(last)];
-            let e2 = be[(first + 2).min(last)];
-            let e3 = be[(first + 3).min(last)];
-            let (sx, sy, sz, _) = transpose4(
-                bp[e0.f1 as usize],
-                bp[e1.f1 as usize],
-                bp[e2.f1 as usize],
-                bp[e3.f1 as usize],
-            );
-            let (tx, ty, tz, _) = transpose4(
-                bp[e0.f2 as usize],
-                bp[e1.f2 as usize],
-                bp[e2.f2 as usize],
-                bp[e3.f2 as usize],
-            );
-            let start = V3W::new(-sx, -sy, -sz);
-            let end = V3W::new(-tx, -ty, -tz);
-            let mut cross = end.cross(start);
-            let limit = last - first;
-            for lane in 0..LANES {
-                if lane > limit {
-                    cross.x.0[lane] = 0.0;
-                    cross.y.0[lane] = 0.0;
-                    cross.z.0[lane] = 0.0;
-                }
-            }
-            *slot = EdgeArcs { start, end, cross };
-        }
+        rims.load(bv, &bp[..b.f_count as usize], be, ap);
+        let span = |far: f32, v: &V3| {
+            let v = v.abs();
+            far.max(v.x + v.y + v.z)
+        };
+        let far = bv[..b.v_count as usize].iter().fold(av.iter().fold(0.0, span), span);
+        let spare = 1e-5 * far;
         let mut best = face_sep;
         let mut normal = V3::ZERO;
         let mut edge_a: i32 = -1;
         let mut edge_b: i32 = -1;
         for (i, &ea) in ae.iter().enumerate() {
-            let n1 = ap[ea.f1 as usize];
-            let n2 = ap[ea.f2 as usize];
-            let first = n1.xyz();
-            let second = n2.xyz();
-            let arc = EdgeArcs {
-                start: V3W::splat_v3(first),
-                end: V3W::splat_v3(second),
-                cross: V3W::splat_v3(second.cross(first)),
-            };
-            for (g, &group_arc) in arcs.iter().enumerate().take(groups) {
-                let apart = arc.apart(group_arc);
-                if !(apart.0[0] < 0.0
-                    || apart.0[1] < 0.0
-                    || apart.0[2] < 0.0
-                    || apart.0[3] < 0.0)
-                {
-                    continue;
-                }
-                for lane in 0..LANES {
-                    if !(apart.0[lane] < 0.0) {
+            let first = ap[ea.f1 as usize].xyz();
+            let second = ap[ea.f2 as usize].xyz();
+            let pa = av[ea.v1 as usize];
+            let da = av[ea.v2 as usize] - pa;
+            let length = da.len();
+            let turn = pa.cross(da);
+            let side = (pa - c_a).cross(da);
+            let circle = second.cross(first);
+            let found = rims.crossing(circle, ea.f1 as usize, ea.f2 as usize);
+            for (word, mut rest) in found.into_iter().enumerate() {
+                while rest != 0 {
+                    let j = word * 64 + rest.trailing_zeros() as usize;
+                    rest &= rest - 1;
+                    let rim = &rims.edges[j];
+                    let k = length * rim.length;
+                    let out = side.dot(rim.along);
+                    let rise = da.dot(rim.moment) - turn.dot(rim.along);
+                    let above = if out > 0.0 { rise } else { -rise };
+                    if above < -(spare + 0.0f32.max(-best)) * k && out.abs() > spare * k {
                         continue;
                     }
-                    let j = g * LANES + lane;
-                    let eb = be[j];
-                    let pa = av[ea.v1 as usize];
-                    let pb = bv[eb.v1 as usize];
-                    let da = av[ea.v2 as usize] - pa;
-                    let db = bv[eb.v2 as usize] - pb;
-                    let mut axis = da.cross(db);
+                    let pb = rim.start;
+                    let mut axis = da.cross(rim.along);
                     let l = axis.len();
-                    if l < 1e-5 * da.len() * db.len() + 1e-9 {
+                    if l < 1e-5 * length * rim.length + 1e-9 {
                         continue;
                     }
                     axis /= l;
@@ -1198,7 +1151,7 @@ impl Collide {
                         continue;
                     }
                     let s = hull_a.gap(hull_b, axis);
-                    if s > best {
+                    if s > best && Self::arcs_cross([first, second], be[j], bp) {
                         best = s;
                         normal = axis;
                         edge_a = i as i32;
@@ -1211,6 +1164,16 @@ impl Collide {
             }
         }
         (best, normal, edge_a, edge_b)
+    }
+
+    fn arcs_cross(first: [V3; 2], edge: Edge, planes: &[F4]) -> bool {
+        let arc = |[start, end]: [V3; 2]| EdgeArcs {
+            start: V3W::splat_v3(start),
+            end: V3W::splat_v3(end),
+            cross: V3W::splat_v3(end.cross(start)),
+        };
+        let second = [edge.f1, edge.f2].map(|f| -planes[f as usize].xyz());
+        arc(first).apart(arc(second)).0[0] < 0.0
     }
 
     pub fn triangle_contains_contact(

@@ -1,7 +1,9 @@
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
 use crate::math::{F4, Quat, Transform, V3, transpose4};
-use crate::shapes::{GeometryRows, HullBuilder, LANES, MAX_POLY_VERTICES, PolyData};
+use crate::shapes::{
+    Edge, GeometryRows, HullBuilder, LANES, MAX_POLY_FACES, MAX_POLY_VERTICES, PolyData,
+};
 
 #[inline(always)]
 pub fn lane_min(a: F4, b: F4) -> F4 {
@@ -505,6 +507,41 @@ impl HullLanes {
         self.lowest_wide(V3W::splat_v3(n))
     }
 
+    pub fn widest(&self, planes: &[F4], toward: V3) -> (f32, usize) {
+        let height = |plane: F4, v: V3| plane.xyz().dot(v) - plane.0[3];
+        let nearest = self.corner(toward, self.lowest(toward));
+        let mut most = f32::NEG_INFINITY;
+        let mut likely = 0usize;
+        for (f, &plane) in planes.iter().enumerate() {
+            let above = height(plane, nearest);
+            if above > most {
+                most = above;
+                likely = f;
+            }
+        }
+        let Some(plane) = planes.get(likely) else {
+            return (f32::NEG_INFINITY, 0);
+        };
+        let least = self.lowest(plane.xyz()) - plane.0[3];
+        let mut widest = f32::NEG_INFINITY;
+        let mut face = 0usize;
+        for (f, &plane) in planes.iter().enumerate() {
+            if height(plane, nearest) < least {
+                continue;
+            }
+            let s = if f == likely {
+                least
+            } else {
+                self.lowest(plane.xyz()) - plane.0[3]
+            };
+            if s > widest {
+                widest = s;
+                face = f;
+            }
+        }
+        (widest, face)
+    }
+
     #[inline(always)]
     pub fn interval(&self, n: V3) -> (f32, f32) {
         self.interval_wide(V3W::splat_v3(n))
@@ -662,5 +699,131 @@ impl EdgeArcs {
         let a = self.start.dot(other.cross);
         let b = self.end.dot(other.cross);
         lane_max(lane_max(c * d, a * b), -(c * b))
+    }
+}
+
+const EDGE_WORDS: usize = 4 * MAX_POLY_VERTICES / 64;
+
+type EdgeSet = [u64; EDGE_WORDS];
+
+#[inline(always)]
+fn behind(height: f32) -> u64 {
+    (height.to_bits() as i32 >> 31) as i64 as u64
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Rim {
+    pub start: V3,
+    pub along: V3,
+    pub moment: V3,
+    pub length: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct HullRims {
+    normals: [V3W; MAX_POLY_FACES / LANES],
+    rims: [[[[u64; LANES]; 2]; EDGE_WORDS]; MAX_POLY_FACES / LANES],
+    circles: [V3W; MAX_POLY_VERTICES],
+    behind: [EdgeSet; MAX_POLY_FACES],
+    pub edges: [Rim; 4 * MAX_POLY_VERTICES],
+    groups: usize,
+    words: usize,
+}
+
+impl Default for HullRims {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl HullRims {
+    pub fn new() -> Self {
+        Self {
+            normals: [V3W::ZERO; MAX_POLY_FACES / LANES],
+            rims: [[[[0; LANES]; 2]; EDGE_WORDS]; MAX_POLY_FACES / LANES],
+            circles: [V3W::ZERO; MAX_POLY_VERTICES],
+            behind: [[0; EDGE_WORDS]; MAX_POLY_FACES],
+            edges: [Rim::default(); 4 * MAX_POLY_VERTICES],
+            groups: 0,
+            words: 0,
+        }
+    }
+
+    pub fn load(&mut self, verts: &[V3], planes: &[F4], edges: &[Edge], others: &[F4]) {
+        self.groups = planes.len().div_ceil(LANES);
+        self.words = edges.len().div_ceil(64);
+        for (group, faces) in planes.chunks(LANES).enumerate() {
+            let face = |lane: usize| faces.get(lane).copied().unwrap_or(F4::ZERO);
+            let (x, y, z, _) = transpose4(face(0), face(1), face(2), face(3));
+            self.normals[group] = V3W::new(x, y, z);
+            self.rims[group] = [[[0; LANES]; 2]; EDGE_WORDS];
+        }
+        for (i, (rim, edge)) in self.edges.iter_mut().zip(edges).enumerate() {
+            let start = verts[edge.v1 as usize];
+            let along = verts[edge.v2 as usize] - start;
+            *rim = Rim {
+                start,
+                along,
+                moment: along.cross(start),
+                length: along.len(),
+            };
+            for (side, f) in [edge.f1 as usize, edge.f2 as usize].into_iter().enumerate() {
+                self.rims[f / LANES][i / 64][side][f % LANES] |= 1 << (i % 64);
+            }
+        }
+        for (circles, some) in self.circles.iter_mut().zip(edges.chunks(LANES)) {
+            let circle = |lane: usize| {
+                some.get(lane).map_or(F4::ZERO, |edge| {
+                    let first = planes[edge.f1 as usize].xyz();
+                    F4::from_v3(planes[edge.f2 as usize].xyz().cross(first), 0.0)
+                })
+            };
+            let (x, y, z, _) = transpose4(circle(0), circle(1), circle(2), circle(3));
+            *circles = V3W::new(x, y, z);
+        }
+        let circles = &self.circles[..edges.len().div_ceil(LANES)];
+        for (set, normal) in self.behind.iter_mut().zip(others) {
+            let normal = V3W::splat_v3(normal.xyz());
+            for (word, circles) in set.iter_mut().zip(circles.chunks(64 / LANES)) {
+                let mut bits = [1u64, 2, 4, 8];
+                let mut found = [0u64; LANES];
+                for circle in circles {
+                    let height = circle.dot(normal);
+                    for lane in 0..LANES {
+                        found[lane] |= behind(height.0[lane]) & bits[lane];
+                        bits[lane] <<= LANES;
+                    }
+                }
+                let [a, b, c, d] = found;
+                *word = a | b | c | d;
+            }
+        }
+    }
+
+    #[inline(always)]
+    pub fn crossing(&self, circle: V3, f1: usize, f2: usize) -> EdgeSet {
+        let circle = V3W::splat_v3(circle);
+        let mut one = [[0u64; LANES]; EDGE_WORDS];
+        let mut two = one;
+        for (normal, rims) in self.normals[..self.groups].iter().zip(&self.rims) {
+            let height = normal.dot(circle);
+            for (word, [first, second]) in rims[..self.words].iter().enumerate() {
+                for lane in 0..LANES {
+                    let below = behind(height.0[lane]);
+                    one[word][lane] |= below & first[lane];
+                    two[word][lane] |= below & second[lane];
+                }
+            }
+        }
+        let mut found = [0; EDGE_WORDS];
+        for (word, found) in found[..self.words].iter_mut().enumerate() {
+            let [a, b, c, d] = one[word];
+            let one = a | b | c | d;
+            let [a, b, c, d] = two[word];
+            let two = a | b | c | d;
+            let (first, second) = (self.behind[f1][word], self.behind[f2][word]);
+            *found = (one ^ two) & (one ^ second) & (first ^ second);
+        }
+        found
     }
 }

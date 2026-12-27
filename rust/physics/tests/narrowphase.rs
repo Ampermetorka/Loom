@@ -6,7 +6,7 @@ use loom_physics::collide::{
 };
 use loom_physics::heightfield::HeightSamples;
 use loom_physics::heightfield_collision::{heightfield_manifold, heightfield_toi, heightfield_toi_sim};
-use loom_physics::hull_lanes::{HullLanes, TriangleLanes};
+use loom_physics::hull_lanes::{EdgeArcs, HullLanes, TriangleLanes, V3W};
 use loom_physics::math::{
     Aabb, F4, LINEAR_SLOP, Quat, SPECULATIVE_DISTANCE, Transform, V3, rotate,
 };
@@ -497,6 +497,145 @@ fn hull_pairs_touch_along_their_widest_gap() {
     for kind in 1..=3u8 {
         assert!(*kinds.get(&kind).unwrap_or(&0) > 50, "kind {kind}");
     }
+}
+
+fn ring(corners: usize, radius: f32, tip: f32) -> Vec<V3> {
+    (0..corners * 2)
+        .map(|i| {
+            let angle = (i / 2) as f32 / corners as f32 * 2.0 * core::f32::consts::PI;
+            let (radius, y) = [(radius, -0.4), (tip, 0.4)][i % 2];
+            V3::new(angle.cos() * radius, y, angle.sin() * radius)
+        })
+        .collect()
+}
+
+fn widest_face(planes: &[F4], verts: &[V3]) -> (f32, usize) {
+    let mut lanes = HullLanes::new();
+    lanes.load(verts);
+    let mut widest = (f32::NEG_INFINITY, 0);
+    for (f, plane) in planes.iter().enumerate() {
+        let gap = lanes.lowest(plane.xyz()) - plane.0[3];
+        if gap > widest.0 {
+            widest = (gap, f);
+        }
+    }
+    widest
+}
+
+fn widest_edges(a: &PolyData, b: &PolyData, rows: GeometryRows<'_>, xf: Transform) -> [i16; 3] {
+    let (a, b) = (rows.view(a), rows.view(b));
+    let mut moved = vec![V3::ZERO; MAX_POLY_VERTICES];
+    let mut lanes = [HullLanes::new(), HullLanes::new()];
+    lanes[0].load(a.verts);
+    lanes[1].load_transformed(b.verts, xf, &mut moved);
+    let bv = &moved[..b.v_count];
+    let bp: Vec<F4> = b
+        .planes
+        .iter()
+        .map(|&p| Collide::transform_plane(p, xf))
+        .collect();
+    let face_a = widest_face(a.planes, bv);
+    if face_a.0 > SPECULATIVE_DISTANCE {
+        return [1, face_a.1 as i16, 0];
+    }
+    let face_b = widest_face(&bp, a.verts);
+    if face_b.0 > SPECULATIVE_DISTANCE {
+        return [2, face_b.1 as i16, 0];
+    }
+    let arc = |start: V3, end: V3| EdgeArcs {
+        start: V3W::splat_v3(start),
+        end: V3W::splat_v3(end),
+        cross: V3W::splat_v3(end.cross(start)),
+    };
+    let face_sep = face_a.0.max(face_b.0);
+    let mut best = face_sep;
+    let mut found = [3, -1, -1];
+    'pairs: for (i, ea) in a.edges.iter().enumerate() {
+        let one = arc(
+            a.planes[ea.f1 as usize].xyz(),
+            a.planes[ea.f2 as usize].xyz(),
+        );
+        let pa = a.verts[ea.v1 as usize];
+        let da = a.verts[ea.v2 as usize] - pa;
+        for (j, eb) in b.edges.iter().enumerate() {
+            let two = arc(-bp[eb.f1 as usize].xyz(), -bp[eb.f2 as usize].xyz());
+            let pb = bv[eb.v1 as usize];
+            let db = bv[eb.v2 as usize] - pb;
+            let mut axis = da.cross(db);
+            let l = axis.len();
+            if !(one.apart(two).0[0] < 0.0) || l < 1e-5 * da.len() * db.len() + 1e-9 {
+                continue;
+            }
+            axis /= l;
+            if axis.dot(pa - a.centroid) < 0.0 {
+                axis = -axis;
+            }
+            if axis.dot(pb - pa) > best && lanes[0].gap(&lanes[1], axis) > best {
+                best = lanes[0].gap(&lanes[1], axis);
+                found = [3, i as i16, j as i16];
+                if best > SPECULATIVE_DISTANCE {
+                    break 'pairs;
+                }
+            }
+        }
+    }
+    let tol = 0.1 * LINEAR_SLOP;
+    let is_edge = best > face_sep + tol && best > 1.05 * face_sep + tol;
+    if found[1] >= 0 && (best > SPECULATIVE_DISTANCE || is_edge) {
+        found
+    } else if face_b.0 > face_a.0 + tol && face_b.0 > 1.02 * face_a.0 + tol {
+        [2, face_b.1 as i16, 0]
+    } else {
+        [1, face_a.1 as i16, 0]
+    }
+}
+
+#[test]
+fn hull_pairs_take_the_features_of_a_plain_search() {
+    let mut random = Random::new(0x4d61);
+    let ball: Vec<V3> = (0..64).map(|_| random.unit() * 0.5).collect();
+    let builds: Vec<HullBuild> = [
+        ring(16, 0.4, 0.4),
+        ring(3, 0.5, 0.2),
+        ring(30, 0.45, 0.45),
+        ball,
+        (0..12).map(|_| random.vector(0.5)).collect(),
+        (0..24).map(|_| random.vector(0.5)).collect(),
+    ]
+    .iter()
+    .map(|points| HullBuilder::hull(points).unwrap())
+    .chain([
+        HullBuilder::from_box(V3::new(0.4, 0.3, 0.5)),
+        HullBuilder::from_box(V3::new(3.0, 0.05, 2.0)),
+    ])
+    .collect();
+    let mut arena = GeometryArena::new();
+    for build in &builds {
+        arena.add_poly(build, false);
+    }
+    assert!(builds.iter().any(|build| build.edges.len() > 64));
+    let mut scratch = Scratch::new();
+    let mut seen = [0; 4];
+    for round in 0..3000 {
+        let a = arena.polys[round % builds.len()];
+        let b = arena.polys[(round / builds.len()) % builds.len()];
+        let mut xf = Transform::new(random.vector(0.7), random.turn());
+        match round % 4 {
+            0 => xf.q = Quat::IDENTITY,
+            1 => xf.q = Quat::from_axis_angle(random.range(-1e-4, 1e-4), random.unit()),
+            _ => {}
+        }
+        if round % 3 == 0 {
+            xf.p = V3::new(0.0, xf.p.y, 0.0);
+        }
+        let mut cache = SatCache::default();
+        Collide::polys(&a, &b, arena.rows(), xf, &mut scratch, &mut cache, false);
+        let taken = [cache.feature as i16, cache.index_a, cache.index_b];
+        let expected = widest_edges(&a, &b, arena.rows(), xf);
+        assert_eq!(taken, expected, "pair {round}");
+        seen[expected[0] as usize] += 1;
+    }
+    assert!(seen[1..].iter().all(|&count| count > 100), "{seen:?}");
 }
 
 #[test]
