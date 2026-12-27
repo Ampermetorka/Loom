@@ -134,7 +134,7 @@ impl Engine {
                     "app://site/tips" => "<title>Tips</title><body style='margin:0'><div title='A tip' style='width:60px;height:20px'><b>one</b></div><iframe src='tips-frame' style='position:absolute;left:0;top:80px;width:100px;height:20px;border:0'></iframe><form style='position:absolute;left:100px;top:0;margin:0'><input name=title style='display:none'><input name=parentNode style='display:none'><input name=getAttribute style='display:none'><b>form</b></form>\
 <div title='Outer' style='position:absolute;left:100px;top:40px'><form style='margin:0'><input name=title style='display:none'><b>form</b></form></div>",
                     "app://site/tips-frame" => "<body style='margin:0'><svg width=60 height=20><title>Drawn</title><rect width=60 height=20 fill='#0f0'/></svg>",
-                    "app://site/words" => "<body style='margin:0;font:20px monospace'><p style='margin:0'>one two three</p><p>four</p><script>const seen = []; for (const kind of ['mousedown', 'click', 'dblclick']) addEventListener(kind, event => seen.push(kind + event.detail))</script>",
+                    "app://site/clicks" => "<body style='margin:0;font:20px monospace'><p style='margin:0'>one two three</p><p>four</p><script>const seen = []; for (const kind of ['mousedown', 'click', 'dblclick']) addEventListener(kind, event => seen.push(kind + event.detail))</script>",
                     "app://site/second" => "<title>Second</title>two",
                     "app://site/words" | "app://advert/words" => WORDS,
                     "app://site/holds-site" => "<iframe src='app://site/words' style='position:absolute;left:0;top:0;border:0'></iframe>",
@@ -241,7 +241,7 @@ fn a_double_click_picks_a_word_and_a_triple_click_its_paragraph() {
     let (one, two, three) = ("mousedown1 click1", "mousedown2 click2 dblclick2", "mousedown3 click3");
     for (clicks, seen, picked) in [(&[1, 1][..], vec![one, one], ""), (&[1, 2], vec![one, two], "two"), (&[1, 2, 3], vec![one, two, three], "one two three")] {
         let mut engine = Engine::start(json!({}));
-        engine.load("app://site/words");
+        engine.load("app://site/clicks");
         for count in clicks {
             for kind in [1, 2] {
                 engine.send(json!({"do": "pointer", "kind": kind, "x": 60, "y": 10, "button": 1, "clicks": count}));
@@ -673,8 +673,8 @@ fn a_page_tells_where_text_is_typed_and_takes_composed_text() {
     assert!(near(&wrapped, 10.0, 110.0), "{wrapped}");
     let rich = engine.field("rich.focus(); getSelection().collapse(rich.firstChild, 2)");
     assert!(rich["x"].as_f64().unwrap() > 130.0 && near(&rich, rich["x"].as_f64().unwrap(), 90.0), "{rich}");
-    assert_eq!(engine.field("pass.focus()")["secret"], true);
-    let inner = engine.field("inner.focus(); inner.contentDocument.querySelector('input').focus()");
+    assert_eq!(engine.field("pass.focus({preventScroll: true})")["secret"], true);
+    let inner = engine.field("inner.focus({preventScroll: true}); inner.contentDocument.querySelector('input').focus({preventScroll: true})");
     assert!(near(&inner, 50.0, 310.0), "{inner}");
     engine.send(json!({"do": "run", "script": "document.activeElement.blur()", "call": 9}));
     engine.wait(|event| event["event"] == "field" && event["field"].is_null());
