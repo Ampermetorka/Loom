@@ -393,6 +393,16 @@ impl NamedPictures {
             self.place_symbol(request, &mut image, hosted, scale, page);
             frame = request.shape.frame;
         }
+        if image.id == 0
+            && let Some((page, _)) = source
+            && Self::is_symbol(&request.name)
+            && let Some(fallback) = loom_render::page_font::symbol_fallback(page.session.values(), request.symbol)
+            && fallback != request.name
+        {
+            request.name = fallback.to_owned().into();
+            request.tint_rgba.get_or_insert(request.accent_rgba);
+            return self.resolve(request, scale, source);
+        }
         if image.id == 0 {
             if request.optional {
                 return Ok(None);

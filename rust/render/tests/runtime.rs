@@ -4005,6 +4005,22 @@ VStack(spacing: 0) {
 }
 
 #[test]
+fn only_a_symbol_with_its_own_style_names_a_fallback() {
+    use loom_runtime::{model::Value, page::{Page, Surface}};
+    for (style, fallback) in [
+        (".symbol(size: 24, fallback: \"sparkles\")", Some("sparkles")),
+        (".symbol(size: 24)", Some("")),
+        ("", None),
+    ] {
+        let bytes = compiled(&format!("Image(\"nosuch.symbol\"){style}.frame(width: 40, height: 40)\n"));
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], Surface::default(), &mut Room).unwrap();
+        let session = page.snapshot().unwrap().session;
+        let symbol = session.properties().iter().find(|p| p.key == 270).map_or(Value::Null, |p| p.value);
+        assert_eq!(loom_render::page_font::symbol_fallback(session.values(), symbol), fallback);
+    }
+}
+
+#[test]
 fn a_held_step_slider_draws_its_thumb_under_the_finger() {
     use loom_render::step_fills::{Label, StepFills};
     use loom_runtime::{
