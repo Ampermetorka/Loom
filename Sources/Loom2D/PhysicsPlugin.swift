@@ -43,7 +43,7 @@ extension LoomPhysicsSimulation.JointRecord {
     var rope: LoomRopeShape? { drawing as? LoomRopeShape }
 }
 
-public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPageScene {
+public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     package let usesPageScene: Bool
     weak var view: LoomView?
     private let layered: LoomGame2D
@@ -59,7 +59,8 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPageScene {
     init(view: LoomView) {
         self.view = view
         let doc = view.runtime.document
-        usesPageScene = view.presentsPageScenes && doc.handlers.isEmpty && !doc.uses(.onTap, .onDrag, .sound, .audio) &&
+        usesPageScene = view.presentsPageScenes && !doc.uses(.onTap, .onDrag, .sound) &&
+            !doc.handlers.contains { $0.name.hasPrefix("physics") || ["key", "keyUp", "fixedTick", "collide", "sensor", "settle"].contains($0.name) } &&
             !doc.functions.contains { $0.hasPrefix("game.") || ["p2d.keys", "p2d.watch"].contains($0) } &&
             !doc.nodes.contains { node in node.props.contains { prop in
                 guard prop.key == .body else { return false }

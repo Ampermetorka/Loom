@@ -4758,6 +4758,79 @@ fn area_chart_fades_to_the_plot_floor_before_stroking_the_series() {
 }
 
 #[test]
+fn an_empty_physics_container_delivers_one_tick_per_host_frame() {
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled("Physics(gravity: [0, 0]) { Spacer() }.frame(width: 1, height: 1)");
+    let surface = Surface { viewport: Size { width: 80., height: 80. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert_eq!(page.snapshot().unwrap().display.drawing().unwrap().take_physics_tick(), None);
+    assert!(page.motion_schedule().0);
+    for now in [0.02, 0.04, 0.06] {
+        let snapshot = page.step(&[], &[], Surface { now, ..surface }, &mut Room).unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        assert_eq!(scene.take_physics_tick(), Some(0.02));
+        assert_eq!(scene.take_physics_tick(), None);
+    }
+}
+
+#[test]
+fn a_page_burst_is_bounded_drawn_and_removed_from_the_physics_world() {
+    use loom_runtime::{display::Step, page::{Page, Surface}, session::Input};
+    let bytes = compiled(r#"
+import p2d
+on fire() { p2d.burst(50, 50, 12) }
+Physics { Rect().frame(width: 8, height: 8) }.frame(width: 100, height: 100)
+"#);
+    let surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let count = |frame: &loom_runtime::page::Snapshot<'_, '_>| frame.display.drawing().unwrap().commands.iter()
+        .filter(|c| matches!(c.step, Step::Fill { shell, .. } if shell.frame.width == 2.)).count();
+    let first = page.snapshot().unwrap();
+    assert_eq!(count(&first), 0);
+    first.session.scene_call("p2d.burst", &[Input::Int(50), Input::Int(50), Input::Int(12)], true, |_, _| ()).unwrap();
+    let first = page.step(&[], &[], Surface { now: 0.01, resources: 1, ..surface }, &mut Room).unwrap();
+    assert_eq!(count(&first), 12);
+    for i in 1..=260 {
+        page.step(&[], &[], Surface { now: 0.01 + i as f64 / 60., resources: 1, ..surface }, &mut Room).unwrap();
+    }
+    assert_eq!(count(&page.snapshot().unwrap()), 0);
+}
+
+#[test]
+fn a_host_steps_the_same_world_it_can_pick_and_read() {
+    use loom_render::scene_pictures::ScenePictures;
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled(r#"
+Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), gravity: [0,-10,0]) {
+    Mesh(.box).body3d(.dynamic).id("body")
+}.frame(width: 64, height: 64)
+"#);
+    let surface = Surface { viewport: Size { width: 64., height: 64. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let mut pictures = ScenePictures::default();
+    let frame = page.snapshot().unwrap();
+    pictures.prepare_frame(&frame, 1., true).unwrap();
+    let s = frame.session;
+    let center = [32., 32.];
+    assert!(s.scene_pointer(center, 0).is_some());
+    assert_eq!(s.scene_pointer(center, 2).unwrap().0, "body");
+    assert!(s.scene_pointer(center, 0).is_some());
+    assert_eq!(s.scene_pointer([48., 32.], 1), None);
+    assert_eq!(s.scene_pointer(center, 2), None);
+    assert_eq!(s.scene_fixed(0.), None);
+    let now = 1. / 30.;
+    let mut ticks = 0;
+    while let Some(interval) = s.scene_fixed(now) {
+        assert!(interval > 0.);
+        ticks += 1;
+        assert!(ticks <= 8);
+    }
+    assert!(ticks > 0);
+    let frame = page.step(&[], &[], Surface { now, ..surface }, &mut Room).unwrap();
+    assert!((frame.session.scene_clock(false).unwrap() - now).abs() < 0.0001);
+}
+
+#[test]
 fn a_scene_without_handlers_requests_only_its_moving_frames() {
     use loom_render::scene_pictures::ScenePictures;
     use loom_runtime::page::{Page, Surface};

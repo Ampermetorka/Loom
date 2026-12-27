@@ -1422,6 +1422,16 @@ pub fn with_page_snapshot<T>(
     Some(work(snapshot))
 }
 
+pub(crate) fn scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAnswer {
+    bytes(|| {
+        let (name, point) = with_page_snapshot(id, |s| s.session.scene_pointer([x, y], phase))??;
+        let mut out = frame::Writer(Vec::new());
+        out.string(&name)?;
+        out.floats(&point)?;
+        Some(out.0)
+    })
+}
+
 pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| packet(data?, |request| {
         let [Input::Text(name), Input::List(args), Input::Bool(action)] = list(request)? else { return None };

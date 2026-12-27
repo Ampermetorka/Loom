@@ -1,4 +1,5 @@
 mod commands;
+mod confetti;
 pub(crate) mod events;
 mod layers;
 pub(in crate::display) mod links;
@@ -219,6 +220,8 @@ pub(crate) struct Simulations {
     first: Option<InstanceId>,
     primary: Option<InstanceId>,
     pub heard: events::Heard,
+    host_tick: bool,
+    pending_tick: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -232,6 +235,19 @@ impl super::Scene {
     pub(crate) fn physics_worlds(&self) -> Option<Arc<std::sync::Mutex<Simulations>>> {
         let held = self.simulations.lock().is_ok_and(|sims| !sims.worlds.is_empty());
         held.then(|| self.simulations.clone())
+    }
+
+    pub fn take_physics_tick(&self) -> Option<f64> {
+        let mut sims = self.simulations.lock().ok()?;
+        sims.host_tick = !sims.heard.has("tick");
+        sims.pending_tick.take()
+    }
+
+    pub(crate) fn host_physics_moving(&self) -> bool {
+        self.simulations.lock().is_ok_and(|sims| {
+            sims.host_tick && sims.primary.and_then(|id| sims.worlds.get(&id))
+                .is_some_and(|sim| !sim.config.paused && sim.config.time_scale > 0.)
+        })
     }
 
     pub fn physics_ticks(&self, now: f64) -> Option<PhysicsTicks> {
@@ -267,6 +283,7 @@ struct Simulation {
     heard: events::Heard,
     was_awake: bool,
     last_tick: f64,
+    confetti: confetti::Confetti,
     shown_alpha: f32,
     started: bool,
 }
@@ -418,7 +435,7 @@ impl Simulations {
                 soft.drawn = false;
             }
             let active = !sim.config.paused
-                && (sim.world.awake_body_count() > 0 || sim.softs_move() || sim.heard.keeps_time());
+                && (sim.world.awake_body_count() > 0 || sim.softs_move() || sim.heard.keeps_time() || sim.confetti.active());
             if active {
                 sim.started = true;
             }
@@ -441,6 +458,7 @@ impl Simulation {
     }
 
     fn step(&mut self) {
+        self.confetti.step(self.clock.dt() as f32, &self.config, self.size[1]);
         self.step_controllers();
         self.couple(self.clock.dt() as f32);
         self.world.step(self.clock.dt() as f32, self.config.substeps);
@@ -541,6 +559,7 @@ impl Simulation {
             soft_limit: if trust == Trust::Untrusted { 96 } else { 384 },
             soft_time: 0.,
             soft_alpha: 1.,
+            confetti: confetti::Confetti::new(trust, config.seed),
             shown_alpha: 1.,
             started: false,
             heard: Default::default(),
@@ -708,6 +727,24 @@ mod tests {
         worlds
             .place(WORLD, ITEM, item(None), V2::ZERO, 0.)
             .unwrap()
+    }
+
+    #[test]
+    fn host_ticks_keep_an_empty_physics_container_alive_only_while_enabled() {
+        let mut sims = Simulations::default();
+        let frame = FRAME;
+        let mut cfg = config();
+        let id = InstanceId(41);
+        sims.begin(id, frame, cfg.clone(), Trust::App, 0.);
+        sims.finish();
+        let mut scene = super::super::Scene::default();
+        scene.simulations = Arc::new(std::sync::Mutex::new(sims));
+        assert!(!scene.host_physics_moving());
+        assert_eq!(scene.take_physics_tick(), None);
+        assert!(scene.host_physics_moving());
+        cfg.paused = true;
+        scene.simulations.lock().unwrap().begin(id, frame, cfg, Trust::App, 1.);
+        assert!(!scene.host_physics_moving());
     }
 
     #[test]

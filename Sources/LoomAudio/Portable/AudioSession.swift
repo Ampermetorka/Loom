@@ -16,8 +16,7 @@ final class LoomAudioVoice {
     var clip: LoomAudioClip?
     var key = ""
     weak var element: AnyObject?
-    var position: SIMD3<Float>?
-    var positional = false
+    var position: SIMD3<Float>?, positional = false
     var volume: Float = 1, pan: Float = 0, pitch: Float = 1, gain: Float = 1
     var clipEnds = 0.0, began = 0.0, remaining = 0.0
     var serial = 0
@@ -56,11 +55,9 @@ public final class LoomAudioSession {
     let graph: LoomAudioGraph
     var voices: [LoomAudioVoice] = [], decks: [LoomAudioVoice] = []
     var deck = 0
-    var musicName = ""
-    var musicTarget: Float = 1, musicLoop = true
+    var musicName = "", musicTarget: Float = 1, musicLoop = true
     var musicFade: (start: Double, length: Double, from: [Float], to: [Float])?
-    var listener2D = SIMD3<Float>(0, 0, 0)
-    var listener3D = LoomAudioListener(position: .zero, forward: SIMD3(0, 0, -1), up: SIMD3(0, 1, 0))
+    var listener2D = SIMD3<Float>(0, 0, 0), listener3D = LoomAudioListener(position: .zero, forward: SIMD3(0, 0, -1), up: SIMD3(0, 1, 0))
     var serial = 0
     var attached = false, closed = false
     static let voiceLimit = 32

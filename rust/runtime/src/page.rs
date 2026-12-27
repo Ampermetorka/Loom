@@ -475,6 +475,7 @@ impl<'doc> Page<'doc> {
                 .as_ref()
                 .is_some_and(|i| i.controls.steps_move(self.surface.now))
             || self.session.scene_moving()
+            || self.display.drawing().is_some_and(|s| s.host_physics_moving())
             || wake.is_some_and(|delay| delay <= 0.0);
         let due = [
             self.session.next_deadline(),

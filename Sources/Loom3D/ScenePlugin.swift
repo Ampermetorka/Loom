@@ -105,12 +105,12 @@ public final class LoomScenePlugin: LoomPage3D {
         self.view = view
         self.index = index
         let doc = view.runtime.document
-        usesPanels = index == 0 && doc.uses(.panel3d)
-        usesPageScene = view.presentsPageScenes && !usesPanels && !doc.uses(.sound, .audio) &&
-            !doc.handlers.contains { $0.name.hasSuffix("3d") || ["fixedTick", "key", "keyUp", "animationEvent"].contains($0.name) } &&
+        usesPageScene = view.presentsPageScenes && !doc.uses(.sound) && (view.trust == .app || !doc.uses(.panel3d)) &&
+            !doc.handlers.contains { ["key", "keyUp", "animationEvent"].contains($0.name) } &&
             !doc.functions.contains("g3d.keys") &&
             (view.models != nil || view.trust == .app && Loom3D.modelLoader != nil || !LoomSceneDocument.usesFiles(doc))
-        hostsSeveralScenes = index == 0 && LoomSceneDocument.hostsSeveralScenes(doc)
+        usesPanels = !usesPageScene && index == 0 && doc.uses(.panel3d)
+        hostsSeveralScenes = !usesPageScene && index == 0 && LoomSceneDocument.hostsSeveralScenes(doc)
         gameKeys = LoomGameKeys(doc, hearsKeyUp: false)
         core.configureHandlers(of: doc)
         handlesTick = index == 0 && handlers.contains("tick")
@@ -488,6 +488,11 @@ public final class LoomScenePlugin: LoomPage3D {
     }
 
     public func mouseDown(_ view: LoomView, at p: CGPoint, event: LoomInputEvent) -> Bool {
+        if usesPageScene && view.presentsPageScenes {
+            guard handlers.contains("tap3d"), event.eventKind == .primaryDown, !event.eventModifiers.contains(.control), view.scenePointer(0, p) != nil else { return false }
+            view.beginDragGesture(at: p)
+            return true
+        }
         guard !extras.isEmpty else { return press(view, at: p, event: event) }
         let target = sceneOwning(p, view) ?? self
         pressedScene = target
@@ -511,6 +516,10 @@ public final class LoomScenePlugin: LoomPage3D {
     }
 
     public func mouseMoved(_ view: LoomView, at point: CGPoint?) {
+        if usesPageScene && view.presentsPageScenes {
+            if handlers.contains("hover3d"), let args = view.scenePointer(3, point ?? CGPoint(x: -1e9, y: -1e9)) { _ = view.handle("hover3d", args) }
+            return
+        }
         guard !extras.isEmpty else { return move(view, at: point, owner: true) }
         let owner = point.flatMap { sceneOwning($0, view) }
         for scene in [self] + extras where scene !== owner { scene.move(view, at: point, owner: false) }
@@ -538,12 +547,17 @@ public final class LoomScenePlugin: LoomPage3D {
     }
 
     public func mouseDragged(_ view: LoomView, at point: CGPoint) -> Bool {
+        if usesPageScene && view.presentsPageScenes { _ = view.scenePointer(1, point); return false }
         let target = pressedScene ?? self
         target.noteInteraction()
         return target.core.drag(to: point, local: target.local(point, view), viewProj: target.viewProj)
     }
 
     public func mouseUp(_ view: LoomView, at point: CGPoint) -> Bool {
+        if usesPageScene && view.presentsPageScenes {
+            if handlers.contains("tap3d"), let args = view.scenePointer(2, point) { _ = view.handle("tap3d", args) }
+            return false
+        }
         let target = pressedScene ?? self
         pressedScene = nil
         target.noteInteraction()

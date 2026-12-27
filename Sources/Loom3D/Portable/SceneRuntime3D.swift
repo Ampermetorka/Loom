@@ -6,14 +6,12 @@ import LoomSIMD
 struct SceneConfig3D {
     var camera = SceneCamera3D()
     var background: UInt32 = 0
-    var fog: (near: Float, far: Float)?
-    var fogColor: UInt32?
+    var fog: (near: Float, far: Float)?, fogColor: UInt32?
     var shadows = SceneShadows3D()
     var paused = false, linear = false, ticks = true, contactShadows = true, hoverPaused = false
     var idleFps = 0.0, tickFps = 0.0
     var gravity = F3(0, -9.81, 0)
-    var fieldSpec = Value.null
-    var fields: [LoomPhysicsField] = []
+    var fieldSpec = Value.null, fields: [LoomPhysicsField] = []
     var seed: UInt64 = 1
     var ascii: Ascii3DConfig?
     var vignette: Float = 0, frost: Float = 0, gust: Float = 1, wetness: Float = 0
@@ -69,15 +67,11 @@ final class SceneRuntime3D {
     static let tapSlop: CGFloat = 4
     static let nothingHovered = eventArguments("", .zero)
 
-    let scene = Scene3DModel()
-    let game = Scene3DGame()
+    let scene = Scene3DModel(), game = Scene3DGame()
     weak var container: Element?
-    var config = SceneConfig3D()
-    var configValue = Value.null
-    var physics: ScenePhysics?
-    var physicsAwake = false
-    var handlers: Set<String> = []
-    var animationEventParameters: Int?
+    var config = SceneConfig3D(), configValue = Value.null
+    var physics: ScenePhysics?, physicsAwake = false
+    var handlers: Set<String> = [], animationEventParameters: Int?
     var lastTick = 0.0
     var size = CGSize.zero
     var pressing = false

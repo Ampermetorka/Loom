@@ -3,7 +3,7 @@ import AppKit
 @testable import Loom2D
 import LoomCompiler
 import LoomCore
-import LoomUI
+@testable import LoomUI
 
 final class PluginTests: Loom2DTestCase {
     func view(_ source: String, trust: LoomTrust = .app, size: CGSize = CGSize(width: 400, height: 600)) throws -> LoomView {
@@ -15,6 +15,25 @@ final class PluginTests: Loom2DTestCase {
 
     func run(_ p: LoomPhysicsPlugin, seconds: Double) {
         for _ in 0..<Int(seconds * 60) { p.tick(1 / 60.0) }
+    }
+
+    func testRustPageOwnsBodiesAndBurst() throws {
+        let previous = LoomRustPage.isOn
+        LoomRustPage.isOn = true
+        defer { LoomRustPage.isOn = previous }
+        let v = try view("""
+        import p2d
+        Physics {
+            Rect().frame(width: 20, height: 20).body(.dynamic).id("ball")
+            Button("Go") { p2d.burst(100, 100, 20) }
+        }.frame(width: 200, height: 200)
+        """)
+        let p = try XCTUnwrap(v.plugin(LoomPhysicsPlugin.self))
+        XCTAssertTrue(p.usesPageScene)
+        XCTAssertTrue(v.rustDeferredLayout)
+        p.perform("p2d.burst", [.double(100), .double(100), .double(20)])
+        XCTAssertNil(p.particleRenderer)
+        XCTAssertTrue(p.bodies.isEmpty)
     }
 
     func testConfettiBurstLandsFadesAndReleasesItsLayer() throws {

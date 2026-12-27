@@ -2270,6 +2270,7 @@ impl Traversal<'_> {
                         if let Ok(mut sims) = pen.into.simulations.lock() {
                             sims.heard = self.physics_heard;
                             sims.begin(id, content, cfg.clone(), self.physics_trust, stage.time);
+                            sims.name_container(id, self.layout.tree.n(e).name);
                         }
                     }
                     (id,body::Container::new(content,cfg.scale))
@@ -2379,6 +2380,12 @@ impl Traversal<'_> {
                 self.show_children(e, child_scope, grid, pen.into);
                 if let Some(ties) = ties {
                     self.close_ties(e, content, ties, pen.into);
+                }
+            }
+            if has_physics && scope.stage.is_some() {
+                let simulations = pen.into.simulations.clone();
+                if let Ok(mut sims) = simulations.lock() {
+                    sims.paint_confetti(self.identity(e), content, &self.theme, &mut pen);
                 }
             }
             pen.close(above);

@@ -8,6 +8,7 @@ mod shader_tests;
 #[cfg(test)]
 mod slide_tests;
 mod particles;
+pub(crate) mod panels;
 pub(crate) mod files;
 mod places;
 mod slide;
@@ -177,6 +178,8 @@ struct Presenter {
     slide: Option<slide::Plan>,
     pictures: loom_render::scene_pictures::ScenePictures,
     files: files::Files,
+    panels: panels::Panels,
+    in_panel: bool,
     scene: Scene,
     reason: String,
     spare: Tree,
@@ -826,7 +829,9 @@ impl Presenter {
             }
         }
         self.pictures.leaves_files = !self.files.enabled;
-        if self.pictures.prepare_with_sprites(&s, scale, false, |_, _| Ok(None), |name| self.files.sprites.get(name).cloned(), |_| Ok(None)).is_err() {
+        if !self.in_panel && self.pictures.prepare_with_sprites(&s, scale, false, |instance, factor| {
+            if self.files.enabled { self.panels.texture(&s, instance, factor) } else { Ok(None) }
+        }, |name| self.files.sprites.get(name).cloned(), |_| Ok(None)).is_err() {
             self.reason = "3D scene picture unavailable".into();
             return None;
         }
@@ -2492,7 +2497,9 @@ fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option
             return Some((stamp, None));
         }
         let state = &mut *state;
+        if state.stamp.is_none_or(|stamp| stamp.0 != s.session_id) { state.panels = Default::default(); }
         state.files.prepare(&s, &mut state.pictures, ctx, sink);
+        state.panels.begin();
         Some((stamp, Some(state.collect(s, scale, &mut command)?)))
     });
     let Some(Some((stamp, next))) = snapshot else {
@@ -2509,6 +2516,7 @@ fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option
         return None;
     };
     let Some(mut next) = next else { return Some(0) };
+    state.panels.submit(ctx, sink);
     let slid = state.slide.take();
     let slid = |id| slid.as_ref().is_some_and(|plan| plan.moved(id));
     let state = &mut *state;

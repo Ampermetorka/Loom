@@ -1464,11 +1464,19 @@ final class LoomRustPage {
         guard let page else { return .null }
         let packet = LoomRustPacket(.list([.string(name), .list(args), .bool(action)]), compact: true)
         guard let bytes = LoomRustHandle.bytes(LoomRustSceneCall(page.id, packet.bytes, packet.bytes.count)) else { return .null }
-        if action { resources += 1; sync(.update) }
+        if action { resources += 1; if !isTicking { sync(.update) } }
         var reader = LoomRustReader(bytes)
         return reader.value() ?? .null
     }
 
+    func scenePointer(_ phase: UInt32, _ point: CGPoint) -> [Value]? {
+        guard let page, let bytes = LoomRustHandle.bytes(LoomRustScenePointer(page.id, phase, point.x, point.y)) else { return nil }
+        var reader = LoomRustReader(bytes)
+        guard let name = reader.text(), let x = reader.double(), let y = reader.double(), let z = reader.double() else { return nil }
+        return [.string(name), .double(x), .double(y), .double(z)]
+    }
+
+    private var fixedScene = false
     var sceneTime: Double { page.map { LoomRustSceneClock($0.id, false) } ?? 0 }
     private var sceneTick = 0.0
     private var pageAudio: LoomPageAudio? { view.plugins.first(where: { $0 is LoomPageAudio }) as? LoomPageAudio }
@@ -1482,8 +1490,11 @@ final class LoomRustPage {
     }
 
     private func schedule() {
-        if view.runtime.document.uses(.scene3d), let page {
-            if view.runtime.hasHandler("tick"), view.plugins.contains(where: { ($0 as? LoomPage3D)?.usesPageScene == true }) { sceneTick = LoomRustSceneClock(page.id, true) }
+        if view.runtime.document.uses(.scene3d, .physics), let page {
+            let active = view.plugins.contains(where: { ($0 as? LoomPage3D)?.usesPageScene == true || ($0 as? LoomPage2D)?.usesPageScene == true })
+            if active, view.runtime.hasHandler("tick") { sceneTick = LoomRustSceneClock(page.id, true) }
+            fixedScene = active && view.runtime.hasHandler("fixedTick")
+            if fixedScene { _ = LoomRustSceneFixed(page.id, 0) }
             _ = readMotion()
         }
         if let page, let audio = pageAudio, audio.usesPageScene,
@@ -1495,7 +1506,19 @@ final class LoomRustPage {
         else if !(isMoving || deadline.isFinite), let stop = stopFrames { stopFrames = nil; stop() }
     }
 
-    private func tick() { guard isMoving || deadline <= Date().timeIntervalSince1970 else { return }; isTicking = true; defer { isTicking = false }; sync(.motion) }
+    private func tick() {
+        let now = Date().timeIntervalSince1970
+        guard isMoving || deadline <= now else { return }
+        isTicking = true; defer { isTicking = false }
+        if fixedScene, let page {
+            while self.page === page {
+                let dt = LoomRustSceneFixed(page.id, now)
+                guard dt > 0 else { break }
+                _ = view.handle("fixedTick", [.double(dt)])
+            }
+        }
+        sync(.motion)
+    }
 }
 
 private struct Hosted { weak var host: LoomPresentationHost?; let origin: CGPoint }

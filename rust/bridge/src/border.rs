@@ -1895,7 +1895,8 @@ extern "C" fn loom_page_element_into(
 #[unsafe(no_mangle)]
 extern "C" fn loom_ca_scene_asset(id: u64, width: usize, height: usize, input: *const u8, count: usize) -> bool {
     guard(false, || count <= 128 << 20 && lend(input, count, |data| {
-        data.is_some_and(|data| crate::mac_display::files::deliver(id, width, height, data))
+        data.is_some_and(|data| crate::mac_display::files::deliver(id, width, height, data)
+            || crate::mac_display::panels::deliver(id, width, height, data))
     }))
 }
 
@@ -1918,8 +1919,24 @@ extern "C" fn loom_page_scene_call(id: u64, data: *const u8, length: usize) -> L
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_page_scene_fixed(id: u64, now: f64) -> f64 {
+    guard(0., || crate::with_page_snapshot(id, |s| s.session.scene_fixed(now)).flatten().unwrap_or(0.))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::page::scene_pointer(id, phase, x, y))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_page_scene_clock(id: u64, tick: bool) -> f64 {
-    guard(0., || crate::with_page_snapshot(id, |s| s.session.scene_clock(tick)).flatten().unwrap_or(0.))
+    guard(0., || crate::with_page_snapshot(id, |s| {
+        if tick && !s.session.has_scene() {
+            s.display.drawing()?.take_physics_tick()
+        } else {
+            s.session.scene_clock(tick)
+        }
+    }).flatten().unwrap_or(0.))
 }
 
 #[unsafe(no_mangle)]

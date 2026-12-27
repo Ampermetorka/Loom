@@ -5,7 +5,7 @@ import LoomCompiler
 import LoomCore
 @testable import LoomAudio
 import LoomAudioPayload
-import LoomUI
+@testable import LoomUI
 
 final class AudioEngineTests: XCTestCase {
     var engine: LoomAudioEngine!
@@ -108,6 +108,23 @@ final class AudioEngineTests: XCTestCase {
         source.available = true
         XCTAssertEqual(plugin.query("audio.duration", [.string("late")]), .double(1))
         XCTAssertEqual(source.reads, 4)
+    }
+
+    func testRustPageAudio() throws {
+        let previous = LoomRustPage.isOn
+        LoomRustPage.isOn = true
+        defer { LoomRustPage.isOn = previous }
+        LoomAudio.install()
+        let document = try LoomCompiler.compile("""
+        import audio
+        Text("Settings").audio(volume: 0.25).sound("builtin:coin", trigger: 0)
+        """)
+        let view = LoomView(document: document, frame: CGRect(x: 0, y: 0, width: 240, height: 160), trust: .app)
+        view.updateNow()
+        let plugin = try XCTUnwrap(view.audioPlugin)
+        XCTAssertTrue(view.rustDeferredLayout)
+        XCTAssertEqual(plugin.session.settings.master, 0.25)
+        XCTAssertTrue(plugin.emitters.isEmpty)
     }
 
     func testAudioConfigurationFollowsViewChangesWithAndWithoutEmitters() throws {
