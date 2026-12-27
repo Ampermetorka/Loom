@@ -82,3 +82,5 @@ A recording bundle can include a trusted `sample.tgm` model payload for `Model("
 When a replay using fresh drawing replies reaches an archived move without a destination index, the recorder obtains fresh events with `project` and keeps the drawing replies. It repeats the comparison from the beginning. The scale result retains the stale move diagnostic in `eventError` alongside any first `projectionError`.
 
 When a view-size retry encounters an unrecorded action, the recorder collects the calls made while drawing at that scale. It compares again from the first checkpoint and keeps the action failure in `drawingError`.
+
+The pixel host includes the source replies for `theme.scale` and `theme.components` when recording drawing calls. Run `python3 -B rust/runtime-proof/check_pixel_theme.py SWIFT_RECORDER` to check both replies and compare the traced and untraced pixels at both scales.

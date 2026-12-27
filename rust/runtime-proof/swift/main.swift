@@ -179,7 +179,7 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
                         return reply
                     }
                 }
-                if project, ["theme.scale", "theme.components"].contains(name), registry.function(name, kind: .source) != nil {
+                if ["theme.scale", "theme.components"].contains(name), registry.function(name, kind: .source) != nil {
                     registry.implementSource(name) { args, call, emit in
                         let theme = call.renderer as? LoomThemeReader
                         let reply = name == "theme.scale" ? theme?.loomBackingScale : theme?.loomColorComponents(args.first ?? .null) ?? .null
