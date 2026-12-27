@@ -2107,6 +2107,11 @@ final class LoomRustPage {
         return reader?.byte() == 0
     }
 
+    func menuFrame(_ row: Int) -> CGRect? {
+        guard let page else { return nil }
+        let r = loom_menu_frame(page.id, row)
+        return r.width == 0 ? nil : view.viewRect(fromProjection: CGRect(x: r.x, y: r.y, width: r.width, height: r.height))
+    }
     func menuRows(_ entries: [LoomMenuEntry], at point: CGPoint, highlight: Bool) -> (Int?, Int?) {
         guard let page else { return (nil, nil) }
         let p = view.projectedPoint(fromView: point), hit = loom_menu_rows(page.id, entries.map(\.menuFlags), entries.count, p.x, p.y, highlight)

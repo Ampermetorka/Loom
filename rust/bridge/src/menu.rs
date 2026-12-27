@@ -1418,3 +1418,25 @@ fn presses_use_the_pointer_only_for_numbered_button_events() {
         assert!(hover.keep && hover.button && !hover.animate && !hover.show && !hover.pointer);
     }
 }
+
+pub fn child_focus(keyboard: bool, row: isize, parent: isize, flags: &[u8], wrap: bool) -> isize {
+    if !keyboard || row < 0 || parent != row {
+        return -2;
+    }
+    step(flags, -1, true, wrap)
+}
+
+#[test]
+fn submenu_uses_the_current_parent_and_skips_separator_rows() {
+    let page = crate::page::motion_tests::test_page(
+        r#"ZStack { Rect().frame(width: 80, height: 60).id("menu.4") }"#,
+    );
+    assert!(crate::page::menu_frame(page, 3).is_none());
+    let r = crate::page::menu_frame(page, 4).unwrap();
+    assert_eq!((r.x, r.y, r.width, r.height), (170., 650., 80., 60.));
+    assert_eq!(child_focus(true, 4, 4, &[1, 4], false), 1);
+    assert_eq!(child_focus(false, 4, 4, &[1, 4], true), -2);
+    assert_eq!(child_focus(true, 4, 3, &[1, 4], true), -2);
+    assert!(crate::free(page));
+    assert!(crate::page::menu_frame(page, 4).is_none());
+}

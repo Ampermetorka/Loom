@@ -7217,3 +7217,11 @@ control_calls! {
     fn loom_horizontal_lookup(id:u64,phase:u64,momentum:u64,present:bool) -> bool = false, scroll::lookup(id,phase,momentum,present).unwrap_or(false);
     fn loom_horizontal_turn(id:u64,event:scroll::TurnInput) -> scroll::TurnStep = scroll::TurnStep::default(), scroll::turn(id,event).unwrap_or_default();
 }
+
+control_calls! {
+    fn loom_menu_frame(page:u64,row:usize) -> ControlRect = ControlRect::default(), crate::page::menu_frame(page,row).unwrap_or_default();
+}
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_child_focus(keyboard:bool,row:isize,parent:isize,flags:*const u8,count:usize,wrap:bool)->isize{
+    guard(-2, || menu_rows(flags,count,-2,|bits|menu::child_focus(keyboard,row,parent,bits,wrap)))
+}

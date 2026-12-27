@@ -234,17 +234,12 @@ public final class LoomMenuPresenter {
     }
 
     private func presentTopPanel(_ panel: TopPanel, menu rect: CGRect, over level: Level, cursor: CGPoint) {
-        let frame = placedTopPanelFrame(menu: rect, panel: panel)
-        let window = level.window
+        let frame = placedTopPanelFrame(menu: rect, panel: panel), window = level.window
         window.addTopPanel(panel.view, frame: frame, inset: panel.extra, below: level.surface)
-        topPanelShown = true
-        fitHost()
+        topPanelShown = true; fitHost()
         panel.shown?(level.surface.panel.bounds.height)
-        if let appear = panel.appear {
-            appear(panel.view.point(fromScreen: cursor))
-        } else {
-            window.showTopPanel(menu: rect, frame: frame, cursor: cursor)
-        }
+        if let appear = panel.appear { appear(panel.view.point(fromScreen: cursor)) }
+        else { window.showTopPanel(menu: rect, frame: frame, cursor: cursor) }
     }
 
     private func layoutTopPanel(_ panel: TopPanel, menu: CGRect) {
@@ -629,25 +624,26 @@ public final class LoomMenuPresenter {
     }
 
     private func release(_ level: Level) {
-        level.submenuTimer?.invalidate()
-        level.hoverTimer?.invalidate(); level.hoverTimer = nil
+        level.submenuTimer?.invalidate(); level.hoverTimer?.invalidate(); level.hoverTimer = nil
         level.content.onEmit = nil
     }
 
     private func presentSubmenu(from level: Level, row: Int, focus: LoomMenuSubtree.SubmenuFocus) {
         presentSubmenu(from: level, row: row)
-        if focus == .keyboard, let child = levels.last, child.parentRow == row {
+        if loomRustControls, let child = levels.last {
+            let first = loom_menu_child_focus(focus == .keyboard, row, child.parentRow ?? -1, child.entries.map(\.menuFlags), child.entries.count, style.keyboardSubmenus)
+            if first != -2 { select(child, first < 0 ? nil : first) }
+        } else if focus == .keyboard, let child = levels.last, child.parentRow == row {
             select(child, LoomMenuNavigation.step(child.entries, from: nil, forward: true, wrap: style.keyboardSubmenus))
         }
     }
 
     func presentSubmenu(from level: Level, row: Int) {
         guard let index = levels.firstIndex(where: { $0 === level }) else { return }
-        let current = levels.dropFirst(index + 1).first?.parentRow
-        let plan = loomRustControls ? loom_menu_child(isClosed, index, levels.count, current ?? -1, row, level.entries.count) : nil
+        let current = levels.dropFirst(index + 1).first?.parentRow, plan = loomRustControls ? loom_menu_child(isClosed, index, levels.count, current ?? -1, row, level.entries.count) : nil
         guard plan.map({ $0 != 0 }) ?? (!isClosed && current != row) else { return }
         if plan.map({ $0 == 2 }) ?? (index + 1 < levels.count) { dismiss(from: index + 1) }
-        guard let screen = level.window.menuScreen ?? .main, let element = level.content.element(id: "menu.\(row)") else { return }
+        guard let screen = level.window.menuScreen ?? .main, let target = submenuFrame(in: level.content, row: row) else { return }
         let entry = level.entries[row]
         let source = loomRustControls ? loom_menu_child_source(entry.submenu.isEmpty, entry.loadSubmenu != nil, level.loading?.row ?? -1, row) : nil
         if source.map({ $0 != 1 }) ?? entry.submenu.isEmpty {
@@ -658,8 +654,7 @@ public final class LoomMenuPresenter {
                 let entries = LoomMenuEntry.purify(entries)
                 guard let self, let level, !self.isClosed, self.levels.contains(where: { $0 === level }),
                       pending.accept(entries, in: level.entries, loading: &level.loading) else { return }
-                level.entries[row].submenu = entries
-                level.entries[row].loadSubmenu = nil
+                level.entries[row].submenu = entries; level.entries[row].loadSubmenu = nil
                 guard let focus = pending.focus(keyboardRevision: self.keyboardRevision,
                                                 hovered: self.row(in: level, at: LoomMenuScreen.pointer), selected: level.selected) else { return }
                 self.presentSubmenu(from: level, row: row, focus: focus)
@@ -668,17 +663,26 @@ public final class LoomMenuPresenter {
         }
         let child = makeLevel(entry.submenu, screen: screen, parentRow: row, source: entry.source)
         select(level, row)
-        let scroll = LoomRevealFlashGeometry.scrollAncestor(element)
-        let itemRect = level.content.rect(of: element).offsetBy(dx: 0, dy: scroll.map { loomRustControls ? CGFloat(loom_menu_child_delta($0.scrollPosition, level.content.restingScrollOffset(of: $0))) : $0.scrollOffset.y - level.content.restingScrollOffset(of: $0) } ?? 0)
+        guard let itemRect = target() else { return }
         let itemScreen = level.content.screenRect(itemRect), itemSize = itemRect.size
         let proposed = LoomMenuPlacement.submenuFrame(item: itemScreen, itemSize: itemSize,
                                                       size: child.surface.frame.size, rtl: LoomView.interfaceRightToLeft)
         let rect = adjust(proposed, parent: level)
-        levels.append(child); speak()
-        child.frame = rect; fitHost()
+        levels.append(child); speak(); child.frame = rect; fitHost()
         let anchor = LoomMenuPlacement.submenuAnchor(rect: rect, item: itemScreen, panel: child.surface.panel.frame)
         child.surface.panel.animateShow(anchor: anchor, fromScale: LoomMenuPanel.submenuAppearScale)
         child.content.postLayoutChange()
+    }
+
+    private func submenuFrame(in content: LoomView, row: Int) -> (() -> CGRect?)? {
+        #if os(macOS) && !LOOM_PORTABLE
+        if loomRustControls, let page = content.rustPage, page.isLive { return { page.menuFrame(row) } }
+        #endif
+        guard let e = content.element(id: "menu.\(row)") else { return nil }
+        return {
+            let scroll = LoomRevealFlashGeometry.scrollAncestor(e)
+            return content.rect(of: e).offsetBy(dx: 0, dy: scroll.map { loomRustControls ? CGFloat(loom_menu_child_delta($0.scrollPosition, content.restingScrollOffset(of: $0))) : $0.scrollOffset.y - content.restingScrollOffset(of: $0) } ?? 0)
+        }
     }
 
     private func adjust(_ rect: CGRect, parent: Level?, keep: Bool = false) -> CGRect {
@@ -718,14 +722,10 @@ public final class LoomMenuPresenter {
     private func close(animated: Bool) {
         guard !isClosed else { return }
         isClosed = true
-        let closing = levels
-        levels.removeAll()
-        teardown()
+        let closing = levels; levels.removeAll(); teardown()
         for level in closing { release(level) }
         host?.dismiss(over: parentWindow, animated: animated)
-        host = nil
-        topPanelShown = false
-        onClose?()
+        host = nil; topPanelShown = false; onClose?()
         if let owner = morphOwner {
             DispatchQueue.main.async { [weak owner] in
                 if let owner { LoomModalMorphContext.clearOwner(owner) }
@@ -734,14 +734,9 @@ public final class LoomMenuPresenter {
     }
 
     private func teardown() {
-        openingPress = nil
-        monitor?.cancel()
-        monitor = nil
-        tick?.invalidate()
-        tick = nil
-        queryTimer?.invalidate()
-        queryTimer = nil
-        hoverCloseTimer?.invalidate()
-        hoverCloseTimer = nil
+        openingPress = nil; monitor?.cancel(); monitor = nil
+        tick?.invalidate(); tick = nil
+        queryTimer?.invalidate(); queryTimer = nil
+        hoverCloseTimer?.invalidate(); hoverCloseTimer = nil
     }
 }

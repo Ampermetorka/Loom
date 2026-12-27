@@ -1320,6 +1320,13 @@ pub(crate) fn popover_anchor(id: u64, name: &str, visible: crate::scroll::Contro
     }, visible))
 }
 
+pub(crate) fn menu_frame(id: u64, row: usize) -> Option<crate::scroll::ControlRect> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let f = guard.as_mut()?.page.menu_frame(row)?;
+    Some(crate::scroll::ControlRect { x: f.x, y: f.y, width: f.width, height: f.height })
+}
+
 pub(crate) fn menu_rows(id: u64, entries: &[loom_runtime::controls::submenu::Entry], point: loom_runtime::controls::Point, highlight: bool) -> Option<loom_runtime::controls::submenu::Rows> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
