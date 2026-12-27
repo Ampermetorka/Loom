@@ -1,6 +1,6 @@
 compiler/tests/fixtures/** -text
 render/proof/software/** -text
-render/tests/fixtures/** -text
-runtime/tests/fixtures/** -text
+render/tests/** text eol=lf
+runtime/tests/** text eol=lf
 shader-program/src/emit/*.wgsl -text
 shader-program/tests/fixtures/** -text
