@@ -987,6 +987,37 @@ fn a_view_of_the_host_decides_the_height_of_its_place() {
 }
 
 #[test]
+fn a_zoomed_window_stands_its_views_on_pixels() {
+    use loom_runtime::display::Grid;
+    let hex = "4c4f4f4d0400020008696e66696e6974790000000000061100020b0003500d000501001100020b0003500d00050100010002010003000d0005010200011100020a0003280b000328000200020b0003660d0005010103000002010003000d0005010202040500000700";
+    let data: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let mut host = Host::default();
+    let window = |factor, backing| Surface {
+        viewport: Size { width: 301., height: 200. },
+        grid: Grid { factor, backing },
+        ..Surface::default()
+    };
+    let places = |page: &Page| {
+        let shown = page.snapshot().unwrap().layout;
+        let [row, share, middle] = [1, 3, 5].map(|at| shown.layout.n(shown.element(at).unwrap()).frame);
+        [row.y, share.x, share.width, middle.x, middle.y]
+    };
+    let mut page = Page::open_bytes(&data, Trust::App, &[], &[], window(1., 1.), &mut host).unwrap();
+    for (factor, backing, expected) in [
+        (1., 2., [54., 150., 151., 140., 15.]),
+        (1.25, 1., [54.4, 150.4, 150.4, 140., 15.2]),
+        (1.5, 1., [54., 150., 226. / 1.5, 140., 23. / 1.5]),
+        (1.25, 2., [54.4, 150.4, 150.4, 140.4, 15.2]),
+        (1., 1., [54., 150., 151., 140., 15.]),
+    ] {
+        let next = window(factor, backing);
+        page.step(&[], &[], next, &mut host).unwrap();
+        let opened = Page::open_bytes(&data, Trust::App, &[], &[], next, &mut host).unwrap();
+        assert_eq!([places(&page), places(&opened)], [expected; 2], "{factor} {backing}");
+    }
+}
+
+#[test]
 fn a_dragged_pager_shows_the_neighbor_and_glides_back_when_it_is_let_go() {
     use loom_runtime::layout::tree::Kind;
     let hex = "4c4f4f4d040004000470616765072366663030303008696e66696e697479000101030000000007110003110005020a0003140b000314000200020d0005030f0005030100110003110005020a0003140b000314000200020d0005030f0005030102110003110005020a0003140b000314000200020d0005030f00050301041e0002c00002250200030103050600000700";

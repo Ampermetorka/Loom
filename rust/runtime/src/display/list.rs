@@ -28,20 +28,12 @@ impl Default for Grid {
 }
 
 impl Grid {
-    fn density(self) -> f64 {
+    pub fn density(self) -> f64 {
         self.backing * self.factor
     }
 
     fn stroke(self, width: f64) -> f64 {
-        if width <= 0.0 {
-            0.0
-        } else if width <= 1.0 / self.backing {
-            1.0 / self.density()
-        } else if self.factor == 1.0 {
-            width
-        } else {
-            (width * self.density()).round() / self.density()
-        }
+        if width <= 0.0 { 0.0 } else { width.max(1.0 / self.density()) }
     }
 
     fn divider(self, mut ink: Frame, vertical: bool) -> Frame {
@@ -1367,4 +1359,20 @@ fn rebuilding_the_display_reuses_its_storage_without_a_second_list() {
     PageLayout::default().display(Size::default(), Grid::default(), &mut display);
     assert_eq!(display.last.layers.capacity(), 0);
     assert_eq!(display.last.ops.capacity(), 0);
+}
+
+#[test]
+fn a_zoomed_border_keeps_its_width_but_never_less_than_a_pixel() {
+    for (factor, backing, asked, width) in [
+        (1., 1., 0.5, 1.),
+        (1., 2., 0.25, 0.5),
+        (1., 2., 1.25, 1.25),
+        (2., 1., 1., 1.),
+        (2., 1., 1.25, 1.25),
+        (2., 1., 0.25, 0.5),
+        (0.5, 2., 1.5, 1.5),
+        (1.5, 1., 0., 0.),
+    ] {
+        assert_eq!(Grid { factor, backing }.stroke(asked), width, "{factor} {backing} {asked}");
+    }
 }

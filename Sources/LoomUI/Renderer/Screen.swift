@@ -24,7 +24,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public static var rustPage: ((Screen, CGSize, Double, Double) throws -> DisplayPage)?
     private static let rustDrawing = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" &&
         !(ProcessInfo.processInfo.environment["TG_ISOLATED_PROFILE"] ?? "").isEmpty
-    private var staticPage: (CGSize, Double, UInt64, LoomBridgeObject?)?
+    private var staticPage: (CGSize, LoomInterfaceScale, UInt64, LoomBridgeObject?)?
     public private(set) var drawsRustPage = false
     private var fallbackReason: String?
     private static let rustWheel = ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] == "1"
@@ -39,7 +39,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         list(4)
         list(8)
-        for n in [Double(size.width), Double(size.height), clock.now, scale, scale] { packet += Self.rustNumber(n) }
+        let grid = RenderWindows.current.grid(density: scale)
+        for n in [Double(size.width), Double(size.height), clock.now, Double(grid.factor), Double(grid.backing)] { packet += Self.rustNumber(n) }
         packet += Self.rustNumber(rustFlags)
         packet.append(0)
         packet += Self.rustNumber(0)
@@ -105,20 +106,21 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 return fallback("page needs state, input or host bindings")
             }
             let flags: UInt64 = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | (GlassSetting.reducesTransparency ? 32 : 0)
-            if staticPage?.0 != size || staticPage?.1 != scale || staticPage?.2 != flags {
+            let grid = RenderWindows.current.grid(density: scale)
+            if staticPage?.0 != size || staticPage?.1 != grid || staticPage?.2 != flags {
                 let documentBytes = Array(document.encoded())
                 var packet: [UInt8] = [76, 80, 73, 49, 6, 4, 0, 0, 0, 6, 8, 0, 0, 0]
                 func number(_ tag: UInt8, _ bits: UInt64) {
                     packet.append(tag)
                     for shift in stride(from: 0, to: 64, by: 8) { packet.append(UInt8(truncatingIfNeeded: bits >> shift)) }
                 }
-                for n in [Double(size.width), Double(size.height), time, scale, scale] { number(4, n.bitPattern) }
+                for n in [Double(size.width), Double(size.height), time, Double(grid.factor), Double(grid.backing)] { number(4, n.bitPattern) }
                 number(3, flags)
                 packet.append(0)
                 number(3, 0)
                 for _ in 0..<3 { packet += [6, 0, 0, 0, 0] }
                 let opened = loom_page_open(documentBytes, documentBytes.count, UInt32(trust.rawValue), packet, packet.count)
-                staticPage = (size, scale, flags, try? LoomBridgeObject(opened))
+                staticPage = (size, grid, flags, try? LoomBridgeObject(opened))
             }
             guard let owner = staticPage?.3 else { return fallback("runtime requires host measurements or refused document") }
             page = (owner.id, [])

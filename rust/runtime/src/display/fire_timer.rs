@@ -186,7 +186,7 @@ impl Timer {
                 remaining: left,
                 timeout: self.timeout,
                 radius: geometry.radius,
-                scale: grid.backing,
+                scale: grid.density(),
                 wall,
                 color_count: blend.count(),
                 per_second_step: blend.redraw_step(),

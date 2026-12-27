@@ -273,7 +273,7 @@ impl GameArt {
         let Some([w, h]) = picture.chunk_size() else {
             return;
         };
-        let scale = grid.backing;
+        let scale = grid.density();
         if !(scale > 0. && scale.is_finite()) {
             return;
         }

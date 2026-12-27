@@ -1504,6 +1504,7 @@ impl<'doc> Page<'doc> {
             media.follow(surface.now, host);
         }
         self.layout.layout.scale = surface.grid.factor * surface.grid.backing;
+        self.layout.layout.interface_scale = surface.grid.factor;
         self.layout.layout.right_to_left = surface.right_to_left;
         self.layout.row_keep = surface.row_keep;
         self.layout.reduces_transparency = surface.reduces_transparency;

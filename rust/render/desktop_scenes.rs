@@ -83,7 +83,7 @@ impl DesktopScenes {
         effects: &mut Vec<SceneEffect>,
         missing: &mut Option<String>,
     ) -> Result<(), Error> {
-        let scale = snapshot.display.surface().ok_or(Error::Surface)?.1.backing;
+        let scale = snapshot.display.surface().ok_or(Error::Surface)?.1.density();
         self.frames.glyph_mask = Some(glyph_mask);
         self.frames.glyph_atlas = Some(glyph_atlas);
         let missing = std::cell::RefCell::new(missing);

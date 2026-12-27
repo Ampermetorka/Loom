@@ -246,7 +246,7 @@ impl TabGroup {
             geometry: Geometry {
                 width: self.size[0],
                 height: self.size[1],
-                scale: grid.backing,
+                scale: grid.density(),
                 rtl: page.layout.right_to_left,
                 overlap: self.overlap,
             },

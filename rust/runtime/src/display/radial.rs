@@ -181,7 +181,7 @@ impl Motion {
         model.line_width = meter.width;
         model.twist = meter.twist;
         model.clockwise = meter.clockwise;
-        model.scale = grid.backing.max(1.);
+        model.scale = grid.density().max(1.);
         model.finishes_ring_fade = meter.finish;
         model.has_cancel_icon = meter.cancel.is_some();
         if self

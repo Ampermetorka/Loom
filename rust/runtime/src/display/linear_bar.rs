@@ -156,7 +156,7 @@ impl Bar {
         animation: Option<Animation>,
         pen: &mut Pen<'_>,
     ) {
-        let scale = grid.backing.max(1.);
+        let scale = grid.density().max(1.);
         let geometry = LinearGeometry {
             height,
             options: self.options.clone(),
