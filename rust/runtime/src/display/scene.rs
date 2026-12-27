@@ -1816,7 +1816,9 @@ impl Traversal<'_> {
             if let Self::Layout(page) = self && page.tilts.follow(e, &tilt, scope.stage, around(own), scope.transform()) {
                 into.wake = Some(into.wake.map_or(FRAME, |wake| wake.min(FRAME)));
             }
-            let look = self.tilts.look(e, &tilt, [layer.width, layer.height], grid.backing.max(1.));
+            let unit = owned_effects.as_deref().or_else(|| self.effects.get(&e).map(Arc::as_ref))
+                .and_then(|fx| fx.anchor).map_or([0.5; 2], |a| a.unit(self.layout.tree.n(e).has(bit::RTL)));
+            let look = self.tilts.look(e, &tilt, [layer.width, layer.height], grid.backing.max(1.), unit);
             if !look.is_visible {
                 return;
             }

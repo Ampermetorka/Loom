@@ -293,6 +293,31 @@ fn scroll_target(page: &PageLayout, e: u32, area: [f64; 4], x: f64, y: f64, opti
         .find_map(|&child| scroll_target(page, child, area, x - offset.x, y - offset.y, optional))
 }
 
+fn hover(frame: &[u8], page: &mut PageLayout) -> Result<()> {
+    let mut reader = Reader {
+        bytes: frame,
+        nodes: vec![],
+    };
+    let op = reader.parse(0)?;
+    if reader.text(op)? != "hover" {
+        return Ok(());
+    }
+    let arg = reader.parse(0)?;
+    let Item::List(args) = &reader.nodes[arg].item else {
+        return Err("invalid hover".into());
+    };
+    let [x, y] = args[..] else {
+        return Err("invalid hover".into());
+    };
+    let number = |at: usize| match reader.nodes[at].item {
+        Item::Scalar(Input::Int(v)) => Ok(v as f64),
+        Item::Scalar(Input::Double(v)) => Ok(v),
+        _ => Err("invalid hover".to_string()),
+    };
+    page.point_at(Some([number(x)?, number(y)?]));
+    Ok(())
+}
+
 fn scroll(frame: &[u8], page: &mut PageLayout, session: &Session<'_>, size: Size) -> Result<()> {
     let mut reader = Reader {
         bytes: frame,
@@ -969,6 +994,7 @@ impl Report {
                                 }
                             }
                             "scroll" | "scrollIfPresent" => scroll(&command, &mut page, s, size)?,
+                            "hover" => hover(&command, &mut page)?,
                             "observe"
                                 if capture.is_some()
                                     && step_name(&text).as_deref() == Some("scrollIfPresent") =>

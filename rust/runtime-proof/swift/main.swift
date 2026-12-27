@@ -292,7 +292,17 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
                     guard let block = blocks.first(where: { $0.name == command.source }), let i = command.index, block.steps.indices.contains(i) else { throw LoomToolError("invalid fixture command") }
                     let fixture = block.steps[i]
                     do {
-                        try screen.execute(fixture)
+                        if fixture.name == "hover" {
+                            let at = try fixture.arguments.map { try $0.expression.constant().asDouble }
+                            guard at.count == 2, let x = at[0], let y = at[1] else { throw LoomToolError("hover expects x and y") }
+                            #if LOOM_PIXEL_PROOF
+                            PixelCapture.hover(screen.runtime, x, y)
+                            #endif
+                            event = "hover"
+                            arguments = .list([.double(x), .double(y)])
+                        } else {
+                            try screen.execute(fixture)
+                        }
                     } catch where fixture.name == "expect" || fixture.name == "expectCall" || fixture.name == "expectEvent" {
                         let message = "\(script.name), step \(step), fixture line \(fixture.line): \(error)"
                         FileHandle.standardError.write(Data(("ASSERT " + message.replacingOccurrences(of: "\n", with: "\\n") + "\n").utf8))

@@ -461,7 +461,7 @@ fn run_step<'a>(
                     "tap" | "type" | "menu" | "focus" | "select" | "move" if bindings.is_some() => {
                         project::control(s, op, items[arg])?
                     }
-                    "scroll" | "scrollIfPresent" if scrolls => s.step(&[]).map_err(err)?,
+                    "scroll" | "scrollIfPresent" | "hover" if scrolls => s.step(&[]).map_err(err)?,
                     other => return Err(format!("unsupported event {other}")),
                 }
             }

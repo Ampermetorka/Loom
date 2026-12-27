@@ -37,6 +37,10 @@ Each native frame is LPX1 followed by four little-endian u32 fields giving the z
 
 Run first_causes.py RESULTS.jsonl FIRST-CAUSES.tsv after a complete comparison. Each recorded page that failed to match contributes once, at the earliest observed failing checkpoint across the two backing scales. Named picture and hosted-slot errors retain their names in RESULTS.jsonl. Pixel differences include the topmost recorded Swift drawing operation whose bounding rectangle contains the sample, when available. This locates the difference in the reference projection. Overlapping operations, transforms and masks can affect which operation produced the final color.
 
+## Pointer tilt
+
+Run `python3 -B rust/runtime-proof/check_pixel_tilt.py SWIFT_RECORDER NATIVE_RECORDER` to compare a card that follows the pointer. Its test block uses `hover(x, y)`, which the recorder delivers to the desktop surface as a pointer move and the Rust runtime takes as `PageLayout::point_at`. Each page is hovered at six points and then far outside, with frame steps between, so the lean, the settling and the return to rest are compared at both scales. The pages cover pitch, yaw, perspective, origin, scale, depth, fit, thickness, shift, rotate, the return spring, raw, the colors of a tint along both axes, clips, shadows and two layers of one card.
+
 ## Hosted media
 
 Run `python3 -B rust/runtime-proof/check_hosted_resize.py SWIFT_RECORDER NATIVE_RECORDER` to check requested sizes, padding and sampling during a resize. The test supplies stripes at the two layout sizes and checks every intermediate checkpoint on both scales. It is separate from the page corpus.

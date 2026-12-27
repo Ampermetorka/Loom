@@ -1065,7 +1065,7 @@ impl PageLayout {
         }
     }
 
-    pub(crate) fn point_at(&mut self, point: Option<[f64; 2]>) -> bool {
+    pub fn point_at(&mut self, point: Option<[f64; 2]>) -> bool {
         let changed = self.tilts.point_at(point);
         self.worn += u64::from(changed);
         changed

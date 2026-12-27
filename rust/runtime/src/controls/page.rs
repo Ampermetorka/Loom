@@ -478,8 +478,11 @@ impl ControlPage {
             let look = effects
                 .and_then(|fx| fx.tilt().map(std::sync::Arc::as_ref))
                 .map(|tilt| {
+                    let unit = effects
+                        .and_then(|fx| fx.anchor)
+                        .map_or([0.5; 2], |a| a.unit(n.has(bit::RTL)));
                     page.tilts
-                        .look(e, tilt, [n.frame.width, n.frame.height], page.layout.scale.max(1.))
+                        .look(e, tilt, [n.frame.width, n.frame.height], page.layout.scale.max(1.), unit)
                 });
             if look.as_ref().is_some_and(|look| !look.is_visible) {
                 node.hidden = true;
