@@ -214,6 +214,7 @@ VStack {
     Button("Activate") { activated = activated + 1 }.id("button").onFocus { focus_events = focus_events + 100 }
     TextField("Name", text: $name).id("field").onFocus { if focused { focus_events = focus_events + 1 } else { focus_events = focus_events + 10 } }
 }
+
 "#,
     )
     .unwrap();
@@ -232,6 +233,31 @@ test "button remains activatable" { focus("button") key("space") expect(activate
         .summary();
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(report, "5 passed, 0 failed");
+}
+
+#[test]
+fn theme_components_source_has_the_standard_light_colour() {
+    let dir = std::env::temp_dir().join(format!("loom-theme-components-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("theme.loom");
+    fs::write(
+        &path,
+        r#"import theme
+state accent = [] from theme.components(.accent)
+Text(accent.count).id("accent")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "theme source" { expect(element("accent").text == "4") }"#,
+    )
+    .unwrap();
+    let report = runner::run(&dir, &Environment::default(), None, None)
+        .unwrap()
+        .summary();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report, "1 passed, 0 failed");
 }
 
 #[test]
