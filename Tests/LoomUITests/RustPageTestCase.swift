@@ -16,9 +16,9 @@ class RustPageTestCase: VisibleWindowTestCase {
 
         func frame(_ id: String) throws -> CGRect { view.absoluteFrame(try XCTUnwrap(view.element(id: id))) }
 
-        func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws {
+        func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, at time: Double = ProcessInfo.processInfo.systemUptime) throws {
             let window = try XCTUnwrap(view.window)
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(CGPoint(x: x, y: y), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(CGPoint(x: x, y: y), to: nil), modifierFlags: [], timestamp: time, windowNumber: window.windowNumber,
                                                          context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .leftMouseDown || type == .leftMouseDragged ? 1 : 0))
             isDown = type == .leftMouseDown || isDown && type != .leftMouseUp
             switch type {
@@ -47,35 +47,38 @@ class RustPageTestCase: VisibleWindowTestCase {
         }
     }
 
-    @discardableResult
-    func playInBothEngines(_ source: String, size: CGSize, state: [String: Value] = [:], at points: [CGPoint], tolerance: Int = 6, spare: Int = 0, _ play: (Hand) throws -> Void) throws -> [String: [[Int]]] {
+    func playInEngine(isRust: Bool, _ source: String, size: CGSize, state: [String: Value] = [:], at points: [CGPoint] = [], _ play: (Hand) throws -> Void) throws -> Hand {
         let wasOn = LoomRustPage.isOn, button = LoomView.primaryButtonDown, old = getenv("TG_RUST_UI").map { String(cString: $0) }
+        _ = loomRustControls
+        LoomRustPage.isOn = isRust
+        setenv("TG_RUST_UI", isRust ? "1" : "0", 1)
         defer {
             LoomRustPage.isOn = wasOn
             LoomView.primaryButtonDown = button
             if let old { setenv("TG_RUST_UI", old, 1) } else { unsetenv("TG_RUST_UI") }
         }
-        let hands = try [false, true].map { isRust in
-            LoomRustPage.isOn = isRust
-            setenv("TG_RUST_UI", isRust ? "1" : "0", 1)
-            let view = try loomView(source, width: size.width, height: size.height, state: state, trust: .app, encoded: true)
-            let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = view
-            window.orderFrontRegardless()
-            defer {
-                window.contentView = nil
-                window.close()
-            }
-            view.updateNow()
-            let hand = Hand(view, points)
-            LoomView.primaryButtonDown = { hand.isDown }
-            try hand.look("open", after: 0.2)
-            XCTAssertEqual(view.rustPage?.isLive == true, isRust)
-            try play(hand)
-            XCTAssertEqual(view.rustPage?.isLive == true, isRust)
-            return hand
+        let view = try loomView(source, width: size.width, height: size.height, state: state, trust: .app, encoded: true)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderFrontRegardless()
+        defer {
+            window.contentView = nil
+            window.close()
         }
+        view.updateNow()
+        let hand = Hand(view, points)
+        LoomView.primaryButtonDown = { hand.isDown }
+        try hand.look("open", after: 0.2)
+        XCTAssertEqual(view.rustPage?.isLive == true, isRust)
+        try play(hand)
+        XCTAssertEqual(view.rustPage?.isLive == true, isRust)
+        return hand
+    }
+
+    @discardableResult
+    func playInBothEngines(_ source: String, size: CGSize, state: [String: Value] = [:], at points: [CGPoint], tolerance: Int = 6, spare: Int = 0, _ play: (Hand) throws -> Void) throws -> [String: [[Int]]] {
+        let hands = try [false, true].map { try playInEngine(isRust: $0, source, size: size, state: state, at: points, play) }
         for (swift, rust) in zip(hands[0].seen, hands[1].seen) {
             let differing = points.indices.filter { at in zip(swift.colors[at], rust.colors[at]).contains { abs($0 - $1) > tolerance } }
             XCTAssertLessThanOrEqual(differing.count, spare, "\(swift.step): \(differing.prefix(6).map { "(\(Int(points[$0].x)), \(Int(points[$0].y))) Swift \(swift.colors[$0]) Rust \(rust.colors[$0])" })")
