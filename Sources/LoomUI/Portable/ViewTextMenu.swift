@@ -62,12 +62,13 @@ extension LoomView {
         let action = loomRustControls ? loom_selection_copy(textSelectionPermitted, hostedTextSelection != nil) : nil
         guard action.map({ $0 != 0 }) ?? textSelectionPermitted else { return false }
         if let hostedTextSelection, action == nil || action == 1 { hostedTextSelection.copy(); return true }
-        guard let text = selectedText else { return false }
-        return takesCopy(text, selectedAttributedText)
+        guard let text = selectedText else { return false }; return takesCopy(text, selectedAttributedText)
     }
 
     func takesCopy(_ text: String, _ attributed: @autoclosure () -> NSAttributedString?) -> Bool {
-        if let copier = copyAttributedText, let attributed = attributed(), copier(attributed) { return true }
+        let job = loomRustControls ? loom_selection_copier(0, copyAttributedText != nil, copyText != nil) : nil
+        if job == nil || job == 1, let copier = copyAttributedText, let attributed = attributed(), copier(attributed) { return true }
+        if job == 0 || (job == 1 && loom_selection_copier(1, false, copyText != nil) != 2) { return false }
         return copyText?(text) == true
     }
 
@@ -90,7 +91,7 @@ extension LoomView {
 
     private func linkValue(_ target: String, in e: Element) -> Any {
         if let value = runtime.libraries?.linkValue?(target) { return value }
-        return e.style.spans == .null ? LoomMarkdownLink(target: target) : target
+        return (loomRustControls ? loom_selection_links(false, e.style.spans == .null) == 2 : e.style.spans == .null) ? LoomMarkdownLink(target: target) : target
     }
 
     private func attributedText(in range: NSRange, of e: Element, _ text: LoomCopiedText) -> NSAttributedString? {

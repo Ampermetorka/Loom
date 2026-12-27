@@ -57,6 +57,7 @@ uint8_t loom_selection_set(bool element, bool permitted, intptr_t start, intptr_
 bool loom_selection_active(bool element, intptr_t start);
 bool loom_selection_clear(bool same, bool anchor);
 bool loom_selection_selected(bool permitted, intptr_t length, bool same);
+uint8_t loom_selection_copier(uint8_t after, bool rich, bool plain);
 uint8_t loom_selection_copy(bool permitted, bool hosted);
 bool loom_selection_attributed(intptr_t start, intptr_t length, intptr_t limit);
 uint8_t loom_text_menu_kind(bool text, bool hidden, bool local, bool parent, bool selectable);

@@ -5,8 +5,7 @@ import LoomCoreAnimationCA
 
 extension TextBox {
     func selectedSpans(_ range: NSRange) -> LoomRichText? {
-        if let hostSpans { return hostSpans.rich.slice(range) }
-        return key.selectedSpans(range, of: string)
+        if let hostSpans { return hostSpans.rich.slice(range) }; return key.selectedSpans(range, of: string)
     }
 
     var copied: LoomCopiedText { LoomCopiedText(string: string, isHosted: key.host != nil, attributed: attributed, spans: selectedSpans) }
@@ -104,8 +103,7 @@ extension LoomView {
 
     public func clearTextSelection() {
         (textSelection.anchor, textSelection.anchorElement) = (nil, nil)
-        guard textSelection.element != nil else { return }
-        setTextSelection(nil, LoomTextSelectionRules.none)
+        if textSelection.element != nil { setTextSelection(nil, LoomTextSelectionRules.none) }
     }
 
     func refreshSelectionColor() {
@@ -359,7 +357,6 @@ extension LoomView {
     @objc func copy(_ sender: Any?) {
         prepareInput()
         if documentTextInput?.performCommand(#selector(copy(_:)), sender: sender) == true { return }
-        guard !copySelectedText(), let text = selectedText else { return }
-        LoomHostPasteboard.copy(text)
+        if !copySelectedText(), let text = selectedText { LoomHostPasteboard.copy(text) }
     }
 }

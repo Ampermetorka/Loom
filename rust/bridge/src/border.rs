@@ -7191,3 +7191,7 @@ control_calls! {
 control_calls! {
     fn loom_scroll_event(phase:u8,vertical:bool,follows:bool,current:bool,offset:f64,previous:f64) -> u8 = 0, scroll::live_event(phase,vertical,follows,current,offset,previous);
 }
+
+control_calls! {
+    fn loom_selection_copier(after:u8,rich:bool,plain:bool) -> u8 = 0, find_text::copier(after,rich,plain);
+}

@@ -909,3 +909,18 @@ mod displayed_tests {
         assert_eq!(check(2049, false), 0);
     }
 }
+
+pub fn copier(after: u8, rich: bool, plain: bool) -> u8 {
+    if after == 0 && rich { 1 }
+    else if after <= 1 && plain { 2 }
+    else { 0 }
+}
+
+#[test]
+fn copying_tries_the_rich_handler_before_plain_text_and_then_the_host() {
+    assert_eq!(copier(0,true,true),1);
+    assert_eq!(copier(0,false,true),2);
+    assert_eq!(copier(1,true,true),2);
+    assert_eq!(copier(1,true,false),0);
+    assert_eq!(copier(2,true,true),0);
+}
