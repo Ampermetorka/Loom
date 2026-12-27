@@ -1403,15 +1403,14 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
         places.removeAll(keepingCapacity: true); guard !scrolls.isEmpty else { return [] }
         var known = elements ?? scrollElements(), counts: [Int32: Int] = [:]
+        if !adoptOffset, view.rustDeferredLayout { known.merge(pageStrips.mapValues { [$0] }) { built, _ in built } }
         if adoptOffset, view.rustDeferredLayout, !view.runtime.hasPagers, let page {
             for s in scrolls where known[s.node] == nil && view.runtime.document.nodes.indices.contains(Int(s.node)) {
-                let node = view.runtime.document.nodes[Int(s.node)]
-                guard node.kind == .hscroll, let bytes = LoomRustHandle.bytes(LoomRustElement(page.id, UInt32(s.instance))) else { continue }
+                guard case let node = view.runtime.document.nodes[Int(s.node)], node.kind.isScroll, let bytes = LoomRustHandle.bytes(LoomRustElement(page.id, UInt32(s.instance))) else { continue }
                 var reader = LoomRustReader(bytes), style = Style()
-                guard let leaf = reader.readLeaf(into: &style), leaf.kind == .hscroll else { continue }
-                let strip = Element.hostedField(pageStrips[s.node], node: s.node, props: node.props, locals: [], style: style, font: leaf.font, foreground: leaf.foreground, kind: .hscroll)
-                pageStrips[s.node] = strip
-                known[s.node] = [strip]
+                guard let leaf = reader.readLeaf(into: &style), leaf.kind == node.kind else { continue }
+                let strip = Element.hostedField(pageStrips[s.node], node: s.node, props: node.props, locals: [], style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind)
+                (pageStrips[s.node], known[s.node]) = (strip, [strip])
             }
         }
         if adoptOffset, scrolls.contains(where: { let i = counts[$0.node, default: 0]; counts[$0.node] = i + 1; return i >= (known[$0.node]?.count ?? 0) }) {
@@ -1422,31 +1421,32 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let deferred = view.rustDeferredLayout
         for scroll in scrolls {
             let index = seen[scroll.node, default: 0]; seen[scroll.node] = index + 1
-            guard let same = known[scroll.node], index < same.count else { continue }
-            let element = same[index]
-            if adoptOffset { element.adoptRustScroll(content: scroll.content, size: scroll.size, offset: scroll.offset) }
+            guard let same = known[scroll.node], index < same.count, case let element = same[index] else { continue }
+            let isBuilt = pageStrips[scroll.node].map { $0 !== element } == true
+            if isBuilt { pageStrips[scroll.node] = nil }
+            if adoptOffset || isBuilt { element.adoptRustScroll(content: scroll.content, size: scroll.size, offset: scroll.offset) }
             let lists = adoptOffset || deferred ? [] : (scroll.row.map { row in view.runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? [])
             let place = Place(element: element, rows: lists.count == 1 ? lists[0] : nil, instance: scroll.instance, offset: scroll.offset, row: scroll.row, count: lists.first?.rowCount ?? 0)
             places.append(place)
-            if !adoptOffset, let request = place.request(deferred: deferred) { result.append(request) }
+            if !adoptOffset, !isBuilt, let request = place.request(deferred: deferred) { result.append(request) }
         }
         return result
     }
 
     private func lostScroll(from places: [Place], to scrolls: [Scroll]) -> Bool {
-        var left: [Int32: Int] = [:]
-        for place in places { if let element = place.element, element.rendered { left[element.node, default: 0] += 1 } }
+        var left = places.reduce(into: [Int32: Int]()) { if let element = $1.element, element.rendered { $0[element.node, default: 0] += 1 } }
         for scroll in scrolls { left[scroll.node]? -= 1 }
-        guard left.contains(where: { $0.value > 0 }) else { return false }
         return places.contains { place in
             guard let element = place.element, left[element.node, default: 0] > 0 else { return false }
+            guard scrolls.contains(where: { $0.node == element.node }) else { element.rendered = false; return element === view.paging.pager }
             return element.kind == .scroll || element === view.paging.pager
         }
     }
 
     func alignSwiftScrolls() -> Bool {
         guard isLive else { return false }
-        var moved = false
+        var moved = false, known: [Int32: [Element]]?
+        if !pageStrips.isEmpty { _ = distances(&known) }
         for var place in places {
             guard let element = place.element, element.rendered else { continue }
             place.rows = place.row.flatMap { row in view.runtime.lazyForEaches.first { $0.node == row.node && $0.verticalListPlace?.scroll === element } }

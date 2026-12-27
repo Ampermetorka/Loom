@@ -1883,15 +1883,15 @@ final class RustPageChangeTests: XCTestCase {
 
     func testAClosedSheetStopsItsListAndOpensAtTheTop() throws {
         try inBothDisplays { isRust in
-            let (view, _) = try makeHostedView(Self.covered, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
-            XCTAssertEqual(view.rustPage?.isLive == true, isRust)
-            let sheet = try XCTUnwrap(view.element(id: "sheet"))
+            let (view, _) = try makeHostedView(Self.covered, state: ["rows": Self.rows, "open": .bool(false)], size: CGSize(width: 300, height: 400))
+            XCTAssertEqual(view.rustPage?.isLive == true, isRust); view.runtime.set("open", .bool(true)); view.updateNow(); flush(view); try drag(view, by: -23); try sendWheel(view, 0, phase: 4)
+            let sheet = try XCTUnwrap(view.element(id: "sheet")); XCTAssertEqual(sheet.scrollPosition, 184, accuracy: 1, "rust \(isRust)")
             view.scroll(sheet, toOffset: 300, animated: false); flush(view)
             XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(sheet, velocity: 3000), "rust \(isRust)"); flush(view)
-            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view)
+            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view); XCTAssertEqual(view.rustDeferredLayout, isRust, "closed")
             view.layerScrollMotion.tick(1.0 / 120)
             XCTAssertFalse(view.layerScrollMotion.glide.owned, "rust \(isRust)")
-            view.runtime.set("open", .bool(true)); view.updateNow(); flush(view)
+            view.runtime.set("open", .bool(true)); view.updateNow(); flush(view); XCTAssertEqual(view.rustDeferredLayout, isRust, "opened")
             XCTAssertEqual(try XCTUnwrap(view.element(id: "sheet")).scrollPosition, 0, accuracy: 0.01, "rust \(isRust)")
         }
     }
