@@ -1797,7 +1797,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func prepareInput(_ caller: StaticString = #function) {
         guard inputTap == nil, rustDeferredLayout || swiftSleeps || runtime.hasDeferredRust else { return }
-        if placedForInput === runtime, LoomRustPage.isOn, rustPage?.isLive == true, !runtime.hasDeferredRust, keyframeMirrors.isEmpty, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges { return }
+        if LoomRustPage.isOn, rustPage?.isLive == true, !runtime.hasDeferredRust, keyframeMirrors.isEmpty, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges {
+            if placedForInput === runtime { return }
+            if rustDeferredLayout { rustPage?.flushPendingSync(); if rustPage?.adoptOpeningFrames() == true { invalidateLayout(runtime.root); placedForInput = runtime; return } }
+        }
         wakeSwiftLayout(caller)
     }
 
@@ -3362,7 +3365,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var rustPress = false, rustHover = false
 
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String)? {
-        guard rustDeferredLayout, !runtime.lazyForEaches.isEmpty || plugin(LoomRowPins.self) != nil, plugins.allSatisfy({ $0 is LoomRowPins }), focused == nil, pointerLockState == nil, !runtime.lookHandlers, !usesNativeParagraphTextInteraction,
+        guard rustDeferredLayout, plugins.allSatisfy({ $0 is LoomRowPins }), focused == nil, pointerLockState == nil, !runtime.lookHandlers, !usesNativeParagraphTextInteraction,
               hitTestDepthContainerID == nil, hostedSubviewPressRegions.isEmpty, onHostPrimaryPointer == nil,
               textSelection.element == nil, reorder == nil, pressed == nil, !event.modifierFlags.contains(.control) else { return nil }
         let loc = event.locationInWindow
@@ -3372,10 +3375,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func mouseDown(with event: NSEvent) {
         rustTap = nil
         if event.clickCount == 1, let hit = pagePointer(0, event: event, extra: [.int(1)]) {
-            rustPress = true
-            if onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true {
-                if window?.firstResponder !== self { window?.makeFirstResponder(self) }
-            }
+            rustPress = true; if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
             return
         }
         if rustDeferredLayout, !runtime.lazyForEaches.isEmpty, event.clickCount == 1, !event.modifierFlags.contains(.control),
