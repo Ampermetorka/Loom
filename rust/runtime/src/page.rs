@@ -502,7 +502,7 @@ impl<'doc> Page<'doc> {
                 return Err(Error::PageFault);
             }
         }
-        if self.interaction.as_ref().is_some_and(|i| i.controls.holds_steps()) {
+        if self.interaction.as_ref().is_some_and(|i| i.controls.follows_frames()) {
             let report = TimedInput {
                 time: surface.now,
                 event: crate::controls::batch::Input::ReportSteps,

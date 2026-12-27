@@ -421,7 +421,7 @@ pub(super) struct Described {
     pub(super) target: u32,
 }
 
-pub(super) fn insets(values: Values<'_>, value: Value) -> Result<[f64; 2]> {
+pub(crate) fn insets(values: Values<'_>, value: Value) -> Result<[f64; 2]> {
     let mut found = [0.0; 2];
     if let Value::Record(id) = value {
         let (keys, fields) = values.record(id)?;

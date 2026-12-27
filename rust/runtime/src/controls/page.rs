@@ -173,8 +173,12 @@ fn read_properties(
             }
             74 => target.on_drag = p.action,
             59 | 288 => target.press_feedback |= color(v)?,
-            75 | 76 | 78 | 82 | 83 | 84 | 85 | 87 | 88 | 89 | 96 | 109 | 110 | 135 | 183 | 249
+            75 | 76 | 78 | 82 | 83 | 84 | 85 | 88 | 89 | 96 | 109 | 110 | 135 | 183 | 249
             | 250 => has_effects |= v != Value::Null,
+            87 => {
+                has_effects |= v != Value::Null;
+                target.covers |= v != Value::Null;
+            }
             77 => has_effects |= values.double(v).is_some_and(|n| n.is_finite() && n > 0.),
             79 => {
                 has_effects |= v != Value::Null
@@ -275,8 +279,10 @@ fn read_properties(
             233 => target.on_rotate = p.action,
             234 => target.on_press = p.action,
             235 => target.on_scroll = p.action,
+            236 => target.hides_indicators = v != Value::Null && !values.truth(v)?,
             243 => target.swallows_scroll = values.truth(v)?,
             238 => target.yields_to_controls = values.truth(v)?,
+            246 => target.scroller_insets = crate::layout::page::insets(values, v)?,
             253 => {
                 target.drag_threshold = values
                     .double(v)
@@ -306,6 +312,7 @@ fn read_properties(
     focus.disabled = control.disabled;
     focus.interactive = control.interactive();
     focus.hidden = node.hidden;
+    target.covers |= has_background;
     node.paints_itself = match kind {
         Element::Spacer => false,
         Element::VStack
@@ -409,6 +416,14 @@ impl ControlPage {
                 is_cursor_field: matches!(
                     n.kind,
                     Element::TextField | Element::SearchField | Element::TokenField | Element::KeyEntry
+                ),
+                covers: matches!(
+                    n.kind,
+                    Element::Media
+                        | Element::ColorPicker
+                        | Element::TimePicker
+                        | Element::CodeField
+                        | Element::KeyEntry
                 ),
                 ..Default::default()
             };
