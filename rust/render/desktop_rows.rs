@@ -475,7 +475,10 @@ pub(super) fn rows(
         };
         let width = width - inset;
         let end = next(&cs, start, width);
-        let mut last = byte(end);
+        let is_cut = rows.len() + 1 == limit && end < cs.len() && cut != Cut::Clip;
+        let shows_rest = is_cut && matches!(cut, Cut::Middle | Cut::Start) && held(&resolved(&cs, start)[start..]) < width;
+        let shown = if shows_rest { cs.len() } else { end };
+        let mut last = byte(shown);
         if text.as_bytes().get(last as usize - 1) == Some(&b'\n') {
             last -= 1;
         }
@@ -483,7 +486,7 @@ pub(super) fn rows(
             bytes: range(byte(start), last),
             cut: None,
         };
-        if rows.len() + 1 == limit && end < cs.len() && cut != Cut::Clip {
+        if is_cut && !shows_rest {
             let token: f64 = cache
                 .clusters("…", face, 0., true)?
                 .iter()
@@ -541,8 +544,9 @@ pub(super) fn rows(
                         tail += 1;
                     }
                 }
+                let shown = cs[tail..stop].iter().rposition(|c| !c.blank()).map_or(tail, |i| tail + i + 1);
                 let prefix = cs[start..head].iter().fold(0., advance);
-                cut_width = Some(inset + cs[tail..stop].iter().fold(prefix + token, advance));
+                cut_width = Some(inset + cs[tail..shown].iter().fold(prefix + token, advance));
                 row = Row {
                     bytes: range(byte(start), byte(stop)),
                     cut: Some(range(byte(head), byte(tail))),
@@ -550,7 +554,7 @@ pub(super) fn rows(
             }
         }
         if row.cut.is_none() {
-            narrowest = narrowest.max(inset + held(&cs[start..end]).min(width));
+            narrowest = narrowest.max(inset + held(&cs[start..shown]).min(width));
         }
         rows.push(row);
         start = end;
@@ -1390,6 +1394,38 @@ mod tests {
             moved += usize::from(plan(width, 0.).0 != lines);
         }
         assert!(moved > 60, "{moved}");
+    }
+
+    #[test]
+    fn a_text_whose_rest_fits_its_last_line_is_not_cut() {
+        crate::desktop::text::tests::install_bundled();
+        let face = Face { family: ".SystemUIFont", size: 13., weight: 400., flags: 0, color: 255 };
+        let mut cache = Paragraphs::default();
+        let text = "one two\nthree\nfour  \n";
+        let span = Span { bytes: range(0, text.len() as u32), face, gap: 0., kern: 0., attachment: None };
+        let plan = |cache: &mut Paragraphs, width, limit, cut| {
+            let (rows, _, ink, narrowest, end) = rows(cache, text, &[span], face, width, Inset::First(0.), limit, cut).unwrap();
+            (rows, ink, narrowest, end)
+        };
+        for cut in [Cut::Middle, Cut::Start] {
+            let (lines, ink, narrowest, end) = plan(&mut cache, 200., 2, cut);
+            assert_eq!((lines[1].bytes, lines[1].cut, ink, end), (range(8, text.len() as u32 - 1), None, None, 14));
+            let (lines, ink, ..) = plan(&mut cache, narrowest, 2, cut);
+            let hidden = lines[1].cut.unwrap();
+            assert!(hidden.start + hidden.count < text.len() as u32 - 3 && ink.unwrap() <= narrowest);
+            assert!(plan(&mut cache, narrowest + 0.01, 2, cut).0[1].cut.is_none());
+        }
+        let (lines, ..) = plan(&mut cache, 200., 2, Cut::End);
+        assert_eq!(lines[1].cut, Some(range(13, 13)));
+        for cut in [Cut::Middle, Cut::Start] {
+            let (lines, ink, ..) = plan(&mut cache, 50., 1, cut);
+            let hidden = lines[0].cut.unwrap();
+            let kept = [&text[..hidden.start as usize], &text[(hidden.start + hidden.count) as usize..]];
+            assert!(kept[1].ends_with(" \n"));
+            let shown = format!("{}…{}", kept[0], kept[1].trim_end());
+            let drawn: f64 = cache.clusters(&shown, face, 0., false).unwrap().iter().map(|c| f64::from(c.advance)).sum();
+            assert!((ink.unwrap() - drawn).abs() < 0.01, "{shown}");
+        }
     }
 
     #[test]
