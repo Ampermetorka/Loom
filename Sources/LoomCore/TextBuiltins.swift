@@ -1331,10 +1331,7 @@ public struct LoomTextEdits {
             replacements.append(contentsOf: replacement.utf8)
             return LoomTextEditMark(offset: Int64(mark.range.location), length: Int64(mark.range.length), replacement_start: start, replacement_end: replacements.count)
         }
-        var text = text
-        let answer = text.withUTF8 {
-            loom_text_edits($0.baseAddress, $0.count, input, input.count, replacements, replacements.count)
-        }
+        let answer = loom_text_edits(text, text.utf8.count, input, input.count, replacements, replacements.count)
         guard let result = try? answer.numbers(), let count = result.first,
               result.count == 1 + Int(count) + 2 * marks.count else { return nil }
         units = result[1..<(1 + Int(count))].map(UInt16.init)

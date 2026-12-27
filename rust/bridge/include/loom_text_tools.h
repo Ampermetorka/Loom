@@ -18,7 +18,6 @@ typedef struct {
 } LoomTextEditMark;
 // replacement_end < replacement_start means there is no replacement.
 LoomBridgeAnswer loom_text_edits(const uint8_t *_Nullable text, size_t length, const LoomTextEditMark *_Nullable marks, size_t count, const uint8_t *_Nullable replacements, size_t replacement_count);
-typedef bool (*LoomTextDirection)(void *_Nonnull context, size_t line, size_t start, size_t end);
-LoomBridgeAnswer loom_field_text_runs(const uint8_t *_Nullable text, size_t length, const int64_t *_Nullable starts, size_t count, void *_Nonnull context, LoomTextDirection _Nonnull direction);
+LoomBridgeAnswer loom_field_text_runs(const uint8_t *_Nullable text, size_t length, const int64_t *_Nullable starts, size_t count, const int64_t *_Nullable backwards, size_t backwards_count);
 
 #endif

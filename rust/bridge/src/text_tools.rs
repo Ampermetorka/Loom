@@ -159,7 +159,7 @@ pub(crate) fn edits(
 pub(crate) fn field_runs(
     text: &[u8],
     starts: &[i64],
-    backwards: impl FnMut(usize, std::ops::Range<usize>) -> bool,
+    backwards: &[i64],
 ) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(text).ok()?;
     // Negative starts are already reached at byte zero in Swift.
@@ -167,7 +167,14 @@ pub(crate) fn field_runs(
         .iter()
         .map(|&start| usize::try_from(start.max(0)).unwrap_or(usize::MAX))
         .collect();
-    let runs = loom_text_tools::FieldTextRuns::new(text, &starts, backwards);
+    let mut backwards = backwards
+        .iter()
+        .map(|&byte| usize::try_from(byte).unwrap_or(0))
+        .peekable();
+    let runs = loom_text_tools::FieldTextRuns::new(text, &starts, |_, bytes| {
+        while backwards.next_if(|&byte| byte < bytes.start).is_some() {}
+        backwards.next_if_eq(&bytes.start).is_some()
+    });
     let mut output = Vec::new();
     for (index, run) in runs.runs().enumerate() {
         let (offset, units) = runs.run_units(index)?;

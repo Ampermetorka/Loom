@@ -1202,19 +1202,15 @@ extern "C" fn loom_field_text_runs(
     length: usize,
     starts: *const i64,
     count: usize,
-    context: *mut std::ffi::c_void,
-    direction: Option<extern "C" fn(*mut std::ffi::c_void, usize, usize, usize) -> bool>,
+    backwards: *const i64,
+    backwards_count: usize,
 ) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         crate::bytes(|| {
-            let direction = direction?;
-            if context.is_null() {
-                return None;
-            }
             lend_optional(text, length, |text| {
                 lend_optional(starts, count, |starts| {
-                    text_tools::field_runs(text?, starts?, |line, range| {
-                        direction(context, line, range.start, range.end)
+                    lend_optional(backwards, backwards_count, |backwards| {
+                        text_tools::field_runs(text?, starts?, backwards?)
                     })
                 })
             })

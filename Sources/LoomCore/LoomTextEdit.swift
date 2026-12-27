@@ -531,34 +531,31 @@ public struct LoomFieldTextRuns: Equatable, Sendable {
 
     public let runs: [Run]
 
-    public init(_ text: String, lineStarts: [Int], isBackwards: (_ line: Int, _ bytes: Range<Int>) -> Bool = { _, _ in false }) {
-        let starts = lineStarts.map(Int64.init)
-        var text = text
-        let answer = withoutActuallyEscaping(isBackwards) { direction in
-            var direction = direction
-            return withUnsafeMutablePointer(to: &direction) { context in
-                text.withUTF8 {
-                    loom_field_text_runs($0.baseAddress, $0.count, starts, starts.count, context) {
-                        context, line, start, end in
-                        context.assumingMemoryBound(to: Direction.self).pointee(line, start..<end)
-                    }
-                }
+    public init(_ text: String, lineStarts: [Int], isBackwards: ((_ line: Int, _ bytes: Range<Int>) -> Bool)? = nil) {
+        var backwards: [Int64] = []
+        if let isBackwards {
+            var line = 0, byte = 0
+            for scalar in text.unicodeScalars {
+                while line + 1 < lineStarts.count, lineStarts[line + 1] <= byte { line += 1 }
+                let end = byte + UTF8.width(scalar)
+                if isBackwards(line, byte..<end) { backwards.append(Int64(byte)) }
+                byte = end
             }
         }
+        let starts = lineStarts.map(Int64.init)
+        let answer = loom_field_text_runs(text, text.utf8.count, starts, starts.count, backwards, backwards.count)
         runs = (try? answer.bytes()).flatMap(Self.decode) ?? [
             Run(line: 0, joinsPrevious: false, isBackwards: false, bytes: 0..<0, offset: 0)
         ]
     }
-
-    private typealias Direction = (Int, Range<Int>) -> Bool
 
     private static func decode(_ data: [UInt8]) -> [Run]? {
         var runs: [Run] = []
         var cursor = 0
         while cursor < data.count {
             guard data.count - cursor >= 28 else { return nil }
-            let header = data.withUnsafeBytes { bytes in
-                (0..<7).map { Int(UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: cursor + 4 * $0, as: UInt32.self))) }
+            let header = stride(from: cursor, to: cursor + 28, by: 4).map { at in
+                Int(data[at]) | Int(data[at + 1]) << 8 | Int(data[at + 2]) << 16 | Int(data[at + 3]) << 24
             }
             cursor += 28
             let characters = header[5], words = header[6]
