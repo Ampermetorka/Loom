@@ -1,4 +1,4 @@
-use super::allowed::{Allowed, control};
+use super::allowed::Allowed;
 use super::AccessNode;
 use crate::display::Scene;
 use crate::layout::page::PageLayout;
@@ -20,19 +20,26 @@ pub struct Segments {
 }
 
 pub fn segments(session: &Session<'_>, page: &PageLayout, scene: Option<&Scene>, node: &AccessNode) -> Result<Segments> {
-    let Some((titles, _)) = page.segment_titles(node.element) else {
-        return Ok(Segments::default());
-    };
-    let offset = scene.map_or(0., |scene| scene.segment_offset(page, node.element));
-    let slots: Vec<_> = page.segment_layout(node.element).map(|layout| layout.slots(offset).collect()).unwrap_or_default();
-    let picked = titles.picked();
-    let items = titles.labels.iter().enumerate().map(|(index, title)| Segment {
-        title: title.clone(),
-        is_selected: picked == Some(index),
-        frame: slots.get(index).copied(),
-    });
-    Ok(Segments {
-        allowed: control(session, node)?.only(&[Allowed::PRESS, Allowed::MENU, Allowed::REVEAL]),
-        items: items.collect(),
-    })
+    Segments::for_item(session, page, scene, node.instance, node.focused, node.link.is_some())
+}
+
+impl Segments {
+    pub fn for_item(session: &Session<'_>, page: &PageLayout, scene: Option<&Scene>, instance: u32, focused: bool, linked: bool) -> Result<Segments> {
+        let Some(element) = page.element(instance as usize) else { return Ok(Segments::default()) };
+        let Some((titles, _)) = page.segment_titles(element) else {
+            return Ok(Segments::default());
+        };
+        let offset = scene.map_or(0., |scene| scene.segment_offset(page, element));
+        let slots: Vec<_> = page.segment_layout(element).map(|layout| layout.slots(offset).collect()).unwrap_or_default();
+        let picked = titles.picked();
+        let items = titles.labels.iter().enumerate().map(|(index, title)| Segment {
+            title: title.clone(),
+            is_selected: picked == Some(index),
+            frame: slots.get(index).copied(),
+        });
+        Ok(Segments {
+            allowed: Allowed::for_item(session, instance, focused, linked)?.only(&[Allowed::PRESS, Allowed::MENU, Allowed::REVEAL]),
+            items: items.collect(),
+        })
+    }
 }

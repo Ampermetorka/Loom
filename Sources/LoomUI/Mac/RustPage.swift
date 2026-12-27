@@ -1691,14 +1691,15 @@ final class LoomRustPage {
     }
 
     private var spokenSurface: LoomSpokenSurface { .init(bounds: .init(view.visibleRect), shown: shown, slide: slid.map(UInt32.init) ?? .max) }
+    func ownsSpoken(_ item: LoomSpokenItem) -> Bool { isLive && item.page == page?.id }
     func spokenBounds(_ item: LoomSpokenItem, clipped: Bool) -> CGRect {
-        guard isLive, item.page == page?.id, let window = view.window else { return .zero }
+        guard ownsSpoken(item), let window = view.window else { return .zero }
         let r = loom_access_bounds(item, spokenSurface, clipped)
         guard r.width > 0 && r.height > 0 else { return .zero }
         return window.convertToScreen(view.convert(CGRect(x: r.x, y: r.y, width: r.width, height: r.height), to: nil))
     }
 
-    typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem)
+    typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem, [(String, Bool)])
     func spokenRows(at point: CGPoint?) -> (rows: [SpokenRow], hit: Int)? {
         guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan)).bytes() else { return nil }
         var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], rows: [SpokenRow] = []
@@ -1719,7 +1720,12 @@ final class LoomRustPage {
             default: return nil
             }
             let info = LoomAccessibilityInfo(role: role, label: label, value: value, help: help.isEmpty ? nil : help, enabled: enabled != 0)
-            rows.append((element, parent, info, .init(page: page.id, identity: identity, instance: UInt32(index), focused: focused != 0, linked: linked != 0)))
+            guard let count = reader.count() else { return nil }; var tabs: [(String, Bool)] = []
+            for _ in 0..<count {
+                guard let title = reader.text(), let hit = reader.byte() else { return nil }
+                tabs.append((title, hit != 0))
+            }
+            rows.append((element, parent, info, .init(page: page.id, identity: identity, instance: UInt32(index), focused: focused != 0, linked: linked != 0), tabs))
         }
         return reader.isAtEnd ? (rows, hit) : nil
     }

@@ -830,6 +830,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn segment_children_recheck_the_label_slot_and_live_identity() {
+        use super::super::{SpokenItem, motion_tests, spoken_segment};
+        use crate::with_page_snapshot;
+        let document = motion_tests::test_document(r#"Segments(titles: ["Chats", "Files"], selected: 1, fit: true).frame(width: 180, height: 32)"#);
+        let page = super::super::open_hosted(Some(&document), 2, Some(&opening()), Asker::new(1, native));
+        assert_eq!(page.state, crate::DONE);
+        let id = page.id;
+        let (instance, identity) = with_page_snapshot(id, |s| {
+            let (i, e) = s.session.instances().iter().enumerate()
+                .find(|(_, n)| n.kind == loom_runtime::layout::tree::Kind::Segments as u8).unwrap();
+            (i as u32, e.identity.0)
+        }).unwrap();
+        let item = |identity| SpokenItem { page: id, identity, instance, focused: false, linked: false };
+        let a = spoken_segment(item(identity), 0, "Chats").unwrap();
+        let b = spoken_segment(item(identity), 1, "Files").unwrap();
+        assert!(a.present && a.press && !a.selected && b.selected);
+        assert!(a.frame.width > 0. && b.frame.x > a.frame.x);
+        assert!(spoken_segment(item(identity), 1, "Chats").is_none());
+        assert!(spoken_segment(item(identity), 2, "Files").is_none());
+        assert!(spoken_segment(item(identity ^ 1), 0, "Chats").is_none());
+        assert!(crate::free(id));
+        assert!(spoken_segment(item(identity), 1, "Files").is_none());
+    }
+
+    #[test]
     fn the_width_of_segments_comes_from_the_width_of_their_titles() {
         let hex = "4c4f4f4d040004000141014201430000000000021a0003410006030501050205031e000300e000020000000001000100000700";
         let document: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();

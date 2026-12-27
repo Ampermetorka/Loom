@@ -7225,3 +7225,8 @@ control_calls! {
 extern "C" fn loom_menu_child_focus(keyboard:bool,row:isize,parent:isize,flags:*const u8,count:usize,wrap:bool)->isize{
     guard(-2, || menu_rows(flags,count,-2,|bits|menu::child_focus(keyboard,row,parent,bits,wrap)))
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_access_segment(item:crate::page::SpokenItem,index:usize,text:*const u8,count:usize)->crate::page::SpokenSegment{
+    guard(Default::default(), || shown_string(text,count,|title| crate::page::spoken_segment(item,index,title)).unwrap_or_default())
+}

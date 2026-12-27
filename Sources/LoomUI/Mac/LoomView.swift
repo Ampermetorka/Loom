@@ -3798,11 +3798,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func pickSegment(_ e: Element, _ index: Int, changed: Bool) {
         activeElement = e
-        if e.style.overlapping, let layer = e.renderObject as? SegmentsLayer {
+        if !(loomRustControls && rustPage?.isLive == true), e.style.overlapping, let layer = e.renderObject as? SegmentsLayer {
             let options = LoomSegmentOption.read(e.style.steps)
-            if options.indices.contains(index) {
-                layer.markAccessibilitySelection(options[index].id)
-            }
+            if options.indices.contains(index) { layer.markAccessibilitySelection(options[index].id) }
         }
         if changed, e.style.binding != nil || e.style.onChange != nil || e.style.onTap == nil { nativeChanged(e, .int(index)) }
         if let a = e.style.onTap { runtime.perform(action: a, on: e, arguments: [.int(index)]) }

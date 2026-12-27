@@ -1735,6 +1735,34 @@ pub struct SpokenRights {
     value: f64,
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct SpokenSegment {
+    frame: crate::scroll::ControlRect,
+    present: bool,
+    selected: bool,
+    press: bool,
+    menu: bool,
+}
+
+pub(crate) fn spoken_segment(item: SpokenItem, index: usize, title: &str) -> Option<SpokenSegment> {
+    use loom_runtime::access::{Allowed, Segments};
+    with_page_snapshot(item.page, |s| {
+        let node = s.session.instances().get(item.instance as usize)?;
+        if node.identity.0 != item.identity || node.kind != loom_runtime::layout::tree::Kind::Segments as u8 {
+            return None;
+        }
+        let tabs = Segments::for_item(s.session, s.layout, s.display.drawing(), item.instance, item.focused, item.linked).ok()?;
+        let tab = tabs.items.get(index).filter(|t| t.title == title)?;
+        let f = tab.frame.unwrap_or_default();
+        Some(SpokenSegment {
+            frame: crate::scroll::ControlRect { x: f.x, y: f.y, width: f.width, height: f.height },
+            present: true, selected: tab.is_selected,
+            press: tabs.allowed.has(Allowed::PRESS), menu: tabs.allowed.has(Allowed::MENU),
+        })
+    })?
+}
+
 pub(crate) fn spoken_rights(item: SpokenItem, direction: i32) -> Option<SpokenRights> {
     use loom_runtime::{access::Allowed, layout::tree::Kind, model::{Trust, Value}};
     with_page_snapshot(item.page, |s| {
@@ -1870,6 +1898,7 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
         live.page.snapshot().ok()?;
         let nodes=live.page.spoken_nodes(&SpokenHost(sensitive)).ok()?;
         let mut hit = u32::MAX;
+        let mut local = None;
         if x.is_finite() && y.is_finite() {
             let mut inside = Vec::with_capacity(nodes.len());
             for (i, node) in nodes.iter().enumerate() {
@@ -1878,6 +1907,10 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
                 let found = offered && live.page.spoken_frame(
                     node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), true,
                 ).ok()?.is_some_and(|r| x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
+                if found {
+                    local = live.page.spoken_frame(node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), false)
+                        .ok()?.map(|f| (x - f.x, y - f.y));
+                }
                 inside.push(found);
                 if found { hit = i.try_into().ok()?; }
             }
@@ -1887,7 +1920,7 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
         let mut out=frame::Writer(Vec::new());
         out.count(nodes.len())?;
         out.u32(hit)?;
-        for node in &nodes {
+        for (row, node) in nodes.iter().enumerate() {
             use loom_runtime::access::Role;
             let index=node.instance as usize;
             let instance=instances.get(index)?;
@@ -1924,6 +1957,19 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
                 }else{
                     out.byte(0)?;
                 }
+            }
+            if instance.kind == loom_runtime::layout::tree::Kind::Segments as u8 {
+                let tabs = loom_runtime::access::segments(snapshot.session, snapshot.layout, snapshot.display.drawing(), node).ok()?;
+                out.count(tabs.items.len())?;
+                let picked = local.filter(|_| hit as usize == row).and_then(|(x, y)| tabs.items.iter().position(|tab| {
+                    tab.frame.is_some_and(|r| x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height)
+                }));
+                for (i, tab) in tabs.items.iter().enumerate() {
+                    out.string(&tab.title)?;
+                    out.byte(u8::from(picked == Some(i)))?;
+                }
+            } else {
+                out.count(0)?;
             }
         }
         Some(out.0)
