@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 
 public typealias LoomAccessibilityText = (string: NSString, links: [(range: NSRange, target: String)])
@@ -5,8 +6,16 @@ public typealias LoomAccessibilityText = (string: NSString, links: [(range: NSRa
 public enum LoomAccessibilityRole {
     case button, checkBox, radioButton, toggle, staticText, link, image, slider, levelIndicator, progressIndicator, group, row, menuItem, tabGroup, textField, radioGroup
 
+    private static let roles: [Self] = [.button, .checkBox, .radioButton, .toggle, .staticText, .link, .image, .slider, .levelIndicator,
+                                        .progressIndicator, .group, .row, .menuItem, .tabGroup, .textField, .radioGroup]
+    static func decoded(_ code: UInt8) -> Self? { Int(code) < roles.count ? roles[Int(code)] : nil }
     public init?(named name: String) {
         guard !name.isEmpty else { return nil }
+        if loomRustControls {
+            guard name.utf8.count <= 32, let role = Self.decoded(loom_access_named(Array(name.utf8), name.utf8.count)) else { return nil }
+            self = role
+            return
+        }
         switch name {
         case "button", "buttonWithChildren": self = .button
         case "checkBox", "checkbox": self = .checkBox
@@ -69,6 +78,17 @@ public extension LoomAccessibilityReader {
         let explicit = e.style.accessibilityRole
         if explicit == "none" { return nil }
         if let role = LoomAccessibilityRole(named: explicit) { return role }
+        if loomRustControls {
+            let press = pressAction(for: e) != nil
+            let role = loom_access_role(e.kind.rawValue, .init(adjust: hasAdjustables && e.style.onAccessibilityAdjust != nil, tap: e.style.onTap != nil,
+                press: press, labelled: !e.style.accessibilityLabel.isEmpty, checkmark: !e.style.checkmark.isEmpty))
+            if role == 254 { return holdsReadableViews(e) ? nil : .group }
+            guard role == 253 else { return LoomAccessibilityRole.decoded(role) }
+            let text = styledText(e)
+            parsedText = text?.string
+            return LoomAccessibilityRole.decoded(loom_access_text(offersTextActions(e), e.layoutParent?.kind == .button || e.layoutParent?.style.onTap != nil,
+                press, text?.links.isEmpty == false, e.singleLink(in: text) != nil))
+        }
         if hasAdjustables, e.style.onAccessibilityAdjust != nil, e.style.onTap == nil, pressAction(for: e) == nil { return .slider }
         switch e.kind {
         case .text:

@@ -1,10 +1,10 @@
+import CLoomBridge
 package struct LoomAccessibilityAction {
     package let name: String
     package let handler: () -> Bool
 
     package init(name: String, handler: @escaping () -> Bool) {
-        self.name = name
-        self.handler = handler
+        (self.name, self.handler) = (name, handler)
     }
 }
 
@@ -36,6 +36,10 @@ public extension Element {
     var takesSliderSteps: Bool { kind == .slider && !style.disabled && isInteractive }
     func accessibilityPressAction(trust: LoomTrust) -> Int32? { trust == .app ? style.onAccessibilityPress : nil }
     func takesAccessibilityActions(interactive: Bool, trust: LoomTrust, link: Bool, hasAdjustables: Bool) -> (press: Bool, adjust: Bool, edit: Bool) {
+        if loomRustControls {
+            let a = loom_access_actions(kind.rawValue, style.disabled, interactive, isInteractive, accessibilityPressAction(trust: trust) != nil, link, hasAdjustables && style.onAccessibilityAdjust != nil)
+            return (a.press, a.adjust, a.edit)
+        }
         let steps = takesSliderSteps || kind == .stepSlider && interactive
         return ((accessibilityPressAction(trust: trust) != nil || link) ? !style.disabled : interactive, steps || hasAdjustables && style.onAccessibilityAdjust != nil && !style.disabled, steps)
     }
@@ -85,10 +89,7 @@ public enum LoomSwipeAction {
 
 package struct LoomAccessibilityActions {
     package enum Command: Equatable {
-        case move(Int)
-        case swipe(id: String, action: Int32)
-        case chart(ChartAccessibility.Step)
-        case named(LoomNamedAction)
+        case move(Int), swipe(id: String, action: Int32), chart(ChartAccessibility.Step), named(LoomNamedAction)
     }
 
     package private(set) var names: [String] = []
@@ -96,9 +97,7 @@ package struct LoomAccessibilityActions {
     private var commands: [Command] = []
     private var controlsAt = 0
 
-    package init(hostedNames: [String] = []) {
-        names = hostedNames
-    }
+    package init(hostedNames: [String] = []) { names = hostedNames }
 
     package init(for e: Element, moves: [ReorderMove.Action], charts: [(name: String, step: ChartAccessibility.Step)]) {
         let named = LoomNamedAction.offered(by: e)

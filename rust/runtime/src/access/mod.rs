@@ -5,7 +5,7 @@ mod role;
 
 pub(crate) use actions::perform;
 pub use actions::{OfferedAction, offered_actions};
-pub use role::Role;
+pub use role::{Reading, Role};
 
 use crate::layout::page::PageLayout;
 use crate::layout::style::flag;
@@ -308,11 +308,13 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         if let Some(role) = Role::named(&traits.role) {
             return Ok(Some(role));
         }
-        if traits.adjust && !traits.tap && !traits.press {
-            return Ok(Some(Role::Slider));
-        }
-        Ok(match self.kind(e) {
-            Kind::Text => {
+        let kind = self.kind(e);
+        let labelled = if kind == Kind::Image { !self.string(e, key::LABEL)?.is_empty() } else { traits.has_label };
+        let checkmark = kind == Kind::Image && self.checks(e)?;
+        Ok(match Role::infer(kind, traits.adjust, traits.tap, traits.press, labelled, checkmark) {
+            Reading::Role(role) => Some(role),
+            Reading::Silent => None,
+            Reading::Text => {
                 if self.host.offers_text_actions(self.page.instance_of(e)) {
                     return Ok(Some(Role::Group));
                 }
@@ -350,26 +352,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 }
                 role
             }
-            Kind::Button => Some(Role::Button),
-            Kind::Toggle => Some(Role::CheckBox),
-            Kind::Slider | Kind::StepSlider | Kind::ChartPreview => Some(Role::Slider),
-            Kind::Progress => Some(Role::ProgressIndicator),
-            Kind::Image => {
-                if self.checks(e)? {
-                    Some(Role::CheckBox)
-                } else if self.string(e, key::LABEL)?.is_empty() {
-                    None
-                } else {
-                    Some(Role::Image)
-                }
-            }
-            Kind::TextField | Kind::SearchField | Kind::TokenField => Some(Role::TextField),
-            Kind::Segments => Some(Role::RadioGroup),
-            Kind::Chart => Some(Role::Image),
-            Kind::ChartLegend => Some(Role::Group),
-            _ if traits.tap || traits.press => Some(Role::Button),
-            _ if !traits.has_label => None,
-            _ => {
+            Reading::Label => {
                 let label = self.string(e, key::LABEL)?;
                 let silent = label.is_empty() || self.holds_readable(e)?;
                 (!silent).then_some(Role::Group)
