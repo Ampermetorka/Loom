@@ -359,8 +359,8 @@ final class RustPageChangeTests: XCTestCase {
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         try XCTUnwrap(view.layer).render(in: context)
         let pixels = try XCTUnwrap(context.makeImage()?.dataProvider?.data) as Data
-        return (0 ..< width * height).filter { pixels[$0 * 4] > 200 && pixels[$0 * 4 + 1] < 60 && pixels[$0 * 4 + 2] < 60 }
-            .reduce(CGRect.null) { $0.union(CGRect(x: $1 % width, y: height - 1 - $1 / width, width: 1, height: 1)) }
+        let red = (0 ..< width * height).filter { (at: Int) -> Bool in pixels[at * 4] > 200 && pixels[at * 4 + 1] < 60 && pixels[at * 4 + 2] < 60 }
+        return red.reduce(CGRect.null) { (box: CGRect, at: Int) -> CGRect in box.union(CGRect(x: at % width, y: height - 1 - at / width, width: 1, height: 1)) }
     }
 
     func testAScrollDrawsAnElementWithAScrollPathInItsNewPlace() throws {
