@@ -1,0 +1,9 @@
+state viewport = ["height": 0]
+state height = 0
+state loads = 0
+ScrollView {
+    List {
+        for i in range(32) key i { Rect().frame(height: 40) }.rowHeight(40)
+    }
+}.geometry($viewport).onChange { height = viewport.height }.loadMore()
+on loadMore(id) { loads += 1 }
