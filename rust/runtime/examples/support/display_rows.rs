@@ -253,7 +253,7 @@ pub fn rows(
 pub fn spoken(page: &mut PageLayout, session: &Session<'_>) -> Shown {
     let mut found = HashMap::new();
     paths(page, page.root(), "@0".into(), &mut found);
-    let nodes = page.access(session, &Unattended).unwrap();
+    let nodes = page.access(session, &Unattended, None).unwrap();
     let mut rows = Shown::new();
     for node in &nodes {
         let parent = node.parent.map_or("-", |at| found[&nodes[at as usize].element].as_str());

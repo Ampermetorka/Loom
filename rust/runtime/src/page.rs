@@ -4,7 +4,7 @@ use crate::{
     controls::{
         Point,
         actions::{Actions, Tap},
-        batch::{Change, Controls, TimedInput},
+        batch::{CapturedInstances, Change, Controls, TimedInput},
         page::ControlPage,
     },
     display::{Display, Grid},
@@ -552,12 +552,7 @@ impl<'doc> Page<'doc> {
                 .map(|state| state.controls.capture_instances(self.session.instances()));
             update(&mut self.session)?;
             self.pager_turns.clear();
-            self.present(surface, host, true)?;
-            if let (Some(state), Some(captured)) = (&mut self.interaction, captured) {
-                state
-                    .controls
-                    .rebind_instances(captured, self.session.instances());
-            }
+            self.present_with_field(surface, host, true, None, captured)?;
             Ok(())
         })) {
             Ok(result) => result?,
@@ -638,12 +633,7 @@ impl<'doc> Page<'doc> {
                 self.layout.redraw();
             }
             self.pager_turns.clear();
-            self.present(self.surface, host, false)?;
-            if let Some(state) = &mut self.interaction {
-                state
-                    .controls
-                    .rebind_instances(captured, self.session.instances());
-            }
+            self.present_with_field(self.surface, host, false, None, Some(captured))?;
             Ok(true)
         }))
         .unwrap_or(Err(Error::PageFault));
@@ -864,12 +854,7 @@ impl<'doc> Page<'doc> {
                 let captured = interaction
                     .controls
                     .capture_instances(self.session.instances());
-                self.present_with_field(surface, host, false, field)?;
-                if let Some(state) = self.interaction.as_mut() {
-                    state
-                        .controls
-                        .rebind_instances(captured, self.session.instances());
-                }
+                self.present_with_field(surface, host, false, field, Some(captured))?;
             }
             Ok(())
         }))
@@ -938,12 +923,7 @@ impl<'doc> Page<'doc> {
             }
         }
         if changed {
-            self.present(surface, host, false)?;
-            if let (Some(state), Some(captured)) = (&mut self.interaction, captured) {
-                state
-                    .controls
-                    .rebind_instances(captured, self.session.instances());
-            }
+            self.present_with_field(surface, host, false, None, captured)?;
         }
         Ok(())
     }
@@ -954,7 +934,7 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
         environment_changed: bool,
     ) -> Result<()> {
-        self.present_with_field(surface, host, environment_changed, None)
+        self.present_with_field(surface, host, environment_changed, None, None)
     }
 
     fn present_with_field(
@@ -963,6 +943,7 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
         environment_changed: bool,
         field: Option<crate::controls::field_display::FieldUpdate<'_>>,
+        captured: Option<CapturedInstances>,
     ) -> Result<()> {
         self.failed = true;
         if let Some(media) = &mut self.media {
@@ -1030,9 +1011,12 @@ impl<'doc> Page<'doc> {
             return Err(Error::Limit("display layers"));
         }
         self.layout.look_for_more(&self.session)?;
+        if let (Some(state), Some(captured)) = (&mut self.interaction, captured) {
+            state.controls.rebind_instances(captured, self.session.instances());
+        }
         if surface.accessibility {
-            self.access = self.layout.access(&self.session, host)?;
             let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
+            self.access = self.layout.access(&self.session, host, focus)?;
             self.layout.mark_focus(&mut self.access, focus, host.spoken());
         } else {
             self.access.clear();
