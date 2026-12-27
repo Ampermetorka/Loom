@@ -49,8 +49,7 @@ final class RustPageChangeTests: XCTestCase {
             defer {
                 LoomSwiftTrial.enabled = trial
                 if let old { setenv("TG_RUST_UI_LOG", old, 1) } else { unsetenv("TG_RUST_UI_LOG") }
-                try? FileManager.default.removeItem(at: url)
-                try? FileManager.default.removeItem(atPath: url.path + ".names")
+                for suffix in ["", ".names"] { try? FileManager.default.removeItem(atPath: url.path + suffix) }
             }
             try body(url)
         }
@@ -113,6 +112,7 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual(tabs.renderPasses, 1)
             let (label, _) = try makeHostedView("Text(\"hello\")", state: [:], size: view.bounds.size)
             XCTAssertEqual(label.rustPage?.isLive, true)
+            XCTAssertNil(label.element(id: "absent"))
             XCTAssertEqual(label.layoutMeasures, 0)
             let (rows, _) = try makeHostedView(Self.fixture("rust-page-keyed-buttons"), state: ["rows": .list([])], size: view.bounds.size)
             rows.publish("rows", .list([.record(["id": .int(7), "body": .string("seven")])]))
