@@ -6753,6 +6753,73 @@ ZStack(alignment: .topLeading) {
 }
 
 #[test]
+fn the_sides_of_a_border_keep_their_width_while_a_leaving_element_changes_its_size() {
+    use loom_runtime::{
+        display::Step,
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let (wide, low, both) = ([80, 40], [40, 20], [80, 20]);
+    let wider: &[_] = &[[0., 0., 20., 0.]];
+    for (sides, old, new, clip, time, pieces, expected) in [
+        ("leading: 4, bottom: 6", [40, 40], both, "", 1.5, 1, &[[0., -10., 20., 0.], [0., 0., 0., -10.]][..]),
+        ("leading: 4, bottom: 6", [40, 40], both, ".clip()", 1.5, 2, &[[0., -10., 20., 0.], [0., 0., 0., -10.]]),
+        ("leading: 4", [40, 40], wide, "", 1.5, 1, &[[0.; 4]]),
+        ("trailing: 4", [40, 40], wide, "", 1.5, 1, &[[20., 0., 0., 0.]]),
+        ("top: 6", [40, 40], wide, "", 1.5, 1, wider),
+        ("bottom: 6", [40, 40], wide, "", 1.5, 1, wider),
+        ("leading: 4", [40, 40], low, "", 1.5, 1, &[[0., 0., 0., -10.]]),
+        ("trailing: 4", [40, 40], low, "", 1.5, 1, &[[0., 0., 0., -10.]]),
+        ("top: 6", [40, 40], low, "", 1.5, 1, &[[0.; 4]]),
+        ("bottom: 6", [40, 40], low, "", 1.5, 1, &[[0., -10., 0., 0.]]),
+        ("top: 6, leading: 4", [40, 40], wide, "", 1.5, 1, &[[0., 0., 20., 0.], [0.; 4]]),
+        ("bottom: 6", [40, 6], [40, 40], "", 1.5, 1, &[[0., 17., 0., 0.]]),
+        ("top: 6", [40, 6], [40, 40], "", 1.5, 1, &[[0.; 4]]),
+        ("leading: 4", [4, 40], wide, "", 1.5, 1, &[[0.; 4]]),
+        ("top: 6", [40, 40], [40, 0], "", 2.5, 1, &[[0., 0., 0., -6.]]),
+        ("leading: 4", [40, 40], [0, 40], "", 2.5, 1, &[[0., 0., -4., 0.]]),
+        ("top: 6, bottom: 6", [40, 40], [40, 6], "", 2.5, 1, &[[0.; 4], [0., -28., 0., -6.]]),
+        ("top: 6, bottom: 6", [40, 40], [40, 6], ".clip()", 2.5, 2, &[[0.; 4], [0., -28., 0., -6.]]),
+        ("leading: 4, trailing: 4", [40, 40], [4, 40], "", 2.5, 1, &[[0.; 4], [-32., 0., -4., 0.]]),
+        ("top: 6, bottom: 6, leading: 4", [40, 40], [40, 0], "", 2.5, 1, &[[0., 0., 0., -6.], [0., -34., 0., -6.], [0., -6., 0., -28.]]),
+    ] {
+        let case = format!("{sides} {old:?} {new:?}{clip} at {time}");
+        let source = format!(r##"
+state moved = false
+ZStack(alignment: .topLeading) {{
+    if !moved || moved {{
+        Rect().background("#0000ff").border("#ff0000", {sides}).frame(width: moved ? {} : {}, height: moved ? {} : {}).animation(duration: 1, curve: "linear").transition("fade|fade")
+    }}
+}}.frame(width: 100, height: 60){clip}
+"##, new[0], old[0], new[1], old[1]);
+        let bytes = compiled(&source);
+        let mut surface = Surface { viewport: Size { width: 100., height: 60. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        surface.now = 1.;
+        let moving = page.step(&[Event::Set(SlotId(0), Input::Bool(true))], &[], surface, &mut Room).unwrap();
+        let scene = moving.display.drawing().unwrap();
+        let slides = &scene.exits.slides;
+        let red = |at: usize| {
+            matches!(scene.commands[at].step, Step::Fill { color, .. } | Step::Path { fill: Some(color), .. } if color[0] == 1.)
+        };
+        let places = slides.places(scene.exits.sources[0].slides.clone());
+        let slid = |(part, at)| (red(at), slides.at(part, scene.exits.time, time));
+        let (borders, views): (Vec<_>, Vec<_>) = places.map(slid).partition(|&(is_border, _)| is_border);
+        let [x, y] = views[0].1.by;
+        assert_eq!(views[0].1.growth, std::array::from_fn(|at| f64::from(new[at] - old[at]) * f64::min(time - 1., 1.)), "{case}");
+        let sides: Vec<_> = borders.iter().flat_map(|(_, slid)| match slid.sides {
+            Some(sides) => (0..4).filter_map(|side| sides.get(side)).collect(),
+            None => vec![[slid.by[0] - x, slid.by[1] - y, slid.growth[0], slid.growth[1]]],
+        }).collect();
+        assert_eq!((borders.len(), &sides[..]), (pieces, expected), "{case}");
+        for sides in borders.iter().filter_map(|(_, slid)| slid.sides) {
+            assert_eq!(sides.scaled(0.5).get(0), Some(expected[0].map(|change| change / 2.)), "{case}");
+        }
+    }
+}
+
+#[test]
 fn fire_timer_markers_on_change_and_infinite_deadline_match_swift() {
     use loom_runtime::{
         display::Step,

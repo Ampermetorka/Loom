@@ -363,6 +363,7 @@ pub(super) mod path_motion;
 #[path = "moving_sides.rs"]
 mod moving_sides;
 use moving_sides::MovingSides;
+pub use moving_sides::SlidSides;
 pub(super) use moving_sides::Sides;
 
 pub(crate) struct Motion {
@@ -412,11 +413,12 @@ impl Track<[f64; 2]> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Glide {
     center: Track<[f64; 2]>,
     size: Track<Lengths<2>>,
     radii: Track<Radii>,
+    sides: Option<Box<MovingSides>>,
 }
 
 impl Glide {
@@ -427,7 +429,12 @@ impl Glide {
         });
         let radii = [start, now].map(|time| self.radii.value(time).values);
         let [dx, dy, dw, dh] = std::array::from_fn(|at| places[1][at] - places[0][at]);
-        Slid { by: [dx, dy], growth: [dw, dh], radii: Some(radii) }
+        Slid { by: [dx, dy], growth: [dw, dh], radii: Some(radii), sides: None }
+    }
+
+    fn sides_since(&self, start: f64, now: f64) -> Option<SlidSides> {
+        let [old, new] = [start, now].map(|time| self.size.value(time).0);
+        Some(self.sides.as_ref()?.change(start, old, now, new))
     }
 }
 
@@ -436,12 +443,20 @@ pub struct Slid {
     pub by: [f64; 2],
     pub growth: [f64; 2],
     pub radii: Option<[[f64; 4]; 2]>,
+    pub sides: Option<SlidSides>,
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    One(usize),
+    All,
 }
 
 struct Part {
     at: u32,
     element: u32,
     own: u32,
+    side: Option<Side>,
     above: [u32; 2],
 }
 
@@ -469,8 +484,18 @@ impl ExitSlides {
     }
 
     pub fn at(&self, part: usize, since: f64, now: f64) -> Slid {
-        let Part { own, above: [first, last], .. } = self.parts[part];
-        let mut slid = self.glides.get(own as usize).map_or_else(Slid::default, |(_, own)| own.since(since, now));
+        let Part { own, side, above: [first, last], .. } = self.parts[part];
+        let glide = self.glides.get(own as usize).map(|(_, own)| own);
+        let mut slid = glide.map_or_else(Slid::default, |own| own.since(since, now));
+        if let Some(side) = side && let Some(sides) = glide.and_then(|own| own.sides_since(since, now)) {
+            match side {
+                Side::One(at) => {
+                    let [x, y, width, height] = sides.get(at).unwrap_or_default();
+                    slid = Slid { by: [slid.by[0] + x, slid.by[1] + y], growth: [width, height], radii: Some([[0.; 4]; 2]), sides: None };
+                }
+                Side::All => slid.sides = Some(sides),
+            }
+        }
         for &glide in &self.above[first as usize..last as usize] {
             let above = self.glides[glide as usize].1.since(since, now);
             slid.by = std::array::from_fn(|axis| slid.by[axis] + above.by[axis]);
@@ -492,10 +517,12 @@ impl ExitSlides {
         let (first, from) = (self.parts.len(), self.glides.len());
         let (mut last, mut under) = (NIL, None);
         let (mut own, mut above) = (STILL, [0; 2]);
+        let (mut drawn, steps_end) = (0, steps.end);
         for at in steps {
             let element = commands[at].element;
             if last != element {
                 last = element;
+                drawn = 0;
                 let parent = if element == owner { NIL } else { page.layout.tree.n(element).parent };
                 if under != Some(parent) {
                     under = Some(parent);
@@ -511,7 +538,9 @@ impl ExitSlides {
                 own = self.glide(page, from, element, is_carried && element == owner);
             }
             if own != STILL || above[0] < above[1] {
-                self.parts.push(Part { at: at as u32, element, own, above });
+                let side = if own == STILL { None } else { page.movers.side_of(element, &commands[at..steps_end], drawn) };
+                drawn += usize::from(matches!(side, Some(Side::One(_))));
+                self.parts.push(Part { at: at as u32, element, own, side, above });
             }
         }
         first..self.parts.len()
@@ -522,8 +551,8 @@ impl ExitSlides {
             return (from + at) as u32;
         }
         let motion = page.movers.motions.get(&e).filter(|motion| motion.paint == page.movers.paint && motion.glides());
-        let Some(Motion { center, size, radii, .. }) = motion.filter(|_| !page.movers.clocks.above(&page.layout.tree, e)).map(|motion| &**motion) else { return STILL };
-        let mut glide = Glide { center: *center, size: *size, radii: *radii };
+        let Some(Motion { center, size, radii, sides, .. }) = motion.filter(|_| !page.movers.clocks.above(&page.layout.tree, e)).map(|motion| &**motion) else { return STILL };
+        let mut glide = Glide { center: *center, size: *size, radii: *radii, sides: sides.clone() };
         if is_carried {
             glide.center = Track::new(glide.center.target);
         }
@@ -537,11 +566,11 @@ impl Motion {
         fn starts<T>(track: &Track<T>, now: f64) -> bool {
             track.start.as_ref().is_some_and(|(_, pace)| pace.start == now)
         }
-        starts(&self.center, now) || starts(&self.size, now)
+        starts(&self.center, now) || starts(&self.size, now) || self.sides.as_ref().is_some_and(|sides| sides.starts(now))
     }
 
     fn glides(&self) -> bool {
-        self.center.runs() || self.size.runs()
+        self.center.runs() || self.size.runs() || self.sides.as_ref().is_some_and(|sides| sides.runs())
     }
 
     fn origin(&self) -> [f64; 2] {
@@ -969,6 +998,26 @@ impl Movers {
 
     pub fn moving_sides(&self, e: u32) -> Option<Sides> {
         self.motions.get(&e).filter(|m| m.paint == self.paint)?.sides.as_ref()?.shown
+    }
+
+    fn side_of(&self, e: u32, commands: &[super::Command], drawn: usize) -> Option<Side> {
+        let Frame { width, height, .. } = self.shown(e)?.frame;
+        let sides = self.motions.get(&e)?.sides.as_ref()?.drawn([width, height]);
+        let is_near = |frame: &Frame, size: [f64; 2]| (frame.width - size[0]).abs() < 1e-6 && (frame.height - size[1]).abs() < 1e-6;
+        match &commands[0].step {
+            super::Step::Fill { .. } => {
+                let side = sides.inside(Frame { x: 0., y: 0., width, height }).nth(drawn)?;
+                let is_side = |command: &super::Command| {
+                    matches!(&command.step, super::Step::Fill { shell, .. } if command.element == e && is_near(&shell.frame, [side.width, side.height]))
+                };
+                let is_below = is_near(&side, [width, height]) && commands[1..].iter().any(is_side);
+                (is_side(&commands[0]) && !is_below).then_some(Side::One(drawn))
+            }
+            super::Step::Path { frame, fits: false, fill: Some(_), stroke: None, .. } => {
+                (is_near(frame, [width, height]) && self.moving_sides(e).is_some() && self.shown_path(e).is_none()).then_some(Side::All)
+            }
+            _ => None,
+        }
     }
 
     pub fn shown_path(&self, e: u32) -> Option<&Arc<str>> {
