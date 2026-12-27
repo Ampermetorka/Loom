@@ -4114,8 +4114,18 @@ pub mod tests {
         bundled_on(gpui_platform::current_text_system())
     }
 
+    #[cfg(target_os = "linux")]
+    fn without_system_fonts() -> Arc<dyn PlatformTextSystem> {
+        Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts("IBM Plex Sans"))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn without_system_fonts() -> Arc<dyn PlatformTextSystem> {
+        gpui_platform::current_text_system()
+    }
+
     pub fn install_bundled() {
-        let platform = gpui_platform::current_text_system();
+        let platform = without_system_fonts();
         STATE.with_borrow_mut(|s| s.platform = Some(platform.clone()));
         install(bundled_on(platform));
     }

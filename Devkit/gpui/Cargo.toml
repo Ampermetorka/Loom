@@ -78,6 +78,7 @@ naga = { version = "31.0.1", features = ["wgsl-in"] }
 crate-type = ["staticlib", "rlib"]
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+gpui_renderer_wgpu = { git = "https://github.com/TelegramMessenger/gpui", rev = "b30565e7db95ca31d2d253271d4e4f2016c04a1b" }
 x11rb = { version = "0.13", features = ["xtest"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]

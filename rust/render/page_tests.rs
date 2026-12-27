@@ -1015,6 +1015,7 @@ fn clicked_link(page: &mut Page<'_>, surface: PageSurface, measure: &mut Desktop
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
 fn links_are_where_swift_finds_them() {
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
