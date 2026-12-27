@@ -1,8 +1,11 @@
 import argparse
 import ctypes
 import os
+import shutil
+import signal
 import subprocess
 import sys
+from functools import cache
 from pathlib import Path
 from statistics import median
 from struct import unpack
@@ -22,11 +25,31 @@ def peak_memory(process):
     return 0
 
 
+@cache
+def linux_timer():
+    if sys.platform == "linux":
+        timer = shutil.which("time")
+        if timer and b"GNU Time" in subprocess.run([timer, "--version"], capture_output=True, timeout=5).stdout:
+            return timer
+
+
 def run(program, source, target):
-    process = subprocess.Popen([program, source, target])
-    if process.wait(timeout=300):
-        raise SystemExit(f"{program} failed on {source}")
-    memory = peak_memory(process)
+    command = [program, source, target]
+    timer = linux_timer()
+    if timer:
+        report = target.with_suffix(".rss")
+        command = [timer, "-f", "%M", "-o", report, *command]
+    with subprocess.Popen(command, start_new_session=bool(timer)) as process:
+        try:
+            if process.wait(timeout=300):
+                raise SystemExit(f"{program} failed on {source}")
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            if timer:
+                os.killpg(process.pid, signal.SIGKILL)
+            else:
+                process.kill()
+            raise
+        memory = int(report.read_text()) * 1024 if timer else peak_memory(process)
     data = target.read_bytes()
     words = unpack(f"<{len(data) // 4}I", data)
     steps = words[0]
@@ -70,7 +93,8 @@ def main():
         scene.write(source)
         rows = measure(programs, source, args.repeats)
         for language, (typical, worst, total, world, process) in rows.items():
-            print(f"{name:<16}{language:<9}{typical:>9.3f}{worst:>9.3f}{total:>9.1f}{world:>10}{process // 1024:>12}")
+            peak = process // 1024 if process else "n/a"
+            print(f"{name:<16}{language:<9}{typical:>9.3f}{worst:>9.3f}{total:>9.1f}{world:>10}{peak:>12}")
         print(f"{'':<16}{'ratio':<9}" + "".join(f"{a / b:>9.2f}" for a, b in zip(rows["swift"][:3], rows["rust"][:3])),
               flush=True)
 
