@@ -105,7 +105,7 @@ pub(crate) struct LazyChunk {
     pub(crate) backing: Arc<LazyBacking>,
     pub(crate) first_row: u32,
     pub(crate) row_count: u16,
-    pub(crate) data: OnceLock<ChunkData>,
+    pub(crate) data: OnceLock<Box<ChunkData>>,
 }
 
 impl LazyChunk {
@@ -120,12 +120,12 @@ impl LazyChunk {
 
     #[inline]
     pub(crate) fn materialized(&self) -> Option<&ChunkData> {
-        self.data.get()
+        self.data.get().map(Box::as_ref)
     }
 
     #[inline]
     pub(crate) fn data(&self, chunk_idx: usize) -> &ChunkData {
-        self.data.get_or_init(|| decode_chunk(self, chunk_idx))
+        self.data.get_or_init(|| Box::new(decode_chunk(self, chunk_idx)))
     }
 
     pub(crate) fn string(&self, chunk_idx: usize, local: usize) -> Result<&str> {
