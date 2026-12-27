@@ -16,6 +16,7 @@ loom-runtime = { path = "../runtime", features = ["probe"] }
 loom-spelling = { path = "../spelling" }
 loom-strings = { path = "../strings" }
 loom-svg = { path = "../svg" }
+loom-text-tools = { path = "../text-tools" }
 loom-vectors = { path = "../vectors" }
 loom-wire-bytes = { path = "../wire-bytes" }
 loom-render = { path = "../render" }
