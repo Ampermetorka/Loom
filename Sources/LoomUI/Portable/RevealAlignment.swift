@@ -84,7 +84,7 @@ public enum LoomMinimalRevealMath {
         presentedOffset: CGFloat?, target: CGFloat, viewportHeight: CGFloat, maxScrollOffset: CGFloat
     ) -> (offset: CGFloat, near: Bool)? {
         guard let presentedOffset else { return nil }
-        if loomRustControls { let p = loom_reveal_launch(presentedOffset, target, viewportHeight, maxScrollOffset); return (p.value, p.possible) }
+        if loomRustControls { let p = loom_reveal_launch(presentedOffset, target, viewportHeight, maxScrollOffset); return (CGFloat(p.value), p.possible) }
         if abs(presentedOffset - target) <= viewportHeight { return (presentedOffset, true) }
         let from = presentedOffset < target ? target - viewportHeight : target + viewportHeight
         return (min(max(0, from), maxScrollOffset), false)

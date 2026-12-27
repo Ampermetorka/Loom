@@ -389,7 +389,7 @@ final class LoomLayerScrollMotion {
         l?.setIndicatorExpanded(true)
         if view.rustScrollSurface && loomRustControls {
             let step = loom_bar_down(track.indicator(e.scrollPosition), p.y, r.minY, view.renderer.scale, LoomView.input.modifiers.contains(.option), e.pageDistance)
-            if step.holds { knobDrag = (e, step.grab) }
+            if step.holds { knobDrag = (e, CGFloat(step.grab)) }
             if step.scroll { view.scroll(e, toOffset: step.offset, animated: step.animate) }
             return true
         }
