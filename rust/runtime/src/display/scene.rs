@@ -533,7 +533,7 @@ fn is_even_affine(t: Affine) -> bool {
     t.b.abs() < 1e-9 && t.c.abs() < 1e-9 && t.a > 0. && (t.a - t.d).abs() <= t.a * 1e-4
 }
 
-fn off_grid(bounds: Frame, scale: f64) -> bool {
+pub(super) fn off_grid(bounds: Frame, scale: f64) -> bool {
     [bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height]
         .into_iter()
         .any(|edge| (edge * scale - (edge * scale).round()).abs() >= 0.01)
