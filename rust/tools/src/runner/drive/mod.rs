@@ -1,4 +1,5 @@
 mod command;
+pub mod inspector;
 mod report;
 pub(super) mod validation;
 use super::{Environment, Screen, compiled, prepare, values::export};
@@ -8,6 +9,7 @@ use crate::{
     scenario::{Scenario, Scenarios},
 };
 pub use command::survey::command as survey;
+pub use inspector::command as inspect;
 pub use command::{Request, command, run};
 use loom_compiler::{NodeKind, PropKey};
 use std::{

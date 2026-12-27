@@ -28,6 +28,7 @@ pub fn handles(args: &[String]) -> bool {
                     | "graph"
                     | "new"
                     | "drive"
+                    | "inspect"
                     | "bench"
                     | "profile"
                     | "survey"
@@ -165,6 +166,13 @@ pub fn run(args: &[String]) -> ExitCode {
         [cmd, args @ ..] if cmd == "profile" => {
             command_result(args, crate::runner::profile::command(args))
         }
+        [cmd, args @ ..] if cmd == "inspect" => match crate::runner::drive::inspect(args) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::from(2)
+            }
+        },
         [cmd, args @ ..] if cmd == "new" => command_result(args, crate::scaffold::command(args)),
         [cmd, args @ ..] if cmd == "drive" || cmd == "survey" => match if cmd == "drive" {
             crate::runner::drive::command(args)
