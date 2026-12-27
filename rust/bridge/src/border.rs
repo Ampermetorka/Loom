@@ -6194,6 +6194,14 @@ fn menu_rows<T>(rows: *const u8, count: usize, missing: T, work: impl FnOnce(&[u
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_menu_press(key: menu::Key, text: *const u8, size: usize, lengths: *const u32, count: usize) -> menu::Action {
+    if count > 3 * 65536 + 3 { return menu::Action::PASS; }
+    guard(menu::Action::PASS, || shown_string(text, size, |s| {
+        lend(lengths, count, |lengths| menu::press(key, s, lengths?))
+    }).unwrap_or(menu::Action::PASS))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_menu_arm(flags: u8, row: isize, current: isize, handles: bool) -> isize {
     guard(-1, || menu::arm(flags, row, current, handles))
 }

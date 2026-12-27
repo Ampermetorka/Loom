@@ -8,6 +8,9 @@ typedef struct {
 typedef struct { uint32_t action; bool swallow, interacted, consumeToken; } LoomMenuRoute;
 typedef struct { intptr_t highlighted, opening; bool clear, leave; } LoomMenuMove;
 typedef struct { double width, height; bool scrolls; } LoomMenuDimensions;
+typedef struct { uint64_t state; double time; intptr_t selected, hovered, parent; bool submenus, rtl, command, repeated, shortcut, enter; } LoomMenuKey;
+typedef struct { LoomBridgeAnswer state; intptr_t row; uint8_t code; } LoomMenuAction;
+LoomMenuAction loom_menu_press(LoomMenuKey key, const uint8_t *_Nonnull text, size_t size, const uint32_t *_Nonnull lengths, size_t count);
 LoomMenuRoute loom_menu_route(uint32_t event, LoomMenuContext context, bool interacted);
 bool loom_menu_handoff(bool blocks, bool expanded, bool inside, bool parent, uint32_t event);
 uint32_t loom_menu_monitor(bool same, bool drag, bool up);

@@ -30,9 +30,8 @@ public struct LoomMenuEntry {
         hasSubmenu && self.source === source && (source != nil || self.title == title)
     }
 
-    public var searchable: String {
-        title.filter { $0.isASCII || !$0.unicodeScalars.contains(where: \.properties.isEmoji) }.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    var titleWithoutEmoji: String { title.filter { $0.isASCII || !$0.unicodeScalars.contains(where: \.properties.isEmoji) } }
+    public var searchable: String { titleWithoutEmoji.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
 
     public static func purify(_ entries: [LoomMenuEntry]) -> [LoomMenuEntry] {
         var result: [LoomMenuEntry] = []
@@ -83,7 +82,7 @@ public enum LoomMenuNavigation {
     }
 
     package struct ReturnKey {
-        private let prefix: String
+        let prefix: String
 
         package init(control: Bool, option: Bool, shift: Bool, command: Bool) {
             var prefix = ""

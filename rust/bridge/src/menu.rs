@@ -242,3 +242,181 @@ pub fn clip(rect: ControlRect, bounds: ControlRect) -> ControlRect {
         }
     })
 }
+
+use crate::{LoomBridgeAnswer, REFUSED_ANSWER, keep, with};
+use loom_runtime::controls::{
+    keyboard::{COMMAND, CONTROL, OPTION, SHIFT},
+    menu::{MenuAction, MenuKey, MenuKeyboard, MenuText, MenuTextUnavailable},
+};
+
+struct Search;
+
+impl MenuText for Search {
+    fn typed<'a>(&self, text: &'a str) -> Result<&'a str, MenuTextUnavailable> {
+        Ok(text.trim_matches(|c: char| !c.is_alphanumeric()))
+    }
+
+    fn find(
+        &self,
+        entries: &[MenuEntry<'_>],
+        query: &str,
+        enabled_only: bool,
+    ) -> Result<Option<usize>, MenuTextUnavailable> {
+        let query = query.to_lowercase();
+        Ok(entries.iter().position(|e| {
+            !e.separator
+                && !e.inert
+                && (!enabled_only || e.enabled)
+                && e.searchable.trim().to_lowercase().starts_with(&query)
+        }))
+    }
+}
+
+#[repr(C)]
+pub struct Key {
+    state: u64,
+    time: f64,
+    selected: isize,
+    hovered: isize,
+    parent: isize,
+    submenus: bool,
+    rtl: bool,
+    command: bool,
+    repeated: bool,
+    shortcut: bool,
+    enter: bool,
+}
+
+#[repr(C)]
+pub struct Action {
+    state: LoomBridgeAnswer,
+    row: isize,
+    code: u8,
+}
+
+impl Action {
+    pub const PASS: Self = Self {
+        state: REFUSED_ANSWER,
+        row: -1,
+        code: 0,
+    };
+}
+
+pub fn press(key: Key, text: &str, lengths: &[u32]) -> Option<Action> {
+    let mut source = text;
+    let mut lengths = lengths.iter().copied();
+    let mut read = |n: u32| {
+        let (value, tail) = source.split_at_checked(n as usize)?;
+        source = tail;
+        Some(value)
+    };
+    let name = read(lengths.next()?)?;
+    let characters = read(lengths.next()?)?;
+    let prefix = read(lengths.next()?)?;
+    let mut entries = Vec::with_capacity(lengths.len() / 3);
+    while let Some(bits) = lengths.next() {
+        entries.push(MenuEntry {
+            searchable: read(lengths.next()?)?,
+            equivalent: read(lengths.next()?)?,
+            ..item(bits.try_into().ok()?)
+        });
+    }
+    if !source.is_empty() {
+        return None;
+    }
+    let mut state = with::<MenuKeyboard, _>(key.state, Clone::clone)
+        .unwrap_or_else(|| MenuKeyboard::new(key.submenus));
+    let selected = index(key.selected);
+    let action = if key.time.is_nan() {
+        let modifiers = prefix.chars().fold(0, |flags, c| {
+            flags
+                | match c {
+                    '⌃' => CONTROL,
+                    '⌥' => OPTION,
+                    '⇧' => SHIFT,
+                    '⌘' => COMMAND,
+                    _ => 0,
+                }
+        });
+        state
+            .press(
+                &Search,
+                MenuKey {
+                    name,
+                    characters,
+                    flags: if key.command { COMMAND } else { 0 },
+                    repeat: key.repeated,
+                    return_flags: key.enter.then_some(modifiers),
+                    shortcut: key.shortcut.then_some(""),
+                },
+                &entries,
+                selected,
+                index(key.hovered),
+                index(key.parent),
+                key.rtl,
+            )
+            .ok()?
+    } else {
+        state
+            .type_text(&Search, characters, key.time, &entries, selected)
+            .ok()?
+    };
+    let (code, row) = match action {
+        MenuAction::Pass => (0, -1),
+        MenuAction::Consume => (1, -1),
+        MenuAction::Close => (2, -1),
+        MenuAction::Back(row) => (3, row as isize),
+        MenuAction::Activate(row) => (4, row as isize),
+        MenuAction::Shortcut(_) => (5, -1),
+        MenuAction::Search(row) => (6, output(row)),
+        MenuAction::Select(row) => (7, output(row)),
+    };
+    Some(Action {
+        code,
+        row,
+        state: keep(|_| 0, || Some(state)),
+    })
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+    #[test]
+    fn keyboard_search_and_shortcuts_keep_value_semantics() {
+        let input = |state, time| Key {
+            state,
+            time,
+            selected: -1,
+            hovered: -1,
+            parent: -1,
+            submenus: true,
+            rtl: false,
+            command: false,
+            repeated: false,
+            shortcut: false,
+            enter: true,
+        };
+        let result = press(input(0, 1.), "éÉtéÉcole", &[0, 2, 0, 4, 5, 0, 4, 6, 0]).unwrap();
+        assert_eq!((result.code, result.row), (6, 0));
+        let next = press(
+            input(result.state.id, 1.1),
+            "cÉtéÉcole",
+            &[0, 1, 0, 4, 5, 0, 4, 6, 0],
+        )
+        .unwrap();
+        assert_eq!((next.code, next.row), (6, 1));
+        let other = press(
+            input(result.state.id, 1.1),
+            "tÉtéÉcole",
+            &[0, 1, 0, 4, 5, 0, 4, 6, 0],
+        )
+        .unwrap();
+        assert_eq!((other.code, other.row), (6, 0));
+        let enter = press(input(0, f64::NAN), "return⌘⌘↩", &[6, 0, 3, 4, 0, 6]).unwrap();
+        assert_eq!((enter.code, enter.row), (4, 0));
+        assert!(press(input(0, 0.), "é", &[0, 1, 0]).is_none());
+        for action in [result, next, other, enter] {
+            assert!(crate::free(action.state.id));
+        }
+    }
+}
