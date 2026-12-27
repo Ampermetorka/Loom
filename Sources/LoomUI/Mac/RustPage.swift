@@ -1516,7 +1516,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
     }
 
-    var hasStaticPlanes: Bool { places.isEmpty }
+    func isStatic(_ e: Element) -> Bool { places.isEmpty || !sequence(first: e, next: { $0.parent }).contains { $0.kind.isScroll } }
     var hasUpperPlane: Bool { display.upperRoot.sublayers?.isEmpty == false }
     func hitsForeground(_ point: CGPoint) -> Bool? {
         guard view.rustDeferredLayout, var reply = answer([.string("foreground"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
@@ -2538,7 +2538,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
 private struct Hosted { weak var host: LoomPresentationHost?; let origin: CGPoint }
 extension LoomPresentationHost { fileprivate var shownBySwift: [CALayer] { (layer?.sublayers ?? []).filter { $0 === loadedForeground || ($0 as? LoomLayer)?.owner != nil } } }
 extension CALayer { fileprivate var opacityInSwift: Float { Float((self as? LoomLayer)?.owner?.style.opacity ?? 1) } }
-extension NodeKind { var isInkedField: Bool { [.textField, .searchField, .tokenField, .codeField, .timePicker].contains(self) } }
+extension NodeKind {
+    var isInkedField: Bool { [.textField, .searchField, .tokenField, .codeField, .timePicker].contains(self) }
+    var hasPressLayer: Bool { [.toggle, .slider, .stepSlider, .segments, .chart, .chartPreview, .chartLegend, .pieChart, .colorPicker].contains(self) }
+}
 
 enum LoomRustTimes {
     enum Reason: String { case open, update, theme, scroll, motion }

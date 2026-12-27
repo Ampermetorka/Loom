@@ -37,13 +37,13 @@ struct LoomRestingRows {
     static func needsNoLayer(_ element: Element, opening: LoomRustPage? = nil) -> Bool {
         switch element.kind {
         case .vstack, .hstack, .zstack, .grid, .wrap, .group, .conditional, .forEach, .bind, .fits, .text, .image, .svg, .spacer, .divider, .button, .rect, .circle, .spinner: break
-        case .scroll, .hscroll, .list, .hlist, .media, .textField, .toggle, .progress, .radialProgress, .infiniteProgress, .fireTimer, .voiceBlob, .glassWave: if opening == nil { return false }
-        default: return false
+        case .scroll, .hscroll, .list, .hlist, .media, .textField, .progress, .radialProgress, .infiniteProgress, .fireTimer, .voiceBlob, .glassWave, .particles: if opening == nil { return false }
+        default: guard opening != nil, element.kind.hasPressLayer else { return false }
         }
         guard opening != nil || !element.isLazy, !element.isPager else { return false }
         guard element.hasExtendedStyle else { return true }
         let style = element.style
-        return (opening?.hasStaticPlanes == true || !style.belowNatives && !style.aboveNatives) && style.flightSource.isEmpty && style.flightTargetId == nil
+        return (opening?.isStatic(element) == true || !style.belowNatives && !style.aboveNatives) && style.flightSource.isEmpty && style.flightTargetId == nil
     }
 
     static func settle(_ element: Element) {

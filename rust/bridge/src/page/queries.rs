@@ -399,6 +399,11 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             for (at, item) in snapshot.session.instances().iter().enumerate() {
                 if let Some(list) = lazy {
                     if item.parent.is_some_and(|parent| parent >= list) {
+                        use loom_runtime::layout::tree::Kind;
+                        let kind = Kind::from_code(item.kind)?;
+                        if kind.is_input() || matches!(kind, Kind::Scene3D | Kind::Media) {
+                            return None;
+                        }
                         continue;
                     }
                     lazy = None;
@@ -461,6 +466,14 @@ VStack(spacing: 0) {
 mod tests {
     use super::*;
     use crate::page::motion_tests::test_page;
+
+    #[test]
+    fn opening_frames_require_the_editor_to_be_outside_the_virtual_rows() {
+        let id = test_page(r#"state query = ""
+ScrollView { List { for i in range(100) key i { SearchField("Name", text: $query).frame(height: 32) }.rowHeight(32) } }"#);
+        assert!(query(id, &[Input::Text("openingFrames")]).is_none());
+        assert!(crate::free(id));
+    }
 
     #[test]
     fn opening_frames_leave_out_lazy_rows_and_keep_following_siblings() {
