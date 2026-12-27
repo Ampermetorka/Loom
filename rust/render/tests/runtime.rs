@@ -1263,6 +1263,146 @@ ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).c
 }
 
 #[test]
+fn pie_chart_hover_click_badge_and_particles_match_swift() {
+    use loom_compiler::{Options, libraries::Libraries};
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        page::{Page, Surface},
+    };
+    let libraries = Libraries::standard();
+    let compile = |source: &str| {
+        loom_compiler::compile(
+            source,
+            &Options {
+                trust: loom_compiler::Trust::App,
+                prelude: None,
+                libraries: &libraries,
+                resolver: None,
+                source_id: None,
+                lints: false,
+                pixels: false,
+            },
+        )
+        .unwrap()
+        .document
+        .encoded()
+        .unwrap()
+    };
+    let source = r##"
+state items = [["id": "a", "count": 50, "color": "#FF3B30", "badge": "Photos", "particle": "star"], ["id": "b", "count": 30, "color": "#34C759"], ["id": "c", "count": 20, "color": "#007AFF"]]
+state picked = ""
+ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).color(.text).tint(.white).frame(width: 300, height: 200).id("c").onChange { picked = newValue } }
+"##;
+    let bytes = compile(source);
+    let base = Surface {
+        viewport: Size { width: 300., height: 200. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Lines).unwrap();
+    for step in 1..=240 {
+        let now = f64::from(step) / 60.;
+        page.step(&[], &[], Surface { now, ..base }, &mut Lines).unwrap();
+    }
+    let angle_a = std::f64::consts::FRAC_PI_3 + std::f64::consts::PI * 0.5;
+    let p0 = Point { x: 150. + angle_a.cos() * 65., y: 100. + angle_a.sin() * 65. };
+    page.step_inputs(
+        &[],
+        &[TimedInput { time: 4., event: Input::Hover { point: p0, leave_local: None, content_changed: false } }],
+        Surface { now: 4., ..base },
+        &mut Lines,
+        |_, _, _| Tap::default(),
+    )
+    .unwrap();
+    for step in 1..=60 {
+        let now = 4. + f64::from(step) / 60.;
+        page.step(&[], &[], Surface { now, ..base }, &mut Lines).unwrap();
+    }
+    {
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let labels = scene.commands.iter().find_map(|cmd| cmd.pie_labels(snapshot.layout, scene)).unwrap();
+        assert_eq!(labels.hovered, Some("a"));
+        assert_eq!(labels.bubbles.len(), 1);
+        assert_eq!(labels.bubbles[0].text, "Photos");
+        assert!((labels.bubbles[0].opacity - 1.).abs() < 1e-6);
+        assert_eq!(scene.arts.len(), 1);
+        assert_eq!(scene.arts[0].as_ref(), "star");
+        assert_eq!(labels.particles.len(), 1);
+        let fills = StepFills::pie(
+            labels,
+            Frame { x: 0., y: 0., width: 300., height: 200. },
+            |text, _, _, rounded| {
+                if rounded {
+                    Ok(Label { block: 0, width: text.len() as f64 * 8., height: 14., ascent: 11. })
+                } else {
+                    Ok(Label { block: 1, width: text.len() as f64 * 7., height: 15., ascent: 12. })
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(fills.list().quads.len(), 1);
+    }
+    page.step_inputs(
+        &[],
+        &[
+            TimedInput { time: 5.01, event: Input::Press { point: p0 } },
+            TimedInput { time: 5.02, event: Input::Release { point: p0, window_local: None, cancelled: false } },
+        ],
+        Surface { now: 5.02, ..base },
+        &mut Lines,
+        |_, _, _| Tap::default(),
+    )
+    .unwrap();
+    {
+        let snapshot = page.snapshot().unwrap();
+        assert_eq!(snapshot.session.values().text(snapshot.session.state()[1]).unwrap(), "a");
+    }
+    page.step(&[], &[], Surface { now: 5.1, ..base }, &mut Lines).unwrap();
+    let drifted_before = {
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let labels = scene.commands.iter().find_map(|cmd| cmd.pie_labels(snapshot.layout, scene)).unwrap();
+        assert_eq!(labels.bubbles.len(), 1);
+        assert!(labels.bubbles[0].opacity < 1.);
+        labels.drifted
+    };
+    page.step(&[], &[], Surface { now: 5.5, inactive: true, ..base }, &mut Lines).unwrap();
+    page.step(&[], &[], Surface { now: 65., inactive: false, ..base }, &mut Lines).unwrap();
+    {
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let labels = scene.commands.iter().find_map(|cmd| cmd.pie_labels(snapshot.layout, scene)).unwrap();
+        assert!((labels.drifted - drifted_before).abs() < 1e-9);
+    }
+
+    let disabled_bytes = compile(r##"
+state items = [["id": "a", "count": 50, "color": "#FF3B30"]]
+state picked = ""
+ZStack { PieChart(items, text: "").frame(width: 300, height: 200).disabled(true).onChange { picked = newValue }.onTap { picked = "why" } }
+"##);
+    let mut disabled = Page::open_bytes(&disabled_bytes, Trust::App, &[], &[], Surface { reduces_motion: true, ..base }, &mut Lines).unwrap();
+    disabled
+        .step_inputs(
+            &[],
+            &[
+                TimedInput { time: 0.01, event: Input::Press { point: p0 } },
+                TimedInput { time: 0.02, event: Input::Release { point: p0, window_local: None, cancelled: false } },
+            ],
+            Surface { now: 0.02, reduces_motion: true, ..base },
+            &mut Lines,
+            |_, _, _| Tap::default(),
+        )
+        .unwrap();
+    let snapshot = disabled.snapshot().unwrap();
+    assert_eq!(snapshot.session.values().text(snapshot.session.state()[1]).unwrap(), "why");
+}
+
+#[test]
 fn scene_body_query_reads_the_current_simulation() {
     use loom_compiler::{Options, libraries::Libraries};
     use loom_render::scene_pictures::ScenePictures;

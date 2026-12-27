@@ -297,6 +297,10 @@ impl Tilts {
         }
     }
 
+    pub(crate) fn point(&self) -> Option<[f64; 2]> {
+        self.point
+    }
+
     pub fn point_at(&mut self, point: Option<[f64; 2]>) -> bool {
         let changed = self.point != point;
         self.point = point;

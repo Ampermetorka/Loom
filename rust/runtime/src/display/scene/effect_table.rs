@@ -8,6 +8,7 @@ pub(crate) struct EffectTable {
     ties: usize,
     cubes: usize,
     scroll_paths: usize,
+    pies: usize,
 }
 
 fn cuts(effects: &Effects) -> bool {
@@ -46,6 +47,10 @@ impl EffectTable {
         self.scroll_paths != 0
     }
 
+    pub(crate) fn has_pies(&self) -> bool {
+        self.pies != 0
+    }
+
     pub(crate) fn insert(&mut self, element: u32, effects: Arc<Effects>) {
         let index = element as usize;
         if index >= self.elements.len() {
@@ -55,11 +60,13 @@ impl EffectTable {
         self.ties += usize::from(ties(&effects));
         self.cubes += usize::from(effects.cube().is_some());
         self.scroll_paths += usize::from(effects.scroll_path().is_some());
+        self.pies += usize::from(effects.pie().is_some());
         if let Some(old) = self.elements[index].replace(effects) {
             self.cuts -= usize::from(cuts(&old));
             self.ties -= usize::from(ties(&old));
             self.cubes -= usize::from(old.cube().is_some());
             self.scroll_paths -= usize::from(old.scroll_path().is_some());
+            self.pies -= usize::from(old.pie().is_some());
         } else {
             self.active += 1;
         }
@@ -71,6 +78,7 @@ impl EffectTable {
         self.ties -= usize::from(ties(&old));
         self.cubes -= usize::from(old.cube().is_some());
         self.scroll_paths -= usize::from(old.scroll_path().is_some());
+        self.pies -= usize::from(old.pie().is_some());
         self.active -= 1;
         Some(old)
     }

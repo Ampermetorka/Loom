@@ -357,6 +357,17 @@ impl Scene {
 
     pub fn dust_time(&self) -> f64 { self.dust_clock.now }
 
+    pub(crate) fn click_pie(
+        &mut self,
+        id: InstanceId,
+        pie: &super::pie::Pie,
+        frame: Frame,
+        local: [f64; 2],
+        time: f64,
+    ) -> Option<String> {
+        self.pies.entry(id).or_default().click(pie, frame, local, time)
+    }
+
     pub fn body(&self) -> usize {
         self.commands.len().saturating_sub(self.front)
     }
@@ -1709,7 +1720,7 @@ impl Traversal<'_> {
                     && (!empty(crossing(frame, scope.clip)) || scope.presenting && self.layout.tree.ink_in_range(e, frame, scope.clip))
                 {
                     let mut pen = Pen { element: e, instance: self.instance_of(e), unseen: false, into };
-                    self.put_content(e, kind, paint, None, frame, ink, grid, scope.clip, &mut pen);
+                    self.put_content(e, kind, paint, None, frame, ink, grid, scope.clip, scope, &mut pen);
                 }
             } else if !empty(scope.clip) {
                 let mut inner = Scope { ink, ..*scope };
@@ -2431,13 +2442,13 @@ impl Traversal<'_> {
         let shows = seen && (!is_plain(kind) || effects.is_some_and(|fx| fx.game_art().is_some() || fx.sprite().is_some())) && !empty(room)
             || !transparent && linear_slider;
         if shows && clips_itself(kind) {
-            self.put_content(e, kind, &paint, effects, content, ink, grid, clip, &mut pen);
+            self.put_content(e, kind, &paint, effects, content, ink, grid, clip, scope, &mut pen);
         }
         if clips && !(leaf && is_plain(kind)) {
             pen.open(Effect::Clip(shell));
         }
         if shows && !clips_itself(kind) {
-            self.put_content(e, kind, &paint, effects, content, ink, grid, clip, &mut pen);
+            self.put_content(e, kind, &paint, effects, content, ink, grid, clip, scope, &mut pen);
         }
         if seen && let Some(dust) = effects.and_then(|fx| fx.dust()) {
             let is_open = pen.level() > body;
@@ -3677,14 +3688,35 @@ impl PageLayout {
         ink: Ink,
         grid: Grid,
         clip: Frame,
+        scope: &Scope,
         pen: &mut Pen<'_>,
     ) {
         if let Some(effects) = effects {
             if let Some(pie) = effects.pie().as_ref() {
                 let inks = super::pie::inks(paint, &self.theme);
-                let (sectors, running) = pen.into.pies.entry(self.identity(e)).or_default().sample(pie, inks, frame, self.movers.loops());
+                let pointer = self.tilts.point().and_then(|[x, y]| {
+                    let back = scope.transform().inverse()?;
+                    let local = [
+                        back.a * x + back.c * y + back.tx - frame.x,
+                        back.b * x + back.d * y + back.ty - frame.y,
+                    ];
+                    ((0.0..frame.width).contains(&local[0]) && (0.0..frame.height).contains(&local[1]))
+                        .then_some(local)
+                });
+                let active = scope.stage.is_none_or(|stage| stage.active);
+                let id = self.identity(e);
+                let (sectors, running) = pen
+                    .into
+                    .pies
+                    .entry(id)
+                    .or_default()
+                    .sample(pie, inks, frame, pointer, self.movers.loops(), active);
                 if running { pen.again(FRAME); }
-                return pie.draw(sectors, frame, paint, &self.theme, pen);
+                let arts = pie.draw(sectors, frame, paint, &self.theme, pen);
+                if let Some(motion) = pen.into.pies.get_mut(&id) {
+                    motion.set_arts(arts);
+                }
+                return;
             }
             if kind == Kind::Chart
                 && let Some(animated) = effects.loading_chart

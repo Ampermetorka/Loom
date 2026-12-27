@@ -140,4 +140,18 @@ impl BackdropFilter {
             ..Self::new(MATERIAL_BLUR, saturation, 0.0, Cover::Material([mixed(0), mixed(1), mixed(2), 1.0]), corner)
         })
     }
+
+    pub(super) fn window_card(theme: &Theme) -> Self {
+        let solid = theme.color_or(Ink::NONE, "elevatedBackground", "card");
+        let mut tint = theme.token("card");
+        tint[3] *= 0.8;
+        let mixed = |at: usize| solid[at] + (tint[at] - solid[at]) * tint[3];
+        let saturation = if theme.dark { 2.4 } else { 2.2 };
+        Self {
+            tone: CLEAR,
+            darken: CLEAR,
+            tint,
+            ..Self::new(MATERIAL_BLUR, saturation, 0.0, Cover::Material([mixed(0), mixed(1), mixed(2), 1.0]), 10.0)
+        }
+    }
 }

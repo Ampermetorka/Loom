@@ -240,6 +240,9 @@ impl Actions {
                 ToggleWrite::Tap => (),
             }
         }
+        if c.kind == Kind::PieChart && !c.disabled {
+            return Ok(());
+        }
         if action(props, 35).is_none() {
             return Ok(());
         }

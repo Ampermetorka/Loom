@@ -1151,7 +1151,8 @@ impl PageLayout {
     }
 
     pub fn point_at(&mut self, point: Option<[f64; 2]>) -> bool {
-        let changed = self.tilts.point_at(point);
+        let moved = self.tilts.point() != point;
+        let changed = self.tilts.point_at(point) || (moved && self.effects.has_pies());
         self.worn += u64::from(changed);
         changed
     }

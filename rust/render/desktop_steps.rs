@@ -123,8 +123,9 @@ pub(super) fn prepare(
         if let loom_render::drawing::Step::Control { frame, .. } = command.step
             && let Some(pie) = command.pie_labels(snapshot.layout, scene)
         {
-            let drawing = StepFills::pie(pie, frame, |text, size, limit| {
-                line(text, size, 700., limit, StepFont::Rounded)
+            let drawing = StepFills::pie(pie, frame, |text, size, limit, rounded| {
+                let (weight, font) = if rounded { (700., StepFont::Rounded) } else { (400., StepFont::System) };
+                line(text, size, weight, limit, font)
             })?;
             steps.push((command.instance, drawing));
             continue;

@@ -1,6 +1,6 @@
 use super::{
-    Cap, Command, Ink, Join, Paint, Rgba, Step, Stroke, Theme, effects::Fields, infinite::sweep,
-    outline::Tracer, scene::Pen,
+    BackdropFilter, Cap, Command, Ink, Join, Paint, Rgba, Step, Stroke, Theme, effects::Fields,
+    infinite::sweep, outline::Tracer, scene::Pen,
 };
 use crate::{
     layout::{page::PageLayout, tree::Kind},
@@ -9,21 +9,49 @@ use crate::{
     values::{Result, Values},
 };
 use loom_charts::{
-    CountUp, PieItem, PieLayout, SHADE_BRIGHTNESS, SHADE_STOPS, Sector, Size, shade_amount,
+    CountUp, Hover, PARTICLE_DELAY, PARTICLE_INSTANCES, PARTICLE_LEAD, PieItem, PieLayout, Point,
+    SHADE_BRIGHTNESS, SHADE_STOPS, Sector, Size, shade_amount, tracks,
 };
+use loom_motion::{Preset, TimingCurve};
+use std::f64::consts::PI;
 use std::sync::Arc;
+
+const BUBBLE_FADE_DURATION: f64 = 0.2;
 
 #[derive(Debug, PartialEq)]
 struct Look {
     ink: Ink,
     marks: Vec<u8>,
+    badge: Option<String>,
+    particle: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
-pub(super) struct Pie {
+pub(crate) struct Pie {
     items: Vec<PieItem<Look>>,
     width: f64,
     text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PieBubble<'a> {
+    pub text: &'a str,
+    pub origin: [f64; 2],
+    pub opacity: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PieParticle {
+    pub sector: Sector,
+    pub art: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PieParticlePlacement {
+    pub rotation: f64,
+    pub position: [f64; 2],
+    pub size: [f64; 2],
+    pub alpha: f64,
 }
 
 pub struct PieLabels<'a> {
@@ -32,6 +60,12 @@ pub struct PieLabels<'a> {
     pub text: &'a str,
     pub foreground: Rgba,
     pub tint: Rgba,
+    pub hovered: Option<&'a str>,
+    pub bubbles: Vec<PieBubble<'a>>,
+    pub bubble_backdrop: BackdropFilter,
+    pub bubble_plate: Rgba,
+    pub particles: Vec<PieParticle>,
+    pub drifted: f64,
 }
 
 pub(super) fn inks(paint: &Paint, theme: &Theme) -> [Rgba; 3] {
@@ -42,51 +76,271 @@ pub(super) fn inks(paint: &Paint, theme: &Theme) -> [Rgba; 3] {
     ]
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Drift {
+    drifted: Option<f64>,
+    last: Option<f64>,
+}
+
+impl Drift {
+    fn time(&mut self, now: f64, runs: bool) -> f64 {
+        let step = if runs {
+            self.last.map_or(0., |last| (now - last).max(0.))
+        } else {
+            0.
+        };
+        let next = self.drifted.unwrap_or(now) + step;
+        self.drifted = Some(next);
+        self.last = runs.then_some(now);
+        next
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Bubble {
+    text: String,
+    origin: [f64; 2],
+    from: f64,
+    to: f64,
+    start: f64,
+}
+
+impl Bubble {
+    fn opacity(&self, time: f64) -> f64 {
+        let elapsed = time - self.start;
+        let progress = if elapsed <= 0. {
+            0.
+        } else if elapsed >= BUBBLE_FADE_DURATION {
+            1.
+        } else {
+            TimingCurve::new(Preset::EaseOut.control_points()).value(elapsed / BUBBLE_FADE_DURATION)
+        };
+        self.from + (self.to - self.from) * progress
+    }
+
+    fn is_fading(&self, time: f64) -> bool {
+        self.from != self.to && time < self.start + BUBBLE_FADE_DURATION
+    }
+}
+
 pub(super) struct Motion {
     previous: Option<(Arc<Pie>, [Rgba; 3])>,
     count: CountUp,
+    hover: Hover,
+    hovered: Option<String>,
+    pointer: Option<[f64; 2]>,
+    follows: bool,
+    size: [f64; 2],
+    bubble: Option<Bubble>,
+    leaving: Option<Bubble>,
+    drift: Drift,
+    drifted: f64,
+    time: f64,
+    arts: Vec<(usize, u32)>,
     pub drawn: bool,
 }
 
+impl Default for Motion {
+    fn default() -> Self {
+        Self {
+            previous: None,
+            count: CountUp::default(),
+            hover: Hover::default(),
+            hovered: None,
+            pointer: None,
+            follows: true,
+            size: [0., 0.],
+            bubble: None,
+            leaving: None,
+            drift: Drift::default(),
+            drifted: 0.,
+            time: 0.,
+            arts: Vec::new(),
+            drawn: false,
+        }
+    }
+}
+
 impl Motion {
+    fn aim(&mut self, pie: &Pie, time: f64) {
+        let ids = pie.items.iter().map(|item| item.id.clone()).collect();
+        self.hover.retarget(ids, self.hovered.as_deref(), time);
+    }
+
+    fn lay(&self, pie: &Pie, frame: Frame, time: f64) -> (Vec<Sector>, f64) {
+        let hover_frame = self.hover.frame(time);
+        pie.layout(frame)
+            .sectors(&pie.items, self.count.counts(), |i| self.hover.shrink(i, hover_frame))
+    }
+
     pub(super) fn sample(
         &mut self,
         pie: &Arc<Pie>,
         inks: [Rgba; 3],
         frame: Frame,
+        pointer: Option<[f64; 2]>,
         now: Option<f64>,
+        active: bool,
     ) -> (Vec<Sector>, bool) {
         self.drawn = true;
-        let changed = self
+        let still = now.is_none();
+        let time = now.unwrap_or_default();
+        self.time = time;
+        let is_new = self
             .previous
             .as_ref()
             .is_none_or(|(old, was)| *was != inks || (!Arc::ptr_eq(old, pie) && old != pie));
-        let previous = self
-            .previous
-            .as_ref()
-            .map_or(&[][..], |(old, _)| old.items.as_slice());
-        let time = now.unwrap_or_default();
-        if now.is_none()
-            || (changed && self.count.begin(&pie.items, previous, time).is_err())
-            || self.count.advance(&pie.items, time).is_err()
-        {
+        let moved = pointer != self.pointer;
+        let size = [frame.width, frame.height];
+        let fades = moved || (!is_new && size == self.size);
+        self.size = size;
+        if is_new {
+            let previous = self
+                .previous
+                .as_ref()
+                .map_or(&[][..], |(old, _)| old.items.as_slice());
+            if !still && self.count.begin(&pie.items, previous, time).is_err() {
+                self.count.cancel();
+            }
+            self.previous = Some((Arc::clone(pie), inks));
+            let same_ids = self.hover.ids().len() == pie.items.len()
+                && self.hover.ids().iter().zip(&pie.items).all(|(a, b)| a == &b.id);
+            if !same_ids {
+                self.aim(pie, time);
+            }
+        }
+        if still || self.count.advance(&pie.items, time).is_err() {
             self.count.cancel();
         }
-        self.previous = Some((Arc::clone(pie), inks));
-        let sectors = pie
-            .layout(frame)
-            .sectors(&pie.items, self.count.counts(), |_| 0.)
-            .0;
-        (sectors, self.count.is_running())
+        let layout = pie.layout(frame);
+        let (mut sectors, _) = self.lay(pie, frame, time);
+        if moved {
+            self.pointer = pointer;
+            self.follows = true;
+        }
+        let sector = if self.follows {
+            pointer.and_then(|[x, y]| layout.sector_at(Point { x, y }, &sectors))
+        } else {
+            None
+        };
+        let item = sector.and_then(|s| pie.items.get(s.index));
+        if self.follows && item.map(|i| i.id.as_str()) != self.hovered.as_deref() {
+            self.hovered = item.map(|i| i.id.clone());
+            self.aim(pie, time);
+            if still {
+                self.hover.finish(time);
+                sectors = self.lay(pie, frame, time).0;
+            }
+        }
+        if self.leaving.as_ref().is_some_and(|b| !b.is_fading(time)) {
+            self.leaving = None;
+        }
+        if let (Some(sector), Some(text)) = (sector, item.and_then(|i| i.look.badge.as_deref())) {
+            let origin = layout.tooltip_origin(&sector);
+            let (from, start) = self
+                .bubble
+                .as_ref()
+                .map_or((if fades && !still { 0. } else { 1. }, time), |b| (b.from, b.start));
+            self.bubble = Some(Bubble {
+                text: text.to_owned(),
+                origin: [origin.x, origin.y],
+                from,
+                to: 1.,
+                start,
+            });
+        } else if let Some(bubble) = self.bubble.take()
+            && !still
+        {
+            let from = bubble.opacity(time);
+            self.leaving = Some(Bubble {
+                text: bubble.text,
+                origin: bubble.origin,
+                from,
+                to: 0.,
+                start: time,
+            });
+        }
+        let has_particles = pie.items.iter().any(|item| item.look.particle.is_some());
+        let drifts = !still && active && has_particles;
+        self.drifted = if still { 0. } else { self.drift.time(time, drifts) };
+        let moving = !still
+            && (self.count.is_running()
+                || self.hover.is_running(time)
+                || self.bubble.as_ref().is_some_and(|b| b.is_fading(time))
+                || self.leaving.as_ref().is_some_and(|b| b.is_fading(time))
+                || drifts);
+        (sectors, moving)
     }
+
+    pub(super) fn set_arts(&mut self, arts: Vec<(usize, u32)>) {
+        self.arts = arts;
+    }
+
+    pub(super) fn click(&mut self, pie: &Pie, frame: Frame, local: [f64; 2], time: f64) -> Option<String> {
+        self.follows = false;
+        let (sectors, _) = self.lay(pie, frame, time);
+        let sector = pie.layout(frame).sector_at(Point { x: local[0], y: local[1] }, &sectors)?;
+        pie.items.get(sector.index).map(|item| item.id.clone())
+    }
+}
+
+pub fn pie_particle_places(
+    sector: Sector,
+    base: [f64; 2],
+    drifted: f64,
+) -> Vec<PieParticlePlacement> {
+    if !(base[0] > 0. && base[1] > 0.) || !drifted.is_finite() {
+        return Vec::new();
+    }
+    let turn = 2. * PI / PARTICLE_INSTANCES as f64;
+    let mut places = Vec::new();
+    for copy in 0..PARTICLE_INSTANCES {
+        let rotation = copy as f64 * turn;
+        for track in tracks() {
+            let (life, distance) = track.at(drifted + PARTICLE_LEAD - copy as f64 * PARTICLE_DELAY);
+            let width = base[0] * life.scale;
+            let height = base[1] * life.scale;
+            let reach = width.max(height) / 2.;
+            let angle = rotation + track.direction.y.atan2(track.direction.x);
+            if !shade_holds(sector, angle, distance, reach) {
+                continue;
+            }
+            let place = track.point(distance);
+            places.push(PieParticlePlacement {
+                rotation,
+                position: [place.x, place.y],
+                size: [width, height],
+                alpha: f64::from(life.alpha),
+            });
+        }
+    }
+    places
+}
+
+fn shade_holds(sector: Sector, angle: f64, distance: f64, reach: f64) -> bool {
+    if distance + reach > sector.radius || distance <= 0. {
+        return false;
+    }
+    let margin = reach / distance;
+    let start = sector.start + margin;
+    let end = sector.end - margin;
+    if sector.end - sector.start >= 2. * PI - 1e-6 {
+        return true;
+    }
+    if start >= end {
+        return false;
+    }
+    (-1..=2).any(|turn| {
+        let place = angle + 2. * PI * f64::from(turn);
+        place >= start && place <= end
+    })
 }
 
 impl Command {
     pub fn pie_labels<'a>(
         &self,
         page: &'a PageLayout,
-        scene: &super::Scene,
+        scene: &'a super::Scene,
     ) -> Option<PieLabels<'a>> {
         let Step::Control {
             kind: Kind::PieChart,
@@ -100,7 +354,17 @@ impl Command {
         let layout = pie.layout(frame);
         let origin = layout.chart_frame();
         let motion = scene.pies.get(&page.identity(self.element))?;
-        let (sectors, total) = layout.sectors(&pie.items, motion.count.counts(), |_| 0.);
+        let hover_frame = motion.hover.frame(motion.time);
+        let (sectors, total) = layout.sectors(&pie.items, motion.count.counts(), |i| {
+            motion.hover.shrink(i, hover_frame)
+        });
+        let particles = sectors
+            .iter()
+            .filter_map(|&sector| {
+                let &(_, art) = motion.arts.iter().find(|&&(idx, _)| idx == sector.index)?;
+                Some(PieParticle { sector, art })
+            })
+            .collect();
         let percentages = sectors
             .into_iter()
             .filter_map(|sector| {
@@ -113,13 +377,60 @@ impl Command {
                 ))
             })
             .collect();
+        let bubbles = [motion.leaving.as_ref(), motion.bubble.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|bubble| {
+                let opacity = bubble.opacity(motion.time);
+                (opacity > 0.).then_some(PieBubble {
+                    text: bubble.text.as_str(),
+                    origin: bubble.origin,
+                    opacity,
+                })
+            })
+            .collect();
+        let bubble_backdrop = BackdropFilter::window_card(&page.theme);
+        let bubble_plate = bubble_backdrop.plate().unwrap_or_else(|| page.theme.token("card"));
         Some(PieLabels {
             layout,
             percentages,
             text: &pie.text,
             foreground: page.theme.color(paint.foreground, "text"),
             tint: page.theme.color(paint.tint, "white"),
+            hovered: motion.hovered.as_deref(),
+            bubbles,
+            bubble_backdrop,
+            bubble_plate,
+            particles,
+            drifted: motion.drifted,
         })
+    }
+}
+
+fn read_badge(values: Values<'_>, value: Value) -> Result<Option<String>> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(_) => {
+            let text = values.text(value)?;
+            Ok((!text.is_empty()).then_some(text))
+        }
+        Value::List(range) => {
+            let mut text = String::new();
+            for &entry in values.list(range)? {
+                if let Value::Record(_) = entry {
+                    let fields = Fields { values, record: entry };
+                    if let Some(piece) = fields.find("text")?
+                        && !matches!(piece, Value::Null)
+                    {
+                        text.push_str(&values.text(piece)?);
+                    }
+                } else if matches!(entry, Value::String(_)) {
+                    text.push_str(&values.text(entry)?);
+                }
+            }
+            Ok((!text.is_empty()).then_some(text))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -150,11 +461,22 @@ impl Pie {
                     .unwrap_or_default()
                     .clamp(0., 9.2e18) as i64;
                 let ink = fields.ink(fields.find("color")?.unwrap_or(Value::Null), theme)?;
-                let marks = [fields.find("badge")?, fields.find("particle")?]
-                    .map(|mark| mark.unwrap_or(Value::Null));
+                let badge_value = fields.find("badge")?.unwrap_or(Value::Null);
+                let particle_value = fields.find("particle")?.unwrap_or(Value::Null);
+                let marks = [badge_value, particle_value];
+                let badge = read_badge(values, badge_value)?;
+                let particle = match particle_value {
+                    Value::String(_) => {
+                        let name = values.text(particle_value)?;
+                        (!name.is_empty()).then_some(name)
+                    }
+                    _ => None,
+                };
                 let look = Look {
                     ink,
                     marks: crate::identity::encoded(values, &marks)?,
+                    badge,
+                    particle,
                 };
                 let id = fields
                     .find("id")?
@@ -190,9 +512,10 @@ impl Pie {
         paint: &Paint,
         theme: &Theme,
         pen: &mut Pen<'_>,
-    ) {
+    ) -> Vec<(usize, u32)> {
+        let mut arts = Vec::new();
         if frame.width <= 1. || frame.height <= 1. {
-            return;
+            return arts;
         }
         let layout = self.layout(frame);
         let rect = layout.chart_frame();
@@ -207,6 +530,18 @@ impl Pie {
             let Some(item) = self.items.get(sector.index) else {
                 continue;
             };
+            if let Some(name) = item.look.particle.as_deref() {
+                let art = pen
+                    .into
+                    .arts
+                    .iter()
+                    .position(|known| known.as_ref() == name)
+                    .unwrap_or_else(|| {
+                        pen.into.arts.push(Arc::from(name));
+                        pen.into.arts.len() - 1
+                    }) as u32;
+                arts.push((sector.index, art));
+            }
             let color = theme.color(item.look.ink, "accent");
             let slice = Slice {
                 sector,
@@ -233,6 +568,7 @@ impl Pie {
             kind: Kind::PieChart,
             frame,
         });
+        arts
     }
 }
 
@@ -330,24 +666,33 @@ impl Slice {
     }
 }
 
-#[test]
-fn animated_pie_begins_at_the_mean_and_settles_at_the_live_counts() {
-    let pie = Arc::new(Pie {
-        items: [900, 100]
-            .into_iter()
-            .enumerate()
-            .map(|(index, count)| PieItem {
-                id: index.to_string(),
+#[cfg(test)]
+const INKS: [Rgba; 3] = [[0.; 4]; 3];
+
+#[cfg(test)]
+fn sample_pie(items: &[(&str, i64, Option<&str>, Option<&str>)], text: &str) -> Arc<Pie> {
+    Arc::new(Pie {
+        items: items
+            .iter()
+            .map(|&(id, count, badge, particle)| PieItem {
+                id: id.into(),
                 count,
                 look: Look {
                     ink: Ink::NONE,
                     marks: Vec::new(),
+                    badge: badge.map(str::to_owned),
+                    particle: particle.map(str::to_owned),
                 },
             })
             .collect(),
         width: 1.,
-        text: String::new(),
-    });
+        text: text.into(),
+    })
+}
+
+#[test]
+fn animated_pie_begins_at_the_mean_and_settles_at_the_live_counts() {
+    let pie = sample_pie(&[("0", 900, None, None), ("1", 100, None, None)], "");
     let frame = Frame {
         x: 0.,
         y: 0.,
@@ -355,40 +700,20 @@ fn animated_pie_begins_at_the_mean_and_settles_at_the_live_counts() {
         height: 200.,
     };
     let mut motion = Motion::default();
-    let (sectors, running) = motion.sample(&pie, INKS, frame, Some(1.));
+    let (sectors, running) = motion.sample(&pie, INKS, frame, None, Some(1.), true);
     assert!(running);
     let counts = |v: &[Sector]| v.iter().map(|s| s.count).collect::<Vec<_>>();
     assert_eq!(counts(&sectors), [501, 499]);
-    assert_eq!(motion.sample(&pie, INKS, frame, Some(1.)).0, sectors);
-    let (latest, running) = motion.sample(&pie, INKS, frame, Some(120.));
+    assert_eq!(motion.sample(&pie, INKS, frame, None, Some(1.), true).0, sectors);
+    let (latest, running) = motion.sample(&pie, INKS, frame, None, Some(120.), true);
     assert!(!running);
     assert_eq!(counts(&latest), [900, 100]);
-    assert_eq!(Motion::default().sample(&pie, INKS, frame, None).0, latest);
+    assert_eq!(Motion::default().sample(&pie, INKS, frame, None, None, true).0, latest);
 }
-
-#[cfg(test)]
-const INKS: [Rgba; 3] = [[0.; 4]; 3];
 
 #[test]
 fn a_new_total_or_colour_steps_a_running_count_once_more() {
-    let pie = |text: &str| {
-        Arc::new(Pie {
-            items: [900, 100]
-                .into_iter()
-                .enumerate()
-                .map(|(index, count)| PieItem {
-                    id: index.to_string(),
-                    count,
-                    look: Look {
-                        ink: Ink::NONE,
-                        marks: Vec::new(),
-                    },
-                })
-                .collect(),
-            width: 1.,
-            text: text.into(),
-        })
-    };
+    let pie = |text: &str| sample_pie(&[("0", 900, None, None), ("1", 100, None, None)], text);
     let frame = Frame {
         x: 0.,
         y: 0.,
@@ -396,7 +721,7 @@ fn a_new_total_or_colour_steps_a_running_count_once_more() {
         height: 200.,
     };
     let mut motion = Motion::default();
-    let mut first = |text, inks| motion.sample(&pie(text), inks, frame, Some(1.)).0[0].count;
+    let mut first = |text, inks| motion.sample(&pie(text), inks, frame, None, Some(1.), true).0[0].count;
     let started = first("1 GB", INKS);
     assert_eq!(first("1 GB", INKS), started);
     let retitled = first("2 GB", INKS);
@@ -417,6 +742,8 @@ fn a_new_badge_restarts_the_count_of_its_sector() {
                     look: Look {
                         ink: Ink::NONE,
                         marks: vec![mark],
+                        badge: None,
+                        particle: None,
                     },
                 })
                 .collect(),
@@ -432,8 +759,89 @@ fn a_new_badge_restarts_the_count_of_its_sector() {
     };
     let later = |mark| {
         let mut motion = Motion::default();
-        motion.sample(&pie(0), INKS, frame, Some(1.));
-        motion.sample(&pie(mark), INKS, frame, Some(1.5)).0[0].count
+        motion.sample(&pie(0), INKS, frame, None, Some(1.), true);
+        motion.sample(&pie(mark), INKS, frame, None, Some(1.5), true).0[0].count
     };
     assert!(later(1) < later(0));
+}
+
+#[test]
+fn hover_shrinks_other_sectors_shows_and_fades_badge_and_click_hides_until_move() {
+    let pie = sample_pie(
+        &[
+            ("a", 50, Some("Photos"), None),
+            ("b", 30, None, None),
+            ("c", 20, None, None),
+        ],
+        "1.2 GB",
+    );
+    let frame = Frame { x: 0., y: 0., width: 300., height: 200. };
+    let mut motion = Motion::default();
+    let settle = |motion: &mut Motion, pointer: Option<[f64; 2]>, from: f64, to: f64| {
+        let steps = ((to - from) * 60.).round() as i32;
+        let mut last = Vec::new();
+        for step in 1..=steps {
+            last = motion.sample(&pie, INKS, frame, pointer, Some(from + f64::from(step) / 60.), true).0;
+        }
+        last
+    };
+    let sectors = settle(&mut motion, None, 0., 4.);
+    let point_of = |sector: Sector| {
+        let angle = sector.middle();
+        [150. + angle.cos() * 65., 100. + angle.sin() * 65.]
+    };
+    let p0 = point_of(sectors[0]);
+    let hovered = settle(&mut motion, Some(p0), 4., 5.);
+    assert_eq!(motion.hovered.as_deref(), Some("a"));
+    assert_eq!(hovered.iter().map(|s| s.radius).collect::<Vec<_>>(), [91., 86., 86.]);
+    assert_eq!(motion.bubble.as_ref().map(|b| (b.text.as_str(), b.opacity(5.))), Some(("Photos", 1.)));
+
+    assert_eq!(motion.click(&pie, frame, p0, 5.).as_deref(), Some("a"));
+    let (_, running) = motion.sample(&pie, INKS, frame, Some(p0), Some(5.05), true);
+    assert!(running);
+    assert!(motion.bubble.is_none());
+    assert!(motion.leaving.is_some());
+    let settled = settle(&mut motion, Some(p0), 5.05, 6.);
+    assert_eq!(motion.hovered.as_deref(), Some("a"));
+    assert_eq!(settled.iter().map(|s| s.radius).collect::<Vec<_>>(), [91., 86., 86.]);
+    assert!(motion.leaving.is_none());
+
+    let p1 = point_of(sectors[1]);
+    let moved = settle(&mut motion, Some(p1), 6., 7.);
+    assert_eq!(motion.hovered.as_deref(), Some("b"));
+    assert_eq!(moved.iter().map(|s| s.radius).collect::<Vec<_>>(), [86., 91., 86.]);
+    assert!(motion.bubble.is_none());
+
+    let hole = settle(&mut motion, Some([150., 100.]), 7., 8.);
+    assert!(motion.hovered.is_none());
+    assert_eq!(hole.iter().map(|s| s.radius).collect::<Vec<_>>(), [91., 91., 91.]);
+}
+
+#[test]
+fn particle_drift_pauses_in_inactive_window_and_places_inside_sector() {
+    let pie = sample_pie(&[("a", 3, None, Some("star")), ("b", 1, None, None)], "4");
+    let frame = Frame { x: 0., y: 0., width: 300., height: 200. };
+    let mut motion = Motion::default();
+    let mut sectors = Vec::new();
+    for step in 1..=240 {
+        sectors = motion.sample(&pie, INKS, frame, None, Some(f64::from(step) / 60.), true).0;
+    }
+    let (_, active_running) = motion.sample(&pie, INKS, frame, None, Some(4.5), true);
+    assert!(active_running);
+    let before = motion.drifted;
+    let (_, inactive_running) = motion.sample(&pie, INKS, frame, None, Some(5.0), false);
+    assert!(!inactive_running);
+    assert_eq!(motion.drifted, before);
+    let (_, resumed_running) = motion.sample(&pie, INKS, frame, None, Some(65.0), true);
+    assert!(resumed_running);
+    assert!((motion.drifted - before).abs() < 1e-9);
+    let places = pie_particle_places(sectors[0], [40., 40.], motion.drifted);
+    assert!(!places.is_empty());
+    for place in &places {
+        let dx = place.position[0] - 100.;
+        let dy = place.position[1] - 100.;
+        let distance = dx.hypot(dy);
+        let reach = place.size[0].max(place.size[1]) / 2.;
+        assert!(distance + reach <= sectors[0].radius + 1e-6);
+    }
 }

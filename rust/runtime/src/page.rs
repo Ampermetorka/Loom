@@ -1752,11 +1752,26 @@ impl<'doc> Page<'doc> {
                 }
                 let mut redraws = false;
                 let mut chosen = Vec::new();
+                let mut pie_picks: Vec<(u32, String)> = Vec::new();
                 for &change in changes {
                     changed |= matches!(
                         change,
                         Change::Focus(_) | Change::PressLook(_) | Change::HoverColor(_) | Change::HoverContent(_)
                     );
+                    if let Change::Activate { instance, local: Some(point) } = change
+                        && let Some(target) = interaction.view.targets().get(instance as usize)
+                        && target.control.kind == crate::controls::widgets::Kind::PieChart
+                        && !target.control.disabled
+                        && let Some(element) = self.layout.element(instance as usize)
+                        && let Some(pie) = self.layout.effects.get(&element).and_then(|fx| fx.pie())
+                        && let Some(scene) = self.display.drawing_mut()
+                    {
+                        let frame = self.layout.layout.tree.n(element).frame;
+                        if let Some(sector_id) = scene.click_pie(target.identity, pie, frame, [point.x, point.y], surface.now) {
+                            pie_picks.push((instance, sector_id));
+                        }
+                        redraws = true;
+                    }
                     if let Change::Preview { instance, fraction } = change
                         && let Some(target) = interaction.view.targets().get(instance as usize)
                         && let Some(scene) = self.display.drawing_mut()
@@ -1791,6 +1806,25 @@ impl<'doc> Page<'doc> {
                         self.layout.cancel_scroll(e);
                         changed = true;
                     }
+                }
+                if !pie_picks.is_empty() {
+                    let captured = interaction.controls.capture_instances(session.instances());
+                    for (instance, sector_id) in pie_picks {
+                        let has_change = session
+                            .instances()
+                            .get(instance as usize)
+                            .and_then(|entry| entry.properties.slice(session.properties()))
+                            .is_some_and(|props| props.iter().any(|p| p.key == 36 && p.action.is_some()));
+                        if has_change {
+                            session.step(&[Event::ActivateWith {
+                                instance,
+                                property: 36,
+                                arguments: &[crate::session::Input::Text(&sector_id)],
+                            }])?;
+                            changed = true;
+                        }
+                    }
+                    interaction.controls.rebind_instances(captured, session.instances());
                 }
                 if !chosen.is_empty() {
                     let captured = interaction.controls.capture_instances(session.instances());

@@ -840,7 +840,7 @@ impl Effects {
     }
 
     #[inline(always)]
-    pub(super) fn pie(&self) -> Option<&Arc<super::pie::Pie>> {
+    pub(crate) fn pie(&self) -> Option<&Arc<super::pie::Pie>> {
         self.extra.as_deref().and_then(|e| e.pie.as_ref())
     }
 

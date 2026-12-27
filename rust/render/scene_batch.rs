@@ -2314,6 +2314,54 @@ impl Painter<'_> {
         if matches!(kind, Kind::StepSlider | Kind::TimePicker | Kind::CodeField | Kind::Chart | Kind::ChartPreview | Kind::ChartLegend | Kind::PieChart)
             && let Some(fills) = self.frame.resources.step_fills(instance)
         {
+            if kind == Kind::PieChart
+                && let Some(layout) = self.layout
+                && let Some(pie) = (drawing::Command { element, instance, step: Step::Control { kind, frame } })
+                    .pie_labels(layout, self.scene)
+                && !pie.particles.is_empty()
+            {
+                let origin = pie.layout.chart_frame();
+                let chart = moved(frame.x + origin.x, frame.y + origin.y).then(canvas.t);
+                for particle in pie.particles {
+                    let Some(asset) = self.frame.resources.particle_art(particle.art) else {
+                        continue;
+                    };
+                    for place in drawing::pie_particle_places(
+                        particle.sector,
+                        [asset.size.width, asset.size.height],
+                        pie.drifted,
+                    ) {
+                        let (sin, cos) = place.rotation.sin_cos();
+                        let turn = Affine { a: cos, b: sin, c: -sin, d: cos, tx: 0., ty: 0. };
+                        let t = moved(-100., -100.).then(turn).then(moved(100., 100.)).then(chart);
+                        let rect = Frame {
+                            x: place.position[0] - place.size[0] / 2.,
+                            y: place.position[1] - place.size[1] / 2.,
+                            width: place.size[0],
+                            height: place.size[1],
+                        };
+                        let picture = Picture {
+                            handle: asset.handle,
+                            time: asset.time,
+                            shape: BoxShape { frame: rect, ..Default::default() },
+                            image: rect,
+                            tint: asset.tint,
+                            opacity: 1.,
+                            grows: asset.grows,
+                        };
+                        list(
+                            batch,
+                            Canvas { t, ..canvas },
+                            DisplayList {
+                                commands: &[Draw::Picture(0)],
+                                pictures: &[picture],
+                                ..Default::default()
+                            },
+                            canvas.alpha * place.alpha,
+                        )?;
+                    }
+                }
+            }
             if kind == Kind::StepSlider
                 && self.layout.is_some_and(|p| p.layout.tree.n(element).has(loom_render::page_text::RTL))
             {
