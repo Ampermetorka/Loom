@@ -1549,6 +1549,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             scrollOffsetsToPreserve.formUnion(preservedOffsets)
             return
         }
+        if !rustOwns, rustPage?.returnFields() == true { result.needsLayout = true }
         let insetsChanged = applyScrollInsets()
         let t1 = CACurrentMediaTime()
         let size = bounds.size

@@ -841,6 +841,21 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     private var mediaElements: [UInt64: Element] = [:], mediaFrames: [ObjectIdentifier: CGRect] = [:], mediaPins: [ObjectIdentifier: UInt64] = [:], mediaBytes: [UInt8]?
     private(set) var mediaOrder: [ObjectIdentifier: Int]?
     private var borrowedSlots: [(element: Element, restore: () -> Void)] = []
+    private func lentElement(_ layer: FieldLayer) -> Element? {
+        guard layer.hosted == nil, let e = layer.owner, e.kind == .textField || e.kind == .searchField, view.isAttached(e) else { return nil }
+        return e
+    }
+    func returnFields() -> Bool {
+        guard fieldLayers.values.contains(where: { lentElement($0) != nil }) else { return false }
+        var returned = false
+        for (id, old) in drawn {
+            guard let layer = old.layer as? FieldLayer, let e = lentElement(layer) else { continue }
+            clear(old); drawn[id] = nil
+            fieldPlaces.add(layer)
+            e.dirty.insert(.paint); e.touchToRoot(); returned = true
+        }
+        return returned
+    }
     func forgetMediaSlots() {
         for key in mediaFrames.keys { view.renderer.controls[key] = nil }
         for (e, restore) in borrowedSlots {
@@ -1118,6 +1133,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 let layer = old?.layer as? FieldLayer ?? FieldLayer()
                 layer.bounds.size = frame.size
                 guard view.rustDeferredLayout, view.rustNativeBlocker == nil else {
+                    if lentElement(layer) != nil { return layer }
                     if let old = drawn.removeValue(forKey: id) { clear(old) }
                     fieldPlaces.add(layer); return layer
                 }
