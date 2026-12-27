@@ -1,18 +1,14 @@
+import CLoomBridge
 import Foundation
 import LoomGeometry
 
 public enum LoomBackgroundFigure: Equatable {
-    case rounded(CGRect, radius: CGFloat)
-    case pill(CGRect)
-    case block([CGRect])
+    case rounded(CGRect, radius: CGFloat), pill(CGRect), block([CGRect])
 
-    public static let plainPadding: CGFloat = 4
-    public static let pillPadding: CGFloat = 10
-    public static let blockPadding: CGFloat = 5
-    public static let blockInnerRadius: CGFloat = 5
+    public static let plainPadding: CGFloat = 4, pillPadding: CGFloat = 10
+    public static let blockPadding: CGFloat = 5, blockInnerRadius: CGFloat = 5
     private static let blockMerge: CGFloat = 40
-    static let badgeTrail: CGFloat = 3
-    static let badgeGrow: CGFloat = 2
+    static let badgeTrail: CGFloat = 3, badgeGrow: CGFloat = 2
 
     public static func blockOuterRadius(_ rects: [CGRect]) -> CGFloat { rects.count == 1 ? rects[0].height / 2 : 10 }
 
@@ -30,21 +26,23 @@ public enum LoomBackgroundFigure: Equatable {
 }
 
 public struct LoomBlockCorner: Equatable {
-    public let line: Int
-    public let isLeft: Bool
-    public let isTop: Bool
-    public let isInner: Bool
-    public let point: CGPoint
-    public let center: CGPoint
+    public let line: Int, isLeft: Bool, isTop: Bool, isInner: Bool
+    public let point: CGPoint, center: CGPoint
 
     public var radius: CGFloat { abs(center.x - point.x) }
     public var square: CGRect { CGRect(x: point.x, y: point.y, width: center.x - point.x, height: center.y - point.y).standardized }
 
     public static func all(_ rects: [CGRect], outerRadius: CGFloat, innerRadius: CGFloat) -> [Self] {
+        if loomRustControls {
+            return LoomSelectionShapeModel.marks(3, rects.map(LoomControlRect.init), outerRadius, innerRadius).map {
+                let r = $0.rect, k = $0.kind
+                return Self(line: Int(k >> 3), isLeft: k & 1 != 0, isTop: k & 2 != 0, isInner: k & 4 != 0,
+                            point: CGPoint(x: r.x, y: r.y), center: CGPoint(x: r.width, y: r.height))
+            }
+        }
         var corners: [Self] = []
         for (index, rect) in rects.enumerated() {
-            let before = index > 0 ? rects[index - 1] : nil
-            let after = index + 1 < rects.count ? rects[index + 1] : nil
+            let before = index > 0 ? rects[index - 1] : nil, after = index + 1 < rects.count ? rects[index + 1] : nil
             let gap = if let before, let after { min(innerRadius, floor((after.minY - before.maxY) / 2)) } else { innerRadius }
             for corner in 0..<4 {
                 let left = corner.isMultiple(of: 2), top = corner < 2

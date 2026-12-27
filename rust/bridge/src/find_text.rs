@@ -570,6 +570,7 @@ pub fn marks(kind: u8, rects: &[ControlRect], a: f64, b: f64) -> Vec<Mark> {
         0 => groups(rects, a),
         1 => outline(rects),
         2 => outline_segments(rects, a, b),
+        3 => block_corners(rects, a, b),
         _ => Vec::new(),
     }
 }
@@ -911,18 +912,22 @@ mod displayed_tests {
 }
 
 pub fn copier(after: u8, rich: bool, plain: bool) -> u8 {
-    if after == 0 && rich { 1 }
-    else if after <= 1 && plain { 2 }
-    else { 0 }
+    if after == 0 && rich {
+        1
+    } else if after <= 1 && plain {
+        2
+    } else {
+        0
+    }
 }
 
 #[test]
 fn copying_tries_the_rich_handler_before_plain_text_and_then_the_host() {
-    assert_eq!(copier(0,true,true),1);
-    assert_eq!(copier(0,false,true),2);
-    assert_eq!(copier(1,true,true),2);
-    assert_eq!(copier(1,true,false),0);
-    assert_eq!(copier(2,true,true),0);
+    assert_eq!(copier(0, true, true), 1);
+    assert_eq!(copier(0, false, true), 2);
+    assert_eq!(copier(1, true, true), 2);
+    assert_eq!(copier(1, true, false), 0);
+    assert_eq!(copier(2, true, true), 0);
 }
 
 #[repr(C)]
@@ -937,8 +942,13 @@ pub struct Match {
 pub fn accepts(hits: &[Match], current: Match, lengths: &[i64]) -> bool {
     let mut found = current.index < 0;
     for hit in hits {
-        let Some(&limit) = lengths.get(hit.index as usize) else { return false };
-        if hit.generation != current.generation || hit.length <= 0 || !loom_runtime::controls::shown_text::holds(hit.start,hit.length,limit as isize) {
+        let Some(&limit) = lengths.get(hit.index as usize) else {
+            return false;
+        };
+        if hit.generation != current.generation
+            || hit.length <= 0
+            || !loom_runtime::controls::shown_text::holds(hit.start, hit.length, limit as isize)
+        {
             return false;
         }
         found |= *hit == current;
@@ -949,8 +959,11 @@ pub fn accepts(hits: &[Match], current: Match, lengths: &[i64]) -> bool {
 pub fn runs(hits: &[Match], ends: &mut [i64]) -> usize {
     let mut used = 0;
     for (i, hit) in hits.iter().enumerate() {
-        if hits.get(i+1).is_none_or(|next| next.index != hit.index || next.generation != hit.generation) {
-            ends[used] = (i+1) as i64;
+        if hits
+            .get(i + 1)
+            .is_none_or(|next| next.index != hit.index || next.generation != hit.generation)
+        {
+            ends[used] = (i + 1) as i64;
             used += 1;
         }
     }
@@ -959,16 +972,176 @@ pub fn runs(hits: &[Match], ends: &mut [i64]) -> usize {
 
 #[test]
 fn runs_keep_search_order_and_refuse_stale_generations() {
-    let a = Match { length: 1, ..Default::default() };
+    let a = Match {
+        length: 1,
+        ..Default::default()
+    };
     let b = Match { index: 1, ..a };
-    let c = Match { generation: [1;16], ..a };
-    let mut ends = [0;5];
-    assert_eq!(runs(&[a,a,b,a,c], &mut ends),4);
-    assert_eq!(ends,[2,3,4,5,0]);
-    assert!(accepts(&[a,b], b, &[1,2]));
-    assert!(!accepts(&[a,b], c, &[1,2]));
-    assert!(!accepts(&[a,c], a, &[1]));
-    assert!(!accepts(&[a,b], b, &[1]));
-    assert!(!accepts(&[a,b], Match {start:1,..b}, &[1,2]));
-    assert!(!accepts(&[a,b], a, &[0,2]));
+    let c = Match {
+        generation: [1; 16],
+        ..a
+    };
+    let mut ends = [0; 5];
+    assert_eq!(runs(&[a, a, b, a, c], &mut ends), 4);
+    assert_eq!(ends, [2, 3, 4, 5, 0]);
+    assert!(accepts(&[a, b], b, &[1, 2]));
+    assert!(!accepts(&[a, b], c, &[1, 2]));
+    assert!(!accepts(&[a, c], a, &[1]));
+    assert!(!accepts(&[a, b], b, &[1]));
+    assert!(!accepts(&[a, b], Match { start: 1, ..b }, &[1, 2]));
+    assert!(!accepts(&[a, b], a, &[0, 2]));
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Line {
+    rect: ControlRect,
+    flush: f64,
+}
+
+pub fn line_rects(
+    lines: &[Line],
+    out: &mut [ControlRect],
+    width: f64,
+    join: f64,
+    side: f64,
+    top: f64,
+    bottom: f64,
+) {
+    let mut order: Vec<_> = (0..lines.len()).collect();
+    order.sort_by(|&i, &j| lines[j].rect.width.total_cmp(&lines[i].rect.width));
+    for (r, line) in out.iter_mut().zip(lines) {
+        *r = line.rect;
+    }
+    for i in order {
+        let span = out[i].width;
+        for j in [i.wrapping_sub(1), i + 1] {
+            if let Some(r) = out.get_mut(j)
+                && span > r.width
+                && span - r.width < join
+            {
+                r.width = span;
+            }
+        }
+    }
+    for (r, line) in out.iter_mut().zip(lines) {
+        if line.flush == 0.5 {
+            r.x = ((width - r.width) / 2.).floor();
+            r.width += 4. * side;
+        } else {
+            r.x = if line.flush == 1. {
+                width - r.width
+            } else {
+                r.x
+            } - side;
+            r.width += 2. * side;
+        }
+        r.y -= top;
+        r.height = r.height + top + bottom;
+    }
+}
+
+fn block_corners(rects: &[ControlRect], outer: f64, inner: f64) -> Vec<Mark> {
+    let mut result = Vec::new();
+    for (i, r) in rects.iter().enumerate() {
+        let before = rects.get(i.wrapping_sub(1));
+        let after = rects.get(i + 1);
+        let gap = match (before, after) {
+            (Some(a), Some(b)) => inner.min(((b.y - (a.y + a.height)) / 2.).floor()),
+            _ => inner,
+        };
+        for corner in 0..4 {
+            let left = corner % 2 == 0;
+            let top = corner < 2;
+            let x = if left { r.x } else { r.x + r.width };
+            let y = if top { r.y } else { r.y + r.height };
+            let dx = if left { 1. } else { -1. };
+            let dy = if top { 1. } else { -1. };
+            let adjacent = if top { before } else { after };
+            let probe = if left { x } else { x - 1. };
+            let (inside, point_y, center_x, center_y) = if let Some(n) = adjacent
+                .filter(|n| probe >= n.x && probe < n.x + n.width && y >= n.y && y < n.y + n.height)
+            {
+                let difference = if left && top {
+                    r.x - n.x
+                } else {
+                    r.x + r.width - (n.x + n.width)
+                };
+                if difference.abs() < inner || gap <= 0. {
+                    continue;
+                }
+                let y = if top { n.y + n.height } else { n.y };
+                (true, y, x - dx * gap, y + dy * gap)
+            } else if outer > 0. {
+                (false, y, x + dx * outer, y + dy * outer)
+            } else {
+                continue;
+            };
+            result.push(Mark {
+                rect: ControlRect {
+                    x,
+                    y: point_y,
+                    width: center_x,
+                    height: center_y,
+                },
+                radius: (center_x - x).abs(),
+                kind: (i as u64) << 3
+                    | u64::from(left)
+                    | u64::from(top) << 1
+                    | u64::from(inside) << 2,
+            });
+        }
+    }
+    result
+}
+
+#[test]
+fn adjoining_selection_lines_share_width_before_alignment_and_padding() {
+    let line = |width, flush| Line {
+        rect: ControlRect {
+            x: 2.,
+            y: 4.,
+            width,
+            height: 13.,
+        },
+        flush,
+    };
+    let mut out = [ControlRect::default(); 3];
+    line_rects(
+        &[line(20., 0.), line(18., 0.5), line(9., 1.)],
+        &mut out,
+        41.,
+        4.,
+        1.,
+        2.,
+        3.,
+    );
+    assert_eq!(
+        out.map(|r| (r.x, r.y, r.width, r.height)),
+        [(1., 2., 22., 18.), (10., 2., 24., 18.), (31., 2., 11., 18.)]
+    );
+}
+
+#[test]
+fn selection_block_uses_neighbor_for_the_inside_turn() {
+    let rows = [
+        ControlRect {
+            x: 0.,
+            y: 0.,
+            width: 80.,
+            height: 20.,
+        },
+        ControlRect {
+            x: 10.,
+            y: 16.,
+            width: 50.,
+            height: 20.,
+        },
+    ];
+    let marks = block_corners(&rows, 8., 4.);
+    let left = marks.iter().find(|m| m.kind == 15).unwrap();
+    assert_eq!(
+        (left.rect.x, left.rect.y, left.rect.width, left.rect.height),
+        (10., 20., 6., 24.)
+    );
 }

@@ -4,13 +4,10 @@ import LoomGeometry
 
 public enum LoomSelectionShapeModel {
     public enum Segment: Equatable {
-        case move(CGPoint), line(CGPoint)
-        case arc(corner: CGPoint, next: CGPoint, radius: CGFloat)
-        case close
+        case move(CGPoint), line(CGPoint), arc(corner: CGPoint, next: CGPoint, radius: CGFloat), close
     }
-
-    private static func marks(_ kind: UInt8, _ rects: [LoomControlRect], _ a: CGFloat = 0, _ b: CGFloat = 0) -> ArraySlice<LoomSelectionMark> {
-        let capacity = kind == 1 ? 4 * rects.count : rects.count + 2
+    static func marks(_ kind: UInt8, _ rects: [LoomControlRect], _ a: CGFloat = 0, _ b: CGFloat = 0) -> ArraySlice<LoomSelectionMark> {
+        let capacity = kind == 1 || kind == 3 ? 4 * rects.count : rects.count + 2
         var output = Array(repeating: LoomSelectionMark(), count: capacity)
         let count = loom_selection_marks(kind, rects, rects.count, a, b, &output, capacity)
         return output.prefix(count)
@@ -63,8 +60,7 @@ public enum LoomSelectionShapeModel {
 
     public static func outline(_ group: [CGRect]) -> [CGPoint] {
         if loomRustControls { return marks(1, group.map(LoomControlRect.init)).map { CGPoint(x: $0.rect.x, y: $0.rect.y) } }
-        var raw: [CGPoint] = []
-        raw.reserveCapacity(group.count * 4)
+        var raw: [CGPoint] = []; raw.reserveCapacity(group.count * 4)
         for r in group {
             raw += [CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY)]
         }
@@ -128,6 +124,12 @@ public enum LoomSelectionShapeModel {
 
     public static func lineRects(_ lines: [(frame: CGRect, flush: CGFloat)], width: CGFloat, join: CGFloat,
                                  padding: (side: CGFloat, top: CGFloat, bottom: CGFloat) = (0, 0, 0)) -> [CGRect] {
+        if loomRustControls {
+            var rects = Array(repeating: LoomControlRect(), count: lines.count)
+            let data = lines.map { LoomSelectionLine(rect: .init($0.frame), flush: $0.flush) }
+            guard loom_selection_lines(data, data.count, width, join, padding.side, padding.top, padding.bottom, &rects) else { return [] }
+            return rects.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+        }
         var spans = lines.map { $0.frame.width }
         for index in lines.indices.sorted(by: { spans[$0] > spans[$1] }) {
             let span = spans[index]
