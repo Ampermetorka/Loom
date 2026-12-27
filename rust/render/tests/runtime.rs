@@ -2881,7 +2881,7 @@ LOOM_MATERIAL(stripe) {
 }
 
 #[test]
-fn capture_frame_refines_heavy_3d_shaders_to_full_resolution() {
+fn a_captured_3d_picture_starts_in_blocks_and_sharpens_a_band_per_frame() {
     use loom_render::scene_pictures::ScenePictures;
     use loom_runtime::page::{Page, Surface};
     let source = r##"
@@ -2903,19 +2903,26 @@ LOOM_MATERIAL(stripe) {
     let surface = Surface { viewport: Size { width: 96., height: 96. }, ..Surface::default() };
     let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
     let snap = page.snapshot().unwrap();
-    let mut progressive = ScenePictures::default();
-    assert!(progressive.prepare(&snap, 1.).unwrap());
-    assert!(progressive.refining());
-    let coarse = progressive.images()[0].pixels.clone();
-    while progressive.refining() {
-        assert!(progressive.prepare(&snap, 1.).unwrap());
+    let (mut shown, mut captured) = (ScenePictures::default(), ScenePictures::default());
+    let mut frames = Vec::new();
+    for frame in 0..=6 {
+        assert!(shown.prepare_frame(&snap, 1., false).unwrap());
+        assert!(captured.prepare_frame(&snap, 1., true).unwrap());
+        let pixels = captured.images()[0].pixels.clone();
+        assert!(pixels == shown.images()[0].pixels, "frame {frame} is not the one of a window");
+        assert_eq!(captured.refining(), frame < 6, "frame {frame}");
+        frames.push(pixels);
     }
-    let refined = progressive.images()[0].pixels.clone();
-    assert_ne!(coarse, refined);
-    let mut captured = ScenePictures::default();
-    assert!(captured.prepare_frame(&snap, 1., true).unwrap());
-    assert!(!captured.refining());
-    assert_eq!(captured.images()[0].pixels, refined);
+    let row = 96 * 4;
+    for rows in frames[0].chunks_exact(2 * row) {
+        assert!(rows[..row] == rows[row..]);
+        assert!(rows[..row].chunks_exact(8).all(|block| block[..4] == block[4..]));
+    }
+    for (band, frame) in frames.windows(2).enumerate() {
+        let [before, after] = [0, 1].map(|i| frame[i].chunks_exact(16 * row));
+        let changed: Vec<_> = before.zip(after).map(|(a, b)| a != b).collect();
+        assert_eq!(changed, std::array::from_fn::<_, 6, _>(|i| i == band));
+    }
 }
 
 #[test]

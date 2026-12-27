@@ -523,41 +523,13 @@ impl ScenePictures {
                     )?
                 } else {
                     state.ascii = None;
-                    if refine {
-                        Arc::from(
-                            state
-                                .raster
-                                .refine_with_sprites(drawn.picture)
-                                .map_err(|_| Error::Resource)?
-                                .pixels,
-                        )
-                    } else if capture {
-                        let _ = state
-                            .raster
-                            .draw_progressive(drawn.picture, width, height)
-                            .map_err(|_| Error::Resource)?;
-                        while state.raster.refining() {
-                            let _ = state
-                                .raster
-                                .refine_with_sprites(drawn.picture)
-                                .map_err(|_| Error::Resource)?;
-                        }
-                        Arc::from(
-                            state
-                                .raster
-                                .refine_with_sprites(drawn.picture)
-                                .map_err(|_| Error::Resource)?
-                                .pixels,
-                        )
+                    let image = if refine {
+                        state.raster.refine_with_sprites(drawn.picture)
                     } else {
-                        Arc::from(
-                            state
-                                .raster
-                                .draw_progressive(drawn.picture, width, height)
-                                .map_err(|_| Error::Resource)?
-                                .pixels,
-                        )
+                        state.raster.draw_progressive(drawn.picture, width, height)
                     }
+                    .map_err(|_| Error::Resource)?;
+                    Arc::from(image.pixels)
                 };
                 let duration = start.elapsed().as_secs_f64();
                 world.lively = lively;
