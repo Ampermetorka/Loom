@@ -942,22 +942,13 @@ final class LoomRustPage {
                 resources: resources, top: view.scrollInsets?.top ?? 0, bottom: (view.scrollInsets?.bottom ?? 0) + view.footerInset, hasInsets: view.scrollInsets != nil || view.footerInset > 0)
     }
 
+    var clock: (() -> TimeInterval)?
+    private var frameTime: TimeInterval { clock?() ?? Date().timeIntervalSince1970 }
     private func surfaceValues(_ s: Surface) -> [Value] {
-        var base: [Value] = [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(Date().timeIntervalSince1970), .double(1), .double(Double(s.scale)), .int(s.flags), .null, .int(s.resources)]
+        var base: [Value] = [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(frameTime), .double(1), .double(Double(s.scale)), .int(s.flags), .null, .int(s.resources)]
         if s.hasInsets { base += [.double(Double(s.top)), .double(Double(s.bottom))] }
         if let rows = hostRowWindows() { if !s.hasInsets { base += [.null, .null] }; base.append(rows) }
         return base
-    }
-
-    private static func sameStorage(_ a: [Value], _ b: [Value]) -> Bool {
-        if #available(macOS 10.14.4, *) { let lhs = a[...], rhs = b[...]; if lhs.span.isIdentical(to: rhs.span) { return true } }
-        return a.isEmpty && b.isEmpty
-    }
-
-    private static func same(_ a: Value, _ b: Value) -> Bool {
-        if case let (.list(x), .list(y)) = (a, b) { return sameStorage(x, y) || (x.count == y.count && x.indices.allSatisfy { same(x[$0], y[$0]) }) }
-        if case let (.record(x), .record(y)) = (a, b) { return x.sameStorage(as: y) || x == y }
-        return a == b
     }
 
     private func open() -> Bool {
@@ -985,7 +976,7 @@ final class LoomRustPage {
     static func change(_ slot: Int, from old: Value, to new: Value) -> [Value] {
         if let change = listChange(slot, .null, old, new) { return [change] }
         if case let .record(before) = old, case let .record(after) = new, before.keys == after.keys {
-            let changed = before.values.indices.filter { !same(before.values[$0], after.values[$0]) }
+            let changed = before.values.indices.filter { before.values[$0] != after.values[$0] }
             let changes = changed.compactMap { listChange(slot, .string(after.keys[$0]), before.values[$0], after.values[$0]) }
             if changes.count == changed.count { return changes }
         }
@@ -999,11 +990,11 @@ final class LoomRustPage {
 
     private static func splices(_ old: [Value], _ new: [Value]) -> [Value] {
         func splice(_ at: Int, _ count: Int, _ rows: ArraySlice<Value>) -> Value { .list([.int(5), .int(at), .int(count), .list(Array(rows))]) }
-        guard old.count != new.count else { return new.indices.filter { !same(old[$0], new[$0]) }.map { splice($0, 1, new[$0 ... $0]) } }
+        guard old.count != new.count else { return new.indices.filter { old[$0] != new[$0] }.map { splice($0, 1, new[$0 ... $0]) } }
         let shared = min(old.count, new.count)
-        let start = (0 ..< shared).first { !same(old[$0], new[$0]) } ?? shared
+        let start = (0 ..< shared).first { old[$0] != new[$0] } ?? shared
         var end = 0
-        while end < shared - start, same(old[old.count - 1 - end], new[new.count - 1 - end]) { end += 1 }
+        while end < shared - start, old[old.count - 1 - end] == new[new.count - 1 - end] { end += 1 }
         return [splice(start, old.count - start - end, new[start ..< new.count - end])]
     }
 
@@ -1479,6 +1470,10 @@ final class LoomRustPage {
         if let observer, !observing { observing = true; CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
     }
 
+    #if DEBUG
+    private static let logsRows = ProcessInfo.processInfo.environment["TG_RUST_UI_LOG"] != nil
+    private var emptyRows = Set<UInt64>()
+    #endif
     private func show(_ reason: LoomRustTimes.Reason, swift: Double) {
         guard !isWorking, !view.bounds.isEmpty else { return }
         waiting = nil
@@ -1501,6 +1496,37 @@ final class LoomRustPage {
         let spent = (CACurrentMediaTime() - start) * 1000
         LoomRustTimes.spent += spent
         if isLive { LoomRustTimes.note(view.runtime.document, opened ? reason : .open, swift: swift, rust: spent) }
+        #if DEBUG
+        let runtime = view.runtime
+        guard Self.logsRows, isLive, runtime.hasLazyRowResources, !isMoving, deadline > frameTime + 1.0 / 30, let page, let host = view.layer else { return }
+        var gaps = Set<UInt64>()
+        for list in runtime.lazyForEaches where !list.isLazyGrid && runtime.hasLazyRowResources(for: list) {
+            guard let (scroll, top) = list.verticalListPlace, let rows = list.lazyRows, !rows.isEmpty, list.rowOffsets.count == rows.count else { continue }
+            let area = view.rect(of: scroll), offset = scroll.scrollPosition - scroll.overscroll - top
+            let first = list.row(before: offset), node = UInt32(bitPattern: list.node)
+            for i in first ..< max(first, list.rowOffsets.prefixEnd { $0 < offset + area.height }) where list.rowHeightList.indices.contains(i) {
+                let box = CGRect(x: area.minX, y: area.minY + list.rowOffsets[i] - offset, width: area.width, height: list.rowHeightList[i])
+                guard !box.isEmpty, area.contains(box), view.bounds.contains(box) else { continue }
+                func paints(_ layer: CALayer) -> Bool {
+                    guard !layer.isHidden, layer.opacity > 0.01 else { return false }
+                    if layer.contents != nil || (layer.backgroundColor?.alpha ?? 0) > 0 || layer is CAShapeLayer || layer is CAGradientLayer,
+                       box.intersects(layer.convert(layer.bounds, to: host)) { return true }
+                    return layer.sublayers?.contains(where: paints) == true
+                }
+                let ordinal = UInt32(truncatingIfNeeded: i + 1) << 12, layers = display.layers(page: page.id, node: node, ordinal: ordinal)
+                let visible = layers.filter { sequence(first: $0, next: \.superlayer).allSatisfy { !$0.isHidden && $0.opacity > 0.01 } && isShown($0) }
+                guard !visible.contains(where: paints) else { continue }
+                let id = UInt64(node) << 32 | UInt64(ordinal)
+                gaps.insert(id)
+                guard !emptyRows.contains(id) else { continue }
+                let kind: String
+                switch rows[i].flatMap(runtime.rowKey(of:)) { case .int?: kind = "int"; case .string?: kind = "string"; case nil: kind = "none"; default: kind = "other" }
+                let why = rows[i] == nil ? "unrealized" : layers.isEmpty ? "no layers" : visible.isEmpty ? "hidden" : "no paint in bounds"
+                LoomRustFallbacks.write("empty-row", runtime.document.rustSignature, "key=\(kind) node=\(node) row=\(i)", why)
+            }
+        }
+        emptyRows = gaps
+        #endif
     }
 
     private func onlyScrolls(_ nextSurface: Surface) -> Bool {
@@ -1519,7 +1545,7 @@ final class LoomRustPage {
             guard slide(instance, by: distance) else { return false }
             (slid, shown) = (instance, distance)
         }
-        guard isMoving || (deadline.isFinite && deadline <= Date().timeIntervalSince1970) else { return true }
+        guard isMoving || (deadline.isFinite && deadline <= frameTime) else { return true }
         self.surface = nextSurface
         guard step([], []), let page, readMotion() != nil else { return false }
         switch display.present(page: page.id, scale: view.renderer.scale) {
@@ -1680,7 +1706,7 @@ final class LoomRustPage {
     }
 
     private func tick() {
-        let now = Date().timeIntervalSince1970
+        let now = frameTime
         guard isMoving || deadline <= now else { return }
         isTicking = true; defer { isTicking = false }
         if fixedScene, let page {
@@ -1735,7 +1761,7 @@ enum LoomRustFallbacks {
     static func noteLive(_ name: String) { if live.insert(name).inserted { write("live", name, "", "") } }
     static func note(_ name: String, stage: String, reason: String) { let key = [name, stage, reason].joined(separator: "\t"); refused[key, default: 0] += 1; if refused[key] == 1 { write("fallback", name, stage, reason) } }
     static func noteCompared(_ name: String, _ difference: String) { write(difference.isEmpty ? "same" : "differs", name, "pixels", difference) }
-    private static func write(_ state: String, _ name: String, _ stage: String, _ reason: String) {
+    fileprivate static func write(_ state: String, _ name: String, _ stage: String, _ reason: String) {
         let line = [state, name, stage, reason.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")].joined(separator: "\t") + "\n"
         guard let path = ProcessInfo.processInfo.environment["TG_RUST_UI_LOG"] else { return NSLog("[rust-ui] %@", line) }
         if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }

@@ -17,7 +17,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     private func flush(_ view: LoomView) { view.layer?.sublayers?.forEach { $0.layoutIfNeeded() }; CATransaction.flush() }
-    private func firstScroll(in root: Element) -> Element? { root.kind == .scroll ? root : root.children.lazy.compactMap(firstScroll(in:)).first }
+    private func firstScroll(in root: Element) -> Element? { root.kind.isScroll ? root : root.children.lazy.compactMap(firstScroll(in:)).first }
     private func realizedCount(in view: LoomView) -> Int { view.runtime.lazyForEaches.reduce(0) { $0 + ($1.lazyRows?.compactMap { $0 }.count ?? 0) } }
 
     private func withRustUI(_ isOn: Bool = true, _ body: () throws -> Void) rethrows {
@@ -30,13 +30,12 @@ final class RustPageChangeTests: XCTestCase {
 
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
-            let (view, window) = try makeHostedView("""
+            let (view, _) = try makeHostedView("""
             VStack {
                 Particles(image: "star", birthRate: 20, lifetime: 1).frame(width: 40, height: 40)
                 Rect().frame(width: 40, height: 40).particles(style: "spoiler", stationary: true, revealed: false)
             }
             """, state: [:], size: CGSize(width: 100, height: 100))
-            defer { window.close() }
             XCTAssertEqual(view.rustPage?.isLive, true)
             XCTAssertTrue(view.rustDeferredLayout)
             view.effectBudget = .plugin
@@ -75,19 +74,15 @@ final class RustPageChangeTests: XCTestCase {
                 ZStack { Rect().fill("#0000ff").frame(width: 10, height: 10) }.frame(width: 40, height: 40).pressOpacity(0.5).onTap { }.id("dim")
             }
             """
-            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 60))
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 60))
             for (id, key) in [("glass", LoomGlassTouch.key), ("scale", LoomView.pressScaleKey), ("dim", "loom.pressDim")] {
                 let element = try XCTUnwrap(view.element(id: id)), frame = view.rect(of: element)
                 XCTAssertEqual(view.rustPage?.isLive, true)
                 func shown() -> [CALayer] { view.rustPage?.layers(of: [element])[ObjectIdentifier(element)] ?? [] }
                 XCTAssertFalse(shown().isEmpty, id)
-                func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
-                    try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(CGPoint(x: frame.midX + 4, y: frame.midY), to: nil), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber,
-                                                     context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                }
-                view.mouseDown(with: try mouse(.leftMouseDown))
+                try mouse(view, .leftMouseDown, frame.midX + 4, frame.midY)
                 XCTAssertTrue(shown().allSatisfy { $0.animation(forKey: key)?.isRemovedOnCompletion == false }, id)
-                view.mouseUp(with: try mouse(.leftMouseUp))
+                try mouse(view, .leftMouseUp, frame.midX + 4, frame.midY)
                 XCTAssertTrue(shown().allSatisfy { $0.animation(forKey: key)?.isRemovedOnCompletion != false }, id)
                 guard id == "glass" else { continue }
                 XCTAssertTrue(view.pressGlass(id: id, transform: LoomView.glassPressTransform(size: frame.size, stretch: .zero), motion: .liftOn))
@@ -134,13 +129,10 @@ final class RustPageChangeTests: XCTestCase {
     func testTheRowUnderThePointerIsColouredOnTheRustPage() throws {
         try withRustUI {
             let source = "state n = 0\nVStack(spacing: 0) { for i in range(0, 3) { HStack { Rect().fill(\"#0000ff\").frame(width: 12, height: 12); Text(\"row \\(i) \\(n)\") }.padding(4).fillWidth().hoverColor(\"#ff0000\").cornerRadius(6).onTap { n += 1 }.id(\"r\\(i)\") } }"
-            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 90))
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 90))
             func fills(_ layer: CALayer) -> [CALayer] { (layer.backgroundColor?.components == [1, 0, 0, 1] && layer.cornerRadius == 6 ? [layer] : []) + (layer.sublayers ?? []).flatMap(fills) }
             let root = try XCTUnwrap(view.layer), row = try XCTUnwrap(view.element(id: "r1")), frame = view.rect(of: row)
-            func move(_ point: CGPoint) throws {
-                view.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0)))
-            }
-            try move(CGPoint(x: frame.midX, y: frame.midY))
+            try mouse(view, .mouseMoved, frame.midX, frame.midY, clicks: 0)
             XCTAssertEqual(view.rustPage?.isLive, true)
             let shown = fills(root).filter { layer in sequence(first: layer, next: \.superlayer).allSatisfy { $0.opacity > 0 } }
             XCTAssertEqual(shown.map { view.content.convert($0.bounds, from: $0) }, [frame])
@@ -151,8 +143,7 @@ final class RustPageChangeTests: XCTestCase {
 
     func testAPageWithAFieldStaysAtItsEndBelowATallElement() throws {
         try withRustUI {
-            let (view, window) = try makeHostedView("state tall = 900\nstate draft = \"\"\nVStack(spacing: 0) { ScrollView(anchor: .bottom) { VStack(spacing: 0) { List(spacing: 0) { for i in range(200) key i { Rect().frame(width: 50, height: 90) } }; Rect().frame(width: 50, height: tall) } }.grow(); TextField(text: $draft) }", state: [:], size: CGSize(width: 300, height: 400))
-            defer { window.close() }
+            let (view, _) = try makeHostedView("state tall = 900\nstate draft = \"\"\nVStack(spacing: 0) { ScrollView(anchor: .bottom) { VStack(spacing: 0) { List(spacing: 0) { for i in range(200) key i { Rect().frame(width: 50, height: 90) } }; Rect().frame(width: 50, height: tall) } }.grow(); TextField(text: $draft) }", state: [:], size: CGSize(width: 300, height: 400))
             for height in [950.0, 1000, 1050] { view.runtime.set("tall", .double(height)); view.updateNow(); flush(view); XCTAssertEqual(view.rustPage?.firstVisibleRow()?.index, 200) }
         }
     }
@@ -161,7 +152,7 @@ final class RustPageChangeTests: XCTestCase {
         try withRustUI {
             let items = Value.list((0 ..< 120).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: "word ", count: 1 + ($0 % 5) * 6))]) })
             let src = "state rows = []\nstate picked = -1\nScrollView { List(spacing: 4) { for item in rows key item.id { HStack { Text(item.body).id(\"t\\(item.id)\") }.padding(8).fillWidth().onTap { picked = item.id }.id(\"r\\(item.id)\") } } }"
-            let (view, window) = try makeHostedView(src, state: ["rows": items], size: CGSize(width: 300, height: 240))
+            let (view, _) = try makeHostedView(src, state: ["rows": items], size: CGSize(width: 300, height: 240))
             XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
             let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root))
             view.scroll(scroll, toOffset: 1600, animated: false); flush(view)
@@ -169,10 +160,8 @@ final class RustPageChangeTests: XCTestCase {
             view.updateNow(); flush(view)
             XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
             let shown = try XCTUnwrap(view.rustPage?.firstVisibleRow()); XCTAssertGreaterThan(shown.index, 10)
-            let location = view.convert(CGPoint(x: 150, y: shown.place + 14), to: nil)
-            let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: location, modifierFlags: [], timestamp: 1.05, windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0))
-            view.mouseDown(with: down); view.mouseUp(with: up)
+            try mouse(view, .leftMouseDown, 150, shown.place + 14)
+            try mouse(view, .leftMouseUp, 150, shown.place + 14)
             XCTAssertEqual(view.runtime.value(of: "picked"), .int(shown.index))
             view.scroll(scroll, toOffset: 2400, animated: false); flush(view); XCTAssertTrue(view.rustDeferredLayout)
             let shownForText = try XCTUnwrap(view.rustPage?.firstVisibleRow())
@@ -384,31 +373,21 @@ final class RustPageChangeTests: XCTestCase {
 
     private func checkSameAsSwift(_ source: String, state: [String: Value] = [:], size: CGSize = CGSize(width: 240, height: 160), theme: LoomTheme = .light,
                                   _ steps: [(name: String, marks: Bool?, body: (LoomView) throws -> Void)]) throws {
-        let ignored = LoomView.framesIgnoreOcclusion
-        LoomView.framesIgnoreOcclusion = true
-        defer { LoomView.framesIgnoreOcclusion = ignored }
-        try withRustUI {
-            var pictures: [[NSBitmapImageRep]] = []
-            for isRust in [false, true] {
-                LoomRustPage.isOn = isRust
-                let (view, window) = try makeHostedView(source, state: state, size: size)
-                defer { window.close() }
-                view.theme = theme
-                view.updateNow()
-                window.backgroundColor = theme.isDark ? .black : .white
-                var taken = [try picture(view)]
-                for step in steps {
-                    try step.body(view)
-                    taken.append(try picture(view))
-                }
-                XCTAssertEqual(view.rustPage?.isLive == true, isRust)
-                pictures.append(taken)
-            }
-            XCTAssertLessThan(try differing(pictures[0][0], pictures[1][0]), 12, "open")
-            for (index, step) in steps.enumerated() {
-                XCTAssertLessThan(try differing(pictures[0][index + 1], pictures[1][index + 1]), 12, step.name)
-                if let marks = step.marks { XCTAssertEqual(try differing(pictures[1][index + 1], pictures[1][0]) > 100, marks, step.name) }
-            }
+        var pictures: [[NSBitmapImageRep]] = []
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(source, state: state, size: size)
+            view.theme = theme
+            view.updateNow()
+            window.backgroundColor = theme.isDark ? .black : .white
+            var taken = [try picture(view)]
+            for step in steps { try step.body(view); taken.append(try picture(view)) }
+            XCTAssertEqual(view.rustPage?.isLive == true, isRust)
+            pictures.append(taken)
+        }
+        XCTAssertLessThan(try differing(pictures[0][0], pictures[1][0]), 12, "open")
+        for (index, step) in steps.enumerated() {
+            XCTAssertLessThan(try differing(pictures[0][index + 1], pictures[1][index + 1]), 12, step.name)
+            if let marks = step.marks { XCTAssertEqual(try differing(pictures[1][index + 1], pictures[1][0]) > 100, marks, step.name) }
         }
     }
 
@@ -490,8 +469,7 @@ final class RustPageChangeTests: XCTestCase {
             ])
         }
         try withRustUI {
-            let (view, window) = try makeHostedView(page, state: [:], size: CGSize(width: 240, height: 160))
-            defer { window.close() }
+            let (view, _) = try makeHostedView(page, state: [:], size: CGSize(width: 240, height: 160))
             view.moveFocus(forward: true); flush(view)
             XCTAssertFalse(view.focusRing.superlayer == nil || view.focusRing.superlayer === view.content)
             view.scroll(try XCTUnwrap(firstScroll(in: view.runtime.root)), toOffset: 20, animated: false); flush(view)
@@ -505,8 +483,7 @@ final class RustPageChangeTests: XCTestCase {
 
     func testALongerSelectionLeavesThePageAsItIs() throws {
         try withRustUI {
-            let (view, window) = try makeHostedView("VStack { Text(\"Some words to select\").selectable().id(\"t\") }.padding(20)", state: [:], size: CGSize(width: 240, height: 80))
-            defer { window.close() }
+            let (view, _) = try makeHostedView("VStack { Text(\"Some words to select\").selectable().id(\"t\") }.padding(20)", state: [:], size: CGSize(width: 240, height: 80))
             let element = try XCTUnwrap(view.element(id: "t"))
             view.setTextSelection(element, NSRange(location: 0, length: 4)); flush(view)
             func marks(_ layer: CALayer) -> [CAShapeLayer] { (layer.sublayers ?? []).flatMap { ($0 as? CAShapeLayer).map { [$0] } ?? marks($0) } }
@@ -585,7 +562,7 @@ final class RustPageChangeTests: XCTestCase {
         let wasIgnoring = LoomView.framesIgnoreOcclusion
         LoomView.framesIgnoreOcclusion = true
         defer { LoomView.framesIgnoreOcclusion = wasIgnoring }
-        try withRustUI { for isRust in [false, true] { LoomRustPage.isOn = isRust; try body(isRust) } }
+        for isRust in [false, true] { try withRustUI(isRust) { try body(isRust) } }
     }
 
     private static let rows = Value.list((0 ..< 200).map { .record(["id": .int($0), "body": .string("row \($0)")]) })
@@ -609,9 +586,8 @@ final class RustPageChangeTests: XCTestCase {
         ]
         for test in cases {
             try inBothDisplays { isRust in
-                let (view, window) = try makeHostedView(test.source, state: ["rows": rows], size: CGSize(width: 420, height: 400))
-                defer { window.close() }
-                let list = try XCTUnwrap(scrolls(in: view.runtime.root).first)
+                let (view, _) = try makeHostedView(test.source, state: ["rows": rows], size: CGSize(width: 420, height: 400))
+                let list = try XCTUnwrap(firstScroll(in: view.runtime.root))
                 for offset in stride(from: 1000, through: 9000, by: 2000) { view.scroll(list, toOffset: CGFloat(offset), animated: false); flush(view) }
                 let before = try firstRow(view, count: count)
                 test.change(view); flush(view); view.updateNow(); flush(view)
@@ -626,9 +602,8 @@ final class RustPageChangeTests: XCTestCase {
         let source = "state rows = []\nVStack { ScrollView(.horizontal) { HList(spacing: 4) { for item in rows key item.id { Text(item.body).frame(width: 70, height: 40) } } }.id(\"strip\").frame(height: 60).fillWidth() }"
         for size in [CGSize(width: 260, height: 400), CGSize(width: 420, height: 300)] {
             try inBothDisplays { isRust in
-                let (view, window) = try makeHostedView(source, state: ["rows": Self.rows], size: CGSize(width: 420, height: 400))
-                defer { window.close() }
-                let strip = try XCTUnwrap(scrolls(in: view.runtime.root).first)
+                let (view, _) = try makeHostedView(source, state: ["rows": Self.rows], size: CGSize(width: 420, height: 400))
+                let strip = try XCTUnwrap(firstScroll(in: view.runtime.root))
                 view.scroll(strip, byX: 3000); flush(view)
                 XCTAssertEqual(strip.scrollPosition, 3000, accuracy: 1, "rust \(isRust)")
                 view.setFrameSize(size); flush(view); view.updateNow(); flush(view)
@@ -636,8 +611,6 @@ final class RustPageChangeTests: XCTestCase {
             }
         }
     }
-
-    private func scrolls(in root: Element) -> [Element] { (root.kind.isScroll ? [root] : []) + root.children.flatMap(scrolls(in:)) }
 
     func testALayerUsedAgainKeepsNothingOfItsFormerElement() throws {
         try withRustUI {
@@ -660,8 +633,7 @@ final class RustPageChangeTests: XCTestCase {
                 }
             }.align(.leading).fillWidth().fillHeight()
             """
-            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 160))
-            defer { window.close() }
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 160))
             func show(_ step: Int) { view.runtime.set("step", .int(step)); view.updateNow(); flush(view) }
             let page = try XCTUnwrap(view.rustPage)
             XCTAssertTrue(page.isLive)
