@@ -255,6 +255,49 @@ class PixelComparison(unittest.TestCase):
     def test_view_size_mismatch_retries_with_drawing_replies(self):
         self.check_repeated_replies(b"widthState", "drawing-hosts")
 
+    def test_keyboard_action_missing_after_view_size_retry_uses_the_drawn_calls(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        from pixels import page
+
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = Path(folder)
+            (bundle / "steps").write_text("2")
+            (bundle / "script.json").write_text('{"scripts":[{"steps":[{}]}]}')
+            (bundle / "page.loomb").write_bytes(b"widthState")
+            row = dict(recorded=True, page="fixture", bundle=folder, projection=folder)
+            error = "unrecorded host call after keyboard step: UnboundFunction(4)"
+
+            @contextmanager
+            def replay(command, timeout, env, source=None):
+                if command[0] == "swift" and isinstance(command[-1], Path):
+                    command[-1].write_bytes(command[1].encode())
+                    yield io.BytesIO()
+                    return
+                scale = int(command[-1])
+                rust = command[0] == "rust"
+                stale = rust and command[2] == bundle / "hosts"
+                if rust and not stale:
+                    if command[2].read_bytes() == b"drawing-hosts":
+                        raise ValueError(error)
+                    self.assertEqual(command[2].read_bytes(), b"pixels")
+                    self.assertEqual(env["LOOM_PROOF_DRAWING_HOSTS"], "1")
+                data = bytearray()
+                for step in range(2):
+                    color = int(stale or (rust and step == 1 and scale == 2))
+                    pixels = bytes([color, 2, 3, 255, 5, 6, 7, 255]) * scale ** 2
+                    data.extend(frame(step, scale, 2 * scale, scale, pixels))
+                yield io.BufferedReader(io.BytesIO(data))
+
+            with patch("pixels.capture", replay):
+                result = page(row, "swift", "rust", 5, bundle)
+            self.assertEqual(result["1"]["status"], "equal")
+            self.assertEqual(result["1"]["nonuniformFrames"], 2)
+            self.assertEqual(result["2"]["status"], "different")
+            self.assertEqual(result["2"]["step"], 1)
+            for scale in ("1", "2"):
+                self.assertEqual(result[scale]["drawingError"], error)
+
     def test_a_page_that_measures_text_is_repeated_with_the_sizes_of_its_drawing(self):
         self.check_repeated_replies(b"text.measure", "pixels")
 

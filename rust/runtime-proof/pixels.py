@@ -277,6 +277,13 @@ def page(row, swift, rust, timeout, corpus, store=None, libraries=None):
     def compare_drawing(scale, sizes, environment, hosts, drawn):
         start = len(sizes)
         result = compare_hosts(scale, sizes, environment, hosts, source, drawn)
+        if not drawn and "unrecorded host call " in result.get("error", ""):
+            del sizes[start:]
+            with tempfile.TemporaryDirectory() as folder:
+                captured = Path(folder) / "hosts"
+                drawing_replies(scale, environment, captured, "pixels")
+                retried = compare_drawing(scale, sizes, environment, captured, True)
+                return dict(retried, drawingError=result["error"])
         if "unsupported event move with coordinates" not in result.get("error", ""):
             return result
         del sizes[start:]
