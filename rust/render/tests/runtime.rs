@@ -6007,7 +6007,10 @@ VStack(alignment: .leading, spacing: 0) {
     page.step(&[Event::Set(SlotId(1), Input::Bool(true))], &[], surface, &mut Room)
         .unwrap();
     assert_eq!(page.tooltip_at(p_first).unwrap(), None);
-    assert_eq!(tips.current(|id| page.tooltip_for_identity(id).ok().flatten()), None);
+    assert_eq!(
+        tips.current(|id| page.tooltip_for_identity(id).ok().flatten()),
+        Some(ShownTooltip { text: "First", at: p_first })
+    );
 
     page.step(&[Event::Set(SlotId(1), Input::Bool(false))], &[], surface, &mut Room)
         .unwrap();

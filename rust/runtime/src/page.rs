@@ -574,6 +574,7 @@ impl<'doc> Page<'doc> {
         let due = [
             if self.host_timers { None } else { self.session.next_deadline() },
             self.display.drawing().and_then(|s| s.next(self.surface.now)),
+            self.tips().and_then(|tips| tips.next_due()),
         ]
         .into_iter()
         .flatten()
@@ -1101,6 +1102,35 @@ impl<'doc> Page<'doc> {
             .interaction
             .as_ref()
             .and_then(|state| state.view.tooltip_for_identity(identity)))
+    }
+
+    pub fn set_keeps_tooltip(&mut self, on: bool) {
+        let tips = &mut self.interaction.get_or_insert_with(Box::default).controls.tips;
+        if tips.is_some() != on {
+            *tips = on.then(Default::default);
+        }
+    }
+
+    pub fn tooltip(&self) -> Option<crate::controls::tooltip::ShownTooltip<'_>> {
+        let view = &self.interaction.as_ref()?.view;
+        self.tips()?.current(|id| view.tooltip_for_identity(id))
+    }
+
+    fn tips(&self) -> Option<&crate::controls::tooltip::TooltipState> {
+        self.interaction.as_ref()?.controls.tips.as_ref()
+    }
+
+    fn follow_tooltip(&mut self, now: f64) -> Result<()> {
+        if !self.tips().and_then(|tips| tips.next_due()).is_some_and(|due| now >= due) {
+            return Ok(());
+        }
+        self.sync_controls()?;
+        if let Some(state) = &mut self.interaction
+            && let Some(tips) = &mut state.controls.tips
+        {
+            tips.advance(now, |id| state.view.frame_for_identity(id));
+        }
+        Ok(())
     }
 
     pub fn allow_for_identity(
@@ -1809,6 +1839,7 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<()> {
         surface.validate()?;
+        self.follow_tooltip(surface.now)?;
         for scroll in scrolls {
             if !scroll.distance.is_finite()
                 || self.layout.element(scroll.instance as usize).is_none()
@@ -2035,6 +2066,9 @@ impl<'doc> Page<'doc> {
             .revision
             .checked_add(1)
             .ok_or(Error::Limit("revision"))?;
+        if self.tips().is_some_and(|tips| tips.is_shown()) {
+            self.sync_controls()?;
+        }
         self.failed = false;
         Ok(())
     }

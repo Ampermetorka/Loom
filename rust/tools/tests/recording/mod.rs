@@ -110,7 +110,7 @@ pub fn compile(lines: &[Value]) -> Vec<u8> {
     let options = loom_compiler::Options {
         trust: loom_compiler::Trust::App,
         prelude: None,
-        libraries: &Default::default(),
+        libraries: &loom_compiler::libraries::Libraries::standard(),
         resolver: None,
         source_id: None,
         lints: false,

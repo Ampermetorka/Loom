@@ -94,9 +94,9 @@ impl TooltipState {
         let ready = self.shown;
         self.dismiss();
         self.target = id;
-        let Some(frame) = frame else {
+        if id.is_none() {
             return;
-        };
+        }
         if ready {
             self.show(frame, now);
         } else {
@@ -124,15 +124,8 @@ impl TooltipState {
             self.dismiss();
             return;
         }
-        let Some(id) = self.target else {
-            self.dismiss();
-            return;
-        };
-        if let Some(frame) = current_frame(id) {
-            self.show(frame, now);
-        } else {
-            self.dismiss();
-        }
+        let place = self.target.and_then(current_frame);
+        self.show(place, now);
     }
 
     pub fn current<'a>(
@@ -151,8 +144,8 @@ impl TooltipState {
         Some(ShownTooltip { text, at })
     }
 
-    fn show(&mut self, frame: Frame, now: f64) {
-        self.place = Some(frame);
+    fn show(&mut self, place: Option<Frame>, now: f64) {
+        self.place = place;
         self.shown = true;
         self.due = Some(now + DURATION);
     }

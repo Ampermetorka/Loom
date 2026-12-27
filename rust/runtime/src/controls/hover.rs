@@ -320,13 +320,14 @@ mod tests {
     use super::super::pointer::{HoverCandidate, HoverTargets};
     use super::*;
     #[test]
-    fn each_question_is_answered_by_first_enabled_except_chart() {
-        let mut h = HoverTargets::new(63);
+    fn each_question_is_answered_by_first_enabled_except_chart_and_tooltip() {
+        let mut h = HoverTargets::new(127);
         h.take(HoverCandidate {
             instance: 1,
             action: true,
             color: true,
             chart: true,
+            tooltip: true,
             disabled: true,
             ..Default::default()
         });
@@ -340,14 +341,15 @@ mod tests {
             color: true,
             action: true,
             chart: true,
+            tooltip: true,
             ..Default::default()
         });
         assert_eq!(
             h.targets.map(|o| o.map(|c| c.instance)),
-            [Some(3), Some(2), None, None, None, Some(1)]
+            [Some(3), Some(2), None, None, None, Some(1), Some(1)]
         );
         assert!(!h.complete());
-        for i in 0..6 {
+        for i in 0..7 {
             let mut h = HoverTargets::new(1 << i);
             h.take(HoverCandidate {
                 instance: 7,
@@ -358,6 +360,7 @@ mod tests {
                 content: true,
                 segments: true,
                 chart: true,
+                tooltip: true,
                 ..Default::default()
             });
             assert!(h.complete());

@@ -377,6 +377,80 @@ fn read_properties(
     Ok(z)
 }
 
+fn translation_offset(poses: &[ProjectivePose], node: &HitNode) -> (f64, f64) {
+    let Some(pi) = node.pose else {
+        return (0., 0.);
+    };
+    let Some(pose) = poses.get(pi as usize) else {
+        return (0., 0.);
+    };
+    if pose.is_translation() {
+        (pose.tx, pose.ty)
+    } else {
+        (0., 0.)
+    }
+}
+
+fn pinned_shift_for(nodes: &[HitNode], edges: &[HitEdge], parent: u32, child: u32) -> f64 {
+    let Some(pnode) = nodes.get(parent as usize) else {
+        return 0.;
+    };
+    pnode
+        .pinned_children
+        .slice(edges)
+        .into_iter()
+        .flatten()
+        .find(|e| e.child == child)
+        .and_then(|e| e.pinned_shift)
+        .unwrap_or(0.)
+}
+
+pub(super) fn absolute_frame(
+    nodes: &[HitNode],
+    edges: &[HitEdge],
+    poses: &[ProjectivePose],
+    instance: u32,
+) -> crate::model::Frame {
+    let Some(node) = nodes.get(instance as usize) else {
+        return crate::model::Frame::default();
+    };
+    let (dx, dy) = translation_offset(poses, node);
+    let mut x = node.frame.x + dx;
+    let mut y = node.frame.y + dy;
+    let width = node.frame.width;
+    let height = node.frame.height;
+    let mut child = instance;
+    let mut current = node.parent;
+    let mut steps = nodes.len();
+    while let Some(parent) = current {
+        if steps == 0 {
+            break;
+        }
+        steps -= 1;
+        let Some(pnode) = nodes.get(parent as usize) else {
+            break;
+        };
+        y += pinned_shift_for(nodes, edges, parent, child);
+        if !pnode.transparent {
+            if let Some(scroll) = pnode.scroll_offset {
+                x -= scroll.x;
+                y -= scroll.y;
+            }
+            let (pdx, pdy) = translation_offset(poses, pnode);
+            x += pnode.frame.x + pdx;
+            y += pnode.frame.y + pdy;
+        }
+        child = parent;
+        current = pnode.parent;
+    }
+    crate::model::Frame {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
 fn skips_hit(nodes: &[HitNode], instance: u32) -> bool {
     let mut current = Some(instance);
     let mut steps = nodes.len();
@@ -1178,34 +1252,6 @@ impl ControlPage {
             .map_or("", String::as_str)
     }
 
-    fn translation_offset(&self, node: &HitNode) -> (f64, f64) {
-        let Some(pi) = node.pose else {
-            return (0., 0.);
-        };
-        let Some(pose) = self.poses.get(pi as usize) else {
-            return (0., 0.);
-        };
-        if pose.is_translation() {
-            (pose.tx, pose.ty)
-        } else {
-            (0., 0.)
-        }
-    }
-
-    fn pinned_shift_for(&self, parent: u32, child: u32) -> f64 {
-        let Some(pnode) = self.nodes.get(parent as usize) else {
-            return 0.;
-        };
-        pnode
-            .pinned_children
-            .slice(&self.edges)
-            .into_iter()
-            .flatten()
-            .find(|e| e.child == child)
-            .and_then(|e| e.pinned_shift)
-            .unwrap_or(0.)
-    }
-
     pub(crate) fn translated_frame(&self, instance: u32) -> Option<crate::model::Frame> {
         let mut current = instance;
         for _ in 0..self.nodes.len() {
@@ -1225,44 +1271,7 @@ impl ControlPage {
     }
 
     fn absolute_frame(&self, instance: u32) -> crate::model::Frame {
-        let Some(node) = self.nodes.get(instance as usize) else {
-            return crate::model::Frame::default();
-        };
-        let (dx, dy) = self.translation_offset(node);
-        let mut x = node.frame.x + dx;
-        let mut y = node.frame.y + dy;
-        let width = node.frame.width;
-        let height = node.frame.height;
-        let mut child = instance;
-        let mut current = node.parent;
-        let mut steps = self.nodes.len();
-        while let Some(parent) = current {
-            if steps == 0 {
-                break;
-            }
-            steps -= 1;
-            let Some(pnode) = self.nodes.get(parent as usize) else {
-                break;
-            };
-            y += self.pinned_shift_for(parent, child);
-            if !pnode.transparent {
-                if let Some(scroll) = pnode.scroll_offset {
-                    x -= scroll.x;
-                    y -= scroll.y;
-                }
-                let (pdx, pdy) = self.translation_offset(pnode);
-                x += pnode.frame.x + pdx;
-                y += pnode.frame.y + pdy;
-            }
-            child = parent;
-            current = pnode.parent;
-        }
-        crate::model::Frame {
-            x,
-            y,
-            width,
-            height,
-        }
+        absolute_frame(&self.nodes, &self.edges, &self.poses, instance)
     }
 
     fn posed(&self, node: &HitNode, frame: crate::model::Frame) -> crate::model::Frame {
@@ -1295,7 +1304,7 @@ impl ControlPage {
         let mut child = instance;
         while let Some(parent) = self.nodes[child as usize].parent {
             let node = self.nodes.get(parent as usize)?;
-            frame.y += self.pinned_shift_for(parent, child);
+            frame.y += pinned_shift_for(&self.nodes, &self.edges, parent, child);
             if !node.transparent {
                 let scroll = node.scroll_offset.unwrap_or_default();
                 frame.x += node.frame.x - scroll.x;
@@ -1485,17 +1494,26 @@ impl ControlPage {
         Some((target.identity, self.absolute_frame(index)))
     }
 
+    fn find(&self, identity: crate::identity::InstanceId) -> Option<u32> {
+        self.targets
+            .iter()
+            .position(|t| t.identity == identity)
+            .map(|index| index as u32)
+    }
+
+    pub(crate) fn frame_for_identity(
+        &self,
+        identity: crate::identity::InstanceId,
+    ) -> Option<crate::model::Frame> {
+        self.find(identity).map(|index| self.absolute_frame(index))
+    }
+
     pub fn tooltip_for_identity(
         &self,
         identity: crate::identity::InstanceId,
     ) -> Option<(&str, crate::model::Frame)> {
-        let (index, target) = self
-            .targets
-            .iter()
-            .enumerate()
-            .find(|(_, t)| t.identity == identity)?;
-        let index = index as u32;
-        if target.control.busy || !self.is_visible_instance(index) {
+        let index = self.find(identity)?;
+        if !self.is_visible_instance(index) {
             return None;
         }
         let text = self.tooltip_text(index);
@@ -1548,7 +1566,7 @@ impl ControlPage {
                     cur_clip,
                 )
             } else {
-                let (dx, dy) = self.translation_offset(node);
+                let (dx, dy) = translation_offset(&self.poses, node);
                 let drawn = crate::model::Frame {
                     x: origin.x + node.frame.x + dx,
                     y: origin.y + node.frame.y + dy + pinned_dy,

@@ -143,17 +143,18 @@ pub struct HoverCandidate {
     pub content: bool,
     pub scrub: bool,
     pub segments: bool,
+    pub tooltip: bool,
 }
 
 pub struct HoverTargets {
-    pub targets: [Option<HoverCandidate>; 6],
+    pub targets: [Option<HoverCandidate>; 7],
     open: u8,
 }
 
 impl HoverTargets {
     pub fn new(questions: u8) -> Self {
         Self {
-            targets: [None; 6],
+            targets: [None; 7],
             open: questions,
         }
     }
@@ -170,10 +171,11 @@ impl HoverTargets {
             candidate.scrub,
             candidate.segments,
             candidate.chart,
+            candidate.tooltip,
         ];
         for (i, flag) in flags.into_iter().enumerate() {
             let bit = 1u8 << i;
-            if self.open & bit != 0 && flag && (i == 5 || !candidate.disabled) {
+            if self.open & bit != 0 && flag && (i >= 5 || !candidate.disabled) {
                 self.targets[i] = Some(candidate);
                 self.open &= !bit;
             }
