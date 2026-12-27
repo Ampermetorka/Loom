@@ -86,6 +86,7 @@ pub(super) fn moved(shape: &Shape, by: Point<Pixels>, stops: impl FnOnce(u32, u1
     };
     Some(match shape {
         Shape::Quad(bounds, radii, fill, border, color) => Shape::Quad(*bounds + by, *radii, filled(fill), *border, *color),
+        Shape::Blend(blend, bounds, radii, fill) => Shape::Blend(*blend, *bounds + by, *radii, filled(fill)),
         Shape::Path(outline, fill) if by == Point::default() => Shape::Path(outline.clone(), filled(fill)),
         Shape::Shadow(bounds, radii, shadow) => Shape::Shadow(*bounds + by, *radii, shadow.clone()),
         Shape::Text(id, line, x, baseline, scale, zooms, opacity, ink) => {
@@ -315,6 +316,13 @@ mod tests {
         let painted = frame(|| picture(30.));
         assert!(replayed.items()[1].shape == painted.items()[1].shape);
         reset();
+    }
+
+    #[test]
+    fn a_blended_box_moves_with_its_page() {
+        let blend = crate::desktop::stage::Blend::new(2, false).unwrap();
+        let mixed = |y: f32, start: u32| Shape::Blend(blend, rect(10., y, 40., 40.), Default::default(), Fill::Gradient { angle: 90., start, len: 2 });
+        assert!(moved(&mixed(50., 3), point(px(0.), px(-20.)), |start, _| start + 4) == Some(mixed(30., 7)));
     }
 
     #[test]

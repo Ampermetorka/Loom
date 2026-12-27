@@ -580,6 +580,7 @@ pub(super) fn drawing(
     let mut nested = Batch::new(list, batch.effects);
     nested.remaining = batch.remaining;
     nested.depth = batch.depth;
+    nested.blend = batch.blend;
     nested.clips[..batch.depth].copy_from_slice(&batch.clips[..batch.depth]);
     if let Some(t) = exact {
         nested.exact(t, list.commands, opacity)?;

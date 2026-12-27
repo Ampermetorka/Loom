@@ -1246,7 +1246,7 @@ pub(super) fn outline_key(shape: &Shape) -> Option<u64> {
 fn recolor(shape: &mut Shape, color: impl Fn(f64) -> loom_render::runtime::Rgba) {
     use super::super::Fill;
     match shape {
-        Shape::Quad(_, _, Fill::Solid(old), ..) | Shape::Path(_, Fill::Solid(old)) => {
+        Shape::Quad(_, _, Fill::Solid(old), ..) | Shape::Path(_, Fill::Solid(old)) | Shape::Blend(.., Fill::Solid(old)) => {
             *old = gpui::rgba(loom_render::runtime::packed(color(f64::from(old.a)), 1.)).into();
         }
         Shape::Masked(inner, _) => recolor(inner, color),
@@ -1396,7 +1396,7 @@ pub(super) fn adjust_opacity(
             adjust_fill(fill, stops);
             packed(&mut border.a);
         }
-        Shape::Path(_, fill) => adjust_fill(fill, stops),
+        Shape::Path(_, fill) | Shape::Blend(.., fill) => adjust_fill(fill, stops),
         Shape::Shadow(_, _, shadow) => packed(&mut shadow.color.a),
         Shape::Text(_, _, _, _, _, _, opacity, _) => adjust(opacity),
         Shape::Image(draw) => adjust(&mut draw.opacity),
@@ -1420,7 +1420,7 @@ pub(super) fn copy_shape(
     }
     let still = by == Default::default();
     let mut valid = true;
-    let mut copy_stops = |start: u32, len: u16| {
+    let copy_stops = |start: u32, len: u16| {
         let at = next.stops.len();
         let range = start as usize..(start as usize).saturating_add(len as usize);
         if let Some(stops) = old.stops.get(range)
@@ -1441,18 +1441,6 @@ pub(super) fn copy_shape(
             Box::new(copy_shape(value, old, next, depth + 1, by)?),
             clips.clone(),
         ),
-        Shape::Blend(blend, bounds, radii, fill) if still => {
-            use super::Fill;
-            let fill = match *fill {
-                Fill::Gradient { angle, start, len } => Fill::Gradient {
-                    angle,
-                    start: copy_stops(start, len),
-                    len,
-                },
-                solid => solid,
-            };
-            Shape::Blend(*blend, *bounds, *radii, fill)
-        }
         other => replay::moved(other, by, copy_stops).ok_or(Error::Effect)?,
     };
     valid.then_some(copied).ok_or(Error::Index)
@@ -1590,6 +1578,25 @@ mod tests {
         let mut gradient = quad(Fill::Gradient { angle: 0., start: 0, len: 2 });
         recolor(&mut gradient, blue);
         assert!(matches!(gradient, Shape::Quad(_, _, Fill::Gradient { len: 2, .. }, ..)));
+    }
+
+    #[test]
+    fn a_blended_fill_moves_fades_and_changes_its_color_like_a_plain_one() {
+        use super::super::super::{Blend, Fill};
+        let blend = Blend::new(2, false).unwrap();
+        let bounds = super::super::rect(1., 2., 4., 8.);
+        let by = gpui::point(gpui::px(3.), gpui::px(5.));
+        let blended = |fill| Shape::Blend(blend, bounds, Default::default(), fill);
+        let old = Recorded { stops: vec![(0., gpui::red()), (1., gpui::blue())], ..Default::default() };
+        let mut next = Recorded { stops: vec![(0., gpui::black())], ..Default::default() };
+        let gradient = blended(Fill::Gradient { angle: 0., start: 0, len: 2 });
+        let mut moved = copy_shape(&gradient, &old, &mut next, 0, by).unwrap();
+        assert!(moved == Shape::Blend(blend, bounds + by, Default::default(), Fill::Gradient { angle: 0., start: 1, len: 2 }));
+        assert!(adjust_opacity(&mut moved, &mut next.stops, 0.5));
+        assert_eq!(next.stops.iter().map(|(_, ink)| ink.a).collect::<Vec<_>>(), [1., 128. / 255., 128. / 255.]);
+        let mut solid = blended(Fill::Solid(gpui::red()));
+        recolor(&mut solid, |alpha| [0., 0., 1., alpha * 0.5]);
+        assert!(solid == blended(Fill::Solid(gpui::rgba(0x0000ff80).into())));
     }
 
     #[test]
