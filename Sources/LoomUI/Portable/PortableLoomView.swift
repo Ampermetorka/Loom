@@ -1572,7 +1572,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             anchoredPopover?.refreshAnchor(settled: false)
             return
         }
-        updateNow()
+        if isUpdating { needsLayout = true } else { updateNow() }
     }
 
     private static var defaultHostRules: LoomHostRules {
