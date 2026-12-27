@@ -13,6 +13,7 @@ pub mod choice;
 pub mod clipboard;
 pub mod code_entry;
 pub mod drops;
+mod edge;
 pub mod editing;
 pub mod editor_menu;
 pub mod field;
@@ -104,5 +105,7 @@ mod drops_tests;
 mod track_tests;
 #[cfg(test)]
 mod focus_tests;
+#[cfg(test)]
+mod edge_tests;
 #[cfg(test)]
 mod scroll_bar_tests;

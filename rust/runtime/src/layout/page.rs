@@ -33,7 +33,6 @@ pub(super) const LINE_WIDTH: u16 = 119;
 pub(super) const LINEAR: u16 = 169;
 const LINE_LIMIT: u16 = 27;
 const IMAGE: u16 = 29;
-pub(super) const ELASTIC: u16 = 225;
 pub(super) const BINDING: u16 = 37;
 pub(crate) const STEPS: u16 = 65;
 pub(crate) const MARKERS: u16 = 66;
@@ -589,7 +588,6 @@ pub(super) struct Described {
     pub(super) content: u64,
     pub(super) font: u64,
     pub(super) value: f64,
-    pub(super) elastic: bool,
     pub(super) insets: [f64; 2],
     pub(super) paint: Paint,
     pub(super) pose: Pose,
@@ -633,7 +631,6 @@ pub(super) fn describe(
     let mut transition = None;
     let mut matched_id = None;
     let mut value = 0.0;
-    let mut elastic = false;
     let mut edges = [0.0; 2];
     let mut legend = None;
     let mut loading_chart = None;
@@ -676,7 +673,6 @@ pub(super) fn describe(
                     values.text(prop.value)?.hash(&mut hasher);
                 }
             }
-            ELASTIC => elastic = v.truthy(),
             SERIES if kind == Kind::ChartLegend => {
                 hash_value(values, prop.value, &mut hasher, 0)?;
                 legend = Some(shapes::legend(values, prop.value)?);
@@ -761,7 +757,6 @@ pub(super) fn describe(
         content: hasher.finish(),
         font: font.finish(),
         value,
-        elastic,
         insets: edges,
         paint,
         pose,
@@ -1889,7 +1884,6 @@ impl PageLayout {
             content: next.content,
             font: next.font,
             value: next.value,
-            elastic: next.elastic,
             insets: next.insets,
             paint: next.paint,
             pose: next.pose,
@@ -2144,7 +2138,6 @@ impl PageLayout {
             let scroll = tree.own_scroll(e);
             layout |= pager && scroll.value != next.value;
             scroll.value = next.value;
-            scroll.elastic = next.elastic;
             scroll.target = next.target;
             let insets = self.host_insets.filter(|_| e == self.inset_scroll && next.insets == [0.; 2]).unwrap_or(next.insets);
             layout |= [scroll.inset_top, scroll.inset_bottom] != insets;

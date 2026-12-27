@@ -1047,6 +1047,8 @@ impl ControlPage {
                 let bottom = tree.anchors_bottom(element);
                 let horizontal = tree.n(element).kind == Element::HScroll;
                 let scroll = tree.own_scroll(element);
+                let position = scene.targets[instance as usize].scroll;
+                scroll.elastic = position.is_some_and(|s| s.clamp(offset) != offset);
                 if horizontal {
                     scroll.offset.x = offset;
                 } else {

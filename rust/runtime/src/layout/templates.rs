@@ -1,6 +1,6 @@
 use super::box_model::Size;
 use super::page::{
-    BINDING, CONTENT_INSETS, ELASTIC, GLASS_WAVE, ID, LINEAR, LINE_WIDTH, STEPS, TEXT, VALUE,
+    BINDING, CONTENT_INSETS, GLASS_WAVE, ID, LINEAR, LINE_WIDTH, STEPS, TEXT, VALUE,
     VERTICAL, affects_layout, hash_value, input, insets, label, steps, writes_text,
 };
 use super::style::{Input, LayoutStyle, flag};
@@ -31,7 +31,6 @@ const DYN_FONT: u8 = 1 << 5;
 const SEEN_TRANSITION: u8 = 1 << 0;
 const SEEN_MATCHED: u8 = 1 << 1;
 const SEEN_VALUE: u8 = 1 << 2;
-const SEEN_ELASTIC: u8 = 1 << 3;
 const SEEN_NAME: u8 = 1 << 4;
 const SEEN_TARGET: u8 = 1 << 5;
 const SEEN_INSETS: u8 = 1 << 6;
@@ -57,7 +56,6 @@ pub(super) struct FastDescribed {
     pub(super) content: u64,
     pub(super) font: u64,
     pub(super) value: f64,
-    pub(super) elastic: bool,
     pub(super) insets: [f64; 2],
     pub(super) paint: Paint,
     pub(super) pose: Pose,
@@ -90,7 +88,6 @@ struct NodeTemplate {
     name: u32,
     target: u32,
     value: f64,
-    elastic: bool,
     insets: [f64; 2],
     const_has_effects: bool,
     const_effects_cacheable: bool,
@@ -327,7 +324,6 @@ fn build_template(
     let mut transition = None;
     let mut matched_id = None;
     let mut value = 0.0;
-    let mut elastic = false;
     let mut edges = [0.0; 2];
     let (mut name, mut target) = (NIL, EMPTY_REVEAL);
     let mut const_has_effects = matches!(
@@ -469,13 +465,6 @@ fn build_template(
                             values.text(raw)?.hash(&mut content_hasher);
                         }
                     }
-                    ELASTIC => {
-                        if seen_other & SEEN_ELASTIC != 0 {
-                            dyn_indices.truncate(dyn_start);
-                            return Ok(None);
-                        }
-                        elastic = v.truthy();
-                    }
                     ID => {
                         if seen_other & SEEN_NAME != 0 {
                             dyn_indices.truncate(dyn_start);
@@ -598,10 +587,6 @@ fn build_template(
                                 prop_flags |= DYN_CONTENT;
                             }
                         }
-                        ELASTIC => {
-                            prop_flags |= DYN_OTHER;
-                            seen_other |= SEEN_ELASTIC;
-                        }
                         ID => {
                             prop_flags |= DYN_OTHER;
                             seen_other |= SEEN_NAME;
@@ -688,7 +673,6 @@ fn build_template(
         name,
         target,
         value,
-        elastic,
         insets: edges,
         const_has_effects,
         const_effects_cacheable,
@@ -913,7 +897,6 @@ fn eval_template(
             content: t.content_hash,
             font: t.font_hash,
             value: t.value,
-            elastic: t.elastic,
             insets: t.insets,
             paint,
             pose: t.pose,
@@ -958,7 +941,6 @@ fn eval_template(
             content: hasher.finish(),
             font: t.font_hash,
             value: t.value,
-            elastic: t.elastic,
             insets: t.insets,
             paint,
             pose: t.pose,
@@ -979,7 +961,6 @@ fn eval_template(
     let mut transition = t.transition;
     let mut matched_id = t.matched_id;
     let mut value = t.value;
-    let mut elastic = t.elastic;
     let mut edges = t.insets;
     let mut name = t.name;
     let mut target = t.target;
@@ -1038,10 +1019,6 @@ fn eval_template(
                     }
                     continue;
                 }
-                ELASTIC => {
-                    elastic = v.truthy();
-                    continue;
-                }
                 ID => {
                     name = label(&values.text(prop.value)?).unwrap_or(NIL);
                     continue;
@@ -1087,7 +1064,6 @@ fn eval_template(
         content,
         font,
         value,
-        elastic,
         insets: edges,
         paint,
         pose,
@@ -1282,7 +1258,6 @@ mod tests {
                     assert_eq!(fast.name, slow.name);
                     assert_eq!(fast.target, slow.target);
                     assert_eq!(fast.value.to_bits(), slow.value.to_bits());
-                    assert_eq!(fast.elastic, slow.elastic);
                     assert_eq!(
                         fast.insets.map(f64::to_bits),
                         slow.insets.map(f64::to_bits)

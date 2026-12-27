@@ -1,0 +1,22 @@
+state more = 0
+on grow(points) { more = points }
+
+VStack(spacing: 0) {
+    HStack(spacing: 0) {
+        ScrollView { Rect().frame(width: 100, height: 450) }.frame(width: 100, height: 150)
+        ScrollView {
+            VStack(spacing: 0) {
+                ScrollView { Rect().frame(width: 100, height: 300) }.frame(width: 100, height: 100)
+                Rect().frame(width: 100, height: 300)
+            }
+        }.frame(width: 100, height: 150)
+        ScrollView(.horizontal) { Rect().frame(width: 300, height: 150) }.frame(width: 100, height: 150)
+        ScrollView(.horizontal) { Rect().frame(width: 300, height: 150) }.elastic(true).frame(width: 100, height: 150)
+    }
+    HStack(spacing: 0) {
+        ScrollView { Rect().frame(width: 100, height: 450) }.elastic("top").frame(width: 100, height: 150)
+        ScrollView { Rect().frame(width: 100, height: 450) }.elastic("none").frame(width: 100, height: 150)
+        ScrollView { Rect().frame(width: 100, height: 300 + more) }.anchor("bottom").frame(width: 100, height: 150)
+        ScrollView { Rect().frame(width: 100, height: 60) }.frame(width: 100, height: 150)
+    }
+}

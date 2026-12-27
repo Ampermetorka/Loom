@@ -12,7 +12,7 @@ pub struct Target {
     pub mirrored: bool,
 }
 
-fn finite(value: f64) -> f64 {
+pub(super) fn finite(value: f64) -> f64 {
     if value.is_finite() { value } else { 0. }
 }
 
@@ -49,10 +49,11 @@ pub struct Router {
 
 impl Default for Router {
     fn default() -> Self {
-        Self::new(0.25)
+        Self::new(Self::TIMEOUT)
     }
 }
 impl Router {
+    pub const TIMEOUT: f64 = 0.25;
     pub fn new(timeout: f64) -> Self {
         Self {
             axis: None,
@@ -61,7 +62,7 @@ impl Router {
             timeout: if timeout.is_finite() && timeout > 0. {
                 timeout
             } else {
-                0.25
+                Self::TIMEOUT
             },
             claimed: false,
         }
@@ -89,6 +90,11 @@ impl Router {
     }
     pub fn owned(&self, id: InstanceId, time: f64) -> bool {
         self.owner == Some(id) && self.continues(time)
+    }
+    pub fn hold(&mut self, axis: Axis, id: InstanceId, time: f64) {
+        self.axis = Some(axis);
+        self.owner = Some(id);
+        self.last = Some(time);
     }
     pub fn claim(&mut self, time: f64) {
         self.axis = Some(Axis::Horizontal);

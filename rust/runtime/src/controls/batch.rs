@@ -497,10 +497,11 @@ struct Press {
 pub struct Controls {
     pub(crate) switch_choices: Vec<super::widgets::ToggleChoice>,
     dynamics: super::stretch::Dynamics,
+    pub(super) edge: Option<super::edge::Edge>,
     scrub: super::seek::ScrubState,
     steps: Steps,
     pub(crate) reduces_motion: bool,
-    walk: HitWalk,
+    pub(super) walk: HitWalk,
     press: Option<Press>,
     pub(super) links: LinkPress,
     hover: Option<u32>,
@@ -509,12 +510,14 @@ pub struct Controls {
     hover_content: Option<u32>,
     press_look: Option<u32>,
     scroll: ScrollRoute,
-    wheel_router: super::chain::Router,
+    pub(super) wheel_router: super::chain::Router,
     wheel_chain: Vec<super::chain::Target>,
     wheel_owner: Option<u32>,
     rolls_wheel: bool,
     wheel_roll: Option<(u32, super::scroll::WheelRoll)>,
     title_wheel: super::segments_wheel::TitleWheel,
+    wheel_lifted: bool,
+    pub(super) wheel_pulled: bool,
     view_swipe: Option<(u32, f64)>,
     row_swipe: Option<super::reveal::Gesture>,
     pub(super) open_rows: Vec<(crate::identity::InstanceId, [super::swipe::Resume; 2])>,
@@ -615,7 +618,7 @@ impl Controls {
         Some((toggle, drag.dragged.then_some((drag.side, drag.offset))))
     }
 
-    fn hit(
+    pub(super) fn hit(
         &mut self,
         scene: &Scene<'_>,
         p: Point,
@@ -657,12 +660,22 @@ impl Controls {
         let mut is_held = false;
         for (position, input) in events.iter().enumerate() {
             is_held |= matches!(input.event, Input::MovePress { .. });
+            let input = &mut input.clone();
+            if let Input::Wheel {
+                phase, momentum, ..
+            } = input.event
+            {
+                self.begin_wheel(phase, momentum);
+            }
             let rolls = matches!(input.event, Input::Wheel { .. });
             self.links.follow(&input.event);
             if let Some(tips) = &mut self.tips
                 && input.event.closes_tooltip()
             {
                 tips.dismiss();
+            }
+            if (self.edge.is_some() || self.wheel_pulled) && self.follow_edge(scene, input) {
+                continue;
             }
             if !rolls && intercept(&mut self.walk, scene, input, &mut self.links, &mut self.changes) {
                 continue;
@@ -1265,10 +1278,6 @@ impl Controls {
                     if precise {
                         self.wheel_roll = None;
                     }
-                    if phase == Phase::Began {
-                        self.wheel_router.reset();
-                        self.wheel_owner = None;
-                    }
                     if precise
                         && momentum == Phase::None
                         && (self.continue_row_swipe(dx, inverted, phase, input.time)
@@ -1327,8 +1336,12 @@ impl Controls {
                                     point,
                                     delta,
                                     precise,
+                                    momentum == Phase::None,
                                     input.time,
                                 );
+                                if phase == Phase::Ended {
+                                    self.release_edge(scene, input.time);
+                                }
                             }
                         }
                         ScrollOutcome::Swallow => self.changes.push(Change::Consumed),
@@ -1378,7 +1391,7 @@ impl Controls {
                 }
                 Input::WheelFrame => {
                     self.roll_wheel(scene, input.time);
-                    if self.wheel_roll.is_some() {
+                    if self.wheel_roll.is_some() || self.edge.is_some() {
                         self.changes.push(Change::Consumed);
                     }
                 }
@@ -1428,6 +1441,7 @@ impl Controls {
                         self.wheel_router.reset();
                     }
                     self.dynamics.forget(id);
+                    self.edge.take_if(|edge| edge.instance == id);
                     for pinch in &mut self.pinches {
                         if pinch.instance == Some(id) {
                             pinch.instance = None;
@@ -1476,6 +1490,7 @@ impl Controls {
                 }
             }
         }
+        self.follow_bar(scene, Input::ReportSteps);
         &self.changes
     }
 
@@ -1561,11 +1576,11 @@ impl Controls {
     }
 
     pub fn follows_frames(&self) -> bool {
-        !self.steps.is_empty() || self.holds_bar()
+        !self.steps.is_empty() || self.edge.is_some() || self.holds_bar()
     }
 
     pub fn steps_move(&self, time: f64) -> bool {
-        self.steps.moving(time)
+        self.edge.is_some() || self.steps.moving(time)
     }
 
     pub fn thumbs(&self, time: f64) -> Vec<(InstanceId, f64)> {
@@ -1677,6 +1692,16 @@ impl Controls {
         }
     }
 
+    fn begin_wheel(&mut self, phase: Phase, momentum: Phase) {
+        if phase == Phase::Began || self.wheel_lifted && momentum == Phase::None {
+            self.wheel_router.reset();
+            self.wheel_owner = None;
+        }
+        if momentum == Phase::None {
+            self.wheel_lifted = phase == Phase::Ended;
+        }
+    }
+
     fn holds_bar(&self) -> bool {
         matches!(&self.press, Some(p) if matches!(p.tracking, Tracking::Bar(..)))
     }
@@ -1702,12 +1727,12 @@ impl Controls {
             due: None,
         });
         self.drag = None;
-        self.move_bar(scene, instance, s);
+        self.move_scroll(scene, instance, s);
         self.hover(scene, point, None, false, true, time);
         true
     }
 
-    fn move_bar(&mut self, scene: &mut Scene<'_>, instance: u32, s: ScrollPosition) {
+    pub(super) fn move_scroll(&mut self, scene: &mut Scene<'_>, instance: u32, s: ScrollPosition) {
         self.dynamics.forget(instance);
         scene.targets[instance as usize].scroll = Some(s);
         self.publish_scroll(scene, instance, s);
@@ -1742,7 +1767,7 @@ impl Controls {
                 let offset = bar.offset(p.y, grab, bar.length(s.value));
                 if (offset - s.value).abs() > 0.01 {
                     s.settle(offset);
-                    self.move_bar(scene, id, s);
+                    self.move_scroll(scene, id, s);
                 }
             } else {
                 *held = None;
@@ -2000,6 +2025,7 @@ impl Controls {
         point: Point,
         delta: Point,
         precise: bool,
+        pulls: bool,
         time: f64,
     ) {
         use super::wheel::Axis;
@@ -2052,6 +2078,7 @@ impl Controls {
         let before = self.changes.len();
         let rolls = !precise && self.rolls_wheel && !self.reduces_motion;
         let mut turned = None;
+        let mut moved = None;
         let (axis, left) = router.route(&chain, pixels, precise, time, |step| {
             let mut place = (step.instance, step.offset);
             let target = &scene.targets[step.instance as usize];
@@ -2062,6 +2089,7 @@ impl Controls {
                 place = earlier;
             }
             let (instance, offset) = place;
+            moved = Some(instance);
             if let Some(s) = scene.targets[instance as usize].scroll.as_mut() {
                 s.settle(offset);
                 let state = *s;
@@ -2076,8 +2104,11 @@ impl Controls {
                 .map(|t| t.instance);
         }
         if let Some((instance, offset)) = turned {
-            let target = &scene.targets[instance as usize];
-            let distance = offset - target.scroll.map_or(offset, |s| s.value);
+            let target = &mut scene.targets[instance as usize];
+            let distance = target.scroll.as_mut().map_or(0., |s| {
+                s.settle(s.clamp(s.value));
+                offset - s.value
+            });
             let joined = self
                 .wheel_roll
                 .filter(|(at, _)| *at == instance)
@@ -2095,6 +2126,13 @@ impl Controls {
         }
         if self.wheel_owner.is_some() && left == 0. && self.changes.len() == before {
             self.changes.push(Change::Consumed);
+        }
+        if precise && pulls && (axis == Axis::Vertical || delta.x.abs() > delta.y.abs()) {
+            let owner = moved.or_else(|| {
+                let id = router.owner?;
+                chain.iter().find(|t| t.id == id).map(|t| t.instance)
+            });
+            self.stretch_edge(scene, point, -left, axis, owner, time);
         }
         self.wheel_router = router;
         self.wheel_chain = chain;
@@ -2309,7 +2347,7 @@ impl Controls {
 
 #[derive(Default)]
 pub struct CapturedInstances {
-    ids: [Option<crate::identity::InstanceId>; 16],
+    ids: [Option<crate::identity::InstanceId>; 17],
 }
 
 impl CapturedInstances {
@@ -2345,6 +2383,7 @@ impl Controls {
             self.view_swipe.map(|v| v.0),
             self.row_swipe.map(|v| v.instance),
             self.wheel_roll.map(|v| v.0),
+            self.edge.as_ref().map(|edge| edge.instance),
         ];
         CapturedInstances {
             ids: active.map(|id| {
@@ -2359,7 +2398,7 @@ impl Controls {
         captured: CapturedInstances,
         instances: &[crate::session::Instance],
     ) {
-        let mut indices = [None; 16];
+        let mut indices = [None; 17];
         let mut unresolved = captured.ids.iter().filter(|i| i.is_some()).count();
         if unresolved != 0 {
             for (index, instance) in instances.iter().enumerate() {
@@ -2391,8 +2430,13 @@ impl Controls {
             view_swipe,
             row_swipe,
             wheel_roll,
+            edge,
         ] = indices;
         self.wheel_roll = self.wheel_roll.zip(wheel_roll).map(|((_, r), id)| (id, r));
+        self.edge = self.edge.take().zip(edge).map(|(mut held, id)| {
+            held.instance = id;
+            held
+        });
         if self.row_swipe.is_some() && row_swipe.is_none() {
             self.wheel_router.reset();
         }

@@ -2541,7 +2541,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if Self.rustWheel, drawsRustPage, !runtime.scrollHandlers, let page = rustPagePlace {
             let at = CGPoint(x: p.x - page.origin.x, y: p.y - page.origin.y)
             let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: at, dx: dx, dy: dy, precise: precise)
-            rustWheelMoves = answer.consumed && !precise
+            rustWheelMoves = true
             if answer.consumed || answer.moved { loom_host_redraw() }
             return answer.consumed || answer.moved
         }
