@@ -407,6 +407,32 @@ test "long" { handle("start") advance(40000) expect(ticks == 4000) }
 }
 
 #[test]
+fn a_function_that_cannot_run_in_an_expression_says_why() {
+    let dir = std::env::temp_dir().join(format!("loom-function-error-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cells.loom");
+    fs::write(
+        &path,
+        "func cells(n) = map(range(0, n), y => map(range(0, n), x => x * y))\nText(\"page\")\n",
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        "test \"cells\" { expect(cells(3000) == nil) }\n",
+    )
+    .unwrap();
+    let summary = runner::run(&path, &Environment::default(), None, None)
+        .unwrap()
+        .summary();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(summary.starts_with("0 passed, 1 failed"), "{summary}");
+    assert!(
+        summary.ends_with("cells could not run in this test: Limit(\"instruction limit\")"),
+        "{summary}"
+    );
+}
+
+#[test]
 fn unicode_text_digits_and_number_run_natively_without_mocks() {
     let dir = std::env::temp_dir().join(format!("loom-unicode-digits-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
