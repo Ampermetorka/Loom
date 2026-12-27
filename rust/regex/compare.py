@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from category_answers import explained
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from bench_time import measure_bytes
 
@@ -358,12 +360,21 @@ def categories():
             yield line("f", rf"\p{{{name}}}+", "".join(chr(code) for code in range(start, start + 64) if not 0xD800 <= code < 0xE000), 64)
 
 
-def newer(cases):
+def newer(cases, wrong, answers):
     unknown = set(map(int, subprocess.run([swift_program, "unknown"], capture_output=True, text=True, check=True).stdout.split()))
-    singles = [(ord(sample), line("f", pattern, sample)) for pattern, text in cases for sample in text]
-    answers = [ask(program, [case for _, case in singles]) for program in programs]
-    wrong = {code for index, (code, _) in enumerate(singles) if answers[0][index] != answers[1][index]}
-    return wrong & unknown, wrong - unknown
+    spans = [[bytes.fromhex(field).decode() for field in cases[index].split(" ")[1:3]] for index in wrong]
+    lines = [line("f", pattern, c) for pattern, text in spans for c in text]
+    singles = [ask(program, lines) for program in programs]
+    left_out, other, start = set(), [], 0
+    for index, (_, text) in zip(wrong, spans):
+        end = start + len(text)
+        new = explained(text, [side[start:end] for side in singles], [side[index] for side in answers], unknown)
+        if new:
+            left_out.update(new)
+        else:
+            other.append(index)
+        start = end
+    return left_out, other
 
 
 def show(case, answers):
@@ -380,10 +391,8 @@ with concurrent.futures.ThreadPoolExecutor(4) as pool:
         answers = [[answer for part in pool.map(lambda part: ask(program, part), parts) for answer in part] for program in programs]
         wrong = [index for index in range(len(cases)) if answers[0][index] != answers[1][index]]
         if name == "categories" and wrong:
-            spans = [case.split(" ")[1:3] for case in (cases[index] for index in wrong)]
-            left_out, other = newer([[bytes.fromhex(field).decode() for field in span] for span in spans])
+            left_out, wrong = newer(cases, wrong, answers)
             print(f"left out: {len(left_out):,} characters that this system's Unicode table does not have yet")
-            wrong = wrong if other else []
         for index in wrong[:20]:
             show(cases[index], [side[index] for side in answers])
         found = sum(answer not in ("-", "0", ".", "=") and not answer.endswith("false") for answer in answers[0])
