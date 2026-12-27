@@ -568,6 +568,7 @@ impl<'doc> Page<'doc> {
                 return Err(Error::PageFault);
             }
         }
+        self.leave_unseen_focus(host)?;
         self.snapshot()
     }
 
@@ -640,6 +641,9 @@ impl<'doc> Page<'doc> {
         }))
         .unwrap_or(Err(Error::PageFault));
         self.failed = result.is_err();
+        if matches!(result, Ok(true)) {
+            self.leave_unseen_focus(host)?;
+        }
         result
     }
 
@@ -867,7 +871,8 @@ impl<'doc> Page<'doc> {
         }))
         .unwrap_or(Err(Error::PageFault));
         self.failed = result.is_err();
-        result
+        result?;
+        self.leave_unseen_focus(host)
     }
 
     fn advance(
@@ -933,8 +938,31 @@ impl<'doc> Page<'doc> {
         }
         if changed {
             self.present_with_field(surface, host, false, None, captured)?;
+            self.leave_unseen_focus(host)?;
         }
         Ok(())
+    }
+
+    fn leave_unseen_focus(&mut self, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
+        let Some(state) = &mut self.interaction else { return Ok(()) };
+        let removed = std::mem::take(&mut state.controls.focus_is_removed) && state.controls.focus.is_none();
+        let focused = state.controls.focus.and_then(|instance| self.layout.element(instance as usize));
+        if !removed && !focused.is_some_and(|e| self.layout.is_out_of_sight(e)) {
+            return Ok(());
+        }
+        self.failed = true;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+            state.controls.set_focus(None);
+            let captured = state.controls.capture_instances(self.session.instances());
+            self.session.project(|session| {
+                state.actions.dispatch(session, state.view.targets(), &[Change::Focus(None)], |_, _, _| Tap::default())
+            })?;
+            self.present_with_field(self.surface, host, false, None, Some(captured))
+        }))
+        .unwrap_or(Err(Error::PageFault));
+        self.failed = result.is_err();
+        result
     }
 
     fn present(

@@ -380,18 +380,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
     }
 
     fn chosen(&mut self, e: u32) -> Option<u32> {
-        let mut owner = e;
-        while self.kind(owner).transparent() {
-            owner = self.page.layout.host(owner)?;
-        }
-        let tree = &mut self.page.layout.tree;
-        let at = match tree.n(owner).kind {
-            Kind::Fits => tree.n(owner).choice as usize,
-            _ if tree.is_pager(owner) => tree.selected_page(owner),
-            _ => return None,
-        };
-        let laid = tree.laid(owner);
-        Some(if at < laid.len() { tree.id(laid, at) } else { NIL })
+        self.page.chosen_part(e)
     }
 
     fn speaks(&self, child: u32, chosen: Option<u32>) -> bool {
