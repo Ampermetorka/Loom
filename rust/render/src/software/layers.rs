@@ -120,4 +120,59 @@ impl Painter<'_> {
         image.composite(&shown, 1.)?;
         Ok(())
     }
+
+    /// Lays a layer drawn for the whole picture on it, cut by the clip.
+    fn lay(&self, image: &mut PictureLayer, mut shown: PictureLayer, whole: Edges, clip: Edges) -> Result<(), PaintError> {
+        if clip.intersect(whole) != whole {
+            let coverage = polygon_coverage(&[corners(clip.intersect(whole))], false, shown.area());
+            shown.ink().canvas_mut().keep(&coverage);
+        }
+        image.composite(&shown, 1.)?;
+        Ok(())
+    }
+
+    /// `Layer::Mask`: the children before `content` are the body, the ones
+    /// from it on draw the stencil; the body keeps the alpha of the stencil.
+    pub(super) fn masked(
+        &self,
+        image: &mut PictureLayer,
+        content: u32,
+        children: &[Command],
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        let (body, stencil) = children.split_at((content as usize).min(children.len()));
+        if children.is_empty() || !clip.positive() {
+            return self.draw(image, children, Edges::default());
+        }
+        let (mut shown, whole) = self.isolated(image, body)?;
+        let (mask, _) = self.isolated(image, stencil)?;
+        shown.keep_alpha(&mask)?;
+        self.lay(image, shown, whole, clip)
+    }
+
+    /// `Layer::CrossFade`: the children before `before` are the old picture,
+    /// the rest the new one, mixed by `progress`. At the ends only one is drawn.
+    pub(super) fn crossed(
+        &self,
+        image: &mut PictureLayer,
+        before: u32,
+        progress: f32,
+        children: &[Command],
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        let (old, new) = children.split_at((before as usize).min(children.len()));
+        if progress == 0. {
+            return self.draw(image, old, clip);
+        }
+        if progress == 1. {
+            return self.draw(image, new, clip);
+        }
+        if children.is_empty() || !clip.positive() {
+            return self.draw(image, children, Edges::default());
+        }
+        let (previous, whole) = self.isolated(image, old)?;
+        let (mut shown, _) = self.isolated(image, new)?;
+        shown.cross(&previous, progress)?;
+        self.lay(image, shown, whole, clip)
+    }
 }

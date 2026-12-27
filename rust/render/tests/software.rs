@@ -722,6 +722,8 @@ fn transformed_groups_against_the_mac_snapshots_at_2x() {
             "turn-and-scale 268/55",
             "rounded-scaled 260/28",
             "two-boxes-turned 720/76",
+            "mask-box 92/23",
+            "mask-faded 0/0",
         ]
     );
 }
@@ -767,5 +769,66 @@ fn a_group_without_blur_and_a_blur_of_nothing_are_not_changed() {
     for modifier in [".blur(0)", ""] {
         let source = format!("ZStack {{ Rect().frame(width: 4, height: 4).background(\"#FF0000\") }}.frame(width: 8, height: 6){modifier}");
         assert_eq!(reds(&source, 1), block(2, 1, 4, 4));
+    }
+}
+
+fn solid(x: f64, y: f64, width: f64, height: f64, color: u32) -> Quad {
+    Quad {
+        shape: BoxShape {
+            frame: Frame { x, y, width, height },
+            radii: [0.; 4],
+            smooth: false,
+        },
+        color,
+        border: 0.,
+        border_color: 0,
+        gradient: None,
+    }
+}
+
+fn pixel(image: &loom_render::picture_layer::PictureLayer, x: usize, y: usize) -> [u8; 4] {
+    image.bgra().as_chunks::<4>().0[y * 8 + x]
+}
+
+fn painted(layer: Layer, commands: &[Command], quads: &[Quad]) -> loom_render::picture_layer::PictureLayer {
+    let layers = [layer];
+    let list = DisplayList {
+        commands,
+        quads,
+        layers: &layers,
+        ..Default::default()
+    };
+    paint(surface(1.), list, &Display::default()).unwrap()
+}
+
+#[test]
+fn a_mask_keeps_the_body_where_its_stencil_is_drawn() {
+    // The body fills the picture; the stencil is a half-clear box in a corner.
+    let quads = [solid(0., 0., 8., 6., 0xff0000ff), solid(0., 0., 4., 3., 0x000000ff), solid(4., 3., 4., 3., 0x00000080)];
+    let commands = [
+        Command::Group { layer: 0, children: 3 },
+        Command::Quad(0),
+        Command::Quad(1),
+        Command::Quad(2),
+    ];
+    let image = painted(Layer::Mask { bounds: frame(), content: 1 }, &commands, &quads);
+    assert_eq!(pixel(&image, 1, 1), [0, 0, 255, 255]);
+    assert_eq!(pixel(&image, 6, 4), [0, 0, 128, 128]);
+    assert_eq!(pixel(&image, 6, 1), [0; 4]);
+    assert_eq!(pixel(&image, 1, 4), [0; 4]);
+}
+
+#[test]
+fn a_cross_fade_mixes_the_old_and_the_new_picture() {
+    let quads = [solid(0., 0., 8., 6., 0xff0000ff), solid(0., 0., 4., 6., 0x0000ffff)];
+    let commands = [Command::Group { layer: 0, children: 2 }, Command::Quad(0), Command::Quad(1)];
+    for (progress, left, right) in [
+        (0., [0, 0, 255, 255], [0, 0, 255, 255]),
+        (0.5, [128, 0, 128, 255], [0, 0, 128, 128]),
+        (1., [255, 0, 0, 255], [0; 4]),
+    ] {
+        let image = painted(Layer::CrossFade { before: 1, progress }, &commands, &quads);
+        assert_eq!(pixel(&image, 1, 1), left, "{progress}");
+        assert_eq!(pixel(&image, 6, 1), right, "{progress}");
     }
 }

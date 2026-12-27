@@ -185,9 +185,11 @@ impl Painter<'_> {
                 1.,
             ),
             Layer::Transform(t) => return self.turned(image, t, children, clip),
-            Layer::Mask { .. } => return Err(Unsupported("mask")),
+            Layer::Mask { content, .. } => return self.masked(image, content, children, clip),
             Layer::Cut { .. } => return Err(Unsupported("cutout")),
-            Layer::CrossFade { .. } => return Err(Unsupported("cross-fade")),
+            Layer::CrossFade { before, progress } => {
+                return self.crossed(image, before, progress, children, clip);
+            }
             Layer::Blur(sigma) => return self.blurred(image, sigma, children, clip),
             Layer::ContentShadow { .. } => return Err(Unsupported("shadow")),
             Layer::Blend { .. } => return Err(Unsupported("blend")),
