@@ -1,4 +1,5 @@
 use super::field_style::{FieldHost, FieldStyle};
+use crate::builtins::text::strong_direction;
 use crate::display::{Display, DisplayLayer, Op, Rgba};
 use crate::layout::{
     box_model::{Insets, Size},
@@ -46,29 +47,6 @@ pub struct FieldLines {
     kind: Kind,
     multiline: bool,
     placeholder_limit: Option<i64>,
-}
-
-fn strong_direction(paragraph: &str) -> Option<bool> {
-    let mut isolates = 0usize;
-    for c in paragraph.chars() {
-        match c as u32 {
-            0x2066..=0x2068 => isolates += 1,
-            0x2069 => isolates = isolates.saturating_sub(1),
-            _ if isolates != 0 => continue,
-            0x200e => return Some(false),
-            0x200f | 0x61c => return Some(true),
-            _ if c.is_ascii_alphabetic() => return Some(false),
-            _ if c.is_alphabetic()
-                && loom_regex::matches(c.encode_utf8(&mut [0; 4]), r"\p{L}") == Some(true) =>
-            {
-                return Some(matches!(c as u32,
-                    0x590..=0x8ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x10800..=0x10fff | 0x1e800..=0x1efff
-                ));
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 fn field_height(text_height: f64) -> f64 {

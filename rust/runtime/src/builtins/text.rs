@@ -28,6 +28,38 @@ pub(crate) fn utf16_count(text: &str) -> usize {
         + usize::from(tail.iter().map(width).sum::<u8>())
 }
 
+pub(crate) fn strong_direction(paragraph: &str) -> Option<bool> {
+    let mut isolates = 0usize;
+    for c in paragraph.chars() {
+        match c as u32 {
+            0x2066..=0x2068 => isolates += 1,
+            0x2069 => isolates = isolates.saturating_sub(1),
+            _ if isolates != 0 => continue,
+            0x200e => return Some(false),
+            0x200f | 0x61c => return Some(true),
+            _ if c.is_ascii_alphabetic() => return Some(false),
+            _ if c.is_alphabetic()
+                && loom_regex::matches(c.encode_utf8(&mut [0; 4]), r"\p{L}") == Some(true) =>
+            {
+                return Some(matches!(
+                    c as u32,
+                    0x590..=0x8ff
+                        | 0xfb1d..=0xfdff
+                        | 0xfe70..=0xfeff
+                        | 0x10800..=0x10fff
+                        | 0x1e800..=0x1efff
+                ));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(crate) fn is_right_to_left(text: &str) -> bool {
+    utf16_count(text) <= 4096 && strong_direction(text).unwrap_or(false)
+}
+
 const GRAPHEMES: Error = Error::Unsupported("Swift grapheme boundaries");
 
 fn plain(text: &str) -> Result<()> {
@@ -515,8 +547,49 @@ pub(super) fn call(
 
 #[cfg(test)]
 mod tests {
-    use super::{change_case, swift_cased};
+    use super::{change_case, is_right_to_left, swift_cased};
     use std::borrow::Cow;
+
+    #[test]
+    fn right_to_left_matches_swift_text_direction_cases() {
+        for text in [
+            "\u{05E2}\u{05D5}\u{05D3}",
+            "\u{0627}\u{0644}\u{0645}\u{0632}\u{064A}\u{062F}",
+            "\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}",
+            "\u{0710}\u{0712}",
+            "\u{10D00}\u{10D01}",
+            "12 \u{05E2}\u{05D5}\u{05D3}",
+            "(\u{0627}\u{0644}\u{0645}\u{0632}\u{064A}\u{062F})",
+            "\u{05D0} more",
+            "\u{200F}more",
+            "\u{2066}one \u{2068}two\u{2069}\u{2069} \u{05D0}",
+            "\u{2069}\u{05D0}",
+        ] {
+            assert!(is_right_to_left(text), "{text:?}");
+        }
+        for text in [
+            "",
+            "more",
+            "ещё",
+            "更多",
+            "เพิ่ม",
+            "12:45",
+            "...",
+            "😀",
+            "12 more",
+            "more \u{05D0}",
+            "\u{200E}\u{05D0}",
+            "\u{0661}\u{0662} more",
+            "\u{2067}\u{05D0}\u{2069} more",
+            "1 \u{2067}\u{05D0} more",
+        ] {
+            assert!(!is_right_to_left(text), "{text:?}");
+        }
+        assert!(is_right_to_left(&"\u{05D0}".repeat(4096)));
+        assert!(!is_right_to_left(&"\u{05D0}".repeat(4097)));
+        assert!(is_right_to_left(&"\u{10D00}".repeat(2048)));
+        assert!(!is_right_to_left(&"\u{10D00}".repeat(2049)));
+    }
 
     #[test]
     fn every_letter_changes_its_case_like_before() {

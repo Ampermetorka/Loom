@@ -60,6 +60,7 @@ const STANDARD_NAMES: &[&str] = &[
     "format.time",
     "format.double",
     "text.withoutEmoji",
+    "text.rightToLeft",
     "text.trimCharacters",
     "text.double",
     "text.digits",

@@ -421,6 +421,65 @@ fn standard_pure_functions_obey_arity_and_explicit_host_overrides() {
 }
 
 #[test]
+fn text_right_to_left_evaluates_natively_and_respects_host_override() {
+    use loom_runtime::host::{Binding, Kind, Reply};
+    let data = bytes(
+        "4c4f4f4d04000300056c6162656c10746578742e7269676874546f4c65667400010105000102010201000d00010001030001000100000000000700",
+    );
+    let document = || decode(&data, DecodeProfile::Bundled).unwrap();
+    let mut session = Session::open(document(), Trust::App).unwrap();
+    assert_eq!(session.properties()[0].value, Value::Bool(false));
+    session
+        .step(&[Event::Set(SlotId(0), Input::Text("\u{05E2}\u{05D5}\u{05D3}"))])
+        .unwrap();
+    assert_eq!(session.properties()[0].value, Value::Bool(true));
+    session
+        .step(&[Event::Set(SlotId(0), Input::Text("more"))])
+        .unwrap();
+    assert_eq!(session.properties()[0].value, Value::Bool(false));
+    session
+        .step(&[Event::Set(SlotId(0), Input::Text("\u{200F}more"))])
+        .unwrap();
+    assert_eq!(session.properties()[0].value, Value::Bool(true));
+    session
+        .step(&[Event::Set(SlotId(0), Input::Int(123))])
+        .unwrap();
+    assert_eq!(session.properties()[0].value, Value::Bool(false));
+    let host = Binding {
+        name: "text.rightToLeft",
+        kind: Kind::Pure,
+        access: Trust::App,
+        min_arguments: 1,
+        max_arguments: 1,
+        replies: &[Reply {
+            arguments: &[Input::Text("override")],
+            value: Input::Bool(true),
+        }],
+    };
+    let overridden = Session::open_with_host(
+        document(),
+        Trust::App,
+        &[(SlotId(0), Input::Text("override"))],
+        &[host],
+    )
+    .unwrap();
+    assert_eq!(overridden.properties()[0].value, Value::Bool(true));
+    assert!(matches!(
+        Session::open_with_host(
+            document(),
+            Trust::App,
+            &[],
+            &[Binding {
+                min_arguments: 2,
+                max_arguments: 2,
+                ..host
+            }]
+        ),
+        Err(Error::InvalidReference)
+    ));
+}
+
+#[test]
 fn control_arguments_follow_row_scope_and_share_a_turn_with_binding_writes() {
     let data = bytes(
         "4c4f4f4d0400050007656e61626c6564047365656e036f6e650374776f0002010102060000050102000101000502000201020201000b0401000312040200020102020b030201000102020903000104040800021e01012403000003000200010023030100100002270006020503050428010002000100000001020300000700",

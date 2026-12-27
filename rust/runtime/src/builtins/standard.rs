@@ -296,6 +296,10 @@ pub(crate) fn resolve(
             }
             return Ok(value);
         }
+        "text.rightToLeft" => {
+            let source = super::text::text(v, first)?;
+            return Ok(Bool(super::text::is_right_to_left(&source)));
+        }
         "text.withoutEmoji" => {
             let source = super::text::text(v, first)?;
             if source.is_ascii() {
@@ -489,4 +493,24 @@ pub(crate) fn resolve(
         _ => return Err(Error::Unsupported("standard library function")),
     };
     a.string(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::call;
+    use crate::binary::Constants;
+    use crate::model::Value::{Bool, Int, Null};
+    use crate::values::Arena;
+
+    #[test]
+    fn text_right_to_left_coerces_non_strings_to_false() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        for value in [Null, Int(0), Int(42), Bool(false), Bool(true)] {
+            assert_eq!(
+                call(&constants, &mut arena, "text.rightToLeft", &[value]),
+                Ok(Bool(false))
+            );
+        }
+    }
 }

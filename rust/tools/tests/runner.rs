@@ -283,3 +283,45 @@ test "long" { handle("start") advance(40000) expect(ticks == 4000) }
     assert_eq!(report.summary(), "3 passed, 0 failed");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn text_right_to_left_runs_natively_without_mocks() {
+    let dir = std::env::temp_dir().join(format!("loom-rtl-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("rtl.loom");
+    fs::write(
+        &path,
+        r#"import text
+state label = ""
+Text(label).id("label").disabled(text.rightToLeft(label))
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        "test \"direction\" {\n\
+            set(label: \"שלום עולם\")\n\
+            expect(element(\"label\").disabled)\n\
+            set(label: \"12 עוד\")\n\
+            expect(element(\"label\").disabled)\n\
+            set(label: \"Show more\")\n\
+            expect(!element(\"label\").disabled)\n\
+            set(label: \"\")\n\
+            expect(!element(\"label\").disabled)\n\
+            set(label: \"\u{200F}more\")\n\
+            expect(element(\"label\").disabled)\n\
+            set(label: \"\u{200E}\u{05D0}\")\n\
+            expect(!element(\"label\").disabled)\n\
+            set(label: \"\u{2067}\u{05D0}\u{2069} more\")\n\
+            expect(!element(\"label\").disabled)\n\
+            set(label: \"\u{10D00}\u{10D01}\")\n\
+            expect(element(\"label\").disabled)\n\
+        }\n",
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    let summary = report.summary();
+    let json = report.json();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(summary, "1 passed, 0 failed", "{json}");
+}
