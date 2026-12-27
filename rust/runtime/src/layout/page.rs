@@ -934,9 +934,6 @@ fn watched(
         Some(value) if value != Value::Null => values.text(value)?,
         _ => return Ok(None),
     };
-    if style.is_empty() && kind == Kind::Text {
-        return Ok(None);
-    }
     Ok(match kind {
         Kind::Text if style == "textMorph" || last(props, &[131]).is_some_and(|v| v != Value::Null) => None,
         Kind::Text => Some(Watched::Text {

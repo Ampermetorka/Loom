@@ -24,6 +24,14 @@ TEXTS = {
 
 
 def check(swift, native):
+    replay_swap(swift, native, "a text that gains a transition", '''state shown = true
+on swap() { shown = !shown }
+
+ZStack(alignment: .topLeading) {
+    Rect().fill("#ffffff").frame(width: 160, height: 80)
+    Text(shown ? "Starts tomorrow" : "1").frame(width: shown ? 140 : 12, height: 20).contentTransition(shown ? "" : "push")
+}
+''')
     for name, style in CONTAINERS.items():
         replay_swap(swift, native, name, f'''state shown = true
 on swap() {{ shown = !shown }}
