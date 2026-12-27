@@ -215,7 +215,10 @@ impl NativePage {
             );
             if image.id == 0 {
                 remember(None)?;
-                if !media.held { missing(&slot.source)?; }
+                // Swift reports every unresolved media source to the proof host,
+                // including a slot retained under a leaving transition. Keep
+                // held sources in the request audit as well.
+                missing(&slot.source)?;
                 continue;
             }
             let time = if media.held { 0. } else { players.time(element, &slot.source, image.id) };

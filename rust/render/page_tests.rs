@@ -883,10 +883,16 @@ fn a_picture_that_leaves_stays_under_what_was_above_it() {
     let surface = PageSurface { viewport: Size { width: 64., height: 64. }, ..Default::default() };
     let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
     let (mut native, mut presenter) = (NativePage::default(), Presenter::default());
-    let mut widths = |now: f64, events: &[PageEvent<'_>]| -> Vec<f32> {
+    let mut missing = Vec::new();
+    let mut widths = |now: f64, events: &[PageEvent<'_>], missing: &mut Vec<String>| -> Vec<f32> {
         let surface = PageSurface { now, ..surface };
         let snapshot = page.step(events, &[], surface, &mut host).unwrap();
-        let scene = native.proof_scene(&snapshot).unwrap();
+        let scene = native
+            .proof_scene_with_slots(&snapshot, |name| {
+                missing.push(name.to_owned());
+                Ok(())
+            })
+            .unwrap();
         presenter.update(Surface { width: 64., height: 64., scale: 1., effects: false }, scene.revision(), scene.frame()).unwrap();
         presenter.scene.as_ref().unwrap().items().iter().filter_map(|item| match &item.shape {
             Shape::Quad(bounds, ..) => Some(bounds.size.width.into()),
@@ -894,9 +900,19 @@ fn a_picture_that_leaves_stays_under_what_was_above_it() {
             _ => None,
         }).collect()
     };
-    let seen = [widths(0., &[]), widths(0.1, &[PageEvent::Handler("hide", &[])])];
+    let seen = [
+        widths(0., &[], &mut missing),
+        widths(0.1, &[PageEvent::Handler("hide", &[])], &mut missing),
+    ];
     loom_host_page_media_source(None);
     assert_eq!(seen, [[40., 30., 20.]; 2]);
+    assert!(missing.is_empty());
+
+    CAT.set(0);
+    loom_host_page_media_source(Some(cat));
+    let _ = widths(0.2, &[], &mut missing);
+    loom_host_page_media_source(None);
+    assert_eq!(missing, ["cat"]);
 }
 
 #[test]
