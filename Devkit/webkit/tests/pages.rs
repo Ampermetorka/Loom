@@ -134,6 +134,7 @@ impl Engine {
                     "app://site/tips" => "<title>Tips</title><body style='margin:0'><div title='A tip' style='width:60px;height:20px'><b>one</b></div><iframe src='tips-frame' style='position:absolute;left:0;top:80px;width:100px;height:20px;border:0'></iframe><form style='position:absolute;left:100px;top:0;margin:0'><input name=title style='display:none'><input name=parentNode style='display:none'><input name=getAttribute style='display:none'><b>form</b></form>\
 <div title='Outer' style='position:absolute;left:100px;top:40px'><form style='margin:0'><input name=title style='display:none'><b>form</b></form></div>",
                     "app://site/tips-frame" => "<body style='margin:0'><svg width=60 height=20><title>Drawn</title><rect width=60 height=20 fill='#0f0'/></svg>",
+                    "app://site/words" => "<body style='margin:0;font:20px monospace'><p style='margin:0'>one two three</p><p>four</p><script>const seen = []; for (const kind of ['mousedown', 'click', 'dblclick']) addEventListener(kind, event => seen.push(kind + event.detail))</script>",
                     "app://site/second" => "<title>Second</title>two",
                     "app://site/words" | "app://advert/words" => WORDS,
                     "app://site/holds-site" => "<iframe src='app://site/words' style='position:absolute;left:0;top:0;border:0'></iframe>",
@@ -232,6 +233,24 @@ fn a_page_is_drawn_and_takes_clicks_the_wheel_and_text() {
         engine.send(json!({"do": "wheel", "x": 180, "y": 80, "dx": 0, "dy": 120 * scale}));
         let moved = engine.call("let last = -1, still = 0; while (!scrollY || still < 10) { await new Promise(requestAnimationFrame); still = last === scrollY ? still + 1 : 0; last = scrollY } return Math.round(last)", json!({}), false);
         assert_eq!(moved["value"], 120, "{height}");
+    }
+}
+
+#[test]
+fn a_double_click_picks_a_word_and_a_triple_click_its_paragraph() {
+    let (one, two, three) = ("mousedown1 click1", "mousedown2 click2 dblclick2", "mousedown3 click3");
+    for (clicks, seen, picked) in [(&[1, 1][..], vec![one, one], ""), (&[1, 2], vec![one, two], "two"), (&[1, 2, 3], vec![one, two, three], "one two three")] {
+        let mut engine = Engine::start(json!({}));
+        engine.load("app://site/words");
+        for count in clicks {
+            for kind in [1, 2] {
+                engine.send(json!({"do": "pointer", "kind": kind, "x": 60, "y": 10, "button": 1, "clicks": count}));
+            }
+            let wait = if clicks == [1, 1] { 700 } else { 50 };
+            engine.call("await new Promise(done => setTimeout(done, wait))", json!({"wait": wait}), false);
+        }
+        let found = engine.call("return [seen.join(' '), getSelection().toString().trim()]", json!({}), false);
+        assert_eq!(found["value"], json!([seen.join(" "), picked]));
     }
 }
 

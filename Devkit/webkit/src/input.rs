@@ -54,19 +54,17 @@ pub fn pointer(view: &WebView, value: &Value) {
         return send(view, (*event).clone(), false);
     }
     let clicks = value["clicks"].as_u64().unwrap_or(1);
-    let kinds: &[EventType] = match (kind, clicks) {
-        (2, _) => &[EventType::ButtonRelease],
-        (_, 2) => &[EventType::ButtonPress, EventType::DoubleButtonPress],
-        (_, 3) => &[EventType::ButtonPress, EventType::TripleButtonPress],
-        _ => &[EventType::ButtonPress],
+    let kind = match (kind, clicks) {
+        (2, _) => EventType::ButtonRelease,
+        (_, 2) => EventType::DoubleButtonPress,
+        (_, 3) => EventType::TripleButtonPress,
+        _ => EventType::ButtonPress,
     };
-    for kind in kinds {
-        let Ok(mut event) = Event::new(*kind).downcast::<gdk::EventButton>() else { return };
-        let raw = event.as_mut();
-        raw.window = window.to_glib_full();
-        (raw.x, raw.y, raw.x_root, raw.y_root, raw.time, raw.state, raw.button) = (x, y, x, y, now(), state.into_glib(), button);
-        send(view, (*event).clone(), false);
-    }
+    let Ok(mut event) = Event::new(kind).downcast::<gdk::EventButton>() else { return };
+    let raw = event.as_mut();
+    raw.window = window.to_glib_full();
+    (raw.x, raw.y, raw.x_root, raw.y_root, raw.time, raw.state, raw.button) = (x, y, x, y, now(), state.into_glib(), button);
+    send(view, (*event).clone(), false);
 }
 
 fn ticks(way: f64, side: i32) -> f64 {
