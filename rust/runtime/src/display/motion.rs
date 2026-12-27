@@ -1330,6 +1330,18 @@ fn settle(settling: &Settling, shown: &mut Shown, now: f64) -> bool {
 }
 
 impl PageLayout {
+    /// Mask content is mounted afresh whenever its owner comes back into view, so its keyframes start again.
+    fn in_mask(&self, mut e: u32) -> bool {
+        let tree = &self.layout.tree;
+        while e != NIL {
+            if self.paints[e as usize].masks {
+                return true;
+            }
+            e = tree.n(e).parent;
+        }
+        false
+    }
+
     fn timeline(&self, e: u32) -> Option<Timeline> {
         let mut at = self.layout.tree.n(e).parent;
         while at != NIL {
@@ -1432,6 +1444,9 @@ impl PageLayout {
         let owns = effects.motions.is_some();
         let motions = effects.motions.as_ref().unwrap_or(&defaults);
         let traits = self.traits_with(e, kind, fx_opt);
+        let restarts = known && self.movers.motions.get(&e).is_some_and(|motion| {
+            motion.paint != self.movers.paint && motion.paint != self.movers.paint.wrapping_sub(1)
+        }) && self.in_mask(e);
         let (theme, movers) = (&self.theme, &mut self.movers);
         if let Some(motion) = left_motion {
             movers.add(e, motion);
@@ -1445,7 +1460,7 @@ impl PageLayout {
         if motion.paint != paint {
             movers.painted += 1;
             if !is_new && motion.paint != paint.wrapping_sub(1) {
-                let playing = motion.playing.take();
+                let playing = motion.playing.take().filter(|_| !restarts);
                 let moves_mask = motion.moves_mask;
                 **motion = Motion { playing, moves_mask, ..Motion::new(model, &traits) };
             }
