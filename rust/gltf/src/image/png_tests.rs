@@ -1,4 +1,4 @@
-use super::{Image, Options, decode};
+use super::{Image, Options, decode, multiplied, rounded, unfilter};
 
 const FIXTURES: &[(&[u8], usize, usize, u32)] = &[
     (
@@ -252,4 +252,143 @@ fn resampling_visits_each_row_once_and_averages_its_pixels() {
     let wide = Image::render(9, 2, 4, |_, out| out.fill(77));
     assert_eq!((wide.width, wide.height), (4, 1));
     assert_eq!(wide.pixels, [77; 16]);
+}
+
+fn plain_unfilter(raw: &mut [u8], stride: usize, step: usize) {
+    for start in (0..raw.len()).step_by(stride) {
+        for i in start + 1..start + stride {
+            let near = i > start + step;
+            let left = if near { raw[i - step] } else { 0 };
+            let up = if start > 0 { raw[i - stride] } else { 0 };
+            let corner = if near && start > 0 {
+                raw[i - stride - step]
+            } else {
+                0
+            };
+            let line = i32::from(left) + i32::from(up) - i32::from(corner);
+            let nearest = [left, up, corner]
+                .into_iter()
+                .min_by_key(|&v| (line - i32::from(v)).abs())
+                .unwrap();
+            let middle = (i32::from(left) + i32::from(up)) / 2;
+            let guess = [0, left, up, middle as u8, nearest][raw[start] as usize];
+            raw[i] = raw[i].wrapping_add(guess)
+        }
+    }
+}
+
+fn random_bytes(seed: u32) -> impl FnMut() -> u8 {
+    let mut state = seed;
+    move || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        match state >> 29 {
+            0 => 0,
+            1 => 255,
+            2 => 128 + (state >> 16 & 3) as u8,
+            _ => (state >> 16) as u8,
+        }
+    }
+}
+
+#[test]
+fn every_filter_and_pixel_size_match_the_rule_for_single_bytes() {
+    let mut random = random_bytes(9);
+    for step in [1, 2, 3, 4, 6, 8] {
+        for columns in [1, 2, 5, 33] {
+            let stride = columns * step + 1;
+            for first in 0..5 {
+                let mut raw: Vec<u8> = (0..stride * 20).map(|_| random()).collect();
+                for (y, row) in raw.chunks_exact_mut(stride).enumerate() {
+                    row[0] = ((first + y * 7 / 5) % 5) as u8
+                }
+                let mut expected = raw.clone();
+                plain_unfilter(&mut expected, stride, step);
+                unfilter(&mut raw, stride, step).unwrap();
+                assert_eq!(raw, expected, "{step} {columns} {first}");
+                raw[stride * 19] = 5;
+                assert!(unfilter(&mut raw, stride, step).is_none())
+            }
+        }
+    }
+}
+
+fn plain_render(w: usize, h: usize, max: usize, source: &[u8]) -> Image {
+    let scale = (max as f64 / w.max(h) as f64).min(1.);
+    let [width, height] = [w, h].map(|n| ((n as f64 * scale).round() as usize).max(1));
+    let parts = |index: usize, source: usize, target: usize| {
+        let step = source as f64 / target as f64;
+        let start = index as f64 * step;
+        let end = ((index + 1) as f64 * step).min(source as f64);
+        let last = (end.ceil() as usize).min(source).max(start as usize + 1);
+        (start as usize..last).map(move |i| {
+            let span = end.min((i + 1) as f64) - start.max(i as f64);
+            (i, (span / step) as f32)
+        })
+    };
+    let mut pixels = Vec::new();
+    for (y, x) in (0..height).flat_map(|y| (0..width).map(move |x| (y, x))) {
+        for channel in 0..4 {
+            let mut total = 0f32;
+            for (row, weight) in parts(y, h, height) {
+                let mut sum = 0f32;
+                for (col, portion) in parts(x, w, width) {
+                    sum += f32::from(source[(row * w + col) * 4 + channel]) * portion
+                }
+                total += sum * weight
+            }
+            pixels.push(total.round() as u8)
+        }
+    }
+    Image {
+        width,
+        height,
+        pixels,
+    }
+}
+
+#[test]
+fn smaller_pictures_match_the_shares_of_single_pixels() {
+    let mut random = random_bytes(4);
+    for (w, h) in [
+        (1, 40),
+        (64, 64),
+        (64, 32),
+        (48, 80),
+        (33, 64),
+        (37, 23),
+        (64, 1),
+        (80, 5),
+    ] {
+        let source: Vec<u8> = (0..w * h * 4).map(|_| random()).collect();
+        for max in [1, 2, 3, 4, 5, 8, 10, 16, 20, 31, 32, 40, 63, 80] {
+            let plain = plain_render(w, h, max, &source);
+            let mut next = 0;
+            let image = Image::render(w, h, max, |y, row| {
+                assert_eq!(y, next);
+                next += 1;
+                row.copy_from_slice(&source[y * w * 4..][..w * 4])
+            });
+            assert_eq!(next, h);
+            assert_eq!((image.width, image.height), (plain.width, plain.height));
+            assert!(image.pixels == plain.pixels, "{w} {h} {max}");
+        }
+    }
+}
+
+#[test]
+fn halves_are_rounded_up_and_alpha_is_multiplied_as_before() {
+    for i in 0..=255 * 8 {
+        let v = i as f32 / 8.;
+        for v in [v.next_down().max(0.), v, v.next_up()] {
+            assert_eq!(rounded(v), v.round() as u8, "{v}")
+        }
+    }
+    for a in 0..=255 {
+        for v in 0..=255 {
+            let share = |v: u8| ((u16::from(v) * u16::from(a) + 127) / 255) as u8;
+            let pixel = [v, 255 - v, v ^ 0x55, a];
+            let [red, green, blue, _] = pixel.map(share);
+            assert_eq!(multiplied(pixel), [red, green, blue, a])
+        }
+    }
 }

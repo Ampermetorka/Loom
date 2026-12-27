@@ -6,23 +6,40 @@ pub(super) struct Image {
     pub height: usize,
     pub pixels: Vec<u8>,
 }
-fn shares(source: usize, target: usize) -> (Vec<usize>, Vec<(usize, f32)>) {
+struct Share {
+    first: usize,
+    weights: Vec<f32>,
+}
+fn shares(source: usize, target: usize) -> Vec<Share> {
     let step = source as f64 / target as f64;
-    let mut offsets = Vec::with_capacity(target + 1);
-    let mut weights = Vec::with_capacity(source + target);
-    for index in 0..target {
-        offsets.push(weights.len());
+    let share = |index: usize| {
         let start = index as f64 * step;
         let end = ((index + 1) as f64 * step).min(source as f64);
         let first = start as usize;
         let last = (end.ceil() as usize).min(source).max(first + 1);
-        for i in first..last {
+        let weight = |i: usize| {
             let span = end.min((i + 1) as f64) - start.max(i as f64);
-            weights.push((i, (span / step) as f32))
+            (span / step) as f32
+        };
+        let weights = (first..last).map(weight).collect();
+        Share { first, weights }
+    };
+    (0..target).map(share).collect()
+}
+fn rounded(v: f32) -> u8 {
+    let near = v + 8_388_608.0;
+    let rest = v - (near - 8_388_608.0);
+    (near.to_bits() + u32::from(rest == 0.5)) as u8
+}
+const EVEN: u32 = 0x00ff_00ff;
+fn gather<const N: usize>(sums: &mut [[u32; 2]], line: &[[u8; 4]]) {
+    for (sum, pixels) in sums.iter_mut().zip(line.as_chunks::<N>().0) {
+        for &pixel in pixels {
+            let v = u32::from_le_bytes(pixel);
+            sum[0] += v & EVEN;
+            sum[1] += v >> 8 & EVEN
         }
     }
-    offsets.push(weights.len());
-    (offsets, weights)
 }
 impl Image {
     fn render(w: usize, h: usize, max: usize, mut draw: impl FnMut(usize, &mut [u8])) -> Self {
@@ -39,34 +56,68 @@ impl Image {
         }
         let scale = max as f64 / w.max(h) as f64;
         let [width, height] = [w, h].map(|n| ((n as f64 * scale).round() as usize).max(1));
-        let (cx, cols) = shares(w, width);
-        let (cy, rows) = shares(h, height);
         let mut raw = vec![0; w * 4];
-        let mut prev = None;
-        let mut pixels = Vec::with_capacity(width * height * 4);
-        let mut line = vec![[0f32; 4]; width];
-        for y in 0..height {
-            line.fill([0.; 4]);
-            for &(row, weight) in &rows[cy[y]..cy[y + 1]] {
-                if prev != Some(row) {
+        let mut pixels = vec![0; width * height * 4];
+        let lines = pixels.chunks_exact_mut(width * 4).enumerate();
+        if let Some((across, down)) = whole_steps(w, width).zip(whole_steps(h, height)) {
+            let gather = match across {
+                1 => gather::<1>,
+                2 => gather::<2>,
+                4 => gather::<4>,
+                8 => gather::<8>,
+                _ => gather::<16>,
+            };
+            let shift = (across * down).ilog2();
+            let half = EVEN / 255 << shift >> 1;
+            let mut sums = vec![[0; 2]; width];
+            for (y, line) in lines {
+                sums.fill([0; 2]);
+                for row in y * down..(y + 1) * down {
                     draw(row, &mut raw);
-                    prev = Some(row)
+                    gather(&mut sums, raw.as_chunks().0)
                 }
-                let source = raw.as_chunks::<4>().0;
-                for (x, pixel) in line.iter_mut().enumerate() {
-                    let mut sum = [0f32; 4];
-                    for &(col, portion) in &cols[cx[x]..cx[x + 1]] {
-                        for (v, byte) in sum.iter_mut().zip(source[col]) {
-                            *v += byte as f32 * portion
-                        }
-                    }
-                    for (v, n) in pixel.iter_mut().zip(sum) {
-                        *v += n * weight
-                    }
+                for (pixel, sum) in line.as_chunks_mut::<4>().0.iter_mut().zip(&sums) {
+                    let [even, odd] = sum.map(|v| (v + half) >> shift & EVEN);
+                    *pixel = (even | odd << 8).to_le_bytes()
                 }
             }
-            for rgba in &line {
-                pixels.extend(rgba.map(|v| v.round() as u8))
+            return Image {
+                width,
+                height,
+                pixels,
+            };
+        }
+        let (cols, rows) = (shares(w, width), shares(h, height));
+        let mut prev = None;
+        let mut source = vec![[0f32; 4]; w];
+        let mut narrow = vec![[0f32; 4]; width];
+        let mut total = vec![[0f32; 4]; width];
+        for ((_, line), share) in lines.zip(&rows) {
+            total.fill([0.; 4]);
+            for (row, weight) in (share.first..).zip(&share.weights) {
+                if prev != Some(row) {
+                    draw(row, &mut raw);
+                    prev = Some(row);
+                    for (v, &byte) in source.as_flattened_mut().iter_mut().zip(&raw) {
+                        *v = f32::from(byte)
+                    }
+                    for (pixel, share) in narrow.iter_mut().zip(&cols) {
+                        let mut sum = [0f32; 4];
+                        for (rgba, portion) in source[share.first..].iter().zip(&share.weights) {
+                            for (v, n) in sum.iter_mut().zip(rgba) {
+                                *v += n * portion
+                            }
+                        }
+                        *pixel = sum
+                    }
+                }
+                let narrow = narrow.as_flattened();
+                for (v, n) in total.as_flattened_mut().iter_mut().zip(narrow) {
+                    *v += n * weight
+                }
+            }
+            for (byte, &v) in line.iter_mut().zip(total.as_flattened()) {
+                *byte = rounded(v)
             }
         }
         Image {
@@ -75,6 +126,10 @@ impl Image {
             pixels,
         }
     }
+}
+fn whole_steps(source: usize, target: usize) -> Option<usize> {
+    let steps = source / target;
+    (steps * target == source && steps <= 16 && steps.is_power_of_two()).then_some(steps)
 }
 pub(super) fn decode(data: &[u8], options: Options, alpha: bool) -> Option<Image> {
     if options.limits.texture_dimension == 0 {
@@ -98,49 +153,72 @@ fn number(data: &[u8]) -> Option<usize> {
     Some(u32::from_be_bytes(*data.first_chunk()?) as usize)
 }
 fn paeth(left: u8, up: u8, corner: u8) -> u8 {
-    let (l, u, c) = (i32::from(left), i32::from(up), i32::from(corner));
-    let a = (u - c).abs();
-    let b = (l - c).abs();
-    let d = (l + u - 2 * c).abs();
-    if a <= b && a <= d {
-        left
-    } else if b <= d {
-        up
-    } else {
-        corner
+    let turn = i16::from(corner) * 3 - i16::from(left) - i16::from(up);
+    let (low, high) = (left.min(up), left.max(up));
+    let near = if i16::from(high) <= turn { low } else { corner };
+    if turn <= i16::from(low) { high } else { near }
+}
+fn undo<const N: usize, const LANES: usize>(
+    row: &mut [u8],
+    above: &[u8],
+    guess: impl Fn(u8, u8, u8) -> u8,
+) {
+    let (mut left, mut corner) = ([0; LANES], [0; LANES]);
+    let pixels = row.as_chunks_mut::<N>().0.iter_mut();
+    for (pixel, up) in pixels.zip(above.as_chunks::<N>().0) {
+        let (mut value, mut top) = ([0; LANES], [0; LANES]);
+        value[..N].copy_from_slice(pixel);
+        top[..N].copy_from_slice(up);
+        for i in 0..LANES {
+            left[i] = value[i].wrapping_add(guess(left[i], top[i], corner[i]))
+        }
+        pixel.copy_from_slice(&left[..N]);
+        corner = top
+    }
+}
+fn unfilter_row<const N: usize, const LANES: usize>(mode: u8, row: &mut [u8], above: &[u8]) {
+    let middle = |l: u8, u: u8| ((u16::from(l) + u16::from(u)) / 2) as u8;
+    match mode {
+        1 => undo::<N, LANES>(row, above, |l, _, _| l),
+        2 => {
+            for (v, up) in row.iter_mut().zip(above) {
+                *v = v.wrapping_add(*up)
+            }
+        }
+        3 => undo::<N, LANES>(row, above, |l, u, _| middle(l, u)),
+        4 => undo::<N, LANES>(row, above, paeth),
+        _ => {}
     }
 }
 fn unfilter(raw: &mut [u8], stride: usize, step: usize) -> Option<()> {
-    let mut previous: &[u8] = &[];
+    let row_of = match step {
+        1 => unfilter_row::<1, 1>,
+        2 => unfilter_row::<2, 2>,
+        3 => unfilter_row::<3, 4>,
+        4 => unfilter_row::<4, 4>,
+        6 => unfilter_row::<6, 8>,
+        _ => unfilter_row::<8, 8>,
+    };
+    let first = vec![0; stride - 1];
+    let mut above = &first[..];
     for row in raw.chunks_exact_mut(stride) {
         let (&mut mode, row) = row.split_first_mut()?;
         if mode > 4 {
             return None;
         }
-        if mode != 0 {
-            for i in 0..row.len() {
-                let l = if i < step { 0 } else { row[i - step] };
-                let u = previous.get(i).copied().unwrap_or(0);
-                let delta = match mode {
-                    1 => l,
-                    2 => u,
-                    3 => ((l as u16 + u as u16) / 2) as u8,
-                    _ => paeth(
-                        l,
-                        u,
-                        if i < step {
-                            0
-                        } else {
-                            previous.get(i - step).copied().unwrap_or(0)
-                        },
-                    ),
-                };
-                row[i] = row[i].wrapping_add(delta);
-            }
-        }
-        previous = row;
+        row_of(mode, row, above);
+        above = row;
     }
     Some(())
+}
+fn multiplied(rgba: [u8; 4]) -> [u8; 4] {
+    let v = u32::from_le_bytes(rgba);
+    let alpha = v >> 24;
+    let share = |v: u32| {
+        let v = v * alpha + EVEN / 255 * 127;
+        (v + EVEN / 255 + (v >> 8 & EVEN)) >> 8 & EVEN
+    };
+    (share(v & EVEN) | share(v >> 8 & 255) << 8 | alpha << 24).to_le_bytes()
 }
 fn png(data: &[u8], options: Options, alpha: bool) -> Option<Image> {
     let mut chunks = data.strip_prefix(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")?;
@@ -238,8 +316,7 @@ fn png(data: &[u8], options: Options, alpha: bool) -> Option<Image> {
         if !alpha || a == 255 {
             return [r, g, b, 255];
         }
-        let pre = |v: u8| ((u16::from(v) * u16::from(a) + 127) / 255) as u8;
-        [pre(r), pre(g), pre(b), a]
+        multiplied([r, g, b, a])
     };
     let indexed = |i: usize| {
         if let Some(&[r, g, b]) = palette.get(i * 3..i * 3 + 3) {
@@ -249,9 +326,16 @@ fn png(data: &[u8], options: Options, alpha: bool) -> Option<Image> {
         }
     };
     let mut table = [[0u8; 4]; 256];
-    if kind == 3 {
-        for (i, entry) in table.iter_mut().enumerate() {
-            *entry = indexed(i)
+    let tabled = kind == 3 || kind == 0 && depth <= 8;
+    if tabled {
+        for (i, entry) in table[..=max as usize].iter_mut().enumerate() {
+            *entry = if kind == 3 {
+                indexed(i)
+            } else {
+                let gray = scale(i as u16);
+                let hidden = clear == (i as u16).to_be_bytes();
+                rgba(gray, gray, gray, if hidden { 0 } else { 255 })
+            }
         }
     }
     Some(Image::render(
@@ -272,15 +356,20 @@ fn png(data: &[u8], options: Options, alpha: bool) -> Option<Image> {
                             *pixel = [r, g, b, 255];
                         }
                     } else if alpha {
-                        for (pixel, &[r, g, b, a]) in pixels.iter_mut().zip(data.as_chunks::<4>().0)
-                        {
-                            *pixel = rgba(r, g, b, a);
+                        for (pixel, &rgba) in pixels.iter_mut().zip(data.as_chunks().0) {
+                            *pixel = multiplied(rgba)
                         }
                     } else {
                         for (pixel, &[r, g, b, _]) in pixels.iter_mut().zip(data.as_chunks::<4>().0)
                         {
                             *pixel = [r, g, b, 255];
                         }
+                    }
+                    continue;
+                }
+                if depth == 8 && dx == 1 && tabled {
+                    for (pixel, &v) in pixels.iter_mut().zip(data) {
+                        *pixel = table[v as usize]
                     }
                     continue;
                 }
@@ -297,8 +386,11 @@ fn png(data: &[u8], options: Options, alpha: bool) -> Option<Image> {
                 for i in 0..cols {
                     let first = i * channels;
                     let a = sample(first);
+                    if tabled {
+                        pixels[x + i * dx] = table[a as usize];
+                        continue;
+                    }
                     pixels[x + i * dx] = match kind {
-                        3 => table[a as usize],
                         0 | 4 => {
                             let gray = scale(a);
                             let opacity = if kind == 4 {
