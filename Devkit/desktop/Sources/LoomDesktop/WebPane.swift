@@ -92,6 +92,7 @@ final class WebPane: LoomHostView, HostWebPane, PlacedPane, LoomFocusObserver {
 #if os(Linux)
 extension WebPane {
     private var opener: Screen? { Desktop.windows[windowID]?.stage.map { $0.embeddedScreens.first ?? $0.screen } }
+    var isDark: Bool { opener?.type.palette.isDark ?? false }
     var pasteTitle: String { LoomEditCommand.paste.title { opener?.localized($0) } }
 
     func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) {
