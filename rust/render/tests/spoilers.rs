@@ -145,3 +145,25 @@ fn a_page_of_hidden_words_moves_on_unless_the_display_moves_them() {
     let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(5.), &mut Letters).unwrap();
     assert_eq!(page.motion_schedule(), (false, f64::INFINITY));
 }
+
+#[test]
+fn inactive_page_pauses_dust_clock_and_resumes_without_jump() {
+    let surface = |now, inactive| Surface { viewport: SIZE, now, inactive, ..Surface::default() };
+    for source in [HIDDEN, MEDIA] {
+        let bytes = compiled(source);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(5., false), &mut Letters).unwrap();
+        assert_eq!(page.snapshot().unwrap().display.drawing().unwrap().dust_time(), 5.);
+        assert_eq!(page.motion_schedule(), (false, 5. + 1. / 30.));
+
+        page.step(&[], &[], surface(8., true), &mut Letters).unwrap();
+        assert_eq!(page.snapshot().unwrap().display.drawing().unwrap().dust_time(), 5.);
+        assert_eq!(page.motion_schedule(), (false, f64::INFINITY));
+
+        page.step(&[], &[], surface(10., false), &mut Letters).unwrap();
+        assert_eq!(page.snapshot().unwrap().display.drawing().unwrap().dust_time(), 5.);
+        assert_eq!(page.motion_schedule(), (false, 10. + 1. / 30.));
+
+        page.step(&[], &[], surface(11., false), &mut Letters).unwrap();
+        assert_eq!(page.snapshot().unwrap().display.drawing().unwrap().dust_time(), 6.);
+    }
+}

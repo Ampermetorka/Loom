@@ -31,6 +31,7 @@ pub struct Surface {
     pub now: f64,
     pub reduces_motion: bool,
     pub reduces_transparency: bool,
+    pub inactive: bool,
     pub grid: Grid,
     pub dark: bool,
     pub right_to_left: bool,
@@ -1777,6 +1778,7 @@ impl<'doc> Page<'doc> {
         self.layout.follow_rows(&self.session, host, surface.now, surface.reduces_motion)?;
         self.pager_turns.extend(moved.turns);
         let stage = crate::display::Stage {
+            active: !surface.inactive,
             reduces_motion: surface.reduces_motion,
             media_offset: self.media.map_or(0.0, |media| media.offset),
             ..crate::display::Stage::at(surface.now)

@@ -343,6 +343,8 @@ impl Scene {
 
     pub fn frame_time(&self) -> Option<f64> { self.drawn.is_finite().then_some(self.drawn) }
 
+    pub fn dust_time(&self) -> f64 { self.dust_clock.now }
+
     pub fn body(&self) -> usize {
         self.commands.len().saturating_sub(self.front)
     }
