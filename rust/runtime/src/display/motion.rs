@@ -334,6 +334,10 @@ impl MovingShadow {
 
 #[path = "path_motion.rs"]
 pub(super) mod path_motion;
+#[path = "moving_sides.rs"]
+mod moving_sides;
+use moving_sides::MovingSides;
+pub(super) use moving_sides::Sides;
 
 pub(crate) struct Motion {
     keyed_path: Option<Arc<str>>,
@@ -342,6 +346,7 @@ pub(crate) struct Motion {
     keyed_matrix: Option<Box<Matrix>>,
     letters: Option<Box<ShownLetters>>,
     path: Option<Box<path_motion::Outline>>,
+    sides: Option<Box<MovingSides>>,
     paint: u32,
     pub lent: bool,
     shown: Option<Shown>,
@@ -391,6 +396,7 @@ impl Motion {
             keyed_matrix: None,
             letters: None,
             path: traits.path.map(path_motion::Outline::new),
+            sides: traits.sides.map(|sides| Box::new(MovingSides::new(sides, [width, height]))),
             paint: 0,
             lent: false,
             shown: None,
@@ -459,6 +465,7 @@ impl Motion {
             || self.edge.runs()
             || self.blur.runs()
             || self.path.as_ref().is_some_and(|path| path.running())
+            || self.sides.as_ref().is_some_and(|sides| sides.runs())
             || self.trim.runs()
             || self.shadow.runs()
     }
@@ -477,6 +484,9 @@ impl Motion {
         self.shadow.move_on(by);
         if let Some(path) = &mut self.path {
             path.move_on(by);
+        }
+        if let Some(sides) = &mut self.sides {
+            sides.move_on(by);
         }
         if let Some(playing) = &mut self.playing {
             playing.move_on(by);
@@ -697,6 +707,10 @@ impl Movers {
         self.motions.get(&e).filter(|m| m.paint == self.paint)?.letters.as_deref()
     }
 
+    pub fn moving_sides(&self, e: u32) -> Option<Sides> {
+        self.motions.get(&e).filter(|m| m.paint == self.paint)?.sides.as_ref()?.shown
+    }
+
     pub fn shown_path(&self, e: u32) -> Option<&Arc<str>> {
         self.motions.get(&e).filter(|m| m.paint == self.paint)?.path.as_ref()?.shown.as_ref()
     }
@@ -800,6 +814,7 @@ impl ExitGeometry {
 
 pub(crate) struct Traits<'a> {
     path: Option<&'a Arc<str>>,
+    sides: Option<[f64; 4]>,
     pub is_shape: bool,
     pub is_path: bool,
     pub is_svg: bool,
@@ -1033,6 +1048,7 @@ impl PageLayout {
         let has_dash = line.is_some_and(|line| !line.dash.is_empty());
         Traits {
             path: effects.and_then(Effects::path),
+            sides: effects.and_then(Effects::sides).map(|sides| self.placed_sides(e, sides)),
             is_shape: matches!(kind, Kind::Rect | Kind::Circle | Kind::Divider) || is_path,
             is_path,
             is_svg,
@@ -1118,6 +1134,9 @@ impl PageLayout {
                 if let Some(path) = motion.path.as_mut() {
                     path.look(played);
                 }
+                if let Some(sides) = motion.sides.as_mut() {
+                    sides.look(played);
+                }
             } else {
                 let own = motions.moves();
                 let curve = own.or(update.map(|update| limits.curve(update.curve))).filter(|_| !lands);
@@ -1160,6 +1179,12 @@ impl PageLayout {
                     path.aim_after(data, !effects.original_size, shown.frame, by.dress, by.keeps, played, tail);
                 } else {
                     motion.path = None;
+                }
+                if traits.sides.is_some() || motion.sides.is_some() {
+                    let sides = traits.sides.unwrap_or_default();
+                    let size = [model.frame.width, model.frame.height];
+                    let moving = motion.sides.get_or_insert_with(|| Box::new(MovingSides::new([0.; 4], size)));
+                    moving.aim(sides, size, by.dress, by.keeps, played, tail);
                 }
             }
         }

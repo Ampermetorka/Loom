@@ -929,6 +929,10 @@ impl PageLayout {
             && (self.poses.is_empty() || !self.poses.get(&e).is_some_and(|pose| pose.flips))
     }
 
+    pub(super) fn placed_sides(&self, e: u32, [top, trailing, bottom, leading]: [f64; 4]) -> [f64; 4] {
+        if self.swaps_sides(e) { [top, leading, bottom, trailing] } else { [top, trailing, bottom, leading] }
+    }
+
     fn corners(&self, e: u32, effects: &Effects) -> Option<Corners> {
         let mut corners = effects.corners?;
         if self.swaps_sides(e) {
@@ -3317,9 +3321,9 @@ impl PageLayout {
     }
 
     fn edge(&self, e: u32, kind: Kind, paint: &Paint, effects: Option<&Effects>, shell: Shell, moved: Option<Option<Rgba>>, pen: &mut Pen<'_>) {
-        if let Some([top, trailing, bottom, leading]) = effects.and_then(|effects| effects.sides()) {
+        if let Some(sides) = effects.and_then(Effects::sides) {
+            let [top, trailing, bottom, leading] = self.placed_sides(e, sides);
             let color = moved.flatten().unwrap_or_else(|| self.color(paint.border_ink, Named::Separator));
-            let (trailing, leading) = if self.swaps_sides(e) { (leading, trailing) } else { (trailing, leading) };
             let Frame { x, y, width, height } = shell.frame;
             let (top, leading) = (top.min(height), leading.min(width));
             let (bottom, trailing) = (bottom.min(height - top), trailing.min(width - leading));
@@ -3327,6 +3331,20 @@ impl PageLayout {
             let above = pen.into.open.len();
             if paint.clips && shell.radii != [0.0; 4] {
                 pen.open(Effect::Clip(shell));
+            }
+            if let Some(moving) = self.movers.moving_sides(e) {
+                let is_clipped = pen.into.open.iter().any(|&at| {
+                    matches!(pen.into.commands[at as usize].step, Step::Group { effect: Effect::Clip(_), .. })
+                });
+                if is_clipped || moving.inside(shell.frame).nth(1).is_none() {
+                    for frame in moving.inside(shell.frame) {
+                        pen.put(Step::Fill { shell: Shell { frame, radii: [0.0; 4], smooth: false }, color });
+                    }
+                } else {
+                    let path = pen.trace(|tracer| moving.inside(Frame { x: 0., y: 0., width, height }).for_each(|side| tracer.rect(side)));
+                    pen.put(Step::Path { path, frame: shell.frame, fits: false, fill: Some(color), even_odd: false, stroke: None });
+                }
+                return pen.close(above);
             }
             for (size, frame) in [
                 (top, Frame { x, y, width, height: top }),
