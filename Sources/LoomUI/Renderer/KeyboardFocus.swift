@@ -36,11 +36,28 @@ extension Screen {
 
     func operate(_ name: String) -> Bool {
         guard let e = focused, hostHasFocus else { return nestedScreens.contains { $0.operate(name) } }
+        if e.kind == .segments, name == "left" || name == "right" {
+            chooseSegment(e, right: name == "right")
+            return true
+        }
         let taken = LoomFocusedControlKey.handle(name, on: e, isBusy: isBusy(e), clear: unfocus, activate: {
             let center = CGPoint(x: e.frame.width / 2, y: e.frame.height / 2)
             activate(e, center, window(e).apply(center), 0, flipping: e.kind == .toggle ? e : nil)
         }, adjust: { step(e, by: $0) })
         if taken { hideTooltips(); loom_host_redraw() }
         return taken
+    }
+
+    private func chooseSegment(_ e: Element, right: Bool) {
+        hideTooltips()
+        loom_host_redraw()
+        let count = LoomSegmentOption.read(e.style.steps).count
+        guard !e.style.disabled, !isBusy(e), count > 0 else { return }
+        let forward = right != e.rightToLeft
+        let shown = LoomSegmentSelection.index(of: currentValue(e.style), count: count, overlapping: e.style.overlapping)
+        let next = shown.map { $0 + (forward ? 1 : -1) } ?? (forward ? 0 : count - 1)
+        guard (0..<count).contains(next) else { return }
+        if painter.scrollsTitles(e) { painter.strip(e).reveal(next) }
+        pick(e, next)
     }
 }
