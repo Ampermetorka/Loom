@@ -3392,8 +3392,8 @@ impl PageLayout {
                 let now = self.movers.loops();
                 let motion = pen.into.meters.entry(self.identity(e)).or_default();
                 let model = motion.sample(meter, frame.width, grid, now);
-                let icons = motion.icons();
-                return super::radial::draw(model, &icons, frame, paint, &self.theme, now, pen);
+                let (icons, holes) = (motion.icons(), motion.holes());
+                return super::radial::draw(model, &icons, holes, frame, paint, &self.theme, now, pen);
             }
             if let Some(text) = effects.picker {
                 let color = pen.into.pickers.entry(self.identity(e)).or_default().show(text);

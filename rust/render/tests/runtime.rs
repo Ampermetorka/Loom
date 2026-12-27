@@ -2298,6 +2298,43 @@ fn a_radial_progress_wakes_the_page_only_when_the_display_does_not_turn_it() {
 }
 
 #[test]
+fn a_radial_progress_cuts_its_glyph_and_its_badge_out_of_its_own_group() {
+    use loom_runtime::display::{Effect, Mixing, Scene, Step};
+    let drawn = |options: &str, is_native: bool| {
+        let bytes = drawing_document(&format!(
+            "VStack {{ RadialProgress(\"play\", progress: 0{options}).background(\"#ffffff\").color(\"#22aa44\").frame(width: 44, height: 44) }}"
+        ));
+        let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let mut page = PageLayout::default();
+        page.set_native_loops(is_native);
+        let size = Size { width: 100., height: 100. };
+        page.show(&mut session, &mut Lines, size).unwrap();
+        let mut scene = Scene::default();
+        page.scene(size, Grid::default(), &mut scene);
+        let steps = scene.commands.iter().enumerate().filter_map(|(at, command)| {
+            Some(match command.step {
+                Step::Group { effect: Effect::Composite(frame), end } => {
+                    assert_eq!((frame.width, frame.height), (44., 44.));
+                    format!("group {}", end as usize - at - 1)
+                }
+                Step::Group { effect: Effect::Mix(Mixing::DestinationOut), end } => format!("erase {}", end as usize - at - 1),
+                Step::Fill { .. } => "disc".into(),
+                Step::Path { fill: Some([0., 0., 0., 1.]), .. } => "black".into(),
+                Step::Path { fill: Some(_), .. } => "ink".into(),
+                _ => return None,
+            })
+        });
+        steps.collect::<Vec<_>>().join(", ")
+    };
+    assert_eq!(drawn("", false), "disc, ink");
+    assert_eq!(drawn(", cutout: true", false), "group 3, disc, erase 1, black");
+    assert_eq!(drawn(", badge: [24, 19, 22, 22]", false), "group 4, disc, ink, erase 1, black");
+    assert_eq!(drawn(", cutout: true, badge: [24, 19, 22, 22]", false), "group 4, disc, erase 2, black, black");
+    assert_eq!(drawn(", badge: [24, 19, 0, 22]", false), "group 2, disc, ink");
+    assert_eq!(drawn(", cutout: true, badge: [24, 19, 22, 22]", true), "disc, ink");
+}
+
+#[test]
 fn delayed_keyframe_wake_reports_its_deadline_instead_of_immediate_motion() {
     use loom_runtime::page::{Page, Surface};
     let bytes = compiled("VStack { Text(\"A\").keyframes(scale: [1, 1.5, 1], duration: 0.45) }");
