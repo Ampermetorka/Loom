@@ -111,18 +111,6 @@ fn records(value: &Value) -> impl Iterator<Item = &Value> {
         .iter()
         .filter(|v| v.as_record().is_some())
 }
-fn awaited(ops: &[loom_compiler::ActionOp], id: i32) -> bool {
-    use loom_compiler::ActionOp::*;
-    ops.iter().any(|op| match op {
-        AwaitHost { function, .. } => *function == id,
-        AwaitGroup { branches, .. } => branches.iter().any(|b| b.function == id),
-        IfElse {
-            then, otherwise, ..
-        } => awaited(then, id) || awaited(otherwise, id),
-        Animate { ops, .. } | Timer { ops, .. } => awaited(ops, id),
-        _ => false,
-    })
-}
 
 enum Target {
     Handler(String),
@@ -230,22 +218,22 @@ impl Screen<'_> {
             .map(|k| slot(doc, k))
             .collect::<Result<Vec<_>, _>>()?;
         let mut functions = Vec::new();
-        for (id, name) in doc.functions.iter().enumerate() {
-            let async_fn = p.registry.function_of_kind(name, FunctionKind::Async);
-            let Some(f) = async_fn
-                .filter(|_| doc.actions.iter().any(|a| awaited(&a.ops, id as i32)))
-                .or_else(|| p.registry.function(name))
-            else {
-                continue;
-            };
-            let script = scenario.libraries.get(&**name);
+        for f in doc.functions.iter().flat_map(|name| {
+            p.registry
+                .function(name)
+                .filter(|f| f.kind != FunctionKind::Async)
+                .into_iter()
+                .chain(p.registry.function_of_kind(name, FunctionKind::Async))
+        }) {
+            let name = f.name.as_str();
+            let script = scenario.libraries.get(name);
             let source = p.journal.is_some() && f.kind == FunctionKind::Source;
             let result = if f.kind != FunctionKind::Pure && !source {
                 None
             } else if let Some(v) = script {
                 values.push(v);
                 Some(values.len() - 1)
-            } else if source || &**name == "time.media" {
+            } else if source || name == "time.media" {
                 None
             } else if name.starts_with("format.")
                 || name.starts_with("text.")
