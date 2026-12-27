@@ -96,8 +96,9 @@ extension WebPane {
     var pasteTitle: String { LoomEditCommand.paste.title { opener?.localized($0) } }
 
     func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) {
+        let commands = ["cut": LoomEditCommand.cut, "copy": .copy, "paste": .paste, "selectAll": .selectAll, "copyLink": .copyLink]
         let rows = options.enumerated().map { index, option in
-            Value.record(["id": .int(index), "title": .string(option.title), "enabled": .bool(option.isEnabled), "header": .bool(option.isHeader), "checked": .bool(option.isChecked)])
+            Value.record(["id": .int(index), "title": .string(option.command.flatMap { commands[$0]?.title { opener?.localized($0) } } ?? option.title), "enabled": .bool(option.isEnabled), "header": .bool(option.isHeader), "checked": .bool(option.isChecked)])
         }
         list = window.flatMap { window in
             let area = area.map { convert($0, to: nil) } ?? CGRect(origin: window.mouseLocationOutsideOfEventStream, size: .zero)

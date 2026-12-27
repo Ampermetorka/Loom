@@ -6,12 +6,11 @@ import PlatformServices
 
 public struct HostWebOption {
     public let title: String
-    public let isEnabled: Bool
-    public let isHeader: Bool
-    public let isChecked: Bool
+    public let command: String?
+    public let isEnabled, isHeader, isChecked: Bool
 
     init(_ values: [String: Any]) {
-        title = values["title"] as? String ?? ""
+        (title, command) = (values["title"] as? String ?? "", values["command"] as? String)
         isEnabled = values["enabled"] as? Bool ?? true
         isHeader = values["header"] as? Bool ?? false
         isChecked = values["checked"] as? Bool ?? false
@@ -123,7 +122,7 @@ public final class HostWebPage: LinuxWebPage {
         case "paste":
             let answer: (Any) -> Void = reply(values) { $0 }
             show([HostWebOption(["title": pane?.pasteTitle ?? ""])], over: nil) { answer($0 == nil ? false : Platform.current.pasteboard.string(forType: .string) ?? "") }
-        case "copied": loom_host_copy(values["text"] as? String ?? "")
+        case "copied": if let text = values["text"] as? String, LinuxPlatform.copyThroughPasteboard()?(text) != true { loom_host_copy(text) }
         case "answer": answer(values)
         case "fullscreen": fillsScreen = values["value"] as? Bool ?? false
         case "message" where keys.hears(values["body"] as? String ?? ""): break
@@ -138,8 +137,8 @@ public final class HostWebPage: LinuxWebPage {
         let options = (values["entries"] as? [[String: Any]] ?? []).map(HostWebOption.init)
         guard !options.isEmpty else { pane?.withdrawOptions(); return }
         func side(_ name: String) -> Double { ((values[name] as? NSNumber)?.doubleValue ?? 0) / scale }
-        show(options, over: CGRect(x: side("x"), y: side("y"), width: side("width"), height: side("height"))) { [weak self] index in
-            self?.send("choose", index.map { ["index": $0] } ?? [:])
+        show(options, over: values["width"].map { _ in CGRect(x: side("x"), y: side("y"), width: side("width"), height: side("height")) }) { [weak self] index in
+            self?.send("choose", index.map { ["index": $0, "text": options[$0].command == "paste" ? Platform.current.pasteboard.string(forType: .string) ?? "" : ""] } ?? [:])
         }
     }
 
