@@ -7,7 +7,7 @@ use loom_physics_2d::types::ContactEvent;
 use std::sync::{Arc, Mutex};
 
 const PER_FRAME: usize = 16;
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "fixedTick",
     "tick",
     "collide",
@@ -21,6 +21,7 @@ const NAMES: [&str; 13] = [
     "physicsWake",
     "physicsSleep",
     "settle",
+    "arrive",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -190,6 +191,9 @@ impl Simulation {
     }
 
     fn close(&mut self, time: f64, trust: Trust, frame: &mut Frame, host_tick: bool) -> Option<f64> {
+        for label in self.arrivals.drain(..) {
+            frame.notes.push(Note { name: "arrive", ids: vec![label], number: None });
+        }
         let mut own = |name, number| frame.notes.push(Note { name, ids: Vec::new(), number });
         let interval = match trust {
             Trust::App => 1. / 60.,

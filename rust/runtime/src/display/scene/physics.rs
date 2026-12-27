@@ -3,6 +3,7 @@ mod confetti;
 mod grab;
 pub(crate) mod events;
 mod layers;
+mod movement;
 pub(in crate::display) mod links;
 mod platformer;
 pub(in crate::display) mod soft;
@@ -286,6 +287,8 @@ struct Simulation {
     heard: events::Heard,
     was_awake: bool,
     last_tick: f64,
+    drives: std::collections::BTreeMap<i32, movement::Drive>,
+    arrivals: Vec<Arc<str>>,
     grab: Option<grab::Grab>,
     confetti: confetti::Confetti,
     shown_alpha: f32,
@@ -439,7 +442,7 @@ impl Simulations {
                 soft.drawn = false;
             }
             let active = !sim.config.paused
-                && (sim.world.awake_body_count() > 0 || sim.softs_move() || sim.heard.keeps_time() || sim.confetti.active());
+                && (sim.world.awake_body_count() > 0 || sim.softs_move() || sim.heard.keeps_time() || !sim.drives.is_empty() || sim.confetti.active());
             if active {
                 sim.started = true;
             }
@@ -463,9 +466,11 @@ impl Simulation {
 
     fn step(&mut self) {
         self.confetti.step(self.clock.dt() as f32, &self.config, self.size[1]);
+        self.drive(false);
         self.step_controllers();
         self.couple(self.clock.dt() as f32);
         self.world.step(self.clock.dt() as f32, self.config.substeps);
+        self.drive(true);
         self.break_ties();
     }
 
@@ -563,6 +568,8 @@ impl Simulation {
             soft_limit: if trust == Trust::Untrusted { 96 } else { 384 },
             soft_time: 0.,
             soft_alpha: 1.,
+            drives: Default::default(),
+            arrivals: Vec::new(),
             grab: None,
             confetti: confetti::Confetti::new(trust, config.seed),
             shown_alpha: 1.,
@@ -587,6 +594,7 @@ impl Simulation {
             self.release_grab();
         }
         if let Some(m) = self.members.remove(&id) {
+            self.drives.remove(&m.id);
             self.controllers.remove(m.id);
             self.untie(|owner, target| owner == m.id || target == Some(m.id));
             self.world.destroy_body(m.id);
@@ -736,6 +744,32 @@ mod tests {
         worlds
             .place(WORLD, ITEM, item(None), V2::ZERO, 0.)
             .unwrap()
+    }
+
+    #[test]
+    fn glides_land_on_the_fixed_step_and_steering_brakes_at_the_destination() {
+        let mut sims = Simulations::default();
+        let mut body = item(None);
+        body.body.kind = BodyType::Kinematic;
+        body.body.velocity = V2::ZERO;
+        body.body.spin = 0.;
+        sims.begin(WORLD, FRAME, config(), Trust::App, 0.);
+        sims.place(WORLD, ITEM, body, V2::ZERO, 0.).unwrap();
+        let sim = sims.worlds.get_mut(&WORLD).unwrap();
+        let id = sim.members[&ITEM].id;
+        sim.glide(id, 100., 50., 0.5);
+        for _ in 0..59 { sim.step(); }
+        assert!(sim.world.position(id).x < 2.);
+        sim.step();
+        assert_eq!(sim.world.position(id), V2::new(2., 1.));
+        assert_eq!(sim.world.linear_velocity(id), V2::ZERO);
+        sim.steer(id, 40., None, 100., 400.);
+        for _ in 0..240 { sim.step(); }
+        assert!(sim.drives.is_empty());
+        assert!((sim.world.position(id).x * 50. - 40.).abs() <= 1.5);
+        assert_eq!(sim.world.position(id).y, 1.);
+        sim.fling(id, true, 0., 0.);
+        assert!((-22. ..= -14.).contains(&sim.world.linear_velocity(id).y));
     }
 
     #[test]

@@ -73,6 +73,10 @@ impl Simulation {
         let values = call.values();
         let s = self.config.scale;
         match name {
+            "p2d.time" => {
+                call.answer(Input::Double((self.clock.time() * 10_000.).round() / 10_000.))?;
+                Ok(true)
+            }
             "p2d.body" => {
                 let Some(id) = text(values, args, 0) else {
                     call.answer(Input::Null)?;
@@ -323,8 +327,37 @@ impl Simulation {
                 return;
             }
         }
-        let target = || text(values, args, 0).and_then(|id| self.body_named(id));
+        let selected = text(values, args, 0).and_then(|id| self.body_named(id));
+        let target = || selected;
+        if matches!(name, "p2d.push" | "p2d.velocity")
+            && let Some(b) = target()
+            && matches!(self.drives.get(&b), Some(super::movement::Drive::Glide { .. }))
+        {
+            self.drives.remove(&b);
+        }
         match name {
+            "p2d.jump" | "p2d.toss" => {
+                if let Some(body) = target() {
+                    let power = num(values, args, 1).unwrap_or(520.).clamp(0., 5000.);
+                    let spin = num(values, args, 2).unwrap_or(540.).clamp(0., 7200.);
+                    self.fling(body, name == "p2d.toss", power, spin);
+                }
+            }
+            "p2d.shake" => self.shake(num(values, args, 0).unwrap_or(600.)),
+            "p2d.glide" => {
+                if let (Some(b), Some(x), Some(y), Some(seconds)) = (
+                    target(), finite(values, args, 1, 100_000.), finite(values, args, 2, 100_000.), num(values, args, 3),
+                ) {
+                    self.glide(b, x, y, seconds);
+                }
+            }
+            "p2d.steer" => {
+                if let (Some(b), Some(x)) = (target(), finite(values, args, 1, 100_000.)) {
+                    let speed = num(values, args, 3).unwrap_or(0.).clamp(0., 2000.);
+                    let acceleration = num(values, args, 4).unwrap_or(speed * 4.).clamp(1., 20_000.);
+                    self.steer(b, x, num(values, args, 2), speed, acceleration);
+                }
+            }
             "p2d.force" => {
                 if let (Some(b), Some(fx), Some(fy)) =
                     (target(), num(values, args, 1), num(values, args, 2))
