@@ -128,8 +128,14 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual(lifted.renderPasses, 0)
             lifted.scroll(try XCTUnwrap(firstScroll(in: lifted.runtime.root)), by: 30); flush(lifted)
             XCTAssertEqual(lifted.frame(ofElement: "up")?.minY, -30)
-            let bar = try open("state q = \"update\"\nVStack { SearchField(\"Hint\", text: $q).frame(height: 30).id(\"f\") }.aboveNatives()", CGSize(width: 200, height: 60))
-            XCTAssertEqual(bar.natives.values.map { $0.view.superview is LoomRaisedView }, [true])
+            for list in ["", "ScrollView { List { for n in range(50) key n { Rect().frame(height: 20) } } }"] {
+                let bar = try open("state q = \"update\"\nZStack { \(list)\nVStack { SearchField(\"Hint\", text: $q).frame(height: 30).id(\"f\") }.aboveNatives() }", CGSize(width: 200, height: 60))
+                XCTAssertEqual(bar.renderPasses, 0)
+                for text in ["more", "less"] {
+                    XCTAssertEqual(bar.natives.values.map { $0.view.superview is LoomRaisedView }, [true], list + text)
+                    bar.runtime.set("q", .string(text)); bar.updateNow(); flush(bar)
+                }
+            }
             let mixed = try open(#"state draft = ""\#nVStack { TextField(text: $draft); StepSlider(value: 0, steps: ["A", "B"]) }"#, CGSize(width: 220, height: 100))
             XCTAssertEqual(mixed.fields.count, 1)
             let grown = try open("state box = null\nVStack { Rect().frame(width: 40, height: 20).geometry($box); if box != null { Rect().frame(width: 30, height: 10).id(\"late\") } }", CGSize(width: 100, height: 80))

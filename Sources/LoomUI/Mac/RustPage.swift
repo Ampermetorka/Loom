@@ -832,6 +832,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard e.kind == .textField || e.kind == .searchField, !fieldLayers.isEmpty else { return nil }
         return inputLayer(e)?.owner ?? fieldLayers.values.first { $0.owner?.kind == e.kind && $0.owner?.node == e.node && $0.owner?.locals.elementsEqual(e.locals) == true }?.owner
     }
+    func raisesInput(_ e: Element) -> Bool { inputLayer(e)?.isDescendant(of: display.upperRoot) == true }
     func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil || mediaFrames[key] != nil }
     func inputField(id: String) -> Element? { fieldLayers.values.first { ($0.owner?.kind == .textField || $0.owner?.kind == .searchField) && $0.owner?.style.id == id }?.owner }
     func isPinned(_ key: ObjectIdentifier, by pin: Element) -> Bool { mediaPins[key].map { pagePins[$0] === pin } == true }
@@ -1559,6 +1560,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
         guard inputsChanged else { return }
         inputsChanged = false
+        if hasUpperPlane { raisePlane() }
         view.syncFields(resizeOnly: true)
     }
 
@@ -1585,7 +1587,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
     }
 
-    func isStatic(_ e: Element) -> Bool { places.isEmpty || !view.hostsNativeKinds || !sequence(first: e, next: { $0.parent }).contains { $0.kind.isScroll } }
+    func isStatic(_ e: Element) -> Bool { places.isEmpty || view.rustNativeBlocker == nil || !sequence(first: e, next: { $0.parent }).contains { $0.kind.isScroll } }
     var hasUpperPlane: Bool { display.upperRoot.sublayers?.isEmpty == false }
     func hitsForeground(_ point: CGPoint) -> Bool? {
         guard view.rustDeferredLayout, var reply = answer([.string("foreground"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
@@ -1598,6 +1600,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return plan
     }
 
+    private func raisePlane() { _ = view.raisedLayerHost(); attach(); view.raiseAboveNatives() }
     private func attach() {
         guard let layer = view.content.superlayer else { return }
         if let raised = view.raisedView, let plane = raised.content.superlayer {
@@ -2082,7 +2085,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             }
             if isLive, view.rustDeferredLayout, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
             if isLive, view.rustDeferredLayout {
-                if hasUpperPlane { _ = view.raisedLayerHost(); attach(); view.raiseAboveNatives() }
+                if hasUpperPlane { raisePlane() }
                 else if view.raisedView != nil { view.syncRaisedView(animation: 0) }
                 if view.runtime.dropTargets { view.syncDropShield() }
             }

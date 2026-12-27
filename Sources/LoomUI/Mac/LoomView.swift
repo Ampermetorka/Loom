@@ -1829,7 +1829,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if e.renderObject == nil, rustDeferredLayout || swiftSleeps { wakeSwiftLayout() }
         return e.renderObject as? L
     }
-    var hostsNativeKinds: Bool { rustNativeQuery != nil || rustLayoutHasFields || !pageKinds.isDisjoint(with: nativeKinds) }
     private func rests(_ kind: NodeKind) -> Bool { (rustDeferredLayout || swiftSleeps) && pageKinds.contains(kind) }
 
     func drawForItself(_ element: Element) {
