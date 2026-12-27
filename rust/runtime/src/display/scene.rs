@@ -3568,11 +3568,12 @@ impl PageLayout {
             let index=pen.into.paths.len() as u32;
             let keyed = self.movers.keyed_path(pen.element)
                 .filter(|_| !matches!(effects.mask(), Some(MaskOperand::Path { .. })));
-            let shown = keyed.or_else(|| self.movers.shown_path(pen.element)).unwrap_or(path);
-            pen.into.paths.push(super::PathSource::Text(shown.clone()));
+            let shown = keyed.or_else(|| self.movers.shown_path(pen.element));
+            let fitted = shown.and_then(|shown| super::motion::path_motion::placed(shown, path, shell.frame)).unwrap_or(shell.frame);
+            pen.into.paths.push(super::PathSource::Text(shown.unwrap_or(path).clone()));
             let outline = Step::Path {
                 path:index,
-                frame: shell.frame,
+                frame: if effects.original_size { shell.frame } else { fitted },
                 fits: !effects.original_size,
                 fill: match (moved, paint.background.or(paint.foreground).shown()) {
                     (Some(Some(color)), _) => Some(color),
@@ -3587,7 +3588,7 @@ impl PageLayout {
             }
             if let Some(glass) = effects.glass() {
                 if glass.lens { pen.put(outline); }
-                pen.path_glass(index, shell.frame, effects.even_odd, glass, theme);
+                pen.path_glass(index, fitted, effects.even_odd, glass, theme);
                 if !glass.lens { pen.put(outline); }
             } else {
                 pen.put(outline);
