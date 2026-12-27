@@ -610,20 +610,11 @@ impl<'doc> Page<'doc> {
             if target.control.disabled || target.control.busy {
                 return Ok(false);
             }
-            let change = match change {
-                Change::Adjust { direction, .. } => {
-                    let id = target.identity;
-                    match state.controls.adjust(instance, id, direction) {
-                        Some(change) => change,
-                        None => return Ok(false),
-                    }
-                }
-                change => change,
-            };
             let captured = state.controls.capture_instances(self.session.instances());
             if !state.actions.dispatch_accessibility(
                 &mut self.session,
                 scene.targets,
+                &mut state.controls,
                 change,
                 tap,
             )? {
