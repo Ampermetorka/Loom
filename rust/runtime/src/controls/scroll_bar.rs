@@ -4,7 +4,6 @@ use super::{
     hit::HitWalk,
     scroll::{ScrollPosition, Scroller},
     swift_max,
-    widgets::Kind,
 };
 
 impl Scene<'_> {
@@ -37,11 +36,7 @@ impl Scene<'_> {
                 || t.covers
                 || t.swallows_scroll
                 || t.on_drag.is_some()
-                || if t.control.kind == Kind::Field {
-                    !t.control.disabled
-                } else {
-                    t.control.interactive()
-                }
+                || t.takes_press()
             {
                 front.get_or_insert(hit.instance);
             }

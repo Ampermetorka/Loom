@@ -3,7 +3,7 @@ use super::{
     segments::Touch,
     Point,
     gesture::{DragGesture, DragReport, FingerDrag, FingerEvent, FingerStep, Reach},
-    hit::{Hit, HitTree, HitWalk},
+    hit::{Hit, HitTree, HitWalk, NativeCover},
     keyboard::{FocusOrder, KeyResult, focused_key},
     links::LinkPress,
     pointer::PointerPress,
@@ -52,7 +52,8 @@ pub struct Target {
     pub on_drop_hover: bool,
     pub drop_kinds: super::drops::DropKinds,
     pub is_media: bool,
-    pub is_color_picker: bool,
+    pub is_picker: bool,
+    pub is_shut_field: bool,
     pub is_cursor_field: bool,
     pub takes_press_first: bool,
     pub takes_text: bool,
@@ -68,6 +69,23 @@ pub struct Target {
     pub scroller_insets: [f64; 2],
     pub hides_indicators: bool,
     pub covers: bool,
+}
+
+impl Target {
+    pub(super) fn takes_press(&self) -> bool {
+        match self.control.kind {
+            Kind::Field => !self.is_shut_field,
+            _ => self.is_picker || self.control.interactive(),
+        }
+    }
+
+    fn keeps_press(&self) -> bool {
+        self.takes_press_first || self.control.kind == Kind::Field
+    }
+
+    fn picks_color(&self) -> bool {
+        self.is_picker && self.control.kind != Kind::Field && !self.control.disabled
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -473,6 +491,25 @@ impl Controls {
             .filter(|h| !scene.targets[h.instance as usize].control.busy)
     }
 
+    fn pressed(&mut self, scene: &Scene<'_>, p: Point) -> Option<Hit> {
+        let mut cover = NativeCover::new(scene.tree.nodes.iter().any(|node| node.above_natives));
+        let mut control = None;
+        let first = self.walk.first(&scene.tree, scene.root, p, |hit| {
+            let Some(t) = scene.targets.get(hit.instance as usize) else {
+                return false;
+            };
+            if cover.hides(scene.tree.nodes, scene.targets, hit.instance, |_| true) {
+                return false;
+            }
+            if control.is_none() && t.takes_press() {
+                control = Some(hit);
+            }
+            t.takes_press_first
+        });
+        let is_free = |hit: &Hit| !scene.targets[hit.instance as usize].control.busy;
+        first.filter(is_free).or(control.filter(is_free))
+    }
+
     pub fn batch<'a>(
         &'a mut self,
         scene: &mut Scene<'_>,
@@ -565,8 +602,11 @@ impl Controls {
                     } else {
                         1
                     };
-                    if let Some(hit) = self.hit(scene, point, |_, t| t.control.interactive()) {
-                        let t = scene.targets[hit.instance as usize];
+                    if let Some(hit) = self.pressed(scene, point)
+                        && let t = scene.targets[hit.instance as usize]
+                        && t.takes_press()
+                        && !t.is_picker
+                    {
                         let state = PointerPress::new(t.control, point, t.checks_window);
                         let tracking = match t.control.kind {
                             Kind::Toggle if !t.control.disabled => Tracking::Switch(
@@ -626,14 +666,18 @@ impl Controls {
                             tracking,
                             instance: hit.instance,
                             state,
-                            due: t.control.hold_delay(0.35).filter(|_| !self.links.takes_press()).map(|delay| input.time + delay),
+                            due: t
+                                .control
+                                .hold_delay(0.35)
+                                .filter(|_| t.control.kind != Kind::Field && !self.links.takes_press())
+                                .map(|delay| input.time + delay),
                         });
                         if (t.press_feedback || t.state_content) && !t.control.disabled {
                             self.set_press_look(Some(hit.instance));
                         }
                         if state.activates_on_press
                             && t.control.can_activate()
-                            && !matches!(t.control.kind, Kind::Segments | Kind::ChartPreview | Kind::ChartLegend)
+                            && !matches!(t.control.kind, Kind::Field | Kind::Segments | Kind::ChartPreview | Kind::ChartLegend)
                         {
                             self.changes.push(Change::Activate {
                                 instance: hit.instance,
@@ -917,6 +961,7 @@ impl Controls {
                         self.end_press_handler(scene, None);
                     }
                     if scene.bar_at(&mut self.walk, point).is_none()
+                        && !self.pressed(scene, point).is_some_and(|hit| scene.targets[hit.instance as usize].keeps_press())
                         && let Some(hit) = self.hit(scene, point, |_, t| {
                         t.on_press.is_some() && !t.control.disabled
                     }) && !self.yields(scene, hit.instance, point, false)
@@ -933,10 +978,12 @@ impl Controls {
                 }
                 Input::PressHandlerEnd { point } => self.end_press_handler(scene, point),
                 Input::DoubleTap { point, clicks } => {
+                    let pressed = self.press.as_ref().and_then(|press| scene.targets.get(press.instance as usize));
                     if clicks == 2
+                        && !pressed.is_some_and(|t| t.control.keeps_double_click())
                         && scene.bar_at(&mut self.walk, point).is_none()
                         && let Some(hit) = self.hit(scene, point, |_, t| {
-                            t.on_double_tap.is_some() && !t.control.disabled
+                            t.picks_color() || t.on_double_tap.is_some() && !t.control.disabled
                         })
                         && let Some(action) = scene.targets[hit.instance as usize].on_double_tap
                     {

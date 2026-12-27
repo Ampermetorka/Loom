@@ -427,7 +427,7 @@ impl ControlPage {
                     Element::List | Element::HList | Element::Scroll | Element::HScroll
                 ),
                 is_media: n.kind == Element::Media,
-                is_color_picker: n.kind == Element::ColorPicker,
+                is_picker: matches!(n.kind, Element::ColorPicker | Element::TimePicker),
                 is_cursor_field: matches!(
                     n.kind,
                     Element::TextField | Element::SearchField | Element::TokenField | Element::KeyEntry
@@ -480,6 +480,8 @@ impl ControlPage {
                 &mut self.cursors,
                 &mut self.tooltips,
             )?);
+            target.is_shut_field = target.control.disabled
+                && matches!(n.kind, Element::TextField | Element::SearchField | Element::TokenField);
             target.takes_text = n.kind == Element::Text && !target.control.disabled
                 || occluder.map_or(Ok(false), |id| super::links::is_named(session.values(), props, id))?;
             target.is_text = n.kind == Element::Text;

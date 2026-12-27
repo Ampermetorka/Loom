@@ -327,7 +327,7 @@ impl NativeCover {
             return false;
         };
         if !self.covers.is_empty()
-            && (target.control.kind == super::widgets::Kind::Field || target.is_color_picker)
+            && (target.control.kind == super::widgets::Kind::Field || target.is_picker)
             && self
                 .covers
                 .iter()

@@ -1,4 +1,4 @@
-"""Plays the presses of presses-swift.txt in LoomDesktop and writes down what the Swift engine did.
+"""Plays the presses of presses-swift.txt and press-fields-swift.txt in LoomDesktop and writes down what the Swift engine did.
 
 python3 -B rust/runtime-proof/presses.py dist/LoomDesktop dist/loom-runtime-record
 
@@ -16,6 +16,7 @@ import tempfile
 import zlib
 
 FIXTURES = Path(__file__).resolve().parents[1] / "runtime/tests/fixtures"
+PAGES = ("presses", "press-fields")
 LOOKS = {(0, 255, 0): "pressed", (255, 0, 0): "pointed"}
 INNER = {(255, 255, 0): "pressed", (0, 0, 255): "pointed"}
 
@@ -67,20 +68,20 @@ def pixels(path):
     return lambda x, y: tuple(rows[y][x * channels:x * channels + 3])
 
 
-def answer(program, steps):
+def answer(program, page, steps):
     with tempfile.TemporaryDirectory() as temp:
         picture, tree = Path(temp) / "shot.png", Path(temp) / "tree.json"
-        command = [program, FIXTURES / "presses.loom", "--size", "300x300", "--scale", "1", *steps, "--shot", picture, "--tree", tree]
+        command = [program, FIXTURES / f"{page}.loom", "--size", "300x300", "--scale", "1", *steps, "--shot", picture, "--tree", tree]
         subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
         views = {view["id"]: view for view in json.loads(tree.read_text(encoding="utf-8")) if "id" in view}
         color = pixels(picture)
-    left, top, width, height = views["list"]["frame"]
     looks = dict(pressed="-", pointed="-")
     for name, view in views.items():
         x, y, wide, high = view["frame"]
         if name.startswith("line-"):
+            _, top, _, height = views["list"]["frame"]
             y, high = max(y, top), min(y + high, top + height) - max(y, top)
-        look = (INNER if name == "inner" else LOOKS).get(color(int(x + wide / 2), int(y + high / 2))) if high > 1 else None
+        look = (INNER if name.startswith("inner") else LOOKS).get(color(int(x + wide / 2), int(y + high / 2))) if high > 1 else None
         if look:
             looks[look] = name
     return views["log"].get("text", ""), looks["pressed"], looks["pointed"]
@@ -92,16 +93,16 @@ def scripts(recording):
         yield name, [line.split(" | ")[0] for line in lines]
 
 
-def main(program, recorder):
-    path = FIXTURES / "presses-swift.txt"
+def record(program, recorder, page):
+    path = FIXTURES / f"{page}-swift.txt"
     with tempfile.TemporaryDirectory() as temp:
         bundle = Path(temp) / "page"
-        subprocess.run([recorder, "prepare", FIXTURES / "presses.loom", bundle], check=True)
-        (FIXTURES / "presses.txt").write_text((bundle / "page.loomb").read_bytes().hex() + "\n", encoding="utf-8")
+        subprocess.run([recorder, "prepare", FIXTURES / f"{page}.loom", bundle], check=True)
+        (FIXTURES / f"{page}.txt").write_text((bundle / "page.loomb").read_bytes().hex() + "\n", encoding="utf-8")
     played = list(scripts(path.read_text(encoding="utf-8")))
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         steps = [[sum(map(options, events[:count + 1]), []) for count in range(len(events))] for _, events in played]
-        answers = [list(pool.map(lambda one: answer(program, one), every)) for every in steps]
+        answers = [list(pool.map(lambda one: answer(program, page, one), every)) for every in steps]
     lines = []
     for (name, events), every in zip(played, answers):
         lines.append(f"# {name}")
@@ -114,4 +115,5 @@ def main(program, recorder):
 
 
 if __name__ == "__main__":
-    main(*(Path(argument).resolve() for argument in sys.argv[1:3]))
+    for page in PAGES:
+        record(*(Path(argument).resolve() for argument in sys.argv[1:3]), page)

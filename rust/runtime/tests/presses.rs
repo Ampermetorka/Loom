@@ -20,6 +20,8 @@ use loom_runtime::{
 
 const PAGE: &str = include_str!("fixtures/presses.txt");
 const SWIFT: &str = include_str!("fixtures/presses-swift.txt");
+const FIELDS: &str = include_str!("fixtures/press-fields.txt");
+const FIELDS_SWIFT: &str = include_str!("fixtures/press-fields-swift.txt");
 const STILL_DIFFERENT: [(&str, &str); 8] = [
     ("a disabled view", "down 30 60 | | - | -"),
     ("a press is told", "drag 100 100 | | - | both"),
@@ -177,12 +179,11 @@ impl<'a> Pointer<'a> {
     }
 }
 
-#[test]
-fn a_press_runs_what_it_runs_in_swift() {
-    let data = bytes(PAGE);
+fn differences(page: &str, swift: &'static str) -> Vec<(&'static str, String)> {
+    let data = bytes(page);
     let (mut script, mut different) = ("", Vec::new());
     let mut pointer = Pointer::open(&data);
-    for swift in SWIFT.lines() {
+    for swift in swift.lines() {
         let Some((event, _)) = swift.split_once(" |") else {
             script = swift.strip_prefix("# ").unwrap();
             pointer = Pointer::open(&data);
@@ -197,6 +198,18 @@ fn a_press_runs_what_it_runs_in_swift() {
             different.push((script, rust));
         }
     }
+    different
+}
+
+#[test]
+fn a_press_runs_what_it_runs_in_swift() {
+    let different = differences(PAGE, SWIFT);
     let different: Vec<_> = different.iter().map(|(script, line)| (*script, line.as_str())).collect();
     assert_eq!(different, STILL_DIFFERENT);
+}
+
+#[test]
+fn a_row_does_not_hear_the_press_on_its_field() {
+    let different = differences(FIELDS, FIELDS_SWIFT);
+    assert!(different.is_empty(), "{different:#?}");
 }
