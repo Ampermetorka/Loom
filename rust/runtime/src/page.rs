@@ -814,6 +814,12 @@ impl<'doc> Page<'doc> {
         Ok((self.snapshot()?, changes))
     }
 
+    pub fn text_point(&mut self, point: Point, instance: u32) -> Option<Point> {
+        self.sync_controls().ok()?;
+        let scene = self.interaction.as_mut()?.view.scene()?;
+        crate::controls::hit::HitWalk::default().local_point(&scene.tree, scene.root, instance, point)
+    }
+
     pub fn takes_click(&mut self, point: Point, paints_background: bool) -> Result<bool> {
         self.sync_controls()?;
         Ok(self

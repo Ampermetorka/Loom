@@ -10,6 +10,7 @@ mod library;
 mod measurements;
 mod queries;
 mod scene_keys;
+pub(crate) mod selection;
 use super::{LoomBridgeAnswer, bytes, find, keep};
 use input::{integer, list, number, packet, text};
 use loom_runtime::{
@@ -21,7 +22,7 @@ use loom_runtime::{
     layout::{
         box_model::Size,
         engine::TextAnswer,
-        page::{TextHost, TextItem, TextPrep},
+        page::{TextHost, TextItem, TextPrep, TextSpot},
     },
     model::{SlotId, Trust},
     page::{Page, Scroll, Surface},
@@ -41,6 +42,7 @@ struct ScrollPlaces {
 
 struct LivePage {
     audio: audio::Audio,
+    selection: Option<selection::Selection>,
     scene_keys: [scene_keys::Keys; 2],
     scrolls: ScrollPlaces,
     element_scratch: Vec<u8>,
@@ -134,6 +136,7 @@ fn host_rows(value: Input<'_>) -> Option<Vec<HostRows>> {
 
 #[derive(Default)]
 struct Measurements {
+    presses: Vec<Option<TextSpot>>,
     texts: HashMap<String, HashMap<(u32, i64, u64), TextAnswer>>,
     images: HashMap<String, Size>,
     bytes: usize,
@@ -746,6 +749,14 @@ impl Measurements {
 }
 
 impl TextHost for Measurements {
+    fn text_link(&mut self, spot: TextSpot, _: &Session<'_>) -> Option<String> {
+        if self.hosted.is_some() && let Some(index) = spot.press_index {
+            self.presses.resize_with(index + 1, || None);
+            self.presses[index] = Some(spot);
+        }
+        None
+    }
+
     fn media_time(&mut self) -> Option<f64> {
         self.hosted.as_ref()?.media_time()
     }
@@ -991,6 +1002,7 @@ fn configured(
                 (
                     LivePage {
                         audio: audio::Audio::default(),
+                        selection: None,
                         scene_keys: Default::default(),
                         scrolls: ScrollPlaces::default(),
                         element_scratch: Vec::new(),
@@ -1173,6 +1185,7 @@ pub(crate) fn open_hosted(
                 );
                 Some(page.map(|page| LivePage {
                     audio: audio::Audio::default(),
+                    selection: None,
                     scene_keys: Default::default(),
                     scrolls: ScrollPlaces::default(),
                     element_scratch: Vec::new(),
@@ -1913,7 +1926,9 @@ pub(crate) fn refresh_environment(id: u64, config: Option<&[u8]>) -> LoomBridgeA
         live.metrics = metrics;
         live.library = library;
         live.page.ensure_display().ok()?;
-        frame::encode(live.page.snapshot().ok()?)
+        let snap = live.page.snapshot().ok()?;
+        selection::check(&mut live.selection, &snap, &live.metrics);
+        frame::encode(snap)
     })
 }
 
@@ -2067,6 +2082,7 @@ fn perform(
     if before == snap.revision && snap.session.effects().is_empty() {
         return Some(None);
     }
+    selection::check(&mut live.selection, &snap, &live.metrics);
     match output {
         Output::Advance => Some(None),
         Output::Host => frame::host(snap).map(Some),
@@ -2081,9 +2097,9 @@ fn perform(
 pub(crate) mod motion_tests {
     use super::*;
 
-    pub(crate) fn test_page(source: &str) -> u64 {
+    pub(crate) fn test_document(source: &str) -> Vec<u8> {
         use loom_compiler::{Options, libraries::Libraries};
-        let bytes = loom_compiler::compile(
+        loom_compiler::compile(
             source,
             &Options {
                 trust: loom_compiler::Trust::App,
@@ -2094,7 +2110,11 @@ pub(crate) mod motion_tests {
                 lints: false,
                 pixels: false,
             },
-        ).unwrap().document.encoded().unwrap();
+        ).unwrap().document.encoded().unwrap()
+    }
+
+    pub(crate) fn test_page(source: &str) -> u64 {
+        let bytes = test_document(source);
         let answer = super::open(Some(&bytes), 2, Some(&packet(None, None)));
         assert_eq!(answer.state, crate::DONE);
         answer.id

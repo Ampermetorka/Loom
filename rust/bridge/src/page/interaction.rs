@@ -9,7 +9,7 @@ use loom_runtime::{
     session::Input,
 };
 
-fn scalar(value: Input<'_>) -> Option<f64> {
+pub(super) fn scalar(value: Input<'_>) -> Option<f64> {
     let n = number(value)?;
     n.is_finite().then_some(n)
 }
@@ -155,6 +155,10 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 w.u32(instance.unwrap_or(u32::MAX))?;
             }
             if changed {
+                super::selection::check(&mut live.selection, &snap, &live.metrics);
+            }
+            live.select_text(&events, modifiers, &mut w)?;
+            if changed {
                 live.page.ensure_display().ok()?;
                 w.put(&frame::encode(live.page.snapshot().ok()?)?)?;
             }
@@ -212,7 +216,9 @@ pub(crate) fn accessibility_action(
                     return None;
                 }
                 live.page.ensure_display().ok()?;
-                frame::encode(live.page.snapshot().ok()?)
+                let snap = live.page.snapshot().ok()?;
+                super::selection::check(&mut live.selection, &snap, &live.metrics);
+                frame::encode(snap)
             }
             Ok(false) => None,
             _ => {

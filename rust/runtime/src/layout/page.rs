@@ -162,6 +162,8 @@ pub struct TextItem<'a> {
 }
 
 pub struct TextSpot {
+    pub layout: [u64; 3],
+    pub press_index: Option<usize>,
     pub instance: u32,
     pub text: String,
     pub spans: Value,
@@ -170,6 +172,39 @@ pub struct TextSpot {
     pub natural: bool,
     pub indents_from_right: bool,
     pub point: Point,
+}
+
+impl TextSpot {
+    pub fn link_range(&self, values: Values<'_>, at: usize) -> Option<Range<usize>> {
+        use crate::builtins::spans::ranges::{Attribute, regions};
+        match self.spans {
+            Value::List(items) => {
+                let mut start = 0;
+                for &item in values.list(items).ok()?.iter().take(MAX_SPANS) {
+                    let text = if matches!(item, Value::Record(_)) { values.lookup(item, "text").ok()? } else { item };
+                    let end = start + values.text(text).ok()?.len();
+                    if at < end {
+                        return (values.lookup(item, "link").ok()? != Value::Null).then_some(start..end);
+                    }
+                    start = end;
+                }
+                None
+            }
+            Value::Spans(id) => {
+                let offset = self.text.get(..at)?.encode_utf16().count() as u32;
+                let link = regions(values, id, Attribute::Link).ok()?.into_iter().find(|r| r.units.contains(&offset))?;
+                let byte = |units| {
+                    let mut count = 0;
+                    self.text.chars().take_while(|c| {
+                        count += c.len_utf16() as u32;
+                        count <= units
+                    }).map(char::len_utf8).sum()
+                };
+                Some(byte(link.units.start)..byte(link.units.end))
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -959,6 +994,8 @@ impl PageLayout {
         let (text, spans) = content(session.values(), Kind::Text, props)?;
         let (frame, padding) = (self.layout.tree.n(e).frame, self.insets(e));
         Ok(Some(TextSpot {
+            layout: self.shape(),
+            press_index: None,
             instance,
             text,
             spans,

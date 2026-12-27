@@ -4592,14 +4592,25 @@ mod page_tests {
         bytes.extend(list(&[surface, list(&[]), events, slots]));
         bytes
     }
-    fn frame(answer: LoomBridgeAnswer) -> Vec<u8> {
+    fn read(answer: LoomBridgeAnswer) -> Vec<u8> {
         assert_eq!(answer.state, DONE);
         let mut bytes = vec![0; answer.length];
         assert!(loom_bridge_read(answer.id, bytes.as_mut_ptr(), bytes.len()));
         assert!(loom_bridge_free(answer.id));
+        bytes
+    }
+    fn frame(answer: LoomBridgeAnswer) -> Vec<u8> {
+        let bytes = read(answer);
         assert!(bytes.starts_with(b"LPF1"));
         bytes
     }
+
+    fn packed(fields: &[Vec<u8>]) -> Vec<u8> {
+        [b"LPI1".to_vec(), list(fields)].concat()
+    }
+
+    mod selection;
+
     #[test]
     fn native_pointer_key_and_accessibility_share_the_live_page() {
         let doc = [
@@ -4618,21 +4629,9 @@ mod page_tests {
             int(4),
             int(0),
         ]);
-        let packed = |fields: &[Vec<u8>]| {
-            let mut data = b"LPI1".to_vec();
-            data.extend(list(fields));
-            data
-        };
         let cfg = packed(&[surface.clone(), list(&[]), list(&[]), list(&[])]);
         let page = loom_page_open(doc.as_ptr(), doc.len(), 2, cfg.as_ptr(), cfg.len());
         assert_eq!(page.state, DONE);
-        let read = |answer: LoomBridgeAnswer| {
-            assert_eq!(answer.state, DONE);
-            let mut bytes = vec![0; answer.length];
-            assert!(loom_bridge_read(answer.id, bytes.as_mut_ptr(), bytes.len()));
-            assert!(loom_bridge_free(answer.id));
-            bytes
-        };
         let ax = read(loom_page_accessibility(page.id));
         assert_eq!(&ax[..4], b"LPX1");
         assert_eq!(&ax[20..24], &1u32.to_le_bytes());
@@ -6597,9 +6596,12 @@ control_calls! {
 
 control_calls! {
     fn loom_selection_press(clicks:isize,shift:bool,native:bool,disabled:bool,whole:bool) -> find_text::SelectionPress = find_text::SelectionPress::default(), find_text::selection(clicks,shift,native,disabled,whole);
-    fn loom_selection_hit(x:f64,y:f64,width:f64,height:f64) -> bool = false, x>=0. && y>=0. && x<=width && y<=height;
+    fn loom_selection_hit(x:f64,y:f64,width:f64,height:f64) -> bool = false, crate::page::selection::hit(x,y,width,height);
     fn loom_selection_word(index:isize,lower:isize,upper:isize,length:isize) -> isize = -1, index.min(upper.saturating_sub(1)).max(lower).min(length.saturating_sub(1));
-    fn loom_selection_union(a:isize,b:isize,c:isize,d:isize) -> ShownRange = NO_RANGE, ShownRange{start:a.min(c),end:b.max(d)};
+    fn loom_selection_union(a:isize,b:isize,c:isize,d:isize) -> ShownRange = NO_RANGE, {
+        let range = crate::page::selection::union(a..b,c..d);
+        ShownRange { start: range.start, end: range.end }
+    };
     fn loom_selection_piece(previous:ShownRange,line:isize,lower:isize,upper:isize,a:isize,i:isize,b:isize,j:isize) -> ShownRange = NO_RANGE, find_text::select_piece((previous.start,previous.end),line,(lower,upper),(a,i),(b,j)).map_or(NO_RANGE,|(start,end)|ShownRange{start,end});
     fn loom_selection_stale(has_box:bool,unchanged:bool) -> bool = false, has_box && !unchanged;
 }
