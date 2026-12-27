@@ -49,10 +49,7 @@ impl StepFills {
             },
         );
         let mut drawing = Self::default();
-        let ink = |token: &str| {
-            let alpha = if disabled { 0.5 } else { 1. };
-            packed(page.layout.theme.token(token), alpha)
-        };
+        let alpha = if disabled { 0.5 } else { 1. };
         let mut place = |label: Label, rect: Frame, token: &str| {
             let x = frame.x + rect.x + (rect.width - label.width) / 2.;
             let y = frame.y + rect.y + (rect.height - label.height) / 2.;
@@ -62,9 +59,9 @@ impl StepFills {
                     y: frame.y + rect.y,
                     ..rect
                 };
-                drawing.rect(field, ink("accent"), 4.);
+                drawing.rect(field, packed(page.layout.theme.token("accent"), alpha), 4.);
             }
-            drawing.label(label, x, y, ink(token));
+            drawing.label(label, x, y, packed(page.layout.theme.token(token), 1.));
         };
         for (field, (label, rect)) in labels.into_iter().zip(layout.fields).enumerate() {
             place(
@@ -80,6 +77,11 @@ impl StepFills {
         place(colon, layout.separators[0], "secondary");
         if time.seconds.is_some() {
             place(line(":", 13., 400.)?, layout.separators[1], "secondary");
+        }
+        if disabled {
+            for line in &mut drawing.text {
+                line.opacity = alpha as f32;
+            }
         }
         Ok(drawing)
     }

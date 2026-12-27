@@ -29,8 +29,21 @@ def check_offset(swift, native):
         compare(swift, native, source)
 
 
+def check_disabled_time(swift, native):
+    with tempfile.TemporaryDirectory() as temp:
+        source = Path(temp) / "disabled-time.loom"
+        source.write_text('''ZStack {
+    Rect().fill("#194673").frame(width: 150, height: 70)
+    TimePicker(time: ["hours": 9, "minutes": 30]).disabled(true).frame(width: 100, height: 26)
+}
+''')
+        source.with_suffix(".mock.json").write_text(json.dumps(dict(width=160, height=80)))
+        compare(swift, native, source)
+
+
 def check(swift, native):
     check_offset(swift, native)
+    check_disabled_time(swift, native)
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         source = root / "focus.loom"
