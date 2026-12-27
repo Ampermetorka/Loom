@@ -534,6 +534,13 @@ impl<'doc> Page<'doc> {
         (immediate, due)
     }
 
+    pub fn spoken_nodes(&mut self, host: &impl AccessHost) -> Result<Vec<AccessNode>> {
+        let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
+        let mut nodes = self.layout.access(&self.session, host, focus)?;
+        self.layout.mark_focus(&mut nodes, focus, host.spoken());
+        Ok(nodes)
+    }
+
     pub fn snapshot(&self) -> Result<Snapshot<'_, 'doc>> {
         if self.failed {
             return Err(Error::PageFault);
@@ -1127,9 +1134,7 @@ impl<'doc> Page<'doc> {
             state.controls.rebind_instances(captured, self.session.instances());
         }
         if surface.accessibility {
-            let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
-            self.access = self.layout.access(&self.session, host, focus)?;
-            self.layout.mark_focus(&mut self.access, focus, host.spoken());
+            self.access = self.spoken_nodes(host)?;
         } else {
             self.access.clear();
         }

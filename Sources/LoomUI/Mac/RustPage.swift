@@ -1,4 +1,6 @@
 import AppKit
+import CLoomBridge
+import LoomBridge
 import CLoomMacDisplay
 import LoomCore
 
@@ -1323,6 +1325,30 @@ final class LoomRustPage {
             pinnedLayers[ObjectIdentifier(element)] = display.pinnedLayer(node: UInt32(bitPattern: element.node), ordinal: name)
         }
         pins.mirrorAll()
+    }
+
+    func spokenRows() -> [(Element, Int, LoomAccessibilityInfo)]? {
+        guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive).bytes() else { return nil }
+        var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], rows: [(Element, Int, LoomAccessibilityInfo)] = []
+        guard let count = reader.count() else { return nil }
+        forEachName(where: { _ in true }) { element, name in
+            elements[UInt64(UInt32(bitPattern: element.node)) << 32 | UInt64(name)] = element
+        }
+        for _ in 0..<count {
+            guard let node = reader.integer(4), let ordinal = reader.integer(4), let element = elements[node << 32 | ordinal],
+                  let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
+                  let enabled = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
+            let value: LoomAccessibilityValue?
+            switch type {
+            case 0: value = nil
+            case 1: value = reader.text().map(LoomAccessibilityValue.text)
+            case 2: value = reader.double().map(LoomAccessibilityValue.number)
+            case 3, 4: value = .state(type == 4)
+            default: return nil
+            }
+            rows.append((element, parent, .init(role: role, label: label, value: value, help: help.isEmpty ? nil : help, enabled: enabled != 0)))
+        }
+        return reader.isAtEnd ? rows : nil
     }
 
     func showSelection() {

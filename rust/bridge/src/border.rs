@@ -6591,3 +6591,11 @@ control_calls! {
     fn loom_menu_dismiss(level:isize,count:isize,selected:isize,row:isize) -> isize = -1, menu::dismiss(level,count,selected,row);
     fn loom_menu_width(screen:f64,minimum:f64) -> f64 = f64::NAN, loom_runtime::controls::submenu::width_limit(screen,minimum).unwrap_or(f64::NAN);
 }
+
+control_calls! {
+    fn loom_access_tree(id:u64,sensitive:bool) -> LoomBridgeAnswer = FAILED_ANSWER, crate::page::spoken_tree(id,sensitive);
+}
+
+control_calls! {
+    fn loom_access_press(disabled:bool,text:bool,link:bool,handler:bool,single:bool,field:bool,toggle:bool) -> u8 = 0, access::press(disabled,text,link,handler,single,field,toggle);
+}

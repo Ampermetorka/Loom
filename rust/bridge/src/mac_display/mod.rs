@@ -561,7 +561,7 @@ struct LayerKeys {
     sides: bool,
 }
 
-fn name(list: &[loom_runtime::session::Instance], at: usize) -> u32 {
+pub(crate) fn name(list: &[loom_runtime::session::Instance], at: usize) -> u32 {
     const PLACES: u32 = 12;
     let row = |at: usize| {
         let mut found = None;

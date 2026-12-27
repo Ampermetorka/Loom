@@ -1518,6 +1518,60 @@ pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
     })
 }
 
+pub(crate) fn spoken_tree(id:u64,sensitive:bool)->LoomBridgeAnswer {
+    bytes(||{
+        let handle=find::<PageHandle>(id)?;
+        let mut guard=handle.try_lock().ok()?;
+        let live=guard.as_mut()?;
+        struct SpokenHost(bool);
+        impl AccessHost for SpokenHost {
+            fn reads_sensitive(&self)->bool{self.0}
+        }
+        live.page.snapshot().ok()?;
+        let nodes=live.page.spoken_nodes(&SpokenHost(sensitive)).ok()?;
+        let snapshot=live.page.snapshot().ok()?;
+        let instances=snapshot.session.instances();
+        let mut out=frame::Writer(Vec::new());
+        out.count(nodes.len())?;
+        for node in &nodes {
+            use loom_runtime::access::Role;
+            let index=node.instance as usize;
+            let instance=instances.get(index)?;
+            out.u32(instance.node.0)?;
+            out.u32(crate::mac_display::name(instances,index))?;
+            out.u32(node.parent.unwrap_or(u32::MAX))?;
+            let role=if node.role==Role::Toggle {Role::CheckBox} else {node.role};
+            out.byte(role as u8)?;
+            out.byte(u8::from(node.enabled))?;
+            out.string(&node.help)?;
+            if let Some(on)=node.on {
+                let mut label=node.label.clone();
+                if let Some(value)=node.value.as_ref().filter(|v| !v.is_empty()) {
+                    if !label.is_empty(){label.push_str(", ");}
+                    label.push_str(value);
+                }
+                out.string(&label)?;
+                out.byte(if on {4}else{3})?;
+            }else{
+                out.string(&node.label)?;
+                if let Some(value)=&node.value{
+                    out.byte(1)?;
+                    out.string(value)?;
+                }else if let Some(number)=node.number{
+                    out.byte(2)?;
+                    out.floats(&[number])?;
+                }else if role==Role::StaticText {
+                    out.byte(1)?;
+                    out.string(&node.label)?;
+                }else{
+                    out.byte(0)?;
+                }
+            }
+        }
+        Some(out.0)
+    })
+}
+
 pub(crate) fn accessibility(id: u64) -> LoomBridgeAnswer {
     bytes(|| {
         let handle = find::<PageHandle>(id)?;
