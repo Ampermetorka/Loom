@@ -4811,6 +4811,11 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), gravity: [0,-10,0]) {
     let frame = page.snapshot().unwrap();
     pictures.prepare_frame(&frame, 1., true).unwrap();
     let s = frame.session;
+    let (axes, paused) = s.scene_listener().unwrap();
+    assert_eq!(axes[0], [0., 0., 10.]);
+    assert_eq!(axes[1], [0., 0., -1.]);
+    assert!(!paused);
+    assert!(s.instances().iter().any(|e| s.sound_position(e.identity.0).is_some()));
     let center = [32., 32.];
     assert!(s.scene_pointer(center, 0).is_some());
     assert_eq!(s.scene_pointer(center, 2).unwrap().0, "body");

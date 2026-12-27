@@ -25,7 +25,30 @@ struct Emitter {
     volume: f64,
     pitch: f64,
     fade: f64,
-    position: Option<[f64; 2]>,
+    position: Option<Position>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Position {
+    Flat([f64; 2]),
+    Space([f32; 3]),
+}
+
+fn write_position(w: &mut Writer, point: Option<Position>) -> Option<()> {
+    match point {
+        Some(Position::Space(xyz)) => {
+            w.byte(2)?;
+            w.floats(&xyz.map(f64::from))
+        }
+        Some(Position::Flat(xy)) => {
+            w.byte(1)?;
+            w.floats(&xy)
+        }
+        None => {
+            w.byte(0)?;
+            w.floats(&[0.; 2])
+        }
+    }
 }
 
 fn property(props: &[EvaluatedProperty], key: u16) -> Value {
@@ -124,21 +147,35 @@ impl Audio {
                 break;
             }
         }
+        let mut camera = session.scene_listener();
         if let Some(listener) = field(values, config, "listener")
             .and_then(|v| text(values, v))
             .filter(|s| !s.is_empty())
         {
             for i in 0..instances.len() {
-                if text(values, property(props(i)?, 48)) == Some(listener)
-                    && let Some([x, y, _]) = point(&snapshot, i, true)
-                {
-                    origin[..2].copy_from_slice(&[x, y]);
+                if text(values, property(props(i)?, 48)) == Some(listener) {
+                    if let Some((axes, _)) = &mut camera
+                        && let Some(at) = session.sound_position(instances[i].identity.0)
+                    {
+                        axes[0] = at;
+                    } else if let Some([x, y, _]) = point(&snapshot, i, true) {
+                        origin[..2].copy_from_slice(&[x, y]);
+                    }
                     break;
                 }
             }
         }
         w.value(values, config, 0)?;
+        if camera.is_some() {
+            origin[2] = -1.;
+        }
         w.floats(&origin)?;
+        if let Some((axes, paused)) = camera {
+            w.byte(paused.into())?;
+            for vector in axes {
+                w.floats(&vector.map(f64::from))?;
+            }
+        }
         let mut next = BTreeMap::new();
         let mut trigger_bytes = 0usize;
         for i in (1..instances.len()).chain(0..instances.len().min(1)) {
@@ -191,7 +228,9 @@ impl Audio {
             let pitch = number("pitch", 1.);
             let fade = number("fade", 0.05).clamp(0., 10.);
             let position = if flag("spatial", true) {
-                point(&snapshot, i, true).map(|[x, y, _]| [x, y])
+                session.sound_position(id).map(Position::Space).or_else(|| {
+                    point(&snapshot, i, true).map(|[x, y, _]| Position::Flat([x, y]))
+                })
             } else {
                 None
             };
@@ -215,16 +254,14 @@ impl Audio {
                     number("voices", 4.).clamp(1., 16.) as u8
                 })?;
                 w.byte(field("pitch").is_some().into())?;
-                w.byte(position.is_some().into())?;
-                w.floats(&position.unwrap_or_default())?;
+                write_position(&mut w, position)?;
             } else if looping
                 && was.is_some_and(|o| (o.volume, o.pitch, o.position) != (volume, pitch, position))
             {
                 w.byte(1)?;
                 w.string(&key)?;
                 w.floats(&[volume, pitch])?;
-                w.byte(position.is_some().into())?;
-                w.floats(&position.unwrap_or_default())?;
+                write_position(&mut w, position)?;
             }
             next.insert(
                 id,

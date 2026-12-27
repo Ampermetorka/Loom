@@ -81,7 +81,11 @@ public class LoomPhysicsSimulation {
 
     var pageCall: ((String, [Value], Bool) -> Value?)?
     weak var host: LoomPhysicsHost?
-    public private(set) var world = P2World()
+    public private(set) lazy var world: P2World = {
+        let world = P2World()
+        world.def.enableSleep = true
+        return world
+    }()
     private let rules: LoomGameRules2D
     var game: LoomGameRules2D { rules }
     var config = Config(), configValue: Value = .null
@@ -178,7 +182,6 @@ public class LoomPhysicsSimulation {
         usesJoints = document.uses(.joint)
         usesBodies = document.uses(.body)
         usesGame = document.uses(.game)
-        world.def.enableSleep = true
     }
 
     deinit {

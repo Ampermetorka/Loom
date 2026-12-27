@@ -90,6 +90,7 @@ final class RustSceneLayerTests: Loom3DTestCase {
         let (view, plugin) = try open("Panel3D(.texture, width: 2) { Rect().fill(.red).frame(width: 40, height: 40) }.frame(width: 40, height: 40).material(.unlit)")
         XCTAssertTrue(view.rustDeferredLayout)
         XCTAssertTrue(plugin.usesPageScene)
+        XCTAssertNil(plugin.legacyScene)
         XCTAssertNil(plugin.container)
         XCTAssertFalse(try isSeen(plugin, in: view))
     }

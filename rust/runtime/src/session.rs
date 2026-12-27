@@ -1593,6 +1593,14 @@ impl<'a> Session<'a> {
         })
     }
 
+    pub fn scene_listener(&self) -> Option<([[f32; 3]; 3], bool)> {
+        self.hosts.scene().ok()??.listener()
+    }
+
+    pub fn sound_position(&self, identity: u64) -> Option<[f32; 3]> {
+        self.hosts.scene().ok()??.sound_position(identity)
+    }
+
     pub fn scene_fixed(&self, now: f64) -> Option<f64> {
         if !now.is_finite() || self.has_handler("fixedTick") { return None; }
         self.hosts.scene().ok()??.host_fixed(now)

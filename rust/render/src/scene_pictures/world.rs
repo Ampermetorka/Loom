@@ -37,6 +37,14 @@ impl SceneHost for World {
         self.0.lock().map_or(0., |w| (w.document.driver.time * 10000.).round() / 10000.)
     }
 
+    fn listener(&self) -> Option<([[f32; 3]; 3], bool)> {
+        self.0.lock().ok()?.document.driver.listener()
+    }
+
+    fn sound_position(&self, identity: u64) -> Option<[f32; 3]> {
+        self.0.lock().ok()?.document.driver.sound_position(identity)
+    }
+
     fn take_host_tick(&self) -> Option<f64> {
         let mut world = self.0.lock().ok()?;
         world.host_ticks = true;
