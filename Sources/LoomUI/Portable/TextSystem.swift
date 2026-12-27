@@ -1795,7 +1795,7 @@ public final class TextSystem: TextMeasurer {
         let lines: [LoomShapedLine], origins: [CGPoint], size: CGSize, truncated: Bool, truncationSource: LoomShapedLine?
         var quoteBoxes: [TextQuote] = []
         if !prepared.quoteRanges.isEmpty {
-            let q = TextSystem.quotedLines(breaker, text: string, width: width, limit: prepared.limit, quotes: prepared.quoteRanges, lineHeight: prepared.grid.lineHeight, spacing: prepared.grid.spacing, truncation: Int(k.truncation), attrs: attrs, font: k.font, theme: theme)
+            let q = TextSystem.quotedLines(breaker, width: width, limit: prepared.limit, quotes: prepared.quoteRanges, lineHeight: prepared.grid.lineHeight, spacing: prepared.grid.spacing, truncation: Int(k.truncation), attrs: attrs, font: k.font, theme: theme)
             (lines, truncated, truncationSource, quoteBoxes) = (q.lines, q.truncated, q.source, q.boxes)
             size = CGSize(width: ceil(q.width), height: lines.isEmpty ? prepared.grid.advance : q.height)
             origins = quoteBoxes.isEmpty ? LoomTextFlow.aligned(q.lines, q.origins, width: size.width, k.align, natural: k.naturalAlignment) : q.origins
@@ -1826,7 +1826,7 @@ public final class TextSystem: TextMeasurer {
                     }
                     return truncationToken(font: base.0, attributes: tokenAttributes)
                 }
-                let line = breaker.paragraphEndLine(string.paragraphSource, from: start, maxWidth: lineWidth, truncation: mode, token: token)
+                let line = breaker.paragraphEndLine(from: start, maxWidth: lineWidth, truncation: mode, token: token)
                     ?? LoomTypesetter.truncate(rest, maxWidth: lineWidth, truncation: mode, token: token, unfitted: { _ in breaker.line(at: start, count: count) }).line
                 return (line, rest)
             }
