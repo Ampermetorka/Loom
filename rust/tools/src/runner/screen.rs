@@ -16,7 +16,7 @@ use loom_runtime::{
     binary::DecodeProfile,
     controls::{
         actions::{Actions, Tap},
-        batch::{Controls, Input as ControlInput, TimedInput},
+        batch::{CapturedInstances, Controls, Input as ControlInput, TimedInput},
         input_keys,
         keyboard::{KeyChord, SHIFT},
         page::ControlPage,
@@ -28,7 +28,7 @@ use loom_runtime::{
     identity::InstanceId,
     journal::Recording,
     model::{Frame, SlotId, Trust},
-    session::{EvaluatedProperty, Event, Input, Session},
+    session::{EvaluatedProperty, Event, Input, Instance, Session},
 };
 use std::{collections::BTreeMap, rc::Rc, time::Instant};
 
@@ -141,6 +141,15 @@ struct Keyboard {
     page: ControlPage,
     controls: Controls,
     actions: Actions,
+    held: CapturedInstances,
+}
+
+impl Keyboard {
+    fn follow(&mut self, instances: &[Instance]) {
+        let held = std::mem::take(&mut self.held);
+        self.controls.rebind_instances(held, instances);
+        self.held = self.controls.capture_instances(instances)
+    }
 }
 
 pub(super) struct Drawn {
@@ -394,6 +403,9 @@ impl Screen<'_> {
                 .run_appearance_handlers(&mut self.viewport.page)
                 .map_err(|e| error(self.doc, e))?
             {
+                if let Some(keyboard) = &mut self.keyboard {
+                    keyboard.follow(self.runtime.instances())
+                }
                 return Ok(());
             }
             self.collect()?;
@@ -697,8 +709,12 @@ impl Screen<'_> {
     pub(super) fn focused(&self) -> Option<usize> {
         self.keyboard.as_ref()?.controls.focus.map(|i| i as usize)
     }
+    fn held_focus(&self) -> Option<(usize, InstanceId)> {
+        let index = self.focused()?;
+        Some((index, self.runtime.instances().get(index)?.identity))
+    }
     fn controls(&mut self, event: ControlInput<'_>) -> Result<bool, String> {
-        let previous = self.focused();
+        let previous = self.held_focus();
         let keyboard = self.keyboard.get_or_insert_with(Default::default);
         let page = &mut self.viewport.page;
         keyboard.page.sync(&self.runtime, page).map_err(reason)?;
@@ -726,14 +742,17 @@ impl Screen<'_> {
             )
             .map_err(reason)?;
         let handled = !changes.is_empty();
+        let instances = self.runtime.instances();
+        keyboard.held = keyboard.controls.capture_instances(instances);
         if self.runtime.revision() != before {
             self.record()?;
             self.advance(0.)?
         }
-        let current = self.focused();
-        if current != previous {
-            for (index, focused) in [(previous, false), (current, true)] {
-                if let Some(i) = index
+        let current = self.held_focus();
+        if current.map(|focus| focus.1) != previous.map(|focus| focus.1) {
+            for (focus, focused) in [(previous, false), (current, true)] {
+                if let Some((at, identity)) = focus
+                    && let Some(i) = self.follow(at, identity)
                     && self
                         .prop(i, PropKey::OnFocus)
                         .is_some_and(|p| p.action.is_some())

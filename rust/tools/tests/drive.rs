@@ -215,3 +215,33 @@ fn contrast_uses_the_composited_theme_behind_text() {
     assert_eq!(notices[0].string("detail"), Some("3.46 below 4.5"));
     assert!(light[0].field("findings").as_list().unwrap().is_empty());
 }
+#[test]
+fn the_focus_stays_on_its_element_when_rows_before_it_go() {
+    let source = r#"state gone = false
+state name = ""
+VStack {
+    Button("Cut") { gone = true }
+    if !gone { for i in range(6) key i { Text("row \(i)") } }
+    TextField("Name", text: $name).onTap { gone = true }.onFocus { if focused { emit("in") } else { emit("out") } }
+    Button("Last") { emit("last") }
+}"#;
+    let events = |id, steps| {
+        let replies = drive(id, source, steps).unwrap();
+        let events = |reply: &Value| reply.field("events").as_list().unwrap().to_vec();
+        replies.iter().flat_map(events).collect::<Vec<_>>()
+    };
+    let tapped = r#"{}
+{"action":"focus","target":"@0.2"}
+{"action":"key","value":"tab"}
+{"action":"tap","target":"@0.0"}
+{"action":"key","value":"space"}
+"#;
+    let entered = r#"{}
+{"action":"focus","target":"@0.2"}
+{"action":"key","value":"enter"}
+{"action":"key","value":"tab"}
+"#;
+    let words = |list: &[&str]| list.iter().map(|&s| Value::string(s)).collect::<Vec<_>>();
+    assert_eq!(events("tapped", tapped), words(&["in", "out", "last"]));
+    assert_eq!(events("entered", entered), words(&["in", "out"]));
+}
