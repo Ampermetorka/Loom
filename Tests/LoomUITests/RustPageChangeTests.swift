@@ -275,6 +275,24 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testDeferredPinOverlayFollowsTheSourceAndChangesItsPin() throws {
+        try withRustUI {
+            let size = CGSize(width: 200, height: 160)
+            let (list, _) = try makeHostedView("state rows = range(200)\nScrollView { List(spacing: 0) { for i in rows key i { Rect().frame(height: 40) }.rowHeight(40) } }", state: [:], size: size)
+            let (pins, _) = try makeHostedView(Self.fixture("rust-page-row-pins"), state: [:], size: size)
+            pins.pinRows(to: list)
+            let scroll = try XCTUnwrap(list.firstScroll())
+            list.scroll(scroll, toOffset: 440, animated: false)
+            flush(list); flush(pins)
+            XCTAssertTrue(pins.rustDeferredLayout)
+            XCTAssertEqual(try XCTUnwrap(pins.rustPage?.frame(of: "d1")).minY, 8)
+            let bytes = try XCTUnwrap(LoomRustCompare.Picture([.init(layer: try XCTUnwrap(pins.layer))], scale: 1)?.bytes)
+            let pixel = (10 * 200 + 100) * 4
+            XCTAssertEqual(Array(bytes[pixel..<pixel + 4]), [170, 170, 255, 255])
+            XCTAssertTrue(pins.rustDeferredLayout)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

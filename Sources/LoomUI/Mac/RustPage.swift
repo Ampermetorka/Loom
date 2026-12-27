@@ -1481,7 +1481,14 @@ final class LoomRustPage {
         hosted = found.map { Hosted(host: $0.host, origin: $0.element.layoutFrameInRoot.origin) }
     }
 
-    func pinnedLayer(of element: Element) -> CALayer? { pinnedLayers[ObjectIdentifier(element)] }
+    func pinnedLayer(of element: Element) -> CALayer? {
+        if let layer = pinnedLayers[ObjectIdentifier(element)] { return layer }
+        guard !pagePins.isEmpty, element.style.rowPin != .null else { return nil }
+        if !element.style.id.isEmpty, var reply = observe([.string("namedPin"), .string(element.style.id)]), let id = reply.integer(8), let pin = pagePins[id] { return pinnedLayers[ObjectIdentifier(pin)] }
+        var layer: CALayer?
+        forEachName(where: { $0 === element }) { layer = display.pinnedLayer(node: UInt32(bitPattern: $0.node), ordinal: $1) }
+        return layer
+    }
 
     func layers(of rows: [Element]) -> [ObjectIdentifier: [CALayer]] {
         guard isLive, let page, !rows.isEmpty else { return [:] }
@@ -1574,9 +1581,48 @@ final class LoomRustPage {
         visit(view.runtime.root, 0)
     }
 
+    private var pagePins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:]
+    private(set) var needsSwiftPins = false
+    private var pinsChanged = false
+
+    private func observe(_ command: [Value]) -> LoomRustReader? {
+        guard let page else { return nil }
+        let bytes = LoomRustPacket(.list(command)).bytes
+        return (try? loom_page_observe(page.id, bytes, bytes.count).bytes()).map { LoomRustReader($0) }
+    }
+
+    func positionPins(_ plugin: LoomRowPins) {
+        guard view.rustDeferredLayout, !isWorking, !needsSwiftPins else { return }
+        var shifts: [UInt64: CGFloat] = [:]
+        for (id, element) in pagePins {
+            if let shift = plugin.shift(for: element) { shifts[id] = shift }
+            pinnedLayers[ObjectIdentifier(element)]?.transform = CATransform3DMakeTranslation(0, shifts[id] ?? 0, 0)
+        }
+        guard shifts != pinShifts else { return }
+        let values = shifts.map { Value.list([.int(Int(bitPattern: UInt($0.key))), .double($0.value)]) }
+        if observe([.string("positionPins"), .list(values)]) != nil { pinShifts = shifts }
+        else { needsSwiftPins = true; view.wakeSwiftLayout() }
+    }
+
+    private func collectPins(_ plugin: LoomRowPins) -> Bool {
+        guard var reader = observe([.string("pinEntries")]), let count = reader.count() else { return false }
+        var entries: [LoomRowPinEntry] = [], next: [UInt64: Element] = [:]
+        for _ in 0..<count {
+            guard let id = reader.integer(8), let node = reader.integer(4), let ordinal = reader.integer(4), let rect = reader.rect(), let raw = reader.value() else { return false }
+            guard let spec = LoomRowPinSpec(raw) else { continue }
+            let element = Element.pinned(pagePins[id], node: Int32(truncatingIfNeeded: node), spec: raw, frame: rect)
+            next[id] = element; entries.append((element, spec, 0))
+            pinnedLayers[ObjectIdentifier(element)] = display.pinnedLayer(node: UInt32(node), ordinal: UInt32(ordinal))
+        }
+        pagePins = next; plugin.collect(entries); pinsChanged = true
+        return true
+    }
+
     private func showPinned() {
         pinnedLayers = [:]
         guard let pins = view.plugin(LoomRowPins.self) else { return }
+        if view.rustDeferredLayout { needsSwiftPins = !collectPins(pins); return }
+        if needsSwiftPins { needsSwiftPins = observe([.string("pinEntries")]) == nil }
         forEachName(where: { $0.style.rowPin != .null }) { element, name in
             let layer = display.pinnedLayer(node: UInt32(bitPattern: element.node), ordinal: name)
             pinnedLayers[ObjectIdentifier(element)] = layer
@@ -1680,6 +1726,7 @@ final class LoomRustPage {
     }
 
     func stop() {
+        pagePins.removeAll(); pinShifts.removeAll(); pinnedLayers.removeAll(); needsSwiftPins = false; pinsChanged = false
         placeFields(inRust: false)
         pageAudio?.endPageAudio()
         displaySession = nil; page = nil; isLive = false; view.scrollIndex.live = nil; view.runtime.setRustSync(false); hosted.indices.forEach(detachRoute); hosted = []
@@ -1782,6 +1829,8 @@ final class LoomRustPage {
                 else if view.raisedView != nil { view.syncRaisedView(animation: 0) }
                 if view.runtime.dropTargets, hasUpperPlane || view.dropShield != nil { view.syncDropShield() }
             }
+            if isLive, view.rustDeferredLayout, needsSwiftPins { view.wakeSwiftLayout() }
+            if pinsChanged { pinsChanged = false; view.plugin(LoomRowPins.self)?.place() }
             if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }
             if let page, let physics = view.plugins.first(where: { $0 is LoomPage2D }) as? LoomPage2D, physics.usesPageScene,
                !physics.pagePhysicsEvents.isEmpty, case let .list(notes) = sceneCall("p2d.events", physics.pagePhysicsEvents, false) {
@@ -1880,10 +1929,8 @@ final class LoomRustPage {
     private func answer(_ request: [Value], geometry: Bool = false, allowsPending: Bool = false) -> LoomRustReader? {
         guard isLive, !isWorking, Self.isOn, view.rustDeferredLayout, allowsPending || !view.runtime.hasPendingChanges else { return nil }
         flushPendingSync()
-        guard isLive, let page, !geometry || shown == 0 else { return nil }
-        let bytes = LoomRustPacket(.list(request)).bytes
-        guard let result = try? loom_page_observe(page.id, bytes, bytes.count).bytes() else { return nil }
-        return LoomRustReader(result)
+        guard isLive, !geometry || shown == 0 else { return nil }
+        return observe(request)
     }
 
     struct Tap {
@@ -2077,7 +2124,8 @@ final class LoomRustPage {
             let sameDocument = opening?.document == next.document
             opening = next
             guard open() else { return fail("open", reason) }
-            if !sameDocument { places = [] }
+            pinShifts.removeAll()
+            if !sameDocument { places = []; pagePins.removeAll() }
             if deferred, !sameDocument { guard distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
             else { guard settleScrolls(&elements), !deferred || distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
         } else {

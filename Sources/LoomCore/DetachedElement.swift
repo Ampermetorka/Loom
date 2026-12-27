@@ -67,6 +67,13 @@ extension Element {
         return field
     }
 
+    package static func pinned(_ element: Element?, node: Int32, spec: Value, frame: CGRect) -> Element {
+        let pin = element ?? Element(node: node, kind: .zstack, scope: .empty)
+        if pin.style.rowPin != spec { pin.updateStyle { $0.rowPin = spec } }
+        pin.frame = frame
+        return pin
+    }
+
     package static func tapTarget(_ row: LoomElementRow, node: Int32, locals: [Value], action: Int32, frame: CGRect, menu: Bool = false) -> Element {
         let element = Element(node: node, kind: row.kind, scope: LocalScope.make(locals))
         element.updateStyle { style in

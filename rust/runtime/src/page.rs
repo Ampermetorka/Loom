@@ -861,6 +861,17 @@ impl<'doc> Page<'doc> {
         self.layout.instance(element)
     }
 
+    pub fn position_pins(&mut self, pins: std::collections::HashMap<crate::identity::InstanceId, f64>) -> Result<()> {
+        if pins.len() > crate::values::COLLECTION_LIMIT || pins.values().any(|shift| !shift.is_finite()) { return Err(Error::InvalidReference) }
+        self.sync_controls()?;
+        self.interaction.as_mut().ok_or(Error::PageFault)?.view.position_pins(&self.session, &self.layout, pins)
+    }
+
+    pub fn original_pin_frame(&mut self, at: u32) -> Result<Frame> {
+        self.sync_controls()?;
+        self.interaction.as_ref().and_then(|state| state.view.original_pin_frame(&self.session, at)).ok_or(Error::InvalidReference)
+    }
+
     pub fn control_frame(&mut self, instance: u32) -> Result<crate::model::Frame> {
         self.sync_controls()?;
         let state = self.interaction.as_ref().ok_or(Error::PageFault)?;

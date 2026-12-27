@@ -21,6 +21,7 @@ final class LoomRowPins: LoomViewPlugin {
     func nextMotionKey() -> String { motionSerial &+= 1; return "loom.rowPin.move.\(motionSerial)" }
 
     func didRender(_ view: LoomView) {
+        guard !view.rustDeferredLayout else { return }
         state.collect(in: view.runtime.root); place()
     }
 
@@ -54,7 +55,10 @@ final class LoomRowPins: LoomViewPlugin {
         view.pluginMovedLayers()
     }
 
+    func collect(_ entries: [LoomRowPinEntry]) { state.collect(entries) }
+
     func place(rowsChanged: Bool = false) {
+        defer { view?.rustPage?.positionPins(self) }
         if rowsChanged { state.rowCache.reset() }
         guard !held, let view, let source = view.rowPinSource, let scroll = source.firstScroll(), let rows = rows(scroll, in: source) else { return }
         let offset = scroll.scrollPosition

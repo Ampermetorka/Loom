@@ -58,6 +58,38 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.floats(&[shield.area.x, shield.area.y, shield.area.width, shield.area.height])?;
             }
         }
+        [Input::Text("namedPin"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            w.put(&page.snapshot().ok()?.session.instances().get(at as usize)?.identity.0.to_le_bytes())?;
+        }
+        [Input::Text("pinEntries")] => {
+            let session = page.snapshot().ok()?.session;
+            let pins = session.instances().iter().enumerate().filter_map(|(at, instance)| {
+                let props = instance.properties.slice(session.properties())?;
+                let spec = props.iter().rev().find(|p| p.key == 292 && p.action.is_none())?.value;
+                (spec != loom_runtime::model::Value::Null).then_some((at as u32, spec))
+            }).collect::<Vec<_>>();
+            w.count(pins.len())?;
+            for (at, spec) in pins {
+                let f = page.original_pin_frame(at).ok()?;
+                let session = page.snapshot().ok()?.session;
+                let instance = session.instances().get(at as usize)?;
+                instance.parent?;
+                w.put(&instance.identity.0.to_le_bytes())?;
+                w.u32(instance.node.0)?;
+                w.u32(crate::mac_display::name(session.instances(), at as usize))?;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+                w.value(session.values(), spec, 0)?;
+            }
+        }
+        [Input::Text("positionPins"), Input::List(entries)] => {
+            let pins = entries.iter().map(|&entry| {
+                let Input::List(&[Input::Int(id), shift]) = entry else { return None };
+                Some((loom_runtime::identity::InstanceId(id as u64), number(shift)?))
+            }).collect::<Option<std::collections::HashMap<_,_>>>()?;
+            page.position_pins(pins).ok()?;
+            w.byte(1)?;
+        }
         [Input::Text("control"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.control_hit(point).ok()?.is_some().into())?;

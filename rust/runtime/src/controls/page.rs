@@ -42,6 +42,7 @@ fn kind(element: Element) -> Kind {
 
 #[derive(Default)]
 pub struct ControlPage {
+    host_pins: std::collections::HashMap<crate::identity::InstanceId, f64>,
     nodes: Vec<HitNode>,
     poses: Vec<ProjectivePose>,
     revision: u64,
@@ -397,7 +398,7 @@ impl ControlPage {
         {
             self.follow_paths(page);
             self.follow_values(session)?;
-            self.pin_headers(page)?;
+            self.pin_headers(session, page)?;
             self.revision = session.revision();
             self.read = Some((self.revision, page.shape()));
             self.ready = true;
@@ -699,13 +700,31 @@ impl ControlPage {
         self.has_text_actions = has_text_actions;
         self.has_selectable_text = has_selectable_text;
         self.has_declines_focus = has_declines_focus;
-        self.pin_headers(page)?;
+        self.pin_headers(session, page)?;
         self.read = Some((session.revision(), page.shape()));
         self.ready = true;
         Ok(())
     }
 
-    fn pin_headers(&mut self, page: &PageLayout) -> Result<()> {
+    pub(crate) fn position_pins(&mut self, session: &Session<'_>, page: &PageLayout, pins: std::collections::HashMap<crate::identity::InstanceId, f64>) -> Result<()> {
+        if self.host_pins == pins { return Ok(()) }
+        self.unpin();
+        self.host_pins = pins;
+        self.pin_headers(session, page)
+    }
+
+    pub(crate) fn original_pin_frame(&self, session: &Session<'_>, at: u32) -> Option<crate::model::Frame> {
+        let mut frame = self.translated_frame(at)?;
+        let mut next = Some(at);
+        while let Some(index) = next {
+            let instance = session.instances().get(index as usize)?;
+            frame.y -= self.host_pins.get(&instance.identity).copied().unwrap_or_default();
+            next = instance.parent;
+        }
+        Some(frame)
+    }
+
+    fn pin_headers(&mut self, session: &Session<'_>, page: &PageLayout) -> Result<()> {
         for at in 0..self.lists.len() {
             let list = self.lists[at];
             let Some((views, shift)) = page.pinned_views(list) else { continue };
@@ -715,6 +734,11 @@ impl ControlPage {
                     self.pin(self.by_element[child as usize], shift.take())?;
                     child = page.layout.tree.n(child).parent;
                 }
+            }
+        }
+        if !self.host_pins.is_empty() {
+            for (at, instance) in session.instances().iter().enumerate() {
+                if let Some(&shift) = self.host_pins.get(&instance.identity) { self.pin(at as u32, Some(shift))?; }
             }
         }
         Ok(())
