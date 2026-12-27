@@ -1245,6 +1245,15 @@ impl<'doc> Page<'doc> {
                     redraws |= scene.let_titles_go(held, time);
                 }
                 redraws |= self.display.show_thumbs(interaction.controls.thumbs(surface.now));
+                for input in inputs {
+                    if let crate::controls::batch::Input::Key(key @ ("left" | "right")) = input.event
+                        && let Some(focus) = interaction.controls.focus
+                        && let Some(target) = interaction.view.targets().get(focus as usize)
+                    {
+                        let control = target.control;
+                        redraws |= self.layout.move_time_field(key, control.busy, !control.disabled);
+                    }
+                }
                 if redraws {
                     self.layout.redraw();
                 }

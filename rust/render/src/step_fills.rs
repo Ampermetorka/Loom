@@ -134,7 +134,7 @@ impl StepFills {
             };
             if kind == Kind::TimePicker {
                 let disabled = values.truth(prop(58)).map_err(|_| Error::Index)?;
-                let clock = Self::time(page, prop(66), disabled, frame, &mut line)?;
+                let clock = Self::time(page, prop(66), disabled, page.layout.time_field(cmd.instance), frame, &mut line)?;
                 budget = budget.checked_sub(clock.commands.len()).ok_or(Error::Limit)?;
                 items.push((cmd.instance, clock));
                 continue;

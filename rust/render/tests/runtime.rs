@@ -3362,6 +3362,72 @@ StepSlider(value: 1, steps: ["Off", "On", "Max"], markers: [11, 15]).offTint("#1
 }
 
 #[test]
+fn the_edited_field_of_a_time_picker_is_filled() {
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::{
+        controls::{actions::Tap, batch::{Input, TimedInput}},
+        page::{Page, Surface},
+    };
+    let source = r##"
+VStack(spacing: 0) {
+    TimePicker(time: ["hours": 9, "minutes": 30, "seconds": 5]).frame(width: 140, height: 30)
+    TimePicker(time: ["hours": 1, "minutes": 2]).frame(width: 140, height: 30)
+    TimePicker(time: ["hours": 1, "minutes": 2]).disabled(true).frame(width: 140, height: 30)
+    TimePicker(time: ["hours": 1, "minutes": 2]).busy(true).frame(width: 140, height: 30)
+}
+"##;
+    let bytes = compiled(source);
+    for right_to_left in [false, true] {
+        let surface = Surface { viewport: Size { width: 140., height: 120. }, right_to_left, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let shown = |page: &Page| {
+            let mut items = Vec::new();
+            let line = |_: &str, _, _| Ok(Label { block: 1, width: 16., height: 14., ascent: 11. });
+            StepFills::prepare(&mut items, &page.snapshot().unwrap(), line).unwrap();
+            items.iter().map(|(_, fills)| {
+                let list = fills.list();
+                let inks: Vec<_> = list.text.iter().map(|text| text.tint.unwrap()).collect();
+                let quads: Vec<_> = list.quads.iter().map(|quad| (quad.shape.frame, quad.shape.radii[0], quad.color)).collect();
+                (quads, inks)
+            }).collect::<Vec<_>>()
+        };
+        let still = shown(&page);
+        assert!(still.iter().all(|(quads, _)| quads.is_empty()));
+        let pickers = page.snapshot().unwrap().display.drawing().unwrap().commands.iter().map(|c| c.instance).collect::<Vec<_>>();
+        let theme = |page: &Page, name| loom_render::runtime::packed(page.snapshot().unwrap().layout.theme.token(name), 1.);
+        let (accent, selected) = (theme(&page, "accent"), theme(&page, "accentText"));
+        let mut send = |event| {
+            let inputs = [TimedInput { time: 0., event }];
+            page.step_inputs(&[], &inputs, surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+            shown(&page)
+        };
+        let filled = |shown: &[(Vec<(Frame, f32, u32)>, Vec<u32>)], picker: usize, field: usize| {
+            let (quads, inks) = &shown[picker];
+            let [(frame, radius, color)] = quads[..] else { panic!("{quads:?}") };
+            assert_eq!((frame.width, frame.height, radius, color), (22., 18., 4., accent));
+            for (index, &ink) in inks.iter().enumerate() {
+                assert_eq!(ink, if index == field { selected } else { still[picker].1[index] });
+            }
+            assert!((0..4).all(|other| other == picker || shown[other] == still[other]));
+            frame.x
+        };
+        let hours = filled(&send(Input::Focus(Some(pickers[0]))), 0, 0);
+        let minutes = filled(&send(Input::Key("right")), 0, 1);
+        let seconds = filled(&send(Input::Key("right")), 0, 2);
+        assert!(hours < minutes && minutes < seconds);
+        assert_eq!(filled(&send(Input::Key("right")), 0, 0), hours);
+        assert_eq!(filled(&send(Input::Key("left")), 0, 2), seconds);
+        filled(&send(Input::Focus(Some(pickers[1]))), 1, 0);
+        filled(&send(Input::Key("left")), 1, 1);
+        filled(&send(Input::Focus(Some(pickers[3]))), 3, 0);
+        filled(&send(Input::Key("right")), 3, 0);
+        assert_eq!(send(Input::Focus(None)), still);
+        assert_eq!(send(Input::Focus(Some(pickers[2]))), still);
+        assert_eq!(send(Input::Key("right")), still);
+    }
+}
+
+#[test]
 fn a_held_step_slider_draws_its_thumb_under_the_finger() {
     use loom_render::step_fills::{Label, StepFills};
     use loom_runtime::{
