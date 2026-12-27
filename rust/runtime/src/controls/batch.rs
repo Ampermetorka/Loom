@@ -594,10 +594,9 @@ impl Controls {
         let mut is_held = false;
         for (position, input) in events.iter().enumerate() {
             is_held |= matches!(input.event, Input::MovePress { .. });
-            let swiping = self.view_swipe.is_some()
-                && matches!(input.event, Input::Wheel { phase, .. } if phase != Phase::Began);
+            let rolls = matches!(input.event, Input::Wheel { .. });
             self.links.follow(&input.event);
-            if !swiping && intercept(&mut self.walk, scene, input, &mut self.links, &mut self.changes) {
+            if !rolls && intercept(&mut self.walk, scene, input, &mut self.links, &mut self.changes) {
                 continue;
             }
             if self.follow_bar(scene, input.event) {
@@ -1225,6 +1224,9 @@ impl Controls {
                                 self.wheel_router.reset();
                                 self.wheel_owner = None;
                             } else {
+                                if intercept(&mut self.walk, scene, input, &mut self.links, &mut self.changes) {
+                                    continue;
+                                }
                                 if precise
                                     && momentum == Phase::None
                                     && !matches!(phase, Phase::Ended | Phase::MayBegin)
