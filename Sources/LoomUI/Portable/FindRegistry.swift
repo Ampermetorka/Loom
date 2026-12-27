@@ -14,15 +14,11 @@ extension FindEntry {
     func rects(of match: LoomRenderedTextMatch) -> [CGRect] {
         glyphs.rects(in: NSRange(location: sourceRange.location + match.range.location, length: match.range.length))
     }
-
-    func rects(of match: LoomRenderedTextMatch, in clip: CGRect) -> [CGRect] {
-        rects(of: match).compactMap { $0.cut(to: clip) }
-    }
+    func rects(of match: LoomRenderedTextMatch, in clip: CGRect) -> [CGRect] { rects(of: match).compactMap { $0.cut(to: clip) } }
 }
 
 struct FindRegistry<Entry: FindEntry> {
     private(set) var generation = UUID(), entries: [Entry] = [], isNotifying = false
-
     func entry(for match: LoomRenderedTextMatch) -> Entry? {
         let id = match.segmentID, range = match.range
         if loomRustControls {
@@ -34,7 +30,6 @@ struct FindRegistry<Entry: FindEntry> {
         guard range.location <= entry.sourceRange.length, range.length <= entry.sourceRange.length - range.location else { return nil }
         return entry
     }
-
     func accepts(_ matches: [LoomRenderedTextMatch], selected: LoomRenderedTextMatch?) -> Bool {
         if loomRustControls {
             guard selected.map({ $0.segmentID.generation == generation && $0.segmentID.index >= 0 }) != false else { return false }
@@ -43,7 +38,6 @@ struct FindRegistry<Entry: FindEntry> {
         }
         return matches.allSatisfy { entry(for: $0) != nil } && selected.map(matches.contains) != false
     }
-
     mutating func add(_ glyphs: LoomFindGlyphGroup, of text: NSString, entry: (NSRange, LoomFindGlyphGroup) -> Entry) -> [LoomRenderedTextSegment] {
         var segments: [LoomRenderedTextSegment] = []
         glyphs.forEachSegment { range, glyphs in
@@ -53,15 +47,11 @@ struct FindRegistry<Entry: FindEntry> {
         }
         return segments
     }
-
     mutating func invalidate() { generation = UUID(); entries.removeAll() }
-
     mutating func startNotifying(_ isObserved: Bool) -> Bool {
         guard loomRustControls ? loom_find_notify(isObserved, isNotifying) : (isObserved && !isNotifying) else { return false }
-        isNotifying = true
-        return true
+        isNotifying = true; return true
     }
-
     mutating func notified() { isNotifying = false }
 }
 

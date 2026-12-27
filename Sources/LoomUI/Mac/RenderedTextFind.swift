@@ -5,7 +5,7 @@ import LoomCoreAnimationCA
 struct LoomRenderedTextEntry: FindEntry {
     weak var element: Element?, layer: CALayer?, box: TextBox?
     let sourceRange: NSRange, glyphs: LoomFindGlyphGroup, flatGeneration: Int?, revealed: Bool
-    var rust = false
+    var rust = false, searchPath: [Int]? = nil
     var text: NSString? { box?.string }
 }
 
@@ -33,9 +33,8 @@ extension LoomView {
             let offset = flat == nil || ownFlat != nil ? CGPoint.zero : (element.kind.isTransparent ? context.offset : CGPoint(x: context.offset.x + element.frame.minX, y: context.offset.y + element.frame.minY))
             return (flat, offset)
         } read: { element, context, budget, omissions in
-            let box = element.textLayout as? TextBox
+            let box = element.textLayout as? TextBox, shown = letters?[ObjectIdentifier(element)]
             guard box != nil || element.textLayout == nil else { return nil }
-            let shown = letters?[ObjectIdentifier(element)]
             let textLayer = letters == nil ? element.renderObject as? TextLayer : nil, layer: CALayer? = shown ?? textLayer ?? context.flat
             let painted = context.flat?.displayedGeneration == context.flat?.generation && context.flat?.paintedContents != nil
             let facts = FindTextFacts(isLaidOut: box != nil, isSecret: box?.key.secret ?? !element.style.secretText.isEmpty, isEmpty: box?.string.length == 0,
@@ -55,11 +54,9 @@ extension LoomView {
             return (box.string, group, { LoomRenderedTextEntry(element: element, layer: layer, box: box, sourceRange: $0, glyphs: $1, flatGeneration: textLayer == nil ? context.flat?.generation : nil, revealed: revealed, rust: shown != nil) })
         }
     }
-
     func laidText(of element: Element) -> NSString? { (element.textLayout as? TextBox)?.string }
     func buildRow(_ index: Int, of list: Element) -> Element? {
-        guard let row = runtime.realize(list, row: index) else { return nil }
-        updateNow(); return row
+        runtime.realize(list, row: index).map { row in updateNow(); return row }
     }
     func revealsText(of element: Element) -> Bool { rustPage?.isLive != true && (element.renderObject as? TextLayer)?.revealed == true }
     func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
@@ -79,7 +76,6 @@ extension LoomView {
         let state = LoomRenderedTextState()
         return (Self.collectRenderedText(root, rootLayer: renderer.root, state: state, budget: &budget, hidden: false, theme: theme), state)
     }
-
     var findRevealScale: CGFloat { renderer.scale }
     func didRevealFindMatch() {}
     func findHighlightTarget(for entry: LoomRenderedTextEntry) -> CALayer? { layer == nil ? nil : entry.layer }
@@ -110,14 +106,12 @@ extension LoomView {
         LoomLayerTransaction.begin(animated: false); defer { LoomLayerTransaction.commit() }
         for (layer, normal, active) in highlights.marks {
             for (rects, fill) in [(normal, color), (active, selectedColor)] where !rects.isEmpty {
-                let path = CGMutablePath(), overlay = CAShapeLayer()
-                path.addRects(rects)
+                let path = CGMutablePath(), overlay = CAShapeLayer(); path.addRects(rects)
                 (overlay.actions, overlay.path, overlay.fillColor) = (["path": NSNull(), "fillColor": NSNull(), "position": NSNull(), "bounds": NSNull()], path, fill)
                 layer.addSublayer(overlay); state.highlights.overlays.append(overlay)
             }
         }
     }
-
     func validateFindEntry(_ entry: LoomRenderedTextEntry, element: Element) -> Bool {
         guard let layer = entry.layer else { return false }
         if entry.rust { return rustPage?.isLive == true && findClip(in: layer, viewport: false) != nil }

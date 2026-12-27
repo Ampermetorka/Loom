@@ -9,7 +9,6 @@ public struct LoomShownText {
         public let line: Int
         public init(range: NSRange, rect: CGRect, line: Int) { (self.range, self.rect, self.line) = (range, rect, line) }
     }
-
     public let string: String
     public let glyphs: [Glyph]
     public init(string: String, glyphs: [Glyph]) { (self.string, self.glyphs) = (string, glyphs) }
@@ -22,10 +21,9 @@ public struct LoomTextHighlight {
 }
 
 struct LoomRenderedTextEntry: FindEntry {
+    var searchPath: [Int]? { nil }
     weak var element: Element?
-    let text: NSString?
-    let sourceRange: NSRange
-    let glyphs: LoomFindGlyphGroup
+    let text: NSString?, sourceRange: NSRange, glyphs: LoomFindGlyphGroup
 }
 
 struct LoomFindHighlightStore {
@@ -41,9 +39,7 @@ extension LoomRenderedTextState { var hasScrolled: Bool { highlights.hasScrolled
 
 private extension Element {
     func scrollChange(at pageOffset: CGFloat?) -> LoomScrollPath.Change? { pageOffset.flatMap { LoomScrollPath(self)?.change(at: $0) } }
-
     func shownOpacity(at pageOffset: CGFloat?) -> CGFloat { scrollChange(at: pageOffset)?.opacity ?? style.opacity }
-
     func shownOrigin(at pageOffset: CGFloat?) -> CGPoint {
         sequence(first: self, next: \.parent).lazy.filter { !$0.kind.isTransparent }.reduce(layoutFrameInRoot.origin) {
             let move = $1.scrollChange(at: pageOffset)?.move ?? .zero
@@ -54,14 +50,12 @@ private extension Element {
 
 extension LoomView {
     typealias FindHighlightTarget = Element
-
     private struct ShownText {
         let root: Element
         let measurer: TextMeasurer
         let concealed: Set<String>
         var pageOffset: CGFloat?
         let revealed: (Element) -> Bool
-
         func clip(of source: Element, viewport: Bool) -> CGRect? {
             let place = source.shownOrigin(at: pageOffset), reach = CGFloat(1 << 20)
             let layers = sequence(first: source, next: \.parent).lazy.map { element -> FindClipLayer in
@@ -74,10 +68,8 @@ extension LoomView {
             return FindClip.rect(CGRect(origin: .zero, size: source.frame.size).insetBy(dx: -reach, dy: -reach), through: layers, viewport: viewport)
         }
     }
-
     private var shownText: ShownText { ShownText(root: runtime.root, measurer: layoutEngine.measurer, concealed: interactionHidden, pageOffset: pageOffset, revealed: surface.revealsText) }
     func collectLiveText(state: LoomRenderedTextState, budget: inout Int) -> LoomRenderedTextSnapshot { collect(shownText, state: state, budget: &budget, hidden: isHiddenOrHasHiddenAncestor) }
-
     private func collect(_ shown: ShownText, state: LoomRenderedTextState, budget: inout Int, hidden: Bool) -> LoomRenderedTextSnapshot {
         Self.collectRenderedText(shown.root, state: state, budget: &budget, hidden: hidden, initial: (), opacity: { $0.shownOpacity(at: shown.pageOffset) }) { element, _ in
             if element.kind.isScroll { state.highlights.scrolls.append(.init(element: element, offset: element.scrollOffset)) }
@@ -101,9 +93,7 @@ extension LoomView {
             return (string, group, { LoomRenderedTextEntry(element: element, text: string, sourceRange: $0, glyphs: $1) })
         }
     }
-
     func laidText(of element: Element) -> NSString? { surface.placedText(element, revealed: false, by: layoutEngine.measurer).map { NSString(string: $0.string) } }
-
     func buildRow(_ index: Int, of list: Element) -> Element? {
         guard let row = runtime.realize(list, row: index) else { return nil }
         let session = surface.session, kept = session.keptElements
@@ -112,9 +102,7 @@ extension LoomView {
         session.keptElements = kept
         return row
     }
-
     func revealsText(of element: Element) -> Bool { element.kind == .text && surface.revealsText(of: element) }
-
     func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
                           budget: inout Int) -> (LoomRenderedTextSnapshot, LoomRenderedTextState)? {
         let root = projected.runtime.root!
@@ -131,7 +119,6 @@ extension LoomView {
         let state = LoomRenderedTextState()
         return (collect(ShownText(root: root, measurer: measurer, concealed: [], revealed: { revealed.contains(ObjectIdentifier($0)) }), state: state, budget: &budget, hidden: false), state)
     }
-
     var findRevealScale: CGFloat { layoutEngine.scale }
     func didRevealFindMatch() { updateIfPending() }
     func findHighlightTarget(for entry: LoomRenderedTextEntry) -> Element? { entry.element }

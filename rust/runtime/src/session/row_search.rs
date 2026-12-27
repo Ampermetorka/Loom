@@ -276,3 +276,51 @@ impl Session<'_> {
         result
     }
 }
+
+impl Session<'_> {
+    pub fn with_search_row<T>(
+        &mut self,
+        id: InstanceId,
+        row: u32,
+        read: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<T> {
+        let list = self.frame.lists.get(&id).ok_or(Error::InvalidReference)?;
+        if self.trust != Trust::App || row >= list.count {
+            return Err(Error::InvalidReference);
+        }
+        let source = &self.frame.instances[list.instance as usize];
+        let index = source.node;
+        let node = *self.document.tree.node(index).ok_or(Error::InvalidReference)?;
+        if self.hosts.leased_lists.contains(&index.0) {
+            return Err(Error::Unsupported("leased list"));
+        }
+        let items = list.items;
+        let mut scope = source.locals.slice(&self.frame.locals).ok_or(Error::InvalidReference)?.to_vec();
+        scope.truncate(node.locals as usize);
+        let isolated = Hosts::resolve(&self.document, &[])?;
+        let hosts = std::mem::replace(&mut self.hosts, isolated);
+        let trust = std::mem::replace(&mut self.trust, Trust::User);
+        let mut frame = std::mem::take(&mut self.frame);
+        std::mem::swap(&mut frame.arena, &mut self.frame.arena);
+        std::mem::swap(&mut frame.slots, &mut self.frame.slots);
+        let mark = self.frame.arena.mark();
+        let result = self.project(|projection| {
+            projection.with_turn(|turn| {
+                let root = turn.add(index, 0, None, &scope, None)?;
+                turn.add_rows(root, node, items, &mut scope, 0, std::iter::once(row))?;
+                if turn.state.instances.len() > 2048 {
+                    return Err(Error::Limit("search row"));
+                }
+                Ok(())
+            })?;
+            read(projection)
+        });
+        self.frame.arena.rewind(mark);
+        frame.arena = std::mem::take(&mut self.frame.arena);
+        frame.slots = std::mem::take(&mut self.frame.slots);
+        self.frame = frame;
+        self.trust = trust;
+        self.hosts = hosts;
+        result
+    }
+}

@@ -358,6 +358,7 @@ package struct LoomRustReader {
     mutating func count() -> Int? { integer(4).map { Int($0) } }
     package mutating func double() -> Double? { integer(8).map { Double(bitPattern: $0) } }
 
+    mutating func size() -> CGSize? { guard let w = double(), let h = double() else { return nil }; return CGSize(width: w, height: h) }
     mutating func rect() -> CGRect? {
         guard let x = double(), let y = double(), let width = double(), let height = double() else { return nil }
         return CGRect(x: x, y: y, width: width, height: height)
@@ -712,7 +713,7 @@ final class LoomRustSession: LoomPageSession {
     }
 }
 
-final class LoomRustPage: LoomSegmentsWheelTarget {
+final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageSearch {
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" || LoomSwiftTrial.enabled
     private final class OpeningText {
         let key: TextKey, theme: Int
@@ -2187,32 +2188,47 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         func find(_ e: Element) -> Element? { e.node == node && e.kind == .text ? e : e.children.lazy.compactMap(find).first }
         return find(view.runtime.root).map { ($0, CGPoint(x: x, y: y)) }
     }
-    func findText(_ state: LoomRenderedTextState, _ budget: inout Int) -> LoomRenderedTextSnapshot {
+    func searchScope(_ list: Element) -> LoomTextFindScope? {
+        guard !isWorking, var r = observe([.string("findScope"), .int(Int(list.node))]), let count = r.count(), let width = r.double(), let version = r.integer(8), let id = r.integer(8) else { return nil }
+        return LoomTextFindScope(count, width, version, id)
+    }
+    func showRow(_ list: Element, _ index: Int) -> Bool {
+        guard var r = observe([.string("findRowTarget"), .int(Int(list.node)), .int(index)]), let at = r.count(), let offset = r.double(), let scroll = places.first(where: { $0.instance == at })?.element else { return false }
+        view.scroll(scroll, toOffset: offset, animated: false); view.updateNow(); return true
+    }
+    func searchRow(_ list: Element, _ index: Int, _ limit: Int) -> LoomLazyTextFindRow? {
+        guard !isWorking, var r = observe([.string("findRow"), .int(Int(list.node)), .int(index)]), let key = r.value() else { return nil }
+        let state = LoomRenderedTextState(); var budget = limit
+        let texts = findText(state, &budget, row: r)
+        return .init(key: key, texts: texts, paths: state.entries.map(\.searchPath), words: [], glyphs: limit - budget)
+    }
+    func findText(_ state: LoomRenderedTextState, _ budget: inout Int, row: LoomRustReader? = nil) -> LoomRenderedTextSnapshot {
         var segments: [LoomRenderedTextSegment] = [], omissions: Set<LoomRenderedTextSnapshot.Omission> = []
         func result() -> LoomRenderedTextSnapshot { .init(generation: state.generation, segments: segments, omissions: omissions) }
         guard !view.isHiddenOrHasHiddenAncestor else { return result() }
-        flushPendingSync()
-        guard let page, !isWorking, var reader = observe([.string("findLeaves")]), let missing = reader.byte(), let count = reader.count() else { omissions.insert(.pendingUpdate); return result() }
+        if row == nil { flushPendingSync() }
+        guard let page, !isWorking, var reader = row ?? observe([.string("findLeaves")]), let missing = reader.byte(), let count = reader.count() else { omissions.insert(.pendingUpdate); return result() }
         if missing != 0 { omissions.insert(.unrealizedContent) }
         let text = view.textSystem
-        var targets: [UInt64: Element] = [:]
-        if view.activeTextSearches > 0 { forEachName(where: { $0.kind == .text }) { targets[UInt64(UInt32(bitPattern: $0.node)) << 32 | UInt64($1)] = $0 } }
         for _ in 0..<count {
             guard budget >= 0 else { break }
-            guard let node = reader.integer(4), let name = reader.integer(4), let scroll = reader.count(), let length = reader.count(), var bytes = reader.slice(length) else { omissions.insert(.unsupportedContent); break }
+            guard let node = reader.integer(4), let name = reader.integer(4), let scroll = reader.count() else { omissions.insert(.unsupportedContent); break }
+            let layer = row == nil ? display.letters(page: page.id, node: UInt32(node), ordinal: UInt32(name)) : nil
+            let size = row == nil ? layer?.bounds.size : reader.size()
+            guard let length = reader.count(), var bytes = reader.slice(length) else { omissions.insert(.unsupportedContent); break }
             var style = Style()
-            guard let layer = display.letters(page: page.id, node: UInt32(node), ordinal: UInt32(name)), let leaf = bytes.readLeaf(into: &style) else { continue }
-            let key = text.key(style, font: leaf.font, foreground: leaf.foreground)
-            let box = text.cachedBox(key, width: layer.bounds.width)
+            guard let size, let leaf = bytes.readLeaf(into: &style) else { continue }
+            let bounds = layer?.bounds ?? CGRect(origin: .zero, size: size), key = text.key(style, font: leaf.font, foreground: leaf.foreground)
+            let box = text.cachedBox(key, width: size.width)
             let facts = FindTextFacts(isLaidOut: box != nil, isSecret: key.secret, isEmpty: box?.string.length == 0, isPlain: key.host == nil)
-            let (omitted, clip) = facts.omission { view.findClip(in: layer, viewport: false) }
+            let (omitted, clip) = facts.omission { layer.map { view.findClip(in: $0, viewport: false) } ?? bounds }
             if let omitted { omissions.insert(omitted) }
             guard let box, let clip else { continue }
-            let shift = TextLayer.origin(box, bounds: layer.bounds, inset: Insets(), align: style.textAlign)
+            let shift = TextLayer.origin(box, bounds: bounds, inset: Insets(), align: style.textAlign)
             var group = LoomFindGlyphGroup()
             box.forEachFindGlyph(revealed: false, color: view.theme.color(leaf.foreground, default: "text"), budget: &budget) { if let g = $0.moved(by: shift, visibleIn: clip) { group.append(g) } }
-            let owner = targets[node << 32 | name] ?? places.first { $0.instance == scroll }?.element ?? view.runtime.root
-            segments += state.registry.add(group, of: box.string) { LoomRenderedTextEntry(element: owner, layer: layer, box: box, sourceRange: $0, glyphs: $1, flatGeneration: nil, revealed: false, rust: true) }
+            let owner = places.first { $0.instance == scroll }?.element ?? view.runtime.root
+            segments += state.registry.add(group, of: box.string) { LoomRenderedTextEntry(element: owner, layer: layer, box: box, sourceRange: $0, glyphs: $1, flatGeneration: nil, revealed: false, rust: true, searchPath: [Int(node), Int(name)]) }
         }
         if budget < 0 { omissions.insert(.limitExceeded) }
         return result()
