@@ -32,6 +32,10 @@ impl Grid {
         self.backing * self.factor
     }
 
+    fn ends_inside_pixel(self, length: f64) -> bool {
+        (length * self.density()).fract() != 0.0
+    }
+
     fn stroke(self, width: f64) -> f64 {
         if width <= 0.0 { 0.0 } else { width.max(1.0 / self.density()) }
     }
@@ -550,6 +554,10 @@ impl PageLayout {
                     || (node.kids.count != 0 && (paint.opacity != 1.
                         || paint.border > 0.
                         || (paint.radius > 0. && self.clips_children(layer.element, node.kind))))
+                    || (matches!(node.kind, Kind::Scroll | Kind::HScroll) && {
+                        let offset = self.layout.tree.offset(layer.element);
+                        grid.ends_inside_pixel(offset.x) || grid.ends_inside_pixel(offset.y)
+                    })
             }) {
                 self.movers.time = Some(stage.time);
                 return flat || drawing.is_some();

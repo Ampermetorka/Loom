@@ -943,6 +943,42 @@ fn symbols_keep_their_picture_while_a_page_scrolls() {
     assert_eq!((back.len(), back.intersection(&sharp).count()), (2, 1));
 }
 
+#[test]
+fn a_page_scrolled_between_two_pixels_keeps_its_pictures_on_whole_ones() {
+    let _guard = media::tests::exclusive();
+    let hex = include_str!("../runtime/tests/fixtures/kept-symbols.txt").trim();
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    for scale in [1., 2.] {
+        let mut host = DesktopMeasurer::new(scale);
+        let mut surface = PageSurface { viewport: Size { width: 100., height: 100. }, ..Default::default() };
+        surface.grid.backing = scale;
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let (mut native, mut presenter, mut offset) = (NativePage::default(), Presenter::default(), 0.);
+        let mut show = |pixels: f64| {
+            let instance = {
+                let s = page.snapshot().unwrap();
+                let scrolls = |&i: &usize| s.layout.element(i).is_some_and(|e| s.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll);
+                (0..s.session.instances().len()).find(scrolls).unwrap() as u32
+            };
+            let distance = pixels / scale - std::mem::replace(&mut offset, pixels / scale);
+            let snapshot = page.step(&[], &[Scroll { instance, distance }], surface, &mut host).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            let screen = Surface { width: 100., height: 100., scale: scale as f32, effects: false };
+            presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+            let top = presenter.scene.as_ref().unwrap().items().iter().find_map(|item| match &item.shape {
+                Shape::Image(draw) => Some(f64::from(picture_place(draw)[1]) * scale),
+                _ => None,
+            });
+            (top.unwrap(), snapshot.display.drawing().is_some())
+        };
+        let (rest, _) = show(0.);
+        assert_eq!(rest.fract(), 0.);
+        for (pixels, shown) in [(0.25, 0.), (0.5, 1.), (1., 1.), (1.75, 2.), (2.5, 3.), (3., 3.)] {
+            assert_eq!(show(pixels), (rest - shown, pixels.fract() != 0.), "{scale} {pixels}");
+        }
+    }
+}
+
 const HALVES: [[u8; 4]; 2] = [[255; 4], [0, 0, 0, 255]];
 
 fn host_pictures<T>(
