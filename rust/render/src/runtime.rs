@@ -10,7 +10,7 @@ pub use loom_runtime::{
         actions::Tap,
         batch::{Input as PageInput, TimedInput},
     },
-    display::{Display, DisplayLayer, FlightGroup, Grid, Op, Pose, Rgba, Speck, Theme},
+    display::{Display, DisplayLayer, FlightGroup, Grid, KeptRange, Op, Pose, Rgba, Speck, Theme},
     layout::page::PageLayout,
     layout::style::Align,
     model::SlotId,

@@ -130,6 +130,8 @@ pub(crate) use effects::Effects;
 pub use motion::{Shown, ShownShadow, Stage, Tone, Turn};
 pub(crate) use motion::{FRAME, Movers};
 pub(crate) use list::{Reach, crossing};
+mod kept;
+pub use kept::{KeptCommands, KeptRange};
 pub use list::{Display, DisplayLayer, Grid, Op};
 pub use paint::{Paint, Pose};
 pub(crate) use scene::game_art::GameQueries;

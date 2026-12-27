@@ -247,6 +247,7 @@ pub struct Scene {
     last: keep::WrittenScene,
     breaks: usize,
     kept: usize,
+    kept_ranges: Vec<super::KeptRange>,
     renumbered: bool,
     keeps: bool,
     records: bool,
@@ -555,6 +556,7 @@ impl Scene {
         self.guarded_before = self.guarded;
         (self.guarded, self.focused_field_seen, self.overflow, self.depth) = (false, false, false, 0);
         (self.breaks, self.kept) = (0, 0);
+        self.kept_ranges.clear();
         (self.wake, self.due) = (None, f64::INFINITY);
     }
 }

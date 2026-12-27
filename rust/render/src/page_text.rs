@@ -10,7 +10,7 @@ use crate::{
     search_slide::SearchSlides,
 };
 use loom_runtime::{
-    display::{Command, Step},
+    display::{Command, KeptRange, Step},
     identity::InstanceId, model::Value, page::Snapshot, session::{EvaluatedProperty, Session}, values::Values,
 };
 
@@ -84,7 +84,15 @@ pub struct TextPlace {
 }
 
 #[derive(Clone, Copy)]
+pub struct KeptText {
+    pub identity: InstanceId,
+    pub before: u32,
+    pub command: u32,
+}
+
+#[derive(Clone, Copy)]
 pub struct TextFastKey {
+    pub command: u32,
     pub identity: InstanceId,
     pub element: u32,
     pub instance: u32,
@@ -532,7 +540,9 @@ impl PageText {
     ) -> Result<bool, Error> {
         self.prepare_layers_cached(
             s,
+            &[],
             &mut (),
+            |_, _, _, _| Ok(false),
             |_, _, _, _| Ok(false),
             |_, _, _| Ok(false),
             |_, layer, field_lines, request, _, output| shape(layer, field_lines, request, output),
@@ -542,7 +552,9 @@ impl PageText {
     pub fn prepare_layers_cached<C>(
         &mut self,
         s: &Snapshot<'_, '_>,
+        kept: &[KeptRange],
         cache: &mut C,
+        mut reuse_kept: impl FnMut(&mut C, &DisplayLayer, KeptText, &mut TextOutput<'_>) -> Result<bool, Error>,
         mut reuse_fast: impl FnMut(
             &mut C,
             &DisplayLayer,
@@ -582,7 +594,7 @@ impl PageText {
         } else {
             &[]
         };
-        crate::scene_content::visit_text(s.display, |layer, op| {
+        crate::scene_content::visit_text(s.display, kept, |layer, op, command, before| {
             let Op::Text {
                 frame,
                 color,
@@ -596,6 +608,51 @@ impl PageText {
                 .instances()
                 .get(layer.instance as usize)
                 .ok_or(Error::Index)?;
+            if let Some(before) = before {
+                let (lines, backgrounds, spoilers) = (self.lines.len(), self.backgrounds.len(), self.spoilers.len());
+                let quotes = self.quotes.len();
+                let (mut clip, mut shift) = (None, 0.);
+                let mut output = TextOutput {
+                    first_line: lines,
+                    view: layer.frame,
+                    first_background: backgrounds,
+                    first_spoiler: spoilers,
+                    first_picture: self.pictures.len(),
+                    first_icon: self.icons.len(),
+                    clip: &mut clip,
+                    backgrounds: &mut self.backgrounds,
+                    spoilers: &mut self.spoilers,
+                    first_quote: quotes,
+                    quotes: &mut self.quotes,
+                    lines: &mut self.lines,
+                    turns: &mut self.turns,
+                    body: TextBody::default(),
+                    pictures: &mut self.pictures,
+                    icons: &mut self.icons,
+                    slides: &mut self.slides,
+                    shift: &mut shift,
+                    fade: &mut None,
+                    active: None,
+                    view_of_field: &mut self.field,
+                };
+                if reuse_kept(cache, layer, KeptText { identity: item.identity, before, command }, &mut output)? {
+                    let empty = TableRange { start: 0, count: 0 };
+                    self.entries.push(Entry {
+                        instance: layer.instance,
+                        lines: appended(lines, self.lines.len())?,
+                        turns: empty,
+                        pictures: empty,
+                        icons: empty,
+                        backgrounds: appended(backgrounds, self.backgrounds.len())?,
+                        spoilers: appended(spoilers, self.spoilers.len())?,
+                        quotes: appended(quotes, self.quotes.len())?,
+                        clip,
+                        shift,
+                        fade: None,
+                    });
+                    return Ok(());
+                }
+            }
             if s.layout.element(layer.instance as usize) != Some(layer.element) {
                 return Err(Error::Index);
             }
@@ -672,6 +729,7 @@ impl PageText {
                         })
                         .is_ok();
                 let fast = TextFastKey {
+                    command,
                     identity: item.identity,
                     element: layer.element,
                     instance: layer.instance,
