@@ -1691,6 +1691,9 @@ impl Session<'_> {
             Some(edit) => edit.start as u32..(edit.new_end as u32 + 1).min(count),
             None => 0..count,
         };
+        if edit.is_none() && known.keys.is_empty() {
+            facts.keys = std::mem::take(&mut known.keys);
+        }
         facts.keys.reserve_exact(rows.len());
         if height.is_some() {
             facts.heights.reserve_exact(rows.len());

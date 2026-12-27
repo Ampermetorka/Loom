@@ -343,6 +343,7 @@ struct RowLayoutBuffers {
     heights: Vec<f64>,
     offsets: Vec<f64>,
     keys: Vec<u64>,
+    facts: Vec<u64>,
 }
 
 thread_local! {
@@ -374,6 +375,9 @@ impl PageLayout {
             keys: cleared(keys),
             ..Default::default()
         };
+        if let Some(learned) = self.facts.values_mut().max_by_key(|v| v.facts.keys.capacity()) {
+            buffers.facts = cleared(&mut learned.facts.keys);
+        }
         buffers.nodes = cleared(&mut tree.nodes);
         buffers.paints = cleared(&mut self.paints);
         buffers.bound = cleared(&mut self.bound);
@@ -381,7 +385,7 @@ impl PageLayout {
             + buffers.bound.capacity() * size_of::<Bound>()
             + buffers.paints.capacity() * size_of::<Paint>()
             + buffers.elements.capacity() * size_of::<u32>()
-            + (buffers.offsets.capacity() + buffers.heights.capacity() + buffers.keys.capacity()) * 8;
+            + (buffers.offsets.capacity() + buffers.heights.capacity() + buffers.keys.capacity() + buffers.facts.capacity()) * 8;
         if bytes <= 512 * 1024 {
             let _ = ROW_LAYOUT.try_with(|slot| slot.set(Some(buffers)));
         }
@@ -1323,7 +1327,12 @@ impl PageLayout {
                 None => {
                     self.versions += 1;
                     self.relearned = true;
-                    Learned { facts: session.row_facts(id)?, edit, in_place: false, revision, version: self.versions }
+                    let mut facts = RowFacts::default();
+                    if let Some(buffers) = &mut self.row_buffers {
+                        facts.keys = std::mem::take(&mut buffers.facts);
+                    }
+                    session.follow_facts(id, &mut facts, None)?;
+                    Learned { facts, edit, in_place: false, revision, version: self.versions }
                 }
             };
             if let Some(edit) = edit
