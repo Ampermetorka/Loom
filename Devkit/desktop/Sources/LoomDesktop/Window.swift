@@ -162,6 +162,7 @@ func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     }
     if kind == 1 { pressedButtons.insert(button) } else if kind == 2 { pressedButtons.remove(button) }
     if kind == 0, button == 0 { pressedButtons = [] }
+    LoomHostPointerButtons.followMouse(kind: kind, button: button)
     if kind == 4 {
         pressedButtons = []
         Desktop.stage?.settlePress()
