@@ -487,6 +487,43 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testASwiftTreeBuiltAfterTheRustPageIsLaidOutWhole() throws {
+        try withRustUI {
+            let child = LoomView(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false)
+            let control = LoomViewSlot(child)
+            let (view, _) = try makeHostedView(Self.fixture("media-slot-late-size"), state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.style.image == "history" ? control : nil })
+            view.nativesFollowPaintOrder = true
+            XCTAssertTrue(view.runtime.usesPlatformNodes)
+            view.setFrameSize(CGSize(width: 220, height: 110)); view.updateNow(); flush(view)
+            view.publish("size", .list([.int(180), .int(90)])); view.publish("member", .string("history")); view.updateNow(); flush(view)
+            XCTAssertEqual(child.frame, CGRect(x: 0, y: 0, width: 180, height: 90))
+            view.wakeSwiftLayout(); flush(view)
+            XCTAssertFalse(view.runtime.usesPlatformNodes)
+            XCTAssertEqual(child.frame, CGRect(x: 0, y: 0, width: 180, height: 90))
+            XCTAssertEqual(view.runtime.root.children.first?.frame.size, CGSize(width: 180, height: 90))
+        }
+    }
+
+    func testNamedMediaSlotsSurviveEveryTurnBetweenRustAndSwift() throws {
+        try withRustUI {
+            let child = LoomView(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false)
+            let aux = LoomView(document: child.runtime.document, frame: .zero, trust: .app, rendersInitially: false)
+            let control = LoomViewSlot(child), extra = LoomViewSlot(aux)
+            let (view, _) = try makeHostedView(Self.fixture("media-slot-placement"), state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.style.image == "history" ? control : e.style.image == "aux" ? extra : nil })
+            view.nativesFollowPaintOrder = true
+            for width in [120, 130, 140, 150] {
+                view.publish("width", .int(width)); view.updateNow(); flush(view)
+                XCTAssertTrue(view.rustDeferredLayout)
+                XCTAssertEqual(child.frame, CGRect(x: 13, y: 11, width: CGFloat(width), height: 32))
+                view.wakeSwiftLayout(); flush(view)
+                XCTAssertFalse(view.rustDeferredLayout)
+                XCTAssertTrue(child.superview === view && aux.superview === view)
+                XCTAssertEqual(child.frame, CGRect(x: 13, y: 11, width: CGFloat(width), height: 32))
+                XCTAssertEqual(aux.frame, CGRect(x: 170, y: 50, width: 15, height: 12))
+            }
+        }
+    }
+
     func testTheLivePagePlacesAndRetiresItsNamedMediaSlot() throws {
         let source = try Self.fixture("media-slot-placement")
         for mode in [false, true] {

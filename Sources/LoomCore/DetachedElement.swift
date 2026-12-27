@@ -120,6 +120,11 @@ extension Element {
         if kind == .fits { fitsChoice = choice }
     }
 
+    package func lendSlot() -> () -> Void {
+        let style = storedStyle
+        return { [unowned self] in storedStyle = style; invalidateLayout() }
+    }
+
     package func adoptSlot(_ rect: CGRect) { frame = rect; rendered = true }
 
     package func adoptRustScroll(content: CGSize, size: CGSize, offset: CGPoint) {

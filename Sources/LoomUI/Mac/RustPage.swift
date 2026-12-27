@@ -823,8 +823,14 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
 
     private var mediaElements: [UInt64: Element] = [:], mediaFrames: [ObjectIdentifier: CGRect] = [:], mediaBytes: [UInt8]?
     private(set) var mediaOrder: [ObjectIdentifier: Int]?
+    private var borrowedSlots: [(element: Element, restore: () -> Void)] = []
     func forgetMediaSlots() {
         for key in mediaFrames.keys { view.renderer.controls[key] = nil }
+        for (e, restore) in borrowedSlots {
+            restore()
+            view.renderer.controls[ObjectIdentifier(e)] = e
+        }
+        borrowedSlots.removeAll()
         mediaElements.removeAll(); mediaFrames.removeAll(); mediaBytes = nil; mediaOrder = nil
     }
     private func placeMediaSlots() -> Bool {
@@ -846,7 +852,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             var style = Style()
             guard kind == NodeKind.media.rawValue, let index = reader.count(), view.runtime.document.nodes.indices.contains(index),
                   let frame = reader.rect(), let locals = reader.values(), let size = reader.count(), var props = reader.slice(size), let leaf = props.readLeaf(into: &style), leaf.kind == .media else { return false }
-            let former = mediaElements[id] ?? view.renderer.controls.values.first { $0.kind == .media && $0.node == Int32(index) && $0.locals.elementsEqual(locals) }
+            var former = mediaElements[id]
+            if former == nil, let kept = view.renderer.controls.values.first(where: { $0.kind == .media && $0.node == Int32(index) && $0.locals.elementsEqual(locals) }) {
+                former = kept
+                if mediaFrames[ObjectIdentifier(kept)] == nil { borrowedSlots.append((kept, kept.lendSlot())) }
+            }
             let e = Element.hostedField(former, node: Int32(index), props: view.runtime.document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: .media)
             e.adoptSlot(frame); next[id] = e; frames[ObjectIdentifier(e)] = frame; order[ObjectIdentifier(e)] = rank
         }
