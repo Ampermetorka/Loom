@@ -252,7 +252,7 @@ impl Batch<'_> {
                     self.path(path, opacity, scale as f32)?;
                 }
                 Command::GradientPicture(i) => self.gradient_picture(i, transform, opacity)?,
-                Command::Picture(i) if straight => {
+                Command::Picture(i) => {
                     self.picture(
                         self.list.pictures[i as usize].transformed(transform),
                         opacity,
