@@ -59,13 +59,13 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     init(view: LoomView) {
         self.view = view
         let doc = view.runtime.document
-        usesPageScene = view.presentsPageScenes && !doc.uses(.onTap, .onDrag, .sound) &&
+        usesPageScene = view.presentsPageScenes && !doc.uses(.onDrag, .sound) &&
             !doc.handlers.contains { $0.name.hasPrefix("physics") || ["key", "keyUp", "fixedTick", "collide", "sensor", "settle"].contains($0.name) } &&
             !doc.functions.contains { $0.hasPrefix("game.") || ["p2d.keys", "p2d.watch"].contains($0) } &&
             !doc.nodes.contains { node in node.props.contains { prop in
                 guard prop.key == .body else { return false }
                 guard case let .constant(.record(body)) = prop.value else { return true }
-                return body["drag"]?.isTruthy == true
+                return body["drag"]?.isTruthy == true || node.props.contains { $0.key == .onTap }
             } }
         layered = LoomGame2D()
         usesCamera = view.runtime.document.nodes.contains { n in

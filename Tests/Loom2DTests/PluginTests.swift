@@ -18,9 +18,9 @@ final class PluginTests: Loom2DTestCase {
     }
 
     func testRustPageOwnsBodiesAndBurst() throws {
-        let previous = LoomRustPage.isOn
-        LoomRustPage.isOn = true
-        defer { LoomRustPage.isOn = previous }
+        let previous = LoomRustPage.isOn, old = getenv("TG_RUST_UI").map { String(cString: $0) }
+        setenv("TG_RUST_UI", "1", 1); LoomRustPage.isOn = true
+        defer { LoomRustPage.isOn = previous; if let old { setenv("TG_RUST_UI", old, 1) } else { unsetenv("TG_RUST_UI") } }
         let v = try view("""
         import p2d
         Physics {

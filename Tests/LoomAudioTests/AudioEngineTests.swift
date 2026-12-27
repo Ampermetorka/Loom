@@ -111,9 +111,9 @@ final class AudioEngineTests: XCTestCase {
     }
 
     func testRustPageAudio() throws {
-        let previous = LoomRustPage.isOn
-        LoomRustPage.isOn = true
-        defer { LoomRustPage.isOn = previous }
+        let previous = LoomRustPage.isOn, old = getenv("TG_RUST_UI").map { String(cString: $0) }
+        setenv("TG_RUST_UI", "1", 1); LoomRustPage.isOn = true
+        defer { LoomRustPage.isOn = previous; if let old { setenv("TG_RUST_UI", old, 1) } else { unsetenv("TG_RUST_UI") } }
         LoomAudio.install()
         let document = try LoomCompiler.compile("""
         import audio
