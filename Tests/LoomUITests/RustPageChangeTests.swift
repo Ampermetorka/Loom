@@ -432,6 +432,45 @@ final class RustPageChangeTests: XCTestCase {
         ])
     }
 
+    func testTheFocusRingIsShownAsInSwift() throws {
+        let page = """
+        state taps = 0
+        state high = 0
+        ScrollView { VStack(spacing: 12) {
+            Rect().fill("#ffffff00").frame(height: high)
+            for i in range(9) key i { HStack { Text("Button \\(i)") }.frame(width: 120, height: 30).background("#dddddd").cornerRadius(6).onTap { taps += 1 }.focusable().id("b\\(i)") }
+        }.padding(10).fillWidth() }
+        """
+        let tab = { (forward: Bool) in { (view: LoomView) in view.moveFocus(forward: forward) } }
+        let scroll = { (by: CGFloat) in { (view: LoomView) in view.scroll(try XCTUnwrap(self.firstScroll(in: view.runtime.root)), toOffset: by, animated: false) } }
+        for theme in [LoomTheme.light, .dark] {
+            try checkSameAsSwift(page, theme: theme, [
+                ("first", true, tab(true)),
+                ("second", true, tab(true)),
+                ("first again", true, tab(false)),
+                ("scrolled", true, scroll(30)),
+                ("cut by the scroll view", true, scroll(16)),
+                ("out of sight", true, scroll(200)),
+                ("back", true, scroll(0)),
+                ("lower", true, { $0.runtime.set("high", .int(25)); $0.updateNow() }),
+                ("higher", true, { $0.runtime.set("high", .int(0)); $0.updateNow() }),
+                ("no focus", false, { $0.focus(nil) }),
+            ])
+        }
+        try withRustUI {
+            let (view, window) = try makeHostedView(page, state: [:], size: CGSize(width: 240, height: 160))
+            defer { window.close() }
+            view.moveFocus(forward: true); flush(view)
+            XCTAssertFalse(view.focusRing.superlayer == nil || view.focusRing.superlayer === view.content)
+            view.scroll(try XCTUnwrap(firstScroll(in: view.runtime.root)), toOffset: 20, animated: false); flush(view)
+            XCTAssertFalse(view.rustDeferredLayout)
+            view.focus(nil); view.updateNow(); flush(view)
+            XCTAssertTrue(view.focusRing.isHidden)
+            view.scroll(try XCTUnwrap(firstScroll(in: view.runtime.root)), toOffset: 0, animated: false); flush(view)
+            XCTAssertTrue(view.rustDeferredLayout)
+        }
+    }
+
     func testALongerSelectionLeavesThePageAsItIs() throws {
         try withRustUI {
             let (view, window) = try makeHostedView("VStack { Text(\"Some words to select\").selectable().id(\"t\") }.padding(20)", state: [:], size: CGSize(width: 240, height: 80))

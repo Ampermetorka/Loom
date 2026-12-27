@@ -571,6 +571,7 @@ final class LoomRustPage {
     private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), chunkBytes: [UInt8] = [], isWorking = false, waiting: (reason: LoomRustTimes.Reason, swift: Double)?
     private var scrollBranches: [Bool] = [], places: [Place] = [], slid: Int?, shown: CGFloat = 0
     private(set) var isLive = false, hasFailed = false
+    var shownContent: CALayer? { isLive ? root : nil }
     private var comparison: DispatchWorkItem?, isTicking = false
     private weak var adopted: CALayer?
     private var medias: [Int32: [Element]]?, measured: [ObjectIdentifier: Measured] = [:], routesChanged = false
@@ -1227,6 +1228,7 @@ final class LoomRustPage {
         drawn.values.forEach(clear); drawn.removeAll()
         returnHostedLayers()
         showSelection()
+        view.placeFocusRing()
     }
 
     private func returnHostedLayers() {
@@ -1288,7 +1290,7 @@ final class LoomRustPage {
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
         isWorking = true; defer { isWorking = false }
         let opened = page != nil, start = CACurrentMediaTime()
-        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); TextRasterizer.shared.endSync() }
+        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); TextRasterizer.shared.endSync() }
         let spent = (CACurrentMediaTime() - start) * 1000
         LoomRustTimes.spent += spent
         if isLive { LoomRustTimes.note(view.runtime.document, opened ? reason : .open, swift: swift, rust: spent) }
