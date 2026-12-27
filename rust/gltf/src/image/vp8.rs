@@ -174,6 +174,42 @@ const ACSTEPS: [i32; 128] = [
     143, 146, 149, 152, 155, 158, 161, 164, 167, 170, 173, 177, 181, 185, 189, 193, 197, 201, 205,
     209, 213, 217, 221, 225, 229, 234, 239, 245, 249, 254, 259, 264, 269, 274, 279, 284,
 ];
+const STEPS: [[usize; 16]; 10] = steps();
+const fn steps() -> [[usize; 16]; 10] {
+    let mut out = [[0; 16]; 10];
+    let mut i = 32;
+    while i < 160 {
+        let (mode, y, x) = (i / 16, i / 4 % 4, i % 4);
+        out[mode][i % 16] = match mode {
+            2 => 6 + x,
+            3 => 4 - y,
+            4 => 5 + x - y,
+            5 if x < y / 2 => 6 - y,
+            5 => 5 + x - y / 2 + if y % 2 == 0 { 16 } else { 0 },
+            6 => 7 + x + y,
+            7 if x == 3 && y > 1 => 9 + y,
+            7 => x + y / 2 + if y % 2 == 0 { 22 } else { 7 },
+            8 if y < x / 2 => 4 + x,
+            8 => {
+                if x % 2 == 0 {
+                    20 - y + x / 2
+                } else {
+                    5 - y + x / 2
+                }
+            }
+            _ => {
+                let k = x + y * 2;
+                if k > 5 {
+                    0
+                } else {
+                    3 - k / 2 + if k % 2 == 0 { 16 } else { 0 }
+                }
+            }
+        };
+        i += 1
+    }
+    out
+}
 struct Reader<'a> {
     data: &'a [u8],
     value: u64,
@@ -192,19 +228,29 @@ impl<'a> Reader<'a> {
         }
     }
     #[inline]
+    fn fill(&mut self) {
+        if let Some(bytes) = self.data.first_chunk() {
+            self.value = self.value << 48 | u64::from_be_bytes(*bytes) >> 16;
+            self.bits += 48;
+            self.data = &self.data[6..];
+            return;
+        }
+        let n = self.data.len().min(6);
+        if n == 0 {
+            self.overrun = true;
+            self.value <<= 8;
+            self.bits += 8
+        }
+        for &x in &self.data[..n] {
+            self.value = self.value << 8 | u64::from(x);
+            self.bits += 8
+        }
+        self.data = &self.data[n..]
+    }
+    #[inline]
     fn bit(&mut self, p: u8) -> bool {
         if self.bits < 0 {
-            let n = self.data.len().min(6);
-            if n == 0 {
-                self.overrun = true;
-                self.value <<= 8;
-                self.bits += 8
-            }
-            for &x in &self.data[..n] {
-                self.value = self.value << 8 | u64::from(x);
-                self.bits += 8
-            }
-            self.data = &self.data[n..];
+            self.fill()
         }
         let cut = self.range * u64::from(p) >> 8;
         let high = self.value >> self.bits > cut;
@@ -218,6 +264,18 @@ impl<'a> Reader<'a> {
         self.range = (self.range << shift) - 1;
         self.bits -= shift as i32;
         high
+    }
+    #[inline]
+    fn signed(&mut self, value: i32) -> i32 {
+        if self.bits < 0 {
+            self.fill()
+        }
+        let cut = self.range >> 1;
+        let minus = -i64::from(self.value >> self.bits > cut) as u64;
+        self.value -= (cut + 1) << self.bits & minus;
+        self.range = self.range.wrapping_add(minus) | 1;
+        self.bits -= 1;
+        (value ^ minus as i32).wrapping_sub(minus as i32)
     }
     fn num(&mut self, n: usize) -> i32 {
         (0..n).fold(0, |v, _| v * 2 + i32::from(self.bit(128)))
@@ -247,7 +305,8 @@ impl<'a> Reader<'a> {
             8 + usize::from(b(8))
         }
     }
-    fn large(&mut self, p: &[u8]) -> i32 {
+    #[inline(never)]
+    fn large(&mut self, p: &[u8; 11]) -> i32 {
         if !self.bit(p[3]) {
             return if !self.bit(p[4]) {
                 2
@@ -278,7 +337,7 @@ impl<'a> Reader<'a> {
     }
     fn block(
         &mut self,
-        odds: &[u8],
+        odds: &[u8; 1056],
         kind: usize,
         context: usize,
         mut i: usize,
@@ -286,29 +345,35 @@ impl<'a> Reader<'a> {
         values: &mut [i16; 16],
     ) -> usize {
         const ORDER: [usize; 16] = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
-        let base =
-            |i: usize| (kind * 8 + [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 0][i]) * 33;
-        let mut j = base(i) + 11 * context;
-        while i < 16 && self.bit(odds[j]) {
-            while !self.bit(odds[j + 1]) {
+        const BANDS: [usize; 17] = [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 0];
+        let odds: &[[[u8; 11]; 3]; 8] = &odds.as_chunks().0.as_chunks().0.as_chunks().0[kind];
+        let mut r = Self {
+            data: self.data,
+            ..*self
+        };
+        let mut p = &odds[BANDS[i]][context];
+        while i < 16 && r.bit(p[0]) {
+            while !r.bit(p[1]) {
                 i += 1;
                 if i == 16 {
+                    *self = r;
                     return i;
                 }
-                j = base(i)
+                p = &odds[BANDS[i]][0]
             }
-            let large = self.bit(odds[j + 2]);
-            let value = if large { self.large(&odds[j..]) } else { 1 };
-            let signed = if self.bit(128) { -value } else { value };
+            let large = r.bit(p[2]);
+            let value = if large { r.large(p) } else { 1 };
+            let signed = r.signed(value);
             values[ORDER[i]] = (signed * scale[usize::from(i > 0)]) as i16;
             i += 1;
-            j = base(i) + if large { 22 } else { 11 }
+            p = &odds[BANDS[i]][if large { 2 } else { 1 }]
         }
+        *self = r;
         i
     }
     fn coefficients(
         &mut self,
-        odds: &[u8],
+        odds: &[u8; 1056],
         steps: [[i32; 2]; 3],
         detail: bool,
         top: &mut [usize; 9],
@@ -528,34 +593,36 @@ impl Plane {
     fn at(&self, x: usize, y: usize) -> usize {
         (1 + y) * self.stride + 1 + x
     }
-    fn predict(&mut self, start: usize, n: usize, mode: usize, top: bool, left: bool) {
+    fn predict<const N: usize>(&mut self, start: usize, mode: usize, top: bool, left: bool) {
         let s = self.stride;
-        let corner = i32::from(self.p[start - s - 1]);
+        let mut above = [0; N];
+        above.copy_from_slice(&self.p[start - s..][..N]);
+        let corner = i16::from(self.p[start - s - 1]);
         let mut dc = 128;
         if mode == 0 && (top || left) {
-            let count = (usize::from(top) + usize::from(left)) * n;
+            let count = (usize::from(top) + usize::from(left)) * N;
             let mut sum = count / 2;
-            for i in 0..n {
-                if top {
-                    sum += self.p[start - s + i] as usize
-                }
-                if left {
-                    sum += self.p[start + s * i - 1] as usize
-                }
+            if top {
+                sum += above.iter().map(|&v| usize::from(v)).sum::<usize>()
+            }
+            if left {
+                let side = self.p[start - 1..].iter().step_by(s).take(N);
+                sum += side.map(|&v| usize::from(v)).sum::<usize>()
             }
             dc = (sum / count) as u8
         }
-        for y in 0..n {
-            let i = start + y * s;
-            let l = self.p[i - 1];
-            for x in 0..n {
-                let t = self.p[start - s + x];
-                self.p[i + x] = match mode {
-                    0 => dc,
-                    1 => byte(i32::from(t) + i32::from(l) - corner),
-                    2 => t,
-                    _ => l,
+        for line in self.p[start - 1..].chunks_mut(s).take(N) {
+            let (l, line) = (line[0], &mut line[1..N + 1]);
+            match mode {
+                0 => line.fill(dc),
+                1 => {
+                    let change = i16::from(l) - corner;
+                    for (v, t) in line.iter_mut().zip(above) {
+                        *v = (i16::from(t) + change).clamp(0, 255) as u8
+                    }
                 }
+                2 => line.copy_from_slice(&above),
+                _ => line.fill(l),
             }
         }
     }
@@ -570,142 +637,220 @@ impl Plane {
         e[0] = e[1];
         e[5] = self.p[start - s - 1].into();
         e[14] = e[13];
-        let avg = (e[1..5].iter().sum::<i32>() + e[6..10].iter().sum::<i32>() + 4) / 8;
-        for y in 0..4 {
-            for x in 0..4 {
-                let slot = start + y * s + x;
-                if mode < 2 {
-                    self.p[slot] = byte(if mode == 0 {
+        let mut out = [[0; 4]; 4];
+        if mode < 2 {
+            let avg = (e[1..5].iter().sum::<i32>() + e[6..10].iter().sum::<i32>() + 4) / 8;
+            for (y, line) in out.iter_mut().enumerate() {
+                for (x, v) in line.iter_mut().enumerate() {
+                    *v = byte(if mode == 0 {
                         avg
                     } else {
                         e[4 - y] + e[6 + x] - e[5]
-                    });
-                    continue;
+                    })
                 }
-                let step = match mode {
-                    2 => 6 + x,
-                    3 => 4 - y,
-                    4 => 5 + x - y,
-                    5 if x < y / 2 => 6 - y,
-                    5 => 5 + x - y / 2 + if y % 2 == 0 { 16 } else { 0 },
-                    6 => 7 + x + y,
-                    7 if x == 3 && y > 1 => 9 + y,
-                    7 => x + y / 2 + if y % 2 == 0 { 22 } else { 7 },
-                    8 if y < x / 2 => 4 + x,
-                    8 => {
-                        if x % 2 == 0 {
-                            20 - y + x / 2
-                        } else {
-                            5 - y + x / 2
-                        }
-                    }
-                    _ => {
-                        let k = x + y * 2;
-                        if k > 5 {
-                            0
-                        } else {
-                            3 - k / 2 + if k % 2 == 0 { 16 } else { 0 }
-                        }
-                    }
-                };
-                let i = step & 15;
-                self.p[slot] = (if step == 0 {
-                    e[1]
-                } else if step > 15 {
-                    (e[i] + e[i + 1] + 1) >> 1
-                } else {
-                    (e[i - 1] + 2 * e[i] + e[i + 1] + 2) >> 2
-                }) as u8
             }
+        } else {
+            let mut mixed = [0; 32];
+            mixed[0] = e[1] as u8;
+            for i in 1..14 {
+                mixed[i] = ((e[i - 1] + 2 * e[i] + e[i + 1] + 2) >> 2) as u8;
+                mixed[i + 16] = ((e[i] + e[i + 1] + 1) >> 1) as u8
+            }
+            for (v, step) in out.as_flattened_mut().iter_mut().zip(STEPS[mode]) {
+                *v = mixed[step & 31]
+            }
+        }
+        for (line, new) in self.p[start..].chunks_mut(s).zip(out) {
+            line[..4].copy_from_slice(&new)
         }
     }
     fn add(&mut self, start: usize, v: &[i16; 16]) {
-        let rotate = |a: i64, b: i64, c: i64, d: i64| {
-            let lo = ((b * 35468) >> 16) - ((d * 20091) >> 16) - d;
-            let hi = ((b * 20091) >> 16) + b + ((d * 35468) >> 16);
-            [a + c + hi, a - c + lo, a - c - lo, a + c - hi]
+        let sum: i32 = v.iter().map(|&v| i32::from(v).abs()).sum();
+        let changes = if sum == i32::from(v[0]).abs() {
+            [((i32::from(v[0]) + 4) >> 3) as i16; 16]
+        } else if sum <= SHORT_ROOM {
+            let turned = turn_back(&flip(&turn_back(v, 0)), 4);
+            flip(&turned).map(|v| v >> 3)
+        } else {
+            let rotate = |a: i64, b: i64, c: i64, d: i64| {
+                let lo = ((b * 35468) >> 16) - ((d * 20091) >> 16) - d;
+                let hi = ((b * 20091) >> 16) + b + ((d * 35468) >> 16);
+                [a + c + hi, a - c + lo, a - c - lo, a + c - hi]
+            };
+            let v = v.map(i64::from);
+            let [a, b, c, d] = std::array::from_fn(|i| rotate(v[i], v[i + 4], v[i + 8], v[i + 12]));
+            let lines: [_; 4] = std::array::from_fn(|y| rotate(a[y] + 4, b[y], c[y], d[y]));
+            std::array::from_fn(|i| (lines[i / 4][i % 4] >> 3).clamp(-255, 255) as i16)
         };
-        let v = v.map(i64::from);
-        let [a, b, c, d] = std::array::from_fn(|i| rotate(v[i], v[i + 4], v[i + 8], v[i + 12]));
-        for y in 0..4 {
-            let line = rotate(a[y] + 4, b[y], c[y], d[y]);
-            for (p, diff) in self.p[start + y * self.stride..].iter_mut().zip(line) {
-                *p = byte(i32::from(*p) + (diff >> 3) as i32)
-            }
+        let s = self.stride;
+        let lines = &mut self.p[start..][..3 * s + 4];
+        let mut block = [0; 16];
+        for (y, line) in block.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            line.copy_from_slice(&lines[y * s..][..4])
+        }
+        change(&mut block, &changes);
+        for (y, line) in block.as_chunks::<4>().0.iter().enumerate() {
+            lines[y * s..][..4].copy_from_slice(line)
         }
     }
-    fn filter(
+    fn filter<const N: usize, const AREA: usize>(
         &mut self,
         start: usize,
-        size: usize,
         vertical: bool,
         outer: bool,
         inner: bool,
         f: Strength,
     ) {
-        let (step, along) = if vertical {
-            (self.stride, 1)
-        } else {
-            (1, self.stride)
-        };
-        let limited = |v: i32| v.clamp(-128, 127);
-        for boundary in (0..size).step_by(4) {
+        let s = self.stride;
+        for boundary in (0..N).step_by(4) {
             let edge = boundary == 0;
             if !(if edge { outer } else { inner }) {
                 continue;
             }
             let limit = f.limit + if edge { 4 } else { 0 };
-            for i in 0..size {
-                let j = start + i * along + boundary * step - 4 * step;
-                let line: [i32; 8] = std::array::from_fn(|k| self.p[j + k * step].into());
-                let [_, _, b, a, x, y, _, _] = line;
-                if (a - x).abs() * 4 + (b - y).abs() >= 2 * limit + 2 {
-                    continue;
+            let mut lines = [0; AREA];
+            if vertical {
+                let rows = &mut self.p[start + boundary * s - 4 * s..];
+                for (line, row) in lines.as_chunks_mut::<N>().0.iter_mut().zip(rows.chunks(s)) {
+                    line.copy_from_slice(&row[..N])
                 }
-                if f.inner != 0
-                    && [0, 1, 2, 4, 5, 6]
-                        .into_iter()
-                        .any(|k: usize| (line[k] - line[k + 1]).abs() > f.inner)
-                {
-                    continue;
+                smooth::<N, AREA>(&mut lines, edge, limit, f);
+                let changed = lines.as_chunks::<N>().0.iter().zip(rows.chunks_mut(s));
+                for (line, row) in changed.skip(1).take(6) {
+                    row[..N].copy_from_slice(line)
                 }
-                let sharp = f.inner == 0 || (b - a).abs() > f.sharp || (y - x).abs() > f.sharp;
-                let delta = (x - a) * 3 + if edge || sharp { limited(b - y) } else { 0 };
-                let mut put = |k: usize, change| self.p[j + k * step] = byte(line[k] + change);
-                if edge && !sharp {
-                    for (k, m) in [27, 18, 9].into_iter().enumerate() {
-                        let change = (limited(delta) * m + 63) >> 7;
-                        put(3 - k, change);
-                        put(4 + k, -change)
-                    }
-                } else {
-                    let after = limited(delta + 4) >> 3;
-                    put(3, limited(delta + 3) >> 3);
-                    put(4, -after);
-                    if !sharp {
-                        let d = (after + 1) >> 1;
-                        put(2, d);
-                        put(5, -d)
-                    }
+            } else {
+                let rows = &mut self.p[start + boundary - 4..];
+                for (line, row) in lines.as_chunks_mut::<8>().0.iter_mut().zip(rows.chunks(s)) {
+                    line.copy_from_slice(&row[..8])
+                }
+                for _ in 0..N.ilog2() {
+                    lines = mix(&lines)
+                }
+                smooth::<N, AREA>(&mut lines, edge, limit, f);
+                lines = mix(&mix(&mix(&lines)));
+                for (line, row) in lines.as_chunks::<8>().0.iter().zip(rows.chunks_mut(s)) {
+                    row[..8].copy_from_slice(line)
                 }
             }
         }
     }
-    fn chroma(&self, x: usize, y: usize, w: usize, h: usize) -> i32 {
-        let other = |v: usize, n: usize| {
-            if v % 2 == 0 {
-                (v / 2).saturating_sub(1)
-            } else {
-                (v / 2 + 1).min((n - 1) / 2)
-            }
+    fn chroma(&self, y: usize, w: usize, h: usize, sums: &mut Vec<u16>, out: &mut [u8]) {
+        let row = |y: usize| &self.p[self.at(0, y)..][..w.div_ceil(2)];
+        let other = if y % 2 == 0 {
+            (y / 2).saturating_sub(1)
+        } else {
+            (y / 2 + 1).min((h - 1) / 2)
         };
-        let a = x / 2;
-        let b = y / 2;
-        let c = other(x, w);
-        let d = other(y, h);
-        let get = |i, j| i32::from(self.p[self.at(i, j)]);
-        (get(a, b) * 9 + get(a, d) * 3 + get(c, b) * 3 + get(c, d) + 8) >> 4
+        let sum = |(&n, &o): (&u8, &u8)| 3 * u16::from(n) + u16::from(o);
+        sums.clear();
+        sums.push(0);
+        sums.extend(row(y / 2).iter().zip(row(other)).map(sum));
+        sums[0] = sums[1];
+        sums.push(sums[sums.len() - 1]);
+        let sides = sums.iter().zip(&sums[2..]);
+        let pairs = out.as_chunks_mut::<2>().0.iter_mut();
+        for ((pair, &v), (&before, &after)) in pairs.zip(&sums[1..]).zip(sides) {
+            *pair = [before, after].map(|side| ((3 * v + side + 8) >> 4) as u8)
+        }
     }
+}
+#[inline(never)]
+fn mix<const N: usize, T: Copy + Default>(v: &[T; N]) -> [T; N] {
+    let mut out = [T::default(); N];
+    let (top, low) = v.split_at(N / 2);
+    for ((pair, &a), &b) in out.as_chunks_mut::<2>().0.iter_mut().zip(top).zip(low) {
+        *pair = [a, b]
+    }
+    out
+}
+fn flip(v: &[i16; 16]) -> [i16; 16] {
+    mix(&mix(v))
+}
+#[inline(never)]
+fn change(block: &mut [u8; 16], changes: &[i16; 16]) {
+    for (v, change) in block.iter_mut().zip(changes) {
+        *v = (i16::from(*v) + change).clamp(0, 255) as u8
+    }
+}
+fn smooth<const N: usize, const AREA: usize>(
+    lines: &mut [u8; AREA],
+    edge: bool,
+    limit: i32,
+    f: Strength,
+) {
+    let [far, before2, before1, before, after, after1, after2, last] = lines.as_chunks_mut::<N>().0
+    else {
+        return;
+    };
+    let most = 2 * limit as i16 + 2;
+    let (inner, sharp) = if f.inner == 0 {
+        (255, -1)
+    } else {
+        (f.inner as i16, f.sharp as i16)
+    };
+    let limited = |v: i16| v.clamp(-128, 127);
+    let short = |v: i16| v.clamp(0, 255) as u8;
+    for i in 0..N {
+        let line = [
+            far[i], before2[i], before1[i], before[i], after[i], after1[i], after2[i], last[i],
+        ];
+        let [p, c, b, a, x, y, z, q] = line.map(i16::from);
+        let calm = (a - x).abs() * 4 + (b - y).abs() < most;
+        let steps = [p - c, c - b, b - a, x - y, y - z, z - q];
+        let even = steps.iter().fold(0, |most, v| v.abs().max(most)) <= inner;
+        let sharp = (b - a).abs().max((y - x).abs()) > sharp;
+        let on = -i16::from(calm & even);
+        let sharp = -i16::from(sharp);
+        let delta = (x - a) * 3 + (limited(b - y) & if edge { -1 } else { sharp });
+        let wide = if edge { on & !sharp } else { 0 };
+        let narrow = on & !wide;
+        let share = |m: i16| (limited(delta) * m + 63) >> 7 & wide;
+        let up = limited(delta + 4) >> 3;
+        let half = (up + 1) >> 1 & narrow & !sharp;
+        let near = share(27);
+        before[i] = short(a + near + (limited(delta + 3) >> 3 & narrow));
+        after[i] = short(x - near - (up & narrow));
+        before1[i] = short(b + share(18) + half);
+        after1[i] = short(y - share(18) - half);
+        before2[i] = short(c + share(9));
+        after2[i] = short(z - share(9))
+    }
+}
+const SHORT_ROOM: i32 = 19_000;
+fn turn_back(v: &[i16; 16], round: i16) -> [i16; 16] {
+    let mut out = [0; 16];
+    let share = |v: i16, k: i32| (i32::from(v) * k >> 16) as i16;
+    for i in 0..4 {
+        let [a, b, c, d] = [v[i] + round, v[i + 4], v[i + 8], v[i + 12]];
+        let low = share(b, -30068) + b - share(d, 20091) - d;
+        let high = share(b, 20091) + b + share(d, -30068) + d;
+        out[i] = a + c + high;
+        out[i + 4] = a - c + low;
+        out[i + 8] = a - c - low;
+        out[i + 12] = a + c - high
+    }
+    out
+}
+fn colors(luma: &[u8; 8], blue: &[u8; 8], red: &[u8; 8]) -> [[u8; 4]; 8] {
+    let share = |v: u8, a: i16, b: u16| i16::from(v) * a + (u16::from(v) * b >> 8) as i16;
+    let short = |v: i16| (v >> 6).clamp(0, 255) as u16;
+    let mut low = [0; 8];
+    let mut high = [0; 8];
+    for i in 0..8 {
+        let light = share(luma[i], 74, 133);
+        let (u, v) = (blue[i], red[i]);
+        let r = light - 14234 + share(v, 102, 37);
+        let g = light + 8708 - share(u, 25, 19) - share(v, 52, 8);
+        let b = (light - 17685 + i16::from(u) * 64).saturating_add(share(u, 65, 26));
+        low[i] = short(r) | short(g) << 8;
+        high[i] = short(b) | 255 << 8
+    }
+    let mut out = [[0; 4]; 8];
+    for i in 0..8 {
+        out[i] = (u32::from(low[i]) | u32::from(high[i]) << 16).to_le_bytes()
+    }
+    out
 }
 impl Frame<'_> {
     fn decode(&mut self) -> Option<[Plane; 3]> {
@@ -786,13 +931,11 @@ impl Frame<'_> {
                     let n = if p == 0 { 16 } else { 8 };
                     let start = plane.at(x * n, y * n);
                     if p != 0 || !detailed {
-                        plane.predict(
-                            start,
-                            n,
-                            if p == 0 { block[0] } else { chroma },
-                            y > 0,
-                            x > 0,
-                        )
+                        if p == 0 {
+                            plane.predict::<16>(start, block[0], y > 0, x > 0)
+                        } else {
+                            plane.predict::<8>(start, chroma, y > 0, x > 0)
+                        }
                     }
                     let stride = n / 4;
                     for k in 0..stride * stride {
@@ -830,8 +973,13 @@ impl Frame<'_> {
                 }
                 let n = if j == 0 { 16 } else { 8 };
                 let start = p.at(x * n, y * n);
-                p.filter(start, n, false, x > 0, inner, f);
-                p.filter(start, n, true, y > 0, inner, f);
+                for (vertical, outer) in [(false, x > 0), (true, y > 0)] {
+                    if j == 0 {
+                        p.filter::<16, 128>(start, vertical, outer, inner, f)
+                    } else {
+                        p.filter::<8, 64>(start, vertical, outer, inner, f)
+                    }
+                }
             }
         }
         Some(planes)
@@ -855,31 +1003,272 @@ pub(super) fn decode(
         Vec::new()
     };
     let [luma, blue, red] = frame.decode()?;
+    let mut sums = Vec::new();
+    let mut blues = vec![0; w.next_multiple_of(8)];
+    let mut reds = blues.clone();
     Some(Image::render(
         w,
         h,
         options.limits.texture_dimension,
         |y, row| {
-            let share = |v: i32, a: i32, b: i32| v * a + ((v * b) >> 8);
-            for (x, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let light = share(luma.p[luma.at(x, y)].into(), 74, 133);
-                let u = blue.chroma(x, y, w, h);
-                let v = red.chroma(x, y, w, h);
-                let rgb = [
-                    light + share(v, 102, 37) - 14234,
-                    light - share(u, 25, 19) - share(v, 52, 8) + 8708,
-                    light + share(u, 129, 26) - 17685,
-                ]
-                .map(|v| byte(v >> 6));
-                *p = webp::rgb(
-                    rgb,
-                    if alpha && !opacity.is_empty() {
-                        opacity[y * w + x]
-                    } else {
-                        255
-                    },
-                )
+            let light = &luma.p[luma.at(0, y)..][..blues.len()];
+            blue.chroma(y, w, h, &mut sums, &mut blues);
+            red.chroma(y, w, h, &mut sums, &mut reds);
+            let lines = light.as_chunks::<8>().0.iter();
+            let lines = lines.zip(blues.as_chunks().0).zip(reds.as_chunks().0);
+            let pixels = row.as_chunks_mut::<4>().0;
+            for (pixels, ((light, blue), red)) in pixels.chunks_mut(8).zip(lines) {
+                pixels.copy_from_slice(&colors(light, blue, red)[..pixels.len()])
+            }
+            if alpha && !opacity.is_empty() {
+                for (p, &a) in pixels.iter_mut().zip(&opacity[y * w..]) {
+                    *p = webp::fade(u32::from_le_bytes(*p), a.into())
+                }
             }
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn random(seed: u64) -> impl FnMut(u64) -> u64 {
+        let mut state = seed;
+        move |n| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) % n
+        }
+    }
+
+    fn noisy_plane(random: &mut impl FnMut(u64) -> u64) -> Plane {
+        let mut plane = Plane::new(48, 48);
+        let (base, spread) = (random(256), 1 << random(9));
+        for v in &mut plane.p {
+            *v = (base + random(spread)).min(255) as u8
+        }
+        plane
+    }
+
+    #[test]
+    fn a_sign_is_read_like_a_bit_with_even_odds() {
+        let mut random = random(5);
+        for _ in 0..200 {
+            let data: Vec<u8> = (0..random(40)).map(|_| random(256) as u8).collect();
+            let mut readers = [Reader::new(&data), Reader::new(&data)];
+            for value in 0..200 {
+                let odds = random(256) as u8;
+                let [a, b] = readers.each_mut().map(|r| r.bit(odds));
+                assert_eq!(a, b);
+                let [plain, quick] = &mut readers;
+                let signed = if plain.bit(128) { -value } else { value };
+                assert_eq!(quick.signed(value), signed);
+                assert_eq!(
+                    (plain.value, plain.range, plain.bits, plain.overrun),
+                    (quick.value, quick.range, quick.bits, quick.overrun)
+                )
+            }
+        }
+    }
+
+    #[test]
+    fn short_blocks_match_the_wide_sum() {
+        let mut random = random(11);
+        let rotate = |[a, b, c, d]: [i64; 4]| {
+            let low = ((b * 35468) >> 16) - ((d * 20091) >> 16) - d;
+            let high = ((b * 20091) >> 16) + b + ((d * 35468) >> 16);
+            [a + c + high, a - c + low, a - c - low, a + c - high]
+        };
+        for turn in 0..20_000 {
+            let mut values = [0i16; 16];
+            for _ in 0..random(17) {
+                let loudest = [2, 60, 1190, 5000, 32767][turn % 5];
+                let value = random(2 * loudest + 1) as i64 - loudest as i64;
+                values[random(16) as usize] = value as i16
+            }
+            if turn % 7 == 0 {
+                values = [0; 16];
+                let places = [[0, 1, 4, 5], [4, 6, 12, 14], [1, 5, 9, 13]][turn % 3];
+                for i in places {
+                    let step = [0, 1][random(2) as usize];
+                    values[i] = (4750 + step) * if random(2) == 0 { -1 } else { 1 }
+                }
+            }
+            let v = values.map(i64::from);
+            let columns: [_; 4] =
+                std::array::from_fn(|i| rotate([v[i], v[i + 4], v[i + 8], v[i + 12]]));
+            let [a, b, c, d] = columns;
+            let mut plane = noisy_plane(&mut random);
+            let start = plane.at(8, 8);
+            let mut expected = plane.p.clone();
+            for y in 0..4 {
+                for (x, n) in rotate([a[y] + 4, b[y], c[y], d[y]]).into_iter().enumerate() {
+                    let place = &mut expected[start + y * plane.stride + x];
+                    *place = (i64::from(*place) + (n >> 3)).clamp(0, 255) as u8
+                }
+            }
+            plane.add(start, &values);
+            assert!(plane.p == expected, "{values:?}")
+        }
+    }
+
+    fn smooth_one(p: &mut [u8], j: usize, step: usize, edge: bool, limit: i32, f: Strength) {
+        let limited = |v: i32| v.clamp(-128, 127);
+        let line: [i32; 8] = std::array::from_fn(|k| p[j + k * step].into());
+        let [_, _, b, a, x, y, _, _] = line;
+        let steep = |k: usize| (line[k] - line[k + 1]).abs() > f.inner;
+        if (a - x).abs() * 4 + (b - y).abs() >= 2 * limit + 2
+            || f.inner != 0 && [0, 1, 2, 4, 5, 6].into_iter().any(steep)
+        {
+            return;
+        }
+        let sharp = f.inner == 0 || (b - a).abs() > f.sharp || (y - x).abs() > f.sharp;
+        let delta = (x - a) * 3 + if edge || sharp { limited(b - y) } else { 0 };
+        let mut put = |k: usize, change| p[j + k * step] = byte(line[k] + change);
+        if edge && !sharp {
+            for (k, m) in [27, 18, 9].into_iter().enumerate() {
+                let change = (limited(delta) * m + 63) >> 7;
+                put(3 - k, change);
+                put(4 + k, -change)
+            }
+        } else {
+            let after = limited(delta + 4) >> 3;
+            put(3, limited(delta + 3) >> 3);
+            put(4, -after);
+            if !sharp {
+                put(2, (after + 1) >> 1);
+                put(5, -((after + 1) >> 1))
+            }
+        }
+    }
+
+    #[test]
+    fn edges_are_smoothed_like_single_lines() {
+        let mut random = random(3);
+        for turn in 0..4000 {
+            let mut plane = noisy_plane(&mut random);
+            let start = plane.at(16, 16);
+            let s = plane.stride;
+            let f = Strength {
+                limit: 1 + random(190) as i32,
+                inner: random(64) as i32 * i32::from(random(5) > 0),
+                sharp: random(3) as i32,
+            };
+            let [vertical, outer, inner] = [1, 2, 4].map(|n| turn & n > 0);
+            let size = if turn & 8 > 0 { 16 } else { 8 };
+            let mut expected = plane.p.clone();
+            let (step, along) = if vertical { (s, 1) } else { (1, s) };
+            for boundary in (0..size).step_by(4) {
+                let edge = boundary == 0;
+                if if edge { outer } else { inner } {
+                    let limit = f.limit + if edge { 4 } else { 0 };
+                    for i in 0..size {
+                        let j = start + i * along + boundary * step - 4 * step;
+                        smooth_one(&mut expected, j, step, edge, limit, f)
+                    }
+                }
+            }
+            if size == 16 {
+                plane.filter::<16, 128>(start, vertical, outer, inner, f)
+            } else {
+                plane.filter::<8, 64>(start, vertical, outer, inner, f)
+            }
+            assert!(plane.p == expected, "{turn}")
+        }
+    }
+
+    #[test]
+    fn guesses_match_the_rules_for_single_pixels() {
+        let mut random = random(17);
+        for turn in 0..2000 {
+            let mut plane = noisy_plane(&mut random);
+            let (start, s) = (plane.at(16, 16), plane.stride);
+            let old = plane.p.clone();
+            let at = |x: isize, y: isize| {
+                let place = start as isize + x + y * s as isize;
+                i32::from(old[place as usize])
+            };
+            let (mode, top, left) = (turn % 4, turn & 4 > 0, turn & 8 > 0);
+            let n = if turn & 16 > 0 { 16 } else { 8 };
+            let mut sides: Vec<i32> = Vec::new();
+            if top {
+                sides.extend((0..n).map(|x| at(x, -1)))
+            }
+            if left {
+                sides.extend((0..n).map(|y| at(-1, y)))
+            }
+            let count = sides.len() as i32;
+            let middle = if count > 0 {
+                (sides.iter().sum::<i32>() + count / 2) / count
+            } else {
+                128
+            };
+            if n == 16 {
+                plane.predict::<16>(start, mode, top, left)
+            } else {
+                plane.predict::<8>(start, mode, top, left)
+            }
+            let new = |x: isize, y: isize| {
+                i32::from(plane.p[(start as isize + x + y * s as isize) as usize])
+            };
+            for (y, x) in (0..n).flat_map(|y| (0..n).map(move |x| (y, x))) {
+                let expected = match mode {
+                    0 => middle,
+                    1 => (at(x, -1) + at(-1, y) - at(-1, -1)).clamp(0, 255),
+                    2 => at(x, -1),
+                    _ => at(-1, y),
+                };
+                assert_eq!(new(x, y), expected, "{mode} at {x}, {y}")
+            }
+        }
+    }
+
+    #[test]
+    fn lines_of_colors_match_single_pixels() {
+        let mut random = random(23);
+        let share = |v: i32, a: i32, b: i32| v * a + ((v * b) >> 8);
+        for (w, h) in [(1, 1), (2, 3), (3, 2), (9, 7), (16, 16), (31, 5), (48, 48)] {
+            let plane = noisy_plane(&mut random);
+            let mut sums = Vec::new();
+            let mut line = vec![0; w + w % 2];
+            for y in 0..h {
+                plane.chroma(y, w, h, &mut sums, &mut line);
+                for x in 0..w {
+                    let next = |v: usize, n: usize| {
+                        if v % 2 == 0 {
+                            (v / 2).saturating_sub(1)
+                        } else {
+                            (v / 2 + 1).min((n - 1) / 2)
+                        }
+                    };
+                    let get = |i, j| i32::from(plane.p[plane.at(i, j)]);
+                    let (c, d) = (next(x, w), next(y, h));
+                    let near = get(x / 2, y / 2) * 9 + get(x / 2, d) * 3;
+                    let value = (near + get(c, y / 2) * 3 + get(c, d) + 8) >> 4;
+                    assert_eq!(i32::from(line[x]), value, "{w} {h} at {x}, {y}")
+                }
+            }
+        }
+        for light in [0, 1, 15, 16, 77, 128, 200, 235, 254, 255] {
+            for blue in 0..=255u8 {
+                let reds: Vec<u8> = (0..=255).collect();
+                for red in reds.as_chunks::<8>().0 {
+                    let pixels = colors(&[light; 8], &[blue; 8], red);
+                    for (pixel, &red) in pixels.iter().zip(red) {
+                        let light = share(light.into(), 74, 133);
+                        let (u, v) = (i32::from(blue), i32::from(red));
+                        let plain = [
+                            light + share(v, 102, 37) - 14234,
+                            light - share(u, 25, 19) - share(v, 52, 8) + 8708,
+                            light + share(u, 129, 26) - 17685,
+                            255 << 6,
+                        ];
+                        assert_eq!(*pixel, plain.map(|v| byte(v >> 6)))
+                    }
+                }
+            }
+        }
+    }
 }

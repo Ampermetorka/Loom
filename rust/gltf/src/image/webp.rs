@@ -1,10 +1,11 @@
 use super::{huffman::Bits, *};
-pub(super) fn rgb([r, g, b]: [u8; 3], a: u8) -> [u8; 4] {
-    if a == 255 {
-        return [r, g, b, 255];
-    }
-    let scale = |x: u8| ((u16::from(x) * u16::from(a) + 127) / 255) as u8;
-    [scale(r), scale(g), scale(b), a]
+pub(super) fn fade(pixel: u32, alpha: u32) -> [u8; 4] {
+    let share = |v: u32| {
+        let v = v * alpha + 0x7f_007f;
+        (v + 0x1_0001 + (v >> 8 & 0xff_00ff)) >> 8 & 0xff_00ff
+    };
+    let green = share(pixel >> 8 & 255);
+    (share(pixel & 0xff_00ff) | green << 8 | alpha << 24).to_le_bytes()
 }
 pub(super) fn decode(data: &[u8], options: Options, alpha: bool) -> Option<Image> {
     if data.get(8..12)? != b"WEBP" {
@@ -51,8 +52,8 @@ pub(super) fn decode(data: &[u8], options: Options, alpha: bool) -> Option<Image
                     |y, row| {
                         for (dst, p) in row.as_chunks_mut::<4>().0.iter_mut().zip(&pixels[y * w..])
                         {
-                            let [b, g, r, a] = p.to_le_bytes();
-                            *dst = rgb([r, g, b], if alpha { a } else { 255 })
+                            let turned = p & 0xff00 | p >> 16 & 255 | (p & 255) << 16;
+                            *dst = fade(turned, if alpha { p >> 24 } else { 255 })
                         }
                     },
                 ));
@@ -79,22 +80,27 @@ pub(super) fn opacity(src: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
     };
     let filter = header >> 2 & 3;
     if filter > 0 {
-        for i in 1..plane.len() {
-            let guess = if i < w {
-                plane[i - 1]
-            } else if i % w == 0 {
-                plane[i - w]
-            } else {
-                let a = plane[i - 1];
-                let b = plane[i - w];
-                match filter {
-                    1 => a,
-                    2 => b,
-                    _ => (i32::from(a) + i32::from(b) - i32::from(plane[i - w - 1])).clamp(0, 255)
-                        as u8,
-                }
-            };
-            plane[i] = plane[i].wrapping_add(guess)
+        for i in 1..w {
+            plane[i] = plane[i].wrapping_add(plane[i - 1])
+        }
+        for start in (w..w * h).step_by(w) {
+            let (above, row) = plane.split_at_mut(start);
+            let above = &above[start - w..];
+            let mut left = above[0];
+            let mut corner = left;
+            for (v, &top) in row.iter_mut().zip(above) {
+                let guess = match filter {
+                    1 => left,
+                    2 => top,
+                    _ => {
+                        let sum = i32::from(left) + i32::from(top) - i32::from(corner);
+                        sum.clamp(0, 255) as u8
+                    }
+                };
+                left = v.wrapping_add(guess);
+                corner = top;
+                *v = left
+            }
         }
     }
     Some(plane)
@@ -103,6 +109,20 @@ pub(super) fn opacity(src: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colors_fade_like_single_channels() {
+        for alpha in 0..=255u8 {
+            for v in 0..=255u8 {
+                let share = |x: u8| ((u16::from(x) * u16::from(alpha) + 127) / 255) as u8;
+                let pixel = [v, 255 - v, v ^ 0x55, v];
+                let [r, g, b, _] = pixel.map(share);
+                let faded = fade(u32::from_le_bytes(pixel), alpha.into());
+                assert_eq!(faded, [r, g, b, alpha])
+            }
+        }
+    }
+
     #[test]
     fn webp_reference_pixels_and_bounds() {
         let fixtures = include_str!("../../tests/fixtures/webp.txt");

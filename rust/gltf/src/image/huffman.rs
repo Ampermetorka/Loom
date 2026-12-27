@@ -125,9 +125,14 @@ impl Code {
         let code = self.quick[r.word as usize & (self.quick.len() - 1)];
         let n = code & 31;
         if n != 0 || self.depth == 0 {
-            r.bits(n)?;
+            r.used = r.used.checked_sub(n)?;
+            r.word >>= n;
             return Some((code >> 5) as usize);
         }
+        self.read_long(r)
+    }
+    #[inline(never)]
+    fn read_long(&self, r: &mut Bits<'_>) -> Option<usize> {
         let word = (r.word as u16).reverse_bits() as usize;
         let mut first = self.prefix;
         let mut index = self.index;
