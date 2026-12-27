@@ -46,6 +46,7 @@ extension LoomPhysicsSimulation.JointRecord {
 public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     package let usesPageScene: Bool
     private let pointerFlags: UInt32
+    package let pagePhysicsEvents: [Value]
     weak var view: LoomView?
     private let layered: LoomGame2D
     override var game: LoomGame2D { layered }
@@ -60,10 +61,11 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     init(view: LoomView) {
         self.view = view
         let doc = view.runtime.document
+        pagePhysicsEvents = doc.handlers.map(\.name).filter { $0.hasPrefix("physics") || ["collide", "sensor", "arrive", "settle"].contains($0) }.map(Value.string)
         let flags: UInt32 = (view.runtime.hasHandler("tap") ? 8 : 0) | (view.runtime.hasHandler("drag") || view.runtime.hasHandler("drop") ? 16 : 0)
         pointerFlags = flags
         usesPageScene = view.presentsPageScenes && (flags == 0 || !doc.uses(.onTap)) && !doc.uses(.onDrag, .sound) &&
-            !doc.handlers.contains { $0.name.hasPrefix("physics") || ["key", "keyUp", "fixedTick", "collide", "sensor", "settle"].contains($0.name) } &&
+            !doc.handlers.contains { ["key", "keyUp", "fixedTick"].contains($0.name) } &&
             !doc.functions.contains { $0.hasPrefix("game.") || ["p2d.keys", "p2d.watch"].contains($0) } &&
             !doc.nodes.contains { node in node.props.contains { prop in
                 guard prop.key == .body else { return false }

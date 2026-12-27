@@ -5,7 +5,7 @@ package protocol LoomPageScene: LoomViewPlugin {
     var usesPageScene: Bool { get }
 }
 
-package protocol LoomPage2D: LoomPageScene {}
+package protocol LoomPage2D: LoomPageScene { var pagePhysicsEvents: [Value] { get } }
 package protocol LoomPage3D: LoomPageScene {
     func sceneModel(_ name: String, _ complete: @escaping (Data?) -> Void)
 }

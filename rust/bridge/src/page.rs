@@ -1465,6 +1465,27 @@ pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| packet(data?, |request| {
         let [Input::Text(name), Input::List(args), Input::Bool(action)] = list(request)? else { return None };
         with_page_snapshot(id, |snapshot| {
+            if !*action && *name == "p2d.events" {
+                let events = snapshot.display.drawing()?.physics_events(args);
+                let mut writer = frame::Writer(Vec::new());
+                writer.byte(6)?;
+                writer.count(events.len())?;
+                for (name, ids, value) in events {
+                    writer.byte(6)?;
+                    writer.count(1 + ids.len() + usize::from(value.is_some()))?;
+                    writer.byte(5)?;
+                    writer.string(name)?;
+                    for id in ids {
+                        writer.byte(5)?;
+                        writer.string(&id)?;
+                    }
+                    if let Some(v) = value {
+                        writer.byte(4)?;
+                        writer.floats(&[v])?;
+                    }
+                }
+                return Some(writer.0);
+            }
             if *action && name.starts_with("audio.") {
                 return audio::command(&snapshot, name, args);
             }

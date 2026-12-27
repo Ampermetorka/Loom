@@ -224,6 +224,7 @@ pub(crate) struct Simulations {
     first: Option<InstanceId>,
     primary: Option<InstanceId>,
     pub heard: events::Heard,
+    host: events::Host,
     host_tick: bool,
     pending_tick: Option<f64>,
 }
@@ -339,7 +340,7 @@ impl Simulations {
             **sim = Simulation::new(config, size, trust, time);
         }
         sim.drawn = true;
-        sim.heard = self.heard;
+        sim.heard = self.host.hearing(self.heard);
         if let Some((due, elapsed)) = sim.wind(time) {
             for _ in 0..due {
                 sim.step();

@@ -4808,6 +4808,32 @@ fn area_chart_fades_to_the_plot_floor_before_stroking_the_series() {
 }
 
 #[test]
+fn page_motion_arrivals_go_once_to_the_host_when_the_document_has_no_handler() {
+    use loom_runtime::{page::{Page, Surface}, session::Input};
+    let bytes = compiled(r#"
+import p2d
+on launch() { p2d.glide("pawn", 60, 50, 0) }
+Physics(gravity: [0, 0]) {
+    Rect().frame(width: 10, height: 10).body(.kinematic).id("pawn")
+}.frame(width: 100, height: 100)
+"#);
+    let surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let start = page.snapshot().unwrap();
+    let heard = [Input::Text("arrive")];
+    assert!(start.display.drawing().unwrap().physics_events(&heard).is_empty());
+    let args = [Input::Text("pawn"), Input::Int(60), Input::Int(50), Input::Int(0)];
+    start.session.scene_call("p2d.glide", &args, true, |_, _| ()).unwrap();
+    let frame = page.step(&[], &[], Surface { now: 0.03, resources: 1, ..surface }, &mut Room).unwrap();
+    let scene = frame.display.drawing().unwrap();
+    let events = scene.physics_events(&heard);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].0, "arrive");
+    assert_eq!(&*events[0].1[0], "pawn");
+    assert!(scene.physics_events(&heard).is_empty());
+}
+
+#[test]
 fn an_empty_physics_container_delivers_one_tick_per_host_frame() {
     use loom_runtime::page::{Page, Surface};
     let bytes = compiled("Physics(gravity: [0, 0]) { Spacer() }.frame(width: 1, height: 1)");

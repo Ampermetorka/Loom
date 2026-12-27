@@ -1476,6 +1476,13 @@ final class LoomRustPage {
         isWorking = true
         defer {
             isWorking = false
+            if let page, let physics = view.plugins.first(where: { $0 is LoomPage2D }) as? LoomPage2D, physics.usesPageScene,
+               !physics.pagePhysicsEvents.isEmpty, case let .list(notes) = sceneCall("p2d.events", physics.pagePhysicsEvents, false) {
+                for note in notes where self.page === page {
+                    guard case let .list(args) = note, case let .string(name)? = args.first else { continue }
+                    _ = view.handle(name, Array(args.dropFirst()))
+                }
+            }
             if sceneTick > 0 { let dt = sceneTick; sceneTick = 0; view.handleTick(dt) }
         }
         let opened = page != nil, start = CACurrentMediaTime()
