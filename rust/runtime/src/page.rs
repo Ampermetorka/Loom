@@ -383,7 +383,7 @@ impl<'doc> Page<'doc> {
             OpenConfig {
                 scene_only: true,
                 exits: Exits::Hosted,
-                native_loops: true,
+                native_loops: cfg!(target_vendor = "apple"),
                 deferred,
                 host_insets,
                 host_rows,

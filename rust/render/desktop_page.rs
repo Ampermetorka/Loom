@@ -627,6 +627,85 @@ pub(crate) struct DesktopPage {
     last: Option<(Surface, Revision)>,
 }
 
+#[derive(Default)]
+pub(crate) struct DesktopPages {
+    asked: DesktopPage,
+    pages: Vec<(u64, bool, DesktopPage)>,
+    last: Option<usize>,
+}
+
+impl DesktopPages {
+    pub(crate) fn frame(&mut self) {
+        self.asked.begin();
+        self.pages.retain_mut(|page| {
+            page.2.pending = None;
+            std::mem::take(&mut page.1)
+        });
+        self.last = None;
+    }
+
+    pub(crate) fn begin(&mut self) {
+        self.asked.begin();
+    }
+
+    pub(crate) fn child(&mut self, name: &str, handle: u64) -> bool {
+        self.asked.child(name, handle)
+    }
+
+    fn page(&mut self, handle: u64) -> Result<&mut DesktopPage, Error> {
+        self.last = None;
+        let index = match self.pages.iter().position(|p| p.0 == handle) {
+            Some(index) => index,
+            None if self.pages.len() < 64 => {
+                self.pages.push((handle, false, DesktopPage::default()));
+                self.pages.len() - 1
+            }
+            None => return Err(Error::Limit),
+        };
+        self.last = Some(index);
+        let (_, used, page) = &mut self.pages[index];
+        *used = true;
+        page.begin();
+        let asked = &self.asked;
+        let named = asked.children[..asked.used].iter().map(|c| (c.0.as_str(), c.1));
+        let empty = asked.empty[..asked.empty_used].iter().map(|slot| (slot.as_str(), 0));
+        for (name, child) in named.chain(empty) {
+            if !page.child(name, child) {
+                return Err(Error::Resource);
+            }
+        }
+        Ok(page)
+    }
+
+    pub(crate) fn draw(&mut self, handle: u64, surface: Surface) -> Result<(), Error> {
+        self.page(handle)?.draw(handle, surface)
+    }
+
+    pub(crate) fn place(&mut self, handle: u64, surface: Surface, x: f32, y: f32, background: u32) -> Result<bool, Error> {
+        self.page(handle)?.place(handle, surface, x, y, background)
+    }
+
+    pub(crate) fn wait(&self, handle: u64, time: f64) -> f64 {
+        self.last().map_or(f64::INFINITY, |page| page.wait(handle, time))
+    }
+
+    fn last(&self) -> Option<&DesktopPage> {
+        self.last.map(|index| &self.pages[index].2)
+    }
+
+    pub(crate) fn plays(&self) -> bool {
+        self.last().is_some_and(DesktopPage::plays)
+    }
+
+    pub(crate) fn is_guarded(&self) -> bool {
+        self.last().is_some_and(DesktopPage::is_guarded)
+    }
+
+    pub(crate) fn take(&mut self) -> Option<Scene> {
+        self.pages.iter_mut().find_map(|p| p.2.take())
+    }
+}
+
 impl DesktopPage {
     pub(crate) fn begin(&mut self) {
         self.pending = None;
