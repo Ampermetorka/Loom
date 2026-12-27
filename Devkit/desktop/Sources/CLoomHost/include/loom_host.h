@@ -20,6 +20,8 @@ typedef struct {
 
 #ifdef __ANDROID__
 bool loom_android_dark(void);
+void loom_android_chrome(uint32_t color);
+void loom_android_observe_system(void (*_Nonnull changed)(void));
 void loom_android_leave(void);
 LoomHostRect loom_android_insets(void);
 #endif
