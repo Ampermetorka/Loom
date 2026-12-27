@@ -1901,6 +1901,11 @@ extern "C" fn loom_ca_route(handle: u64, page: u64, index: u32, node: u32, ordin
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_ca_letters(handle: u64, page: u64, node: u32, ordinal: u32) -> u64 {
+    guard(0, || crate::mac_display::letters(handle, page, node, ordinal).unwrap_or(0))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_page_motion(id: u64) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::page::motion(id))
 }

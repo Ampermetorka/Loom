@@ -585,6 +585,7 @@ final class LoomRustPage {
     private var fills: [ObjectIdentifier: Fill] = [:]
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
+    private let selectionMark = CAShapeLayer()
 
     init(_ view: LoomView) {
         self.view = view
@@ -1024,6 +1025,7 @@ final class LoomRustPage {
         layer.cornerRadius = min(element.style.cornerRadius, layer.bounds.height / 2)
         if #available(macOS 10.15, *) { layer.cornerCurve = .continuous }
         fill.anchor = holds ? nil : (first, CGPoint(x: layer.position.x - first.position.x, y: layer.position.y - first.position.y))
+        if selectionMark.superlayer === space { selectionMark.removeFromSuperlayer(); showSelection() }
     }
 
     private func placeFills() {
@@ -1164,6 +1166,31 @@ final class LoomRustPage {
         pins.mirrorAll()
     }
 
+    func showSelection() {
+        var found: CALayer?
+        if isLive, let page, let element = view.activeTextSelection?.element {
+            forEachName(where: { $0 === element }) { element, name in
+                found = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
+            }
+        }
+        guard let letters = found, let parent = letters.superlayer, let (element, range) = view.activeTextSelection, let box = view.textBox(element), let path = box.selectionPath(range) else {
+            selectionMark.removeFromSuperlayer()
+            return
+        }
+        let origin = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: letters.bounds.size), inset: Insets(), align: element.style.textAlign)
+        LoomLayerTransaction.begin(animated: false)
+        defer { LoomLayerTransaction.commit() }
+        let content = letters.sublayers?.last { $0 !== selectionMark }, plane = content == nil ? parent : letters
+        selectionMark.position = content == nil ? CGPoint(x: letters.position.x + origin.x, y: letters.position.y + origin.y) : origin
+        selectionMark.contentsScale = view.renderer.scale
+        selectionMark.path = path
+        selectionMark.fillColor = view.selectionColor(for: element)
+        if selectionMark.superlayer !== plane { plane.insertSublayer(selectionMark, below: content ?? letters) }
+        let moves = (content == nil ? letters.animationKeys() ?? [] : []).filter { (letters.animation(forKey: $0) as? CAPropertyAnimation)?.isAdditive == true }
+        for key in selectionMark.animationKeys() ?? [] where !moves.contains(key) { selectionMark.removeAnimation(forKey: key) }
+        for key in moves where selectionMark.animation(forKey: key) == nil { letters.animation(forKey: key).map { selectionMark.add($0, forKey: key) } }
+    }
+
     private func detachRoute(_ index: Int) {
         for isForeground in [false, true] { display.root(route: UInt(index), isForeground: isForeground).removeFromSuperlayer() }
         hosted[index].host?.shownBySwift.forEach { $0.opacity = $0.opacityInSwift }
@@ -1199,6 +1226,7 @@ final class LoomRustPage {
         stopFrames?(); stopFrames = nil
         drawn.values.forEach(clear); drawn.removeAll()
         returnHostedLayers()
+        showSelection()
     }
 
     private func returnHostedLayers() {
@@ -1260,7 +1288,7 @@ final class LoomRustPage {
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
         isWorking = true; defer { isWorking = false }
         let opened = page != nil, start = CACurrentMediaTime()
-        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); TextRasterizer.shared.endSync() }
+        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); TextRasterizer.shared.endSync() }
         let spent = (CACurrentMediaTime() - start) * 1000
         LoomRustTimes.spent += spent
         if isLive { LoomRustTimes.note(view.runtime.document, opened ? reason : .open, swift: swift, rust: spent) }
