@@ -108,6 +108,9 @@ final class RustPageChangeTests: XCTestCase {
             let (view, _) = try makeHostedView("Rect().id(\"trial\")", state: [:], size: CGSize(width: 80, height: 60))
             XCTAssertEqual(view.rustPage?.isLive, true)
             XCTAssertEqual(view.renderPasses, 0)
+            let (tabs, _) = try makeHostedView(Self.fixture("rust-page-sized-tabs"), state: [:], size: CGSize(width: 240, height: 160))
+            XCTAssertEqual(tabs.frame(ofElement: "action")?.width, 60)
+            XCTAssertEqual(tabs.renderPasses, 1)
             let (label, _) = try makeHostedView("Text(\"hello\")", state: [:], size: view.bounds.size)
             XCTAssertEqual(label.rustPage?.isLive, true)
             XCTAssertEqual(label.layoutMeasures, 0)
@@ -1170,8 +1173,7 @@ final class RustPageChangeTests: XCTestCase {
     func testAPagerThatLeavesDuringASwipeLetsGoOfTheGesture() throws {
         let source = "state open = true\nstate page = 0\nZStack { Rect().fill(\"#336699\"); if open { Pager(selection: $page) { for i in range(4) { Text(\"page \\(i)\").fillWidth().fillHeight() } }.fillWidth().fillHeight() } }"
         try inBothDisplays { isRust in
-            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 300, height: 400))
-            defer { window.close() }
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 300, height: 400))
             try sendWheel(view, 0, phase: 1)
             for _ in 0 ..< 6 { try sendWheel(view, 0, dx: -20, phase: 2) }
             XCTAssertEqual(view.paging.pager?.rendered, true, "rust \(isRust)")
@@ -1183,8 +1185,7 @@ final class RustPageChangeTests: XCTestCase {
     func testAClosedCoverGivesTheWheelBack() throws {
         let source = "state rows = []\nstate open = true\nZStack(alignment: .topLeading) { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(\"back\"); if open { ZStack { Text(\"card\") }.fillWidth().fillHeight().swallowsScroll() } }"
         try inBothDisplays { isRust in
-            let (view, window) = try makeHostedView(source, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
-            defer { window.close() }
+            let (view, _) = try makeHostedView(source, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
             XCTAssertEqual(view.runtime.pageSession != nil, isRust)
             let back = try XCTUnwrap(view.element(id: "back"))
             try drag(view, by: -10); try sendWheel(view, 0, phase: 4); flush(view)

@@ -1455,6 +1455,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         scheduled = false
         if let contextInk { return updateContextInk(contextInk, force: force) }
         if !updating, tokens.isStale(in: runtime) { applyTheme(LoomThemeRequest(tokenBase ?? appliedTheme)) }
+        if !committed, runtime.pageSession != nil { runtime.publishViewSize(bounds.size) }
         let rustOwns = rustOwnsLayout
         if rustOwns, rustPage?.isLive == true, !force, committed, !updating,
            reorderAnimation == nil, curve == nil, rowMotion == nil, content.frame.size == bounds.size,
@@ -1722,10 +1723,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func documentBlocker() -> String? {
         if runtime.hasHandler("loadMore") { return "loadMore" }
-        for node in runtime.document.nodes {
-            if let prop = node.props.first(where: { $0.key == .onChangeOf }) { return "\(prop.key)" }
-        }
-        return nil
+        return runtime.document.nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
     }
 
     var rustOwnsLayout: Bool {
