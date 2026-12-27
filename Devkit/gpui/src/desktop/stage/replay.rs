@@ -102,6 +102,13 @@ pub(super) fn moved(shape: &Shape, by: Point<Pixels>, stops: impl FnOnce(u32, u1
     })
 }
 
+pub(super) fn set_down(shape: &Shape, by: Point<Pixels>, outer: &Bounds<Pixels>, stops: impl FnOnce(u32, u16) -> u32) -> Option<Shape> {
+    match shape {
+        Shape::Group(group, bounds) => Some(Shape::Group(*group, (*bounds + by).intersect(outer))),
+        shape => moved(shape, by, stops),
+    }
+}
+
 impl Stage {
     pub(super) fn is_layered(&self) -> bool {
         self.depth() > 0 || self.layers.is_open()
@@ -226,6 +233,35 @@ mod tests {
                 _ => panic!("only quads are recorded here"),
             })
             .collect()
+    }
+
+    #[test]
+    fn nested_groups_are_set_down_at_the_place_of_their_page() {
+        let _guard = exclusive();
+        reset();
+        set_window_effects(true);
+        let page = frame(|| {
+            assert!(loom_group_begin(20., 20., 100., 80., true));
+            assert!(loom_group_begin(30., 30., 40., 40., true));
+            loom_quad(30., 30., 40., 40., 0., 0., 0., 0., 0xff0000ff, 0., 0);
+            assert!(loom_group_end(1, 0.5));
+            assert!(loom_group_end(1, 1.));
+        });
+        set_window_effects(false);
+        let (by, outer) = (point(px(13.5), px(7.)), rect(0., 0., 120., 90.));
+        let groups: Vec<_> = page
+            .items()
+            .iter()
+            .filter_map(|item| match set_down(&item.shape, by, &outer, |start, _| start) {
+                Some(Shape::Group(_, bounds)) => Some((bounds, (item.clip + by).intersect(&outer))),
+                Some(_) => None,
+                None => panic!("an item of the page stays behind"),
+            })
+            .collect();
+        assert_eq!(groups.len(), 4);
+        assert!(groups.iter().all(|(bounds, clip)| bounds == clip));
+        assert_eq!(groups[0].0, rect(33.5, 27., 86.5, 63.));
+        assert_eq!(groups[1].0, rect(43.5, 37., 40., 40.));
     }
 
     #[test]
