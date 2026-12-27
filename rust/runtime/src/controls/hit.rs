@@ -27,16 +27,14 @@ impl ProjectivePose {
     }
 
     pub(super) fn bounds(self, frame: Frame) -> Frame {
-        let Point { x, y } = self.center;
-        crate::display::Affine {
-            a: self.xx,
-            b: self.xy,
-            c: self.yx,
-            d: self.yy,
-            tx: x - self.xx * x - self.yx * y + self.tx,
-            ty: y - self.xy * x - self.yy * y + self.ty,
+        if self.is_translation() {
+            return crate::display::Affine::moved(self.tx, self.ty).bounds(frame);
         }
-        .bounds(frame)
+        let Point { x, y } = self.center;
+        let [a, b, c, d] = [self.xx, self.xy, self.yx, self.yy].map(|n| if n.abs() < 1e-15 { 0. } else { n });
+        let tx = -x * a - y * c + self.tx + x;
+        let ty = -x * b - y * d + self.ty + y;
+        crate::display::Affine { a, b, c, d, tx, ty }.bounds(frame)
     }
 
     fn unpose(self, p: Point, plugin: bool) -> Option<Point> {

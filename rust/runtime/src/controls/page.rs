@@ -67,6 +67,7 @@ pub struct ControlPage {
     lists: Vec<u32>,
     pins: Vec<(u32, u32)>,
     paths: Vec<Ridden>,
+    own_poses: Vec<(u32, Option<ProjectivePose>)>,
     pub(crate) reduces_motion: bool,
     pub(crate) row_dirty: bool,
 }
@@ -406,6 +407,7 @@ impl ControlPage {
         self.nodes.clear();
         self.poses.clear();
         self.paths.clear();
+        self.own_poses.clear();
         self.focus.clear();
         self.targets.clear();
         self.cursors.clear();
@@ -562,8 +564,9 @@ impl ControlPage {
                     leaning,
                 )?);
             }
+            let posed = node.pose;
+            let own = posed.and_then(|at| self.poses.get(at as usize).copied());
             if effects.is_some_and(|fx| fx.scroll_path().is_some()) {
-                let own = node.pose.and_then(|at| self.poses.get(at as usize).copied());
                 let slot = self.poses.len() as u32;
                 node.pose = Some(slot);
                 self.paths.push(Ridden { slot, element: e, own });
@@ -572,6 +575,9 @@ impl ControlPage {
             if let Some(face) = page.resting_cube_side(e) {
                 node.pose = Some(self.poses.len() as u32);
                 self.poses.push(super::pose::cube_side(face, n.frame));
+            }
+            if let Some(slot) = node.pose.filter(|_| node.pose != posed) {
+                self.own_poses.push((slot, own));
             }
             match target.control.kind {
                 Kind::Toggle => target.toggled = super::tracking::current(session, props) != 0.,
@@ -1208,8 +1214,22 @@ impl ControlPage {
         self.drawn_part(instance, self.nodes.get(instance as usize)?.frame)
     }
 
+    pub fn inspected_frame(&self, instance: u32) -> Option<crate::model::Frame> {
+        let own = |slot| self.own_poses.binary_search_by_key(&slot, |pose| pose.0);
+        self.placed(instance, self.nodes.get(instance as usize)?.frame, |node, frame| {
+            match node.pose.map(own) {
+                Some(Ok(at)) => self.own_poses[at].1.map_or(frame, |pose| pose.bounds(frame)),
+                _ => self.posed(node, frame),
+            }
+        })
+    }
+
     fn drawn_part(&self, instance: u32, part: Frame) -> Option<Frame> {
-        let mut frame = self.posed(self.nodes.get(instance as usize)?, part);
+        self.placed(instance, part, |node, frame| self.posed(node, frame))
+    }
+
+    fn placed(&self, instance: u32, part: Frame, posed: impl Fn(&HitNode, Frame) -> Frame) -> Option<Frame> {
+        let mut frame = posed(self.nodes.get(instance as usize)?, part);
         let mut child = instance;
         while let Some(parent) = self.nodes[child as usize].parent {
             let node = self.nodes.get(parent as usize)?;
@@ -1218,7 +1238,7 @@ impl ControlPage {
                 let scroll = node.scroll_offset.unwrap_or_default();
                 frame.x += node.frame.x - scroll.x;
                 frame.y += node.frame.y - scroll.y;
-                frame = self.posed(node, frame);
+                frame = posed(node, frame);
             }
             child = parent;
         }

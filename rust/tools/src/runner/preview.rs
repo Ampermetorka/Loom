@@ -368,7 +368,7 @@ fn rows(screen: &mut Screen<'_>) -> Result<(Vec<Row>, bool), String> {
             return Ok((result, true));
         }
         let place = |i: usize| {
-            let f = drawn.drawn_frame(i as u32).unwrap_or_default();
+            let f = drawn.inspected_frame(i as u32).unwrap_or_default();
             [f.x, f.y, f.width, f.height]
         };
         let frame = place(i);
