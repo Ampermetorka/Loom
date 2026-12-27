@@ -2077,3 +2077,6 @@ mod measurement_tests {
         assert_eq!(cache.extra.len(), 4);
     }
 }
+
+#[cfg(test)]
+mod history_tests;
