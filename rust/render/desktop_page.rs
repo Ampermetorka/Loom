@@ -127,20 +127,31 @@ impl NativePage {
         exits.begin(snapshot).map_err(|e| format!("hosted exits: {e:?}"))?;
         let paint = PagePaint::new(snapshot.session);
         let scale = snapshot.layout.layout.scale;
+        for saved in exits.playing() {
+            let Some(picture) = &mut saved.picture else {
+                missing(&saved.source)?;
+                continue;
+            };
+            let image = pictures.slot(&saved.source, &saved.mode, saved.width, saved.height, scale, snapshot.seconds, saved.current);
+            if image.id != 0 {
+                picture.handle = image.id;
+                picture.time = players.time(saved.element, &saved.source, image.id);
+            }
+        }
         let places = paint
             .presented_media_places(snapshot.layout, snapshot.display)
             .map_err(|e| format!("hosted slot: {e:?}"))?;
-        let mut order: Vec<(u32, u64)> = Vec::new();
+        let mut order: Vec<(u32, u64, usize)> = Vec::new();
         if (!places.is_empty() || exits.has_active())
             && let Some(drawing) = snapshot.display.drawing()
         {
             let instances = snapshot.session.instances();
             let mut seen = std::collections::HashSet::new();
-            for cmd in &drawing.commands {
+            for (at, cmd) in drawing.commands.iter().enumerate() {
                 if let Some(inst) = instances.get(cmd.instance as usize)
                     && seen.insert(inst.identity.0)
                 {
-                    order.push((cmd.instance, inst.identity.0));
+                    order.push((cmd.instance, inst.identity.0, at));
                 }
             }
         }
@@ -163,15 +174,14 @@ impl NativePage {
             let style = snapshot.layout.paint(layer.element);
             let current = packed(snapshot.layout.theme.color(style.foreground, "text"), 1.);
             let index = layer.instance as usize;
-            let followers: Vec<u64> = order
-                .iter()
-                .position(|&(inst, _)| inst == layer.instance)
-                .map(|at| order[at + 1..].iter().take(512).map(|&(_, id)| id).collect())
+            let position = order.iter().position(|&(inst, ..)| inst == layer.instance);
+            let followers: Vec<u64> = position
+                .map(|at| order[at + 1..].iter().take(512).map(|&(_, id, _)| id).collect())
                 .unwrap_or_default();
             let element = snapshot.session.instances().get(index).map_or(0, |i| i.identity.0);
             let mut remember = |picture| {
                 if let Some((departure, owner_parent)) = snapshot.layout.media_departure(index) {
-                    let saved = loom_render::hosted_exit::MediaFrame {
+                    let mut saved = loom_render::hosted_exit::MediaFrame {
                         element,
                         source: slot.source.to_string(),
                         mode: mode.to_string(),
@@ -180,9 +190,21 @@ impl NativePage {
                         height: requested.height,
                         picture,
                         sinks: departure.sinks,
-                        followers: followers.clone(),
+                        followers: Vec::new(),
                         owner_parent,
                     };
+                    let animated = ["lottie:", "sticker:", "emoji:"].iter().any(|p| saved.source.starts_with(p));
+                    if (animated || saved.picture.is_none() && departure.element == departure.owner)
+                        && let Some(at) = position.map(|i| order[i].2)
+                        && let Some(scene) = snapshot.display.drawing()
+                    {
+                        for source in &scene.exits.sources {
+                            if source.id != element && (source.start..source.end).contains(&at) {
+                                exits.remember_group(source.id, &saved);
+                            }
+                        }
+                    }
+                    saved.followers = followers.clone();
                     exits.remember(departure, saved).map_err(|e| format!("hosted exits: {e:?}"))?;
                 }
                 Ok::<_, String>(())
@@ -263,7 +285,7 @@ impl NativePage {
             picture.handle = image.id;
             picture.time = players.time(saved.element, &saved.source, image.id);
             if !saved.sinks
-                && let Some(&(before, _)) = order.iter().find(|&&(_, id)| saved.followers.contains(&id))
+                && let Some(&(before, ..)) = order.iter().find(|&&(_, id, _)| saved.followers.contains(&id))
             {
                 leaving_before.push((before, picture));
             } else {
@@ -311,6 +333,7 @@ impl NativePage {
         Ok(self.resources.scene(
             snapshot,
             Prepared {
+                grouped_media: self.exits.grouped(),
                 hosted_pictures: &self.slots,
                 ..Default::default()
             },
@@ -664,6 +687,7 @@ impl DesktopPage {
                         &snapshot,
                         Prepared {
                             hosted: &hosts,
+                            grouped_media: self.root.exits.grouped(),
                             hosted_pictures: &self.root.slots,
                             ..Default::default()
                         },
@@ -819,6 +843,7 @@ fn borrow_children(
         let scene: PageScene<'_> = page.resources.scene(
             &snapshot,
             Prepared {
+                grouped_media: page.exits.grouped(),
                 hosted_pictures: &page.slots,
                 ..Default::default()
             },

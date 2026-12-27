@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 from pixels import page
 from replay import prepare
@@ -67,6 +68,32 @@ ZStack(alignment: .topLeading) {
     }
 }
 ''', [{"handle": {"name": "resize", "args": []}}])
+    replay_exit(swift, native, "a hosted slot in a departing group", '''state open = true
+on hide() { open = false }
+ZStack {
+    Rect().fill("#194673").frame(width: 140, height: 68)
+    if open {
+        ZStack {
+            Rect().fill("#ffffff").frame(width: 110, height: 52)
+            ZStack {
+                Media("emptySlot").frame(width: 64, height: 34).transition("springGrow@0.1|fade")
+            }.frame(width: 88, height: 42)
+        }.transition("|fade/0.2")
+    }
+}''', slots=("emptySlot",))
+    with patch.dict("os.environ", LOOM_PROOF_BENCH_PICTURES="1"):
+        replay_exit(swift, native, "sticker in a leaving panel", '''state shown = true
+on hide() { shown = false }
+
+ZStack {
+    Rect().fill("#294662").frame(width: 140, height: 68)
+    if shown {
+        ZStack {
+            Media("sticker:3").frame(width: 48, height: 48)
+        }.frame(width: 72, height: 56).background("#ffffff").transition("|fade/0.25")
+    }
+}
+''')
     replay_exit(swift, native, "first push", '''state visible = true
 state direction = ""
 on hide() {
@@ -194,7 +221,7 @@ ZStack {
 '''
 
 
-def replay_exit(swift, native, name, body, first=()):
+def replay_exit(swift, native, name, body, first=(), slots=()):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         source = root / "exit.loom"
@@ -212,7 +239,7 @@ def replay_exit(swift, native, name, body, first=()):
         results = page(row, swift, native, 60, root)
         for scale in ("1", "2"):
             frame = results[scale]
-            if (frame["status"] != "equal" or frame.get("unboundMedia")
+            if (frame["status"] != "equal" or tuple(frame.get("unboundMedia", [])) != slots
                     or frame["nonuniformFrames"] != frame["steps"] or frame["steps"] < 7):
                 raise ValueError(f"{name} at {scale}x: {frame}")
 

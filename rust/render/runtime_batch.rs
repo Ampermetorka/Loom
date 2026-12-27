@@ -479,7 +479,13 @@ pub(super) fn draw(
             }
             picture = picture.transformed(transform);
         }
+        let mark = (batch.hosted_depth == 0 && input.display.drawing().is_some_and(|s| !s.exits.sources.is_empty()))
+            .then(|| stage(|s| s.frame.items.len()));
         batch.picture(picture, opacity)?;
+        if let Some(at) = mark && let Some(layout) = resources.layout()
+            && stage(|s| s.frame.items.len()) == at + 1 {
+            batch.exit_media.insert(at, layout.identity(layer.element).0);
+        }
     }
     if let Some(page) = input.hosted(layer.instance) {
         if batch.hosted_depth >= super::MAX_GROUP_DEPTH {

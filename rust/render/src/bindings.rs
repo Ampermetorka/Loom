@@ -40,6 +40,7 @@ pub struct Prepared<'a> {
     pub vector_trust: Option<crate::list::Trust>,
     pub image_rows: Option<(&'a crate::page_images::PageImages, crate::list::Revision)>,
     pub text_rows: Option<(&'a crate::page_text::PageText, crate::list::Revision)>,
+    pub grouped_media: &'a [(u64, crate::hosted_exit::MediaFrame)],
     pub departing_pictures: &'a [(bool, Picture)],
     pub departing_before: &'a [(u32, Picture)],
     pub hosted_pictures: &'a [(u32, Picture)],
@@ -83,6 +84,10 @@ impl Bindings for Prepared<'_> {
 
     fn effect(&self, name: &str) -> Option<&SceneEffect> {
         self.effects.iter().find(|effect| &*effect.name == name)
+    }
+
+    fn grouped_media(&self) -> &[(u64, crate::hosted_exit::MediaFrame)] {
+        self.grouped_media
     }
 
     fn departing_pictures(&self) -> &[(bool, Picture)] {

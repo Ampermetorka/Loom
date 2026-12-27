@@ -49,6 +49,10 @@ pub trait Bindings {
         Ok(shape)
     }
 
+    fn grouped_media(&self) -> &[(u64, crate::hosted_exit::MediaFrame)] {
+        &[]
+    }
+
     fn departing_pictures(&self) -> &[(bool, Picture)] {
         &[]
     }

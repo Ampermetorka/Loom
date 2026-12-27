@@ -138,6 +138,7 @@ pub(super) struct Source {
     id: u64,
     stops: Vec<(Frame, f64)>,
     items: Range<usize>,
+    media: std::collections::BTreeMap<usize, u64>,
     drops: std::collections::BTreeMap<usize, super::scene_batch::Frost>,
     shadow_alphas: std::collections::BTreeMap<usize, f64>,
     scales: Vec<(Range<usize>, drawing::ExitScale)>,
@@ -204,6 +205,7 @@ impl Source {
         self.matched.extend(below.matched);
         self.slides.extend(below.slides);
         self.arrivals.extend(below.arrivals.into_iter().map(|(at, child)| (at + count, child)));
+        self.media.extend(below.media.into_iter().map(|(at, id)| (at + count, id)));
         self.drops.extend(below.drops.into_iter().map(|(at, drop)| (at + count, drop)));
         self.shadow_alphas.extend(below.shadow_alphas.into_iter().map(|(at, alpha)| (at + count, alpha)));
     }
@@ -365,6 +367,7 @@ fn hold_unseen(
         waves: batch.waves.split_off(waves),
         arrivals: batch.arrivals.split_off(arrivals).into_iter().map(|(_, at, child)| (at - start, child)).collect(),
         scroll_snap: batch.scroll_snap,
+        media: batch.exit_media.split_off(&start).into_iter().map(|(at, id)| (at - start, id)).collect(),
         drops: batch.exit_drops.split_off(&start).into_iter().map(|(at, drop)| (at - start, drop)).collect(),
         shadow_alphas: batch.exit_shadows.split_off(&start).into_iter().map(|(at, alpha)| (at - start, alpha)).collect(),
         lenses: batch.lenses.split_off(lenses),
@@ -446,6 +449,7 @@ fn captured(batch: &Batch<'_>, id: u64, items: Range<usize>, [base, first_whole]
         stops: batch.stops.iter().filter(|(at, ..)| (start..end).contains(at)).map(|&(_, area, reach)| (area, reach)).collect(),
         items: start..end,
         arrivals,
+        media: batch.exit_media.range(start..end).map(|(&at, &id)| (at - start, id)).collect(),
         drops: batch.exit_drops.range(start..end).map(|(&at, &drop)| (at - start, drop)).collect(),
         shadow_alphas: batch.exit_shadows.range(start..end).map(|(&at, &alpha)| (at - start, alpha)).collect(),
         scales,
@@ -500,6 +504,7 @@ pub(super) fn keep_settled(
     batch.marks.found.truncate(marks);
     batch.joined.truncate(joined);
     batch.swapped.truncate(swaps);
+    batch.exit_media.split_off(&start);
     batch.exit_drops.split_off(&start);
     batch.exit_shadows.split_off(&start);
     super::swap_groups::rewind(start);
@@ -843,6 +848,15 @@ impl Groups {
                                 return Ok(Some((drop, factor, clip, item.curve)));
                             }
                             let mut shape = copy_shape(&item.shape, record, &mut s.frame, 0, Default::default())?;
+                            if let Shape::Image(image) = &mut shape
+                                && let Some(id) = source.media.get(&local)
+                                && let Some(picture) = batch.runtime.and_then(|f| f.resources.grouped_media().iter()
+                                    .find(|(owner, media)| *owner == sample.id && media.element == *id)
+                                    .and_then(|(_, media)| media.picture))
+                                && let Some(data) = super::media::image_data(picture.handle, picture.time, image.image.size.width.into(), image.image.size.height.into(), picture.tint.unwrap_or(0), picture.grows, s.scale)
+                            {
+                                image.data = data;
+                            }
                             match moved.iter().find(|(at, _)| *at == index) {
                                 Some((_, Some(outline))) => redraw(&mut shape, outline),
                                 Some((_, None)) => continue,
@@ -931,6 +945,14 @@ impl Groups {
                     replay(1.)?;
                     if !super::layer::loom_fade_end(opacity as f32) {
                         replay(opacity)?;
+                        #[cfg(feature = "capture")]
+                        if let Some(frame) = batch.runtime {
+                            for (owner, media) in frame.resources.grouped_media() {
+                                if *owner == sample.id && media.picture.is_none() {
+                                    batch.swapped_media.push(media.source.clone());
+                                }
+                            }
+                        }
                     }
                 } else {
                     if transformed && !soft::loom_turn_begin() {
@@ -1447,6 +1469,7 @@ mod tests {
             items: 1..2,
             arrivals: Vec::new(),
             drops: Default::default(),
+            media: Default::default(),
             shadow_alphas: Default::default(),
             scales: Vec::new(),
             fades: Vec::new(),
@@ -1476,6 +1499,7 @@ mod tests {
             lenses: Vec::new(),
             arrivals: Vec::new(),
             drops: Default::default(),
+            media: Default::default(),
             shadow_alphas: Default::default(),
             joined: Vec::new(),
             alpha: 1.,
@@ -1715,6 +1739,7 @@ mod tests {
             joined: Vec::new(),
             alpha: 1.,
             arrivals: Vec::new(),
+            media: Default::default(),
             shadow_alphas: Default::default(),
             scales: Vec::new(),
             fades: Vec::new(),
@@ -1914,6 +1939,7 @@ mod tests {
             items: 0..1,
             drops: Default::default(),
             arrivals: Vec::new(),
+            media: Default::default(),
             shadow_alphas: Default::default(),
             scales: Vec::new(),
             fades: Vec::new(),
