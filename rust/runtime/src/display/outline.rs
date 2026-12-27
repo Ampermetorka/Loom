@@ -136,6 +136,12 @@ pub(super) struct Traces {
 }
 
 impl Traces {
+    pub(super) fn path(draw: impl FnOnce(&mut Tracer<'_>)) -> Option<Path> {
+        let mut traces = Self::default();
+        let PathSource::Drawn { whole: true, .. } = traces.trace(draw) else { return None };
+        Some(Path { verbs: traces.verbs, points: traces.points })
+    }
+
     pub(super) fn clear(&mut self) {
         self.verbs.clear();
         self.points.clear();

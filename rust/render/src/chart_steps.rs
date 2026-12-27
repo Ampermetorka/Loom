@@ -241,6 +241,29 @@ impl StepFills {
         let area = chart.plot;
         let secondary = packed(theme.token("secondary"), 1.);
         let colors = Self::chart_colors(snapshot, &chart.colors);
+        for sector in &chart.sectors {
+            let path = &sector.path;
+            if path.verbs.len() > MAX_COMMANDS.saturating_sub(drawing.verbs.len()) {
+                return Err(Error::Limit);
+            }
+            drawing.commands.push(Command::Path(drawing.paths.len() as u32));
+            drawing.paths.push(Path {
+                verbs: TableRange { start: drawing.verbs.len() as u32, count: path.verbs.len() as u32 },
+                coordinates: TableRange { start: drawing.coordinates.len() as u32, count: (path.points.len() * 2) as u32 },
+                transform: Affine::IDENTITY,
+                color: *colors.get(sector.series).ok_or(Error::Index)?,
+                style: PathStyle::Fill { even_odd: false },
+                gradient: None,
+            });
+            drawing.verbs.extend_from_slice(&path.verbs);
+            drawing.coordinates.extend(path.points.as_flattened().iter().map(|&v| v as f32));
+            if let Some((text, size, [x, y])) = &sector.label {
+                let label = line(text, *size as f32, 700.)?;
+                let height = label.height + (label.height * 0.12).floor();
+                let origin = (x - label.width / 2., y - height / 2.);
+                drawing.label(label, origin.0, origin.1, 0xffffffff);
+            }
+        }
         let fill_alpha = source.area_fill_alpha();
         let paths = chart.strokes.len() * if fill_alpha.is_some() { 2 } else { 1 };
         if paths + chart.vertical.len() * 2 + chart.horizontal.len() + 5 > MAX_COMMANDS {
@@ -328,7 +351,9 @@ impl StepFills {
                 drawing.rect(strip(y), grid, 0.);
             }
         }
-        drawing.rect(strip(end), baseline, 0.);
+        if chart.sectors.is_empty() {
+            drawing.rect(strip(end), baseline, 0.);
+        }
         for (y, value, right, series) in &chart.vertical {
             if *y < area.y || *y > end {
                 continue;
