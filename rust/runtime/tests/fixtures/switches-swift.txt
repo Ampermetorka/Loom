@@ -1,0 +1,73 @@
+# a drag past the middle
+down 10 20 | a=false d=false e=false g=false
+drag 15 20 | a=false d=false e=false g=false
+drag 30 20 | a=false d=false e=false g=false
+up 30 20 | a=true d=false e=false g=false
+# a short drag past the middle
+down 10 20 | a=false d=false e=false g=false
+drag 19 20 | a=false d=false e=false g=false
+up 19 20 | a=true d=false e=false g=false
+# a drag that comes back
+down 10 20 | a=false d=false e=false g=false
+drag 30 20 | a=false d=false e=false g=false
+drag 11 20 | a=false d=false e=false g=false
+up 11 20 | a=false d=false e=false g=false
+# let go below
+down 10 20 | a=false d=false e=false g=false
+drag 30 20 | a=false d=false e=false g=false
+drag 30 290 | a=false d=false e=false g=false
+up 30 290 | a=true d=false e=false g=false
+# a click after a drag
+down 10 20 | a=false d=false e=false g=false
+drag 30 20 | a=false d=false e=false g=false
+up 30 20 | a=true d=false e=false g=false
+down 10 20 | a=true d=false e=false g=false
+up 10 20 | a=false d=false e=false g=false
+# the host stays silent
+down 10 60 | a=false d=false e=false g=false
+drag 30 60 | a=false d=false e=false g=false
+up 30 60 | silent(true) a=false d=false e=false g=false
+down 10 60 | silent(true) a=false d=false e=false g=false
+up 10 60 | silent(true) silent(false) a=false d=false e=false g=false
+down 10 60 | silent(true) silent(false) a=false d=false e=false g=false
+drag 30 60 | silent(true) silent(false) a=false d=false e=false g=false
+up 30 60 | silent(true) silent(false) silent(true) a=false d=false e=false g=false
+# the host alone decides
+down 10 100 | a=false d=false e=false g=false
+drag 30 100 | a=false d=false e=false g=false
+up 30 100 | held(true) a=false d=false e=false g=false
+down 10 100 | held(true) a=false d=false e=false g=false
+up 10 100 | held(true) held(true) a=false d=false e=false g=false
+# a switch in a row that is tapped
+down 10 140 | a=false d=false e=false g=false
+drag 30 140 | a=false d=false e=false g=false
+up 30 140 | row a=false d=true e=false g=false
+down 10 140 | row a=false d=true e=false g=false
+drag 30 140 | row a=false d=true e=false g=false
+up 30 140 | row a=false d=true e=false g=false
+down 100 140 | row a=false d=true e=false g=false
+up 100 140 | row row a=false d=false e=false g=false
+# the row beside the switch is dragged
+down 100 140 | a=false d=false e=false g=false
+drag 130 140 | a=false d=false e=false g=false
+up 130 140 | a=false d=false e=false g=false
+# padding around a switch
+down 30 192 | a=false d=false e=false g=false
+drag 39 192 | a=false d=false e=false g=false
+up 39 192 | a=false d=false e=true g=false
+# padding around a switch, further
+down 30 192 | a=false d=false e=false g=false
+drag 50 192 | a=false d=false e=false g=false
+up 50 192 | a=false d=false e=true g=false
+# a switch that is off
+down 10 244 | a=false d=false e=false g=false
+drag 30 244 | a=false d=false e=false g=false
+up 30 244 | a=false d=false e=false g=false
+# right to left
+down 30 284 | a=false d=false e=false g=false
+drag 10 284 | a=false d=false e=false g=false
+up 10 284 | a=false d=false e=false g=false
+# right to left, dragged back
+down 10 284 | a=false d=false e=false g=false
+drag 30 284 | a=false d=false e=false g=false
+up 30 284 | a=false d=false e=false g=true

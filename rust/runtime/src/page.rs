@@ -22,6 +22,7 @@ use crate::{
     session::{Event, HostRows, Input, OpenError, Session},
     values::{Error, Result},
 };
+use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -178,6 +179,37 @@ struct OpenConfig {
     host_insets: Option<[f64; 2]>,
     host_rows: Vec<HostRows>,
     wallpaper: Option<(crate::display::HostWallpaper, i64)>,
+}
+
+fn settle_switches(choices: &mut Vec<crate::controls::widgets::ToggleChoice>, session: &Session<'_>) {
+    if choices.is_empty() {
+        return;
+    }
+    choices.retain_mut(|choice| {
+        let Some(instance) = session.instances().iter().find(|instance| instance.identity == choice.id) else {
+            return false;
+        };
+        let Some(properties) = instance.properties.slice(session.properties()) else {
+            return false;
+        };
+        let mut stamp = std::hash::DefaultHasher::new();
+        for property in properties {
+            property.key.hash(&mut stamp);
+            match session.values().text(property.value) {
+                Ok(text) => text.hash(&mut stamp),
+                Err(_) => format!("{:?}", property.value).hash(&mut stamp),
+            }
+        }
+        let value = crate::controls::tracking::current(session, properties) != 0.;
+        choice.outlives_render(stamp.finish() as u32, value)
+    });
+}
+
+fn show_switches(controls: &Controls, session: &Session<'_>, scene: &mut crate::display::Scene) -> bool {
+    let identity = |at: u32| session.instances().get(at as usize).map(|instance| instance.identity);
+    let held = controls.held_switch().and_then(|(at, preview)| Some((identity(at)?, preview)));
+    let chosen = controls.switch_choices.iter().map(|choice| (choice.id, choice.side));
+    scene.switches(held, chosen)
 }
 
 impl<'doc> Page<'doc> {
@@ -1857,6 +1889,9 @@ impl<'doc> Page<'doc> {
                     interaction.actions.dispatch(session, targets, &chosen, |_, _, _| Tap::default())?;
                     interaction.controls.rebind_instances(captured, session.instances());
                 }
+                if let Some(scene) = self.display.drawing_mut() {
+                    redraws |= show_switches(&interaction.controls, session, scene);
+                }
                 let held = interaction.controls.held_titles();
                 let held = held.map(|at| session.instances()[at as usize].identity);
                 if let Some(scene) = self.display.drawing_mut() {
@@ -2088,6 +2123,12 @@ impl<'doc> Page<'doc> {
         self.layout.outlined_at(surface.now, self.session.revision());
         self.layout.follow_press(&self.session, surface.now)?;
         self.layout.follow_signs(&self.session, surface.now)?;
+        if let Some(state) = &mut self.interaction
+            && let Some(scene) = self.display.drawing_mut()
+        {
+            settle_switches(&mut state.controls.switch_choices, &self.session);
+            show_switches(&state.controls, &self.session, scene);
+        }
         if self.slides.display(&mut self.layout, stage, surface.viewport, surface.grid, &mut self.display)
             && !self.display.skip_field_labels
             && !self.display.flat_dirty

@@ -1,0 +1,23 @@
+state log = ""
+state a = false
+state d = false
+state e = false
+state g = false
+
+VStack(spacing: 0, alignment: .leading) {
+    Toggle($a).frame(width: 44, height: 40).id("bound")
+    Toggle(value: false).onChange { log = log + " silent(\(newValue))" }.frame(width: 44, height: 40).id("silent")
+    Toggle(value: false).controlled().onChange { log = log + " held(\(newValue))" }.frame(width: 44, height: 40).id("controlled")
+    HStack(spacing: 0) {
+        Toggle(value: d).frame(width: 44, height: 40).id("inner")
+        Rect().frame(width: 200, height: 40).id("rest")
+    }
+    .onTap {
+        d = !d
+        log = log + " row"
+    }
+    Toggle($e).frame(width: 84, height: 64).padding(20).id("padded")
+    Toggle(value: false).onChange { log = log + " off(\(newValue))" }.frame(width: 44, height: 40).id("off").disabled(true)
+    Toggle($g).frame(width: 44, height: 40).layoutDirection("rightToLeft").id("mirrored")
+    Text("\(log) a=\(a) d=\(d) e=\(e) g=\(g)").id("log")
+}

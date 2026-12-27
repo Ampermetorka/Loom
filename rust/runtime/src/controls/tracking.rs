@@ -3,7 +3,7 @@ use super::{
     batch::{Change, Target},
     seek::{Drag, Finish, Release, ScrubState, Scrubber, Track, VerticalTrack},
     swift_max, swift_min,
-    widgets::{Release as ToggleRelease, Slider, ToggleDrag},
+    widgets::{Control, Release as ToggleRelease, Slider, ToggleDrag},
 };
 use crate::{
     identity::InstanceId,
@@ -44,7 +44,7 @@ pub struct SliderInput {
     pub scrubber: Scrubber,
 }
 
-pub(super) fn current(session: &Session<'_>, props: &[EvaluatedProperty]) -> f64 {
+pub(crate) fn current(session: &Session<'_>, props: &[EvaluatedProperty]) -> f64 {
     let read = |key| props.iter().find(|p| p.key == key);
     let value = read(37)
         .and_then(|p| p.binding)
@@ -394,7 +394,7 @@ impl Slide {
 pub(super) enum Tracking {
     #[default]
     None,
-    Switch(ToggleDrag),
+    Switch(ToggleDrag, u32),
     Slider(Slide),
     Titles(Box<super::segments::Segments>),
     Steps,
@@ -402,15 +402,9 @@ pub(super) enum Tracking {
 }
 
 impl Tracking {
-    pub fn toggle(
-        &mut self,
-        instance: u32,
-        target: Target,
-        size: Point,
-        point: Point,
-        out: &mut Vec<Change>,
-    ) {
-        let Self::Switch(drag) = self else { return };
+    pub fn toggle(&mut self, target: Target, point: Point, out: &mut Vec<Change>) {
+        let Self::Switch(drag, toggle) = self else { return };
+        let (instance, size) = (*toggle, target.switch);
         let unit = swift_max(0., swift_min(size.x / 44., size.y / 24.));
         if drag.move_to(point, unit, target.control.mirrored) {
             out.push(Change::SwitchPreview {
@@ -424,16 +418,17 @@ impl Tracking {
     pub fn release_toggle(
         &self,
         instance: u32,
+        pressed: Control,
         target: Target,
         size: Point,
         out: &mut Vec<Change>,
     ) -> bool {
-        let Self::Switch(drag) = self else {
+        let Self::Switch(drag, toggle) = self else {
             return false;
         };
         match drag.release(
-            target.control,
-            target.control.disabled,
+            pressed,
+            instance == *toggle && target.control.disabled,
             None,
             target.toggled,
             true,
@@ -444,6 +439,7 @@ impl Tracking {
             ToggleRelease::Turn(side) => {
                 out.push(Change::Turn {
                     instance,
+                    toggle: *toggle,
                     side,
                     center: Point {
                         x: size.x / 2.,

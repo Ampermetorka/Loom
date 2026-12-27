@@ -69,6 +69,8 @@ pub struct Target {
     pub scroll_policy: super::stretch::Policy,
     pub control: Control,
     pub toggled: bool,
+    pub chosen: Option<bool>,
+    pub switch: Point,
     pub scrub_hover: bool,
     pub checks_window: bool,
     pub rtl: bool,
@@ -403,6 +405,7 @@ pub enum Change {
     },
     Turn {
         instance: u32,
+        toggle: u32,
         side: bool,
         center: Point,
     },
@@ -492,6 +495,7 @@ struct Press {
 
 #[derive(Default)]
 pub struct Controls {
+    pub(crate) switch_choices: Vec<super::widgets::ToggleChoice>,
     dynamics: super::stretch::Dynamics,
     scrub: super::seek::ScrubState,
     steps: Steps,
@@ -593,6 +597,22 @@ impl Controls {
 
     pub fn changes(&self) -> &[Change] {
         &self.changes
+    }
+
+    fn switch_below(&mut self, scene: &Scene<'_>, point: Point, owner: u32) -> Option<(u32, Point)> {
+        let found = self.hit(scene, point, |_, t| t.control.kind == Kind::Toggle && !t.control.disabled)?;
+        let mut id = found.instance;
+        while id != owner {
+            id = scene.tree.nodes.get(id as usize)?.parent.filter(|p| *p < id)?;
+        }
+        Some((found.instance, found.point))
+    }
+
+    pub fn held_switch(&self) -> Option<(u32, Option<(bool, f64)>)> {
+        let Tracking::Switch(drag, toggle) = self.press.as_ref()?.tracking else {
+            return None;
+        };
+        Some((toggle, drag.dragged.then_some((drag.side, drag.offset))))
     }
 
     fn hit(
@@ -718,10 +738,22 @@ impl Controls {
                         && !t.is_picker
                     {
                         let state = PointerPress::new(t.control, point, t.checks_window);
+                        let switch = match t.control.kind {
+                            Kind::Toggle if !t.control.disabled => Some((hit.instance, hit.point)),
+                            Kind::Toggle => None,
+                            _ => self.switch_below(scene, point, hit.instance),
+                        };
                         let tracking = match t.control.kind {
-                            Kind::Toggle if !t.control.disabled => Tracking::Switch(
-                                super::widgets::ToggleDrag::new(hit.point, t.toggled, t.toggled),
-                            ),
+                            _ if switch.is_some() => {
+                                let Some((toggle, at)) = switch else { continue };
+                                let below = scene.targets[toggle as usize];
+                                if toggle != hit.instance {
+                                    self.drag = None;
+                                }
+                                let shown = below.chosen.unwrap_or(below.toggled);
+                                let drag = super::widgets::ToggleDrag::new(at, shown, below.toggled);
+                                Tracking::Switch(drag, toggle)
+                            }
                             Kind::Slider => {
                                 let Some(slider) = SliderInput::find(scene.sliders, hit.instance)
                                 else {
@@ -815,7 +847,13 @@ impl Controls {
                         {
                             let frame = scene.tree.nodes[id as usize].frame;
                             let choice = ChoiceInput::find(scene.choices, id);
-                            if let Tracking::Titles(titles) = &mut press.tracking {
+                            if let Tracking::Switch(_, toggle) = press.tracking {
+                                if let Some(&below) = scene.targets.get(toggle as usize)
+                                    && let Some(p) = self.walk.local_point(&scene.tree, scene.root, toggle, point)
+                                {
+                                    press.tracking.toggle(below, p, &mut self.changes);
+                                }
+                            } else if let Tracking::Titles(titles) = &mut press.tracking {
                                 let p = mirrored(scene, id, t.control, p);
                                 if !press.state.held
                                     && let Some(choice) = choice
@@ -836,17 +874,6 @@ impl Controls {
                                 if let Some(slider) = SliderInput::find(scene.sliders, id) {
                                     slide.moved(slider, p, &mut self.scrub, &mut self.changes);
                                 }
-                            } else {
-                                press.tracking.toggle(
-                                    id,
-                                    t,
-                                    Point {
-                                        x: frame.width,
-                                        y: frame.height,
-                                    },
-                                    p,
-                                    &mut self.changes,
-                                );
                             }
                         }
                     }
@@ -933,8 +960,10 @@ impl Controls {
                         }
                         continue;
                     }
-                    if matches!(&press.tracking,Tracking::Switch(d) if d.dragged) {
-                        self.changes.push(Change::EndSwitchPreview { instance: id });
+                    if let Tracking::Switch(d, toggle) = &press.tracking
+                        && d.dragged
+                    {
+                        self.changes.push(Change::EndSwitchPreview { instance: *toggle });
                     }
                     if cancelled
                         || self.links.takes_press()
@@ -961,9 +990,12 @@ impl Controls {
                         continue;
                     }
                     if let Some(node) = scene.tree.nodes.get(id as usize)
+                        && let Tracking::Switch(_, toggle) = press.tracking
+                        && let Some(&below) = scene.targets.get(toggle as usize)
                         && press.tracking.release_toggle(
                             id,
-                            *t,
+                            c,
+                            below,
                             Point {
                                 x: node.frame.width,
                                 y: node.frame.height,
@@ -1625,14 +1657,13 @@ impl Controls {
         self.set_press_look(None);
         self.steps.cancel();
         if let Some(Press {
-            instance,
-            tracking: Tracking::Switch(d),
+            tracking: Tracking::Switch(d, toggle),
             ..
         }) = &self.press
             && d.dragged
         {
             self.changes.push(Change::EndSwitchPreview {
-                instance: *instance,
+                instance: *toggle,
             });
         }
         if let Some(Press {

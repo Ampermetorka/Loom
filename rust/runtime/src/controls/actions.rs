@@ -5,7 +5,7 @@ use super::{
     step_slider::StepSlider,
     text_actions::ON_TEXT_ACTION,
     wheel::Phase,
-    widgets::{Kind, SegmentSelection, Slider, ToggleWrite, toggle_write},
+    widgets::{Control, Kind, SegmentSelection, Slider, ToggleChoice, ToggleWrite, toggle_write},
 };
 use crate::{
     model::{ActionId, SlotId, Trust, Value},
@@ -96,6 +96,7 @@ pub struct Actions {
     pub(super) links: Vec<String>,
     pub(crate) unhandled_link: Option<String>,
     lists: Vec<List>,
+    pub(super) chose: Vec<ToggleChoice>,
 }
 
 enum List {
@@ -217,6 +218,19 @@ impl Actions {
         }
     }
 
+    fn choose(&mut self, s: &Session<'_>, id: u32, t: Target, side: bool, pressed: Control) -> Result<()> {
+        let props = properties(s, id)?;
+        if property(props, 37).is_some_and(|p| p.binding.is_some()) {
+            return Ok(());
+        }
+        let controlled = match property(props, 240) {
+            Some(p) => s.values().truth(p.value)?,
+            None => false,
+        };
+        self.chose.extend(ToggleChoice::new(t.identity, side, controlled, t.control.disabled, pressed.disabled));
+        Ok(())
+    }
+
     fn activate(
         &mut self,
         s: &Session<'_>,
@@ -234,9 +248,12 @@ impl Actions {
         if c.kind == Kind::Toggle {
             let next = if let Some(turn) = turning {
                 turn
+            } else if let Some(shown) = t.chosen {
+                !shown
             } else {
                 self.current(s, props)? == 0.
             };
+            self.choose(s, id, t, next, c)?;
             match toggle_write(c, next, true) {
                 ToggleWrite::Binding(b) => self.change(id, props, Input::Bool(b)),
                 ToggleWrite::Change(b) => {
@@ -442,16 +459,16 @@ impl Actions {
                 }
                 Change::Turn {
                     instance,
+                    toggle,
                     side,
                     center,
-                } => self.activate(
-                    s,
-                    instance,
-                    target(instance)?,
-                    Some(center),
-                    Some(side),
-                    &mut tap,
-                )?,
+                } => {
+                    let pressed = target(instance)?;
+                    self.activate(s, instance, pressed, Some(center), Some(side), &mut tap)?;
+                    if toggle != instance {
+                        self.choose(s, toggle, target(toggle)?, side, pressed.control)?;
+                    }
+                }
                 Change::Slider { instance, value } => {
                     self.change(instance, properties(s, instance)?, Double(value))
                 }

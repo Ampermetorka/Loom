@@ -7,7 +7,7 @@ use loom_glass::spring::{Spring, SpringValue};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Toggle {
     pub on: bool,
-    disabled: bool,
+    pub disabled: bool,
     off_tint: Ink,
     disabled_tint: Ink,
 }
@@ -38,7 +38,7 @@ impl Toggle {
     pub(super) fn draw(
         self,
         bounds: Frame,
-        place: f64,
+        (place, lift, offset): (f64, f64, f64),
         paint: &Paint,
         theme: &Theme,
         pen: &mut Pen<'_>,
@@ -73,10 +73,10 @@ impl Toggle {
             color,
         });
         let knob = shell(
-            x + (2. + 14. * place) * unit,
-            y + 2. * unit,
-            26. * unit,
-            16. * unit,
+            x + (2. + 14. * place - 7. * lift) * unit + offset,
+            y + (2. - 4. * lift) * unit,
+            (26. + 14. * lift) * unit,
+            (16. + 8. * lift) * unit,
         );
         let alpha = if self.disabled { 0.6 } else { 1. };
         pen.put(Step::Shadow {
@@ -106,15 +106,54 @@ fn track_ink(color: Rgba) -> Rgba {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Position {
     spring: SpringValue,
+    lift: Eased,
+    pull: Eased,
     pub drawn: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Eased {
+    target: f64,
+    start: Option<(f64, f64)>,
+}
+
+impl Eased {
+    fn value(&self, time: f64) -> f64 {
+        let Some((from, since)) = self.start else { return self.target };
+        let phase = ((time - since) / 0.2).clamp(0., 1.);
+        from + (self.target - from) * loom_animation_clock::bezier(0.42, 0.0, 0.58, 1.0, phase)
+    }
+
+    fn aim(&mut self, target: f64, eased: bool, time: f64) -> f64 {
+        if self.start.is_some_and(|start| time - start.1 >= 0.2) {
+            self.start = None;
+        }
+        if target != self.target {
+            self.start = eased.then(|| (self.value(time), time));
+        }
+        self.target = target;
+        self.value(time)
+    }
 }
 
 impl Position {
     pub fn new(on: bool) -> Self {
         Self {
             spring: SpringValue::new(f64::from(on), Spring::DROP),
+            lift: Eased::default(),
+            pull: Eased::default(),
             drawn: true,
         }
+    }
+
+    pub fn hold(&mut self, held: bool, offset: f64, now: Option<f64>) -> (f64, f64, bool) {
+        let Some(time) = now else {
+            (self.lift, self.pull) = (Eased::default(), Eased { target: offset, start: None });
+            return (0., offset, false);
+        };
+        let lift = self.lift.aim(f64::from(held), true, time);
+        let pull = self.pull.aim(offset, !held, time);
+        (lift, pull, self.lift.start.is_some() || self.pull.start.is_some())
     }
 
     pub fn update(&mut self, on: bool, now: Option<f64>) -> (f64, bool) {

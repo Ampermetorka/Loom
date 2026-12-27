@@ -216,6 +216,8 @@ pub struct Scene {
     bars: Map<InstanceId, super::linear_bar::Motion>,
     checkmarks: Map<InstanceId, super::checkmark::Checkmark>,
     toggle_positions: Map<InstanceId, super::toggle::Position>,
+    held_switch: Option<(InstanceId, Option<(bool, f64)>)>,
+    chosen_switches: Vec<(InstanceId, bool)>,
     clocks: Map<InstanceId, ShaderClock>,
     named_clocks: Map<Arc<str>, ShaderClock>,
     emissions: Map<InstanceId, super::sparks::Emission>,
@@ -319,6 +321,20 @@ impl Scene {
 
     pub fn code_field(&self, instance: u32) -> Option<&super::code_digits::CodeFieldSample> {
         self.code_digits.values().find(|digits| digits.drawn && digits.instance == instance).map(|digits| &digits.sample)
+    }
+
+    pub(crate) fn switches(
+        &mut self,
+        held: Option<(InstanceId, Option<(bool, f64)>)>,
+        chosen: impl Iterator<Item = (InstanceId, bool)> + Clone,
+    ) -> bool {
+        if self.held_switch == held && chosen.clone().eq(self.chosen_switches.iter().copied()) {
+            return false;
+        }
+        self.held_switch = held;
+        self.chosen_switches.clear();
+        self.chosen_switches.extend(chosen);
+        true
     }
 
     pub(crate) fn preview_bar(&mut self, id: InstanceId, fraction: Option<f64>) -> bool {
@@ -705,11 +721,17 @@ impl Pen<'_> {
         self.into
     }
 
-    pub(super) fn toggle_position(&mut self, id: InstanceId, on: bool, now: Option<f64>) -> f64 {
+    pub(super) fn toggle_position(&mut self, id: InstanceId, value: bool, disabled: bool, now: Option<f64>) -> (f64, f64, f64) {
+        let held = self.into.held_switch.filter(|held| held.0 == id);
+        let preview = held.and_then(|held| held.1);
+        let chosen = self.into.chosen_switches.iter().find(|chosen| chosen.0 == id);
+        let on = preview.map(|preview| preview.0).or_else(|| chosen.map(|chosen| chosen.1)).unwrap_or(value);
         let position = self.into.toggle_positions.entry(id).or_insert_with(|| super::toggle::Position::new(on));
         let (place, moving) = position.update(on, now);
-        if moving { self.again(FRAME); }
-        place
+        let offset = preview.map_or(0.0, |preview| preview.1);
+        let (lift, offset, pulled) = position.hold(held.is_some() && !disabled, offset, now);
+        if moving || pulled { self.again(FRAME); }
+        (place, lift, offset)
     }
 
     pub(super) fn screen(&self) -> [f64; 2] {
@@ -3857,8 +3879,8 @@ impl PageLayout {
                 return;
             }
             if let Some(toggle) = effects.toggle() {
-                let place = pen.toggle_position(self.identity(e), toggle.on, self.movers.loops());
-                return toggle.draw(super::list::inset(frame, self.insets(e)), place, paint, &self.theme, pen);
+                let at = pen.toggle_position(self.identity(e), toggle.on, toggle.disabled, self.movers.loops());
+                return toggle.draw(super::list::inset(frame, self.insets(e)), at, paint, &self.theme, pen);
             }
             if let Some(slider) = effects.slider().as_ref() {
                 let motion = self.movers.time.filter(|_| slider.is_linear()).map(|time| {

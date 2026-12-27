@@ -691,7 +691,14 @@ impl ControlPage {
                 self.own_poses.push((slot, own));
             }
             match target.control.kind {
-                Kind::Toggle => target.toggled = super::tracking::current(session, props) != 0.,
+                Kind::Toggle => {
+                    target.toggled = super::tracking::current(session, props) != 0.;
+                    let padding = tree.style(e).padding;
+                    target.switch = Point {
+                        x: (n.frame.width - padding.horizontal()).max(0.),
+                        y: (n.frame.height - padding.vertical()).max(0.),
+                    };
+                }
                 Kind::Slider => self.sliders.push(super::tracking::SliderInput::read(
                     session,
                     index as u32,
@@ -927,6 +934,12 @@ impl ControlPage {
         }
         let reduces = self.reduces_motion;
         self.row_dirty = false;
+        for target in &mut self.targets {
+            if target.control.kind == Kind::Toggle {
+                let choice = controls.switch_choices.iter().find(|choice| choice.id == target.identity);
+                target.chosen = choice.map(|choice| choice.side);
+            }
+        }
         let mut scene = self.scene().ok_or(Error::InvalidReference)?;
         let mut dirty = false;
         controls.open_rows.clear();
@@ -1047,6 +1060,10 @@ impl ControlPage {
         let captured = controls.capture_instances(session.instances());
         actions.links = controls.links.opened();
         actions.dispatch(session, scene.targets, controls.changes(), tap)?;
+        for choice in actions.chose.drain(..) {
+            controls.switch_choices.retain(|old| old.id != choice.id);
+            controls.switch_choices.push(choice);
+        }
         session.report_tabs(page)?;
         self.row_dirty = dirty;
         if self.revision != session.revision() {
