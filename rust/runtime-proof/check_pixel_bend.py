@@ -23,6 +23,7 @@ def scroll(content, modifier=".bendsBottom()", height=72, name="s"):
 def pages():
     corners = ".cornerRadius(16).clip()"
     inside = f"VStack(spacing: 0) {{ {scroll(rows())} }}{corners}"
+    yield "blended row", scroll(rows(2, '.blend("multiply")')) + '.background("#336699")'
     yield "rows", scroll(rows())
     yield "text", scroll(rows(text=True))
     yield "too low", scroll(rows(), height=20)

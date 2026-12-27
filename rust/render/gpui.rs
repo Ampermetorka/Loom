@@ -312,6 +312,7 @@ struct Batch<'a> {
     has_edge: bool,
     stops: Vec<(usize, Frame, f64)>,
     wholes: Vec<exit_groups::Whole>,
+    blend: Option<super::Blend>,
     keeps_wholes: bool,
     marks: swap_groups::Marks,
     #[cfg(feature = "capture")]
@@ -354,6 +355,7 @@ impl<'a> Batch<'a> {
             has_edge: false,
             stops: Vec::new(),
             wholes: Vec::new(),
+            blend: None,
             keeps_wholes: false,
             marks: Default::default(),
             #[cfg(feature = "capture")]
@@ -440,17 +442,7 @@ impl<'a> Batch<'a> {
         } else {
             CornerCurve::Circular
         };
-        stage.frame.items.push(Item {
-            clip,
-            curve,
-            shape: Shape::Quad(
-                bounds,
-                corners(a, b, c, d),
-                fill,
-                edges,
-                color(q.border_color),
-            ),
-        });
+        stage.filled_quad(bounds, corners(a, b, c, d), fill, edges, color(q.border_color), clip, curve, self.blend);
     }
 
     fn draw(&mut self, mut commands: &[Command], opacity: f64) -> Result<(), Error> {

@@ -996,8 +996,10 @@ impl Painter<'_> {
                     && !canvas.shifted
                     && !self.has_fractional(command.element)
                 {
-                    host::loom_blend(index, linear);
-                    return self.softened(batch, range, canvas, &look);
+                    let previous = std::mem::replace(&mut batch.blend, host::Blend::new(index, linear));
+                    let result = self.softened(batch, range, canvas, &look);
+                    batch.blend = previous;
+                    return result;
                 }
                 if !layer::loom_fade_begin() {
                     return self.softened(batch, range, canvas, &look);

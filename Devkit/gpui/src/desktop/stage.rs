@@ -1327,8 +1327,14 @@ pub fn loom_quad(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32,
         let fill = s.fill(color);
         let edges = Edges::all(px(finite(border).max(0.)));
         let radii = corners(a, b, c, d);
+        s.filled_quad(bounds, radii, fill, edges, rgba(border_color).into(), clip, curve, blend);
+    });
+}
+
+impl Stage {
+    fn filled_quad(&mut self, bounds: Bounds<Pixels>, radii: Corners<Pixels>, fill: Fill, edges: Edges<Pixels>, border: Hsla, clip: Bounds<Pixels>, curve: CornerCurve, blend: Option<Blend>) {
         let fill = match blend {
-            Some(blend) if s.blend(blend, bounds, radii, fill, clip, curve) => {
+            Some(blend) if self.blend(blend, bounds, radii, fill, clip, curve) => {
                 if edges == Edges::default() {
                     return;
                 }
@@ -1336,9 +1342,9 @@ pub fn loom_quad(x: f32, y: f32, w: f32, h: f32, a: f32, b: f32, c: f32, d: f32,
             }
             _ => fill,
         };
-        let shape = Shape::Quad(bounds, radii, fill, edges, rgba(border_color).into());
-        s.frame.items.push(Item { clip, shape, curve });
-    });
+        let shape = Shape::Quad(bounds, radii, fill, edges, border);
+        self.frame.items.push(Item { clip, shape, curve });
+    }
 }
 
 #[ffi_export]
