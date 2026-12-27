@@ -173,6 +173,8 @@ typedef struct { uint64_t page, identity; double limit; } LoomSegmentTarget;
 LoomSegmentTarget loom_segment_target(uint64_t page, double x, double y);
 uint8_t loom_segment_turn(LoomSegmentTarget target, double x, double y, bool shift);
 uint64_t loom_wheel_handler(uint64_t page, double x, double y);
+typedef struct { double distance; int32_t direction; bool probe, keep, consumed; } LoomViewSwipeStep;
+LoomViewSwipeStep loom_view_swipe(uint64_t phase, double dx, double dy, double distance, bool active, bool enabled, bool rtl);
 uint64_t loom_swipe_target(uint64_t page, double x, double y, bool row);
 bool loom_wheel_blocked(uint64_t page, double x, double y, bool paging);
 intptr_t loom_wheel_hit(uint64_t page, double x, double y, bool horizontal, bool bounce);

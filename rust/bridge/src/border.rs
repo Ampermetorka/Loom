@@ -7346,3 +7346,7 @@ control_calls! {
     fn loom_wheel_handler(page:u64,x:f64,y:f64) -> u64 = u64::MAX, crate::page::wheel_target(page,x,y,None).unwrap_or(u64::MAX);
     fn loom_swipe_target(page:u64,x:f64,y:f64,row:bool) -> u64 = u64::MAX, crate::page::swipe_target(page,x,y,row).unwrap_or(u64::MAX);
 }
+
+control_calls! {
+    fn loom_view_swipe(phase:u64,dx:f64,dy:f64,distance:f64,active:bool,enabled:bool,rtl:bool) -> scroll::ViewSwipe = scroll::ViewSwipe::default(), scroll::view_swipe(phase,dx,dy,distance,active,enabled,rtl);
+}

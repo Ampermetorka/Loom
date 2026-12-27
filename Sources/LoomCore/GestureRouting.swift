@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 
 public enum LoomPinchRule {
@@ -18,7 +19,6 @@ public enum LoomPinchRule {
 
 public struct LoomViewSwipe {
     public static func takes(_ e: Element) -> Bool { e.style.onSwipe != nil && !e.style.disabled }
-
     public static func direction(for dx: CGFloat, rightToLeft: Bool) -> Int { (dx > 0) != rightToLeft ? -1 : 1 }
 
     public static func triggered(_ e: Element, dx: CGFloat) -> (action: Int32, direction: Int)? {
@@ -28,14 +28,18 @@ public struct LoomViewSwipe {
 
     public private(set) weak var target: Element?
     public private(set) var deltaX: CGFloat = 0
-
     public init() {}
-
     public mutating func wheel(phase: LoomEventPhase, dx: CGFloat, dy: CGFloat, hit: () -> Element?) -> (consumed: Bool, fired: (Element, Int32, Int)?) {
+        if loomRustControls {
+            let old = target, step = loom_view_swipe(UInt64(phase.rawValue), dx, dy, deltaX, old != nil, old?.style.disabled == false, old?.rightToLeft ?? false)
+            deltaX = step.distance
+            target = step.probe ? hit() : step.keep ? old : nil
+            if step.direction != 0, let old, let action = old.style.onSwipe { return (step.consumed, (old, action, Int(step.direction))) }
+            return (step.consumed && (!step.probe || target != nil), nil)
+        }
         switch phase {
         case .began:
-            deltaX = 0
-            target = abs(dy) > abs(dx) ? nil : hit()
+            deltaX = 0; target = abs(dy) > abs(dx) ? nil : hit()
             return (target != nil && dy == 0, nil)
         case .changed:
             guard target != nil else { return (false, nil) }
@@ -44,14 +48,10 @@ public struct LoomViewSwipe {
             return (deltaX != 0, nil)
         case .ended:
             guard let e = target else { return (false, nil) }
-            let dx = deltaX
-            reset()
+            let dx = deltaX; reset()
             return (true, Self.triggered(e, dx: dx).map { (e, $0.action, $0.direction) })
-        case .cancelled:
-            reset()
-            return (false, nil)
-        default:
-            return (false, nil)
+        case .cancelled: reset(); return (false, nil)
+        default: return (false, nil)
         }
     }
 

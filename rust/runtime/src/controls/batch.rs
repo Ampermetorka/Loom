@@ -1932,11 +1932,9 @@ impl Controls {
             self.scroll.cancel();
             if let Some(t) = scene.targets.get(instance as usize)
                 && phase == Phase::Ended
-                && distance.abs() > 50.
-                && !t.control.disabled
                 && let Some(action) = t.on_swipe
+                && let Some(direction) = super::swipe::view_direction(distance, !t.control.disabled, t.rtl)
             {
-                let direction = if (distance > 0.) != t.rtl { -1 } else { 1 };
                 self.changes.push(Change::Swipe {
                     instance,
                     action,
