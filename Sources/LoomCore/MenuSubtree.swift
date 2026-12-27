@@ -15,7 +15,7 @@ package struct LoomMenuSizing {
             guard let cap = entry.menuHeightLimit, cap > 0 else { return limit }
             return min(limit, cap)
         }
-        let width = widthLimit(screenWidth: screenWidth, minWidth: minWidth).map { min(max(minWidth, natural.width), $0) } ?? max(minWidth, natural.width)
+        let width = Self.widthLimit(screenWidth: screenWidth, minWidth: minWidth).map { min(max(minWidth, natural.width), $0) } ?? max(minWidth, natural.width)
         scrolls = natural.height > heightLimit
         size = CGSize(width: width, height: min(natural.height, heightLimit))
     }
