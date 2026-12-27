@@ -112,7 +112,9 @@ LoomWheelPolicy loom_wheel_policy(uint64_t phase, uint64_t momentum, bool precis
 bool loom_wheel_direct(double period, double divisor, double elapsed);
 bool loom_wheel_reversed(double queued, double dy);
 double loom_wheel_queue(double queued, double dy, double offset, double limit);
-bool loom_wheel_idle(bool busy, bool tracking, double elapsed, double gestureHold, double idleHold);
+uint8_t loom_wheel_frame_end(bool active, bool queued, bool dirty, bool tracking, bool gliding, bool rendered, double elapsed, double gesture, double idle);
+double loom_wheel_autoscroll(bool rendered, double limit, double y, double top, double height);
+uint8_t loom_wheel_sync(bool dirty, bool rendered);
 LoomControlRect loom_scroll_catch(double value, double limit, double residual);
 intptr_t loom_glide_index(const double *_Nonnull times, size_t count, size_t offsets, double time);
 double loom_glide_value(double sample, double translation, double position, double lead);

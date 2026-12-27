@@ -26,6 +26,15 @@ impl Mode {
             (start, start + size)
         }
     }
+    pub fn autoscroll(self, p: Point, frame: Frame) -> f64 {
+        let main = self.main(p);
+        let (start, end) = self.bounds(frame);
+        if main < start {
+            main - start
+        } else {
+            swift_max(0., main - end)
+        }
+    }
     pub fn target(
         self,
         point: Point,
@@ -184,13 +193,7 @@ impl Drag {
         first && !self.mode.grid && !(self.mode.horizontal && self.mode.hold)
     }
     pub fn autoscroll(&self, p: Point, frame: Frame) -> f64 {
-        let main = self.mode.main(p);
-        let (start, end) = self.mode.bounds(frame);
-        if main < start {
-            main - start
-        } else {
-            swift_max(0., main - end)
-        }
+        self.mode.autoscroll(p, frame)
     }
     pub fn destination(&self, index: isize, mut movable: impl FnMut(usize) -> bool) -> usize {
         let target = (index.max(0) as usize).clamp(*self.range.start(), *self.range.end());

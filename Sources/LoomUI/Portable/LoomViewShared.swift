@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 import LoomNavigation
@@ -113,8 +114,7 @@ public extension LoomView {
     }
 
     func setScrollInsets(top: CGFloat, bottom: CGFloat) {
-        scrollInsets = (top, bottom)
-        if committed, applyScrollInsets() { forceUpdate() }
+        scrollInsets = (top, bottom); if committed, applyScrollInsets() { forceUpdate() }
     }
 
     func invalidateMedia(_ matching: (String) -> Bool) {
@@ -212,14 +212,15 @@ public extension LoomView {
     }
 
     func autoscroll(_ element: Element, with event: LoomInputEvent) {
-        guard isRendered(element), element.maxScrollOffset > 0 else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        let frame = rect(of: element)
-        let dy = point.y < frame.minY ? point.y - frame.minY : point.y > frame.maxY ? point.y - frame.maxY : 0
+        let visible = isRendered(element)
+        guard visible, loomRustControls || element.maxScrollOffset > 0 else { return }
+        let point = convert(event.locationInWindow, from: nil), frame = rect(of: element)
+        let dy = loomRustControls ? CGFloat(loom_wheel_autoscroll(visible, element.maxScrollOffset, point.y, frame.minY, frame.height))
+            : point.y < frame.minY ? point.y - frame.minY : point.y > frame.maxY ? point.y - frame.maxY : 0
         guard dy != 0 else { return }
-        let before = element.scrollOffset.y
+        let before = loomRustControls ? element.scrollPosition : element.scrollOffset.y
         scrollByUser(element, by: dy)
-        if element.scrollOffset.y != before { didAutoscroll(element) }
+        if (loomRustControls ? element.scrollPosition : element.scrollOffset.y) != before { didAutoscroll(element) }
     }
 
     @discardableResult

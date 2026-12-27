@@ -2835,3 +2835,59 @@ fn right_edge_swipe_places_the_strip_and_buttons_on_the_motion_grid() {
     assert!(swipe_button(layout, motion, 2, h.distance).is_none());
     assert!(crate::free(layout) && crate::free(motion));
 }
+
+pub fn autoscroll(rendered: bool, limit: f64, y: f64, top: f64, height: f64) -> f64 {
+    if !rendered || !(limit > 0.) || !y.is_finite() {
+        return 0.;
+    }
+    loom_runtime::controls::reorder::Mode::default().autoscroll(
+        Point { x: 0., y },
+        loom_runtime::model::Frame {
+            x: 0.,
+            y: top,
+            width: 0.,
+            height,
+        },
+    )
+}
+
+pub fn frame_end(
+    active: bool,
+    queued: bool,
+    dirty: bool,
+    tracking: bool,
+    gliding: bool,
+    rendered: bool,
+    elapsed: f64,
+    gesture: f64,
+    idle: f64,
+) -> u8 {
+    if !active && !queued && !dirty && elapsed > if tracking || gliding { gesture } else { idle } {
+        2
+    } else {
+        u8::from(tracking && rendered)
+    }
+}
+
+#[test]
+fn autoscroll_requires_a_visible_surface_with_room() {
+    let step = |visible, limit, y| autoscroll(visible, limit, y, 20., 40.);
+    assert_eq!(step(true, 10., 2.), -18.);
+    assert_eq!(step(true, 10., 64.), 4.);
+    assert_eq!(step(true, 10., 60.), 0.);
+    assert_eq!(step(false, 10., 64.), 0.);
+    assert_eq!(step(true, 0., 2.), 0.);
+}
+
+#[test]
+fn held_frame_survives_input_and_stops_at_rest() {
+    let step = |queued, tracking, elapsed| {
+        frame_end(
+            false, queued, false, tracking, false, true, elapsed, 0.5, 0.1,
+        )
+    };
+    assert_eq!(step(false, true, 0.2), 1);
+    assert_eq!(step(false, true, 0.6), 2);
+    assert_eq!(step(true, false, 0.6), 0);
+    assert_eq!(step(false, false, 0.2), 2);
+}

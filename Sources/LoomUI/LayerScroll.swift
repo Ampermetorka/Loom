@@ -288,15 +288,13 @@ final class LoomLayerScrollMotion {
         if traced, LoomHostClock.now - began > 0.004 {
             LoomGlideTrace.log("scroll.tick total=\(String(format: "%.2f", (LoomHostClock.now - began) * 1000)) flush=\(String(format: "%.2f", (flushed - began) * 1000)) glide=\(String(format: "%.2f", (glided - reaped) * 1000)) blend=\(String(format: "%.2f", (LoomHostClock.now - glided) * 1000))")
         }
-        let busy = active || pending != nil || trackpadDirty, elapsed = LoomHostClock.now - lastInput
-        if loomRustControls ? loom_wheel_idle(busy, tracking || gliding, elapsed, Self.gestureHold, Self.idleHold)
-            : (!busy && elapsed > (tracking || gliding ? Self.gestureHold : Self.idleHold)) {
+        let elapsed = LoomHostClock.now - lastInput
+        let step = loomRustControls ? loom_wheel_frame_end(active, pending != nil, trackpadDirty, tracking, gliding, trackpadElement?.rendered == true, elapsed, Self.gestureHold, Self.idleHold) : nil
+        if step.map({ $0 == 2 }) ?? (!(active || pending != nil || trackpadDirty) && elapsed > (tracking || gliding ? Self.gestureHold : Self.idleHold)) {
             (tracking, gliding) = (false, false)
             releaseGestureRate()
             stopFrames?(); stopFrames = nil
-        } else if tracking, let e = trackpadElement, e.rendered {
-            holdGestureRate(e)
-        }
+        } else if let e = trackpadElement, step.map({ $0 == 1 }) ?? (tracking && e.rendered) { holdGestureRate(e) }
     }
 
     func holdGestureRate(_ e: Element) {

@@ -87,9 +87,10 @@ extension LoomLayerScrollMotion {
     }
 
     func synchronizeDeferredTrackpad() {
-        guard trackpadDirty else { return }
+        let step = loomRustControls ? loom_wheel_sync(trackpadDirty, trackpadElement?.rendered == true) : nil
+        guard step.map({ $0 != 0 }) ?? trackpadDirty else { return }
         trackpadDirty = false
-        guard let e = trackpadElement, e.rendered else { return }
+        guard let e = trackpadElement, step.map({ $0 == 2 }) ?? e.rendered else { return }
         synchronizeTrackpad(e)
     }
 
