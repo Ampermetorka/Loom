@@ -576,6 +576,13 @@ final class LoomRustPage {
     private var medias: [Int32: [Element]]?, measured: [ObjectIdentifier: Measured] = [:], routesChanged = false
     private var hosted: [Hosted] = [], pinnedLayers: [ObjectIdentifier: CALayer] = [:]
     private var flying: [(key: String, content: CALayer, layers: [CALayer])] = []
+    private final class Fill {
+        weak var element: Element?
+        let layer = CALayer()
+        var anchor: (layer: CALayer, offset: CGPoint)?
+        init(element: Element) { self.element = element }
+    }
+    private var fills: [ObjectIdentifier: Fill] = [:]
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
 
@@ -996,6 +1003,39 @@ final class LoomRustPage {
         adopted = overlay
     }
 
+    func fill(_ element: Element, with color: CGColor?, duration: Double) {
+        guard isLive, color != nil || fills[ObjectIdentifier(element)] != nil else { return }
+        let fill = fills[ObjectIdentifier(element)] ?? Fill(element: element), layer = fill.layer
+        if color == nil { fills[ObjectIdentifier(element)] = nil } else { fills[ObjectIdentifier(element)] = fill }
+        let fade = CABasicAnimation(keyPath: "backgroundColor"), none = (color ?? layer.backgroundColor)?.copy(alpha: 0)
+        (fade.fromValue, fade.duration) = (layer.presentation()?.backgroundColor ?? none, max(duration, 0.001))
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+        if color == nil { CATransaction.setCompletionBlock { layer.removeFromSuperlayer() } } else if layer.superlayer == nil { place(fill) }
+        layer.backgroundColor = color ?? none
+        layer.add(fade, forKey: "loom.fill")
+    }
+
+    private func place(_ fill: Fill) {
+        guard let element = fill.element, let shown = layers(of: [element])[ObjectIdentifier(element)], let first = shown.first, let space = first.superlayer else { return }
+        let layer = fill.layer, frame = view.rect(of: element), inner = first.convert(frame, from: view.content), holds = shown.count == 1 && first.sublayers?.isEmpty == false && first.bounds.insetBy(dx: -1, dy: -1).contains(inner)
+        if holds { first.insertSublayer(layer, at: 0) } else if (view.renderer.theme.colorOrNil(element.style.background)?.alpha ?? 0) > 0 { space.insertSublayer(layer, above: first) } else { space.insertSublayer(layer, below: first) }
+        layer.frame = holds ? inner : space.convert(frame, from: view.content)
+        layer.cornerRadius = min(element.style.cornerRadius, layer.bounds.height / 2)
+        if #available(macOS 10.15, *) { layer.cornerCurve = .continuous }
+        fill.anchor = holds ? nil : (first, CGPoint(x: layer.position.x - first.position.x, y: layer.position.y - first.position.y))
+    }
+
+    private func placeFills() {
+        guard !fills.isEmpty else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
+        for (key, fill) in fills {
+            guard fill.element != nil else { fill.layer.removeFromSuperlayer(); fills[key] = nil; continue }
+            guard let space = fill.layer.superlayer, let (anchor, offset) = fill.anchor, anchor.superlayer === space else { place(fill); continue }
+            fill.layer.position = CGPoint(x: anchor.position.x + offset.x, y: anchor.position.y + offset.y)
+        }
+    }
+
     func place(of field: Element) -> CALayer? {
         guard isLive else { return nil }
         if let place = placedFields.object(forKey: field), isShown(place) { return place }
@@ -1210,7 +1250,7 @@ final class LoomRustPage {
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
         isWorking = true; defer { isWorking = false }
         let opened = page != nil, start = CACurrentMediaTime()
-        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); TextRasterizer.shared.endSync() }
+        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); TextRasterizer.shared.endSync() }
         let spent = (CACurrentMediaTime() - start) * 1000
         LoomRustTimes.spent += spent
         if isLive { LoomRustTimes.note(view.runtime.document, opened ? reason : .open, swift: swift, rust: spent) }

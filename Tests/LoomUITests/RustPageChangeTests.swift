@@ -58,7 +58,31 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertTrue(shown().allSatisfy { $0.animation(forKey: key)?.isRemovedOnCompletion == false }, id)
                 view.mouseUp(with: try mouse(.leftMouseUp))
                 XCTAssertTrue(shown().allSatisfy { $0.animation(forKey: key)?.isRemovedOnCompletion != false }, id)
+                guard id == "glass" else { continue }
+                XCTAssertTrue(view.pressGlass(id: id, transform: LoomView.glassPressTransform(size: frame.size, stretch: .zero), motion: .liftOn))
+                XCTAssertTrue(shown().allSatisfy { $0.animation(forKey: key)?.isRemovedOnCompletion == false }, id)
+                let target = try XCTUnwrap((shown().first?.animation(forKey: key) as? CABasicAnimation)?.toValue as? NSValue).caTransform3DValue
+                XCTAssertGreaterThan(target.m11, 1)
             }
+        }
+    }
+
+    func testTheRowUnderThePointerIsColouredOnTheRustPage() throws {
+        try withRustUI {
+            let source = "state n = 0\nVStack(spacing: 0) { for i in range(0, 3) { HStack { Rect().fill(\"#0000ff\").frame(width: 12, height: 12); Text(\"row \\(i) \\(n)\") }.padding(4).fillWidth().hoverColor(\"#ff0000\").cornerRadius(6).onTap { n += 1 }.id(\"r\\(i)\") } }"
+            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 90))
+            defer { window.close() }
+            func fills(_ layer: CALayer) -> [CALayer] { (layer.backgroundColor?.components == [1, 0, 0, 1] && layer.cornerRadius == 6 ? [layer] : []) + (layer.sublayers ?? []).flatMap(fills) }
+            let root = try XCTUnwrap(view.layer), row = try XCTUnwrap(view.element(id: "r1")), frame = view.rect(of: row)
+            func move(_ point: CGPoint) throws {
+                view.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 0, pressure: 0)))
+            }
+            try move(CGPoint(x: frame.midX, y: frame.midY))
+            XCTAssertEqual(view.rustPage?.isLive, true)
+            let shown = fills(root).filter { layer in sequence(first: layer, next: \.superlayer).allSatisfy { $0.opacity > 0 } }
+            XCTAssertEqual(shown.map { view.content.convert($0.bounds, from: $0) }, [frame])
+            view.runtime.set("n", .int(5)); view.updateNow(); flush(view)
+            XCTAssertFalse(fills(root).filter { layer in sequence(first: layer, next: \.superlayer).allSatisfy { $0.opacity > 0 } }.isEmpty)
         }
     }
 

@@ -227,8 +227,8 @@ final class LoomGlassTouch {
         let layer = e.renderObject as? LoomLayer
         let action = LoomGlassTouchPolicy.decide(
             start: start, point: p, tracking: tracking, animated: animated,
-            hasLayer: layer != nil, metalUsable: LoomMetalGlass.usable, hasMetalGlass: view != nil && layer?.surface?.metalGlass != nil,
-            isInteractive: Self.isInteractive(e), layerSize: layer?.bounds.size ?? .zero
+            hasLayer: layer != nil || view?.rustPage?.isLive == true, metalUsable: LoomMetalGlass.usable, hasMetalGlass: view != nil && layer?.surface?.metalGlass != nil,
+            isInteractive: Self.isInteractive(e), layerSize: layer?.bounds.size ?? view?.rect(of: e).size ?? .zero
         )
         switch action {
         case let .missingLayer(release):
@@ -276,8 +276,10 @@ extension LoomView {
 
     @discardableResult
     public func pressGlass(id: String, transform: CATransform3D?, motion: LoomGlassPressMotion) -> Bool {
-        guard let e = glassElement(id: id), let l = e.renderObject as? LoomLayer else { return false }
         let transform = reducesControlMotion ? nil : transform
+        guard let e = glassElement(id: id) else { return false }
+        pressRustLayers(of: e, transform, spring: motion.spring)
+        guard let l = e.renderObject as? LoomLayer else { return rustPage?.isLive == true }
         GlassPressDispatchPolicy.dispatchMotion(transform, hasPress: l.pressTransform != nil) {
             LoomGlassTouch.apply(l, $0, spring: motion.spring)
         }

@@ -49,6 +49,11 @@ extension LoomView {
         return a
     }()
 
+    func pressRustLayers(of glass: Element, _ press: CATransform3D?, spring: LoomSpring?) {
+        let rest = CATransform3DIdentity
+        pressRustLayers(of: glass, press ?? rest, by: spring?.press(from: rest, to: rest), forKey: LoomGlassTouch.key)
+    }
+
     func dimRustLayers(of e: Element, _ on: Bool) {
         for layer in rustPage?.layers(of: [e])[ObjectIdentifier(e)] ?? [] {
             let a = CABasicAnimation(keyPath: "opacity")
@@ -61,11 +66,11 @@ extension LoomView {
     }
 
     func pressRustLayers(of e: Element, _ press: CATransform3D, by motion: CAAnimation?, forKey key: String) {
-        guard let own = e.appKitLayer, let parent = own.superlayer, let shown = rustPage?.layers(of: [e])[ObjectIdentifier(e)] else { return }
+        guard let shown = rustPage?.layers(of: [e])[ObjectIdentifier(e)] else { return }
+        let frame = rect(of: e)
         for layer in shown {
             guard let space = layer.superlayer, let a = (motion ?? Self.still).copy() as? CABasicAnimation else { continue }
-            let (center, moved) = LoomView.pressGeometry(own, parent, press, in: space)
-            let shift = LoomGlassPressGeometry.translation(position: layer.position, center: center, offset: moved, scaleX: press.m11, scaleY: press.m22)
+            let shift = LoomGlassPressGeometry.translation(position: layer.position, center: space.convert(CGPoint(x: frame.midX, y: frame.midY), from: content), offset: CGPoint(x: press.m41, y: press.m42), scaleX: press.m11, scaleY: press.m22)
             var target = CATransform3DMakeScale(press.m11, press.m22, 1)
             (target.m41, target.m42) = (shift.x, shift.y)
             a.fromValue = NSValue(caTransform3D: CATransform3DConcat(layer.presentation()?.transform ?? layer.transform, CATransform3DInvert(layer.transform)))
@@ -76,8 +81,7 @@ extension LoomView {
     }
 
     func followGlassPress(_ glass: Element, press: CATransform3D?, spring: LoomSpring?) {
-        let rest = CATransform3DIdentity
-        pressRustLayers(of: glass, press ?? rest, by: spring?.press(from: rest, to: rest), forKey: LoomGlassTouch.key)
+        pressRustLayers(of: glass, press, spring: spring)
         guard let change = LoomPressedGlass.update(&pressedGlass, element: glass, layer: glass.renderObject as? CALayer, press: press, collect: { entry in
             for e in renderer.controls.values where e.isDescendant(of: glass) {
                 if let view = nativeView(for: e) { entry.views.insert(view) }
