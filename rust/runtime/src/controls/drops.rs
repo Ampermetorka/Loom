@@ -23,6 +23,8 @@ impl DropKinds {
         ("text", Self::TEXT),
     ];
 
+    pub fn bits(self) -> u8 { self.0 }
+
     pub fn from_bits(bits: u8) -> Option<Self> { (bits & !Self::ALL.0 == 0).then_some(Self(bits)) }
 
     pub fn is_empty(self) -> bool {

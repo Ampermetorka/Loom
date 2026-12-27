@@ -261,6 +261,19 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testRaisedRustPlanePlacesTheDropShieldFromItsLiveFrame() throws {
+        try withRustUI {
+            let source = "state visible = true\nstate payload = []\nZStack(alignment: .topLeading) { Rect().fillWidth().fillHeight().belowNatives()\n if visible { Rect().frame(width: 85, height: 40).margin(leading: 12, top: 20).aboveNatives().dropKinds(\"files\").onDrop { payload = files }.id(\"zone\") } }"
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 120))
+            let shield = try XCTUnwrap(view.dropShield), zone = try XCTUnwrap(view.rustPage?.frame(of: "zone"))
+            XCTAssertEqual(shield.frame, zone)
+            XCTAssertTrue(shield.registeredDraggedTypes.contains(.fileURL))
+            XCTAssertTrue(view.rustDeferredLayout)
+            view.publish("visible", .bool(false)); view.updateNow(); flush(view)
+            XCTAssertNil(view.dropShield); XCTAssertTrue(view.rustDeferredLayout)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

@@ -138,26 +138,7 @@ final class AboveNativesInScrollTests: LoomUITestCase {
         let inScroll = DiscShape()
         let page = DiscShape()
         page.center = CGPoint(x: 200, y: 300)
-        let source = """
-        state presses = []
-        state dragged = []
-        ZStack(alignment: .topLeading) {
-            ScrollView {
-                VStack(spacing: 0) {
-                    ZStack(alignment: .topLeading) {
-                        Media("avatar").frame(width: 100, height: 100).margin(leading: 20, top: 10)
-                        ZStack(alignment: .topLeading) {
-                            Media("disc").frame(width: 300, height: 140)
-                                .onPress { presses = presses + [[pressed, x, y]] }
-                                .onDrag { dragged = dragged + [[x + dx, y + dy]] }.dragThreshold(0)
-                        }.frame(width: 300, height: 140).aboveNatives()
-                    }.frame(width: 300, height: 140)
-                    Media("below").frame(width: 300, height: 800)
-                }
-            }
-            Media("page").fillWidth().fillHeight().onPress { presses = presses + [["page", pressed]] }.aboveNatives()
-        }
-        """
+        let source = try Self.fixture("overlay-raised-shape-events")
         let (view, _) = try makeView(source) { view in
             view.hostedLayers = { e in e.style.image == "disc" ? inScroll : e.style.image == "page" ? page : nil }
         }
@@ -230,22 +211,7 @@ final class AboveNativesInScrollTests: LoomUITestCase {
     }
 
     func testListsHorizontalAndNestedScrollsStillIgnoreIt() throws {
-        let (view, _) = try makeView("""
-        VStack(spacing: 0) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives().id("h"); Rect().frame(width: 600, height: 40) }
-            }.frame(height: 40)
-            ScrollView(.horizontal) {
-                HList(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives().id("hl"); Rect().frame(width: 600, height: 40) }
-            }.frame(height: 40)
-            ScrollView {
-                VStack(spacing: 0) {
-                    ScrollView { VStack(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives().id("nested"); Rect().frame(width: 40, height: 400) } }.frame(height: 100)
-                    Rect().frame(width: 40, height: 800)
-                }
-            }
-        }
-        """)
+        let (view, _) = try makeView(Self.fixture("overlay-nested-scroll"))
         XCTAssertTrue(view.renderer.raised.isEmpty, Self.behaviors[6])
         XCTAssertTrue(view.scrollRaisedViews.isEmpty, Self.behaviors[6])
         XCTAssertTrue(Renderer.reaches(try layer(view, "h"), view.content), Self.behaviors[6])
@@ -254,22 +220,7 @@ final class AboveNativesInScrollTests: LoomUITestCase {
     }
 
     func testInScrollOptsATopLevelHorizontalScrollIntoTheViewPlane() throws {
-        let (view, _) = try makeView("""
-        VStack(spacing: 0) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives(inScroll: true).id("h"); Rect().frame(width: 600, height: 40) }
-            }.frame(height: 40)
-            ScrollView(.horizontal) {
-                HStack(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives(false, inScroll: true).id("off"); Rect().frame(width: 600, height: 40) }
-            }.frame(height: 40)
-            ScrollView {
-                VStack(spacing: 0) {
-                    ScrollView(.horizontal) { HStack(spacing: 0) { Rect().frame(width: 40, height: 40).background("#000000").aboveNatives(inScroll: true).id("nested"); Rect().frame(width: 400, height: 40) } }.frame(height: 40)
-                    Rect().frame(width: 40, height: 800)
-                }
-            }
-        }
-        """)
+        let (view, _) = try makeView(Self.fixture("overlay-horizontal-scroll-plane"))
         let h = try XCTUnwrap(view.element(id: "h"))
         XCTAssertEqual(view.renderer.raised.count, 1, Self.behaviors[6])
         XCTAssertNotNil(view.renderer.raised[ObjectIdentifier(h)], "inScroll: true raises inside a top-level horizontal scroll")

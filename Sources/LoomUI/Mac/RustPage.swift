@@ -1434,6 +1434,18 @@ final class LoomRustPage {
         }
     }
 
+    var hasUpperPlane: Bool { display.upperRoot.sublayers?.isEmpty == false }
+    func hitsForeground(_ point: CGPoint) -> Bool? {
+        guard view.rustDeferredLayout, var reply = answer([.string("foreground"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
+        return reply.byte().map { $0 != 0 }
+    }
+    func shield(in bounds: CGRect) -> LoomDropShieldPlan? {
+        guard view.rustDeferredLayout, var reply = answer([.string("dropShield"), .double(bounds.minX), .double(bounds.minY), .double(bounds.width), .double(bounds.height)]) else { return nil }
+        var plan = LoomDropShieldPlan()
+        if let kinds = reply.byte(), let x = reply.double(), let y = reply.double(), let w = reply.double(), let h = reply.double() { plan.cover(CGRect(x: x, y: y, width: w, height: h), kinds: kinds) }
+        return plan
+    }
+
     private func attach() {
         guard let layer = view.content.superlayer else { return }
         if let raised = view.raisedView, let plane = raised.content.superlayer {
@@ -1755,6 +1767,11 @@ final class LoomRustPage {
             if isLive, view.runtime.hasLazyRowResources { (view.runtime.pageSession as? LoomRustSession)?.retirePageRows() }
             if isLive, view.rustDeferredLayout, view.rustNativeBlocker != nil { view.wakeSwiftLayout() }
             if isLive, view.rustDeferredLayout, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
+            if isLive, view.rustDeferredLayout {
+                if hasUpperPlane { _ = view.raisedLayerHost(); attach(); view.raiseAboveNatives() }
+                else if view.raisedView != nil { view.syncRaisedView(animation: 0) }
+                if view.runtime.dropTargets, hasUpperPlane || view.dropShield != nil { view.syncDropShield() }
+            }
             if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }
             if let page, let physics = view.plugins.first(where: { $0 is LoomPage2D }) as? LoomPage2D, physics.usesPageScene,
                !physics.pagePhysicsEvents.isEmpty, case let .list(notes) = sceneCall("p2d.events", physics.pagePhysicsEvents, false) {

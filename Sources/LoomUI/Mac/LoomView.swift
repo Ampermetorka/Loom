@@ -1737,7 +1737,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !plugins.allSatisfy({ ($0 as? LoomPageScene)?.usesPageScene == true }) || !interactionProxies.isEmpty { return keepSwiftLayout("pluginOrProxy") }
         if !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { return keepSwiftLayout("flight") }
         if runtime.hasGeometryBindings { return keepSwiftLayout("geometry") }
-        if raisedView != nil || belowView != nil || !renderer.raised.isEmpty || !renderer.lowered.isEmpty || !scrollRaisedViews.isEmpty { return keepSwiftLayout("overlay") }
+        if !scrollRaisedViews.isEmpty || runtime.pageSession == nil && (raisedView != nil || belowView != nil || !renderer.raised.isEmpty || !renderer.lowered.isEmpty) { return keepSwiftLayout("overlay") }
         if textSelection.element != nil || holdsFocusRing || activeTextSearches != 0 { return keepSwiftLayout("textOrFocus") }
         if !accessibilityElements.isEmpty || anchoredPopover != nil { return keepSwiftLayout("accessibilityOrPopover") }
         if animatesEnteringListMoves || tracksListMoveRows { return keepSwiftLayout("listMoves") }

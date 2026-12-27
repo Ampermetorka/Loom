@@ -48,6 +48,16 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.value(session.values(), value, 0)?;
             }
         }
+        [Input::Text("foreground"), x, y] => {
+            w.byte(page.foreground_hit(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
+        }
+        [Input::Text("dropShield"), x, y, width, height] => {
+            let area = loom_runtime::model::Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
+            if let Some(shield) = page.drop_shield(area).ok()? {
+                w.byte(shield.kinds.bits())?;
+                w.floats(&[shield.area.x, shield.area.y, shield.area.width, shield.area.height])?;
+            }
+        }
         [Input::Text("control"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.control_hit(point).ok()?.is_some().into())?;
