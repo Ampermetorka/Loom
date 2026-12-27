@@ -44,6 +44,21 @@ fn search(options: u64) -> MarkdownSearch {
     }
 }
 
+fn inline_ascii_bold(input: &[u8]) -> Option<[&[u8]; 3]> {
+    fn plain(bytes: &[u8]) -> (&[u8], &[u8]) {
+        let n = bytes
+            .iter()
+            .position(|&b| matches!(b, b'*' | b'[' | 128..))
+            .unwrap_or(bytes.len());
+        bytes.split_at(n)
+    }
+
+    let (prefix, rest) = plain(input);
+    let (body, rest) = plain(rest.strip_prefix(b"**")?);
+    let suffix = rest.strip_prefix(b"**")?;
+    (!body.is_empty() && plain(suffix).1.is_empty()).then_some([prefix, body, suffix])
+}
+
 pub(crate) fn parse(options: u64, input: &[u8], output: &mut [u8]) -> bool {
     let Some(text) = text(input) else {
         return false;
@@ -58,6 +73,24 @@ pub(crate) fn parse(options: u64, input: &[u8], output: &mut [u8]) -> bool {
         out.string(body);
         out.number(1);
         out.range(0..units);
+        out.number(0);
+        return true;
+    }
+    if bold
+        && (6..=15).contains(&input.len())
+        && let Some([prefix, body, suffix]) = inline_ascii_bold(input)
+    {
+        let count = input.len() - 4;
+        if output.len() < 20 + count {
+            return false;
+        }
+        let mut out = Output(output);
+        out.number(count);
+        out.put(prefix);
+        out.put(body);
+        out.put(suffix);
+        out.number(1);
+        out.range(prefix.len()..prefix.len() + body.len());
         out.number(0);
         return true;
     }
@@ -201,6 +234,23 @@ mod tests {
             "**abc[foo](bar)xyz**",
             "**",
             "a **b** c",
+            "",
+            "a **bold** word",
+            "a **bold** words",
+            "**bold** suffix",
+            "prefix **bold**",
+            "*a **b** c",
+            "a ***b** c",
+            "a **** c",
+            "a **b*** c",
+            "a **b** c*",
+            "a **b** c **d**",
+            "[a **b** c](d)",
+            "a **[b](x)** c",
+            "a **b** [c](d)",
+            "😀 **b** c",
+            "a **😀** c",
+            "a **b**\u{301}c",
             "[a](b)",
             "**a*b**",
             "**[a](b)**",
