@@ -578,6 +578,22 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testATabGroupDrawnByRustKnowsItsAreaAndTakesThePress() throws {
+        LoomTabGroup.install()
+        try withRustUI {
+            let (view, window) = try makeHostedView(Self.fixture("rust-tab-group"), state: [:], size: CGSize(width: 240, height: 60))
+            XCTAssertTrue(view.rustPage?.isLive == true)
+            XCTAssertEqual(view.pageRect(id: "tabs"), CGRect(x: 20, y: 6, width: 200, height: 48))
+            view.allowsHitTest = { [weak view] in view?.pageRect(id: "tabs")?.contains($0) == true }
+            for (type, press) in [(NSEvent.EventType.leftMouseDown, view.mouseDown), (.leftMouseUp, view.mouseUp)] {
+                let point = view.convert(NSPoint(x: 170, y: 30), to: nil)
+                XCTAssertTrue(window.contentView?.superview?.hitTest(point) === view)
+                press(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+            }
+            XCTAssertEqual(view.value(of: "picked"), .int(1))
+        }
+    }
+
     func testTheLivePagePlacesAndRetiresItsNamedMediaSlot() throws {
         let source = try Self.fixture("media-slot-placement")
         for mode in [false, true] {
