@@ -93,7 +93,7 @@ public enum LoomMenuSubtree {
     }
 
     package struct Update {
-        package var dismissFrom: Int?, child: Int?, selected: Int?, gainedSelected: Int?, gainedHovered: Int?
+        package var dismissFrom: Int? = nil, child: Int? = nil, selected: Int? = nil, gainedSelected: Int? = nil, gainedHovered: Int? = nil
         package var clearSelection = false
         package var clearHover = false
     }

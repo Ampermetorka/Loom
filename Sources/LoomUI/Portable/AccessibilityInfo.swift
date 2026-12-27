@@ -2,7 +2,7 @@ import Foundation
 import LoomCore
 
 struct LoomAccessibilityInfo: Equatable {
-    var role: LoomAccessibilityRole, label: String, value: LoomAccessibilityValue?, help: String?, enabled: Bool
+    var role: LoomAccessibilityRole, label: String, value: LoomAccessibilityValue? = nil, help: String? = nil, enabled: Bool
 }
 
 enum LoomShownControl {

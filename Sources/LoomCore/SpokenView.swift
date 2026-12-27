@@ -13,8 +13,8 @@ package enum LoomAccessibilityValue: Equatable {
 }
 
 public struct LoomSpokenView: Equatable {
-    public var label: String, value: String?, number: Double?, isOn: Bool?
-    public var help: String, state: LoomAccessibilityRole?
+    public var label: String, value: String? = nil, number: Double? = nil, isOn: Bool? = nil
+    public var help: String, state: LoomAccessibilityRole? = nil
     public var isContent = false
 
     public var labelWithValue: String { [label, value ?? ""].filter { !$0.isEmpty }.joined(separator: ", ") }
