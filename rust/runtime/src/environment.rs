@@ -100,6 +100,7 @@ pub struct Environment<'a> {
     pub(crate) source_host: Option<&'a dyn crate::host::SourceHost>,
     pub(crate) millisecond_clock: bool,
     pub(crate) synchronous_sources: bool,
+    pub(crate) has_table: bool,
     pub(crate) snapshot: Option<std::sync::Arc<crate::session::SnapshotRead>>,
     pub(crate) opening_sources: Option<std::sync::Arc<dyn crate::host::LibraryHost>>,
     pub(crate) library_host: Option<std::sync::Arc<dyn crate::host::LibraryHost>>,
@@ -249,6 +250,11 @@ impl<'a> Environment<'a> {
 
     pub fn with_synchronous_sources(mut self) -> Self {
         self.synchronous_sources = true;
+        self
+    }
+
+    pub fn with_table(mut self) -> Self {
+        self.has_table = true;
         self
     }
 

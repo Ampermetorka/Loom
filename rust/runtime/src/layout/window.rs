@@ -40,7 +40,9 @@ impl Margins {
                 "lazyMargin" => margins.list = margin,
                 "lazyGridMargin" => margins.grid = margin,
                 "structuralAnimation" => margins.structural = margin,
-                "table" => suppress_row_motion = values.truth(values.lookup(field, "suppressRowMotion")?)?,
+                "table" if session.has_table() => {
+                    suppress_row_motion = values.truth(values.lookup(field, "suppressRowMotion")?)?
+                }
                 "pixelSnap" => margins.fractional = true,
                 _ => {}
             }

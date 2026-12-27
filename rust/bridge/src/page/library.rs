@@ -109,8 +109,9 @@ impl Library {
     pub(super) fn environment(
         self: &std::sync::Arc<Self>,
     ) -> loom_runtime::environment::Environment<'static> {
-        let environment =
-            loom_runtime::environment::Environment::default().with_library_host(self.clone());
+        let environment = loom_runtime::environment::Environment::default()
+            .with_table()
+            .with_library_host(self.clone());
         if self.asker.is_some() {
             environment.with_owned_fact_host(HOSTED_OPS, self.clone())
         } else if self.formatter {

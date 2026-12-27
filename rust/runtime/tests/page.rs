@@ -1178,6 +1178,29 @@ fn open_hosted_applies_insets_wallpaper_and_native_loops_in_one_present() {
 }
 
 #[test]
+fn rows_move_when_no_table_shows_the_page() {
+    use loom_runtime::{display::Step, model::SlotId, session::Input};
+
+    let hex = include_str!("fixtures/table-rows.txt").trim();
+    let data: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let mut host = Host::default();
+    let at = |now| Surface { now, ..surface() };
+    let opened =
+        Page::open_scene_only_with_environment(&data, Trust::App, &[], &[], Default::default(), at(0.), &mut host);
+    let mut page = opened.unwrap();
+    let items = [9, 1, 2, 3].map(Input::Int);
+    page.step(&[Event::Set(SlotId(0), Input::List(&items))], &[], at(1.), &mut host).unwrap();
+    page.step(&[], &[], at(1.5), &mut host).unwrap();
+    let scene = page.snapshot().unwrap().display.drawing().unwrap();
+    let rows = scene.commands.iter().filter_map(|command| match command.step {
+        Step::Fill { shell, .. } => Some(shell.frame.y),
+        _ => None,
+    });
+    let pushed = 20. * loom_motion::Curve::named("easeOut", 1., 0.).progress(0.5);
+    assert_eq!(rows.collect::<Vec<_>>(), [0., pushed, 20. + pushed, 40. + pushed]);
+}
+
+#[test]
 fn host_rows_controls_lazy_realization_and_retirement() {
     use loom_runtime::{model::SlotId, session::Input};
     let hex = "4c4f4f4d0900070004726f7773016b0168072363633333323208696e66696e69747906626f74746f6d0000010106000003010100020200030202020003030004110003110005040b01020d0005050010000327010028010122050201000d00010100030001010c0003550005060d0005050f0005050102030000070000";
