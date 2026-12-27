@@ -67,6 +67,40 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testPinnedPicturesStandAtTheirRowsOnTheRustPage() throws {
+        try withRustUI {
+            let size = CGSize(width: 200, height: 300)
+            let (list, window) = try makeHostedView("state rows = range(40)\nScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 50).fillWidth() }.rowHeight(50) } }.fillWidth().fillHeight()", state: [:], size: size)
+            defer { window.close() }
+            let source = "state groups = [0, 1, 2, 3]\nZStack(alignment: .topLeading) { for g in groups key g { Circle().fill(\"#ff0000\").frame(width: 30, height: 30).rowPin(id: \"p\\(g)\", from: g * 10, to: g * 10 + 9, line: 8, edge: .bottom, bottom: 4).id(\"p\\(g)\") } }.fillWidth().fillHeight()"
+            let pins = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: [:], frame: CGRect(origin: .zero, size: size), trust: .app, rendersInitially: false)
+            list.addSubview(pins)
+            pins.updateNow(); flush(pins)
+            pins.pinRows(to: list)
+            let scroll = try XCTUnwrap(list.firstScroll())
+            func check(_ step: String, line: UInt = #line) throws {
+                XCTAssertEqual(pins.rustPage?.isLive, true, step, line: line)
+                let offset = scroll.scrollOffset.y
+                for g in 0 ..< 4 {
+                    let element = try XCTUnwrap(pins.element(withId: "p\(g)"))
+                    let layer = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: element), "\(step) \(g)", line: line)
+                    let end = CGFloat(g + 1) * 500 - offset, start = CGFloat(g) * 500 - offset
+                    let bottom = max(start + 30, min(end - 4, 300 - 8))
+                    XCTAssertEqual(layer.transform.m42 + 30, bottom, accuracy: 5, "\(step) \(g)", line: line)
+                }
+            }
+            try check("open")
+            for offset in [CGFloat(260), 730, 1400] {
+                list.scroll(scroll, by: offset - scroll.scrollOffset.y); flush(list); flush(pins)
+                try check("at \(offset)")
+            }
+            pins.publish("groups", .list([.int(0), .int(2), .int(1), .int(3)])); pins.updateNow(); flush(pins)
+            try check("changed")
+            list.scroll(scroll, by: -500); flush(list); flush(pins)
+            try check("back")
+        }
+    }
+
     func testTheRowUnderThePointerIsColouredOnTheRustPage() throws {
         try withRustUI {
             let source = "state n = 0\nVStack(spacing: 0) { for i in range(0, 3) { HStack { Rect().fill(\"#0000ff\").frame(width: 12, height: 12); Text(\"row \\(i) \\(n)\") }.padding(4).fillWidth().hoverColor(\"#ff0000\").cornerRadius(6).onTap { n += 1 }.id(\"r\\(i)\") } }"
