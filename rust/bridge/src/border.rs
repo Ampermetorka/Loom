@@ -1155,6 +1155,68 @@ extern "C" fn loom_text_pairs(
     )
 }
 
+impl Number for text_tools::LoomTextEditMark {}
+
+fn lend_optional<T: Number, R>(
+    data: *const T,
+    length: usize,
+    work: impl FnOnce(Option<&[T]>) -> R,
+) -> R {
+    if length == 0 {
+        work(Some(&[]))
+    } else {
+        lend(data, length, work)
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_edits(
+    text: *const u8,
+    length: usize,
+    marks: *const text_tools::LoomTextEditMark,
+    count: usize,
+    replacements: *const u8,
+    replacement_count: usize,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        crate::bytes(|| {
+            lend_optional(text, length, |text| {
+                lend_optional(marks, count, |marks| {
+                    lend_optional(replacements, replacement_count, |replacements| {
+                        text_tools::edits(text?, marks?, replacements?)
+                    })
+                })
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_field_text_runs(
+    text: *const u8,
+    length: usize,
+    starts: *const i64,
+    count: usize,
+    context: *mut std::ffi::c_void,
+    direction: Option<extern "C" fn(*mut std::ffi::c_void, usize, usize, usize) -> bool>,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        crate::bytes(|| {
+            let direction = direction?;
+            if context.is_null() {
+                return None;
+            }
+            lend_optional(text, length, |text| {
+                lend_optional(starts, count, |starts| {
+                    text_tools::field_runs(text?, starts?, |line, range| {
+                        direction(context, line, range.start, range.end)
+                    })
+                })
+            })
+        })
+    })
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_text_links(
     text: *const u16,
