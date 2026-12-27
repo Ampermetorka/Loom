@@ -1,5 +1,7 @@
 import AppKit
 import CLoomMacDisplay
+import CLoomBridge
+import LoomBridge
 import LoomCore
 
 final class LoomRustHandle {
@@ -1163,8 +1165,7 @@ final class LoomRustPage {
     func reveal(_ id: String, _ edge: LoomRevealEdge?, _ previous: String, _ animated: Bool, _ flash: Bool) -> Bool {
         guard isLive, let page, loom_scroll_enqueue(page.id, Array(id.utf8), id.utf8.count, edge == nil ? 4 : edge == .top ? 5 : 6, Array(previous.utf8), previous.utf8.count, view.renderer.scale, animated) else { return false }
         (scrollingToRow, flashOnArrival) = (true, flash ? id : nil)
-        sync(.scroll); flushPendingSync()
-        return revealLocation(id) != nil
+        sync(.scroll); flushPendingSync(); return revealLocation(id) != nil
     }
     private func flashArrival() {
         guard !scrollingToRow, let id = flashOnArrival else { return }
@@ -1182,8 +1183,7 @@ final class LoomRustPage {
         case let .by(dy): (kind, anchor, value) = (3, "", dy)
         }
         guard loom_scroll_enqueue(page.id, Array(request.id.utf8), request.id.utf8.count, kind, Array(anchor.utf8), anchor.utf8.count, value, request.animated) else { return false }
-        scrollingToRow = true
-        return true
+        scrollingToRow = true; return true
     }
     private func readMotion() -> [Scroll]? {
         guard let page, let bytes = LoomRustHandle.bytes(LoomRustMotion(page.id)) else { return nil }
