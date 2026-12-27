@@ -111,7 +111,6 @@ impl Simulation {
             }
             "p2d.pointQuery" => {
                 let (Some(x), Some(y)) = (num(values, args, 0), num(values, args, 1)) else {
-                    call.answer(Input::Null)?;
                     return Ok(false);
                 };
                 if let Some(id) = self.hit_soft(x, y) {
@@ -718,6 +717,10 @@ mod tests {
             Some("wall")
         );
 
+        assert_eq!(
+            query(&mut sims, &constants, &mut arena, "p2d.pointQuery", &[Input::Null, Input::Null]),
+            Some(Value::Null)
+        );
         let pt = query(
             &mut sims,
             &constants,
