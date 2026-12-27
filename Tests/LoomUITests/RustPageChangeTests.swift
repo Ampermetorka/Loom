@@ -124,10 +124,17 @@ final class RustPageChangeTests: XCTestCase {
             let plane = try open("Rect().fill(.accent).aboveNatives()", view.bounds.size)
             XCTAssertEqual(plane.renderPasses, 0)
             XCTAssertEqual(plane.rustPage?.hasUpperPlane, true)
+            let lifted = try open("ScrollView { VStack(spacing: 0) { Rect().fill(.accent).frame(height: 40).aboveNatives().id(\"up\"); Rect().frame(height: 400) } }", CGSize(width: 120, height: 160))
+            XCTAssertEqual(lifted.renderPasses, 0)
+            lifted.scroll(try XCTUnwrap(firstScroll(in: lifted.runtime.root)), by: 30); flush(lifted)
+            XCTAssertEqual(lifted.frame(ofElement: "up")?.minY, -30)
+            let bar = try open("state q = \"update\"\nVStack { SearchField(\"Hint\", text: $q).frame(height: 30).id(\"f\") }.aboveNatives()", CGSize(width: 200, height: 60))
+            XCTAssertEqual(bar.natives.values.map { $0.view.superview is LoomRaisedView }, [true])
             let mixed = try open(#"state draft = ""\#nVStack { TextField(text: $draft); StepSlider(value: 0, steps: ["A", "B"]) }"#, CGSize(width: 220, height: 100))
             XCTAssertEqual(mixed.fields.count, 1)
             let secure = try open(Self.fixture("rust-page-secure-time"), CGSize(width: 220, height: 100))
             XCTAssertEqual(secure.fields.values.first?.frame.width, 170 - 2 * secure.textFieldInset)
+            XCTAssertEqual(secure.renderPasses, 0)
             XCTAssertNotNil((secure.element(id: "time")?.renderObject as? TimePickerLayer)?.inkPlace)
             XCTAssertEqual(try open(Self.fixture("rust-page-list-geometry"), CGSize(width: 200, height: 120)).value(of: "height"), .int(120))
             let feed = try open(Self.fixture("rust-page-observers"), CGSize(width: 200, height: 120))
@@ -142,6 +149,7 @@ final class RustPageChangeTests: XCTestCase {
             moved.scroll(list, by: 90)
             XCTAssertEqual(list.scrollOffset.y, 90)
             let search = try open(Self.fixture("rust-page-search-list"), CGSize(width: 240, height: 200))
+            XCTAssertEqual(search.renderPasses, 0)
             XCTAssertNotNil(search.searchField(for: try XCTUnwrap(search.element(id: "query"))))
             XCTAssertEqual(search.element(id: "row3").map { search.rect(of: $0) }, CGRect(x: 0, y: 160, width: 240, height: 40))
             let (bound, _) = try makeHostedView(Self.fixture("rust-page-bound-size"), state: [:], size: view.bounds.size)
@@ -1001,7 +1009,7 @@ final class RustPageChangeTests: XCTestCase {
         try withRustUI {
             let size = CGSize(width: 300, height: 240)
             let (view, _) = try makeHostedView(Self.fixture("rust-page-fields"), state: [:], size: size), (other, _) = try makeHostedView(Self.fixture("rust-page-fields"), state: [:], size: size)
-            XCTAssertEqual(view.renderPasses, 1)
+            XCTAssertEqual(view.renderPasses, LoomSwiftTrial.enabled ? 0 : 1)
             if LoomSwiftTrial.enabled { XCTAssertEqual(view.layoutMeasures, 0) }
             func update(_ step: String, live: Bool = true, line: UInt = #line) throws {
                 for turn in 1 ... 2 { view.updateNow(); flush(view); try assertFieldsAreSeen(view, live: live, "\(step), update \(turn)", line: line) }

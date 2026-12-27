@@ -1061,7 +1061,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if node.hostsPlainTextField || node.kind == .searchField {
                 let layer = old?.layer as? FieldLayer ?? FieldLayer()
                 layer.bounds.size = frame.size
-                guard view.rustDeferredLayout else {
+                guard view.rustDeferredLayout, view.rustNativeBlocker == nil else {
                     if let old = drawn.removeValue(forKey: id) { clear(old) }
                     fieldPlaces.add(layer); return layer
                 }
@@ -1530,7 +1530,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
     }
 
-    func isStatic(_ e: Element) -> Bool { places.isEmpty || !sequence(first: e, next: { $0.parent }).contains { $0.kind.isScroll } }
+    func isStatic(_ e: Element) -> Bool { places.isEmpty || !view.hostsNativeKinds || !sequence(first: e, next: { $0.parent }).contains { $0.kind.isScroll } }
     var hasUpperPlane: Bool { display.upperRoot.sublayers?.isEmpty == false }
     func hitsForeground(_ point: CGPoint) -> Bool? {
         guard view.rustDeferredLayout, var reply = answer([.string("foreground"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
@@ -2339,7 +2339,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     func adoptOpeningFrames() -> Bool {
         guard var reader = answer([.string("openingFrames")], geometry: true, allowsPending: changesFromRender) else { return false }
         func place(_ element: Element) -> Bool {
-            guard !element.isPager, reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,
+            guard reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,
                   let direction = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
             element.adoptRustFrame(frame, direction: direction, choice: choice)
             if element.hasExtendedStyle { LoomView.notePose(element, LoomView.localPose(element) != nil) }
