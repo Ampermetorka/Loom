@@ -26,6 +26,20 @@ ZStack {
     }
 }
 ''', [{"handle": {"name": "show", "args": []}}] * 2)
+    replay_exit(swift, native, "timer between two frames", '''state visible = false
+on show() {
+    after(0.5) { visible = true }
+    after(5.5) { visible = false }
+}
+on hide() { visible = false }
+
+ZStack {
+    Rect().fill("#242424").frame(width: 120, height: 60)
+    if visible {
+        Rect().fill("#336699").frame(width: 50, height: 30).transition("softGrow@0.01/0.4|fade/0.2")
+    }
+}
+''', [{"handle": {"name": "show", "args": []}}, {"advance": 500}, {"advance": 5000}])
     replay_exit(swift, native, "first push", '''state visible = true
 state direction = ""
 on hide() {

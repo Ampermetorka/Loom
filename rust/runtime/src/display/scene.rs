@@ -1839,6 +1839,10 @@ impl Traversal<'_> {
         let unseen = paint.opacity <= UNSEEN || side == Some(None);
         let transforms = scope.transforms && !is_alone;
         let entrance = if transforms { self.entrances.pose(e) } else { None };
+        let keep_exit = !unseen && scope.stage.is_some() && !self.matching.matches_views
+            && entrance.is_some_and(|p| p.opacity == 0. && p.offset.x == 0. && p.offset.y == 0. && p.blur(0., self.limits.blur) == 0.)
+            && self.keeps_entrance(e) && self.can_hold_exit(e, 0);
+        let entrance = entrance.filter(|_| !keep_exit);
         if let Some(p) = entrance {
             paint.opacity *= p.opacity;
         }
@@ -1995,7 +1999,7 @@ impl Traversal<'_> {
         }
         let above = into.open.len();
         let mut pen = Pen { element: e, instance: self.instance_of(e), unseen: false, into };
-        if returns {
+        if returns || keep_exit {
             pen.into.exits.unseen.push(pen.into.commands.len());
             pen.open(Effect::Opacity(0.));
         }
@@ -2676,6 +2680,12 @@ impl Traversal<'_> {
             found = self.anchor(child, name, at).or(found);
         }
         found
+    }
+
+    fn can_hold_exit(&self, e: u32, depth: usize) -> bool {
+        let tree = &self.layout.tree;
+        depth < MAX_DEPTH && !tree.is_lazy(e) && tree.n(e).kind != Kind::Media
+            && tree.children(e).iter().all(|&child| self.can_hold_exit(child, depth + 1))
     }
 
     fn holds_shapes(&self, e: u32, depth: usize) -> bool {

@@ -140,6 +140,12 @@ impl PageLayout {
         }
     }
 
+    pub(super) fn keeps_entrance(&self, e: u32) -> bool {
+        self.entrances.styles.get(&e)
+            .and_then(|style| sides(style).1)
+            .is_some_and(|exit| !Side::read(exit, crate::number::parse_double).immediate)
+    }
+
     pub(super) fn returns_while_leaving(&self, e: u32) -> bool {
         self.layout.tree.n(e).kind != Kind::Media
             && (self.entrances.has_style(e) || self.leaves_alone(e))
