@@ -81,4 +81,9 @@ bool loom_selection_spans(bool host, bool empty);
 LoomControlRect loom_selection_local(double x, double y, double left, double top);
 bool loom_text_menu_passive(bool text, bool selectable, bool disabled, bool direct);
 bool loom_text_menu_yields(bool opens, bool yields);
+bool loom_find_simple(uint64_t page);
+bool loom_find_ready(bool live, bool deferred, bool simple, bool rows, bool pending, bool working);
+bool loom_find_plane(bool hidden, double opacity, bool mask, bool shader, bool filters, bool affine, bool identity);
+uint8_t loom_find_node(size_t count, uint8_t kind, bool pager, double width, double height, bool plain, bool runs);
+bool loom_find_runs(bool images, bool host);
 #endif

@@ -7091,3 +7091,11 @@ control_calls! {
     fn loom_text_menu_passive(text:bool,selectable:bool,disabled:bool,direct:bool) -> bool = false, find_text::menu_passive(text,selectable,disabled,direct);
     fn loom_text_menu_yields(opens:bool,yields:bool) -> bool = false, opens && yields;
 }
+
+control_calls! {
+    fn loom_find_simple(page:u64) -> bool = false, find_text::simple_text(page);
+    fn loom_find_ready(live:bool,deferred:bool,simple:bool,rows:bool,pending:bool,working:bool) -> bool = false, find_text::ready(live,deferred,simple,rows,pending,working);
+    fn loom_find_plane(hidden:bool,opacity:f64,mask:bool,shader:bool,filters:bool,affine:bool,identity:bool) -> bool = false, find_text::plane(hidden,opacity,mask,shader,filters,affine,identity);
+    fn loom_find_node(count:usize,kind:u8,pager:bool,width:f64,height:f64,plain:bool,runs:bool) -> u8 = 0, find_text::supported_node(count,kind,pager,width,height,plain,runs);
+    fn loom_find_runs(images:bool,host:bool) -> bool = false, images && !host;
+}

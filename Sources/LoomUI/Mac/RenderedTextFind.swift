@@ -1,3 +1,4 @@
+import CLoomBridge
 import LoomCore
 import LoomCoreAnimationCA
 
@@ -147,9 +148,10 @@ extension LoomView {
         guard let root else { return nil }
         let bounds = (source as? TextLayer).map { $0.bounds.insetBy(dx: -$0.rasterOutset.width, dy: -$0.rasterOutset.height) } ?? source.bounds
         let layers = sequence(first: source, next: \.superlayer).lazy.map { ancestor -> FindClipLayer in
-            let isPlain = !ancestor.isHidden && ancestor.opacity > 0 && ancestor.mask == nil
-                && (ancestor as? LoomLayer)?.shader == nil && (ancestor as? LoomLayer)?.hasFilters != true
-                && CATransform3DIsAffine(ancestor.transform) && CATransform3DIsIdentity(ancestor.sublayerTransform)
+            let shader = (ancestor as? LoomLayer)?.shader != nil, filters = (ancestor as? LoomLayer)?.hasFilters == true
+            let affine = CATransform3DIsAffine(ancestor.transform), identity = CATransform3DIsIdentity(ancestor.sublayerTransform)
+            let isPlain = loomRustControls ? loom_find_plane(ancestor.isHidden, Double(ancestor.opacity), ancestor.mask != nil, shader, filters, affine, identity)
+                : !ancestor.isHidden && ancestor.opacity > 0 && ancestor.mask == nil && !shader && !filters && affine && identity
             return FindClipLayer(isRoot: ancestor === root, isPlain: isPlain, clips: ancestor.masksToBounds, scrolls: ancestor is ScrollLayer, cornerRadius: ancestor.cornerRadius) {
                 let from = viewport ? (ancestor.presentation() ?? ancestor) : ancestor, to = viewport ? (source.presentation() ?? source) : source
                 return FindClipLayer.Placement(zero: from.convert(CGPoint.zero, to: to), x: from.convert(CGPoint(x: 1, y: 0), to: to),

@@ -1097,7 +1097,7 @@ final class LoomRustPage {
             view.registerDropTypesIfNeeded()
         }
         simpleTaps = runtime.document.nodes.allSatisfy(Self.supportsTap)
-        simpleText = runtime.document.nodes.allSatisfy(Self.supportsText)
+        defer { simpleText = loomRustControls ? page.map { loom_find_simple($0.id) } == true : runtime.document.nodes.allSatisfy(Self.supportsText) }
         spokenItems.removeAll()
         spokenScroll = nil
         scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
@@ -1564,8 +1564,8 @@ final class LoomRustPage {
     }
 
     func displayedText() -> [ObjectIdentifier: CALayer]? {
-        guard isLive, let page else { return nil }
         flushPendingSync()
+        guard isLive, let page else { return nil }
         var layers: [ObjectIdentifier: CALayer] = [:]
         forEachName(where: { $0.kind == .text }) { element, name in
             layers[ObjectIdentifier(element)] = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
@@ -1918,14 +1918,10 @@ final class LoomRustPage {
     }
 
     func findLayers() -> [ObjectIdentifier: CALayer]? {
-        guard Self.isOn, isLive, view.rustDeferredLayout, simpleText, !view.runtime.hasDeferredRust, !view.runtime.hasPendingChanges, !isWorking else { return nil }
-        flushPendingSync()
-        guard isLive, let page else { return nil }
-        var layers: [ObjectIdentifier: CALayer] = [:]
-        forEachName(where: { $0.kind == .text }) { element, name in
-            layers[ObjectIdentifier(element)] = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
-        }
-        return layers.isEmpty ? nil : layers
+        guard Self.isOn, loomRustControls ? loom_find_ready(isLive, view.rustDeferredLayout, simpleText, view.runtime.hasDeferredRust, view.runtime.hasPendingChanges, isWorking)
+            : (isLive && view.rustDeferredLayout && simpleText && !view.runtime.hasDeferredRust && !view.runtime.hasPendingChanges && !isWorking) else { return nil }
+        guard let layers = displayedText(), !layers.isEmpty else { return nil }
+        return layers
     }
 
     func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool? {

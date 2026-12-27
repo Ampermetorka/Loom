@@ -43,14 +43,14 @@ enum LoomLazyTextFindSupport {
         var count = 0
         func visit(_ element: Element) -> Bool {
             count += 1
-            guard count <= maxSupportedNodes else { return false }
-            let style = element.style
-            guard supportsKind(element.kind, isPager: style.pager, width: style.width.map { Double($0) }, height: style.height.map { Double($0) }),
-                  supportsStyle(secretTextEmpty: style.secretText.isEmpty, counterEmpty: style.counter.isEmpty, rollIsNull: style.roll == .null,
-                                hasNonShapeEffects: style.hasNonShapeEffects, hasKeyframes: style.keyframes != nil,
-                                aboveNatives: style.aboveNatives, belowNatives: style.belowNatives) else { return false }
-            if element.kind == .text, !style.spans.isNull {
-                guard LoomSpans.parse(style.spans).runs.allSatisfy({ $0.image.map(hasImage) ?? true }), !isHostText(style.spans) else { return false }
+            let style = element.style, width = style.width.map { Double($0) }, height = style.height.map { Double($0) }
+            let plain = supportsStyle(secretTextEmpty: style.secretText.isEmpty, counterEmpty: style.counter.isEmpty, rollIsNull: style.roll == .null,
+                                      hasNonShapeEffects: style.hasNonShapeEffects, hasKeyframes: style.keyframes != nil, aboveNatives: style.aboveNatives, belowNatives: style.belowNatives)
+            let node = loomRustControls ? loom_find_node(count, element.kind.rawValue, style.pager, width ?? .nan, height ?? .nan, plain, !style.spans.isNull) : nil
+            guard node.map({ $0 != 0 }) ?? (count <= maxSupportedNodes && supportsKind(element.kind, isPager: style.pager, width: width, height: height) && plain) else { return false }
+            if node.map({ $0 == 2 }) ?? (element.kind == .text && !style.spans.isNull) {
+                let images = LoomSpans.parse(style.spans).runs.allSatisfy { $0.image.map(hasImage) ?? true }
+                guard loomRustControls ? loom_find_runs(images, isHostText(style.spans)) : (images && !isHostText(style.spans)) else { return false }
             }
             return element.children.allSatisfy(visit)
         }
