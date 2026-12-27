@@ -102,7 +102,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         set { super.nextResponder = newValue }
     }
-    private var hitTestDepthContainerID: String?
+    private(set) var hitTestDepthContainerID: String?
     private var hitDepthOrder = LoomHitDepthOrder()
     private var textInteractionOccluderID: String?
     public var aboveNativesInScrolls = false {

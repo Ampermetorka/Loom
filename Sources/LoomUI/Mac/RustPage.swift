@@ -966,6 +966,7 @@ final class LoomRustPage {
         display.sceneChanged = { [weak self] in self?.resources += 1; self?.sync(.update) }
         let runtime = view.runtime, theme = view.renderer.theme
         simpleTaps = runtime.document.nodes.allSatisfy(Self.supportsTap)
+        simpleText = runtime.document.nodes.allSatisfy(Self.supportsText)
         scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
         var colors: [String: Value] = [:]
         for (name, color) in theme.colors { colors[name] = LoomTheme.srgbComponents(color).map { .list($0.map { .double(min(1, max(0, $0))) }) } }
@@ -1587,7 +1588,7 @@ final class LoomRustPage {
         let identity: UInt64, element: Element, point: CGPoint, local: CGPoint
     }
 
-    private var simpleTaps = false
+    private var simpleTaps = false, simpleText = false
 
     private static func supportsTap(_ node: Node) -> Bool {
         switch node.kind {
@@ -1616,6 +1617,37 @@ final class LoomRustPage {
     func hasControl(at point: CGPoint) -> Bool? {
         guard var reader = answer([.string("control"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
         return reader.byte().map { $0 != 0 }
+    }
+
+    private static func supportsText(_ node: Node) -> Bool {
+        switch node.kind {
+        case .text, .vstack, .hstack, .zstack, .spacer, .rect: break
+        default: return false
+        }
+        return !node.props.contains { [.secretField, .spans, .mask, .clip, .rotation, .scale, .scaleX, .scaleY, .shader, .transform, .keyframes, .roll, .contentTransition].contains($0.key) }
+    }
+
+    func text(at point: CGPoint) -> (element: Element, local: CGPoint)? {
+        guard simpleText, !view.runtime.hasDeferredRust, !view.runtime.hasPendingChanges,
+              var reader = answer([.string("text"), .double(point.x), .double(point.y)], geometry: true),
+              let node = reader.count(), let x = reader.double(), let y = reader.double() else { return nil }
+        func find(_ e: Element) -> Element? {
+            if e.node == node, e.kind == .text { return e }
+            for child in e.children { if let text = find(child) { return text } }
+            return nil
+        }
+        return find(view.runtime.root).map { ($0, CGPoint(x: x, y: y)) }
+    }
+
+    func findLayers() -> [ObjectIdentifier: CALayer]? {
+        guard Self.isOn, isLive, view.rustDeferredLayout, simpleText, !view.runtime.hasDeferredRust, !view.runtime.hasPendingChanges, !isWorking else { return nil }
+        flushPendingSync()
+        guard isLive, let page else { return nil }
+        var layers: [ObjectIdentifier: CALayer] = [:]
+        forEachName(where: { $0.kind == .text }) { element, name in
+            layers[ObjectIdentifier(element)] = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
+        }
+        return layers.isEmpty ? nil : layers
     }
 
     func frame(of id: String) -> CGRect? {

@@ -768,13 +768,26 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
+        self.hit_where(point, |_, control| control.interactive() && !control.busy)
+    }
+
+    pub fn text_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
+        use crate::layout::tree::Kind;
+        self.hit_where(point, |kind, _| matches!(Kind::from_code(kind), Some(Kind::Text)))
+    }
+
+    fn hit_where(
+        &mut self,
+        point: Point,
+        accepts: impl Fn(u8, crate::controls::widgets::Control) -> bool,
+    ) -> Result<Option<crate::controls::hit::Hit>> {
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = state.view.scene().ok_or(Error::PageFault)?;
         let mut walk = crate::controls::hit::HitWalk::default();
         Ok(walk.first(&scene.tree, scene.root, point, |hit| {
-            let control = scene.targets[hit.instance as usize].control;
-            control.interactive() && !control.busy
+            let at = hit.instance as usize;
+            accepts(self.session.instances()[at].kind, scene.targets[at].control)
         }))
     }
 

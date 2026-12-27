@@ -229,6 +229,22 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testRustTextHitAndFindUseTheSameWordAndGlyphRects() throws {
+        try comparePages(#"VStack { Text("alpha beta").selectable().id("a"); Text("beta").id("b") }"#) { reference, page in
+            let point = try wordPoint(in: reference, id: "a")
+            let hit = try XCTUnwrap(page.rustPage?.text(at: point))
+            XCTAssertEqual(hit.element.style.id, reference.selectableText(at: point)?.0.style.id)
+            XCTAssertEqual(page.selectableText(at: point)?.2, reference.selectableText(at: point)?.2)
+            let expected = reference.renderedTextSnapshot(), actual = page.renderedTextSnapshot()
+            XCTAssertEqual(actual.segments.map(\.text), expected.segments.map(\.text))
+            XCTAssertEqual(actual.omissions, expected.omissions)
+            let matches = actual.matches("beta"), original = expected.matches("beta")
+            XCTAssertEqual(matches.count, 2)
+            XCTAssertEqual(matches.map(page.rects(for:)), original.map(reference.rects(for:)))
+            XCTAssertTrue(matches.allSatisfy { !page.rects(for: $0).isEmpty })
+        }
+    }
+
     func testAFlightIsMirroredWhileTheSwiftLayoutStillSleeps() throws {
         try withRustUI {
             let (view, _) = try makeHostedView("Rect().frame(width: 40, height: 20).keyframes(opacity: [1, 0], duration: 0.3).id(\"flight\")", state: [:], size: CGSize(width: 100, height: 60))

@@ -21,8 +21,9 @@ extension LoomView {
     typealias FindHighlightTarget = CALayer
 
     func collectLiveText(state: LoomRenderedTextState, budget: inout Int) -> LoomRenderedTextSnapshot {
-        wakeSwiftLayout()
-        return Self.collectRenderedText(runtime.root, rootLayer: layer, state: state, budget: &budget, hidden: isHiddenOrHasHiddenAncestor, theme: theme, letters: loomRustControls ? rustPage?.displayedText() : nil)
+        let laid = rustPage?.findLayers()
+        if laid == nil { wakeSwiftLayout() }
+        return Self.collectRenderedText(runtime.root, rootLayer: layer, state: state, budget: &budget, hidden: isHiddenOrHasHiddenAncestor, theme: theme, letters: laid ?? (loomRustControls ? rustPage?.displayedText() : nil))
     }
 
     static func collectRenderedText(_ root: Element, rootLayer: CALayer?, state: LoomRenderedTextState, budget: inout Int, hidden: Bool, theme: LoomTheme, letters: [ObjectIdentifier: CALayer]? = nil) -> LoomRenderedTextSnapshot {

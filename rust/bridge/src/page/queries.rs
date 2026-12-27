@@ -28,6 +28,14 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }
             host::append_element(session, at, &mut w.0)?;
         }
+        [Input::Text("text"), x, y] => {
+            let point = Point { x: number(x)?, y: number(y)? };
+            let hit = page.text_hit(point).ok()??;
+            let snapshot = page.snapshot().ok()?;
+            let item = snapshot.session.instances().get(hit.instance as usize)?;
+            w.u32(item.node.0)?;
+            w.floats(&[hit.point.x, hit.point.y])?;
+        }
         [Input::Text("rows"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
