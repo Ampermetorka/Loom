@@ -54,9 +54,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var rustDeferredLayout = false
     private var wakingSwiftLayout = false, rustSyncsByRow = false
     private var rustDocumentBlocker: String?
-    private(set) var rustNativeKinds: [Value] = []
+    private(set) var rustNativeQuery: [UInt8]?
     var rustNativeBlocker: String?
-    private(set) var rustProtectedFields: [Value] = []
     private var rustLayoutHasFields = false
     private weak var rustLayoutChecked: LoomRuntime?
     weak var renderLayerHost: CALayer?
@@ -1710,9 +1709,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let kinds = renderer.nativeKinds
             let nodes = runtime.document.nodes
             rustLayoutHasFields = nodes.contains { $0.hostsPlainTextField }
-            rustProtectedFields = nodes.indices.compactMap { nodes[$0].kind == .textField && !nodes[$0].hostsPlainTextField ? .int($0) : nil }
-            rustNativeKinds = Set(nodes.map(\.kind)).subtracting([.textField]).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
-            rustNativeBlocker = runtime.pageSession != nil ? nil : (!rustProtectedFields.isEmpty ? "native.textField" : rustNativeKinds.isEmpty ? nil : "native")
+            let protected: [Value] = nodes.indices.compactMap { nodes[$0].kind == .textField && !nodes[$0].hostsPlainTextField ? .int($0) : nil }
+            let native: [Value] = Set(nodes.map(\.kind)).subtracting([.textField]).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
+            rustNativeQuery = native.isEmpty && protected.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native), .list(protected)])).bytes
+            if let page = (runtime.pageSession as? LoomRustSession)?.handle { rustNativeBlocker = rustNativeQuery.flatMap(page.nativeBlocker) }
+            else { rustNativeBlocker = !protected.isEmpty ? "native.textField" : native.isEmpty ? nil : "native" }
             rustDocumentBlocker = documentBlocker()
         }
         return rustDocumentBlocker ?? rustNativeBlocker

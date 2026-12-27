@@ -9,6 +9,11 @@ final class LoomRustHandle {
     init?(_ answer: LoomRustAnswer) { guard answer.state == 0 else { return nil }; id = answer.id }
     deinit { _ = LoomRustFree(id) }
 
+    func nativeBlocker(_ query: [UInt8]) -> String? {
+        let active = try? loom_page_observe(id, query, query.count).bytes()
+        return active == [0] ? nil : active == [2] ? "native.textField" : "native"
+    }
+
     static func bytes(_ answer: LoomRustAnswer) -> [UInt8]? {
         guard let kept = LoomRustHandle(answer) else { return nil }
         var bytes = [UInt8](repeating: 0, count: answer.length)
@@ -2069,11 +2074,7 @@ final class LoomRustPage {
         flashArrival(); showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeInputs()
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
-        if view.runtime.pageSession != nil, (!view.rustNativeKinds.isEmpty || !view.rustProtectedFields.isEmpty) {
-            let packet = LoomRustPacket(.list([.string("native"), .list(view.rustNativeKinds), .list(view.rustProtectedFields)]))
-            let active = try? loom_page_observe(page.id, packet.bytes, packet.bytes.count).bytes()
-            view.rustNativeBlocker = active == [0] ? nil : active == [2] ? "native.textField" : "native"
-        }
+        if runtime.pageSession != nil, let query = view.rustNativeQuery { view.rustNativeBlocker = page.nativeBlocker(query) }
         (isLive, hasFailed) = (true, false); view.restRows(true); schedule(); compareLater()
     }
 
