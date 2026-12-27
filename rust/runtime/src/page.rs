@@ -1172,6 +1172,16 @@ impl<'doc> Page<'doc> {
             .and_then(|state| state.view.tooltip_target_at(point)))
     }
 
+    pub fn mark_misspelled(
+        &mut self,
+        field: crate::identity::InstanceId,
+        text: &str,
+        marks: &[std::ops::Range<usize>],
+    ) -> Result<()> {
+        self.host_changed |= self.layout.mark_misspelled(&self.session, field, text, marks)?;
+        Ok(())
+    }
+
     pub fn tooltip_for_identity(
         &mut self,
         identity: crate::identity::InstanceId,
@@ -2237,6 +2247,7 @@ impl<'doc> Page<'doc> {
             self.layout.focus_outline_at(&self.session, state.controls.focus, &mut state.view, surface.now, field, None)?;
             self.layout.follow_held_token(&self.session)?;
         }
+        self.layout.follow_misspelled(&self.session)?;
         self.layout.outlined_at(surface.now, self.session.revision());
         self.layout.follow_press(&self.session, surface.now)?;
         self.layout.follow_signs(&self.session, surface.now)?;

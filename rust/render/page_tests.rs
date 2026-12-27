@@ -2504,14 +2504,74 @@ fn the_caret_in_mixed_directions_stands_where_swift_puts_it() {
     }
 }
 
+fn field_with_lines() -> Vec<u8> {
+    let hex = include_str!("../runtime/tests/fixtures/field-lines.txt").trim_end();
+    (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+}
+
+#[test]
+fn misspelled_words_have_dots_under_them() {
+    use loom_render::{
+        page_text::{field::TextEdit, field_display::FieldUpdate},
+        runtime::{PageEvent, PageInput, SlotId, StateInput, TimedInput},
+    };
+    let bytes = field_with_lines();
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    for scale in [1., 1.25, 1.5, 2.] {
+        let mut capture = Capture::open(100., 60., scale as f32).unwrap();
+        let mut measure = DesktopMeasurer::new(scale);
+        let mut surface = PageSurface { viewport: Size { width: 100., height: 60. }, ..Default::default() };
+        surface.grid.backing = scale;
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let identity = page.snapshot().unwrap().session.instances()[0].identity;
+        let mut native = NativePage::default();
+        let mut shown = |text: &str, marks: &[std::ops::Range<usize>], focused: bool| {
+            surface.now += 1.;
+            let edit = TextEdit::new(text, 0, true);
+            let mut inputs = vec![PageInput::Focus(focused.then_some(0))];
+            if focused {
+                inputs.push(PageInput::Field(FieldUpdate { identity, edit: &edit, key_window: false }));
+            }
+            let inputs: Vec<_> = inputs.into_iter().map(|event| TimedInput { time: surface.now, event }).collect();
+            let state = [PageEvent::Set(SlotId(0), StateInput::Text(text))];
+            page.step_inputs(&state, &inputs, surface, &mut measure, |_, _, _| unreachable!()).unwrap();
+            if !marks.is_empty() {
+                page.mark_misspelled(identity, text, marks).unwrap();
+            }
+            let snapshot = page.step(&[], &[], surface, &mut measure).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            capture.expose().unwrap()
+        };
+        let red = |image: &image::RgbaImage| -> [Vec<u32>; 2] {
+            let found: Vec<_> = image.enumerate_pixels().filter(|(_, _, p)| p.0[0] > 200 && p.0[1] < 120 && p.0[2] < 120).map(|(x, y, _)| (x, y)).collect();
+            [found.iter().map(|p| p.0).collect(), found.iter().map(|p| p.1).collect()].map(|mut all: Vec<u32>| {
+                all.sort();
+                all.dedup();
+                all
+            })
+        };
+        let plain = shown("the wrold", &[], false);
+        assert!(red(&plain).iter().all(Vec::is_empty));
+        let marked = shown("the wrold", &[4..9], false);
+        let [columns, rows] = red(&marked);
+        let ends = |all: &[u32]| [all[0], all[all.len() - 1]].map(|at| f64::from(at) / scale);
+        assert!(ends(&columns)[0] > 25. && ends(&columns)[1] < 70., "{scale} {columns:?}");
+        assert!(ends(&rows)[1] - ends(&rows)[0] < 3. && ends(&rows)[0] > 15., "{scale} {rows:?}");
+        assert_eq!(red(&shown("the wrold", &[4..9], true)), [columns, rows]);
+        assert!(shown("the wrold", &[], false) == marked);
+        assert!(red(&shown("the world", &[], false)).iter().all(Vec::is_empty));
+    }
+}
+
 #[test]
 fn a_field_with_several_lines_scrolls_to_its_caret() {
     use loom_render::{
         page_text::{field::TextEdit, field_display::FieldUpdate},
         runtime::{PageEvent, PageInput, SlotId, StateInput, TimedInput},
     };
-    let hex = "4c4f4f4d04000600046e6f7465044e616d65072330303030303007236666303030300723666666666666000101050000000001090009210005022502001b0003121900031c1200050332000504110005050a0003c8010b000378000000000700";
-    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let bytes = field_with_lines();
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
     let text = "one\ntwo\nthree\nfour\nfive";
