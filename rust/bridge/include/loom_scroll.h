@@ -136,6 +136,7 @@ typedef struct { double start; bool settle, report; } LoomWheelMove;
 LoomWheelMotion loom_wheel_motion(LoomWheelPolicy policy, bool same, bool ended, bool direct, bool canDefer, bool holds, bool tracking, bool gliding, bool primed);
 LoomWheelMove loom_wheel_move(double value, double limit, double delta);
 uint8_t loom_wheel_place(double value, double limit, double y, bool force);
+bool loom_wheel_blocked(uint64_t page, double x, double y, bool paging);
 intptr_t loom_wheel_hit(uint64_t page, double x, double y, bool horizontal, bool bounce);
 bool loom_wheel_defer(bool holds, bool frames);
 bool loom_wheel_catch(bool gesture, bool owned);

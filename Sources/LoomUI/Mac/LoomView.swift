@@ -3970,8 +3970,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func scrollWheel(with event: NSEvent, at p: CGPoint) {
         pendingReveal = nil
-        if runtime.hasSwallowsScroll, runtime.hasDeferredRust, event.momentumPhase.isEmpty, event.phase.isEmpty || !event.phase.isDisjoint(with: [.mayBegin, .began]) { wakeSwiftLayout() }
-        if runtime.hasSwallowsScroll, !paging.gesture.isPaging, topmostHit(at: p, hasGuard: { $0.style.swallowsScroll }) { return }
+        if runtime.hasSwallowsScroll {
+            if loomRustControls, let page = rustPage, page.isLive {
+                if page.blocksWheel(p, paging: paging.gesture.isPaging) { return }
+            } else {
+                if runtime.hasDeferredRust, event.momentumPhase.isEmpty, event.phase.isEmpty || !event.phase.isDisjoint(with: [.mayBegin, .began]) { wakeSwiftLayout() }
+                if !paging.gesture.isPaging, topmostHit(at: p, hasGuard: { $0.style.swallowsScroll }) { return }
+            }
+        }
         if runtime.scrollHandlers, gestureScroll(event, at: p) { return }
         if handleRevealScrollWheel(event, at: p) {
             if event.phase == .mayBegin, shouldScroll?(event) ?? true { _ = layerScrollMotion.wheel(event, at: p, scrolling: nil) }
@@ -3996,8 +4002,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func segmentsScrollWheel(_ event: NSEvent, at p: CGPoint) -> Bool {
         switch segmentsWheel.route(event, target: { segmentsLayer(at: p) }) {
-        case .consumed:
-            return true
+        case .consumed: return true
         case let .passes(earlier):
             for event in earlier { scrollWheelPastSegments(event, at: p) }
             return false
@@ -4014,10 +4019,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         releaseStretchedStrip()
-        if !releasedStripEvents.isEmpty {
-            let events = releasedStripEvents; releasedStripEvents.removeAll()
-            for earlier in events where shouldScroll?(earlier) ?? true { _ = layerScrollMotion.wheel(earlier, at: p, scrolling: nil) }
-        }
+        let events = releasedStripEvents; releasedStripEvents.removeAll()
+        for earlier in events where shouldScroll?(earlier) ?? true { _ = layerScrollMotion.wheel(earlier, at: p, scrolling: nil) }
         guard shouldScroll?(event) ?? true else { return }
         if layerScrollMotion.wheel(event, at: p, scrolling: nil) { return }
         if onUnconsumedScrollWheel?(event) == true { return }
@@ -4936,8 +4939,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func horizontalScroll(at p: CGPoint) -> Element? {
         if stripsChecked !== runtime {
-            stripsChecked = runtime
-            hasStrips = runtime.document.nodes.contains { $0.kind == .hscroll && $0.prop(.pager) == nil }
+            stripsChecked = runtime; hasStrips = runtime.document.nodes.contains { $0.kind == .hscroll && $0.prop(.pager) == nil }
         }
         guard hasStrips else { return nil }
         if loomRustControls, let page = rustPage, page.isLive { return page.wheelHit(p, horizontal: true, bouncing: false) }
@@ -4952,11 +4954,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func navigateScroll(_ e: Element, by dy: CGFloat, aligning: LoomMinimalRevealAlignment? = nil) {
         layerScroll?.resetGlide(e)
         let previousAlignment = minimalRevealAlignment
-        minimalRevealAlignment = aligning
-        renderer.navigating = true
+        minimalRevealAlignment = aligning; renderer.navigating = true
         defer {
-            renderer.navigating = false
-            minimalRevealAlignment = previousAlignment
+            renderer.navigating = false; minimalRevealAlignment = previousAlignment
         }
         moveScroll(e, by: dy)
     }
@@ -5016,8 +5016,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public private(set) var scrollAppliedWithinListWindow = false
 
     func applyScroll(_ e: Element) {
-        applyingScrollDepth += 1
-        scrollAppliedWithinListWindow = false
+        applyingScrollDepth += 1; scrollAppliedWithinListWindow = false
         defer { applyingScrollDepth -= 1 }
         if rustPage?.isLive == true, rustOwnsLayout, !isLiveResizing, !runtime.isPreparingLazyRowResource, !retiringLazyRuntime {
             rustDeferredLayout = true

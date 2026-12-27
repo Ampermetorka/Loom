@@ -848,6 +848,17 @@ impl<'doc> Page<'doc> {
         self.hit_where(point, |_, control| control.interactive() && !control.busy)
     }
 
+    pub fn wheel_blocked(&mut self, point: Point, paging: bool) -> Result<bool> {
+        if paging {
+            return Ok(false);
+        }
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        Ok(scene.targets.get(scene.root as usize).is_some_and(|t| t.swallows_in_tree)
+            && state.controls.wheel_blocked(&scene, point))
+    }
+
     pub fn wheel_hit(&mut self, point: Option<Point>, horizontal: bool, bounce: bool) -> Result<Option<u32>> {
         self.sync_controls()?;
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;

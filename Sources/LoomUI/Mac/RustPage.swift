@@ -1492,6 +1492,7 @@ final class LoomRustPage {
     }
 
     private var jumps: [ObjectIdentifier: (animation: CABasicAnimation, layers: [CALayer])] = [:]
+    func blocksWheel(_ p: CGPoint, paging: Bool) -> Bool { page.map { loom_wheel_blocked($0.id, p.x, p.y, paging) } ?? false }
     func wheelHit(_ p: CGPoint?, horizontal: Bool, bouncing: Bool) -> Element? {
         guard let page, !places.isEmpty else { return nil }
         let hit = loom_wheel_hit(page.id, Double(p?.x ?? .nan), Double(p?.y ?? .nan), horizontal, bouncing)

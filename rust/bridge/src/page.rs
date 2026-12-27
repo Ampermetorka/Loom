@@ -1283,6 +1283,12 @@ pub struct RevealLocation {
     found: bool,
 }
 
+pub(crate) fn wheel_blocked(id: u64, x: f64, y: f64, paging: bool) -> Option<bool> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    guard.as_mut()?.page.wheel_blocked(loom_runtime::controls::Point { x, y }, paging).ok()
+}
+
 pub(crate) fn wheel_hit(id: u64, x: f64, y: f64, horizontal: bool, bounce: bool) -> Option<isize> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
@@ -2278,6 +2284,7 @@ pub(crate) mod motion_tests {
             let bytes = check(id, usize::from(shown));
             assert_eq!(wheel_hit(id, 210., 680., false, true).unwrap() >= 0, shown);
             assert_eq!(wheel_hit(id, 210., 680., true, false), Some(-1));
+            assert_eq!(wheel_blocked(id, 210., 680., false), Some(false));
             assert_eq!(wheel_hit(id, 1., 1., false, true), Some(-1));
             assert_eq!(wheel_hit(id, f64::NAN, f64::NAN, false, false).unwrap() >= 0, shown);
             if !shown {

@@ -7161,6 +7161,7 @@ extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const 
 }
 
 control_calls! {
+    fn loom_wheel_blocked(page:u64,x:f64,y:f64,paging:bool) -> bool = false, crate::page::wheel_blocked(page,x,y,paging).unwrap_or(false);
     fn loom_wheel_hit(page:u64,x:f64,y:f64,horizontal:bool,bounce:bool) -> isize = -1, crate::page::wheel_hit(page,x,y,horizontal,bounce).unwrap_or(-1);
     fn loom_wheel_defer(holds:bool,frames:bool) -> bool = false, holds && frames;
     fn loom_wheel_catch(gesture:bool,owned:bool) -> bool = false, !gesture && owned;

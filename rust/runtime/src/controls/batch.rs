@@ -1687,7 +1687,7 @@ impl Controls {
         .is_some_and(|h| !within(h.instance))
     }
 
-    fn wheel_blocked(&mut self, scene: &Scene<'_>, point: Point) -> bool {
+    pub(crate) fn wheel_blocked(&mut self, scene: &Scene<'_>, point: Point) -> bool {
         let Some(hit) = self.hit(scene, point, |_, _| true) else {
             return false;
         };
