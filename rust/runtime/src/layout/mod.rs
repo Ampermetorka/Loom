@@ -20,7 +20,7 @@ pub mod rows;
 mod scrolls;
 pub mod slides;
 mod splice;
-mod shapes;
+pub(crate) mod shapes;
 mod stack;
 pub mod style;
 mod templates;

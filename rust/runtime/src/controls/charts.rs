@@ -9,12 +9,15 @@ use crate::{
     hashing::Map,
     identity::InstanceId,
     layout::{
+        box_model::Size,
         engine::Layout,
         legend::{self, Shown},
         page::{PageLayout, TextHost},
+        shapes,
         tree::{Kind as Element, Tree},
     },
     model::{Frame, Value},
+    operations::character_count,
     session::{EvaluatedProperty, Session},
     values::{Error, Result, Values},
 };
@@ -26,6 +29,39 @@ use loom_charts::{
 const SAMPLES: usize = 1 << 20;
 const SOLO_DELAY: f64 = 0.4;
 const SIDE: f64 = 16.;
+
+fn title_width(host: &mut impl TextHost, name: &str, letters: u32, shown: Shown) -> f64 {
+    let mut wide = |title: &str| host.segment_width(title.trim_end(), 14.);
+    match shown {
+        Shown::Whole => wide(name).unwrap_or(letters as f64 * legend::LETTER),
+        Shown::Prefix(count) => {
+            let title: String = loom_strings::characters(name).take(count as usize).chain(["…"]).collect();
+            wide(&title).unwrap_or((count as f64 + 1.) * legend::LETTER)
+        }
+        Shown::Nothing => 0.,
+    }
+}
+
+pub(crate) fn size(
+    kind: Element,
+    values: Values<'_>,
+    props: &[EvaluatedProperty],
+    width: f64,
+    host: &mut impl TextHost,
+) -> Option<Size> {
+    let source = ChartSource::read(values, props).ok()?;
+    let (above, names) = if kind == Element::Chart {
+        let legend = shapes::placeholder(values, source.options).ok()?.0?;
+        (legend.above, vec!["Series".to_owned(); legend.letters.len()])
+    } else {
+        (0., source.names().ok()?)
+    };
+    let letters = names.iter().map(|name| u32::try_from(character_count(name).ok()?).ok());
+    let letters: Vec<u32> = letters.collect::<Option<_>>()?;
+    let (_, rows) =
+        legend::chips(&letters, width, |index, shown| title_width(host, &names[index], letters[index], shown));
+    Some(Size { width, height: above + rows })
+}
 
 struct Chosen {
     kind: ChartKind,
@@ -131,17 +167,8 @@ impl Charts {
             if names.len() != letters.len() || !(width > 1.) {
                 continue;
             }
-            let (found, _) = legend::chips(letters, width, |index, shown| {
-                let mut wide = |title: &str| host.segment_width(title, 14.);
-                match shown {
-                    Shown::Whole => wide(&names[index]).unwrap_or(letters[index] as f64 * legend::LETTER),
-                    Shown::Prefix(count) => {
-                        let title = crate::letters::slice(&names[index], 0, Some(count as usize)).unwrap_or("");
-                        wide(&format!("{title}…")).unwrap_or((count as f64 + 1.) * legend::LETTER)
-                    }
-                    Shown::Nothing => 0.,
-                }
-            });
+            let (found, _) =
+                legend::chips(letters, width, |index, shown| title_width(host, &names[index], letters[index], shown));
             chips.extend(found.into_iter().map(|chip| chip.frame));
         }
         for (&element, button) in &mut self.buttons {

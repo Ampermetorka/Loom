@@ -1,0 +1,13 @@
+title "chart legend"
+meta width = 300
+meta height = 480
+state wide = [["name": "WWWWWWWWWW"], ["name": "MMMMMMMMMM"]]
+state narrow = [["name": "illli illil"], ["name": "iiiii lllll"], ["name": "ill ill ill"]]
+VStack(spacing: 0) {
+    ChartLegend(series: wide).fillWidth()
+    Rect().fill("#e5484d").frame(height: 6).fillWidth()
+    ChartLegend(series: narrow).fillWidth()
+    Rect().fill("#30a46c").frame(height: 6).fillWidth()
+    Chart(type: "line", series: [], x: [], loading: true, skeletonSeries: 3).fillWidth()
+    Rect().fill("#0090ff").frame(height: 6).fillWidth()
+}.fillWidth()

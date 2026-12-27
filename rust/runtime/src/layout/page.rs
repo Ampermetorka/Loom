@@ -2573,6 +2573,9 @@ impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
             );
         }
         let (_, props) = self.properties(e);
+        if matches!(tree.n(e).kind, Kind::Chart | Kind::ChartLegend) {
+            return crate::controls::charts::size(tree.n(e).kind, self.session.values(), props, max_width, self.host);
+        }
         if tree.n(e).kind == Kind::StepSlider {
             let sizes = last(props, &[MARKERS]).and_then(|v| crate::controls::step_slider::markers(self.session.values(), v).ok()?);
             let widths = self.segment_widths.as_mut()?;
