@@ -1047,6 +1047,17 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return renderer
     }
 
+    private func resizePicture(_ old: Drawn, id: UInt64, size: CGSize) -> CALayer? {
+        guard let element = old.elements.first, element.renderObject is ImageLayer, old.layer.superlayer != nil, old.renderer.images === view.renderer.images,
+              !view.nativeKinds.contains(.image) else { return nil }
+        element.place(size)
+        element.touched = true
+        element.dirty = [.layout, .paint]
+        old.renderer.render(element, removed: [], animation: 0, rootFrame: CGRect(origin: .zero, size: size))
+        drawn[id] = Drawn(request: old.request, size: size, theme: old.theme, scale: old.scale, elements: old.elements, renderer: old.renderer, layer: old.layer)
+        return old.layer
+    }
+
     private func resource(_ kind: LoomMacResource, _ identity: UInt64, _ instance: UInt32, _ frame: CGRect) -> Any? {
         guard let page else { return nil }
         let answer = LoomRustElementInto(page.id, instance, &elementBytes, elementBytes.count)
@@ -1105,6 +1116,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 return paint
             }
         }
+        if kind == .picture, let old, old.theme == theme, old.scale == view.renderer.scale, old.request.count == count, old.request.elementsEqual(raw[..<count]),
+           let layer = resizePicture(old, id: id, size: frame.size) { return layer }
         guard let rows = reader.rows() else { return nil }
         let bytes = owned ?? Array(raw[0 ..< count])
         if kind == .glass || kind == .glassGroup { return surface(id, rows, bytes, frame, theme, group: kind == .glassGroup) }
