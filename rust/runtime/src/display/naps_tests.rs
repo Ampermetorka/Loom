@@ -1706,6 +1706,59 @@ fn a_loop_in_a_view_hidden_by_its_keyframes_starts_when_the_view_is_first_seen()
     }
 }
 
+fn view_with_a_ring(is_native: bool) -> (PageLayout, u32) {
+    let (mut page, [outer, panel, ring]) = view_with_a_turning_dot();
+    page.native_loops = is_native;
+    page.layout.tree.set_children(outer, &[panel]);
+    page.layout.tree.m(ring).kind = Kind::InfiniteProgress;
+    let mut effects = Effects::default();
+    effects.extra_mut().ring = Some(Default::default());
+    page.effects.insert(ring, effects.into());
+    (page, panel)
+}
+
+fn arc_at(tick: u32, page: &mut PageLayout, scene: &mut Scene) -> Option<String> {
+    let time = f64::from(tick) * 0.1;
+    page.scene_at(Stage::at(time), Size { width: 420., height: 300. + time }, Grid::default(), scene);
+    scene.commands.iter().find_map(|command| match command.step {
+        Step::Path { path, .. } => Some(format!("{:?}", scene.outline(path))),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_ring_goes_on_while_its_view_is_hidden() {
+    for is_native in [false, true] {
+        let [(mut page, panel), (mut reference, _)] = [is_native; 2].map(view_with_a_ring);
+        let [mut scene, mut always] = std::array::from_fn(|_| Scene::default());
+        for tick in 0..=8 {
+            let is_away = (2..=5).contains(&tick);
+            page.paints[panel as usize].opacity = f64::from(u8::from(!is_away));
+            let expected = arc_at(tick, &mut reference, &mut always);
+            assert_eq!(expected.is_some(), tick > 0);
+            assert_eq!(arc_at(tick, &mut page, &mut scene), expected.filter(|_| !is_away), "native={is_native} at {tick}");
+        }
+    }
+}
+
+#[test]
+fn a_ring_in_a_view_hidden_by_its_keyframes_starts_when_the_view_is_first_seen() {
+    for is_native in [false, true] {
+        let [alone, leaving] = [false, true].map(|leaves| {
+            let (mut page, panel) = view_with_a_ring(is_native);
+            let opacity = Input::List(&[Input::Int(0), Input::Int(0), Input::Int(1)]);
+            animate(&mut page, panel, &[("opacity", opacity), ("duration", Input::Double(0.8)), ("curve", Input::Text("linear"))]);
+            if leaves {
+                page.entrances.style(panel, "|fade/0.2");
+            }
+            let mut scene = Scene::default();
+            (0..=8).map(|tick| arc_at(tick, &mut page, &mut scene)).last().flatten()
+        });
+        assert!(alone.is_some());
+        assert_eq!(alone == leaving, !is_native);
+    }
+}
+
 #[test]
 fn a_loop_outside_the_window_is_drawn_but_requests_no_frames_until_it_comes_into_view() {
     let bytes = bytes(include_str!("../../tests/fixtures/drawn-outlines.txt"));

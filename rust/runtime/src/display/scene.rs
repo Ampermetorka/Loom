@@ -701,8 +701,15 @@ impl Pen<'_> {
         Some(clock)
     }
 
-    pub(super) fn ring(&mut self, id: InstanceId) -> &mut super::infinite::Motion {
-        self.into.rings.entry(id).or_default()
+    pub(super) fn ring(&mut self, id: InstanceId) -> Option<&mut super::infinite::Motion> {
+        let Scene { rings, open, exits, native_loops, .. } = &mut *self.into;
+        let is_unseen = !*native_loops && open.iter().any(|&group| exits.unseen.binary_search(&(group as usize)).is_ok());
+        if is_unseen && !rings.contains_key(&id) {
+            return None;
+        }
+        let ring = rings.entry(id).or_default();
+        ring.element = self.element;
+        Some(ring)
     }
 
     fn path_glass(&mut self, path: u32, frame: Frame, even_odd: bool, glass: super::GlassStyle, theme: &super::Theme) {
@@ -984,7 +991,7 @@ impl PageLayout {
         into.swaps.begin();
         keep_drawn(&mut into.sprites, |item| &mut item.drawn);
         keep_drawn(&mut into.spinners, |spinner| &mut spinner.drawn);
-        keep_drawn(&mut into.rings, |ring| &mut ring.drawn);
+        into.rings.retain(|&id, ring| self.layout.tree.is_live(ring.element) && self.identity(ring.element) == id);
         keep_drawn(&mut into.strips, |p| &mut p.drawn);
         keep_drawn(&mut into.pies, |p| &mut p.drawn);
         keep_drawn(&mut into.waves, |wave| &mut wave.drawn);

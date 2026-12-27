@@ -41,7 +41,8 @@ impl Ring {
         if !(radius > 0. && width > 0. && color[3] > 0.) {
             return;
         }
-        let (start, end, wake) = pen.ring(id).arc(self, time);
+        let Some(motion) = pen.ring(id) else { return };
+        let (start, end, wake) = motion.arc(self, time);
         let shown = (end - start).abs() > 0.001;
         if let Some(seconds) = wake {
             if shown && self.progress.is_none() { pen.endless(seconds) } else { pen.again(seconds) }
@@ -118,7 +119,7 @@ impl Sweep {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Motion {
-    pub drawn: bool,
+    pub element: u32,
     style: Option<Ring>,
     last: Option<f64>,
     elapsed: f64,
@@ -128,7 +129,6 @@ pub(super) struct Motion {
 
 impl Motion {
     fn arc(&mut self, style: Ring, now: Option<f64>) -> (f64, f64, Option<f64>) {
-        self.drawn = true;
         let now = now.filter(|v| v.is_finite());
         if let (Some(last), Some(time)) = (self.last, now) {
             self.elapsed += (time - last).max(0.);
