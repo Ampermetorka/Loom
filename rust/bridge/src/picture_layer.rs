@@ -217,6 +217,7 @@ pub(crate) fn path(id: u64, transform: Transform, style: PathStyle, numbers: &[f
                 style.stroke.channels(),
                 &pen,
                 style.start..style.end,
+                &[],
             )
             .ok()
     })

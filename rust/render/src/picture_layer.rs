@@ -202,6 +202,7 @@ impl PictureLayer {
         stroke: [f32; 4],
         pen: &Pen,
         kept: std::ops::Range<f64>,
+        dash: &[f64],
     ) -> Result<(), Error> {
         if !transform.is_finite() {
             return Err(Error::Geometry);
@@ -221,7 +222,7 @@ impl PictureLayer {
             .fill_path(elements, fill, even_odd, &place, unit);
         self.0
             .canvas_mut()
-            .stroke_path(elements, stroke, pen, kept, &place, unit);
+            .stroke_path(elements, stroke, pen, kept, dash, &place, unit);
         Ok(())
     }
 

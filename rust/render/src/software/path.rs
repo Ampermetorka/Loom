@@ -5,28 +5,25 @@
 use super::{PaintError, Painter};
 use crate::{
     geometry::{Affine, Edges},
-    list::Error,
+    Frame,
+    list::{ColorStop, Error},
     path::{Path, PathStyle},
-    picture_layer::PictureLayer,
+    picture_layer::{CornerClip, Gradient, PictureLayer, Spread},
 };
 use loom_pixels::{Cap, Element, Join, Pen, polygon_coverage};
 
 impl Painter<'_> {
     pub(super) fn path(&self, image: &mut PictureLayer, path: Path, clip: Edges) -> Result<(), PaintError> {
-        if path.gradient.is_some() {
-            return Err(PaintError::Unsupported("gradient path"));
-        }
         let verbs = path.verbs.slice(self.list.verbs).ok_or(Error::Index)?;
         let points = path.coordinates.slice(self.list.coordinates).ok_or(Error::Index)?;
         let elements = elements(verbs, points).ok_or(Error::Index)?;
         let [r, g, b, a] = path.color.to_be_bytes().map(|v| f32::from(v) / 255.);
         let color = [b * a, g * a, r * a, a];
+        let mut lengths = Vec::new();
         let (fill, stroke, even_odd, pen) = match path.style {
             PathStyle::Fill { even_odd } => (color, [0.; 4], even_odd, None),
             PathStyle::Stroke { width, miter, cap, join, dash } => {
-                if dash.count > 0 {
-                    return Err(PaintError::Unsupported("dashed path"));
-                }
+                lengths = dash.slice(self.list.dashes).ok_or(Error::Index)?.iter().map(|&v| f64::from(v)).collect();
                 let pen = Pen {
                     width: f64::from(width),
                     miter_limit: f64::from(miter),
@@ -36,13 +33,28 @@ impl Painter<'_> {
                 ([0.; 4], color, false, Some(pen))
             }
         };
-        if !clip.positive() || a <= 0. {
+        if !clip.positive() || (a <= 0. && path.gradient.is_none()) {
             return Ok(());
         }
         let pen = pen.unwrap_or(Pen { width: 0., cap: Cap::Butt, join: Join::Miter, miter_limit: 4. });
         let device = path.transform.then(Affine { a: self.scale, d: self.scale, ..Affine::IDENTITY });
         let mut layer = image.empty();
-        layer.draw_path(&elements, device, fill, even_odd, stroke, &pen, 0.0..1.0)?;
+        match path.gradient {
+            None => layer.draw_path(&elements, device, fill, even_odd, stroke, &pen, 0.0..1.0, &lengths)?,
+            Some(gradient) => {
+                // The shape is drawn opaque to say where the colours show.
+                let white = [1.; 4];
+                let (fill, stroke) = if matches!(path.style, PathStyle::Fill { .. }) { (white, [0.; 4]) } else { ([0.; 4], white) };
+                layer.draw_path(&elements, device, fill, even_odd, stroke, &pen, 0.0..1.0, &lengths)?;
+                let stops = gradient.stops.slice(self.list.stops).ok_or(Error::Index)?;
+                let reach = pen.width * self.scale / 2. * pen.miter_limit.max(1.) + 1.;
+                let Some(mut shown) = self.gradient(image, &elements, device, gradient.angle, stops, reach)? else {
+                    return Ok(());
+                };
+                shown.keep_alpha(&layer)?;
+                layer = shown;
+            }
+        }
         let area = layer.area().clone();
         let whole = Edges {
             left: area.columns.start as f64,
@@ -56,6 +68,72 @@ impl Painter<'_> {
         }
         image.composite(&layer, 1.)?;
         Ok(())
+    }
+}
+
+impl Painter<'_> {
+    /// The colours of a linear gradient over the bounds of the placed path, as the
+    /// window lays them: the axis turns by the angle and is as long as the box
+    /// projects on it. `None` when nothing shows.
+    fn gradient(
+        &self,
+        image: &PictureLayer,
+        elements: &[Element],
+        device: Affine,
+        angle: f32,
+        stops: &[ColorStop],
+        reach: f64,
+    ) -> Result<Option<PictureLayer>, PaintError> {
+        let (Some(first), Some(last)) = (stops.first(), stops.last()) else { return Ok(None) };
+        let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for element in elements {
+            let points: &[[f64; 2]] = match element {
+                Element::Move(p) | Element::Line(p) => std::slice::from_ref(p),
+                Element::Curve(a, b, c) => &[*a, *b, *c],
+                Element::Close => &[],
+            };
+            for &[x, y] in points {
+                let (x, y) = device.apply(x, y);
+                bounds = [bounds[0].min(x), bounds[1].min(y), bounds[2].max(x), bounds[3].max(y)];
+            }
+        }
+        let [left, top, right, bottom] = bounds;
+        let (width, height) = (right - left, bottom - top);
+        let bgra = |color: u32| {
+            let [r, g, b, a] = color.to_be_bytes().map(|v| f32::from(v) / 255.);
+            [b, g, r, a]
+        };
+        let (sin, cos) = f64::from(angle).to_radians().sin_cos();
+        let length = (width * sin).abs() + (height * cos).abs();
+        let span = f64::from(last.at) - f64::from(first.at);
+        let mut layer = image.empty();
+        // Without a span or a length the window paints the last colour.
+        let flat = !(span > 0. && length > 0.);
+        let colors: Vec<[f32; 4]> = if flat { vec![bgra(last.color)] } else { stops.iter().map(|s| bgra(s.color)).collect() };
+        let places: Vec<f64> = stops.iter().map(|s| (f64::from(s.at) - f64::from(first.at)) / span).collect();
+        // A whole-pixel box around the path, so the gradient adds no soft edge of its own.
+        let (l, t) = ((left - reach).floor(), (top - reach).floor());
+        let (w, h) = ((right + reach).ceil() - l, (bottom + reach).ceil() - t);
+        if !(w > 0. && h > 0.) {
+            return Ok(None);
+        }
+        let at = |v: f64| [(left + right) / 2. + sin * (v - 0.5) * length, (top + bottom) / 2. - cos * (v - 0.5) * length];
+        let (start, end) = if flat { ([l, t], [l + 1., t]) } else { (at(f64::from(first.at)), at(f64::from(last.at))) };
+        let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
+        let q = dx * dx * w * w + dy * dy * h * h;
+        let k = if q > 0. { (dx * dx + dy * dy) / q } else { 1. };
+        let gradient = Gradient {
+            spread: Spread::Axial,
+            size: [w, h],
+            start: [(start[0] - l) / w, (start[1] - t) / h],
+            end: [(start[0] - l) / w + k * dx * w, (start[1] - t) / h + k * dy * h],
+            colors: &colors,
+            places: (!flat).then_some(&places[..]),
+        };
+        let frame = CornerClip { frame: Frame { x: 0., y: 0., width: w, height: h }, radius: 0., corners: [false; 4] };
+        let place = Affine { tx: l, ty: t, ..Affine::IDENTITY };
+        layer.draw_gradient(&gradient, frame, place)?;
+        Ok(Some(layer))
     }
 }
 

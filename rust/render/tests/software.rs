@@ -1034,18 +1034,23 @@ fn rounded_clear_and_inset_shadows() {
 }
 
 fn drawn(style: loom_render::list::PathStyle, verbs: &[u8], points: &[f32], scale: f32) -> Result<loom_render::picture_layer::PictureLayer, loom_render::software::PaintError> {
+    drawn_with(style, verbs, points, scale, None)
+}
+
+fn drawn_with(style: loom_render::list::PathStyle, verbs: &[u8], points: &[f32], scale: f32, gradient: Option<(f32, &[loom_render::list::ColorStop])>) -> Result<loom_render::picture_layer::PictureLayer, loom_render::software::PaintError> {
     let path = loom_render::list::Path {
         verbs: loom_render::TableRange { start: 0, count: verbs.len() as u32 },
         coordinates: loom_render::TableRange { start: 0, count: points.len() as u32 },
         transform: loom_render::geometry::Affine::IDENTITY,
         style,
         color: 0x000000ff,
-        gradient: None,
+        gradient: gradient.map(|(angle, stops)| loom_render::list::Gradient { angle, stops: loom_render::TableRange { start: 0, count: stops.len() as u32 } }),
     };
     let list = DisplayList {
         commands: &[Command::Path(0)],
+        stops: gradient.map_or(&[], |g| g.1),
         paths: &[path],
-        dashes: &[3.],
+        dashes: &[2., 2.],
         verbs,
         coordinates: points,
         ..Default::default()
@@ -1092,9 +1097,47 @@ fn an_even_odd_path_has_a_hole_and_a_curve_is_followed() {
 }
 
 #[test]
-fn a_dashed_path_is_refused() {
+fn a_dashed_stroke_leaves_gaps_along_the_line() {
     use loom_render::list::PathStyle::Stroke;
-    let dash = loom_render::TableRange { start: 0, count: 1 };
-    let result = drawn(Stroke { width: 1., miter: 4., cap: 0, join: 0, dash }, &[0, 1], &[0., 0., 4., 0.], 1.);
-    assert!(matches!(result, Err(loom_render::software::PaintError::Unsupported("dashed path"))));
+    let dash = loom_render::TableRange { start: 0, count: 2 };
+    let line = drawn(Stroke { width: 2., miter: 4., cap: 0, join: 0, dash }, &[0, 1], &[0., 3., 8., 3.], 1.).unwrap();
+    let at = |x: usize| line.bgra().as_chunks::<4>().0[2 * 8 + x][3];
+    assert_eq!([at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7)], [255, 255, 0, 0, 255, 255, 0, 0]);
+    // At 2x the dashes keep their length in points.
+    let wide = drawn(Stroke { width: 2., miter: 4., cap: 0, join: 0, dash }, &[0, 1], &[0., 3., 8., 3.], 2.).unwrap();
+    let row = &wide.bgra().as_chunks::<4>().0[5 * 16..6 * 16];
+    assert_eq!(row.iter().map(|p| p[3]).collect::<Vec<_>>(), [vec![255; 4], vec![0; 4], vec![255; 4], vec![0; 4]].concat());
+}
+
+#[test]
+fn a_gradient_path_runs_along_the_angle_inside_the_shape() {
+    use loom_render::list::{ColorStop, PathStyle::Fill};
+    let stops = [ColorStop { at: 0., color: 0xff0000ff }, ColorStop { at: 1., color: 0x0000ffff }];
+    let rect = ([0u8, 1, 1, 1, 4], [0., 0., 8., 0., 8., 4., 0., 4.]);
+    let across = drawn_with(Fill { even_odd: false }, &rect.0, &rect.1, 1., Some((90., &stops))).unwrap();
+    let px = |image: &loom_render::picture_layer::PictureLayer, x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 8 + x];
+    let (left, right) = (px(&across, 0, 1), px(&across, 7, 1));
+    assert!(left[2] > 200 && left[0] < 40 && left[3] == 255, "{left:?}");
+    assert!(right[0] > 200 && right[2] < 40 && right[3] == 255, "{right:?}");
+    assert_eq!(px(&across, 3, 1)[3], 255);
+    assert_eq!(px(&across, 3, 5), [0; 4]);
+    let down = drawn_with(Fill { even_odd: false }, &rect.0, &rect.1, 1., Some((180., &stops))).unwrap();
+    let (top, bottom) = (px(&down, 3, 0), px(&down, 3, 3));
+    assert!(top[2] > 200 && top[0] < 70, "{top:?}");
+    assert!(bottom[0] > 190 && bottom[2] < 70, "{bottom:?}");
+    assert_eq!(px(&down, 0, 1), px(&down, 7, 1));
+}
+
+#[test]
+fn a_stroked_path_with_a_gradient_colours_only_the_stroke() {
+    use loom_render::list::{ColorStop, PathStyle::Stroke};
+    let stops = [ColorStop { at: 0., color: 0xff0000ff }, ColorStop { at: 1., color: 0x0000ffff }];
+    let dash = loom_render::TableRange { start: 0, count: 0 };
+    let style = Stroke { width: 2., miter: 4., cap: 0, join: 0, dash };
+    let line = drawn_with(style, &[0, 1], &[0., 3., 8., 3.], 1., Some((90., &stops))).unwrap();
+    let px = |x: usize, y: usize| line.bgra().as_chunks::<4>().0[y * 8 + x];
+    let (left, right) = (px(0, 2), px(7, 3));
+    assert!(left[3] == 255 && left[2] > 200 && left[0] < 40, "{left:?}");
+    assert!(right[3] == 255 && right[0] > 200 && right[2] < 40, "{right:?}");
+    assert_eq!((px(3, 0), px(3, 5)), ([0; 4], [0; 4]));
 }

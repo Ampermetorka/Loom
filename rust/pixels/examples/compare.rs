@@ -168,7 +168,7 @@ fn replay_layers(log: &mut Log, images: &[Image], canvas: Canvas) -> Vec<Canvas>
                     top.fill_path(&path, fill, even_odd, &place, unit);
                 }
                 if has_stroke {
-                    top.stroke_path(&path, stroke, &pen, from..to, &place, unit);
+                    top.stroke_path(&path, stroke, &pen, from..to, &[], &place, unit);
                 }
             }
             (command, _) => panic!("command {command}"),

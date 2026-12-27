@@ -2,7 +2,7 @@ use crate::blocks::{Colors, HALVES, LANES, alphas, colors, each, padded, spread}
 use crate::canvas::{Area, Canvas, over_color, over_colors, over_levels, over_runs};
 use crate::grid::{Color, Image, Level, Spot, Spots, times};
 use crate::number::{least, most};
-use crate::outline::{Element, Pen, Point, oriented, outline, polylines, trimmed};
+use crate::outline::{Element, Pen, Point, chorded, dashed, oriented, outline, polylines, trimmed};
 use crate::round::{Round, shaped};
 use crate::runs::{Runs, fill};
 use crate::sampler::sampled;
@@ -224,11 +224,15 @@ impl Canvas {
         color: [f32; 4],
         pen: &Pen,
         kept: Range<f64>,
+        dash: &[f64],
         place: &Place,
         unit: f64,
     ) {
         if color[3] > 0.0 && pen.width > 0.0 && unit > 0.0 && unit.is_finite() {
-            let lines = trimmed(polylines(path, unit), kept.start, kept.end);
+            let mut lines = trimmed(polylines(path, unit), kept.start, kept.end);
+            if !dash.is_empty() {
+                lines = dashed(lines, dash, &polylines(&chorded(path), 1.0));
+            }
             let coverage = fill(&placed(&outline(&lines, pen, unit), place), false, self.whole());
             self.fill(color, &coverage);
         }
