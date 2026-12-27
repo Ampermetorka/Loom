@@ -1079,6 +1079,37 @@ impl ControlPage {
         }
     }
 
+    fn posed(&self, node: &HitNode, frame: crate::model::Frame) -> crate::model::Frame {
+        match node.pose.and_then(|pose| self.poses.get(pose as usize)) {
+            Some(pose) => pose.bounds(frame),
+            None => frame,
+        }
+    }
+
+    pub fn drawn_frame(&self, instance: u32) -> Option<crate::model::Frame> {
+        let node = self.nodes.get(instance as usize)?;
+        let mut frame = self.posed(node, node.frame);
+        let mut child = instance;
+        while let Some(parent) = self.nodes[child as usize].parent {
+            let node = self.nodes.get(parent as usize)?;
+            frame.y += self.pinned_shift_for(parent, child);
+            if !node.transparent {
+                let scroll = node.scroll_offset.unwrap_or_default();
+                frame.x += node.frame.x - scroll.x;
+                frame.y += node.frame.y - scroll.y;
+                frame = self.posed(node, frame);
+            }
+            child = parent;
+        }
+        Some(frame)
+    }
+
+    pub fn answers(&self, instance: u32) -> bool {
+        self.targets
+            .get(instance as usize)
+            .is_some_and(|target| target.control.interactive())
+    }
+
     fn is_visible_instance(&self, instance: u32) -> bool {
         let mut current = Some(instance);
         let mut steps = self.nodes.len();

@@ -243,6 +243,7 @@ pub struct ImageItem<'a> {
 pub struct PageLayout {
     pub layout: Layout,
     pub row_keep: Option<f64>,
+    pub nearest_rows_only: bool,
     pub(super) overscan: Option<super::overscan::Overscan>,
     pub builds_rows_later: bool,
     pub(super) openings: Vec<super::opening::Opening>,
@@ -401,6 +402,7 @@ impl Default for PageLayout {
             layout: Layout::default(),
             row_keep: None,
             overscan: None,
+            nearest_rows_only: false,
             builds_rows_later: false,
             openings: Vec::new(),
             theme: Theme::standard(false),
@@ -1408,6 +1410,9 @@ impl PageLayout {
         if self.revision == 0 {
             self.blend_paths = Some(std::sync::Arc::clone(&facts.blend_paths));
             self.margins = Margins::read(session)?;
+            if self.nearest_rows_only {
+                self.margins.keep_nearest();
+            }
             self.layout.fractional_frames = self.margins.fractional;
             if let Some(duration) = self.margins.structural {
                 self.structural_animation = duration;
