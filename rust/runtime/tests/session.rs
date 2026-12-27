@@ -480,6 +480,73 @@ fn text_right_to_left_evaluates_natively_and_respects_host_override() {
 }
 
 #[test]
+fn text_glyph_count_evaluates_natively_and_respects_host_override() {
+    use loom_runtime::host::{Binding, Kind, Reply};
+    let data = bytes(
+        "4c4f4f4d04000300056c6162656c0f746578742e676c797068436f756e7400010105000102010201000d00010001030001000100000000000700",
+    );
+    let document = || decode(&data, DecodeProfile::Bundled).unwrap();
+    let mut session = Session::open(document(), Trust::App).unwrap();
+    assert_eq!(session.properties()[0].value, Value::Int(0));
+    session
+        .step(&[Event::Set(SlotId(0), Input::Text("\u{1F44D}\u{1F3FB}"))])
+        .unwrap();
+    assert_eq!(session.properties()[0].value, Value::Int(1));
+    session
+        .step(&[Event::Set(
+            SlotId(0),
+            Input::Text("\u{1F9D1}\u{1F3FB}\u{200D}\u{1F91D}\u{1F3FB}\u{200D}\u{1F9D1}\u{1F3FB}"),
+        )])
+        .unwrap();
+    assert!(matches!(session.properties()[0].value, Value::Int(n) if n >= 2));
+    session
+        .step(&[Event::Set(SlotId(0), Input::Text("Hi \u{1F44B}\u{1F3FD} e\u{0301}"))])
+        .unwrap();
+    assert_eq!(session.properties()[0].value, Value::Int(6));
+    let long = "a".repeat(4097);
+    session
+        .step(&[Event::Set(SlotId(0), Input::Text(&long))])
+        .unwrap();
+    assert_eq!(session.properties()[0].value, Value::Null);
+    session
+        .step(&[Event::Set(SlotId(0), Input::Int(123))])
+        .unwrap();
+    assert_eq!(session.properties()[0].value, Value::Int(3));
+    let host = Binding {
+        name: "text.glyphCount",
+        kind: Kind::Pure,
+        access: Trust::App,
+        min_arguments: 1,
+        max_arguments: 1,
+        replies: &[Reply {
+            arguments: &[Input::Text("override")],
+            value: Input::Int(99),
+        }],
+    };
+    let overridden = Session::open_with_host(
+        document(),
+        Trust::App,
+        &[(SlotId(0), Input::Text("override"))],
+        &[host],
+    )
+    .unwrap();
+    assert_eq!(overridden.properties()[0].value, Value::Int(99));
+    assert!(matches!(
+        Session::open_with_host(
+            document(),
+            Trust::App,
+            &[],
+            &[Binding {
+                min_arguments: 2,
+                max_arguments: 2,
+                ..host
+            }]
+        ),
+        Err(Error::InvalidReference)
+    ));
+}
+
+#[test]
 fn control_arguments_follow_row_scope_and_share_a_turn_with_binding_writes() {
     let data = bytes(
         "4c4f4f4d0400050007656e61626c6564047365656e036f6e650374776f0002010102060000050102000101000502000201020201000b0401000312040200020102020b030201000102020903000104040800021e01012403000003000200010023030100100002270006020503050428010002000100000001020300000700",

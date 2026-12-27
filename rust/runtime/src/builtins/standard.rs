@@ -296,6 +296,13 @@ pub(crate) fn resolve(
             }
             return Ok(value);
         }
+        "text.glyphCount" => {
+            let source = super::text::text(v, first)?;
+            return Ok(match super::emoji::glyph_count(&source) {
+                Some(count) => Int(count as i64),
+                None => Null,
+            });
+        }
         "text.rightToLeft" => {
             let source = super::text::text(v, first)?;
             return Ok(Bool(super::text::is_right_to_left(&source)));
@@ -511,6 +518,22 @@ mod tests {
             assert_eq!(
                 call(&constants, &mut arena, "text.rightToLeft", &[value]),
                 Ok(Bool(false))
+            );
+        }
+    }
+
+    #[test]
+    fn text_glyph_count_coerces_non_strings() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        for (value, expected) in [
+            (Null, Int(0)),
+            (Int(42), Int(2)),
+            (Bool(true), Int(4)),
+        ] {
+            assert_eq!(
+                call(&constants, &mut arena, "text.glyphCount", &[value]),
+                Ok(expected)
             );
         }
     }

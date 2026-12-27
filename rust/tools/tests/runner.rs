@@ -377,3 +377,39 @@ Text(label).id("label").disabled(text.rightToLeft(label))
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(summary, "1 passed, 0 failed", "{json}");
 }
+
+#[test]
+fn text_glyph_count_runs_natively_without_mocks() {
+    let dir = std::env::temp_dir().join(format!("loom-glyph-count-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("glyph.loom");
+    fs::write(
+        &path,
+        r#"import text
+state label = ""
+Text(label).id("label").disabled(text.glyphCount(label) == 1)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        "test \"skin tones\" {\n\
+            set(label: \"\u{1F44D}\u{1F3FB}\")\n\
+            expect(element(\"label\").disabled)\n\
+            set(label: \"\u{270C}\u{1F3FB}\")\n\
+            expect(element(\"label\").disabled)\n\
+            set(label: \"\u{2764}\u{1F3FB}\")\n\
+            expect(!element(\"label\").disabled)\n\
+            set(label: \"\u{1F9D1}\u{1F3FB}\u{200D}\u{1F91D}\u{1F3FB}\u{200D}\u{1F9D1}\")\n\
+            expect(!element(\"label\").disabled)\n\
+            set(label: \"a\u{1F3FB}\")\n\
+            expect(!element(\"label\").disabled)\n\
+        }\n",
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    let summary = report.summary();
+    let json = report.json();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(summary, "1 passed, 0 failed", "{json}");
+}

@@ -139,6 +139,105 @@ pub(super) fn without(source: &str, properties: &[u8]) -> Result<Option<std::str
     Ok(Some(output))
 }
 
+const EMOJI_MODIFIER_BASE: &[(u32, u32)] = &[
+    (0x261d, 0x261d),
+    (0x26f9, 0x26f9),
+    (0x270a, 0x270d),
+    (0x1f385, 0x1f385),
+    (0x1f3c2, 0x1f3c4),
+    (0x1f3c7, 0x1f3c7),
+    (0x1f3ca, 0x1f3cc),
+    (0x1f442, 0x1f443),
+    (0x1f446, 0x1f450),
+    (0x1f466, 0x1f478),
+    (0x1f47c, 0x1f47c),
+    (0x1f481, 0x1f483),
+    (0x1f485, 0x1f487),
+    (0x1f48f, 0x1f48f),
+    (0x1f491, 0x1f491),
+    (0x1f4aa, 0x1f4aa),
+    (0x1f574, 0x1f575),
+    (0x1f57a, 0x1f57a),
+    (0x1f590, 0x1f590),
+    (0x1f595, 0x1f596),
+    (0x1f645, 0x1f647),
+    (0x1f64b, 0x1f64f),
+    (0x1f6a3, 0x1f6a3),
+    (0x1f6b4, 0x1f6b6),
+    (0x1f6c0, 0x1f6c0),
+    (0x1f6cc, 0x1f6cc),
+    (0x1f90c, 0x1f90c),
+    (0x1f90f, 0x1f90f),
+    (0x1f918, 0x1f91f),
+    (0x1f926, 0x1f926),
+    (0x1f930, 0x1f939),
+    (0x1f93c, 0x1f93e),
+    (0x1f977, 0x1f977),
+    (0x1f9b5, 0x1f9b6),
+    (0x1f9b8, 0x1f9b9),
+    (0x1f9bb, 0x1f9bb),
+    (0x1f9cd, 0x1f9cf),
+    (0x1f9d1, 0x1f9dd),
+    (0x1fac3, 0x1fac5),
+    (0x1faf0, 0x1faf8),
+];
+
+fn is_emoji_modifier_base(scalar: char) -> bool {
+    let code = scalar as u32;
+    EMOJI_MODIFIER_BASE
+        .binary_search_by(|&(start, end)| {
+            if code < start {
+                std::cmp::Ordering::Greater
+            } else if code > end {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .is_ok()
+}
+
+pub(crate) fn glyph_count(text: &str) -> Option<usize> {
+    if super::text::utf16_count(text) > 4096 {
+        return None;
+    }
+    let mut total = 0;
+    for character in loom_strings::characters(text) {
+        let parts: Vec<&str> = character
+            .split('\u{200D}')
+            .filter(|part| !part.is_empty())
+            .collect();
+        let mut people = 0;
+        let mut toned = 0;
+        let mut loose = 0;
+        for &part in &parts {
+            let mut base = None;
+            for scalar in part.chars() {
+                let takes_tone = base.is_some_and(|b| {
+                    is_emoji_modifier_base(b) && (parts.len() == 1 || b != '\u{1F91D}')
+                });
+                if matches!(scalar as u32, 0x1F3FB..=0x1F3FF) && base.is_some() {
+                    if takes_tone {
+                        toned += 1;
+                    } else {
+                        loose += 1;
+                    }
+                }
+                base = Some(scalar);
+            }
+            if let Some(first) = part.chars().next()
+                && first != '\u{1F91D}'
+                && is_emoji_modifier_base(first)
+            {
+                people += 1;
+            }
+        }
+        let joins = loose == 0 && (toned == 0 || parts.len() == 1 || (toned == people && people <= 2));
+        total += if joins { 1 } else { parts.len() + loose };
+    }
+    Some(total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +264,48 @@ mod tests {
                 .unwrap(),
                 expected
             );
+        }
+    }
+
+    #[test]
+    fn glyph_count_matches_swift_emoji_and_utf16_limits() {
+        assert_eq!(glyph_count(""), Some(0));
+        assert_eq!(glyph_count("👍🏻"), Some(1));
+        assert_eq!(glyph_count("ab"), Some(2));
+        assert_eq!(glyph_count(&"a".repeat(4096)), Some(4096));
+        assert_eq!(glyph_count(&"a".repeat(4097)), None);
+        assert_eq!(glyph_count(&"a".repeat(5000)), None);
+        assert_eq!(glyph_count(&"😀".repeat(2048)), Some(2048));
+        assert_eq!(glyph_count(&format!("{}a", "😀".repeat(2048))), None);
+        assert_eq!(glyph_count("👨‍👩‍👧"), Some(1));
+        assert_eq!(glyph_count("Hi 👋🏽 e\u{301}"), Some(6));
+        for joined in [
+            "👨‍💻",
+            "👩🏽‍💻",
+            "🏃🏻‍♀️",
+            "👩🏻‍❤️‍👨🏿",
+            "🧑🏻‍🤝‍🧑🏿",
+            "🤝🏽",
+            "🫱🏻‍🫲🏿",
+            "🏴‍☠️",
+            "🇺🇸",
+            "1️⃣",
+            "🏻",
+            "é",
+        ] {
+            assert_eq!(glyph_count(joined), Some(1), "{joined:?}");
+        }
+        for loose in [
+            "👨🏻‍👩🏻‍👧",
+            "👩🏻‍👦",
+            "🐻🏻‍❄️",
+            "👁️🏻‍🗨️",
+            "🧑🏻‍🤝🏻‍🧑🏻",
+            "a🏻",
+            "👍👍",
+            "ok",
+        ] {
+            assert!(glyph_count(loose).is_some_and(|n| n >= 2), "{loose:?}");
         }
     }
 }

@@ -161,6 +161,7 @@ fn standard(name: &str) -> Option<Resolved<'static>> {
         ("format.time", Kind::Pure, 1, 1),
         ("format.double", Kind::Pure, 1, 1),
         ("text.withoutEmoji", Kind::Pure, 1, 1),
+        ("text.glyphCount", Kind::Pure, 1, 1),
         ("text.rightToLeft", Kind::Pure, 1, 1),
         ("text.trimCharacters", Kind::Pure, 1, 1),
         ("text.double", Kind::Pure, 1, 1),
