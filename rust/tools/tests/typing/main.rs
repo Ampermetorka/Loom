@@ -168,4 +168,5 @@ recorded! {
     focus "typing-focus" Windows Linux;
     page "typing-page" Windows Linux;
     keys_of_windows "typing-keys-windows" Windows;
+    keys_of_linux "typing-keys-linux" Linux;
 }
