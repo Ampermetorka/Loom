@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class PagerTests: OneWindowTestCase {
     static let source = """
@@ -108,38 +108,31 @@ final class PagerTests: OneWindowTestCase {
             Button("After") {}.id("after")
         }
         """)
-        let window = try XCTUnwrap(window)
         let before = try element(view, "before")
         let first = try element(view, "first")
         let second = try element(view, "second")
         let after = try element(view, "after")
         let pager = try element(view, "pager")
-        func key(_ code: UInt16, _ characters: String, flags: NSEvent.ModifierFlags = []) throws {
-            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
-                isARepeat: false, keyCode: code))
-            view.keyDown(with: event)
-        }
 
         view.focus(before)
-        try key(48, "\t")
+        XCTAssertTrue(view.automationKey("tab"))
         XCTAssertTrue(view.focused === first)
-        try key(48, "\t")
+        XCTAssertTrue(view.automationKey("tab"))
         XCTAssertTrue(view.focused === after)
         XCTAssertEqual(pager.scrollOffset.x, 0)
-        try key(48, "\t", flags: .shift)
+        XCTAssertTrue(view.automationKey("shift+tab"))
         XCTAssertTrue(view.focused === first)
 
         view.runtime.set("page", .int(1))
         view.updateNow()
-        try key(36, "\r")
+        XCTAssertTrue(view.automationKey("return"))
         XCTAssertEqual(view.runtime.value(of: "used"), .string(""))
         view.focus(before)
-        try key(48, "\t")
+        XCTAssertTrue(view.automationKey("tab"))
         XCTAssertTrue(view.focused === second)
-        try key(36, "\r")
+        XCTAssertTrue(view.automationKey("return"))
         XCTAssertEqual(view.runtime.value(of: "used"), .string("second"))
-        try key(48, "\t")
+        XCTAssertTrue(view.automationKey("tab"))
         XCTAssertTrue(view.focused === after)
     }
 

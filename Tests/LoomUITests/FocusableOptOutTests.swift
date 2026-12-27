@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import LoomCompiler
 @testable import LoomCore
-@testable import LoomUI
+@_spi(LoomTools) @testable import LoomUI
 
 final class FocusableOptOutTests: LoomUITestCase {
     private func makeView(_ body: String) throws -> LoomView {
@@ -15,12 +15,7 @@ final class FocusableOptOutTests: LoomUITestCase {
         """, width: 400, height: 300, encoded: true))
     }
 
-    private func press(_ view: LoomView, _ keyCode: UInt16, _ characters: String) {
-        let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)!
-        view.keyDown(with: e)
-    }
-
-    private func tab(_ view: LoomView) { press(view, 48, "\t") }
+    private func tab(_ view: LoomView) { XCTAssertTrue(view.automationKey("tab")) }
 
     private let picker = """
     ZStack(alignment: .topLeading) {
@@ -100,12 +95,12 @@ final class FocusableOptOutTests: LoomUITestCase {
         """)
         let row = try XCTUnwrap(view.element(id: "row0"))
         let elements = view.accessibilityChildren()?.count
-        for (code, characters) in [(UInt16(36), "\r"), (49, " ")] {
+        for key in ["return", "space"] {
             view.runtime.set("log", .list([]))
             view.focus(nil)
             for _ in 0..<6 {
                 tab(view)
-                press(view, code, characters)
+                XCTAssertTrue(view.automationKey(key))
             }
             XCTAssertEqual(view.runtime.value(of: "log")?.asList?.compactMap(\.asString), ["row 0", "accept 0", "decline 0", "row 1", "accept 1", "decline 1"])
         }
