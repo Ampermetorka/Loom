@@ -430,12 +430,13 @@ pub(crate) struct Codegen<'a> {
     unscrolled_lists: HashMap<i32, CompileError>,
     dynamic_repeat_warnings: HashMap<i32, CompileError>,
     constant_repeat_slots: HashMap<i32, i32>,
-    linted_padding: HashSet<u64>,
+    linted_padding: HashSet<(i32, u64)>,
     linted_transparent: HashSet<String>,
     theme: Option<&'a crate::ThemeVocabulary>,
     binary_assets: Option<crate::BinaryAssets<'a>>,
     module_resolver: Option<Resolver<'a>>,
     source_id: Option<&'a str>,
+    prelude_source: Option<&'a Prelude>,
     game_assets: HashMap<String, Value>,
     resources: Option<crate::Resources<'a>>,
     vectors: Vec<Rc<[u8]>>,
@@ -809,6 +810,7 @@ fn codegen<'a>(
     let mut codegen = Codegen::new(file, libraries, graph, lints, trust);
     codegen.module_resolver = resolver;
     codegen.source_id = source_id;
+    codegen.prelude_source = prelude;
     codegen.warnings = warnings;
     codegen.source_is_module = source_is_module;
     codegen.prelude = selection;
@@ -890,6 +892,7 @@ impl<'a> Codegen<'a> {
             binary_assets: None,
             module_resolver: None,
             source_id: None,
+            prelude_source: None,
             game_assets: HashMap::new(),
             resources: None,
             vectors: Vec::new(),
@@ -1091,7 +1094,16 @@ impl<'a> Codegen<'a> {
                 if self.pixels && pixels::mentions_pixels(expression) {
                     continue;
                 }
-                let value = self.module_constant(name, expression, *loc, modules.origin(name))?;
+                let module = modules.origin(name);
+                if let Some(ty) = modules.constant_types.get(name) {
+                    self.validate_type(ty, Some(*loc), &Default::default())
+                        .and_then(|_| self.require_type(expression, ty, &Scope::root(module), Some(*loc), 0))
+                        .map_err(|mut e| {
+                            e.file = modules.sources.get(&module).cloned();
+                            e
+                        })?;
+                }
+                let value = self.module_constant(name, expression, *loc, module)?;
                 self.module_values.insert(name.clone(), value);
             }
             if !self.module_values.is_empty() || self.prelude_values.iter().any(Option::is_some) {
@@ -1368,13 +1380,14 @@ impl<'a> Codegen<'a> {
                         }
                     }
                     crate::syntax::Stmt::CallAction { name: callee, .. } => {
+                        let linked = self.symbol(callee, self.origin(name));
                         if Builtin::named(callee).is_some()
                             || EachOp::named(callee).is_some()
-                            || known_pure.contains(self.symbol(callee, self.origin(name)).as_str())
+                            || known_pure.contains(linked.as_str())
                         {
                             ready.push(name.clone());
-                        } else if file.action_functions.contains_key(callee) {
-                            waiting.entry(callee.clone()).or_default().push(name.clone());
+                        } else if file.action_functions.contains_key(&linked) {
+                            waiting.entry(linked).or_default().push(name.clone());
                         }
                     }
                     _ => {}

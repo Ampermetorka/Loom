@@ -482,7 +482,7 @@ impl Codegen<'_> {
                 && let Some(decl) = decl
             {
                 if args.len() != 1 {
-                    return Err(error(format!("{enumeration}.from takes one string argument"), Some(l)));
+                    return Err(error(format!("{}.from takes one string argument", crate::syntax::display_name(&enumeration)), Some(l)));
                 }
                 let allowed = Value::list(decl.bare_cases().map(|c| Value::string(c)).collect());
                 let helper = vec![
@@ -825,8 +825,9 @@ impl Codegen<'_> {
             return Err(usage());
         }
         let subject_type = self.type_of(&args[0], scope, 0).unwrapped().clone();
-        if subject_type != LoomType::Unknown && subject_type != LoomType::Named(name.clone()) {
-            return Err(error(format!("pattern expects {name}, got {subject_type}"), Some(loc)));
+        let pattern = LoomType::Named(name.clone());
+        if subject_type != LoomType::Unknown && self.canonical(&subject_type) != self.canonical(&pattern) {
+            return Err(error(format!("pattern expects {pattern}, got {}", subject_type.beside(&pattern)), Some(loc)));
         }
         if scope.local_count() + EachOp::Map.frame() as i32 > MAX_LOCALS {
             return Err(error("too many locals in match", Some(loc)));
@@ -916,8 +917,9 @@ impl Codegen<'_> {
                             .filter(|c| !decl.payloads.contains_key(*c))
                             .map(|c| Value::string(c))
                             .collect();
+                        let linked = self.modules.as_ref().map_or_else(|| name.clone(), |m| m.type_symbol(name, 0));
                         let fields = vec![
-                            ("name".to_owned(), Value::string(name)),
+                            ("name".to_owned(), Value::string(&linked)),
                             ("bare".to_owned(), Value::list(bare)),
                             ("payloads".to_owned(), record(payloads)),
                         ];
