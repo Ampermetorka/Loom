@@ -36,25 +36,28 @@ pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
         }
         rest = tail;
     }
-    let mut desc = Bits::new(
-        desc.and_then(|d| d.first_chunk::<32>())
-            .ok_or(Error::BadFormat)?,
-    )?;
+    let (frequency, fields) = desc
+        .and_then(|d| d.split_first_chunk::<8>())
+        .ok_or(Error::BadFormat)?;
+    let [format, flags, packet_bytes, packet_frames, channels, depth] = fields
+        .as_chunks::<4>()
+        .0
+        .first_chunk::<6>()
+        .ok_or(Error::BadFormat)?
+        .map(u32::from_be_bytes);
     let audio = audio
         .and_then(|b| b.get(4..))
         .filter(|b| !b.is_empty())
         .ok_or(Error::BadFormat)?;
-    let exact = f64::from_bits((desc.read(32) << 32) | desc.read(32));
+    let exact = f64::from_be_bytes(*frequency);
     if !(exact > 0.0 && exact < 9223372036854775808.0 && exact.trunc() == exact) {
         return Err(Error::BadFormat);
     }
     let rate = exact as i64;
-    let format = (desc.read(32) as u32).to_be_bytes();
-    let flags = desc.read(32);
-    let packet_bytes = desc.read(32) as usize;
-    let packet_frames = desc.read(32);
-    let channels = desc.read(32) as usize;
-    let depth = desc.read(32) as usize;
+    let format = format.to_be_bytes();
+    let packet_bytes = packet_bytes as usize;
+    let channels = channels as usize;
+    let depth = depth as usize;
     if &format == b"lpcm" {
         let little = flags & 2 != 0;
         let width = depth / 8;
@@ -140,4 +143,33 @@ pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     let skipped = skipped as usize;
     let end = skipped.checked_add(valid).ok_or(Error::BadFormat)?;
     decoder.open(input, packets, skipped, end, limits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_first_32_bytes_of_a_complete_description_are_needed() {
+        let mut desc = 44100f64.to_be_bytes().to_vec();
+        desc.extend(b"lpcm");
+        desc.extend([2u32, 4, 1, 2, 16].into_iter().flat_map(u32::to_be_bytes));
+        desc.extend([0xff; 5]);
+        for length in 0..=desc.len() {
+            let mut file = b"caff\0\x01\0\0desc".to_vec();
+            file.extend((length as u64).to_be_bytes());
+            file.extend(&desc[..length]);
+            file.extend(b"data");
+            file.extend(8u64.to_be_bytes());
+            file.extend([0, 0, 0, 0, 0, 64, 0, 128]);
+            let result = decode_caf(&file, Limits::STANDARD);
+            if length < 32 {
+                assert_eq!(result, Err(Error::BadFormat));
+            } else {
+                let sound = result.unwrap();
+                assert_eq!((sound.rate, sound.channels, sound.frames), (44100, 2, 1));
+                assert_eq!(sound.samples, [0.5, -1.0]);
+            }
+        }
+    }
 }
