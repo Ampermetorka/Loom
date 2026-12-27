@@ -251,6 +251,17 @@ fn only_the_user_can_open_the_folder_of_the_pages() {
 }
 
 #[test]
+fn a_page_without_a_background_is_white_and_is_shown_when_it_has_come() {
+    let mut engine = Engine::start(json!({}));
+    engine.send(json!({"do": "background", "color": [0.1, 0.1, 0.1, 1]}));
+    thread::sleep(Duration::from_millis(500));
+    engine.send(json!({"do": "load", "url": "app://site/second"}));
+    engine.until("committed");
+    assert_eq!(engine.size, (0, 0));
+    engine.color(150, 100, [255; 3]);
+}
+
+#[test]
 fn loads_links_and_history_come_in_order() {
     let mut engine = Engine::start(json!({}));
     engine.load("app://site/first");

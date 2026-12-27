@@ -15,7 +15,14 @@ pub struct Pixels {
 
 impl Pixels {
     pub fn new(id: u32, host: Host) -> Self {
-        Self { id, host, kept: RefCell::new(None), dirty: Cell::new(NOTHING), waiting: Cell::new(false) }
+        Self { id, host, kept: RefCell::new(None), dirty: Cell::new(NOTHING), waiting: Cell::new(true) }
+    }
+
+    pub fn begin(&self) {
+        if self.kept.borrow().is_none() {
+            self.dirty.set(NOTHING);
+            self.waiting.set(false);
+        }
     }
 
     pub fn damage(&self, [left, top, right, bottom]: [i32; 4]) {

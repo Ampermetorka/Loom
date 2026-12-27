@@ -306,6 +306,7 @@ impl Page {
                         }
                         LoadEvent::Redirected => "redirected",
                         LoadEvent::Committed => {
+                            page.pixels.begin();
                             page.history();
                             "committed"
                         }
@@ -721,10 +722,6 @@ impl Page {
                         }
                     }
                 });
-            }
-            "background" => {
-                let part = |at: usize| command["color"][at].as_f64().unwrap_or(1.0);
-                view.set_background_color(&gdk::RGBA::new(part(0), part(1), part(2), part(3)));
             }
             "size" => {
                 if let Some(is_dark) = command["dark"].as_bool() {

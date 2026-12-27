@@ -247,10 +247,7 @@ public final class HostWebPage: LinuxWebPage {
         ask("find", ["text": text, "backwards": backwards]) { completion(((try? $0.get()) ?? nil) as? Bool ?? false) }
     }
 
-    public func setBackground(_ color: PlatformColor) {
-        let parts = color.components.map(Double.init)
-        send("background", ["color": parts.count < 4 ? Array(repeating: parts.first ?? 0, count: 3) + [parts.last ?? 1] : Array(parts.prefix(4))])
-    }
+    public func setBackground(_: PlatformColor) {}
 
     private func ask(_ action: String, _ values: [String: Any], _ answer: @escaping (Result<Any?, PlatformWebScriptError>) -> Void) {
         lastCall += 1
