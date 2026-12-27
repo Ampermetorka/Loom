@@ -116,6 +116,7 @@ struct Painter<'a> {
     departing: Vec<bool>,
     image_blur: Option<(u32, Picture, f64)>,
     blurs: usize,
+    slides: bool,
 }
 
 pub(super) struct Trace {
@@ -571,6 +572,7 @@ impl<'a> Painter<'a> {
             image_blur: None,
             departing: vec![false; frame.resources.departing_before().len()],
             blurs: 0,
+            slides: !scene.exits.slides.is_empty(),
         };
         let canvas = Canvas {
             t,
@@ -591,7 +593,7 @@ impl Painter<'_> {
         range: std::ops::Range<usize>,
         canvas: Canvas,
     ) -> Result<(), Error> {
-        if batch.hosted_depth > 0 || self.scene.swap_parts().is_empty() {
+        if batch.hosted_depth > 0 || self.scene.swap_parts().is_empty() && !self.slides {
             return self.walk_steps(batch, range, canvas);
         }
         batch.marks.depth += 1;

@@ -4864,3 +4864,45 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), paused: {paused}) {{
         assert_eq!(next.revision != revision, !paused);
     }
 }
+
+#[test]
+fn a_leaving_element_keeps_the_motion_that_was_under_way() {
+    use loom_runtime::{
+        display::{Slid, Step},
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let source = r##"
+state moved = false
+ZStack(alignment: .topLeading) {
+    if !moved || moved {
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Rect().fill("#0000ff").frame(width: 10, height: 10)
+            }.frame(width: 20, height: 20).margin(leading: moved ? 60 : 20).animation(duration: 1, curve: "linear")
+            Rect().fill("#ff0000").frame(width: moved ? 80 : 40, height: 20).margin(top: 30).animation(duration: 1, curve: "linear")
+        }.frame(width: 100, height: 60).transition("fade|fade")
+    }
+}.frame(width: 100, height: 60)
+"##;
+    let bytes = compiled(source);
+    let mut surface = Surface { viewport: Size { width: 100., height: 60. }, now: 0., ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(page.snapshot().unwrap().display.drawing().unwrap().exits.slides.is_empty());
+    surface.now = 1.;
+    let moving = page.step(&[Event::Set(SlotId(0), Input::Bool(true))], &[], surface, &mut Room).unwrap();
+    let scene = moving.display.drawing().unwrap();
+    let source = &scene.exits.sources[0];
+    let slides = &scene.exits.slides;
+    let slid = |ink: usize| {
+        let is_filled = |at: usize| matches!(scene.commands[at].step, Step::Fill { color, .. } if color[ink] == 1.);
+        let (part, _) = slides.places(source.slides.clone()).find(|(_, at)| is_filled(*at)).unwrap();
+        [1., 1.5, 3.].map(|now| slides.at(part, scene.exits.time, now)).map(|slid| Slid { radii: None, ..slid })
+    };
+    let still = Slid::default();
+    let by = |x: f64| Slid { by: [x, 0.], ..still };
+    let grown = |width: f64| Slid { growth: [width, 0.], ..still };
+    assert_eq!(slid(2), [still, by(20.), by(40.)]);
+    assert_eq!(slid(0), [still, grown(20.), grown(40.)]);
+}

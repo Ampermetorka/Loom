@@ -9,6 +9,7 @@ use crate::layout::tree::{Kind, NIL, bit};
 use crate::model::Frame;
 use loom_motion::Curve;
 use loom_motion::transforms::Matrix;
+use std::ops::Range;
 use std::sync::Arc;
 
 pub(crate) const FRAME: f64 = 1.0 / 60.0;
@@ -380,7 +381,138 @@ impl Track<[f64; 2]> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Glide {
+    center: Track<[f64; 2]>,
+    size: Track<Lengths<2>>,
+    radii: Track<Radii>,
+}
+
+impl Glide {
+    fn since(&self, start: f64, now: f64) -> Slid {
+        let places = [start, now].map(|time| {
+            let ([x, y], Lengths([width, height])) = (self.center.value(time), self.size.value(time));
+            [x - width / 2., y - height / 2., width, height]
+        });
+        let radii = [start, now].map(|time| self.radii.value(time).values);
+        let [dx, dy, dw, dh] = std::array::from_fn(|at| places[1][at] - places[0][at]);
+        Slid { by: [dx, dy], growth: [dw, dh], radii: Some(radii) }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Slid {
+    pub by: [f64; 2],
+    pub growth: [f64; 2],
+    pub radii: Option<[[f64; 4]; 2]>,
+}
+
+struct Part {
+    at: u32,
+    element: u32,
+    own: u32,
+    above: [u32; 2],
+}
+
+const STILL: u32 = u32::MAX;
+
+#[derive(Default)]
+pub struct ExitSlides {
+    glides: Vec<(u32, Glide)>,
+    above: Vec<u32>,
+    parts: Vec<Part>,
+}
+
+impl ExitSlides {
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty()
+    }
+
+    pub fn places(&self, parts: Range<usize>) -> impl Iterator<Item = (usize, usize)> {
+        parts.clone().zip(&self.parts[parts]).map(|(index, part)| (index, part.at as usize))
+    }
+
+    pub fn find(&self, parts: Range<usize>, at: usize) -> Option<usize> {
+        let found = self.parts[parts.clone()].binary_search_by_key(&at, |part| part.at as usize).ok()?;
+        Some(parts.start + found)
+    }
+
+    pub fn at(&self, part: usize, since: f64, now: f64) -> Slid {
+        let Part { own, above: [first, last], .. } = self.parts[part];
+        let mut slid = self.glides.get(own as usize).map_or_else(Slid::default, |(_, own)| own.since(since, now));
+        for &glide in &self.above[first as usize..last as usize] {
+            let above = self.glides[glide as usize].1.since(since, now);
+            slid.by = std::array::from_fn(|axis| slid.by[axis] + above.by[axis]);
+        }
+        slid
+    }
+
+    pub(super) fn fits(&self, commands: &[super::Command]) -> bool {
+        self.parts.iter().all(|part| commands[part.at as usize].element == part.element)
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.glides.clear();
+        self.above.clear();
+        self.parts.clear();
+    }
+
+    pub(super) fn capture(&mut self, page: &PageLayout, commands: &[super::Command], steps: Range<usize>, owner: u32, is_carried: bool) -> Range<usize> {
+        let (first, from) = (self.parts.len(), self.glides.len());
+        let (mut last, mut under) = (NIL, None);
+        let (mut own, mut above) = (STILL, [0; 2]);
+        for at in steps {
+            let element = commands[at].element;
+            if last != element {
+                last = element;
+                let parent = if element == owner { NIL } else { page.layout.tree.n(element).parent };
+                if under != Some(parent) {
+                    under = Some(parent);
+                    let start = self.above.len() as u32;
+                    let mut e = parent;
+                    while e != NIL {
+                        let glide = self.glide(page, from, e, is_carried && e == owner);
+                        self.above.extend(Some(glide).filter(|&glide| glide != STILL));
+                        e = if e == owner { NIL } else { page.layout.tree.n(e).parent };
+                    }
+                    above = [start, self.above.len() as u32];
+                }
+                own = self.glide(page, from, element, is_carried && element == owner);
+            }
+            if own != STILL || above[0] < above[1] {
+                self.parts.push(Part { at: at as u32, element, own, above });
+            }
+        }
+        first..self.parts.len()
+    }
+
+    fn glide(&mut self, page: &PageLayout, from: usize, e: u32, is_carried: bool) -> u32 {
+        if let Some(at) = self.glides[from..].iter().position(|(known, _)| *known == e) {
+            return (from + at) as u32;
+        }
+        let motion = page.movers.motions.get(&e).filter(|motion| motion.paint == page.movers.paint && motion.glides());
+        let Some(Motion { center, size, radii, .. }) = motion.map(|motion| &**motion) else { return STILL };
+        let mut glide = Glide { center: *center, size: *size, radii: *radii };
+        if is_carried {
+            glide.center = Track::new(glide.center.target);
+        }
+        self.glides.push((e, glide));
+        self.glides.len() as u32 - 1
+    }
+}
+
 impl Motion {
+    fn starts(&self, now: f64) -> bool {
+        fn starts<T>(track: &Track<T>, now: f64) -> bool {
+            track.start.as_ref().is_some_and(|(_, pace)| pace.start == now)
+        }
+        starts(&self.center, now) || starts(&self.size, now)
+    }
+
+    fn glides(&self) -> bool {
+        self.center.runs() || self.size.runs()
+    }
+
     fn origin(&self) -> [f64; 2] {
         let ([x, y], Lengths([width, height])) = (self.center.target, self.size.target);
         [x - width / 2.0, y - height / 2.0]
@@ -622,6 +754,9 @@ pub(crate) struct Movers {
     pub motions: Map<u32, Box<Motion>>,
     pub paint: u32,
     pub(super) painted: usize,
+    pub(super) runs: usize,
+    pub(super) glides: bool,
+    pub(super) is_turned: bool,
     size: [f64; 2],
     pub is_still: bool,
     pub is_settled: bool,
@@ -668,6 +803,9 @@ impl Movers {
             self.lending = !self.updates.left.is_empty() || self.motions.values().any(|motion| motion.lent);
         }
         self.painted = 0;
+        self.runs = 0;
+        self.glides = false;
+        self.is_turned = false;
         self.lettered = false;
         self.paint = self.paint.wrapping_add(1);
         self.is_still = size != self.size;
@@ -757,6 +895,11 @@ impl Movers {
     pub(super) fn fill_track(&self, e: u32) -> Option<Track<Tone>> {
         let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
         motion.fill.runs().then_some(motion.fill)
+    }
+
+    pub(super) fn gliding(&self) -> impl Iterator<Item = u32> {
+        let glides = |motion: &Motion| motion.paint == self.paint && motion.glides();
+        self.motions.iter().filter(move |(_, motion)| glides(motion)).map(|(&e, _)| e)
     }
 
     pub fn shown(&self, e: u32) -> Option<Shown> {
@@ -1128,6 +1271,7 @@ impl PageLayout {
         }
         motion.paint = paint;
         let mut shown = *model;
+        let mut is_turned = is_new;
         if !is_new {
             if lag != 0.0 {
                 shown = motion.look(model, played);
@@ -1173,6 +1317,8 @@ impl PageLayout {
                     fill,
                     keeps: motion.lent && !lands,
                 };
+                is_turned = by.keeps && by.slide.is_none()
+                    && (motion.center.target != center || motion.size.target.0 != [width, height] || motion.radii.target.values != model.radii);
                 shown = motion.aim(model, &traits, &by, played, tail);
                 if let Some(data) = traits.path {
                     let path = motion.path.get_or_insert_with(|| path_motion::Outline::new(data));
@@ -1189,6 +1335,11 @@ impl PageLayout {
             }
         }
         let mut wake = motion.runs().then_some(FRAME);
+        movers.runs += usize::from(wake.is_some() || motion.playing.is_some());
+        if motion.glides() {
+            movers.glides = true;
+            movers.is_turned |= is_turned || motion.starts(played);
+        }
         motion.keyed_path = None;
         motion.mask_progress = None;
         motion.keyed_matrix = None;

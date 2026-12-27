@@ -134,6 +134,56 @@ fn measured_page_text_reaches_the_window_and_its_retained_scene() {
 }
 
 #[test]
+fn what_moves_inside_a_leaving_row_keeps_moving() {
+    assert_eq!(leaving(0, false), [[[20, 0, 30, 10], [0, 30, 40, 50]], [[40, 0, 50, 10], [0, 30, 60, 50]]]);
+}
+
+#[test]
+fn a_leaving_row_that_moves_itself_is_moved_once() {
+    assert_eq!(leaving(10, false), [[[20, 0, 30, 10], [0, 30, 40, 50]], [[45, 0, 55, 10], [5, 30, 65, 50]]]);
+}
+
+#[test]
+fn a_leaving_shape_that_moves_and_grows_is_moved_once() {
+    let none = [100, 60, 0, 0];
+    assert_eq!(leaving(20, true), [[none, [0, 0, 20, 20]], [none, [10, 0, 50, 20]]]);
+}
+
+fn leaving(shift: i64, alone: bool) -> [[[usize; 4]; 2]; 2] {
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(100., 60., 1.).unwrap();
+    let mut resources = PageResources::default();
+    let mut boxes = Vec::new();
+    leaving_row(shift, alone, |snapshot| {
+        resources.text.prepare(snapshot, |_, _| Ok(())).unwrap();
+        let scene = resources.scene(snapshot, Prepared::default());
+        let Some(shot) = capture.render(scene.revision(), scene.frame()).unwrap() else { return };
+        let pixels: Vec<_> = shot.pixels().map(|p| [p[0], p[1], p[2]].map(i32::from)).collect();
+        let area = |ink: usize| {
+            let found = pixels.iter().enumerate().filter(|(_, p)| p[ink] > p[2 - ink] + 50).map(|(at, _)| [at % 100, at / 100]);
+            found.fold([100, 60, 0, 0], |[x, y, r, b], [px, py]| [x.min(px), y.min(py), r.max(px + 1), b.max(py + 1)])
+        };
+        boxes.push([area(2), area(0)]);
+    });
+    [boxes[0], boxes[boxes.len() - 1]]
+}
+
+pub(in super::super) fn leaving_row(shift: i64, alone: bool, mut show: impl FnMut(&loom_render::runtime::Snapshot<'_, '_>)) {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+    let hex = include_str!("tests/fixtures/leaving-row.txt").trim_end();
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()).collect();
+    let mut host = NativeHost::default();
+    let mut surface = PageSurface { viewport: Size { width: 100., height: 60. }, ..Default::default() };
+    let state = [(SlotId(2), StateInput::Int(shift)), (SlotId(3), StateInput::Bool(alone))];
+    let mut page = Page::open_bytes(&bytes, Trust::App, &state, &[], surface, &mut host).unwrap();
+    for (now, event) in [(0., None), (1., Some((0, true))), (1., Some((1, false))), (1.5, None)] {
+        surface.now = now;
+        let events: Vec<_> = event.map(|(slot, value)| PageEvent::Set(SlotId(slot), StateInput::Bool(value))).into_iter().collect();
+        show(&page.step(&events, &[], surface, &mut host).unwrap());
+    }
+}
+
+#[test]
 #[ignore = "reads the chatlist.pane binary from the shared runtime proof"]
 fn recorded_chatlist_pane_positions_and_clips_the_hosted_rows() {
     use loom_render::{
