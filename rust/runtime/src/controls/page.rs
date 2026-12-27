@@ -1299,6 +1299,10 @@ impl ControlPage {
     }
 
     pub fn tooltip_regions(&self, clip: crate::model::Frame) -> Vec<super::tooltip::TooltipRegion> {
+        self.slid_tooltip_regions(clip, None)
+    }
+
+    pub fn slid_tooltip_regions(&self, clip: crate::model::Frame, slide: Option<(u32, f64)>) -> Vec<super::tooltip::TooltipRegion> {
         fn intersect(a: crate::model::Frame, b: crate::model::Frame) -> crate::model::Frame {
             let x0 = a.x.max(b.x);
             let y0 = a.y.max(b.y);
@@ -1361,7 +1365,10 @@ impl ControlPage {
                         });
                     }
                 }
-                let scroll = node.scroll_offset.unwrap_or_default();
+                let mut scroll = node.scroll_offset.unwrap_or_default();
+                if let Some((_, distance)) = slide.filter(|(instance, _)| *instance == index) {
+                    scroll.y += distance;
+                }
                 let next_origin = Point {
                     x: drawn.x - scroll.x,
                     y: drawn.y - scroll.y,

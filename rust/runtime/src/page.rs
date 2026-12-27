@@ -883,11 +883,19 @@ impl<'doc> Page<'doc> {
         &mut self,
         clip: crate::model::Frame,
     ) -> Result<Vec<crate::controls::tooltip::TooltipRegion>> {
+        self.slid_tooltip_regions(clip, None)
+    }
+
+    pub fn slid_tooltip_regions(
+        &mut self,
+        clip: crate::model::Frame,
+        slide: Option<(u32, f64)>,
+    ) -> Result<Vec<crate::controls::tooltip::TooltipRegion>> {
         self.sync_controls()?;
         Ok(self
             .interaction
             .as_ref()
-            .map(|state| state.view.tooltip_regions(clip))
+            .map(|state| state.view.slid_tooltip_regions(clip, slide))
             .unwrap_or_default())
     }
 

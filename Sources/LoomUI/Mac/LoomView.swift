@@ -1729,7 +1729,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if runtime.hasGeometryBindings { return keepSwiftLayout("geometry") }
         if raisedView != nil || belowView != nil || !renderer.raised.isEmpty || !renderer.lowered.isEmpty || !scrollRaisedViews.isEmpty { return keepSwiftLayout("overlay") }
         if textSelection.element != nil || holdsFocusRing || activeTextSearches != 0 { return keepSwiftLayout("textOrFocus") }
-        if !accessibilityElements.isEmpty || hasTooltips || anchoredPopover != nil { return keepSwiftLayout("accessibilityOrPopover") }
+        if !accessibilityElements.isEmpty || anchoredPopover != nil { return keepSwiftLayout("accessibilityOrPopover") }
         if animatesEnteringListMoves || tracksListMoveRows { return keepSwiftLayout("listMoves") }
         if runtime.dropTargets { return keepSwiftLayout("drop") }
         if !keyframeMirrors.isEmpty || !rowPinFollowers.isEmpty || !heldRows.isEmpty { return keepSwiftLayout("mirrorsOrPins") }
@@ -5014,6 +5014,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             rustDeferredLayout = true
             let source = runtime
             invalidateRenderedText()
+            if hasTooltips, scrollMotionStep { deferTooltipSync() }
             reportScroll(e)
             guard source === runtime else { return }
             rustPage?.sync(.scroll)

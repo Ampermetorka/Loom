@@ -57,6 +57,21 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.floats(&[f.x, f.y, f.width, f.height])?;
             }
         }
+        [Input::Text("tooltips"), x, y, width, height, scroll, distance] => {
+            let clip = loom_runtime::model::Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
+            let slide = match scroll {
+                Input::Null => None,
+                Input::Int(index) => Some((u32::try_from(index).ok()?, number(distance)?)),
+                _ => return None,
+            };
+            let regions = page.slid_tooltip_regions(clip, slide).ok()?;
+            w.count(regions.len())?;
+            for region in regions {
+                let f = region.rect;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+                w.string(&region.text)?;
+            }
+        }
         [Input::Text("rows"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;

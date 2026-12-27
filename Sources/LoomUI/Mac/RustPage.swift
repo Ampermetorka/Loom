@@ -1521,6 +1521,7 @@ final class LoomRustPage {
         isWorking = true
         defer {
             isWorking = false
+            if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }
             if let page, let physics = view.plugins.first(where: { $0 is LoomPage2D }) as? LoomPage2D, physics.usesPageScene,
                !physics.pagePhysicsEvents.isEmpty, case let .list(notes) = sceneCall("p2d.events", physics.pagePhysicsEvents, false) {
                 for note in notes where self.page === page {
@@ -1716,6 +1717,17 @@ final class LoomRustPage {
             layers[ObjectIdentifier(element)] = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
         }
         return layers.isEmpty ? nil : layers
+    }
+
+    func tooltipRegions(in clip: CGRect) -> [LoomTooltipRegion]? {
+        guard var reader = answer([.string("tooltips"), .double(clip.minX), .double(clip.minY), .double(clip.width), .double(clip.height), slid.map(Value.int) ?? .null, .double(shown)]),
+              let count = reader.count() else { return nil }
+        var regions: [LoomTooltipRegion] = []
+        for _ in 0..<count {
+            guard let rect = reader.rect(), let text = reader.text() else { return nil }
+            regions.append(LoomTooltipRegion(rect: rect, text: text))
+        }
+        return regions
     }
 
     func frame(of id: String) -> CGRect? {

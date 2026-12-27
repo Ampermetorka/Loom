@@ -10,6 +10,12 @@ import XCTest
 @testable import LoomTools
 @testable import LoomUI
 
+extension XCTestCase {
+    static func fixture(_ name: String) throws -> String {
+        try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/\(name).loom"), encoding: .utf8)
+    }
+}
+
 class LoomUITestCase: XCTestCase {
     var windows: [NSWindow] = []
 
