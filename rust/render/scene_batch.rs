@@ -2733,7 +2733,7 @@ impl Painter<'_> {
         style: GlassStyle,
     ) -> Result<(), Error> {
         if style.baked && self.scene.allows_lenses() {
-            return self.baked(batch, canvas, range, style.dark);
+            return self.baked(batch, canvas, range, &style);
         }
         if self.lens(batch, canvas, range.clone(), style) {
             return Ok(());

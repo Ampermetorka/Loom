@@ -3612,7 +3612,7 @@ impl PageLayout {
         }
         let shader = effects.shader();
         let mut filled = false;
-        if let Some(glass) = effects.glass() {
+        if let Some(mut glass) = effects.glass() {
             let mut panel = glass.shell(shell);
             let baked = glass.baked && !pen.into.reduced_transparency;
             if baked && empty(panel.frame) {
@@ -3626,8 +3626,9 @@ impl PageLayout {
             let start = pen.into.commands.len() as u32;
             let fill = if baked {
                 let limit = panel.frame.width.min(panel.frame.height) / 2.;
-                let radius = panel.radii[0].round().min(limit).max(0.);
-                panel.radii = [radius; 4];
+                let radius = panel.radii[0].min(limit).round();
+                glass.radius = Some(radius);
+                panel.radii = [radius.min(limit).max(0.); 4];
                 let mut color = glass.baked_fill(theme);
                 if glass.shadow {
                     let scale = pen.into.shown.map_or(1., |(_, _, grid, _)| grid.density().max(1.));
@@ -4097,3 +4098,27 @@ fn stroke(effects: &Effects, width: f64, color: Rgba, dash: TableRange) -> Strok
 
 mod effect_table;
 pub(crate) use effect_table::EffectTable;
+
+#[test]
+fn baked_glass_limits_the_radius_before_rounding_and_clamps_the_outline() {
+    for (width, radius, radii, outline, rim) in [
+        (15., Some(100.), [0.; 4], 7.5, 8.),
+        (20., None, [16., 0., 0., 0.], 10., 10.),
+    ] {
+        let mut effects = Effects::default();
+        effects.extra_mut().glass = Some(Box::new(super::GlassStyle {
+            baked: true, lens: false, dark: false, follows_system: false, radius,
+            tint: None, strength: 0.3, border: true, shadow: false, force_blur: false,
+            custom_tint: false, clip: false, clear: false,
+        }));
+        let frame = Frame { width, height: 88., ..Default::default() };
+        let corners = Corners { radii, smooth: false, proportional: true, is_stroked: false };
+        let shell = Shell { frame, radii: corners.fitted(width, frame.height), smooth: false };
+        let mut scene = Scene::default();
+        let mut pen = Pen { element: 0, instance: 0, unseen: false, into: &mut scene };
+        PageLayout::default().surface(Kind::Rect, &Paint::default(), Some(&effects), shell, Some(None), None, &mut pen);
+        let Step::Fill { shell, .. } = scene.commands[0].step else { panic!("missing glass fill") };
+        assert_eq!(shell.radii, [outline; 4]);
+        assert_eq!(scene.glass[0].1.radius, Some(rim));
+    }
+}
