@@ -1,3 +1,4 @@
+use crate::brush::{Brush, Tray};
 use crate::geometry::Face;
 use crate::{BAND, Coverage, Pass, Triangle, blend, gloss, material::opacity};
 use std::ops::Range;
@@ -11,7 +12,15 @@ pub(crate) struct Lane {
     pub(crate) owner: Vec<[u32; 4]>,
     centers: Vec<u32>,
     pub(crate) samples: Vec<[u32; 4]>,
+    seen: Vec<Seen>,
+    pub(crate) tray: Tray,
     events: crate::layers::Events,
+}
+
+struct Seen {
+    x: usize,
+    covered: [bool; 4],
+    alpha: f32,
 }
 
 impl Triangle {
@@ -90,87 +99,6 @@ impl Pass<'_> {
     fn face(&self, id: u32) -> &Face {
         if self.faces.is_empty() { &self.triangles[id as usize].face } else { &self.faces[id as usize] }
     }
-
-    #[inline]
-    pub(crate) fn pixel(&self, id: u32, x: usize, y: usize, info: Option<&mut [u8; 4]>) -> u32 {
-        if id == 0 {
-            return self.clear;
-        }
-        let t = &self.triangles[id as usize - 1];
-        if let Some(paint) = t.even {
-            return paint;
-        }
-        if let Some(color) = self.shader_color(id as usize - 1, t, x, y) {
-            return color;
-        }
-        self.shade(t, x, y, [true], info)[0]
-    }
-
-    #[inline]
-    fn colors<const DIFFUSE: bool>(
-        &self,
-        brushes: &mut [Brush; 8],
-        owners: &[[u32; 4]],
-        x: usize,
-        y: usize,
-    ) -> [u32; 4] {
-        let ids = owners[x];
-        let mut pixel = |id: u32| {
-            if id == 0 {
-                return self.clear;
-            }
-            brushes[id as usize & 7].color::<DIFFUSE>(self, id, x, y, seen(owners, id))
-        };
-        let first = pixel(ids[0]);
-        let mut samples = [first; 4];
-        if ids != [ids[0]; 4] {
-            for s in 1..4 {
-                samples[s] = if ids[s] == ids[s - 1] {
-                    samples[s - 1]
-                } else if ids[s] == ids[0] {
-                    first
-                } else {
-                    pixel(ids[s])
-                };
-            }
-        }
-        samples
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-struct Brush {
-    id: u32,
-    end: usize,
-    colors: [u32; 4],
-}
-
-impl Brush {
-    #[inline]
-    fn color<const DIFFUSE: bool>(
-        &mut self,
-        frame: &Pass<'_>,
-        id: u32,
-        x: usize,
-        y: usize,
-        seen: impl Fn(usize) -> bool,
-    ) -> u32 {
-        if id != self.id || x >= self.end {
-            let t = &frame.triangles[id as usize - 1];
-            (self.id, self.end) = (id, x + 4);
-            self.colors = if let Some(color) = t.even {
-                [color; 4]
-            } else if DIFFUSE {
-                frame.diffuse_quad(t, x, y)
-            } else if frame.surfaces[t.surface as usize].shader.is_some() {
-                self.end = x + 1;
-                [frame.pixel(id, x, y, None); 4]
-            } else {
-                frame.shade(t, x, y, [true, seen(x + 1), seen(x + 2), seen(x + 3)], None)
-            };
-        }
-        self.colors[x + 4 - self.end]
-    }
 }
 
 impl Lane {
@@ -178,6 +106,8 @@ impl Lane {
         self.events.bytes()
             + 16 * (self.depth.capacity() + self.owner.capacity() + self.samples.capacity())
             + 4 * self.centers.capacity()
+            + size_of::<Seen>() * self.seen.capacity()
+            + self.tray.bytes()
     }
 
     pub fn draw(&mut self, frame: &Pass<'_>, top: usize, pixels: &mut [u8], depth: &mut [f32], info: &mut [[u8; 4]]) {
@@ -223,10 +153,15 @@ impl Lane {
                 }
             }
         }
-        for (i, ((pixel, &id), out)) in
-            pixels.as_chunks_mut::<4>().0.iter_mut().zip(owner.iter()).zip(info.iter_mut()).enumerate()
-        {
-            *pixel = frame.pixel(id, i % width, top + i / width, Some(out)).to_le_bytes();
+        let lines = pixels.as_chunks_mut::<4>().0.chunks_mut(width).zip(info.chunks_mut(width));
+        for (i, ((line, info), owners)) in lines.zip(owner.chunks(width)).enumerate() {
+            let mut brush = Brush::new(frame, top + i, line, &mut self.tray).marking(info);
+            let mut x = 0;
+            for run in owners.chunk_by(|a, b| a == b) {
+                brush.run(run[0], x..x + run.len());
+                x += run.len();
+            }
+            brush.finish();
         }
         frame.cards.draw_ascii(frame.scene, frame, top, depth, info, pixels);
         for &id in panels {
@@ -372,11 +307,21 @@ impl Lane {
             return;
         }
         rows.fill(frame.clear.to_le_bytes());
+        if frame.diffuse_only {
+            for (i, (line, owners)) in rows.chunks_exact_mut(width).zip(self.owner.chunks_exact(width)).enumerate() {
+                diffuse_line(frame, top + i, left, end, line, owners);
+            }
+            return;
+        }
+        if left >= end {
+            return;
+        }
         for (i, (line, owners)) in rows.chunks_exact_mut(width).zip(self.owner.chunks_exact(width)).enumerate() {
-            if frame.diffuse_only {
-                shade_line::<true>(frame, top + i, left, end, line, owners);
-            } else {
-                shade_line::<false>(frame, top + i, left, end, line, owners);
+            Brush::new(frame, top + i, line, &mut self.tray).row(&owners[left..end], left);
+            for mixed in &self.tray.mixed {
+                let colors = mixed.colors;
+                let color = if frame.linear { gloss::resolve(colors) } else { average(colors) };
+                line[mixed.x] = color.to_le_bytes();
             }
         }
     }
@@ -411,11 +356,14 @@ impl Lane {
     fn blend(&mut self, frame: &Pass<'_>, top: usize, bottom: usize, ids: &[u32], rows: &mut [[u8; 4]]) {
         let width = frame.width;
         self.samples.resize(rows.len(), [0; 4]);
-        for (i, (line, owners)) in self.samples.chunks_exact_mut(width).zip(self.owner.chunks_exact(width)).enumerate()
-        {
-            let mut brushes = [Brush::default(); 8];
-            for (x, samples) in line.iter_mut().enumerate() {
-                *samples = frame.colors::<false>(&mut brushes, owners, x, top + i);
+        let lines = rows.chunks_exact_mut(width).zip(self.owner.chunks_exact(width));
+        for (i, ((line, owners), samples)) in lines.zip(self.samples.chunks_exact_mut(width)).enumerate() {
+            Brush::new(frame, top + i, line, &mut self.tray).row(owners, 0);
+            for (samples, pixel) in samples.iter_mut().zip(line) {
+                *samples = [u32::from_le_bytes(*pixel); 4];
+            }
+            for mixed in &self.tray.mixed {
+                samples[mixed.x] = mixed.colors;
             }
         }
         self.overlays(frame, top, bottom, ids, rows)
@@ -436,7 +384,7 @@ impl Lane {
             for y in t.rows(top, bottom) {
                 let span = t.span(y);
                 let row = (y - top) * width;
-                let mut paint = Brush::default();
+                self.seen.clear();
                 for x in span.first..span.end {
                     let i = row + x;
                     let dx = t.depth[1] * (x - t.min_x) as f32;
@@ -476,10 +424,23 @@ impl Lane {
                         let surface = &frame.surfaces[slot];
                         let alpha = opacity(t.corners(frame), surface, w);
                         if alpha > 0. && alpha < 0.999 {
-                            let color = paint.color::<false>(frame, id + 1, x, y, |x| x < span.end);
-                            cover_samples(samples, covered, |under| blend::over(color, under, alpha));
+                            self.seen.push(Seen { x, covered, alpha });
                         }
                     }
+                }
+                if self.seen.is_empty() {
+                    continue;
+                }
+                let line = &mut rows[row..row + width];
+                let mut brush = Brush::new(frame, y, line, &mut self.tray);
+                for run in self.seen.chunk_by(|a, b| a.x + 1 == b.x) {
+                    brush.run(id + 1, run[0].x..run[0].x + run.len());
+                }
+                brush.finish();
+                for seen in &self.seen {
+                    let color = u32::from_le_bytes(line[seen.x]);
+                    let samples = &mut self.samples[row + seen.x];
+                    cover_samples(samples, seen.covered, |under| blend::over(color, under, seen.alpha));
                 }
             }
         }
@@ -616,40 +577,45 @@ fn resolve_runs(runs: &[&Run], clear: u32, first: usize, line: &mut [[u8; 4]]) {
     }
 }
 
-fn shade_line<const DIFFUSE: bool>(
-    frame: &Pass<'_>,
-    y: usize,
-    left: usize,
-    end: usize,
-    line: &mut [[u8; 4]],
-    owners: &[[u32; 4]],
-) {
-    let mut brushes = [Brush::default(); 8];
+fn diffuse_line(frame: &Pass<'_>, y: usize, left: usize, end: usize, line: &mut [[u8; 4]], owners: &[[u32; 4]]) {
+    let mut brushes = [(0_u32, 0_usize, [0_u32; 4]); 8];
     let mut x = left;
     while x < end {
         let ids = owners[x];
         let id = ids[0];
+        let mut sample = |id: u32| {
+            if id == 0 {
+                return frame.clear;
+            }
+            let (old, first, pixels) = &mut brushes[id as usize & 7];
+            if id != *old || x >= *first + 4 {
+                let t = &frame.triangles[id as usize - 1];
+                *pixels = if let Some(color) = t.even { [color; 4] } else { frame.diffuse_quad(t, x, y) };
+                (*old, *first) = (id, x);
+            }
+            pixels[x - *first]
+        };
         if ids == [id; 4] {
             if id != 0 {
-                let brush = &mut brushes[id as usize & 7];
-                line[x] = brush.color::<DIFFUSE>(frame, id, x, y, seen(owners, id)).to_le_bytes();
-                let last = brush.end.min(end);
+                let color = sample(id);
+                line[x] = color.to_le_bytes();
+                let (_, first, colors) = brushes[id as usize & 7];
+                let last = (first + 4).min(end);
                 x += 1;
                 while x < last && owners[x] == ids {
-                    line[x] = brush.colors[x + 4 - brush.end].to_le_bytes();
+                    line[x] = colors[x - first].to_le_bytes();
                     x += 1;
                 }
             } else {
                 x += 1;
             }
         } else {
-            let colors = frame.colors::<DIFFUSE>(&mut brushes, owners, x, y);
-            line[x] = if frame.linear { gloss::resolve(colors) } else { average(colors) }.to_le_bytes();
+            let mut colors = [0; 4];
+            for i in 0..4 {
+                colors[i] = if i > 0 && ids[i] == ids[i - 1] { colors[i - 1] } else { sample(ids[i]) };
+            }
+            line[x] = average(colors).to_le_bytes();
             x += 1;
         }
     }
-}
-
-fn seen(owners: &[[u32; 4]], id: u32) -> impl Fn(usize) -> bool {
-    move |x| owners.get(x).is_some_and(|ids| ids.contains(&id))
 }

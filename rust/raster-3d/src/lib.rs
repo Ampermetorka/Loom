@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod blend;
+mod block;
+mod brush;
 mod cards;
 mod emitter;
 mod geometry;
@@ -15,6 +17,8 @@ mod materials;
 pub mod math;
 mod model;
 mod panel;
+#[cfg(test)]
+mod plain;
 mod pool;
 mod shader;
 mod shadow;
@@ -612,12 +616,13 @@ impl Renderer {
     }
 }
 
+#[inline(always)]
 fn ascii_info(style: u8, set: u8, eye: [f32; 3], world: [f32; 3], normal: [f32; 3]) -> [u8; 4] {
     use math::{dot, sub};
     let delta = sub(eye, world);
     let distance = dot(delta, delta).sqrt();
     let length = dot(normal, normal).max(1e-8).sqrt();
     let facing = dot(normal.map(|x| x / length), [0.36, 0.8, 0.48]) * 0.5 + 0.5;
-    let byte = |x: f32| (x.clamp(0., 1.) * 255.).round_ties_even() as u8;
+    let byte = |x: f32| (math::part(x) * 255. + 8_388_608.).to_bits() as u8;
     [byte(distance / (distance + 8.)), style, set, byte(facing)]
 }
