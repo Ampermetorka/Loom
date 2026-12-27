@@ -13,7 +13,7 @@ enum LoomPopoverAnchorPolicy {
     }
 
     static func hasValidSourceWindow(sourceHasWindow: Bool, sameWindow: Bool) -> Bool {
-        sourceHasWindow && sameWindow
+        loomRustControls ? loom_popover_source(sourceHasWindow, sameWindow) : sourceHasWindow && sameWindow
     }
 
     static func clippedAnchor(_ rect: CGRect, bounds: CGRect) -> CGRect {

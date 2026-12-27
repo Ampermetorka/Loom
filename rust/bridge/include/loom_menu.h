@@ -62,4 +62,14 @@ bool loom_menu_selectable(bool separator, bool inert);
 bool loom_menu_has_submenu(bool empty, bool loader);
 bool loom_menu_opens(bool children, bool same, bool source, bool title);
 intptr_t loom_menu_match(const uint8_t *_Nonnull rows, size_t count, uint8_t kind, intptr_t selected, bool repeated, bool plain);
+typedef struct { LoomControlRect body, arrow; uint8_t side; } LoomPopoverLayout;
+LoomBridgeAnswer loom_popover_open(const uint8_t *_Nonnull data, size_t count);
+LoomPopoverLayout loom_popover_position(uint64_t id, double width, double height, LoomControlRect anchor, double w, double h, uint8_t edge, bool arrow, double radius);
+LoomControlRect loom_popover_origin(LoomControlRect body, LoomControlRect arrow);
+bool loom_popover_source(bool window, bool same);
+bool loom_popover_clip_parent(bool scroll, bool clip, bool transparent);
+LoomBubbleFrame loom_menu_pose(double opened, double closed, double time, bool still, double radius, double width, double height);
+typedef struct { double rim, hairline, ground; bool glass, hosts, raster, veiled; } LoomPanelLook;
+LoomPanelLook loom_panel_look(bool wantsGlass, bool veil, bool glass, bool dark, bool hosts, bool raster);
+double loom_menu_time(double seconds);
 #endif

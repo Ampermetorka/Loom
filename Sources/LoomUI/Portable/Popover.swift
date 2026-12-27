@@ -32,20 +32,12 @@ extension LoomView {
 
 final class LoomPopoverAnchor: ModalAnchor {
     weak var source: LoomView?
-    let id: String
-    let edge: LoomPopoverEdge
-    let arrow: Bool
-    let transient: Bool
-    private var scroll: Int?
-    private var resign: LoomEventMonitor?
+    let id: String, edge: LoomPopoverEdge, arrow: Bool, transient: Bool
+    private var scroll: Int?, resign: LoomEventMonitor?
     private(set) var pointer: LoomLayerHost?
 
     init(source: LoomView, id: String, edge: LoomPopoverEdge, arrow: Bool, transient: Bool) {
-        self.source = source
-        self.id = id
-        self.edge = edge
-        self.arrow = arrow
-        self.transient = transient
+        (self.source, self.id, self.edge, self.arrow, self.transient) = (source, id, edge, arrow, transient)
     }
 
     private(set) var exitArea: LoomEventMonitor?
@@ -62,9 +54,7 @@ final class LoomPopoverAnchor: ModalAnchor {
         if let scroll { source?.removeScrollObserver(scroll) }
         resign?.cancel()
         exitArea?.cancel()
-        exitArea = nil
-        scroll = nil
-        resign = nil
+        (exitArea, scroll, resign) = (nil, nil, nil)
     }
 
     deinit { detach() }

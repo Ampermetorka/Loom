@@ -7,8 +7,8 @@ public struct LoomMenuMotion: Equatable {
     package let reveal: LoomMenuReveal
 
     public init(show: Double?, hide: Double?, reveal: Value? = nil) {
-        self.show = show.map { max(0, $0) }
-        self.hide = hide.map { max(0, $0) }
+        func duration(_ seconds: Double) -> Double { loomRustControls ? loom_menu_time(seconds) : max(0, seconds) }
+        (self.show, self.hide) = (show.map(duration), hide.map(duration))
         self.reveal = LoomMenuReveal(reveal)
     }
 }
@@ -19,8 +19,7 @@ public struct LoomMenuBubble {
         public let scale: CGFloat, opacity: CGFloat, radius: CGFloat
     }
 
-    public static let appearScale: CGFloat = 0.42
-    public static let fadeDuration = 0.2
+    public static let appearScale: CGFloat = 0.42, fadeDuration = 0.2
     package static let fadeStart = 0.1
     private static let fade = LoomTimingCurve(.named("default"))
 
@@ -64,6 +63,10 @@ public struct LoomMenuBubble {
     }
 
     public static func pose(opened: Double?, closed: Double?, at time: Double, still: Bool, restingRadius: CGFloat, size: CGSize) -> (scale: Double, opacity: Double, radius: Double, isMoving: Bool)? {
+        if loomRustControls {
+            let pose = loom_menu_pose(opened ?? .nan, closed ?? .nan, time, still, restingRadius, size.width, size.height)
+            return pose.fraction < 0 ? nil : (pose.scale, pose.opacity, pose.radius, pose.fraction > 0)
+        }
         guard let opened, closed == nil || !still else { return nil }
         let bubble = still ? nil : frame(at: time - opened, restingRadius: restingRadius, size: size)
         guard let fade = closed.map({ fadeOpacity(at: time - $0) }) ?? 1 else { return nil }

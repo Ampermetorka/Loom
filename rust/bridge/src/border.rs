@@ -6825,3 +6825,24 @@ control_calls! {
 control_calls! {
     fn loom_scroll_stretches(edges:ScrollEdges,vertical:bool,offset:f64,delta:f64) -> bool = false, scroll::stretches(edges,vertical,offset,delta);
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_popover_open(data:*const u8,count:usize)->LoomBridgeAnswer{
+    guard(FAILED_ANSWER,||{
+        if count>1048576{return FAILED_ANSWER;}
+        lend(data,count,|bytes|bytes.map_or(FAILED_ANSWER,menu::open_floating))
+    })
+}
+
+control_calls! {
+    fn loom_popover_position(id:u64,width:f64,height:f64,anchor:ControlRect,w:f64,h:f64,edge:u8,arrow:bool,radius:f64) -> menu::Popover = menu::Popover::default(), menu::place_popover(id,width,height,anchor,w,h,edge,arrow,radius).unwrap_or_default();
+    fn loom_popover_origin(body:ControlRect,arrow:ControlRect) -> ControlRect = ControlRect::default(), menu::arrow_origin(body,arrow);
+    fn loom_popover_source(window:bool,same:bool) -> bool = false, menu::source(window,same);
+    fn loom_popover_clip_parent(scroll:bool,clip:bool,transparent:bool) -> bool = false, scroll || (clip && !transparent);
+}
+
+control_calls! {
+    fn loom_menu_pose(opened:f64,closed:f64,time:f64,still:bool,radius:f64,width:f64,height:f64) -> menu::Bubble = menu::Bubble::default(), menu::pose(opened,closed,time,still,radius,width,height);
+    fn loom_panel_look(wants_glass:bool,veil:bool,glass:bool,dark:bool,hosts:bool,raster:bool) -> menu::Panel = menu::Panel::default(), menu::panel(wants_glass,veil,glass,dark,hosts,raster);
+    fn loom_menu_time(seconds:f64) -> f64 = 0., seconds.max(0.);
+}
