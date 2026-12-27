@@ -437,6 +437,10 @@ thread_local! {
 }
 
 impl PageLayout {
+    pub(crate) fn invalidate_layout(&mut self) {
+        self.laid = None;
+    }
+
     pub(crate) fn reuse_row_buffers(&mut self) {
         if let Ok(Some(mut buffers)) = ROW_LAYOUT.try_with(std::cell::Cell::take) {
             self.layout.tree.nodes = std::mem::take(&mut buffers.nodes);

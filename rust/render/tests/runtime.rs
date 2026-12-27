@@ -9189,3 +9189,186 @@ ChartLegend(
     assert!(!page.snapshot().unwrap().moves_on);
 }
 
+#[test]
+fn percent_chart_local_pie_zoom_and_paged_preview_match_swift() {
+    use loom_render::step_fills::StepFills;
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Change, Input, TimedInput},
+        },
+        display::Step,
+        layout::tree::Kind,
+        page::{Page, Surface},
+    };
+    let source = r##"
+VStack(spacing: 0) {
+    Chart(
+        type: .percent,
+        series: [
+            ["id": "a", "name": "Alpha", "color": "#2ea6ff", "values": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]],
+            ["id": "b", "name": "Beta", "color": "#ff4455", "values": [90, 80, 70, 60, 50, 40, 30, 20, 10, 0]]
+        ],
+        x: [1704067200, 1704153600, 1704240000, 1704326400, 1704412800, 1704499200, 1704585600, 1704672000, 1704758400, 1704844800],
+        options: ["zoomToPie": true]
+    ).frame(width: 240, height: 180)
+    ChartPreview(
+        type: .percent,
+        series: [
+            ["id": "a", "name": "Alpha", "color": "#2ea6ff", "values": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]],
+            ["id": "b", "name": "Beta", "color": "#ff4455", "values": [90, 80, 70, 60, 50, 40, 30, 20, 10, 0]]
+        ],
+        x: [1704067200, 1704153600, 1704240000, 1704326400, 1704412800, 1704499200, 1704585600, 1704672000, 1704758400, 1704844800],
+        options: ["zoomToPie": true]
+    ).frame(width: 240, height: 48)
+}.frame(width: 240, height: 228)
+"##;
+    struct PieRoom;
+    impl AccessHost for PieRoom {}
+    impl TextHost for PieRoom {
+        fn weighted_width(&mut self, label: &str, _: f32, _: &str) -> Option<f64> {
+            Some(label.chars().count() as f64 * 7.)
+        }
+        fn text(&mut self, _: TextItem<'_>, _: f64) -> TextAnswer {
+            TextAnswer { size: Size { width: 10., height: 16. }, reusable: true }
+        }
+        fn image(&mut self, _: &str) -> Size {
+            Size::default()
+        }
+    }
+    let bytes = compiled(source);
+    let base = Surface {
+        viewport: Size { width: 240., height: 228. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut PieRoom).unwrap();
+    let tap = |_, _, _| Tap {
+        local: Point { x: 0., y: 0. },
+        window: Point { x: 0., y: 0. },
+        modifiers: 0,
+    };
+    let chart_bounds = Frame { x: 0., y: 0., width: 240., height: 180. };
+    let preview_bounds = Frame { x: 0., y: 180., width: 240., height: 48. };
+    let read_pair = |page: &Page| {
+        let snap = page.snapshot().unwrap();
+        let drawing = snap.display.drawing().unwrap();
+        let chart_src = drawing
+            .commands
+            .iter()
+            .find(|c| matches!(c.step, Step::Control { kind: Kind::Chart, .. }))
+            .unwrap()
+            .chart(snap.session, snap.layout)
+            .unwrap()
+            .unwrap();
+        let preview_src = drawing
+            .commands
+            .iter()
+            .find(|c| matches!(c.step, Step::Control { kind: Kind::ChartPreview, .. }))
+            .unwrap()
+            .chart(snap.session, snap.layout)
+            .unwrap()
+            .unwrap();
+        let chart = chart_src.stroke_chart(chart_bounds, 2., false).unwrap().unwrap();
+        let preview = preview_src
+            .stroke_preview(
+                Frame { x: 16., y: 181., width: 208., height: 46. },
+                2.,
+                false,
+            )
+            .unwrap()
+            .unwrap();
+        let preview_fills = StepFills::step_preview(&preview_src, &snap, preview_bounds)
+            .unwrap()
+            .unwrap();
+        (chart, preview, preview_fills)
+    };
+
+    let (before_chart, before_preview, _) = read_pair(&page);
+    assert!(before_chart.sectors.is_empty());
+    assert_eq!(before_chart.bands.len(), 2);
+    assert!(before_chart.zoom.is_none());
+    assert!(before_preview.bars.is_empty());
+
+    let click_day = Point { x: 120., y: 90. };
+    let open = [
+        TimedInput {
+            time: 0.1,
+            event: Input::ClickPress { point: click_day, clicks: 1 },
+        },
+        TimedInput {
+            time: 0.1,
+            event: Input::Release {
+                point: click_day,
+                window_local: Some(click_day),
+                cancelled: false,
+            },
+        },
+    ];
+    let (_, changes) = page
+        .step_inputs(&[], &open, Surface { now: 0.1, ..base }, &mut PieRoom, tap)
+        .unwrap();
+    assert!(!changes.iter().any(|c| matches!(c, Change::ChartZoom { .. })));
+
+    let (pie_chart, pie_preview, pie_fills) = read_pair(&page);
+    assert_eq!(pie_chart.sectors.len(), 2);
+    assert!(pie_chart.bands.is_empty());
+    assert!(pie_chart.zoom.is_some());
+    assert!(!pie_chart.title.contains(" - "));
+    assert!(!pie_preview.bars.is_empty());
+    assert!((pie_preview.upper - pie_preview.lower - 1. / 7.).abs() < 1e-6);
+    assert!(pie_fills.list().quads.len() > 6);
+    let first_day_title = pie_chart.title.clone();
+
+    let click_other_day = Point { x: 30., y: 204. };
+    let pick_day = [
+        TimedInput {
+            time: 0.2,
+            event: Input::ClickPress { point: click_other_day, clicks: 1 },
+        },
+        TimedInput {
+            time: 0.2,
+            event: Input::Release {
+                point: click_other_day,
+                window_local: Some(click_other_day),
+                cancelled: false,
+            },
+        },
+    ];
+    let (_, range_changes) = page
+        .step_inputs(&[], &pick_day, Surface { now: 0.2, ..base }, &mut PieRoom, tap)
+        .unwrap();
+    assert!(!range_changes.iter().any(|c| matches!(c, Change::ChartRange { .. })));
+    let (moved_chart, moved_preview, _) = read_pair(&page);
+    assert_eq!(moved_chart.sectors.len(), 2);
+    assert_ne!(moved_chart.title, first_day_title);
+    assert!(moved_preview.lower < 1e-6);
+    assert!((moved_preview.upper - 1. / 7.).abs() < 1e-6);
+
+    let zoom_out_pt = Point { x: 24., y: 20. };
+    let close = [
+        TimedInput {
+            time: 0.3,
+            event: Input::ClickPress { point: zoom_out_pt, clicks: 1 },
+        },
+        TimedInput {
+            time: 0.3,
+            event: Input::Release {
+                point: zoom_out_pt,
+                window_local: Some(zoom_out_pt),
+                cancelled: false,
+            },
+        },
+    ];
+    let (_, close_changes) = page
+        .step_inputs(&[], &close, Surface { now: 0.3, ..base }, &mut PieRoom, tap)
+        .unwrap();
+    assert!(!close_changes.iter().any(|c| matches!(c, Change::ChartZoomOut { .. })));
+    let (restored_chart, restored_preview, _) = read_pair(&page);
+    assert!(restored_chart.sectors.is_empty());
+    assert_eq!(restored_chart.bands.len(), 2);
+    assert!(restored_chart.zoom.is_none());
+    assert!(restored_preview.bars.is_empty());
+}
+
+

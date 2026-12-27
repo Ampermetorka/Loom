@@ -1329,7 +1329,7 @@ impl ControlPage {
             return Err(error);
         }
         if charts {
-            super::charts::click(page, session, &scene, controls.changes_mut())?;
+            dirty |= super::charts::click(page, session, &scene, controls.changes_mut())?;
         }
         for index in 0..controls.changes().len() {
             if let Change::ChooseToken { instance, .. } = controls.changes()[index] {
