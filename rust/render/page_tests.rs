@@ -1126,6 +1126,7 @@ fn a_text_longer_than_its_field_moves_with_its_caret_and_marks() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
 fn the_links_of_a_text_are_told_where_swift_finds_them() {
     use loom_render::Frame;
     let _guard = media::tests::exclusive();
