@@ -78,3 +78,5 @@ Use `OUTPUT/page-keys.json` as a page index with `picture_catalog.py --manifest`
 ## Model host
 
 A recording bundle can include a trusted `sample.tgm` model payload for `Model("sample")`. Both pixel hosts register it before the first checkpoint. Use a separate bundle with the original scripts and an additional scenario that selects the model. Run `python3 -B rust/runtime-proof/check_pixel_model.py SWIFT_RECORDER NATIVE_RECORDER` to compare a triangle with ambient light at both scales. The test fails if both hosts omit the mesh.
+
+When a replay using fresh drawing replies reaches an archived move without a destination index, the recorder obtains fresh events with `project` and keeps the drawing replies. It repeats the comparison from the beginning. The scale result retains the stale move diagnostic in `eventError` alongside any first `projectionError`.

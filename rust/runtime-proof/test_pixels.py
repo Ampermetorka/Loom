@@ -471,6 +471,52 @@ class PixelComparison(unittest.TestCase):
                 self.assertEqual(page(row, "swift", "rust", 5, bundle)["status"], "unavailable")
                 self.assertFalse(attempts)
 
+    def test_stale_move_after_drawing_replies_keeps_the_pixel_hosts(self):
+        from contextlib import contextmanager
+        from unittest.mock import patch
+        from pixels import page
+
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = Path(folder)
+            (bundle / "steps").write_text("2")
+            (bundle / "script.json").write_text('{"scripts":[{"steps":[{}]}]}')
+            row = dict(recorded=True, page="fixture", bundle=folder, projection=folder)
+            stale = bundle / "steps.gz"
+            stale.write_bytes(gzip.compress(b"old"))
+            stale_move = "unsupported event move with coordinates"
+
+            @contextmanager
+            def replay(command, timeout, env, source=None):
+                if command[1] == "project":
+                    command[3].write_bytes(b"project")
+                    yield io.BytesIO(b"fresh")
+                    return
+                if command[1] == "pixels" and len(command) == 5:
+                    command[-1].write_bytes(b"pixels")
+                    yield io.BytesIO()
+                    return
+                if source and "LOOM_PROOF_DRAWING_HOSTS" not in env:
+                    raise ValueError("handle: UnboundFunction(40)")
+                if source == stale:
+                    raise ValueError(stale_move)
+                if source:
+                    self.assertEqual(command[2].read_bytes(), b"pixels")
+                    self.assertEqual(gzip.decompress(source.read_bytes()), b"fresh")
+                scale = int(command[-1])
+                ink = bytes(range(8)) * scale ** 2
+                last = ink[::-1] if source and scale == 2 else ink
+                yield io.BufferedReader(io.BytesIO(frame(0, scale, 2 * scale, scale, ink) +
+                                                  frame(1, scale, 2 * scale, scale, last)))
+
+            with patch("pixels.capture", replay):
+                result = page(row, "swift", "rust", 5, bundle)
+                self.assertEqual(result["1"]["status"], "equal")
+                self.assertEqual(result["2"]["status"], "different")
+                self.assertEqual(result["2"]["step"], 1)
+                self.assertEqual(result["2"]["eventError"], stale_move)
+                self.assertIn("UnboundFunction", result["2"]["projectionError"])
+                self.assertEqual(gzip.decompress(stale.read_bytes()), b"old")
+
     def test_every_pixel_at_both_scales(self):
         sizes = []
         for scale in (1, 2):
