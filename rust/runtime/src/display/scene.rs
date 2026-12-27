@@ -30,7 +30,9 @@ use crate::layout::style::{Align, flag};
 use crate::layout::tree::{Kind, NIL, bit};
 use loom_motion::scroll_bend::{BAND, profile};
 use loom_motion::transforms::Matrix;
+use loom_vectors::geometry::{Rect, contour};
 use crate::model::{Frame, TableRange};
+use std::fmt::Write;
 use std::sync::Arc;
 
 const STILL: f64 = 0.3;
@@ -1288,6 +1290,10 @@ impl PageLayout {
 
     pub fn bends_bottom(&self, element: u32) -> bool {
         self.effects.get(&element).is_some_and(|fx| fx.bends_bottom)
+    }
+
+    pub fn has_path(&self, element: u32) -> bool {
+        self.effects.get(&element).is_some_and(|fx| fx.path().is_some())
     }
 
     pub fn has_wallpaper(&self, element: u32) -> bool {
@@ -2721,7 +2727,7 @@ impl Traversal<'_> {
             } else {
                 None
             };
-            self.edge(e, kind, &paint, effects, shell, shown.map(|shown| shown.edge.color), &mut pen);
+            self.edge(e, kind, &paint, effects, shell, shown.as_ref(), &mut pen);
         }
         if let Some((group, MaskKind::Content)) = stencil {
             self.show_stencil(group, e, mask_scope.as_ref().unwrap_or(scope), grid, pen.into);
@@ -3647,7 +3653,8 @@ impl PageLayout {
         SceneGradient { shape, stops: TableRange { start: first as u32, count } }
     }
 
-    fn edge(&self, e: u32, kind: Kind, paint: &Paint, effects: Option<&Effects>, shell: Shell, moved: Option<Option<Rgba>>, pen: &mut Pen<'_>) {
+    fn edge(&self, e: u32, kind: Kind, paint: &Paint, effects: Option<&Effects>, shell: Shell, shown: Option<&Shown>, pen: &mut Pen<'_>) {
+        let moved = shown.map(|shown| shown.edge.color);
         if let Some(sides) = effects.and_then(Effects::sides) {
             let [top, trailing, bottom, leading] = self.placed_sides(e, sides);
             let color = moved.flatten().unwrap_or_else(|| self.color(paint.border_ink, Named::Separator));
@@ -3700,7 +3707,35 @@ impl PageLayout {
             return;
         };
         let stroke = Stroke { trim: None, ..stroke(effects, paint.border, color, dash) };
-        pen.put(Step::Border { shell, stroke });
+        let is_stroked = self.paints[e as usize].border > 0.0 && effects.strokes_border(kind);
+        let moving = shown.filter(|shown| is_stroked && (shown.trim.is_some() || shown.line_width.is_some()));
+        let Some(&Shown { trim, line_width, .. }) = moving else {
+            return pen.put(Step::Border { shell, stroke });
+        };
+        let inset = paint.border / 2.0;
+        let bounds = Rect { x: inset, y: inset, width: shell.frame.width - paint.border, height: shell.frame.height - paint.border };
+        let limit = bounds.width.min(bounds.height) / 2.0;
+        if !(limit > 0.0) {
+            return;
+        }
+        let width = line_width.unwrap_or(paint.border);
+        let above = pen.into.open.len();
+        if paint.clips && width > paint.border {
+            pen.open(Effect::Clip(shell));
+        }
+        let radii = shell.radii.map(|radius| (radius - inset).max(0.0).min(limit));
+        let mut outline = String::new();
+        contour(bounds, radii, 0.5522847498307936, |verb, points| {
+            outline.push(['M', 'L', 'Q', 'C', 'Z'][usize::from(verb)]);
+            for point in points {
+                let _ = write!(outline, "{point} ");
+            }
+        });
+        let path = pen.into.paths.len() as u32;
+        pen.into.paths.push(super::PathSource::Text(outline.into()));
+        let stroke = Stroke { width, trim, cap: Cap::Butt, join: Join::Miter, ..stroke };
+        pen.put(Step::Path { path, frame: shell.frame, fits: false, fill: None, even_odd: false, stroke: Some(stroke) });
+        pen.close(above);
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -117,6 +117,7 @@ pub struct Corners {
     pub radii: [f64; 4],
     pub smooth: bool,
     pub proportional: bool,
+    pub is_stroked: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -553,10 +554,13 @@ fn corners(fields: &Fields<'_>, radius: f64) -> Result<Option<Corners>> {
         *radius = number(name)?.unwrap_or(all).max(0.0);
     }
     let curve = fields.input("curve")?;
+    let largest = radii.into_iter().fold(0.0, f64::max);
+    let is_uneven = radii.iter().any(|&radius| radius > 0.0 && radius != largest);
     Ok(Some(Corners {
         radii,
         smooth: curve.text() == Some("continuous"),
         proportional: curve.text() == Some("path"),
+        is_stroked: is_uneven || curve.text() == Some("drawn") || curve.text() == Some("path") && largest > 0.0,
     }))
 }
 
@@ -986,6 +990,11 @@ impl Effects {
     #[inline(always)]
     pub(crate) fn sides(&self) -> Option<[f64; 4]> {
         self.extra.as_deref().and_then(|e| e.sides.as_deref().copied())
+    }
+
+    pub(crate) fn strokes_border(&self, kind: Kind) -> bool {
+        kind != Kind::Segments && self.path().is_none() && self.sides().is_none()
+            && (!self.line().dash.is_empty() || kind != Kind::Circle && self.corners.is_some_and(|corners| corners.is_stroked))
     }
 
     #[inline(always)]

@@ -754,3 +754,36 @@ fn the_sides_of_a_border_move_with_their_view() {
         assert_eq!(draw(&mut page, &mut session, 2.1), (6.0, None));
     }
 }
+
+#[test]
+fn key_frames_move_the_stroke_of_a_dashed_or_uneven_border() {
+    let text = include_str!("fixtures/stroked-borders.txt");
+    let data = bytes(text.trim_end().strip_prefix("page ").unwrap());
+    let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let (mut page, mut scene, mut elements) = (PageLayout::default(), Scene::default(), BTreeMap::new());
+    for time in [1.0, 1.5] {
+        page.show(&mut session, &mut Cells, VIEWPORT).unwrap();
+        page.scene_at(Stage::at(time), VIEWPORT, Grid::default(), &mut scene);
+        session.step(&[Event::Handler("turn", &[Input::Int(1)])]).unwrap();
+    }
+    visit(&page, &session, page.root(), &mut elements);
+    let border = |id: &str| {
+        let mut own = scene.commands.iter().filter(|command| command.element == elements[id]).map(|command| command.step);
+        let is_clipped = own.clone().any(|step| matches!(step, Step::Group { effect: Effect::Clip(_), .. }));
+        own.find_map(|step| match step {
+            Step::Border { stroke, .. } => Some((stroke.width, stroke.trim, is_clipped, Vec::new())),
+            Step::Path { path, stroke: Some(stroke), .. } => {
+                let corners = scene.outline(path)?.prefix()?.0.points[..2].to_vec();
+                Some((stroke.width, stroke.trim, is_clipped, corners))
+            }
+            _ => None,
+        }).unwrap()
+    };
+    let uneven = vec![[12.0, 1.0], [79.0, 1.0]];
+    assert_eq!(border("uneven"), (4.0, Some([0.0, 0.5]), false, uneven.clone()));
+    assert_eq!(border("clipped"), (4.0, None, true, uneven));
+    assert_eq!(border("dashed"), (2.0, Some([0.5, 1.0]), false, vec![[8.0, 1.0], [72.0, 1.0]]));
+    for id in ["even", "later"] {
+        assert_eq!(border(id), (2.0, None, false, Vec::new()), "{id}");
+    }
+}

@@ -1,0 +1,9 @@
+state on = false
+on turn(n) { on = n > 0 }
+ZStack(alignment: .topLeading) {
+    Rect().frame(width: 80, height: 40).cornerRadius(topLeading: 12, bottomTrailing: 4).border("#cc3333", width: 2).keyframes(strokeEnd: [0, 1], lineWidth: [2, 6], duration: 1).id("uneven")
+    Rect().frame(width: 80, height: 40).cornerRadius(8).border("#cc3333", width: 2).dash([6, 3]).keyframes(strokeStart: [0, 1], duration: 1).id("dashed")
+    Rect().frame(width: 80, height: 40).cornerRadius(topLeading: 12, bottomTrailing: 4).border("#cc3333", width: 2).keyframes(lineWidth: [2, 6], duration: 1).clip().id("clipped")
+    Rect().frame(width: 80, height: 40).cornerRadius(8).border("#cc3333", width: 2).keyframes(strokeEnd: [0, 1], lineWidth: [2, 6], duration: 1).id("even")
+    Rect().frame(width: 80, height: 40).cornerRadius(8).border("#cc3333", width: 2).dash(on ? [6, 3] : []).keyframes(strokeEnd: [0, 1], lineWidth: [2, 6], duration: 1).id("later")
+}

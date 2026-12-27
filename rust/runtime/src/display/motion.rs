@@ -1344,7 +1344,7 @@ impl PageLayout {
             is_shape: matches!(kind, Kind::Rect | Kind::Circle | Kind::Divider) || is_path,
             is_path,
             is_svg,
-            is_line: is_path || is_svg || paint.border > 0.0 && has_dash,
+            is_line: is_path || is_svg || paint.border > 0.0 && effects.is_some_and(|effects| effects.strokes_border(kind)),
             has_dash,
             is_mirrored: node.has(bit::MIRRORED),
             flips: is_right_to_left && self.poses.get(&e).is_some_and(|pose| pose.flips),
@@ -1557,7 +1557,7 @@ impl PageLayout {
                     settle(settling, &mut shown, played);
                 }
             }
-            motion.playing = next.map(|next| Playing::new(next, now, stage.media_offset, |time| movers.clocks.local(&self.layout.tree, e, time)));
+            motion.playing = next.map(|next| Playing::new(next, moves_mask || traits.is_line, now, stage.media_offset, |time| movers.clocks.local(&self.layout.tree, e, time)));
         }
         motion.letters = None;
         let mut is_scrubbed = false;

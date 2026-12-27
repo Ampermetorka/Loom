@@ -509,12 +509,17 @@ pub(crate) struct Playing {
     clock: KeyframeClock,
     media_offset: f64,
     is_over: bool,
+    has_line: bool,
 }
 
 impl Playing {
-    pub fn new(source: &Arc<Keyframes>, now: f64, media_offset: f64, local: impl Fn(f64) -> f64) -> Self {
+    pub fn new(source: &Arc<Keyframes>, has_line: bool, now: f64, media_offset: f64, local: impl Fn(f64) -> f64) -> Self {
         let clock = KeyframeClock::new(&source.options, now, media_offset, local);
-        Self { source: source.clone(), clock, media_offset, is_over: false }
+        Self { source: source.clone(), clock, media_offset, is_over: false, has_line }
+    }
+
+    fn plays(&self, channel: Channel) -> bool {
+        self.has_line || !channel.is_line()
     }
 
     pub fn move_on(&mut self, by: f64) {
@@ -577,7 +582,7 @@ impl Playing {
         let mut seen_mask = 0_u32;
         for numbers in &self.source.numbers {
             let channel = numbers.channel;
-            if !sees(channel) {
+            if !self.plays(channel) || !sees(channel) {
                 continue;
             }
             seen_any = true;
@@ -672,7 +677,7 @@ impl Playing {
         if !self.source.is_partial && elapsed < 0.0 && elapsed.is_finite() {
             return Some(-elapsed);
         }
-        if !self.source.only_numbers || !self.source.numbers.iter().all(|numbers| seen(numbers.channel)) {
+        if !self.source.only_numbers || !self.source.numbers.iter().all(|numbers| self.plays(numbers.channel) && seen(numbers.channel)) {
             return None;
         }
         let progress = self.progress(now)?;
@@ -847,7 +852,7 @@ fn departure_track(channel: Channel) -> Playing {
         drives_control: false,
         only_numbers: true,
     });
-    Playing::new(&track, 10., 0., |time| time)
+    Playing::new(&track, true, 10., 0., |time| time)
 }
 
 #[test]

@@ -1030,15 +1030,10 @@ impl Painter<'_> {
     }
 
     fn turns_exactly(&self, range: std::ops::Range<usize>) -> bool {
-        self.scene.commands[range].iter().all(|command| {
-            matches!(
-                command.step,
-                Step::Path { .. }
-                    | Step::Group {
-                        effect: Effect::Transform(_),
-                        ..
-                    }
-            )
+        self.scene.commands[range].iter().all(|command| match command.step {
+            Step::Path { .. } => self.layout.is_none_or(|layout| layout.has_path(command.element)),
+            Step::Group { effect, .. } => matches!(effect, Effect::Transform(_)),
+            _ => false,
         })
     }
 

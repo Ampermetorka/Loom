@@ -941,7 +941,7 @@ fn rounded_clips_use_circular_corners_while_the_radii_interpolate() {
     page.layout.tree.put(dot, Frame { x: 4., y: 4., width: 12., height: 12. });
     page.paints[panel as usize].clips = true;
     let set_radius = |page: &mut PageLayout, radius| {
-        let corners = Corners { radii: [radius; 4], smooth: true, proportional: false };
+        let corners = Corners { radii: [radius; 4], smooth: true, proportional: false, is_stroked: false };
         page.effects.insert(panel, Effects { corners: Some(corners), ..eased(0.5) }.into());
         page.repaint(panel);
     };
