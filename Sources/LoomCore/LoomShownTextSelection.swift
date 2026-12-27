@@ -37,8 +37,7 @@ public enum LoomShownTextSelection {
         let length = string.length
         guard offset >= 0, offset < length else { return nil }
         let single = NSRange(location: offset, length: 1)
-        let initial = string.character(at: offset)
-        let alphanumerics = CharacterSet.alphanumerics
+        let initial = string.character(at: offset), alphanumerics = CharacterSet.alphanumerics
         lazy var text = string as String
         func matches(_ at: Int) -> Bool {
             let unit = string.character(at: at)
@@ -56,8 +55,7 @@ public enum LoomShownTextSelection {
         let at = bytes.index(bytes.startIndex, offsetBy: min(max(offset, 0), bytes.count))
         guard at < bytes.endIndex else { return bytes.count..<bytes.count }
         let index = text.index(before: text.index(after: at))
-        let units = text.utf16
-        let alphanumerics = CharacterSet.alphanumerics
+        let units = text.utf16, alphanumerics = CharacterSet.alphanumerics
         func matches(_ at: String.Index) -> Bool {
             isWordUnit(units[at], alphanumerics: alphanumerics) || mayJoinWords(units[at]) && joinsWords(text, at)
         }
@@ -78,15 +76,13 @@ public enum LoomShownTextSelection {
 
     public static func paragraph(in text: String, atUTF16 offset: Int) -> NSRange {
         if loomRustControls, let span = range(text, offset, utf16: true, paragraph: true) { return NSRange(span) }
-        let units = text.utf16
-        let found = paragraph(in: units, at: offset)
+        let units = text.utf16, found = paragraph(in: units, at: offset)
         return NSRange(location: units.distance(from: units.startIndex, to: found.lowerBound), length: units.distance(from: found.lowerBound, to: found.upperBound))
     }
 
     public static func paragraph(in text: String, atUTF8 offset: Int) -> Range<Int> {
         if loomRustControls, let span = range(text, offset, utf16: false, paragraph: true) { return span }
-        let units = text.utf8
-        let found = paragraph(in: units, at: offset)
+        let units = text.utf8, found = paragraph(in: units, at: offset)
         return units.distance(from: units.startIndex, to: found.lowerBound)..<units.distance(from: units.startIndex, to: found.upperBound)
     }
 

@@ -49,4 +49,8 @@ bool loom_find_moving(bool effects, double scale, double x, double y, double ang
 bool loom_find_static(bool moves, bool clip, bool scroll);
 double loom_find_row_target(double row, double top, double position, double height);
 bool loom_find_cache(bool observed, bool evaluate, bool image);
+typedef struct { LoomControlRect rect; double radius; uint64_t kind; } LoomSelectionMark;
+size_t loom_selection_marks(uint8_t kind, const LoomControlRect *_Nonnull rects, size_t count, double a, double b, LoomSelectionMark *_Nonnull output, size_t capacity);
+double loom_selection_radius(double height);
+LoomControlRect loom_selection_band(double baseline, double height, double descent, double leading);
 #endif

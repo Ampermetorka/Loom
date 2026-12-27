@@ -76,12 +76,8 @@ extension LoomView {
         defer { rustPage?.showSelection() }
         LoomLayerTransaction.begin(animated: false)
         defer { LoomLayerTransaction.commit() }
-        if let previous = previous, previous !== textSelection.element {
-            (previous.renderObject as? TextLayer)?.selection = nil
-        }
-        if let e = textSelection.element {
-            (e.renderObject as? TextLayer)?.selection = (textSelection.range, selectionColor(for: e))
-        }
+        if let previous, previous !== textSelection.element { (previous.renderObject as? TextLayer)?.selection = nil }
+        if let e = textSelection.element { (e.renderObject as? TextLayer)?.selection = (textSelection.range, selectionColor(for: e)) }
     }
 
     func dropStaleTextSelection() {

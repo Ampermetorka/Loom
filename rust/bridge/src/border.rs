@@ -6846,3 +6846,24 @@ control_calls! {
     fn loom_panel_look(wants_glass:bool,veil:bool,glass:bool,dark:bool,hosts:bool,raster:bool) -> menu::Panel = menu::Panel::default(), menu::panel(wants_glass,veil,glass,dark,hosts,raster);
     fn loom_menu_time(seconds:f64) -> f64 = 0., seconds.max(0.);
 }
+
+numbers!(find_text::Mark);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_selection_marks(kind:u8,rects:*const ControlRect,count:usize,a:f64,b:f64,output:*mut find_text::Mark,capacity:usize)->usize{
+    guard(0,||{
+        if count>1_048_576 || capacity>4_194_304 || overlaps(rects,count,output,capacity) {return 0;}
+        lend(rects,count,|input|lend_written(output,capacity,|out|{
+            let (Some(input),Some(out))=(input,out) else{return 0;};
+            let marks=find_text::marks(kind,input,a,b);
+            let Some(to)=out.get_mut(..marks.len()) else{return 0;};
+            to.copy_from_slice(&marks);
+            marks.len()
+        }))
+    })
+}
+
+control_calls! {
+    fn loom_selection_radius(height:f64) -> f64 = 0., if height.is_finite() && height>0. {height*0.25}else{0.};
+    fn loom_selection_band(baseline:f64,height:f64,descent:f64,leading:f64) -> ControlRect = ControlRect::default(), find_text::selection_band(baseline,height,descent,leading);
+}
