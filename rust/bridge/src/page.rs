@@ -2,6 +2,7 @@
 
 pub(crate) mod audio;
 mod frame;
+mod state;
 pub(crate) mod host;
 mod input;
 pub(crate) mod interaction;
@@ -1041,8 +1042,13 @@ pub(crate) fn open_hosted(
                 return refuse("the opening call is incomplete".into());
             };
             let opened = packet(config, |root| {
-                let &[settings, bindings, slots, colors, backdrop] = list(root)? else {
+                let &[settings, bindings, slots, colors, backdrop, ref mode @ ..] = list(root)? else {
                     return None;
+                };
+                let deferred = match mode {
+                    [] => false,
+                    [Input::Bool(true)] => true,
+                    _ => return None,
                 };
                 let edges = insets(settings)?;
                 let rows = host_rows(settings)?;
@@ -1133,7 +1139,7 @@ pub(crate) fn open_hosted(
                     slots: &streamed,
                     fetch: &mut fetch,
                 });
-                let page = Page::open_hosted_with_chunks(
+                let page = Page::prepare_hosted(
                     document,
                     access,
                     &initial,
@@ -1144,6 +1150,7 @@ pub(crate) fn open_hosted(
                     edges,
                     rows,
                     (backdrop, phase),
+                    deferred,
                     &mut metrics,
                 );
                 Some(page.map(|page| LivePage {
@@ -1569,6 +1576,11 @@ pub(crate) enum Output {
 }
 
 pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBridgeAnswer {
+    if let Some(data) = commands.and_then(|v| v.strip_prefix(b"LPS1"))
+        && matches!(output, Output::Advance)
+    {
+        return state::request(id, data);
+    }
     let result = (|| {
         let data = commands?;
         let handle = find::<PageHandle>(id)?;

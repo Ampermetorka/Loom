@@ -253,6 +253,7 @@ pub enum Event<'a> {
         generation: u64,
         value: Input<'a>,
     },
+    Action(ActionId, &'a [Input<'a>]),
     Handler(&'a str, &'a [Input<'a>]),
     SourceHandler {
         slot: SlotId,
@@ -1345,7 +1346,7 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    fn create(
+    pub(crate) fn create(
         document: Arc<Document<'a>>,
         trust: Trust,
         initial: &[(SlotId, Input<'_>)],
@@ -1386,7 +1387,8 @@ impl<'a> Session<'a> {
             && document
                 .sources
                 .iter()
-                .any(|s| !initial.iter().any(|(id, _)| *id == s.slot))
+                .any(|s| !initial.iter().any(|(id, _)| *id == s.slot)
+                    && !streamed.as_ref().is_some_and(|data| data.slots.iter().any(|(id, _)| *id == s.slot)))
         {
             return Err(Error::Unsupported("source bindings"));
         }
@@ -1706,6 +1708,10 @@ impl<'a> Session<'a> {
 
     pub fn reused_instances(&self) -> &[Range<u32>] {
         &self.frame.reused
+    }
+
+    pub fn cancel_timers(&mut self) {
+        self.frame.timers.clear();
     }
 
     pub fn next_deadline(&self) -> Option<f64> {
@@ -2252,6 +2258,16 @@ impl<'a> Session<'a> {
                 Event::Set(slot, input) => {
                     let value = input.value(&self.document.constants, &mut turn.state.arena)?;
                     turn.assign(slot, value)?;
+                }
+                Event::Action(action, arguments) => {
+                    if arguments.len() > 255 {
+                        return Err(Error::Limit("action locals"));
+                    }
+                    let mut locals = arguments
+                        .iter()
+                        .map(|v| v.value(&self.document.constants, &mut turn.state.arena))
+                        .collect::<Result<Vec<_>>>()?;
+                    turn.action(action, &mut locals, 0)?;
                 }
                 Event::Handler(name, args)
                 | Event::SourceHandler {

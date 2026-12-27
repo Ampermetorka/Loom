@@ -137,7 +137,7 @@ public final class LoomLoadMoreTracker {
     public init() {}
 
     public func check(_ runtime: LoomRuntime, scrolled: Element? = nil, request: (String) -> Void) {
-        guard runtime.hasLoadMore else { return }
+        guard runtime.pageSession == nil, runtime.hasLoadMore else { return }
         if generation != runtime.scrollTargetGeneration {
             find(below: runtime.root)
             generation = runtime.scrollTargetGeneration
