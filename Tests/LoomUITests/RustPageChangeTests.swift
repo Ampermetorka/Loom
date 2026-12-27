@@ -2330,5 +2330,47 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertNil(leases[2000]); XCTAssertTrue(misses.isEmpty, "\(misses.count) reads without a lease: \(misses.prefix(8))")
         }
     }
+
+    func testRenderedTextSearchAndRevealStayOnTheRustPage() throws {
+        let trial = LoomSwiftTrial.enabled; LoomSwiftTrial.enabled = true; defer { LoomSwiftTrial.enabled = trial }
+        try withRustUI {
+            func open(_ src: String, size: CGSize = CGSize(width: 300, height: 100)) throws -> (LoomView, NSWindow) {
+                let view = LoomView(document: try LoomCompiler.compile(src), theme: .light, frame: CGRect(origin: .zero, size: size), trust: .app)
+                let window = makeWindow(view); window.orderFrontRegardless(); view.updateNow(); flush(view)
+                XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout)
+                return (view, window)
+            }
+            let content = String(repeating: "row \u{1F600} note ", count: 160)
+            let (tall, w1) = try open("ScrollView { Text(\"start\u{fffc}\(content)\").font(size: 16).frame(width: 240).selectable() }"); defer { w1.close() }
+            let initial = tall.renderedTextSnapshot().matches("note")
+            XCTAssertEqual(initial.count, 160)
+            let last = try XCTUnwrap(initial.last)
+            XCTAssertTrue(tall.rects(for: last).isEmpty)
+            XCTAssertTrue(tall.reveal(last))
+            let after = tall.renderedTextSnapshot(), matches = after.matches("note"), selected = try XCTUnwrap(matches.last)
+            XCTAssertEqual(try XCTUnwrap(after.segments.last).sourceRange.location, 6)
+            XCTAssertTrue(tall.rects(for: try XCTUnwrap(matches.first)).isEmpty)
+            XCTAssertFalse(tall.rects(for: selected).isEmpty)
+            let normal = tall.theme.color(.token("accent"), default: "accent"), active = try XCTUnwrap(normal.copy(alpha: 0.4))
+            XCTAssertTrue(tall.setFindHighlights(matches, selected: selected, color: normal, selectedColor: active))
+            XCTAssertEqual(tall.renderedTextState?.overlays.count, 2)
+            XCTAssertTrue(tall.rustDeferredLayout)
+            let (culled, w2) = try open("state value = \"old target\"\nScrollView { VStack(spacing: 0, alignment: .leading) { Rect().frame(height: 180) Text(value).selectable() Rect().frame(height: 180) } }"); defer { w2.close() }
+            let snap = culled.renderedTextSnapshot(), found = try XCTUnwrap(snap.matches("target").first)
+            XCTAssertTrue(culled.rects(for: found).isEmpty)
+            XCTAssertTrue(culled.reveal(found))
+            let shown = culled.renderedTextSnapshot(), shownMatch = try XCTUnwrap(shown.matches("target").first)
+            XCTAssertFalse(culled.rects(for: shownMatch).isEmpty)
+            culled.runtime.set("value", .string("new text")); culled.updateNow(); flush(culled)
+            XCTAssertFalse(culled.isCurrent(shown)); XCTAssertFalse(culled.reveal(shownMatch))
+            XCTAssertTrue(culled.rustDeferredLayout)
+            for src in ["ViewThatFits { ScrollView { List { for i in range(0, 10) { Text(\"a\") } } }.frame(width: 1000) Text(\"b\") }",
+                        "state page = 0\nPager(selection: $page) { Text(\"a\") ScrollView { List { for i in range(0, 10) { Text(\"b\") } } } }"] {
+                let (v, w) = try open(src, size: CGSize(width: 300, height: 200)); defer { w.close() }
+                XCTAssertNil(v.makeTextSearch(in: try XCTUnwrap(v.runtime.lazyForEaches.first), query: "a"))
+                XCTAssertTrue(v.rustDeferredLayout)
+            }
+        }
+    }
 }
 #endif
