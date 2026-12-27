@@ -276,19 +276,14 @@ impl Screen<'_> {
                     replies: &[],
                 })
                 .collect::<Vec<_>>();
-            let mut strings = scenario
+            let strings = scenario
                 .strings
                 .iter()
                 .filter_map(|(k, v)| Some((k.as_str(), v.as_str()?)))
                 .collect::<Vec<_>>();
-            strings.extend(
-                p.strings
-                    .iter()
-                    .filter(|(k, _)| !scenario.strings.contains_key(*k))
-                    .copied(),
-            );
             let environment = Environment::new(&strings, &[])
                 .map_err(reason)?
+                .with_translations(p.translations.clone())
                 .with_millisecond_clock()
                 .with_pure_host(&mocks)
                 .with_fact_host(

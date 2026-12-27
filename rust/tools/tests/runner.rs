@@ -55,6 +55,42 @@ test "query" { expect(!element("absent").exists) }
 }
 
 #[test]
+fn computed_translation_keys_use_scenario_strings_before_the_catalog() {
+    let dir = std::env::temp_dir().join(format!("loom-test-strings-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("sidebar.loom");
+    fs::write(
+        &path,
+        r#"state item = "New"
+Text(l10n("Sidebar." + item)).id("title")"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("mock.json"),
+        r#"{"scenarios":{"custom":{"strings":{"Sidebar.New":"Start"}}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "override" {
+    scenario("custom")
+    expect(element("title").text == "Start")
+    set(item: "More")
+    expect(element("title").text == "Show more")
+}
+test "original" { expect(element("title").text == "New chat") }"#,
+    )
+    .unwrap();
+    let mut env = Environment::default();
+    env.strings.insert("Sidebar.New".into(), "New chat".into());
+    env.strings
+        .insert("Sidebar.More".into(), "Show more".into());
+    let report = runner::run(&dir, &env, None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "2 passed, 0 failed");
+}
+
+#[test]
 fn fixture_only_calls_keep_local_and_imported_functions_without_exposing_handlers() {
     let dir = std::env::temp_dir().join(format!("loom-test-functions-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
