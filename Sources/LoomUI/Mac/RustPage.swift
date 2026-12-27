@@ -848,6 +848,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             view.renderer.controls[ObjectIdentifier(e)] = e
         }
         borrowedSlots.removeAll()
+        view.retiredSlots += mediaElements.values
         mediaElements.removeAll(); mediaFrames.removeAll(); mediaPins.removeAll(); mediaBytes = nil; mediaOrder = nil
     }
     private func placeMediaSlots() -> Bool {

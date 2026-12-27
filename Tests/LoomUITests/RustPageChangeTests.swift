@@ -601,6 +601,31 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testAColumnInsertedAtAnyMomentStaysInTheWindow() throws {
+        let steps: [(String, (LoomView) -> Void)] = [
+            ("wake", { $0.wakeSwiftLayout() }), ("render", { $0.updateNow() }), ("sync", { self.flush($0) }),
+            ("resize", { $0.setFrameSize(CGSize(width: $0.frame.width + 10, height: $0.frame.height)) }),
+            ("force", { $0.update(force: true) }), ("display", { $0.window?.displayIfNeeded() }),
+        ]
+        try withRustUI {
+            for (first, before) in steps { for (second, after) in steps { for (third, last) in steps {
+                let split = LoomSplit(frame: CGRect(x: 0, y: 0, width: 900, height: 500)), window = makeWindow(split.view)
+                window.orderFrontRegardless(); windows.append(window)
+                split.setProportion(LoomSplitProportion(min: 300, max: 2000), state: .dual)
+                let list = SplitTestPane(), chat = SplitTestPane(), folders = SplitTestPane()
+                split.add(pane: list, proportion: LoomSplitProportion(min: 300, max: 300))
+                split.add(pane: chat, proportion: LoomSplitProportion(min: 380, max: 2000))
+                split.layout(); flush(split.view); before(split.view)
+                split.insert(pane: folders, proportion: LoomSplitProportion(min: 90, max: 90), at: 0)
+                split.setSidebarAccessory(pane: folders, side: .leading, width: 90, collapsedWidth: 90)
+                after(split.view); split.layout(); last(split.view); flush(split.view)
+                for pane in [folders, list, chat] { XCTAssertTrue(pane.splitPaneView.superview === split.view, "\(first) \(second) \(third) \(pane === folders ? "folders" : pane === list ? "list" : "chat")") }
+                XCTAssertEqual(folders.splitPaneView.frame.width, 90, "\(first) \(second) \(third)")
+                window.close(); windows.removeAll()
+            } } }
+        }
+    }
+
     func testTheLivePagePlacesAndRetiresItsNamedMediaSlot() throws {
         let source = try Self.fixture("media-slot-placement")
         for mode in [false, true] {
