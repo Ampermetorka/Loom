@@ -86,3 +86,18 @@ extension LoomRuntime: LoomStateSession {
     public func fitsStateBudget(_ maximum: Int) -> Bool { LoomRuntimeLimits.fitsValueBudget(slots, maximum: maximum) }
     public func detachDelegate() { delegate = nil }
 }
+
+public extension LoomRuntime {
+    func inspectLayout(_ body: (String, CGRect, Bool, String?, FontSpec) -> Void) {
+        func visit(_ node: Element, _ origin: CGPoint) {
+            var point = origin
+            if !node.kind.isTransparent {
+                let frame = node.frame.offsetBy(dx: origin.x, dy: origin.y)
+                body(node.style.id, frame, node.children.isEmpty, node.kind == .text ? node.style.text : nil, node.style.font)
+                point = frame.origin
+            }
+            for child in node.children { visit(child, point) }
+        }
+        visit(root, .zero)
+    }
+}

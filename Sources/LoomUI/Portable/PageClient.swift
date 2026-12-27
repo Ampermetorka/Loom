@@ -43,16 +43,7 @@ public extension LoomView {
         return layer(of: element)
     }
 
-    func pageRect(id: String) -> CGRect? {
-        guard let element = pageElement(id: id) else { return nil }
-        #if os(macOS) && !LOOM_PORTABLE
-        if rustPage?.isLive == true, let source = attachmentLayer(for: element), let layer, source.isDescendant(of: layer) {
-            return layer.convert(source.bounds, from: source)
-        }
-        if rustPage?.isLive == true { return self.element(id: id).map(rect(of:)) }
-        #endif
-        return rect(of: element)
-    }
+    func pageRect(id: String) -> CGRect? { frame(ofElement: id) }
 
     func hasDrawing(in element: Element) -> Bool {
         #if os(macOS) && !LOOM_PORTABLE
@@ -75,3 +66,24 @@ public protocol LoomScrollMetrics: AnyObject {
 }
 
 extension Element: LoomScrollMetrics {}
+
+public struct LoomPlacement {
+    fileprivate let view: LoomView, item: Element
+    public var isTextField: Bool { item.kind == .textField }
+    public var isRendered: Bool { view.isRendered(item) }
+    public var frame: CGRect { view.absoluteFrame(item) }
+    public var rect: CGRect { view.rect(of: item) }
+    public var nativeView: LoomPlatformView? { view.nativeView(for: item) }
+}
+
+public extension LoomView {
+    func placements(_ ids: Set<String>) -> [String: LoomPlacement] {
+        var found: [String: LoomPlacement] = [:]
+        guard !ids.isEmpty else { return found }
+        forEachDescendant { item in
+            let id = item.style.id
+            if !id.isEmpty, ids.contains(id), found[id] == nil { found[id] = LoomPlacement(view: self, item: item) }
+        }
+        return found
+    }
+}

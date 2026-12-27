@@ -16,6 +16,11 @@ public protocol LoomMediaSlot: AnyObject {
     var playback: Value { get }
     var background: ColorRef? { get }
     var slotId: String { get }
+    func bottom(in scroll: any LoomScrollMetrics) -> CGFloat?
+    var containerId: String? { get }
+    var mountedSize: CGSize? { get }
+    var scrollViewport: (y: CGFloat, height: CGFloat)? { get }
+    func hostedLayer(using factory: LoomHostedLayerFactory) -> LoomHostedLayer?
     var isMedia: Bool { get }
     var isSelectable: Bool { get }
     var hasHeightLimit: Bool { get }
@@ -37,6 +42,26 @@ extension Element: LoomMediaSlot {
     public var playback: Value { style.playback }
     public var background: ColorRef? { style.background }
     public var slotId: String { style.id }
+    public func bottom(in scroll: any LoomScrollMetrics) -> CGFloat? {
+        var y = frame.maxY, node = layoutParent
+        while let current = node, current !== scroll {
+            y += current.frame.minY
+            node = current.layoutParent
+        }
+        return node === scroll ? y : nil
+    }
+    public var containerId: String? { layoutParent?.style.id }
+    public var mountedSize: CGSize? { appKitLayer?.bounds.size }
+    public func hostedLayer(using factory: LoomHostedLayerFactory) -> LoomHostedLayer? { factory(self) }
+    public var scrollViewport: (y: CGFloat, height: CGFloat)? {
+        var y: CGFloat = 0, node: Element? = self
+        while let current = node {
+            if current.kind.isScroll { return (y - current.scrollOffset.y, current.frame.height) }
+            y += current.frame.minY
+            node = current.layoutParent
+        }
+        return nil
+    }
     public var isMedia: Bool { kind == .media }
     public var isSelectable: Bool { style.selectable }
     public var hasHeightLimit: Bool { style.maxHeight != nil }
@@ -93,4 +118,56 @@ public extension LoomFixedLayer {
 public protocol LoomFixedControl: LoomHostProvider {}
 public extension LoomFixedControl {
     func update(_ element: Element, theme: LoomTheme, animated: Bool) {}
+}
+
+public protocol LoomMountedControl: LoomNativeSlot, LoomHostProvider {
+    func resizeSlot(to size: CGSize)
+}
+
+public extension LoomMountedControl {
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) {
+        applySlot(element)
+        resizeSlot(to: element.frame.size)
+    }
+}
+
+public protocol LoomInputAttributes {
+    var id: String { get }
+    var text: String { get }
+    var prefix: String { get }
+    var suffix: String { get }
+    var placeholder: String { get }
+    var placeholderLines: Int { get }
+    var lineLimit: Int { get }
+    var limit: Int { get }
+    var allow: String { get }
+    var secure: Bool { get }
+    var secretField: String { get }
+    var disabled: Bool { get }
+    var rich: Value { get }
+    var font: FontSpec { get }
+    var fontSet: Bool { get }
+    var textAlign: Align { get }
+    var background: ColorRef? { get }
+    var foreground: ColorRef? { get }
+    var caretColor: ColorRef? { get }
+    var opacity: CGFloat { get }
+    var minHeight: CGFloat? { get }
+    var maxHeight: CGFloat? { get }
+}
+extension ElementStyle: LoomInputAttributes {}
+
+public protocol LoomInputSlot: AnyObject {
+    var input: any LoomInputAttributes { get }
+    var effectiveForeground: ColorRef? { get }
+}
+extension Element: LoomInputSlot {
+    public var input: any LoomInputAttributes { style }
+}
+
+public protocol LoomInputProvider: LoomHostProvider {
+    func updateInput(_ slot: any LoomInputSlot, theme: LoomTheme, animated: Bool)
+}
+public extension LoomInputProvider {
+    func update(_ element: Element, theme: LoomTheme, animated: Bool) { updateInput(element, theme: theme, animated: animated) }
 }
