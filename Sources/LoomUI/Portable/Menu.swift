@@ -192,9 +192,10 @@ public final class LoomMenuPresenter {
 
     public func show(event: LoomInputEvent, from view: LoomHost) {
         LoomView.releaseActivePointerLock()
-        guard !entries.isEmpty, let window = event.eventWindow ?? view.owningWindow, let screen = window.menuScreen ?? .main else { return }
+        let plan = loomRustControls ? loom_menu_opening(entries.count, event.eventKind.rawValue, loom_menu_numbered(event.eventKind.rawValue) && event.eventNumber != 0, appearMode == .hover, staysAtTrigger, LoomMenuPanel.motion?.show != nil) : nil
+        guard plan?.show ?? !entries.isEmpty, let window = event.eventWindow ?? view.owningWindow, let screen = window.menuScreen ?? .main else { return }
         LoomMenuWindow.finishDismissals(over: window)
-        if appearMode == .click, let press = LoomOpeningPress.current(in: window, event: event) {
+        if plan?.press ?? (appearMode == .click), let press = LoomOpeningPress.current(in: window, event: event) {
             openingPress = press
             press.onRelease = { [weak self, weak window] point, dragged in
                 self?.releaseOpeningPress(at: window.map { $0.menuPoint($0.convertPoint(fromScreen: point)) } ?? point, dragged: dragged)
@@ -203,33 +204,27 @@ public final class LoomMenuPresenter {
         }
         LoomMenuPresenter.pruneShown()
         LoomMenuPresenter.shown.append(Weak(presenter: self))
-        parentWindow = window
-        parentView = view
+        parentWindow = window; parentView = view
         if let morphOwner { LoomModalMorphContext.registerOwner(morphOwner) }
         let level = makeLevel(entries, screen: screen, parentRow: nil, source: rootSource)
-        let size = level.surface.frame.size
-        let trigger = window.menuPoint(event.locationInWindow)
+        let size = level.surface.frame.size, trigger = window.menuPoint(event.locationInWindow)
         let cursor: CGPoint
-        switch event.eventKind {
-        case .primaryDown, .primaryUp, .secondaryDown, .secondaryUp, .otherDown, .otherUp:
-            cursor = event.eventNumber == 0 ? trigger : LoomMenuScreen.pointer
-        default:
-            cursor = trigger
+        if let plan { cursor = plan.pointer ? LoomMenuScreen.pointer : trigger }
+        else {
+            switch event.eventKind {
+            case .primaryDown, .primaryUp, .secondaryDown, .secondaryUp, .otherDown, .otherUp: cursor = event.eventNumber == 0 ? trigger : LoomMenuScreen.pointer
+            default: cursor = trigger
+            }
         }
-        let buttonFrame = appearMode == .hover ? view.screenFrame : nil
+        let buttonFrame = (plan?.button ?? (appearMode == .hover)) ? view.screenFrame : nil
         let proposed = LoomMenuPlacement.rootFrame(trigger: trigger, button: buttonFrame, size: size,
                                                    bottomAnchor: bottomAnchor, rtl: LoomView.interfaceRightToLeft)
-        let rect = staysAtTrigger ? keepInside(proposed) : adjust(proposed, parent: nil)
-        levels.append(level)
-        level.frame = rect
-        fitHost()
+        let rect = (plan?.keep ?? staysAtTrigger) ? keepInside(proposed) : adjust(proposed, parent: nil)
+        levels.append(level); level.frame = rect; fitHost()
         level.window.show(asMain: level.surface.panel.backdrop == .glass)
         let anchor = LoomMenuPlacement.anchor(rect: rect, cursor: cursor, button: anchorRect ?? buttonFrame)
-        if appearMode == .click || LoomMenuPanel.motion?.show != nil {
-            level.surface.panel.animateShow(anchor: anchor)
-        } else {
-            level.surface.fadeIn()
-        }
+        if plan?.animate ?? (appearMode == .click || LoomMenuPanel.motion?.show != nil) { level.surface.panel.animateShow(anchor: anchor) }
+        else { level.surface.fadeIn() }
         if let announceAccessibility { announceAccessibility(level.content) }
         else { level.content.postLayoutChange() }
         if let topPanel { presentTopPanel(topPanel, menu: rect, over: level, cursor: cursor) }
@@ -362,6 +357,7 @@ public final class LoomMenuPresenter {
     }
 
     private func keepInside(_ rect: CGRect) -> CGRect {
+        if loomRustControls { return adjust(rect, parent: nil, keep: true) }
         guard let visible = visibleBounds else { return rect }
         let shade = staysAtTrigger ? LoomMenuPlacement.margin - LoomMenuPlacement.inset : 0
         return LoomMenuPlacement.constrained(rect, to: visible.insetBy(dx: shade, dy: shade), topPanel: false)
@@ -685,9 +681,13 @@ public final class LoomMenuPresenter {
         child.content.postLayoutChange()
     }
 
-    private func adjust(_ rect: CGRect, parent: Level?) -> CGRect {
+    private func adjust(_ rect: CGRect, parent: Level?, keep: Bool = false) -> CGRect {
         guard let owner = parentWindow, let screen = owner.menuScreen else { return rect }
         let fullScreen = owner.fillsScreen
+        if loomRustControls {
+            let r = loom_menu_panel_bounds(.init(rect), .init(owner.menuFrame), .init(screen.visibleFrame), parent.map { .init($0.frame) } ?? .init(x: 0, y: 0, width: .nan, height: 0), betterInside, fullScreen, LoomView.interfaceRightToLeft, keep, staysAtTrigger)
+            return CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
+        }
         let visible = (parent != nil || !betterInside) && !fullScreen ? screen.visibleFrame : owner.menuFrame
         let placed = LoomMenuPlacement.adjusted(rect, visible: visible, fullScreen: fullScreen, parent: parent?.frame, rtl: LoomView.interfaceRightToLeft)
         let reach = visible.insetBy(dx: -LoomMenuPlacement.inset, dy: -LoomMenuPlacement.inset)
