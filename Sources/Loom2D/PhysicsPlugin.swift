@@ -65,8 +65,8 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
         let flags: UInt32 = (view.runtime.hasHandler("tap") ? 8 : 0) | (view.runtime.hasHandler("drag") || view.runtime.hasHandler("drop") ? 16 : 0)
         pointerFlags = flags
         usesPageScene = view.presentsPageScenes && (flags == 0 || !doc.uses(.onTap)) && !doc.uses(.onDrag) &&
-            !doc.handlers.contains { ["key", "keyUp", "fixedTick"].contains($0.name) } &&
-            !doc.functions.contains { $0.hasPrefix("game.") || ["p2d.keys", "p2d.watch"].contains($0) } &&
+            !doc.handlers.contains { $0.name == "fixedTick" } &&
+            !doc.functions.contains { $0.hasPrefix("game.") || $0 == "p2d.watch" } &&
             !doc.nodes.contains { node in node.props.contains { prop in
                 guard prop.key == .body else { return false }
                 if node.props.contains(where: { $0.key == .onTap }) { return true }
@@ -357,12 +357,13 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
     }
 
     public func keyDown(_ view: LoomView, event: LoomInputEvent) -> Bool {
-        pressKey(String(event.keyCode), name: LoomPhysicsPlugin.keyName(event), isRepeat: event.isARepeat) {
+        if usesPageScene && view.presentsPageScenes { return view.sceneKey("p2d.keys", event, down: true) }
+        return pressKey(String(event.keyCode), name: LoomPhysicsPlugin.keyName(event), isRepeat: event.isARepeat) {
             view.handleTaking("key", $0, directInput: view.routesShortcutKeys)
         }
     }
 
-    public func keyUp(_ view: LoomView, event: LoomInputEvent) -> Bool { releaseKey(String(event.keyCode)) }
+    public func keyUp(_ view: LoomView, event: LoomInputEvent) -> Bool { usesPageScene && view.presentsPageScenes ? view.sceneKey("p2d.keys", event, down: false) : releaseKey(String(event.keyCode)) }
 
     override func drawDeformable(_ model: P2Deformable) -> Bool {
         guard let host = container?.renderObject as? LoomPluginLayer, let element = model.element, let layer = element.renderObject as? LoomPluginLayer else { return false }

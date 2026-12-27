@@ -8,6 +8,7 @@ mod input;
 pub(crate) mod interaction;
 mod library;
 mod measurements;
+mod scene_keys;
 use super::{LoomBridgeAnswer, bytes, find, keep};
 use input::{integer, list, number, packet, text};
 use loom_runtime::{
@@ -37,6 +38,7 @@ struct ScrollPlaces {
 
 struct LivePage {
     audio: audio::Audio,
+    scene_keys: [scene_keys::Keys; 2],
     scrolls: ScrollPlaces,
     element_scratch: Vec<u8>,
     metrics: Measurements,
@@ -974,6 +976,7 @@ fn configured(
                 (
                     LivePage {
                         audio: audio::Audio::default(),
+                        scene_keys: Default::default(),
                         scrolls: ScrollPlaces::default(),
                         element_scratch: Vec::new(),
                         page,
@@ -1155,6 +1158,7 @@ pub(crate) fn open_hosted(
                 );
                 Some(page.map(|page| LivePage {
                     audio: audio::Audio::default(),
+                    scene_keys: Default::default(),
                     scrolls: ScrollPlaces::default(),
                     element_scratch: Vec::new(),
                     page,
@@ -1464,6 +1468,13 @@ pub(crate) fn scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAn
 pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| packet(data?, |request| {
         let [Input::Text(name), Input::List(args), Input::Bool(action)] = list(request)? else { return None };
+        if matches!(*name, "p2d.keys" | "g3d.keys") {
+            let handle = find::<PageHandle>(id)?;
+            let mut guard = handle.try_lock().ok()?;
+            let live = guard.as_mut()?;
+            let keys = &mut live.scene_keys[usize::from(*name == "g3d.keys")];
+            return keys.command(live.page.snapshot().ok()?, name, args);
+        }
         if *action && name.starts_with("audio.") {
             let handle = find::<PageHandle>(id)?;
             let mut guard = handle.try_lock().ok()?;

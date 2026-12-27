@@ -242,6 +242,19 @@ impl super::Scene {
         held.then(|| self.simulations.clone())
     }
 
+    pub fn physics_keys(&self, keys: &std::collections::BTreeSet<String>) -> bool {
+        let Ok(mut sims) = self.simulations.lock() else { return false };
+        let input = loom_scene_2d::held_input(keys);
+        let mut drives = false;
+        for sim in sims.worlds.values_mut() {
+            if sim.controllers.iter_mut().any(|controller| controller.keys) {
+                sim.held = input;
+                drives = true;
+            }
+        }
+        drives
+    }
+
     pub fn body_displacement(&self, id: InstanceId) -> Option<[f64; 2]> {
         let sims = self.simulations.lock().ok()?;
         sims.worlds.values().find_map(|sim| {
@@ -277,6 +290,7 @@ struct Simulation {
     names: LayerNames,
     world: World,
     controllers: loom_scene_2d::Controllers,
+    held: loom_game::PlatformerInput,
     clock: FixedClock,
     tick_every: i64,
     time: f64,
@@ -452,7 +466,7 @@ impl Simulations {
                 soft.drawn = false;
             }
             let active = !sim.config.paused
-                && (sim.world.awake_body_count() > 0 || sim.softs_move() || sim.heard.keeps_time() || !sim.drives.is_empty() || sim.confetti.active());
+                && (sim.world.awake_body_count() > 0 || sim.softs_move() || sim.heard.keeps_time() || sim.held != Default::default() || !sim.drives.is_empty() || sim.confetti.active());
             if active {
                 sim.started = true;
             }
@@ -554,6 +568,7 @@ impl Simulation {
             size,
             world,
             controllers: Default::default(),
+            held: Default::default(),
             tick_every: FixedClock::ticks_every(
                 config.hz,
                 config.tick_hz.min(match trust {
