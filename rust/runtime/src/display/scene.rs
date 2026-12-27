@@ -2233,7 +2233,8 @@ impl Traversal<'_> {
                     self.put_dust(e, dust.clone(), frame, clip, scope.stage, &mut pen);
                 }
                 let bends = shown.is_some_and(|shown| [shown.line_width, shown.phase].iter().any(Option::is_some));
-                if bends && kind == Kind::Svg {
+                let shades = effects.motions.as_ref().and_then(|motions| motions.keyframes.as_ref()).is_some_and(|keys| keys.shades());
+                if bends && kind == Kind::Svg || shades && self.native_loops {
                     pen.into.missing.push((e, key::KEYFRAMES));
                 }
                 if effects.missing != 0 && !(displacement && pen.into.native_loops && effects.missing == key::BACKDROP) {
@@ -3356,7 +3357,7 @@ impl PageLayout {
         }
         if let Some(shades) = effects.and_then(|effects| effects.gradient.as_ref()) {
             let gradient = pen.into.gradients.len() as u32;
-            let found = self.gradient(shades, shell.frame, &mut pen.into.stops);
+            let found = self.gradient(pen.element, shades, shell.frame, &mut pen.into.stops);
             pen.into.gradients.push(found);
             return pen.put(Step::Shade { shell, gradient });
         }
@@ -3366,11 +3367,13 @@ impl PageLayout {
         }
     }
 
-    fn gradient(&self, shades: &Shades, frame: Frame, stops: &mut Vec<(f64, Rgba)>) -> SceneGradient {
+    fn gradient(&self, e: u32, shades: &Shades, frame: Frame, stops: &mut Vec<(f64, Rgba)>) -> SceneGradient {
         let size = [frame.width, frame.height];
         let first = stops.len();
         let color = |ink: Ink| self.color(ink, Named::Clear);
-        stops.extend(shades.stops.iter().map(|&(at, ink)| (at, color(ink))));
+        if self.movers.keyed_stops(e, shades, &self.theme, stops).is_none() {
+            stops.extend(shades.stops.iter().map(|&(at, ink)| (at, color(ink))));
+        }
         let spot = |unit: [f64; 2]| [unit[0] * size[0], unit[1] * size[1]];
         let shape = match shades.shape {
             Shape::Conic { center, angle } => GradientShape::Conic { center, angle },
