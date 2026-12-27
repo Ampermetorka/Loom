@@ -2,6 +2,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -109,10 +110,17 @@ CASES = [[], ["--runs", "2"], ["page.loom"], ["page.loom", "--runs", "0"], ["pag
          ["named", "--repo", "."], ["named"], ["named@tap", "--repo", "."]]
 
 
+def executable(program: str) -> Path:
+    found = shutil.which(program)
+    if found is None:
+        raise argparse.ArgumentTypeError(f"executable not found: {program}")
+    return Path(found).absolute()
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("swift")
-    parser.add_argument("rust")
+    parser.add_argument("swift", type=executable)
+    parser.add_argument("rust", type=executable)
     parser.add_argument("--part", default="0/1")
     options = parser.parse_args()
     part, parts = map(int, options.part.split("/"))
