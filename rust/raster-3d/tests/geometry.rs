@@ -466,6 +466,69 @@ fn material_samples_follow_visible_block_centers_in_every_band() {
     }
 }
 
+#[derive(Debug, Default)]
+struct Counted {
+    cost: f64,
+    single: std::sync::atomic::AtomicUsize,
+    together: std::sync::atomic::AtomicUsize,
+}
+impl loom_raster_3d::MaterialShader for Counted {
+    fn cost(&self) -> f64 {
+        self.cost
+    }
+    fn shade(&self, p: loom_raster_3d::MaterialPoint) -> [f32; 4] {
+        self.single.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        [p.screen[0], p.screen[1], p.color[0], 1.]
+    }
+    fn shade_all(&self, points: &[loom_raster_3d::MaterialPoint], colors: &mut [[f32; 4]]) {
+        assert!(points.len() == colors.len() && points.len() <= 64);
+        self.together.fetch_add(points.len(), std::sync::atomic::Ordering::Relaxed);
+        for (color, p) in colors.iter_mut().zip(points) {
+            *color = [p.screen[0], p.screen[1], p.color[0], 1.];
+        }
+    }
+}
+
+#[test]
+fn visible_pixels_are_shaded_together_with_others() {
+    let draw = |cost: f64, lanes: usize, is_covered: bool| {
+        let shaders = [0, 1].map(|_| std::sync::Arc::new(Counted { cost, ..Counted::default() }));
+        let mut scene = Scene::default();
+        for (i, shader) in shaders.iter().enumerate() {
+            let mut object = square(0.5 - i as f32 * 0.1, [0xff00_0000, 0xff00_00ff][i]);
+            object.transform[0][0] = 1. - i as f32 * 0.5;
+            object.surface.shader = Some(shader.clone());
+            scene.instances.push(object);
+        }
+        if is_covered {
+            let mut glass = square(0.1, 0x0000_0000);
+            glass.surface.coverage = loom_raster_3d::Coverage::Blend;
+            scene.instances.push(glass);
+        }
+        let mut renderer = Renderer::default();
+        renderer.set_lanes(lanes);
+        let pixels = renderer.draw(&scene, 64, 48).unwrap().pixels.to_vec();
+        let count = |f: fn(&Counted) -> &std::sync::atomic::AtomicUsize| {
+            shaders.iter().map(|s| f(s).load(std::sync::atomic::Ordering::Relaxed)).sum::<usize>()
+        };
+        (pixels, count(|s| &s.single), count(|s| &s.together))
+    };
+    for lanes in [1, 3] {
+        for is_covered in [false, true] {
+            let (pixels, single, together) = draw(1., lanes, is_covered);
+            assert!(single == 0 && (64 * 48..64 * 49 + 1).contains(&together), "{single} {together}");
+            for (i, color) in pixels.as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = (i % 64, i / 64);
+                let byte = |v: usize, side: f32| ((v as f32 + 0.5) / side * 255. + 0.5) as u8;
+                let red = if (16..48).contains(&x) { 255 } else { 0 };
+                assert_eq!(*color, [byte(x, 64.), byte(y, 48.), red, 255], "{x} {y} {lanes} {is_covered}");
+            }
+        }
+        let (_, single, together) = draw(1e5, lanes, false);
+        assert!(single == 0 && together < 64 * 48 / 3, "{single} {together}");
+    }
+}
+
 #[test]
 fn still_materials_sharpen_one_band_at_a_time_and_restart_after_a_new_draw() {
     let mut object = square(0.5, u32::MAX);

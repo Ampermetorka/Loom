@@ -1,5 +1,6 @@
 use crate::Pass;
 use crate::block::{Block, SIZE};
+use crate::shader::Shades;
 use std::ops::Range;
 
 #[derive(Default)]
@@ -49,6 +50,7 @@ pub(crate) struct Brush<'a> {
     line: &'a mut [[u8; 4]],
     info: Option<&'a mut [[u8; 4]]>,
     painted: &'a [u32],
+    shades: Option<(&'a Shades, usize)>,
     tray: &'a mut Tray,
 }
 
@@ -57,7 +59,7 @@ impl<'a> Brush<'a> {
         tray.mixed.clear();
         tray.waiting.clear();
         tray.pieces.clear();
-        Self { frame, y, line, info: None, painted: &[], tray }
+        Self { frame, y, line, info: None, painted: &[], shades: None, tray }
     }
 
     pub fn marking(mut self, info: &'a mut [[u8; 4]]) -> Self {
@@ -67,6 +69,11 @@ impl<'a> Brush<'a> {
 
     pub fn beside(mut self, painted: &'a [u32]) -> Self {
         self.painted = painted;
+        self
+    }
+
+    pub fn primed(mut self, shades: &'a Shades, row: usize) -> Self {
+        self.shades = Some((shades, row));
         self
     }
 
@@ -96,7 +103,7 @@ impl<'a> Brush<'a> {
             return;
         }
         for x in places {
-            if let Some(color) = self.frame.shade(index, x, self.y) {
+            if let Some(color) = self.shade([id; 4], id, x) {
                 self.line[x] = color.to_le_bytes();
             } else {
                 self.wait(index, x..x + 1);
@@ -111,6 +118,11 @@ impl<'a> Brush<'a> {
         self.frame.triangles[id as usize - 1].even
     }
 
+    fn shade(&self, ids: [u32; 4], id: u32, x: usize) -> Option<u32> {
+        let primed = self.shades.and_then(|(shades, row)| shades.found(self.frame, row + x, ids, id));
+        primed.or_else(|| self.frame.shade(id as usize - 1, x, self.y))
+    }
+
     fn mix(&mut self, ids: [u32; 4], x: usize) {
         let slot = self.tray.mixed.len();
         let mut colors = [0; 4];
@@ -118,7 +130,7 @@ impl<'a> Brush<'a> {
             if ids[..sample].contains(&id) {
                 continue;
             }
-            let color = self.known(id).or_else(|| self.frame.shade(id as usize - 1, x, self.y));
+            let color = self.known(id).or_else(|| self.shade(ids, id, x));
             if let Some(color) = color {
                 colors[sample] = color;
             } else {

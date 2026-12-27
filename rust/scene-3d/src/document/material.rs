@@ -3,8 +3,11 @@ use loom_raster_3d::{MaterialPoint, MaterialShader};
 use loom_shader_program::{Input, Kind, Machine};
 use std::sync::{Arc, Mutex};
 
+const LANES: usize = 8;
+
 pub(super) struct Executor {
     machine: Mutex<Machine<1>>,
+    wide: Mutex<Machine<LANES>>,
     cost: f64,
 }
 
@@ -23,6 +26,7 @@ impl MaterialProgram {
             let executor = Arc::new(Executor {
                 cost: machine.cost() + 30.,
                 machine: Mutex::new(machine),
+                wide: Mutex::new(Machine::new(&program).ok()?),
             });
             programs.materials.insert(name.to_owned(), executor.clone());
             executor
@@ -95,16 +99,8 @@ impl std::fmt::Debug for BoundMaterial {
             .finish()
     }
 }
-impl MaterialShader for BoundMaterial {
-    fn cost(&self) -> f64 {
-        self.executor.cost
-    }
-    fn shade(&self, p: MaterialPoint) -> V4 {
-        let mut machine = self
-            .executor
-            .machine
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+impl BoundMaterial {
+    fn set_up<const N: usize>(&self, machine: &mut Machine<N>) {
         let [x, y, z] = self.eye;
         machine.set(Input::Camera, &[x, y, z, 1.]);
         machine.set(Input::Light, &self.light);
@@ -118,15 +114,69 @@ impl MaterialShader for BoundMaterial {
         for (i, arg) in self.args.iter().enumerate() {
             machine.set_argument(i, *arg);
         }
-        machine.set(Input::SurfaceWorld, &p.world);
-        machine.set(Input::SurfaceNormal, &unit(p.normal));
-        machine.set(Input::SurfaceColor, &p.color);
-        machine.set(Input::SurfaceView, &unit(sub(self.eye, p.world)));
-        machine.set(Input::SurfaceScreen, &p.screen);
-        machine.set(Input::SurfaceLocal, &p.local);
-        machine.set(Input::SurfaceLocalNormal, &unit(p.local_normal));
-        machine.set(Input::SurfaceLocalView, &unit(sub(self.local_eye, p.local)));
-        machine.run(1).map(|c| c[0])
+    }
+    fn run<const N: usize>(
+        &self,
+        machine: &mut Machine<N>,
+        points: &[MaterialPoint],
+    ) -> [[f32; N]; 4] {
+        let points: [_; N] = std::array::from_fn(|i| points[i.min(points.len() - 1)]);
+        machine.set_lanes(Input::SurfaceWorld, &lanes(&points, |p| p.world));
+        machine.set_lanes(Input::SurfaceNormal, &lanes(&points, |p| unit(p.normal)));
+        machine.set_lanes(Input::SurfaceColor, &lanes(&points, |p| p.color));
+        machine.set_lanes(
+            Input::SurfaceView,
+            &lanes(&points, |p| unit(sub(self.eye, p.world))),
+        );
+        machine.set_lanes(Input::SurfaceScreen, &lanes(&points, |p| p.screen));
+        machine.set_lanes(Input::SurfaceLocal, &lanes(&points, |p| p.local));
+        machine.set_lanes(
+            Input::SurfaceLocalNormal,
+            &lanes(&points, |p| unit(p.local_normal)),
+        );
+        machine.set_lanes(
+            Input::SurfaceLocalView,
+            &lanes(&points, |p| unit(sub(self.local_eye, p.local))),
+        );
+        machine.run(u32::MAX)
+    }
+}
+fn lanes<const N: usize, const M: usize>(
+    points: &[MaterialPoint; N],
+    value: impl Fn(&MaterialPoint) -> [f32; M],
+) -> [[f32; N]; M] {
+    let mut rows = [[0.; N]; M];
+    for (i, p) in points.iter().enumerate() {
+        for (row, value) in rows.iter_mut().zip(value(p)) {
+            row[i] = value;
+        }
+    }
+    rows
+}
+impl MaterialShader for BoundMaterial {
+    fn cost(&self) -> f64 {
+        self.executor.cost
+    }
+    fn shade(&self, p: MaterialPoint) -> V4 {
+        let machine = &self.executor.machine;
+        let mut machine = machine.lock().unwrap_or_else(|e| e.into_inner());
+        self.set_up(&mut machine);
+        self.run(&mut machine, &[p]).map(|c| c[0])
+    }
+    fn shade_all(&self, points: &[MaterialPoint], colors: &mut [V4]) {
+        if let [p] = points {
+            colors[0] = self.shade(*p);
+            return;
+        }
+        let machine = &self.executor.wide;
+        let mut machine = machine.lock().unwrap_or_else(|e| e.into_inner());
+        self.set_up(&mut machine);
+        for (points, colors) in points.chunks(LANES).zip(colors.chunks_mut(LANES)) {
+            let found = self.run(&mut machine, points);
+            for (i, color) in colors.iter_mut().enumerate() {
+                *color = found.map(|c| c[i]);
+            }
+        }
     }
 }
 
@@ -142,4 +192,113 @@ fn local_camera_removes_translation_before_inverting_the_axes() {
     let mut singular = model;
     singular[2] = singular[1];
     assert_eq!(local_camera(singular, [2., 10., 19.]), [0.; 3]);
+}
+
+#[cfg(test)]
+fn bound(source: &str, name: &str) -> BoundMaterial {
+    let program = loom_compiler::shader::compile(source, name).unwrap_or_else(|e| panic!("{e:?}"));
+    let machine = Machine::<1>::new(&program).unwrap();
+    BoundMaterial {
+        executor: Arc::new(Executor {
+            cost: machine.cost(),
+            machine: Mutex::new(machine),
+            wide: Mutex::new(Machine::new(&program).unwrap()),
+        }),
+        light: [0.4, 0.8, 0.4, 1.],
+        viewport: [640., 400.],
+        time: 3.5,
+        args: [[0.9, 0.5, 0.2, 1.]; 8],
+        model: loom_raster_3d::IDENTITY,
+        scale: 2.,
+        eye: [0., 3., 9.],
+        local_eye: [0., 3., 9.],
+    }
+}
+
+#[test]
+fn many_points_get_the_colors_of_single_points() {
+    let sources = [
+        (
+            "rim",
+            "LOOM_MATERIAL(rim) {
+                float edge = pow(1.0 - saturate(dot(normalize(surface.normal), surface.view)), 3.0);
+                float3 tint = u.args[0].rgb * saturate(dot(surface.normal, u.light.xyz));
+                return half4(half3(tint + edge), 1);
+            }",
+        ),
+        (
+            "tiles",
+            "float bands(float x, int count) {
+                for (int i = 1; i < count; i++) {
+                    if (x < float(i) / float(count)) { return float(i - 1) / float(count - 1); }
+                }
+                return 1.0;
+            }
+            LOOM_MATERIAL(tiles) {
+                float3 colors[3] = { float3(0.9, 0.4, 0.2), float3(0.2, 0.6, 0.9), surface.color.rgb };
+                float3 color = colors[int(abs(floor(surface.world.x * 3))) % 3];
+                if (fract(surface.local.z) < 0.2) { color = color * 0.4; }
+                float sum = 0;
+                for (int i = 0; i < 6; i++) {
+                    if (sum > 1.5) { break; }
+                    if (i == 2 && surface.screen.x > 0.5) { continue; }
+                    sum += abs(sin(surface.world.y * float(i) + u.time));
+                    colors[i % 3].x = sum;
+                }
+                if (surface.screen.y < 0.1) { return half4(1, 1, 1, 0); }
+                return half4(half3(color * bands(sum * 0.4, 5) + colors[1].x * 0.1), 1);
+            }",
+        ),
+        (
+            "rays",
+            "LOOM_MATERIAL(rays) {
+                float3 p = surface.model * surface.localNormal + surface.localView;
+                float2 q = floor(p.xy * 4) + ceil(p.yz) + round(p.zx * 2) + trunc(p.xy);
+                float turn = atan2(p.y, p.x) + fmod(p.z, 0.3) + length(p) + exp(-p.x) + sqrt(p.y);
+                return half4(half3(half2(fract(q * 0.37)), fract(turn)), surface.color.a);
+            }",
+        ),
+    ];
+    let mut seed = 1u64;
+    let mut random = |low: f32, high: f32| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        low + (high - low) * (seed >> 48) as f32 / 65536.
+    };
+    for (name, source) in sources {
+        let material = bound(source, name);
+        for round in 0..400 {
+            let points: Vec<_> = (0..1 + round % 70)
+                .map(|i| {
+                    let mut p = MaterialPoint {
+                        world: std::array::from_fn(|_| random(-5., 5.)),
+                        normal: std::array::from_fn(|_| random(-1., 1.)),
+                        local: std::array::from_fn(|_| random(-1., 1.)),
+                        local_normal: std::array::from_fn(|_| random(-1., 1.)),
+                        color: std::array::from_fn(|_| random(0., 1.)),
+                        screen: std::array::from_fn(|_| random(0., 1.)),
+                    };
+                    let odd = [f32::NAN, f32::INFINITY, -0., 1e30, -1e-30, 0.];
+                    if round % 4 == 0 && i % 3 == 0 {
+                        p.world[i % 2] = odd[i % 6];
+                        p.normal[round % 3] = odd[(i + round) % 6];
+                        p.local[(i + 1) % 3] = odd[round / 4 % 6];
+                    }
+                    p
+                })
+                .collect();
+            let mut colors = vec![[0.; 4]; points.len()];
+            material.shade_all(&points, &mut colors);
+            for (p, found) in points.into_iter().zip(colors) {
+                let expected = material.shade(p);
+                let is_same =
+                    |(a, b): (f32, f32)| a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan();
+                assert!(
+                    found.into_iter().zip(expected).all(is_same),
+                    "{name}: {found:?} is not {expected:?} at {p:?}"
+                );
+            }
+        }
+    }
 }

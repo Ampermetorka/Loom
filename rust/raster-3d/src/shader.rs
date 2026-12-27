@@ -2,6 +2,7 @@ use crate::{Frame, Triangle, math::*};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
+#[derive(Clone, Copy, Debug, Default)]
 pub struct MaterialPoint {
     pub world: [f32; 3],
     pub normal: [f32; 3],
@@ -14,6 +15,45 @@ pub struct MaterialPoint {
 pub trait MaterialShader: std::fmt::Debug + Send + Sync {
     fn cost(&self) -> f64;
     fn shade(&self, p: MaterialPoint) -> [f32; 4];
+    fn shade_all(&self, points: &[MaterialPoint], colors: &mut [[f32; 4]]) {
+        for (color, &p) in colors.iter_mut().zip(points) {
+            *color = self.shade(p);
+        }
+    }
+}
+
+const ROOM: usize = 64;
+
+#[derive(Default)]
+pub(crate) struct Shades {
+    colors: Vec<[u32; 4]>,
+    waiting: Vec<Waiting>,
+}
+
+#[derive(Clone, Copy)]
+struct Waiting {
+    index: usize,
+    x: usize,
+    y: usize,
+    place: Place,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Pixel(usize, usize),
+    Block(usize, usize),
+}
+
+impl Shades {
+    pub fn bytes(&self) -> usize {
+        self.colors.capacity() * size_of::<[u32; 4]>() + self.waiting.capacity() * size_of::<Waiting>()
+    }
+
+    #[inline]
+    pub fn found(&self, frame: &Frame, i: usize, ids: [u32; 4], id: u32) -> Option<u32> {
+        let colors = self.colors.get(i)?;
+        frame.is_shaded_alone(id).then(|| colors[ids.iter().position(|&other| other == id).unwrap_or(0)])
+    }
 }
 
 pub(crate) struct Samples {
@@ -184,7 +224,80 @@ impl Frame {
         index
     }
 
-    pub(crate) fn prime_shaders(&self, owners: &[[u32; 4]], top: usize) {
+    fn is_shaded_alone(&self, id: u32) -> bool {
+        let Some(t) = self.triangles.get((id as usize).wrapping_sub(1)) else { return false };
+        matches!(&self.samples[t.surface as usize], Some(samples) if samples.shift == 0)
+    }
+
+    fn wait(&self, shades: &mut Shades, index: usize, x: usize, y: usize, place: Place) {
+        if shades.waiting.len() == ROOM {
+            self.settle(shades);
+        }
+        shades.waiting.push(Waiting { index, x, y, place });
+    }
+
+    fn wait_for_block(&self, shades: &mut Shades, samples: &Samples, index: usize, x: usize, y: usize) {
+        let t = &self.triangles[index];
+        let owner = if samples.shared { 0 } else { self.shader_owner(index, t) };
+        let at = samples.index(x, y);
+        let place = Place::Block(at, owner);
+        let is_same = |w: &Waiting| w.place == place && self.triangles[w.index].surface == t.surface;
+        let is_known = match samples.pixels[at].get() {
+            Some(&(saved, _)) if saved == owner => true,
+            Some(_) => samples.edges.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&(at, owner)),
+            None => false,
+        };
+        if !is_known && !shades.waiting.iter().any(is_same) {
+            self.wait(shades, index, x, y, place);
+        }
+    }
+
+    fn settle(&self, shades: &mut Shades) {
+        let Shades { colors, waiting } = shades;
+        while let Some(first) = waiting.first() {
+            let surface = self.triangles[first.index].surface;
+            let is_next = |w: &Waiting| self.triangles[w.index].surface == surface;
+            let mut points = [MaterialPoint::default(); ROOM];
+            let mut shaded = [[0.; 4]; ROOM];
+            let mut count = 0;
+            for w in waiting.iter().filter(|w| is_next(w)) {
+                points[count] = self.material_point(&self.triangles[w.index], w.x, w.y);
+                count += 1;
+            }
+            if let Some(program) = &self.surfaces[surface as usize].shader {
+                program.shade_all(&points[..count], &mut shaded[..count]);
+            }
+            for (w, color) in waiting.iter().filter(|w| is_next(w)).zip(shaded) {
+                let color = pack(xyz(color));
+                match (w.place, &self.samples[surface as usize]) {
+                    (Place::Pixel(i, sample), _) => colors[i][sample] = color,
+                    (Place::Block(at, owner), Some(samples))
+                        if samples.pixels[at].get_or_init(|| (owner, color)).0 != owner =>
+                    {
+                        let mut edges = samples.edges.lock().unwrap_or_else(|e| e.into_inner());
+                        edges.entry((at, owner)).or_insert(color);
+                    }
+                    _ => {}
+                }
+            }
+            waiting.retain(|w| !is_next(w));
+        }
+    }
+
+    pub(crate) fn prime_shaders(&self, owners: &[[u32; 4]], top: usize, shades: &mut Shades) {
+        shades.colors.clear();
+        if self.samples.iter().flatten().any(|s| s.shift == 0) {
+            shades.colors.resize(owners.len(), [0; 4]);
+            for (i, ids) in owners.iter().enumerate() {
+                for (sample, &id) in ids.iter().enumerate() {
+                    if !ids[..sample].contains(&id) && self.is_shaded_alone(id) {
+                        let (x, y) = (i % self.width, top + i / self.width);
+                        self.wait(shades, id as usize - 1, x, y, Place::Pixel(i, sample));
+                    }
+                }
+            }
+            self.settle(shades);
+        }
         if !self.samples.iter().flatten().any(|s| s.shift > 0) {
             return;
         }
@@ -206,7 +319,7 @@ impl Frame {
                     let cx = center(xx, self.width);
                     if !samples.shared {
                         if cx == xx && cy == y {
-                            self.shader_color(index, t, xx, y);
+                            self.wait_for_block(shades, samples, index, xx, y);
                         }
                         continue;
                     }
@@ -218,12 +331,26 @@ impl Frame {
                         (self.triangles[j].surface == t.surface).then_some(j)
                     });
                     if let Some(j) = middle {
-                        self.shader_color(j, &self.triangles[j], cx, cy);
+                        self.wait_for_block(shades, samples, j, cx, cy);
                     } else {
-                        self.shader_color(index, t, xx, y);
+                        self.wait_for_block(shades, samples, index, xx, y);
                     }
                 }
             });
+        }
+        self.settle(shades);
+    }
+
+    fn material_point(&self, t: &Triangle, x: usize, y: usize) -> MaterialPoint {
+        let v = t.corners(self);
+        let w = shares(t.weight_at(x, y));
+        MaterialPoint {
+            world: mix(v.map(|p| p.world), w),
+            normal: mix(v.map(|p| p.normal), w),
+            local: mix(v.map(|p| p.local), w),
+            local_normal: mix(v.map(|p| p.local_normal), w),
+            color: mix(v.map(|p| p.color), w),
+            screen: [(x as f32 + 0.5) / self.width as f32, (y as f32 + 0.5) / self.height as f32],
         }
     }
 
@@ -231,19 +358,7 @@ impl Frame {
         let i = t.surface as usize;
         let program = self.surfaces[i].shader.as_ref()?;
         let samples = self.samples.get(i)?.as_ref()?;
-        let shade = || {
-            let v = t.corners(self);
-            let w = shares(t.weight_at(x, y));
-            let p = MaterialPoint {
-                world: mix(v.map(|p| p.world), w),
-                normal: mix(v.map(|p| p.normal), w),
-                local: mix(v.map(|p| p.local), w),
-                local_normal: mix(v.map(|p| p.local_normal), w),
-                color: mix(v.map(|p| p.color), w),
-                screen: [(x as f32 + 0.5) / self.width as f32, (y as f32 + 0.5) / self.height as f32],
-            };
-            pack(xyz(program.shade(p)))
-        };
+        let shade = || pack(xyz(program.shade(self.material_point(t, x, y))));
         let k = samples.shift;
         if k == 0 {
             return Some(shade());
