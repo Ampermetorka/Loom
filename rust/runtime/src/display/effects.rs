@@ -411,7 +411,7 @@ fn shadow(fields: &Fields<'_>, theme: &mut Theme) -> Result<Option<Shadow>> {
         ink: fields
             .input("color")?
             .text()
-            .map_or(Ink::NONE, |name| theme.ink(name, true)),
+            .map_or(Ink::NONE, |name| theme.ink(name, false)),
         radius,
         opacity: fields.length("opacity")?.map_or(0.18, |v| f64::from(v as f32)),
         offset: [

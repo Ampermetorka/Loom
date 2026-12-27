@@ -2913,6 +2913,37 @@ fn only_an_element_with_a_layer_keeps_a_place_between_pixels() {
 }
 
 #[test]
+fn a_shadow_with_the_colour_clear_or_none_is_black_like_swift() {
+    use loom_render::runtime::packed;
+    use loom_runtime::{
+        display::{Scene, Step},
+        page::{Page, Surface},
+    };
+    let shadow = |color: &str| {
+        let source = format!(r##"
+ZStack {{
+    Rect().fill("#ffffff").frame(width: 20, height: 20).shadow(color: "{color}", radius: 6)
+}}.frame(width: 40, height: 40)
+"##);
+        let surface = Surface { viewport: Size { width: 40., height: 40. }, ..Surface::default() };
+        let bytes = compiled(&source);
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let mut scene = Scene::default();
+        let snap = page.snapshot().unwrap();
+        assert!(snap.layout.display_scene(snap.display, &mut scene));
+        scene.commands.iter().find_map(|command| match command.step {
+            Step::Shadow { color, .. } => Some(packed(color, 1.)),
+            _ => None,
+        })
+    };
+    let black = Some(0x0000002e);
+    assert_eq!(shadow("#000000"), black);
+    assert_eq!(shadow("clear"), black);
+    assert_eq!(shadow("none"), black);
+    assert_eq!(shadow("#00000000"), None);
+}
+
+#[test]
 fn shadow_opacity_uses_single_precision_like_swift() {
     use loom_render::runtime::packed;
     use loom_runtime::{
