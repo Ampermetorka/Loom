@@ -777,13 +777,11 @@ final class LoomRustPage {
     func inputLayer(_ e: Element) -> FieldLayer? { fieldLayers[ObjectIdentifier(e)] }
     func hostedInput(for e: Element) -> Element? {
         guard e.kind == .textField, !fieldLayers.isEmpty else { return nil }
-        return inputLayer(e)?.owner ?? fieldLayers.values.first { $0.owner?.node == e.node && $0.owner?.locals.elementsEqual(e.locals) == true }?.owner
+        return inputLayer(e)?.owner ?? fieldLayers.values.first { $0.owner?.kind == .textField && $0.owner?.node == e.node && $0.owner?.locals.elementsEqual(e.locals) == true }?.owner
     }
     func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil }
-    func inputField(id: String) -> Element? { fieldLayers.values.first { $0.owner?.style.id == id }?.owner }
-    func inputFrame(_ e: Element) -> CGRect? {
-        inputLayer(e).map { $0.convert($0.bounds, to: view.content) }
-    }
+    func inputField(id: String) -> Element? { fieldLayers.values.first { $0.owner?.kind == .textField && $0.owner?.style.id == id }?.owner }
+    func inputFrame(_ e: Element) -> CGRect? { inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }
 
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
@@ -969,48 +967,47 @@ final class LoomRustPage {
         if answer.id != 0 && owned == nil { return nil }
         let raw = owned ?? elementBytes, id = identity << 8 | UInt64(kind.rawValue), theme = view.renderer.theme.identity
         var reader = LoomRustReader(raw, count: count)
-        let old = drawn[id]
-        let cached = old.flatMap { previous in
+        let old = drawn[id], cached = old.flatMap { previous in
             previous.size == frame.size && previous.theme == theme && previous.scale == view.renderer.scale &&
                 previous.request.count == count && previous.request.elementsEqual(raw[..<count]) ? previous.layer : nil
         }
+        func host(_ e: Element, _ layer: FieldLayer) -> FieldLayer {
+            if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = layer }
+            else if e.renderObject == nil { e.renderObject = layer }
+            layer.owner = e; fieldLayers[ObjectIdentifier(e)] = layer; inputsChanged = true
+            drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [e], renderer: view.renderer, layer: layer)
+            return layer
+        }
         if kind == .control, raw.first == NodeKind.textField.rawValue {
-            let query = LoomRustPacket(.list([.string("field"), .int(Int(instance))])).bytes
-            guard let info = try? loom_page_observe(page.id, query, query.count).bytes() else { return nil }
-            var meta = LoomRustReader(info)
-            guard let index = meta.count(), view.runtime.document.nodes.indices.contains(index), let locals = meta.values() else { return nil }
+            guard var meta = observe([.string("field"), .int(Int(instance))]), let index = meta.count(),
+                  view.runtime.document.nodes.indices.contains(index), let locals = meta.values() else { return nil }
             let node = view.runtime.document.nodes[index]
             if node.hostsPlainTextField {
                 let layer = old?.layer as? FieldLayer ?? FieldLayer()
                 layer.bounds.size = frame.size
                 guard view.rustDeferredLayout else {
                     if let old = drawn.removeValue(forKey: id) { clear(old) }
-                    fieldPlaces.add(layer)
-                    return layer
+                    fieldPlaces.add(layer); return layer
                 }
                 if cached === layer, layer.owner?.locals.elementsEqual(locals) == true { return layer }
                 var style = Style()
                 guard let leaf = reader.readLeaf(into: &style) else { return nil }
                 let previous = layer.owner ?? view.renderer.controls.values.first { $0.kind == .textField && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !ownsField(ObjectIdentifier($0)) }
-                let e = Element.hostedField(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground)
-                if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = layer }
-                else if e.renderObject == nil { e.renderObject = layer }
-                layer.owner = e
-                fieldLayers[ObjectIdentifier(e)] = layer
-                inputsChanged = true
-                drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [e], renderer: view.renderer, layer: layer)
-                return layer
+                return host(Element.hostedField(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground), layer)
             }
         }
         if let cached { return cached }
         if kind == .media {
-            guard view.renderer.hostedLayers != nil else { return CALayer() }
+            let native = view.rustDeferredLayout && view.hostsPageMedia
+            guard native || view.renderer.hostedLayers != nil else { return CALayer() }
             guard let element = reader.hostedLeaf(size: frame.size), element.kind == .media else { return nil }
-            let layer = drawn[id]?.layer as? LoomLayer ?? LoomLayer(), renderer = view.renderer
+            if let old, let field = old.layer as? FieldLayer, field.hosted == nil { clear(old) }
+            let layer = old?.layer as? LoomLayer ?? (native ? FieldLayer() : LoomLayer()), renderer = view.renderer
             layer.owner = element; layer.bounds.size = frame.size
             renderer.hostMedia(element, layer)
             if let host = layer.hosted?.layer, host.superlayer !== layer { layer.insertSublayer(host, at: 0) }
-            drawn[id] = Drawn(request: owned ?? Array(raw[0 ..< count]), size: frame.size, theme: theme, scale: renderer.scale, elements: [element], renderer: renderer, layer: layer)
+            if native, layer.hosted == nil, let field = layer as? FieldLayer { return host(element, field) }
+            drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: renderer.scale, elements: [element], renderer: renderer, layer: layer)
             return layer
         }
         if kind == .text || kind == .picture {
@@ -1826,7 +1823,7 @@ final class LoomRustPage {
     }
 
     private func clear(_ old: Drawn) {
-        if let layer = old.layer as? FieldLayer, let e = layer.owner {
+        if let layer = old.layer as? FieldLayer, let e = layer.owner, layer.hosted == nil {
             let key = ObjectIdentifier(e)
             if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = nil }
             else if e.renderObject === layer { e.renderObject = nil }

@@ -183,8 +183,7 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertTrue(view.performDragOperation(drag))
             XCTAssertEqual(view.runtime.value(of: "dropped"), .list([.int(5), .string("/tmp/row.txt")]))
             XCTAssertEqual(view.runtime.value(of: "over"), .int(-1))
-            XCTAssertTrue(view.rustDeferredLayout)
-            XCTAssertEqual(realizedCount(in: view), 0)
+            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
         }
     }
 
@@ -196,11 +195,14 @@ final class RustPageChangeTests: XCTestCase {
             view.onUpdate = { [weak view] _ in ready = view?.value(of: "ready") }
             view.set("ready", .bool(true)); view.updateNow(); flush(view)
             XCTAssertEqual(ready, .bool(true))
-            scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 200)
-            XCTAssertTrue(view.rustDeferredLayout)
-            XCTAssertEqual(realizedCount(in: view), 0)
+            let scroll = try XCTUnwrap(view.firstScroll())
+            scrollAndFlush(view, scroll, to: 200)
+            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
             view.publish("shown", .bool(true)); view.updateNow(); flush(view)
             XCTAssertEqual(view.natives.values.first?.view.frame.size, CGSize(width: 70, height: 30))
+            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+            scrollAndFlush(view, scroll, to: 180)
+            XCTAssertEqual(view.natives.values.first?.view.frame.minY, 25); XCTAssertEqual(realizedCount(in: view), 0)
             view.publish("shown", .bool(false)); view.updateNow(); flush(view)
             XCTAssertTrue(view.natives.isEmpty)
             view.updateNow(); flush(view)
@@ -218,8 +220,7 @@ final class RustPageChangeTests: XCTestCase {
             scrollAndFlush(list, scroll, to: 320)
             let date = try XCTUnwrap(pins.element(withId: "d1"))
             XCTAssertEqual(try XCTUnwrap(pins.rustPage?.pinnedLayer(of: date)).frame.minY, 8)
-            XCTAssertTrue(list.rustDeferredLayout)
-            XCTAssertEqual(realizedCount(in: list), 0)
+            XCTAssertTrue(list.rustDeferredLayout); XCTAssertEqual(realizedCount(in: list), 0)
         }
     }
 

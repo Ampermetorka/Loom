@@ -1699,11 +1699,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         rustPage?.sync(reason, swift: swift)
     }
 
+    var hostsPageMedia: Bool { media != nil && childDocuments.isEmpty && !runtime.lazyForEaches.isEmpty }
+
     private func documentNeedsSwiftLayout() -> String? {
         if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return "appearance" }
         if rustLayoutChecked !== runtime {
             rustLayoutChecked = runtime
-            let kinds = renderer.nativeKinds, nodes = runtime.document.nodes
+            let kinds = hostsPageMedia ? renderer.nativeKinds.subtracting([.media]) : renderer.nativeKinds, nodes = runtime.document.nodes
             rustLayoutHasFields = nodes.contains { $0.hostsPlainTextField }
             let protected: [Value] = nodes.indices.compactMap { nodes[$0].kind == .textField && !nodes[$0].hostsPlainTextField ? .int($0) : nil }
             let native: [Value] = Set(nodes.map(\.kind)).subtracting([.textField]).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
