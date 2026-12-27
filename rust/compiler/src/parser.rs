@@ -378,7 +378,7 @@ impl Parser {
                 return Err(self.error(format!("duplicate type {name}")));
             }
             let declaration = self.type_declaration(is_enum, l)?;
-            f.types.insert(name.clone(), declaration);
+            f.types.insert(name.clone(), std::rc::Rc::new(declaration));
             if is_enum {
                 self.enum_names.insert(name);
             }

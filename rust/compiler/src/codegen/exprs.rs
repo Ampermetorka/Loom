@@ -44,6 +44,45 @@ pub(crate) fn location_of(e: &Ast) -> Option<Location> {
     }
 }
 
+pub(super) fn literal_value(expression: &Ast) -> (Option<Value>, usize) {
+    if !matches!(expression, Ast::List(_) | Ast::Record(_)) {
+        return (None, 0);
+    }
+    fn read(e: &Ast, remaining: &mut i64) -> Option<Value> {
+        *remaining -= 1;
+        if *remaining < 0 {
+            return None;
+        }
+        match e {
+            Ast::Literal(v) => Some(v.clone()),
+            Ast::Unary(crate::UnaryOp::Neg, value) => match &**value {
+                Ast::Literal(Value::Int(n)) => n.checked_neg().map(Value::Int),
+                Ast::Literal(Value::Double(d)) => Some(Value::Double(-d)),
+                _ => None,
+            },
+            Ast::List(items) if items.len() <= crate::vm::COLLECTION_LIMIT => {
+                items.iter().map(|e| read(e, remaining)).collect::<Option<Vec<_>>>().map(Value::list)
+            }
+            Ast::Record(fields) if fields.len() <= LITERAL_CHUNK * 2 => {
+                let mut keys = std::collections::HashSet::with_capacity(fields.len());
+                if !fields.iter().all(|(name, _)| keys.insert(name)) {
+                    return None;
+                }
+                let pairs = fields
+                    .iter()
+                    .map(|(name, e)| Some((name.as_str().into(), read(e, remaining)?)))
+                    .collect::<Option<Vec<_>>>()?;
+                Some(Value::Record(crate::Record::from_pairs(pairs)))
+            }
+            _ => None,
+        }
+    }
+    let limit = (crate::vm::COLLECTION_LIMIT * 4) as i64;
+    let mut remaining = limit;
+    let value = read(expression, &mut remaining);
+    (value, (limit - remaining) as usize)
+}
+
 fn conversion_hint(name: &str) -> &'static str {
     match name {
         "Double" | "Int" | "Float" | "CGFloat" | "Int64" | "Number" => {
@@ -134,42 +173,10 @@ impl Codegen<'_> {
     }
 
     fn folded_literal(&mut self, expression: &Ast) -> Result<Option<Value>> {
-        if !matches!(expression, Ast::List(_) | Ast::Record(_)) {
-            return Ok(None);
+        let (value, work) = literal_value(expression);
+        if work > 0 {
+            self.spend(work, None)?;
         }
-        fn read(e: &Ast, remaining: &mut i64) -> Option<Value> {
-            *remaining -= 1;
-            if *remaining < 0 {
-                return None;
-            }
-            match e {
-                Ast::Literal(v) => Some(v.clone()),
-                Ast::Unary(crate::UnaryOp::Neg, value) => match &**value {
-                    Ast::Literal(Value::Int(n)) => n.checked_neg().map(Value::Int),
-                    Ast::Literal(Value::Double(d)) => Some(Value::Double(-d)),
-                    _ => None,
-                },
-                Ast::List(items) if items.len() <= crate::vm::COLLECTION_LIMIT => {
-                    items.iter().map(|e| read(e, remaining)).collect::<Option<Vec<_>>>().map(Value::list)
-                }
-                Ast::Record(fields) if fields.len() <= LITERAL_CHUNK * 2 => {
-                    let mut keys = std::collections::HashSet::with_capacity(fields.len());
-                    if !fields.iter().all(|(name, _)| keys.insert(name)) {
-                        return None;
-                    }
-                    let pairs = fields
-                        .iter()
-                        .map(|(name, e)| Some((name.as_str().into(), read(e, remaining)?)))
-                        .collect::<Option<Vec<_>>>()?;
-                    Some(Value::Record(crate::Record::from_pairs(pairs)))
-                }
-                _ => None,
-            }
-        }
-        let limit = (crate::vm::COLLECTION_LIMIT * 4) as i64;
-        let mut remaining = limit;
-        let value = read(expression, &mut remaining);
-        self.spend((limit - remaining) as usize, None)?;
         Ok(value)
     }
 
@@ -1471,31 +1478,68 @@ impl Codegen<'_> {
         if loc.offset < super::PRELUDE_BASE || scope.module() != 0 {
             return Ok(false);
         }
-        let Some(key) = self.modules.as_ref().and_then(|m| m.prelude_constant(name)) else { return Ok(false) };
+        let Some(modules) = self.modules.clone() else { return Ok(false) };
+        let Some((index, constant)) = modules.prelude.constant(name) else { return Ok(false) };
         if scope.declares_own(name) {
             return Ok(false);
         }
-        self.emit_module_constant_key(&key, name, code)
+        self.emit_prelude_value(index, constant, name, code)?;
+        Ok(true)
+    }
+
+    fn emit_prelude_value(
+        &mut self,
+        index: usize,
+        constant: &super::prelude::Constant,
+        name: &str,
+        code: &mut Vec<Instr>,
+    ) -> Result<()> {
+        if let Some(Some(value)) = self.prelude_values.get(index) {
+            code.push(Instr::Push(value.clone()));
+            return Ok(());
+        }
+        if let Some((value, work)) = &constant.literal {
+            self.spend(*work, None)?;
+            code.push(Instr::Push(value.clone()));
+            return Ok(());
+        }
+        self.emit_constant(&constant.key, name, &constant.value, constant.loc, super::PRELUDE_MODULE, code)
     }
 
     fn emit_module_constant_key(&mut self, key: &str, name: &str, code: &mut Vec<Instr>) -> Result<bool> {
         let Some(modules) = self.modules.clone() else { return Ok(false) };
+        if let Some((index, constant)) = modules.prelude.constant_at(key) {
+            self.emit_prelude_value(index, constant, name, code)?;
+            return Ok(true);
+        }
         if let Some(value) = self.module_values.get(key) {
             code.push(Instr::Push(value.clone()));
             return Ok(true);
         }
         let Some((expression, loc)) = modules.constants.get(key) else { return Ok(false) };
+        self.emit_constant(key, name, expression, *loc, modules.origin(key), code)?;
+        Ok(true)
+    }
+
+    fn emit_constant(
+        &mut self,
+        key: &str,
+        name: &str,
+        expression: &Ast,
+        loc: Location,
+        module: i32,
+        code: &mut Vec<Instr>,
+    ) -> Result<()> {
         if let Some(value) = self.folded_literal(expression)? {
             code.push(Instr::Push(value));
-            return Ok(true);
+            return Ok(());
         }
         if self.constant_stack.len() >= 64 || !self.constant_stack.insert(key.to_owned()) {
-            return Err(error(format!("module constant cycle at {name}"), Some(*loc)));
+            return Err(error(format!("module constant cycle at {name}"), Some(loc)));
         }
-        let scope = Scope::root(modules.origins.get(key).copied().unwrap_or(0));
-        let result = self.emit(expression, &scope, code);
+        let result = self.emit(expression, &Scope::root(module), code);
         self.constant_stack.remove(key);
-        result.map(|_| true)
+        result
     }
 }
 

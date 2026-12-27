@@ -44,6 +44,7 @@ use crate::syntax::{
 
 pub use modules::ModuleSource;
 pub(crate) use modules::{ModuleGraph, is_module};
+use modules::PRELUDE_MODULE;
 
 pub(crate) type Result<T> = std::result::Result<T, CompileError>;
 
@@ -379,6 +380,7 @@ pub(crate) struct Codegen<'a> {
     modules: Option<Rc<ModuleGraph>>,
     constant_stack: HashSet<String>,
     module_values: HashMap<String, Value>,
+    prelude_values: Vec<Option<Value>>,
     user_functions: HashMap<String, (i32, usize)>,
     inline_bodies: HashMap<String, Rc<InlineBody>>,
     joint_sources: HashMap<crate::PropValue, Vec<(Ast, Scope)>>,
@@ -411,7 +413,7 @@ pub(crate) struct Codegen<'a> {
     vector_indices: HashMap<Rc<[u8]>, usize>,
     linted_theme: HashSet<(i32, u64, String)>,
     linted_input: HashSet<(i32, u64, String)>,
-    prelude_components: BTreeMap<String, Rc<Component>>,
+    prelude: prelude::Selection,
     prelude_types_only: bool,
     source_is_module: bool,
     in_3d: bool,
@@ -731,10 +733,10 @@ fn codegen<'a>(
         graph = Some(linked_graph);
     }
     let prelude_types_only = file.types.is_empty();
-    let mut prelude_components = BTreeMap::new();
+    let mut selection = prelude::Selection::default();
     if let Some(prelude) = prelude {
         let texts = graph.as_mut().map(|g| std::mem::take(&mut g.texts)).unwrap_or_default();
-        let prelude = prelude.resolve(source, &texts, families)?;
+        let (prelude, selected) = prelude.resolve(source, &texts, families)?;
         for shader in prelude.shaders {
             if !file.shaders.iter().any(|other| other.name == shader.name) {
                 file.shaders.push(shader);
@@ -763,17 +765,17 @@ fn codegen<'a>(
         }
         file.function_types.extend(prelude.function_types);
         file.func_bindings.extend(prelude.func_bindings);
-        if !prelude.state.is_empty() {
-            graph.get_or_insert_with(ModuleGraph::default).add_prelude_constants(prelude.state);
+        if !selected.constants().is_empty() {
+            graph.get_or_insert_with(ModuleGraph::default).prelude = selected.clone();
         }
-        prelude_components = prelude.components;
+        selection = selected;
     }
     let mut codegen = Codegen::new(file, libraries, graph, lints, trust);
     codegen.module_resolver = resolver;
     codegen.source_id = source_id;
     codegen.warnings = warnings;
     codegen.source_is_module = source_is_module;
-    codegen.prelude_components = prelude_components;
+    codegen.prelude = selection;
     codegen.prelude_types_only = prelude_types_only;
     codegen.pixels = pixels;
     codegen.scale_slot = codegen.file.state.len() as i32;
@@ -825,6 +827,7 @@ impl<'a> Codegen<'a> {
             modules: modules.map(Rc::new),
             constant_stack: HashSet::new(),
             module_values: HashMap::new(),
+            prelude_values: Vec::new(),
             user_functions: HashMap::new(),
             inline_bodies: HashMap::new(),
             joint_sources: HashMap::new(),
@@ -857,7 +860,7 @@ impl<'a> Codegen<'a> {
             vector_indices: HashMap::new(),
             linted_theme: HashSet::new(),
             linted_input: HashSet::new(),
-            prelude_components: BTreeMap::new(),
+            prelude: Default::default(),
             prelude_types_only: false,
             source_is_module: false,
             in_3d: false,
@@ -897,7 +900,12 @@ impl<'a> Codegen<'a> {
     }
 
     fn origin(&self, name: &str) -> i32 {
-        self.modules.as_ref().and_then(|m| m.origins.get(name).copied()).unwrap_or(0)
+        self.modules.as_ref().map_or(0, |m| m.origin(name))
+    }
+
+    fn prelude_value(&self, name: &str) -> Option<&Value> {
+        let (index, _) = self.modules.as_ref()?.prelude.constant(name)?;
+        self.prelude_values.get(index)?.as_ref()
     }
 
     fn imported_file(&self, scope: &Scope) -> Option<String> {
@@ -997,6 +1005,18 @@ impl<'a> Codegen<'a> {
         table
     }
 
+    fn module_constant(&mut self, name: &str, expression: &Ast, loc: Location, module: i32) -> Result<Value> {
+        if let Some(value) = self.constant(expression, &Scope::root(module))? {
+            return Ok(value);
+        }
+        let message = if self.fold_exceeded {
+            fold_budget_message(&format!("module let {name}"))
+        } else {
+            "module let needs a constant initial value".to_owned()
+        };
+        Err(error(message, Some(loc)))
+    }
+
     fn run(&mut self, source_text: &str) -> Result<Document> {
         let file = self.file.clone();
         let global = Scope::root(0);
@@ -1009,23 +1029,31 @@ impl<'a> Codegen<'a> {
         self.validate_declarations()?;
         self.compile_functions()?;
         if let Some(modules) = self.modules.clone() {
+            self.prelude_values = vec![None; modules.prelude.constant_count()];
+            for listed in modules.prelude.constants() {
+                let Some((index, constant)) = modules.prelude.constant_at(&listed.key) else { continue };
+                if self.pixels && pixels::mentions_pixels(&constant.value) {
+                    continue;
+                }
+                let value = match (&constant.literal, &constant.value) {
+                    (Some((value, work)), _) => {
+                        self.spend(*work, None)?;
+                        value.clone()
+                    }
+                    (None, Ast::Literal(value)) => value.clone(),
+                    _ => self.module_constant(&constant.key, &constant.value, constant.loc, PRELUDE_MODULE)?,
+                };
+                self.prelude_values[index] = Some(value);
+            }
             for name in &modules.ordered_constants {
                 let Some((expression, loc)) = modules.constants.get(name) else { continue };
                 if self.pixels && pixels::mentions_pixels(expression) {
                     continue;
                 }
-                let scope = Scope::root(modules.origins.get(name).copied().unwrap_or(0));
-                let Some(value) = self.constant(expression, &scope)? else {
-                    let message = if self.fold_exceeded {
-                        fold_budget_message(&format!("module let {name}"))
-                    } else {
-                        "module let needs a constant initial value".to_owned()
-                    };
-                    return Err(error(message, Some(*loc)));
-                };
+                let value = self.module_constant(name, expression, *loc, modules.origin(name))?;
                 self.module_values.insert(name.clone(), value);
             }
-            if !self.module_values.is_empty() {
+            if !self.module_values.is_empty() || self.prelude_values.iter().any(Option::is_some) {
                 self.exprs.clear();
                 self.expr_index.clear();
                 self.user_functions.clear();
@@ -1169,7 +1197,7 @@ impl<'a> Codegen<'a> {
         }
         if self.performance_checks || !self.dynamic_repeat_warnings.is_empty() {
             let written = if self.dynamic_repeat_warnings.is_empty() { HashSet::new() } else { written_slots(&self.actions) };
-            let growing = self.module_values.get("@prelude.growingLists").and_then(Value::as_list)
+            let growing = self.prelude_value("growingLists").and_then(Value::as_list)
                 .map(|words| if self.performance_checks && !self.dynamic_repeat_warnings.is_empty() {
                     growing_lists::places(&self.file, self.modules.as_deref(), words)
                 } else { HashSet::new() });

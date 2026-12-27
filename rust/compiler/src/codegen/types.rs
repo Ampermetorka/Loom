@@ -170,9 +170,7 @@ impl Codegen<'_> {
                 self.validate_type(result, Some(function.loc), &types.generics)?;
             }
         }
-        let inherited = self.prelude_components.iter().filter_map(|(name, component)| {
-            (!self.file.components.contains_key(name)).then_some(component)
-        });
+        let inherited = self.prelude.typed_components().filter(|c| !self.file.components.contains_key(&c.name));
         for component in self.file.components.values().chain(inherited) {
             for ty in component.param_types.values() {
                 self.validate_type(ty, Some(component.loc), &none)?;
@@ -432,8 +430,8 @@ impl Codegen<'_> {
         }
         let modules = self.modules.as_ref()?;
         let key = modules.symbol(name, scope.module());
-        let (expression, _) = modules.constants.get(&key)?;
-        let origin = Scope::root(modules.origins.get(&key).copied().unwrap_or(0));
+        let (expression, _) = modules.constant(&key)?;
+        let origin = Scope::root(modules.origin(&key));
         Some(self.type_of(expression, &origin, depth + 1))
     }
 

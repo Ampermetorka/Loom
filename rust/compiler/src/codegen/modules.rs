@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::{PRELUDE_BASE, Resolver, Result, error};
+use super::{PRELUDE_BASE, Resolver, Result, error, prelude::Selection};
 use crate::syntax::{
     Expr as Ast, FileAst, FunctionTypes, Location, LoomType, PureBinding, PureFunction, TypeDeclaration, TypeShape,
     View,
@@ -9,7 +9,7 @@ use crate::{CompileError, Lexer, Parser};
 
 const SOURCE_LIMIT: usize = 1_048_576;
 const TOTAL_LIMIT: usize = 4 * SOURCE_LIMIT;
-const PRELUDE_MODULE: i32 = -1;
+pub(super) const PRELUDE_MODULE: i32 = -1;
 
 pub(crate) const BUILTIN_NAMES: [&str; 7] =
     ["loom:vec3", "loom:vec2", "loom:flight", "loom:wind", "loom:chase", "loom:steer", "loom:weather"];
@@ -43,6 +43,7 @@ pub(crate) struct ModuleGraph {
     pub imports: HashMap<i32, BTreeSet<String>>,
     pub constants: HashMap<String, (Ast, Location)>,
     pub ordered_constants: Vec<String>,
+    pub prelude: Selection,
 }
 
 impl ModuleGraph {
@@ -50,8 +51,8 @@ impl ModuleGraph {
         if let Some(s) = self.visible.get(&module).and_then(|v| v.get(name)) {
             return s.clone();
         }
-        if let Some(key) = self.prelude_constant(name) {
-            return key;
+        if let Some((_, constant)) = self.prelude.constant(name) {
+            return constant.key.clone();
         }
         if module == 0 { name.to_owned() } else { format!("@{module}.{name}") }
     }
@@ -60,21 +61,19 @@ impl ModuleGraph {
         self.visible_types.get(&module).and_then(|v| v.get(name)).cloned().unwrap_or_else(|| name.to_owned())
     }
 
-    pub fn prelude_constant(&self, name: &str) -> Option<String> {
-        self.visible.get(&PRELUDE_MODULE)?.get(name).cloned()
+    pub fn origin(&self, name: &str) -> i32 {
+        match self.origins.get(name) {
+            Some(&module) => module,
+            None if self.prelude.constant_at(name).is_some() => PRELUDE_MODULE,
+            None => 0,
+        }
     }
 
-    pub fn add_prelude_constants(&mut self, entries: Vec<(String, Ast, Location)>) {
-        let mut added = Vec::new();
-        for (name, value, loc) in entries {
-            let key = format!("@prelude.{name}");
-            self.constants.insert(key.clone(), (value, loc));
-            self.origins.insert(key.clone(), PRELUDE_MODULE);
-            self.visible.entry(PRELUDE_MODULE).or_default().insert(name, key.clone());
-            added.push(key);
+    pub fn constant(&self, key: &str) -> Option<(&Ast, Location)> {
+        if let Some((_, constant)) = self.prelude.constant_at(key) {
+            return Some((&constant.value, constant.loc));
         }
-        added.append(&mut self.ordered_constants);
-        self.ordered_constants = added;
+        self.constants.get(key).map(|(value, loc)| (value, *loc))
     }
 }
 
@@ -302,7 +301,7 @@ impl Linker<'_> {
         }
         for (name, decl) in &file.types {
             if let Some(key) = own_types.get(name) {
-                self.entry.types.insert(key.clone(), remap_declaration(decl, &visible_types));
+                self.entry.types.insert(key.clone(), std::rc::Rc::new(remap_declaration(decl, &visible_types)));
             }
         }
         for (name, component) in &file.components {

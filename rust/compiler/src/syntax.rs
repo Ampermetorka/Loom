@@ -324,7 +324,7 @@ pub struct FileAst {
     pub requirements: Vec<(String, Location)>,
     pub module_imports: Vec<ModuleImport>,
     pub constant_names: BTreeSet<String>,
-    pub types: BTreeMap<String, TypeDeclaration>,
+    pub types: BTreeMap<String, std::rc::Rc<TypeDeclaration>>,
     pub state_types: BTreeMap<String, LoomType>,
     pub function_types: BTreeMap<String, FunctionTypes>,
     pub func_bindings: BTreeMap<String, Vec<PureBinding>>,

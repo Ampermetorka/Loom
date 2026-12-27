@@ -639,9 +639,9 @@ impl Codegen<'_> {
         let site = self.view_sites.as_ref().and_then(|sites| {
             if loc.offset < PRELUDE_BASE { Some(loc.offset) } else { sites.caller }
         });
-        let declared = self.file.components.get(&linked).or_else(|| self.prelude_components.get(&linked));
+        let declared = self.file.components.get(&linked).or_else(|| self.prelude.component(&linked));
         let component = match declared {
-            None if scope.module() != 0 => self.prelude_components.get(name),
+            None if scope.module() != 0 => self.prelude.component(name),
             component => component,
         }.cloned();
         if let Some(component) = component {
