@@ -1396,7 +1396,7 @@ impl Values<'_> {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 pub(crate) struct ArenaMark {
     ends: usize,
     items: usize,
@@ -1957,6 +1957,12 @@ impl Arena {
             self.held = Some(self.mark());
         }
         holds
+    }
+
+    pub(crate) fn rewind_to(&mut self, mark: ArenaMark) {
+        if self.mark() != mark {
+            self.rewind(mark);
+        }
     }
 
     pub(crate) fn rewind(&mut self, mut m: ArenaMark) {
