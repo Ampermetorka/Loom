@@ -1244,6 +1244,37 @@ impl<'doc> Page<'doc> {
             .and_then(|state| state.view.content_type_for_identity(id)))
     }
 
+    pub fn has_morph_radius(&mut self) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.has_morph_radius()))
+    }
+
+    pub fn morph_radius_for_identity(
+        &mut self,
+        id: crate::identity::InstanceId,
+    ) -> Result<Option<crate::controls::batch::MorphRadius>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.morph_radius_for_identity(id)))
+    }
+
+    pub fn morph_corner_radius_for_identity(
+        &mut self,
+        id: crate::identity::InstanceId,
+        layer_radius: f64,
+    ) -> Result<Option<f64>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.morph_corner_radius_for_identity(id, layer_radius)))
+    }
+
     pub fn has_declines_focus(&mut self) -> Result<bool> {
         self.sync_controls()?;
         Ok(self

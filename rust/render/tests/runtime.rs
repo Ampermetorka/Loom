@@ -8381,3 +8381,75 @@ fn currency_axes_draw_ton_and_xtr_icons_and_rate_converted_right_ticks() {
     }
 }
 
+#[test]
+fn morph_radius_resolves_proxy_corner_radius_rules() {
+    use loom_runtime::{
+        controls::batch::MorphRadius,
+        identity::InstanceId,
+        layout::tree::Kind as Element,
+        page::{Page, Surface},
+    };
+    let source = r##"
+VStack(spacing: 4) {
+    Rect().frame(width: 80, height: 40).morphRadius()
+    Rect().frame(width: 80, height: 40).morphRadius(12.5)
+    Rect().frame(width: 80, height: 40).cornerRadius(14).morphRadius(false)
+    Rect().frame(width: 80, height: 40).cornerRadius(14).morphRadius()
+    Rect().frame(width: 80, height: 40).backdrop(material: "glass", radius: 20).morphRadius()
+    Rect().frame(width: 80, height: 40).backdrop(material: "glass").morphRadius()
+    Rect().frame(width: 20, height: 16).morphRadius(12.5)
+}.frame(width: 120, height: 340)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 120.,
+            height: 340.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(page.has_morph_radius().unwrap());
+
+    let rects: Vec<InstanceId> = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .filter(|inst| inst.kind == Element::Rect as u8)
+        .map(|inst| inst.identity)
+        .collect();
+    assert_eq!(rects.len(), 7);
+
+    assert_eq!(page.morph_radius_for_identity(rects[0]).unwrap(), Some(MorphRadius::Auto));
+    assert_eq!(page.morph_corner_radius_for_identity(rects[0], 5.0).unwrap(), Some(5.0));
+    assert_eq!(page.morph_corner_radius_for_identity(rects[0], 0.0).unwrap(), Some(0.0));
+
+    assert_eq!(page.morph_radius_for_identity(rects[1]).unwrap(), Some(MorphRadius::Fixed(12.5)));
+    assert_eq!(page.morph_corner_radius_for_identity(rects[1], 3.0).unwrap(), Some(12.5));
+
+    assert_eq!(page.morph_radius_for_identity(rects[2]).unwrap(), None);
+    assert_eq!(page.morph_corner_radius_for_identity(rects[2], 7.0).unwrap(), Some(7.0));
+
+    assert_eq!(page.morph_radius_for_identity(rects[3]).unwrap(), Some(MorphRadius::Auto));
+    assert_eq!(page.morph_corner_radius_for_identity(rects[3], 0.0).unwrap(), Some(14.0));
+    assert_eq!(page.morph_corner_radius_for_identity(rects[3], 6.0).unwrap(), Some(6.0));
+
+    assert_eq!(page.morph_radius_for_identity(rects[4]).unwrap(), Some(MorphRadius::Auto));
+    assert_eq!(page.morph_corner_radius_for_identity(rects[4], 0.0).unwrap(), Some(20.0));
+
+    assert_eq!(page.morph_radius_for_identity(rects[5]).unwrap(), Some(MorphRadius::Auto));
+    assert_eq!(page.morph_corner_radius_for_identity(rects[5], 0.0).unwrap(), Some(16.0));
+
+    assert_eq!(page.morph_radius_for_identity(rects[6]).unwrap(), Some(MorphRadius::Fixed(12.5)));
+    assert_eq!(page.morph_corner_radius_for_identity(rects[6], 0.0).unwrap(), Some(8.0));
+
+    assert_eq!(page.morph_radius_for_identity(InstanceId(u64::MAX)).unwrap(), None);
+    assert_eq!(page.morph_corner_radius_for_identity(InstanceId(u64::MAX), 4.0).unwrap(), None);
+
+    let plain_bytes = compiled(r#"Rect().frame(width: 40, height: 40)"#);
+    let mut plain_page = Page::open_bytes(&plain_bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(!plain_page.has_morph_radius().unwrap());
+}
+

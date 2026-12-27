@@ -41,6 +41,12 @@ impl TextContentType {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MorphRadius {
+    Auto,
+    Fixed(f64),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextSelectionMode {
     Standard,
@@ -117,6 +123,9 @@ pub struct Target {
     pub tooltip: Option<u32>,
     pub allow: Option<u32>,
     pub content_type: Option<TextContentType>,
+    pub morph_radius: Option<MorphRadius>,
+    pub corner_radius: f64,
+    pub glass_radius: Option<f64>,
     pub drag_threshold: Option<f64>,
     pub yields_to_controls: bool,
     pub declines_focus: bool,
@@ -151,6 +160,26 @@ impl Target {
             || self.control.interactive()
             || self.on_press.is_some()
             || self.control.kind == Kind::Field
+    }
+
+    pub fn morph_corner_radius(&self, layer_radius: f64, width: f64, height: f64) -> f64 {
+        let limit = super::swift_max(0.0, super::swift_min(width, height) / 2.0);
+        match self.morph_radius {
+            None => layer_radius,
+            Some(MorphRadius::Fixed(fixed)) => super::swift_max(0.0, super::swift_min(fixed, limit)),
+            Some(MorphRadius::Auto) => {
+                let mut radius = layer_radius;
+                if radius <= 0.0 {
+                    radius = self.corner_radius;
+                }
+                if radius <= 0.0
+                    && let Some(glass) = self.glass_radius
+                {
+                    radius = glass;
+                }
+                super::swift_max(0.0, super::swift_min(radius, limit))
+            }
+        }
     }
 }
 

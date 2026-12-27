@@ -1,7 +1,7 @@
 use super::{
     Point,
     actions::{Actions, Tap},
-    batch::{Change, Controls, LookTarget, Scene, SelectableTextTarget, Target, TextContentType, TextSelectionMode, TimedInput},
+    batch::{Change, Controls, LookTarget, MorphRadius, Scene, SelectableTextTarget, Target, TextContentType, TextSelectionMode, TimedInput},
     choice::ChoiceInput,
     hit::{HitEdge, HitNode, HitTree, ProjectivePose},
     keyboard::{FocusNode, FocusOrder},
@@ -65,6 +65,7 @@ pub struct ControlPage {
     has_selectable_text: bool,
     has_declines_focus: bool,
     has_look_handlers: bool,
+    has_morph_radius: bool,
     read: Option<(u64, [u64; 3])>,
     scrolls: Vec<Scrolled>,
     lists: Vec<u32>,
@@ -127,6 +128,34 @@ pub(crate) fn scroll_position(tree: &Tree, e: u32) -> (ScrollPosition, Point, [f
     (position, Point { x: offset.x, y: offset.y }, insets)
 }
 
+fn read_glass_radius(values: Values<'_>, value: Value) -> Result<Option<f64>> {
+    let Value::Record(id) = value else {
+        return Ok(None);
+    };
+    let (keys, vals) = values.record(id)?;
+    let mut is_glass = false;
+    let mut radius = None;
+    let mut corner_radius = None;
+    for (&key, &val) in keys.iter().zip(vals) {
+        match values.string(key)? {
+            "material" => is_glass = values.text(val)? == "glass",
+            "radius" => radius = values.double(val),
+            "cornerRadius" => corner_radius = values.double(val),
+            _ => (),
+        }
+    }
+    Ok(is_glass.then(|| radius.or(corner_radius).unwrap_or(16.0)))
+}
+
+fn read_morph_radius(values: Values<'_>, value: Value) -> Result<Option<MorphRadius>> {
+    Ok(match value {
+        Value::Null => Some(MorphRadius::Auto),
+        Value::Int(i) => Some(MorphRadius::Fixed(super::swift_max(0.0, i as f64))),
+        Value::Double(d) => Some(MorphRadius::Fixed(super::swift_max(0.0, d))),
+        other => values.truth(other)?.then_some(MorphRadius::Auto),
+    })
+}
+
 fn read_properties(
     values: Values<'_>,
     props: &[EvaluatedProperty],
@@ -165,6 +194,18 @@ fn read_properties(
                     _ => true,
                 };
             }
+            19 => {
+                target.corner_radius = values
+                    .double(v)
+                    .filter(|n| n.is_finite())
+                    .map(|n| {
+                        n.clamp(
+                            -crate::layout::style::COORDINATE,
+                            crate::layout::style::COORDINATE,
+                        )
+                    })
+                    .unwrap_or(0.);
+            }
             21 => border_width = values.double(v).filter(|n| n.is_finite()).unwrap_or(0.),
             22 => {
                 node.invisible = values
@@ -202,6 +243,7 @@ fn read_properties(
             87 => {
                 has_effects |= v != Value::Null;
                 target.covers |= v != Value::Null;
+                target.glass_radius = read_glass_radius(values, v)?;
             }
             77 => has_effects |= values.double(v).is_some_and(|n| n.is_finite() && n > 0.),
             79 => {
@@ -336,6 +378,7 @@ fn read_properties(
             }
             278 => node.round_hit = matches!(v,Value::String(s) if values.string(s)? == "circle"),
             284 => target.checks_window = v == Value::Null || values.truth(v)?,
+            287 => target.morph_radius = read_morph_radius(values, v)?,
             289 => target.hover_point = values.truth(v)?,
             291 => target.content_type = TextContentType::parse(&values.text(v)?),
             _ => (),
@@ -506,6 +549,7 @@ impl ControlPage {
         self.has_selectable_text = false;
         self.has_declines_focus = false;
         self.has_look_handlers = false;
+        self.has_morph_radius = false;
         self.read = None;
         let instances = session.instances();
         self.by_element.clear();
@@ -540,6 +584,7 @@ impl ControlPage {
         let mut has_selectable_text = false;
         let mut has_declines_focus = false;
         let mut has_look_handlers = false;
+        let mut has_morph_radius = false;
         let mut hover_questions = 0u8;
         let occluder = super::links::occluder(session)?;
         for (index, item) in instances.iter().enumerate() {
@@ -640,6 +685,7 @@ impl ControlPage {
             has_selectable_text |= target.is_text && target.selectable;
             has_declines_focus |= target.declines_focus;
             has_look_handlers |= target.on_look.is_some();
+            has_morph_radius |= target.morph_radius.is_some();
             if let Some(parent) = item.parent {
                 target.control.busy |= self.targets[parent as usize].control.busy;
             }
@@ -808,6 +854,7 @@ impl ControlPage {
         self.has_selectable_text = has_selectable_text;
         self.has_declines_focus = has_declines_focus;
         self.has_look_handlers = has_look_handlers;
+        self.has_morph_radius = has_morph_radius;
         self.pin_headers(session, page)?;
         self.read = Some((session.revision(), page.shape()));
         self.ready = true;
@@ -1820,6 +1867,37 @@ impl ControlPage {
             .and_then(|t| t.content_type)
     }
 
+    pub fn has_morph_radius(&self) -> bool {
+        self.ready && self.has_morph_radius
+    }
+
+    pub fn morph_radius_for_identity(
+        &self,
+        id: crate::identity::InstanceId,
+    ) -> Option<MorphRadius> {
+        if !self.ready {
+            return None;
+        }
+        self.targets
+            .iter()
+            .find(|t| t.identity == id)
+            .and_then(|t| t.morph_radius)
+    }
+
+    pub fn morph_corner_radius_for_identity(
+        &self,
+        id: crate::identity::InstanceId,
+        layer_radius: f64,
+    ) -> Option<f64> {
+        if !self.ready {
+            return None;
+        }
+        let index = self.find(id)?;
+        let target = self.targets.get(index as usize)?;
+        let frame = self.nodes.get(index as usize)?.frame;
+        Some(target.morph_corner_radius(layer_radius, frame.width, frame.height))
+    }
+
     pub fn has_selectable_text(&self) -> bool {
         self.ready && self.has_selectable_text
     }
@@ -2760,5 +2838,172 @@ mod tests {
             .unwrap();
             assert_eq!(target.on_look, action);
         }
+    }
+
+    #[test]
+    fn morph_radius_property_and_corner_radius_rules_match_swift() {
+        use crate::{binary::Constants, values::Arena};
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let s_empty = arena.push_text("").unwrap();
+        let s_text = arena.push_text("12").unwrap();
+        let mut key_id = |text: &str| match arena.push_text(text).unwrap() {
+            Value::String(id) => id,
+            _ => unreachable!(),
+        };
+        let k_mat = key_id("material");
+        let k_radius = key_id("radius");
+        let k_corner = key_id("cornerRadius");
+        let s_glass = arena.push_text("glass").unwrap();
+        let s_menu = arena.push_text("menu").unwrap();
+        let glass_r20 = arena
+            .record(&constants, &[k_mat, k_radius], &[s_glass, Value::Double(20.0)])
+            .unwrap();
+        let glass_cr24 = arena
+            .record(&constants, &[k_mat, k_corner], &[s_glass, Value::Int(24)])
+            .unwrap();
+        let glass_both = arena
+            .record(
+                &constants,
+                &[k_mat, k_radius, k_corner],
+                &[s_glass, Value::Double(10.0), Value::Double(24.0)],
+            )
+            .unwrap();
+        let glass_default = arena.record(&constants, &[k_mat], &[s_glass]).unwrap();
+        let glass_zero = arena
+            .record(&constants, &[k_mat, k_radius], &[s_glass, Value::Int(0)])
+            .unwrap();
+        let menu_r20 = arena
+            .record(&constants, &[k_mat, k_radius], &[s_menu, Value::Double(20.0)])
+            .unwrap();
+        let glass_null_radius = arena
+            .record(
+                &constants,
+                &[k_mat, k_radius, k_corner],
+                &[s_glass, Value::Null, Value::Double(18.0)],
+            )
+            .unwrap();
+        let values = Values {
+            constants: &constants,
+            arena: &arena,
+        };
+
+        let parse_cases = [
+            (Value::Null, Some(MorphRadius::Auto)),
+            (Value::Bool(true), Some(MorphRadius::Auto)),
+            (Value::Bool(false), None),
+            (Value::Int(0), Some(MorphRadius::Fixed(0.0))),
+            (Value::Int(12), Some(MorphRadius::Fixed(12.0))),
+            (Value::Int(-5), Some(MorphRadius::Fixed(0.0))),
+            (Value::Double(12.5), Some(MorphRadius::Fixed(12.5))),
+            (Value::Double(-3.5), Some(MorphRadius::Fixed(0.0))),
+            (Value::Double(f64::NAN), Some(MorphRadius::Fixed(0.0))),
+            (Value::Double(f64::NEG_INFINITY), Some(MorphRadius::Fixed(0.0))),
+            (Value::Double(f64::INFINITY), Some(MorphRadius::Fixed(f64::INFINITY))),
+            (s_empty, None),
+            (s_text, Some(MorphRadius::Auto)),
+        ];
+        for (value, expected) in parse_cases {
+            let prop = EvaluatedProperty {
+                key: 287,
+                value,
+                action: None,
+                binding: None,
+            };
+            let mut node = HitNode::default();
+            let mut focus = FocusNode::default();
+            let mut target = Target::default();
+            read_properties(
+                values,
+                &[prop],
+                Element::Rect,
+                &mut node,
+                &mut focus,
+                &mut target,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+            )
+            .unwrap();
+            assert_eq!(target.morph_radius, expected, "value={value:?}");
+        }
+
+        let read_target = |props: &[EvaluatedProperty]| {
+            let mut node = HitNode::default();
+            let mut focus = FocusNode::default();
+            let mut target = Target::default();
+            read_properties(
+                values,
+                props,
+                Element::Rect,
+                &mut node,
+                &mut focus,
+                &mut target,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+            )
+            .unwrap();
+            target
+        };
+        let prop = |key, value| EvaluatedProperty {
+            key,
+            value,
+            action: None,
+            binding: None,
+        };
+
+        let none_target = read_target(&[prop(19, Value::Double(14.0)), prop(287, Value::Bool(false))]);
+        assert_eq!(none_target.morph_corner_radius(7.0, 100.0, 60.0), 7.0);
+
+        let fixed_target = read_target(&[prop(287, Value::Double(12.5))]);
+        assert_eq!(fixed_target.morph_corner_radius(4.0, 100.0, 60.0), 12.5);
+        assert_eq!(fixed_target.morph_corner_radius(4.0, 20.0, 16.0), 8.0);
+        assert_eq!(fixed_target.morph_corner_radius(4.0, -10.0, 16.0), 0.0);
+
+        let inf_target = read_target(&[prop(287, Value::Double(f64::INFINITY))]);
+        assert_eq!(inf_target.morph_corner_radius(4.0, 40.0, 20.0), 10.0);
+
+        let zero_fixed = read_target(&[prop(19, Value::Double(14.0)), prop(287, Value::Int(0))]);
+        assert_eq!(zero_fixed.morph_corner_radius(8.0, 100.0, 60.0), 0.0);
+
+        let auto_layer = read_target(&[
+            prop(19, Value::Double(14.0)),
+            prop(87, glass_r20),
+            prop(287, Value::Null),
+        ]);
+        assert_eq!(auto_layer.morph_corner_radius(9.0, 100.0, 60.0), 9.0);
+        assert_eq!(auto_layer.morph_corner_radius(0.0, 100.0, 60.0), 14.0);
+        assert_eq!(auto_layer.morph_corner_radius(0.0, 24.0, 20.0), 10.0);
+
+        let auto_glass_r20 = read_target(&[prop(87, glass_r20), prop(287, Value::Bool(true))]);
+        assert_eq!(auto_glass_r20.morph_corner_radius(0.0, 100.0, 60.0), 20.0);
+        assert_eq!(auto_glass_r20.morph_corner_radius(0.0, 30.0, 40.0), 15.0);
+
+        let auto_glass_cr24 = read_target(&[prop(87, glass_cr24), prop(287, Value::Bool(true))]);
+        assert_eq!(auto_glass_cr24.morph_corner_radius(0.0, 100.0, 60.0), 24.0);
+
+        let auto_glass_both = read_target(&[prop(87, glass_both), prop(287, Value::Bool(true))]);
+        assert_eq!(auto_glass_both.morph_corner_radius(0.0, 100.0, 60.0), 10.0);
+
+        let auto_glass_default = read_target(&[prop(87, glass_default), prop(287, Value::Bool(true))]);
+        assert_eq!(auto_glass_default.morph_corner_radius(0.0, 100.0, 60.0), 16.0);
+
+        let auto_glass_zero = read_target(&[prop(87, glass_zero), prop(287, Value::Bool(true))]);
+        assert_eq!(auto_glass_zero.morph_corner_radius(0.0, 100.0, 60.0), 0.0);
+
+        let auto_glass_null = read_target(&[prop(87, glass_null_radius), prop(287, Value::Bool(true))]);
+        assert_eq!(auto_glass_null.morph_corner_radius(0.0, 100.0, 60.0), 18.0);
+
+        let auto_menu = read_target(&[prop(87, menu_r20), prop(287, Value::Bool(true))]);
+        assert_eq!(auto_menu.morph_corner_radius(0.0, 100.0, 60.0), 0.0);
+        assert_eq!(auto_menu.glass_radius, None);
+
+        let overwritten = read_target(&[
+            prop(87, glass_r20),
+            prop(87, menu_r20),
+            prop(287, Value::Bool(true)),
+        ]);
+        assert_eq!(overwritten.morph_corner_radius(0.0, 100.0, 60.0), 0.0);
     }
 }
