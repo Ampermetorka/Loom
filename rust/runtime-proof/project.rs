@@ -323,8 +323,18 @@ fn scroll(frame: &[u8], page: &mut PageLayout, session: &Session<'_>, size: Size
             point.y
         };
     }
-    page.follow_scroll(e, distance);
+    move_scroll(page, e, distance);
     Ok(())
+}
+
+fn move_scroll(page: &mut PageLayout, e: u32, distance: f64) {
+    if !page.layout.is_pager(e) {
+        page.follow_scroll(e, distance);
+        return;
+    }
+    let furthest = (page.layout.content(e).width - page.layout.n(e).frame.width).max(0.0);
+    let offset = &mut page.layout.own_scroll(e).offset;
+    offset.x = (offset.x + distance).clamp(0.0, furthest);
 }
 
 fn row(path: &str, key: &str, value: String) -> [String; 3] {
@@ -953,7 +963,7 @@ impl Report {
                                     && step_name(&text).as_deref() == Some("scrollIfPresent") =>
                             {
                                 if let Some(e) = scrollable(&page, page.root(), size, 0.0, 0.0, true) {
-                                    page.follow_scroll(e, 240.0);
+                                    move_scroll(&mut page, e, 240.0);
                                 }
                             }
                             _ => {}
