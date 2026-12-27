@@ -3065,18 +3065,21 @@ extern "C" fn loom_pose_slerp(
 }
 
 use scene::rig::{
-    self as rig_3d, LoomRigBinding, LoomRigFrame, LoomRigHit, LoomRigJoint, LoomRigLocomotion,
-    LoomRigMotion, LoomRigOptionalFloat, LoomRigPlayback, LoomRigPose, LoomRigQuaternion,
-    LoomRigQueries, LoomRigResult, LoomRigSpring, LoomRigSpringBinding, LoomRigSpringInput,
-    LoomRigVector,
+    self as rig_3d, LoomRigBinding, LoomRigChain, LoomRigFrame, LoomRigHit, LoomRigJoint,
+    LoomRigLocomotion, LoomRigMatrix, LoomRigMotion, LoomRigOptionalFloat, LoomRigPlayback,
+    LoomRigPose, LoomRigQuaternion, LoomRigQueries, LoomRigResult, LoomRigSpring,
+    LoomRigSpringBinding, LoomRigSpringInput, LoomRigVector,
 };
 
-numbers!(LoomRigHit LoomRigJoint LoomRigPose LoomRigSpring LoomRigSpringBinding LoomRigSpringInput);
+numbers!(LoomRigChain LoomRigHit LoomRigJoint LoomRigMatrix LoomRigPose LoomRigSpring);
+numbers!(LoomRigSpringBinding LoomRigSpringInput);
 
 const _: () = {
     assert!(size_of::<LoomRigHit>() == 5 * size_of::<u32>());
     assert!(size_of::<LoomRigJoint>() == 11 * size_of::<u32>());
     assert!(size_of::<LoomRigPose>() == 10 * size_of::<u32>());
+    assert!(size_of::<LoomRigMatrix>() == 16 * size_of::<u32>());
+    assert!(size_of::<LoomRigChain>() == (4 + 11 * 6) * size_of::<u32>());
     assert!(size_of::<LoomRigSpring>() == 9 * size_of::<u32>());
     assert!(size_of::<LoomRigSpringBinding>() == (3 + 11 * 5) * size_of::<u32>());
     assert!(size_of::<LoomRigSpringInput>() == 10 * size_of::<u32>());
@@ -3591,6 +3594,20 @@ extern "C" fn loom_rig_apply(
             result
         },
     )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_rig_globals(id: u64, output: *mut LoomRigMatrix, count: usize) -> u32 {
+    fill(no_input(), 0, output, count, |_, output| {
+        rig_3d::globals(id, output)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_rig_chains(id: u64, output: *mut LoomRigChain, count: usize) -> u32 {
+    fill(no_input(), 0, output, count, |_, output| {
+        rig_3d::chains(id, output)
+    })
 }
 
 #[unsafe(no_mangle)]
