@@ -38,6 +38,10 @@ pub fn tip_side() -> String {
     include_str!("tip.js").replace("NAME", &json!(TIP).to_string())
 }
 
+pub fn paste(text: &str) -> String {
+    include_str!("paste.js").replace("TEXT", &json!(text).to_string())
+}
+
 pub fn copying_page_side() -> String {
     include_str!("copy_page.js").replace("NAME", &json!(COPY).to_string())
 }

@@ -47,6 +47,9 @@ const WORDS: &str = "<body style='margin:0'><script>const tell = body => window.
 const MENUS: &str = "<body style='margin:0'><style>body > * {position:absolute;left:0;height:20px;width:100px;margin:0;padding:0;border:0}</style>\
 <a href='second' style='top:0'>link link link</a><input id=line value='one two' style='top:30px'><input id=secret type=password value='secret' style='top:60px'>\
 <div style='top:90px'>plain words</div><input id=own value='own menu' style='top:120px' oncontextmenu='event.preventDefault(); window.asked = true'>";
+const BOXES: &str = "<body style='margin:0'><style>input {position:absolute;left:0;top:0;width:100px;height:40px;padding:0;border:0} .box {top:50px;width:40px}</style>\
+<script>const tell = body => window.webkit.messageHandlers.app.postMessage(body), spread = event => { event.preventDefault(); [...event.clipboardData.getData('text')].forEach((digit, at) => document.querySelectorAll('.box')[at].value = digit) }</script>\
+<input onclick=\"tell('ready')\" oninput='tell({typed: value})'><input class=box maxlength=1 onclick=\"tell('ready')\" onpaste='spread(event)'><input class=box maxlength=1 style='left:50px'><input class=box maxlength=1 style='left:100px'>";
 const CLIPBOARD: &str = "<body style='margin:0'><script>const tell = body => window.webkit.messageHandlers.app.postMessage(body)</script>\
 <button style='position:absolute;left:0;top:0;width:100px;height:40px' onclick=\"navigator.clipboard.readText().then(read => tell({read}), error => tell({read: error.name}))\">paste</button>\
 <button style='position:absolute;left:0;top:40px;width:100px;height:40px' onclick=\"navigator.clipboard.writeText('address').then(() => tell('written'))\">copy</button>\
@@ -140,6 +143,9 @@ impl Engine {
                     "app://site/tips-frame" => "<body style='margin:0'><svg width=60 height=20><title>Drawn</title><rect width=60 height=20 fill='#0f0'/></svg>",
                     "app://site/words" => "<body style='margin:0;font:20px monospace'><p style='margin:0'>one two three</p><p>four</p><script>const seen = []; for (const kind of ['mousedown', 'click', 'dblclick']) addEventListener(kind, event => seen.push(kind + event.detail))</script>",
                     "app://site/second" => "<title>Second</title>two",
+                    "app://site/boxes" | "app://advert/boxes" => BOXES,
+                    "app://site/boxes-site" => "<iframe id=inner src='app://site/boxes' style='position:absolute;left:0;top:0;border:0'></iframe>",
+                    "app://site/boxes-advert" => "<iframe src='app://advert/boxes' style='position:absolute;left:0;top:0;border:0'></iframe>",
                     "app://site/words" | "app://advert/words" => WORDS,
                     "app://site/holds-site" => "<iframe src='app://site/words' style='position:absolute;left:0;top:0;border:0'></iframe>",
                     "app://site/holds-advert" => "<iframe src='app://advert/words' style='position:absolute;left:0;top:0;border:0'></iframe>",
@@ -615,6 +621,51 @@ fn text_in_a_frame_is_copied_and_a_page_can_choose_what_is_copied() {
     engine.load("app://site/copies");
     engine.send(json!({"do": "copy", "cuts": false}));
     assert_eq!(engine.until("copied")["text"], "cells");
+}
+
+#[test]
+fn a_page_is_asked_before_text_is_pasted() {
+    let mut engine = Engine::start(json!({}));
+    for page in ["boxes", "boxes-site", "boxes-advert"] {
+        engine.load(&format!("app://site/{page}"));
+        engine.send(json!({"do": "focus", "value": true}));
+        engine.click(50, 20);
+        engine.wait(|event| event["body"] == "ready");
+        engine.send(json!({"do": "insert", "text": "a \"b\""}));
+        engine.wait(|event| event["body"]["typed"] == "a \"b\"");
+        if page != "boxes-advert" {
+            engine.click(20, 70);
+            engine.wait(|event| event["body"] == "ready");
+            engine.send(json!({"do": "insert", "text": "123"}));
+            let fields = "const page = window.inner?.contentDocument ?? document; return [...page.querySelectorAll('input')].map(field => field.value)";
+            assert_eq!(engine.call(fields, json!({}), false)["value"], json!(["a \"b\"", "1", "2", "3"]), "{page}");
+        }
+    }
+}
+
+#[test]
+fn a_script_of_a_page_does_not_get_the_clipboard() {
+    let mut other = Engine::start(json!({}));
+    other.load("app://other/clipboard");
+    other.click(50, 60);
+    other.wait(|event| event["body"] == "written");
+    let mut engine = Engine::start(json!({}));
+    engine.load("app://site/boxes");
+    engine.send(json!({"do": "focus", "value": true}));
+    engine.click(50, 20);
+    engine.wait(|event| event["body"] == "ready");
+    engine.call("window.heard = []; addEventListener('paste', event => heard.push(event.clipboardData?.getData('text') ?? ''), true)", json!({}), false);
+    engine.send(json!({"do": "run", "script": "document.execCommand('paste')", "call": 1}));
+    let asked = engine.until("paste");
+    engine.send(json!({"do": "answer", "question": asked["question"], "value": false}));
+    engine.seen.clear();
+    let tries = "const field = document.activeElement, say = event => field.dispatchEvent(event);
+        for (const kind of ['keydown', 'keypress', 'keyup']) say(new KeyboardEvent(kind, { key: 'v', code: 'KeyV', keyCode: 86, ctrlKey: true, bubbles: true }));
+        for (const kind of ['mousedown', 'mouseup', 'contextmenu']) say(new MouseEvent(kind, { button: 2, bubbles: true }));
+        say(new ClipboardEvent('paste', { bubbles: true }));
+        await new Promise(done => setTimeout(done, 400)); return [heard.join(), field.value]";
+    assert_eq!(engine.call(tries, json!({}), false)["value"], json!(["", ""]));
+    assert!(engine.seen.iter().all(|event| event["event"] != "options" && event["event"] != "paste"), "{:?}", engine.seen);
 }
 
 #[test]

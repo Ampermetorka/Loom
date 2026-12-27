@@ -624,7 +624,7 @@ impl Page {
         match text(command, "command") {
             "cut" => self.copy(true),
             "copy" => self.copy(false),
-            "paste" => self.view.execute_editing_command_with_argument("InsertText", pasted),
+            "paste" => self.paste(pasted),
             "selectAll" => self.view.execute_editing_command("SelectAll"),
             "copyLink" => self.tell("copied", json!({"text": command["link"]})),
             _ => {}
@@ -642,6 +642,15 @@ impl Page {
                         page.tell("copied", json!({"text": text}));
                     }
                 });
+            }
+        });
+    }
+
+    fn paste(self: &Rc<Self>, pasted: &str) {
+        let (page, pasted) = (Rc::downgrade(self), pasted.to_owned());
+        self.view.evaluate_javascript(&scripts::paste(&pasted), Some(scripts::WORLD), None, gio::Cancellable::NONE, move |result| {
+            if let Some(page) = page.upgrade().filter(|_| !result.is_ok_and(|done| done.to_boolean())) {
+                page.view.execute_editing_command_with_argument("InsertText", &pasted);
             }
         });
     }
@@ -813,7 +822,7 @@ impl Page {
                 }
                 find.search(text(command, "text"), options.bits(), u32::MAX);
             }
-            "insert" => view.execute_editing_command_with_argument("InsertText", text(command, "text")),
+            "insert" => self.paste(text(command, "text")),
             "commit" => input::commit(view, text(command, "text")),
             "choose" => self.choose(command["index"].as_u64().and_then(|index| u32::try_from(index).ok()), text(command, "text")),
             "copy" => self.copy(command["cuts"] == true),
