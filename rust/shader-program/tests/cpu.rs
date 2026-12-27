@@ -496,3 +496,27 @@ fn a_local_read_before_it_is_written_keeps_what_a_partial_group_left() {
     let v = m.run(10)[0];
     assert_eq!([v[1], v[3]], [0., 0.]);
 }
+
+#[test]
+fn a_uniform_choice_reads_a_dynamic_argument_after_a_constant_one() {
+    let fixed = |k| Expr::Argument(Box::new(Expr::Int(k)));
+    let first = |e| Expr::Swizzle(Box::new(e), vec![0]);
+    let dynamic = Expr::Argument(Box::new(Expr::Convert(Scalar::Int, Box::new(Expr::Input(Input::Time)))));
+    let cond = op(Binary::Greater, first(fixed(1)), Expr::Float(0.));
+    let choice = Expr::Select(Box::new(cond), Box::new(dynamic), Box::new(fixed(2)));
+    let p = program(vec![], vec![Stmt::Result(Some(choice))]);
+    let mut m = Machine::<4>::new(&p).unwrap();
+    for i in 0..8 {
+        m.set_argument(i, [i as f32 + 10.; 4])
+    }
+    for (time, choice, value) in [(3., 1., 13.), (5., 1., 15.), (5., -1., 12.)] {
+        m.set(Input::Time, &[time]);
+        m.set_argument(1, [choice; 4]);
+        for mask in [15, 5] {
+            let out = m.run(mask);
+            for lane in (0..4).filter(|lane| mask & (1 << lane) != 0) {
+                assert_eq!(out.map(|v| v[lane]), [value; 4]);
+            }
+        }
+    }
+}
