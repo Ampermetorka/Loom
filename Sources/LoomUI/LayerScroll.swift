@@ -450,7 +450,7 @@ extension LoomView {
     }
 
     func didAutoscroll(_ e: Element) {
-        if !view.rustDeferredLayout { (e.renderObject as? ScrollLayer)?.flashIndicator() }
+        if !rustDeferredLayout { (e.renderObject as? ScrollLayer)?.flashIndicator() }
     }
 
     var handlesLiveScroll: Bool { runtime.hasHandler(Self.liveScrollHandler) }
