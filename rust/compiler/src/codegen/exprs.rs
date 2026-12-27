@@ -476,7 +476,7 @@ impl Codegen<'_> {
             code.push(Instr::MakeList(4));
             return Ok(());
         }
-        if let Some((enumeration, member)) = self.enum_constructor(name, scope) {
+        if let Some((enumeration, member, args)) = self.enum_constructor(name, args, scope) {
             let decl = self.file.types.get(&enumeration).cloned();
             if member == "from"
                 && let Some(decl) = decl
@@ -1273,7 +1273,7 @@ impl Codegen<'_> {
             }
             Ast::Call(name, args, l) => {
                 if self.closure(&Ast::Ident(name.clone(), *l), scope).is_some()
-                    || self.enum_constructor(name, scope).is_some()
+                    || self.enum_constructor(name, args, scope).is_some()
                 {
                     return (e.clone(), scope.clone());
                 }

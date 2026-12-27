@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::{BinaryOp, UnaryOp, Value};
+use crate::{BinaryOp, Builtin, EachOp, UnaryOp, Value};
 
 use super::pixels::{is_length, is_px, is_whole, part, px};
 use super::{Codegen, Result, Scope, error};
@@ -158,15 +158,17 @@ impl Codegen<'_> {
                 self.validate_type(ty, Some(*loc), &none)?;
             }
         }
-        for function in &self.file.functions {
-            let Some(types) = self.file.function_types.get(&function.name) else { continue };
-            for name in &function.params {
+        let actions = self.file.action_functions.values().map(|f| (&f.name, &f.params, f.loc));
+        let functions = self.file.functions.iter().map(|f| (&f.name, &f.params, f.loc));
+        for (function, parameters, loc) in actions.chain(functions) {
+            let Some(types) = self.file.function_types.get(function) else { continue };
+            for name in parameters {
                 if let Some(ty) = types.parameters.get(name) {
-                    self.validate_type(ty, Some(function.loc), &types.generics)?;
+                    self.validate_type(ty, Some(loc), &types.generics)?;
                 }
             }
             if let Some(result) = &types.result {
-                self.validate_type(result, Some(function.loc), &types.generics)?;
+                self.validate_type(result, Some(loc), &types.generics)?;
             }
         }
         let inherited = self.prelude.typed_components().filter(|c| !self.file.components.contains_key(&c.name));
@@ -526,7 +528,17 @@ impl Codegen<'_> {
                 if let Some(member) = self.record_member_type(field, &ty) {
                     return member;
                 }
-                if ty == list(LoomType::Unknown) || ty == named("string") || ty.iterated().is_some() {
+                if let LoomType::Dictionary(_, value) = ty.unwrapped() {
+                    if !matches!(field.as_str(), "count" | "isEmpty" | "first" | "last") {
+                        return LoomType::Unknown;
+                    }
+                    return if matches!(ty, LoomType::Optional(_)) && **value == *value.unwrapped() {
+                        optional((**value).clone())
+                    } else {
+                        (**value).clone()
+                    };
+                }
+                if ty == named("string") || ty.iterated().is_some() {
                     match field.as_str() {
                         "count" => return named("int"),
                         "isEmpty" => return named("bool"),
@@ -627,7 +639,7 @@ impl Codegen<'_> {
                 _ => {}
             }
         }
-        if let Some((enumeration, member)) = self.enum_constructor(name, scope) {
+        if let Some((enumeration, member, _)) = self.enum_constructor(name, arguments, scope) {
             if member == "from" {
                 return optional(named(&enumeration));
             }
@@ -797,7 +809,15 @@ impl Codegen<'_> {
         self.is_enumeration(&qualified).then_some(qualified)
     }
 
-    pub(super) fn enum_constructor(&self, name: &str, scope: &Scope) -> Option<(String, String)> {
+    pub(super) fn enum_constructor<'a>(
+        &self, name: &str, args: &'a [Ast], scope: &Scope,
+    ) -> Option<(String, String, &'a [Ast])> {
+        if args.len() == 2 && (Builtin::named(name).is_some() || EachOp::named(name).is_some())
+            && let Some(enumeration) = self.enum_reference(&args[0], scope)
+        {
+            return Some((enumeration, name.to_owned(), &args[1..]));
+        }
+        if !name.contains('.') { return None }
         let parts: Vec<&str> = name.split('.').filter(|p| !p.is_empty()).collect();
         if parts.len() != 2 && parts.len() != 3 {
             return None;
@@ -809,7 +829,7 @@ impl Codegen<'_> {
         } else {
             Ast::Field(Box::new(Ast::Ident(parts[0].into(), loc)), parts[1].into(), None)
         };
-        Some((self.enum_reference(&e, scope)?, member))
+        Some((self.enum_reference(&e, scope)?, member, args))
     }
 
     pub(super) fn check_member(

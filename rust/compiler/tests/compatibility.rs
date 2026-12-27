@@ -24,3 +24,40 @@ fn recursive_components_finish_reading_the_visible_branch_before_checking_it() {
         compile_page(&format!("component Steps(n) {{ {body} }}\nVStack {{ Steps(3) }}")).unwrap();
     }
 }
+
+#[test]
+fn mutable_local_shadows_state_for_indexed_writes() {
+    for before in ["", "await time.sleep(1)\n"] {
+        let page = format!("import time\nstate items = [1]\nButton(\"Go\") {{ var items = [0]\n{before}items[0] = 2 }}");
+        assert!(compile_page(&page).unwrap_err().ends_with("items is a local var here; assign it a new value with ="));
+    }
+}
+
+#[test]
+fn local_references_use_canonically_equivalent_names() {
+    for (name, use_name) in [("café", "cafe\u{301}"), ("cafe\u{301}", "café"), ("K", "K"), ("K", "K")] {
+        let source = format!(
+            "func next({name}) {{ let twice = {use_name} * 2\nreturn twice + {name} }}\ncomponent Shown({name}) {{ let last = {use_name}\nText(str(next(last))) }}\nShown({name}: 5)"
+        );
+        compile_page(&source).unwrap();
+    }
+}
+
+#[test]
+fn typed_action_arguments_are_checked_at_the_call() {
+    let source = r#"type Item { title: string }
+state title = ""
+func open(item: Item) { title = item.title }
+async func load(item: Item) { title = item.title }
+on go() { open(["title": "One"]); await load(2) }
+Text(title)"#;
+    assert_eq!(compile_page(source).unwrap_err(), "5:35: expected Item, got int");
+}
+
+#[test]
+fn dictionary_member_type_follows_the_value_and_optional_container() {
+    for member in ["first", "last", "count", "isEmpty"] {
+        let source = format!("state data: [string: string]? = nil\nfunc read(d: [string: string]?) -> string = d.{member}\nText(read(data))");
+        assert_eq!(compile_page(&source).unwrap_err(), "2:6: expected string, got string?");
+    }
+}

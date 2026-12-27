@@ -205,6 +205,7 @@ impl Branches {
 
 impl Scope {
     fn let_value(&self, name: &str) -> Option<(Ast, Scope)> {
+        let name = &*loom_strings::canonical(name);
         if let Some(value) = self.0.let_values.borrow().get(name) {
             return Some((value.clone(), self.clone()));
         }
