@@ -95,7 +95,10 @@ struct Interaction {
 
 impl Drop for Page<'_> {
     fn drop(&mut self) {
-        self.session.release_row_buffers();
+        if self.session.has_lazy_rows() {
+            self.session.release_row_buffers();
+            self.layout.release_row_buffers();
+        }
     }
 }
 
@@ -363,6 +366,9 @@ impl<'doc> Page<'doc> {
         display.skip_field_labels = facts.skip_field_labels;
         let reads_media = facts.reads_media;
         let mut layout = PageLayout::default();
+        if session.has_lazy_rows() {
+            layout.reuse_row_buffers();
+        }
         if config.native_loops {
             layout.set_native_loops(true);
         }

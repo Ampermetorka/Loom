@@ -430,10 +430,11 @@ impl RowBuffers {
 }
 
 impl Session<'_> {
+    pub(crate) fn has_lazy_rows(&self) -> bool {
+        self.frame.arena.has_lazy_rows()
+    }
+
     pub(crate) fn release_row_buffers(&mut self) {
-        if !self.frame.arena.has_lazy_rows() {
-            return;
-        }
         if let Some(buffers) = RowBuffers::take(&mut self.frame) {
             let _ = ROW_BUFFERS.try_with(|slot| slot.set(Some(buffers)));
         }

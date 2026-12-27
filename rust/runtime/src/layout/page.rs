@@ -316,6 +316,7 @@ pub struct PageLayout {
     pub(super) lists: Vec<u32>,
     pub(super) margins: Margins,
     keys: Map<u32, (u64, Vec<u64>)>,
+    row_buffers: Option<RowLayoutBuffers>,
     pub(super) targets: Vec<Target>,
     pub(super) facts: Map<InstanceId, Learned>,
     inputs: Map<u32, RowInputs>,
@@ -332,6 +333,60 @@ pub struct PageLayout {
 }
 
 static PAGES: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Default)]
+struct RowLayoutBuffers {
+    bound: Vec<Bound>,
+    paints: Vec<Paint>,
+    nodes: Vec<super::tree::Node>,
+    elements: Vec<u32>,
+    heights: Vec<f64>,
+    offsets: Vec<f64>,
+    keys: Vec<u64>,
+}
+
+thread_local! {
+    static ROW_LAYOUT: std::cell::Cell<Option<RowLayoutBuffers>> = const { std::cell::Cell::new(None) };
+}
+
+impl PageLayout {
+    pub(crate) fn reuse_row_buffers(&mut self) {
+        if let Ok(Some(mut buffers)) = ROW_LAYOUT.try_with(std::cell::Cell::take) {
+            self.layout.tree.nodes = std::mem::take(&mut buffers.nodes);
+            self.bound = std::mem::take(&mut buffers.bound);
+            self.paints = std::mem::take(&mut buffers.paints);
+            self.row_buffers = Some(buffers);
+        }
+    }
+
+    pub(crate) fn release_row_buffers(&mut self) {
+        let tree = &mut self.layout.tree;
+        let Some(rows) = tree.largest_rows() else { return };
+        let Some((_, keys)) = self.keys.values_mut().max_by_key(|(_, keys)| keys.capacity()) else { return };
+        fn cleared<T>(source: &mut Vec<T>) -> Vec<T> {
+            source.clear();
+            std::mem::take(source)
+        }
+        let mut buffers = RowLayoutBuffers {
+            elements: cleared(&mut rows.elements),
+            heights: cleared(&mut rows.heights),
+            offsets: cleared(&mut rows.offsets),
+            keys: cleared(keys),
+            ..Default::default()
+        };
+        buffers.nodes = cleared(&mut tree.nodes);
+        buffers.paints = cleared(&mut self.paints);
+        buffers.bound = cleared(&mut self.bound);
+        let bytes = buffers.nodes.capacity() * size_of::<super::tree::Node>()
+            + buffers.bound.capacity() * size_of::<Bound>()
+            + buffers.paints.capacity() * size_of::<Paint>()
+            + buffers.elements.capacity() * size_of::<u32>()
+            + (buffers.offsets.capacity() + buffers.heights.capacity() + buffers.keys.capacity()) * 8;
+        if bytes <= 512 * 1024 {
+            let _ = ROW_LAYOUT.try_with(|slot| slot.set(Some(buffers)));
+        }
+    }
+}
 
 impl Default for PageLayout {
     fn default() -> Self {
@@ -411,6 +466,7 @@ impl Default for PageLayout {
             lists: Vec::new(),
             margins: Margins::default(),
             keys: Map::default(),
+            row_buffers: None,
             targets: Vec::new(),
             facts: Map::default(),
             inputs: Map::default(),
@@ -1944,8 +2000,14 @@ impl PageLayout {
         if fresh {
             if *laid != version { tree.forget_laid(e); }
             let rows = tree.make_lazy(e);
-            rows.elements = vec![NIL; count];
-            rows.heights = (0..count).map(hint).collect();
+            if count >= 256 && let Some(buffers) = self.row_buffers.take() {
+                rows.elements = buffers.elements;
+                rows.heights = buffers.heights;
+                rows.offsets = buffers.offsets;
+                *known = buffers.keys;
+            }
+            rows.elements.resize(count, NIL);
+            rows.heights.extend((0..count).map(hint));
             tree.mark(e, true, ParentChange::None);
         } else if changed {
             tree.forget_laid(e);
