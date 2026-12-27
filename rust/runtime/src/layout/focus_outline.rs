@@ -225,7 +225,7 @@ impl PageLayout {
                     return self.focus_field(session, instance, time, update, window);
                 }
                 if let Some(ring) = scene.ring(instance, self.paint(element).radius, |id| {
-                    scene.focus_frame(id)
+                    scene.placed_focus_frame(id, true)
                 }) {
                     next = Some(FocusOutline::Ring {
                         instance,
