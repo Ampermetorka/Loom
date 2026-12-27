@@ -371,3 +371,43 @@ ZStack(alignment: .topLeading) {
     );
     assert_eq!(page.drop_shield(frame(100., 0., 10., 10.)).unwrap(), None);
 }
+
+#[test]
+fn a_timer_started_by_hover_preserves_the_earlier_drag_effect() {
+    use loom_runtime::host::Effect;
+
+    let source = r#"
+state deadline = 0.0
+ZStack(alignment: .topLeading) {
+    Rect().frame(width: 100, height: 100).dropKinds("files")
+        .onDropHover {
+            if hovering { emit("drag-enter"); deadline = 110.0 }
+            else { emit("drag-leave") }
+        }
+        .onDrop { emit("drop", files[0]) }
+    FireTimer(deadline: deadline, timeout: 10.0).frame(width: 40, height: 40).margin(top: 100)
+        .onChange { if newValue == "half" { emit("timer-half") } else { emit("timer-timeout") } }
+}.frame(width: 400, height: 300)
+"#;
+
+    let mut page = page(source, Trust::App);
+    let names = |page: &Page<'_>| {
+        let session = page.snapshot().unwrap().session;
+        session
+            .effects()
+            .iter()
+            .map(|effect| match effect {
+                Effect::Emit { name, .. } => session.values().string(*name).unwrap().to_owned(),
+                effect => panic!("unexpected effect: {effect:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let files = files();
+    page.set_timer_wall(Some(120.));
+    assert!(over(&mut page, 50., 50., &files));
+    assert_eq!(names(&page), ["drag-enter", "timer-half", "timer-timeout"]);
+    assert!(drop_at(&mut page, 50., 50., &files));
+    assert_eq!(names(&page), ["drop", "drag-leave"]);
+    leave(&mut page, &files);
+    assert!(names(&page).is_empty());
+}

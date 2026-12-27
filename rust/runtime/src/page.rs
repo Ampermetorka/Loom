@@ -1683,14 +1683,18 @@ impl<'doc> Page<'doc> {
             let captured = state
                 .controls
                 .capture_instances(self.session.instances());
-            let session = &mut self.session;
-            let ran = catch_unwind(AssertUnwindSafe(|| {
-                contents.report(&calls, session.trust(), |events| session.step(events))
-            }));
-            self.failed = ran.is_err();
-            ran.unwrap_or(Err(Error::PageFault))?;
-            self.pager_turns.clear();
-            self.present_with_field(surface, host, false, None, Some(captured))?;
+            let ran = Session::project_with(
+                self,
+                |page| &mut page.session,
+                |page| {
+                    let session = &mut page.session;
+                    contents.report(&calls, session.trust(), |events| session.step(events))?;
+                    page.pager_turns.clear();
+                    page.present_with_field(surface, host, false, None, Some(captured))
+                },
+            );
+            self.failed |= matches!(ran, Err(Error::PageFault));
+            ran?;
         }
         if let Some(state) = &mut self.interaction {
             state.drops.hold(chain);

@@ -1845,10 +1845,18 @@ impl<'a> Session<'a> {
     }
 
     pub fn project<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        let prior = std::mem::replace(&mut self.projecting, true);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(self)))
+        Self::project_with(self, |session| session, work)
+    }
+
+    pub(crate) fn project_with<C, T>(
+        context: &mut C,
+        session: impl Fn(&mut C) -> &mut Self,
+        work: impl FnOnce(&mut C) -> Result<T>,
+    ) -> Result<T> {
+        let prior = std::mem::replace(&mut session(context).projecting, true);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(context)))
             .unwrap_or(Err(Error::PageFault));
-        self.projecting = prior;
+        session(context).projecting = prior;
         result
     }
 
