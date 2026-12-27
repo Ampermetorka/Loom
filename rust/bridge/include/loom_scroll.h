@@ -151,4 +151,13 @@ double loom_course_time(uint64_t id, double from, double v, double top, double b
 double loom_course_interval(double value);
 LoomBridgeAnswer loom_follow_samples(const double *_Nonnull times, const double *_Nonnull offsets, size_t count, double origin, const double *_Nonnull kinks, size_t length);
 double loom_follow_fraction(double time, double start, double span);
+typedef struct { double distance; uint8_t action; } LoomSlideStep;
+double loom_slide_delta(double current, double x, double y, bool horizontal, double anchor, double top, double leading);
+LoomSlideStep loom_slide_step(double distance, bool missing, bool moved, bool vertical, double bounce, double scale);
+double loom_slide_request(double distance, double bounce);
+double loom_slide_align(double distance, double scale);
+bool loom_slide_due(bool moving, double deadline, double now);
+uint8_t loom_glide_course(bool owned, double now, double finish, bool tracking, bool ended, double last, double delay);
+double loom_glide_period(double rate);
+double loom_glide_shift(double current, double previous);
 #endif

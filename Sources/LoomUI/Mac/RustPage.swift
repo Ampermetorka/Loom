@@ -683,13 +683,15 @@ final class LoomRustPage {
             guard let element, element.rendered else { return nil }
             if !deferred, let rows, let row, rows.offsetsLaidOut, let place = rows.verticalListPlace, place.scroll === element, row.index <= rows.rowOffsets.count {
                 let top = row.index < rows.rowOffsets.count ? rows.rowOffsets[row.index] : rows.totalHeight
+                if loomRustControls { return loom_slide_delta(element.scrollPosition, offset.x, offset.y, false, row.place, top, place.top) }
                 return row.place - (top + place.top - element.scrollPosition)
             }
+            if loomRustControls { return loom_slide_delta(element.scrollPosition, offset.x, offset.y, element.kind == .hscroll, .nan, 0, 0) }
             return element.kind == .hscroll ? element.scrollOffset.x - offset.x : element.scrollPosition - offset.y
         }
 
         func request(deferred: Bool) -> Value? {
-            guard let distance = distance(deferred: deferred).map({ $0 - bounce }), abs(distance) > 0.01 else { return nil }
+            guard let distance = distance(deferred: deferred).map({ loomRustControls ? CGFloat(loom_slide_request($0, bounce)) : $0 - bounce }), distance != 0, loomRustControls || abs(distance) > 0.01 else { return nil }
             return .list([.int(instance), .double(Double(distance))])
         }
     }
@@ -1108,8 +1110,7 @@ final class LoomRustPage {
         if adoptOffset {
             var counts: [Int32: Int] = [:]
             if scrolls.contains(where: { let i = counts[$0.node, default: 0]; counts[$0.node] = i + 1; return i >= (known[$0.node]?.count ?? 0) }) {
-                view.wakeSwiftLayout()
-                known = scrollElements()
+                view.wakeSwiftLayout(); known = scrollElements()
             }
         }
         elements = known
@@ -1603,6 +1604,13 @@ final class LoomRustPage {
         var moved: (instance: Int, distance: CGFloat)?
         let deferred = view.rustDeferredLayout
         for place in places {
+            if loomRustControls {
+                let step = loom_slide_step(Double(place.distance(deferred: deferred) ?? .nan), !deferred && place.row != nil && place.rows == nil,
+                                           moved != nil, place.element?.kind == .scroll, place.bounce, view.renderer.scale)
+                if step.action == 2 { return false }
+                if step.action == 1 { moved = (place.instance, CGFloat(step.distance)) }
+                continue
+            }
             if !deferred, place.row != nil, place.rows == nil { return false }
             guard let distance = place.distance(deferred: deferred) else { return false }
             guard abs(distance) > 0.01 else { continue }
@@ -1614,7 +1622,7 @@ final class LoomRustPage {
             guard slide(instance, by: distance) else { return false }
             (slid, shown) = (instance, distance)
         }
-        guard isMoving || (deadline.isFinite && deadline <= frameTime) else { return true }
+        guard loomRustControls ? loom_slide_due(isMoving, deadline, frameTime) : isMoving || (deadline.isFinite && deadline <= frameTime) else { return true }
         self.surface = nextSurface
         guard step([], []), let page, readMotion() != nil else { return false }
         switch display.present(page: page.id, scale: view.renderer.scale) {
@@ -1627,7 +1635,7 @@ final class LoomRustPage {
         schedule(); return true
     }
 
-    private func rounded(_ distance: CGFloat) -> CGFloat { (distance * view.renderer.scale).rounded() / view.renderer.scale }
+    private func rounded(_ distance: CGFloat) -> CGFloat { loomRustControls ? loom_slide_align(distance, view.renderer.scale) : (distance * view.renderer.scale).rounded() / view.renderer.scale }
 
     private func showBounce() {
         guard let place = places.first(where: { abs($0.bounce) > 0.01 }), slide(place.instance, by: rounded(place.bounce)) else { return }

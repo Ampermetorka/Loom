@@ -6915,3 +6915,14 @@ control_calls! {
     fn loom_menu_return(down:bool,key:u16) -> bool = false, down && matches!(key,36|76);
     fn loom_menu_command(first:u32,length:usize,key:u16,command:bool) -> u8 = 0, menu::command(first,length,key,command);
 }
+
+control_calls! {
+    fn loom_slide_delta(current:f64,x:f64,y:f64,horizontal:bool,anchor:f64,top:f64,leading:f64) -> f64 = f64::NAN, scroll::slide_delta(current,x,y,horizontal,anchor,top,leading);
+    fn loom_slide_step(distance:f64,missing:bool,moved:bool,vertical:bool,bounce:f64,scale:f64) -> scroll::Slide = scroll::Slide::default(), scroll::Slide::step(distance,missing,moved,vertical,bounce,scale);
+    fn loom_slide_request(distance:f64,bounce:f64) -> f64 = 0., scroll::slide_request(distance,bounce);
+    fn loom_slide_align(distance:f64,scale:f64) -> f64 = 0., scroll::align_bounce(distance,scale);
+    fn loom_slide_due(moving:bool,deadline:f64,now:f64) -> bool = false, moving || (deadline.is_finite() && deadline<=now);
+    fn loom_glide_course(owned:bool,now:f64,finish:f64,tracking:bool,ended:bool,last:f64,delay:f64) -> u8 = 0, if owned {u8::from(now<finish)} else if tracking && !ended && now-last<delay {2} else {0};
+    fn loom_glide_period(rate:f64) -> f64 = 1./60., 1./rate.max(1.);
+    fn loom_glide_shift(current:f64,previous:f64) -> f64 = 0., current-previous;
+}

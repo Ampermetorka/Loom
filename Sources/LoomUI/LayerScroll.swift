@@ -48,6 +48,12 @@ final class LoomLayerScrollMotion {
     private var framesTicking: Bool { stopFrames != nil && framesPrimed }
 
     var course: (scroll: Element, path: LoomScrollCourse)? {
+        if loomRustControls {
+            let mode = loom_glide_course(glide.owned, glideTime, glide.plan?.finish ?? 0, tracking, trackpadGestureEnded, lastTouch, LoomLayerScrolling.liveEndDelay)
+            if mode == 1, let e = glide.element, let plan = glide.plan { return (e, .glide(plan)) }
+            guard mode == 2, let e = trackpadElement, let velocity = trackpad?.releaseVelocity else { return nil }
+            return (e, .drag(from: e.scrollPosition, velocity: CGFloat(velocity)))
+        }
         if glide.owned, let e = glide.element, let plan = glide.plan { return glideTime < plan.finish ? (e, .glide(plan)) : nil }
         guard tracking, !trackpadGestureEnded, let e = trackpadElement, let velocity = trackpad?.releaseVelocity,
               glideTime - lastTouch < LoomLayerScrolling.liveEndDelay else { return nil }

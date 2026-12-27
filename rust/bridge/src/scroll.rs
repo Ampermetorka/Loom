@@ -1508,3 +1508,85 @@ mod anchor_tests {
         assert_eq!(stay(None, 50., -10., 30., 55., 5., 0.), 2.5);
     }
 }
+
+#[derive(Default, Copy, Clone)]
+#[repr(C)]
+pub struct Slide {
+    pub distance: f64,
+    pub action: u8,
+}
+impl Slide {
+    pub fn step(
+        distance: f64,
+        missing: bool,
+        moved: bool,
+        vertical: bool,
+        bounce: f64,
+        scale: f64,
+    ) -> Self {
+        let invalid = Self {
+            action: 2,
+            ..Self::default()
+        };
+        if missing || !distance.is_finite() {
+            return invalid;
+        }
+        if distance.abs() <= 0.01 {
+            return Self::default();
+        }
+        if moved || !vertical {
+            return invalid;
+        }
+        let distance = if bounce == 0. {
+            distance
+        } else {
+            align_bounce(distance, scale)
+        };
+        Self {
+            distance,
+            action: 1,
+        }
+    }
+}
+pub fn align_bounce(distance: f64, scale: f64) -> f64 {
+    if scale > 0. && scale.is_finite() {
+        (distance * scale).round() / scale
+    } else {
+        distance
+    }
+}
+pub fn slide_delta(
+    current: f64,
+    offset_x: f64,
+    offset_y: f64,
+    horizontal: bool,
+    anchor: f64,
+    top: f64,
+    leading: f64,
+) -> f64 {
+    if anchor.is_finite() {
+        anchor - (top + leading - current)
+    } else {
+        current - if horizontal { offset_x } else { offset_y }
+    }
+}
+pub fn slide_request(distance: f64, bounce: f64) -> f64 {
+    let by = distance - bounce;
+    if by.abs() > 0.01 { by } else { 0. }
+}
+#[cfg(test)]
+mod slide_tests {
+    use super::*;
+    #[test]
+    fn the_page_only_slides_one_vertical_scroller() {
+        assert_eq!(Slide::step(0.01, false, true, false, 0., 2.).action, 0);
+        assert_eq!(Slide::step(0., true, false, true, 0., 2.).action, 2);
+        assert_eq!(Slide::step(1., false, true, true, 0., 2.).action, 2);
+        assert_eq!(Slide::step(1., false, false, false, 0., 2.).action, 2);
+        let step = Slide::step(-1.25, false, false, true, -0.1, 2.);
+        assert_eq!((step.action, step.distance), (1, -1.5));
+        assert_eq!(slide_delta(80., 3., 4., false, 27., 75., 2.), 30.);
+        assert_eq!(slide_delta(80., 3., 4., true, f64::NAN, 0., 0.), 77.);
+        assert_eq!(slide_request(3., 3.005), 0.);
+    }
+}
