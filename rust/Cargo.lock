@@ -316,6 +316,7 @@ version = "0.1.0"
 dependencies = [
  "loom-compiler",
  "loom-numbers",
+ "loom-regex",
  "loom-runtime",
  "loom-strings",
  "loom-svg",

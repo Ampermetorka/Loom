@@ -7,7 +7,7 @@ mod color;
 mod date;
 mod document;
 mod expr;
-mod host;
+pub mod host;
 mod json;
 mod limits;
 mod number;
@@ -17,7 +17,7 @@ mod record;
 mod standard;
 mod value;
 mod view;
-mod vm;
+pub mod vm;
 
 pub use color::ColorRef;
 pub use document::{
