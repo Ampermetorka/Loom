@@ -40,6 +40,7 @@ const SURFACE: Surface = Surface {
     },
     now: 0.,
     reduces_motion: false,
+    reduces_transparency: false,
     grid: loom_runtime::display::Grid {
         factor: 1.,
         backing: 1.,

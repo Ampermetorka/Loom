@@ -104,7 +104,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                   document.sources.isEmpty, document.actions.isEmpty, document.functions.isEmpty else {
                 return fallback("page needs state, input or host bindings")
             }
-            let flags: UInt64 = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0)
+            let flags: UInt64 = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | (GlassSetting.reducesTransparency ? 32 : 0)
             if staticPage?.0 != size || staticPage?.1 != scale || staticPage?.2 != flags {
                 let documentBytes = Array(document.encoded())
                 var packet: [UInt8] = [76, 80, 73, 49, 6, 4, 0, 0, 0, 6, 8, 0, 0, 0]

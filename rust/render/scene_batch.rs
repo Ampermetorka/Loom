@@ -2578,7 +2578,7 @@ impl Painter<'_> {
                     let covers = style.force_blur
                         && style.custom_tint
                         && style.tint.is_some_and(|tint| tint[3] >= 1.);
-                    if !covers && self.frosted(batch, canvas, shell, self.frost(style)) {
+                    if !covers && self.scene.allows_lenses() && self.frosted(batch, canvas, shell, self.frost(style)) {
                         panel.color = 0;
                     }
                 }

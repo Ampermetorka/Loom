@@ -30,6 +30,7 @@ pub struct Surface {
     pub viewport: Size,
     pub now: f64,
     pub reduces_motion: bool,
+    pub reduces_transparency: bool,
     pub grid: Grid,
     pub dark: bool,
     pub right_to_left: bool,
@@ -1423,6 +1424,7 @@ impl<'doc> Page<'doc> {
         self.layout.layout.scale = surface.grid.factor * surface.grid.backing;
         self.layout.layout.right_to_left = surface.right_to_left;
         self.layout.row_keep = surface.row_keep;
+        self.layout.reduces_transparency = surface.reduces_transparency;
         self.layout.builds_rows_later = true;
         let theme_changed = surface.dark != self.surface.dark;
         if self.revision == 0 {

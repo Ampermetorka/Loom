@@ -562,6 +562,7 @@ impl PageLayout {
             }
         }
         let scene = drawing.get_or_insert_with(Default::default);
+        scene.set_reduced_transparency(self.reduces_transparency);
         let changed = self.stage_scene(Some(stage), viewport, grid, scene, Some(entrance_wake), flights, !into.skip_exits);
         into.drawing = drawing;
         changed || flat

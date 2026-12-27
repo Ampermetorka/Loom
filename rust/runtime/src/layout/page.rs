@@ -249,6 +249,7 @@ pub struct ImageItem<'a> {
 pub struct PageLayout {
     pub layout: Layout,
     pub row_keep: Option<f64>,
+    pub reduces_transparency: bool,
     pub nearest_rows_only: bool,
     pub(super) overscan: Option<super::overscan::Overscan>,
     pub builds_rows_later: bool,
@@ -408,6 +409,7 @@ impl Default for PageLayout {
         Self {
             layout: Layout::default(),
             row_keep: None,
+            reduces_transparency: false,
             overscan: None,
             nearest_rows_only: false,
             builds_rows_later: false,

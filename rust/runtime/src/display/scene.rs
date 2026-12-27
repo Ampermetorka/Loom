@@ -1306,7 +1306,7 @@ impl PageLayout {
         }
         let frame = self.layout.tree.n(root).frame;
         let size = Size { width: frame.width, height: frame.height };
-        let mut drawing = Scene::default();
+        let mut drawing = Scene { reduced_transparency: self.reduces_transparency, ..Scene::default() };
         let scope = Scope {
             pinned: &[],
             physics: None,
@@ -1363,6 +1363,7 @@ impl PageLayout {
         let frame = self.layer(source, self.layout.tree.n(source).frame);
         let size = Size { width: frame.width, height: frame.height };
         into.clear();
+        into.set_reduced_transparency(self.reduces_transparency);
         into.exits = Default::default();
         into.shown = None;
         let scope = Scope {
@@ -1397,6 +1398,7 @@ impl PageLayout {
     pub fn display_scene(&self, display: &super::Display, into: &mut Scene) -> bool {
         let Some((size, grid)) = display.surface() else { return false };
         into.clear();
+        into.set_reduced_transparency(self.reduces_transparency);
         into.exits = Default::default();
         into.shown = None;
         if self.root() != NIL {
