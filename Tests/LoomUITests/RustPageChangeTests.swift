@@ -120,6 +120,59 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    private func assertIsSeen(_ layer: CALayer, in view: LoomView, _ step: String, line: UInt = #line) {
+        let above = Array(sequence(first: layer, next: \.superlayer))
+        XCTAssertTrue(above.contains { $0 === view.layer }, "\(step) is outside of the view", line: line)
+        XCTAssertTrue(above.allSatisfy { $0.opacity > 0 && !$0.isHidden }, "\(step) is hidden", line: line)
+    }
+
+    func testTheScrollBarIsSeenAfterAWheel() throws {
+        try withRustUI {
+            let pages = [("column", "state rows = []\nScrollView { VStack(spacing: 4) { Text(\"top\"); Rect().fill(\"#dddddd\").frame(width: 100, height: 900) } }"),
+                         ("list", "state rows = []\nScrollView { List(spacing: 4) { for item in rows key item.id { Text(item.title).padding(8).fillWidth() } } }")]
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -5, wheel2: 0, wheel3: 0).flatMap(NSEvent.init(cgEvent:)))
+            for on in [false, true] {
+                for (name, source) in pages {
+                    LoomRustPage.isOn = on
+                    let (view, window) = try makeHostedView(source, state: ["rows": rows(Array(0 ..< 120))], size: CGSize(width: 300, height: 240)), step = "\(name), Rust \(on ? "on" : "off")"
+                    defer { window.close() }
+                    XCTAssertEqual(view.rustPage?.isLive ?? false, on, "\(step): the page")
+                    let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root), step), layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer, step)
+                    view.scrollWheel(with: wheel, at: CGPoint(x: 100, y: 100)); view.layerScrollMotion.flush(); flush(view)
+                    XCTAssertEqual(view.rustPage?.isLive ?? false, on, "\(step): the page after the wheel")
+                    XCTAssertGreaterThan(scroll.scrollOffset.y, 0, "\(step): the wheel moved nothing")
+                    XCTAssertTrue(layer.indicatorScrollable, "\(step): the bar has no track")
+                    XCTAssertGreaterThan(layer.indicator.opacity, 0, "\(step): the bar was not shown")
+                    XCTAssertGreaterThan(layer.indicator.frame.height, 0, "\(step): the bar has no size")
+                    XCTAssertEqual(layer.indicator.frame.minY, layer.knobRect(offset: scroll.scrollOffset.y, contentSize: scroll.contentSize).minY, accuracy: 1, "\(step): the bar is at the wrong place")
+                    assertIsSeen(layer.indicator, in: view, "\(step): the bar")
+                }
+            }
+        }
+    }
+
+    func testTheHighlightOfSelectedTextIsSeen() throws {
+        try withRustUI {
+            for on in [false, true] {
+                LoomRustPage.isOn = on
+                let (view, window) = try makeHostedView("VStack { Text(\"alpha bravo gamma\").font(size: 14).selectable().id(\"body\") }", state: [:], size: CGSize(width: 300, height: 240)), step = "Rust \(on ? "on" : "off")"
+                defer { window.close() }
+                XCTAssertEqual(view.rustPage?.isLive ?? false, on, "\(step): the page")
+                let text = try XCTUnwrap(view.element(id: "body"), step), place = view.rect(of: text)
+                func mouse(_ type: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
+                    try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(CGPoint(x: place.minX + x, y: place.midY), to: nil), modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                }
+                view.mouseDown(with: try mouse(.leftMouseDown, 2)); view.mouseDragged(with: try mouse(.leftMouseDragged, 60)); view.mouseUp(with: try mouse(.leftMouseUp, 60))
+                view.updateNow(); flush(view)
+                XCTAssertEqual(view.rustPage?.isLive ?? false, on, "\(step): the page after the drag")
+                XCTAssertGreaterThan(view.selectedText?.count ?? 0, 0, "\(step): nothing is selected")
+                let layer = try XCTUnwrap(text.renderObject as? TextLayer, step)
+                XCTAssertGreaterThan(layer.selection?.range.length ?? 0, 0, "\(step): the text has no highlight")
+                assertIsSeen(layer, in: view, "\(step): the highlight")
+            }
+        }
+    }
+
     func testAHalfTypedQueryOutlivesUpdatesAndARefusal() throws {
         try withRustUI {
             let (view, window) = try makeHostedView(Self.fields, state: [:], size: CGSize(width: 300, height: 240))
