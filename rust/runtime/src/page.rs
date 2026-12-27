@@ -791,6 +791,11 @@ impl<'doc> Page<'doc> {
         }))
     }
 
+    pub fn read_accessibility(&mut self) -> Result<Vec<AccessNode>> {
+        let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
+        self.layout.access(&self.session, &access::Unattended, focus)
+    }
+
     pub fn foreground_hit(&mut self, point: Point) -> Result<bool> {
         self.sync_controls()?;
         Ok(self

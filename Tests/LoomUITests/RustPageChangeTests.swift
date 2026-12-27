@@ -245,6 +245,33 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testReadingVisibleRowsDoesNotHydrateTheSwiftList() throws {
+        let source = """
+        state rows = []
+        state picked = -1
+        ScrollView { List { for item in rows key item.id {
+            HStack { Text(item.body) }.frame(height: 40).fillWidth().onTap { picked = item.id }.id("r\\(item.id)")
+        } } }
+        """
+        try comparePages(source, state: ["rows": Self.rows]) { reference, page in
+            func spoken(_ view: LoomView) throws -> [NSAccessibilityElement] {
+                let area = try XCTUnwrap(view.accessibilityChildren()?.first as? NSAccessibilityElement)
+                XCTAssertEqual(area.accessibilityRole(), .scrollArea)
+                return try XCTUnwrap(area.accessibilityChildren() as? [NSAccessibilityElement]).filter { !$0.accessibilityFrame().isEmpty }
+            }
+            let expected = try spoken(reference), actual = try spoken(page)
+            XCTAssertFalse(expected.isEmpty)
+            XCTAssertEqual(actual.map { $0.accessibilityLabel() }, expected.map { $0.accessibilityLabel() })
+            XCTAssertEqual(actual.map { $0.accessibilityRole() }, expected.map { $0.accessibilityRole() })
+            XCTAssertEqual(actual.map { $0.accessibilityFrame().size }, expected.map { $0.accessibilityFrame().size })
+            let first = try XCTUnwrap(actual.first), frame = first.accessibilityFrame()
+            let item = page.accessibilityHitTest(CGPoint(x: frame.midX, y: frame.midY)) as? NSAccessibilityElement
+            XCTAssertTrue(first === item)
+            XCTAssertTrue(first.accessibilityPerformPress())
+            XCTAssertEqual(page.runtime.value(of: "picked"), .int(0))
+        }
+    }
+
     func testAFlightIsMirroredWhileTheSwiftLayoutStillSleeps() throws {
         try withRustUI {
             let (view, _) = try makeHostedView("Rect().frame(width: 40, height: 20).keyframes(opacity: [1, 0], duration: 0.3).id(\"flight\")", state: [:], size: CGSize(width: 100, height: 60))

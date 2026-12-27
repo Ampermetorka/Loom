@@ -36,6 +36,27 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             w.u32(item.node.0)?;
             w.floats(&[hit.point.x, hit.point.y])?;
         }
+        [Input::Text("read")] => {
+            use loom_runtime::access::Role;
+            for node in page.read_accessibility().ok()? {
+                if node.parent.is_some() || node.number.is_some() || node.value.is_some() || node.on.is_some() {
+                    return None;
+                }
+                let role = match node.role {
+                    Role::Button => 1,
+                    Role::StaticText => 2,
+                    _ => return None,
+                };
+                let item = page.snapshot().ok()?.session.instances().get(node.instance as usize)?;
+                w.put(&item.identity.0.to_le_bytes())?;
+                w.byte(role)?;
+                w.byte(node.enabled.into())?;
+                w.string(&node.label)?;
+                w.string(&node.help)?;
+                let f = page.control_frame(node.instance).ok()?;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+            }
+        }
         [Input::Text("rows"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;

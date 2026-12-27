@@ -967,6 +967,8 @@ final class LoomRustPage {
         let runtime = view.runtime, theme = view.renderer.theme
         simpleTaps = runtime.document.nodes.allSatisfy(Self.supportsTap)
         simpleText = runtime.document.nodes.allSatisfy(Self.supportsText)
+        spokenRows.removeAll()
+        spokenScroll = nil
         scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
         var colors: [String: Value] = [:]
         for (name, color) in theme.colors { colors[name] = LoomTheme.srgbComponents(color).map { .list($0.map { .double(min(1, max(0, $0))) }) } }
@@ -1617,6 +1619,39 @@ final class LoomRustPage {
     func hasControl(at point: CGPoint) -> Bool? {
         guard var reader = answer([.string("control"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
         return reader.byte().map { $0 != 0 }
+    }
+
+    private var spokenRows: [UInt64: LoomRustSpokenItem] = [:]
+    private var spokenScroll: LoomAccessibilityElement?
+
+    func spokenList() -> LoomAccessibilityElement? {
+        guard simpleTaps, view.runtime.root.kind == .scroll, view.runtime.root.style.accessibilityRole.isEmpty,
+              view.runtime.lazyForEaches.count == 1, places.count == 1, view.accessibilityRowProxyPolicy == nil,
+              var reader = answer([.string("read")], geometry: true) else { return nil }
+        let scroll = spokenScroll ?? LoomAccessibilityElement()
+        var items: [LoomRustSpokenItem] = [], kept: [UInt64: LoomRustSpokenItem] = [:]
+        while !reader.isAtEnd {
+            guard let identity = reader.integer(8), let role = reader.byte(), let enabled = reader.byte(),
+                  let label = reader.text(), let help = reader.text(), let frame = reader.rect() else { return nil }
+            guard frame.intersects(view.bounds) else { continue }
+            let item = spokenRows[identity] ?? LoomRustSpokenItem()
+            item.view = view
+            item.identity = identity
+            item.frame = frame
+            item.setAccessibilityParent(scroll)
+            item.setAccessibilityRole(role == 1 ? .button : .staticText)
+            item.setAccessibilityLabel(label)
+            item.setAccessibilityHelp(help.isEmpty ? nil : help)
+            item.setAccessibilityEnabled(enabled != 0)
+            kept[identity] = item
+            items.append(item)
+        }
+        guard !items.isEmpty else { return nil }
+        spokenRows = kept
+        spokenScroll = scroll
+        scroll.scrollArea = true
+        scroll.groupChildren = items
+        return scroll.adopted(by: view, view.runtime.root, parent: view)
     }
 
     private static func supportsText(_ node: Node) -> Bool {
