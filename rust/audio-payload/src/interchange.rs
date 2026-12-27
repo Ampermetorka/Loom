@@ -1,4 +1,4 @@
-use crate::{Error, Limits, Payload};
+use crate::{Error, Limits, Payload, Sound};
 
 use crate::pcmfile::Encoding;
 
@@ -57,6 +57,10 @@ fn rate(exponent: u16, mantissa: u64) -> Result<i64, Error> {
 }
 
 pub fn decode_interchange(input: &[u8], limits: Limits) -> Result<Payload, Error> {
+    open(input, limits)?.payload(input)
+}
+
+pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
@@ -118,5 +122,5 @@ pub fn decode_interchange(input: &[u8], limits: Limits) -> Result<Payload, Error
     if frames == 0 {
         return Err(Error::Truncated);
     }
-    encoding.decode(audio, frames, channels, rate, limits)
+    encoding.open(input, audio, frames, channels, rate, limits)
 }

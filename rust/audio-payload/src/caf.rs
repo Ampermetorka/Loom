@@ -1,7 +1,11 @@
-use crate::{Container, Error, Limits, Payload, alac::Alac, bits::Bits, pcmfile::Encoding};
+use crate::{Container, Error, Limits, Payload, Sound, alac::Alac, bits::Bits, pcmfile::Encoding};
 use crate::{aac::Config, track::Codec};
 
 pub fn decode_caf(input: &[u8], limits: Limits) -> Result<Payload, Error> {
+    open(input, limits)?.payload(input)
+}
+
+pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
@@ -67,7 +71,8 @@ pub fn decode_caf(input: &[u8], limits: Limits) -> Result<Payload, Error> {
         {
             return Err(Error::BadFormat);
         }
-        return encoding.decode(audio, audio.len() / packet_bytes, channels, rate, limits);
+        let frames = audio.len() / packet_bytes;
+        return encoding.open(input, audio, frames, channels, rate, limits);
     }
     let cookie = cookie.ok_or(Error::BadFormat)?;
     let table = table.ok_or(Error::BadFormat)?;
@@ -134,5 +139,5 @@ pub fn decode_caf(input: &[u8], limits: Limits) -> Result<Payload, Error> {
     }
     let skipped = skipped as usize;
     let end = skipped.checked_add(valid).ok_or(Error::BadFormat)?;
-    decoder.track(packets, skipped, end, input.len(), limits)
+    decoder.open(input, packets, skipped, end, limits)
 }

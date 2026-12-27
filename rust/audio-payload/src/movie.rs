@@ -1,4 +1,4 @@
-use crate::{Container, Error, Limits, Payload, alac::Alac};
+use crate::{Container, Error, Limits, Payload, Sound, alac::Alac};
 use crate::{aac::Config, track::Codec};
 
 #[derive(Clone, Copy)]
@@ -259,6 +259,10 @@ fn convert(ticks: u64, scale: u32, target: u32) -> Result<u64, Error> {
 }
 
 pub fn decode_movie(input: &[u8], limits: Limits) -> Result<Payload, Error> {
+    open(input, limits)?.payload(input)
+}
+
+pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
@@ -328,5 +332,5 @@ pub fn decode_movie(input: &[u8], limits: Limits) -> Result<Payload, Error> {
         skipped = start;
         end = start + len;
     }
-    decoder.track(packets, skipped as usize, end as usize, input.len(), limits)
+    decoder.open(input, packets, skipped as usize, end as usize, limits)
 }

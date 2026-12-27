@@ -59,7 +59,7 @@ impl Alac {
         (sample << (32 - self.depth)) as f32 / 2_147_483_648.0
     }
 
-    fn fill(&mut self, packets: &[&[u8]], output: &mut [&mut [f32]]) -> Option<()> {
+    fn part(&mut self, packets: &[&[u8]], output: &mut [&mut [f32]]) -> Option<()> {
         for (index, packet) in packets.iter().enumerate() {
             let frames = self.packet(packet).ok()?;
             self.place(frames, index * self.frame_length, output)?;
@@ -78,12 +78,7 @@ impl Alac {
         Some(())
     }
 
-    pub(crate) fn split(
-        &mut self,
-        packets: &[&[u8]],
-        end: usize,
-        longest: usize,
-    ) -> Option<(usize, Vec<f32>)> {
+    pub(crate) fn plan(&mut self, packets: &[&[u8]], end: usize, longest: usize) -> Option<usize> {
         let needed = end.div_ceil(self.frame_length).min(packets.len());
         let (last, before) = packets[..needed].split_last()?;
         let length = self.packet(last).ok()?;
@@ -93,18 +88,18 @@ impl Alac {
             return None;
         }
         let bytes: usize = packets[..needed].iter().map(|p| p.len()).sum();
-        if frames.checked_mul(self.channels)? / 256 > bytes {
-            return None;
-        }
+        (frames.checked_mul(self.channels)? / 256 <= bytes).then_some(frames)
+    }
+
+    pub(crate) fn fill(&self, packets: &[&[u8]], samples: &mut [f32]) -> Option<()> {
+        let frames = samples.len() / self.channels;
+        let needed = frames.div_ceil(self.frame_length);
+        let before = packets.get(..needed.checked_sub(1)?)?;
+        let whole = before.len() * self.frame_length;
         let share = before
             .len()
             .div_ceil(cores())
             .max(Self::MIN_PACKETS_PER_JOB);
-        let mut samples = Vec::new();
-        samples
-            .try_reserve_exact(frames.checked_mul(self.channels)?)
-            .ok()?;
-        samples.resize(frames * self.channels, 0.0);
         let mut parts: Vec<_> = before.chunks(share).map(|own| (own, Vec::new())).collect();
         let mut ends = Vec::new();
         for plane in samples.chunks_exact_mut(frames) {
@@ -117,23 +112,22 @@ impl Alac {
                 part.1.push(own);
             }
         }
-        self.place(length, 0, &mut ends)?;
+        self.place(frames - whole, 0, &mut ends)?;
         let mut parts = parts.into_iter();
         let (packets, mut own) = parts.next().unwrap_or_default();
         std::thread::scope(|scope| {
             let others: Vec<_> = parts
                 .map(|(packets, mut own)| {
                     let mut decoder = self.clone();
-                    let read = move || decoder.fill(packets, &mut own);
+                    let read = move || decoder.part(packets, &mut own);
                     std::thread::Builder::new().spawn_scoped(scope, read)
                 })
                 .collect();
-            self.fill(packets, &mut own)?;
+            self.clone().part(packets, &mut own)?;
             others
                 .into_iter()
                 .try_for_each(|other| other.ok()?.join().ok()?)
-        })?;
-        Some((frames, samples))
+        })
     }
 
     fn packet(&mut self, packet: &[u8]) -> Result<usize, Error> {
@@ -555,6 +549,18 @@ mod tests {
         bits.chunks(8).map(byte).collect()
     }
 
+    fn split(
+        alac: &mut Alac,
+        packets: &[&[u8]],
+        end: usize,
+        longest: usize,
+    ) -> Option<(usize, Vec<f32>)> {
+        let frames = alac.plan(packets, end, longest)?;
+        let mut samples = vec![7.0; frames * alac.channels];
+        alac.fill(packets, &mut samples)?;
+        Some((frames, samples))
+    }
+
     #[test]
     fn packets_read_at_once_give_what_one_pass_gives() {
         let mut seed = 5;
@@ -589,13 +595,13 @@ mod tests {
             }
             let frames = planes[0].len().min(end);
             let expected = [&planes[0][..frames], &planes[1][..frames]].concat();
-            let found = alac.split(&packets, end, 1 << 20);
+            let found = split(&mut alac, &packets, end, 1 << 20);
             assert_eq!(found.is_some(), whole, "{count} {short} {end}");
             assert!(found.is_none_or(|found| found == (frames, expected)));
-            assert_eq!(alac.split(&packets, end, frames - 1), None);
+            assert_eq!(split(&mut alac, &packets, end, frames - 1), None);
             let mut damaged = packets.clone();
             damaged[0] = &packets[0][..90];
-            assert_eq!(alac.split(&damaged, end, 1 << 20), None);
+            assert_eq!(split(&mut alac, &damaged, end, 1 << 20), None);
         }
     }
 }

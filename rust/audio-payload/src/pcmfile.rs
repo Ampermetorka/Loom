@@ -1,4 +1,9 @@
-use crate::{Error, Limits, Payload, track::peak};
+use crate::{
+    Error, Limits, Payload, Sound,
+    sound::{Reader, place},
+    track::peak,
+};
+use std::ops::Range;
 
 static A_LAW: [f32; 256] = {
     let mut samples = [0.0; 256];
@@ -49,79 +54,136 @@ impl Encoding {
 }
 
 impl Encoding {
-    pub(crate) fn decode(
+    pub(crate) fn open(
         self,
+        input: &[u8],
         audio: &[u8],
         frames: usize,
         channels: usize,
         rate: i64,
         limits: Limits,
-    ) -> Result<Payload, Error> {
+    ) -> Result<Sound, Error> {
         let count = (limits.payload_size(rate, channels, frames)? - 16) / 4;
-        let mut samples = Vec::new();
-        samples
-            .try_reserve_exact(count)
-            .map_err(|_| Error::LimitExceeded)?;
         let bytes = count
             .checked_mul(self.width())
             .and_then(|length| audio.get(..length))
             .ok_or(Error::BadFormat)?;
+        let raw = Raw {
+            encoding: self,
+            audio: place(input, bytes)?,
+            rate,
+            channels,
+            frames,
+        };
+        Ok(Sound::new(rate, channels, frames, raw))
+    }
+
+    fn convert(self, bytes: &[u8], channels: usize, samples: &mut impl Room) -> bool {
         match self {
             Self::Integer { width, little } => match (width, little) {
-                (1, _) => planes(bytes, channels, &mut samples, |[b]: [u8; 1]| {
+                (1, _) => planes(bytes, channels, samples, |[b]: [u8; 1]| {
                     (b as i8) as f32 / 128.0
                 }),
-                (2, false) => planes(bytes, channels, &mut samples, |w| {
+                (2, false) => planes(bytes, channels, samples, |w| {
                     i16::from_be_bytes(w) as f32 / 32768.0
                 }),
-                (2, true) => planes(bytes, channels, &mut samples, |w| {
+                (2, true) => planes(bytes, channels, samples, |w| {
                     i16::from_le_bytes(w) as f32 / 32768.0
                 }),
-                (3, false) => planes(bytes, channels, &mut samples, |[a, b, c]| {
+                (3, false) => planes(bytes, channels, samples, |[a, b, c]| {
                     i32::from_be_bytes([a, b, c, 0]) as f32 / 2_147_483_648.0
                 }),
-                (3, true) => planes(bytes, channels, &mut samples, |[a, b, c]| {
+                (3, true) => planes(bytes, channels, samples, |[a, b, c]| {
                     i32::from_le_bytes([0, a, b, c]) as f32 / 2_147_483_648.0
                 }),
-                (4, false) => planes(bytes, channels, &mut samples, |w| {
+                (4, false) => planes(bytes, channels, samples, |w| {
                     i32::from_be_bytes(w) as f32 / 2_147_483_648.0
                 }),
-                (4, true) => planes(bytes, channels, &mut samples, |w| {
+                (4, true) => planes(bytes, channels, samples, |w| {
                     i32::from_le_bytes(w) as f32 / 2_147_483_648.0
                 }),
-                _ => return Err(Error::BadFormat),
+                _ => return false,
             },
-            Self::Float { width, little } => {
-                match (width, little) {
-                    (4, false) => planes(bytes, channels, &mut samples, f32::from_be_bytes),
-                    (4, true) => planes(bytes, channels, &mut samples, f32::from_le_bytes),
-                    (_, false) => planes(bytes, channels, &mut samples, |w| {
-                        narrow(f64::from_be_bytes(w))
-                    }),
-                    (_, true) => planes(bytes, channels, &mut samples, |w| {
-                        narrow(f64::from_le_bytes(w))
-                    }),
-                }
-                if peak(&samples) > 4.0f32.to_bits() {
-                    return Err(Error::BadSamples);
-                }
-            }
-            Self::Unsigned => planes(bytes, channels, &mut samples, |[word]| {
+            Self::Float { width, little } => match (width, little) {
+                (4, false) => planes(bytes, channels, samples, f32::from_be_bytes),
+                (4, true) => planes(bytes, channels, samples, f32::from_le_bytes),
+                (_, false) => planes(bytes, channels, samples, |w| narrow(f64::from_be_bytes(w))),
+                (_, true) => planes(bytes, channels, samples, |w| narrow(f64::from_le_bytes(w))),
+            },
+            Self::Unsigned => planes(bytes, channels, samples, |[word]| {
                 (f32::from(word) - 128.0) / 128.0
             }),
-            Self::ALaw => planes(bytes, channels, &mut samples, |[word]| {
-                A_LAW[usize::from(word)]
-            }),
-            Self::MuLaw => planes(bytes, channels, &mut samples, |[word]| {
-                MU_LAW[usize::from(word)]
-            }),
+            Self::ALaw => planes(bytes, channels, samples, |[word]| A_LAW[usize::from(word)]),
+            Self::MuLaw => planes(bytes, channels, samples, |[word]| MU_LAW[usize::from(word)]),
+        }
+        true
+    }
+
+    fn is_loud(self, samples: &[f32]) -> bool {
+        matches!(self, Self::Float { .. }) && peak(samples) > 4.0f32.to_bits()
+    }
+}
+
+struct Raw {
+    encoding: Encoding,
+    audio: Range<usize>,
+    rate: i64,
+    channels: usize,
+    frames: usize,
+}
+
+impl Reader for Raw {
+    fn fill(&self, input: &[u8], samples: &mut [f32]) -> Option<()> {
+        let bytes = input.get(self.audio.clone())?;
+        let is_read = self
+            .encoding
+            .convert(bytes, self.channels, &mut &mut *samples);
+        (is_read && !self.encoding.is_loud(samples)).then_some(())
+    }
+
+    fn whole(&self, input: &[u8]) -> Result<Payload, Error> {
+        let bytes = input.get(self.audio.clone()).ok_or(Error::BadFormat)?;
+        let mut samples = Vec::new();
+        samples
+            .try_reserve_exact(self.frames * self.channels)
+            .map_err(|_| Error::LimitExceeded)?;
+        if !self.encoding.convert(bytes, self.channels, &mut samples) {
+            return Err(Error::BadFormat);
+        }
+        if self.encoding.is_loud(&samples) {
+            return Err(Error::BadSamples);
         }
         Ok(Payload {
-            rate,
-            channels: channels as i64,
-            frames: frames as i64,
+            rate: self.rate,
+            channels: self.channels as i64,
+            frames: self.frames as i64,
             samples,
         })
+    }
+
+    fn is_plain(&self) -> bool {
+        true
+    }
+}
+
+trait Room {
+    fn put(&mut self, sound: impl ExactSizeIterator<Item = f32>);
+}
+
+impl Room for Vec<f32> {
+    fn put(&mut self, sound: impl ExactSizeIterator<Item = f32>) {
+        self.extend(sound);
+    }
+}
+
+impl Room for &mut [f32] {
+    fn put(&mut self, sound: impl ExactSizeIterator<Item = f32>) {
+        let count = sound.len().min(self.len());
+        let (own, rest) = std::mem::take(self).split_at_mut(count);
+        for (to, sample) in own.iter_mut().zip(sound) {
+            *to = sample;
+        }
+        *self = rest;
     }
 }
 
@@ -136,20 +198,20 @@ fn narrow(value: f64) -> f32 {
 fn planes<const WIDTH: usize>(
     bytes: &[u8],
     channels: usize,
-    samples: &mut Vec<f32>,
+    samples: &mut impl Room,
     convert: impl Fn([u8; WIDTH]) -> f32,
 ) {
     let words = bytes.as_chunks::<WIDTH>().0;
     match channels {
-        1 => samples.extend(words.iter().copied().map(convert)),
+        1 => samples.put(words.iter().copied().map(convert)),
         2 => {
             let stereo = words.as_chunks::<2>().0;
-            samples.extend(stereo.iter().map(|pair| convert(pair[0])));
-            samples.extend(stereo.iter().map(|pair| convert(pair[1])));
+            samples.put(stereo.iter().map(|pair| convert(pair[0])));
+            samples.put(stereo.iter().map(|pair| convert(pair[1])));
         }
         _ => {
             for channel in 0..channels {
-                samples.extend(
+                samples.put(
                     words
                         .iter()
                         .skip(channel)
@@ -164,6 +226,21 @@ fn planes<const WIDTH: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn both_ways(
+        encoding: Encoding,
+        bytes: &[u8],
+        frames: usize,
+        channels: usize,
+    ) -> Result<Payload, Error> {
+        let sound = encoding.open(bytes, bytes, frames, channels, 8000, Limits::STANDARD)?;
+        let mut samples = vec![7.0; frames * channels];
+        let done = sound.read(bytes, &mut samples);
+        let whole = sound.payload(bytes);
+        assert_eq!(done, whole.as_ref().map(|_| frames).map_err(|&error| error));
+        assert!(whole.as_ref().is_ok_and(|whole| whole.samples == samples) || done.is_err());
+        whole
+    }
 
     fn law(word: u8, is_a: bool) -> f32 {
         let word = if is_a { word ^ 0x55 } else { !word };
@@ -183,8 +260,7 @@ mod tests {
         let bytes: Vec<u8> = (0..=255).collect();
         for (encoding, is_a) in [(Encoding::ALaw, true), (Encoding::MuLaw, false)] {
             for channels in [1, 2] {
-                let sound =
-                    encoding.decode(&bytes, 256 / channels, channels, 8000, Limits::STANDARD);
+                let sound = both_ways(encoding, &bytes, 256 / channels, channels);
                 let expected: Vec<_> = (0..channels)
                     .flat_map(|channel| bytes.iter().skip(channel).step_by(channels))
                     .map(|&word| law(word, is_a).to_bits())
@@ -223,7 +299,7 @@ mod tests {
             let read = |values: &[f64]| {
                 let frames = values.len() / 2;
                 let encoding = Encoding::Float { width, little };
-                encoding.decode(&bytes(values), frames, 2, 8000, Limits::STANDARD)
+                both_ways(encoding, &bytes(values), frames, 2)
             };
             let values: Vec<_> = (0..38).map(|at| quiet[at % 6]).collect();
             let expected = [0, 1].map(|channel| values.iter().skip(channel).step_by(2));

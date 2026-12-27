@@ -1,4 +1,9 @@
-use crate::{Error, Limits, Payload, track::cores};
+use crate::{
+    Error, Limits, Payload, Sound,
+    sound::{Reader, place},
+    track::cores,
+};
+use std::ops::Range;
 
 use crate::bits::Bits;
 
@@ -586,14 +591,13 @@ impl Stream {
         part
     }
 
-    fn split(&self, audio: &[u8]) -> Option<Vec<f32>> {
-        if self.total == 0 || self.total.checked_mul(self.channels)? > audio.len().checked_mul(4)? {
-            return None;
-        }
+    fn is_likely(&self, audio: &[u8]) -> bool {
+        let count = self.total.saturating_mul(self.channels);
+        (1..=audio.len().saturating_mul(4)).contains(&count)
+    }
+
+    fn fill(&self, audio: &[u8], samples: &mut [f32]) -> Option<()> {
         let starts = self.starts(audio);
-        let mut samples = Vec::new();
-        samples.try_reserve_exact(self.total * self.channels).ok()?;
-        samples.resize(self.total * self.channels, 0.0);
         let mut planes: Vec<_> = samples.chunks_exact_mut(self.total).collect();
         let mut parts = Vec::new();
         for (offset, place) in starts.into_iter().rev() {
@@ -606,7 +610,7 @@ impl Stream {
             parts.push((&audio[offset..], own));
         }
         let first = parts.pop();
-        let read = std::thread::scope(|scope| {
+        std::thread::scope(|scope| {
             let others: Vec<_> = parts
                 .into_iter()
                 .map(|(audio, mut own)| {
@@ -627,8 +631,7 @@ impl Stream {
                 before = next;
             }
             Some(())
-        });
-        read.map(|()| samples)
+        })
     }
 
     fn whole(&self, mut audio: &[u8], longest: usize) -> Result<Vec<f32>, Error> {
@@ -702,6 +705,10 @@ fn frame_crc(frame: &[u8]) -> u16 {
 }
 
 pub fn decode_flac(input: &[u8], limits: Limits) -> Result<Payload, Error> {
+    open(input, limits)?.payload(input)
+}
+
+pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
@@ -733,16 +740,39 @@ pub fn decode_flac(input: &[u8], limits: Limits) -> Result<Payload, Error> {
         block,
         total,
     };
-    let samples = match stream.split(audio) {
-        Some(samples) => samples,
-        None => stream.whole(audio, longest)?,
+    let track = Track {
+        audio: place(input, audio)?,
+        longest,
+        stream,
     };
-    Ok(Payload {
-        rate: rate.into(),
-        channels: channels as i64,
-        frames: (samples.len() / channels) as i64,
-        samples,
-    })
+    if track.stream.is_likely(audio) {
+        Ok(Sound::new(rate.into(), channels, total, track))
+    } else {
+        track.whole(input).map(Sound::ready)
+    }
+}
+
+struct Track {
+    audio: Range<usize>,
+    longest: usize,
+    stream: Stream,
+}
+
+impl Reader for Track {
+    fn fill(&self, input: &[u8], samples: &mut [f32]) -> Option<()> {
+        self.stream.fill(input.get(self.audio.clone())?, samples)
+    }
+
+    fn whole(&self, input: &[u8]) -> Result<Payload, Error> {
+        let audio = input.get(self.audio.clone()).ok_or(Error::BadFormat)?;
+        let samples = self.stream.whole(audio, self.longest)?;
+        Ok(Payload {
+            rate: self.stream.rate.into(),
+            channels: self.stream.channels as i64,
+            frames: (samples.len() / self.stream.channels) as i64,
+            samples,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -777,6 +807,11 @@ mod tests {
         (bytes, starts)
     }
 
+    fn split(stream: &Stream, audio: &[u8]) -> Option<Vec<f32>> {
+        let mut samples = vec![7.0; stream.total * stream.channels];
+        stream.fill(audio, &mut samples).map(|()| samples)
+    }
+
     #[test]
     fn parts_read_at_once_give_what_one_pass_gives() {
         let mut seed = 7;
@@ -789,10 +824,10 @@ mod tests {
             total: 40 * 4096,
         };
         assert_eq!(
-            stream.split(&bytes),
+            split(&stream, &bytes),
             stream.whole(&bytes, stream.total).ok()
         );
-        assert!(stream.split(&bytes).is_some());
+        assert!(split(&stream, &bytes).is_some());
         for round in 0..120 {
             let mut bytes = bytes.clone();
             let at = next(&mut seed) as usize % (bytes.len() - 9000);
@@ -803,7 +838,7 @@ mod tests {
                 2 => drop(bytes.drain(start..start + at % 9000)),
                 _ => drop(bytes.splice(start..start, vec![0; 1 + at % 90])),
             }
-            if let Some(samples) = stream.split(&bytes) {
+            if let Some(samples) = split(&stream, &bytes) {
                 assert_eq!(Ok(samples), stream.whole(&bytes, stream.total));
             }
         }

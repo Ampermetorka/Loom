@@ -1,6 +1,10 @@
-use crate::{Error, Limits, Payload, pcmfile::Encoding};
+use crate::{Error, Limits, Payload, Sound, pcmfile::Encoding};
 
 pub fn decode_wave(input: &[u8], limits: Limits) -> Result<Payload, Error> {
+    open_wave(input, limits)?.payload(input)
+}
+
+pub fn open_wave(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
@@ -30,7 +34,7 @@ pub fn decode_wave(input: &[u8], limits: Limits) -> Result<Payload, Error> {
     }
     format
         .ok_or(Error::BadFormat)?
-        .decode(audio.ok_or(Error::BadFormat)?, limits)
+        .open(input, audio.ok_or(Error::BadFormat)?, limits)
 }
 
 struct Format {
@@ -89,7 +93,7 @@ impl Format {
         })
     }
 
-    fn decode(&self, audio: &[u8], limits: Limits) -> Result<Payload, Error> {
+    fn open(&self, input: &[u8], audio: &[u8], limits: Limits) -> Result<Sound, Error> {
         let channels = usize::from(self.channels);
         let stride = channels * self.width;
         if audio.is_empty() || audio.len() % stride != 0 {
@@ -106,7 +110,7 @@ impl Format {
             1 => Encoding::Unsigned,
             _ => Encoding::Integer { width, little },
         };
-        encoding.decode(audio, frames, channels, self.rate.into(), limits)
+        encoding.open(input, audio, frames, channels, self.rate.into(), limits)
     }
 
     fn is_padding_used(&self, audio: &[u8]) -> bool {
@@ -141,12 +145,12 @@ mod tests {
             for count in [1, 2, 11, 12, 13, 47, 48, 49, 100] {
                 let word = (u32::MAX << spare).to_le_bytes();
                 let audio = word[..width].repeat(count);
-                assert!(format.decode(&audio, Limits::STANDARD).is_ok());
+                assert!(format.open(&audio, &audio, Limits::STANDARD).is_ok());
                 for bit in (0..count * width * 8).filter(|bit| bit % (width * 8) < spare) {
                     let mut audio = audio.clone();
                     audio[bit / 8] |= 1 << (bit % 8);
-                    let found = format.decode(&audio, Limits::STANDARD);
-                    assert_eq!(found, Err(Error::BadSamples), "{width} {count} {bit}");
+                    let found = format.open(&audio, &audio, Limits::STANDARD).err();
+                    assert_eq!(found, Some(Error::BadSamples), "{width} {count} {bit}");
                 }
             }
         }

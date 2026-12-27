@@ -4,7 +4,11 @@ mod ogg;
 mod parallel;
 use std::sync::Arc;
 mod residue;
-use crate::{Error, Limits, Payload, transform::Transform};
+use crate::{
+    Error, Limits, Payload, Sound,
+    sound::{Reader, slices},
+    transform::Transform,
+};
 use book::{Bits, Book, width};
 use floor::Floor;
 use residue::Residue;
@@ -248,6 +252,10 @@ impl Decoder {
     }
 }
 pub fn decode_ogg(input: &[u8], limits: Limits) -> Result<Payload, Error> {
+    open_ogg(input, limits)?.payload(input)
+}
+
+pub(crate) fn open_ogg(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
@@ -277,16 +285,14 @@ pub fn decode_ogg(input: &[u8], limits: Limits) -> Result<Payload, Error> {
         return Err(Error::BadFormat);
     }
     open(packet(1), 3)?;
-    let mut decoder = Decoder::new(channels, sizes, packet(2))?;
+    let decoder = Decoder::new(channels, sizes, packet(2))?;
     let longest = limits.max_frames(i64::from(rate));
     let mut marks = file.marks.iter().filter(|m| m.packets > 3);
     let first = marks.next();
     let final_mark = marks.last().or(first);
     let (mut last, mut count, mut start) = (0i64, 0i64, 0i64);
-    let mut packets = Vec::new();
     for i in 3..file.packets.len() {
-        let p = packet(i);
-        let (long, _) = decoder.mode(&mut Bits::new(p)?)?;
+        let (long, _) = decoder.mode(&mut Bits::new(packet(i))?)?;
         let size = sizes[usize::from(long)] as i64;
         if last != 0 {
             count = count
@@ -300,8 +306,6 @@ pub fn decode_ogg(input: &[u8], limits: Limits) -> Result<Payload, Error> {
         if let Some(m) = first.filter(|m| m.packets == i + 1 && !m.last) {
             start = m.granule - count;
         }
-        packets.try_reserve(1).map_err(|_| Error::LimitExceeded)?;
-        packets.push(p);
     }
     let mut skipped = 0;
     let mut end = count;
@@ -324,23 +328,57 @@ pub fn decode_ogg(input: &[u8], limits: Limits) -> Result<Payload, Error> {
         return Err(Error::LimitExceeded);
     }
     let frames = usize::try_from(end - skipped).map_err(|_| Error::LimitExceeded)?;
-    if let Some(samples) = decoder.decode_parallel(&packets, skipped as usize, end as usize) {
-        return Ok(Payload {
-            rate: i64::from(rate),
-            channels: channels as i64,
-            frames: frames as i64,
-            samples: samples?,
-        });
-    }
-    crate::track::decode(
+    let track = Track {
+        file,
+        decoder,
         rate,
-        channels,
-        packets,
-        decoder.setup.sizes[1] / 2,
-        skipped as usize,
-        end as usize,
-        file.bytes.len(),
+        skipped: skipped as usize,
+        end: end as usize,
         limits,
-        |p, planes| decoder.decode(p, planes),
-    )
+    };
+    if track.is_likely(frames) {
+        Ok(Sound::new(rate.into(), channels, frames, track))
+    } else {
+        track.whole(input).map(Sound::ready)
+    }
+}
+
+struct Track {
+    file: ogg::File,
+    decoder: Decoder,
+    rate: u32,
+    skipped: usize,
+    end: usize,
+    limits: Limits,
+}
+
+impl Track {
+    fn is_likely(&self, frames: usize) -> bool {
+        let count = frames.saturating_mul(self.decoder.spectra.len());
+        let bytes: usize = self.file.packets[3..].iter().map(|place| place.len()).sum();
+        count <= 1 << 22 || count / 256 <= bytes
+    }
+}
+
+impl Reader for Track {
+    fn fill(&self, _: &[u8], samples: &mut [f32]) -> Option<()> {
+        let packets = slices(&self.file.bytes, &self.file.packets[3..])?;
+        self.decoder.fill(&packets, self.skipped, self.end, samples)
+    }
+
+    fn whole(&self, _: &[u8]) -> Result<Payload, Error> {
+        let channels = self.decoder.spectra.len();
+        let mut decoder = Decoder::from_setup(self.decoder.setup.clone(), channels)?;
+        crate::track::decode(
+            self.rate,
+            channels,
+            slices(&self.file.bytes, &self.file.packets[3..]).ok_or(Error::BadFormat)?,
+            self.decoder.setup.sizes[1] / 2,
+            self.skipped,
+            self.end,
+            self.file.bytes.len(),
+            self.limits,
+            |p, planes| decoder.decode(p, planes),
+        )
+    }
 }

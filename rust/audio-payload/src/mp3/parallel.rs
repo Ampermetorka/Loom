@@ -61,7 +61,7 @@ impl File {
         Some(())
     }
 
-    pub(super) fn split(&self, input: &[u8], limits: Limits) -> Option<(usize, Vec<f32>)> {
+    pub(super) fn plan(&self, input: &[u8], limits: Limits) -> Option<usize> {
         let rate = i64::from(self.header.rate());
         let step = self.header.granules() * 576;
         let needed = self.end.div_ceil(step).min(self.packets.len());
@@ -78,12 +78,14 @@ impl File {
             return None;
         }
         let share = needed.div_ceil(cores()).max(SHORTEST);
-        if self.skipped >= share * step {
-            return None;
-        }
-        let mut samples = Vec::new();
-        samples.try_reserve_exact(count).ok()?;
-        samples.resize(count, 0.0);
+        (self.skipped < share * step).then_some(frames)
+    }
+
+    pub(super) fn fill(&self, input: &[u8], samples: &mut [f32]) -> Option<()> {
+        let frames = samples.len() / self.channels;
+        let step = self.header.granules() * 576;
+        let needed = self.skipped.checked_add(frames)?.div_ceil(step);
+        let share = needed.div_ceil(cores()).max(SHORTEST);
         let starts: Vec<_> = (0..needed).step_by(share).collect();
         let mut parts: Vec<_> = starts.iter().map(|_| Vec::new()).collect();
         for mut plane in samples.chunks_exact_mut(frames) {
@@ -109,8 +111,7 @@ impl File {
                 done = done.and(other.ok()?.join().ok()?);
             }
             done
-        })?;
-        Some((frames, samples))
+        })
     }
 }
 
@@ -155,9 +156,13 @@ mod tests {
             let read = file.packets.iter().try_for_each(|range| {
                 decoder.decode(&bytes[range.clone()], range.start, &mut planes)
             });
-            let Some((frames, samples)) = file.split(&bytes, Limits::STANDARD) else {
+            let Some(frames) = file.plan(&bytes, Limits::STANDARD) else {
                 continue;
             };
+            let mut samples = vec![7.0; frames * file.channels];
+            if file.fill(&bytes, &mut samples).is_none() {
+                continue;
+            }
             assert_eq!(read, Ok(()));
             let end = file.end.min(total);
             assert_eq!(frames, end - file.skipped);

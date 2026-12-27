@@ -3,7 +3,7 @@ mod channel;
 mod parallel;
 mod tables;
 use self::channel::{Channel, Windows};
-use crate::{Container, Error, Limits, Payload, bits::Bits, transform::Transform};
+use crate::{Container, Error, Limits, Payload, Sound, bits::Bits, transform::Transform};
 use std::{f64::consts::PI, sync::LazyLock};
 
 const RATES: [u32; 13] = [
@@ -475,6 +475,10 @@ impl Aac {
 }
 
 pub fn decode_adts(input: &[u8], limits: Limits) -> Result<Payload, Error> {
+    open(input, limits)?.payload(input)
+}
+
+pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
@@ -524,5 +528,5 @@ pub fn decode_adts(input: &[u8], limits: Limits) -> Result<Payload, Error> {
         data = rest;
     }
     let config = config.ok_or(Error::BadFormat)?;
-    crate::track::Codec::Aac(config).track(packets, 0, usize::MAX, input.len(), limits)
+    crate::track::Codec::Aac(config).open(input, packets, 0, usize::MAX, limits)
 }

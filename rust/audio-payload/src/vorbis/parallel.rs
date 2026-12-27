@@ -1,5 +1,8 @@
 use super::{Bits, Decoder};
-use crate::{Error, track::cores};
+use crate::{
+    Error,
+    track::{clip, cores},
+};
 
 const SHORTEST: usize = 32768;
 
@@ -55,23 +58,16 @@ impl Decoder {
         Some(places)
     }
 
-    pub(super) fn decode_parallel(
+    pub(super) fn fill(
         &self,
         packets: &[&[u8]],
         skipped: usize,
         end: usize,
-    ) -> Option<Result<Vec<f32>, Error>> {
+        samples: &mut [f32],
+    ) -> Option<()> {
         let frames = end - skipped;
         let channels = self.spectra.len();
-        let count = frames.checked_mul(channels)?;
-        let bytes: usize = packets.iter().map(|packet| packet.len()).sum();
-        if packets.len() < 64 || count > 1 << 22 && count / 256 > bytes {
-            return None;
-        }
         let places = self.places(packets, skipped, end)?;
-        let mut samples = Vec::new();
-        samples.try_reserve_exact(count).ok()?;
-        samples.resize(count, 0.0);
         let mut parts = places.iter().map(|_| Vec::new()).collect::<Vec<_>>();
         for mut plane in samples.chunks_exact_mut(frames) {
             for (index, (part, &(_, start))) in parts.iter_mut().zip(&places).enumerate() {
@@ -89,7 +85,7 @@ impl Decoder {
             let skip = if index == 0 { skipped } else { 0 };
             decoder.copy_packets(&packets[places[index].0..last], skip, &mut output)
         };
-        let done = std::thread::scope(|scope| {
+        std::thread::scope(|scope| {
             let mut parts = parts.into_iter().enumerate();
             let (_, first) = parts.next()?;
             let read = &read;
@@ -102,12 +98,9 @@ impl Decoder {
             for other in others {
                 done = done.and(other.ok()?.join().ok()?);
             }
-            Some(done)
+            done.ok()
         })?;
-        Some(
-            done.and_then(|()| crate::track::clip(&mut samples))
-                .map(|()| samples),
-        )
+        clip(samples).ok()
     }
 }
 
@@ -148,15 +141,16 @@ mod tests {
         assert!(count > 4 * SHORTEST);
         for (skipped, end) in [(0, count), (700, count - 90), (90_000, count), (5, 9000)] {
             let expected = [&planes[0][skipped..end], &planes[1][skipped..end]].concat();
-            let found = decoder.decode_parallel(&packets, skipped, end);
-            assert!(found == Some(Ok(expected)), "{skipped} {end}");
+            let mut found = vec![0.0; expected.len()];
+            let done = decoder.fill(&packets, skipped, end, &mut found);
+            assert!(done.is_some() && found == expected, "{skipped} {end}");
         }
         assert_eq!(decoder.places(&packets, 0, count).unwrap().len(), cores());
         for place in [0, 300, 899] {
             let mut damaged = packets.clone();
             damaged[place] = &[1];
-            let found = decoder.decode_parallel(&damaged, 0, count);
-            assert!(!matches!(found, Some(Ok(_))));
+            let done = decoder.fill(&damaged, 0, count, &mut vec![0.0; count * 2]);
+            assert_eq!(done, None);
         }
     }
 }

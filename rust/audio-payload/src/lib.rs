@@ -10,6 +10,7 @@ mod interchange;
 mod movie;
 mod mp3;
 mod pcmfile;
+mod sound;
 mod track;
 mod transform;
 mod vorbis;
@@ -22,7 +23,8 @@ pub use container::Container;
 pub use flac::decode_flac;
 pub use interchange::decode_interchange;
 pub use movie::decode_movie;
-pub use wave::decode_wave;
+pub use sound::Sound;
+pub use wave::{decode_wave, open_wave};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -269,18 +271,22 @@ fn copy_words(input: &[[u8; 4]], output: &mut [f32]) {
 }
 
 pub fn decode_file(input: &[u8], limits: Limits) -> Result<Payload, Error> {
+    open_file(input, limits)?.payload(input)
+}
+
+pub fn open_file(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
     match Container::sniff(input) {
-        Some(Container::Wav) => decode_wave(input, limits),
-        Some(Container::Caf) => decode_caf(input, limits),
-        Some(Container::M4a) => decode_movie(input, limits),
-        Some(Container::Aac) => decode_adts(input, limits),
-        None if flac::audio_bytes(input).starts_with(b"fLaC") => decode_flac(input, limits),
-        None if input.starts_with(b"FORM") => decode_interchange(input, limits),
-        None if input.starts_with(b"OggS") => decode_ogg(input, limits),
-        None => mp3::decode_mp3(input, limits),
+        Some(Container::Wav) => open_wave(input, limits),
+        Some(Container::Caf) => caf::open(input, limits),
+        Some(Container::M4a) => movie::open(input, limits),
+        Some(Container::Aac) => aac::open(input, limits),
+        None if flac::audio_bytes(input).starts_with(b"fLaC") => flac::open(input, limits),
+        None if input.starts_with(b"FORM") => interchange::open(input, limits),
+        None if input.starts_with(b"OggS") => vorbis::open_ogg(input, limits),
+        None => mp3::open(input, limits),
     }
 }
 

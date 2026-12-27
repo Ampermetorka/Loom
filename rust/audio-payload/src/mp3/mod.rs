@@ -2,7 +2,11 @@ mod file;
 mod parallel;
 mod synthesis;
 mod tables;
-use crate::{Error, Limits, Payload, bits::Bits};
+use crate::{
+    Error, Limits, Payload, Sound,
+    bits::Bits,
+    sound::{Reader, slices},
+};
 use file::{File, Header};
 use std::sync::LazyLock;
 use synthesis::Synth;
@@ -577,39 +581,52 @@ impl Decoder {
     }
 }
 pub(crate) use file::starts;
-pub fn decode_mp3(input: &[u8], limits: Limits) -> Result<Payload, Error> {
+pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     if !i64::try_from(input.len()).is_ok_and(|n| n <= limits.max_file_bytes) {
         return Err(Error::LimitExceeded);
     }
     if !starts(input) {
         return Err(Error::BadMagic);
     }
-    let f = File::new(input)?;
-    if let Some((frames, samples)) = f.split(input, limits) {
-        return Ok(Payload {
-            rate: i64::from(f.header.rate()),
-            channels: f.channels as i64,
-            frames: frames as i64,
-            samples,
-        });
+    let file = File::new(input)?;
+    let (rate, channels) = (file.header.rate().into(), file.channels);
+    let frames = file.plan(input, limits);
+    let track = Track { file, limits };
+    match frames {
+        Some(frames) => Ok(Sound::new(rate, channels, frames, track)),
+        None => track.whole(input).map(Sound::ready),
     }
-    let mut d = Decoder::new(f.header, f.channels);
-    let packets = f.packets.iter().map(|r| &input[r.clone()]).collect();
-    let mut at = f.packets.iter();
-    crate::track::decode(
-        f.header.rate(),
-        f.channels,
-        packets,
-        f.header.granules() * 576,
-        f.skipped,
-        f.end,
-        input.len(),
-        limits,
-        |p, planes| {
-            let offset = at.next().ok_or(Error::BadFormat)?.start;
-            d.decode(p, offset, planes)
-        },
-    )
+}
+
+struct Track {
+    file: File,
+    limits: Limits,
+}
+
+impl Reader for Track {
+    fn fill(&self, input: &[u8], samples: &mut [f32]) -> Option<()> {
+        self.file.fill(input, samples)
+    }
+
+    fn whole(&self, input: &[u8]) -> Result<Payload, Error> {
+        let f = &self.file;
+        let mut d = Decoder::new(f.header, f.channels);
+        let mut at = f.packets.iter();
+        crate::track::decode(
+            f.header.rate(),
+            f.channels,
+            slices(input, &f.packets).ok_or(Error::BadFormat)?,
+            f.header.granules() * 576,
+            f.skipped,
+            f.end,
+            input.len(),
+            self.limits,
+            |p, planes| {
+                let offset = at.next().ok_or(Error::BadFormat)?.start;
+                d.decode(p, offset, planes)
+            },
+        )
+    }
 }
 
 #[cfg(test)]

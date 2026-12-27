@@ -1,9 +1,10 @@
 use crate::{
-    Error, Limits, Payload,
+    Error, Limits, Payload, Sound,
     aac::{Aac, Config},
     alac::Alac,
+    sound::{Reader, place, slices},
 };
-use std::{sync::OnceLock, thread::available_parallelism};
+use std::{ops::Range, sync::OnceLock, thread::available_parallelism};
 
 pub(crate) enum Codec {
     Aac(Config),
@@ -17,27 +18,60 @@ impl Codec {
             Self::Alac(d) => (d.rate, d.channels),
         }
     }
-    pub(crate) fn track(
-        self,
+    pub(crate) fn open(
+        mut self,
+        input: &[u8],
         packets: Vec<&[u8]>,
         skipped: usize,
         end: usize,
-        file_size: usize,
         limits: Limits,
-    ) -> Result<Payload, Error> {
+    ) -> Result<Sound, Error> {
         let (rate, channels) = self.format();
-        match self {
-            Self::Aac(c) => {
-                let longest = admit(rate, channels, &packets, skipped, end, file_size, limits)?;
-                if let Some((frames, samples)) = c.split(&packets, skipped, end, longest) {
-                    return Ok(Payload {
-                        rate: rate.into(),
-                        channels: channels as i64,
-                        frames: frames as i64,
-                        samples,
-                    });
-                }
-                let mut d = Aac::new(c)?;
+        let longest = admit(rate, channels, &packets, skipped, end, input.len(), limits)?;
+        let frames = match &mut self {
+            Self::Aac(config) => config.plan(&packets, skipped, end, longest),
+            Self::Alac(decoder) if skipped == 0 => decoder.plan(&packets, end, longest),
+            Self::Alac(_) => None,
+        };
+        let places = packets.iter().map(|packet| place(input, packet));
+        let track = Track {
+            codec: self,
+            packets: places.collect::<Result<_, _>>()?,
+            skipped,
+            end,
+            limits,
+        };
+        match frames {
+            Some(frames) => Ok(Sound::new(rate.into(), channels, frames, track)),
+            None => track.whole(input).map(Sound::ready),
+        }
+    }
+}
+
+struct Track {
+    codec: Codec,
+    packets: Vec<Range<usize>>,
+    skipped: usize,
+    end: usize,
+    limits: Limits,
+}
+
+impl Reader for Track {
+    fn fill(&self, input: &[u8], samples: &mut [f32]) -> Option<()> {
+        let packets = slices(input, &self.packets)?;
+        match &self.codec {
+            Codec::Aac(config) => config.fill(&packets, self.skipped, samples),
+            Codec::Alac(decoder) => decoder.fill(&packets, samples),
+        }
+    }
+
+    fn whole(&self, input: &[u8]) -> Result<Payload, Error> {
+        let packets = slices(input, &self.packets).ok_or(Error::BadFormat)?;
+        let (rate, channels) = self.codec.format();
+        let (skipped, end, size, limits) = (self.skipped, self.end, input.len(), self.limits);
+        match &self.codec {
+            Codec::Aac(config) => {
+                let mut decoder = Aac::new(config.clone())?;
                 decode(
                     rate,
                     channels,
@@ -45,33 +79,24 @@ impl Codec {
                     1024,
                     skipped,
                     end,
-                    file_size,
+                    size,
                     limits,
-                    |p, v| d.decode(p, v),
+                    |packet, planes| decoder.decode(packet, planes),
                 )
             }
-            Self::Alac(mut d) => {
-                let longest = admit(rate, channels, &packets, skipped, end, file_size, limits)?;
-                if skipped == 0
-                    && let Some((frames, samples)) = d.split(&packets, end, longest)
-                {
-                    return Ok(Payload {
-                        rate: rate.into(),
-                        channels: channels as i64,
-                        frames: frames as i64,
-                        samples,
-                    });
-                }
+            Codec::Alac(decoder) => {
+                let mut decoder = decoder.clone();
+                let length = decoder.frame_length;
                 decode(
                     rate,
                     channels,
                     packets,
-                    d.frame_length,
+                    length,
                     skipped,
                     end,
-                    file_size,
+                    size,
                     limits,
-                    |p, v| d.decode(p, v),
+                    |packet, planes| decoder.decode(packet, planes),
                 )
             }
         }

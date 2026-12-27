@@ -66,25 +66,32 @@ fn at_once<T: Send>(jobs: Vec<impl FnOnce() -> Option<T> + Send>) -> Option<Vec<
 }
 
 impl Config {
-    pub(crate) fn split(
+    pub(crate) fn plan(
         &self,
         packets: &[&[u8]],
         skipped: usize,
         end: usize,
         longest: usize,
-    ) -> Option<(usize, Vec<f32>)> {
+    ) -> Option<usize> {
         let needed = end.div_ceil(FRAMES).min(packets.len());
         let packets = &packets[..needed];
         let frames = end.min(needed * FRAMES).checked_sub(skipped)?;
         let count = frames.checked_mul(self.channels)?;
         let bytes: usize = packets.iter().map(|packet| packet.len()).sum();
-        if frames == 0 || skipped.max(frames) > longest || count / 256 > bytes {
-            return None;
-        }
+        let is_fit = frames > 0 && skipped.max(frames) <= longest && count / 256 <= bytes;
+        is_fit.then_some(frames)
+    }
+
+    pub(crate) fn fill(
+        &self,
+        packets: &[&[u8]],
+        skipped: usize,
+        samples: &mut [f32],
+    ) -> Option<()> {
+        let frames = samples.len() / self.channels;
+        let needed = skipped.checked_add(frames)?.div_ceil(FRAMES);
+        let packets = packets.get(..needed)?;
         let share = needed.div_ceil(cores()).max(8);
-        let mut samples = Vec::new();
-        samples.try_reserve_exact(count).ok()?;
-        samples.resize(count, 0.0);
         let mut parts: Vec<_> = (0..needed)
             .step_by(share)
             .map(|start| {
@@ -114,7 +121,7 @@ impl Config {
             move || part.fill(self, start)
         });
         at_once(jobs.collect())?;
-        Some((frames, samples))
+        Some(())
     }
 }
 
@@ -127,6 +134,19 @@ mod tests {
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1_442_695_040_888_963_407);
         *seed >> 33
+    }
+
+    fn split(
+        config: &Config,
+        packets: &[&[u8]],
+        skipped: usize,
+        end: usize,
+        longest: usize,
+    ) -> Option<(usize, Vec<f32>)> {
+        let frames = config.plan(packets, skipped, end, longest)?;
+        let mut samples = vec![7.0; frames * config.channels];
+        config.fill(packets, skipped, &mut samples)?;
+        Some((frames, samples))
     }
 
     fn packet(channels: usize, seed: &mut u64) -> Vec<u8> {
@@ -189,15 +209,15 @@ mod tests {
             ] {
                 let end_frame = planes[0].len().min(end);
                 let expected: Vec<_> = planes.iter().flat_map(|p| &p[skipped..end_frame]).collect();
-                let (frames, samples) = config.split(&packets, skipped, end, 1 << 20).unwrap();
+                let (frames, samples) = split(&config, &packets, skipped, end, 1 << 20).unwrap();
                 assert_eq!(frames, end_frame - skipped);
                 assert!(samples.iter().eq(expected), "{channels} {skipped} {end}");
-                assert_eq!(config.split(&packets, skipped, end, frames - 1), None);
+                assert_eq!(split(&config, &packets, skipped, end, frames - 1), None);
             }
             for place in [0, 17, 18, 40, 69] {
                 let mut damaged = packets.clone();
                 damaged[place] = &packets[place][..1];
-                assert_eq!(config.split(&damaged, 0, usize::MAX, 1 << 20), None);
+                assert_eq!(split(&config, &damaged, 0, usize::MAX, 1 << 20), None);
             }
         }
     }
