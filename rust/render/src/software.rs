@@ -101,6 +101,7 @@ fn render(
                 frame,
                 radius: 0.,
                 corners: [false; 4],
+                smooth: false,
             },
             None,
             Affine::IDENTITY,
@@ -210,7 +211,6 @@ impl Painter<'_> {
         children: &[Command],
         clip: Edges,
     ) -> Result<(), PaintError> {
-        use PaintError::Unsupported;
         let (bounds, mask, opacity) = match layer {
             Layer::Clip(frame) => {
                 let part =
@@ -280,6 +280,7 @@ impl Painter<'_> {
                             frame: mask.rect.points(1.),
                             radius,
                             corners,
+                            smooth: mask.smooth,
                         },
                         Affine::IDENTITY,
                     )?;
@@ -291,12 +292,6 @@ impl Painter<'_> {
     }
 
     fn shape(&self, shape: BoxShape) -> Result<RoundedRect, PaintError> {
-        if shape.smooth && shape.radii != [0.; 4] {
-            return Err(PaintError::Unsupported("continuous corners"));
-        }
-        if shape.needs_contour() {
-            return Err(PaintError::Unsupported("wide corners"));
-        }
         let shape = RoundedRect::pixels(shape, self.scale);
         if !crate::list::frame_ok(shape.rect.points(1.)) {
             return Err(Error::Geometry.into());
@@ -307,6 +302,9 @@ impl Painter<'_> {
     fn quad(&self, image: &mut PictureLayer, quad: Quad, clip: Edges) -> Result<(), PaintError> {
         if quad.gradient.is_some() {
             return Err(PaintError::Unsupported("gradient"));
+        }
+        if quad.shape.needs_contour() {
+            return self.contoured(image, quad, clip);
         }
         if quad.shape.radii == [0.; 4] && !self.rounded_clip {
             let rect = Edges::frame(quad.shape.frame).device(self.scale, true);
@@ -341,6 +339,7 @@ impl Painter<'_> {
                 radius,
                 corners: [true; 4],
                 unit: 1.,
+                continuous: shape.smooth,
             };
             let inverse = Place {
                 a: 1.,
