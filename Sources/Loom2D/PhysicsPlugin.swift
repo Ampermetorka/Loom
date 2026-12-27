@@ -64,7 +64,7 @@ public final class LoomPhysicsPlugin: LoomPhysicsSimulation, LoomPage2D {
         pagePhysicsEvents = doc.handlers.map(\.name).filter { $0.hasPrefix("physics") || ["collide", "sensor", "arrive", "settle"].contains($0) }.map(Value.string)
         let flags: UInt32 = (view.runtime.hasHandler("tap") ? 8 : 0) | (view.runtime.hasHandler("drag") || view.runtime.hasHandler("drop") ? 16 : 0)
         pointerFlags = flags
-        usesPageScene = view.presentsPageScenes && (flags == 0 || !doc.uses(.onTap)) && !doc.uses(.onDrag, .sound) &&
+        usesPageScene = view.presentsPageScenes && (flags == 0 || !doc.uses(.onTap)) && !doc.uses(.onDrag) &&
             !doc.handlers.contains { ["key", "keyUp", "fixedTick"].contains($0.name) } &&
             !doc.functions.contains { $0.hasPrefix("game.") || ["p2d.keys", "p2d.watch"].contains($0) } &&
             !doc.nodes.contains { node in node.props.contains { prop in

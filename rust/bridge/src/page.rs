@@ -1464,6 +1464,12 @@ pub(crate) fn scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAn
 pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| packet(data?, |request| {
         let [Input::Text(name), Input::List(args), Input::Bool(action)] = list(request)? else { return None };
+        if *action && name.starts_with("audio.") {
+            let handle = find::<PageHandle>(id)?;
+            let mut guard = handle.try_lock().ok()?;
+            let live = guard.as_mut()?;
+            return live.audio.command(&live.page.snapshot().ok()?, name, args);
+        }
         with_page_snapshot(id, |snapshot| {
             if !*action && *name == "p2d.events" {
                 let events = snapshot.display.drawing()?.physics_events(args);
@@ -1485,9 +1491,6 @@ pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
                     }
                 }
                 return Some(writer.0);
-            }
-            if *action && name.starts_with("audio.") {
-                return audio::command(&snapshot, name, args);
             }
             snapshot.session.scene_call(name, args, *action, |values, value| {
                 let mut out = frame::Writer(Vec::new());

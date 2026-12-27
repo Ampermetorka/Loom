@@ -112,7 +112,7 @@ public final class LoomScenePlugin: LoomPage3D {
         self.view = view
         self.index = index
         let doc = view.runtime.document
-        usesPageScene = view.presentsPageScenes && !doc.functions.contains("audio.playOn") && !doc.functions.contains("audio.start") && (view.trust == .app || !doc.uses(.panel3d)) &&
+        usesPageScene = view.presentsPageScenes && (view.trust == .app || !doc.uses(.panel3d)) &&
             !doc.handlers.contains { ["key", "keyUp", "animationEvent"].contains($0.name) } &&
             !doc.functions.contains("g3d.keys") &&
             (view.models != nil || view.trust == .app && Loom3D.modelLoader != nil || !LoomSceneDocument.usesFiles(doc))

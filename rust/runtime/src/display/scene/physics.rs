@@ -242,6 +242,15 @@ impl super::Scene {
         held.then(|| self.simulations.clone())
     }
 
+    pub fn body_displacement(&self, id: InstanceId) -> Option<[f64; 2]> {
+        let sims = self.simulations.lock().ok()?;
+        sims.worlds.values().find_map(|sim| {
+            let member = sim.members.get(&id)?;
+            let delta = sim.world.position(member.id) * sim.config.scale - member.start;
+            (delta.x.is_finite() && delta.y.is_finite()).then_some([delta.x.into(), delta.y.into()])
+        })
+    }
+
     pub fn take_physics_tick(&self) -> Option<f64> {
         let mut sims = self.simulations.lock().ok()?;
         sims.host_tick = !sims.heard.has("tick");
@@ -745,6 +754,21 @@ mod tests {
         worlds
             .place(WORLD, ITEM, item(None), V2::ZERO, 0.)
             .unwrap()
+    }
+
+    #[test]
+    fn positional_audio_follows_the_body_relative_to_its_original_offset() {
+        let mut sims = Simulations::default();
+        sims.begin(WORLD, FRAME, config(), Trust::App, 0.);
+        sims.place(WORLD, ITEM, item(None), V2::new(0.5, 0.25), 0.).unwrap();
+        let sim = sims.worlds.get_mut(&WORLD).unwrap();
+        sim.world.set_transform(sim.members[&ITEM].id, V2::new(1.25, 0.), 0.);
+        let scene = super::super::Scene {
+            simulations: Arc::new(std::sync::Mutex::new(sims)),
+            ..Default::default()
+        };
+        assert_eq!(scene.body_displacement(ITEM), Some([37.5, -12.5]));
+        assert_eq!(scene.body_displacement(WORLD), None);
     }
 
     #[test]

@@ -35,7 +35,7 @@ private extension LoomRustReader {
 
 extension LoomAudioPlugin: LoomPageAudio {
     package var pageAudioAllowed: Bool { allowed }
-    package var usesPageScene: Bool { (view as? LoomView)?.presentsPageScenes == true && view?.audioPlugin === self && !needsSpatialElements }
+    package var usesPageScene: Bool { (view as? LoomView)?.presentsPageScenes == true && view?.audioPlugin === self }
 
     package func endPageAudio() {
         pageListener = nil; page3D = false
