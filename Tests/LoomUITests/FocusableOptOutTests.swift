@@ -40,13 +40,7 @@ final class FocusableOptOutTests: LoomUITestCase {
     }
 
     func testTabSkipsOptedOutControls() throws {
-        let view = try makeView("""
-        ZStack(alignment: .topLeading) {
-            Rect().frame(width: 32, height: 32).margin(leading: 20, top: 20).onTap { taps += 1 }.id("close")
-            Rect().frame(width: 32, height: 32).margin(leading: 100, top: 20).onTap { taps += 1 }.focusable(false).id("swatch")
-            Rect().frame(width: 32, height: 32).margin(leading: 160, top: 20).onTap { taps += 1 }.id("eyedropper")
-        }
-        """)
+        let view = try makeView(Self.fixture("skip-tab-control"))
         tab(view)
         XCTAssertEqual(view.focused?.style.id, "close")
         tab(view)
@@ -64,15 +58,7 @@ final class FocusableOptOutTests: LoomUITestCase {
     }
 
     func testTabSkipsDisabledViewsAndMovesOnFromOneThatBecameDisabled() throws {
-        let view = try makeView("""
-        VStack {
-            Button("First") {}.id("first")
-            Button("Save") {}.disabled(tabbable).id("save")
-            Rect().frame(width: 32, height: 32).onTap { taps += 1 }.disabled(true).id("row")
-            Toggle(value: false).onTap { taps += 1 }.disabled(true).id("toggle")
-            Button("Last") {}.id("last")
-        }
-        """)
+        let view = try makeView(Self.fixture("skip-disabled-tab"))
         view.focus(view.element(id: "save"))
         view.runtime.set("tabbable", .bool(true))
         view.updateNow()

@@ -439,7 +439,7 @@ package struct LoomRustReader {
                 guard skipValue() else { return nil }; continue
             }
             guard let v = value() else { return nil }
-            if key == .binding { style.apply(.value, v); if kind == .text || kind.isFieldInput { style.apply(.text, v) } }
+            if key == .binding { style.apply(.value, v); if kind == .text || kind == .textField || kind.isFieldInput { style.apply(.text, v) } }
             else if key != .svg { style.apply(key, v) }
         }
         var font = style.font, foreground = style.foreground
@@ -726,6 +726,27 @@ final class LoomRustPage {
         init(element: Element) { self.element = element }
     }
     private var fills: [ObjectIdentifier: Fill] = [:], ripples: [Fill] = []
+    private var fieldLayers: [ObjectIdentifier: FieldLayer] = [:]
+    private var inputsChanged = false
+    func firstInput() -> Element? {
+        guard !fieldLayers.isEmpty, var fields = answer([.string("fieldOrder")]) else { return nil }
+        while let identity = fields.integer(8) {
+            let id = identity << 8 | UInt64(LoomMacResource.control.rawValue)
+            if let field = (drawn[id]?.layer as? FieldLayer)?.owner, !field.style.hidden, !field.style.disabled { return field }
+        }
+        return nil
+    }
+    func inputLayer(_ e: Element) -> FieldLayer? { fieldLayers[ObjectIdentifier(e)] }
+    func hostedInput(for e: Element) -> Element? {
+        guard e.kind == .textField, !fieldLayers.isEmpty else { return nil }
+        return inputLayer(e)?.owner ?? fieldLayers.values.first { $0.owner?.node == e.node && $0.owner?.locals.elementsEqual(e.locals) == true }?.owner
+    }
+    func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil }
+    func inputField(id: String) -> Element? { fieldLayers.values.first { $0.owner?.style.id == id }?.owner }
+    func inputFrame(_ e: Element) -> CGRect? {
+        inputLayer(e).map { $0.convert($0.bounds, to: view.content) }
+    }
+
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
     private let selectionMark = CAShapeLayer()
@@ -778,10 +799,23 @@ final class LoomRustPage {
             if let shown { measured[ObjectIdentifier(shown)] = Measured(element: shown, size: shown.frame.size) }
             return LoomRustPacket.size(size)
         case 6:
-            guard let width = request.double(), let rows = request.rows(),
-                  let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true), view.nativeKinds.contains(made.element.kind),
+            guard let width = request.double() else { return nil }
+            var tag = request, field = request
+            if tag.byte() == NodeKind.textField.rawValue, let leaf = field.hostedLeaf(), leaf.kind == .textField, !leaf.style.secure, leaf.style.secretField.isEmpty, view.nativeKinds.contains(.textField) {
+                return view.textSystem.measureControl(leaf, maxWidth: width.isFinite ? CGFloat(width) : .greatestFiniteMagnitude).map(LoomRustPacket.size)
+            }
+            guard let rows = request.rows(), let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true), view.nativeKinds.contains(made.element.kind),
                   let size = withExtendedLifetime(made.ancestors, { view.textSystem.measureControl(made.element, maxWidth: width.isFinite ? CGFloat(width) : .greatestFiniteMagnitude) }) else { return nil }
             return LoomRustPacket.size(size)
+        case 10:
+            guard let height = request.double(), let leaf = request.hostedLeaf() else { return nil }
+            let baseline: CGFloat?
+            if leaf.kind == .textField { baseline = view.textSystem.fieldBaseline(leaf, height: height) }
+            else {
+                _ = view.textSystem.measureText(leaf, maxWidth: .greatestFiniteMagnitude)
+                baseline = view.textSystem.firstBaseline(leaf)
+            }
+            return baseline.map { LoomRustPacket.size(CGSize(width: 0, height: $0)) }
         case 8:
             guard let count = request.count() else { return nil }
             let ts = view.textSystem, mainOnly = ts.requiresMainThreadHostText
@@ -896,9 +930,41 @@ final class LoomRustPage {
         let owned = answer.id == 0 ? nil : LoomRustHandle.bytes(answer), count = answer.length
         if answer.id != 0 && owned == nil { return nil }
         let raw = owned ?? elementBytes, id = identity << 8 | UInt64(kind.rawValue), theme = view.renderer.theme.identity
-        if !drawn.isEmpty, let old = drawn[id], old.size == frame.size, old.theme == theme, old.scale == view.renderer.scale,
-           old.request.count == count, old.request.elementsEqual(raw[0 ..< count]) { return old.layer }
         var reader = LoomRustReader(raw, count: count)
+        let old = drawn[id]
+        let cached = old.flatMap { previous in
+            previous.size == frame.size && previous.theme == theme && previous.scale == view.renderer.scale &&
+                previous.request.count == count && previous.request.elementsEqual(raw[..<count]) ? previous.layer : nil
+        }
+        if kind == .control, raw.first == NodeKind.textField.rawValue {
+            let query = LoomRustPacket(.list([.string("field"), .int(Int(instance))])).bytes
+            guard let info = try? loom_page_observe(page.id, query, query.count).bytes() else { return nil }
+            var meta = LoomRustReader(info)
+            guard let index = meta.count(), view.runtime.document.nodes.indices.contains(index), let locals = meta.values() else { return nil }
+            let node = view.runtime.document.nodes[index]
+            if node.hostsPlainTextField {
+                let layer = old?.layer as? FieldLayer ?? FieldLayer()
+                layer.bounds.size = frame.size
+                guard view.rustDeferredLayout else {
+                    if let old = drawn.removeValue(forKey: id) { clear(old) }
+                    fieldPlaces.add(layer)
+                    return layer
+                }
+                if cached === layer, layer.owner?.locals.elementsEqual(locals) == true { return layer }
+                var style = Style()
+                guard let leaf = reader.readLeaf(into: &style) else { return nil }
+                let previous = layer.owner ?? view.renderer.controls.values.first { $0.kind == .textField && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !ownsField(ObjectIdentifier($0)) }
+                let e = Element.hostedField(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground)
+                if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = layer }
+                else if e.renderObject == nil { e.renderObject = layer }
+                layer.owner = e
+                fieldLayers[ObjectIdentifier(e)] = layer
+                inputsChanged = true
+                drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [e], renderer: view.renderer, layer: layer)
+                return layer
+            }
+        }
+        if let cached { return cached }
         if kind == .media {
             guard view.renderer.hostedLayers != nil else { return CALayer() }
             guard let element = reader.hostedLeaf(size: frame.size), element.kind == .media else { return nil }
@@ -1266,6 +1332,21 @@ final class LoomRustPage {
         return top === own
     }
 
+    private func placeInputs() {
+        guard view.rustDeferredLayout else { return }
+        for (key, layer) in fieldLayers {
+            let frame = layer.convert(layer.bounds, to: view.content)
+            if layer.inputFrame != frame || view.renderer.controls[key] == nil {
+                layer.inputFrame = frame
+                view.renderer.controls[key] = layer.owner
+                inputsChanged = true
+            }
+        }
+        guard inputsChanged else { return }
+        inputsChanged = false
+        view.syncFields(resizeOnly: true)
+    }
+
     private func placeFields(_ fields: [Element]? = nil, inRust: Bool) {
         let places = inRust ? fieldPlaces.allObjects.filter { (fields == nil || $0.sublayers?.isEmpty != false) && isShown($0) } : []
         looseFields.removeAllObjects()
@@ -1499,6 +1580,13 @@ final class LoomRustPage {
     }
 
     private func clear(_ old: Drawn) {
+        if let layer = old.layer as? FieldLayer, let e = layer.owner {
+            let key = ObjectIdentifier(e)
+            if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = nil }
+            else if e.renderObject === layer { e.renderObject = nil }
+            fieldLayers[key] = nil; view.renderer.controls[key] = nil; layer.owner = nil; inputsChanged = true
+            return
+        }
         if let group = (old.layer as? LoomLayer)?.surface?.glassGroup { old.renderer.recycleGlassGroup(group); return }
         if let layer = old.layer as? LoomLayer {
             if old.elements.isEmpty { old.renderer.applyBackdropSurface(layer, LoomBackdropStyle(Style())) } else { old.renderer.unhost(layer) }
@@ -1563,7 +1651,7 @@ final class LoomRustPage {
         isWorking = true
         defer {
             isWorking = false
-            if isLive, view.rustDeferredLayout, view.rustNeedsNativeLayout, !view.rustNativeKinds.isEmpty { view.wakeSwiftLayout() }
+            if isLive, view.rustDeferredLayout, view.rustNativeBlocker != nil { view.wakeSwiftLayout() }
             if isLive, view.rustDeferredLayout, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
             if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }
             if let page, let physics = view.plugins.first(where: { $0 is LoomPage2D }) as? LoomPage2D, physics.usesPageScene,
@@ -1637,6 +1725,7 @@ final class LoomRustPage {
         if let instance, distance != shown {
             guard slide(instance, by: distance) else { return false }
             (slid, shown) = (instance, distance)
+            placeInputs()
         }
         guard loomRustControls ? loom_slide_due(isMoving, deadline, frameTime) : isMoving || (deadline.isFinite && deadline <= frameTime) else { return true }
         self.surface = nextSurface
@@ -1645,7 +1734,7 @@ final class LoomRustPage {
         case .fallback: return false
         case .changed:
             if let instance, distance != 0, !slide(instance, by: distance) { return false }
-            forgetRemoved()
+            forgetRemoved(); placeInputs()
         default: break
         }
         schedule(); return true
@@ -1882,12 +1971,13 @@ final class LoomRustPage {
         case .changed: forgetRemoved()
         default: break
         }
-        showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true)
+        showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeInputs()
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
-        if view.runtime.pageSession != nil, !view.rustNativeKinds.isEmpty {
-            let packet = LoomRustPacket(.list([.string("native"), .list(view.rustNativeKinds)]))
-            view.rustNeedsNativeLayout = (try? loom_page_observe(page.id, packet.bytes, packet.bytes.count).bytes()) != [0]
+        if view.runtime.pageSession != nil, (!view.rustNativeKinds.isEmpty || !view.rustProtectedFields.isEmpty) {
+            let packet = LoomRustPacket(.list([.string("native"), .list(view.rustNativeKinds), .list(view.rustProtectedFields)]))
+            let active = try? loom_page_observe(page.id, packet.bytes, packet.bytes.count).bytes()
+            view.rustNativeBlocker = active == [0] ? nil : active == [2] ? "native.textField" : "native"
         }
         (isLive, hasFailed) = (true, false); view.restRows(true); schedule(); compareLater()
     }

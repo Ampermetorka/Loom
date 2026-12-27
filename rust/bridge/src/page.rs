@@ -594,14 +594,17 @@ impl Hosted {
         Some(size)
     }
 
-    fn control(&mut self, instance: u32, width: f64, session: &Session<'_>) -> Option<Size> {
+    fn control_metric(&mut self, kind: u32, instance: u32, extent: f64, session: &Session<'_>) -> Option<Size> {
         self.reset_scratch();
-        self.scratch.extend_from_slice(&width.to_le_bytes());
+        self.scratch.extend_from_slice(&extent.to_le_bytes());
         host::append_element(session, instance, &mut self.scratch)?;
+        self.scratch.push(kind as u8);
         if let Some(&known) = self.controls.get(self.scratch.as_slice()) {
             return known;
         }
-        let size = self.sizes(host::CONTROL).map(|[width, height]| Size { width, height });
+        self.scratch.pop();
+        let size = self.sizes(kind).map(|[width, height]| Size { width, height });
+        self.scratch.push(kind as u8);
         let key: Box<[u8]> = self.scratch.as_slice().into();
         self.charge(key.len());
         self.controls.insert(key, size);
@@ -806,6 +809,14 @@ impl TextHost for Measurements {
         self.hosted.as_mut().map_or_else(Vec::new, |h| std::mem::take(&mut h.deferred))
     }
 
+    fn text_baseline(&mut self, session: &Session<'_>, instance: u32) -> Option<f64> {
+        Some(self.hosted.as_mut()?.control_metric(host::BASELINE, instance, 0.0, session)?.height)
+    }
+
+    fn field_baseline(&mut self, session: &Session<'_>, instance: u32, height: f64) -> Option<f64> {
+        Some(self.hosted.as_mut()?.control_metric(host::BASELINE, instance, height, session)?.height)
+    }
+
     fn text_broke(&mut self, id: InstanceId) -> Option<bool> {
         self.hosted
             .as_ref()?
@@ -826,7 +837,7 @@ impl TextHost for Measurements {
     }
 
     fn page_control(&mut self, instance: u32, width: f64, session: &Session<'_>) -> Option<Size> {
-        self.hosted.as_mut()?.control(instance, width, session)
+        self.hosted.as_mut()?.control_metric(host::CONTROL, instance, width, session)
     }
 
     fn page_image(&mut self, item: loom_runtime::layout::page::ImageItem<'_>, session: &Session<'_>) -> Size {

@@ -55,7 +55,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var wakingSwiftLayout = false, rustSyncsByRow = false
     private var rustDocumentBlocker: String?
     private(set) var rustNativeKinds: [Value] = []
-    var rustNeedsNativeLayout = true
+    var rustNativeBlocker: String?
+    private(set) var rustProtectedFields: [Value] = []
+    private var rustLayoutHasFields = false
     private weak var rustLayoutChecked: LoomRuntime?
     weak var renderLayerHost: CALayer?
     var interactionProxies: [String: LoomInteractionView] = [:], interactionHidden: Set<String> = []
@@ -1395,7 +1397,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return true
     }
 
-    public func updateNow() { update(force: !committed) }
+    public func updateNow() {
+        update(force: !committed)
+        if rustDeferredLayout && rustLayoutHasFields { rustPage?.flushPendingSync() }
+    }
     func forceUpdate() { update(force: true) }
     package func updateIfPending() { if runtime.hasPendingChanges || heldUpdate != nil || !committed { updateNow() } }
 
@@ -1702,12 +1707,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return "appearance" }
         if rustLayoutChecked !== runtime {
             rustLayoutChecked = runtime
-            rustNeedsNativeLayout = runtime.pageSession == nil
             let kinds = renderer.nativeKinds
-            rustNativeKinds = Set(runtime.document.nodes.map(\.kind)).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
+            let nodes = runtime.document.nodes
+            rustLayoutHasFields = nodes.contains { $0.hostsPlainTextField }
+            rustProtectedFields = nodes.indices.compactMap { nodes[$0].kind == .textField && !nodes[$0].hostsPlainTextField ? .int($0) : nil }
+            rustNativeKinds = Set(nodes.map(\.kind)).subtracting([.textField]).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
+            rustNativeBlocker = runtime.pageSession != nil ? nil : (!rustProtectedFields.isEmpty ? "native.textField" : rustNativeKinds.isEmpty ? nil : "native")
             rustDocumentBlocker = documentBlocker()
         }
-        return rustDocumentBlocker ?? (!rustNativeKinds.isEmpty && rustNeedsNativeLayout ? "native" : nil)
+        return rustDocumentBlocker ?? rustNativeBlocker
     }
 
     private func documentBlocker() -> String? {
@@ -1723,7 +1731,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustSyncsByRow { return keepSwiftLayout("rows") }
         if let reason = documentNeedsSwiftLayout() { return keepSwiftLayout(reason) }
         if runtime.hasLazyRowResources { return keepSwiftLayout("lazyResources") }
-        if !natives.isEmpty || !fields.isEmpty || !mediaContainers.isEmpty || !spriteViews.isEmpty || !renderer.sprites.isEmpty { return keepSwiftLayout("hosted") }
+        if natives.keys.contains { rustPage?.ownsField($0) != true } || fields.keys.contains { rustPage?.ownsField($0) != true } || !mediaContainers.isEmpty || !spriteViews.isEmpty || !renderer.sprites.isEmpty { return keepSwiftLayout("hosted") }
         if !renderer.presentations.isEmpty || !presentationRoutes.isEmpty { return keepSwiftLayout("presentation") }
         if reorder != nil || revealSession != nil || !closingReveals.isEmpty || pendingReveal != nil || minimalRevealAlignment != nil { return keepSwiftLayout("revealOrReorder") }
         if !plugins.allSatisfy({ ($0 as? LoomPageScene)?.usesPageScene == true }) || !interactionProxies.isEmpty { return keepSwiftLayout("pluginOrProxy") }
@@ -1907,7 +1915,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return parent is LoomMediaScrollContainer.Document ? .scrolledDocument : .screen
     }
 
-    private func syncFields(animation: Double = 0, resizeOnly: Bool = false, allowFollowedMediaSkip: Bool = false) {
+    func syncFields(animation: Double = 0, resizeOnly: Bool = false, allowFollowedMediaSkip: Bool = false) {
         defer { accessibilityGroupContext = nil }
         var walked = Set<ObjectIdentifier>()
         swap(&walked, &spareWalkedControls)
@@ -1970,7 +1978,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             } else {
                 renderer.contentFrameInRoot(e)
             }
-            guard let measured = layerlessFrame ?? container.flatMap({ renderer.layerFrame(e, in: $0.content) }) ?? raisedSpace.flatMap({ renderer.layerFrame(e, in: $0) }) ?? renderer.layerFrameInRoot(e) else { continue }
+            guard let measured = rustPage?.inputFrame(e) ?? layerlessFrame ?? container.flatMap({ renderer.layerFrame(e, in: $0.content) }) ?? raisedSpace.flatMap({ renderer.layerFrame(e, in: $0) }) ?? renderer.layerFrameInRoot(e) else { continue }
             let pressedBy = pressedGlass.isEmpty ? nil : pressedGlass(over: e)
             var rect = pressedBy.map { unpressedFrame(measured, by: $0, in: container?.content) } ?? measured
             let scalesNative = nativesFollowAncestorScale && container == nil && raisedSpace == nil && raisedParent == nil && e.kind == .media && hasStaticScale(from: e)
@@ -2164,7 +2172,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let raisedParent = (presentationHost as NSView?) ?? (raisedView == nil && scrollRaisedViews.isEmpty ? nil : raisedParent(for: e))
             let raisedSpace = presentationHost?.layer ?? (raisedParent as? LoomRaisedView)?.space
             let container = hostedViewsFollowScroll && raisedParent == nil ? mediaContainer(for: e, placed: &placedContainers) : nil
-            guard let rect = container.flatMap({ renderer.layerFrame(e, in: $0.content) }) ?? raisedSpace.flatMap({ renderer.layerFrame(e, in: $0) }) ?? renderer.layerFrameInRoot(e) else { continue }
+            guard let rect = rustPage?.inputFrame(e) ?? container.flatMap({ renderer.layerFrame(e, in: $0.content) }) ?? raisedSpace.flatMap({ renderer.layerFrame(e, in: $0) }) ?? renderer.layerFrameInRoot(e) else { continue }
             live.insert(id)
             let field: NSTextField
             let created: Bool
@@ -2280,7 +2288,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         editor.setSelectedRange(NSRange(location: caret, length: 0))
     }
 
-    func textField(for e: Element) -> NSTextField? { fields[ObjectIdentifier(e)] }
+    func textField(for e: Element) -> NSTextField? { fields[ObjectIdentifier(e)] ?? rustPage?.hostedInput(for: e).flatMap { fields[ObjectIdentifier($0)] } }
 
     private func clipToAncestors(_ control: LoomNativeControl, _ e: Element, _ frame: CGRect, in content: CALayer?, followsScroll: Bool, unposed: Bool) {
         let view = control.view
@@ -2490,9 +2498,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func showPreview(_ e: Element) -> Bool {
         guard e.kind == .textField, let preview = previewNative, let layer = e.renderObject as? FieldLayer else { return false }
-        let key = FieldLayer.Key(text: e.style.text, placeholder: e.style.placeholder, secure: e.style.secure, foreground: appliedTheme.color(e.effectiveForeground, default: "text"), size: layer.bounds.size, scale: renderer.scale)
+        let size = rustPage?.inputLayer(e)?.bounds.size ?? layer.bounds.size
+        let key = FieldLayer.Key(text: e.style.text, placeholder: e.style.placeholder, secure: e.style.secure, foreground: appliedTheme.color(e.effectiveForeground, default: "text"), size: size, scale: renderer.scale)
         if layer.previewKey == key { return true }
-        guard let p = preview(e, layer.bounds.size, renderer.scale) else {
+        guard let p = preview(e, size, renderer.scale) else {
             if layer.previewKey != nil {
                 LoomLayerTransaction.begin(animated: false)
                 layer.clearPreview()
@@ -2507,10 +2516,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     @discardableResult
-    func materialize(_ e: Element) -> LoomNativeControl? {
+    func materialize(_ element: Element) -> LoomNativeControl? {
+        let e = rustPage?.hostedInput(for: element) ?? element
         let id = ObjectIdentifier(e)
         if let n = natives[id] { return n }
-        guard renderer.nativeKinds.contains(e.kind), makeNative != nil || e.kind.isFieldInput, renderer.controls[id] != nil, let rect = renderer.layerFrameInRoot(e), let n = attachNative(e, id: id) else { return nil }
+        guard renderer.nativeKinds.contains(e.kind), makeNative != nil || e.kind.isFieldInput, renderer.controls[id] != nil, let rect = rustPage?.inputFrame(e) ?? renderer.layerFrameInRoot(e), let n = attachNative(e, id: id) else { return nil }
         n.update(e, theme: appliedTheme, animated: false)
         if let framed = n as? LoomHostFramedControl {
             let frame = n.frame(for: rect)
@@ -2530,7 +2540,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func lazyField(at p: CGPoint) -> Element? {
         for (_, e) in renderer.controls where e.kind == .textField {
             guard let layer = e.renderObject as? FieldLayer, let frame = layer.previewFrame else { continue }
-            if layer.convert(frame, to: content).contains(p) { return e }
+            if (rustPage?.inputLayer(e) ?? layer).convert(frame, to: content).contains(p) { return e }
         }
         return nil
     }
@@ -3788,7 +3798,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public func shownOpacity(of element: Element) -> Double? { (element.renderObject as? CALayer).map { Double($0.presentation()?.opacity ?? $0.opacity) } }
 
     public func rect(of e: Element) -> CGRect {
-        let rect = renderer.contentFrameInRoot(e) ?? renderer.layerFrameInRoot(e) ?? drawnFrameInRoot(e)
+        let rect = rustPage?.inputFrame(e) ?? renderer.contentFrameInRoot(e) ?? renderer.layerFrameInRoot(e) ?? drawnFrameInRoot(e)
         return viewRect(fromProjection: rect)
     }
 

@@ -38,7 +38,7 @@ extension LoomView {
             focusRing.isHidden = true
             return
         }
-        wakeSwiftLayout()
+        if rustPage?.hostedInput(for: e) == nil { wakeSwiftLayout() }
         guard takeFirstResponder(for: e) else {
             focusRing.isHidden = true
             focusRing.removeFromSuperlayer()

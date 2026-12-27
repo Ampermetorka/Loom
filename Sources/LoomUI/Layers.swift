@@ -398,6 +398,7 @@ class LoomLayer: LoomMotionLayer {
 }
 
 final class FieldLayer: LoomLayer, LoomInkedField {
+    var inputFrame: CGRect?
     struct Key: Equatable {
         let text: String
         let placeholder: String

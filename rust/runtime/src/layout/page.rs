@@ -226,6 +226,9 @@ pub trait TextHost {
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
         None
     }
+    fn text_baseline(&mut self, session: &Session<'_>, instance: u32) -> Option<f64> {
+        self.first_baseline(session.instances().get(instance as usize)?.identity)
+    }
     fn field_baseline(&mut self, _: &Session<'_>, _instance: u32, _height: f64) -> Option<f64> {
         None
     }
@@ -2516,7 +2519,7 @@ impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
     }
 
     fn first_baseline(&mut self, _: &Tree, e: u32) -> Option<f64> {
-        self.host.first_baseline(self.identity(e)?)
+        self.host.text_baseline(self.session, self.bound[e as usize].instance)
     }
 
     fn field_baseline(&mut self, _: &Tree, e: u32, height: f64) -> Option<f64> {

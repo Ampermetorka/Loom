@@ -56,6 +56,45 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testUpdatingAPlainFieldPreservesTheActiveCompositionOnTheRustPage() throws {
+        try withTrialLog { url in
+            let (view, window) = try makeHostedView(Self.fixture("rust-composing-field"), state: [:], size: CGSize(width: 240, height: 64))
+            let field = try XCTUnwrap(view.fields.values.first), width = field.frame.width
+            XCTAssertTrue(view.focusField(id: "draft"))
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            let spelling = editor.isContinuousSpellCheckingEnabled
+            editor.setSelectedRange(NSRange(location: 1, length: 1))
+            editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange())
+            let marked = editor.markedRange(), selected = editor.selectedRange(), undo = editor.undoManager
+            let canUndo = undo?.canUndo
+            view.publish("wide", .int(190))
+            view.updateNow(); flush(view)
+            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertTrue(window.firstResponder === editor && field.currentEditor() === editor)
+            XCTAssertTrue(editor.hasMarkedText())
+            XCTAssertEqual(editor.markedRange(), marked)
+            XCTAssertEqual(editor.selectedRange(), selected)
+            XCTAssertTrue(editor.undoManager === undo)
+            XCTAssertEqual(editor.undoManager?.canUndo, canUndo)
+            XCTAssertEqual(editor.isContinuousSpellCheckingEnabled, spelling)
+            XCTAssertEqual(field.frame.width, width + 50, accuracy: 1)
+            editor.unmarkText()
+            view.publish("draft", .string("updated"))
+            view.updateNow(); flush(view)
+            XCTAssertEqual(editor.string, "updated")
+            view.publish("shown", .bool(false))
+            view.updateNow(); flush(view)
+            XCTAssertNil(field.superview)
+            XCTAssertTrue(view.fields.isEmpty)
+            view.publish("shown", .bool(true))
+            view.updateNow(); flush(view)
+            XCTAssertEqual(view.fields.values.first?.stringValue, "updated")
+            let log = try String(contentsOf: url, encoding: .utf8)
+            XCTAssertFalse(log.contains("\tdraw.piece.textField"))
+            XCTAssertFalse(log.contains("\tguard.native.textField"))
+        }
+    }
+
     func testGlassDoesNotRequestSwiftDrawing() throws {
         try withTrialLog { url in
             let (view, _) = try makeHostedView(Self.fixture("rust-page-glass"), state: [:], size: CGSize(width: 240, height: 64))
