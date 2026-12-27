@@ -33,7 +33,7 @@ impl TextHost for Host {
         }
     }
 
-    fn line_size(&mut self, text: &str, _: f32, _: f32) -> Option<Size> {
+    fn line_size(&mut self, text: &str, _: f32, _: f32, _: Option<f64>) -> Option<Size> {
         Some(Size { width: if text == ":" { 4. } else { 16. }, height: 16. })
     }
 

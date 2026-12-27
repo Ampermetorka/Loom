@@ -199,8 +199,8 @@ impl TextHost for DesktopMeasurer {
         self.label_width(label, size, 500.)
     }
 
-    fn line_size(&mut self, text: &str, size: f32, weight: f32) -> Option<Size> {
-        let label = super::desktop_steps::lines(&mut Vec::new(), &mut self.paragraphs)(text, size, weight, None).ok()?;
+    fn line_size(&mut self, text: &str, size: f32, weight: f32, room: Option<f64>) -> Option<Size> {
+        let label = super::desktop_steps::lines(&mut Vec::new(), &mut self.paragraphs)(text, size, weight, room).ok()?;
         Some(Size { width: label.width, height: label.height })
     }
 

@@ -1758,6 +1758,42 @@ fn a_legacy_strike_is_one_bar_over_the_text() {
 }
 
 #[test]
+fn a_chosen_token_is_drawn_in_the_shade_of_swift() {
+    use loom_render::runtime::{PageInput, TimedInput};
+    let hex = "4c4f4f4d0600070001770446696e64026964057469746c6503416e6e02426f0102030400010105000000000125000621000502250200410006020800030205050800030405064200060103020a000390030b00033c00000000070000";
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(200., 30., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 200., height: 30. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |event: Option<PageInput<'_>>| {
+        surface.now += 1.;
+        let inputs: Vec<_> = event.into_iter().map(|event| TimedInput { time: surface.now, event }).collect();
+        let (snapshot, _) = page.step_inputs(&[], &inputs, surface, &mut measure, |_, _, _| unreachable!()).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let image = capture.expose().unwrap();
+        [12, 72].map(|x| image[(x, 8)].0)
+    };
+    let theme = loom_render::runtime::Theme::standard(false);
+    let [red, accent] = ["red", "accent"].map(|name| theme.token(name));
+    let near = |pixel: [u8; 4], color: [f64; 3]| (0..3).all(|i| (f64::from(pixel[i]) - color[i].min(1.) * 255.).abs() <= 1.5);
+    let plain = [red, accent].map(|[r, g, b, _]| [r, g, b]);
+    let chosen = [plain[0].map(|part| part + 0.1), plain[1].map(|part| part * 0.85)];
+    for (event, colors) in [
+        (None, plain),
+        (Some(PageInput::Focus(Some(0))), plain),
+        (Some(PageInput::Key("left")), [plain[0], chosen[1]]),
+        (Some(PageInput::Key("left")), [chosen[0], plain[1]]),
+    ] {
+        let pixels = shown(event);
+        assert!((0..2).all(|i| near(pixels[i], colors[i])), "{pixels:?} {colors:?}");
+    }
+}
+
+#[test]
 fn the_fields_of_a_time_picker_are_told_where_they_are_drawn() {
     use loom_render::runtime::{PageInput, TimedInput};
     let hex = "4c4f4f4d06000500017405686f757273076d696e75746573077365636f6e6473010302030400010108000312030a030e00020101000102000101000001012700044201002403000a000398020b00033c00000000070000";

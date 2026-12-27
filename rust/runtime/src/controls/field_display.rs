@@ -80,9 +80,18 @@ pub struct ActiveField {
     pub blink: Blink,
     pub prefix: String,
     pub caret: Option<Rgba>,
+    pub token: Option<super::token_input::TokenKey>,
 }
 
 impl ActiveField {
+    pub(crate) fn put_token(&mut self, token: Option<super::token_input::TokenKey>) {
+        self.edit = TextEdit::new(self.edit.committed_text(), 0, self.edit.multiline);
+        if token.is_some() {
+            self.edit.select(0, 0);
+        }
+        self.token = token;
+    }
+
     pub(crate) fn wake(&self, time: f64) -> Option<f64> {
         (self.key_window && self.edit.selection().is_empty())
             .then(|| Blink::delay((time - self.blink.since).max(0.)))

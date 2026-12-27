@@ -110,7 +110,7 @@ fn properties<'a>(s: &'a Session<'_>, id: u32) -> Result<&'a [EvaluatedProperty]
         .ok_or(Error::InvalidReference)
 }
 
-fn property(props: &[EvaluatedProperty], key: u16) -> Option<&EvaluatedProperty> {
+pub(super) fn property(props: &[EvaluatedProperty], key: u16) -> Option<&EvaluatedProperty> {
     props.iter().find(|p| p.key == key)
 }
 
@@ -643,7 +643,13 @@ impl Actions {
                         self.calls.push(Call::Focus(slot, value.into()));
                     }
                 }
+                Change::RemoveToken { instance, id } => {
+                    if action(properties(s, instance)?, 167).is_some() {
+                        self.call(instance, 167, &[id.map_or(Input::Null, Input::Int)]);
+                    }
+                }
                 Change::RowSwipe(_)
+                | Change::ChooseToken { .. }
                 | Change::Finger(_)
                 | Change::Scroll { .. }
                 | Change::PressLook(_)

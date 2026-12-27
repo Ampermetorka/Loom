@@ -160,7 +160,7 @@ impl Item {
             frame,
             fill: view
                 .colors
-                .fill(view.selected == Some(chip.part), chip.failed),
+                .fill(view.selected == Some((chip.id, chip.part)), chip.failed),
             line: TextLine {
                 block: chip.block,
                 line: 0,
@@ -187,7 +187,7 @@ pub struct View {
     pub time: f64,
     pub reduced: bool,
     pub colors: Colors,
-    pub selected: Option<u32>,
+    pub selected: Option<(i64, u32)>,
 }
 
 #[derive(Default)]
@@ -304,6 +304,11 @@ impl TokenField {
             self.moving |= item.travel.is_some() || item.fade.is_some() || item.shake.is_some();
         }
         self.leaving.len() != before
+    }
+
+    pub fn chip(&self, part: u32) -> Option<(i64, u32)> {
+        let mut chips = self.items.iter().chain(&self.leaving).map(|item| (item.chip.id, item.chip.part));
+        chips.find(|chip| chip.1 == part)
     }
 
     pub fn moving(&self) -> bool {

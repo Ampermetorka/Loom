@@ -119,6 +119,12 @@ pub(super) fn prepare(
     let theme = &snapshot.layout.theme;
     let accent = packed(theme.token("accent"), 1.);
     let red = packed(theme.token("red"), 1.);
+    let chosen = theme.resolve_color("accentSelect").unwrap_or_else(|| {
+        let [r, g, b, a] = theme.token("accent");
+        [r * 0.85, g * 0.85, b * 0.85, a]
+    });
+    let [r, g, b, a] = theme.token("red");
+    let chosen_red = [tokens::Ink::lighter(r), tokens::Ink::lighter(g), tokens::Ink::lighter(b), a];
     let text = packed(theme.token("accentText"), 1.);
     let tint = packed(theme.token("accentText"), 0.7);
     let failed = tokens::failed_ids(request.values, value(66))
@@ -184,12 +190,14 @@ pub(super) fn prepare(
                     reduced,
                     colors: Colors {
                         accent,
+                        selected: packed(chosen, 1.),
                         red,
+                        selected_red: packed(chosen_red, 1.),
                         text,
                         clear: tint,
                         ..Default::default()
                     },
-                    selected: None,
+                    selected: snapshot.layout.chosen_token(layer.instance).map(|token| (token.id, token.part)),
                 },
                 editor: request.inner,
                 icon: icons.into_iter().next().flatten(),

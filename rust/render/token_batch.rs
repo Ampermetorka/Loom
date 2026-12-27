@@ -151,7 +151,7 @@ pub fn loom_tokens_paint(
         time,
         reduced,
         colors,
-        selected: (selected != 0).then_some(selected),
+        selected: field.layer.field.chip(selected),
     };
     field.layer.icon = (icon != 0).then_some(ImageAsset {
         handle: icon,

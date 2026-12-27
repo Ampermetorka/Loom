@@ -4,6 +4,7 @@ use crate::controls::{
     field_display::{ActiveField, Blink, FieldUpdate},
     field_label::mask,
     pickers::{TimeKey, TimePicker, TimeValue, time_key_name},
+    token_input::{TokenKey, token_keys},
 };
 use crate::{
     controls::{focus::Ring, page::ControlPage, widgets::Kind},
@@ -72,6 +73,32 @@ impl PageLayout {
         match self.outline.as_ref()? {
             FocusOutline::Field { instance, active } if *instance == index => Some(active),
             _ => None,
+        }
+    }
+
+    pub(crate) fn focused_field(&self) -> Option<(u32, &ActiveField)> {
+        match self.outline.as_ref()? {
+            FocusOutline::Field { instance, active } => Some((*instance, active)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn place_token(&mut self, index: u32, token: Option<TokenKey>) -> bool {
+        match &mut self.outline {
+            Some(FocusOutline::Field { instance, active }) if *instance == index => {
+                active.put_token(token);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn drop_token(&mut self, index: u32) {
+        if let Some(FocusOutline::Field { instance, active }) = &mut self.outline
+            && *instance == index
+        {
+            active.token = None;
+            self.redraw();
         }
     }
 
@@ -327,7 +354,7 @@ impl PageLayout {
             let dots = edit.committed_text();
             known.is_none() && dots.starts_with('•') && mask(&typed).is_ok_and(|mask| mask == dots)
         });
-        let edit = if let Some(edit) = known {
+        let mut edit = if let Some(edit) = known {
             if secure { edit.masked()? } else { edit.for_display() }
         } else if let Some(edit) = hidden {
             if secure { edit.for_display() } else { edit.unmasked(&typed) }
@@ -338,6 +365,15 @@ impl PageLayout {
             let text = if secure { mask(&typed)? } else { typed };
             TextEdit::new(&text, 0, multiline)
         };
+        let waiting = self.tokens.waiting.take_if(|(field, _)| *field == identity).map(|(_, token)| token);
+        let held = old.filter(|old| old.edit.stands_as(&edit)).and_then(|old| old.token);
+        let token = match waiting.or(held) {
+            Some(token) => token_keys(session, instance)?.contains(&token).then_some(token),
+            None => None,
+        };
+        if waiting.is_some() {
+            edit.select(0, 0);
+        }
         let mut blink = Blink::new(time);
         if let Some(old) = old.filter(|old| old.edit == edit && old.key_window == key_window) {
             blink = old.blink;
@@ -362,6 +398,7 @@ impl PageLayout {
                 && f.key_window == key_window
                 && f.prefix == prefix
                 && f.caret == caret
+                && f.token == token
         }) {
             return Ok(());
         }
@@ -374,6 +411,7 @@ impl PageLayout {
                 blink,
                 prefix: prefix.into_owned(),
                 caret,
+                token,
             }),
         }));
         Ok(())

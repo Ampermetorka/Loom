@@ -1712,7 +1712,7 @@ impl<'doc> Page<'doc> {
 
     pub fn time_frames(&self, row: u32, host: &mut impl TextHost) -> Result<Vec<Frame>> {
         let Some(node) = self.access.get(row as usize) else { return Ok(Vec::new()) };
-        access::time_frames(&self.session, &self.layout, node, |text| host.line_size(text, TimeLayout::FONT_SIZE, TimeLayout::FONT_WEIGHT))
+        access::time_frames(&self.session, &self.layout, node, |text| host.line_size(text, TimeLayout::FONT_SIZE, TimeLayout::FONT_WEIGHT, None))
     }
 
     fn sync_controls(&mut self) -> Result<()> {
@@ -1747,6 +1747,9 @@ impl<'doc> Page<'doc> {
                 interaction.view.reduces_motion = surface.reduces_motion;
                 interaction.controls.reduces_motion = surface.reduces_motion;
                 let time = (!surface.reduces_motion).then_some(surface.now);
+                if inputs.iter().any(|input| crate::controls::token_input::follows(input.event)) {
+                    self.layout.measure_tokens(session, host)?;
+                }
                 interaction.view.step(
                     &mut interaction.controls,
                     &mut interaction.actions,
@@ -2076,6 +2079,7 @@ impl<'doc> Page<'doc> {
             };
             self.layout.point(&self.session, pointed)?;
             self.layout.focus_outline_at(&self.session, state.controls.focus, &mut state.view, surface.now, field, None)?;
+            self.layout.follow_held_token(&self.session)?;
         }
         self.layout.outlined_at(surface.now, self.session.revision());
         self.layout.follow_press(&self.session, surface.now)?;

@@ -348,6 +348,14 @@ pub enum Change {
         instance: u32,
         touch: Touch,
     },
+    ChooseToken {
+        instance: u32,
+        token: Option<super::token_input::TokenKey>,
+    },
+    RemoveToken {
+        instance: u32,
+        id: Option<i64>,
+    },
     ContextMenu {
         instance: u32,
         action: ActionId,
@@ -532,6 +540,25 @@ impl Target {
     }
 }
 
+pub(super) fn pressed(walk: &mut HitWalk, scene: &Scene<'_>, p: Point) -> Option<Hit> {
+    let mut cover = NativeCover::new(scene.tree.nodes.iter().any(|node| node.above_natives));
+    let mut control = None;
+    let first = walk.first(&scene.tree, scene.root, p, |hit| {
+        let Some(t) = scene.targets.get(hit.instance as usize) else {
+            return false;
+        };
+        if cover.hides(scene.tree.nodes, scene.targets, hit.instance, |_| true) {
+            return false;
+        }
+        if control.is_none() && t.takes_press() {
+            control = Some(hit);
+        }
+        t.takes_press_first
+    });
+    let is_free = |hit: &Hit| !scene.targets[hit.instance as usize].control.busy;
+    first.filter(is_free).or(control.filter(is_free))
+}
+
 impl Controls {
     pub fn settling(&self) -> impl Iterator<Item = u32> + '_ {
         self.dynamics.settling()
@@ -587,25 +614,6 @@ impl Controls {
     pub(crate) fn menu_hit(&mut self, scene: &Scene<'_>, point: Point) -> Option<Hit> {
         let hit = self.hit(scene, point, |_, t| t.on_menu.is_some() && !t.control.disabled)?;
         (!self.yields(scene, hit.instance, point, false)).then_some(hit)
-    }
-
-    fn pressed(&mut self, scene: &Scene<'_>, p: Point) -> Option<Hit> {
-        let mut cover = NativeCover::new(scene.tree.nodes.iter().any(|node| node.above_natives));
-        let mut control = None;
-        let first = self.walk.first(&scene.tree, scene.root, p, |hit| {
-            let Some(t) = scene.targets.get(hit.instance as usize) else {
-                return false;
-            };
-            if cover.hides(scene.tree.nodes, scene.targets, hit.instance, |_| true) {
-                return false;
-            }
-            if control.is_none() && t.takes_press() {
-                control = Some(hit);
-            }
-            t.takes_press_first
-        });
-        let is_free = |hit: &Hit| !scene.targets[hit.instance as usize].control.busy;
-        first.filter(is_free).or(control.filter(is_free))
     }
 
     pub fn batch<'a>(
@@ -704,7 +712,7 @@ impl Controls {
                         1
                     };
                     if !self.links.uncovers()
-                        && let Some(hit) = self.pressed(scene, point)
+                        && let Some(hit) = pressed(&mut self.walk, scene, point)
                         && let t = scene.targets[hit.instance as usize]
                         && t.takes_press()
                         && !t.is_picker
@@ -1064,7 +1072,7 @@ impl Controls {
                         self.end_press_handler(scene, None);
                     }
                     if scene.bar_at(&mut self.walk, point).is_none()
-                        && !self.pressed(scene, point).is_some_and(|hit| scene.targets[hit.instance as usize].keeps_press())
+                        && !pressed(&mut self.walk, scene, point).is_some_and(|hit| scene.targets[hit.instance as usize].keeps_press())
                         && let Some(hit) = self.hit(scene, point, |_, t| {
                         t.on_press.is_some() && !t.control.disabled
                     }) && !self.yields(scene, hit.instance, point, false)

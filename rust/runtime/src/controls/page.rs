@@ -969,6 +969,14 @@ impl ControlPage {
                     }
                 }
             }
+            match super::token_input::route(page, session, scene, walk, input, changes) {
+                Ok(true) => return true,
+                Ok(false) => {}
+                Err(error) => {
+                    failure = Some(error);
+                    return true;
+                }
+            }
             links.route(&input.event, changes, |point, pressing| {
                 let hit = super::links::text_at(scene, walk, point, pressing)?;
                 let frame = scene.tree.nodes[hit.instance as usize].frame;
@@ -991,6 +999,12 @@ impl ControlPage {
         }
         if charts {
             super::charts::click(page, session, &scene, controls.changes_mut())?;
+        }
+        for index in 0..controls.changes().len() {
+            if let Change::ChooseToken { instance, .. } = controls.changes()[index] {
+                controls.set_focus(Some(instance));
+                dirty = true;
+            }
         }
         if let Some(gesture) = controls.passed_row.take()
             && let Some(row) = page.element(gesture.instance as usize)

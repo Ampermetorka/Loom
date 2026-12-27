@@ -226,7 +226,7 @@ pub trait TextHost {
     fn media_time(&mut self) -> Option<f64> { None }
     fn segment_width(&mut self, _label: &str, _size: f32) -> Option<f64> { None }
     fn marker_width(&mut self, _size: f32) -> Option<f64> { None }
-    fn line_size(&mut self, _text: &str, _size: f32, _weight: f32) -> Option<Size> { None }
+    fn line_size(&mut self, _text: &str, _size: f32, _weight: f32, _room: Option<f64>) -> Option<Size> { None }
     fn weighted_width(&mut self, _label: &str, _size: f32, _weight: &str) -> Option<f64> { None }
     fn text(&mut self, item: TextItem<'_>, max_width: f64) -> TextAnswer;
     fn styled_text(&mut self, item: TextItem<'_>, width: f64, _: Values<'_>, _: &[EvaluatedProperty]) -> TextAnswer {
@@ -341,6 +341,7 @@ pub struct PageLayout {
     pub(crate) tabs: crate::display::Tabs,
     pub(crate) step_scales: crate::display::StepScales,
     pub(crate) charts: crate::controls::charts::Charts,
+    pub(crate) tokens: crate::controls::token_input::TokenInput,
     pub(crate) counters: crate::display::Counters,
     pub(crate) image_fades: crate::display::ImageFades,
     pub(crate) text_morphs: crate::display::TextMorphs,
@@ -502,6 +503,7 @@ impl Default for PageLayout {
             tabs: Default::default(),
             step_scales: Default::default(),
             charts: Default::default(),
+            tokens: Default::default(),
             counters: Default::default(),
             image_fades: Default::default(),
             text_morphs: Default::default(),

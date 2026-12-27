@@ -161,6 +161,9 @@ impl TextEdit {
         edit
     }
 
+    pub(crate) fn stands_as(&self, other: &Self) -> bool {
+        self.state == other.state
+    }
     pub fn text(&self) -> &str {
         &self.state.text
     }

@@ -75,7 +75,7 @@ fn duplicate_ids_share_failure_but_selection_belongs_to_one_part() {
     let mut chips = [chip(1, 5., 4.), chip(2, 72., 4.)];
     chips[1].id = 1;
     let selected = View {
-        selected: Some(2),
+        selected: Some((1, 2)),
         ..view(1.)
     };
     for (failed, inks) in [(false, [1, 2]), (true, [3, 4]), (false, [1, 2])] {
