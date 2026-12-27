@@ -507,20 +507,24 @@ impl NativePage {
                             }
                             self.blocks.push(block);
                         }
-                        Ok((block, _)) if field_lines.is_none() && !ranged && desktop_morph::Labels::tracked(&request) => {
+                        Ok((block, spans)) if field_lines.is_none() && !ranged && desktop_morph::Labels::tracked(&request) => {
                             let fast_key = (!used_inline && search.is_none())
                                 .then(|| cache_key.map(|k| &k.fast))
                                 .flatten();
-                            labels.prepare(
-                                &mut self.paragraphs,
+                            let lasts = labels.prepare(
                                 &request,
                                 layer.frame,
                                 snapshot.layout.layout.tree.nodes.get(layer.element as usize).ok_or(Error::Index)?.frame,
                                 snapshot.layout.text_morph(layer.element),
+                                snapshot.layout.is_view_moving(layer.element),
                                 block,
+                                &spans,
                                 fast_key,
                                 output,
                             )?;
+                            if let Some(seconds) = lasts {
+                                snapshot.layout.text_morph_lasts(layer.element, seconds);
+                            }
                         }
                         Ok((block, _)) if field_lines.is_none() && !ranged && desktop_counter::Counters::tracked(&request)? => {
                             self.counters.prepare(

@@ -13,7 +13,7 @@ mod swaps;
 pub use swaps::{Edge, Motion as SwapMotion, Swap, SwapMove, SwapPart, SwapPose};
 pub(crate) use swaps::{Swaps, Watched};
 mod text_morph;
-pub use text_morph::{TextMorph, GlyphPose};
+pub use text_morph::TextMorph;
 pub(crate) use text_morph::TextMorphs;
 mod text_path;
 pub use text_path::TextPath;

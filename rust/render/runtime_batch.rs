@@ -310,16 +310,16 @@ pub(super) fn draw(
                 } else {
                     resources.text_clip(layer)?
                 };
-                let _text_clip = if let Some(clip) = text_clip {
-                    if clip.width <= 0. || clip.height <= 0. {
-                        continue;
-                    }
+                let cut = |clip: super::Frame| {
                     let [x, y, w, h] = placement(exact.map_or(clip, |t| t.bounds(clip)));
                     host::loom_clip_push(x, y, w, h);
-                    Some(TextClip)
-                } else {
-                    None
+                    TextClip
                 };
+                let is_empty = |clip: &super::Frame| clip.width <= 0. || clip.height <= 0.;
+                if text_clip.as_ref().is_some_and(is_empty) {
+                    continue;
+                }
+                let _text_clip = text_clip.map(cut);
                 let quotes = if let Some(entry) = cached {
                     entry.quotes
                 } else {
@@ -413,6 +413,17 @@ pub(super) fn draw(
                     })
                 });
                 let painted = fills(batch, under).and_then(|_| marks(batch, false)).and_then(|_| {
+                    if let Some(fade) = resources.text_fade(layer)? {
+                        let (old, new) = lines.split_at_checked(fade.before).ok_or(Error::Index)?;
+                        return super::swap_groups::dissolved(batch, fade.progress, opacity, |batch, leaving, opacity| {
+                            let clip = fade.clips[usize::from(!leaving)];
+                            if clip.as_ref().is_some_and(is_empty) {
+                                return Ok(());
+                            }
+                            let _clip = clip.map(cut);
+                            batch.text_lines(if leaving { old } else { new }, exact, opacity)
+                        });
+                    }
                     if turns.is_empty() {
                         return batch.text_lines(lines, exact, opacity);
                     }

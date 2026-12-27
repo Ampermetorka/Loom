@@ -1192,7 +1192,8 @@ impl PageLayout {
             .and_then(|fx| fx.slider())
             .is_some_and(super::slider::Slider::is_linear);
         let swaps_words = || matches!(self.watched.get(&e), Some(super::Watched::Text { style, .. }) if style.as_ref() != "stream");
-        let mut sides = if hidden || transparent || empty(frame) && !linear_slider && !swaps_words() {
+        let changes_letters = || !self.native_loops && self.text_morphs.holds(e);
+        let mut sides = if hidden || transparent || empty(frame) && !linear_slider && !swaps_words() && !changes_letters() {
             NOWHERE
         } else if linear_slider && empty(frame) {
             widened(around(frame), 60.0)

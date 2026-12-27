@@ -124,6 +124,9 @@ pub trait Bindings {
     fn search_shift(&self, _layer: &DisplayLayer) -> Result<f64, Error> {
         Ok(0.)
     }
+    fn text_fade(&self, _layer: &DisplayLayer) -> Result<Option<crate::page_text::TextFade>, Error> {
+        Ok(None)
+    }
     fn text_icons(&self, _layer: &DisplayLayer) -> Result<&[crate::search_icon::IconMark], Error> {
         Ok(&[])
     }

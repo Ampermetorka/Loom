@@ -1025,6 +1025,13 @@ impl Movers {
         self.motions.iter().filter(move |(_, motion)| glides(motion)).map(|(&e, _)| e)
     }
 
+    pub fn moves(&self, e: u32) -> bool {
+        self.motions
+            .get(&e)
+            .filter(|motion| motion.paint == self.paint)
+            .is_some_and(|motion| motion.center.runs() || motion.size.runs() || motion.turn.runs())
+    }
+
     pub fn shown(&self, e: u32) -> Option<Shown> {
         self.motions.get(&e).filter(|motion| motion.paint == self.paint)?.shown
     }

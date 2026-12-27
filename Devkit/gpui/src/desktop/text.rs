@@ -2791,6 +2791,10 @@ fn read_line<T: Default>(id: u32, line: u32, f: impl FnOnce(&Line) -> T) -> T {
     read(id, |b| b.lines.get(line as usize).map_or_else(T::default, |l| f(l)))
 }
 
+pub(crate) fn line_bytes(id: u32, line: u32) -> Range<usize> {
+    read_line(id, line, |l| l.row.range.clone())
+}
+
 #[ffi_export]
 pub fn loom_text_ascent(id: u32) -> f32 {
     read(id, |b| b.line_height()[0])

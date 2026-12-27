@@ -1251,6 +1251,11 @@ impl PageLayout {
         !has_fill && !has_border && !has_keyed_paint && !has_effect_paint
     }
 
+    fn shows_blank(&self, e: u32, kind: Kind, frame: Frame, clip: Frame) -> bool {
+        kind == Kind::Text && empty(frame) && !self.native_loops && self.text_morphing()
+            && self.text_morph(e).is_some() && touches_margin(frame, clip, 0.)
+    }
+
     pub fn mask_operand(&self, element: u32) -> Option<&MaskOperand> {
         self.effects.get(&element)?.mask()
     }
@@ -1724,6 +1729,7 @@ impl Traversal<'_> {
             if leaf {
                 if matches!(kind, Kind::Text | Kind::Image) && !empty(frame)
                     && (!empty(crossing(frame, scope.clip)) || scope.presenting && self.layout.tree.ink_in_range(e, frame, scope.clip))
+                    || self.shows_blank(e, kind, frame, scope.clip)
                 {
                     let mut pen = Pen { element: e, instance: self.instance_of(e), unseen: false, into };
                     self.put_content(e, kind, paint, None, frame, ink, grid, scope.clip, scope, &mut pen);
@@ -2380,7 +2386,8 @@ impl Traversal<'_> {
             && (reached || scope.presenting && self.layout.tree.ink_in_range(e, wide, clip));
         let bare = matches!(kind, Kind::SearchField | Kind::TokenField) && self.layout.tree.style(e).has(flag::BARE_SEARCH);
         let inked = widened_clip(room, spread - effects.map_or(0.0, |fx| fx.spread() - fx.ink_reach()));
-        pen.unseen = empty(crossing(inked, clip)) && !(scope.presenting && self.layout.tree.ink_in_range(e, inked, clip))
+        let shows_blank = self.shows_blank(e, kind, frame, clip);
+        pen.unseen = empty(crossing(inked, clip)) && !shows_blank && !(scope.presenting && self.layout.tree.ink_in_range(e, inked, clip))
             && kind != Kind::VoiceBlob && !effects.is_some_and(Effects::roams)
             && !(scope.transforms && (self.poses.contains_key(&e) || entrance.is_some() || keep_exit
                 || self.matching.transform(e).is_some() || self.row_flight(e).is_some()));
@@ -2449,7 +2456,8 @@ impl Traversal<'_> {
         let linear_slider = effects.and_then(|fx| fx.slider()).is_some_and(super::slider::Slider::is_linear)
             && touches_margin(wide, clip, CULL_MARGIN);
         let shows = seen && (!is_plain(kind) || effects.is_some_and(|fx| fx.game_art().is_some() || fx.sprite().is_some())) && !empty(room)
-            || !transparent && linear_slider;
+            || !transparent && linear_slider
+            || shows_blank;
         if shows && clips_itself(kind) {
             self.put_content(e, kind, &paint, effects, content, ink, grid, clip, scope, &mut pen);
         }
@@ -3867,12 +3875,9 @@ impl PageLayout {
                 pen.into.breaks += 1;
                 self.put_letters(letters, frame, color, align, pen);
             }
-            Some(Op::Text { frame, mut color, align }) if self.text_morphing() => {
-                if let Some(sample) = self.text_morph(e) {
-                    pen.into.breaks += 1;
-                    color[3] *= sample.entry_opacity();
-                }
-                pen.put(Step::Content(Op::Text { frame, color, align }));
+            Some(op @ Op::Text { .. }) if self.text_morphing() => {
+                pen.into.breaks += usize::from(self.text_morph(e).is_some());
+                pen.put(Step::Content(op));
             }
             Some(op) => pen.put(Step::Content(op)),
             None if kind == Kind::Segments => pen.put(Step::Control { kind, frame: super::list::inset(frame, self.insets(e)) }),

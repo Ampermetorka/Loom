@@ -7,7 +7,6 @@ use crate::desktop::{glass, media, text};
 use gpui::{App, CornerCurve, Edges, Window, px, rgba};
 pub use loom_render::{Frame, TableRange, list::*};
 
-use loom_render::drawing::{SwapMove, SwapPose};
 pub use loom_render::runtime::{Bindings, Display, DisplayLayer, Input, Op, RuntimeFrame};
 pub use soft::with_glyphs;
 use loom_render::software::{Bitmap, PaintError, PictureSource};
@@ -951,22 +950,9 @@ impl<'a> Batch<'a> {
             }
             Layer::CrossFade { before, progress } => {
                 let (old, new) = children.split_at(before as usize);
-                if progress == 0. {
-                    return draw(self, old, opacity);
-                }
-                if progress == 1. {
-                    return draw(self, new, opacity);
-                }
-                if swap_groups::crossed(self, progress, |batch, leaving| {
+                swap_groups::dissolved(self, progress, opacity, |batch, leaving, opacity| {
                     draw(batch, if leaving { old } else { new }, opacity)
-                })? {
-                    return Ok(());
-                }
-                for (side, pose) in [old, new].into_iter().zip(SwapMove::Fade.poses(f64::from(progress), [0.; 2])) {
-                    let pose = SwapPose { opacity: pose.opacity * opacity, ..pose };
-                    swap_groups::faded(self, pose, |batch, _, alpha| draw(batch, side, alpha))?;
-                }
-                Ok(())
+                })
             }
             Layer::Clip(f) => {
                 let [x, y, w, h] = placement(f);

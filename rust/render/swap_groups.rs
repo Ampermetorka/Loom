@@ -397,6 +397,25 @@ pub(super) fn crossed<'a>(
     Ok(false)
 }
 
+pub(super) fn dissolved<'a>(
+    batch: &mut Batch<'a>,
+    progress: f32,
+    opacity: f64,
+    mut draw: impl FnMut(&mut Batch<'a>, bool, f64) -> Result<(), Error>,
+) -> Result<(), Error> {
+    if progress == 0. || progress == 1. {
+        return draw(batch, progress == 0., opacity);
+    }
+    if crossed(batch, progress, |batch, leaving| draw(batch, leaving, opacity))? {
+        return Ok(());
+    }
+    for (leaving, pose) in [true, false].into_iter().zip(SwapMove::Fade.poses(f64::from(progress), [0.; 2])) {
+        let pose = SwapPose { opacity: pose.opacity * opacity, ..pose };
+        faded(batch, pose, |batch, _, alpha| draw(batch, leaving, alpha))?;
+    }
+    Ok(())
+}
+
 pub(super) fn faded<'a>(
     batch: &mut Batch<'a>,
     pose: SwapPose,

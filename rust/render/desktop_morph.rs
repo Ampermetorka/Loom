@@ -1,17 +1,25 @@
 use super::{
     Error, TableRange,
     desktop_text_cache::Environment,
-    resources::{Paragraphs, ShapedText, TextPiece},
+    resources::{Face, ShapedText, Span, TextPiece},
 };
 use crate::desktop::text;
 use loom_render::{
     Frame,
     drawing::TextMorph,
     list::TextLine,
-    page_text::{TextFastKey, TextOutput, TextRequest},
+    motion::letter_morph::{
+        Change, Letter, MAX_LETTERS, Morph, Part, Pose, Shown, band_groups, changed_lines, is_same_offset,
+    },
+    page_text::{TextFade, TextFastKey, TextOutput, TextRequest},
     text::Value,
+    text_pairs::{Edit, letters, pairs, trimmed},
 };
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, hash_map::DefaultHasher},
+    hash::{Hash, Hasher},
+    ops::Range,
+};
 
 #[derive(Default)]
 pub(super) struct Labels {
@@ -68,153 +76,381 @@ impl MorphFast {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Start {
-    x: f64,
-    y: f64,
-    scale: f64,
-    opacity: f64,
-}
-
-impl Start {
-    const REST: Self = Self {
-        x: 0.,
-        y: 0.,
-        scale: 1.,
-        opacity: 1.,
-    };
-
-    fn removed(self, sx: f64, sy: f64, travel: f64, fade: f64) -> Self {
-        Self {
-            x: sx + self.x,
-            y: sy + self.y - 2. * travel,
-            scale: self.scale + (0.82 - self.scale) * travel,
-            opacity: self.opacity * (1. - fade),
-        }
-    }
-
-    fn moved(self, dx: f64, dy: f64, t: f64, fade: f64, ghost: bool) -> Self {
-        Self {
-            x: (dx + self.x) * (1. - t),
-            y: (dy + self.y) * (1. - t),
-            scale: self.scale + (1. - self.scale) * t,
-            opacity: if ghost {
-                fade
-            } else {
-                self.opacity + (1. - self.opacity) * fade
-            },
-        }
-    }
-
-    fn ghost(self, sx: f64, sy: f64, dx: f64, dy: f64, t: f64, fade: f64) -> Self {
-        Self {
-            x: sx - dx * t + self.x * (1. - t),
-            y: sy - dy * t + self.y * (1. - t),
-            scale: self.scale + (1. - self.scale) * t,
-            opacity: self.opacity * (1. - fade),
-        }
-    }
-}
-
 struct Label {
-    source: Option<Run>,
     target: Run,
-    starts: Vec<Start>,
-    shown: Vec<Start>,
-    hits: Option<Vec<Option<usize>>>,
-    taken: Vec<bool>,
+    moving: Option<Moving>,
     fast: Option<MorphFast>,
-    clip: Option<Frame>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    end: usize,
+    font: u64,
+    color: u32,
 }
 
 struct Run {
     value: String,
     block: ShapedText,
     lines: Vec<TextLine>,
-    ranges: Vec<TableRange>,
+    looks: Vec<Look>,
+    base: (u64, u32),
     frame: Frame,
     local: Frame,
-    color: u32,
-    glyphs: Option<Vec<Glyph>>,
+    splits: bool,
+    has_marks: bool,
+    clip: Option<Frame>,
 }
 
-struct Glyph {
-    bytes: TableRange,
-    line: usize,
-    x: f64,
-    y: f64,
-    width: f64,
-    center_y: f64,
-    piece: TextPiece,
+#[derive(Default)]
+struct Side {
+    letters: Vec<Letter>,
+    pieces: Vec<TextPiece>,
+}
+
+enum Drawn {
+    Whole,
+    Letters { old: Side, new: Side, kept: Side, is_whole: bool },
+    Lines { old: Vec<Range<usize>>, new: Vec<Range<usize>>, kept: Vec<Range<usize>> },
+}
+
+struct Moving {
+    source: Run,
+    morph: Morph,
+    drawn: Drawn,
+    start: f64,
+}
+
+fn font(face: Face<'_>, gap: f32, kern: f32) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let numbers = [face.size, face.weight, gap, kern].map(f32::to_bits);
+    (face.family, face.flags, numbers).hash(&mut hasher);
+    hasher.finish()
+}
+
+fn table(bytes: &Range<usize>) -> TableRange {
+    TableRange { start: bytes.start as u32, count: bytes.len() as u32 }
 }
 
 impl Run {
-    fn glyphs_cached(&mut self) -> Result<&[Glyph], Error> {
-        if self.glyphs.is_none() {
-            let id = self.block.handle();
-            let center_y = (f64::from(text::loom_text_descent(id))
-                - f64::from(text::loom_text_ascent(id)))
-                * 0.5;
-            let mut result = Vec::with_capacity(self.ranges.len());
-            for &bytes in &self.ranges {
-                let piece = self.block.piece(bytes, false)?;
-                let Some(source) = piece.first_line() else {
-                    continue;
-                };
-                let line = source as usize;
-                let pass = self.lines.get(line).ok_or(Error::Index)?;
-                let extent =
-                    text::loom_text_extent(id, line as u32, bytes.start, bytes.start + bytes.count);
-                let x = f64::from(pass.x) + f64::from(extent.left);
-                let y = f64::from(pass.baseline);
-                let width = f64::from(extent.right) - f64::from(extent.left);
-                result.push(Glyph {
-                    bytes,
-                    line,
-                    x,
-                    y,
-                    width,
-                    center_y: y + center_y,
-                    piece,
-                });
-            }
-            self.glyphs = Some(result);
-        }
-        Ok(self.glyphs.as_deref().unwrap())
+    fn blank(face: Face<'_>, next: &Self) -> Result<Self, Error> {
+        Ok(Self {
+            value: String::new(),
+            block: ShapedText::prepare("", face, &[], &[])?,
+            lines: Vec::new(),
+            looks: Vec::new(),
+            base: next.base,
+            frame: next.frame,
+            local: next.local,
+            splits: true,
+            has_marks: false,
+            clip: Some(Frame::default()),
+        })
     }
 
-    fn bytes(glyphs: &[Glyph]) -> Vec<std::ops::Range<usize>> {
-        glyphs
-            .iter()
-            .map(|g| g.bytes.start as usize..(g.bytes.start + g.bytes.count) as usize)
-            .collect()
+    fn draws_letters(&self) -> bool {
+        self.splits && !self.block.truncated
+    }
+
+    fn row(&self, line: usize) -> Range<usize> {
+        text::line_bytes(self.block.handle(), line as u32)
+    }
+
+    fn rows(&self) -> Vec<Range<usize>> {
+        (0..self.lines.len()).map(|line| self.row(line)).collect()
+    }
+
+    fn line_of(&self, byte: usize) -> usize {
+        (1..self.lines.len()).take_while(|&line| self.row(line).start <= byte).count()
+    }
+
+    fn start(&self, line: usize) -> [f64; 2] {
+        let line = &self.lines[line];
+        [f64::from(line.x) - self.frame.x, f64::from(line.baseline) - self.frame.y]
+    }
+
+    fn start_of(&self, bytes: &Range<usize>, line: usize) -> Option<([f64; 2], f64)> {
+        let (id, row) = (self.block.handle(), line as u32);
+        let [from, to] = [bytes.start as u32, bytes.end as u32];
+        let [x, y] = self.start(line);
+        if !text::loom_text_right_to_left(id, row) {
+            return Some(([x + f64::from(text::loom_text_x(id, row, from)), y], 0.));
+        }
+        if text::loom_text_extents(id, row, from, to) != 1 {
+            return None;
+        }
+        let edge = |end| f64::from(text::loom_text_extent_edge(id, row, from, to, 0, end));
+        Some(([x + edge(false), y], edge(true) - edge(false)))
+    }
+
+    fn side(&self, letters: Vec<Range<usize>>) -> Result<Side, Error> {
+        let id = self.block.handle();
+        let ascent = f64::from(text::loom_text_ascent(id));
+        let descent = f64::from(text::loom_text_descent(id));
+        let mut side = Side::default();
+        let Some(last) = self.lines.len().checked_sub(1) else {
+            return Ok(side);
+        };
+        let (mut line, mut look) = (0, 0);
+        let mut next = if last > 0 { self.row(1).start } else { usize::MAX };
+        for bytes in letters {
+            while line < last && next <= bytes.start {
+                line += 1;
+                next = if line < last { self.row(line + 1).start } else { usize::MAX };
+            }
+            while look + 1 < self.looks.len() && self.looks[look].end <= bytes.start {
+                look += 1;
+            }
+            let piece = self.block.piece(table(&bytes), false)?;
+            if bytes.end > self.row(line).end || piece.first_line().is_none() {
+                continue;
+            }
+            let extent = text::loom_text_extent(id, line as u32, bytes.start as u32, bytes.end as u32);
+            let [x, baseline] = self.start(line);
+            side.letters.push(Letter {
+                bytes,
+                line,
+                left: x + f64::from(extent.left),
+                width: f64::from(extent.right) - f64::from(extent.left),
+                center: baseline + (descent - ascent) / 2.,
+                height: ascent + descent,
+                baseline,
+                style: self.looks.get(look).map_or(0, |look| look.font ^ u64::from(look.color)),
+            });
+            side.pieces.push(piece);
+        }
+        Ok(side)
+    }
+
+    fn pieces(&self, letters: &[Letter]) -> Result<Vec<TextPiece>, Error> {
+        letters.iter().map(|letter| self.block.piece(table(&letter.bytes), false)).collect()
+    }
+
+    fn is_laid_like(&self, other: &Self) -> bool {
+        let fonts = |run: &Self| run.looks.iter().map(|look| (look.end, look.font)).collect::<Vec<_>>();
+        self.value == other.value
+            && self.block.truncated == other.block.truncated
+            && self.local.width == other.local.width
+            && self.lines.len() == other.lines.len()
+            && fonts(self) == fonts(other)
+            && self.rows() == other.rows()
     }
 }
 
-impl Glyph {
-    fn draw(
-        &self,
-        lines: &[TextLine],
-        output: &mut TextOutput<'_>,
-        dx: f64,
-        dy: f64,
-        scale: f64,
-        opacity: f64,
-    ) -> Result<(), Error> {
-        if opacity <= 0. {
-            return Ok(());
-        }
-        let cx = self.x + self.width * 0.5;
-        for pass in self.piece.lines(lines) {
-            let mut line = pass?;
-            line.x = (cx + dx + (f64::from(line.x) - cx) * scale) as f32;
-            line.baseline =
-                (self.center_y + dy + (f64::from(line.baseline) - self.center_y) * scale) as f32;
-            line.scale *= scale as f32;
-            line.opacity *= opacity as f32;
+impl Side {
+    fn bytes(&self) -> Vec<Range<usize>> {
+        self.letters.iter().map(|letter| letter.bytes.clone()).collect()
+    }
+
+    fn draw(&self, index: usize, run: &Run, [x, y]: [f64; 2], pose: Pose, output: &mut TextOutput<'_>) -> Result<(), Error> {
+        let letter = &self.letters[index];
+        let [cx, cy] = [run.frame.x + letter.left + letter.width / 2., run.frame.y + letter.center];
+        for line in self.pieces[index].lines(&run.lines) {
+            let mut line = line?;
+            line.x = (cx + x + pose.x + (f64::from(line.x) - cx) * pose.scale) as f32;
+            line.baseline = (cy + y + pose.y + (f64::from(line.baseline) - cy) * pose.scale) as f32;
+            line.scale *= pose.scale as f32;
+            line.opacity *= pose.opacity as f32;
             output.line(line)?;
         }
         Ok(())
+    }
+}
+
+fn kept_parts(old: &Run, new: &Run, edit: &Edit<'_>, shift: [f64; 2]) -> Option<Vec<Part>> {
+    let mut parts: Vec<Part> = Vec::new();
+    let sides = [(0..edit.new.start, [0, 0]), (edit.new.end..new.value.len(), [edit.old.end, edit.new.end])];
+    for (range, [was, is]) in sides {
+        let before = |byte: usize| byte - is + was;
+        let mut at = range.start;
+        let (mut line, mut from) = (new.line_of(at), old.line_of(before(at)));
+        while at < range.end {
+            while line + 1 < new.lines.len() && new.row(line + 1).start <= at {
+                line += 1;
+            }
+            while from + 1 < old.lines.len() && old.row(from + 1).start <= before(at) {
+                from += 1;
+            }
+            let mut next = range.end;
+            if line + 1 < new.lines.len() {
+                next = next.min(new.row(line + 1).start);
+            }
+            if from + 1 < old.lines.len() {
+                next = next.min(old.row(from + 1).start - was + is);
+            }
+            let shown = trimmed(&new.value, at..next);
+            at = next;
+            if shown.is_empty() {
+                continue;
+            }
+            let (to, width) = new.start_of(&shown, line)?;
+            let (place, known) = old.start_of(&(before(shown.start)..before(shown.end)), from)?;
+            if (known - width).abs() >= 0.5 {
+                return None;
+            }
+            let offset = [place[0] + shift[0] - to[0], place[1] + shift[1] - to[1]];
+            let is_full = parts.len() >= MAX_LETTERS;
+            match parts.last_mut() {
+                Some(last) if is_same_offset(last.from, offset) => last.bytes.end = shown.end,
+                _ if is_full => return None,
+                _ => parts.push(Part { bytes: shown, from: offset }),
+            }
+        }
+    }
+    Some(parts)
+}
+
+fn kept_lines(old: &Run, new: &Run, changed: &[Range<usize>; 2], shift: [f64; 2]) -> Vec<Part> {
+    let mut parts: Vec<Part> = Vec::new();
+    let sides = [(0..changed[1].start, [0, 0]), (changed[1].end..new.lines.len(), [changed[0].end, changed[1].end])];
+    for (range, [was, is]) in sides {
+        let first = parts.len();
+        for line in range {
+            let (from, to) = (old.start(line - is + was), new.start(line));
+            let offset = [from[0] + shift[0] - to[0], from[1] + shift[1] - to[1]];
+            match parts[first..].last_mut() {
+                Some(last) if is_same_offset(last.from, offset) => last.bytes.end = line + 1,
+                _ => parts.push(Part { bytes: line..line + 1, from: offset }),
+            }
+        }
+    }
+    parts
+}
+
+impl Moving {
+    fn begin(last: Label, target: &Run, sample: TextMorph, moves: bool) -> Result<Self, Error> {
+        let Label { target: source, moving, .. } = last;
+        let shift = [source.local.x - target.local.x, source.local.y - target.local.y];
+        let is_near = shift[0].abs() <= source.local.width.max(target.local.width)
+            && shift[1].abs() <= source.local.height.max(target.local.height);
+        let change = Change { shift: if is_near && !moves { shift } else { [0.; 2] }, curve: sample.curve };
+        let done = |source, morph, drawn| Ok(Self { source, morph, drawn, start: sample.start });
+        let splits = !sample.only_fades && source.draws_letters() && target.draws_letters();
+        if splits && let Some((a, b)) = letters(&source.value).zip(letters(&target.value)) {
+            let (old, new) = (source.side(a)?, target.side(b)?);
+            let mut poses = Vec::new();
+            if let Some(Moving { morph, drawn: Drawn::Letters { new: known, is_whole: true, .. }, start, .. }) = &moving
+                && sample.start - start < morph.duration()
+                && known.bytes() == old.bytes()
+            {
+                poses.resize(old.letters.len(), Pose::REST);
+                for step in morph.steps(sample.start - start) {
+                    if let Shown::New(index) = step.shown {
+                        poses[index] = step.pose;
+                    }
+                }
+            }
+            let hits = pairs(&source.value, &old.bytes(), &target.value, &new.bytes());
+            let shown = |index: usize| poses.get(index).copied().unwrap_or(Pose::REST);
+            if let Some(morph) = Morph::letters(&old.letters, &new.letters, &hits, None, change, shown) {
+                return done(source, morph, Drawn::Letters { old, new, kept: Side::default(), is_whole: true });
+            }
+        }
+        let edit = Edit::new(&source.value, &target.value);
+        let keeps = source.base == target.base && !source.block.truncated && !target.block.truncated;
+        if keeps && splits
+            && let Some(parts) = kept_parts(&source, target, &edit, change.shift)
+            && let Some([a, b]) = edit.letters()
+        {
+            let (old, new) = (source.side(a)?, target.side(b)?);
+            let hits = edit.pairs(&old.bytes(), &new.bytes());
+            if let Some(morph) = Morph::letters(&old.letters, &new.letters, &hits, Some(&parts), change, |_| Pose::REST) {
+                let letters: Vec<_> = parts.into_iter().map(|part| Letter { bytes: part.bytes, ..Letter::default() }).collect();
+                let kept = Side { pieces: target.pieces(&letters)?, letters };
+                return done(source, morph, Drawn::Letters { old, new, kept, is_whole: false });
+            }
+        }
+        let all = [0..source.lines.len(), 0..target.lines.len()];
+        if sample.only_fades || [&source, target].iter().any(|run| run.has_marks || run.value.is_empty()) {
+            return done(source, Morph::crossfade(), Drawn::Whole);
+        }
+        let changed = if keeps { changed_lines(&source.rows(), &target.rows(), [&edit.old, &edit.new]) } else { all };
+        let parts = kept_lines(&source, target, &changed, change.shift);
+        let [old, new] = changed.map(|lines| band_groups(lines).collect::<Vec<_>>());
+        let morph = Morph::lines(old.len(), new.len(), &parts, change);
+        let kept = parts.into_iter().map(|part| part.bytes).collect();
+        done(source, morph, Drawn::Lines { old, new, kept })
+    }
+
+    fn source_clip(&self, target: &Run) -> Option<Frame> {
+        let [x, y] = self.moved(target);
+        self.source.clip.map(|clip| Frame { x: clip.x + x, y: clip.y + y, ..clip })
+    }
+
+    fn clip(&self, target: &Run) -> Option<Frame> {
+        let Drawn::Lines { .. } = self.drawn else { return None };
+        let (old, new) = self.source_clip(target).zip(target.clip)?;
+        let is_empty = |clip: Frame| clip.width <= 0. || clip.height <= 0.;
+        Some(match (is_empty(old), is_empty(new)) {
+            (true, _) => new,
+            (_, true) => old,
+            _ => {
+                let [x, y] = [old.x.min(new.x), old.y.min(new.y)];
+                let right = (old.x + old.width).max(new.x + new.width);
+                let bottom = (old.y + old.height).max(new.y + new.height);
+                Frame { x, y, width: right - x, height: bottom - y }
+            }
+        })
+    }
+
+    fn moved(&self, target: &Run) -> [f64; 2] {
+        [target.frame.x - self.source.frame.x, target.frame.y - self.source.frame.y]
+    }
+
+    fn follow(&mut self, target: &Run) -> Result<(), Error> {
+        if let Drawn::Letters { new, kept, .. } = &mut self.drawn {
+            new.pieces = target.pieces(&new.letters)?;
+            kept.pieces = target.pieces(&kept.letters)?;
+        }
+        Ok(())
+    }
+
+    fn draw(&self, target: &Run, elapsed: f64, output: &mut TextOutput<'_>) -> Result<(), Error> {
+        let source = &self.source;
+        let moved @ [x, y] = self.moved(target);
+        if let Drawn::Whole = self.drawn {
+            let progress = self.morph.steps(elapsed).next().map_or(0., |step| step.pose.opacity) as f32;
+            for &line in &source.lines {
+                output.line(TextLine { x: line.x + x as f32, baseline: line.baseline + y as f32, ..line })?;
+            }
+            output.fade(TextFade { before: source.lines.len(), progress, clips: [self.source_clip(target), target.clip] });
+            return target.lines.iter().try_for_each(|&line| output.line(line));
+        }
+        for step in self.morph.steps(elapsed) {
+            let pose = step.pose;
+            let mut lines = |run: &Run, [x, y]: [f64; 2], lines: &Range<usize>| {
+                for &line in run.lines.get(lines.clone()).ok_or(Error::Index)? {
+                    let mut line = line;
+                    line.x = (f64::from(line.x) + x + pose.x) as f32;
+                    line.baseline = (f64::from(line.baseline) + y + pose.y) as f32;
+                    line.opacity *= pose.opacity as f32;
+                    output.line(line)?;
+                }
+                Ok::<_, Error>(())
+            };
+            match (&self.drawn, step.shown) {
+                (Drawn::Lines { old, .. }, Shown::Old(index)) => lines(source, moved, &old[index])?,
+                (Drawn::Lines { new, .. }, Shown::New(index)) => lines(target, [0.; 2], &new[index])?,
+                (Drawn::Lines { kept, .. }, Shown::Kept(index)) => lines(target, [0.; 2], &kept[index])?,
+                (Drawn::Letters { old, .. }, Shown::Old(index)) => old.draw(index, source, moved, pose, output)?,
+                (Drawn::Letters { new, .. }, Shown::New(index)) => new.draw(index, target, [0.; 2], pose, output)?,
+                (Drawn::Letters { kept, .. }, Shown::Kept(index)) => kept.draw(index, target, [0.; 2], pose, output)?,
+                (Drawn::Whole, _) => return Err(Error::Index),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Label {
+    fn draw(&mut self, sample: Option<TextMorph>, output: &mut TextOutput<'_>) -> Result<(), Error> {
+        self.moving = self.moving.take().filter(|moving| sample.is_some_and(|sample| sample.elapsed < moving.morph.duration()));
+        if let Some((moving, sample)) = self.moving.as_ref().zip(sample) {
+            output.set_clip(moving.clip(&self.target));
+            return moving.draw(&self.target, sample.elapsed, output);
+        }
+        output.set_clip(self.target.clip);
+        self.target.lines.iter().try_for_each(|&line| output.line(line))
     }
 }
 
@@ -238,8 +474,7 @@ impl Labels {
             .iter()
             .rev()
             .find(|p| p.key == 149 && p.action.is_none());
-        request.text.len() <= 4800
-            && matches!(transition.map(|p|p.value),Some(Value::String(id)) if request.values.string(id)==Ok("textMorph"))
+        matches!(transition.map(|p| p.value), Some(Value::String(id)) if request.values.string(id) == Ok("textMorph"))
     }
 
     pub(super) fn reuse_tick(
@@ -261,39 +496,7 @@ impl Labels {
             return Ok(false);
         }
         let mut label = self.previous.remove(&id).unwrap();
-        if let Some(clip) = label.clip {
-            output.set_clip(Some(clip));
-        }
-        if let Some(timing) = sample {
-            if let Some(old) = &mut label.source
-                && !old.ranges.is_empty()
-                && !label.target.ranges.is_empty()
-            {
-                draw_cached(
-                    old,
-                    &mut label.target,
-                    &label.starts,
-                    &mut label.hits,
-                    &mut label.taken,
-                    &mut label.shown,
-                    timing,
-                    output,
-                )?;
-            } else {
-                label.shown.clear();
-                for &line in &label.target.lines {
-                    output.line(line)?;
-                }
-            }
-        } else {
-            label.source = None;
-            label.starts.clear();
-            label.hits = None;
-            label.shown.clear();
-            for &line in &label.target.lines {
-                output.line(line)?;
-            }
-        }
+        label.draw(sample, output)?;
         self.current.insert(id, label);
         Ok(true)
     }
@@ -301,225 +504,73 @@ impl Labels {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare(
         &mut self,
-        cache: &mut Paragraphs,
         request: &TextRequest<'_>,
         frame: Frame,
         local: Frame,
         sample: Option<TextMorph>,
+        moves: bool,
         block: ShapedText,
+        spans: &[Span<'_>],
         fast_key: Option<&TextFastKey>,
         output: &mut TextOutput<'_>,
-    ) -> Result<(), Error> {
-        let face = super::face(request)?;
-        let mut ranges = Vec::new();
-        let mut chars = request.text.char_indices();
-        let mut offset = 0;
-        for cluster in cache.clusters(&request.text, face, 0., true)?.iter() {
-            let start = offset;
-            let mut units = 0;
-            while units < cluster.length {
-                let (byte, ch) = chars.next().ok_or(Error::Index)?;
-                units += ch.len_utf16() as u32;
-                offset = byte + ch.len_utf8();
-            }
-            if !request.text[start..offset].trim().is_empty() {
-                ranges.push(TableRange {
-                    start: start as u32,
-                    count: (offset - start) as u32,
-                });
-            }
-        }
+    ) -> Result<Option<f64>, Error> {
         let key = request.identity.0;
-        let can_reuse = output.written_backgrounds().is_empty()
-            && output.written_spoilers().is_empty()
-            && output.written_pictures().is_empty()
-            && output.written_quotes().is_empty();
-        let fast = can_reuse
+        let has_marks = !output.written_spoilers().is_empty() || !output.written_pictures().is_empty();
+        let is_plain = !has_marks && output.written_backgrounds().is_empty() && output.written_quotes().is_empty();
+        let fast = is_plain
             .then(|| self.env.zip(fast_key).map(|(env, fk)| MorphFast::of(env, frame, fk)))
             .flatten();
-        let clip = output.current_clip();
-        let mut target = Run {
+        let look = |span: &Span<'_>| Look {
+            end: (span.bytes.start + span.bytes.count) as usize,
+            font: font(span.face, span.gap, span.kern),
+            color: span.face.color,
+        };
+        let face = super::face(request)?;
+        let target = Run {
             value: request.text.clone(),
+            lines: output.take_lines(),
+            looks: spans.iter().map(look).collect(),
+            base: (font(face, 0., 0.), face.color),
+            splits: is_plain && spans.iter().all(|span| span.attachment.is_none()),
+            block,
             frame,
             local,
-            lines: output.take_lines(),
-            block,
-            ranges,
-            color: face.color,
-            glyphs: None,
+            has_marks,
+            clip: output.current_clip(),
         };
-        let (mut source, starts, mut taken) = match self.previous.remove(&key) {
-            Some(last) if sample.is_some() => {
-                if last.target.value != target.value {
-                    (Some(last.target), last.shown, last.taken)
-                } else {
-                    let mut source = last.source;
-                    if let Some(source) = &mut source {
-                        source.local.x += target.local.x - last.target.local.x;
-                        source.local.y += target.local.y - last.target.local.y;
-                    }
-                    (source, last.starts, last.taken)
-                }
+        let mut last = self.previous.remove(&key);
+        if last.is_none() && sample.is_some_and(|sample| sample.was_blank && sample.elapsed == 0.) {
+            let target = Run::blank(face, &target)?;
+            last = Some(Label { target, moving: None, fast: None });
+        }
+        let moving = match (last, sample) {
+            (Some(last), Some(sample)) if last.target.value != target.value => {
+                Some(Moving::begin(last, &target, sample, moves)?)
             }
-            _ => (None, Vec::new(), Vec::new()),
+            (Some(mut last), Some(_)) if last.moving.is_some() && last.target.is_laid_like(&target) => {
+                if let Some(moving) = &mut last.moving {
+                    moving.follow(&target)?;
+                }
+                last.moving
+            }
+            _ => None,
         };
-        let mut hits = None;
-        let mut shown = Vec::new();
-        if let (Some(old), Some(timing)) = (&mut source, sample)
-            && !old.ranges.is_empty()
-            && !target.ranges.is_empty()
-        {
-            draw_cached(
-                old,
-                &mut target,
-                &starts,
-                &mut hits,
-                &mut taken,
-                &mut shown,
-                timing,
-                output,
-            )?;
-        } else {
-            for &line in &target.lines {
-                output.line(line)?;
-            }
-        }
-        self.current.insert(
-            key,
-            Label {
-                source,
-                target,
-                starts,
-                shown,
-                hits,
-                taken,
-                fast,
-                clip,
-            },
-        );
-        Ok(())
+        let lasts = moving.as_ref().map(|moving| moving.morph.duration());
+        let mut label = Label { target, moving, fast };
+        label.draw(sample, output)?;
+        self.current.insert(key, label);
+        Ok(lasts)
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_cached(
-    old: &mut Run,
-    new: &mut Run,
-    starts: &[Start],
-    hits_slot: &mut Option<Vec<Option<usize>>>,
-    taken: &mut Vec<bool>,
-    shown: &mut Vec<Start>,
-    timing: TextMorph,
-    output: &mut TextOutput<'_>,
-) -> Result<(), Error> {
-    let lines = old.lines.len().max(new.lines.len());
-    let mut sx = new.frame.x - old.frame.x;
-    let mut sy = new.frame.y - old.frame.y;
-    let dx = old.local.x - new.local.x;
-    let dy = old.local.y - new.local.y;
-    if dx.abs() <= old.local.width.max(new.local.width)
-        && dy.abs() <= old.local.height.max(new.local.height)
-    {
-        sx += dx;
-        sy += dy;
-    }
-    if old.block.truncated || new.block.truncated || old.ranges.len() + new.ranges.len() > 600 {
-        shown.clear();
-        for (run, entering) in [(&*old, false), (&*new, true)] {
-            for (index, mut line) in run.lines.iter().copied().enumerate() {
-                let pose = timing.band(entering, index, lines);
-                if pose.opacity <= 0. {
-                    continue;
-                }
-                if !entering {
-                    line.x += sx as f32;
-                    line.baseline += sy as f32;
-                }
-                line.baseline += pose.y as f32;
-                line.opacity *= pose.opacity as f32;
-                output.line(line)?;
-            }
-        }
-        return Ok(());
-    }
-    let old_color = old.color;
-    let new_color = new.color;
-    old.glyphs_cached()?;
-    new.glyphs_cached()?;
-    let a = old.glyphs.as_deref().unwrap();
-    let b = new.glyphs.as_deref().unwrap();
-    let old_lines = &old.lines;
-    let new_lines = &new.lines;
-    let starts = if starts.len() == a.len() { starts } else { &[] };
-    let hits = hits_slot.get_or_insert_with(|| {
-        loom_render::text_pairs::pairs(&old.value, &Run::bytes(a), &new.value, &Run::bytes(b))
-    });
-    taken.clear();
-    taken.resize(b.len(), false);
-    shown.clear();
-    shown.resize(b.len(), Start::REST);
-    for (i, (g, hit)) in a.iter().zip(hits.iter()).enumerate() {
-        if hit.is_none() {
-            let known = starts.get(i).copied().unwrap_or(Start::REST);
-            let pose = timing.pose(false, g.line, lines);
-            let step = known.removed(sx, sy, -pose.y / 2., 1. - pose.opacity);
-            g.draw(old_lines, output, step.x, step.y, step.scale, step.opacity)?;
-        }
-    }
-    let t = timing.movement();
-    let fade = timing.crossfade();
-    for (i, (g, hit)) in a.iter().zip(hits.iter()).enumerate() {
-        let Some(index) = *hit else { continue };
-        let h = &b[index];
-        taken[index] = true;
-        let known = starts.get(i).copied().unwrap_or(Start::REST);
-        let dx = g.x + sx - h.x;
-        let dy = g.y + sy - h.y;
-        let ghost = old_color != new_color
-            || (g.width - h.width).abs() > 0.01
-            || ((g.center_y - g.y) - (h.center_y - h.y)).abs() > 0.01;
-        if ghost {
-            let old_step = known.ghost(sx, sy, dx, dy, t, fade);
-            g.draw(
-                old_lines,
-                output,
-                old_step.x,
-                old_step.y,
-                old_step.scale,
-                old_step.opacity,
-            )?;
-        }
-        let step = known.moved(dx, dy, t, fade, ghost);
-        h.draw(new_lines, output, step.x, step.y, step.scale, step.opacity)?;
-        if step.opacity > 0. {
-            shown[index] = step;
-        }
-    }
-    for (index, (g, &matched)) in b.iter().zip(taken.iter()).enumerate() {
-        if !matched {
-            let pose = timing.pose(true, g.line, lines);
-            g.draw(new_lines, output, 0., pose.y, pose.scale, pose.opacity)?;
-            if pose.opacity > 0. {
-                shown[index] = Start {
-                    x: 0.,
-                    y: pose.y,
-                    scale: pose.scale,
-                    opacity: pose.opacity,
-                };
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::resources::{Face, Row, Span};
-    use super::{Environment, Labels, Paragraphs, ShapedText, Start, TableRange, TextMorph};
+    use super::{Environment, Labels, ShapedText, TableRange, TextFade, TextMorph};
     use loom_render::{
         Frame,
         bindings::PageResources,
-        list::Trust,
+        list::{TextLine, Trust},
         runtime::{AccessHost, Page, PageSurface, Size},
         text::{FirstLineIndent, LineGrid, TextAnswer, TextHost, TextItem},
     };
@@ -551,6 +602,9 @@ mod tests {
             flags: 0,
             color: 0xffffffff,
         };
+        if text.is_empty() {
+            return ShapedText::prepare(text, face, &[], &[]).unwrap();
+        }
         let bytes = TableRange {
             start: 0,
             count: text.len() as u32,
@@ -565,8 +619,13 @@ mod tests {
         ShapedText::prepare(text, face, &[span], &[Row { bytes, cut: None }]).unwrap()
     }
 
-    #[test]
-    fn leaving_letters_follow_a_label_that_moves_after_its_text_changed() {
+    struct Shown {
+        lines: Vec<TextLine>,
+        clip: Option<Frame>,
+        fade: Option<TextFade>,
+    }
+
+    fn draws(steps: &[(&str, f64, Option<TextMorph>)]) -> Vec<Shown> {
         crate::desktop::text::tests::install_bundled();
         let surface = PageSurface {
             viewport: Size {
@@ -575,7 +634,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let mut page = Page::open_bytes(
+        let page = Page::open_bytes(
             include_bytes!("../../Tests/Fixtures/format/format.v9.loomb"),
             Trust::App,
             &[],
@@ -585,7 +644,6 @@ mod tests {
         )
         .unwrap();
         let mut labels = Labels::default();
-        let mut paragraphs = Paragraphs::default();
         let mut drawn = Vec::new();
         PageResources::default()
             .text
@@ -593,11 +651,7 @@ mod tests {
                 if !drawn.is_empty() {
                     return Ok(());
                 }
-                for (value, x, sample) in [
-                    ("5.3 GB", 255., None),
-                    ("1.1 GB", 255., Some(TextMorph::default())),
-                    ("1.1 GB", 243., Some(TextMorph::default())),
-                ] {
+                for &(value, x, sample) in steps {
                     let place = |x| Frame {
                         x,
                         y: 10.,
@@ -609,9 +663,13 @@ mod tests {
                     let grid = LineGrid::field_line(20., 15.);
                     let indent = FirstLineIndent::new(0., 200., false);
                     let block = shaped(value);
-                    block
-                        .layout(&mut Vec::new(), 200., grid, indent, false)?
-                        .paint(&request, output)?;
+                    if value.is_empty() {
+                        output.set_clip(Some(Frame::default()));
+                    } else {
+                        block
+                            .layout(&mut Vec::new(), 200., grid, indent, false)?
+                            .paint(&request, output)?;
+                    }
                     labels.begin(Environment {
                         session: 1,
                         resources: 0,
@@ -620,56 +678,90 @@ mod tests {
                         dark: false,
                     });
                     labels.prepare(
-                        &mut paragraphs,
                         &request,
                         place(x),
                         place(x - 34.),
                         sample,
+                        false,
                         block,
+                        &[],
                         None,
                         output,
                     )?;
-                    let lines = output.take_lines();
-                    drawn.push(lines.iter().map(|line| line.x).collect::<Vec<_>>());
+                    drawn.push(Shown { lines: output.take_lines(), clip: output.current_clip(), fade: output.take_fade() });
                 }
                 Ok(())
             })
             .unwrap();
+        drawn
+    }
+
+    #[test]
+    fn leaving_letters_follow_a_label_that_moves_after_its_text_changed() {
+        let drawn = draws(&[
+            ("5.3 GB", 255., None),
+            ("1.1 GB", 255., Some(TextMorph::default())),
+            ("1.1 GB", 243., Some(TextMorph::default())),
+        ]);
         let [_, before, after] = &drawn[..] else {
             panic!("three draws, not {}", drawn.len())
         };
-        assert!(!before.is_empty());
-        assert_eq!(before.len(), after.len());
-        for (before, after) in before.iter().zip(after) {
-            assert!((after - before + 12.).abs() < 0.001, "{before} {after}");
+        assert!(!before.lines.is_empty());
+        assert_eq!(before.lines.len(), after.lines.len());
+        for (before, after) in before.lines.iter().zip(&after.lines) {
+            assert!((after.x - before.x + 12.).abs() < 0.001, "{} {}", before.x, after.x);
         }
     }
 
     #[test]
-    fn interrupted_morph_keeps_in_flight_glyph_offset_and_fade() {
-        let first = Start::REST.moved(0.32, 0., 0., 0., false);
-        assert!((first.x - 0.32).abs() < 1e-12);
-        let interrupted = first.moved(-0.32, 0., 0., 0., false);
-        assert!(interrupted.x.abs() < 1e-12);
-        assert_eq!(interrupted.scale, 1.);
-        assert_eq!(interrupted.opacity, 1.);
+    fn letters_leave_a_text_that_becomes_empty_and_enter_one_that_was() {
+        let at = |elapsed, was_blank| Some(TextMorph { elapsed, was_blank, ..Default::default() });
+        let drawn = draws(&[
+            ("5.3 GB", 255., None),
+            ("", 255., at(0., false)),
+            ("", 255., at(0.05, false)),
+            ("", 255., None),
+        ]);
+        let shown: Vec<_> = drawn.iter().map(|shown| (shown.lines.len(), shown.clip)).collect();
+        assert_eq!(shown[1..], [(5, None), (5, None), (0, Some(Frame::default()))]);
+        assert!(drawn[1].lines.iter().all(|line| line.opacity == 1.));
+        assert!(drawn[2].lines.iter().all(|line| line.opacity > 0. && line.opacity < 1.));
 
-        let mid = Start {
-            x: 4.,
-            y: -1.,
-            scale: 0.94,
-            opacity: 0.5,
+        let [entering, later] = &draws(&[("5.3 GB", 255., at(0., true)), ("5.3 GB", 255., at(0.2, false))])[..] else {
+            panic!("two draws")
         };
-        let leaving = mid.removed(1., 2., 0.5, 0.25);
-        assert!((leaving.x - 5.).abs() < 1e-12);
-        assert!((leaving.y - 0.).abs() < 1e-12);
-        assert!((leaving.scale - 0.88).abs() < 1e-12);
-        assert!((leaving.opacity - 0.375).abs() < 1e-12);
+        assert!(entering.lines.is_empty());
+        assert_eq!(later.lines.len(), 5);
+        assert!(later.lines.iter().all(|line| line.opacity > 0. && line.opacity < 1.));
+    }
 
-        let ghost = mid.ghost(1., 2., 3., -2., 0.5, 0.4);
-        assert!((ghost.x - 1.5).abs() < 1e-12);
-        assert!((ghost.y - 2.5).abs() < 1e-12);
-        assert!((ghost.scale - 0.97).abs() < 1e-12);
-        assert!((ghost.opacity - 0.3).abs() < 1e-12);
+    #[test]
+    fn a_long_text_that_becomes_empty_fades_as_a_whole() {
+        let long = "word ".repeat(200);
+        let at = |elapsed| Some(TextMorph { elapsed, ..Default::default() });
+        let drawn = draws(&[(&long, 255., None), ("", 255., at(0.)), ("", 255., at(0.02))]);
+        let [before, first, after] = &drawn[..] else { panic!("three draws") };
+        assert_eq!(before.lines.len(), 1);
+        assert_eq!(before.fade, None);
+        assert_eq!(first.fade.map(|fade| fade.progress), Some(0.));
+        for shown in [first, after] {
+            assert!(shown.lines.iter().zip(&before.lines).all(|(now, was)| (now.x, now.baseline, now.opacity) == (was.x, was.baseline, 1.)));
+        }
+        let fade = after.fade.unwrap();
+        assert!(fade.progress > 0. && fade.progress < 1.);
+        assert_eq!((fade.before, fade.clips), (after.lines.len(), [before.clip, Some(Frame::default())]));
+    }
+
+    #[test]
+    fn a_text_only_fades_with_reduced_motion() {
+        let calm = |elapsed| Some(TextMorph { elapsed, only_fades: true, ..Default::default() });
+        let drawn = draws(&[("5.3 GB", 255., None), ("1.1 GB", 255., calm(0.)), ("1.1 GB", 255., calm(0.11))]);
+        let [old, _, both] = &drawn[..] else { panic!("three draws") };
+        let [leaving, entering] = &both.lines[..] else { panic!("the old text and the new one, not {}", both.lines.len()) };
+        assert_eq!((leaving.x, leaving.baseline), (old.lines[0].x, old.lines[0].baseline));
+        assert_eq!([leaving.opacity, entering.opacity], [1., 1.]);
+        let fade = both.fade.unwrap();
+        assert_eq!(fade.before, 1);
+        assert!(fade.progress > 0.5 && fade.progress < 1.);
     }
 }

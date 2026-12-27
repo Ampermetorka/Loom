@@ -66,6 +66,7 @@ pub use text_roll::RollingDigit;
 pub mod directional_slide;
 pub mod effects;
 pub mod follow;
+pub mod letter_morph;
 pub mod menu;
 pub mod modal;
 pub mod pages;

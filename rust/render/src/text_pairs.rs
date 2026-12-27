@@ -1,152 +1,118 @@
+use loom_motion::letter_morph::MAX_LETTERS;
+use loom_text_tools::{Kind, Pairs, Window, clusters, pairs as paired, pairs_in, window};
 use std::ops::Range;
 
-fn matches(a: &[&str], b: &[&str], cells: usize) -> Vec<(usize, usize)> {
-    let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-    let tail = a[head..]
+type Bytes = Range<usize>;
+
+fn starts(text: &str, letters: &[Bytes]) -> Vec<usize> {
+    let (mut byte, mut unit) = (0, 0);
+    letters
         .iter()
-        .rev()
-        .zip(b[head..].iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
-    let mut result: Vec<_> = (0..head).map(|i| (i, i)).collect();
-    let (n, m) = (a.len() - head - tail, b.len() - head - tail);
-    if n > 0 && m > 0 && n <= cells / m {
-        let cols = m + 1;
-        let mut table = vec![0u16; (n + 1) * cols];
-        for i in (0..n).rev() {
-            for j in (0..m).rev() {
-                let at = i * cols + j;
-                table[at] = if a[head + i] == b[head + j] {
-                    1 + table[at + cols + 1]
-                } else {
-                    table[at + 1].max(table[at + cols])
-                };
-            }
-        }
-        let (mut i, mut j) = (0, 0);
-        while i < n && j < m {
-            let at = i * cols + j;
-            if a[head + i] == b[head + j] {
-                result.push((head + i, head + j));
-                i += 1;
-                j += 1;
-            } else if table[at + cols] >= table[at + 1] {
-                i += 1
-            } else {
-                j += 1
-            }
-        }
-    }
-    result.extend((0..tail).map(|i| (a.len() - tail + i, b.len() - tail + i)));
-    result
+        .map(|letter| {
+            unit += text[byte..letter.start].encode_utf16().count();
+            byte = letter.start;
+            unit
+        })
+        .collect()
 }
 
-struct Tokens<'a> {
-    text: Vec<&'a str>,
-    starts: Vec<usize>,
-}
-
-fn tokens<'a>(value: &'a str, letters: &[Range<usize>]) -> Tokens<'a> {
-    let mut text = Vec::new();
-    let mut starts = Vec::new();
-    let mut i = 0;
-    while i < letters.len() {
-        let start = letters[i].start;
-        starts.push(i);
-        let word = |i: usize| {
-            value[letters[i].clone()]
-                .chars()
-                .next()
-                .is_some_and(char::is_alphanumeric)
-        };
-        let is_word = word(i);
-        i += 1;
-        while is_word && i < letters.len() && letters[i - 1].end == letters[i].start && word(i) {
-            i += 1;
-        }
-        text.push(&value[start..letters[i - 1].end]);
-    }
-    starts.push(i);
-    Tokens { text, starts }
-}
-
-pub fn pairs(old: &str, a: &[Range<usize>], new: &str, b: &[Range<usize>]) -> Vec<Option<usize>> {
-    let left: Vec<_> = a.iter().map(|r| &old[r.clone()]).collect();
-    let right: Vec<_> = b.iter().map(|r| &new[r.clone()]).collect();
-    let mut hits = vec![None; a.len()];
-    let mut head = left.iter().zip(&right).take_while(|(x, y)| x == y).count();
-    let mut tail = left[head..]
-        .iter()
-        .rev()
-        .zip(right[head..].iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
-    let is_word = |s: &str| s.chars().next().is_some_and(char::is_alphanumeric);
-    if head > 0 && is_word(left[head - 1]) {
-        let touch_a = head < left.len() && a[head - 1].end == a[head].start && is_word(left[head]);
-        let touch_b = head < right.len() && b[head - 1].end == b[head].start && is_word(right[head]);
-        if touch_a || touch_b {
-            let mut steps = 0;
-            while head > 0 && steps < 16 && is_word(left[head - 1]) {
-                if steps > 0 && (a[head - 1].end != a[head].start || b[head - 1].end != b[head].start) {
-                    break;
-                }
-                head -= 1;
-                steps += 1;
-            }
-        }
-    }
-    let mut end_a = a.len() - tail;
-    let mut end_b = b.len() - tail;
-    if tail > 0 && is_word(left[end_a]) {
-        let touch_a = end_a > head && a[end_a - 1].end == a[end_a].start && is_word(left[end_a - 1]);
-        let touch_b = end_b > head && b[end_b - 1].end == b[end_b].start && is_word(right[end_b - 1]);
-        if touch_a || touch_b {
-            let mut steps = 0;
-            while tail > 0 && steps < 16 && is_word(left[end_a]) {
-                if steps > 0 && (a[end_a - 1].end != a[end_a].start || b[end_b - 1].end != b[end_b].start) {
-                    break;
-                }
-                end_a += 1;
-                end_b += 1;
-                tail -= 1;
-                steps += 1;
-            }
-        }
-    }
-    for i in 0..head {
-        hits[i] = Some(i);
-    }
-    for i in 0..tail {
-        hits[a.len() - 1 - i] = Some(b.len() - 1 - i);
-    }
-    let x = tokens(old, &a[head..a.len() - tail]);
-    let y = tokens(new, &b[head..b.len() - tail]);
-    let (mut lo, mut ro) = (head, head);
-    for (i, j) in matches(&x.text, &y.text, 40000)
+fn joined(found: &Pairs, [old, new]: [&str; 2], a: &[Bytes], b: &[Bytes]) -> Vec<Option<usize>> {
+    let targets = starts(new, b);
+    starts(old, a)
         .into_iter()
-        .chain([(x.text.len(), y.text.len())])
-    {
-        let (hi, ri) = (head + x.starts[i], head + y.starts[j]);
-        let count = (hi - lo).max(ri - ro);
-        if lo < hi && ro < ri && count <= 48 {
-            let shared = matches(&left[lo..hi], &right[ro..ri], 48 * 48);
-            if shared.len() * 2 >= count {
-                for (u, v) in shared {
-                    hits[lo + u] = Some(ro + v);
-                }
-            }
+        .map(|unit| targets.binary_search(&found.get(unit)?).ok())
+        .collect()
+}
+
+fn byte(text: &str, unit: usize) -> usize {
+    let mut units = 0;
+    text.chars()
+        .take_while(|letter| {
+            let is_before = units < unit;
+            units += letter.len_utf16();
+            is_before
+        })
+        .map(char::len_utf8)
+        .sum()
+}
+
+pub fn pairs(old: &str, a: &[Bytes], new: &str, b: &[Bytes]) -> Vec<Option<usize>> {
+    let [x, y] = [old, new].map(|text| text.encode_utf16().collect::<Vec<_>>());
+    joined(&paired(&x, &y), [old, new], a, b)
+}
+
+pub fn is_space(letter: char) -> bool {
+    loom_text_tools::kind(letter) == Kind::Space
+}
+
+pub fn trimmed(text: &str, bytes: Bytes) -> Bytes {
+    let shown = &text[bytes.clone()];
+    let rest = shown.trim_start_matches(is_space);
+    let start = bytes.end - rest.len();
+    start..start + rest.trim_end_matches(is_space).len()
+}
+
+pub fn letters(text: &str) -> Option<Vec<Bytes>> {
+    if text.len() > MAX_LETTERS * 8 {
+        return None;
+    }
+    let units: Vec<_> = text.encode_utf16().collect();
+    letters_in(text, 0, &units, 0..units.len())
+}
+
+fn letters_in(text: &str, mut byte: usize, units: &[u16], within: Range<usize>) -> Option<Vec<Bytes>> {
+    let mut chars = text[byte..].chars();
+    let mut found = Vec::new();
+    for (range, kind) in clusters(units, within) {
+        let (start, mut left) = (byte, range.len());
+        while left > 0 {
+            let letter = chars.next()?;
+            byte += letter.len_utf8();
+            left = left.saturating_sub(letter.len_utf16());
         }
-        if i == x.text.len() {
-            break;
-        }
-        lo = head + x.starts[i + 1];
-        ro = head + y.starts[j + 1];
-        for k in 0..(lo - hi).min(ro - ri) {
-            hits[hi + k] = Some(ri + k);
+        if kind != Kind::Space {
+            found.push(start..byte);
         }
     }
-    hits
+    (found.len() <= MAX_LETTERS).then_some(found)
+}
+
+pub struct Edit<'a> {
+    texts: [&'a str; 2],
+    units: [Vec<u16>; 2],
+    window: Window,
+    pub old: Bytes,
+    pub new: Bytes,
+}
+
+impl<'a> Edit<'a> {
+    pub fn new(old: &'a str, new: &'a str) -> Self {
+        let units = [old, new].map(|text| text.encode_utf16().collect::<Vec<_>>());
+        let window = window(&units[0], &units[1], true);
+        let bytes = |text: &str, range: &Range<usize>| byte(text, range.start)..byte(text, range.end);
+        Self {
+            texts: [old, new],
+            old: bytes(old, &window.old),
+            new: bytes(new, &window.new),
+            units,
+            window,
+        }
+    }
+
+    pub fn letters(&self) -> Option<[Vec<Bytes>; 2]> {
+        if self.old.len().max(self.new.len()) > MAX_LETTERS * 8 {
+            return None;
+        }
+        let [old, new] = self.texts;
+        Some([
+            letters_in(old, self.old.start, &self.units[0], self.window.old.clone())?,
+            letters_in(new, self.new.start, &self.units[1], self.window.new.clone())?,
+        ])
+    }
+
+    pub fn pairs(&self, a: &[Bytes], b: &[Bytes]) -> Vec<Option<usize>> {
+        joined(&pairs_in(&self.units[0], &self.units[1], &self.window), self.texts, a, b)
+    }
 }
 
 #[cfg(test)]
@@ -171,5 +137,49 @@ mod tests {
         assert_eq!(links("Chats", "Connecting…"), [None, None, None, None, None]);
         assert_eq!(links("dogs", "penguins"), [None, None, None, None]);
         assert_eq!(links("Chats now", "Connecting now"), [None, None, None, None, None, Some(10), Some(11), Some(12)]);
+    }
+
+    #[test]
+    fn letters_skip_spaces_and_count_whole_signs() {
+        assert_eq!(letters("a \u{e9}\u{1f44d}\u{1f3fd}\u{431}").unwrap(), [0..1, 2..4, 4..12, 12..14]);
+        assert_eq!(letters(" \n").unwrap(), []);
+        assert_eq!(letters(&"a".repeat(MAX_LETTERS)).unwrap().len(), MAX_LETTERS);
+        assert!(letters(&"a".repeat(MAX_LETTERS + 1)).is_none());
+    }
+
+    #[test]
+    fn a_letter_written_in_two_ways_is_the_same_letter() {
+        let [old, new] = ["caf\u{e9}", "cafe\u{301} au"];
+        let found = pairs(old, &letters(old).unwrap(), new, &letters(new).unwrap());
+        assert_eq!(found, [Some(0), Some(1), Some(2), Some(3)]);
+    }
+
+    #[test]
+    fn only_the_window_of_a_long_text_changes() {
+        let side = "a".repeat(700);
+        let [old, new] = ["one", "sixth"].map(|word| format!("{side} {word} {side}"));
+        let edit = Edit::new(&old, &new);
+        assert_eq!([edit.old.clone(), edit.new.clone()], [701..704, 701..706]);
+        let [a, b] = edit.letters().unwrap();
+        assert_eq!([a.len(), b.len()], [3, 5]);
+        assert_eq!([a[0].clone(), b[4].clone()], [701..702, 705..706]);
+        assert_eq!(edit.pairs(&a, &b), [None; 3]);
+    }
+
+    #[test]
+    fn the_window_counts_bytes_behind_wide_letters() {
+        let [old, new] = ["\u{1f44d}\u{431} one", "\u{1f44d}\u{431} two"];
+        let edit = Edit::new(old, new);
+        assert_eq!([&old[edit.old.clone()], &new[edit.new.clone()]], ["one", "two"]);
+        let [a, b] = edit.letters().unwrap();
+        let expected = vec![7..8, 8..9, 9..10];
+        assert_eq!([a, b], [expected.clone(), expected]);
+    }
+
+    #[test]
+    fn spaces_around_a_part_are_not_drawn() {
+        let spaced = "\u{a0} hi \u{2003}";
+        assert_eq!(&spaced[trimmed(spaced, 0..spaced.len())], "hi");
+        assert_eq!(trimmed("\u{1}x\u{2}", 0..3), 0..3);
     }
 }
