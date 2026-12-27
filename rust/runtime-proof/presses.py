@@ -1,4 +1,4 @@
-"""Plays the presses of presses-swift.txt and press-fields-swift.txt in LoomDesktop and writes down what the Swift engine did.
+"""Plays the presses of the PAGES in LoomDesktop and writes down what the Swift engine did.
 
 python3 -B rust/runtime-proof/presses.py dist/LoomDesktop dist/loom-runtime-record
 
@@ -16,7 +16,7 @@ import tempfile
 import zlib
 
 FIXTURES = Path(__file__).resolve().parents[1] / "runtime/tests/fixtures"
-PAGES = ("presses", "press-fields")
+PAGES = ("presses", "press-fields", "press-held")
 LOOKS = {(0, 255, 0): "pressed", (255, 0, 0): "pointed"}
 INNER = {(255, 255, 0): "pressed", (0, 0, 255): "pointed"}
 
