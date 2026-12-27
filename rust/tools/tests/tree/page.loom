@@ -1,0 +1,20 @@
+import "./parts.loom"
+state on = true
+state name = "Ann"
+state word = "secret"
+state open = false
+VStack(align: .leading, spacing: 12) {
+    Text("Hello \"you\"").font(.title).color(.accent).id("title")
+    Text("One line that is too long").lineLimit(1).frame(width: 70).color("text*0.8|#ffffff")
+    Text("7").fontFeatures(["tnum"]).padding(h: 4, v: 2)
+    HStack(spacing: 7.5) {
+        Toggle(isOn: $on).id("on")
+        Button("More") { open = true }.id("more")
+        Button("No") { open = false }.disabled(true)
+    }.padding(3)
+    TextField("Name", text: $name).fillWidth().id("name")
+    TextField("Word", text: $word).secure().fillWidth().id("word")
+    Text("a secret here")
+    if open { Badge(label: "new") }
+    Rect().fillWidth().maxHeight(40).grow().background("#12345678").border(.separator, width: 1.5).cornerRadius(4).opacity(0.5).onHover { emit("over", hovering) }
+}.width(300).height(500)

@@ -1,6 +1,7 @@
 use super::{
-    Fields, Row, Scenarios, Screen, Value, bounds, contains, everything, kind_of, name_of, played,
-    prepared,
+    Fields, Row, Scenarios, Screen, Value, bounds, contains, everything,
+    font::Font,
+    kind_of, name_of, played, prepared,
     report::{Finding, insets},
     scrolls,
 };
@@ -18,7 +19,7 @@ pub fn all(screen: &Screen, rows: &[Row]) -> Vec<Finding> {
     issues
 }
 
-fn channels(color: loom_runtime::display::Rgba) -> [u32; 4] {
+pub(super) fn channels(color: loom_runtime::display::Rgba) -> [u32; 4] {
     color.map(|c| (c.clamp(0., 1.) * 255.).round() as u32)
 }
 fn composite(ink: [u32; 4], paper: [u32; 3]) -> [u32; 3] {
@@ -45,7 +46,10 @@ fn contrast(screen: &Screen, index: usize, background: [u32; 3]) -> Option<Strin
     let a = luminance(composite(ink, background));
     let b = luminance(background);
     let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
-    let (size, bold) = font(screen, index);
+    let (size, bold) = readable(screen, index).map_or((0., false), |_| {
+        let font = Font::of(screen, index);
+        (font.size, font.is_bold())
+    });
     let minimum = if size >= 24. || size >= 18.67 && bold {
         3.
     } else {
@@ -53,52 +57,7 @@ fn contrast(screen: &Screen, index: usize, background: [u32; 3]) -> Option<Strin
     };
     (ratio < minimum).then(|| format!("{ratio:.2} below {minimum:.1}"))
 }
-fn font(screen: &Screen, index: usize) -> (f64, bool) {
-    if readable(screen, index).is_none() {
-        return (0., false);
-    }
-    let (mut style, mut size, mut weight) = (None, None, None);
-    let (mut mono, mut named) = (false, false);
-    let limited = |v: &Value| {
-        v.as_double()
-            .filter(|n| n.is_finite())
-            .map(|n| n.clamp(0., 512.))
-    };
-    let filled = |v: &Value| (*v != Value::Null).then(|| v.text());
-    for (key, value) in screen.fonts(index) {
-        match key {
-            PropKey::Font => match limited(&value) {
-                Some(points) if value.as_str().is_none() => size = Some(points),
-                _ => style = filled(&value),
-            },
-            PropKey::FontSize => size = limited(&value),
-            PropKey::FontWeight => weight = filled(&value),
-            PropKey::FontDesign => {
-                named = matches!(
-                    value.as_str(),
-                    Some("rounded" | "serif" | "monospaced" | "mono")
-                )
-            }
-            _ => mono = value.is_truthy(),
-        }
-    }
-    let (points, base) = match style.as_deref() {
-        Some("largeTitle") => (26., "bold"),
-        Some("title") => (20., "semibold"),
-        Some("title2") => (17., "semibold"),
-        Some("headline") => (15., "semibold"),
-        Some("callout" | "subheadline") => (12., "regular"),
-        Some("caption") => (11., "regular"),
-        Some("footnote") => (10., "regular"),
-        _ => (13., "regular"),
-    };
-    let weight = weight.as_deref().unwrap_or(base);
-    (
-        size.unwrap_or(points).clamp(1., 200.),
-        weight == "bold" || weight == "semibold" && (mono || named),
-    )
-}
-fn readable(screen: &Screen, index: usize) -> Option<String> {
+pub(super) fn readable(screen: &Screen, index: usize) -> Option<String> {
     let secret = screen.flag(index, PropKey::Secure)
         || [PropKey::SecretText, PropKey::SecretField]
             .iter()
@@ -107,11 +66,18 @@ fn readable(screen: &Screen, index: usize) -> Option<String> {
         .then(|| screen.text(index))
         .filter(|s| !s.is_empty())
 }
-fn truncation(screen: &Screen, index: usize) -> Option<String> {
+pub(super) struct Measured {
+    pub full: f64,
+    pub available: f64,
+    pub limit: usize,
+    pub truncated: bool,
+}
+pub(super) fn measured(screen: &Screen, index: usize) -> Option<Measured> {
     let limit = screen
         .property(index, PropKey::LineLimit)
         .and_then(|v| v.as_double())
-        .filter(|n| *n >= 1.)? as usize;
+        .filter(|n| *n >= 1.)
+        .unwrap_or_default() as usize;
     let text = readable(screen, index)?;
     let page = &screen.viewport.page;
     let element = page.element(index)?;
@@ -119,8 +85,16 @@ fn truncation(screen: &Screen, index: usize) -> Option<String> {
         (page.layout.tree.n(element).frame.width - page.insets(element).horizontal()).max(0.);
     let (full, _) = measure(&text, 1e6);
     let (_, lines) = measure(&text, available.max(1.));
-    (lines > limit || limit == 1 && full > available + 0.5)
-        .then(|| format!("{full:?} pt in {available:?} pt"))
+    Some(Measured {
+        full,
+        available,
+        limit,
+        truncated: limit > 0 && (lines > limit || limit == 1 && full > available + 0.5),
+    })
+}
+fn truncation(screen: &Screen, index: usize) -> Option<String> {
+    let text = measured(screen, index).filter(|text| text.truncated)?;
+    Some(format!("{:?} pt in {:?} pt", text.full, text.available))
 }
 
 pub fn validate(screen: &Screen, rows: &[Row], safe: Frame) -> Vec<Finding> {

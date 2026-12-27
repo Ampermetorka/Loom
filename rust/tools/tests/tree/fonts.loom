@@ -1,0 +1,17 @@
+VStack {
+    for weight in ["ultraLight", "semibold", "demibold"] key weight {
+        Text("a").fontWeight(weight)
+        Text("a").fontWeight(weight).monospaced()
+        Text("a").fontWeight(weight).monospaced("digits")
+        Text("a").fontWeight(weight).fontFeatures(["cv09"])
+        Text("a").fontWeight(weight).fontDesign("rounded")
+        Text("a").fontWeight(weight).fontDesign("rounded").monospaced()
+        Text("a").fontWeight(weight).fontDesign("serif")
+        Text("a").fontWeight(weight).fontDesign("mono")
+    }
+    Text("a")
+    Text("a").font("headline")
+    Text("a").font(17.5)
+    Text("a").font("caption").fontSize(900)
+    Text("a").lineHeight(1.4)
+}

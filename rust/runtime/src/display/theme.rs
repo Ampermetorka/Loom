@@ -340,6 +340,10 @@ impl Theme {
         self.resolved(&Color::parse(name)?, 0)
     }
 
+    pub fn color_source(name: &str) -> Option<String> {
+        Color::parse(name).map(|color| color.to_string())
+    }
+
     pub(crate) fn named(&self, token: &str) -> Option<Rgba> {
         if let Some(&color) = self.tokens.get(token) {
             return Some(color);

@@ -1,0 +1,7 @@
+VStack {
+    for ink in ["#123456", "#fff", "#12345678", "nothing", "clear", "text*0.8|#ffffff", "accent@0.3", "accent@=0.3", "red+blue~0.25", "mix(red,blue,0.5)", "mixhsb(red,#00ff00,0.3)", "text.darker", "mix(red,blue,0.5)|accent*1.2@0.5", "no|t|this", ""] key ink {
+        Text("a").color(ink)
+    }
+    Rect().background(.accent).border(.separator, width: 2).frame(width: 9, height: 9)
+    Rect().tint("red@0.5")
+}

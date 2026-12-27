@@ -1,6 +1,8 @@
 mod command;
+mod font;
 pub mod inspector;
 mod report;
+mod tree;
 pub(super) mod validation;
 use super::{
     Environment, Prepared, Screen, compiled, compiled_with, prepare, screen::Drawn, sites,
@@ -8,7 +10,7 @@ use super::{
 };
 use crate::{
     Record, Value, files, json,
-    protocol::{Fields, encode, object},
+    protocol::{Fields, encode, object, printed},
     scenario::{Scenario, Scenarios},
 };
 pub use command::survey::command as survey;
@@ -21,6 +23,8 @@ use std::{
     io::{BufRead, Read, Write},
     path::Path,
 };
+pub(super) use tree::Query;
+pub use tree::command as tree;
 pub use validation::command as validate;
 
 fn open<T>(
@@ -181,21 +185,42 @@ fn secrets(screen: &Screen<'_>) -> Vec<String> {
         .collect()
 }
 fn rows(screen: &mut Screen<'_>) -> Result<Vec<Row>, String> {
-    inspected_rows(screen, 5000, 192000)
+    let query = Query {
+        limit: 5000,
+        budget: 192000,
+        ..Default::default()
+    };
+    inspected_rows(screen, &query)
 }
 pub(super) fn everything(screen: &mut Screen<'_>) -> Result<Vec<Row>, String> {
     const LIMIT: usize = 5000;
-    let mut rows = inspected_rows(screen, LIMIT + 1, 8 << 20)?;
+    let query = Query {
+        limit: LIMIT + 1,
+        budget: 8 << 20,
+        ..Default::default()
+    };
+    let mut rows = inspected_rows(screen, &query)?;
     if rows.len() > LIMIT {
         rows.truncate(LIMIT);
         rows[LIMIT - 1].cut()
     }
     Ok(rows)
 }
-fn inspected_rows(
+fn is_transparent(kind: NodeKind) -> bool {
+    use NodeKind::{Bind, Conditional, ForEach, Group};
+    matches!(kind, Bind | Conditional | ForEach | Group)
+}
+struct Place {
+    path: String,
+    depth: usize,
+    children: usize,
+    hidden: bool,
+    selected: bool,
+    closed: bool,
+}
+pub(super) fn inspected_rows(
     screen: &mut Screen<'_>,
-    limit: usize,
-    budget: usize,
+    query: &Query<'_>,
 ) -> Result<Vec<Row>, String> {
     let drawn = screen.drawn()?;
     let secrets = secrets(screen);
@@ -206,33 +231,52 @@ fn inspected_rows(
     };
     let mut result = Vec::<Row>::new();
     let nodes = screen.runtime.instances();
-    let mut tree = Vec::<(String, usize, usize, bool)>::with_capacity(nodes.len().min(limit));
-    let mut remaining = budget;
+    let mut tree = Vec::<Place>::with_capacity(nodes.len().min(query.limit));
+    let mut remaining = query.budget;
+    let mut found = query.element.is_none();
+    let topics = query.topics();
     let bounds = bounds(screen);
     for (i, node) in nodes.iter().enumerate() {
-        if result.len() >= limit {
+        if result.len() >= query.limit || remaining == 0 {
             break;
         }
-        let (path, depth, hidden) = if let Some(parent) = screen.parent(i) {
-            let Some((path, depth, child, hidden)) = tree.get_mut(parent) else {
+        let mut place = if let Some(parent) = screen.parent(i) {
+            let Some(parent) = tree.get_mut(parent) else {
                 break;
             };
-            let next = format!("{path}.{child}");
-            *child += 1;
-            (next, *depth, *hidden)
+            let path = format!("{}.{}", parent.path, parent.children);
+            parent.children += 1;
+            Place {
+                path,
+                children: 0,
+                ..*parent
+            }
         } else {
-            ("@0".to_string(), 0, false)
+            Place {
+                path: "@0".to_string(),
+                depth: 0,
+                children: 0,
+                hidden: false,
+                selected: query.element.is_none(),
+                closed: false,
+            }
         };
-        let hidden = hidden || screen.hidden(i);
+        place.hidden |= screen.hidden(i);
         let Some(kind) = kind_of(screen, i) else {
             break;
         };
-        let transparent = matches!(
-            kind,
-            NodeKind::Bind | NodeKind::Conditional | NodeKind::ForEach | NodeKind::Group
-        );
-        tree.push((path.clone(), depth + usize::from(!transparent), 0, hidden));
-        if transparent || !screen.viewport.active(i) {
+        let active = screen.viewport.active(i);
+        if !found && active && !place.closed {
+            let name = string(screen, i, PropKey::Id);
+            found = query.element == Some(&*name) || query.element == Some(&*place.path);
+            place.selected = found
+        }
+        let shown = active && place.selected && !place.closed && !is_transparent(kind);
+        let (path, depth, hidden) = (place.path.clone(), place.depth, place.hidden);
+        place.depth += usize::from(shown);
+        place.closed |= !active || shown && query.question.is_some();
+        tree.push(place);
+        if !shown {
             continue;
         }
         let Drawn { frame, interactive } = drawn[i];
@@ -254,8 +298,9 @@ fn inspected_rows(
                     .to_vec(),
             ),
         );
-        if let Some(Some(source)) = screen.sites.get(node.node.0 as usize) {
-            fields.set("source", source.clone())
+        let site = screen.sites.get(node.node.0 as usize);
+        if let Some(source) = site.and_then(|site| site.place.clone()) {
+            fields.set("source", source)
         }
         let mut clips = vec![];
         let mut visible = shared(frame, bounds);
@@ -301,7 +346,11 @@ fn inspected_rows(
                 if secure || redact(&text) {
                     Value::string("<redacted>")
                 } else {
-                    Value::string(&text.chars().take(256).collect::<String>())
+                    Value::string(
+                        &loom_strings::characters(&text)
+                            .take(256)
+                            .collect::<String>(),
+                    )
                 },
             );
         }
@@ -316,6 +365,7 @@ fn inspected_rows(
             if kind == NodeKind::Toggle || screen.prop(i, PropKey::Binding).is_some() {
                 let value = match screen.control_value(i) {
                     Value::Bool(v) => Value::Int(i64::from(v)),
+                    v if query.detailed && v.as_double().is_none() => Value::Int(0),
                     v => v,
                 };
                 if value.as_str().is_none_or(|s| !redact(s)) {
@@ -326,14 +376,17 @@ fn inspected_rows(
         if let Some(selected) = screen.property(i, PropKey::AccessibilitySelected) {
             fields.set("selected", selected)
         }
-        if screen.flag(i, PropKey::Disabled) {
+        if topics.all && screen.flag(i, PropKey::Disabled) {
             fields.set("disabled", Value::Bool(true))
         }
         if interactive {
             fields.set("tappable", Value::Bool(true))
         }
+        if query.detailed {
+            tree::describe(screen, i, query, &mut fields)
+        }
         let fields = Value::Record(fields);
-        let Some(rest) = remaining.checked_sub(encode(&fields).len() + 1) else {
+        let Some(rest) = remaining.checked_sub(printed(&fields).len() + 1) else {
             if let Some(last) = result.last_mut() {
                 last.cut()
             }

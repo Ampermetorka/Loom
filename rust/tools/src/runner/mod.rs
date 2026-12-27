@@ -117,8 +117,13 @@ fn test_files(path: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(tests)
 }
 
+#[derive(Clone, Default)]
+struct Site {
+    place: Option<Value>,
+    components: Vec<Value>,
+}
 struct Prepared<'a> {
-    sites: Vec<Option<Value>>,
+    sites: Vec<Site>,
     compiled: Document,
     functions: Functions,
     strings: Vec<(&'a str, &'a str)>,
@@ -315,19 +320,25 @@ fn compiled_with(
     compiled.map_err(|e| e.to_string())
 }
 
-fn sites(
-    compiled: &loom_compiler::Compiled,
-    name: impl Fn(Option<&str>) -> String,
-) -> Vec<Option<Value>> {
-    let mut sites = vec![None; compiled.document.nodes.len()];
-    for (&node, site) in compiled.symbols.iter().flat_map(|s| &s.node_sites) {
-        let place = format!(
-            "{}:{}:{}",
-            name(site.file.as_deref()),
-            site.line,
-            site.column
-        );
-        sites[node as usize] = Some(Value::string(&place));
+fn sites(compiled: &loom_compiler::Compiled, name: impl Fn(Option<&str>) -> String) -> Vec<Site> {
+    const COMPONENTS: usize = 12;
+    let mut sites = vec![Site::default(); compiled.document.nodes.len()];
+    let Some(symbols) = &compiled.symbols else {
+        return sites;
+    };
+    let place = |site: &loom_compiler::SourceSite| {
+        let file = name(site.file.as_deref());
+        format!("{file}:{}:{}", site.line, site.column)
+    };
+    for (&node, site) in &symbols.node_sites {
+        sites[node as usize].place = Some(Value::string(&place(site)))
+    }
+    let call = |index: i32| symbols.calls.get(usize::try_from(index).ok()?);
+    for (&node, &index) in &symbols.node_calls {
+        sites[node as usize].components = std::iter::successors(call(index), |c| call(c.parent?))
+            .take(COMPONENTS)
+            .map(|c| Value::string(&format!("{}@{}", c.name, place(&c.site))))
+            .collect()
     }
     sites
 }
