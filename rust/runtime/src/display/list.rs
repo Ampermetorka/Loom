@@ -534,6 +534,7 @@ impl PageLayout {
             | (!self.native_loops && self.text_rolls.tick(stage, &self.movers.clocks, &self.layout.tree))
             | self.image_fades.tick(stage)
             | self.step_scales.tick(&self.layout.tree, stage)
+            | self.tick_charts(&stage)
             | self.tick_answers(&stage)
             | self.tick_signs(&stage, viewport.width);
         let flat = if skip_flat {

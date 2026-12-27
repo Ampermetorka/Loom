@@ -8794,3 +8794,233 @@ VStack(spacing: 4) {
     assert!(!plain_page.has_embed_state().unwrap());
 }
 
+#[test]
+fn chart_hover_draws_crosshair_bullets_tooltip_and_pie_pop_and_clears_on_leave() {
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        page::{Page, Surface},
+    };
+    let line_src = r##"
+Chart(
+    type: .line,
+    series: [
+        ["id": "a", "name": "Joined", "color": "#2ea6ff", "values": [10, 40, 20]],
+        ["id": "b", "name": "Left", "color": "#ff4455", "values": [5, 15, 30]]
+    ],
+    x: [1704067200, 1704153600, 1704240000],
+    options: ["currency": "TON", "rate": 2.5, "zoomable": true]
+).frame(width: 240, height: 180)
+"##;
+    let bytes = compiled(line_src);
+    let base = Surface {
+        viewport: Size { width: 240., height: 180. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
+    let tap = |_, _, _| Tap {
+        local: Point { x: 0., y: 0. },
+        window: Point { x: 0., y: 0. },
+        modifiers: 0,
+    };
+    let label = |text: &str, _: f32, _: f32| {
+        Ok(Label {
+            block: 1,
+            width: text.len() as f64 * 6.,
+            height: 12.,
+            ascent: 9.,
+        })
+    };
+    let bounds = Frame { x: 0., y: 0., width: 240., height: 180. };
+    let render_line = |page: &Page| {
+        let snap = page.snapshot().unwrap();
+        let src = snap
+            .display
+            .drawing()
+            .unwrap()
+            .commands
+            .iter()
+            .find_map(|c| c.chart(snap.session, snap.layout).unwrap())
+            .unwrap();
+        let step = src.stroke_chart(bounds, 2., false).unwrap().unwrap();
+        let drawing = StepFills::step_chart(&src, &snap, bounds, label).unwrap().unwrap();
+        (step, drawing)
+    };
+
+    let (before_step, before_draw) = render_line(&page);
+    assert!(before_step.overlay.is_none());
+    assert!(before_draw.list().shadows.is_empty());
+
+    let hover = [TimedInput {
+        time: 0.1,
+        event: Input::Hover {
+            point: Point { x: 120., y: 90. },
+            leave_local: None,
+            content_changed: false,
+        },
+    }];
+    page.step_inputs(&[], &hover, Surface { now: 0.1, ..base }, &mut Room, tap)
+        .unwrap();
+    let (hovered_step, hovered_draw) = render_line(&page);
+    let overlay = hovered_step.overlay.as_ref().expect("hover overlay");
+    assert!(overlay.crosshair.is_some());
+    assert_eq!(overlay.bullets.len(), 2);
+    let tip = overlay.tooltip.as_ref().expect("tooltip");
+    assert!(tip.tooltip.shows_arrow);
+    assert_eq!(tip.tooltip.rows.len(), 2);
+    let hovered_list = hovered_draw.list();
+    assert_eq!(hovered_list.shadows.len(), 1);
+    assert!(hovered_list.quads.iter().any(|q| q.border == 2.));
+    assert!(hovered_list.quads.iter().any(|q| q.border == 1.));
+    assert!(hovered_list.paths.len() > before_draw.list().paths.len());
+
+    let leave = [TimedInput {
+        time: 0.2,
+        event: Input::Leave,
+    }];
+    page.step_inputs(&[], &leave, Surface { now: 0.2, ..base }, &mut Room, tap)
+        .unwrap();
+    let (after_step, after_draw) = render_line(&page);
+    assert!(after_step.overlay.is_none());
+    assert!(after_draw.list().shadows.is_empty());
+
+    let pie_src = r##"
+Chart(
+    type: .pie,
+    series: [
+        ["id": "a", "name": "Alpha", "color": "#2ea6ff", "values": [60]],
+        ["id": "b", "name": "Beta", "color": "#ff4455", "values": [40]]
+    ],
+    x: [1704067200]
+).frame(width: 240, height: 180)
+"##;
+    let pie_bytes = compiled(pie_src);
+    let mut pie_page = Page::open_bytes(&pie_bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
+    let pie_step = |page: &Page| {
+        let snap = page.snapshot().unwrap();
+        let src = snap
+            .display
+            .drawing()
+            .unwrap()
+            .commands
+            .iter()
+            .find_map(|c| c.chart(snap.session, snap.layout).unwrap())
+            .unwrap();
+        src.stroke_chart(bounds, 2., false).unwrap().unwrap()
+    };
+    let idle_pie = pie_step(&pie_page);
+    assert!(idle_pie.overlay.is_none());
+    let idle_first_tip = idle_pie.sectors[0].path.points[0];
+
+    let pie_hover = [TimedInput {
+        time: 0.1,
+        event: Input::Hover {
+            point: Point { x: 110., y: 110. },
+            leave_local: None,
+            content_changed: false,
+        },
+    }];
+    pie_page
+        .step_inputs(&[], &pie_hover, Surface { now: 0.1, ..base }, &mut Room, tap)
+        .unwrap();
+    let popped_pie = pie_step(&pie_page);
+    let pie_overlay = popped_pie.overlay.as_ref().expect("pie hover overlay");
+    assert!(pie_overlay.crosshair.is_none());
+    assert!(pie_overlay.bullets.is_empty());
+    assert!(pie_overlay.tooltip.is_some());
+    let moved = popped_pie
+        .sectors
+        .iter()
+        .zip(&idle_pie.sectors)
+        .any(|(a, b)| (a.path.points[0][0] - b.path.points[0][0]).hypot(a.path.points[0][1] - b.path.points[0][1]) > 1.);
+    assert!(moved && idle_first_tip[0].is_finite());
+}
+
+#[test]
+fn chart_legend_shakes_last_visible_chip_and_settles_back_to_zero() {
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        page::{Page, Surface},
+    };
+    let source = r##"
+ChartLegend(
+    series: [
+        ["id": "a", "name": "Alpha", "color": "#2ea6ff"],
+        ["id": "b", "name": "Beta", "color": "#ff4455"]
+    ],
+    visible: ["a"]
+).frame(width: 240, height: 40)
+"##;
+    let bytes = compiled(source);
+    let base = Surface {
+        viewport: Size { width: 240., height: 40. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
+    let tap = |_, _, _| Tap {
+        local: Point { x: 0., y: 0. },
+        window: Point { x: 0., y: 0. },
+        modifiers: 0,
+    };
+    let bounds = Frame { x: 0., y: 0., width: 240., height: 40. };
+    let chip_x = |page: &Page| {
+        let snap = page.snapshot().unwrap();
+        let src = snap
+            .display
+            .drawing()
+            .unwrap()
+            .commands
+            .iter()
+            .find_map(|c| c.chart(snap.session, snap.layout).unwrap())
+            .unwrap();
+        let drawing = StepFills::chart_legend(
+            &src,
+            &snap,
+            bounds,
+            |s| Ok(s.len() as f64 * 7.),
+            |s, _, _| Ok(Label { block: 1, width: s.len() as f64 * 7., height: 14., ascent: 11. }),
+        )
+        .unwrap()
+        .unwrap();
+        drawing.list().quads[0].shape.frame.x
+    };
+    let resting_x = chip_x(&page);
+    let click_pt = Point { x: resting_x + 12., y: 14. };
+    let click = [
+        TimedInput {
+            time: 1.0,
+            event: Input::ClickPress { point: click_pt, clicks: 1 },
+        },
+        TimedInput {
+            time: 1.0,
+            event: Input::Release {
+                point: click_pt,
+                window_local: Some(click_pt),
+                cancelled: false,
+            },
+        },
+    ];
+    page.step_inputs(&[], &click, Surface { now: 1.0, ..base }, &mut Room, tap)
+        .unwrap();
+    assert!(page.snapshot().unwrap().moves_on);
+
+    page.step_inputs(&[], &[], Surface { now: 1.045, ..base }, &mut Room, tap)
+        .unwrap();
+    assert!((chip_x(&page) - resting_x).abs() > 2.);
+    assert!(page.snapshot().unwrap().moves_on);
+
+    page.step_inputs(&[], &[], Surface { now: 1.35, ..base }, &mut Room, tap)
+        .unwrap();
+    assert!((chip_x(&page) - resting_x).abs() < 1e-6);
+    assert!(!page.snapshot().unwrap().moves_on);
+}
+

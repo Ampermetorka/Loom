@@ -54,7 +54,10 @@ mod chart;
 pub(crate) use chart::StepScales;
 pub(crate) mod chart_loading;
 pub use loom_vectors::path::Path as PathData;
-pub use chart::{ChartMark, ChartPlot, ChartSelection, ChartSeriesStyle, ChartSource, ChartStage};
+pub use chart::{
+    ChartMark, ChartPlot, ChartSelection, ChartSeriesStyle, ChartSource, ChartStage,
+    ChartTooltipInk, ChartTooltipMark,
+};
 mod affine;
 mod flight;
 mod row_flight;
