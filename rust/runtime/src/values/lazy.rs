@@ -65,7 +65,7 @@ pub(crate) struct LazyWireShape {
 
 pub(crate) struct CompactData {
     pub(crate) snapshot: Option<Box<crate::session::Snapshot>>,
-    pub(crate) blocks: Box<[Box<[u8]>]>,
+    pub(crate) blocks: Box<[Vec<u8>]>,
     pub(crate) offsets: Box<[u32]>,
     pub(crate) wire_shapes: Box<[LazyWireShape]>,
     pub(crate) total_bytes: usize,
@@ -324,7 +324,7 @@ fn match_hundredth(bits: u64) -> Option<u8> {
 }
 
 pub(crate) struct CompactPacker {
-    blocks: Vec<Box<[u8]>>,
+    blocks: Vec<Vec<u8>>,
     offsets: Vec<u32>,
     buf: Vec<u8>,
     in_block: usize,
@@ -559,7 +559,10 @@ impl CompactPacker {
     pub(crate) fn finish(mut self, wire_shapes: Box<[LazyWireShape]>) -> Arc<CompactData> {
         if self.in_block > 0 {
             self.total_bytes += self.buf.len();
-            self.blocks.push(self.buf.as_slice().into());
+            if self.buf.capacity() > self.buf.len() + 4096 {
+                self.buf.shrink_to_fit();
+            }
+            self.blocks.push(self.buf);
         }
         Arc::new(CompactData {
             snapshot: None,
