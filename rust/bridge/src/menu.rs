@@ -1159,3 +1159,103 @@ mod levels_tests {
         assert_eq!(kept, [0, 1, 1, 0, 1, 0, 0]);
     }
 }
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Selection {
+    value: isize,
+    change: bool,
+    reveal: bool,
+}
+pub fn selection(old: isize, next: isize, reveal: bool) -> Selection {
+    Selection {
+        value: next,
+        change: old != next,
+        reveal: old != next && reveal && next >= 0,
+    }
+}
+pub fn delay(kind: u8) -> f64 {
+    match kind {
+        0 => submenu::HOVER_DELAY,
+        1 => submenu::OPEN_DELAY,
+        2 => submenu::CLOSE_DELAY,
+        3 => 0.02,
+        _ => 0.3,
+    }
+}
+pub fn ready(closed: bool, present: bool, row: isize, actual: isize, count: isize) -> bool {
+    !closed && present && row >= 0 && row < count && row == actual
+}
+pub fn cancel(
+    revision: isize,
+    current: isize,
+    index: isize,
+    inside: bool,
+    parent: isize,
+    hit: isize,
+) -> bool {
+    revision == current && index > 0 && !inside && (parent < 0 || parent != hit)
+}
+pub fn hover_close(inside: bool, pending: bool) -> u8 {
+    if inside {
+        1
+    } else if pending {
+        0
+    } else {
+        2
+    }
+}
+pub fn child(
+    closed: bool,
+    index: isize,
+    count: isize,
+    parent: isize,
+    row: isize,
+    length: isize,
+) -> u8 {
+    if !ready(closed, index >= 0 && index < count, row, row, length) {
+        return 0;
+    }
+    if index + 1 >= count {
+        return 1;
+    }
+    if parent == row { 0 } else { 2 }
+}
+pub fn child_source(empty: bool, can_load: bool, pending: isize, row: isize) -> u8 {
+    if !empty {
+        1
+    } else if can_load && pending != row {
+        2
+    } else {
+        0
+    }
+}
+#[cfg(test)]
+mod delayed_rows {
+    use super::*;
+    #[test]
+    fn cancelled_or_obsolete_callbacks_do_nothing() {
+        assert!(ready(false, true, 3, 3, 4));
+        assert!(!ready(true, true, 3, 3, 4));
+        assert!(!ready(false, true, 3, 3, 3));
+        assert!(!ready(false, false, 3, 3, 4));
+        assert!(!ready(false, true, 3, 2, 4));
+        assert!(!cancel(2, 3, 1, false, 0, 1));
+        assert!(!cancel(2, 2, 1, false, 0, 0));
+        assert!(!cancel(2, 2, 1, true, 0, 1));
+        assert!(cancel(2, 2, 1, false, 0, 1));
+    }
+    #[test]
+    fn moving_between_child_rows_replaces_the_previous_level_once() {
+        assert_eq!(child(false, 0, 1, -1, 3, 4), 1);
+        assert_eq!(child(false, 0, 2, 3, 3, 4), 0);
+        assert_eq!(child(false, 0, 2, 3, 1, 4), 2);
+        assert_eq!(child(false, 0, 2, 3, 1, 0), 0);
+        assert_eq!(child_source(true, true, 2, 2), 0);
+        assert_eq!(child_source(true, true, 2, 1), 2);
+        assert_eq!(child_source(false, true, 2, 2), 1);
+        assert!(!selection(1, 1, true).change);
+        assert!(!selection(1, -1, true).reveal);
+        assert!(selection(1, 2, true).reveal);
+    }
+}

@@ -7064,3 +7064,15 @@ extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, 
         crate::page::request_scroll(page,scroll::request(name,kind,a,value,animated)?)
     })).is_some())
 }
+
+control_calls! {
+    fn loom_menu_selection(old:isize,next:isize,reveal:bool) -> menu::Selection = menu::Selection::default(), menu::selection(old,next,reveal);
+    fn loom_menu_shortcut(closed:bool,active:bool,revision:isize,current:isize) -> bool = false, !closed && active && revision==current;
+    fn loom_menu_delay(kind:u8) -> f64 = 0., menu::delay(kind);
+    fn loom_menu_ready(closed:bool,present:bool,row:isize,actual:isize,count:isize) -> bool = false, menu::ready(closed,present,row,actual,count);
+    fn loom_menu_cancel(revision:isize,current:isize,index:isize,inside:bool,parent:isize,hit:isize) -> bool = false, menu::cancel(revision,current,index,inside,parent,hit);
+    fn loom_menu_exit(inside:bool,pending:bool) -> u8 = 0, menu::hover_close(inside,pending);
+    fn loom_menu_child(closed:bool,index:isize,count:isize,parent:isize,row:isize,length:isize) -> u8 = 0, menu::child(closed,index,count,parent,row,length);
+    fn loom_menu_child_source(empty:bool,can_load:bool,pending:isize,row:isize) -> u8 = 0, menu::child_source(empty,can_load,pending,row);
+    fn loom_menu_child_delta(offset:f64,rest:f64) -> f64 = 0., offset-rest;
+}

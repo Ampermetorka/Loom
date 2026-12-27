@@ -82,4 +82,14 @@ bool loom_menu_return(bool down, uint16_t key);
 uint8_t loom_menu_command(uint32_t first, size_t length, uint16_t key, bool command);
 intptr_t loom_menu_last_level(const uint8_t *_Nonnull rows, size_t count, bool enabled);
 bool loom_menu_purify(const uint8_t *_Nonnull rows, size_t count, uint8_t *_Nonnull kept);
+typedef struct { intptr_t value; bool change, reveal; } LoomMenuSelection;
+LoomMenuSelection loom_menu_selection(intptr_t old, intptr_t next, bool reveal);
+bool loom_menu_shortcut(bool closed, bool active, intptr_t revision, intptr_t current);
+double loom_menu_delay(uint8_t kind);
+bool loom_menu_ready(bool closed, bool present, intptr_t row, intptr_t actual, intptr_t count);
+bool loom_menu_cancel(intptr_t revision, intptr_t current, intptr_t index, bool inside, intptr_t parent, intptr_t hit);
+uint8_t loom_menu_exit(bool inside, bool pending);
+uint8_t loom_menu_child(bool closed, intptr_t index, intptr_t count, intptr_t parent, intptr_t row, intptr_t length);
+uint8_t loom_menu_child_source(bool empty, bool canLoad, intptr_t pending, intptr_t row);
+double loom_menu_child_delta(double offset, double rest);
 #endif
