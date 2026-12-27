@@ -3602,6 +3602,74 @@ VStack(spacing: 10) {
 }
 
 #[test]
+fn a_search_field_slides_its_icon_and_prompt_when_the_focus_comes_or_goes() {
+    use loom_render::{page_text::PageText, search_field::SearchField};
+    use loom_runtime::{
+        controls::batch::{Input as Press, TimedInput},
+        model::SlotId,
+        page::{Page, Snapshot, Surface},
+        session::{Event, Input},
+    };
+    fn drawn(text: &mut PageText, view: &Snapshot<'_, '_>) -> ([f64; 2], Option<f64>) {
+        let mut prompt = 0.;
+        text.prepare_layers(view, |layer, _, request, output| {
+            let search = SearchField::read(view, layer, &request)?.unwrap();
+            prompt = search.paint([40., 16.], 1., &[], output)?[0];
+            Ok(())
+        })
+        .unwrap();
+        let icon = text.icons(&view.display.layers[0]).unwrap().last().unwrap().frame.x;
+        ([icon, prompt], view.display.drawing().and_then(|scene| scene.wake))
+    }
+    let source = r##"
+state query = ""
+SearchField(text: $query, placeholder: "Search").frame(width: 200, height: 30)
+"##;
+    let bytes = compiled(source);
+    for (right_to_left, reduces_motion) in [(false, false), (true, false), (false, true)] {
+        let surface = Surface { viewport: Size { width: 200., height: 30. }, right_to_left, reduces_motion, now: 1., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let mut text = PageText::default();
+        let (rest, wake) = drawn(&mut text, &page.snapshot().unwrap());
+        assert_eq!(wake, None);
+        let field = page.snapshot().unwrap().session.instances().iter()
+            .position(|i| i.kind == loom_render::Kind::SearchField as u8).map(|at| at as u32);
+        let mut focus = |now, to| {
+            let press = [TimedInput { time: now, event: Press::Focus(to) }];
+            let (view, _) = page.step_inputs(&[], &press, Surface { now, ..surface }, &mut Room, |_, _, _| unreachable!()).unwrap();
+            drawn(&mut text, &view)
+        };
+        let [first, middle, last] = [2., 2.1, 2.2].map(|now| focus(now, field));
+        let open = last.0;
+        assert_eq!(open[0] > rest[0], right_to_left);
+        assert_ne!(open, rest);
+        assert!(last.1.unwrap() > 0.1);
+        if reduces_motion {
+            assert_eq!([first.0[0], focus(3., None).0[0]], [open[0], rest[0]]);
+            continue;
+        }
+        let frame = Some(1. / 60.);
+        assert_eq!([first, (middle.0, middle.1)], [(rest, frame), (middle.0, frame)]);
+        let left = (middle.0[0] - open[0]) / (rest[0] - open[0]);
+        assert!(left > 0. && left < 0.5, "{left}");
+        assert!((middle.0[1] - open[1] - (middle.0[0] - open[0])).abs() < 1e-9);
+        assert_eq!(focus(3., None), (open, frame));
+        let turning = focus(3.1, None).0;
+        let back = focus(3.1, field);
+        assert!((0..2).all(|at| (back.0[at] - turning[at]).abs() < 1e-9) && back.1 == frame, "{back:?} {turning:?}");
+        assert_eq!(focus(3.3, field).0, open);
+        assert_eq!(focus(4., None), (open, frame));
+        assert_eq!(focus(4.2, None), (rest, None));
+        let press = [TimedInput { time: 5., event: Press::Focus(field) }];
+        let both = [Event::Set(SlotId(0), Input::Text("abc"))];
+        let (view, _) = page.step_inputs(&both, &press, Surface { now: 5., ..surface }, &mut Room, |_, _, _| unreachable!()).unwrap();
+        let ((query, wake), shift) = (drawn(&mut text, &view), text.shift(&view.display.layers[0]).unwrap());
+        assert_eq!((query[0], shift, wake), (rest[0], rest[0] - open[0], frame));
+        assert_eq!(query[1], if right_to_left { 39. } else { 38. } + shift);
+    }
+}
+
+#[test]
 fn an_open_search_field_that_loads_turns_a_spinner_in_place_of_the_cross() {
     use loom_render::{drawing::Step, page_text::{PageText, field_clip}, search_field::SearchField};
     use loom_runtime::{

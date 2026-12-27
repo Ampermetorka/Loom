@@ -354,9 +354,10 @@ pub(super) fn draw(
                 batch.spend(backgrounds.len())?;
                 let turns = cached.map_or(&[][..], |entry| entry.turns);
                 batch.spend(lines.len())?;
+                let shift = resources.search_shift(layer)?;
                 let clip = resources.layout().and_then(|layout| {
                     loom_render::page_text::field_clip(layout, layer, frame, images, icons)
-                });
+                }).map(|clip| super::Frame { x: clip.x + shift, ..clip });
                 let field = resources.layout().and_then(|layout| {
                     desktop_field::paint(layout, layer, clip?, op, lines)
                 });

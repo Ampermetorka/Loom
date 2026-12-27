@@ -110,6 +110,9 @@ pub trait Bindings {
     fn attachments(&self, _layer: &DisplayLayer) -> Result<&[Picture], Error> {
         Ok(&[])
     }
+    fn search_shift(&self, _layer: &DisplayLayer) -> Result<f64, Error> {
+        Ok(0.)
+    }
     fn text_icons(&self, _layer: &DisplayLayer) -> Result<&[crate::search_icon::IconMark], Error> {
         Ok(&[])
     }
