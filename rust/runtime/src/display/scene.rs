@@ -1872,7 +1872,7 @@ impl Traversal<'_> {
         if returns {
             paint.opacity = entrance.map_or(1., |p| p.opacity);
         }
-        let held = !unseen && entrance.is_some() && paint.opacity == 0. && self.nested_entrance(e).is_some();
+        let held = !unseen && entrance.is_some() && paint.opacity == 0. && self.nested_entrance(e).is_some() && self.holds_shapes(e, 0);
         if !transparent && (paint.opacity <= UNSEEN && !held || side == Some(None) || effects.is_some_and(|fx| self.shows_back(e, fx))) {
             let enters = !unseen && entrance.is_some();
             let is_awaited = kind != Kind::Scene3D && self.matching.matches_views && !effects.is_some_and(|fx| self.shows_back(e, fx));
@@ -2583,6 +2583,12 @@ impl Traversal<'_> {
             found = self.anchor(child, name, at).or(found);
         }
         found
+    }
+
+    fn holds_shapes(&self, e: u32, depth: usize) -> bool {
+        let kind = self.layout.tree.n(e).kind;
+        depth < MAX_DEPTH && (is_plain(kind) || matches!(kind, Kind::Svg | Kind::Divider))
+            && self.layout.tree.children(e).iter().all(|&child| self.holds_shapes(child, depth + 1))
     }
 
     fn holds_cut(&self, e: u32, depth: usize) -> bool {
