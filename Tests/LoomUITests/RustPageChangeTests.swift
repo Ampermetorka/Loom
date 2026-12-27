@@ -512,8 +512,7 @@ final class RustPageChangeTests: XCTestCase {
     func testLazyPointerRoutesHoverAndPressToTheVisibleRustRow() throws {
         let source = try Self.fixture("rust-page-pointer-rows")
         try comparePages(source) { reference, page in
-            for view in [reference, page] {
-                LoomRustPage.isOn = view === page
+            try inTurn(reference, page) { view in
                 view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 200, animated: false)
                 flush(view)
                 let frame = try XCTUnwrap(view.frame(ofElement: "row5"))
@@ -714,6 +713,7 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    private func inTurn(_ reference: LoomView, _ page: LoomView, _ body: (LoomView) throws -> Void) rethrows { for view in [reference, page] { LoomRustPage.isOn = view === page; try body(view) } }
     private func comparePages(_ source: String, state: [String: Value] = [:], _ body: (LoomView, LoomView) throws -> Void) throws {
         try withRustUI {
             let size = CGSize(width: 300, height: 240)
@@ -740,8 +740,7 @@ final class RustPageChangeTests: XCTestCase {
         for menu in [false, true] {
             try comparePages(Self.fixture("rust-page-button-menu")) { reference, page in
                 let frame = reference.rect(of: try XCTUnwrap(reference.element(id: "button"))), point = CGPoint(x: frame.midX, y: frame.midY)
-                for view in [reference, page] {
-                    LoomRustPage.isOn = view === page
+                try inTurn(reference, page) { view in
                     if menu { view.rightMouseDown(with: try pointer(.rightMouseDown, on: view, at: point)) } else { try click(view, point) }
                 }
                 for view in [reference, page] { XCTAssertEqual(view.runtime.value(of: "picked"), .int(menu ? 2 : 1)) }
@@ -757,8 +756,7 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual(page.segmentFrames(id: "s"), slots)
             for index in [1, 2] {
                 let point = CGPoint(x: frame.minX + slots[index].midX, y: frame.midY)
-                for view in [reference, page] {
-                    LoomRustPage.isOn = view === page
+                try inTurn(reference, page) { view in
                     view.rightMouseDown(with: try pointer(.rightMouseDown, on: view, at: point))
                 }
                 XCTAssertEqual(reference.runtime.value(of: "picked"), .int(index))
@@ -784,8 +782,7 @@ final class RustPageChangeTests: XCTestCase {
     func testTextSelectionAndHoverKeepThePageDeferred() throws {
         try comparePages(#"Text("label").selectable().id("title")"#) { reference, page in
             let point = try wordPoint(in: reference, id: "title")
-            for view in [reference, page] {
-                LoomRustPage.isOn = view === page
+            try inTurn(reference, page) { view in
                 view.mouseMoved(with: try pointer(.mouseMoved, on: view, at: point))
                 XCTAssertTrue(page.rustDeferredLayout)
                 try click(view, point, clicks: 2)
@@ -796,8 +793,7 @@ final class RustPageChangeTests: XCTestCase {
 
     func testRoutedKeyKeepsThePageDeferred() throws {
         try comparePages("state total = 0\nText(total)\non key(name) { total += 1 }") { reference, page in
-            for view in [reference, page] {
-                LoomRustPage.isOn = view === page
+            try inTurn(reference, page) { view in
                 view.routesKeys = true
                 let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1, windowNumber: view.window?.windowNumber ?? 0,
                                                           context: nil, characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124))
@@ -811,8 +807,7 @@ final class RustPageChangeTests: XCTestCase {
     func testLivePageAnswersHitFrameAndStyleAfterADeferredChange() throws {
         try comparePages(Self.fixture("rust-page-changing-width")) { reference, page in
             for wide in [false, true] {
-                for view in [reference, page] {
-                    LoomRustPage.isOn = view === page
+                try inTurn(reference, page) { view in
                     view.runtime.set("wide", .bool(wide))
                     view.updateNow()
                     flush(view)
@@ -848,8 +843,7 @@ final class RustPageChangeTests: XCTestCase {
 
     func testLivePageAnswersKeyframesFromUpdatedState() throws {
         try comparePages(Self.fixture("rust-page-updated-keyframes")) { reference, page in
-            for view in [reference, page] {
-                LoomRustPage.isOn = view === page
+            try inTurn(reference, page) { view in
                 view.runtime.set("change", .bool(true)); view.updateNow(); flush(view)
             }
             let expected = try XCTUnwrap(reference.keyframes(of: "flight"))
@@ -879,22 +873,19 @@ final class RustPageChangeTests: XCTestCase {
 
     func testLazyTapUsesTheRustRowAndKeepsSwiftRowsAsleep() throws {
         try comparePages(Self.fixture("rust-page-keyed-buttons"), state: ["rows": Self.rows]) { reference, page in
-            for view in [reference, page] {
-                LoomRustPage.isOn = view === page
+            try inTurn(reference, page) { view in
                 scrollAndFlush(view, try XCTUnwrap(firstScroll(in: view.runtime.root)), to: 920)
             }
             let frame = reference.rect(of: try XCTUnwrap(reference.element(id: "r25"))), point = CGPoint(x: frame.midX, y: frame.midY)
             XCTAssertEqual(page.frame(ofElement: "r25"), frame)
             let other = reference.rect(of: try XCTUnwrap(reference.element(id: "r26")))
-            for view in [reference, page] {
-                LoomRustPage.isOn = view === page
+            try inTurn(reference, page) { view in
                 view.mouseDown(with: try pointer(.leftMouseDown, on: view, at: point))
                 view.mouseUp(with: try pointer(.leftMouseUp, on: view, at: CGPoint(x: other.midX, y: other.midY)))
                 XCTAssertEqual(view.runtime.value(of: "picked"), .int(-1))
                 XCTAssertTrue(page.rustDeferredLayout)
             }
-            for view in [reference, page] {
-                LoomRustPage.isOn = view === page
+            try inTurn(reference, page) { view in
                 view.mouseDown(with: try pointer(.leftMouseDown, on: view, at: point))
                 XCTAssertTrue(page.rustDeferredLayout)
                 view.mouseUp(with: try pointer(.leftMouseUp, on: view, at: point))
@@ -1033,6 +1024,14 @@ final class RustPageChangeTests: XCTestCase {
             }
         }
         XCTAssertEqual(try frames(false), try frames(true))
+    }
+
+    func testTheHostHearsTheNewHeightOfAListThatRustLaidOut() throws {
+        try withRustUI {
+            let (view, _) = try makeHostedView("state rows = []\nScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 30) } } }", state: [:], size: CGSize(width: 200, height: 60))
+            var heights: [CGFloat] = []; view.onUpdate = { [unowned view] _ in heights.append(view.firstScroll()?.contentSize.height ?? -1) }
+            for count in [4, 9] { view.publish("rows", .list((0 ..< count).map(Value.int))); view.updateNow(); flush(view); view.rustPage?.flushPendingSync(); XCTAssertEqual(heights.last, CGFloat(count * 30)) }
+        }
     }
 
     func testAClickAfterAResizeOrAChangeLeavesTheSwiftLayoutAsleep() throws {

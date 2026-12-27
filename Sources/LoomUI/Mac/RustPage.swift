@@ -1412,7 +1412,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         measured.removeAll(); resources += 1
     }
 
-    private var pageStrips: [Int32: Element] = [:]
+    private var pageStrips: [Int32: Element] = [:], contentResized = false
     private func distances(_ elements: inout [Int32: [Element]]?, adoptOffset: Bool = false) -> [Value]? {
         guard let scrolls = readMotion() else { return nil }
         if adoptOffset || view.rustDeferredLayout, lostScroll(from: places, to: scrolls) {
@@ -1441,7 +1441,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             guard let same = known[scroll.node], index < same.count, case let element = same[index] else { continue }
             let isBuilt = pageStrips[scroll.node].map { $0 !== element } == true
             if isBuilt { pageStrips[scroll.node] = nil }
-            if adoptOffset || isBuilt { element.adoptRustScroll(content: scroll.content, size: scroll.size, offset: scroll.offset) }
+            if adoptOffset || isBuilt { contentResized = contentResized || element.contentSize != scroll.content; element.adoptRustScroll(content: scroll.content, size: scroll.size, offset: scroll.offset) }
             let lists = adoptOffset || deferred ? [] : (scroll.row.map { row in view.runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? [])
             let place = Place(element: element, rows: lists.count == 1 ? lists[0] : nil, instance: scroll.instance, offset: scroll.offset, row: scroll.row, count: lists.first?.rowCount ?? 0)
             places.append(place)
@@ -2127,6 +2127,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 }
             }
             if sceneTick > 0 { let dt = sceneTick; sceneTick = 0; view.handleTick(dt) }
+            if contentResized { contentResized = false; if isLive, view.rustDeferredLayout, reason == .update { view.onUpdate?(view.metrics) } }
         }
         let opened = page != nil, start = CACurrentMediaTime()
         LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); if self.isLive { self.scrollBars.show(afterStep: self.hasStepped); self.hasStepped = false }; TextRasterizer.shared.endSync() }
