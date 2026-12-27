@@ -366,7 +366,7 @@ fn run_step<'a>(
     scrolls: bool,
     bindings: Option<(&[Binding<'a>], Environment<'a>)>,
     asked: &[String],
-    skip_handle: bool,
+    consumed: bool,
     pixel_keys: bool,
     settle: impl FnOnce(&mut Session<'a>, Option<(f64, f64)>) -> Result<()>,
 ) -> Result<bool> {
@@ -416,7 +416,12 @@ fn run_step<'a>(
                         let Input::Double(seconds) = items[arg] else {
                             return Err("expected clock time".into());
                         };
-                        s.step(&[Event::Clock(seconds)]).map_err(err)?;
+                        let clock = [Event::Clock(seconds)];
+                        if consumed {
+                            s.project(|s| s.step(&clock)).map_err(err)?;
+                        } else {
+                            s.step(&clock).map_err(err)?;
+                        }
                     }
                     "set" => {
                         let input = slots(s.document(), r.record(arg)?, items)?;
@@ -426,7 +431,7 @@ fn run_step<'a>(
                             .collect::<Vec<_>>();
                         s.step(&events).map_err(err)?;
                     }
-                    "handle" if skip_handle => {
+                    "handle" if consumed => {
                         let ids: Vec<_> = asked.iter().map(|id| [Input::Text(id)]).collect();
                         let events: Vec<_> = ids.iter().map(|id| Event::Handler("loadMore", id)).collect();
                         s.step(&events).map_err(err)?;

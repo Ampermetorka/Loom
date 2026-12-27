@@ -144,7 +144,9 @@ impl PageLayout {
     pub(super) fn keeps_entrance(&self, e: u32) -> bool {
         self.entrances.styles.get(&e)
             .and_then(|style| sides(style).1)
-            .is_some_and(|exit| !Side::read(exit, crate::number::parse_double).immediate)
+            .map_or(self.entrances.timer_pending && self.animates, |exit| {
+                !Side::read(exit, crate::number::parse_double).immediate
+            })
     }
 
     pub(super) fn returns_while_leaving(&self, e: u32) -> bool {

@@ -977,6 +977,7 @@ impl Report {
                 let result = (|| {
                     let mut asked = Vec::new();
                     let mut consumed = false;
+                    let mut collected = 0;
                     if let Some(s) = session.as_mut() {
                         let mut input = Reader {
                             bytes: &command,
@@ -1003,6 +1004,7 @@ impl Report {
                                 let Item::Scalar(Input::Double(end)) = input.nodes[id].item else {
                                     return Err("invalid time".into());
                                 };
+                                let before = s.revision();
                                 host.advance(s, &reader, end * 1000.0, &pure)?;
                                 if capture.is_some() {
                                     let prior = s.effects().len();
@@ -1012,6 +1014,10 @@ impl Report {
                                     s.advance_physics(display.drawing(), end).map_err(|e| format!("physics: {e:?}"))?;
                                     s.advance_scene(end).map_err(|e| format!("scene clock: {e:?}"))?;
                                     host.collect_from(s, &reader, prior)?;
+                                    consumed = s.revision() != before && s.animation_ms() > 0;
+                                    if consumed {
+                                        collected = s.effects().len();
+                                    }
                                 }
                             }
                             "scroll" | "scrollIfPresent" => scroll(&command, &mut page, s, size)?,
@@ -1046,7 +1052,7 @@ impl Report {
                                 size = next;
                                 changed
                             });
-                            host.collect(s, &reader)?;
+                            host.collect_from(s, &reader, collected)?;
                             if at == 0 && *rtl {
                                 let doc = s.document();
                                 if let Some(index) = doc.slots.iter().position(|slot| {
