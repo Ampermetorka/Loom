@@ -11,6 +11,8 @@ const MAX_SHIFT: usize = 8;
 const MAX_GAP: usize = 16;
 const MIN_STILL: usize = 4;
 const MIN_TEXTS: usize = 8;
+const MIN_KEPT: usize = 48;
+const QUIET_FRAMES: u32 = 8;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Cycle {
@@ -325,7 +327,7 @@ impl<'a> Diff<'a> {
     }
 }
 
-fn reuse(diff: Diff<'_>, scene: &Scene, kept: &Steps) -> Option<Vec<Range<usize>>> {
+fn reuse(diff: Diff<'_>, scene: &Scene, kept: &Steps, limit: usize) -> Option<Vec<Range<usize>>> {
     if kept.turning.is_empty() {
         return (diff.old.len() == diff.new.len()
             && scene.cycles().is_empty()
@@ -345,7 +347,7 @@ fn reuse(diff: Diff<'_>, scene: &Scene, kept: &Steps) -> Option<Vec<Range<usize>
     old_stills.push(cursor..diff.old.len());
     still_total += diff.old.len() - cursor;
     let turning_total = diff.new.len().checked_sub(still_total)?;
-    if turning_total * 4 > diff.new.len() {
+    if turning_total > limit {
         return None;
     }
     let head = old_stills[0].end;
@@ -400,7 +402,7 @@ fn map_point(matches: &[(Range<usize>, Range<usize>)], index: usize, is_end: boo
     if is_end { new_len } else { prev_new_end }
 }
 
-fn normalize_turning(new: &[Item], mut spans: Vec<Range<usize>>, cycles: &[Range<usize>]) -> Option<Vec<Range<usize>>> {
+fn normalize_turning(new: &[Item], mut spans: Vec<Range<usize>>, cycles: &[Range<usize>], limit: usize) -> Option<Vec<Range<usize>>> {
     let max_turning = MAX_TURNING.max(cycles.len());
     spans.extend(cycles.iter().cloned());
     spans.sort_unstable_by_key(|range| (range.start, range.end));
@@ -420,7 +422,7 @@ fn normalize_turning(new: &[Item], mut spans: Vec<Range<usize>>, cycles: &[Range
     }
     let total: usize = merged.iter().map(Range::len).sum();
     if merged.len() > max_turning
-        || total * 4 > new.len()
+        || total > limit
         || !merged.iter().all(|range| new[range.clone()].iter().all(is_plain))
     {
         return None;
@@ -428,13 +430,12 @@ fn normalize_turning(new: &[Item], mut spans: Vec<Range<usize>>, cycles: &[Range
     Some(merged)
 }
 
-fn diff_turning(diff: Diff<'_>, scene: &Scene, kept: Option<&Steps>) -> Option<Vec<Range<usize>>> {
+fn diff_turning(diff: Diff<'_>, scene: &Scene, kept: Option<&Steps>, limit: usize) -> Option<Vec<Range<usize>>> {
     let head = (0..diff.old.len().min(diff.new.len())).take_while(|&i| diff.eq(i, i)).count();
     let tail = (0..(diff.old.len() - head).min(diff.new.len() - head))
         .take_while(|&k| diff.eq(diff.old.len() - 1 - k, diff.new.len() - 1 - k))
         .count();
     let (old_end, new_end) = (diff.old.len() - tail, diff.new.len() - tail);
-    let limit = diff.new.len() / 4;
     let mut spans: Vec<Range<usize>> = Vec::new();
     let mut matches: Vec<(Range<usize>, Range<usize>)> = Vec::new();
     if head > 0 {
@@ -491,11 +492,11 @@ fn diff_turning(diff: Diff<'_>, scene: &Scene, kept: Option<&Steps>) -> Option<V
             let end = map_point(&matches, range.end, true, diff.new.len()).max(start);
             combined.push(start..end);
         }
-        if let Some(merged) = normalize_turning(diff.new, combined, &cycle_ranges) {
+        if let Some(merged) = normalize_turning(diff.new, combined, &cycle_ranges, limit) {
             return Some(merged);
         }
     }
-    normalize_turning(diff.new, spans, &cycle_ranges)
+    normalize_turning(diff.new, spans, &cycle_ranges, limit)
 }
 
 struct Still {
@@ -561,6 +562,7 @@ pub struct Steps {
     turning: Vec<Range<usize>>,
     moving: Vec<Option<Entity<Still>>>,
     painted: Cell<Vec<Bounds<Pixels>>>,
+    quiet: u32,
 }
 
 impl Steps {
@@ -575,25 +577,41 @@ impl Steps {
             return None;
         }
         let diff = Diff::new(shown, scene);
-        if let Some(kept) = kept && let Some(turning) = reuse(diff, scene, kept).filter(|turning| scene.moves_only_in(turning)) {
+        let few = diff.new.len() / 4;
+        let many = diff.new.len().saturating_sub(MIN_KEPT).max(few);
+        let again = |limit| kept.and_then(|kept| Some((kept, reuse(diff, scene, kept, limit).filter(|turning| scene.moves_only_in(turning))?)));
+        if let Some((kept, turning)) = again(few) {
             media::stay(false);
-            return Some(Self { stills: kept.stills.clone(), moving: moving(&turning, scene, Some(kept), cx), turning, painted: kept.painted.take().into() });
+            return Some(kept.with(turning, 0, scene, cx));
         }
-        let turning = diff_turning(diff, scene, kept)?;
+        let small = diff_turning(diff, scene, kept, few);
+        let turning = if let Some((kept, turning)) = again(many) {
+            let quiet = if small.is_some() { kept.quiet + 1 } else { 0 };
+            if quiet < QUIET_FRAMES && !media::ripen() {
+                return Some(kept.with(turning, quiet, scene, cx));
+            }
+            small.filter(|_| quiet == QUIET_FRAMES).unwrap_or(turning)
+        } else {
+            small.or_else(|| diff_turning(diff, scene, kept, many))?
+        };
         Some(Self { moving: moving(&turning, scene, kept, cx), ..Self::around(turning, scene, cx) })
+    }
+
+    fn with(&self, turning: Vec<Range<usize>>, quiet: u32, scene: &Scene, cx: &mut App) -> Self {
+        Self { stills: self.stills.clone(), moving: moving(&turning, scene, Some(self), cx), turning, painted: self.painted.take().into(), quiet }
     }
 
     fn around(turning: Vec<Range<usize>>, scene: &Scene, cx: &mut App) -> Self {
         let starts = std::iter::once(0).chain(turning.iter().map(|items| items.end));
         let ends = turning.iter().map(|items| items.start).chain([scene.items().len()]);
         let stills = starts.zip(ends).map(|(start, end)| cx.new(|_| Still::new(scene, start..end, Letters::default()))).collect();
-        Self { stills, turning, moving: Vec::new(), painted: Cell::default() }
+        Self { stills, turning, moving: Vec::new(), painted: Cell::default(), quiet: 0 }
     }
 
     pub fn whole(scene: &Scene, kept: Option<&Self>, cx: &mut App) -> Option<Self> {
         let turning = vec![0..scene.items().len()];
         let moving = moving(&turning, scene, kept, cx);
-        moving[0].is_some().then(|| Self { stills: Vec::new(), turning, moving, painted: Cell::default() })
+        moving[0].is_some().then(|| Self { stills: Vec::new(), turning, moving, painted: Cell::default(), quiet: 0 })
     }
 
     pub fn is_whole(&self) -> bool {

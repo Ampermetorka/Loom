@@ -106,6 +106,18 @@ struct Held {
 }
 
 impl Held {
+    fn count(&mut self, used: usize) -> bool {
+        if std::mem::replace(&mut self.painted, true) {
+            return false;
+        }
+        self.frames = self.frames % STILL_FRAMES + 1;
+        if self.frames < STILL_FRAMES || self.image.is_some() || used + self.pixels() > MOST_PIXELS {
+            return false;
+        }
+        self.image = self.enlarge();
+        self.image.is_some()
+    }
+
     fn pixels(&self) -> usize {
         self.spans.iter().map(|span| span.seen.len()).product()
     }
@@ -138,6 +150,19 @@ impl Enlarged {
         self.held.iter_mut().for_each(|held| held.painted |= is_whole || held.is_still);
     }
 
+    pub fn ripen(&mut self) -> bool {
+        let mut has_grown = false;
+        for at in 0..self.held.len() {
+            let used = self.used();
+            has_grown |= self.held[at].is_still && self.held[at].count(used);
+        }
+        has_grown
+    }
+
+    fn used(&self) -> usize {
+        self.held.iter().filter(|held| held.image.is_some()).map(Held::pixels).sum()
+    }
+
     pub fn find(&mut self, source: &Arc<RenderImage>, bounds: Bounds<Pixels>, image: Bounds<Pixels>, window: &Window) -> Option<(Bounds<Pixels>, Arc<RenderImage>)> {
         if !*self.wanted.get_or_insert_with(|| window.gpu_specs().is_some_and(|specs| specs.driver_name == "gpui_renderer_cpu")) {
             return None;
@@ -155,15 +180,10 @@ impl Enlarged {
             }
             return None;
         };
-        let used: usize = self.held.iter().filter(|held| held.image.is_some()).map(Held::pixels).sum();
+        let used = self.used();
         let held = &mut self.held[at];
         held.is_still = self.is_still;
-        if !std::mem::replace(&mut held.painted, true) {
-            held.frames = held.frames % STILL_FRAMES + 1;
-            if held.frames == STILL_FRAMES && held.image.is_none() && used + held.pixels() <= MOST_PIXELS {
-                held.image = held.enlarge();
-            }
-        }
+        held.count(used);
         let image = Arc::clone(held.image.as_ref()?);
         let [across, down] = held.spans.each_ref().map(|span| &span.seen);
         let corner = |x: i32, y: i32| point(px(x as f32 / scale), px(y as f32 / scale));

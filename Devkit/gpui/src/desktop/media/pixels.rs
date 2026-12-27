@@ -84,6 +84,10 @@ pub fn stay(is_whole: bool) {
     HELD.with_borrow_mut(|held| held.enlarged.stay(is_whole));
 }
 
+pub fn ripen() -> bool {
+    HELD.with_borrow_mut(|held| held.enlarged.ripen())
+}
+
 pub fn paint_still(paint: impl FnOnce()) {
     HELD.with_borrow_mut(|held| held.enlarged.is_still = true);
     paint();
