@@ -1699,6 +1699,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func documentNeedsSwiftLayout() -> String? {
+        if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return "appearance" }
         if rustLayoutChecked === runtime { return rustDocumentBlocker }
         rustLayoutChecked = runtime
         rustDocumentBlocker = documentBlocker()
@@ -1710,7 +1711,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let kinds = renderer.nativeKinds
         for node in runtime.document.nodes {
             if node.kind.isInkedField || node.kind == .keyEntry || kinds.contains(node.kind) { return "native.\(node.kind)" }
-            if let prop = node.props.first(where: { $0.key == .onChangeOf || $0.key == .onAppear || $0.key == .onDisappear }) { return "\(prop.key)" }
+            if let prop = node.props.first(where: { $0.key == .onChangeOf }) { return "\(prop.key)" }
         }
         return nil
     }
@@ -4255,16 +4256,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private var lazyGridMargin: CGFloat?
-    var storedLazyMargin: CGFloat = 1.5
-    public var lazyMargin: CGFloat {
-        get { storedLazyMargin }
-        set { storedLazyMargin = newValue }
-    }
-    var storedPrewarmsListText: Bool = true
-    public var prewarmsListText: Bool {
-        get { storedPrewarmsListText }
-        set { storedPrewarmsListText = newValue }
-    }
+    public var lazyMargin: CGFloat = 1.5
+    public var prewarmsListText: Bool = true
     public var prefersSharedTextRasters: Bool {
         get { renderer.prefersSharedTextRasters }
         set { renderer.prefersSharedTextRasters = newValue }
@@ -4328,11 +4321,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             renderer.prefetchSlack = min(Renderer.defaultPrefetchSlack, max(0, renderer.keepMargin - newValue.create))
         }
     }
-    var storedLazyRefill: CGFloat = 1
-    public var lazyRefill: CGFloat {
-        get { storedLazyRefill }
-        set { storedLazyRefill = newValue }
-    }
+    public var lazyRefill: CGFloat = 1
     public var lazyKeep: CGFloat = 4
     public var lazyGridKeep: CGFloat = 1.5
     public var prefetchBudget: Int = 6

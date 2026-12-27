@@ -92,6 +92,15 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testRustRowAppearance() throws {
+        try withRustUI {
+            let (view, _) = try makeHostedView("state inside = false\nScrollView { List { for i in range(200) key i { Text(\"item\").frame(height: 44).onAppear { if i == 0 { inside = true } }.onDisappear { if i == 0 { inside = false } } } } }", state: [:], size: CGSize(width: 200, height: 120))
+            XCTAssertEqual(view.runtime.value(of: "inside"), .bool(true))
+            view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 1800, animated: false); flush(view)
+            XCTAssertEqual(view.runtime.value(of: "inside"), .bool(false)); XCTAssertTrue(view.rustDeferredLayout)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))
