@@ -49,7 +49,7 @@ pub use codegen::{
     Compiled, ComponentCall, DebugSymbols, DocumentFunction, ExpressionSymbol, ModuleSource, Prelude, Resolver, SourceSite, builtin_module,
 };
 pub use error::{CompileError, Edit, Fix, TypeCompletion, excerpt};
-pub use lexer::{Lexer, Token, TokenKind};
+pub use lexer::{Lexer, SyntaxScan, Token, TokenKind};
 pub use parser::{Parser, parse, syntax_errors};
 pub use text::{error_range, is_mark, utf16_column};
 

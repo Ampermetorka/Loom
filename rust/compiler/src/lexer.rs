@@ -81,10 +81,13 @@ pub struct Lexer<'a> {
     spanning_strings: Vec<Location>,
     pub(crate) warnings: Vec<CompileError>,
     pub(crate) collect_warnings: bool,
+    restart_points: Option<Vec<(u64, u32)>>,
+    last_restart: Option<u64>,
 }
 
 struct Comment {
     start: usize,
+    start_utf16: u64,
     end: usize,
     end_utf16: u64,
     multiline: bool,
@@ -118,6 +121,8 @@ impl<'a> Lexer<'a> {
             spanning_strings: Vec::new(),
             warnings: Vec::new(),
             collect_warnings: false,
+            restart_points: None,
+            last_restart: if offset_base > 0 { Some(offset_base) } else { None },
         }
     }
 
@@ -664,12 +669,16 @@ impl<'a> Lexer<'a> {
             }
             if is_whitespace(c) || loom_strings::equal(c, ";") {
                 self.step(c);
+                if Self::is_newline(c) {
+                    self.note_restart();
+                }
                 continue;
             }
             let start = self.i;
+            let start_utf16 = self.u16;
             if c == "/" && self.is(self.i + 1, "/") {
                 self.skip_line();
-                comment(Comment { start, end: self.i, end_utf16: self.u16, multiline: false });
+                comment(Comment { start, start_utf16, end: self.i, end_utf16: self.u16, multiline: false });
                 continue;
             }
             if c == "/" && self.is(self.i + 1, "*") {
@@ -689,10 +698,19 @@ impl<'a> Lexer<'a> {
                     }
                     self.advance();
                 }
-                comment(Comment { start, end: self.i, end_utf16: self.u16, multiline: opening.line != self.line });
+                comment(Comment { start, start_utf16, end: self.i, end_utf16: self.u16, multiline: opening.line != self.line });
                 continue;
             }
             return c;
+        }
+    }
+
+    /// A line break between two tokens where the lexer can start again, at least 256 units after the last one.
+    fn note_restart(&mut self) {
+        let Some(points) = &mut self.restart_points else { return };
+        if self.last_restart.is_none_or(|last| self.u16 - last >= 256) {
+            points.push((self.u16, self.line));
+            self.last_restart = Some(self.u16);
         }
     }
 
@@ -709,6 +727,93 @@ impl<'a> Lexer<'a> {
         while self.i < end {
             self.advance();
         }
+    }
+}
+
+/// Everything the editor's highlighter needs from one lexing of a document.
+pub struct SyntaxScan {
+    pub tokens: Vec<Token>,
+    /// The start and the end of each comment, in UTF-16 units.
+    pub comments: Vec<(u64, u64)>,
+    /// The offset and line of each place where the lexer can start again.
+    pub restart_points: Vec<(u64, u32)>,
+    pub is_closed: bool,
+}
+
+impl SyntaxScan {
+    /// The tokens of a document that may be broken: invalid characters are skipped, and after an unterminated
+    /// string the rest is lexed line by line.
+    pub fn new(source: &str, record_restart_points: bool) -> Self {
+        let mut lexer = Lexer::new(source, 0, 1);
+        lexer.restart_points = record_restart_points.then(Vec::new);
+        let mut comments: Vec<(u64, u64)> = Vec::new();
+        let mut tokens = Vec::new();
+        let mut broken = None;
+        loop {
+            match lexer.next_valid::<true>(|comment| comments.push((comment.start_utf16, comment.end_utf16))) {
+                Ok((_, token)) => {
+                    let done = token.kind == TokenKind::Eof;
+                    tokens.push(token);
+                    if done {
+                        break;
+                    }
+                }
+                Err(_) => {
+                    let token_end = tokens.last().map_or(0, |t| t.end);
+                    broken = Some(comments.last().map_or(0, |c| c.1).max(token_end));
+                    break;
+                }
+            }
+        }
+        let mut is_closed = broken.is_none();
+        if let Some(end) = broken {
+            let mut units = 0;
+            let start = source
+                .char_indices()
+                .find(|(_, c)| {
+                    let reached = units as u64 >= end;
+                    units += c.len_utf16();
+                    reached
+                })
+                .map_or(source.len(), |(at, _)| at);
+            let mut line = 1 + source[..start].matches('\n').count() as u32;
+            let mut offset = end;
+            for whole in source[start..].split_inclusive('\n') {
+                let body = whole.strip_suffix('\n').unwrap_or(whole);
+                let body = if body.len() < whole.len() { body.strip_suffix('\r').unwrap_or(body) } else { body };
+                let mut part = Lexer::new(body, offset, line);
+                loop {
+                    let c = part.skip_trivia(|comment| comments.push((comment.start_utf16, comment.end_utf16)));
+                    match part.read_token::<true>(c) {
+                        Ok(token) if token.kind != TokenKind::Eof => tokens.push(token),
+                        _ => break,
+                    }
+                }
+                offset += whole.encode_utf16().count() as u64;
+                line += 1;
+            }
+        }
+        let mut restart_points = lexer.restart_points.take().unwrap_or_default();
+        if let Some(open) = lexer.unclosed_comment {
+            is_closed = false;
+            restart_points = Vec::new();
+            if record_restart_points {
+                let lead_end = source
+                    .char_indices()
+                    .scan(0u64, |units, (at, c)| {
+                        let here = *units;
+                        *units += c.len_utf16() as u64;
+                        Some((here, at))
+                    })
+                    .find(|&(units, _)| units >= open.offset)
+                    .map_or(source.len(), |(_, at)| at);
+                let mut lead = Lexer::new(&source[..lead_end], 0, 1);
+                lead.restart_points = Some(Vec::new());
+                let _ = lead.tokens_without_invalid();
+                restart_points = lead.restart_points.take().unwrap_or_default();
+            }
+        }
+        Self { tokens, comments, restart_points, is_closed }
     }
 }
 

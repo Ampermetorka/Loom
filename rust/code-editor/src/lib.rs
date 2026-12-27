@@ -4,6 +4,7 @@
 
 mod buffer;
 mod geometry;
+mod highlight;
 mod layout;
 mod minimap;
 mod popup;
@@ -32,3 +33,4 @@ pub use popup::{
     Access, CompletionItem, CompletionList, DocEntry, EditorEntryRow, EditorPopupLayout, ItemKind, ParameterDoc, Title, popup_summary,
 };
 pub use scanner::{InlineColor, color_tokens, image_calls};
+pub use highlight::{syntax_ranges, CodeHighlight, CodeRepaint, CodeToken, CodeTokenPages, Kind as TokenKind, classify, json as json_tokens};
