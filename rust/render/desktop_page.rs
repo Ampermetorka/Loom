@@ -75,6 +75,7 @@ fn face<'a>(request: &TextRequest<'a>) -> Result<resources::Face<'a>, Error> {
         .unwrap_or((13., 400.));
     let family = match font.design {
         Some("rounded") if cfg!(target_os = "macos") => ".AppleSystemUIFontRounded",
+        Some("rounded") => ".SystemUIFont",
         Some("serif") if cfg!(target_os = "macos") => ".AppleSystemUIFontSerif",
         Some("serif") if cfg!(target_os = "windows") => "Georgia",
         Some("serif") => "DejaVu Serif",

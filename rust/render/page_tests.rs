@@ -1105,6 +1105,36 @@ fn a_page_scrolled_between_two_pixels_keeps_its_pictures_on_whole_ones() {
     }
 }
 
+#[test]
+fn a_rounded_design_wins_over_monospaced() {
+    let _guard = media::tests::exclusive();
+    let hex = "4c4f4f4d0400040009312e3578203130302507726f756e646564076c656164696e67000000000004030004000005011900031aac00050235000200030003000005011900031aac00050200030003000005011900031a3500020000000102000503030001020300000700";
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let mut host = DesktopMeasurer::new(1.);
+    let surface = PageSurface { viewport: Size { width: 200., height: 90. }, ..Default::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let snapshot = page.snapshot().unwrap();
+    let mut capture = Capture::open_on(200., 90., 1., Some(0xffffffff)).unwrap();
+    let mut native = NativePage::default();
+    let scene = native.proof_scene(&snapshot).unwrap();
+    let shot = match capture.render(scene.revision(), scene.frame()).unwrap() {
+        Some(shot) => shot,
+        None => capture.expose().unwrap(),
+    };
+    let lines: Vec<Vec<_>> = (0..snapshot.session.instances().len())
+        .filter_map(|i| snapshot.layout.element(i))
+        .map(|e| snapshot.layout.layout.tree.n(e))
+        .filter(|n| n.kind == loom_render::Kind::Text)
+        .map(|n| {
+            let top = n.frame.y.round() as u32;
+            (top..top + n.frame.height as u32).flat_map(|y| (0..shot.width()).map(move |x| (x, y))).map(|(x, y)| *shot.get_pixel(x, y)).collect()
+        })
+        .collect();
+    assert_eq!(lines.len(), 3);
+    assert!(lines[0] == lines[1]);
+    assert!(lines[0] != lines[2]);
+}
+
 const HALVES: [[u8; 4]; 2] = [[255; 4], [0, 0, 0, 255]];
 
 fn host_pictures<T>(
