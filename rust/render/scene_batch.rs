@@ -2273,7 +2273,9 @@ impl Painter<'_> {
     ) -> Result<(), Error> {
         let frame = ops[0].frame();
         let layer = self.layer(element, instance, frame);
-        if self.between(element, frame, canvas) || (!canvas.t.straight() && matches!(ops[0], Op::Text { .. })) {
+        if self.between(element, frame, canvas)
+            || (!canvas.t.straight() && matches!(ops[0], Op::Text { .. } | Op::Picture { .. }))
+        {
             let mut draw = |batch: &mut Batch<'_>, inner: Canvas| {
                 self.draw(batch, &layer, ops, inner)
             };
