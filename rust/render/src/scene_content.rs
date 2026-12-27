@@ -99,10 +99,15 @@ pub(crate) fn visit_text(
     let fields = FieldLabels::read(scene, display)?;
     let mut end_of_copy = 0;
     let mut copied = None;
+    let mut hidden_until = 0;
     for (at, &Command { element, instance, step }) in scene.commands.iter().enumerate() {
         let (frame, op) = match step {
             Step::Group { effect: Effect::Replica { .. }, end } => {
                 end_of_copy = end_of_copy.max(end as usize);
+                continue;
+            }
+            Step::Group { effect: Effect::Opacity(by), end } if by <= 0.001 => {
+                hidden_until = hidden_until.max(end as usize);
                 continue;
             }
             Step::Content(op @ Op::Text { frame, .. }) => (frame, op),
@@ -123,7 +128,7 @@ pub(crate) fn visit_text(
             instance,
             frame,
             clip: frame,
-            opacity: 1.,
+            opacity: if at < hidden_until { 0. } else { 1. },
             ops: 0,
         };
         visit(&layer, op)?;

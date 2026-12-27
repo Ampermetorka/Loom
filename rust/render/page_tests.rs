@@ -2204,6 +2204,35 @@ fn a_secure_field_shows_its_caret_and_selection_between_the_dots() {
 }
 
 #[test]
+fn a_counter_rolls_only_from_a_number_that_was_seen() {
+    let hex = "4c4f4f4d040007000573686f776e016e072366663030303011666164652f302e327c666164652f302e3205656e746572066368616e67650002010102030e00040201010a0101010001000203010100030206010201000002010001030303000400010012000503830002330005040013000001000f000126010101010202050000060001000700";
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let mut capture = Capture::open(100., 40., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let viewport = Size { width: 100., height: 40. };
+    let at = |now| PageSurface { viewport, now, ..Default::default() };
+    let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let mut shown = |steps: &[(f64, Option<&str>)]| {
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], at(0.), &mut measure).unwrap();
+        let mut native = NativePage::default();
+        for &(now, name) in steps {
+            let events: Vec<_> = name.iter().map(|&name| loom_render::runtime::PageEvent::Handler(name, &[])).collect();
+            let snapshot = page.step(&events, &[], at(now), &mut measure).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        }
+        capture.expose().unwrap().into_raw()
+    };
+    let (enter, change) = (Some("enter"), Some("change"));
+    let known = shown(&[(1., change), (1., enter), (1.1, None)]);
+    assert!(shown(&[(1., enter), (1., change), (1.1, None)]) == known);
+    let still = shown(&[(1., change), (1., enter), (2., None)]);
+    assert!(shown(&[(1., enter), (1.5, None), (2., change), (2.1, None)]) != still);
+    assert!(shown(&[(1., enter), (1.5, None), (2., change), (3., None)]) == still);
+}
+
+#[test]
 fn pressed_hidden_words_fade_in_and_then_look_like_plain_words() {
     let hidden = "4c4f4f4d06000b0004746578740473656520046c696e6b0773706f696c65720161044848484804206e6f770723303030303030076c656164696e670723666666666666020101030304010000000000010300077d00060308000502080105050205060800050719000328120005080a0003c0020b000350020005091100050a00000000070000";
     let plain = "4c4f4f4d06000a0004746578740473656520046c696e6b0161044848484804206e6f770723303030303030076c656164696e6707236666666666660201010203010000000000010300077d000603080005020801050405050800050619000328120005070a0003c0020b000350020005081100050900000000070000";
