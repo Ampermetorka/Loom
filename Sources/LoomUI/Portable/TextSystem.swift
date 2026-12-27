@@ -392,19 +392,20 @@ public final class TextSystem: TextMeasurer {
         return format.replacingCharacters(in: placeholder, with: secret)
     }
 
-    private func key(_ e: Element, _ s: ElementStyle) -> TextKey { e.withStyle { key($0, font: e.effectiveFont, foreground: e.effectiveForeground, indentsFromRight: s.indentsFromRight) } }
+    private func key(_ e: Element, _ s: ElementStyle) -> TextKey { e.withStyle { key($0, font: e.effectiveFont, foreground: e.effectiveForeground, align: s.textAlign, indentsFromRight: s.indentsFromRight) } }
 
-    func key(_ s: borrowing Style, font: FontSpec, foreground: ColorRef?, indentsFromRight: Bool = false) -> TextKey {
+    func key(_ s: borrowing Style, font: FontSpec, foreground: ColorRef?, align: Align? = nil, indentsFromRight: Bool = false) -> TextKey {
+        let align = align ?? s.textAlign
         guard let t = s.leafText else {
-            return TextKey(text: s.rawText, font: font, lineLimit: s.lineLimit, align: s.textAlign, strike: false, underline: false, naturalAlignment: s.naturalTextAlignment)
+            return TextKey(text: s.rawText, font: font, lineLimit: s.lineLimit, align: align, strike: false, underline: false, naturalAlignment: s.naturalTextAlignment)
         }
         if !t.secretText.isEmpty {
-            var secretKey = TextKey(text: secretText(for: t.secretText, format: t.secretFormat) ?? "", font: font, lineLimit: s.lineLimit, align: s.textAlign, strike: t.strike, underline: t.underline, truncation: t.truncation, smooth: t.smooth, legacyStrike: t.legacyStrike, firstLineIndent: t.firstLineIndent, indentsFromRight: indentsFromRight, naturalAlignment: s.naturalTextAlignment)
+            var secretKey = TextKey(text: secretText(for: t.secretText, format: t.secretFormat) ?? "", font: font, lineLimit: s.lineLimit, align: align, strike: t.strike, underline: t.underline, truncation: t.truncation, smooth: t.smooth, legacyStrike: t.legacyStrike, firstLineIndent: t.firstLineIndent, indentsFromRight: indentsFromRight, naturalAlignment: s.naturalTextAlignment)
             secretKey.secret = true; secretKey.kern = t.kerning
             return secretKey
         }
         let text = t.spans.isNull ? s.rawText : ""
-        var k = TextKey(text: text, font: font, lineLimit: s.lineLimit, align: s.textAlign, strike: t.strike, underline: t.underline, markdown: t.markdown, ink: TextSystem.ink(text, spans: t.spans, markdown: t.markdown, markdownInk: t.markdownInk, foreground: foreground), boldInk: t.markdownInk, spans: t.spans, linkWeight: t.markdownLink, truncation: t.truncation, smooth: t.smooth, legacyStrike: t.legacyStrike, firstLineIndent: t.firstLineIndent, indentsFromRight: indentsFromRight, naturalAlignment: s.naturalTextAlignment, linkInk: t.markdownLinkInk)
+        var k = TextKey(text: text, font: font, lineLimit: s.lineLimit, align: align, strike: t.strike, underline: t.underline, markdown: t.markdown, ink: TextSystem.ink(text, spans: t.spans, markdown: t.markdown, markdownInk: t.markdownInk, foreground: foreground), boldInk: t.markdownInk, spans: t.spans, linkWeight: t.markdownLink, truncation: t.truncation, smooth: t.smooth, legacyStrike: t.legacyStrike, firstLineIndent: t.firstLineIndent, indentsFromRight: indentsFromRight, naturalAlignment: s.naturalTextAlignment, linkInk: t.markdownLinkInk)
         k.kern = t.kerning
         return k
     }
