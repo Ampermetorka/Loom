@@ -2,6 +2,7 @@ use super::super as host;
 use super::{
     Batch, BoxShape, Command, DisplayList, Error, MAX_COMMANDS, Quad, layer, placement, stage,
 };
+use loom_render::drawing::SwapPose;
 use loom_render::geometry::Affine;
 use loom_render::runtime::{DisplayLayer, Op, Pose, RuntimeFrame, packed, rectangle, transform};
 use std::ops::Range;
@@ -414,16 +415,36 @@ pub(super) fn draw(
                         color: super::faded(background.color, opacity), ..Default::default()
                     })
                 });
+                let dust = |batch: &mut Batch<'_>, spoilers: &[super::Frame], opacity| {
+                    super::desktop_dust::paint(batch, input.display, spoilers, exact.unwrap_or(Affine::IDENTITY), color, opacity)
+                };
+                let uncovered = resources.layout().map_or(0., |layout| layout.uncovered(layer.element));
+                let fade = resources.text_fade(layer)?;
                 let painted = fills(batch, under).and_then(|_| marks(batch, false)).and_then(|_| {
-                    if let Some(fade) = resources.text_fade(layer)? {
+                    if let Some(fade) = fade {
                         let (old, new) = lines.split_at_checked(fade.before).ok_or(Error::Index)?;
-                        return super::swap_groups::dissolved(batch, fade.progress, opacity, |batch, leaving, opacity| {
+                        let (old_spoilers, new_spoilers) = spoilers.split_at_checked(fade.spoilers_before).ok_or(Error::Index)?;
+                        return super::swap_groups::dissolved(batch, fade.progress, 1., |batch, leaving, strength| {
                             let clip = fade.clips[usize::from(!leaving)];
                             if clip.as_ref().is_some_and(is_empty) {
                                 return Ok(());
                             }
                             let _clip = clip.map(cut);
-                            batch.text_lines(if leaving { old } else { new }, exact, opacity)
+                            let (lines, spoilers, uncovered) = if leaving {
+                                (old, old_spoilers, fade.uncovered_before)
+                            } else {
+                                (new, new_spoilers, uncovered)
+                            };
+                            let draw = |batch: &mut Batch<'_>, opacity| {
+                                batch.text_lines(lines, exact, opacity)?;
+                                dust(batch, spoilers, opacity * (1. - uncovered))
+                            };
+                            let opacity = opacity * strength;
+                            if !leaving {
+                                return draw(batch, opacity);
+                            }
+                            let pose = SwapPose { offset: [0.; 2], opacity };
+                            super::swap_groups::faded(batch, pose, |batch, _, opacity| draw(batch, opacity))
                         });
                     }
                     if turns.is_empty() {
@@ -438,15 +459,9 @@ pub(super) fn draw(
                     host::loom_clip_pop();
                 }
                 painted?;
-                let uncovered = resources.layout().map_or(0., |layout| layout.uncovered(layer.element));
-                super::desktop_dust::paint(
-                    batch,
-                    input.display,
-                    spoilers,
-                    exact.unwrap_or(Affine::IDENTITY),
-                    color,
-                    opacity * (1. - uncovered),
-                )?;
+                if fade.is_none() {
+                    dust(batch, spoilers, opacity * (1. - uncovered))?;
+                }
                 batch.spend(images.len())?;
                 let icon_clip = resources.layout().and_then(|layout| {
                     loom_render::page_text::icon_clip(layout, layer, images, icons)

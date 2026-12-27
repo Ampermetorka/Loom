@@ -93,6 +93,8 @@ struct Run {
     value: String,
     block: ShapedText,
     lines: Vec<TextLine>,
+    spoilers: Vec<Frame>,
+    uncovered: f64,
     looks: Vec<Look>,
     base: (u64, u32),
     frame: Frame,
@@ -138,6 +140,8 @@ impl Run {
             value: String::new(),
             block: ShapedText::prepare("", face, &[], &[])?,
             lines: Vec::new(),
+            spoilers: Vec::new(),
+            uncovered: 0.,
             looks: Vec::new(),
             base: next.base,
             frame: next.frame,
@@ -146,6 +150,11 @@ impl Run {
             has_marks: false,
             clip: Some(Frame::default()),
         })
+    }
+
+    fn write(&self, output: &mut TextOutput<'_>) -> Result<(), Error> {
+        self.lines.iter().try_for_each(|&line| output.line(line))?;
+        self.spoilers.iter().try_for_each(|&spoiler| output.spoiler(spoiler))
     }
 
     fn draws_letters(&self) -> bool {
@@ -413,8 +422,17 @@ impl Moving {
             for &line in &source.lines {
                 output.line(TextLine { x: line.x + x as f32, baseline: line.baseline + y as f32, ..line })?;
             }
-            output.fade(TextFade { before: source.lines.len(), progress, clips: [self.source_clip(target), target.clip] });
-            return target.lines.iter().try_for_each(|&line| output.line(line));
+            for &spoiler in &source.spoilers {
+                output.spoiler(Frame { x: spoiler.x + x, y: spoiler.y + y, ..spoiler })?;
+            }
+            output.fade(TextFade {
+                before: source.lines.len(),
+                spoilers_before: source.spoilers.len(),
+                uncovered_before: source.uncovered,
+                progress,
+                clips: [self.source_clip(target), target.clip],
+            });
+            return target.write(output);
         }
         for step in self.morph.steps(elapsed) {
             let pose = step.pose;
@@ -450,7 +468,7 @@ impl Label {
             return moving.draw(&self.target, sample.elapsed, output);
         }
         output.set_clip(self.target.clip);
-        self.target.lines.iter().try_for_each(|&line| output.line(line))
+        self.target.write(output)
     }
 }
 
@@ -529,6 +547,8 @@ impl Labels {
         let target = Run {
             value: request.text.clone(),
             lines: output.take_lines(),
+            spoilers: output.take_spoilers(),
+            uncovered: request.uncovered,
             looks: spans.iter().map(look).collect(),
             base: (font(face, 0., 0.), face.color),
             splits: is_plain && spans.iter().all(|span| span.attachment.is_none()),
@@ -566,11 +586,11 @@ impl Labels {
 #[cfg(test)]
 mod tests {
     use super::super::resources::{Face, Row, Span};
-    use super::{Environment, Labels, ShapedText, TableRange, TextFade, TextMorph};
+    use super::{Environment, Labels, ShapedText, TableRange, TextFade, TextMorph, TextOutput, TextRequest};
     use loom_render::{
         Frame,
         bindings::PageResources,
-        list::{TextLine, Trust},
+        list::{Error, TextLine, Trust},
         runtime::{AccessHost, Page, PageSurface, Size},
         text::{FirstLineIndent, LineGrid, TextAnswer, TextHost, TextItem},
     };
@@ -621,11 +641,19 @@ mod tests {
 
     struct Shown {
         lines: Vec<TextLine>,
+        spoilers: Vec<Frame>,
         clip: Option<Frame>,
         fade: Option<TextFade>,
     }
 
     fn draws(steps: &[(&str, f64, Option<TextMorph>)]) -> Vec<Shown> {
+        draws_decorated(steps, |_, _| Ok(()))
+    }
+
+    fn draws_decorated(
+        steps: &[(&str, f64, Option<TextMorph>)],
+        decorate: impl Fn(&mut TextRequest<'_>, &mut TextOutput<'_>) -> Result<(), Error>,
+    ) -> Vec<Shown> {
         crate::desktop::text::tests::install_bundled();
         let surface = PageSurface {
             viewport: Size {
@@ -670,6 +698,7 @@ mod tests {
                             .layout(&mut Vec::new(), 200., grid, indent, false)?
                             .paint(&request, output)?;
                     }
+                    decorate(&mut request, output)?;
                     labels.begin(Environment {
                         session: 1,
                         resources: 0,
@@ -688,7 +717,12 @@ mod tests {
                         None,
                         output,
                     )?;
-                    drawn.push(Shown { lines: output.take_lines(), clip: output.current_clip(), fade: output.take_fade() });
+                    drawn.push(Shown {
+                        lines: output.take_lines(),
+                        spoilers: output.take_spoilers(),
+                        clip: output.current_clip(),
+                        fade: output.take_fade(),
+                    });
                 }
                 Ok(())
             })
@@ -763,5 +797,24 @@ mod tests {
         let fade = both.fade.unwrap();
         assert_eq!(fade.before, 1);
         assert!(fade.progress > 0.5 && fade.progress < 1.);
+    }
+
+    #[test]
+    fn dust_leaves_with_the_text_that_it_hid() {
+        let at = |elapsed| Some(TextMorph { elapsed, ..Default::default() });
+        let steps = [("5.3 GB", 255., None), ("1.1 GB", 255., at(0.)), ("1.1 GB", 243., at(0.11)), ("1.1 GB", 243., None)];
+        let drawn = draws_decorated(&steps, |request, output| {
+            request.uncovered = if request.text == "5.3 GB" { 0.4 } else { 0. };
+            output.spoiler(request.inner)
+        });
+        let [rest, first, both, last] = &drawn[..] else { panic!("four draws") };
+        let places = |shown: &Shown| shown.spoilers.iter().map(|spoiler| spoiler.x).collect::<Vec<_>>();
+        assert_eq!([rest, first, both, last].map(places), [vec![255.], vec![255., 255.], vec![243., 243.], vec![243.]]);
+        assert_eq!((rest.fade, last.fade), (None, None));
+        for (shown, begun) in [(first, false), (both, true)] {
+            let fade = shown.fade.unwrap();
+            assert_eq!((fade.before, fade.spoilers_before, fade.uncovered_before), (1, 1, 0.4));
+            assert_eq!(fade.progress > 0., begun);
+        }
     }
 }

@@ -2427,6 +2427,45 @@ fn the_emoji_and_pictures_of_a_text_are_drawn_where_swift_draws_them() {
 }
 
 #[test]
+fn a_hidden_word_stays_as_it_was_until_the_next_one_fades_in() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = "4c4f4f4d04000a0004776f72640b7468652073746174696f6e08737472656e67746804746578740773706f696c657204626f647909746578744d6f7270680a746f704c656164696e67072366666666666600020105020304000000000000f03f000204010000020c0204050b0101010100020300057d010018000506950005071601010300030a000200040a0003c0020b00033c020005081100050901000100000700";
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut pictures = |strength: f64, uncovers: bool| {
+        let mut capture = Capture::open(160., 30., 1.).unwrap();
+        let mut native = NativePage::default();
+        let mut surface = PageSurface { viewport: Size { width: 160., height: 30. }, ..Default::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        page.step(&[PageEvent::Set(SlotId(1), StateInput::Double(strength))], &[], surface, &mut measure).unwrap();
+        if uncovers {
+            clicked_link(&mut page, surface, &mut measure, 30., 14.);
+        }
+        [(1., None), (1., Some("the airport")), (1.11, None), (2., None)].map(|(now, word)| {
+            surface.now = now;
+            let events: Vec<_> = word.map(|word| PageEvent::Set(SlotId(0), StateInput::Text(word))).into_iter().collect();
+            let snapshot = page.step(&events, &[], surface, &mut measure).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            capture.expose().unwrap()
+        })
+    };
+    let [covered, changed, half, next] = pictures(1., false);
+    let [open, open_changed, open_half, open_next] = pictures(1., true);
+    assert!(covered != open && covered != next);
+    assert!(changed == covered);
+    assert!(open_changed == open);
+    assert!(half != changed && half != next);
+    assert!(open_half != open && open_half != half);
+    assert!(open_next == next);
+    let [_, see_through, ..] = pictures(0.5, false);
+    let farthest = see_through.iter().zip(changed.iter()).map(|(&ours, &whole)| ours.abs_diff(((u16::from(whole) + 255) / 2) as u8)).max();
+    assert!(farthest.is_some_and(|farthest| farthest <= 1), "{farthest:?}");
+}
+
+#[test]
 fn a_legacy_strike_is_one_bar_over_the_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 

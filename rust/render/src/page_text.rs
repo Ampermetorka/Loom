@@ -251,6 +251,8 @@ pub struct TextBody {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextFade {
     pub before: usize,
+    pub spoilers_before: usize,
+    pub uncovered_before: f64,
     pub progress: f32,
     pub clips: [Option<Frame>; 2],
 }
@@ -369,6 +371,10 @@ impl<'a> TextOutput<'a> {
         }
         self.quotes.push(quote);
         Ok(())
+    }
+
+    pub fn take_spoilers(&mut self) -> Vec<Frame> {
+        self.spoilers.split_off(self.first_spoiler)
     }
 
     pub fn spoiler(&mut self, frame: Frame) -> Result<(), Error> {
