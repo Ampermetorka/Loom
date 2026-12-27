@@ -400,10 +400,16 @@ impl Tables {
     }
 }
 
-struct RowBuffers {
+#[derive(Default)]
+struct RowTables {
     instances: WindowTable<Instance>,
     properties: WindowTable<EvaluatedProperty>,
     locals: WindowTable<Value>,
+}
+
+struct RowBuffers {
+    current: RowTables,
+    spare: RowTables,
     items: Vec<Value>,
 }
 
@@ -411,23 +417,36 @@ thread_local! {
     static ROW_BUFFERS: std::cell::Cell<Option<RowBuffers>> = const { std::cell::Cell::new(None) };
 }
 
-impl RowBuffers {
-    fn take(frame: &mut FrameState) -> Option<Self> {
-        let bytes = frame.instances.capacity_bytes()
-            + frame.properties.capacity_bytes()
-            + frame.locals.capacity_bytes();
-        if bytes > 256 * 1024 {
-            return None;
-        }
-        frame.instances.clear();
-        frame.properties.clear();
-        frame.locals.clear();
+impl RowTables {
+    fn take(
+        instances: &mut WindowTable<Instance>,
+        properties: &mut WindowTable<EvaluatedProperty>,
+        locals: &mut WindowTable<Value>,
+        remaining: &mut usize,
+    ) -> Option<Self> {
+        let bytes = instances.capacity_bytes() + properties.capacity_bytes() + locals.capacity_bytes();
+        *remaining = remaining.checked_sub(bytes)?;
+        instances.clear();
+        properties.clear();
+        locals.clear();
         Some(Self {
-            instances: std::mem::take(&mut frame.instances),
-            properties: std::mem::take(&mut frame.properties),
-            locals: std::mem::take(&mut frame.locals),
-            items: frame.arena.release_row_items(),
+            instances: std::mem::take(instances),
+            properties: std::mem::take(properties),
+            locals: std::mem::take(locals),
         })
+    }
+}
+
+impl RowBuffers {
+    fn take(frame: &mut FrameState, spare: &mut Tables) -> Option<Self> {
+        let mut remaining = 256 * 1024;
+        let current = RowTables::take(
+            &mut frame.instances, &mut frame.properties, &mut frame.locals, &mut remaining,
+        )?;
+        let spare = RowTables::take(
+            &mut spare.instances, &mut spare.properties, &mut spare.locals, &mut remaining,
+        ).unwrap_or_default();
+        Some(Self { current, spare, items: frame.arena.release_row_items() })
     }
 }
 
@@ -437,7 +456,7 @@ impl Session<'_> {
     }
 
     pub(crate) fn release_row_buffers(&mut self) {
-        if let Some(buffers) = RowBuffers::take(&mut self.frame) {
+        if let Some(buffers) = RowBuffers::take(&mut self.frame, &mut self.spare) {
             let _ = ROW_BUFFERS.try_with(|slot| slot.set(Some(buffers)));
         }
     }
@@ -1396,12 +1415,16 @@ impl<'a> Session<'a> {
             slots: document.slots.iter().map(|s| s.initial).collect(),
             ..Default::default()
         };
+        let mut spare = Tables::default();
         if trust == Trust::App && streamed.is_some()
             && let Ok(Some(buffers)) = ROW_BUFFERS.try_with(std::cell::Cell::take)
         {
-            frame.instances = buffers.instances;
-            frame.properties = buffers.properties;
-            frame.locals = buffers.locals;
+            frame.instances = buffers.current.instances;
+            spare.instances = buffers.spare.instances;
+            frame.properties = buffers.current.properties;
+            spare.properties = buffers.spare.properties;
+            frame.locals = buffers.current.locals;
+            spare.locals = buffers.spare.locals;
             frame.arena = Arena::with_row_items(buffers.items);
         }
         frame.arena.app = trust == Trust::App;
@@ -1500,7 +1523,7 @@ impl<'a> Session<'a> {
             document,
             trust,
             frame,
-            spare: Tables::default(),
+            spare,
             identities: Default::default(),
             places: HashMap::new(),
             revision: 1,
@@ -2420,11 +2443,14 @@ mod reclaim_tests {
         let mut frame = FrameState::default();
         frame.locals.push(Value::Int(123));
         frame.arena.list(&[Value::Int(456)]).unwrap();
-        let buffers = RowBuffers::take(&mut frame).unwrap();
-        assert!(buffers.locals.is_empty() && buffers.items.is_empty());
-        assert!(buffers.locals.capacity_bytes() > 0 && buffers.items.capacity() > 0);
+        let mut spare = Tables::default();
+        spare.locals.push(Value::Int(123));
+        let buffers = RowBuffers::take(&mut frame, &mut spare).unwrap();
+        assert!(buffers.spare.locals.is_empty() && buffers.spare.locals.capacity_bytes() > 0);
+        assert!(buffers.current.locals.is_empty() && buffers.items.is_empty());
+        assert!(buffers.current.locals.capacity_bytes() > 0 && buffers.items.capacity() > 0);
         frame.instances.reserve(256 * 1024 / size_of::<Instance>() + 1);
-        assert!(RowBuffers::take(&mut frame).is_none());
+        assert!(RowBuffers::take(&mut frame, &mut spare).is_none());
     }
 
     #[test]
