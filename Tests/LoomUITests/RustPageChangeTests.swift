@@ -1654,11 +1654,32 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
-    private func sendWheel(_ view: LoomView, _ dy: Int32, dx: Int32 = 0, phase: Int64) throws {
+    private func sendWheel(_ view: LoomView, _ dy: Int32, dx: Int32 = 0, phase: Int64, at point: CGPoint = CGPoint(x: 100, y: 120)) throws {
         let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
         event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
         event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
-        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)), at: CGPoint(x: 100, y: 120)); flush(view)
+        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)), at: point); flush(view)
+    }
+
+    func testAListInASheetThatIsOpenFromTheStartTakesTheWheel() throws {
+        let row = "Text(\"row \\(i)\").frame(height: 40).fillWidth()"
+        let sheet = "VStack { Text(\"sheet\").frame(height: 40)\nScrollView { List(spacing: 0) { for j in range(100) key j { Text(\"person \\(j)\").frame(height: 30).fillWidth().background(\"#ffe0e0\").onTap { picked = j } } } }.frame(height: 160).id(\"people\") }.frame(width: 340).background(\"#ffffff\")"
+        let source = "state picked = -1\nstate open = true\nZStack { VStack(spacing: 0) { Text(\"page\").frame(height: 40)\nScrollView { List(spacing: 0) { for i in range(300) key i { \(row) } } }.grow() }.fillWidth().fillHeight()\nif open { ZStack { Rect().fill(\"#00000040\").fillWidth().fillHeight()\n\(sheet) }.fillWidth().fillHeight() } }.fillWidth().fillHeight()"
+        var picked: [Value?] = []
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 420, height: 500))
+            defer { window.close() }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4)); flush(view)
+            for (dy, phase) in [(Int32(0), Int64(1))] + Array(repeating: (-30, 2), count: 10) + [(0, 4)] { try sendWheel(view, dy, phase: phase, at: CGPoint(x: 200, y: 270)) }
+            view.layerScrollMotion.stopGlide(touching: false); flush(view)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1)); flush(view)
+            try mouse(view, .leftMouseDown, 200, 270); flush(view)
+            try mouse(view, .leftMouseUp, 200, 270); flush(view)
+            XCTAssertEqual(try XCTUnwrap(view.element(id: "people")).scrollPosition, 300, accuracy: 1, "rust \(isRust)")
+            picked.append(view.runtime.value(of: "picked"))
+        }
+        XCTAssertEqual(picked.count, 2); XCTAssertEqual(picked.first, picked.last)
+        XCTAssertNotEqual(picked.first, .int(-1))
     }
 
     private func drag(_ view: LoomView, by dy: Int32) throws {
