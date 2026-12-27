@@ -39,7 +39,7 @@ pub fn paint(
         display: content,
         resources: &(),
     };
-    render(surface, list, runtime, None, None)
+    render(surface, list, runtime, None, None, None)
 }
 
 pub fn paint_with_text(
@@ -48,7 +48,7 @@ pub fn paint_with_text(
     runtime: RuntimeFrame<'_>,
     glyphs: &dyn GlyphSource,
 ) -> Result<PictureLayer, PaintError> {
-    render(surface, list, runtime, Some(glyphs), None)
+    render(surface, list, runtime, Some(glyphs), None, None)
 }
 
 pub fn paint_with_pictures(
@@ -58,7 +58,25 @@ pub fn paint_with_pictures(
     glyphs: Option<&dyn GlyphSource>,
     pictures: &dyn PictureSource,
 ) -> Result<PictureLayer, PaintError> {
-    render(surface, list, runtime, glyphs, Some(pictures))
+    render(surface, list, runtime, glyphs, Some(pictures), None)
+}
+
+pub fn paint_on_background(
+    surface: Surface,
+    list: DisplayList<'_>,
+    runtime: RuntimeFrame<'_>,
+    glyphs: &dyn GlyphSource,
+    pictures: &dyn PictureSource,
+    background: Option<[f32; 4]>,
+) -> Result<PictureLayer, PaintError> {
+    render(
+        surface,
+        list,
+        runtime,
+        Some(glyphs),
+        Some(pictures),
+        background,
+    )
 }
 
 fn render(
@@ -67,6 +85,7 @@ fn render(
     runtime: RuntimeFrame<'_>,
     glyphs: Option<&dyn GlyphSource>,
     pictures: Option<&dyn PictureSource>,
+    background: Option<[f32; 4]>,
 ) -> Result<PictureLayer, PaintError> {
     surface.validate()?;
     runtime.compose(list).validate()?;
@@ -76,6 +95,18 @@ fn render(
         ..Default::default()
     };
     let mut image = PictureLayer::covering(frame)?;
+    if let Some([r, g, b, a]) = background {
+        image.fill_round(
+            CornerClip {
+                frame,
+                radius: 0.,
+                corners: [false; 4],
+            },
+            None,
+            Affine::IDENTITY,
+            [b * a, g * a, r * a, a],
+        )?;
+    }
     let painter = Painter {
         list,
         runtime,
@@ -444,4 +475,29 @@ fn corners(rect: Edges) -> Vec<[f64; 2]> {
 fn bgra(color: u32) -> [f32; 4] {
     let [r, g, b, a] = color.to_be_bytes().map(|value| f32::from(value) / 255.);
     [b * a, g * a, r * a, a]
+}
+
+#[test]
+fn software_background_is_premultiplied_bgra() {
+    let surface = Surface {
+        width: 1.,
+        height: 1.,
+        scale: 1.,
+        effects: true,
+    };
+    let display = Display::default();
+    let runtime = RuntimeFrame {
+        display: &display,
+        resources: &(),
+    };
+    let image = render(
+        surface,
+        DisplayList::default(),
+        runtime,
+        None,
+        None,
+        Some([1., 0.5, 0.25, 0.5]),
+    )
+    .unwrap();
+    assert_eq!(image.bgra(), &[32, 64, 128, 128]);
 }

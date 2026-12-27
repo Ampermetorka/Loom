@@ -10,6 +10,7 @@ pub mod expression;
 mod lookup;
 mod mocks;
 pub mod preview;
+pub mod previews;
 mod screen;
 pub mod shot;
 pub mod strings;
@@ -133,6 +134,7 @@ struct Prepared<'a> {
     registry: &'a Libraries,
     trust: loom_compiler::Trust,
     journal: Option<std::rc::Rc<run::Log>>,
+    simulate_mocks: bool,
 }
 
 impl Prepared<'_> {
@@ -397,6 +399,7 @@ impl<'a> Runner<'a> {
             registry,
             trust: self.env.trust,
             journal: None,
+            simulate_mocks: false,
         })
     }
 }

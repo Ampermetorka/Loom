@@ -81,6 +81,14 @@ This build uses the same scenario and output arguments as the standalone Rust co
 
 Set `LOOM_SHOT_TREE=1` to write the captured element tree to `<output>.json` and its layout findings to `<output>.layout`. This also works with `--all`, with two reports beside each PNG.
 
+A desktop-tools build of `loom-tools` can put several variants on one labeled PNG sheet. Pass a screen path, or a component like `@Badge` from the catalog in `--profile`, followed by a variant array or JSON file and a PNG destination.
+
+```bash
+loom-tools previews screen.loom '[{"label":"Comparison","theme":"both"}]' sheet.png --json
+```
+
+Variant fields include `label`, `scenario`, `theme`, `width`, `height`, `scale`, and `edits`. Each variant starts from the original source. The JSON report gives the sheet path and size and compares every tile with the first. The desktop CLI uses the base profile for `builtin`. It has no named skins supplied by an embedded host, so `all` yields the base profile.
+
 A screenshot batch requires unique PNG names on the destination volume. If a scenario named `checkout-dark` would share a filename with the automatic dark shot for `checkout`, rename one of the scenarios. The command reports the conflict before writing screenshots.
 
 `loomc test` runs `<screen>.test.loom`; `loomc shot`, `loomc tree` and `loomc run` use the scenarios of `<screen>.mock.json`. The test commands (`tap`, `menu`, `key`, `scroll`, `swipe`, `move`, `advance`, …), what a test body may contain, the mock file format and what headless screenshots draw are in the `testing` topic: `loomc docs testing` ([testing.md](../../Sources/LoomCompiler/Docs/testing.md)). The [Devkit widget template](../../Devkit/Templates/widget) has a complete document with a test and a scenario file, and the [recipes](../../Sources/LoomCompiler/Docs/recipes) folder has three complete screens with tests and mock files.

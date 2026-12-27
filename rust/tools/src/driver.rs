@@ -26,6 +26,7 @@ pub fn handles(args: &[String]) -> bool {
                     | "ast"
                     | "diff"
                     | "shot"
+                    | "previews"
                     | "graph"
                     | "new"
                     | "drive"
@@ -57,6 +58,16 @@ pub fn run(args: &[String]) -> ExitCode {
 pub fn run_with_shot(
     args: &[String],
     shot: impl FnOnce(&[String]) -> Result<String, String>,
+) -> ExitCode {
+    run_with_captures(args, shot, |_| {
+        Err("previews needs the desktop-tools build of loom-tools for text and labels".into())
+    })
+}
+
+pub fn run_with_captures(
+    args: &[String],
+    shot: impl FnOnce(&[String]) -> Result<String, String>,
+    previews: impl FnOnce(&[String]) -> Result<String, String>,
 ) -> ExitCode {
     if args.first().is_some_and(|s| s == "drive") && args.iter().any(|a| a == "--mcp") {
         let result = (|| {
@@ -175,6 +186,7 @@ pub fn run_with_shot(
         [cmd, args @ ..] if cmd == "ast" => command_result(args, crate::runner::ast::command(args)),
         [cmd, args @ ..] if cmd == "diff" => command_result(args, crate::elements::command(args)),
         [cmd, args @ ..] if cmd == "shot" => command_result(args, shot(args)),
+        [cmd, args @ ..] if cmd == "previews" => command_result(args, previews(args)),
         [cmd, args @ ..] if cmd == "graph" => {
             command_result(args, crate::runner::graph::command(args))
         }

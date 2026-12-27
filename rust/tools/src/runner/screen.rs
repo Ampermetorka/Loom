@@ -160,6 +160,7 @@ pub(super) struct Screen<'a> {
     pending: Vec<Pending>,
     keyboard: Option<Box<Keyboard>>,
     journal: Option<Rc<Log>>,
+    simulate_mocks: bool,
     active: Option<InstanceId>,
     time: f64,
     pub opened: std::time::Instant,
@@ -211,6 +212,7 @@ impl Screen<'_> {
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         let doc = &p.compiled;
+        let simulate_mocks = p.simulate_mocks || p.journal.is_some();
         let mut values = scenario.state.values().collect::<Vec<_>>();
         let slots = scenario
             .state
@@ -227,7 +229,7 @@ impl Screen<'_> {
         }) {
             let name = f.name.as_str();
             let script = scenario.libraries.get(name);
-            let source = p.journal.is_some() && f.kind == FunctionKind::Source;
+            let source = simulate_mocks && f.kind == FunctionKind::Source;
             let result = if f.kind != FunctionKind::Pure && !source {
                 None
             } else if let Some(v) = script {
@@ -288,7 +290,7 @@ impl Screen<'_> {
                     &[HeadlessImages::SYMBOL, HeadlessImages::SIZE],
                     &HeadlessImages,
                 );
-            let environment = if p.journal.is_some() {
+            let environment = if simulate_mocks {
                 environment.with_source_host(&mocks)
             } else {
                 environment
@@ -324,6 +326,7 @@ impl Screen<'_> {
                 pending: vec![],
                 keyboard: None,
                 journal: p.journal.clone(),
+                simulate_mocks,
                 active: None,
                 time: 0.,
                 opened: std::time::Instant::now(),
@@ -331,6 +334,8 @@ impl Screen<'_> {
             screen.viewport.page.nearest_rows_only = nearest_only;
             if let Some(journal) = &screen.journal {
                 journal.start();
+            }
+            if simulate_mocks {
                 mocks.start();
                 screen.runtime.start_sources().map_err(|e| error(doc, e))?
             }
@@ -636,7 +641,9 @@ impl Screen<'_> {
         Ok(())
     }
     fn timer(&self) -> Option<f64> {
-        self.journal.as_ref()?;
+        if !self.simulate_mocks {
+            return None;
+        }
         let seconds = self.runtime.next_deadline()?;
         let mut time = seconds * 1000.;
         while time / 1000. < seconds {
