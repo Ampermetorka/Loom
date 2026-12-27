@@ -6667,3 +6667,26 @@ control_calls! {
     fn loom_trail_span(last:f64,first:f64) -> f64 = 0., (last-first).max(1./240.);
     fn loom_trail_step(base:f64,previous:f64) -> f64 = 0., previous-base;
 }
+
+control_calls! {
+    fn loom_find_clip(plain:bool,root:bool,clips:bool,scroll:bool,scrolled:bool,viewport:bool,radius:f64) -> find_text::Clip = find_text::Clip::default(), find_text::clip(plain,root,clips,scroll,scrolled,viewport,radius);
+    fn loom_find_cut(rect:ControlRect,clip:ControlRect,x:f64,y:f64,glyph:bool) -> ControlRect = ControlRect::default(), find_text::clipped(rect,clip,x,y,glyph);
+    fn loom_find_upright(x:f64,y:f64,xy:f64,yx:f64) -> bool = false, (xy-y).abs()<0.0001 && (yx-x).abs()<0.0001;
+    fn loom_find_visit(budget:isize,hidden:bool,opacity:f64,lazy:bool,children:isize,rows:isize,text:bool) -> find_text::Visit = find_text::Visit::default(), find_text::visit(budget,hidden,opacity,lazy,children,rows,text);
+    fn loom_find_budget(maximum:isize) -> isize = 0, maximum.clamp(0,1_048_576);
+    fn loom_find_current(pending:bool,same:bool) -> bool = false, !pending && same;
+    fn loom_find_access(trusted:bool,pending:bool,hidden:bool,blocked:bool) -> bool = false, trusted && !pending && !hidden && !blocked;
+    fn loom_find_valid(same:bool,theme:isize,previous:isize,generation:u64,initial:u64,width:f64,height:f64,w:f64,h:f64) -> bool = false, same && theme==previous && generation==initial && width==w && height==h;
+    fn loom_find_first_line(height:f64,viewport:f64,bottom:f64) -> bool = false, height>viewport-bottom;
+    fn loom_find_center(mid:f64,view:f64,content:f64,offset:f64) -> f64 = 0., find_text::center(mid,view,content,offset);
+    fn loom_find_record(i:isize,n:isize) -> bool = false, i>=0 && i<n;
+}
+
+control_calls! {
+    fn loom_find_scope(lazy:bool,inactive:bool,list:bool,grid:bool,resources:bool) -> bool = false, lazy && !inactive && list && !grid && !resources;
+    fn loom_find_visible(hidden:bool,opacity:f64,pager:bool) -> bool = false, !hidden && opacity>0. && !pager;
+    fn loom_find_moving(effects:bool,scale:f64,x:f64,y:f64,angle:f64) -> bool = true, effects || scale!=1. || x!=1. || y!=1. || angle!=0.;
+    fn loom_find_static(moves:bool,clip:bool,scroll:bool) -> bool = false, !moves && (!clip || scroll);
+    fn loom_find_row_target(row:f64,top:f64,position:f64,height:f64) -> f64 = position, row-top+position-height/2.;
+    fn loom_find_cache(observed:bool,evaluate:bool,image:bool) -> bool = false, observed && !evaluate && !image;
+}

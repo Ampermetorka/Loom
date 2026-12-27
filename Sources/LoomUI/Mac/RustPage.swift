@@ -1351,6 +1351,16 @@ final class LoomRustPage {
         return reader.isAtEnd ? rows : nil
     }
 
+    func displayedText() -> [ObjectIdentifier: CALayer]? {
+        guard isLive, let page else { return nil }
+        flushPendingSync()
+        var layers: [ObjectIdentifier: CALayer] = [:]
+        forEachName(where: { $0.kind == .text }) { element, name in
+            layers[ObjectIdentifier(element)] = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
+        }
+        return layers
+    }
+
     func showSelection() {
         var found: CALayer?
         if isLive, let page, let element = view.activeTextSelection?.element {
