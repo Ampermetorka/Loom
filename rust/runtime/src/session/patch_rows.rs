@@ -1815,6 +1815,13 @@ impl Session<'_> {
                             new_end: new_len,
                         };
                         (Some((e, cov)), None, None)
+                    } else if in_place_list && let Some(&first_t) = touched.first() {
+                        let e = Edit {
+                            start: first_t as usize,
+                            old_end: old_len,
+                            new_end: new_len,
+                        };
+                        (Some((e, e)), None, None)
                     } else {
                         (None, None, None)
                     }
