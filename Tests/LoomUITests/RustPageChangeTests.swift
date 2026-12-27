@@ -1561,6 +1561,23 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testAFieldInAScrollAreaThatIsOpenFromTheStartTakesTheClick() throws {
+        let source = "state name = \"\"\nstate bio = \"\"\nZStack { Text(\"page\")\nZStack { Rect().fill(\"#00000040\").fillWidth().fillHeight()\nScrollView { VStack(spacing: 8) { TextField(\"Name\", text: $name).id(\"f\").frame(height: 32)\nTextField(\"Bio\", text: $bio).id(\"g\").frame(height: 32) }.padding(20) }.frame(width: 340, height: 200).background(\"#ffffff\") }.fillWidth().fillHeight() }.fillWidth().fillHeight()"
+        var frames: [[CGRect]] = []
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 420, height: 500))
+            defer { window.close() }
+            let fields = view.fields.values.map { $0.convert($0.bounds, to: view) }.sorted { $0.minY < $1.minY }
+            XCTAssertEqual(fields.count, 2, "rust \(isRust)"); frames.append(fields)
+            for field in fields { XCTAssertTrue(view.hitTest(view.convert(CGPoint(x: field.midX, y: field.midY), to: view.superview)) is NSTextField, "rust \(isRust)") }
+        }
+        XCTAssertEqual(frames.count, 2)
+        for (swift, rust) in zip(frames[0], frames[1]) {
+            XCTAssertEqual(swift.minX, rust.minX, accuracy: 1); XCTAssertEqual(swift.minY, rust.minY, accuracy: 1)
+            XCTAssertEqual(swift.width, rust.width, accuracy: 1); XCTAssertEqual(swift.height, rust.height, accuracy: 1)
+        }
+    }
+
     private func redBox(in view: LoomView) throws -> CGRect {
         let width = Int(view.bounds.width), height = Int(view.bounds.height)
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
