@@ -212,3 +212,42 @@ fn truncation_and_unsupported_layouts_drop_the_image() {
     assert!(read(&old(&[RED, RED].concat(), b"DXT2")).is_none());
     assert!(read(&new(&[0; 16], 98)).is_none());
 }
+
+#[test]
+fn every_size_shows_the_same_blocks_as_alone() {
+    let mut noise = 88_172_645_463_325_252u64;
+    let blocks: Vec<[u8; 16]> = (0..9u8)
+        .map(|index| {
+            let mut block = [0; 16];
+            for byte in &mut block {
+                noise ^= noise << 13;
+                noise ^= noise >> 7;
+                noise ^= noise << 17;
+                *byte = (noise >> 24) as u8;
+            }
+            if index < 3 {
+                block[..8].copy_from_slice(&[255, 255, 0, 0, 0, 0, 0, 0]);
+            }
+            block
+        })
+        .collect();
+    for (width, height) in (1..13usize).flat_map(|w| (1..13usize).map(move |h| (w, h))) {
+        let columns = width.div_ceil(4);
+        let count = columns * height.div_ceil(4);
+        let data = file(
+            blocks[..count].as_flattened(),
+            b"DXT5",
+            None,
+            width as u32,
+            height as u32,
+            1,
+        );
+        let image = read(&data).unwrap();
+        for (i, pixel) in image.pixels.chunks_exact(4).enumerate() {
+            let (x, y) = (i % width, i / width);
+            let alone = read(&old(&blocks[y / 4 * columns + x / 4], b"DXT5")).unwrap();
+            let at = (y % 4 * 4 + x % 4) * 4;
+            assert_eq!(pixel, &alone.pixels[at..at + 4], "{width}x{height} {x},{y}");
+        }
+    }
+}

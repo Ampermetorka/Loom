@@ -65,10 +65,35 @@ const TWO: [(u32, u16); 64] = [
     (0x15151010, 0x0005),
     (0x54540404, 0x8001),
 ];
+const SHARES: [Shares; 8] = shares_of([
+    [0; 4],
+    [0, 21, 43, 64],
+    [0, 9, 18, 27],
+    [37, 46, 55, 64],
+    [0, 4, 9, 13],
+    [17, 21, 26, 30],
+    [34, 38, 43, 47],
+    [51, 55, 60, 64],
+]);
+fn widened(lanes: u64, width: usize) -> u64 {
+    lanes << (8 - width) | lanes >> (2 * width - 8) & LANES
+}
 fn bc7(src: &[u8]) -> Option<Block> {
-    let encoded = src.first_chunk::<16>()?;
-    let mode = encoded[0].trailing_zeros() as usize;
-    let &(sets, partition, rgb, alpha, pbits, primary, secondary) = [
+    let bits = u128::from_le_bytes(*src.first_chunk()?);
+    Some(match src[0].trailing_zeros() {
+        0 => bc7_block::<0>(bits),
+        1 => bc7_block::<1>(bits),
+        2 => bc7_block::<2>(bits),
+        3 => bc7_block::<3>(bits),
+        4 => bc7_block::<4>(bits),
+        5 => bc7_block::<5>(bits),
+        6 => bc7_block::<6>(bits),
+        7 => bc7_block::<7>(bits),
+        _ => return None,
+    })
+}
+fn bc7_block<const MODE: usize>(bits: u128) -> Block {
+    let (sets, partition, rgb, alpha, pbits, primary, secondary) = [
         (3, 4, 4, 0, 2, 3, 0),
         (2, 6, 6, 0, 1, 3, 0),
         (3, 6, 5, 0, 0, 2, 0),
@@ -77,13 +102,12 @@ fn bc7(src: &[u8]) -> Option<Block> {
         (1, 0, 7, 8, 0, 2, 2),
         (1, 0, 7, 7, 2, 4, 0),
         (2, 6, 5, 5, 2, 2, 0),
-    ]
-    .get(mode)?;
-    let mut bits = u128::from_le_bytes(*encoded) >> (mode + 1);
+    ][MODE];
+    let mut at = MODE + 1;
     let mut take = |n: usize| {
-        let v = bits & ((1 << n) - 1);
-        bits >>= n;
-        v as u8
+        let v = (bits >> at) as u64 & ((1 << n) - 1);
+        at += n;
+        v
     };
     let id = take(partition) as usize;
     let (groups, anchors) = match sets {
@@ -91,80 +115,74 @@ fn bc7(src: &[u8]) -> Option<Block> {
         3 => THREE[id],
         _ => (0, 1),
     };
-    let rotation = if secondary == 0 { 0 } else { take(2) };
-    let swap = mode == 4 && take(1) != 0;
-    let mut ends = [[255u8; 4]; 6];
+    let rotation = if secondary == 0 { 0 } else { take(2) as usize };
+    let swap = MODE == 4 && take(1) != 0;
     let count = sets * 2;
-    for (i, width) in [rgb, rgb, rgb, alpha].into_iter().enumerate() {
-        if width != 0 {
-            for end in &mut ends[..count] {
-                end[i] = take(width)
-            }
+    let mut ends = [[0; 2]; 4];
+    let used = &mut ends.as_flattened_mut()[..count];
+    for channel in 0..3 {
+        let values = take(count * rgb);
+        for (i, end) in used.iter_mut().enumerate() {
+            *end |= (values >> (i * rgb) & ((1 << rgb) - 1)) << (16 * channel)
         }
     }
-    let mut bit = 0;
-    for (i, end) in ends[..count].iter_mut().enumerate() {
-        if pbits == 2 || pbits == 1 && i % 2 == 0 {
-            bit = take(1)
-        }
-        for (v, n) in end.iter_mut().zip([rgb, rgb, rgb, alpha]) {
-            if n == 0 {
-                continue;
-            }
-            let extra = usize::from(pbits != 0);
-            let value = (u16::from(*v) << extra) | u16::from(bit);
-            let width = n + extra;
-            *v = ((value << (8 - width)) | (value >> (2 * width - 8))) as u8
-        }
+    let opacities = take(count * alpha);
+    let low = take([0, sets, count][pbits]);
+    let extra = usize::from(pbits != 0);
+    for (i, end) in used.iter_mut().enumerate() {
+        let bit = low >> if pbits == 1 { i / 2 } else { i } & 1;
+        let color = widened(*end << extra | bit * 0x0001_0001_0001, rgb + extra);
+        let opacity = if alpha == 0 {
+            255
+        } else {
+            let value = opacities >> (i * alpha) & ((1 << alpha) - 1);
+            widened(value << extra | bit, alpha + extra)
+        };
+        *end = color | opacity << 48
     }
-    let mut weights = |width: usize, anchors: u16| -> [u16; 16] {
-        let max = (1u16 << width) - 1;
-        std::array::from_fn(|i| {
-            let index = take(width - usize::from((anchors >> i) & 1));
-            (u16::from(index) * 64 + max / 2) / max
-        })
+    let shares = |width: usize| {
+        let rows = 1 << width >> 2;
+        &SHARES[rows..rows * 2]
     };
-    let mut colors = weights(primary, anchors);
-    let mut opacity = if secondary > 0 {
-        weights(secondary, 1)
-    } else {
-        colors
-    };
+    let indices = spaced(bits >> at, u32::from(anchors), primary);
+    if secondary == 0 {
+        let colors = mixes::<false>(&ends[..sets], shares(primary));
+        return paint(&colors, groups, indices, primary, primary);
+    }
+    let others = spaced(bits >> (at + 16 * primary - 1), 1, secondary);
+    let mut planes = [(indices, primary), (others, secondary)];
     if swap {
-        std::mem::swap(&mut colors, &mut opacity)
+        planes.swap(0, 1)
     }
-    Some(std::array::from_fn(|i| {
-        let j = ((groups >> (2 * i)) & 3) as usize * 2;
-        let mut pixel: [u8; 4] = std::array::from_fn(|k| {
-            let weight = if k == 3 { opacity[i] } else { colors[i] };
-            ((u16::from(ends[j][k]) * (64 - weight) + u16::from(ends[j + 1][k]) * weight + 32) >> 6)
-                as u8
-        });
-        if rotation != 0 {
-            pixel.swap(3, rotation as usize - 1)
-        }
-        pixel
-    }))
+    let lane = 16 * if rotation == 0 { 3 } else { rotation - 1 };
+    let ends = ends[0].map(|end| {
+        let turned = (end >> 48 ^ end >> lane) & 255;
+        end ^ turned << 48 ^ turned << lane
+    });
+    let [color, opacity] =
+        [!(255 << lane), 255 << lane].map(|kept: u64| ends.map(|end| end & kept));
+    let [mut block, other] = [(color, planes[0]), (opacity, planes[1])].map(|(ends, plane)| {
+        let colors = mixes::<false>(&[ends], shares(plane.1));
+        paint(&colors, 0, plane.0, plane.1, plane.1)
+    });
+    join(&mut block, other);
+    block
 }
 fn ramp(src: &[u8]) -> Option<[u8; 16]> {
-    let mut bits = u64::from_le_bytes(*src.first_chunk()?) >> 16;
-    let a = u16::from(src[0]);
-    let b = u16::from(src[1]);
-    let d = if a > b { 7 } else { 5 };
-    let palette: [u8; 8] = std::array::from_fn(|i| match i {
-        0 => a as u8,
-        1 => b as u8,
-        6 if d == 5 => 0,
-        7 if d == 5 => 255,
-        _ => {
-            let t = i as u16 - 1;
-            (((d - t) * a + t * b) / d) as u8
+    let bits = u64::from_le_bytes(*src.first_chunk()?) >> 16;
+    let [a, b] = [src[0], src[1]].map(u16::from);
+    let mut palette = [a as u8, b as u8, 0, 0, 0, 0, 0, 255];
+    if a > b {
+        for (t, value) in (1..).zip(&mut palette[2..]) {
+            *value = (((7 - t) * a + t * b) / 7) as u8
         }
-    });
-    Some(std::array::from_fn(|_| {
-        let p = palette[(bits & 7) as usize];
-        bits >>= 3;
-        p
+    } else {
+        for (t, value) in (1..).zip(&mut palette[2..6]) {
+            *value = (((5 - t) * a + t * b) / 5) as u8
+        }
+    }
+    Some(std::array::from_fn(|i| {
+        palette[(bits >> (3 * i) & 7) as usize]
     }))
 }
 fn rgb565(v: u16) -> [u8; 4] {
@@ -187,30 +205,29 @@ fn block(src: &[u8], format: u8) -> Option<Block> {
             let colors = if format == 1 { src } else { &src[8..] };
             let a = u16::from_le_bytes(*colors.first_chunk()?);
             let b = u16::from_le_bytes(*colors[2..].first_chunk()?);
-            let mut palette = [rgb565(a), rgb565(b), [0, 0, 0, 255], [0; 4]];
-            let transparent = format == 1 && a <= b;
-            for i in 0..4 {
-                let x = u16::from(palette[0][i]);
-                let y = u16::from(palette[1][i]);
-                if transparent {
-                    palette[2][i] = ((x + y) / 2) as u8
-                } else {
-                    palette[2][i] = ((2 * x + y) / 3) as u8;
-                    palette[3][i] = ((x + 2 * y) / 3) as u8
+            let ends = [rgb565(a), rgb565(b)];
+            let [x, y] = ends.map(|end| end.map(u16::from));
+            let mixed =
+                |x: [u16; 4], y: [u16; 4]| std::array::from_fn(|i| ((2 * x[i] + y[i]) / 3) as u8);
+            let palette: [[u8; 4]; 4] = if format == 1 && a <= b {
+                let middle = std::array::from_fn(|i| ((x[i] + y[i]) / 2) as u8);
+                [ends[0], ends[1], middle, [0; 4]]
+            } else {
+                [ends[0], ends[1], mixed(x, y), mixed(y, x)]
+            };
+            let indices = word(colors, 4)?;
+            let mut pixels: Block = std::array::from_fn(|i| palette[indices >> (2 * i) & 3]);
+            if format == 2 {
+                let bits = u64::from_le_bytes(*src.first_chunk()?);
+                for (i, pixel) in pixels.iter_mut().enumerate() {
+                    pixel[3] = (bits >> (4 * i) & 15) as u8 * 17
+                }
+            } else if format == 3 {
+                for (pixel, opacity) in pixels.iter_mut().zip(ramp(src)?) {
+                    pixel[3] = opacity
                 }
             }
-            let alpha = if format == 3 { ramp(src)? } else { [0; 16] };
-            let indices = word(colors, 4)?;
-            Some(std::array::from_fn(|i| {
-                let mut p = palette[indices >> (2 * i) & 3];
-                if format == 2 {
-                    p[3] = ((src[i / 2] >> (4 * (i % 2))) & 15) * 17
-                }
-                if format == 3 {
-                    p[3] = alpha[i]
-                }
-                p
-            }))
+            Some(pixels)
         }
     }
 }

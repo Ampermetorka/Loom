@@ -433,6 +433,102 @@ type Block = [[u8; 4]; 16];
 fn word(src: &[u8], i: usize) -> Option<usize> {
     Some(u32::from_le_bytes(*src.get(i..)?.first_chunk()?) as usize)
 }
+const LANES: u64 = 0x00ff_00ff_00ff_00ff;
+type Colors = [[u8; 4]; 32];
+type Shares = [u16; 16];
+const fn shares_of<const N: usize>(weights: [[u8; 4]; N]) -> [Shares; N] {
+    let mut rows = [[0; 16]; N];
+    let mut i = 0;
+    while i < N * 16 {
+        rows[i / 16][i % 16] = weights[i / 16][i % 16 / 4] as u16;
+        i += 1
+    }
+    rows
+}
+#[inline(never)]
+fn mix<const FINE: bool>(ends: [u64; 2], shares: &Shares) -> [[u8; 4]; 4] {
+    let [a, b] = ends.map(|end| {
+        let mut lanes = [0; 16];
+        for (i, lane) in lanes.iter_mut().enumerate() {
+            *lane = (end >> (i % 4 * 16)) as u16
+        }
+        lanes
+    });
+    let mut mixed = [[0; 4]; 4];
+    let bytes = mixed.as_flattened_mut();
+    for i in 0..16 {
+        let sum = a[i] * (64 - shares[i]) + b[i] * shares[i];
+        let rest = if FINE { (sum + 32) >> 8 } else { 32 };
+        bytes[i] = ((sum + rest) >> 6) as u8
+    }
+    mixed
+}
+fn mixes<const FINE: bool>(ends: &[[u64; 2]], rows: &[Shares]) -> Colors {
+    let mut colors = [[0; 4]; 32];
+    for (set, &ends) in ends.iter().enumerate() {
+        for (colors, shares) in colors[set * 8..].as_chunks_mut().0.iter_mut().zip(rows) {
+            *colors = mix::<FINE>(ends, shares)
+        }
+    }
+    colors
+}
+fn paint(colors: &Colors, mut groups: u32, indices: u128, width: usize, step: usize) -> Block {
+    let mut block = [[0; 4]; 16];
+    for (half, pixels) in block.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        let mut bits = (indices >> (half * 8 * step)) as u64;
+        for pixel in pixels {
+            let index = bits as usize & ((1 << width) - 1) | (groups as usize & 3) << 3;
+            *pixel = colors[index & 31];
+            bits >>= step;
+            groups >>= 2
+        }
+    }
+    block
+}
+fn join(block: &mut Block, other: Block) {
+    let values = block.as_flattened_mut().iter_mut();
+    for (v, o) in values.zip(other.as_flattened()) {
+        *v |= o
+    }
+}
+fn spaced(mut bits: u128, mut anchors: u32, width: usize) -> u128 {
+    while anchors != 0 {
+        let place = (anchors.trailing_zeros() as usize + 1) * width - 1;
+        let low = bits & ((1 << place) - 1);
+        bits = low | (bits ^ low) << 1;
+        anchors &= anchors - 1
+    }
+    bits
+}
+fn fade(block: &mut Block) {
+    let mut opacities = [[0; 4]; 16];
+    for (opacity, pixel) in opacities.iter_mut().zip(block.iter()) {
+        let a = u32::from_le_bytes(*pixel) >> 24;
+        *opacity = (a | a << 8 | a << 16 | 255 << 24).to_le_bytes()
+    }
+    let values = block.as_flattened_mut().iter_mut();
+    for (v, &a) in values.zip(opacities.as_flattened()) {
+        let n = u16::from(*v) * u16::from(a) + 128;
+        *v = ((n + (n >> 8)) >> 8) as u8
+    }
+}
+fn finish(strip: &mut [Block], alpha: bool, swap: bool) {
+    let pixels = strip.as_flattened_mut();
+    if swap {
+        for pixel in pixels {
+            *pixel = [pixel[0], pixel[3], 0, 255]
+        }
+    } else if !alpha {
+        for pixel in pixels {
+            pixel[3] = 255
+        }
+    } else {
+        let all = pixels.iter().map(|&pixel| u32::from_le_bytes(pixel));
+        if all.fold(u32::MAX, |a, b| a & b) >> 24 != 255 {
+            strip.iter_mut().for_each(fade)
+        }
+    }
+}
 fn blocks(
     w: usize,
     h: usize,
@@ -456,19 +552,16 @@ fn blocks(
                 };
                 *block = b;
             }
+            finish(&mut strip, alpha, swap);
             drawn = Some(y / 4);
         }
-        for (block, pixels) in strip.iter().zip(row.as_chunks_mut::<4>().0.chunks_mut(4)) {
-            for (dst, &[r, g, b, a]) in pixels.iter_mut().zip(&block[(y % 4) * 4..]) {
-                *dst = if swap {
-                    [r, a, 0, 255]
-                } else if alpha {
-                    let mix = |n: u8| ((u16::from(n) * u16::from(a) + 127) / 255) as u8;
-                    [mix(r), mix(g), mix(b), a]
-                } else {
-                    [r, g, b, 255]
-                }
-            }
+        let from = y % 4 * 4;
+        let (whole, rest) = row.as_chunks_mut::<16>();
+        for (pixels, block) in whole.iter_mut().zip(&strip) {
+            pixels.copy_from_slice(block[from..from + 4].as_flattened())
+        }
+        if let Some(block) = strip.last() {
+            rest.copy_from_slice(&block[from..].as_flattened()[..rest.len()])
         }
     });
     intact.then_some(image)
