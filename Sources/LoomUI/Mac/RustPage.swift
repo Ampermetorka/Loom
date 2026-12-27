@@ -876,7 +876,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         display.shaderSource = { ($0.sublayers?.first as? LoomLayer)?.shader?.source }
         display.resourceContent = { [weak self] kind, identity, instance, frame in self?.resource(kind, identity, instance, frame) }
         display.bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
-        root.show = { [weak self] in self?.flushPendingSync() }
+        if !loomRustControls { root.show = { [weak self] in self?.flushPendingSync() } }
     }
 
     deinit { if let commitObserver { CFRunLoopObserverInvalidate(commitObserver) }; stopFrames?() }
@@ -1951,7 +1951,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         if isLive, reason != .open, reason != .theme, root.superlayer != nil, view.window != nil {
             if waiting == nil { showAfterCommit() }
             waiting = (reason, swift + (waiting?.swift ?? 0))
-            root.setNeedsLayout()
+            if !loomRustControls { root.setNeedsLayout() }
         } else if isLive, reason == .update || reason == .motion, view.window == nil {
             waiting = (reason, swift + (waiting?.swift ?? 0))
         } else {
@@ -1974,7 +1974,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
     }
 
     private func showAfterCommit() {
-        let observer = commitObserver ?? CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.beforeWaiting, .exit]).rawValue, true, 2_000_001) { [weak self] _, _ in self?.flushPendingSync() }
+        let observer = commitObserver ?? CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.beforeWaiting, .exit]).rawValue, true, loomRustControls ? 1_999_950 : 2_000_001) { [weak self] _, _ in self?.flushPendingSync() }
         commitObserver = observer
         if let observer, !observing { observing = true; CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
     }

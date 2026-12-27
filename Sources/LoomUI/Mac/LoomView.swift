@@ -1403,7 +1403,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func updateNow() {
         update(force: !committed)
-        if rustDeferredLayout && rustLayoutHasFields { rustPage?.flushPendingSync() }
+        if loomRustControls || rustDeferredLayout && rustLayoutHasFields { rustPage?.flushPendingSync() }
     }
     func forceUpdate() { update(force: true) }
     package func updateIfPending() { if runtime.hasPendingChanges || heldUpdate != nil || !committed { updateNow() } }
@@ -5046,12 +5046,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         defer { applyingScrollDepth -= 1 }
         if rustPage?.isLive == true, rustOwnsLayout, !isLiveResizing, !runtime.isPreparingLazyRowResource, !retiringLazyRuntime {
             rustDeferredLayout = true
-            let source = runtime
-            invalidateRenderedText()
+            let source = runtime; invalidateRenderedText()
             if hasTooltips, scrollMotionStep { deferTooltipSync() }
             reportScroll(e)
             guard source === runtime else { return }
             rustPage?.sync(.scroll)
+            if loomRustControls, !scrollMotionStep { rustPage?.flushPendingSync() }
             if !resumingNavigation { notifyScrollObservers(e, runtime: source) }
             return
         }
