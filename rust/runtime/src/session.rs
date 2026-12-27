@@ -29,7 +29,7 @@ use crate::identity::{Identities, InstanceId};
 use std::collections::HashMap;
 use std::ops::Range;
 mod packed;
-pub(crate) use packed::{Amounts, same_bytes};
+pub(crate) use packed::{Amounts, Snapshot, same_bytes};
 pub mod packet;
 mod pending;
 mod restricted;
@@ -57,6 +57,8 @@ pub enum Input<'a> {
     Record(&'a [(&'a str, Input<'a>)]),
     Rows(&'a packed::Rows<'a>),
 }
+
+pub type SnapshotRead = dyn Fn(SlotId, usize, usize) -> Option<Vec<u8>> + Send + Sync;
 
 pub struct StreamedSlots<'a> {
     pub slots: &'a [(SlotId, usize)],
@@ -1362,17 +1364,30 @@ impl<'a> Session<'a> {
                 .ok_or(Error::InvalidReference)? = value;
         }
         if let Some(streamed) = streamed {
+            let snapshot = hosts
+                .environment
+                .as_deref_mut()
+                .and_then(|env| env.snapshot.take())
+                .filter(|_| trust == Trust::App);
             for &(slot, total) in streamed.slots {
+                let target = frame
+                    .slots
+                    .get_mut(slot.0 as usize)
+                    .ok_or(Error::InvalidReference)?;
+                if let Some(read) = &snapshot
+                    && let Some(value) =
+                        Snapshot::open(&document.constants, &mut frame.arena, read, slot, total)
+                {
+                    *target = value;
+                    continue;
+                }
                 let value = packed::import_streamed_list(
                     &document.constants,
                     &mut frame.arena,
                     total,
                     |start, count, buf| (streamed.fetch)(slot, start, count, buf),
                 )?;
-                *frame
-                    .slots
-                    .get_mut(slot.0 as usize)
-                    .ok_or(Error::InvalidReference)? = value;
+                *target = value;
             }
         }
         let imported = (frame.arena.mark(), frame.arena.used_bytes());

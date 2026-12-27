@@ -76,12 +76,18 @@ loom_page_accessibility_action takes the page id, the LPX1 revision, the zero-ba
 
 loom_page_open_hosted opens a page whose native answers come from one callback instead of prepared tables. Its packet is [surface, bindings, slots, colors], where colors is a record of theme tokens to [red, green, blue, alpha] in sRGB. The callback receives the host's number, a kind, the id of the request and its length. Read the request with loom_bridge_read and answer with loom_page_answer before the callback returns. A request that gets no answer counts as missing. The page calls back only on the thread that opened or stepped it, while it is busy, so the callback never calls the same page.
 
-| Kind | Request | Answer (LPI1) |
+| Kind | Request | Answer |
 |---|---|---|
 | 0 text | binary64 offered width, i64 line limit, element rows | [width, height] |
 | 1 picture | element rows | [width, height] |
 | 2 pure library call | name, u32 arity, typed arguments | the value |
 | 3 builtin | u8 opcode, u32 arity, typed arguments | the value |
 | 4 refusal | the reason as UTF-8 | none |
+| 7 streamed slot | u32 slot, start, count | LPI1 or LPI2 list of rows |
+| 9 snapshot slot | u32 slot, start, count | LPI2 metadata, scalar column or rows |
+
+A hosted slot [id, null, length] streams blocks during open. On app-trusted pages a fourth item true offers an immutable snapshot for the lifetime of this page. Other trust levels always stream the entire slot during open. Kind 9 with start and count zero asks for [fieldNames, bounds] for uniform records. Each bound covers 32 rows (or the remaining tail). Its high 32 bits count the values below the row records, including nested values. Its low 32 bits bound UTF-8 text and key bytes, including eight extra bytes per key. An absent or ineligible snapshot falls back to kind 7.
+
+For kind 9 with count zero and positive start, return the scalar column at field index start − 1 in wire order. With positive count, return that range of complete rows from the original snapshot, even after edits. Use the same compact scalar encoding in both answers. The engine reserves the declared budget at open and validates each column and block as it arrives.
 
 An element row is a u8 kind, a u32 count and that many (u16 key, typed value) properties. The first row is the element. The rows after it are its ancestors that set a font, a line height or a foreground, nearest first. loom_page_element returns the same rows for an instance of the current frame, so a host can draw one text or control. While Segments or a StepSlider is held, moves or waits for its report, its row ends with the position (193) or the value (30) that is shown, so read the properties in order and let the last one win. loom_page_motion returns a byte for ongoing motion, the binary64 next deadline (infinity for none), and for each scroll its u32 instance, u32 node and binary64 offsets, content size and frame size. Step these pages with loom_page_advance and an empty measurement list. A new surface resource revision forgets the measured sizes.

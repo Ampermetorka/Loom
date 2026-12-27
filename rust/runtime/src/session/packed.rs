@@ -1,3 +1,5 @@
+mod snapshot;
+pub(crate) use snapshot::Snapshot;
 use crate::binary::Constants;
 use crate::model::{TableRange, Value};
 use std::sync::{
@@ -395,7 +397,7 @@ impl<'a> Rows<'a> {
         let mut lazy_ok = count <= COLLECTION_LIMIT && base_len <= u32::MAX as usize;
         let mut wire_shape: Option<WireShape<'a>> = None;
         let mut v2_row_shape: Option<(usize, usize, usize)> = None;
-        let mut packer = lazy_ok.then(|| CompactPacker::new(count));
+        let mut packer = lazy_ok.then(|| CompactPacker::with_capacity(count, base_len));
 
         for row_idx in 0..count {
             let row_start = base_len - cursor.0.len();
