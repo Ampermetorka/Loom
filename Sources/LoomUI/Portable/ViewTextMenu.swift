@@ -77,7 +77,7 @@ extension LoomView {
         guard let present = textMenu, textSelectionPermitted else { return false }
         let selectionOnly = selectionOnlyTextMenu?(e) == true
         let mode = loomRustControls ? loom_text_menu_present(nativeParagraphText != nil, selectionOnly, e.style.disabled) : nil
-        let nativeSelection = mode.map { $0 == 2 } ?? (nativeParagraphText != nil || selectionOnly)
+        let nativeSelection: Bool = mode.map { $0 == 2 } ?? (nativeParagraphText != nil || selectionOnly)
         if mode.map({ $0 == 0 }) ?? (nativeSelection && e.style.disabled) { return false }
         let selected = hasTextSelection(in: e) ? selectedTextRange : nil
         guard let selection = LoomTextMenuSelection(kind: kind, string: text.string, selected: selected, hasLink: link != nil, linkRange: link?.range, linkHeader: link?.header,

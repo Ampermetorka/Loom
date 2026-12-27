@@ -154,7 +154,7 @@ extension LoomLayerScrollMotion {
 
     func rebaseGlide(_ e: Element, _ layer: ScrollLayer?, by delta: CGFloat? = nil) {
         guard glide.owned, glide.element === e, !glide.settingModel else { return }
-        let moved = delta ?? (loomRustControls ? loom_glide_shift(e.scrollPosition, glide.lastModel) : e.scrollOffset.y - glide.lastModel), maxY = e.maxScrollOffset
+        let moved: CGFloat = delta ?? (loomRustControls ? loom_glide_shift(e.scrollPosition, glide.lastModel) : e.scrollOffset.y - glide.lastModel), maxY = e.maxScrollOffset
         guard LoomScrollGlideTimingPlan.needsRebase(delta: moved, maxY: maxY, lastMaxY: glide.lastMaxY) else { return }
         glide.base += moved
         (glide.lastModel, glide.lastMaxY) = (e.scrollPosition, maxY)
