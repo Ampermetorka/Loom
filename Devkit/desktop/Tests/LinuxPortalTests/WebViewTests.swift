@@ -89,8 +89,8 @@ final class WebViewTests: XCTestCase {
 
         func take() -> [String] { defer { log = [] }; return log.filter { !$0.hasPrefix("title") } }
 
-        func click(_ x: Double, _ y: Double) {
-            for kind: UInt32 in 0...2 { page?.mouse(kind, at: CGPoint(x: x, y: y), button: 0, clicks: 1, modifiers: 0) }
+        func click(_ x: Double, _ y: Double, button: UInt32 = 0) {
+            for kind: UInt32 in 0...2 { page?.mouse(kind, at: CGPoint(x: x, y: y), button: button, clicks: 1, modifiers: 0) }
         }
     }
 
@@ -103,10 +103,9 @@ final class WebViewTests: XCTestCase {
         var exposedBounds: CGRect { frame }
         let isConcealed = false, isFlipped = true, hostWindow: PlatformWindow? = nil, parentHost: PlatformHost? = nil, subhosts: [PlatformHost] = []
         func pageOffersKey(_ name: String, modifiers: UInt32) -> Bool { log.append("\(name) \(modifiers)"); return takesKey(name) }
-        let pasteTitle = "Insert"
         var choice: Int?
         func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void) {
-            log.append("\(options.map(\.title)) \(area == nil)")
+            log.append("\(options.map { $0.command ?? $0.title }) \(area == nil)")
             chosen(choice)
         }
         func withdrawOptions() {}
@@ -153,7 +152,21 @@ final class WebViewTests: XCTestCase {
                 typing.browser.click(30, 40)
                 typing.browser.wait { !typing.browser.messages.isEmpty }
                 XCTAssertEqual(typing.browser.messages.last?.fields["typed"], answer)
-                XCTAssertEqual(typing.pane.log, ["[\"Insert\"] true"])
+                XCTAssertEqual(typing.pane.log, ["[\"paste\"] true"])
+            }
+        }
+    }
+
+    func testARightClickInAFieldOffersTheCommandsAndPastesTheTextOfTheApp() throws {
+        Platform.current.pasteboard.clearContents()
+        Platform.current.pasteboard.setString("from the app", forType: .string)
+        try typing(in: "fields") { typing in
+            for (choice, text) in [(nil, ""), (2, "from the app")] as [(Int?, String)] {
+                (typing.pane.choice, typing.pane.log) = (choice, [])
+                typing.browser.click(30, 18, button: 1)
+                typing.browser.wait { !typing.pane.log.isEmpty }
+                XCTAssertEqual(typing.pane.log, ["[\"cut\", \"copy\", \"paste\", \"selectAll\"] true"])
+                typing.browser.wait { typing.browser.ask("return first.value") as? String == text }
             }
         }
     }

@@ -44,6 +44,9 @@ const DRAGS: &str = "<body style='margin:0;font:16px monospace'><a href=second s
 
 const WORDS: &str = "<body style='margin:0'><script>const tell = body => window.webkit.messageHandlers.app.postMessage(body)</script>\
 <input value='one two' onclick=\"select(); tell('selected')\" oninput='tell({left: value})' style='position:absolute;left:0;top:0;width:100px;height:40px;border:0'>";
+const MENUS: &str = "<body style='margin:0'><style>body > * {position:absolute;left:0;height:20px;width:100px;margin:0;padding:0;border:0}</style>\
+<a href='second' style='top:0'>link link link</a><input id=line value='one two' style='top:30px'><input id=secret type=password value='secret' style='top:60px'>\
+<div style='top:90px'>plain words</div><input id=own value='own menu' style='top:120px' oncontextmenu='event.preventDefault(); window.asked = true'>";
 const CLIPBOARD: &str = "<body style='margin:0'><script>const tell = body => window.webkit.messageHandlers.app.postMessage(body)</script>\
 <button style='position:absolute;left:0;top:0;width:100px;height:40px' onclick=\"navigator.clipboard.readText().then(read => tell({read}), error => tell({read: error.name}))\">paste</button>\
 <button style='position:absolute;left:0;top:40px;width:100px;height:40px' onclick=\"navigator.clipboard.writeText('address').then(() => tell('written'))\">copy</button>\
@@ -128,6 +131,7 @@ impl Engine {
                 let body = match url {
                     "app://site/first" => PAGE,
                     "app://site/form" => FORM,
+                    "app://site/menus" => MENUS,
                     "app://site/drags" => DRAGS,
                     "app://site/clipboard" | "app://other/clipboard" => CLIPBOARD,
                     "app://site/form-frame" => "<body style='margin:0'><input style='position:absolute;left:20px;top:10px;width:80px;height:20px;padding:0;border:0'>",
@@ -169,10 +173,20 @@ impl Engine {
     }
 
     fn click(&mut self, x: u32, y: u32) {
+        self.press(x, y, 1);
+    }
+
+    fn press(&mut self, x: u32, y: u32, button: u32) {
         self.send(json!({"do": "pointer", "kind": 0, "x": x, "y": y}));
         for kind in [1, 2] {
-            self.send(json!({"do": "pointer", "kind": kind, "x": x, "y": y, "button": 1, "clicks": 1}));
+            self.send(json!({"do": "pointer", "kind": kind, "x": x, "y": y, "button": button, "clicks": 1}));
         }
+    }
+
+    fn commands(&mut self, x: u32, y: u32) -> Vec<(String, bool)> {
+        self.press(x, y, 3);
+        let offered = self.wait(|event| event["event"] == "options");
+        offered["entries"].as_array().unwrap().iter().map(|entry| (entry["command"].as_str().unwrap().to_owned(), entry["enabled"] == true)).collect()
     }
 
     fn call(&mut self, function: &str, arguments: Value, isolated: bool) -> Value {
@@ -654,6 +668,38 @@ fn the_title_of_an_element_is_shown_in_the_page_under_the_mouse() {
     engine.send(json!({"do": "size", "width": 200, "height": 160, "scale": 2}));
     mouse(&mut engine, 10, 10);
     engine.color(30, 54, tip);
+}
+
+#[test]
+fn a_right_click_offers_what_can_be_done_with_the_text_or_the_link() {
+    let mut engine = Engine::start(json!({}));
+    engine.load("app://site/menus");
+    engine.send(json!({"do": "focus", "value": true}));
+    let entry = |command: &str, enabled: bool| (command.to_owned(), enabled);
+    let fresh = [entry("cut", false), entry("copy", false), entry("paste", true), entry("selectAll", true)];
+    let selected = [entry("cut", true), entry("copy", true), entry("paste", true), entry("selectAll", true)];
+    assert_eq!(engine.commands(50, 10), [entry("copyLink", true)]);
+    engine.send(json!({"do": "choose", "index": 0}));
+    assert_eq!(engine.wait(|event| event["event"] == "copied")["text"], "app://site/second");
+    assert_eq!(engine.commands(50, 40), fresh);
+    engine.send(json!({"do": "choose", "index": 3}));
+    assert_eq!(engine.commands(5, 40), selected);
+    engine.send(json!({"do": "choose", "index": 0}));
+    assert_eq!(engine.wait(|event| event["event"] == "copied")["text"], "one two");
+    assert_eq!(engine.commands(50, 40), fresh);
+    engine.send(json!({"do": "choose", "index": 2, "text": "pasted"}));
+    engine.send(json!({"do": "choose", "index": 2, "text": "again"}));
+    let line = engine.call("while (line.value !== 'pasted') await new Promise(requestAnimationFrame); await new Promise(done => setTimeout(done, 100)); return line.value", json!({}), false);
+    assert_eq!(line["value"], "pasted");
+    engine.call("secret.select()", json!({}), false);
+    assert_eq!(engine.commands(50, 70), fresh);
+    engine.send(json!({"do": "choose"}));
+    assert_eq!(engine.commands(50, 100), []);
+    engine.call("own.select()", json!({}), false);
+    engine.seen.clear();
+    engine.press(50, 130, 3);
+    engine.call("while (!window.asked) await new Promise(requestAnimationFrame); await new Promise(done => setTimeout(done, 300))", json!({}), false);
+    assert!(engine.seen.iter().all(|event| event["event"] != "options" || event["entries"] == json!([])), "{:?}", engine.seen);
 }
 
 #[test]

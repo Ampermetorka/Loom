@@ -6,12 +6,12 @@ import PlatformServices
 
 public struct HostWebOption {
     public let title: String
-    public let isEnabled: Bool
-    public let isHeader: Bool
-    public let isChecked: Bool
+    public let command: String?
+    public let isEnabled, isHeader, isChecked: Bool
 
     init(_ values: [String: Any]) {
         title = values["title"] as? String ?? ""
+        command = values["command"] as? String
         isEnabled = values["enabled"] as? Bool ?? true
         isHeader = values["header"] as? Bool ?? false
         isChecked = values["checked"] as? Bool ?? false
@@ -42,7 +42,6 @@ public struct HostWebField: Equatable {
 
 public protocol HostWebPane: PlatformHost {
     var page: HostWebPage? { get set }
-    var pasteTitle: String { get }
     func offer(_ options: [HostWebOption], over area: CGRect?, chosen: @escaping (Int?) -> Void)
     func withdrawOptions()
     func pageOffersKey(_ name: String, modifiers: UInt32) -> Bool
@@ -71,6 +70,7 @@ public final class HostWebPage: LinuxWebPage {
     private var scale = 1.0
     private var heldButton: UInt32?
     private var fillsScreen = false
+    private var pasted: String { Platform.current.pasteboard.string(forType: .string) ?? "" }
     private lazy var keys = HostPageKeys { [weak self] in self?.pane?.pageOffersKey($0, modifiers: $1) ?? false }
 
     init(_ options: [String: Any], scrolls: Bool = true, pane: HostWebPane?, client: LinuxWebPageClient) {
@@ -117,7 +117,7 @@ public final class HostWebPage: LinuxWebPage {
         case "options": offer(values)
         case "paste":
             let answer: (Any) -> Void = reply(values) { $0 }
-            show([HostWebOption(["title": pane?.pasteTitle ?? ""])], over: nil) { answer($0 == nil ? false : Platform.current.pasteboard.string(forType: .string) ?? "") }
+            show([HostWebOption(["command": "paste"])], over: nil) { [weak self] in answer($0 == nil ? false : self?.pasted ?? "") }
         case "copied": if let text = values["text"] as? String, LinuxPlatform.copyThroughPasteboard()?(text) != true { loom_host_copy(text) }
         case "answer": answer(values)
         case "fullscreen": fillsScreen = values["value"] as? Bool ?? false
@@ -133,8 +133,8 @@ public final class HostWebPage: LinuxWebPage {
         let options = (values["entries"] as? [[String: Any]] ?? []).map(HostWebOption.init)
         guard !options.isEmpty else { pane?.withdrawOptions(); return }
         func side(_ name: String) -> Double { ((values[name] as? NSNumber)?.doubleValue ?? 0) / scale }
-        show(options, over: CGRect(x: side("x"), y: side("y"), width: side("width"), height: side("height"))) { [weak self] index in
-            self?.send("choose", index.map { ["index": $0] } ?? [:])
+        show(options, over: values["width"].map { _ in CGRect(x: side("x"), y: side("y"), width: side("width"), height: side("height")) }) { [weak self] index in
+            self?.send("choose", index.map { ["index": $0, "text": options[$0].command == "paste" ? self?.pasted ?? "" : ""] } ?? [:])
         }
     }
 

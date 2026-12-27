@@ -18,9 +18,9 @@ use std::{
     time::{Duration, Instant},
 };
 use webkit2gtk::{
-    BackForwardListItem, FileChooserRequest, FindOptions, LoadEvent, NavigationAction, NavigationPolicyDecision, NavigationType, NetworkError, OptionMenu, PermissionRequest, PolicyDecision, PolicyDecisionType, PolicyError,
+    BackForwardListItem, ContextMenu, ContextMenuAction, FileChooserRequest, FindOptions, HitTestResult, LoadEvent, NavigationAction, NavigationPolicyDecision, NavigationType, NetworkError, OptionMenu, PermissionRequest, PolicyDecision, PolicyDecisionType, PolicyError,
     ResponsePolicyDecision, ScriptDialog, ScriptDialogType, URIRequest, URISchemeRequest, URISchemeResponse, UserContentInjectedFrames, UserContentManager, UserMediaPermissionRequest,
-    UserScript, UserScriptInjectionTime, WebContext, WebView, WebsiteDataManager, WebsiteDataTypes, AuthenticationRequestExt, BackForwardListExt, HitTestResultExt, CookieManagerExt, DownloadExt, FileChooserRequestExt, FindControllerExt, NavigationPolicyDecisionExt, OptionMenuExt, PermissionRequestExt, PolicyDecisionExt, ResponsePolicyDecisionExt, SettingsExt, URIRequestExt, URISchemeRequestExt, URISchemeResponseExt, UserContentManagerExt, UserMediaPermissionRequestExt, WebContextExt, WebViewExt, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebViewExtManual,
+    UserScript, UserScriptInjectionTime, WebContext, WebView, WebsiteDataManager, WebsiteDataTypes, AuthenticationRequestExt, BackForwardListExt, ContextMenuExt, ContextMenuItemExt, HitTestResultExt, CookieManagerExt, DownloadExt, FileChooserRequestExt, FindControllerExt, NavigationPolicyDecisionExt, OptionMenuExt, PermissionRequestExt, PolicyDecisionExt, ResponsePolicyDecisionExt, SettingsExt, URIRequestExt, URISchemeRequestExt, URISchemeResponseExt, UserContentManagerExt, UserMediaPermissionRequestExt, WebContextExt, WebViewExt, WebsiteDataManagerExt, WebsiteDataManagerExtManual, WebViewExtManual,
 };
 
 const MAX_SIDE: f64 = 8192.0;
@@ -47,6 +47,7 @@ struct Page {
     failed: Cell<bool>,
     searching: Cell<Option<u64>>,
     options: RefCell<Option<OptionMenu>>,
+    commands: RefCell<Vec<Value>>,
     inner: Cell<Option<(f64, f64)>>,
     schemes: Vec<String>,
     wanted: RefCell<HashSet<String>>,
@@ -255,6 +256,7 @@ impl Page {
             failed: Cell::new(false),
             searching: Cell::new(None),
             options: RefCell::default(),
+            commands: RefCell::default(),
             inner: Cell::new(None),
             schemes: command["schemes"].as_array().into_iter().flatten().filter_map(Value::as_str).chain(WEB).map(str::to_owned).collect(),
             wanted: RefCell::default(),
@@ -504,7 +506,13 @@ impl Page {
                 with(&|page| page.tell("cursor", json!({"shape": shape})));
             }
         });
-        view.connect_context_menu(|_, _, _, _| true);
+        view.connect_context_menu({
+            let with = with.clone();
+            move |_, menu, _, target| {
+                with(&|page| page.offer_commands(menu, target));
+                true
+            }
+        });
         view.connect_show_option_menu({
             let with = with.clone();
             move |_, menu, _, area| {
@@ -574,7 +582,7 @@ impl Page {
     }
 
     fn offer(self: &Rc<Self>, menu: &OptionMenu, area: &gdk::Rectangle) {
-        self.choose(None);
+        self.choose(None, "");
         let entries: Vec<Value> = (0..menu.n_items())
             .filter_map(|at| menu.item(at))
             .map(|mut item| json!({"title": item.label().unwrap_or_default().as_str(), "enabled": item.is_enabled(), "header": item.is_group_label(), "checked": item.is_selected()}))
@@ -590,7 +598,59 @@ impl Page {
         self.tell("options", json!({"entries": entries, "x": area.x(), "y": area.y(), "width": area.width(), "height": area.height()}));
     }
 
-    fn choose(&self, index: Option<u32>) {
+    fn offer_commands(self: &Rc<Self>, menu: &ContextMenu, target: &HitTestResult) {
+        self.choose(None, "");
+        let link = target.link_uri().unwrap_or_default();
+        let commands: Vec<Value> = menu
+            .items()
+            .iter()
+            .filter_map(|item| {
+                let command = match item.stock_action() {
+                    ContextMenuAction::Cut => "cut",
+                    ContextMenuAction::Copy => "copy",
+                    ContextMenuAction::Paste => "paste",
+                    ContextMenuAction::SelectAll => "selectAll",
+                    ContextMenuAction::CopyLinkToClipboard => "copyLink",
+                    _ => return None,
+                };
+                Some(json!({"command": command, "enabled": item.gaction().is_none_or(|action| action.is_enabled()), "link": link.as_str()}))
+            })
+            .collect();
+        self.commands.replace(commands.clone());
+        self.tell("options", json!({"entries": commands}));
+    }
+
+    fn edit(self: &Rc<Self>, command: &Value, pasted: &str) {
+        match text(command, "command") {
+            "cut" => self.copy(true),
+            "copy" => self.copy(false),
+            "paste" => self.view.execute_editing_command_with_argument("InsertText", pasted),
+            "selectAll" => self.view.execute_editing_command("SelectAll"),
+            "copyLink" => self.tell("copied", json!({"text": command["link"]})),
+            _ => {}
+        }
+    }
+
+    fn copy(self: &Rc<Self>, cuts: bool) {
+        let page = Rc::downgrade(self);
+        self.view.execute_editing_command(if cuts { "Cut" } else { "Copy" });
+        self.view.evaluate_javascript("0", Some(scripts::WORLD), None, gio::Cancellable::NONE, move |_| {
+            if owns_clipboard() {
+                clipboard().request_text(move |clipboard, text| {
+                    clipboard.clear();
+                    if let (Some(page), Some(text)) = (page.upgrade(), text) {
+                        page.tell("copied", json!({"text": text}));
+                    }
+                });
+            }
+        });
+    }
+
+    fn choose(self: &Rc<Self>, index: Option<u32>, pasted: &str) {
+        let commands = self.commands.take();
+        if let Some(command) = index.and_then(|index| commands.get(index as usize)) {
+            self.edit(command, pasted);
+        }
         let Some(menu) = self.options.take() else { return };
         if let Some(index) = index.filter(|index| *index < menu.n_items()) {
             menu.activate_item(index);
@@ -755,21 +815,8 @@ impl Page {
             }
             "insert" => view.execute_editing_command_with_argument("InsertText", text(command, "text")),
             "commit" => input::commit(view, text(command, "text")),
-            "choose" => self.choose(command["index"].as_u64().and_then(|index| u32::try_from(index).ok())),
-            "copy" => {
-                let page = Rc::downgrade(self);
-                view.execute_editing_command(if command["cuts"] == true { "Cut" } else { "Copy" });
-                view.evaluate_javascript("0", Some(scripts::WORLD), None, gio::Cancellable::NONE, move |_| {
-                    if owns_clipboard() {
-                        clipboard().request_text(move |clipboard, text| {
-                            clipboard.clear();
-                            if let (Some(page), Some(text)) = (page.upgrade(), text) {
-                                page.tell("copied", json!({"text": text}));
-                            }
-                        });
-                    }
-                });
-            }
+            "choose" => self.choose(command["index"].as_u64().and_then(|index| u32::try_from(index).ok()), text(command, "text")),
+            "copy" => self.copy(command["cuts"] == true),
             "background" => {
                 let part = |at: usize| command["color"][at].as_f64().unwrap_or(1.0);
                 view.set_background_color(&gdk::RGBA::new(part(0), part(1), part(2), part(3)));
@@ -809,8 +856,8 @@ impl Page {
         }
     }
 
-    fn end(&self) {
-        self.choose(None);
+    fn end(self: &Rc<Self>) {
+        self.choose(None, "");
         self.view.stop_loading();
         for question in self.questions.take().into_values() {
             match question {
