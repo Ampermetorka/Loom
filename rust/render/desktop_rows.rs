@@ -986,6 +986,43 @@ pub(super) fn lay<'a>(
     })
 }
 
+pub(super) fn plain<'a>(
+    cache: &mut Paragraphs,
+    text: &str,
+    face: Face<'a>,
+    width: f64,
+    limit: usize,
+) -> Result<Laid<'a>, Error> {
+    let bytes = TableRange { start: 0, count: text.len().try_into().map_err(|_| Error::Limit)? };
+    let spans = vec![Span { bytes, face, gap: 0., kern: 0., attachment: None }];
+    let (rows, _, cut_width, narrowest, end) =
+        rows(cache, text, &spans, face, width, Inset::First(0.), limit, Cut::End)?;
+    let metrics = face.metrics()?;
+    let height = (f64::from(metrics.ascent) + f64::from(metrics.descent)).floor();
+    Ok(Laid {
+        counts: false,
+        cut_width,
+        narrowest,
+        block: resources::ShapedText::prepare(text, face, &spans, &rows)?,
+        rows,
+        grid: loom_render::text::LineGrid::new(height, (height * 0.12).floor(), 0.),
+        indent: loom_render::text::FirstLineIndent::new(0., width, false),
+        font: face,
+        end,
+        fixed: None,
+        spans,
+        marks: Vec::new(),
+        emoji: Vec::new(),
+        pictured: Vec::new(),
+        highlights: Vec::new(),
+        spoilers: Vec::new(),
+        links: Vec::new(),
+        quotes: None,
+        height,
+        descent: f64::from(metrics.descent),
+    })
+}
+
 pub(super) fn shape<'a>(
     cache: &mut Paragraphs,
     headers: &mut Vec<resources::ShapedText>,

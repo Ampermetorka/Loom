@@ -199,6 +199,13 @@ impl Presenter {
                 self.exits.submit(frame, &mut batch, solid_clip)
             }
         };
+        let compiled = compiled.and_then(|()| match list {
+            Input::Runtime(frame) if let Some(tip) = frame.resources.tooltip() => {
+                batch.list = tip;
+                batch.submit()
+            }
+            _ => Ok(()),
+        });
         #[cfg(feature = "capture")]
         {
             self.retried_media = batch.retried_media;

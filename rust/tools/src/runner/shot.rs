@@ -171,6 +171,8 @@ impl HostedShot<'_> {
                 layout: &screen.viewport.page,
                 display: &display,
                 access: &[],
+                viewport: size,
+                tooltip: None,
             };
             snapshot(&paint(surface, frame)?)
         })

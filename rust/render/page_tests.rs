@@ -1959,6 +1959,43 @@ fn a_text_longer_than_its_field_moves_with_its_caret_and_marks() {
 }
 
 #[test]
+fn a_tooltip_lies_over_its_page_while_it_is_open() {
+    use loom_render::runtime::{PageInput, Point, Tap, TimedInput};
+
+    let hex = concat!(
+        "4c4f4f4d040003000723323234343636055265706c79000000000001110004110005010a000390030b0003c801bd000502",
+        "000000000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(200., 100., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 200., height: 100. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    page.set_keeps_tooltip(true);
+    let mut native = NativePage::default();
+    let mut shown = |now, point: Option<[f64; 2]>| {
+        surface.now = now;
+        let inputs = point.map(|[x, y]| TimedInput {
+            time: now,
+            event: PageInput::Hover { point: Point { x, y }, leave_local: None, content_changed: false },
+        });
+        let tap = |_, _, _| Tap::default();
+        let (snapshot, _) = page.step_inputs(&[], inputs.as_slice(), surface, &mut measure, tap).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap()
+    };
+    let plain = shown(0., Some([20., 10.])).unwrap();
+    assert!(shown(0.9, None).is_none());
+    let open = shown(1., None).unwrap();
+    assert!(shown(5., None).is_none());
+    let changed: Vec<_> = plain.enumerate_pixels().filter(|&(x, y, pixel)| pixel != open.get_pixel(x, y)).map(|(x, y, _)| [x, y]).collect();
+    assert!([30, 40].map(|x| [x, 32]).iter().all(|inside| changed.contains(inside)));
+    assert!(changed.iter().all(|&[x, y]| (0..100).contains(&x) && (15..75).contains(&y)));
+    assert!(shown(11., None).unwrap() == plain);
+}
+
+#[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
 fn the_links_of_a_text_are_told_where_swift_finds_them() {
     use loom_render::Frame;

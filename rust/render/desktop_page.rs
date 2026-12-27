@@ -21,6 +21,8 @@ mod desktop_rows;
 mod desktop_text;
 #[path = "desktop_text_cache.rs"]
 mod desktop_text_cache;
+#[path = "desktop_tooltip.rs"]
+mod desktop_tooltip;
 #[path = "desktop_protection.rs"]
 mod protection;
 use crate::desktop::window::loom_host_active;
@@ -58,6 +60,7 @@ pub struct NativePage {
     rolls: desktop_roll::Rolls,
     tokens: desktop_tokens::Fields,
     counters: desktop_counter::Counters,
+    tooltip: desktop_tooltip::Tooltip,
     pictures: resources::NamedPictures,
     players: resources::MediaPlayers,
     slots: Vec<(u32, super::Picture)>,
@@ -334,6 +337,7 @@ impl NativePage {
             return Err("protected capture".into());
         }
         Self::prepare_slots(&mut self.slots, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, snapshot, missing, |_| false)?;
+        self.prepare_tooltip(snapshot).map_err(|error| format!("tooltip: {error:?}"))?;
         Ok(self.resources.scene(
             snapshot,
             Prepared {
@@ -344,8 +348,12 @@ impl NativePage {
         ).with_scene_generation(self.generation()))
     }
 
+    fn prepare_tooltip(&mut self, snapshot: &Snapshot<'_, '_>) -> Result<(), Error> {
+        self.tooltip.prepare(&mut self.resources.tooltip, &mut self.paragraphs, snapshot)
+    }
+
     fn generation(&self) -> u64 {
-        self.scenes.generation().wrapping_add(self.tokens.generation).wrapping_add(self.pictures.arrivals())
+        self.scenes.generation().wrapping_add(self.tokens.generation).wrapping_add(self.pictures.arrivals()).wrapping_add(self.tooltip.generation())
     }
 
     fn asks_again(&mut self) -> bool {
@@ -673,6 +681,7 @@ impl DesktopPage {
         loom_bridge::with_page_snapshot(handle, |snapshot| {
             let stamp = (surface, Revision::from(&snapshot));
             if self.last == Some(stamp)
+                && self.root.tooltip.is_current(&snapshot)
                 && !self.root.scenes.refining()
                 && !self.root.tokens.moving
                 && self.root.players.waits(loom_host_active())
@@ -695,6 +704,7 @@ impl DesktopPage {
                 self.empty.iter().any(|s| s == name)
                     || self.children.iter().any(|(slot, _, _)| slot == name)
             })?;
+            self.root.prepare_tooltip(&snapshot)?;
             let snapshot = protection::snapshot(&snapshot, self.root.public.as_ref());
             let paint = PagePaint::new(snapshot.session);
             let mut slots = Vec::new();

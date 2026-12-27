@@ -95,6 +95,8 @@ pub struct Snapshot<'s, 'doc> {
     pub layout: &'s PageLayout,
     pub display: &'s Display,
     pub access: &'s [AccessNode],
+    pub viewport: Size,
+    pub tooltip: Option<crate::controls::tooltip::ShownTooltip<'s>>,
 }
 
 impl Snapshot<'_, '_> {
@@ -676,6 +678,8 @@ impl<'doc> Page<'doc> {
             layout: &self.layout,
             display: &self.display,
             access: &self.access,
+            viewport: self.surface.viewport,
+            tooltip: self.tooltip(),
         })
     }
 

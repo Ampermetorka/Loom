@@ -15,11 +15,12 @@ fn main() -> Result<(), String> {
     let [_, bundle, hosts, scale] = &args[..] else {
         return Err("expected BUNDLE HOSTS SCALE".into());
     };
-    let scale: u32 = scale
+    let scale: f64 = scale
         .to_str()
         .and_then(|s| s.parse().ok())
-        .filter(|s| [1, 2].contains(s))
+        .filter(|s| [1., 1.25, 1.5, 2.].contains(s))
         .ok_or("invalid scale")?;
+    let factor = if scale.fract() == 0. { scale } else { scale * 100. } as u32;
     let background = std::env::var_os("LOOM_PROOF_WHITE_HOST").map(|_| 0xffffffff);
     let audit = std::env::var("LOOM_PROOF_SLOT_AUDIT").as_deref() == Ok("1");
     let model = Path::new(bundle).join("sample.tgm");
@@ -30,14 +31,14 @@ fn main() -> Result<(), String> {
     };
     let mut history = Default::default();
     let _fonts = Capture::open(1., 1., scale as f32).map_err(|e| format!("open: {e:?}"))?;
-    let mut measure = DesktopMeasurer::new(scale.into());
+    let mut measure = DesktopMeasurer::new(scale);
     measure.proof(false);
     let mut out = io::stdout().lock();
     session::project::replay(
         Path::new(bundle),
         "project",
         Path::new(hosts),
-        scale.into(),
+        scale,
         &mut measure,
         Some(session::project::Pictures {
             size: DesktopMeasurer::proof_image_size,
@@ -91,7 +92,7 @@ fn main() -> Result<(), String> {
             }
             let dimensions = [(size.width, picture.width()), (size.height, picture.height())];
             for (points, pixels) in dimensions {
-                let extent = points * f64::from(scale);
+                let extent = points * scale;
                 if !(extent.floor()..=extent.ceil()).contains(&f64::from(pixels)) {
                     return Err(format!("frame {step} dimensions differ from the requested viewport"));
                 }
@@ -99,7 +100,7 @@ fn main() -> Result<(), String> {
             let mut header = Vec::from(if background.is_some() { *b"LPXW" } else { *b"LPX1" });
             for n in [
                 u32::try_from(step).map_err(|_| "too many steps")?,
-                scale,
+                factor,
                 picture.width(),
                 picture.height(),
             ] {

@@ -56,8 +56,12 @@ pub(crate) fn strong_direction(paragraph: &str) -> Option<bool> {
     None
 }
 
+pub fn starts_right_to_left(text: &str) -> bool {
+    strong_direction(text).unwrap_or(false)
+}
+
 pub(crate) fn is_right_to_left(text: &str) -> bool {
-    utf16_count(text) <= 4096 && strong_direction(text).unwrap_or(false)
+    utf16_count(text) <= 4096 && starts_right_to_left(text)
 }
 
 const GRAPHEMES: Error = Error::Unsupported("Swift grapheme boundaries");

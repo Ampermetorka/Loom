@@ -103,7 +103,7 @@ def frame_header(stream, side, step):
 
 def dimensions(header, signature, step, scale, side):
     magic, index, factor, width, height = header
-    if magic != signature or index != step or factor != scale:
+    if magic != signature or index != step or factor != (scale if scale in (1, 2) else scale * 100):
         raise ValueError(f"{side} frame header at step {step}")
     if not (0 < width <= 8192 and 0 < height <= 8192 and width * height <= 16777216):
         raise ValueError(f"{side} dimensions at step {step}: {width}x{height}")
@@ -146,8 +146,8 @@ def compare(left, right, steps, scale, sizes, signature=b"LPX1"):
         width, height = frames[0]
         if scale == 1:
             sizes.append((width, height))
-        elif step < len(sizes) and any(abs(a - 2 * b) > 1 for a, b in zip(frames[0], sizes[step])):
-            raise ValueError(f"inconsistent 2x dimensions at step {step}")
+        elif step < len(sizes) and any(abs(a - scale * b) > 1 for a, b in zip(frames[0], sizes[step])):
+            raise ValueError(f"inconsistent {scale}x dimensions at step {step}")
         first_pixel = None
         solid = True
         for y in range(0, height, 32):
@@ -198,7 +198,7 @@ def projected_ink(source):
     return False
 
 
-def page(row, swift, rust, timeout, corpus, store=None, libraries=None):
+def page(row, swift, rust, timeout, corpus, store=None, libraries=None, scales=(1, 2)):
     bundle = Path(row["bundle"])
     result = dict(page=row["page"], bundle=str(bundle), status="unavailable")
     if not row["recorded"]:
@@ -367,20 +367,21 @@ def page(row, swift, rust, timeout, corpus, store=None, libraries=None):
             return dict(status="unavailable", error=str(exc))
 
     sizes = []
-    for scale in (1, 2):
+    names = [str(scale) for scale in scales]
+    for scale in scales:
         result[str(scale)] = replay(scale, sizes, env)
-    if (all(result[s]["status"] == "equal" for s in ("1", "2"))
-            and any(not result[s]["nonuniformFrames"] for s in ("1", "2"))
+    if (all(result[s]["status"] == "equal" for s in names)
+            and any(not result[s]["nonuniformFrames"] for s in names)
             and projected_ink(source)):
         light_sizes = []
-        for scale in (1, 2):
+        for scale in scales:
             original = result[str(scale)]
             light = replay(scale, light_sizes, dict(env, LOOM_PROOF_WHITE_HOST="1"))
             if light["status"] == "equal":
                 original["whiteHost"] = light
             else:
                 result[str(scale)] = dict(light, host="white", original=original)
-    statuses = {result[s]["status"] for s in ("1", "2")}
+    statuses = {result[s]["status"] for s in names}
     result["status"] = "different" if "different" in statuses else "equal" if statuses == {"equal"} else "unavailable"
     return result
 

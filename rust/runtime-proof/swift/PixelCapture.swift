@@ -10,7 +10,7 @@ import LoomTools
 import LoomUI
 enum PixelCapture {
     static weak var painting: Screen?
-    static var scale = 0, time = 0.0
+    static var scale = 0.0, time = 0.0
     static let whiteHost = ProcessInfo.processInfo.environment["LOOM_PROOF_WHITE_HOST"] != nil
     static var paintedScale: Float?, unbound = [String]()
     static func word(_ value: Int) -> [UInt8] { [0, 8, 16, 24].map { UInt8(truncatingIfNeeded: value >> $0) } }
@@ -26,7 +26,7 @@ enum PixelCapture {
         }
     }
     static func install(_ value: String?) throws {
-        guard let value, let factor = Int(value), [1, 2].contains(factor) else { throw LoomToolError("expected pixel scale 1 or 2") }
+        guard let value, let factor = Double(value), [1, 1.25, 1.5, 2].contains(factor) else { throw LoomToolError("expected pixel scale 1, 1.25, 1.5 or 2") }
         scale = factor
         GlassHost.capturing = ProcessInfo.processInfo.environment["LOOM_PROOF_ACTIVE"] == "1"
         DesktopStage.install()
@@ -38,7 +38,7 @@ enum PixelCapture {
                 screen.images.unboundMedia = { if painting != nil { unbound.append($0) } }
             }
             screen.images.supplementalMedia = { name, size in
-                let frame = loom_host_fixture_animation(name, max(size.width, size.height) * Double(factor), PixelCapture.time)
+                let frame = loom_host_fixture_animation(name, max(size.width, size.height) * factor, PixelCapture.time)
                 return frame.id == 0 ? nil : HostPicture(id: frame.id)
             }
             return screen
@@ -79,7 +79,7 @@ enum PixelCapture {
         let (width, height) = (size.width * CGFloat(scale), size.height * CGFloat(scale))
         guard (floor(width)...ceil(width)).contains(CGFloat(image.width)), (floor(height)...ceil(height)).contains(CGFloat(image.height)) else { throw LoomToolError("snapshot dimensions differ from the requested viewport") }
         for name in unbound { output.write(Data("SLT1".utf8) + Data(word(name.utf8.count)) + Data(name.utf8)) }
-        output.write(Data((whiteHost ? "LPXW" : "LPX1").utf8) + Data([step, scale, image.width, image.height].flatMap(word)))
+        output.write(Data((whiteHost ? "LPXW" : "LPX1").utf8) + Data([step, Int(scale == scale.rounded() ? scale : scale * 100), image.width, image.height].flatMap(word)))
         if image.bytesPerRow == image.width * 4 { return output.write(bytes.prefix(image.height * image.bytesPerRow)) }
         for start in stride(from: 0, to: image.height * image.bytesPerRow, by: image.bytesPerRow) {
             output.write(bytes[start..<start + image.width * 4])

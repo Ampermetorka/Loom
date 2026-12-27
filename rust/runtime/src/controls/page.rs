@@ -1541,7 +1541,7 @@ impl ControlPage {
             .map(|index| index as u32)
     }
 
-    pub(crate) fn frame_for_identity(
+    pub fn frame_for_identity(
         &self,
         identity: crate::identity::InstanceId,
     ) -> Option<crate::model::Frame> {

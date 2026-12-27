@@ -1,5 +1,7 @@
 #[path = "keyboard_outline.rs"]
 mod keyboard_outline;
+#[path = "tooltips.rs"]
+mod tooltips;
 use super::{
     Binding, Input, Item, Reader, Result, Session, Trust, Value, compare_value, inputs, run_step,
 };
@@ -293,14 +295,14 @@ fn scroll_target(page: &PageLayout, e: u32, area: [f64; 4], x: f64, y: f64, opti
         .find_map(|&child| scroll_target(page, child, area, x - offset.x, y - offset.y, optional))
 }
 
-fn hover(frame: &[u8], page: &mut PageLayout) -> Result<()> {
+fn hover(frame: &[u8]) -> Result<loom_runtime::controls::Point> {
     let mut reader = Reader {
         bytes: frame,
         nodes: vec![],
     };
     let op = reader.parse(0)?;
     if reader.text(op)? != "hover" {
-        return Ok(());
+        return Err("invalid hover".into());
     }
     let arg = reader.parse(0)?;
     let Item::List(args) = &reader.nodes[arg].item else {
@@ -314,8 +316,7 @@ fn hover(frame: &[u8], page: &mut PageLayout) -> Result<()> {
         Item::Scalar(Input::Double(v)) => Ok(v),
         _ => Err("invalid hover".to_string()),
     };
-    page.point_at(Some([number(x)?, number(y)?]));
-    Ok(())
+    Ok(loom_runtime::controls::Point { x: number(x)?, y: number(y)? })
 }
 
 fn scroll(frame: &[u8], page: &mut PageLayout, session: &Session<'_>, size: Size) -> Result<()> {
@@ -967,6 +968,7 @@ impl Report {
             let active = capture.is_some() && std::env::var("LOOM_PROOF_ACTIVE").as_deref() == Ok("1");
             let mut slides = loom_runtime::layout::slides::Slides::default();
             let mut outline = keyboard_outline::KeyboardOutline::default();
+            let mut tooltips = tooltips::Tooltips::default();
             for at in 0..*n {
                 let command = packet(stream)?;
                 let text = packet(stream)?;
@@ -1021,7 +1023,11 @@ impl Report {
                                 }
                             }
                             "scroll" | "scrollIfPresent" => scroll(&command, &mut page, s, size)?,
-                            "hover" => hover(&command, &mut page)?,
+                            "hover" => {
+                                let point = hover(&command)?;
+                                page.point_at(Some([point.x, point.y]));
+                                tooltips.hover(&mut page, s, point, host.now / 1000.)?;
+                            }
                             "observe"
                                 if capture.is_some()
                                     && step_name(&text).as_deref() == Some("scrollIfPresent") =>
@@ -1136,6 +1142,7 @@ impl Report {
                             return Err("incomplete runtime display".into());
                         }
                         page.look_for_more(s).map_err(|e| format!("look for more: {e:?}"))?;
+                        let tooltip = tooltips.shown(&mut page, s, host.now / 1000.)?;
                         return capture(self.index, size, &Snapshot {
                             seconds: host.now / 1000.0,
                             session_id: (self.index - at as usize) as u64 + 1,
@@ -1147,6 +1154,8 @@ impl Report {
                             layout: &page,
                             display: &display,
                             access: &[],
+                            viewport: size,
+                            tooltip,
                         });
                     }
                     let want = Reference::parse(&text, self.index)?;
