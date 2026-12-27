@@ -195,6 +195,7 @@ mod picture_layer;
 mod clock;
 mod scroll;
 mod menu;
+mod find_text;
 mod access;
 mod navigation;
 mod glass;

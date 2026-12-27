@@ -4,19 +4,15 @@ import LoomCore
 import Foundation
 
 public struct LoomRenderedTextID: Hashable {
-    let generation: UUID
-    let index: Int
+    let generation: UUID, index: Int
 }
 
 public struct LoomRenderedTextSegment {
-    public let id: LoomRenderedTextID
-    public let text: String
-    public let sourceRange: NSRange
+    public let id: LoomRenderedTextID, text: String, sourceRange: NSRange
 }
 
 public struct LoomRenderedTextMatch: Hashable {
-    public let segmentID: LoomRenderedTextID
-    public let range: NSRange
+    public let segmentID: LoomRenderedTextID, range: NSRange
 }
 
 public struct LoomRenderedTextSnapshot {
@@ -25,8 +21,7 @@ public struct LoomRenderedTextSnapshot {
     }
 
     public let generation: UUID
-    public let segments: [LoomRenderedTextSegment]
-    public let omissions: Set<Omission>
+    public let segments: [LoomRenderedTextSegment], omissions: Set<Omission>
     public var isComplete: Bool { omissions.isEmpty }
 
     public func matches(_ query: String) -> [LoomRenderedTextMatch] {

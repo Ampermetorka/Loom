@@ -6322,3 +6322,40 @@ control_calls! {
     fn loom_reorder_position(drag:DragInput,x:f64,y:f64,ox:f64,oy:f64,cx:f64,cy:f64,start:f64) -> ControlRect = ControlRect::default(), drag.position(x,y,ox,oy,cx,cy,start);
     fn loom_reorder_scroll(drag:DragInput,x:f64,y:f64,frame:ControlRect) -> f64 = 0., drag.scroll(x,y,frame);
 }
+
+use crate::find_text;
+
+numbers!(find_text::Glyph);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_find_segments(glyphs: *const find_text::Glyph, count: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        if count>1_048_576 { return REFUSED_ANSWER; }
+        crate::bytes(|| lend(glyphs,count,|gs| find_text::segments(gs?)))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_find_glyphs(glyphs: *const find_text::Glyph,count:usize, start:isize, length:isize, join:bool, result:*mut find_text::Glyph, capacity:usize) -> usize {
+    guard(0, || {
+        if count>1_048_576 || capacity!=count || overlaps(glyphs,count,result,capacity) {return 0;}
+        lend(glyphs,count,|gs| {
+            let Some(gs)=gs else {return 0;};
+            let found=find_text::visible(gs,start,length,join);
+            lend_written(result,capacity,|output| {
+                let Some(target)=output.and_then(|o|o.get_mut(..found.len())) else {return 0;};
+                target.copy_from_slice(&found);
+                found.len()
+            })
+        })
+    })
+}
+
+control_calls! {
+    fn loom_shown_unit(clicks:isize,whole:bool) -> u8 = 0, find_text::unit(clicks,whole);
+    fn loom_shown_extend(start:isize,end:isize,index:isize) -> ShownRange = NO_RANGE, if index < 0 {ShownRange{start,end}} else {ShownRange{start:start.min(index),end:end.max(index)}};
+    fn loom_shown_pressed(x:f64,y:f64,px:f64,py:f64) -> bool = false, find_text::pressed(x,y,px,py);
+    fn loom_shown_origin(content:ControlRect,width:f64,height:f64,center:bool,end:bool) -> ControlRect = ControlRect::default(), find_text::origin(content,width,height,center,end);
+    fn loom_find_omission(laid:bool,secret:bool,empty:bool,displayed:bool,plain:bool) -> u8 = 0, find_text::omission(laid,secret,empty,displayed,plain);
+    fn loom_find_entry(current:bool,index:isize,count:isize,start:isize,length:isize,limit:isize) -> bool = false, current && index>=0 && index<count && length>0 && shown_text::holds(start,length,limit);
+}
