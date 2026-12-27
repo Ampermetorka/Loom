@@ -14,7 +14,7 @@ use crate::{
         page::{PageLayout, TextSpot},
         tree::{Kind as Element, NIL, Tree, bit},
     },
-    model::{TableRange, Value},
+    model::{Frame, TableRange, Value},
     session::{EvaluatedProperty, Session},
     values::{Error, Result, Values},
 };
@@ -473,7 +473,7 @@ impl ControlPage {
                 &mut self.tooltips,
             )?);
             target.takes_text = n.kind == Element::Text && !target.control.disabled
-                || super::links::is_occluder(session.values(), props, occluder)?;
+                || occluder.map_or(Ok(false), |id| super::links::is_named(session.values(), props, id))?;
             target.is_text = n.kind == Element::Text;
             has_text_actions |= target.on_text_action.is_some();
             if let Some(parent) = item.parent {
@@ -1116,8 +1116,11 @@ impl ControlPage {
     }
 
     pub fn drawn_frame(&self, instance: u32) -> Option<crate::model::Frame> {
-        let node = self.nodes.get(instance as usize)?;
-        let mut frame = self.posed(node, node.frame);
+        self.drawn_part(instance, self.nodes.get(instance as usize)?.frame)
+    }
+
+    fn drawn_part(&self, instance: u32, part: Frame) -> Option<Frame> {
+        let mut frame = self.posed(self.nodes.get(instance as usize)?, part);
         let mut child = instance;
         while let Some(parent) = self.nodes[child as usize].parent {
             let node = self.nodes.get(parent as usize)?;
@@ -1137,6 +1140,28 @@ impl ControlPage {
         self.targets
             .get(instance as usize)
             .is_some_and(|target| target.control.interactive())
+    }
+
+    pub fn popover_anchor(&self, instance: u32, inside: Option<Frame>, viewport: Frame) -> Option<Frame> {
+        let mut child = instance;
+        while let Some(parent) = self.nodes.get(child as usize)?.parent {
+            if !self.focus.get(parent as usize)?.children.slice(&self.logical)?.contains(&child) {
+                return None;
+            }
+            child = parent;
+        }
+        if !self.is_visible_instance(instance) {
+            return None;
+        }
+        let anchor = super::popover::visible_anchor(&self.nodes, instance, viewport, |id| self.drawn_frame(id).unwrap_or_default())?;
+        match inside {
+            Some(inside) => {
+                let frame = self.nodes[instance as usize].frame;
+                let part = Frame { x: frame.x + inside.x, y: frame.y + inside.y, ..inside };
+                super::popover::clipped_anchor(self.drawn_part(instance, part)?, anchor)
+            }
+            None => Some(anchor),
+        }
     }
 
     fn is_visible_instance(&self, instance: u32) -> bool {

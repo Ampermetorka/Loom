@@ -126,12 +126,9 @@ pub(super) fn occluder<'a>(session: &'a Session<'_>) -> Result<Option<&'a str>> 
     }
 }
 
-pub(super) fn is_occluder(values: Values<'_>, props: &[EvaluatedProperty], occluder: Option<&str>) -> Result<bool> {
-    let Some(occluder) = occluder else {
-        return Ok(false);
-    };
+pub(crate) fn is_named(values: Values<'_>, props: &[EvaluatedProperty], id: &str) -> Result<bool> {
     match props.iter().rev().find(|p| p.key == ID && p.action.is_none()).map(|p| p.value) {
-        Some(Value::String(name)) => Ok(values.string(name)? == occluder),
+        Some(Value::String(name)) => Ok(values.string(name)? == id),
         _ => Ok(false),
     }
 }

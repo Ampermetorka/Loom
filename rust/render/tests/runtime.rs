@@ -4830,6 +4830,53 @@ VStack(alignment: .leading, spacing: 0) {
 }
 
 #[test]
+fn a_popover_points_at_the_part_of_its_view_that_is_seen() {
+    use loom_runtime::{model::{Frame, SlotId}, page::{Page, Surface}, session::{Event, Input}};
+    let source = r##"
+state gone = false
+state clear = 1
+VStack(alignment: .leading, spacing: 0) {
+    Rect().id("plain").frame(width: 60, height: 20)
+    Rect().id("grown").frame(width: 40, height: 20).scale(2)
+    Rect().id("moved").frame(width: 40, height: 20).offset(x: 180, y: 5)
+    VStack(alignment: .leading, spacing: 0) {
+        Rect().id("cut").frame(width: 90, height: 40)
+    }.frame(width: 50, height: 30).clip()
+    VStack(spacing: 0) { Rect().id("held").frame(width: 30, height: 10) }.hidden(gone).opacity(clear)
+    Scroll {
+        VStack(alignment: .leading, spacing: 0) {
+            Rect().id("first").frame(width: 100, height: 30)
+            Rect().id("half").frame(width: 100, height: 40)
+            Rect().id("below").frame(width: 100, height: 40)
+        }
+    }.frame(width: 100, height: 50)
+}.frame(width: 200, height: 150)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface { viewport: Size { width: 200., height: 150. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let place = |x, y, width, height| Some(Frame { x, y, width, height });
+    for (name, seen) in [
+        ("plain", place(0., 0., 60., 20.)),
+        ("grown", place(0., 10., 60., 40.)),
+        ("moved", place(180., 45., 20., 20.)),
+        ("cut", place(0., 60., 50., 30.)),
+        ("held", place(0., 90., 30., 10.)),
+        ("first", place(0., 100., 100., 30.)),
+        ("half", place(0., 130., 100., 20.)),
+        ("below", None),
+        ("nobody", None),
+    ] {
+        assert_eq!(page.popover_anchor(name).unwrap(), seen, "{name}");
+    }
+    assert_eq!(page.hosted_popover_anchor(2, Frame { x: 20., y: 5., width: 30., height: 5. }).unwrap(), place(20., 20., 40., 10.));
+    for (slot, value) in [(0, Input::Bool(true)), (1, Input::Int(0))] {
+        page.step(&[Event::Set(SlotId(0), Input::Bool(false)), Event::Set(SlotId(1), Input::Int(1)), Event::Set(SlotId(slot), value)], &[], surface, &mut Room).unwrap();
+        assert_eq!(page.popover_anchor("held").unwrap(), None);
+    }
+}
+
+#[test]
 fn tooltip_property_help_alias_busy_and_state_machine() {
     use loom_runtime::{
         controls::{
