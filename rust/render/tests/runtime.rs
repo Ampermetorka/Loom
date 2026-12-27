@@ -3581,6 +3581,7 @@ ZStack {
     let (departure, owner_parent) = snap.layout.media_departure(media_instance).expect("ancestor departure");
     assert_ne!(departure.element, departure.owner);
     assert!(owner_parent.is_some());
+    let element = departure.element.0;
     let sinks = departure.sinks;
     let mut exits = Exits::default();
     exits.begin(&snap).unwrap();
@@ -3588,6 +3589,7 @@ ZStack {
         .remember(
             departure,
             MediaFrame {
+                element,
                 source: "anim".into(),
                 mode: "fill".into(),
                 current: 0xffffffff,
@@ -3658,7 +3660,9 @@ VStack(spacing: 0) {
                 20. => "direct",
                 _ => "named",
             };
+            let element = departure.element.0;
             exits.remember(departure, loom_render::hosted_exit::MediaFrame {
+                element,
                 source: source.into(),
                 mode: "fill".into(),
                 current: 0xffffffff,
