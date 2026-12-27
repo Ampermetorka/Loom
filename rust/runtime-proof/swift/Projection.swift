@@ -156,8 +156,8 @@ private struct Reader: LoomAccessibilityReader {
     func isReadable(_ e: Element) -> Bool { e.kind.isFieldInput }
     func offersTextActions(_ e: Element) -> Bool { false }
     func styledText(_ e: Element) -> LoomAccessibilityText? {
-        guard !e.style.spans.isNull else { return nil }
-        let text = LoomSpans.parse(e.style.spans)
+        guard e.kind == .text, !e.style.markdown.isEmpty || !e.style.spans.isNull else { return nil }
+        let text = e.textRuns.rich
         return (text.string as NSString, text.links)
     }
     func secretText(_ e: Element) -> String? { nil }

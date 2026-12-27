@@ -15,7 +15,7 @@ use crate::{
         flights::{Moment, Turn},
         page::{PageLayout, TextHost},
     },
-    model::{SlotId, Trust},
+    model::{Frame, SlotId, Trust},
     session::{Event, HostRows, Input, OpenError, Session},
     values::{Error, Result},
 };
@@ -69,6 +69,7 @@ pub enum AccessAction {
     Decrement,
     Named(u32),
     Swipe(u32),
+    Link(u32),
     MoveBack,
     MoveForward,
 }
@@ -660,12 +661,22 @@ impl<'doc> Page<'doc> {
         let Some(node) = self.access.get(row as usize) else {
             return Ok(false);
         };
-        let on_control = matches!(action, AccessAction::Press | AccessAction::Increment | AccessAction::Decrement);
+        let on_control = matches!(action, AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::Link(_));
         if revision != self.revision || on_control && !node.enabled {
             return Ok(false);
         }
         let instance = node.instance;
         let result = catch_unwind(AssertUnwindSafe(|| {
+            let node = &self.access[row as usize];
+            let link = match action {
+                AccessAction::Press => node.link.clone(),
+                AccessAction::Link(index) => {
+                    let links = access::text_links(&self.session, &self.layout, node)?;
+                    let Some(link) = links.into_iter().nth(index as usize) else { return Ok(false) };
+                    Some(link.target)
+                }
+                _ => None,
+            };
             let state = self.interaction.get_or_insert_with(Box::default);
             if state.revision != self.revision {
                 state.view.sync(&self.session, &mut self.layout)?;
@@ -690,6 +701,7 @@ impl<'doc> Page<'doc> {
                 )
             };
             let performed = match action {
+                _ if let Some(target) = link => state.actions.follow_link(&mut self.session, instance, target).map(|()| true),
                 AccessAction::Press => dispatch(Change::Activate {
                     instance,
                     local: Some(tap.local),
@@ -702,6 +714,7 @@ impl<'doc> Page<'doc> {
                     instance,
                     direction: -1,
                 }),
+                AccessAction::Link(_) => Ok(false),
                 AccessAction::Named(_)
                 | AccessAction::Swipe(_)
                 | AccessAction::MoveBack
@@ -991,6 +1004,18 @@ impl<'doc> Page<'doc> {
             state.drops.hold(chain);
         }
         Ok(!change.is_empty())
+    }
+
+    pub fn link_frames(&mut self, row: u32, host: &mut impl TextHost) -> Result<Vec<Option<Frame>>> {
+        let Some(node) = self.access.get(row as usize) else { return Ok(Vec::new()) };
+        let links = access::text_links(&self.session, &self.layout, node)?;
+        if links.is_empty() {
+            return Ok(Vec::new());
+        }
+        match self.layout.text_spot(&self.session, node.instance, Point::default())? {
+            Some(spot) => Ok(host.link_frames(spot, &links, &self.session)),
+            None => Ok(vec![None; links.len()]),
+        }
     }
 
     fn sync_controls(&mut self) -> Result<()> {

@@ -16,6 +16,7 @@ use crate::display::{
 };
 use crate::controls::Point;
 use crate::identity::InstanceId;
+use crate::access::TextLink;
 use crate::model::{Frame, Value};
 use crate::session::{Edit, EvaluatedProperty, HostRows, Instance, Kept, RowFacts, RowInputs, Session};
 use std::collections::hash_map::Entry;
@@ -216,6 +217,9 @@ pub trait TextHost {
     }
     fn text_link(&mut self, _: TextSpot, _: &Session<'_>) -> Option<String> {
         None
+    }
+    fn link_frames(&mut self, _: TextSpot, links: &[TextLink], _: &Session<'_>) -> Vec<Option<Frame>> {
+        vec![None; links.len()]
     }
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
         None

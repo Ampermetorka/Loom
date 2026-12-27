@@ -4787,6 +4787,65 @@ mod page_tests {
     }
 
     #[test]
+    fn the_links_of_a_text_are_told_and_opened() {
+        let hex = include_str!("../../runtime/tests/fixtures/text-links.txt").trim();
+        let doc: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let packed = |fields: &[Vec<u8>]| [b"LPI1".to_vec(), list(fields)].concat();
+        let read = |answer: LoomBridgeAnswer| {
+            assert_eq!(answer.state, DONE);
+            let mut bytes = vec![0; answer.length];
+            assert!(loom_bridge_read(answer.id, bytes.as_mut_ptr(), bytes.len()));
+            assert!(loom_bridge_free(answer.id));
+            bytes
+        };
+        let surface = list(&[350, 660, 0, 1, 1, 8, 4, 0].map(int));
+        let text = |words: &str| [&[5][..], &(words.len() as u32).to_le_bytes(), words.as_bytes()].concat();
+        let texts = [(1, "See [the **rules**](rules) or [help](help)"), (2, "[Site](site)")];
+        let measured = [350, 90].map(|width| {
+            texts.map(|(instance, words)| {
+                list(&[int(0), int(instance), text(words), int(0), int(width), int(90), int(16), vec![2]])
+            })
+        });
+        let cfg = packed(&[surface, list(&measured.concat()), list(&[]), list(&[])]);
+        let page = loom_page_open(doc.as_ptr(), doc.len(), 2, cfg.as_ptr(), cfg.len());
+        assert_eq!(page.state, DONE);
+        let tree = read(loom_page_accessibility(page.id));
+        let told = |links: &[(u32, &str, &str)], is_answered: u8| {
+            let mut bytes = (links.len() as u32).to_le_bytes().to_vec();
+            for (start, text, target) in links {
+                bytes.extend(start.to_le_bytes());
+                bytes.extend((text.len() as u32).to_le_bytes());
+                for part in [text, target] {
+                    bytes.extend((part.len() as u32).to_le_bytes());
+                    bytes.extend(part.as_bytes());
+                }
+                bytes.push(is_answered);
+            }
+            tree.windows(bytes.len()).any(|part| part == bytes)
+        };
+        assert!(told(&[(4, "the rules", "rules"), (17, "help", "help")], 1));
+        assert!(told(&[(0, "Site", "site")], 0));
+        let perform = |row, action, fields: &[Vec<u8>]| {
+            let data = packed(fields);
+            let revision = crate::with_page_snapshot(page.id, |s| s.revision).unwrap();
+            loom_page_accessibility_action(page.id, revision, row, action, data.as_ptr(), data.len())
+        };
+        let at = [0; 4].map(int);
+        for (row, action, fields) in [(0, 6, &[int(2)][..]), (1, 6, &[int(0)]), (1, 0, &at), (0, 6, &at)] {
+            assert_eq!(perform(row, action, fields).state, REFUSED);
+        }
+        for (index, target) in [(1, "help"), (0, "rules")] {
+            assert!(read(perform(0, 6, &[int(index)])).starts_with(b"LPF1"));
+            let shown = crate::with_page_snapshot(page.id, |s| s.session.values().text(s.session.state()[0]));
+            assert_eq!(shown.unwrap().unwrap(), target);
+        }
+        assert!(loom_bridge_free(page.id));
+    }
+
+    #[test]
     fn host_palette_reaches_the_open_page_and_refreshes_in_place() {
         let doc = document();
         let palette = |red| {

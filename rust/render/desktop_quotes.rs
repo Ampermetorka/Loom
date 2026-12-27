@@ -289,16 +289,12 @@ impl<'a> Layout<'a> {
         self.bands.iter().zip(&self.widths).map(place).collect()
     }
 
-    pub(super) fn link_at(&self, request: &TextRequest<'_>, holds: impl Fn(Frame) -> bool) -> Option<&'a str> {
+    pub(super) fn link_headers(&self, request: &TextRequest<'_>) -> impl Iterator<Item = (&'a str, Frame)> {
         let [x, y] = request.block_origin(self.size);
-        self.boxes
-            .iter()
-            .filter(|part| part.title.is_some())
-            .find(|part| {
-                part.quote.link.is_some()
-                    && holds(Frame { x: part.frame.x + x, y: part.frame.y + y, height: HEADER_BAR, ..part.frame })
-            })
-            .and_then(|part| part.quote.link)
+        self.boxes.iter().filter(|part| part.title.is_some()).filter_map(move |part| {
+            let frame = Frame { x: part.frame.x + x, y: part.frame.y + y, height: HEADER_BAR, ..part.frame };
+            Some((part.quote.link?, frame))
+        })
     }
 
     pub(super) fn place(

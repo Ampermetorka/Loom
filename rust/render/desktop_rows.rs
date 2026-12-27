@@ -601,7 +601,8 @@ impl<'t> Laid<'t> {
         let holds = |frame: loom_render::Frame| {
             (frame.x..frame.x + frame.width).contains(&x) && (frame.y..frame.y + frame.height).contains(&y)
         };
-        if let Some(target) = self.quotes.as_ref().and_then(|quotes| quotes.link_at(request, holds)) {
+        let header = self.quotes.as_ref().and_then(|quotes| quotes.link_headers(request).find(|(_, frame)| holds(*frame)));
+        if let Some((target, _)) = header {
             return Ok(Some(target));
         }
         let metrics = self.line_metrics()?;
@@ -622,6 +623,45 @@ impl<'t> Laid<'t> {
             }
         }
         Ok(None)
+    }
+
+    pub fn link_frames(
+        &self,
+        request: &loom_render::page_text::TextRequest<'_>,
+        links: &[loom_render::text::TextLink],
+    ) -> Result<Vec<Option<loom_render::Frame>>, Error> {
+        let mut widths = Vec::new();
+        let measured = self.measured(&mut widths, request.inner.width)?;
+        let bands = self.bands(measured.origin(request), request, &measured)?;
+        let face = self.font.metrics()?;
+        let metrics = vec![(f64::from(face.ascent), f64::from(face.descent)); self.rows.len()];
+        let lines = self.lines(&metrics, &bands);
+        let mut offsets: Vec<u32> = Vec::new();
+        for (at, c) in request.text.char_indices() {
+            offsets.extend(std::iter::repeat_n(at as u32, c.len_utf16()));
+        }
+        offsets.push(request.text.len() as u32);
+        let mut frames = Vec::with_capacity(links.len());
+        let mut headers = self.quotes.iter().flat_map(|quotes| quotes.link_headers(request));
+        for link in links {
+            if link.range.is_empty() {
+                frames.push(headers.find(|(target, _)| *target == link.target).map(|(_, frame)| frame));
+                continue;
+            }
+            let ends = (offsets.get(link.range.start), offsets.get(link.range.end));
+            let (Some(&start), Some(&end)) = ends else {
+                frames.push(None);
+                continue;
+            };
+            let mut frame = None;
+            lines.text(TableRange { start, count: end - start }, |part| {
+                if part.width > 0. {
+                    frame = Some(joined(frame, part));
+                }
+            })?;
+            frames.push(frame);
+        }
+        Ok(frames)
     }
 
     fn line_metrics(&self) -> Result<Vec<(f64, f64)>, Error> {
@@ -682,6 +722,17 @@ impl<'t> Laid<'t> {
             measured.size.width = measured.size.width.max(self.narrowest.ceil().min(width));
         }
         Ok(measured)
+    }
+}
+
+fn joined(frame: Option<loom_render::Frame>, part: loom_render::Frame) -> loom_render::Frame {
+    let Some(frame) = frame else { return part };
+    let (x, y) = (frame.x.min(part.x), frame.y.min(part.y));
+    loom_render::Frame {
+        x,
+        y,
+        width: (frame.x + frame.width).max(part.x + part.width) - x,
+        height: (frame.y + frame.height).max(part.y + part.height) - y,
     }
 }
 

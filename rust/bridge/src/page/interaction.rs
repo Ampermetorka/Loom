@@ -186,12 +186,13 @@ pub(crate) fn accessibility_action(
                 };
                 Some((action, tap))
             }
-            (3..=5, &[index]) => {
+            (3..=6, &[index]) => {
                 let action = match (action, integer(index)?) {
                     (3, index) => AccessAction::Named(index),
                     (4, place) => AccessAction::Swipe(place),
-                    (_, 0) => AccessAction::MoveBack,
-                    (_, 1) => AccessAction::MoveForward,
+                    (5, 0) => AccessAction::MoveBack,
+                    (5, 1) => AccessAction::MoveForward,
+                    (6, index) => AccessAction::Link(index),
                     _ => return None,
                 };
                 Some((action, Tap::default()))
@@ -206,6 +207,9 @@ pub(crate) fn accessibility_action(
             .accessibility_action(revision, row, action, tap, &mut live.metrics)
         {
             Ok(true) if !live.metrics.missing => {
+                if live.page.take_unhandled_link().is_some() {
+                    return None;
+                }
                 live.page.ensure_display().ok()?;
                 frame::encode(live.page.snapshot().ok()?)
             }

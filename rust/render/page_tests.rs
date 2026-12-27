@@ -1087,3 +1087,66 @@ fn a_text_longer_than_its_field_moves_with_its_caret_and_marks() {
 
     assert_eq!(ink(&shown(None))[..3], ink(&start)[..].iter().copied().filter(|x| *x > 10).take(3).collect::<Vec<_>>()[..]);
 }
+
+#[test]
+fn the_links_of_a_text_are_told_where_swift_finds_them() {
+    use loom_render::Frame;
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let joined = |all: &mut Vec<(String, [f64; 4])>, target: &str, [left, top, right, bottom]: [f64; 4]| {
+        match all.iter_mut().find(|(name, _)| name == target) {
+            Some((_, edges)) => {
+                *edges = [edges[0].min(left), edges[1].min(top), edges[2].max(right), edges[3].max(bottom)];
+            }
+            None => all.push((target.to_owned(), [left, top, right, bottom])),
+        }
+    };
+    let mut compared = 0;
+    for part in include_str!("tests/link_areas.txt").split("page ").skip(1) {
+        let mut lines = part.lines();
+        let [name, direction, hex] = lines.next().unwrap().split(' ').collect::<Vec<_>>()[..] else { panic!("{part}") };
+        let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let mut measure = DesktopMeasurer::new(1.);
+        let viewport = Size { width: 200., height: 120. };
+        let surface = PageSurface { viewport, right_to_left: direction == "rtl", accessibility: true, ..Default::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let mut areas = Vec::new();
+        for line in lines {
+            let words: Vec<_> = line.split(' ').collect();
+            let [top, bottom] = [words[0], words[1]].map(|row| row.parse::<f64>().unwrap());
+            for word in &words[2..] {
+                let (range, target) = word.split_once('=').unwrap();
+                let (left, right) = range.split_once('-').unwrap();
+                let [left, right] = [left, right].map(|half| half.parse::<f64>().unwrap());
+                joined(&mut areas, target, [left / 2., top / 2., right / 2., (bottom + 1.) / 2.]);
+            }
+        }
+        let view = page.snapshot().unwrap();
+        let place = |instance| view.display.layers.iter().find(|layer| layer.instance == instance).unwrap().frame;
+        let links = |node| loom_render::text::text_links(view.session, view.layout, node).unwrap();
+        let rows: Vec<_> = view.access.iter().map(|node| (place(node.instance), links(node))).collect();
+        let mut told = Vec::new();
+        for (row, (at, links)) in rows.iter().enumerate() {
+            let frames = page.link_frames(row as u32, &mut measure).unwrap();
+            assert_eq!(frames.len(), links.len());
+            for (link, frame) in links.iter().zip(frames) {
+                let Some(Frame { x, y, width, height }) = frame else { continue };
+                joined(&mut told, &link.target, [at.x + x, at.y + y, at.x + x + width, at.y + y + height]);
+            }
+        }
+        if ["trailing", "turned"].contains(&name) {
+            continue;
+        }
+        let sized = ["sizes", "over-links", "cut-big-base-tail", "cut-big-base-middle"].contains(&name);
+        told.retain(|(target, _)| name != "spoiler" || target == "a");
+        areas.retain(|(target, _)| name != "spoiler" || target == "a");
+        assert_eq!(told.len(), areas.len(), "{name} {told:?}");
+        for (target, [left, top, right, bottom]) in &areas {
+            let [x, y, end, under] = told.iter().find(|(name, _)| name == target).unwrap().1;
+            assert!((x.max(0.) - left).abs() <= 0.5 && (end - right).abs() <= 0.5, "{name} {target}");
+            assert!(sized || (y - top).abs() < 1.5 && (under.min(viewport.height) - bottom).abs() < 1.5, "{name} {target}");
+        }
+        compared += areas.len();
+    }
+    assert!(compared > 30, "{compared}");
+}
