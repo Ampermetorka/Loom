@@ -6,6 +6,7 @@ use crate::display::crossing;
 use crate::session::Session;
 
 const AHEAD: f64 = 480.;
+const LIST_AHEAD: f64 = 220.;
 const BEHIND: f64 = 96.;
 const PART_OF_VIEW: f64 = 0.5;
 
@@ -21,7 +22,12 @@ impl PageLayout {
         if node.kind != Kind::Scroll || distance == 0. {
             return;
         }
-        let ahead = AHEAD.min(node.frame.height * PART_OF_VIEW);
+        let limit = if self.lists.iter().any(|&rows| self.is_inside(rows, scroll) && !self.is_left_out(rows, true)) {
+            LIST_AHEAD
+        } else {
+            AHEAD
+        };
+        let ahead = limit.min(node.frame.height * PART_OF_VIEW);
         let behind = BEHIND.min(ahead);
         let sides = if distance > 0. { [behind, ahead] } else { [ahead, behind] };
         self.overscan = Some(Overscan { scroll, sides });
