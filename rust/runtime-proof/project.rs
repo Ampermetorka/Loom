@@ -839,8 +839,9 @@ impl Report {
             if *n <= 0 || *n as usize > expected - self.index {
                 return Err("invalid script length".into());
             }
-            let window = |points: f64| if capture.is_some() { (points * scale).round() / scale } else { points };
-            let size = Size {
+            let pixel_grid = capture.is_some();
+            let window = |points: f64| if pixel_grid { (points * scale).round() / scale } else { points };
+            let mut size = Size {
                 width: window(*w),
                 height: window(*h),
             };
@@ -1018,7 +1019,13 @@ impl Report {
                         &asked,
                         consumed,
                         capture.is_some(),
-                        |s| {
+                        |s, viewport| {
+                            let resized = viewport.is_some_and(|(w, h)| {
+                                let next = Size { width: window(w), height: window(h) };
+                                let changed = next != size;
+                                size = next;
+                                changed
+                            });
                             host.collect(s, &reader)?;
                             if at == 0 && *rtl {
                                 let doc = s.document();
@@ -1038,7 +1045,7 @@ impl Report {
                             page.build_more_rows();
                             for pass in 0..16 {
                                 let prior = s.effects().len();
-                                if capture.is_some() {
+                                if capture.is_some() || resized {
                                     s.show(&mut page, measure, size)
                                 } else {
                                     s.arrange(&mut page, measure, size)

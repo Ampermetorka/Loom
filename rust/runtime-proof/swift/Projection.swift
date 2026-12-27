@@ -231,7 +231,7 @@ struct Snapshot {
             let next = e.style.clip || e.kind.isScroll ? overlap(clip, r) : clip
             if let next, !next.isEmpty { for c in paintChildren(e, lifted: lifted) { display(c, next) } }
         }
-        display(runtime.root, CGRect(origin: .zero, size: screen.test.size(for: runtime.document)))
+        display(runtime.root, (runtime.delegate as? LoomView)?.bounds ?? CGRect(origin: .zero, size: screen.test.size(for: runtime.document)))
         let reader = Reader(hasAdjustables: runtime.hasAdjustables)
         func access(_ e: Element, parent: String) {
             guard !e.style.hidden, !e.isInactiveAlternative, !LoomAccessibilityRole.isWithheld(e.style.accessibilityRole, readsSensitive: false) else { return }
