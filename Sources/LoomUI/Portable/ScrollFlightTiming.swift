@@ -48,7 +48,7 @@ enum LoomScrollFlightTiming {
     }
 
     static func trackingBlendFrom(moved: CGFloat, existing: LoomTrackingBlend?, at start: TimeInterval) -> CGFloat {
-        if loomRustControls { return loom_glide_blend_from(moved, existing?.from ?? 0, existing?.begin ?? 0, existing?.duration ?? 0, start) }
+        if loomRustControls { return loom_glide_blend_from(moved, Double(existing?.from ?? 0), existing?.begin ?? 0, existing?.duration ?? 0, start) }
         return moved + (existing?.remaining(at: start) ?? 0)
     }
 
