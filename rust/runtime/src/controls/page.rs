@@ -1137,6 +1137,40 @@ impl ControlPage {
         Some(frame)
     }
 
+    pub(crate) fn spoken_frame(
+        &self,
+        instance: u32,
+        identity: crate::identity::InstanceId,
+        slide: (u32, f64),
+        viewport: crate::model::Frame,
+        clipped: bool,
+    ) -> Option<crate::model::Frame> {
+        let index = if self.targets.get(instance as usize).is_some_and(|t| t.identity == identity) {
+            instance
+        } else {
+            self.targets.iter().position(|t| t.identity == identity)? as u32
+        };
+        let mut frame = self.drawn_frame(index)?;
+        let mut visible = frame;
+        let mut parent = self.nodes.get(index as usize)?.parent;
+        while let Some(id) = parent {
+            let node = self.nodes.get(id as usize)?;
+            if node.hidden || node.invisible {
+                return None;
+            }
+            if id == slide.0 {
+                frame.y -= slide.1;
+                visible.y -= slide.1;
+            }
+            if node.scroll_offset.is_some() || node.clips && !node.transparent {
+                visible = super::popover::clipped_anchor(visible, self.drawn_frame(id)?)?;
+            }
+            parent = node.parent;
+        }
+        visible = super::popover::clipped_anchor(visible, viewport)?;
+        Some(if clipped { visible } else { frame })
+    }
+
     pub fn answers(&self, instance: u32) -> bool {
         self.targets
             .get(instance as usize)

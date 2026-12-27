@@ -542,6 +542,20 @@ impl<'doc> Page<'doc> {
         (immediate, due)
     }
 
+    pub fn spoken_frame(
+        &mut self,
+        instance: u32,
+        identity: crate::identity::InstanceId,
+        slide: (u32, f64),
+        viewport: crate::model::Frame,
+        clipped: bool,
+    ) -> Result<Option<crate::model::Frame>> {
+        self.sync_controls()?;
+        Ok(self.interaction.as_ref().and_then(|state| {
+            state.view.spoken_frame(instance, identity, slide, viewport, clipped)
+        }))
+    }
+
     pub fn spoken_nodes(&mut self, host: &impl AccessHost) -> Result<Vec<AccessNode>> {
         let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
         let mut nodes = self.layout.access(&self.session, host, focus)?;

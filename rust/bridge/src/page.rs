@@ -1591,7 +1591,33 @@ pub(crate) fn observe(id: u64, request: Option<&[u8]>) -> LoomBridgeAnswer {
     })
 }
 
-pub(crate) fn spoken_tree(id:u64,sensitive:bool)->LoomBridgeAnswer {
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SpokenSurface {
+    bounds: crate::scroll::ControlRect,
+    shown: f64,
+    slide: u32,
+}
+
+#[repr(C)]
+pub struct SpokenItem {
+    page: u64,
+    identity: u64,
+    instance: u32,
+}
+
+pub(crate) fn spoken_bounds(item: SpokenItem, surface: SpokenSurface, clipped: bool) -> Option<crate::scroll::ControlRect> {
+    let handle = find::<PageHandle>(item.page)?;
+    let mut guard = handle.try_lock().ok()?;
+    let live = guard.as_mut()?;
+    let rect = live.page.spoken_frame(
+        item.instance, loom_runtime::identity::InstanceId(item.identity),
+        (surface.slide, surface.shown), surface.bounds.into(), clipped,
+    ).ok()??;
+    Some(crate::scroll::ControlRect { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
+}
+
+pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f64)->LoomBridgeAnswer {
     bytes(||{
         let handle=find::<PageHandle>(id)?;
         let mut guard=handle.try_lock().ok()?;
@@ -1602,16 +1628,32 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool)->LoomBridgeAnswer {
         }
         live.page.snapshot().ok()?;
         let nodes=live.page.spoken_nodes(&SpokenHost(sensitive)).ok()?;
+        let mut hit = u32::MAX;
+        if x.is_finite() && y.is_finite() {
+            let mut inside = Vec::with_capacity(nodes.len());
+            for (i, node) in nodes.iter().enumerate() {
+                let identity = live.page.snapshot().ok()?.session.instances().get(node.instance as usize)?.identity;
+                let offered = node.parent.is_none_or(|parent| inside.get(parent as usize) == Some(&true));
+                let found = offered && live.page.spoken_frame(
+                    node.instance, identity, (surface.slide, surface.shown), surface.bounds.into(), true,
+                ).ok()?.is_some_and(|r| x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
+                inside.push(found);
+                if found { hit = i.try_into().ok()?; }
+            }
+        }
         let snapshot=live.page.snapshot().ok()?;
         let instances=snapshot.session.instances();
         let mut out=frame::Writer(Vec::new());
         out.count(nodes.len())?;
+        out.u32(hit)?;
         for node in &nodes {
             use loom_runtime::access::Role;
             let index=node.instance as usize;
             let instance=instances.get(index)?;
             out.u32(instance.node.0)?;
             out.u32(crate::mac_display::name(instances,index))?;
+            out.put(&instance.identity.0.to_le_bytes())?;
+            out.u32(node.instance)?;
             out.u32(node.parent.unwrap_or(u32::MAX))?;
             let role=if node.role==Role::Toggle {Role::CheckBox} else {node.role};
             out.byte(role as u8)?;
@@ -1961,6 +2003,26 @@ pub(crate) mod motion_tests {
             assert_eq!(bytes[0] & 2 != 0, !hide);
             assert!(crate::free(answer.id));
         }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn spoken_bounds_clip_to_the_view_and_reject_discarded_rows() {
+        use crate::scroll::ControlRect;
+        let id = test_page("Rect().frame(width: 80, height: 80)");
+        let handle = find::<PageHandle>(id).unwrap();
+        let identity = handle.try_lock().unwrap().as_ref().unwrap().page
+            .snapshot().unwrap().session.instances()[0].identity.0;
+        let item = |identity| SpokenItem { page: id, identity, instance: 0 };
+        let mut surface = SpokenSurface {
+            bounds: ControlRect { width: 400., height: 400., ..Default::default() },
+            slide: u32::MAX, shown: 0.,
+        };
+        let full = spoken_bounds(item(identity), surface, false).unwrap();
+        assert!(full.width > 0. && full.height > 0.);
+        surface.bounds = ControlRect { width: full.width / 2., ..full };
+        assert_eq!(spoken_bounds(item(identity), surface, true).unwrap().width, full.width / 2.);
+        assert!(spoken_bounds(item(u64::MAX), surface, true).is_none());
         assert!(crate::free(id));
     }
 

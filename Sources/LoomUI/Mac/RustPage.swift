@@ -1365,16 +1365,25 @@ final class LoomRustPage {
         }
     }
 
-    func spokenRows() -> [(Element, Int, LoomAccessibilityInfo)]? {
-        guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive).bytes() else { return nil }
-        var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], rows: [(Element, Int, LoomAccessibilityInfo)] = []
-        guard let count = reader.count() else { return nil }
+    private var spokenSurface: LoomSpokenSurface { .init(bounds: .init(view.visibleRect), shown: shown, slide: slid.map(UInt32.init) ?? .max) }
+    func spokenBounds(_ item: LoomSpokenItem, clipped: Bool) -> CGRect {
+        guard isLive, item.page == page?.id, let window = view.window else { return .zero }
+        let r = loom_access_bounds(item, spokenSurface, clipped)
+        guard r.width > 0 && r.height > 0 else { return .zero }
+        return window.convertToScreen(view.convert(CGRect(x: r.x, y: r.y, width: r.width, height: r.height), to: nil))
+    }
+
+    typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem)
+    func spokenRows(at point: CGPoint?) -> (rows: [SpokenRow], hit: Int)? {
+        guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive, spokenSurface, point?.x ?? .nan, point?.y ?? .nan).bytes() else { return nil }
+        var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], rows: [SpokenRow] = []
+        guard let count = reader.count(), let hit = reader.count() else { return nil }
         forEachName(where: { _ in true }) { element, name in
             elements[UInt64(UInt32(bitPattern: element.node)) << 32 | UInt64(name)] = element
         }
         for _ in 0..<count {
             guard let node = reader.integer(4), let ordinal = reader.integer(4), let element = elements[node << 32 | ordinal],
-                  let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
+                  let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
                   let enabled = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
             let value: LoomAccessibilityValue?
             switch type {
@@ -1384,9 +1393,10 @@ final class LoomRustPage {
             case 3, 4: value = .state(type == 4)
             default: return nil
             }
-            rows.append((element, parent, .init(role: role, label: label, value: value, help: help.isEmpty ? nil : help, enabled: enabled != 0)))
+            let info = LoomAccessibilityInfo(role: role, label: label, value: value, help: help.isEmpty ? nil : help, enabled: enabled != 0)
+            rows.append((element, parent, info, .init(page: page.id, identity: identity, instance: UInt32(index))))
         }
-        return reader.isAtEnd ? rows : nil
+        return reader.isAtEnd ? (rows, hit) : nil
     }
 
     func displayedText() -> [ObjectIdentifier: CALayer]? {
