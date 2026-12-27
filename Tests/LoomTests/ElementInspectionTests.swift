@@ -175,16 +175,17 @@ final class ElementInspectionTests: XCTestCase {
         let host = try Host("""
         state pin = "sample-code"
         state name = "\(String(repeating: "x", count: 300))"
-        VStack { TextField("Code", text: $pin).secure().id("pin") TextField("Name", text: $name).id("name") }
+        VStack { TextField("Code", text: $pin).secure().id("pin") TextField("Name", text: $name).id("name") Text("Sample").accessibility(label: pin).id("caption") }
         """)
         let rows = host.inspectionTree(.init(limit: 50, details: true))
         let pin = try XCTUnwrap(rows.first { $0["id"] as? String == "pin" }), name = try XCTUnwrap(rows.first { $0["id"] as? String == "name" })
         XCTAssertEqual(pin["secure"] as? Bool, true)
         XCTAssertEqual(pin["text"] as? String, LoomRuntime.redacted)
         XCTAssertNil(pin["value"])
+        XCTAssertEqual(rows.first { $0["id"] as? String == "caption" }?["label"] as? String, LoomRuntime.redacted)
         XCTAssertEqual((name["text"] as? String)?.count, 256)
         XCTAssertNotNil(name["value"])
-        XCTAssertEqual((host.inspectionTree(.init(limit: 50)).last?["text"] as? String)?.count, 300)
+        XCTAssertEqual((host.inspectionTree(.init(limit: 50)).first { $0["id"] as? String == "name" }?["text"] as? String)?.count, 300)
     }
 
     func testInspectionLimits() {
