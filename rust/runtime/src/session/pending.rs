@@ -280,6 +280,13 @@ impl Turn<'_, '_> {
         result
     }
 
+    pub(super) fn cancel_awaits(&mut self) {
+        let calls = std::mem::take(&mut self.state.pending.calls);
+        for (request, call) in &calls {
+            self.cancel_branches(*request, call);
+        }
+    }
+
     fn cancel_branches(&mut self, request: u64, call: &Await) {
         for (branch, reply) in call.replies.iter().enumerate() {
             if reply.is_none() {

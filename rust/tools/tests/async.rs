@@ -212,3 +212,70 @@ test "a quick load does not" {
         2,
     );
 }
+
+#[test]
+fn cancel_awaits_drops_pending_sleep_and_delayed_mock_reply() {
+    run(
+        "cancel",
+        &[
+            (
+                "cancel.loom",
+                r##"import time
+import api
+state status = "idle"
+on wait() {
+    status = "waiting"
+    await time.sleep(500)
+    status = "slept"
+}
+on load() {
+    status = "loading"
+    let reply = await api.fetch()
+    status = "reply: " + str(reply)
+}
+on cancel() {
+    time.cancelAwaits()
+    status = "cancelled"
+}
+Text(status).id("status")"##,
+            ),
+            (
+                "cancel.test.loom",
+                r##"test "cancels an in-flight sleep before it completes" {
+    handle("wait")
+    advance(250)
+    expect(element("status").text == "waiting")
+    handle("cancel")
+    expect(element("status").text == "cancelled")
+    expectCall("time.cancelAwaits", count: 1)
+    advance(500)
+    expect(element("status").text == "cancelled")
+}
+test "cancels a delayed async mock reply" {
+    handle("load")
+    advance(200)
+    expect(element("status").text == "loading")
+    handle("cancel")
+    expect(element("status").text == "cancelled")
+    expectCall("time.cancelAwaits", count: 1)
+    advance(1000)
+    expect(element("status").text == "cancelled")
+}"##,
+            ),
+            (
+                "cancel.mock.json",
+                r##"{
+  "libraries": {"api.fetch": {"value": "loaded", "delayMs": 500}}
+}"##,
+            ),
+            (
+                "api.json",
+                r##"{
+  "name": "api", "summary": "Test API",
+  "functions": [{"name": "api.fetch", "parameters": [], "optional": 0, "kind": "async", "access": "public", "summary": "Fetch status"}]
+}"##,
+            ),
+        ],
+        2,
+    );
+}

@@ -1247,7 +1247,10 @@ impl<'a> Turn<'a, '_> {
                     )?;
                     let args = self.arguments(call.arguments, locals)?;
                     if let Some(name) = self.doc.functions.get(call.function as usize).and_then(|id| self.doc.constants.string(*id)) {
-                        self.journal(Moment::Called { name, arguments: &args })
+                        self.journal(Moment::Called { name, arguments: &args });
+                        if name == "time.cancelAwaits" && args.is_empty() {
+                            self.cancel_awaits();
+                        }
                     }
                     self.state.effects.push(Effect::Action {
                         function: call.function,

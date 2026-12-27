@@ -53,6 +53,7 @@ const STANDARD_NAMES: &[&str] = &[
     "p2d.force",
     "p2d.torque",
     "p2d.input",
+    "time.cancelAwaits",
     "format.bytes",
     "format.duration",
     "format.number",

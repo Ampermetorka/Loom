@@ -153,6 +153,7 @@ fn standard(name: &str) -> Option<Resolved<'static>> {
         ("p2d.force", Kind::Action, 3, 5),
         ("p2d.torque", Kind::Action, 2, 2),
         ("p2d.input", Kind::Action, 2, 4),
+        ("time.cancelAwaits", Kind::Action, 0, 0),
         ("format.bytes", Kind::Pure, 1, 1),
         ("format.duration", Kind::Pure, 1, 1),
         ("format.number", Kind::Pure, 1, 1),
