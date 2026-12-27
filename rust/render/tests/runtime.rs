@@ -1884,6 +1884,27 @@ ZStack {{
 }
 
 #[test]
+fn a_swap_knows_the_shape_of_its_container_and_only_children_are_redrawn() {
+    use loom_runtime::page::{Page, Surface};
+    let surface = Surface { viewport: Size { width: 200., height: 200. }, ..Surface::default() };
+    for (body, live, shell) in [
+        (r##"ZStack { Rect().fill("#4488cc").frame(width: 20, height: 25) }.frame(width: 100, height: 80).cornerRadius(12)"##, true, Some(([50., 60., 100., 80.], 12.))),
+        (r#"Text("Hello")"#, false, None),
+    ] {
+        let bytes = drawing_document(&format!("ZStack {{ {body}.opacity(0.5).contentTransition(\"flip\") }}.fillWidth().fillHeight()"));
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let [swap] = snapshot.display.drawing().unwrap().swaps() else { panic!("{body}") };
+        assert_eq!(swap.live, live, "{body}");
+        if let Some((frame, radius)) = shell {
+            let found = swap.shell.frame;
+            assert_eq!([found.x, found.y, found.width, found.height], frame);
+            assert_eq!(swap.shell.radii, [radius; 4]);
+        }
+    }
+}
+
+#[test]
 fn a_swap_inside_a_rounded_clip_keeps_the_parts_of_its_old_side() {
     use loom_runtime::page::{Page, Surface};
     let surface = Surface {

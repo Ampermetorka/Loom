@@ -2422,8 +2422,8 @@ impl Traversal<'_> {
                     && own.all(|step| matches!(step, Step::Group { effect: Effect::Clip(_), .. })) => Some((frame, true)),
                 _ => None,
             };
-            pen.into.swaps.close(swap, pen.into.commands.len(), snapshot);
-            let is_live = pen.into.guarded || pen.into.is_layered(e, first);
+            pen.into.swaps.close(swap, pen.into.commands.len(), shell, snapshot);
+            let is_live = self.swaps_children(e) && (pen.into.guarded || pen.into.is_layered(e, first));
             pen.into.swaps.table[swap].live = is_live;
             if is_live || pen.into.guarded_before {
                 let Scene { swaps, commands, .. } = &mut *pen.into;
@@ -2589,7 +2589,7 @@ impl Traversal<'_> {
         if self.watched.is_empty() || !matches!(self, Self::Layout(_)) { return None }
         let start = pen.into.commands.len();
         let (index, moves) =
-            pen.into.swaps.open(self, e, scope.stage?, start, self.layer_base(e, scope.origin), [frame.width, frame.height])?;
+            pen.into.swaps.open(self, e, scope.stage?, start, self.layer_base(e, scope.origin), frame)?;
         if moves { pen.again(FRAME); }
         Some(index)
     }

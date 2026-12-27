@@ -71,6 +71,12 @@ pub(super) struct Groups {
     kept: HashMap<(u64, bool), Kept>,
 }
 
+pub(super) struct Card {
+    pub shape: super::BoxShape,
+    pub scale: f64,
+    pub alpha: f64,
+}
+
 pub(super) struct Drawn {
     id: u64,
     bent: bool,
@@ -401,7 +407,7 @@ pub(super) fn draw<'a>(
     origin: [f64; 2],
     bounds: super::Frame,
     turn: impl Fn([f64; 2]) -> [f64; 2],
-    card: Option<super::BoxShape>,
+    card: Option<Card>,
     mut body: impl FnMut(&mut Batch<'_>, [f64; 2], f64, f64) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let old = swap
@@ -504,7 +510,7 @@ pub(super) fn draw<'a>(
             return old.paint(batch, origin, [0.; 2], 1.);
         }
         if let Some(card) = card {
-            let frame = card.frame;
+            let frame = card.shape.frame;
             let shift = [-frame.x, -frame.y];
             let snapshot = if progress < 0.5 {
                 let picture = super::resources::DecodedPicture::create();
@@ -580,7 +586,7 @@ pub(super) fn draw<'a>(
 
 fn flip(
     batch: &mut Batch<'_>,
-    shape: super::BoxShape,
+    Card { shape, scale: zoom, alpha }: Card,
     progress: f64,
     face: impl FnOnce(&mut Batch<'_>, f64) -> Result<(), Error>,
 ) -> Result<(), Error> {
@@ -591,7 +597,7 @@ fn flip(
     let angle = (progress - if progress < 0.5 { 0. } else { 1. }) * std::f64::consts::PI;
     let scale = 1. - wave * 0.1;
     let width = angle.cos() * scale;
-    let p = angle.sin() / 650.;
+    let p = angle.sin() / (650. * zoom);
     let hw = bounds.width * 0.5;
     let hh = bounds.height * 0.5;
     let r = 1. - p * hw;
@@ -602,7 +608,7 @@ fn flip(
         .sqrt()
         .min(4000. / bounds.width.max(bounds.height))
         / device;
-    let size = ((stretch * 4.).ceil() / 4.).max(0.25).min(max_size);
+    let size = (((stretch * zoom * 4.).ceil() / 4.).max(0.25) / zoom).min(max_size);
     if !size.is_finite() || size <= 0. || !soft::loom_turn_begin() {
         return Err(Error::Effect);
     }
@@ -624,7 +630,7 @@ fn flip(
                     color,
                     ..Default::default()
                 },
-                1.,
+                alpha,
             )
         })
     });
@@ -646,6 +652,7 @@ fn flip(
 mod tests {
     use super::*;
     use super::super::super::Fill;
+    use loom_render::drawing::Shell;
     use gpui::{point, size};
 
     #[test]
@@ -694,6 +701,7 @@ mod tests {
             id: 7,
             turn: 1,
             base: [0., 0.],
+            shell: Shell { frame: bounds, radii: [0.; 4], smooth: false },
             size: [40., 40.],
             motion: None,
             snapshot: Some((bounds, false)),
@@ -757,6 +765,7 @@ mod tests {
             id: 9,
             turn: 1,
             base: [0., 0.],
+            shell: Shell { frame: bounds, radii: [0.; 4], smooth: false },
             size: [40., 40.],
             motion: None,
             snapshot: Some((bounds, false)),
@@ -820,6 +829,7 @@ mod tests {
             id: 11,
             turn: 1,
             base: [0., 0.],
+            shell: Shell { frame: old_bounds, radii: [0.; 4], smooth: false },
             size: [40., 30.],
             motion: None,
             snapshot: Some((old_bounds, false)),
