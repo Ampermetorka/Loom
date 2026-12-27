@@ -23,7 +23,7 @@ use super::{
 use loom_render::{
     Kind,
     drawing::{
-        self, BackdropFilter, Cap, Effect, GlassStyle, GradientShape, Join, MaskKind, MaskOperand,
+        self, BackdropFilter, Cap, Cover, Effect, GlassStyle, GradientShape, Join, MaskKind, MaskOperand,
         Mixing, Replicas, Scene, Shell, Step, Stroke, effect_reach,
     },
 };
@@ -2626,11 +2626,11 @@ impl Painter<'_> {
             blur,
             saturation,
             brightness,
-            fade: None,
             tone,
             darken: clear,
             tint: tint.unwrap_or(clear),
-            plate: None,
+            cover: Cover::Plain(clear),
+            corner: 0.,
         }
     }
 
@@ -2641,12 +2641,12 @@ impl Painter<'_> {
         shell: Shell,
         filter: BackdropFilter,
     ) -> Result<(), Error> {
-        if self.frosted(batch, canvas, shell, filter) {
+        if filter.blurs() && self.frosted(batch, canvas, shell, filter) {
             return Ok(());
         }
         filter
-            .plate
-            .map_or(Ok(()), |plate| fill(batch, canvas, shape(shell), plate))
+            .covered(shell, false)
+            .map_or(Ok(()), |(shell, color)| fill(batch, canvas, shape(shell), color))
     }
 
     fn frosted(
@@ -2673,7 +2673,7 @@ impl Painter<'_> {
             return true;
         }
         let [a, b, c, d] = own.radii;
-        let edge = filter.fade.map_or(0., |fade| {
+        let edge = filter.fade().map_or(0., |fade| {
             let edge = fade.edge.max(1.).min(shell.frame.height) * magnitude;
             if fade.rises { -edge } else { edge }
         });
@@ -2725,3 +2725,7 @@ impl Frost {
         loom_backdrop(x, y, w, h, a, b, c, d, look, FADE_LEVELS.as_slice().into())
     }
 }
+
+#[cfg(test)]
+#[path = "cover_tests.rs"]
+mod cover_tests;

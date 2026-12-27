@@ -31,7 +31,7 @@ pub use morphology::{AlphaFilter, Morphology};
 mod ink;
 pub use ink::{InkPlan, InkStep};
 mod backdrop;
-pub use backdrop::{BackdropFilter, Fade};
+pub use backdrop::{BackdropFilter, Cover, Fade};
 pub use effects::Replicas;
 mod pie;
 pub use pie::PieLabels;

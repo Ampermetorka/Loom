@@ -925,7 +925,7 @@ impl Presenter {
                 continue;
             }
             let mut panel = match cmd.step {
-                Step::Backdrop { shell, filter } if filter.plate.is_some() => Some(shell),
+                Step::Backdrop { shell, filter } if filter.plate().is_some() => Some(shell),
                 _ => None,
             };
             if let Some(&end) = glass.get(&i) {
@@ -1357,7 +1357,7 @@ impl Presenter {
                         filter.saturation,
                         filter.brightness,
                     ]);
-                    if let Some(fade) = filter.fade {
+                    if let Some(fade) = filter.fade() {
                         let edge = fade.edge.min(shell.frame.height).max(0.);
                         style.args[3] = if fade.rises { -edge } else { edge };
                     }

@@ -3247,8 +3247,9 @@ impl PageLayout {
             pen.into.glass.push((TableRange { start, count }, glass));
         } else if let Some(filter) = effects.backdrop() {
             if pen.into.reduced_transparency {
-                let color = filter.plate.unwrap_or_else(|| theme.color_or(Ink::NONE, "elevatedBackground", "card"));
-                pen.put(Step::Fill { shell, color });
+                if let Some((shell, color)) = filter.covered(shell, true) {
+                    pen.put(Step::Fill { shell, color });
+                }
             } else {
                 pen.put(Step::Backdrop { shell, filter: filter.clone() });
             }

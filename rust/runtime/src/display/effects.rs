@@ -1355,7 +1355,6 @@ impl Effects {
                     if kind == Kind::Segments && prop.value != Value::Null
                         || fields.input("material")?.text() == Some("glass")
                         || value.text() == Some("glass")
-                        || (fields.find("material")?.is_none() && fields.find("tint")?.is_some())
                     {
                         let mut panel = glass(&fields, theme)?;
                         if kind == Kind::Segments {
@@ -1365,10 +1364,12 @@ impl Effects {
                         }
                         found.extra_mut().glass = Some(Box::new(panel));
                     } else if prop.value != Value::Null {
-                        if let Some(backdrop) = BackdropFilter::read(&fields, prop.value, theme, limits.blur)? {
-                            found.extra_mut().backdrop = Some(Box::new(backdrop));
-                        } else {
+                        let filter = BackdropFilter::read(&fields, prop.value, theme, limits.blur)?;
+                        if found.bends_below || !filter.blurs() {
                             found.missing = key::BACKDROP;
+                        }
+                        if !found.bends_below {
+                            found.extra_mut().backdrop = Some(Box::new(filter));
                         }
                     }
                 }
