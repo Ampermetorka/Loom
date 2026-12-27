@@ -40,6 +40,20 @@ ZStack {
     }
 }
 ''', [{"handle": {"name": "show", "args": []}}, {"advance": 500}, {"advance": 5000}])
+    replay_exit(swift, native, "resizing backdrop", '''state narrow = false
+state shown = true
+on resize() { narrow = true }
+on hide() { shown = false }
+
+ZStack(alignment: .topLeading) {
+    Rect().fill("#975dee").frame(width: 150, height: 74)
+    if shown {
+        ZStack { Spacer() }.frame(width: narrow ? 64 : 130, height: 44)
+            .backdrop(material: "ultraDark").cornerRadius(10).margin(leading: 10, top: 12)
+            .animation(duration: 0.2, curve: "easeOut").transition("|fade/0.2")
+    }
+}
+''', [{"handle": {"name": "resize", "args": []}}])
     replay_exit(swift, native, "first push", '''state visible = true
 state direction = ""
 on hide() {

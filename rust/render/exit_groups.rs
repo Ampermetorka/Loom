@@ -980,6 +980,7 @@ fn slide(shape: &mut Shape, slid: drawing::Slid) {
     };
     match shape {
         Shape::Quad(bounds, radii, ..) | Shape::Blend(_, bounds, radii, _) | Shape::Shadow(bounds, radii, _) => grow(bounds, radii),
+        Shape::Backdrop(drop) => grow(&mut drop.bounds, &mut drop.radii),
         Shape::Image(image) => {
             if image.image == image.bounds {
                 grow(&mut image.image, &mut image.radii.clone());
