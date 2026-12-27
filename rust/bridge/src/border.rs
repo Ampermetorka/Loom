@@ -6810,3 +6810,18 @@ control_calls! {
     fn loom_row_emit(emit:bool,from:isize,to:isize,current:bool) -> bool = false, emit && from!=to && current;
     fn loom_lift_shift(x:f64,y:f64,dx:f64,dy:f64) -> ControlRect = ControlRect::default(), ControlRect{x:x-dx,y:y-dy,..ControlRect::default()};
 }
+
+control_calls! {
+    fn loom_wheel_motion(policy:scroll::WheelPolicy,same:bool,ended:bool,direct:bool,can_defer:bool,holds:bool,tracking:bool,gliding:bool,primed:bool) -> scroll::WheelMotion = scroll::WheelMotion::default(), policy.motion(same,ended,direct,can_defer,holds,tracking,gliding,primed);
+    fn loom_wheel_move(value:f64,limit:f64,delta:f64) -> scroll::WheelMove = scroll::WheelMove::default(), scroll::wheel_move(value,limit,delta);
+    fn loom_wheel_place(value:f64,limit:f64,y:f64,force:bool) -> u8 = 0, if y==value && !force {0}else if y<0. || y>limit {2}else{1};
+    fn loom_wheel_target(vertical:bool,height:f64,content:f64,bounce:bool,elastic:bool) -> bool = false, vertical && if bounce {elastic} else {content>height};
+    fn loom_wheel_release(value:f64,limit:f64,v:f64) -> f64 = f64::NAN, scroll::release_bounce(value,limit,v);
+    fn loom_scroll_placed(over:f64,old:f64,offset:f64,placed:f64) -> bool = false, (over-old).abs()<0.5 && (over!=0. || offset==placed);
+    fn loom_scroll_bounce_speed(delta:f64,now:f64,last:f64) -> f64 = 0., scroll::bounce_speed(delta,now,last);
+    fn loom_scroll_shown(value:f64,delta:f64,limit:f64) -> f64 = 0., loom_motion::clamped(value+delta,limit);
+}
+
+control_calls! {
+    fn loom_scroll_stretches(edges:ScrollEdges,vertical:bool,offset:f64,delta:f64) -> bool = false, scroll::stretches(edges,vertical,offset,delta);
+}

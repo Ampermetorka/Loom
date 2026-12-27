@@ -4957,7 +4957,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public func scrollByUser(_ e: Element, by dy: CGFloat) {
         cancelPendingMinimalReveal()
         releaseHeldPositionForNavigation(e)
-        guard !rustDeferredLayout, let l = e.renderObject as? ScrollLayer, l.hasResiduals || l.revealFrom != nil || l.glideTrack != nil else {
+        guard !rustScrollSurface, let l = e.renderObject as? ScrollLayer, l.hasResiduals || l.revealFrom != nil || l.glideTrack != nil else {
             moveScroll(e, by: dy)
             return
         }

@@ -24,7 +24,8 @@ public struct LoomScrollStretch {
         public func reaches(_ offset: CGFloat) -> Bool { loomRustControls ? loom_stretch_reaches(edges, offset) : stretches(offset) && held(offset) == offset }
 
         public func stretches(_ element: Element, by delta: CGFloat) -> Bool {
-            element.kind.isScroll && (delta > 0 ? element.scrollPosition <= 0 : element.scrollPosition >= element.furthestScrollOffset) && reaches(element.scrollPosition - delta)
+            if loomRustControls { return loom_scroll_stretches(edges, element.kind.isScroll, element.scrollPosition, delta) }
+            return element.kind.isScroll && (delta > 0 ? element.scrollPosition <= 0 : element.scrollPosition >= element.furthestScrollOffset) && reaches(element.scrollPosition - delta)
         }
 
         public func held(_ offset: CGFloat) -> CGFloat {
@@ -42,8 +43,7 @@ public struct LoomScrollStretch {
 
     static let steps = 1.0 / 240 ... 1.0 / 30
 
-    private var band: ScrollRubberBandModel?
-    private var time: Double?
+    private var band: ScrollRubberBandModel?, time: Double?
     private var rust: LoomBridgeObject?, swiftPlan: LoomGlidePlan?
     private(set) var settling: LoomGlidePlan? {
         get { rust.flatMap { $0.use { LoomGlidePlan(loom_stretch_plan($0)) } } ?? swiftPlan }
@@ -122,11 +122,13 @@ public struct LoomScrollStretch {
     }
 
     public func isPlaced(in element: Element) -> Bool {
-        abs(element.overscroll - placed.over) < 0.5 && (element.overscroll != 0 || element.scrollPosition == placed.offset)
+        if loomRustControls { return loom_scroll_placed(element.overscroll, placed.over, element.scrollPosition, placed.offset) }
+        return abs(element.overscroll - placed.over) < 0.5 && (element.overscroll != 0 || element.scrollPosition == placed.offset)
     }
     public mutating func place(in element: Element) { placed = (element.scrollPosition, element.overscroll) }
     public mutating func bounce(_ element: Element, by delta: CGFloat, since last: Double?, at now: Double, along track: Track, scale: CGFloat) {
-        settle(from: element.scrollPosition, velocity: -delta / CGFloat(last.map { min(0.1, max(1.0 / 240, now - $0)) } ?? 1.0 / 60), along: track, scale: scale, at: now)
+        let speed = loomRustControls ? CGFloat(loom_scroll_bounce_speed(delta, now, last ?? .nan)) : -delta / CGFloat(last.map { min(0.1, max(1.0 / 240, now - $0)) } ?? 1.0 / 60)
+        settle(from: element.scrollPosition, velocity: speed, along: track, scale: scale, at: now)
         place(in: element)
     }
     public mutating func settledOffset(of element: Element, at now: Double) -> CGFloat? {
@@ -136,5 +138,5 @@ public struct LoomScrollStretch {
 }
 
 public extension Element {
-    var overscrollY: CGFloat { scrollOffset.y - min(max(0, scrollOffset.y), maxScrollOffset) }
+    var overscrollY: CGFloat { loomRustControls ? loom_scroll_elastic(scrollOffset.y, maxScrollOffset) : scrollOffset.y - min(max(0, scrollOffset.y), maxScrollOffset) }
 }

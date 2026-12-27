@@ -131,4 +131,15 @@ double loom_glide_blend_from(double moved, double from, double begin, double dur
 bool loom_trail_match(double time, double oldTime, double y, double position, double base);
 double loom_trail_span(double last, double first);
 double loom_trail_step(double base, double previous);
+typedef struct { bool reset, waits, acquire, release, prime, mark, frames; } LoomWheelMotion;
+typedef struct { double start; bool settle, report; } LoomWheelMove;
+LoomWheelMotion loom_wheel_motion(LoomWheelPolicy policy, bool same, bool ended, bool direct, bool canDefer, bool holds, bool tracking, bool gliding, bool primed);
+LoomWheelMove loom_wheel_move(double value, double limit, double delta);
+uint8_t loom_wheel_place(double value, double limit, double y, bool force);
+bool loom_wheel_target(bool vertical, double height, double content, bool bounce, bool elastic);
+double loom_wheel_release(double value, double limit, double velocity);
+bool loom_scroll_stretches(LoomScrollEdges edges, bool scroll, double offset, double delta);
+bool loom_scroll_placed(double over, double old, double offset, double placed);
+double loom_scroll_bounce_speed(double delta, double now, double last);
+double loom_scroll_shown(double value, double delta, double limit);
 #endif

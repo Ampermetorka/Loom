@@ -1247,3 +1247,115 @@ mod wheel_route_tests {
         assert_eq!(destination(199., 100., 93., 202., true, 41., true), 41.);
     }
 }
+
+#[derive(Default)]
+#[repr(C)]
+pub struct WheelMotion {
+    reset: bool,
+    defer: bool,
+    acquire: bool,
+    release: bool,
+    prime: bool,
+    mark: bool,
+    frames: bool,
+}
+impl WheelPolicy {
+    pub fn motion(
+        self,
+        same: bool,
+        ended: bool,
+        direct: bool,
+        can_defer: bool,
+        holds: bool,
+        tracking: bool,
+        gliding: bool,
+        primed: bool,
+    ) -> WheelMotion {
+        let reset = self.may_begin || self.began || !same || ended;
+        let defer = !self.may_begin && (self.defer_start || self.defer_change && !direct);
+        let tracking = if self.may_begin {
+            can_defer && holds
+        } else {
+            (self.began || tracking) && (!self.lifted || defer)
+        };
+        WheelMotion {
+            reset,
+            defer,
+            acquire: self.touch_down && !self.lifted,
+            release: !defer && !self.may_begin && self.lifted,
+            prime: self.may_begin && tracking,
+            mark: !self.may_begin && !defer && tracking && !primed,
+            frames: defer || can_defer && (tracking || !self.may_begin && gliding),
+        }
+    }
+}
+
+#[derive(Default)]
+#[repr(C)]
+pub struct WheelMove {
+    start: f64,
+    settle: bool,
+    report: bool,
+}
+pub fn wheel_move(value: f64, limit: f64, delta: f64) -> WheelMove {
+    let start = loom_motion::clamped(value, limit);
+    WheelMove {
+        start,
+        settle: value != start,
+        report: loom_motion::clamped(start + delta, limit) != start,
+    }
+}
+pub fn release_bounce(value: f64, limit: f64, velocity: f64) -> f64 {
+    let held = loom_motion::clamped(value, limit);
+    if value != held {
+        held
+    } else if velocity != 0. {
+        f64::INFINITY
+    } else {
+        f64::NAN
+    }
+}
+pub fn bounce_speed(delta: f64, now: f64, last: f64) -> f64 {
+    let dt = if last.is_nan() {
+        1. / 60.
+    } else {
+        (now - last).clamp(1. / 240., 0.1)
+    };
+    -delta / dt
+}
+
+#[cfg(test)]
+mod wheel_action_tests {
+    use super::*;
+    #[test]
+    fn touch_defers_until_frames_and_releases_on_lift() {
+        let motion = |phase: Phase, direct| {
+            WheelPolicy::event(phase.0, 0, true, true, true)
+                .motion(true, false, direct, true, true, true, false, true)
+        };
+        let down = motion(Phase::BEGAN, false);
+        assert!(down.reset && down.defer && down.frames && down.acquire);
+        assert!(!motion(Phase::CHANGED, true).defer);
+        let up = motion(Phase::ENDED, false);
+        assert!(up.release && !up.reset && !up.defer);
+    }
+    #[test]
+    fn wheel_at_an_edge_recovers_before_requesting_the_next_delta() {
+        let step = wheel_move(-15., 80., -1.);
+        assert_eq!(step.start, 0.);
+        assert!(step.settle && !step.report);
+        assert!(wheel_move(-15., 80., 1.).report);
+        assert_eq!(release_bounce(108., 80., 0.), 80.);
+        assert!(release_bounce(60., 80., 0.).is_nan());
+    }
+}
+
+pub fn stretches(edges: ScrollEdges, scroll: bool, offset: f64, delta: f64) -> bool {
+    scroll
+        && (if delta > 0. {
+            offset <= 0.
+        } else {
+            offset >= edges.limit
+        })
+        && stretch::reaches(edges.into(), offset - delta)
+}
