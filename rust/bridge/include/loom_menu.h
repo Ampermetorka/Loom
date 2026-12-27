@@ -57,6 +57,7 @@ LoomControlRect loom_menu_fade(double y, bool upper, double band);
 bool loom_menu_owner(bool inside, bool full);
 uint8_t loom_menu_direction(double x, double y, LoomControlRect shape);
 typedef struct { intptr_t hovered, highlighted; bool stop; } LoomHitRow;
+LoomHitRow loom_menu_rows(uint64_t page, const uint8_t *_Nonnull rows, size_t count, double x, double y, bool highlight);
 LoomHitRow loom_menu_row(intptr_t index, LoomControlRect rect, double x, double y, bool highlight, intptr_t hovered, intptr_t highlighted);
 bool loom_menu_selectable(bool separator, bool inert);
 bool loom_menu_has_submenu(bool empty, bool loader);

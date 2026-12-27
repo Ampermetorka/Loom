@@ -1233,6 +1233,27 @@ impl<'doc> Page<'doc> {
         Ok(dispatched)
     }
 
+    pub fn menu_rows(&mut self, entries: &[crate::controls::submenu::Entry], at: Point, highlight: bool) -> Result<crate::controls::submenu::Rows> {
+        let mut frames = vec![None; entries.len()];
+        self.sync_controls()?;
+        let state = self.interaction.as_ref().ok_or(Error::PageFault)?;
+        let size = self.surface.viewport;
+        let viewport = Frame { width: size.width, height: size.height, ..Default::default() };
+        for index in 0..self.session.instances().len() {
+            let Some(e) = self.layout.element(index) else { continue };
+            let name = self.layout.id(&self.session, e);
+            let Some(suffix) = name.strip_prefix("menu.") else { continue };
+            if suffix.starts_with('0') && suffix.len() > 1 || !suffix.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+                continue;
+            }
+            let Some(row) = suffix.parse::<usize>().ok().filter(|&i| i < entries.len()) else { continue };
+            if frames[row].is_none() && entries[row].selectable {
+                frames[row] = state.view.popover_anchor(index as u32, None, viewport);
+            }
+        }
+        Ok(crate::controls::submenu::rows(entries, at, highlight, |i| frames[i]))
+    }
+
     pub fn popover_anchor(&mut self, id: &str) -> Result<Option<crate::model::Frame>> {
         let mut named = Vec::new();
         for (instance, item) in self.session.instances().iter().enumerate() {

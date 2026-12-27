@@ -7176,3 +7176,8 @@ extern "C" fn loom_scroll_instance(page:u64,id:*const u8,count:usize,named:bool)
 extern "C" fn loom_popover_anchor(page:u64,id:*const u8,count:usize,visible:ControlRect)->ControlRect {
     guard(ControlRect::default(), || shown_string(id,count,|name|crate::page::popover_anchor(page,name,visible)).unwrap_or_default())
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_rows(page:u64,rows:*const u8,count:usize,x:f64,y:f64,highlight:bool)->menu::HitRow {
+    guard(menu::HitRow::EMPTY, || menu_rows(rows,count,menu::HitRow::EMPTY,|bits|menu::live_rows(page,bits,x,y,highlight)))
+}

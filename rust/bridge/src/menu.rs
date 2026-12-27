@@ -1259,3 +1259,51 @@ mod delayed_rows {
         assert!(selection(1, 2, true).reveal);
     }
 }
+
+impl HitRow {
+    pub const EMPTY: Self = Self {
+        hovered: -1,
+        highlighted: -1,
+        stop: false,
+    };
+}
+
+pub fn live_rows(page: u64, bits: &[u8], x: f64, y: f64, highlight: bool) -> HitRow {
+    let entries: Vec<_> = bits.iter().copied().map(entry).collect();
+    let Some(result) = crate::page::menu_rows(page, &entries, Point { x, y }, highlight) else {
+        return HitRow::EMPTY;
+    };
+    HitRow {
+        hovered: result.hovered.map_or(-1, |i| i as isize),
+        highlighted: result.highlighted.map_or(-1, |i| i as isize),
+        stop: result.hovered.is_some() && (!highlight || result.highlighted.is_some()),
+    }
+}
+
+#[test]
+fn hits_and_highlights_only_the_named_menu_rows_on_the_live_page() {
+    let page = crate::page::motion_tests::test_page(
+        r#"ZStack { Rect().frame(width: 80, height: 80).id("menu.1") }"#,
+    );
+    let r = crate::page::popover_anchor(
+        page,
+        "menu.1",
+        ControlRect {
+            x: 0.,
+            y: 0.,
+            width: 420.,
+            height: 1360.,
+        },
+    )
+    .unwrap();
+    assert_eq!((r.width, r.height), (80., 80.));
+    let at = |dx: f64, flags: u8| live_rows(page, &[0, flags], r.x + dx, r.y + 20., true);
+    assert_eq!(at(1., 4).hovered, 1);
+    assert_eq!(at(1., 4).highlighted, -1);
+    assert_eq!(at(10., 4).highlighted, 1);
+    assert_eq!(at(10., 2).hovered, -1);
+    assert_eq!(at(10., 1).hovered, -1);
+    assert_eq!(at(81., 4).hovered, -1);
+    assert!(crate::free(page));
+    assert_eq!(at(10., 4).hovered, -1);
+}

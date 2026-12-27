@@ -2006,6 +2006,11 @@ final class LoomRustPage {
         return reader?.byte() == 0
     }
 
+    func menuRows(_ entries: [LoomMenuEntry], at point: CGPoint, highlight: Bool) -> (Int?, Int?) {
+        guard let page else { return (nil, nil) }
+        let p = view.projectedPoint(fromView: point), hit = loom_menu_rows(page.id, entries.map(\.menuFlags), entries.count, p.x, p.y, highlight)
+        return (hit.hovered < 0 ? nil : hit.hovered, hit.highlighted < 0 ? nil : hit.highlighted)
+    }
     func popoverAnchor(_ id: String) -> CGRect? {
         guard let page else { return nil }
         let r = loom_popover_anchor(page.id, Array(id.utf8), id.utf8.count, .init(view.projectedRect(fromView: view.visibleRect)))

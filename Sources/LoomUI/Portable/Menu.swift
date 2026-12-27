@@ -465,10 +465,8 @@ public final class LoomMenuPresenter {
         }
         switch keyboard.press(LoomMenuKeyPress(event), entries: level.entries, selected: level.selected, hovered: level.hovered,
                               parentRow: levels.count > 1 ? level.parentRow : nil, rtl: LoomView.interfaceRightToLeft) {
-        case .pass:
-            return false
-        case .consume:
-            break
+        case .pass: return false
+        case .consume: break
         case .close:
             closeAll()
         case let .back(row):
@@ -527,12 +525,10 @@ public final class LoomMenuPresenter {
         }
         let path = self.path(level, row: row)
         if let shouldPick, !shouldPick(path, entry) { return }
-        arm(level, nil)
-        registerMorphSnapshot(level, row: row)
-        pickedRow = (entry, level.content, level.content.element(id: "menu.\(row)").map { level.content.rect(of: $0) } ?? .zero)
+        arm(level, nil); registerMorphSnapshot(level, row: row)
+        pickedRow = (entry, level.content, level.content.frame(ofElement: "menu.\(row)") ?? .zero)
         onPick?(path)
-        pickedRow = nil
-        closeAll()
+        pickedRow = nil; closeAll()
     }
 
     private func path(_ level: Level, row: Int) -> [Int] {
@@ -554,20 +550,20 @@ public final class LoomMenuPresenter {
     }
 
     private func registerMorphSnapshot(_ level: Level, row: Int) {
-        guard let element = level.content.element(id: "menu.\(row)") else { return }
-        let rect = level.content.rect(of: element)
+        guard let rect = level.content.frame(ofElement: "menu.\(row)") else { return }
         guard rect.width >= 1, rect.height >= 1, let image = LoomModalMorphContext.picture(of: level.content, rect) else { return }
         LoomModalMorphContext.register(image: image, screenRect: level.content.windowScreenRect(rect))
     }
 
     static func pointerRows(in content: LoomView, entries: [LoomMenuEntry], at point: CGPoint, includingHighlight: Bool) -> (hovered: Int?, highlighted: Int?) {
-        LoomMenuPointer.rows(in: content.runtime.root, entries: entries, at: point, includingHighlight: includingHighlight,
-                             rect: { content.rect(of: $0) })
+        #if os(macOS) && !LOOM_PORTABLE
+        if loomRustControls, let page = content.rustPage, page.isLive { return page.menuRows(entries, at: point, highlight: includingHighlight) }
+        #endif
+        return LoomMenuPointer.rows(in: content.runtime.root, entries: entries, at: point, includingHighlight: includingHighlight, rect: { content.rect(of: $0) })
     }
 
     private func pointerRows(in level: Level, at screenPoint: CGPoint, includingHighlight: Bool) -> (hovered: Int?, highlighted: Int?) {
-        let point = level.content.point(fromScreen: screenPoint)
-        return Self.pointerRows(in: level.content, entries: level.entries, at: point, includingHighlight: includingHighlight)
+        Self.pointerRows(in: level.content, entries: level.entries, at: level.content.point(fromScreen: screenPoint), includingHighlight: includingHighlight)
     }
 
     private func row(in level: Level, at screenPoint: CGPoint) -> Int? {
@@ -682,10 +678,8 @@ public final class LoomMenuPresenter {
         let proposed = LoomMenuPlacement.submenuFrame(item: itemScreen, itemSize: itemSize,
                                                       size: child.surface.frame.size, rtl: LoomView.interfaceRightToLeft)
         let rect = adjust(proposed, parent: level)
-        levels.append(child)
-        speak()
-        child.frame = rect
-        fitHost()
+        levels.append(child); speak()
+        child.frame = rect; fitHost()
         let anchor = LoomMenuPlacement.submenuAnchor(rect: rect, item: itemScreen, panel: child.surface.panel.frame)
         child.surface.panel.animateShow(anchor: anchor, fromScale: LoomMenuPanel.submenuAppearScale)
         child.content.postLayoutChange()

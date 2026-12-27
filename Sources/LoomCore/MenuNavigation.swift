@@ -12,7 +12,7 @@ public struct LoomMenuEntry {
         (self.submenu, self.data, self.hovers, self.source, self.loadSubmenu) = (submenu, data, hovers, source, loadSubmenu)
     }
 
-    var menuFlags: UInt8 {
+    package var menuFlags: UInt8 {
         var bits: UInt8 = separator ? 1 : 0
         if inert { bits |= 2 }
         if enabled { bits |= 4 }
