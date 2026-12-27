@@ -2,8 +2,7 @@
 
 use crate::{LoomBridgeAnswer, bytes, find, keep};
 use loom_text_tools::{
-    Mark, MarkdownSearch, Template, each_mark_with_edges, each_run, marks, parse_marked,
-    parse_marked_text, single_bold,
+    Mark, MarkdownSearch, Template, each_mark_with_edges, each_run, parse_marked_text, single_bold,
 };
 use std::ops::Range;
 use std::sync::Mutex;
