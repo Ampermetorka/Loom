@@ -126,6 +126,7 @@ struct Shown {
     scene: stage::Scene,
     steps: Option<Rc<stage::Steps>>,
     is_marked: bool,
+    waits: bool,
 }
 
 #[derive(Default)]
@@ -422,19 +423,19 @@ fn restage(window: &mut Window, cx: &mut App) {
         return window.refresh();
     };
     let Some(scene) = stage_frame(shown.bounds, window, cx) else { return };
-    if scene == shown.scene && !field::moved() && !access::changed() {
+    if scene == shown.scene && !shown.waits && !field::moved() && !access::changed() {
         SHOWN.set(Some(Shown { scene, ..shown }));
         surface::unchanged();
         settle(window, cx);
     } else {
-        let is_kept = !window.is_a11y_active() && !shown.scene.has_parts() && !scene.has_parts();
+        let is_kept = !shown.waits && !window.is_a11y_active() && !shown.scene.has_parts() && !scene.has_parts();
         let steps = is_kept.then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), cx)).flatten().map(Rc::new);
         if steps.is_some() {
             cx.notify(shown.view);
         } else {
             window.refresh();
         }
-        NEXT.set(Some(Shown { scene, steps, ..shown }));
+        NEXT.set(Some(Shown { scene, steps, waits: false, ..shown }));
     }
 }
 
@@ -878,7 +879,7 @@ impl Render for Screen {
                         let staged = next.or_else(|| {
                             stage::expect_single_frame();
                             let scene = stage_frame(bounds, window, cx)?;
-                            Some(Shown { window: handle, view: window.current_view(), bounds, scale, scene, steps: None, is_marked: stage::SHOWS_DAMAGE.get() })
+                            Some(Shown { window: handle, view: window.current_view(), bounds, scale, scene, steps: None, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
                         });
                         let Some(shown) = staged else {
                             if !window.is_visible() {
@@ -908,6 +909,10 @@ impl Render for Screen {
                         match stills {
                             Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
                             None => scene.paint(window, cx),
+                        }
+                        if text::waits() {
+                            SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.waits = true));
+                            loom_host_redraw();
                         }
                         frame::paint(window, cx);
                         listen(window);

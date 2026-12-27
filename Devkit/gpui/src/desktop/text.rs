@@ -1,6 +1,6 @@
 use super::stages;
 use gpui::{
-    App, Bounds, DecorationRun, Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, GlyphId, Hsla, LineLayout, Pixels, PlatformTextSystem, Point, ShapedGlyph, ShapedGlyphs, ShapedRun, SharedString,
+    App, Bounds, DecorationRun, DevicePixels, Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, GlyphId, Hsla, LineLayout, Pixels, PlatformTextSystem, Point, RenderGlyphParams, ShapedGlyph, ShapedGlyphs, ShapedRun, SharedString,
     SUBPIXEL_VARIANTS_X, TextAlign, TextRun, TextSystem, Window, WindowTextSystem, fill, font, point, px, rgba, size,
 };
 use icu_properties::{
@@ -469,6 +469,8 @@ static SHARED: Mutex<Option<Arc<dyn PlatformTextSystem>>> = Mutex::new(None);
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod registered;
+mod zoomed;
+pub(super) use zoomed::{sweep, waits};
 
 pub fn install(system: Rc<WindowTextSystem>) {
     STATE.with_borrow_mut(|s| {
@@ -543,6 +545,29 @@ pub fn platform() -> Option<Arc<dyn PlatformTextSystem>> {
     STATE.with_borrow(|s| s.platform.clone())
 }
 
+pub(super) fn raster(params: &RenderGlyphParams) -> Option<(Bounds<DevicePixels>, Vec<u8>)> {
+    if params.font_size <= Pixels::ZERO {
+        return Some((Bounds::default(), Vec::new()));
+    }
+    let system = platform()?;
+    let place = system.glyph_raster_bounds(params).ok()?;
+    if place.is_empty() {
+        return Some((place, Vec::new()));
+    }
+    let (size, pixels) = system.rasterize_glyph(params, place).ok()?;
+    Some((Bounds::new(place.origin, size), pixels))
+}
+
+pub(super) fn emoji(params: &RenderGlyphParams) -> Option<(Bounds<DevicePixels>, Vec<u8>)> {
+    let (place, mut pixels) = raster(params)?;
+    for [colors @ .., alpha] in pixels.as_chunks_mut::<4>().0 {
+        for color in colors {
+            *color = ((u16::from(*color) * u16::from(*alpha) + 127) / 255) as u8;
+        }
+    }
+    Some((place, pixels))
+}
+
 pub struct FrozenLine(pub u32);
 
 impl FrozenLine {
@@ -588,6 +613,7 @@ pub fn reset() {
             ..State::default()
         };
     });
+    zoomed::reset();
 }
 
 fn f32_key(value: f32) -> u32 {
@@ -2042,13 +2068,21 @@ impl Block {
             });
         }
         letters.reset();
+        let is_apart = zooms || zoomed::settles();
         for s in segments {
             let Some(layout) = &s.layout else { continue };
             let size = s.styles[0].1.size * scale;
             let uniform = ink.or_else(|| (s.styles.len() == 1).then_some(s.styles[0].1.color)).map(|color| color.opacity(opacity));
             for run in part.runs(layout) {
-                for glyphs in part.glyphs(run).chunk_by(|a, b| !zooms || a.is_emoji == b.is_emoji) {
+                for glyphs in part.glyphs(run).chunk_by(|a, b| !is_apart || a.is_emoji == b.is_emoji) {
                     let emoji = glyphs[0].is_emoji;
+                    if is_apart && emoji {
+                        letters.paint(window, cx);
+                        for glyph in glyphs {
+                            s.paint_glyph(run.font_id, glyph, x, baseline, scale, zooms, opacity, ink, window);
+                        }
+                        continue;
+                    }
                     let side = raster_size(size, zooms, emoji, device);
                     if side != letters.line.font_size {
                         letters.paint(window, cx);
@@ -2132,9 +2166,13 @@ impl Letters {
 }
 
 impl Segment {
-    fn glyph_spot(&self, glyph: &ShapedGlyph, x: f32, baseline: f32, scale: f32, side: Pixels, device: f32) -> Point<Pixels> {
+    fn glyph_origin(&self, glyph: &ShapedGlyph, x: f32, baseline: f32, scale: f32) -> Point<Pixels> {
         let gx = self.x + f32::from(glyph.position.x);
-        let origin = point(px(x + gx * scale), px(baseline + f32::from(glyph.position.y) * scale));
+        point(px(x + gx * scale), px(baseline + f32::from(glyph.position.y) * scale))
+    }
+
+    fn glyph_spot(&self, glyph: &ShapedGlyph, x: f32, baseline: f32, scale: f32, side: Pixels, device: f32) -> Point<Pixels> {
+        let origin = self.glyph_origin(glyph, x, baseline, scale);
         if glyph.is_emoji { emoji_spot(origin, device) } else { spot(origin, side, device) }
     }
 
@@ -2148,7 +2186,10 @@ impl Segment {
         let result = if !glyph.is_emoji {
             window.paint_glyph(at, font, glyph.id, side, color)
         } else if color.a > 0. {
-            window.with_element_opacity(Some(color.a), |window| window.paint_emoji(at, font, glyph.id, side))
+            window.with_element_opacity(Some(color.a), |window| {
+                let origin = if zooms { self.glyph_origin(glyph, x, baseline, scale) } else { at };
+                if zoomed::paint(origin, font, glyph.id, style.size, scale, zooms, window)? { Ok(()) } else { window.paint_emoji(at, font, glyph.id, side) }
+            })
         } else {
             Ok(())
         };

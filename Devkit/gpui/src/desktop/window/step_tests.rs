@@ -47,6 +47,7 @@ enum Part {
     GroupOpen([f32; 4]),
     GroupClose(f32),
     Wheel(f32, f32),
+    Emoji(f32),
 }
 
 thread_local! {
@@ -57,6 +58,7 @@ thread_local! {
     static LAST: Cell<f64> = const { Cell::new(0.) };
     static WAIT: Cell<Option<f64>> = const { Cell::new(None) };
     static ENDS: Cell<f64> = const { Cell::new(f64::INFINITY) };
+    static EMOJI: Cell<u32> = const { Cell::new(0) };
     static MARKS: RefCell<Vec<(u32, f32, f32)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -163,6 +165,15 @@ fn show(part: &Part, time: f64) {
             assert!(loom_group_end(1, opacity));
         }
         Part::Wheel(x, y) => wheel(x, y, time, EVERY, &COLORS),
+        Part::Emoji(scale) => {
+            if text::block(EMOJI.get()).is_none() {
+                text::loom_text_begin();
+                text::loom_text_span(c"\u{1f600}\u{1f525}\u{1f44b}\u{1f60d}\u{1f389}\u{1f44d}\u{1f680}\u{1f604}\u{1f60e}\u{1f973}\u{1f64f}\u{1f4af}\u{1f622}\u{1f914}".into(), c".SystemUIFont".into(), 6., 400., 0, 0xff, 0., 0.);
+                text::loom_text_line(0, u32::MAX, false, 0, 0);
+                EMOJI.set(text::loom_text_end());
+            }
+            loom_text_paint(EMOJI.get(), 0, 4., 40., scale, 1., false, 0);
+        }
     }
 }
 
@@ -316,7 +327,9 @@ impl Stand {
         TEST_TIME.set(Some(10.));
         CONTENT.set(content);
         install_hooks(draw, mouse, scroll, key);
-        let cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).with_renderer_factory(gpui_platform::current_headless_renderer).build();
+        let system = gpui_platform::current_text_system();
+        text::install_platform(system.clone());
+        let cx = TestAppContext::builder().with_text_system(system).with_renderer_factory(gpui_platform::current_headless_renderer).build();
         let window: AnyWindowHandle = cx.open_headless_window(size(px(120.), px(90.)), screen).unwrap().into();
         cx.platform().window(window).unwrap().simulate_scale_factor_change(scale);
         let mut stand = Self { cx, window };
@@ -647,6 +660,33 @@ fn a_blinking_block_paints_only_itself() {
         count
     }).collect();
     assert!(counts[0] > 60 && counts[1..].iter().all(|count| *count <= 2), "{counts:?}");
+}
+
+#[test]
+fn grown_emoji_turn_exact_a_few_in_a_frame_and_the_window_rests() {
+    let _guard = exclusive();
+    for (scale, blinks) in [(1., false), (1., true), (2., false), (2., true)] {
+        let parts = |size, step: u32| [Part::Emoji(size), Part::Block([60., 4., 9., 9.], 0., if blinks { step << 24 | 0xff } else { 0xff })];
+        PARTS.set(parts(0.7, 0).to_vec());
+        let mut stand = Stand::new(Content::Parts, scale);
+        for (step, size) in (1..).zip([0.8, 0.9, 1.]) {
+            stand.change(&parts(size, step));
+        }
+        let waits = || SHOWN.with_borrow(|shown| shown.as_ref().unwrap().waits);
+        assert!(waits(), "at {scale}");
+        let steps: Vec<_> = (4..9).map(|step| {
+            let before = stand.painted().1;
+            if blinks {
+                PARTS.set(parts(1., step).to_vec());
+                loom_host_redraw();
+            }
+            stand.pass(moment(step));
+            (stand.painted().1 - before, waits())
+        }).collect();
+        let later = (u32::from(blinks), false);
+        assert_eq!(steps, [(1, true), (1, true), (1, false), later, later], "at {scale}");
+        assert!(stand.pixels() == whole(&parts(1., 8), scale), "at {scale}");
+    }
 }
 
 #[test]

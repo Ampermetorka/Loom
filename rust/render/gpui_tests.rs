@@ -1036,6 +1036,40 @@ fn retained_scaled_text_is_sharp_on_its_first_frame() {
 }
 
 #[test]
+fn a_page_in_a_window_zooms_its_text_until_the_size_stays() {
+    let _guard = media::tests::exclusive();
+    crate::desktop::window::forget();
+    text::tests::install_bundled();
+    let mut fixture =
+        Fixture::read_at("text 1 14 12 .SystemUIFont Élan 88bbffff Rose ffffffff", 1.);
+    fixture.prepare_resources().unwrap();
+    let surface = Surface {
+        width: 96.,
+        height: 72.,
+        scale: 1.,
+        effects: false,
+    };
+    let mut page = DesktopPage::default();
+    let shown = [(1, 0.7), (2, 0.85), (2, 0.85)].map(|(display, scale)| {
+        fixture.text[0].scale = scale;
+        let revision = Revision {
+            session: 1,
+            display,
+            resources: 1,
+        };
+        page.presenter.update(surface, revision, fixture.list()).unwrap();
+        let scene = page.presenter.scene.clone().unwrap();
+        super::super::begin(super::rect(0., 0., 96., 72.), 1.);
+        page.put(&scene, surface, 4., 6., 0).unwrap();
+        let zooms = super::super::end().items().iter().any(|item| matches!(item.shape, Shape::Text(_, _, _, _, s, true, ..) if s == scale));
+        let asks = crate::desktop::window::asks();
+        crate::desktop::window::forget();
+        (zooms, asks)
+    });
+    assert_eq!(shown, [(true, true), (true, true), (false, false)]);
+}
+
+#[test]
 fn blocks_wait_for_the_last_retained_window_to_release_them() {
     text::tests::install_bundled();
     let mut fixture =

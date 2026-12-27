@@ -570,7 +570,7 @@ pub(crate) struct DesktopPage {
     active_children: u64,
     used: usize,
     revisions: HostedRevisions,
-    presenter: Presenter,
+    pub(super) presenter: Presenter,
     pending: Option<Scene>,
     last: Option<(Surface, Revision)>,
 }
@@ -721,15 +721,21 @@ impl DesktopPage {
         }
         self.draw(handle, surface)?;
         let scene = self.take().ok_or(Error::Resource)?;
+        self.put(&scene, surface, x, y, background)
+    }
+
+    pub(super) fn put(&self, scene: &Scene, surface: Surface, x: f32, y: f32, background: u32) -> Result<(), Error> {
         let by = gpui::point(gpui::px(x), gpui::px(y));
-        super::stage(|stage| {
+        let zooms = super::stage(|stage| {
             if !stage.is_painting || stage.blend.is_some() {
                 return Err(Error::Effect);
             }
             let outer = *stage.clips.last().ok_or(Error::Geometry)?;
             let before = stage.frame.items.len();
             let stops = stage.frame.stops.len();
+            let scales = stage.text_scales[0].len();
             let specks = scene.frame.as_ref().map_or(0, |f| f.specks);
+            let mut zooms = false;
             if before + scene.items().len() + usize::from(background & 255 != 0)
                 > super::super::MAX_ITEMS
                 || stage.frame.specks + specks > super::super::MAX_ITEMS
@@ -774,12 +780,17 @@ impl DesktopPage {
                         next
                     }),
                 };
-                let Some(shape) = shape else {
+                let Some(mut shape) = shape else {
                     stage.frame.items.truncate(before);
                     stage.frame.stops.truncate(stops);
                     stage.layers.forget(before);
+                    stage.text_scales[0].truncate(scales);
                     return Err(Error::Effect);
                 };
+                if let super::Shape::Text(_, _, _, _, scale, is_zooming, ..) = &mut shape {
+                    *is_zooming = stage.zooms(*scale);
+                    zooms |= *is_zooming;
+                }
                 stage.frame.items.push(super::Item {
                     clip,
                     shape,
@@ -788,8 +799,12 @@ impl DesktopPage {
             }
             stage.frame.specks += specks;
             stage.frame.page_text.push(self.presenter.blocks.clone());
-            Ok(())
-        })
+            Ok(zooms)
+        })?;
+        if zooms {
+            super::super::loom_host_redraw();
+        }
+        Ok(())
     }
 
     pub(crate) fn plays(&self) -> bool {

@@ -1104,25 +1104,12 @@ fn glyph(glyphs: &mut Glyphs, params: RenderGlyphParams, color: Hsla) -> Option<
 
 fn letter(params: &RenderGlyphParams, color: Hsla) -> Option<(Bounds<DevicePixels>, Vec<u8>)> {
     if cfg!(target_os = "macos") {
-        return raster(params);
+        return text::raster(params);
     }
     let (place, mut pixels) = text::system()?.glyph_coverage(params, color).ok()?;
     let weights = weights(color);
     pixels.iter_mut().for_each(|pixel| *pixel = weights[usize::from(*pixel)]);
     Some((place, pixels))
-}
-
-fn raster(params: &RenderGlyphParams) -> Option<(Bounds<DevicePixels>, Vec<u8>)> {
-    if params.font_size <= Pixels::ZERO {
-        return Some((Bounds::default(), Vec::new()));
-    }
-    let system = text::platform()?;
-    let place = system.glyph_raster_bounds(params).ok()?;
-    if place.is_empty() {
-        return Some((place, Vec::new()));
-    }
-    let (size, pixels) = system.rasterize_glyph(params, place).ok()?;
-    Some((Bounds::new(place.origin, size), pixels))
 }
 
 fn weights(color: Hsla) -> [u8; 256] {
@@ -1140,14 +1127,8 @@ fn weights(color: Hsla) -> [u8; 256] {
 }
 
 fn emoji(params: &RenderGlyphParams) -> Option<(Bounds<DevicePixels>, Vec<u8>)> {
-    let (place, mut pixels) = raster(params)?;
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-        let alpha = u16::from(pixel[3]);
-        for channel in &mut pixel[..3] {
-            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
-        }
-    }
+    let (place, mut pixels) = text::emoji(params)?;
+    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
     Some((place, pixels))
 }
 
