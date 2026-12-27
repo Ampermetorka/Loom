@@ -33,7 +33,7 @@ pub fn role(kind: u8, t: Traits) -> u8 {
 pub struct Actions {
     press: bool,
     adjust: bool,
-    edit: bool,
+    pub edit: bool,
 }
 pub fn actions(
     kind: u8,
