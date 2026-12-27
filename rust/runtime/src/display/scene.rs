@@ -908,6 +908,7 @@ impl PageLayout {
         let theme = &self.theme;
         let shown = |ink: Ink| (ink, ink.shown().map(|ink| theme.rgba(ink)));
         match kind {
+            _ if paint.has_state => shown(paint.background),
             Kind::Circle | Kind::Rect => shown(paint.background.or(paint.foreground)),
             Kind::TextField | Kind::SearchField | Kind::TokenField => {
                 (paint.background, crate::controls::field_display::surface(kind, paint.background, theme))
@@ -958,9 +959,9 @@ impl PageLayout {
                 None => [paint.radius.clamp(0.0, half); 4],
             },
             smooth_corners: corners.is_some_and(|corners| corners.smooth),
-            fill: Tone { ink, color },
+            fill: Tone { ink, color, has_state: paint.has_state },
             border: paint.border,
-            edge: Tone { ink: paint.border_ink, color: edge },
+            edge: Tone { ink: paint.border_ink, color: edge, has_state: false },
             shadow,
             blur: None,
             trim: None,

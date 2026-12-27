@@ -299,6 +299,9 @@ pub struct PageLayout {
     pub(crate) physics_heard: crate::display::PhysicsHeard,
     pub(crate) physics_trust: crate::model::Trust,
     pub(crate) limits: MotionLimits,
+    pub(super) pointed: super::Pointed,
+    pub(super) is_pointed: bool,
+    pub(super) state_images: Map<u32, u16>,
     pub(crate) poses: Map<u32, Pose>,
     pub(crate) pictures: usize,
     pub(super) root: u32,
@@ -450,6 +453,9 @@ impl Default for PageLayout {
             game_queries: None,
             physics_heard: Default::default(),
             physics_trust: crate::model::Trust::Untrusted,
+            pointed: Default::default(),
+            is_pointed: false,
+            state_images: Default::default(),
             limits: MotionLimits::TRUSTED,
             turn: 0,
             scene_turn: 0,
@@ -1663,7 +1669,7 @@ impl PageLayout {
         }
     }
 
-    fn refresh(&mut self, session: &Session<'_>, index: usize) -> Result<()> {
+    pub(super) fn refresh(&mut self, session: &Session<'_>, index: usize) -> Result<()> {
         let e = self.elements[index];
         let instance = &session.instances()[index];
         let props = instance
@@ -1754,9 +1760,12 @@ impl PageLayout {
         e: u32,
         kind: Kind,
         props: &[EvaluatedProperty],
-        next: super::templates::FastDescribed,
+        mut next: super::templates::FastDescribed,
         owned_style: bool,
     ) -> Result<()> {
+        if self.is_pointed {
+            self.wear_state(session, instance, e, kind, props, &mut next.paint)?;
+        }
         self.bound[e as usize].dynamic_layer = next.dynamic_layer;
         let mut side = self.bound[e as usize].side;
         let transition = next.transition.map(|id| session.values().string(id)).transpose()?.unwrap_or("");

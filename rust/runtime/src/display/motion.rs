@@ -103,10 +103,11 @@ impl Blended for Turn {
 pub struct Tone {
     pub ink: Ink,
     pub color: Option<Rgba>,
+    pub has_state: bool,
 }
 
 impl Tone {
-    pub const NONE: Self = Self { ink: Ink::NONE, color: None };
+    pub const NONE: Self = Self { ink: Ink::NONE, color: None, has_state: false };
 }
 
 impl PartialEq for Tone {
@@ -126,7 +127,7 @@ impl Blended for Tone {
         if end[3] == 0.0 {
             end = hidden(from);
         }
-        Self { ink: to.ink, color: Some(from.blended(end, by.clamp(0.0, 1.0))) }
+        Self { ink: to.ink, color: Some(from.blended(end, by.clamp(0.0, 1.0))), has_state: to.has_state }
     }
 }
 
@@ -523,8 +524,8 @@ impl Motion {
     }
 
     fn aim(&mut self, model: &Shown, traits: &Traits<'_>, by: &Paces, now: f64, tail: f64) -> Shown {
-        let Paces { slide, dress: move_by, tint: color_by, keeps } = *by;
-        if slide.is_none() && move_by.is_none() && color_by.is_none() && !self.runs() {
+        let Paces { slide, dress: move_by, tint: color_by, fill: fill_by, keeps } = *by;
+        if slide.is_none() && move_by.is_none() && color_by.is_none() && fill_by.is_none() && !self.runs() {
             let Frame { x, y, width, height } = model.frame;
             self.size.target = Lengths([width, height]);
             self.center.target = [x + width / 2.0, y + height / 2.0];
@@ -562,7 +563,7 @@ impl Motion {
         shown.turn = self.turn.aim_after(model.turn, move_by, keeps, now, tail);
         let Radii { values, smooth } = self.radii.aim_after(model.corners(), move_by, keeps, now, tail);
         (shown.radii, shown.smooth_corners) = (values, smooth);
-        shown.fill = self.fill.aim_after(model.fill, color_by, keeps, now, tail);
+        shown.fill = self.fill.aim_after(model.fill, fill_by, keeps, now, tail);
         shown.border = self.border.aim_after(model.border, move_by, keeps, now, tail).max(0.0);
         shown.edge = self.edge.aim_after(model.edge, color_by, keeps, now, tail);
         let blur = self.blur.aim_after(traits.blur, move_by, keeps, now, tail);
@@ -596,6 +597,7 @@ pub(crate) struct Paces {
     slide: Option<Pace>,
     dress: Option<Pace>,
     tint: Option<Pace>,
+    fill: Option<Pace>,
     keeps: bool,
 }
 
@@ -1138,10 +1140,19 @@ impl PageLayout {
                 let stands = is_hollow && motion.lent && !motion.runs() && is_near(motion.origin(), [x, y]);
                 let dress = curve.filter(|_| own.is_some() || update.is_some_and(|update| !update.only_moves));
                 let tint = motions.color.filter(|_| !lands).or(dress);
+                let has_state = model.fill.has_state || motion.fill.target.has_state;
+                let tint = Paces::of(tint, played);
+                let fill = if has_state {
+                    let eases = motions.duration > 0.0 && !movers.is_still;
+                    Paces::of(eases.then(|| Curve::named("easeOut", motions.duration, 0.0)), played)
+                } else {
+                    tint
+                };
                 let by = Paces {
                     slide: Paces::of(curve.filter(|_| !stands), played),
                     dress: Paces::of(dress, played),
-                    tint: Paces::of(tint, played),
+                    tint,
+                    fill,
                     keeps: motion.lent && !lands,
                 };
                 shown = motion.aim(model, &traits, &by, played, tail);

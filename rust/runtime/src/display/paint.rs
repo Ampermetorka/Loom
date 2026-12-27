@@ -41,6 +41,7 @@ pub struct Paint {
     pub natural: bool,
     pub insets: bool,
     pub masks: bool,
+    pub has_state: bool,
 }
 
 impl Default for Paint {
@@ -61,6 +62,7 @@ impl Default for Paint {
             natural: false,
             insets: false,
             masks: false,
+            has_state: false,
         }
     }
 }

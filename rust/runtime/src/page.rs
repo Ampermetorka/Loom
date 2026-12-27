@@ -833,7 +833,10 @@ impl<'doc> Page<'doc> {
                 let mut redraws = false;
                 let mut chosen = Vec::new();
                 for &change in changes {
-                    changed |= matches!(change, Change::Focus(_));
+                    changed |= matches!(
+                        change,
+                        Change::Focus(_) | Change::PressLook(_) | Change::HoverColor(_) | Change::HoverContent(_)
+                    );
                     if let Change::TouchTitles { instance, touch } = change {
                         let id = session.instances()[instance as usize].identity;
                         if let Some(scene) = self.display.drawing_mut() {
@@ -1056,6 +1059,11 @@ impl<'doc> Page<'doc> {
             ..crate::display::Stage::at(surface.now)
         };
         if let Some(state) = &mut self.interaction {
+            let pointed = match &captured {
+                Some(captured) => captured.pointed(),
+                None => state.controls.pointed(self.session.instances()),
+            };
+            self.layout.point(&self.session, pointed)?;
             self.layout.focus_outline_at(&self.session, state.controls.focus, &mut state.view, surface.now, field, None)?;
         }
         self.layout.outlined_at(surface.now, self.session.revision());
