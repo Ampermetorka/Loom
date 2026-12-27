@@ -1,0 +1,8 @@
+state moved = false
+ZStack(alignment: .topLeading) {
+    if moved {
+        VStack(spacing: 0) { Media("a").frame(width: 100, height: 40).id("m2") }.frame(width: 160, height: 80).matchedGeometry("card").animation(duration: 0.3).margin(leading: 60, top: 120).id("to")
+    } else {
+        VStack(spacing: 0) { Media("a").frame(width: 100, height: 40).id("m1") }.frame(width: 120, height: 60).matchedGeometry("card").animation(duration: 0.3).margin(leading: 10, top: 20).id("from")
+    }
+}.fillWidth().fillHeight()

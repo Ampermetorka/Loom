@@ -56,6 +56,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var rustDocumentBlocker: String?
     private(set) var rustNativeQuery: [UInt8]?
     var rustNativeBlocker: String?
+    private(set) var rustMediaSlots = false
+    func readNativeState(_ page: LoomRustHandle) {
+        let state = rustNativeQuery.map(page.nativeState) ?? 0
+        rustMediaSlots = state == 3
+        rustNativeBlocker = state == 2 ? "native.textField" : state == 1 ? "native" : nil
+    }
     private var rustLayoutHasFields = false
     private weak var rustLayoutChecked: LoomRuntime?
     weak var renderLayerHost: CALayer?
@@ -1472,6 +1478,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if rustOwns, rustDeferredLayout { runtime.deferFlushForRust() }
         if !rustOwns, rustDeferredLayout || runtime.hasDeferredRust { runtime.restoreDeferredFlush() }
+        if !rustOwns { rustPage?.forgetMediaSlots() }
         rustDeferredLayout = rustOwns
         if LoomRustPage.isOn, rustPage?.hasFailed != true { renderer.restRows(true, in: runtime.root) }
         let first = !committed, wasUpdating = updating
@@ -1711,8 +1718,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let protected: [Value] = nodes.indices.compactMap { nodes[$0].kind == .textField && !nodes[$0].hostsPlainTextField ? .int($0) : nil }
             let native: [Value] = Set(nodes.map(\.kind)).subtracting([.textField]).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty && protected.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native), .list(protected)])).bytes
-            if let page = (runtime.pageSession as? LoomRustSession)?.handle { rustNativeBlocker = rustNativeQuery.flatMap(page.nativeBlocker) }
-            else { rustNativeBlocker = !protected.isEmpty ? "native.textField" : native.isEmpty ? nil : "native" }
+            if let page = (runtime.pageSession as? LoomRustSession)?.handle { readNativeState(page) }
+            else { rustMediaSlots = false; rustNativeBlocker = !protected.isEmpty ? "native.textField" : native.isEmpty ? nil : "native" }
             rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
         }
         if runtime.pageSession == nil || runtime.hasLoadMore || !runtime.lazyForEaches.isEmpty {
@@ -1727,7 +1734,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustSyncsByRow { return keepSwiftLayout("rows") }
         if let reason = documentNeedsSwiftLayout() { return keepSwiftLayout(reason) }
         if runtime.hasLazyRowResources, runtime.pageSession == nil || runtime.pageResourceLists == nil { return keepSwiftLayout("lazyResources") }
-        if natives.keys.contains { rustPage?.ownsField($0) != true } || fields.keys.contains { rustPage?.ownsField($0) != true } || !mediaContainers.isEmpty || !spriteViews.isEmpty || !renderer.sprites.isEmpty { return keepSwiftLayout("hosted") }
+        if natives.keys.contains { rustPage?.ownsField($0) != true && !(rustMediaSlots && renderer.controls[$0]?.kind == .media) } || fields.keys.contains { rustPage?.ownsField($0) != true } || !mediaContainers.isEmpty || !spriteViews.isEmpty || !renderer.sprites.isEmpty { return keepSwiftLayout("hosted") }
         if !renderer.presentations.isEmpty || !presentationRoutes.isEmpty { return keepSwiftLayout("presentation") }
         if reorder != nil || revealSession != nil || !closingReveals.isEmpty || pendingReveal != nil || minimalRevealAlignment != nil { return keepSwiftLayout("revealOrReorder") }
         if !plugins.allSatisfy({ ($0 as? LoomPageScene)?.usesPageScene == true || $0 is LoomRowPins && runtime.pageSession != nil && rustPage?.needsSwiftPins != true }) || !interactionProxies.isEmpty { return keepSwiftLayout("pluginOrProxy") }
@@ -2468,7 +2475,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func nativePaintOrder(from root: Element? = nil) -> [ObjectIdentifier: Int] {
-        HostedPaintOrder(from: root ?? runtime.root, hosts: { renderer.nativeKinds.contains($0.kind) }, isDrawn: { $0.renderObject != nil }).ranks
+        if root == nil, rustDeferredLayout, let order = rustPage?.mediaOrder { return order }
+        return HostedPaintOrder(from: root ?? runtime.root, hosts: { renderer.nativeKinds.contains($0.kind) }, isDrawn: { $0.renderObject != nil }).ranks
     }
 
     private func forEachPlacedNative(_ order: [ObjectIdentifier: Int], in parent: NSView, excluding: NSView? = nil, _ visit: (Int, NSView) -> Void) {

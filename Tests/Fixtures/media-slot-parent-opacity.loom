@@ -1,0 +1,4 @@
+state show = false
+VStack(spacing: 0) {
+    Media("a").frame(height: 50).fillWidth().opacity(0.5).id("m")
+}.fillWidth().keyframes(opacity: show ? [0, 1] : [], duration: 0.4, curve: "linear").id("row")

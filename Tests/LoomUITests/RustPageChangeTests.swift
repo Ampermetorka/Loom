@@ -398,6 +398,31 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testTheLivePagePlacesAndRetiresItsNamedMediaSlot() throws {
+        let source = try Self.fixture("media-slot-placement")
+        for mode in [false, true] {
+            try withRustUI(mode) {
+                let child = LoomView(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false)
+                let aux = LoomView(document: child.runtime.document, frame: .zero, trust: .app, rendersInitially: false)
+                let control = LoomViewSlot(child), extra = LoomViewSlot(aux)
+                let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.style.image == "history" ? control : e.style.image == "aux" ? extra : nil })
+                XCTAssertTrue(child.superview === view && aux.superview === view)
+                XCTAssertEqual(aux.frame, CGRect(x: 170, y: 50, width: 15, height: 12))
+                XCTAssertEqual(child.frame, CGRect(x: 13, y: 11, width: 90, height: 32))
+                if mode { XCTAssertTrue(view.rustDeferredLayout) }
+                view.nativesFollowPaintOrder = true
+                view.publish("width", .int(140)); view.updateNow(); flush(view)
+                XCTAssertEqual(child.frame, CGRect(x: 13, y: 11, width: 140, height: 32))
+                XCTAssertGreaterThan(try XCTUnwrap(view.subviews.firstIndex(of: child)), try XCTUnwrap(view.subviews.firstIndex(of: aux)))
+                if mode { XCTAssertTrue(view.rustDeferredLayout) }
+                view.publish("member", .string("")); view.updateNow(); flush(view)
+                XCTAssertNil(child.superview)
+                XCTAssertTrue(view.natives.isEmpty && aux.superview == nil)
+                if mode { XCTAssertTrue(view.rustDeferredLayout) }
+            }
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

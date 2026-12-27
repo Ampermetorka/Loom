@@ -1,0 +1,8 @@
+state member = "history"
+state width = 90
+ZStack(alignment: .topLeading) {
+    if member != "" {
+        Media(member).frame(width: width, height: 32).margin(leading: 13, top: 11).zIndex(width > 90 ? 2 : -1).id(member)
+        Media("aux").frame(width: 15, height: 12).margin(leading: 170, top: 50).id("aux")
+    }
+}.fillWidth().fillHeight()

@@ -9,9 +9,8 @@ final class LoomRustHandle {
     init?(_ answer: LoomRustAnswer) { guard answer.state == 0 else { return nil }; id = answer.id }
     deinit { _ = LoomRustFree(id) }
 
-    func nativeBlocker(_ query: [UInt8]) -> String? {
-        let active = try? loom_page_observe(id, query, query.count).bytes()
-        return active == [0] ? nil : active == [2] ? "native.textField" : "native"
+    func nativeState(_ query: [UInt8]) -> UInt8 {
+        (try? loom_page_observe(id, query, query.count).bytes())?.first ?? 1
     }
 
     static func bytes(_ answer: LoomRustAnswer) -> [UInt8]? {
@@ -799,9 +798,46 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         guard e.kind == .textField, !fieldLayers.isEmpty else { return nil }
         return inputLayer(e)?.owner ?? fieldLayers.values.first { $0.owner?.kind == .textField && $0.owner?.node == e.node && $0.owner?.locals.elementsEqual(e.locals) == true }?.owner
     }
-    func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil }
+    func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil || mediaFrames[key] != nil }
     func inputField(id: String) -> Element? { fieldLayers.values.first { $0.owner?.kind == .textField && $0.owner?.style.id == id }?.owner }
-    func inputFrame(_ e: Element) -> CGRect? { inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }
+    func inputFrame(_ e: Element) -> CGRect? { mediaFrames[ObjectIdentifier(e)] ?? inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }
+
+    private var mediaElements: [UInt64: Element] = [:], mediaFrames: [ObjectIdentifier: CGRect] = [:], mediaBytes: [UInt8]?
+    private(set) var mediaOrder: [ObjectIdentifier: Int]?
+    func forgetMediaSlots() {
+        for key in mediaFrames.keys { view.renderer.controls[key] = nil }
+        mediaElements.removeAll(); mediaFrames.removeAll(); mediaBytes = nil; mediaOrder = nil
+    }
+    private func placeMediaSlots() -> Bool {
+        guard view.rustMediaSlots || !mediaElements.isEmpty else { return true }
+        guard let page else { return false }
+        let query = LoomRustPacket(.list([.string("mediaSlots")])).bytes
+        guard let bytes = try? loom_page_observe(page.id, query, query.count).bytes() else { return false }
+        if mediaBytes == bytes { return true }
+        var reader = LoomRustReader(bytes)
+        guard let count = reader.count() else { return false }
+        var next: [UInt64: Element] = [:], frames: [ObjectIdentifier: CGRect] = [:], order: [ObjectIdentifier: Int] = [:]
+        for rank in 0..<count {
+            guard let kind = reader.byte(), let id = reader.integer(8) else { return false }
+            if kind == NodeKind.textField.rawValue {
+                let key = id << 8 | UInt64(LoomMacResource.control.rawValue)
+                if let field = (drawn[key]?.layer as? FieldLayer)?.owner { order[ObjectIdentifier(field)] = rank }
+                continue
+            }
+            var style = Style()
+            guard kind == NodeKind.media.rawValue, let index = reader.count(), view.runtime.document.nodes.indices.contains(index),
+                  let frame = reader.rect(), let locals = reader.values(), let size = reader.count(), var props = reader.slice(size), let leaf = props.readLeaf(into: &style), leaf.kind == .media else { return false }
+            let former = mediaElements[id] ?? view.renderer.controls.values.first { $0.kind == .media && $0.node == Int32(index) && $0.locals.elementsEqual(locals) }
+            let e = Element.hostedField(former, node: Int32(index), props: view.runtime.document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: .media)
+            e.adoptSlot(frame); next[id] = e; frames[ObjectIdentifier(e)] = frame; order[ObjectIdentifier(e)] = rank
+        }
+        guard reader.isAtEnd else { return false }
+        for key in mediaFrames.keys where frames[key] == nil { view.renderer.controls[key] = nil }
+        for e in next.values { view.renderer.controls[ObjectIdentifier(e)] = e }
+        mediaElements = next; mediaFrames = frames; mediaBytes = bytes; mediaOrder = next.isEmpty ? nil : order
+        view.syncFields()
+        return true
+    }
 
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
@@ -1839,6 +1875,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
     }
 
     func stop() {
+        forgetMediaSlots()
         pagePins.removeAll(); pinShifts.removeAll(); pinnedLayers.removeAll(); needsSwiftPins = false; pinsChanged = false
         placeFields(inRust: false)
         pageAudio?.endPageAudio()
@@ -1936,7 +1973,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         defer {
             isWorking = false
             if isLive, view.runtime.hasLazyRowResources { (view.runtime.pageSession as? LoomRustSession)?.retirePageRows() }
-            if isLive, view.rustDeferredLayout, view.rustNativeBlocker != nil { view.wakeSwiftLayout() }
+            if isLive, view.rustDeferredLayout {
+                if view.rustNativeBlocker == nil, !placeMediaSlots() { view.rustNativeBlocker = "native.mediaFrame" }
+                if view.rustNativeBlocker != nil { view.wakeSwiftLayout() }
+            }
             if isLive, view.rustDeferredLayout, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
             if isLive, view.rustDeferredLayout {
                 if hasUpperPlane { _ = view.raisedLayerHost(); attach(); view.raiseAboveNatives() }
@@ -2301,7 +2341,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         flashArrival(); showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeInputs()
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
-        if runtime.pageSession != nil, let query = view.rustNativeQuery { view.rustNativeBlocker = page.nativeBlocker(query) }
+        if runtime.pageSession != nil { view.readNativeState(page) }
         if loomRustControls, view.scrollIndex.live == nil { view.scrollIndex.live = { [weak self] in self?.indexedScroll($0) } }
         (isLive, hasFailed) = (true, false); view.restRows(true); schedule(); compareLater()
         if loomRustControls, runtime.document.hasScrollPaths, !drawn.isEmpty { view.plugin(LoomScrollPaths.self)?.didRender(view) }

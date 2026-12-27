@@ -1,0 +1,5 @@
+state pulse = false
+VStack(spacing: 0) {
+    Media("a").frame(width: 50, height: 50)
+        .keyframes(opacity: pulse ? [1, 0.2] : [], duration: 2.0, repeat: 1000, autoreverse: true, curve: "easeOut").id("m")
+}.fillWidth().fillHeight()

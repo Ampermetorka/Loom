@@ -1,0 +1,4 @@
+state show = false
+VStack(spacing: 0) {
+    Media("a").frame(width: 100, height: 50).id("m")
+}.frame(width: 200, height: 100).keyframes(scale: show ? [0.5, 1] : [], duration: 0.4, curve: "linear").id("row")

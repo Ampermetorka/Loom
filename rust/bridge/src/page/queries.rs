@@ -25,9 +25,14 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 i.kind == loom_runtime::layout::tree::Kind::TextField as u8 &&
                     protected.iter().any(|n| matches!(n, Input::Int(node) if *node == i64::from(i.node.0)))
             });
-            let other = instances.iter().any(|i| wanted[usize::from(i.kind)]);
-            w.byte(if field { 2 } else { other.into() })?;
+            let mut state = 0;
+            for (at, _) in instances.iter().enumerate().filter(|(_, i)| wanted[usize::from(i.kind)]) {
+                if !super::media_slots::is_slot(snapshot.session, at) { state = 1; break }
+                state = 3;
+            }
+            w.byte(if field { 2 } else { state })?;
         }
+        [Input::Text("mediaSlots")] => super::media_slots::write(page, &mut w)?,
         [Input::Text("fieldOrder")] => {
             for item in page.snapshot().ok()?.session.instances() {
                 if item.kind == loom_runtime::layout::tree::Kind::TextField as u8 {

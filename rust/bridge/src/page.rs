@@ -11,6 +11,7 @@ pub(crate) mod interaction;
 mod library;
 mod list_moves;
 mod measurements;
+mod media_slots;
 mod queries;
 mod scene_keys;
 pub(crate) mod selection;

@@ -31,14 +31,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testFeedJumpSpringOfTheScrollViewIsMirroredOntoItsMediaContainer() throws {
-        let view = try makeView(#"""
-        state rows = [1, 2, 3, 4, 5]
-        ScrollView {
-            List(spacing: 0) {
-                for r in rows key r { Media("row:\(r)").frame(height: 50).fillWidth().id("m\(r)") }
-            }
-        }.fillWidth().fillHeight().id("feed")
-        """#)
+        let view = try makeView(Self.fixture("media-slot-jump-spring"))
         let container = try XCTUnwrap(view.mediaContainers.values.first)
         XCTAssertTrue(mirrors(container.layer).isEmpty)
         let feed = try XCTUnwrap(view.element(id: "feed")?.renderObject as? ScrollLayer)
@@ -60,20 +53,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testRowKeyframesAreMirroredOntoTheHostedNativesIncludingOnesCreatedLater() throws {
-        let view = try makeView(#"""
-        state rows = [1, 2, 3]
-        state show = false
-        ScrollView {
-            List(spacing: 0) {
-                for r in rows key r {
-                    VStack(spacing: 0) { Media("row:\(r)").frame(height: 50).fillWidth().id("m\(r)") }
-                        .fillWidth()
-                        .keyframes(opacity: show ? [0, 1] : [], y: show ? [12, 0] : [], duration: 0.4, curve: "linear")
-                        .id("row\(r)")
-                }
-            }
-        }
-        """#)
+        let view = try makeView(Self.fixture("media-slot-row-keyframes"))
         XCTAssertTrue(natives(view).allSatisfy { mirrors($0.layer).isEmpty })
         view.runtime.set("show", .bool(true))
         view.runtime.set("rows", .list([1, 2, 3, 4].map { .int($0) }))
@@ -95,19 +75,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testKeyframesWithSinceKeepTheirAbsoluteStartOnTheNative() throws {
-        let view = try makeView(#"""
-        state rows = [1, 2]
-        state at = 0.0
-        ScrollView {
-            List(spacing: 0) {
-                for r in rows key r {
-                    VStack(spacing: 0) { Media("row:\(r)").frame(height: 50).fillWidth().id("m\(r)") }
-                        .fillWidth()
-                        .keyframes(opacity: at > 0 ? [0, 1] : [], duration: 0.4, since: at, curve: "linear")
-                }
-            }
-        }
-        """#)
+        let view = try makeView(Self.fixture("media-slot-absolute-time"))
         let start = CACurrentMediaTime()
         view.runtime.set("at", .double(start))
         view.updateNow()
@@ -119,12 +87,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testStaticOpacityOfTheNativeAndItsAncestorsScalesTheMirroredOpacityAndIsAppliedToTheView() throws {
-        let view = try makeView(#"""
-        state show = false
-        VStack(spacing: 0) {
-            Media("a").frame(height: 50).fillWidth().opacity(0.5).id("m")
-        }.fillWidth().keyframes(opacity: show ? [0, 1] : [], duration: 0.4, curve: "linear").id("row")
-        """#, scrolls: false)
+        let view = try makeView(Self.fixture("media-slot-parent-opacity"), scrolls: false)
         let native = try XCTUnwrap(natives(view).first)
         XCTAssertEqual(native.layer?.opacity, 0.5)
         view.runtime.set("show", .bool(true))
@@ -148,13 +111,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testRepeatingOpacityKeyframesOfTheMediaItselfAreMirroredUntilTheyStop() throws {
-        let view = try makeView(#"""
-        state pulse = false
-        VStack(spacing: 0) {
-            Media("a").frame(width: 50, height: 50)
-                .keyframes(opacity: pulse ? [1, 0.2] : [], duration: 2.0, repeat: 1000, autoreverse: true, curve: "easeOut").id("m")
-        }.fillWidth().fillHeight()
-        """#, scrolls: false, followsMotion: false)
+        let view = try makeView(Self.fixture("media-slot-repeat"), scrolls: false, followsMotion: false)
         let native = try XCTUnwrap(natives(view).first)
         XCTAssertTrue(mirrors(native.layer).isEmpty)
         view.runtime.set("pulse", .bool(true))
@@ -224,12 +181,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testScaleKeyframesPivotOnTheAncestorCentre() throws {
-        let view = try makeView(#"""
-        state show = false
-        VStack(spacing: 0) {
-            Media("a").frame(width: 100, height: 50).id("m")
-        }.frame(width: 200, height: 100).keyframes(scale: show ? [0.5, 1] : [], duration: 0.4, curve: "linear").id("row")
-        """#, scrolls: false)
+        let view = try makeView(Self.fixture("media-slot-pivot"), scrolls: false)
         view.runtime.set("show", .bool(true))
         view.updateNow()
         let native = try XCTUnwrap(natives(view).first)
@@ -430,14 +382,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testPlainScrollingAndRecyclingWalksNothing() throws {
-        let view = try makeView(#"""
-        state rows = []
-        ScrollView {
-            List(spacing: 0) {
-                for r in rows key r { VStack(spacing: 0) { Media("row:\(r)").frame(height: 50).fillWidth().id("m\(r)") }.fillWidth().id("row\(r)") }
-            }
-        }
-        """#)
+        let view = try makeView(Self.fixture("media-slot-recycling"))
         view.runtime.set("rows", .list((1...60).map { .int($0) }))
         view.updateNow()
         let scroll = try XCTUnwrap(view.firstScroll())
@@ -456,18 +401,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testNativesThatDoNotOptInAreLeftAloneEntirely() throws {
-        let source = #"""
-        state show = false
-        ScrollView {
-            List(spacing: 0) {
-                for r in range(3) key r {
-                    VStack(spacing: 0) { Media("row:\(r)").frame(height: 50).fillWidth().id("m\(r)") }
-                        .fillWidth().opacity(show ? 0.5 : 1)
-                        .keyframes(opacity: show ? [0, 1] : [], y: show ? [12, 0] : [], scale: show ? [0.5, 1] : [], duration: 0.4, curve: "linear").id("row\(r)")
-                }
-            }
-        }.id("feed")
-        """#
+        let source = try Self.fixture("media-slot-no-motion")
         let view = try makeView(source, followsOpacity: false, followsMotion: false)
         let feed = try XCTUnwrap(view.element(id: "feed")?.renderObject as? ScrollLayer)
         view.runtime.set("show", .bool(true))
@@ -566,16 +500,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testPressScaleReachesNativesHostedInAScrollAndSkipsOthers() throws {
-        let view = try makeView(#"""
-        state rows = [1, 2]
-        ScrollView {
-            List(spacing: 0) {
-                for r in rows key r {
-                    VStack(spacing: 0) { Media("row:\(r)").frame(height: 50).fillWidth().id("m\(r)") }.fillWidth().pressScale(0.97).onTap { }.id("row\(r)")
-                }
-            }
-        }.fillWidth().fillHeight()
-        """#)
+        let view = try makeView(Self.fixture("media-slot-press"))
         let first = try XCTUnwrap(view.element(id: "row1"))
         let firstNative = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "m1"))))
         let secondNative = try XCTUnwrap(view.nativeView(for: try XCTUnwrap(view.element(id: "m2"))))
@@ -609,16 +534,7 @@ final class NativeFollowTests: LoomUITestCase {
     }
 
     func testAMatchedGeometryMoveCarriesItsNativesAlongAndLeavesNothingAfterwards() throws {
-        let view = try makeView(#"""
-        state moved = false
-        ZStack(alignment: .topLeading) {
-            if moved {
-                VStack(spacing: 0) { Media("a").frame(width: 100, height: 40).id("m2") }.frame(width: 160, height: 80).matchedGeometry("card").animation(duration: 0.3).margin(leading: 60, top: 120).id("to")
-            } else {
-                VStack(spacing: 0) { Media("a").frame(width: 100, height: 40).id("m1") }.frame(width: 120, height: 60).matchedGeometry("card").animation(duration: 0.3).margin(leading: 10, top: 20).id("from")
-            }
-        }.fillWidth().fillHeight()
-        """#, scrolls: false)
+        let view = try makeView(Self.fixture("media-slot-match"), scrolls: false)
         view.structuralAnimation = 0
         view.runtime.set("moved", .bool(true))
         view.updateNow()

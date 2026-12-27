@@ -44,8 +44,8 @@ extension Element {
         return element
     }
 
-    package static func hostedField(_ previous: Element?, node: Int32, props: [Prop], locals: [Value], style: Style, font: FontSpec, foreground: ColorRef?) -> Element {
-        let field = previous ?? Element(node: node, kind: .textField, scope: LocalScope.make(locals))
+    package static func hostedField(_ previous: Element?, node: Int32, props: [Prop], locals: [Value], style: Style, font: FontSpec, foreground: ColorRef?, kind: NodeKind = .textField) -> Element {
+        let field = previous ?? Element(node: node, kind: kind, scope: LocalScope.make(locals))
         field.updateStyle { s in
             s = style; s.font = font; s.foreground = foreground
             for prop in props {
@@ -118,6 +118,8 @@ extension Element {
         storedDirection = (direction & 1 == 0 ? 0 : Element.directionRTL) | (direction & 2 == 0 ? 0 : Element.directionMirrored)
         if kind == .fits { fitsChoice = choice }
     }
+
+    package func adoptSlot(_ rect: CGRect) { frame = rect; rendered = true }
 
     package func adoptRustScroll(content: CGSize, size: CGSize, offset: CGPoint) {
         let bounce = kind == .scroll ? overscroll : 0

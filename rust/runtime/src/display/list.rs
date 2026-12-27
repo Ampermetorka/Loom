@@ -1093,6 +1093,20 @@ impl PageLayout {
         fallback
     }
 
+    pub fn platform_paint_order(&self) -> Vec<u32> {
+        let mut stack = vec![self.root()];
+        let mut order = Vec::new();
+        while let Some(element) = stack.pop() {
+            if matches!(self.layout.tree.n(element).kind, Kind::Media | Kind::TextField) {
+                if let Some(at) = self.instance(element) { order.push(at) }
+            }
+            let start = stack.len();
+            self.stack_children(element, None, &mut stack);
+            stack[start..].reverse();
+        }
+        order
+    }
+
     pub(super) fn stack_children(&self, e: u32, pages: Option<&[u32]>, order: &mut Vec<u32>) {
         let first = order.len();
         if let Some(pages) = pages {
