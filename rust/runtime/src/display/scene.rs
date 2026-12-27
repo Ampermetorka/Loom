@@ -1930,6 +1930,7 @@ impl Traversal<'_> {
             && entrance.is_some_and(|p| p.opacity == 0. && p.offset.x == 0. && p.offset.y == 0. && p.blur(0., self.limits.blur) == 0.)
             && self.keeps_entrance(e) && self.can_hold_exit(e, 0);
         let entrance = entrance.filter(|_| !keep_exit);
+        let rests = keep_exit && !self.movers.lending;
         if let Some(p) = entrance {
             paint.opacity *= p.opacity;
         }
@@ -2025,6 +2026,7 @@ impl Traversal<'_> {
             || shown.is_some()
             || side.is_some()
             || entrance.is_some()
+            || keep_exit
             || arrival.is_some()
             || !transparent && self.is_fractional(e)
             || self.tabs.shows(e)
@@ -2290,7 +2292,7 @@ impl Traversal<'_> {
         let inked = widened_clip(frame, spread - effects.map_or(0.0, |fx| fx.spread() - fx.ink_reach()));
         pen.unseen = empty(crossing(inked, clip)) && !(scope.presenting && self.layout.tree.ink_in_range(e, inked, clip))
             && kind != Kind::VoiceBlob && !effects.is_some_and(Effects::roams)
-            && !(scope.transforms && (self.poses.contains_key(&e) || entrance.is_some()
+            && !(scope.transforms && (self.poses.contains_key(&e) || entrance.is_some() || keep_exit
                 || self.matching.transform(e).is_some() || self.row_flight(e).is_some()));
         if seen {
             if kind == Kind::HScroll && !empty(frame) && !empty(crossing(frame, clip)) {
@@ -2603,6 +2605,9 @@ impl Traversal<'_> {
             self.show_stencil(group, e, mask_scope.as_ref().unwrap_or(scope), grid, pen.into);
         }
         pen.close(above);
+        if rests && let Self::Layout(page) = self {
+            page.leave_unseen(e);
+        }
         if let Some(swap) = swap {
             if pen.into.commands.len() == first {
                 let effect = Effect::Clip(Shell { frame, radii: [0.; 4], smooth: false });
