@@ -87,6 +87,35 @@ fn cluster_boundary(bytes: &[u8], i: usize) -> bool {
     i == 0 || i == bytes.len() || &bytes[i - 1..=i] != b"\r\n"
 }
 
+fn slice_graphemes(text: &str, from: usize, through: Option<usize>) -> Result<&str> {
+    if text.len() > letters::MAX_BYTES {
+        return Err(GRAPHEMES);
+    }
+    if through.is_some_and(|end| end <= from) {
+        return Ok("");
+    }
+    if from == 0 && through.is_none() {
+        return Ok(text);
+    }
+    let mut start = text.len();
+    let mut end = text.len();
+    let mut at = 0;
+    for (seen, cluster) in loom_strings::characters(text).enumerate() {
+        if seen == from {
+            start = at;
+            if through.is_none() {
+                break;
+            }
+        }
+        if through == Some(seen) {
+            end = at;
+            break;
+        }
+        at += cluster.len();
+    }
+    Ok(&text[start..end])
+}
+
 pub(super) fn find(text: &str, needle: &str, start: usize) -> Result<i64> {
     if needle.is_empty() && start == 0 {
         return Ok(0);
@@ -314,7 +343,10 @@ pub(super) fn call(
             {
                 (from, end)
             } else if !source.is_ascii() {
-                let slice = letters::slice(&source, from, through).ok_or(GRAPHEMES)?;
+                let slice = match letters::slice(&source, from, through) {
+                    Some(slice) => slice,
+                    None => slice_graphemes(&source, from, through)?,
+                };
                 if slice.len() == source.len() && matches!(a, String(_)) {
                     return Ok(a);
                 }
@@ -547,8 +579,75 @@ pub(super) fn call(
 
 #[cfg(test)]
 mod tests {
-    use super::{change_case, is_right_to_left, swift_cased};
+    use super::{GRAPHEMES, call, change_case, is_right_to_left, swift_cased};
+    use crate::binary::Constants;
+    use crate::letters;
+    use crate::model::Value;
+    use crate::values::{Arena, Values};
     use std::borrow::Cow;
+
+    #[test]
+    fn slice_handles_unicode_grapheme_clusters() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut slice = |input: &str, from: Option<i64>, through: Option<i64>| {
+            let source = arena.push_text(input).unwrap();
+            let args = match (from, through) {
+                (None, None) => vec![source],
+                (Some(from), None) => vec![source, Value::Int(from)],
+                (from, Some(through)) => vec![
+                    source,
+                    from.map_or(Value::Null, Value::Int),
+                    Value::Int(through),
+                ],
+            };
+            let result = call(&constants, &mut arena, 31, &args).unwrap();
+            let values = Values {
+                constants: &constants,
+                arena: &arena,
+            };
+            (values.text(result).unwrap(), result == source)
+        };
+
+        assert_eq!(slice("привет", Some(1), Some(4)), ("рив".into(), false));
+        assert_eq!(slice("日本語テスト", Some(1), Some(4)), ("本語テ".into(), false));
+        assert_eq!(slice("e\u{301}x", Some(0), Some(1)), ("e\u{301}".into(), false));
+        assert_eq!(slice("e\u{301}x", Some(1), Some(2)), ("x".into(), false));
+        assert_eq!(slice("a\r\nbé", Some(0), Some(2)), ("a\r\n".into(), false));
+        assert_eq!(slice("a\r\nbé", Some(1), Some(2)), ("\r\n".into(), false));
+        assert_eq!(slice("a\r\nbé", Some(1), Some(3)), ("\r\nb".into(), false));
+        assert_eq!(slice("a\r\nbé", Some(2), None), ("bé".into(), false));
+        assert_eq!(slice("🇺🇸🇺🇦", Some(0), Some(1)), ("🇺🇸".into(), false));
+        assert_eq!(slice("🇺🇸🇺🇦", Some(1), Some(2)), ("🇺🇦".into(), false));
+        assert_eq!(slice("a👨\u{200d}👩\u{200d}👧b", Some(1), Some(2)), ("👨\u{200d}👩\u{200d}👧".into(), false));
+        assert_eq!(slice("👍🏽é", Some(0), Some(1)), ("👍🏽".into(), false));
+        assert_eq!(slice("👍🏽é", Some(1), Some(2)), ("é".into(), false));
+        assert_eq!(slice("น้ำใจ", Some(0), Some(1)), ("น้ำ".into(), false));
+        assert_eq!(slice("น้ำใจ", Some(1), None), ("ใจ".into(), false));
+        assert_eq!(slice("क्षम", Some(0), Some(1)), ("क्ष".into(), false));
+        assert_eq!(slice("e\u{301}👍🏽", Some(5), Some(8)), ("".into(), false));
+        assert_eq!(slice("e\u{301}👍🏽", Some(2), Some(1)), ("".into(), false));
+        assert_eq!(slice("e\u{301}👍🏽", Some(1), Some(1)), ("".into(), false));
+        assert_eq!(slice("e\u{301}👍🏽", Some(0), Some(0)), ("".into(), false));
+        assert_eq!(slice("e\u{301}👍🏽", Some(-2), Some(-1)), ("".into(), false));
+        assert_eq!(slice("e\u{301}👍🏽", None, Some(1)), ("e\u{301}".into(), false));
+        assert_eq!(slice("e\u{301}👍🏽", Some(1), None), ("👍🏽".into(), false));
+        assert_eq!(slice("e\u{301}👍🏽", Some(0), None), ("e\u{301}👍🏽".into(), true));
+        assert_eq!(slice("e\u{301}👍🏽", Some(0), Some(2)), ("e\u{301}👍🏽".into(), true));
+        assert_eq!(slice("e\u{301}👍🏽", Some(0), Some(10)), ("e\u{301}👍🏽".into(), true));
+
+        let within = "e\u{301}".repeat(letters::MAX_BYTES / 3);
+        assert!(within.len() <= letters::MAX_BYTES);
+        assert_eq!(slice(&within, Some(0), Some(1)), ("e\u{301}".into(), false));
+
+        let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
+        assert!(over.len() > letters::MAX_BYTES);
+        let source = arena.push_text(&over).unwrap();
+        assert_eq!(
+            call(&constants, &mut arena, 31, &[source, Value::Int(0), Value::Int(1)]),
+            Err(GRAPHEMES)
+        );
+    }
 
     #[test]
     fn right_to_left_matches_swift_text_direction_cases() {
