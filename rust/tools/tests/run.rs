@@ -150,3 +150,25 @@ fn run_records_what_a_scenario_does() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn run_keeps_the_input_when_the_journal_path_names_it() {
+    let root = std::env::temp_dir().join(format!("loom-run-source-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let page = root.join("page.loom");
+    let alias = root.join(".").join("page.loom");
+    let args = [
+        page.to_str().unwrap().to_owned(),
+        "--journal".into(),
+        alias.to_str().unwrap().to_owned(),
+    ];
+    for source in ["Spacer()\n", "Spacer(\n"] {
+        fs::write(&page, source).unwrap();
+        assert_eq!(
+            command(&args).unwrap_err(),
+            "the journal path would overwrite the input source"
+        );
+        assert_eq!(fs::read_to_string(&page).unwrap(), source);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
