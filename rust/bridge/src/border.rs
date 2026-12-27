@@ -7211,3 +7211,9 @@ extern "C" fn loom_find_validate(hits:*const find_text::Match,count:usize,select
         lend(hits,count,|data|lend(lengths,size,|limits|data.zip(limits).is_some_and(|(hits,lengths)|find_text::accepts(hits,selection,lengths))))
     })
 }
+
+control_calls! {
+    fn loom_horizontal_open(segments:bool) -> LoomBridgeAnswer = REFUSED_ANSWER, scroll::router(segments);
+    fn loom_horizontal_lookup(id:u64,phase:u64,momentum:u64,present:bool) -> bool = false, scroll::lookup(id,phase,momentum,present).unwrap_or(false);
+    fn loom_horizontal_turn(id:u64,event:scroll::TurnInput) -> scroll::TurnStep = scroll::TurnStep::default(), scroll::turn(id,event).unwrap_or_default();
+}

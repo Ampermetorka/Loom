@@ -18,23 +18,18 @@ public enum LoomLayerScrolling {
     static let glideRampStart: Double = 0.1, glideRampStep: Double = 0.1
 
     @_spi(LoomTools) public static func wheelDistance(_ event: LoomInputEvent, strip: Element? = nil) -> CGFloat {
-        if loomRustControls {
-            return loom_wheel_distance(event.scrollingDeltaX, event.scrollingDeltaY, event.hasPreciseScrollingDeltas, strip != nil,
-                                       Double(strip?.scrollPosition ?? 0), Double(strip?.furthestScrollOffset ?? 0), strip?.style.stripWheel ?? false,
-                                       strip?.style.stripPassesWheel ?? false, strip?.rightToLeft ?? false, strip?.isPager ?? false)
-        }
+        let dx = event.scrollingDeltaX, precise = event.hasPreciseScrollingDeltas
         var delta = event.scrollingDeltaY
-        if let strip, !event.hasPreciseScrollingDeltas, abs(delta) >= abs(event.scrollingDeltaX), let distance = strip.passingWheelDistance(delta) {
-            return distance * stripLineScroll
+        if loomRustControls {
+            return loom_wheel_distance(dx, delta, precise, strip != nil, Double(strip?.scrollPosition ?? 0), Double(strip?.furthestScrollOffset ?? 0),
+                                       strip?.style.stripWheel ?? false, strip?.style.stripPassesWheel ?? false, strip?.rightToLeft ?? false, strip?.isPager ?? false)
         }
         if let strip {
-            if !strip.mapsVerticalWheelToStrip || delta == 0 {
-                delta = event.scrollingDeltaX
-            } else if !event.hasPreciseScrollingDeltas {
-                return strip.plainWheelDistance(delta) * stripLineScroll
-            }
+            if !precise, abs(delta) >= abs(dx), let distance = strip.passingWheelDistance(delta) { return distance * stripLineScroll }
+            if !strip.mapsVerticalWheelToStrip || delta == 0 { delta = dx }
+            else if !precise { return strip.plainWheelDistance(delta) * stripLineScroll }
         }
-        return -(event.hasPreciseScrollingDeltas ? delta : delta * (strip == nil ? lineScroll : stripLineScroll))
+        return -(precise ? delta : delta * (strip == nil ? lineScroll : stripLineScroll))
     }
 }
 
