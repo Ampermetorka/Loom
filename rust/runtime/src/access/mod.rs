@@ -4,7 +4,7 @@ mod content;
 mod role;
 
 pub(crate) use actions::perform;
-pub use actions::{NamedAction, named_actions};
+pub use actions::{OfferedAction, offered_actions};
 pub use role::Role;
 
 use crate::layout::page::PageLayout;
@@ -31,9 +31,12 @@ mod key {
     pub const SPOKEN: u16 = 70;
     pub const HELP: u16 = 71;
     pub const SPANS: u16 = 125;
+    pub const ON_MOVE: u16 = 114;
     pub const ACTION: u16 = 129;
     pub const ON_ACTION: u16 = 130;
+    pub const ON_REVEAL: u16 = 138;
     pub const CHECKMARK: u16 = 140;
+    pub const MOVE_DISABLED: u16 = 176;
     pub const CHART_TYPE: u16 = 206;
     pub const SERIES: u16 = 207;
     pub const CHART_RANGE: u16 = 209;

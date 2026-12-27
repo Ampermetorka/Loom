@@ -61,12 +61,15 @@ pub struct Scroll {
     pub distance: f64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccessAction {
     Press,
     Increment,
     Decrement,
     Named(u32),
+    Swipe(u32),
+    MoveBack,
+    MoveForward,
 }
 
 pub struct Snapshot<'s, 'doc> {
@@ -586,7 +589,8 @@ impl<'doc> Page<'doc> {
         let Some(node) = self.access.get(row as usize) else {
             return Ok(false);
         };
-        if revision != self.revision || !node.enabled {
+        let on_control = matches!(action, AccessAction::Press | AccessAction::Increment | AccessAction::Decrement);
+        if revision != self.revision || on_control && !node.enabled {
             return Ok(false);
         }
         let instance = node.instance;
@@ -601,7 +605,7 @@ impl<'doc> Page<'doc> {
                 .targets
                 .get(instance as usize)
                 .ok_or(Error::InvalidReference)?;
-            if target.control.disabled || target.control.busy {
+            if on_control && target.control.disabled || target.control.busy {
                 return Ok(false);
             }
             let captured = state.controls.capture_instances(self.session.instances());
@@ -627,7 +631,10 @@ impl<'doc> Page<'doc> {
                     instance,
                     direction: -1,
                 }),
-                AccessAction::Named(index) => access::perform(&mut self.session, instance, index),
+                AccessAction::Named(_)
+                | AccessAction::Swipe(_)
+                | AccessAction::MoveBack
+                | AccessAction::MoveForward => access::perform(&mut self.session, &mut self.layout, instance, action),
             }?;
             if !performed {
                 return Ok(false);

@@ -4686,6 +4686,7 @@ mod page_tests {
         let told = |actions: &[(u32, &str)]| {
             let mut bytes = (actions.len() as u32).to_le_bytes().to_vec();
             for (index, name) in actions {
+                bytes.push(3);
                 bytes.extend(index.to_le_bytes());
                 bytes.extend((name.len() as u32).to_le_bytes());
                 bytes.extend(name.as_bytes());
@@ -4712,12 +4713,59 @@ mod page_tests {
             (3, vec![]),
             (0, vec![int(1)]),
             (4, vec![int(1)]),
+            (5, vec![int(0)]),
+            (5, vec![int(2)]),
+            (6, vec![int(0)]),
         ] {
             assert_eq!(perform(action, &fields).state, REFUSED);
         }
         assert_eq!(chosen(), "");
         assert!(read(perform(3, &[int(1)])).starts_with(b"LPF1"));
         assert_eq!(chosen(), "card 1");
+        assert!(loom_bridge_free(page.id));
+    }
+
+    #[test]
+    fn moves_swipes_and_names_are_told_in_their_order_and_performed() {
+        let hex = include_str!("../../runtime/tests/fixtures/row-actions.txt").trim();
+        let doc: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let packed = |fields: &[Vec<u8>]| [b"LPI1".to_vec(), list(fields)].concat();
+        let read = |answer: LoomBridgeAnswer| {
+            assert_eq!(answer.state, DONE);
+            let mut bytes = vec![0; answer.length];
+            assert!(loom_bridge_read(answer.id, bytes.as_mut_ptr(), bytes.len()));
+            assert!(loom_bridge_free(answer.id));
+            bytes
+        };
+        let surface = list(&[350, 660, 0, 1, 1, 8, 4, 0].map(int));
+        let cfg = packed(&[surface, list(&[]), list(&[]), list(&[])]);
+        let page = loom_page_open(doc.as_ptr(), doc.len(), 2, cfg.as_ptr(), cfg.len());
+        assert_eq!(page.state, DONE);
+        let tree = read(loom_page_accessibility(page.id));
+        let mut told = 4u32.to_le_bytes().to_vec();
+        for (action, index, name) in [(5, 1u32, "Move Down"), (4, 0, "Pin"), (4, 2, "Delete"), (3, 1, "Open")] {
+            told.push(action);
+            told.extend(index.to_le_bytes());
+            told.extend((name.len() as u32).to_le_bytes());
+            told.extend(name.as_bytes());
+        }
+        assert!(tree.windows(told.len()).any(|part| part == told));
+        let perform = |action, index| {
+            let data = packed(&[int(index)]);
+            let revision = crate::with_page_snapshot(page.id, |s| s.revision).unwrap();
+            loom_page_accessibility_action(page.id, revision, 0, action, data.as_ptr(), data.len())
+        };
+        for (action, index) in [(3, 0), (4, 1), (4, 3), (5, 0)] {
+            assert_eq!(perform(action, index).state, REFUSED);
+        }
+        for (action, index, log) in [(3, 1, "named 1"), (4, 2, "delete"), (5, 1, "0 1")] {
+            assert!(read(perform(action, index)).starts_with(b"LPF1"));
+            let shown = crate::with_page_snapshot(page.id, |s| s.session.values().text(s.session.state()[0]));
+            assert_eq!(shown.unwrap().unwrap(), log);
+        }
         assert!(loom_bridge_free(page.id));
     }
 
