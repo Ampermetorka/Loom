@@ -1,3 +1,5 @@
+use crate::block::{Block, Row, at, put};
+use crate::math::floor;
 use crate::{Error, gloss};
 use std::array::from_fn;
 use std::sync::Arc;
@@ -160,6 +162,41 @@ impl Texture {
         page.bilinear(x, y, |c| c.map(f32::from)).map(|v| v / 255.)
     }
 
+    pub(crate) fn sample_rows(&self, block: &mut Block, wrap: Wrap, upside_down: bool) {
+        let page = &self.pages[0];
+        let count = block.length();
+        let mut places = block.uv;
+        if upside_down {
+            places[1][..count].iter_mut().for_each(|v| *v = 1. - *v);
+        }
+        for (i, sound) in block.sound[..count].iter_mut().enumerate() {
+            *sound = if at(&places, i).map(|part| part.is_finite()) == [true; 2] { 1. } else { 0. };
+        }
+        reach_row(&mut places[0], count, page.width, wrap.u);
+        reach_row(&mut places[1], count, page.height, wrap.v);
+        for i in 0..count {
+            let [left, top] = at(&places, i).map(floor);
+            let [a, b] = sides(left, page.width, wrap.u);
+            let [c, d] = sides(top, page.height, wrap.v);
+            for (corners, (x, y)) in block.corners.iter_mut().zip([(a, c), (b, c), (a, d), (b, d)]) {
+                corners[i] = u32::from_le_bytes(page.pixel(x, y));
+            }
+        }
+        for i in 0..count {
+            let [x, y] = at(&places, i).map(|place| place - floor(place));
+            let is_finite = block.sound[i] > 0.;
+            let mut texel = [0.; 4];
+            for (channel, value) in texel.iter_mut().enumerate() {
+                let color = |corner: usize| (block.corners[corner][i] >> (8 * channel) & 255) as i32 as f32;
+                let upper = color(0) * (1. - x) + color(1) * x;
+                let lower = color(2) * (1. - x) + color(3) * x;
+                let mean = (upper * (1. - y) + lower * y) / 255.;
+                *value = if is_finite { mean } else { 1. };
+            }
+            put(texel, i, &mut block.texel);
+        }
+    }
+
     pub fn color(&self, uv: [f32; 2], wrap: Wrap) -> [f32; 4] {
         let [r, g, b, a] = self.sample(uv, wrap);
         if a > 0. { [r / a, g / a, b / a, a] } else { [0.; 4] }
@@ -233,35 +270,59 @@ struct Axis {
     fraction: f32,
 }
 
+#[inline(always)]
+fn reached(part: f32, size: usize, mode: WrapMode, floor: impl Fn(f32) -> f32) -> f32 {
+    let folded = match mode {
+        WrapMode::Clamp => part.clamp(0., 1.),
+        WrapMode::Repeat => part - floor(part),
+        WrapMode::Mirror => {
+            let rest = part - 2. * floor(part / 2.);
+            if rest > 1. { 2. - rest } else { rest }
+        }
+        WrapMode::Zero => part.clamp(-1., 2.),
+    };
+    folded * size as f32 - 0.5
+}
+
+fn reach_row(row: &mut Row, count: usize, size: usize, mode: WrapMode) {
+    fn reach(row: &mut [f32], place: impl Fn(f32) -> f32) {
+        row.iter_mut().for_each(|part| *part = place(*part));
+    }
+    let row = &mut row[..count];
+    match mode {
+        WrapMode::Clamp => reach(row, |part| reached(part, size, WrapMode::Clamp, floor)),
+        WrapMode::Repeat => reach(row, |part| reached(part, size, WrapMode::Repeat, floor)),
+        WrapMode::Mirror => reach(row, |part| reached(part, size, WrapMode::Mirror, floor)),
+        WrapMode::Zero => reach(row, |part| reached(part, size, WrapMode::Zero, floor)),
+    }
+}
+
+#[inline(always)]
+fn sides(left: f32, size: usize, mode: WrapMode) -> [usize; 2] {
+    let first = left as isize;
+    let limit = size as isize;
+    let index = |i: isize| match mode {
+        WrapMode::Clamp | WrapMode::Mirror => i.clamp(0, limit - 1) as usize,
+        WrapMode::Repeat => {
+            if i < 0 {
+                size - 1
+            } else if i >= limit {
+                0
+            } else {
+                i as usize
+            }
+        }
+        WrapMode::Zero => i as usize,
+    };
+    [index(first), index(first + 1)]
+}
+
 impl Axis {
     fn new(part: f32, size: usize, mode: WrapMode) -> Self {
-        let folded = match mode {
-            WrapMode::Clamp => part.clamp(0., 1.),
-            WrapMode::Repeat => part - part.floor(),
-            WrapMode::Mirror => {
-                let rest = part - 2. * (part / 2.).floor();
-                if rest > 1. { 2. - rest } else { rest }
-            }
-            WrapMode::Zero => part.clamp(-1., 2.),
-        };
-        let at = folded * size as f32 - 0.5;
+        let at = reached(part, size, mode, f32::floor);
         let left = at.floor();
-        let first = left as isize;
-        let limit = size as isize;
-        let index = |i: isize| match mode {
-            WrapMode::Clamp | WrapMode::Mirror => i.clamp(0, limit - 1) as usize,
-            WrapMode::Repeat => {
-                if i < 0 {
-                    size - 1
-                } else if i >= limit {
-                    0
-                } else {
-                    i as usize
-                }
-            }
-            WrapMode::Zero => i as usize,
-        };
-        Self { a: index(first), b: index(first + 1), fraction: at - left }
+        let [a, b] = sides(left, size, mode);
+        Self { a, b, fraction: at - left }
     }
 
     fn clamped(part: f32, extent: f32, size: usize) -> Self {

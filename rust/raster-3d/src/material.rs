@@ -1,8 +1,4 @@
-use crate::{
-    Coverage, Frame, Projected, Relief, ShadowMap, Surface, Texture, Triangle, Wrap, ascii_info,
-    gloss::{self, GlossInput},
-    math::*,
-};
+use crate::{Coverage, Frame, Projected, ShadowMap, Surface, Triangle, Wrap, math::*};
 
 pub(crate) fn opacity(v: [&Projected; 3], surface: &Surface, weight: [f32; 3]) -> f32 {
     let w = shares(weight);
@@ -109,130 +105,50 @@ impl crate::Pass<'_> {
         std::array::from_fn(|j| r[j] | g[j] << 8 | b[j] << 16 | 0xff00_0000)
     }
 
-    pub fn shade<const N: usize>(
-        &self,
-        t: &Triangle,
-        x: usize,
-        y: usize,
-        seen: [bool; N],
-        info: Option<&mut [u8; 4]>,
-    ) -> [u32; N] {
+    pub fn shade(&self, index: usize, x: usize, y: usize) -> Option<u32> {
+        let t = &self.triangles[index];
+        if self.is_plain(t) {
+            return None;
+        }
+        if let Some(color) = self.shader_color(index, t, x, y) {
+            return Some(color);
+        }
+        if !self.has_glyph(t) {
+            return None;
+        }
         let v = t.corners(self);
-        let dy = (y - t.min_y) as f32;
-        let across = std::array::from_fn(|i| (x + i - t.min_x) as f32);
-        let weight: Lanes<N> =
-            std::array::from_fn(|k| add(add([t.weight[k]; N], scale(across, t.weight_x[k])), [t.weight_y[k] * dy; N]));
-        let sum = add(add(weight[0], weight[1]), weight[2]);
-        let w = weight.map(|v| std::array::from_fn(|i| if sum[i] > 0. { v[i] / sum[i] } else { 1. / 3. }));
-        let world = interpolate_lanes(v.map(|p| p.world), &w);
-        if let Some(flat) = t.fog_base {
-            return pack_lanes(self.light.fogged_lanes(self.eye, wide(flat), world));
-        }
         let surface = &self.surfaces[t.surface as usize];
-        let [r, g, b, own] = interpolate_lanes(v.map(|p| p.color), &w);
-        let mut base = [r, g, b];
-        let mut normal = interpolate_lanes(v.map(|p| p.normal), &w);
-        let coords = v.map(|p| p.uv);
-        let uv = interpolate_lanes(coords, &w);
-        let relief = surface
-            .normal_map
-            .as_ref()
-            .map(|_| Relief::new(v.map(|p| p.world), v.map(|p| p.normal), coords, self.linear));
-        if self.linear {
-            return std::array::from_fn(|i| {
-                let uv = lane(&uv, i);
-                let slope = |step: [f32; 3]| {
-                    if sum[i] > 0. {
-                        sub(interpolate(coords, step), scale(uv, step[0] + step[1] + step[2])).map(|x| x / sum[i])
-                    } else {
-                        [0.; 2]
-                    }
-                };
-                if !seen[i] {
-                    return 0;
-                }
-                gloss::shade(
-                    &self.light,
-                    self.eye,
-                    surface,
-                    GlossInput {
-                        albedo: lane(&base, i),
-                        world: lane(&world, i),
-                        normal: lane(&normal, i),
-                        turned: t.turned,
-                        uv,
-                        across: slope(t.weight_x),
-                        down: slope(t.weight_y),
-                        relief,
-                    },
-                )
-            });
-        }
-        if let Some(info) = info {
-            *info = ascii_info(surface.ascii_style, surface.ascii_set, self.eye, lane(&world, 0), lane(&normal, 0));
-        }
+        let glyph = crate::glyph::GlyphTriangle::new(&self.scene.detail, v, surface)?;
+        let weight = t.weight_at(x, y);
+        let w = shares(weight);
+        let albedo = interpolate(v.map(|p| p.color), w);
         let alpha = surface.coverage != Coverage::Opaque;
-        let mut occlusion = if alpha { [1.; N] } else { own };
-        let sampled = |map: &Texture, wrap: Wrap| -> [[f32; 4]; N] {
-            std::array::from_fn(|i| if seen[i] { map.sample(lane(&uv, i), wrap) } else { [0.; 4] })
-        };
+        let mut base = xyz(albedo);
         if let Some(map) = &surface.texture {
-            let texels = if alpha {
-                std::array::from_fn(|i| if seen[i] { map.color(lane(&uv, i), surface.wrap) } else { [0.; 4] })
-            } else {
-                sampled(map, surface.wrap)
-            };
-            base = std::array::from_fn(|k| std::array::from_fn(|i| base[k][i] * texels[i][k]));
+            let uv = interpolate(v.map(|p| p.uv), w);
+            let texel = if alpha { map.color(uv, surface.wrap) } else { map.sample(uv, surface.wrap) };
+            base = mul(base, xyz(texel));
         }
-        if !self.ascii
-            && let Some(glyph) = crate::glyph::GlyphTriangle::new(&self.scene.detail, v, surface)
-        {
-            return std::array::from_fn(|i| {
-                if !seen[i] {
-                    return 0;
-                }
-                let point = crate::glyph::GlyphPoint {
-                    shares: lane(&w, i),
-                    sum: sum[i],
-                    wx: t.weight_x,
-                    wy: t.weight_y,
-                    base: lane(&base, i),
-                    occlusion: occlusion[i],
-                    world: lane(&world, i),
-                    normal: lane(&normal, i),
-                    turned: t.turned,
-                };
-                pack(glyph.color(&self.scene.view, self.shadow_map(), point))
-            });
-        }
-        if let (Some(relief), Some(map)) = (relief, &surface.normal_map) {
-            let bumps = sampled(map, surface.wrap);
-            let bent: [[f32; 3]; N] = std::array::from_fn(|i| {
-                if seen[i] { relief.normal(lane(&normal, i), xyz(bumps[i]), surface.normal_scale) } else { [0.; 3] }
-            });
-            normal = std::array::from_fn(|k| std::array::from_fn(|i| bent[i][k]));
-        }
-        if t.turned {
-            normal = normal.map(|n| scale(n, -1.));
-        }
-        let finish = surface.finish_map.as_ref().map(|map| {
-            let texels = sampled(map, surface.wrap);
-            occlusion = std::array::from_fn(|i| occlusion[i] * texels[i][0]);
-            [std::array::from_fn(|i| texels[i][1]), std::array::from_fn(|i| texels[i][2])]
-        });
-        let shadow = self.shadow_map();
-        let mut lit = self.light.mapped_color(self.eye, surface, base, occlusion, world, normal, shadow, finish, seen);
-        if surface.emission != [0.; 3] {
-            let mut glow = wide(surface.emission);
-            if let Some(map) = &surface.emission_texture {
-                let texels = sampled(map, surface.emission_wrap);
-                glow = std::array::from_fn(|k| std::array::from_fn(|i| glow[k][i] * texels[i][k]));
-            }
-            lit = std::array::from_fn(|k| add(lit[k], glow[k]));
-        }
-        if self.light.fogs() {
-            lit = self.light.fogged_lanes(self.eye, lit, world);
-        }
-        pack_lanes(lit)
+        let point = crate::glyph::GlyphPoint {
+            shares: w,
+            sum: weight[0] + weight[1] + weight[2],
+            wx: t.weight_x,
+            wy: t.weight_y,
+            base,
+            occlusion: if alpha { 1. } else { albedo[3] },
+            world: interpolate(v.map(|p| p.world), w),
+            normal: interpolate(v.map(|p| p.normal), w),
+            turned: t.turned,
+        };
+        Some(pack(glyph.color(&self.scene.view, self.shadow_map(), point)))
+    }
+
+    #[inline]
+    pub fn is_plain(&self, t: &Triangle) -> bool {
+        self.surfaces[t.surface as usize].shader.is_none() && !self.has_glyph(t)
+    }
+
+    fn has_glyph(&self, t: &Triangle) -> bool {
+        !self.ascii && !self.linear && t.fog_base.is_none() && self.surfaces[t.surface as usize].glyph.is_some()
     }
 }

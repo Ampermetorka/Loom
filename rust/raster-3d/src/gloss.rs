@@ -1,5 +1,6 @@
-use crate::math::{add, dot, mix, mul, scale, sub, unit, xyz};
-use crate::{Filter, Light, Relief, Surface, Texture, Wrap, WrapMode};
+use crate::block::{Block, at, put};
+use crate::math::{add, at_least, dot, mix, mul, scale, sub, unit, whole, xyz};
+use crate::{Filter, Light, Surface, Texture, Wrap, WrapMode};
 use std::array::from_fn;
 use std::sync::LazyLock;
 
@@ -92,11 +93,11 @@ pub struct GlossMap {
 }
 
 impl GlossMap {
-    fn sample(&self, input: &GlossInput, decodes: bool) -> [f32; 4] {
+    fn sample(&self, block: &Block, i: usize, decodes: bool) -> [f32; 4] {
         let [u, v, x, y] = self.transform;
-        let place = add(mul(input.uv, [u, v]), [x, y]);
-        let across = mul(input.across, [u, v]);
-        let down = mul(input.down, [u, v]);
+        let place = add(mul(at(&block.uv, i), [u, v]), [x, y]);
+        let across = mul(at(&block.across, i), [u, v]);
+        let down = mul(at(&block.down, i), [u, v]);
         self.texture.filtered(place, across, down, self.wrap, self.filter, decodes)
     }
 }
@@ -142,113 +143,172 @@ impl Gloss {
     }
 }
 
-pub(crate) struct GlossInput {
-    pub albedo: [f32; 3],
-    pub world: [f32; 3],
-    pub normal: [f32; 3],
-    pub turned: bool,
-    pub uv: [f32; 2],
-    pub across: [f32; 2],
-    pub down: [f32; 2],
-    pub relief: Option<Relief>,
+fn encode_rows(block: &mut Block) {
+    let table = &*ENCODED;
+    let count = block.length();
+    for i in 0..count {
+        let codes = at(&block.lit, i).map(|v| whole(crate::math::part(v).sqrt() * CODES as f32 + 0.5));
+        for (corner, code) in block.corners.iter_mut().zip(codes) {
+            corner[i] = code;
+        }
+    }
+    for i in 0..count {
+        let [r, g, b] = std::array::from_fn(|k| table[block.corners[k][i] as usize]);
+        block.colors[i] = u32::from_le_bytes([r, g, b, 255]);
+    }
 }
 
-pub(crate) fn shade(light: &Light, eye: [f32; 3], surface: &Surface, input: GlossInput) -> u32 {
-    let Some(gloss) = &surface.linear else {
-        return bytes(input.albedo);
-    };
-    let mut albedo = input.albedo;
-    let own_uv = [input.uv[0], 1. - input.uv[1]];
-    if let Some(map) = &gloss.texture {
-        albedo = mul(albedo, xyz(map.sample(&input, true)));
-    } else if let Some(own) = &surface.texture {
-        albedo = mul(albedo, xyz(own.filtered(own_uv, [0.; 2], [0.; 2], WrapMode::Repeat, Filter::Linear, true)));
-    }
-    let mut emission = [0.; 3];
-    if let Some(map) = &gloss.glow {
-        let sample = map.sample(&input, false);
-        let a = sample[3];
-        if a > 0. {
-            let straight = xyz(sample).map(|v| v / a.max(1e-4));
-            emission = scale(straight.map(linear), a * gloss.emission);
-        }
-    }
-    if !gloss.lit {
-        return bytes(add(albedo, emission));
-    }
-    let mut normal = input.normal;
-    if let (Some(relief), Some(texture)) = (input.relief, &surface.normal_map) {
-        normal = relief.normal(normal, xyz(texture.sample(own_uv, Wrap::default())), surface.normal_scale);
-    }
-    normal = unit(normal);
-    if input.turned {
-        normal = scale(normal, -1.);
-    }
-    let [open, rough, metal] =
-        surface.finish_map.as_ref().map_or([1.; 3], |texture| xyz(texture.sample(own_uv, Wrap::default())));
-    let metalness = metal * gloss.metalness;
-    let coat_spread = spread(gloss.coat_roughness);
-    let spread = spread(rough * gloss.roughness);
-    let towards_eye = unit(sub(eye, input.world));
-    let mirror = mix([0.04; 3], albedo, metalness);
-    let facing = dot(normal, towards_eye);
-    let eyed = facing.max(1e-4);
-    let mut diffuse = [0.; 3];
-    let mut specular = [0.; 3];
-    let mut illuminate = |towards: [f32; 3], power: [f32; 3]| {
-        let lit = dot(normal, towards);
-        if lit <= 0. {
-            return;
-        }
-        let half = unit(add(towards, towards_eye));
-        let tilt = dot(normal, half).clamp(0., 1.);
+struct Lamp {
+    mirror: [f32; 3],
+    normal: [f32; 3],
+    towards_eye: [f32; 3],
+    spread: f32,
+    coat: Option<[f32; 2]>,
+}
+
+impl Lamp {
+    #[inline(always)]
+    fn shine(&self, towards: [f32; 3], power: [f32; 3]) -> [[f32; 3]; 2] {
+        let lit = dot(self.normal, towards);
+        let eyed = at_least(dot(self.normal, self.towards_eye), 1e-4);
+        let half = unit(add(towards, self.towards_eye));
+        let tilt = dot(self.normal, half).clamp(0., 1.);
         let turn = dot(towards, half).clamp(0., 1.);
-        let squared = spread * spread;
+        let squared = self.spread * self.spread;
         let rest = 1. - squared;
         let fresnel = graze(turn);
         let away = (eyed * eyed * rest + squared).sqrt();
         let back = (lit * lit * rest + squared).sqrt();
         let shade = 0.5 / (lit * away + eyed * back);
-        let mut reflected = scale(mix(mirror, [1.; 3], fresnel), peak(tilt, spread) * shade);
-        if gloss.clearcoat > 0. {
-            let layer = (0.04 + 0.96 * fresnel) * gloss.clearcoat;
+        let mut reflected = scale(mix(self.mirror, [1.; 3], fresnel), peak(tilt, self.spread) * shade);
+        if let Some([clearcoat, coat_spread]) = self.coat {
+            let layer = (0.04 + 0.96 * fresnel) * clearcoat;
             let left = 1. - layer;
-            let shine = layer * peak(tilt, coat_spread) * 0.25 / (turn * turn).max(1e-4);
+            let shine = layer * peak(tilt, coat_spread) * 0.25 / at_least(turn * turn, 1e-4);
             reflected = add(scale(reflected, left * left), [shine; 3]);
         }
         let given = scale(power, lit);
-        diffuse = add(diffuse, given);
-        specular = add(specular, mul(given, reflected));
+        let sums = [given, mul(given, reflected)];
+        if lit <= 0. { [[0.; 3]; 2] } else { sums }
+    }
+}
+
+pub(crate) fn shade(light: &Light, eye: [f32; 3], surface: &Surface, block: &mut Block) {
+    let count = block.length();
+    let Some(gloss) = &surface.linear else {
+        block.lit = block.color;
+        return encode_rows(block);
+    };
+    if let Some(map) = &gloss.texture {
+        for i in 0..count {
+            let texel = xyz(map.sample(block, i, true));
+            put(mul(at(&block.color, i), texel), i, &mut block.color);
+        }
+    } else if let Some(own) = &surface.texture {
+        for i in 0..count {
+            let [u, v] = at(&block.uv, i);
+            let texel = own.filtered([u, 1. - v], [0.; 2], [0.; 2], WrapMode::Repeat, Filter::Linear, true);
+            put(mul(at(&block.color, i), xyz(texel)), i, &mut block.color);
+        }
+    }
+    if let Some(map) = &gloss.glow {
+        for i in 0..count {
+            let sample = map.sample(block, i, false);
+            let a = sample[3];
+            let glow = if a > 0. {
+                let straight = xyz(sample).map(|v| v / a.max(1e-4));
+                scale(straight.map(linear), a * gloss.emission)
+            } else {
+                [0.; 3]
+            };
+            put(glow, i, &mut block.glow);
+        }
+    } else {
+        for row in &mut block.glow {
+            row[..count].fill(0.);
+        }
+    }
+    if !gloss.lit {
+        for i in 0..count {
+            put(add(at(&block.color, i), at(&block.glow, i)), i, &mut block.lit);
+        }
+        return encode_rows(block);
+    }
+    if let Some(texture) = &surface.normal_map {
+        texture.sample_rows(block, Wrap::default(), true);
+        block.raise(surface.normal_scale);
+    }
+    if let Some(texture) = &surface.finish_map {
+        texture.sample_rows(block, Wrap::default(), true);
+    } else {
+        for row in &mut block.texel {
+            row[..count].fill(1.);
+        }
+    }
+    for i in 0..count {
+        put(scale(unit(at(&block.normal, i)), block.side[i]), i, &mut block.normal);
+        put([0.; 3], i, &mut block.lit);
+        put([0.; 3], i, &mut block.spot);
+        let [_, rough, metal, _] = at(&block.texel, i);
+        (block.gloss[i], block.metal[i]) = (spread(rough * gloss.roughness), metal * gloss.metalness);
+    }
+    let coat = (gloss.clearcoat > 0.).then(|| [gloss.clearcoat, spread(gloss.coat_roughness)]);
+    let lamp = |block: &Block, i: usize| {
+        let (spread, metalness) = (block.gloss[i], block.metal[i]);
+        Lamp {
+            mirror: mix([0.04; 3], at(&block.color, i), metalness),
+            normal: at(&block.normal, i),
+            towards_eye: unit(sub(eye, at(&block.world, i))),
+            spread,
+            coat,
+        }
     };
     if light.sun != [0.; 3] {
-        illuminate(light.towards_sun, light.sun);
+        for i in 0..count {
+            let [diffuse, specular] = lamp(block, i).shine(light.towards_sun, light.sun);
+            put(add(at(&block.lit, i), diffuse), i, &mut block.lit);
+            put(add(at(&block.spot, i), specular), i, &mut block.spot);
+        }
     }
     for point in light.points.iter().take(4) {
-        let offset = sub(point.position, input.world);
-        let squared = dot(offset, offset).max(1e-4);
-        let share = squared / (point.range * point.range);
-        if share < 1. {
+        for i in 0..count {
+            let offset = sub(point.position, at(&block.world, i));
+            let squared = at_least(dot(offset, offset), 1e-4);
+            let share = squared / (point.range * point.range);
             let window = 1. - share * share;
             let power = window * window / squared;
             let distance = squared.sqrt();
-            illuminate(offset.map(|v| v / distance), scale(point.color, power));
+            let sums = lamp(block, i).shine(offset.map(|v| v / distance), scale(point.color, power));
+            let [diffuse, specular] = if share < 1. { sums } else { [[0.; 3]; 2] };
+            put(add(at(&block.lit, i), diffuse), i, &mut block.lit);
+            put(add(at(&block.spot, i), specular), i, &mut block.spot);
         }
     }
-    let matte = scale(albedo, 1. - metalness);
-    let direct = add(mul(matte, diffuse), specular);
-    let mut color = add(add(direct, scale(mul(albedo, light.ambient), open)), emission);
-    if gloss.fill > 0. {
-        let rim = 1. - 1.1 * spread;
-        let even = 1. - 0.2772 * spread;
-        let bounced = mul(matte, add([even; 3], scale(matte, 0.3631 * spread)));
-        let level = 1. - graze(facing.clamp(0., 1.)) * rim;
-        color = add(color, scale(bounced, level * gloss.fill * open));
+    for i in 0..count {
+        let (albedo, open) = (at(&block.color, i), block.texel[0][i]);
+        let matte = scale(albedo, 1. - block.metal[i]);
+        let direct = add(mul(matte, at(&block.lit, i)), at(&block.spot, i));
+        let color = add(add(direct, scale(mul(albedo, light.ambient), open)), at(&block.glow, i));
+        put(color, i, &mut block.lit);
     }
-    bytes(color)
+    if gloss.fill > 0. {
+        for i in 0..count {
+            let spread = block.gloss[i];
+            let matte = scale(at(&block.color, i), 1. - block.metal[i]);
+            let facing = dot(at(&block.normal, i), unit(sub(eye, at(&block.world, i))));
+            let rim = 1. - 1.1 * spread;
+            let even = 1. - 0.2772 * spread;
+            let bounced = mul(matte, add([even; 3], scale(matte, 0.3631 * spread)));
+            let level = 1. - graze(facing.clamp(0., 1.)) * rim;
+            let filled = scale(bounced, level * gloss.fill * block.texel[0][i]);
+            put(add(at(&block.lit, i), filled), i, &mut block.lit);
+        }
+    }
+    encode_rows(block);
 }
 
 fn spread(roughness: f32) -> f32 {
-    let rough = roughness.max(0.089);
+    let rough = at_least(roughness, 0.089);
     rough * rough
 }
 

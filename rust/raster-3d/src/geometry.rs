@@ -237,8 +237,10 @@ impl Triangle {
     }
     #[inline]
     pub fn weight_at(&self, x: usize, y: usize) -> [f32; 3] {
-        let dx = (x - self.min_x) as f32;
-        let dy = (y - self.min_y) as f32;
+        self.weights((x - self.min_x) as f32, (y - self.min_y) as f32)
+    }
+    #[inline(always)]
+    pub fn weights(&self, dx: f32, dy: f32) -> [f32; 3] {
         std::array::from_fn(|i| self.weight[i] + self.weight_x[i] * dx + self.weight_y[i] * dy)
     }
 }

@@ -1,4 +1,4 @@
-use crate::{BAND, Coverage, Error, Frame, Lane, MAX_LANES, Pass, Renderer, Scene};
+use crate::{BAND, Coverage, Error, Frame, Lane, MAX_LANES, Pass, Renderer, Scene, brush::Brush, lane::average};
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -142,40 +142,34 @@ impl MaterialFrame {
         }
         let start = ids.partition_point(|&id| (id as usize) < self.shaders.len());
         let lane = &mut batch.lane;
-        let samples = |i: usize, colors: [u32; 4]| {
-            let ids = lane.owner[i];
-            if ids == [0; 4] {
-                return [pass.clear; 4];
-            }
-            if ids == [ids[0]; 4] && self.shaders[ids[0] as usize - 1] != 0 {
-                return colors;
-            }
-            let x = i % pass.width;
-            let y = top + i / pass.width;
-            let mut out = [0; 4];
-            for j in 0..4 {
-                let id = ids[j];
-                out[j] = if id != 0 && self.shaders[id as usize - 1] != 0 {
-                    colors[j]
-                } else if j > 0 && id == ids[j - 1] {
-                    out[j - 1]
-                } else {
-                    pass.pixel(id, x, y, None)
-                };
-            }
-            out
-        };
-        let colors = colors.as_chunks::<4>().0;
-        if start == ids.len() && !cards {
-            for (i, row) in rows.iter_mut().enumerate() {
-                let four = samples(i, colors[i]);
-                *row = if four == [four[0]; 4] { four[0] } else { crate::lane::average(four) }.to_le_bytes();
-            }
-        } else {
+        let is_plain = start == ids.len() && !cards;
+        if !is_plain {
             lane.samples.resize(len, [0; 4]);
-            for (i, out) in lane.samples.iter_mut().enumerate() {
-                *out = samples(i, colors[i]);
+        }
+        let colors = colors.as_chunks::<4>().0;
+        for (row, line) in rows.chunks_exact_mut(pass.width).enumerate() {
+            let places = row * pass.width..(row + 1) * pass.width;
+            let owners = &lane.owner[places.clone()];
+            Brush::new(&pass, top + row, line, &mut lane.tray).beside(&self.shaders).row(owners, 0);
+            let mut mixed = lane.tray.mixed.iter().peekable();
+            for (x, (&ids, colors)) in owners.iter().zip(&colors[places.clone()]).enumerate() {
+                let mut found = [u32::from_le_bytes(line[x]); 4];
+                if let Some(mixed) = mixed.next_if(|mixed| mixed.x == x) {
+                    found = mixed.colors;
+                }
+                for j in 0..4 {
+                    if ids[j] != 0 && self.shaders[ids[j] as usize - 1] != 0 {
+                        found[j] = colors[j];
+                    }
+                }
+                if is_plain {
+                    line[x] = if found == [found[0]; 4] { found[0] } else { average(found) }.to_le_bytes();
+                } else {
+                    lane.samples[places.start + x] = found;
+                }
             }
+        }
+        if !is_plain {
             lane.overlays(&pass, top, bottom, &ids[start..], rows);
         }
         Ok(())

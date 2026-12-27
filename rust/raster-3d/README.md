@@ -38,6 +38,10 @@ The returned image borrows the renderer. It contains premultiplied RGBA bytes. I
 
 `draw_shared` keeps up to five workers and uses the caller as one lane. Workers own their output and scratch buffers. The caller draws bands that workers have yet to claim. A completed call leaves no worker reference to the scene. `draw` takes a borrowed scene and uses scoped threads with disjoint output slices. Both paths reuse projected triangles for unchanged opaque mesh geometry. For unlit meshes with a uniform colour per mesh, an unchanged view, background and draw mode can reuse the last output buffer. Changes to the camera or instances force a redraw. ASCII, textures, lighting, fog, sprites, cards and vignette bypass pixel reuse. `set_lanes(0)` selects by available CPUs and area, up to six lanes and the number of 16-row bands. `release` drops the worker pool and retained buffers.
 
+## Rows of pixels
+
+Shaded pixels wait until the row of the picture is known. Pieces of up to 64 pixels with the same surface are then shaded together, one step of the light at a time, so the compiler can take four pixels in one instruction. Each number of a pixel is a row of its own, and all rows are a multiple of 16 bytes apart. A pixel on an edge shares the piece of the run beside it. `plain.rs` keeps the calculation of one pixel at a time for the tests. Custom materials and glyphs are still shaded one pixel at a time.
+
 ## Opaque mesh layers
 
 Small flat scenes use the span renderer. Dense meshes with a single unlit colour and back-face culling can use a second path. It projects the same vertices on the same 1/256-pixel grid. It tries to put whole meshes in a strict back-to-front order. If the boxes cannot be separated, the entire draw uses ordinary triangle depth tests in submission order. This also handles equal depths, clipping and uncertain bounds.

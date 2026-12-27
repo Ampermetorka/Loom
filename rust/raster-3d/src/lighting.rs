@@ -1,4 +1,5 @@
-use crate::math::*;
+use crate::block::{Block, at, put};
+use crate::math::{add, at_least, at_most, cross, dot, floor, mix, mul, scale, sub, unit};
 use crate::{ShadowMap, ShadowProjection, Surface};
 
 const CONTACT_LIMIT: usize = 4;
@@ -117,28 +118,20 @@ impl Light {
             return color;
         };
         let offset = sub(eye, world);
-        let amount = (dot(offset, offset).sqrt() - start) / (end - start).max(1e-3);
+        let amount = (dot(offset, offset).sqrt() - start) / at_least(end - start, 1e-3);
         mix(color, self.fog_color, share(amount))
     }
 
     #[inline]
     pub fn fogged(&self, eye: [f32; 3], color: [f32; 3], world: [f32; 3]) -> [f32; 3] {
-        self.fogged_lanes(eye, wide(color), wide(world)).map(|[c]| c)
+        let color = self.distance_fogged(eye, color, world);
+        if self.mist > 0. { self.misted(color, world) } else { color }
     }
 
     #[inline]
-    pub(crate) fn fogged_lanes<const N: usize>(&self, eye: [f32; 3], mut color: Lanes<N>, world: Lanes<N>) -> Lanes<N> {
-        let mut fade = |amount: [f32; N]| {
-            color = std::array::from_fn(|k| mix_lanes(color[k], [self.fog_color[k]; N], amount));
-        };
-        if let Some([start, end]) = self.fog {
-            let offset: Lanes<N> = std::array::from_fn(|k| sub([eye[k]; N], world[k]));
-            fade(dot_lanes(offset, offset).map(|d| share((d.sqrt() - start) / (end - start).max(1e-3))));
-        }
-        if self.mist > 0. {
-            fade(world[1].map(|y| self.mist * 0.4 * (-y.max(0.) * 1.2).exp()));
-        }
-        color
+    fn misted(&self, color: [f32; 3], world: [f32; 3]) -> [f32; 3] {
+        let amount = self.mist * 0.4 * (-at_least(world[1], 0.) * 1.2).exp();
+        mix(color, self.fog_color, amount)
     }
 
     pub fn is_uniform(&self, surface: &Surface, shadow: Option<&ShadowMap>) -> bool {
@@ -180,134 +173,231 @@ impl Light {
         normal: [f32; 3],
         shadow: Option<&ShadowMap>,
     ) -> [f32; 3] {
-        let (base, world, normal) = (wide(base), wide(world), wide(normal));
-        self.mapped_color(eye, surface, base, [occlusion], world, normal, shadow, None, [true]).map(|[c]| c)
-    }
-
-    #[inline]
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn mapped_color<const N: usize>(
-        &self,
-        eye: [f32; 3],
-        surface: &Surface,
-        base: Lanes<N>,
-        occlusion: [f32; N],
-        world: Lanes<N>,
-        normal: Lanes<N>,
-        shadow: Option<&ShadowMap>,
-        finish: Option<[[f32; N]; 2]>,
-        seen: [bool; N],
-    ) -> Lanes<N> {
         if surface.kind == 0 {
             return base;
         }
-        let n = unit_lanes(normal);
-        let facing = dot_lanes(n, wide(self.towards_sun)).map(|v| v.max(0.));
-        let visibility: Option<[f32; N]> = shadow.filter(|_| surface.receives).map(|map| {
-            std::array::from_fn(|i| {
-                if seen[i] && facing[i] > 0. { map.visibility(lane(&world, i), lane(&n, i)) } else { 1. }
-            })
-        });
-        let mut sky: [f32; N] = std::array::from_fn(|i| (0.8 + 0.2 * n[1][i]) * occlusion[i]);
-        let mut sun_keep = [1.; N];
-        if let Some(visibility) = visibility {
-            sky = std::array::from_fn(|i| {
-                let t = (facing[i] * 5.).min(1.);
-                let lit = (1. - self.shadow_ambient) * visibility[i] * t * t * (3. - 2. * t);
-                sky[i] * (self.shadow_ambient + lit)
-            });
-            sun_keep = visibility.map(|v| 1. - self.strength * (1. - v));
+        let n = unit(normal);
+        let facing = at_least(dot(n, self.towards_sun), 0.);
+        let shadow = shadow.filter(|_| surface.receives);
+        let visibility = shadow.filter(|_| facing > 0.).map_or(1., |map| map.visibility(world, n));
+        let mut contact = 1.;
+        for capsule in self.contacts.iter().take(CONTACT_LIMIT) {
+            contact *= capsule.ambient(world, n);
         }
-        if let Some(clouds) = self.clouds
-            && self.sun != [0.; 3]
+        let mut keeps = self.keeps(self.shades(shadow.is_some()), facing, visibility);
+        if let Some(clouds) = self.moving_clouds()
+            && facing > 0.
         {
-            for i in 0..N {
-                if seen[i] && facing[i] > 0. {
-                    sun_keep[i] *= clouds.sunlight(lane(&world, i));
-                }
-            }
+            keeps.1 *= clouds.sunlight(world);
         }
-        let contacts = &self.contacts[..self.contacts.len().min(CONTACT_LIMIT)];
-        let contact: [f32; N] = std::array::from_fn(|i| {
-            let mut contact = 1.;
-            if seen[i] {
-                for capsule in contacts {
-                    contact *= capsule.ambient(lane(&world, i), lane(&n, i));
-                }
-            }
-            contact
-        });
-        sky = mul(sky, contact);
-        let sun: [f32; N] = std::array::from_fn(|i| facing[i] * (0.75 + 0.25 * occlusion[i]) * sun_keep[i]);
-        let mut light: Lanes<N> = std::array::from_fn(|k| add(scale(sky, self.ambient[k]), scale(sun, self.sun[k])));
+        let mut light = self.daylight(n, facing, occlusion, contact, keeps);
         for point in self.points.iter().take(4) {
-            let offset: Lanes<N> = std::array::from_fn(|k| sub([point.position[k]; N], world[k]));
-            let distance = dot_lanes(offset, offset).map(f32::sqrt);
-            let toward = dot_lanes(n, offset);
-            let mut diffuse: [f32; N] = std::array::from_fn(|i| {
-                let fade = share(1. - distance[i] / point.range);
-                (toward[i] / distance[i].max(1e-4)).max(0.) * fade * fade
-            });
-            if !contacts.is_empty() && surface.receives {
-                for i in 0..N {
-                    if seen[i] && diffuse[i] > 0. {
-                        let reach = distance[i].max(1e-4);
-                        let direction = lane(&offset, i).map(|v| v / reach);
-                        let mut visible = 1.;
-                        for capsule in contacts {
-                            visible *= capsule.visibility(lane(&world, i), direction, distance[i]);
-                        }
-                        diffuse[i] *= visible * contact[i];
-                    }
-                }
+            let mut diffuse = point.reach(world, n);
+            if !self.contacts.is_empty() && surface.receives && diffuse > 0. {
+                diffuse *= self.passed(point, world) * contact;
             }
-            light = std::array::from_fn(|k| add(light[k], scale(diffuse, point.color[k])));
+            light = add(light, scale(point.color, diffuse));
         }
-        let diffuse: Lanes<N> = std::array::from_fn(|k| mul(base[k], light[k]));
+        let diffuse = mul(base, light);
         if surface.kind != 2 {
             return diffuse;
         }
-        let (metalness, gloss) = match finish {
-            Some([rough, metal]) => {
-                (scale(metal, surface.metalness), rough.map(|rough| 1. - rough * (1. - surface.gloss)))
-            }
-            None => ([surface.metalness; N], [surface.gloss; N]),
+        let (graze, mirrored) = self.mirrored(eye, world, n);
+        let highlight = if facing > 0. && mirrored > surface.highlight_edge {
+            mirrored.powf(surface.shininess) * (surface.shininess + 8.) / 25. * facing
+        } else {
+            0.
         };
-        let towards_eye = unit_lanes(std::array::from_fn(|k| sub([eye[k]; N], world[k])));
-        let halfway = unit_lanes(std::array::from_fn(|k| add(towards_eye[k], [self.towards_sun[k]; N])));
-        let mirrored = dot_lanes(n, halfway);
-        let highlight: [f32; N] = std::array::from_fn(|i| {
-            if !seen[i] || facing[i] <= 0. {
-                return 0.;
+        let finish = (surface.metalness, surface.gloss);
+        self.polished(base, diffuse, occlusion, graze, highlight * visibility, finish)
+    }
+
+    fn moving_clouds(&self) -> Option<Clouds> {
+        self.clouds.filter(|_| self.sun != [0.; 3])
+    }
+
+    fn passed(&self, point: &PointLight, world: [f32; 3]) -> f32 {
+        let offset = sub(point.position, world);
+        let distance = dot(offset, offset).sqrt();
+        let reach = at_least(distance, 1e-4);
+        let direction = offset.map(|v| v / reach);
+        let mut visible = 1.;
+        for capsule in self.contacts.iter().take(CONTACT_LIMIT) {
+            visible *= capsule.visibility(world, direction, distance);
+        }
+        visible
+    }
+
+    fn shades(&self, is_shaded: bool) -> (f32, f32) {
+        if is_shaded { (self.shadow_ambient, self.strength) } else { (1., 0.) }
+    }
+
+    #[inline(always)]
+    fn keeps(&self, (dim, strength): (f32, f32), facing: f32, visibility: f32) -> (f32, f32) {
+        let t = at_most(facing * 5., 1.);
+        let ambient = dim + (1. - dim) * visibility * t * t * (3. - 2. * t);
+        (ambient, 1. - strength * (1. - visibility))
+    }
+
+    #[inline(always)]
+    fn daylight(&self, n: [f32; 3], facing: f32, open: f32, contact: f32, keeps: (f32, f32)) -> [f32; 3] {
+        let sky = (0.8 + 0.2 * n[1]) * open * keeps.0 * contact;
+        let sun = facing * (0.75 + 0.25 * open) * keeps.1;
+        add(scale(self.ambient, sky), scale(self.sun, sun))
+    }
+
+    #[inline(always)]
+    fn mirrored(&self, eye: [f32; 3], world: [f32; 3], n: [f32; 3]) -> (f32, f32) {
+        let towards_eye = unit(sub(eye, world));
+        (1. - at_least(dot(n, towards_eye), 0.), dot(n, unit(add(towards_eye, self.towards_sun))))
+    }
+
+    #[inline(always)]
+    fn polished(
+        &self,
+        base: [f32; 3],
+        diffuse: [f32; 3],
+        open: f32,
+        graze: f32,
+        highlight: f32,
+        (metalness, gloss): (f32, f32),
+    ) -> [f32; 3] {
+        let mirror = mix([0.04; 3], base, metalness);
+        let squared = graze * graze;
+        let reflected = mix(mirror, [1.; 3], squared * squared * graze * gloss * 0.5);
+        let radiance = add(scale(self.sun, highlight), scale(self.ambient, 0.5 * open));
+        add(scale(diffuse, 1. - metalness), mul(reflected, radiance))
+    }
+
+    pub(crate) fn fog_rows(&self, eye: [f32; 3], block: &mut Block) {
+        let count = block.length();
+        if self.fog.is_some() {
+            for i in 0..count {
+                put(self.distance_fogged(eye, at(&block.lit, i), at(&block.world, i)), i, &mut block.lit);
             }
-            let (shininess, edge) = if finish.is_some() {
-                let shininess = (10. * gloss[i] + 1.).exp2();
-                (shininess, (-20. / shininess).exp2())
-            } else {
-                (surface.shininess, surface.highlight_edge)
-            };
-            if mirrored[i] > edge {
-                mirrored[i].powf(shininess) * (shininess + 8.) / 25. * facing[i] * visibility.map_or(1., |v| v[i])
-            } else {
-                0.
+        }
+        if self.mist > 0. {
+            for i in 0..count {
+                put(self.misted(at(&block.lit, i), at(&block.world, i)), i, &mut block.lit);
             }
-        });
-        let graze = dot_lanes(n, towards_eye).map(|v| 1. - v.max(0.));
-        std::array::from_fn(|k| {
-            std::array::from_fn(|i| {
-                let mirror = 0.04 + (base[k][i] - 0.04) * metalness[i];
-                let squared = graze[i] * graze[i];
-                let reflected = mirror + (1. - mirror) * (squared * squared * graze[i] * gloss[i] * 0.5);
-                let radiance = self.sun[k] * highlight[i] + self.ambient[k] * (0.5 * occlusion[i]);
-                diffuse[k][i] * (1. - metalness[i]) + reflected * radiance
-            })
-        })
+        }
+    }
+
+    pub(crate) fn light_rows(&self, eye: [f32; 3], surface: &Surface, block: &mut Block, shadow: Option<&ShadowMap>) {
+        let count = block.length();
+        if surface.kind == 0 {
+            block.lit = block.color;
+            return;
+        }
+        for i in 0..count {
+            let n = unit(at(&block.normal, i));
+            put(n, i, &mut block.normal);
+            block.sun[i] = at_least(dot(n, self.towards_sun), 0.);
+        }
+        block.shown[..count].fill(1.);
+        block.near[..count].fill(1.);
+        block.shine[..count].fill(1.);
+        let shadow = shadow.filter(|_| surface.receives);
+        if let Some(map) = shadow {
+            map.show_rows(block);
+        }
+        for capsule in self.contacts.iter().take(CONTACT_LIMIT) {
+            for i in 0..count {
+                block.near[i] *= capsule.ambient(at(&block.world, i), at(&block.normal, i));
+            }
+        }
+        if let Some(clouds) = self.moving_clouds() {
+            for i in 0..count {
+                if block.sun[i] > 0. {
+                    block.shine[i] = clouds.sunlight(at(&block.world, i));
+                }
+            }
+        }
+        let shades = self.shades(shadow.is_some());
+        for i in 0..count {
+            let facing = block.sun[i];
+            let (ambient, sun) = self.keeps(shades, facing, block.shown[i]);
+            let keeps = (ambient, sun * block.shine[i]);
+            let light = self.daylight(at(&block.normal, i), facing, block.open[i], block.near[i], keeps);
+            put(light, i, &mut block.lit);
+        }
+        for point in self.points.iter().take(4) {
+            for i in 0..count {
+                block.shine[i] = point.reach(at(&block.world, i), at(&block.normal, i));
+            }
+            if !self.contacts.is_empty() && surface.receives {
+                for i in 0..count {
+                    if block.shine[i] > 0. {
+                        block.shine[i] *= self.passed(point, at(&block.world, i)) * block.near[i];
+                    }
+                }
+            }
+            for i in 0..count {
+                put(add(at(&block.lit, i), scale(point.color, block.shine[i])), i, &mut block.lit);
+            }
+        }
+        for i in 0..count {
+            put(mul(at(&block.color, i), at(&block.lit, i)), i, &mut block.lit);
+        }
+        if surface.kind == 2 {
+            self.polish_rows(eye, surface, block);
+        }
+    }
+
+    fn polish_rows(&self, eye: [f32; 3], surface: &Surface, block: &mut Block) {
+        let count = block.length();
+        let has_finish = surface.finish_map.is_some();
+        if has_finish {
+            for i in 0..count {
+                block.gloss[i] = 1. - block.gloss[i] * (1. - surface.gloss);
+                block.metal[i] *= surface.metalness;
+            }
+        } else {
+            block.gloss[..count].fill(surface.gloss);
+            block.metal[..count].fill(surface.metalness);
+        }
+        for i in 0..count {
+            (block.graze[i], block.mirrored[i]) = self.mirrored(eye, at(&block.world, i), at(&block.normal, i));
+        }
+        let least = if has_finish { 0. } else { surface.highlight_edge };
+        for i in 0..count {
+            let (facing, mirrored) = (block.sun[i], block.mirrored[i]);
+            block.shine[i] = 0.;
+            if facing > 0. && mirrored > least {
+                let (shininess, edge) = if has_finish {
+                    let shininess = (10. * block.gloss[i] + 1.).exp2();
+                    (shininess, (-20. / shininess).exp2())
+                } else {
+                    (surface.shininess, surface.highlight_edge)
+                };
+                if mirrored > edge {
+                    let highlight = mirrored.powf(shininess) * (shininess + 8.) / 25. * facing;
+                    block.shine[i] = highlight * block.shown[i];
+                }
+            }
+        }
+        for i in 0..count {
+            let (base, diffuse, finish) = (at(&block.color, i), at(&block.lit, i), (block.metal[i], block.gloss[i]));
+            let color = self.polished(base, diffuse, block.open[i], block.graze[i], block.shine[i], finish);
+            put(color, i, &mut block.lit);
+        }
+    }
+}
+
+impl PointLight {
+    #[inline(always)]
+    fn reach(&self, world: [f32; 3], n: [f32; 3]) -> f32 {
+        let offset = sub(self.position, world);
+        let distance = dot(offset, offset).sqrt();
+        let fade = share(1. - distance / self.range);
+        let reach = at_least(distance, 1e-4);
+        at_least(dot(n, offset) / reach, 0.) * fade * fade
     }
 }
 
 #[inline]
 fn share(v: f32) -> f32 {
-    if v >= 0. { v.min(1.) } else { 0. }
+    if v >= 0. { at_most(v, 1.) } else { 0. }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -335,16 +425,26 @@ impl Relief {
     }
 
     pub fn normal(&self, plain: [f32; 3], texel: [f32; 3], strength: f32) -> [f32; 3] {
-        let up = unit(plain);
-        let right = cross(up, self.along_u);
-        let above = cross(up, self.along_v);
-        let longest = dot(right, right).max(dot(above, above)).sqrt();
-        let share = if longest > 0. { strength / longest } else { 0. };
-        let outward = if longest > 0. { texel[2] * 2. - 1. } else { 1. };
-        let across = scale(right, (texel[0] * 2. - 1.) * share);
-        let along = scale(above, (texel[1] * 2. - 1.) * share);
-        add(add(across, along), scale(up, outward))
+        raised(self.axes(), plain, texel, strength)
     }
+
+    pub(crate) fn axes(&self) -> [[f32; 3]; 2] {
+        [self.along_u, self.along_v]
+    }
+}
+
+#[inline(always)]
+pub(crate) fn raised([u, v]: [[f32; 3]; 2], plain: [f32; 3], texel: [f32; 3], strength: f32) -> [f32; 3] {
+    let up = unit(plain);
+    let right = cross(up, u);
+    let above = cross(up, v);
+    let (a, b) = (dot(right, right), dot(above, above));
+    let longest = if b.is_nan() { a } else { at_least(a, b) }.sqrt();
+    let share = if longest > 0. { strength / longest } else { 0. };
+    let outward = if longest > 0. { texel[2] * 2. - 1. } else { 1. };
+    let across = scale(right, (texel[0] * 2. - 1.) * share);
+    let along = scale(above, (texel[1] * 2. - 1.) * share);
+    add(add(across, along), scale(up, outward))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -381,17 +481,17 @@ impl Contact {
         if dot(offset, offset) > self.ambient_reach {
             return 1.;
         }
-        let fraction = (world[1] - self.a[1]) * self.axis / self.axis_squared.max(1e-6);
+        let fraction = (world[1] - self.a[1]) * self.axis / at_least(self.axis_squared, 1e-6);
         let mut delta = sub(self.a, world);
         if fraction > 0. {
-            delta[1] = self.a[1] + self.axis * fraction.min(1.) - world[1];
+            delta[1] = self.a[1] + self.axis * at_most(fraction, 1.) - world[1];
         }
         let length = dot(delta, delta).sqrt();
         if length < 1e-4 || length > self.radius * 6. {
             return 1.;
         }
-        let facing = dot(normal, delta.map(|v| v / length)).max(0.);
-        1. - (facing * (self.radius_squared / (length * length)).min(1.)).min(1.) * 0.8
+        let facing = at_least(dot(normal, delta.map(|v| v / length)), 0.);
+        1. - at_most(facing * at_most(self.radius_squared / (length * length), 1.), 1.) * 0.8
     }
 
     fn visibility(&self, world: [f32; 3], direction: [f32; 3], distance: f32) -> f32 {
@@ -454,8 +554,8 @@ impl Clouds {
 }
 
 fn noise(x: f32, y: f32) -> f32 {
-    let left = x.floor();
-    let top = y.floor();
+    let left = floor(x);
+    let top = floor(y);
     let range = -2_147_483_648.0..2_147_483_648.0;
     if !range.contains(&left) || !range.contains(&top) {
         return 0.;
