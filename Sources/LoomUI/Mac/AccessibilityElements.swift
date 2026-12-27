@@ -511,7 +511,7 @@ extension LoomView {
 
     private func accessibilityChildren(registeringNative registerNative: ((NSView, Element) -> Void)?) -> [Any] {
         guard window != nil else { return [] }
-        if let list = rustPage?.spokenList() { return [list] }
+        if let list = rustPage?.spokenList() { return list }
         if let rows = rustAccessibilityChildren(at: nil) { return rows }
         let groupContext = currentAccessibilityGroupContext
         var live: [ObjectIdentifier: LoomAccessibilityElement] = [:]

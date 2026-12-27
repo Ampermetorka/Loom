@@ -1748,8 +1748,8 @@ final class LoomRustPage {
     }
 
     private func slide(_ instance: Int, by distance: CGFloat) -> Bool { page.map { display.slide(page: $0.id, scroll: UInt32(instance), distance: Double(distance), scale: view.renderer.scale) } ?? false }
-    private func answer(_ request: [Value], geometry: Bool = false) -> LoomRustReader? {
-        guard isLive, !isWorking, Self.isOn, view.rustDeferredLayout, !view.runtime.hasPendingChanges else { return nil }
+    private func answer(_ request: [Value], geometry: Bool = false, allowsPending: Bool = false) -> LoomRustReader? {
+        guard isLive, !isWorking, Self.isOn, view.rustDeferredLayout, allowsPending || !view.runtime.hasPendingChanges else { return nil }
         flushPendingSync()
         guard isLive, let page, !geometry || shown == 0 else { return nil }
         let bytes = LoomRustPacket(.list(request)).bytes
@@ -1795,12 +1795,12 @@ final class LoomRustPage {
     private var spokenItems: [UInt64: LoomRustSpokenItem] = [:]
     private var spokenScroll: LoomAccessibilityElement?
 
-    func spokenList() -> LoomAccessibilityElement? {
+    func spokenList() -> [Any]? {
         guard isLive, view.rustDeferredLayout, simpleTaps, view.runtime.root.kind == .scroll, view.runtime.root.style.accessibilityRole.isEmpty,
               view.runtime.lazyForEaches.count == 1, places.count == 1, view.accessibilityRowProxyPolicy == nil,
               let rows = visibleRows(in: view.runtime.root), !rows.range.isEmpty,
               var reader = answer([.string("read")], geometry: true) else { return nil }
-        let scroll = spokenScroll ?? LoomAccessibilityElement()
+        let scroll = view.runtime.root.isScrollArea ? spokenScroll ?? LoomAccessibilityElement() : nil
         var items: [LoomRustSpokenItem] = [], kept: [UInt64: LoomRustSpokenItem] = [:]
         items.reserveCapacity(rows.range.count)
         while !reader.isAtEnd {
@@ -1811,7 +1811,7 @@ final class LoomRustPage {
             item.view = view
             item.identity = identity
             item.frame = frame
-            item.setAccessibilityParent(scroll)
+            item.setAccessibilityParent(scroll ?? view as AnyObject)
             item.setAccessibilityRole(role == 1 ? .button : .staticText)
             item.setAccessibilityLabel(label)
             item.setAccessibilityHelp(help.isEmpty ? nil : help)
@@ -1823,9 +1823,9 @@ final class LoomRustPage {
         for (id, old) in spokenItems where kept[id] == nil { old.view = nil }
         spokenItems = kept
         spokenScroll = scroll
-        scroll.scrollArea = true
-        scroll.groupChildren = items
-        return scroll.adopted(by: view, view.runtime.root, parent: view)
+        guard let scroll else { return items }
+        scroll.scrollArea = true; scroll.groupChildren = items
+        return [scroll.adopted(by: view, view.runtime.root, parent: view)]
     }
 
     private static func supportsText(_ node: Node) -> Bool {
@@ -1877,6 +1877,11 @@ final class LoomRustPage {
             regions.append(LoomTooltipRegion(rect: rect, text: text))
         }
         return regions
+    }
+
+    func excludesElement(_ id: String) -> Bool {
+        var reader = answer([.string("contains"), .string(id), .bool(view.runtime.hasPendingChanges)], allowsPending: true)
+        return reader?.byte() == 0
     }
 
     func frame(of id: String) -> CGRect? {

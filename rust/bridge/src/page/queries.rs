@@ -136,6 +136,9 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             w.count(range.start)?;
             w.count(range.end)?;
         }
+        [Input::Text("contains"), Input::Text(name), Input::Bool(pending)] => {
+            w.byte(page.snapshot().ok()?.session.may_have_element(name, pending).ok()?.into())?;
+        }
         [Input::Text("frame"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let f = page.control_frame(at).ok()?;

@@ -111,6 +111,11 @@ final class RustPageChangeTests: XCTestCase {
             let (label, _) = try makeHostedView("Text(\"hello\")", state: [:], size: view.bounds.size)
             XCTAssertEqual(label.rustPage?.isLive, true)
             XCTAssertEqual(label.layoutMeasures, 0)
+            let (rows, _) = try makeHostedView(Self.fixture("rust-page-keyed-buttons"), state: ["rows": .list([])], size: view.bounds.size)
+            rows.publish("rows", .list([.record(["id": .int(7), "body": .string("seven")])]))
+            rows.updateNow(); XCTAssertNil(rows.element(id: "r0")); XCTAssertTrue(rows.rustDeferredLayout)
+            XCTAssertEqual((rows.accessibilityChildren()?.first as? NSAccessibilityElement)?.accessibilityRole(), .button)
+            XCTAssertNotNil(rows.element(id: "r7"))
             label.wakeSwiftLayout()
             XCTAssertGreaterThan(label.layoutMeasures, 0)
             XCTAssertNotNil(view.element(id: "trial")); XCTAssertTrue(view.rustDeferredLayout)
@@ -226,11 +231,9 @@ final class RustPageChangeTests: XCTestCase {
         try withRustUI {
             let size = CGSize(width: 300, height: 240)
             LoomRustPage.isOn = false
-            let (reference, first) = try makeHostedView(source, state: state, size: size)
-            defer { first.close() }
+            let (reference, _) = try makeHostedView(source, state: state, size: size)
             LoomRustPage.isOn = true
-            let (page, second) = try makeHostedView(source, state: state, size: size)
-            defer { second.close() }
+            let (page, _) = try makeHostedView(source, state: state, size: size)
             XCTAssertEqual(page.rustPage?.isLive, true)
             XCTAssertTrue(page.rustDeferredLayout)
             try body(reference, page)
@@ -247,12 +250,8 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testButtonAndContextMenuKeepThePageDeferred() throws {
-        let source = """
-        state picked = 0
-        Rect().frame(width: 100, height: 50).onTap { picked = 1 }.onMenu { picked = 2 }.id("button")
-        """
         for menu in [false, true] {
-            try comparePages(source) { reference, page in
+            try comparePages(Self.fixture("rust-page-button-menu")) { reference, page in
                 let frame = reference.rect(of: try XCTUnwrap(reference.element(id: "button"))), point = CGPoint(x: frame.midX, y: frame.midY)
                 for view in [reference, page] {
                     LoomRustPage.isOn = view === page
@@ -331,12 +330,10 @@ final class RustPageChangeTests: XCTestCase {
         try withRustUI {
             let size = CGSize(width: 300, height: 240)
             LoomRustPage.isOn = false
-            let (reference, first) = try makeHostedView(source, state: [:], size: size)
-            defer { first.close() }
+            let (reference, _) = try makeHostedView(source, state: [:], size: size)
             let expected = try XCTUnwrap(reference.frame(ofElement: "child"))
             LoomRustPage.isOn = true
-            let (page, second) = try makeHostedView(source, state: [:], size: size)
-            defer { second.close() }
+            let (page, _) = try makeHostedView(source, state: [:], size: size)
             XCTAssertTrue(page.rustDeferredLayout)
             XCTAssertNil(page.rustPage?.frame(of: "child"))
             XCTAssertEqual(page.frame(ofElement: "child"), expected)
@@ -345,11 +342,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testLivePageAnswersKeyframesFromUpdatedState() throws {
-        let source = """
-        state change = false
-        Text("Flight").keyframes(opacity: [1, change ? 0.2 : 0], duration: 0.3).id("flight")
-        """
-        try comparePages(source) { reference, page in
+        try comparePages(Self.fixture("rust-page-updated-keyframes")) { reference, page in
             for view in [reference, page] {
                 LoomRustPage.isOn = view === page
                 view.runtime.set("change", .bool(true)); view.updateNow(); flush(view)
