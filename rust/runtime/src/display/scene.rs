@@ -529,6 +529,12 @@ impl Pen<'_> {
         }
     }
 
+    fn dusts(&mut self) {
+        if let Some(seconds) = self.into.dust_clock.wake() {
+            self.again(seconds);
+        }
+    }
+
     pub(super) fn endless(&mut self, seconds: f64) {
         if !self.into.native_loops {
             self.again(seconds);
@@ -3080,9 +3086,7 @@ impl PageLayout {
         dust.specks(frame, dust_clock.now, &holes, clip, |speck| specks.push(speck));
         let specks = TableRange { start, count: pen.into.specks.len() as u32 - start };
         pen.put(Step::Dust { specks, frame, opacity });
-        if stage.is_some_and(|stage| stage.active) {
-            pen.again(super::media_dust::WAKE);
-        }
+        pen.dusts();
     }
 
     fn cover(&self, parent: u32, holes: &mut Vec<Shell>) {
@@ -3576,6 +3580,10 @@ impl PageLayout {
                 let shell = Shell { frame, radii: [10.; 4], smooth: true };
                 pen.put(Step::Fill { shell, color });
             }
+        }
+        if kind == Kind::Text && self.dusts_words(e) {
+            pen.into.breaks += 1;
+            pen.dusts();
         }
         match self.content_op(e, kind, paint, frame, ink, grid) {
             Some(Op::Text { frame, color, align }) if let Some(letters) = self.movers.letters(e) => {

@@ -42,6 +42,7 @@ const SERIES: u16 = 207;
 const CHART_OPTIONS: u16 = 211;
 pub(super) const GLASS_WAVE: u16 = 279;
 const SPANS: u16 = 125;
+const MARKDOWN: u16 = 67;
 const MAX_SPANS: usize = 512;
 const PAINT_ONLY: [u64; 5] = [
     0x6dcffc39c0fe0000,
@@ -137,6 +138,7 @@ pub(super) mod side {
     pub(super) const LEGEND: u16 = 1 << 9;
     pub(super) const REFRESHED: u16 = 1 << 10;
     pub(super) const CHART: u16 = 1 << 11;
+    pub(super) const HIDDEN_WORDS: u16 = 1 << 12;
 }
 
 #[derive(Clone, Copy)]
@@ -821,6 +823,25 @@ fn plain_text_into(values: Values<'_>, value: Value, out: &mut String) -> Result
     Ok(())
 }
 
+fn hides_words(values: Values<'_>, props: &[EvaluatedProperty]) -> Result<bool> {
+    fn hides(values: Values<'_>, spans: Value) -> Result<bool> {
+        Ok(crate::builtins::spans::rich::flags(values, spans)?[1])
+    }
+    if let Some(spans) = last(props, &[SPANS])
+        && hides(values, spans)?
+    {
+        return Ok(true);
+    }
+    let Some(style) = last(props, &[MARKDOWN]) else {
+        return Ok(false);
+    };
+    let (text, spans) = content(values, Kind::Text, props)?;
+    if !text.contains("||") {
+        return Ok(false);
+    }
+    values.with_markdown_runs(style, text, spans, |_, spans, values| hides(values, spans))?
+}
+
 fn last(props: &[EvaluatedProperty], keys: &[u16]) -> Option<Value> {
     props
         .iter()
@@ -909,6 +930,10 @@ impl PageLayout {
         let props = instance.properties.slice(session.properties());
         let kind = Kind::from_code(instance.kind).unwrap_or(Kind::Group);
         content_into(session.values(), kind, props.ok_or(Error::InvalidReference)?, text)
+    }
+
+    pub(crate) fn dusts_words(&self, e: u32) -> bool {
+        !self.native_loops && self.bound[e as usize].side & side::HIDDEN_WORDS != 0
     }
 
     pub fn indents_from_right(&self, e: u32) -> bool {
@@ -1797,6 +1822,9 @@ impl PageLayout {
         } else if side & side::ENTRANCE != 0 {
             self.entrances.style(e, "");
         }
+        if kind == Kind::Text && hides_words(session.values(), props)? != (side & side::HIDDEN_WORDS != 0) {
+            side ^= side::HIDDEN_WORDS;
+        }
         if matches!(kind, Kind::Chart | Kind::ChartPreview | Kind::ChartLegend) {
             self.charts.update(e, kind, session.values(), props);
             side |= side::CHART;
@@ -1907,8 +1935,8 @@ impl PageLayout {
             side |= side::POSE;
             self.poses.insert(e, next_pose)
         };
-        self.bound[e as usize].side = side;
-        let mut spreads = old != (!pose_still).then_some(next_pose);
+        let turned = std::mem::replace(&mut self.bound[e as usize].side, side) ^ side;
+        let mut spreads = turned & side::HIDDEN_WORDS != 0 || old != (!pose_still).then_some(next_pose);
         spreads |= match next.effects {
             Some(effects)
                 if self
