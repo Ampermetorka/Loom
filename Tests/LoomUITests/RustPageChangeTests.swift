@@ -245,6 +245,19 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testRustOpeningPlacesTheScrollWithoutRunningSwiftLayout() throws {
+        try withTrialLog { url in
+            let (view, _) = try makeHostedView("ScrollView { List(spacing: 0) { for i in range(200) key i { Rect().frame(height: 40).id(\"row\" + str(i)) }.rowHeight(40) } }", state: [:], size: CGSize(width: 200, height: 120))
+            let scroll = try XCTUnwrap(view.firstScroll())
+            XCTAssertEqual(scroll.contentSize.height, 8000)
+            view.scroll(scroll, toOffset: 200, animated: false)
+            flush(view)
+            XCTAssertEqual(view.rustPage?.firstVisibleRow()?.index, 5)
+            XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("\tlayout."))
+            XCTAssertTrue(view.rustDeferredLayout)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

@@ -1544,10 +1544,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             && pins.isEmpty && motion.isEmpty && reorderAnimation == nil && curve == nil && !runtime.hasGeometryBindings
             && !layoutEngine.hasDeferredResize && renderer.presentations.isEmpty && renderer.screenWallpapers.count == 0
             && natives.values.allSatisfy { $0.view.autoresizingMask.isEmpty || $0.view.superview?.autoresizesSubviews == false }
-        let rustDraws = LoomSwiftTrial.enabled && first && rustOwns && runtime.pageSession != nil && plugins.isEmpty
-            && removed.isEmpty && renderer.needsNoLayers(runtime.root, onlyFresh: false)
-        let needsFrames = !rustDraws || !pointerCensus.isEmpty || !runtime.document.actions.isEmpty
-            || runtime.document.nodes.contains { $0.kind == .button || $0.props.contains { $0.key == .id } }
+        let openingRustPage = first && rustOwns && runtime.pageSession != nil && removed.isEmpty
+        let placesRows = openingRustPage && ((!runtime.lazyForEaches.isEmpty && !runtime.hasPagers) || plugin(LoomRowPins.self) != nil)
+        let rustDraws = placesRows || openingRustPage && LoomSwiftTrial.enabled && plugins.isEmpty && renderer.needsNoLayers(runtime.root, onlyFresh: false)
+        let needsFrames = !placesRows && (!rustDraws || !pointerCensus.isEmpty || !runtime.document.actions.isEmpty
+            || runtime.document.nodes.contains { $0.kind == .button || $0.props.contains { $0.key == .id } })
         if needsFrames, scope.laysOut(result) {
             if textsAlone || resizesRootAlone { layoutEngine.recordMoves() }
             runtime.realizeRevealedRows()
@@ -1765,7 +1766,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func prepareInput(_ caller: StaticString = #function) {
         if inputTap != nil { return }
         guard rustDeferredLayout || runtime.hasDeferredRust else { return }
-        if LoomRustPage.isOn, rustPage?.isLive == true, !runtime.hasDeferredRust, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges { return }
+        if placedBySwift === runtime, LoomRustPage.isOn, rustPage?.isLive == true, !runtime.hasDeferredRust, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges { return }
         wakeSwiftLayout(caller)
     }
 
@@ -1839,7 +1840,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return publishSettlingGeometry()
     }
 
+    private weak var placedBySwift: LoomRuntime?
     private func layoutPage(_ size: CGSize, _ caller: StaticString = #function) {
+        placedBySwift = runtime
         if !wakingSwiftLayout { traceSwift(committed ? "layout.update" : "layout.open", caller) }
         layoutEngine.layout(runtime.root, in: size)
     }

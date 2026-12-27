@@ -111,6 +111,7 @@ extension Element {
 
     package func adoptRustScroll(content: CGSize, size: CGSize, offset: CGPoint) {
         let bounce = kind == .scroll ? overscroll : 0
+        rendered = true
         frame.size = size
         contentSize = content
         scrollOffset = kind == .scroll ? CGPoint(x: offset.x, y: offset.y + bounce) : offset
