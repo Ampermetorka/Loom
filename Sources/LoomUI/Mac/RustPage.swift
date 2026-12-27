@@ -1375,7 +1375,7 @@ final class LoomRustPage {
 
     typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem)
     func spokenRows(at point: CGPoint?) -> (rows: [SpokenRow], hit: Int)? {
-        guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive, spokenSurface, point?.x ?? .nan, point?.y ?? .nan).bytes() else { return nil }
+        guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan)).bytes() else { return nil }
         var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], rows: [SpokenRow] = []
         guard let count = reader.count(), let hit = reader.count() else { return nil }
         forEachName(where: { _ in true }) { element, name in
