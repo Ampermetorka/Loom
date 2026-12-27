@@ -1502,11 +1502,14 @@ impl<'a> Session<'a> {
         self.hosts.scene().ok().flatten().is_some()
     }
 
+    pub(crate) fn has_handler(&self, name: &str) -> bool {
+        self.document.handlers.iter().any(|h| self.document.constants.string(h.name) == Some(name))
+    }
+
     pub fn advance_scene(&mut self, now: f64) -> Result<()> {
         let Some(scene) = self.hosts.scene()? else { return Ok(()) };
-        let handles = |name| self.document.handlers.iter().any(|h| self.document.constants.string(h.name) == Some(name));
-        let fixed = handles("fixedTick");
-        let ticking = handles("tick");
+        let fixed = self.has_handler("fixedTick");
+        let ticking = self.has_handler("tick");
         self.project(|session| {
             let mut run = |dt| session.step(&[Event::Handler("fixedTick", &[Input::Double(dt)])]);
             let callback: Option<&mut dyn FnMut(f64) -> Result<()>> = if fixed { Some(&mut run) } else { None };

@@ -29,6 +29,7 @@ pub mod input_keys;
 pub mod key_entry;
 pub mod keyboard;
 pub mod limits;
+pub mod links;
 pub mod marks;
 pub mod menu;
 pub mod menu_events;

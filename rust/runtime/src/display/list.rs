@@ -491,6 +491,16 @@ impl PageLayout {
         padding
     }
 
+    pub(crate) fn text_align(&self, e: u32) -> Align {
+        let paint = self.paint(e);
+        match paint.align {
+            align if paint.natural || !self.layout.tree.n(e).has(bit::RTL) => align,
+            Align::Start => Align::End,
+            Align::End => Align::Start,
+            align => align,
+        }
+    }
+
     pub fn paint(&self, e: u32) -> &Paint {
         &self.paints[e as usize]
     }
@@ -1313,12 +1323,7 @@ impl PageLayout {
             Kind::Text => Op::Text {
                 frame,
                 color: self.color(foreground, Named::Text),
-                align: match paint.align {
-                    align if paint.natural || !self.layout.tree.n(e).has(bit::RTL) => align,
-                    Align::Start => Align::End,
-                    Align::End => Align::Start,
-                    align => align,
-                },
+                align: self.text_align(e),
             },
             Kind::Image => {
                 let frame = inset(frame, self.insets(e));

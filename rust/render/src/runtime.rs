@@ -5,6 +5,11 @@ use crate::{
 pub use loom_runtime::controls::field_capture::empty_host_slot;
 pub use loom_runtime::{
     access::AccessHost,
+    controls::{
+        Point,
+        actions::Tap,
+        batch::{Input as PageInput, TimedInput},
+    },
     display::{Display, DisplayLayer, FlightGroup, Grid, Op, Pose, Rgba, Speck, Theme},
     layout::page::PageLayout,
     layout::style::Align,

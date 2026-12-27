@@ -543,7 +543,8 @@ pub(super) struct Laid<'a> {
     marks: Vec<loom_render::inline::Mark>,
     highlights: Vec<super::desktop_highlights::Highlight>,
     spoilers: Vec<TableRange>,
-    quote: Option<super::desktop_quotes::Layout>,
+    links: Vec<super::desktop_highlights::Link<'a>>,
+    quote: Option<super::desktop_quotes::Layout<'a>>,
     counts: bool,
     cut_width: Option<f64>,
     narrowest: f64,
@@ -551,7 +552,73 @@ pub(super) struct Laid<'a> {
     descent: f64,
 }
 
-impl Laid<'_> {
+impl<'t> Laid<'t> {
+    pub fn link_at(
+        &self,
+        request: &loom_render::page_text::TextRequest<'_>,
+        [x, y]: [f64; 2],
+    ) -> Result<Option<&'t str>, Error> {
+        let quote = self.quote.as_ref().filter(|quote| quote.link.is_some());
+        if self.links.is_empty() && quote.is_none() {
+            return Ok(None);
+        }
+        let mut widths = Vec::new();
+        let measured = self.measured(&mut widths, request.inner.width)?;
+        let bands = self.bands(request, &measured)?;
+        let holds = |frame: loom_render::Frame| {
+            (frame.x..frame.x + frame.width).contains(&x) && (frame.y..frame.y + frame.height).contains(&y)
+        };
+        if let Some(quote) = quote
+            && quote.link_header(request, &bands).is_some_and(holds)
+        {
+            return Ok(quote.link);
+        }
+        let metrics = self.line_metrics(&request.text)?;
+        let lines = self.lines(&metrics, &bands);
+        let mut is_covered = false;
+        lines.spoilers(&self.spoilers, self.fixed.unwrap_or(self.height), |frame| {
+            is_covered |= holds(frame);
+            Ok(())
+        })?;
+        if is_covered {
+            return Ok(None);
+        }
+        for link in &self.links {
+            let mut is_here = false;
+            lines.link(link.bytes, |frame| is_here |= holds(frame))?;
+            if is_here {
+                return Ok(Some(link.target));
+            }
+        }
+        Ok(None)
+    }
+
+    fn line_metrics(&self, text: &str) -> Result<Vec<(f64, f64)>, Error> {
+        let metrics = |row| super::desktop_highlights::line_metrics(text, &self.spans, row, self.font);
+        self.rows.iter().map(metrics).collect()
+    }
+
+    fn lines<'a>(
+        &'a self,
+        metrics: &'a [(f64, f64)],
+        bands: &'a [loom_render::inline::Band],
+    ) -> super::desktop_highlights::Lines<'a> {
+        super::desktop_highlights::Lines { block: self.block.handle(), rows: &self.rows, metrics, bands }
+    }
+
+    fn bands(
+        &self,
+        request: &loom_render::page_text::TextRequest<'_>,
+        measured: &resources::Measured<'_>,
+    ) -> Result<Vec<loom_render::inline::Band>, Error> {
+        if let Some(quote) = &self.quote {
+            return Ok(quote.bands(request));
+        }
+        let mut bands = Vec::new();
+        measured.bands(measured.origin(request), request.alignment, request.natural, &mut bands)?;
+        Ok(bands)
+    }
+
     pub fn measured<'a>(
         &'a self,
         widths: &'a mut Vec<loom_render::text::MeasuredLine>,
@@ -602,6 +669,7 @@ pub(super) fn lay<'a>(
     let mut inline = Vec::new();
     let mut highlights = Vec::new();
     let mut spoilers = Vec::new();
+    let mut links = Vec::new();
     let mut quote = None;
     let mut spans = desktop_text::spans(
         request,
@@ -611,6 +679,7 @@ pub(super) fn lay<'a>(
         &mut inline,
         &mut highlights,
         &mut spoilers,
+        &mut links,
         &mut quote,
         missing,
     )?;
@@ -754,6 +823,7 @@ pub(super) fn lay<'a>(
         marks,
         highlights,
         spoilers,
+        links,
         quote,
         height,
         descent,
@@ -806,19 +876,9 @@ pub(super) fn shape<'a>(
     };
     if !marks.is_empty() || !highlights.is_empty() || !spoilers.is_empty() {
         if quote.is_none() {
-            measured.bands(
-                measured.origin(request),
-                request.alignment,
-                request.natural,
-                &mut bands,
-            )?;
+            bands = laid.bands(request, &measured)?;
         }
-        let metrics = rows
-            .iter()
-            .map(|row| {
-                super::desktop_highlights::line_metrics(&request.text, spans, row, *font)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let metrics = laid.line_metrics(&request.text)?;
         super::desktop_highlights::paint(
             highlights,
             block.handle(),
@@ -829,15 +889,8 @@ pub(super) fn shape<'a>(
             measured.origin(request)[0],
             output,
         )?;
-        super::desktop_highlights::spoilers(
-            spoilers,
-            block.handle(),
-            rows,
-            &metrics,
-            &bands,
-            fixed.unwrap_or(*height),
-            output,
-        )?;
+        laid.lines(&metrics, &bands)
+            .spoilers(spoilers, fixed.unwrap_or(*height), |frame| output.spoiler(frame))?;
         let mut pictures = Vec::new();
         let base = measured.origin(request);
         for (band, (ascent, descent)) in bands.iter_mut().zip(metrics) {

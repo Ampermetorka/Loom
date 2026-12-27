@@ -748,6 +748,10 @@ impl<'doc> Page<'doc> {
             .unwrap_or_default())
     }
 
+    pub fn take_unhandled_link(&mut self) -> Option<String> {
+        self.interaction.as_mut()?.actions.unhandled_link.take()
+    }
+
     fn sync_controls(&mut self) -> Result<()> {
         let interaction = self.interaction.get_or_insert_with(Box::default);
         if interaction.revision != self.revision || !self.layout.tilts.is_empty() {
@@ -787,6 +791,7 @@ impl<'doc> Page<'doc> {
                     &mut self.layout,
                     inputs,
                     tap,
+                    |spot, session| host.text_link(spot, session),
                 )?;
                 let changes = interaction.controls.changes();
                 let mut changed = interaction.view.row_dirty || before != session.revision();

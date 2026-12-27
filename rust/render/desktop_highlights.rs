@@ -164,17 +164,62 @@ pub(super) fn paint(
     Ok(())
 }
 
-pub(super) fn spoilers(
-    hidden: &[TableRange],
-    block: u32,
-    rows: &[Row],
-    metrics: &[(f64, f64)],
-    bands: &[Band],
-    line_height: f64,
-    output: &mut TextOutput<'_>,
-) -> Result<(), Error> {
-    use crate::desktop::text;
-    for part in hidden {
+#[derive(Clone, Copy)]
+pub(super) struct Link<'a> {
+    pub bytes: TableRange,
+    pub target: &'a str,
+}
+
+const LINK_SLOP: f64 = 1.;
+
+pub(super) struct Lines<'a> {
+    pub block: u32,
+    pub rows: &'a [Row],
+    pub metrics: &'a [(f64, f64)],
+    pub bands: &'a [Band],
+}
+
+impl Lines<'_> {
+    pub fn spoilers(
+        &self,
+        hidden: &[TableRange],
+        line_height: f64,
+        mut add: impl FnMut(Frame) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        for &part in hidden {
+            self.pieces(part, |index, x, width| {
+                let (_, descent) = self.metrics[index];
+                add(Frame {
+                    x,
+                    y: self.bands[index].origin[1] - line_height + 2.,
+                    width,
+                    height: line_height + descent.ceil(),
+                })
+            })?;
+        }
+        Ok(())
+    }
+
+    pub fn link(&self, bytes: TableRange, mut add: impl FnMut(Frame)) -> Result<(), Error> {
+        self.pieces(bytes, |index, x, width| {
+            let (ascent, descent) = self.metrics[index];
+            add(Frame {
+                x,
+                y: self.bands[index].origin[1] - ascent - LINK_SLOP,
+                width,
+                height: ascent + descent + LINK_SLOP * 2.,
+            });
+            Ok(())
+        })
+    }
+
+    fn pieces(
+        &self,
+        part: TableRange,
+        mut add: impl FnMut(usize, f64, f64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        use crate::desktop::text;
+        let Self { block, rows, bands, .. } = *self;
         let end = part.start + part.count;
         let first = rows.partition_point(|row| row.bytes.start + row.bytes.count <= part.start);
         for (index, row) in rows
@@ -190,15 +235,9 @@ pub(super) fn spoilers(
             if from >= to {
                 continue;
             }
-            let [x, baseline] = bands[index].origin;
-            let (_, descent) = metrics[index];
+            let x = bands.get(index).ok_or(Error::Index)?.origin[0];
             let mut add = |left: f32, right: f32| {
-                output.spoiler(Frame {
-                    x: x + f64::from(left),
-                    y: baseline - line_height + 2.,
-                    width: f64::from(right) - f64::from(left),
-                    height: line_height + descent.ceil(),
-                })
+                add(index, x + f64::from(left), f64::from(right) - f64::from(left))
             };
             if text::loom_text_right_to_left(block, line) {
                 for i in 0..text::loom_text_extents(block, line, from, to) {
@@ -217,6 +256,6 @@ pub(super) fn spoilers(
                 add(left.min(right), left.max(right))?;
             }
         }
+        Ok(())
     }
-    Ok(())
 }

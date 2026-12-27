@@ -5,7 +5,7 @@ use super::geometry::{Report, Target};
 use super::legend::Legend;
 use super::shapes;
 use super::rows::NONE_ROW;
-use super::style::{Input, LayoutStyle, flag};
+use super::style::{Align, Input, LayoutStyle, flag};
 use super::templates::NodeTemplates;
 use super::tree::{EMPTY_REVEAL, Kind, NIL, ParentChange, Tree, bit};
 use super::window::{Asked, Margins, Pin, PinnedRow};
@@ -14,8 +14,9 @@ use crate::display::{
     Defaults, EffectTable, Effects, GradientSpace, GradientSpaces, HostWallpaper, Ink,
     MotionLimits, Movers, Paint, Pose, Reach, Theme,
 };
+use crate::controls::Point;
 use crate::identity::InstanceId;
-use crate::model::Value;
+use crate::model::{Frame, Value};
 use crate::session::{Edit, EvaluatedProperty, Instance, Kept, RowFacts, RowInputs, Session};
 use std::collections::hash_map::Entry;
 use crate::values::{Error, Result, Values};
@@ -156,6 +157,16 @@ pub struct TextItem<'a> {
     pub instance: u32,
 }
 
+pub struct TextSpot {
+    pub instance: u32,
+    pub text: String,
+    pub spans: Value,
+    pub inner: Frame,
+    pub align: Align,
+    pub natural: bool,
+    pub point: Point,
+}
+
 #[derive(Clone, Copy)]
 pub struct TextPrep {
     pub instance: u32,
@@ -198,6 +209,9 @@ pub trait TextHost {
         None
     }
     fn first_baseline(&mut self, _: InstanceId) -> Option<f64> {
+        None
+    }
+    fn text_link(&mut self, _: TextSpot, _: &Session<'_>) -> Option<String> {
         None
     }
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
@@ -812,6 +826,33 @@ impl PageLayout {
         let props = instance.properties.slice(session.properties());
         let kind = Kind::from_code(instance.kind).unwrap_or(Kind::Group);
         content_into(session.values(), kind, props.ok_or(Error::InvalidReference)?, text)
+    }
+
+    pub fn text_spot(&self, session: &Session<'_>, instance: u32, point: Point) -> Result<Option<TextSpot>> {
+        let item = session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
+        let props = item.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
+        if Kind::from_code(item.kind) != Some(Kind::Text)
+            || crate::controls::field_capture::uses_host_text(item.kind, props, session.values())?
+        {
+            return Ok(None);
+        }
+        let e = self.element(instance as usize).ok_or(Error::InvalidReference)?;
+        let (text, spans) = content(session.values(), Kind::Text, props)?;
+        let (frame, padding) = (self.layout.tree.n(e).frame, self.insets(e));
+        Ok(Some(TextSpot {
+            instance,
+            text,
+            spans,
+            inner: Frame {
+                x: padding.leading,
+                y: padding.top,
+                width: (frame.width - padding.horizontal()).max(0.),
+                height: (frame.height - padding.vertical()).max(0.),
+            },
+            align: self.text_align(e),
+            natural: self.paint(e).natural,
+            point,
+        }))
     }
 
     pub fn text_size<H: TextHost>(

@@ -13,6 +13,8 @@ use crate::{
 };
 use std::ops::Range;
 
+const ON_LINK: u16 = 68;
+const LINK_HANDLER: &str = "link";
 const FLAGS: [u32; 4] = [SHIFT, COMMAND, OPTION, CONTROL];
 const NAMES: [&str; 4] = ["shift", "cmd", "option", "ctrl"];
 
@@ -69,6 +71,10 @@ enum Call {
         instance: u32,
         text: usize,
     },
+    Link {
+        instance: Option<u32>,
+        link: usize,
+    },
     Focus(SlotId, String),
     Write(SlotId, Input<'static>),
     Run {
@@ -84,6 +90,8 @@ pub struct Actions {
     reveal_ids: Vec<String>,
     swipe_reports: Vec<[(&'static str, Input<'static>); 4]>,
     arguments: Vec<Input<'static>>,
+    pub(super) links: Vec<String>,
+    pub(crate) unhandled_link: Option<String>,
 }
 
 fn properties<'a>(s: &'a Session<'_>, id: u32) -> Result<&'a [EvaluatedProperty]> {
@@ -218,6 +226,23 @@ impl Actions {
             );
         } else {
             self.call(id, 35, &[]);
+        }
+        Ok(())
+    }
+
+    fn open_link(&mut self, s: &Session<'_>, text: u32, link: usize) -> Result<()> {
+        let mut around = Some(text);
+        while let Some(id) = around {
+            if action(properties(s, id)?, ON_LINK).is_some() {
+                self.calls.push(Call::Link { instance: Some(id), link });
+                return Ok(());
+            }
+            around = s.instances()[id as usize].parent.filter(|parent| *parent < id);
+        }
+        if s.has_handler(LINK_HANDLER) {
+            self.calls.push(Call::Link { instance: None, link });
+        } else {
+            self.unhandled_link = self.links.get(link).cloned();
         }
         Ok(())
     }
@@ -431,6 +456,7 @@ impl Actions {
                     direction,
                 } => self.adjust(s, instance, target(instance)?, direction)?,
                 Change::Hold { instance, action } => self.send(s, instance, 117, action, &[])?,
+                Change::OpenLink { instance, link } => self.open_link(s, instance, link as usize)?,
                 Change::PressHandler {
                     instance,
                     action,
@@ -610,6 +636,7 @@ impl Actions {
             return Ok(false);
         }
         let ids: Vec<_> = self.reveal_ids.iter().map(|id| [Input::Text(id)]).collect();
+        let links: Vec<_> = self.links.iter().map(|link| [Input::Text(link)]).collect();
         let reports: Vec<_> = self
             .swipe_reports
             .iter()
@@ -629,6 +656,12 @@ impl Actions {
                     property: 138,
                     arguments: &ids[*text],
                 },
+                Call::Link { instance: Some(instance), link } => Event::ActivateWith {
+                    instance: *instance,
+                    property: ON_LINK,
+                    arguments: &links[*link],
+                },
+                Call::Link { instance: None, link } => Event::Handler(LINK_HANDLER, &links[*link]),
                 Call::Write(slot, value) => Event::Set(*slot, *value),
                 Call::Focus(slot, value) => Event::Set(*slot, Input::Text(value)),
                 Call::Run {
