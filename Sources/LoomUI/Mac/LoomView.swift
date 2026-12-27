@@ -1153,7 +1153,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var hostAccessibilityChildren: ((() -> [Any]?) -> [Any]?)?, hostAccessibilityParent: ((() -> Any?) -> Any?)?, hostAccessibilityIsElement: (() -> Bool)?
     public var hostAccessibilityActions: [Selector: () -> Bool] = [:], hostAccessibilityHitTest: ((NSPoint, () -> Any?) -> Any?)?, accessibilityHitFallback: ((NSPoint) -> Any?)?
 
-    public override func layout() { super.layout(); onHostLayout?() }
+    public override func layout() { super.layout(); rustPage?.flushPendingSync(); onHostLayout?() }
     public override func hitTest(_ point: NSPoint) -> NSView? { let route = { self.routedHit(point) { super.hitTest(point) }?.appKitView }; return hostHitTest.map { $0(point, route) } ?? route() }
     package weak var scaleController: LoomWindowScale?
     public package(set) var isRescaling: Bool { get { renderer.rescaling } set { renderer.rescaling = newValue } }

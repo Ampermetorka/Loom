@@ -1583,6 +1583,26 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(LoomRustPage.scrollBranches(nodes), [true, true, true, false, false, false, true])
     }
 
+    func testAPageSizedInsideALayoutPassIsShownInTheSamePicture() throws {
+        final class Host: NSView { var size = CGSize.zero; override func layout() { super.layout(); subviews.first?.setFrameSize(size) } }
+        final class Picture: CALayer { var taken: (() -> Void)?; override func display() { taken?() } }
+        try EventStage.open(.list((0 ..< 300).map { 30 + $0 % 7 * 5 }, opensAtEnd: true), in: .rust) { stage in
+            let view = stage.view, host = Host(frame: view.frame), picture = Picture()
+            view.window?.contentView = host
+            host.addSubview(view)
+            view.layer?.addSublayer(picture)
+            var shown: [CGFloat?] = []
+            picture.taken = { shown.append(view.rustPage?.shownContent?.frame.height) }
+            for height in [CGFloat](arrayLiteral: 437, 512, 371) {
+                DispatchQueue.main.async { (host.size, host.needsLayout) = (CGSize(width: 300, height: height), true); picture.setNeedsDisplay() }
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                XCTAssertEqual(view.frame.height, height)
+                XCTAssertEqual(shown.last, height)
+            }
+            XCTAssertEqual(shown.count, 3)
+        }
+    }
+
     func testLazyRowResourcesDoNotLeaveEmptyRows() throws {
         try withRustUI {
             let src = "import app\nmeta table = [\"margin\": 0.125, \"keep\": 1, \"padViewport\": true]\nstate rows = []\nScrollView(anchor: .bottom) { List(spacing: 0) { for row in rows key row.k { let b = app.rowData(row.k, row.r); if b { ZStack { Text(b.t) }.frame(height: row.h).fillWidth().background(b.svc ? \"#2266cc\" : \"#cc3322\").id(\"r\\(row.k)\") } else { Spacer().frame(height: row.h).fillWidth().id(\"e\\(row.k)\") } }.rowHeight(row.h) } }.fillWidth().fillHeight()"
