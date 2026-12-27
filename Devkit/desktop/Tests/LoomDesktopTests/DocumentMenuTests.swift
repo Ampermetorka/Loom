@@ -88,10 +88,7 @@ class DocumentMenuCase: DocumentsCase {
     }
 
     func keys(_ names: String..., modifiers: UInt32 = 0) throws {
-        for name in names {
-            key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: name), name)), modifiers)
-            draw()
-        }
+        for name in names { try press(name, modifiers) }
     }
 
     func type(_ text: String) {

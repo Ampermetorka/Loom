@@ -121,8 +121,8 @@ class DocumentsCase: XCTestCase {
 
     func tap(_ id: String) throws { click(try XCTUnwrap(Desktop.holder(of: id)).tapPoint(id)) }
 
-    func press(_ name: String) throws {
-        key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: name), name)), 0)
+    func press(_ name: String, _ modifiers: UInt32 = 0) throws {
+        key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: name), name)), modifiers)
         draw()
     }
 

@@ -153,11 +153,7 @@ public final class LoomMenuPresenter {
     public private(set) var isClosed = false
     public private(set) var pickedRow: (entry: LoomMenuEntry, content: LoomView, rect: CGRect)?
 
-    private static var shown: [Weak] = []
-
-    private struct Weak {
-        weak var presenter: LoomMenuPresenter?
-    }
+    private static var shown = ModalStack<LoomMenuPresenter>()
 
     public init(entries: [LoomMenuEntry], style: Style, appearMode: AppearMode = .click, maxHeight: CGFloat? = nil, makeContent: @escaping (Value) -> LoomView) {
         self.entries = LoomMenuEntry.purify(entries)
@@ -176,19 +172,14 @@ public final class LoomMenuPresenter {
         isShown(excluding: [])
     }
 
-    public static func isShown(excluding names: [String]) -> Bool {
-        LoomMenuVisibilityPolicy.isShown(shown, excluding: names) { item in
-            item.presenter.map { ($0.isClosed, $0.name) }
-        }
-    }
+    package static var front: AnyObject? { shown.last { $0.active != nil }?.active }
 
-    private static func pruneShown() {
-        shown.removeAll { $0.presenter == nil || $0.presenter?.isClosed == true }
+    public static func isShown(excluding names: [String]) -> Bool {
+        LoomMenuVisibilityPolicy.isShown(shown.presented, excluding: names) { ($0.isClosed, $0.name) }
     }
 
     public static func closeAll() {
-        for item in shown { item.presenter?.close() }
-        pruneShown()
+        for presenter in shown.presented { presenter.close() }
     }
 
     #if DEBUG
@@ -217,8 +208,7 @@ public final class LoomMenuPresenter {
     private static var keepOpen = LoomMenuKeepOpenToken<LoomMenuPresenter>()
 
     public static func keepOpenOnNextMouseUp(for view: LoomHost? = nil) {
-        keepOpen.arm(from: shown.compactMap(\.presenter)) { presenter in
-            guard !presenter.isClosed else { return false }
+        keepOpen.arm(from: shown.presented) { presenter in
             guard let view else { return true }
             return presenter.topPanel.map { view.isInside($0.view) } ?? false
         }
@@ -243,8 +233,7 @@ public final class LoomMenuPresenter {
             }
             press.protect()
         }
-        LoomMenuPresenter.pruneShown()
-        LoomMenuPresenter.shown.append(Weak(presenter: self))
+        LoomMenuPresenter.shown.push(self)
         parentWindow = window
         parentView = view
         if let morphOwner { LoomModalMorphContext.registerOwner(morphOwner) }
@@ -770,6 +759,7 @@ public final class LoomMenuPresenter {
     private func close(animated: Bool) {
         guard !isClosed else { return }
         isClosed = true
+        LoomMenuPresenter.shown.remove(self)
         let closing = levels
         levels.removeAll()
         teardown()

@@ -233,9 +233,9 @@ func key(_ kind: UInt32, _ code: UInt32, _ modifiers: UInt32) {
     if kind == 0, Int(code) < Screen.keys.count {
         let name = Screen.keys[Int(code)]
         defer { Desktop.stage?.forgetOfferedKey() }
+        if name == "enter", Desktop.dropsReturn(isRepeat: modifiers & 32 != 0) { return }
         if PointerLock.takesKey(name, modifiers: modifiers) { return }
         if Desktop.stage?.menuTakesKey(name, modifiers: modifiers) == true { return }
-        if name == "enter", modifiers & 32 != 0, Desktop.documents?.top is DocumentQuestion { return }
         if name == "enter" || name == "space", Desktop.documents?.ignores(repeat: modifiers & 32 != 0) == true { return }
         if name == "menu" {
             if modifiers & 32 == 0, Desktop.stage?.openFocusedMenu() != true { Desktop.screen?.openFocusedMenu() }
