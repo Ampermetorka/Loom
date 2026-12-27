@@ -217,16 +217,14 @@ pub fn size(
         },
         min,
         max,
-        screen_height,
+        Point {
+            x: screen_width,
+            y: screen_height,
+        },
         limits.iter().copied(),
     );
-    let width = if screen_width.is_finite() && screen_width > 0. {
-        p.x.min(min.max(screen_width - 200.))
-    } else {
-        p.x
-    };
     Dimensions {
-        width,
+        width: p.x,
         height: p.y,
         scrolls,
     }
