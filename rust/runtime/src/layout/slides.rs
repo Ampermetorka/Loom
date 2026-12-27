@@ -1,12 +1,15 @@
 use super::{
     box_model::Size,
-    page::PageLayout,
+    flights::Moment,
+    page::{PageLayout, TextHost},
     tree::{Kind, Tree, bit},
 };
 use crate::{
     controls::paging::SETTLE_DURATION,
     display::{Display, Grid, Stage},
     identity::InstanceId,
+    session::Session,
+    values::Result,
 };
 use loom_motion::{Curve, REVEAL_DURATION, clamped, slide_curve};
 
@@ -23,6 +26,24 @@ impl Slide {
         (elapsed >= 0. && elapsed < self.curve.duration)
             .then(|| target + self.distance * (1. - self.curve.progress(elapsed)))
     }
+
+    fn place(&self, tree: &mut Tree, e: u32, moment: Moment) -> bool {
+        let pager = tree.is_pager(e);
+        let target = if pager { tree.pager_rest(e) } else { self.target };
+        let (width, rtl) = (tree.n(e).frame.width, tree.n(e).has(bit::RTL));
+        let position = self.position(moment.now, target).filter(|_| !moment.reduces_motion);
+        let state = tree.own_scroll(e);
+        state.offset.x = clamped(position.unwrap_or(target), (state.content.width - width).max(0.));
+        if pager {
+            state.pager_offset = if rtl { state.offset.x - target } else { target - state.offset.x };
+        }
+        position.is_some()
+    }
+}
+
+fn strip(page: &PageLayout, id: InstanceId) -> Option<u32> {
+    let tree = &page.layout.tree;
+    page.live(id).filter(|&e| tree.n(e).kind == Kind::HScroll && tree.scroll(e).is_some())
 }
 
 #[derive(Default)]
@@ -54,93 +75,57 @@ impl Slides {
         }
     }
 
-    pub fn display(
-        &mut self,
-        page: &mut PageLayout,
-        stage: Stage,
-        viewport: Size,
-        grid: Grid,
-        display: &mut Display,
-    ) -> bool {
-        self.advance(page, stage);
-        self.paint(page, stage, viewport, grid, display)
-    }
-
-    pub fn display_rows(
-        &mut self,
-        page: &mut PageLayout,
-        session: &mut crate::session::Session<'_>,
-        host: &mut impl super::page::TextHost,
-        stage: Stage,
-        viewport: Size,
-        grid: Grid,
-        display: &mut Display,
-    ) -> crate::values::Result<bool> {
-        if self.advance(page, stage)
-            && page.lists.iter().any(|&rows| page.layout.tree.host_kind(rows) == Some(Kind::HList))
-        {
-            page.show_rows(session, host, viewport)?;
-        }
-        Ok(self.paint(page, stage, viewport, grid, display))
-    }
-
-    fn advance(&mut self, page: &mut PageLayout, stage: Stage) -> bool {
-        let mut moved = false;
+    pub fn step(&mut self, page: &mut PageLayout, moment: Moment) {
         for (id, slide) in &mut self.strips {
-            let Some(e) = page.live(*id) else { continue };
-            let is_away = slide.is_some() && page.is_out_of_sight(e);
+            let Some(active) = slide else { continue };
+            let Some(e) = strip(page, *id) else { continue };
+            let moment = Moment { reduces_motion: moment.reduces_motion || page.is_out_of_sight(e), ..moment };
             let tree = &mut page.layout.tree;
-            let node = tree.n(e);
-            if node.kind != Kind::HScroll || tree.scroll(e).is_none() {
-                continue;
+            if !tree.own_scroll(e).reveal_from.is_nan() || !active.place(tree, e, moment) {
+                *slide = None;
             }
-            let pager = tree.is_pager(e);
-            let rtl = node.has(bit::RTL);
-            let width = node.frame.width;
-            let rest = if pager { tree.pager_rest(e) } else { 0. };
+        }
+    }
+
+    pub fn start(
+        &mut self,
+        page: &mut PageLayout,
+        session: &mut Session<'_>,
+        host: &mut impl TextHost,
+        viewport: Size,
+        moment: Moment,
+    ) -> Result<()> {
+        let mut started = false;
+        for (id, slide) in &mut self.strips {
+            let Some(e) = strip(page, *id) else { continue };
+            let tree = &mut page.layout.tree;
+            let (pager, width) = (tree.is_pager(e), tree.n(e).frame.width);
             let state = tree.own_scroll(e);
-            let end = (state.content.width - width).max(0.);
             let from = std::mem::replace(&mut state.reveal_from, f64::NAN);
             if from.is_finite() {
-                let distance = clamped(from, end) - state.offset.x;
-                *slide = (distance != 0.).then(|| Slide {
-                    target: state.offset.x,
+                let target = state.offset.x;
+                let distance = clamped(from, (state.content.width - width).max(0.)) - target;
+                let begun = Slide {
+                    target,
                     distance,
-                    start: stage.time,
-                    curve: slide_curve(if pager {
-                        SETTLE_DURATION
-                    } else {
-                        REVEAL_DURATION
-                    }),
-                });
+                    start: moment.now,
+                    curve: slide_curve(if pager { SETTLE_DURATION } else { REVEAL_DURATION }),
+                };
+                *slide = (distance != 0. && begun.place(tree, e, moment)).then_some(begun);
+                started |= slide.is_some();
             }
-            if let Some(active) = slide {
-                let target = if pager { rest } else { active.target };
-                let position = active
-                    .position(stage.time, target)
-                    .filter(|_| !stage.reduces_motion && !is_away);
-                let offset = clamped(position.unwrap_or(target), end);
-                moved |= !pager && offset != state.offset.x;
-                state.offset.x = offset;
-                if pager {
-                    state.pager_offset = if rtl {
-                        state.offset.x - rest
-                    } else {
-                        rest - state.offset.x
-                    };
-                }
-                if position.is_none() {
-                    *slide = None;
-                }
-            }
+            let state = tree.own_scroll(e);
             if pager && state.pager_offset == 0. {
                 state.pager_keep = -1;
             }
         }
-        moved
+        if started {
+            session.project(|session| page.show_again(session, host, viewport))?;
+        }
+        Ok(())
     }
 
-    fn paint(
+    pub fn display(
         &mut self,
         page: &mut PageLayout,
         stage: Stage,

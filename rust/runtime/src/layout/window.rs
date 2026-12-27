@@ -828,6 +828,20 @@ impl PageLayout {
         Ok(())
     }
 
+    pub(super) fn show_again<H: TextHost>(
+        &mut self,
+        session: &mut Session<'_>,
+        host: &mut H,
+        viewport: Size,
+    ) -> Result<()> {
+        self.rested = None;
+        self.passes += 1;
+        self.begin_update(session);
+        self.show_rows(session, host, viewport)?;
+        self.announce_update(session);
+        Ok(())
+    }
+
     pub(super) fn show_published<H: TextHost>(
         &mut self,
         session: &mut Session<'_>,

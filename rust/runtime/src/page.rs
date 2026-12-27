@@ -1821,6 +1821,7 @@ impl<'doc> Page<'doc> {
                             .element(instance as usize)
                             .ok_or(Error::InvalidReference)?;
                         self.layout.cancel_scroll(e);
+                        self.slides.stop(self.layout.identity(e));
                         changed = true;
                     }
                 }
@@ -2042,6 +2043,11 @@ impl<'doc> Page<'doc> {
                 self.layout.layout.tree.invalidate_subtree(root);
             }
         }
+        let moment = Moment {
+            now: surface.now,
+            reduces_motion: surface.reduces_motion,
+        };
+        self.slides.step(&mut self.layout, moment);
         self.layout.build_more_rows();
         self.session
             .show(&mut self.layout, host, surface.viewport)?;
@@ -2050,12 +2056,11 @@ impl<'doc> Page<'doc> {
             &mut self.session,
             host,
             surface.viewport,
-            Moment {
-                now: surface.now,
-                reduces_motion: surface.reduces_motion,
-            },
+            moment,
         )?;
         self.session.dispatch_scrolls(&mut self.layout)?;
+        moved.strips.into_iter().for_each(|strip| self.slides.stop(strip));
+        self.slides.start(&mut self.layout, &mut self.session, host, surface.viewport, moment)?;
         self.layout.follow_rows(&self.session, host, surface.now, surface.reduces_motion)?;
         self.pager_turns.extend(moved.turns);
         let stage = crate::display::Stage {
@@ -2075,7 +2080,7 @@ impl<'doc> Page<'doc> {
         self.layout.outlined_at(surface.now, self.session.revision());
         self.layout.follow_press(&self.session, surface.now)?;
         self.layout.follow_signs(&self.session, surface.now)?;
-        if self.slides.display_rows(&mut self.layout, &mut self.session, host, stage, surface.viewport, surface.grid, &mut self.display)?
+        if self.slides.display(&mut self.layout, stage, surface.viewport, surface.grid, &mut self.display)
             && !self.display.skip_field_labels
             && !self.display.flat_dirty
         {

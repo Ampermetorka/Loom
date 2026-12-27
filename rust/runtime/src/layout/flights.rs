@@ -47,6 +47,7 @@ pub struct Turn {
 pub struct Moved {
     pub moves_on: bool,
     pub turns: Vec<Turn>,
+    pub strips: Vec<InstanceId>,
 }
 
 struct Mover<'a, 's, H> {
@@ -55,6 +56,7 @@ struct Mover<'a, 's, H> {
     viewport: Size,
     moment: Moment,
     turns: Vec<Turn>,
+    strips: Vec<InstanceId>,
 }
 
 impl PageLayout {
@@ -123,12 +125,13 @@ impl PageLayout {
         }
         self.keep_targets();
         session.project(|session| {
-            let mut mover = Mover { session, host, viewport, moment, turns: Vec::new() };
+            let mut mover = Mover { session, host, viewport, moment, turns: Vec::new(), strips: Vec::new() };
             let result = mover.answer(self).and_then(|()| mover.advance(self));
             self.rested = None;
             result.map(|()| Moved {
                 moves_on: !self.flights.moving.is_empty(),
                 turns: mover.turns,
+                strips: mover.strips,
             })
         })
     }
@@ -357,7 +360,10 @@ impl<H: TextHost> Mover<'_, '_, H> {
         if tree.is_pager(scroll) {
             self.turns.push(Turn { pager: scroll, offset });
         } else if tree.n(scroll).kind == Kind::HScroll {
-            tree.own_scroll(scroll).offset.x = offset;
+            let state = tree.own_scroll(scroll);
+            state.offset.x = offset;
+            state.reveal_from = f64::NAN;
+            self.strips.push(page.identity(scroll));
         } else {
             let limit = tree.max_offset(scroll);
             let state = tree.own_scroll(scroll);

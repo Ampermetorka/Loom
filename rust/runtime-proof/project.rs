@@ -1068,6 +1068,11 @@ impl Report {
                                 }
                             }
                             host.advance(s, &reader, host.now, &pure)?;
+                            let moment = loom_runtime::layout::flights::Moment {
+                                now: host.now / 1000.0,
+                                reduces_motion: false,
+                            };
+                            slides.step(&mut page, moment);
                             page.build_more_rows();
                             if capture.is_some() {
                                 pure.set_time(host.now / 1000.0);
@@ -1091,16 +1096,18 @@ impl Report {
                                 }
                             }
                             if capture.is_some() {
-                                let moment = loom_runtime::layout::flights::Moment {
-                                    now: host.now / 1000.0,
-                                    reduces_motion: false,
-                                };
                                 for request in host.scrolls.drain(..) {
                                     page.scroll_to(request);
                                 }
                                 let prior = s.effects().len();
-                                pager_turns = page.move_scrolls(s, measure, size, moment)
-                                    .map_err(|e| format!("scroll motion: {e:?}"))?.turns;
+                                let moved = page.move_scrolls(s, measure, size, moment)
+                                    .map_err(|e| format!("scroll motion: {e:?}"))?;
+                                pager_turns = moved.turns;
+                                moved.strips.into_iter().for_each(|strip| slides.stop(strip));
+                                host.collect_from(s, &reader, prior)?;
+                                let prior = s.effects().len();
+                                slides.start(&mut page, s, measure, size, moment)
+                                    .map_err(|e| format!("slide: {e:?}"))?;
                                 host.collect_from(s, &reader, prior)?;
                             }
                             shown = true;
@@ -1111,7 +1118,7 @@ impl Report {
                         return Err(state.err().unwrap_or_else(|| "missing open".into()));
                     }
                     self.record(0, state.err());
-                    let s = session.as_mut().ok_or("missing session")?;
+                    let s = session.as_ref().ok_or("missing session")?;
                     if let Some(capture) = capture {
                         let stage = loom_runtime::display::Stage {
                             active,
@@ -1120,9 +1127,7 @@ impl Report {
                         let grid = loom_runtime::display::Grid { factor: 1., backing: scale };
                         outline.update(&mut page, s)?;
                         if active { display.request_animation_frame(); }
-                        if slides.display_rows(&mut page, s, measure, stage, size, grid, &mut display)
-                            .map_err(|e| format!("sliding rows: {e:?}"))?
-                        {
+                        if slides.display(&mut page, stage, size, grid, &mut display) {
                             display.append_field_labels(&page, s).map_err(|e| format!("field labels: {e:?}"))?;
                         }
                         let seconds = display.drawing().and_then(|scene| scene.physics_ticks(stage.time)).map(|ticks| ticks.time).unwrap_or(f64::NAN);
