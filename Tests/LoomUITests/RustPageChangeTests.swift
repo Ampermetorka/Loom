@@ -749,12 +749,16 @@ final class RustPageChangeTests: XCTestCase {
             ]))
         }
         cases.append(.list(rows))
+        cases.append(.list((0 ... 255).map { .double(Double($0) / 100) }))
+        cases.append(.list([.double(-0.0), .double(.nan), .double(.infinity), .double(.leastNonzeroMagnitude)]))
+        cases.append(.list([.double(0.01), .double(2.55), .string("tail")]))
         let wide = LoomRecord(pairs: (0 ..< 80).map { ("field_\($0)", .int($0)) })
         cases.append(.list([.record(wide), .record(wide)]))
         for sent in cases {
             let fast = LoomRustPacket(sent).bytes
             let fallback = LoomRustPacket.encodeFallback(sent)
             XCTAssertEqual(fast, fallback)
+            XCTAssertEqual(LoomRustPacket(sent, compact: true).bytes, LoomRustPacket.encodeFallback(sent, compact: true))
         }
     }
 
@@ -777,6 +781,7 @@ final class RustPageChangeTests: XCTestCase {
             let sent = value(0)
             let bytes = LoomRustPacket(sent).bytes
             XCTAssertEqual(bytes, LoomRustPacket.encodeFallback(sent))
+            XCTAssertEqual(LoomRustPacket(sent, compact: true).bytes, LoomRustPacket.encodeFallback(sent, compact: true))
             var reader = LoomRustReader(Array(bytes.dropFirst(4)))
             XCTAssertEqual(reader.value(), sent)
             XCTAssertTrue(reader.isAtEnd)
