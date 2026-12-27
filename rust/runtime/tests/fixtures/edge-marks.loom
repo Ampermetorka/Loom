@@ -1,0 +1,9 @@
+state gap = 60
+state on = false
+state near = false
+ZStack(alignment: .topLeading) {
+    for side in [[0, -1], [0, 1], [-1, 0], [1, 0]] {
+        Image("off").checkmark("on").selected(on).frame(width: 20, height: 20).margin(leading: 40, top: 40)
+            .offset(x: near ? 0 : side[0] * (60 + gap), y: near ? 0 : side[1] * (60 + gap))
+    }
+}.frame(width: 100, height: 100)

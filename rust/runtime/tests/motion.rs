@@ -699,6 +699,25 @@ fn a_motion_that_begins_just_outside_the_window_is_in_its_middle_when_it_comes_i
 }
 
 #[test]
+fn a_checkbox_ticked_up_to_sixty_points_outside_the_window_grows_its_tick_in_sight() {
+    let data = bytes(include_str!("fixtures/edge-marks.txt").trim_end());
+    let window = Size { width: 100.0, height: 100.0 };
+    for (gap, grows) in [(59.0, true), (60.0, true), (60.01, false)] {
+        let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let (mut page, mut scene) = (PageLayout::default(), Scene::default());
+        for (time, slot, input) in [(1.0, 0, Input::Double(gap)), (1.1, 1, Input::Bool(true)), (1.2, 2, Input::Bool(true))] {
+            session.step(&[Event::Set(SlotId(slot), input)]).unwrap();
+            page.show(&mut session, &mut Cells, window).unwrap();
+            page.scene_at(Stage::at(time), window, Grid::default(), &mut scene);
+        }
+        let views = (0..session.instances().len()).filter_map(|index| page.element(index));
+        let marks = views.filter_map(|e| scene.checkmark_pose(page.identity(e)));
+        let growing: Vec<_> = marks.map(|[opacity, _]| opacity < 1.0).collect();
+        assert_eq!(growing, [grows; 4], "{gap}");
+    }
+}
+
+#[test]
 fn the_sides_of_a_border_move_with_their_view() {
     let text = include_str!("fixtures/moving-sides.txt");
     let data = bytes(text.lines().next().unwrap().strip_prefix("page ").unwrap());

@@ -2355,8 +2355,9 @@ impl Traversal<'_> {
             _ => frame,
         };
         let wide = widened_clip(room, spread);
+        let reached = if spread > 0. { touches_margin(room, clip, spread) } else { !empty(crossing(room, clip)) };
         let seen = !transparent && !empty(wide)
-            && (!empty(crossing(wide, clip)) || scope.presenting && self.layout.tree.ink_in_range(e, wide, clip));
+            && (reached || scope.presenting && self.layout.tree.ink_in_range(e, wide, clip));
         let bare = matches!(kind, Kind::SearchField | Kind::TokenField) && self.layout.tree.style(e).has(flag::BARE_SEARCH);
         let inked = widened_clip(room, spread - effects.map_or(0.0, |fx| fx.spread() - fx.ink_reach()));
         pen.unseen = empty(crossing(inked, clip)) && !(scope.presenting && self.layout.tree.ink_in_range(e, inked, clip))
