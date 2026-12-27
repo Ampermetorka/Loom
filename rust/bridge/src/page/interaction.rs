@@ -6,6 +6,7 @@ use loom_runtime::{
         batch::{Change, Input as Control, TimedInput},
         wheel::Phase,
     },
+    display::Sign,
     session::Input,
 };
 
@@ -85,6 +86,33 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
         },
         _ => return None,
     })
+}
+
+fn sign(v: Input<'_>) -> Option<(&str, Sign)> {
+    Some(match list(v)? {
+        &[Input::Int(0), Input::Text(name), start] => (name, Sign::Pulse { start: scalar(start)? }),
+        &[Input::Int(1), Input::Text(name), Input::Bool(whole)] => (name, Sign::Shake { whole }),
+        &[Input::Int(2), Input::Text(name), start] => (name, Sign::Light { start: scalar(start)? }),
+        &[Input::Int(3), Input::Text(name)] => (name, Sign::Dark),
+        _ => return None,
+    })
+}
+
+pub(crate) fn point_out(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer {
+    let asked = (|| {
+        let handle = find::<PageHandle>(id)?;
+        let mut guard = handle.try_lock().ok()?;
+        let live = guard.as_mut()?;
+        packet(data?, |root| {
+            let rows = list(root)?;
+            if rows.is_empty() || rows.len() > 32 {
+                return None;
+            }
+            let signs = rows.iter().map(|&row| sign(row)).collect::<Option<Vec<_>>>()?;
+            signs.into_iter().try_for_each(|(name, sign)| live.page.point_out(name, sign)).ok()
+        })
+    })();
+    super::LoomBridgeAnswer::empty(if asked.is_some() { crate::DONE } else { crate::REFUSED })
 }
 
 pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer {

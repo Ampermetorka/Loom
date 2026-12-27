@@ -325,6 +325,7 @@ pub struct PageLayout {
     pub(crate) matching: crate::display::Matches,
     pub(crate) tilts: crate::display::pointer_tilt::Tilts,
     pub(crate) answers: crate::display::Answers,
+    pub(crate) signs: crate::display::Signs,
     pub(crate) cubes: crate::display::Cubes,
     pub(crate) tabs: crate::display::Tabs,
     pub(crate) step_scales: crate::display::StepScales,
@@ -484,6 +485,7 @@ impl Default for PageLayout {
             matching: Default::default(),
             tilts: Default::default(),
             answers: Default::default(),
+            signs: Default::default(),
             cubes: Default::default(),
             tabs: Default::default(),
             step_scales: Default::default(),
@@ -1293,7 +1295,7 @@ impl PageLayout {
         e != NIL
     }
 
-    pub(super) fn lies_in(&self, mut e: u32, ancestor: u32) -> bool {
+    pub(crate) fn lies_in(&self, mut e: u32, ancestor: u32) -> bool {
         while e != NIL && e != ancestor {
             e = self.layout.tree.n(e).parent;
         }
@@ -1706,6 +1708,7 @@ impl PageLayout {
             self.movers.forget(e);
             self.tilts.forget(e);
             self.answers.forget(e);
+            self.signs.forget(e);
             self.cubes.forget(e);
             if has_row_flights {
                 self.row_flights.retain(|row| row.element() != e);

@@ -8,7 +8,7 @@ use crate::{
         drops::{DropContents, DropShield, DropTargets, accepts, lands},
         page::ControlPage,
     },
-    display::{Display, Grid},
+    display::{Display, Grid, Sign},
     document::decode,
     layout::{
         box_model::Size,
@@ -521,6 +521,19 @@ impl<'doc> Page<'doc> {
         self.layout.scroll_to(request);
     }
 
+    pub fn point_out(&mut self, name: &str, sign: Sign) -> Result<()> {
+        if self.failed {
+            return Err(Error::PageFault);
+        }
+        if let Sign::Pulse { start } | Sign::Light { start } = sign
+            && !start.is_finite()
+        {
+            return Err(Error::InvalidReference);
+        }
+        self.layout.signs.ask(name, sign);
+        Ok(())
+    }
+
     pub fn slide_targets(&mut self) -> Vec<(u32, f64)> {
         self.slides.targets(&mut self.layout)
     }
@@ -535,6 +548,7 @@ impl<'doc> Page<'doc> {
             || self.layout.has_entrances()
             || self.layout.asks_for_more()
             || self.layout.answers.is_due
+            || self.layout.signs.is_due()
             || self
                 .interaction
                 .as_ref()
@@ -591,7 +605,7 @@ impl<'doc> Page<'doc> {
         Ok(Snapshot {
             session_id: self.session_id,
             seconds: self.surface.now,
-            moves_on: self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.has_entrances() || self.layout.asks_for_more() || self.layout.answers.is_due || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now)) || self.display.drawing().is_some_and(|s| s.wake.is_some()),
+            moves_on: self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.has_entrances() || self.layout.asks_for_more() || self.layout.answers.is_due || self.layout.signs.is_due() || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now)) || self.display.drawing().is_some_and(|s| s.wake.is_some()),
             pager_turns: &self.pager_turns,
             resources: self.resources,
             revision: self.revision,
@@ -1785,7 +1799,8 @@ impl<'doc> Page<'doc> {
             || self.layout.is_moving()
             || self.layout.awaits_rows()
             || self.layout.answers.is_due
-            || (self.layout.has_entrances() || self.layout.content_moving() || self.layout.answers.moves()) && self.surface.now != surface.now
+            || self.layout.signs.is_due()
+            || (self.layout.has_entrances() || self.layout.content_moving() || self.layout.answers.moves() || !self.layout.signs.is_empty()) && self.surface.now != surface.now
             || Surface {
                 now: surface.now,
                 ..self.surface
@@ -1933,6 +1948,7 @@ impl<'doc> Page<'doc> {
         }
         self.layout.outlined_at(surface.now, self.session.revision());
         self.layout.follow_press(&self.session, surface.now)?;
+        self.layout.follow_signs(&self.session, surface.now)?;
         if self.slides.display_rows(&mut self.layout, &mut self.session, host, stage, surface.viewport, surface.grid, &mut self.display)?
             && !self.display.skip_field_labels
             && !self.display.flat_dirty

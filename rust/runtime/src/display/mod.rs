@@ -1,5 +1,8 @@
 mod answers;
 pub(crate) use answers::Answers;
+mod signs;
+pub use signs::Sign;
+pub(crate) use signs::Signs;
 mod counters;
 mod cube;
 pub(crate) use cube::Cubes;

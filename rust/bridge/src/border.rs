@@ -2048,6 +2048,15 @@ extern "C" fn loom_page_input(id: u64, commands: *const u8, length: usize) -> Lo
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_page_point_out(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(commands, length, |data| {
+            crate::page::interaction::point_out(id, data)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_page_turn(id: u64, commands: *const u8, length: usize) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || {
         if length == 0 {
@@ -4678,6 +4687,70 @@ mod page_tests {
         assert_eq!(count(), loom_runtime::model::Value::Int(3));
         assert!(loom_bridge_free(page.id));
         assert_eq!(loom_page_accessibility(page.id).state, REFUSED);
+    }
+
+    #[test]
+    fn a_sign_is_drawn_by_the_next_step_and_a_wrong_one_is_refused() {
+        use loom_runtime::display::{Effect, Step};
+        let hex = include_str!("../../runtime/tests/fixtures/press-answers.txt").trim();
+        let doc: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let packed = |fields: &[Vec<u8>]| [b"LPI1".to_vec(), list(fields)].concat();
+        let surface = list(&[100, 280, 0, 1, 1, 8, 4, 0].map(int));
+        let cfg = packed(&[surface, list(&[]), list(&[]), list(&[])]);
+        let page = loom_page_open(doc.as_ptr(), doc.len(), 2, cfg.as_ptr(), cfg.len());
+        assert_eq!(page.state, DONE);
+        let text = |s: &str| [&[5], &(s.len() as u32).to_le_bytes()[..], s.as_bytes()].concat();
+        let ask = |signs: &[Vec<u8>]| {
+            let data = packed(signs);
+            let answer = loom_page_point_out(page.id, data.as_ptr(), data.len());
+            assert_eq!((answer.id, answer.length), (0, 0));
+            answer.state
+        };
+        let shown = || {
+            let motion = loom_page_motion(page.id);
+            let mut bytes = vec![0; motion.length];
+            assert!(loom_bridge_read(motion.id, bytes.as_mut_ptr(), bytes.len()));
+            assert!(loom_bridge_free(motion.id));
+            let faded = crate::with_page_snapshot(page.id, |s| {
+                let commands = &s.display.drawing().unwrap().commands;
+                commands.iter().filter(|c| matches!(c.step, Step::Group { effect: Effect::Opacity(_), .. })).count()
+            });
+            let due = f64::from_le_bytes(bytes[1..9].try_into().unwrap());
+            (bytes[0] == 1, due.is_finite(), faded.unwrap())
+        };
+        let advance = |time: f64| {
+            let idle = [&b"LPI0"[..], &time.to_le_bytes()].concat();
+            assert_eq!(loom_page_advance(page.id, idle.as_ptr(), idle.len()).state, DONE);
+        };
+        let gone = || text("gone");
+        for wrong in [
+            vec![],
+            vec![list(&[int(0), gone(), text("now")])],
+            vec![list(&[int(1), gone(), int(1)])],
+            vec![list(&[int(2), int(1), int(1)])],
+            vec![list(&[int(3), gone()]), list(&[int(4), gone()])],
+            vec![list(&[int(3), gone()]); 33],
+        ] {
+            assert_eq!(ask(&wrong), REFUSED);
+        }
+        assert_eq!(shown(), (false, false, 0));
+        let signs = [
+            list(&[int(0), gone(), int(0)]),
+            list(&[int(1), text("nobody"), vec![2]]),
+            list(&[int(2), gone(), int(0)]),
+            list(&[int(3), gone()]),
+        ];
+        assert_eq!(ask(&signs), DONE);
+        assert_eq!(shown(), (true, false, 0));
+        advance(0.5);
+        assert_eq!(shown(), (false, true, 1));
+        advance(1.);
+        assert_eq!(shown(), (false, false, 0));
+        assert!(loom_bridge_free(page.id));
+        assert_eq!(ask(&signs), REFUSED);
     }
 
     #[test]

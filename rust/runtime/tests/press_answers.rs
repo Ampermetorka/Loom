@@ -2,7 +2,7 @@
 use loom_runtime::{
     access::AccessHost,
     controls::{Point, actions::Tap, batch::{Input as Touch, TimedInput}},
-    display::{Affine, Effect, Step},
+    display::{Affine, Effect, Sign, Step},
     layout::{box_model::Size, engine::TextAnswer, page::{TextHost, TextItem}},
     model::Trust,
     page::{Page, Surface},
@@ -327,4 +327,165 @@ fn several_views_answer_at_once() {
     screen.at(1.2);
     check(screen.row(0).opacity, 0.92096136);
     check(screen.row(2).width / 100., 0.89389561);
+}
+
+fn signs() -> Screen {
+    Screen::of(include_str!("fixtures/signs.txt").trim(), 340.)
+}
+
+impl Screen {
+    fn sign(&mut self, name: &str, sign: Sign) {
+        self.page.point_out(name, sign).unwrap();
+        assert!(self.page.snapshot().unwrap().moves_on && self.page.motion_schedule().0);
+    }
+
+    fn one(&self, code: [f64; 3]) -> Shown {
+        let color = code.map(|part| part / 255.);
+        let all = self.all();
+        *all.iter().find(|shown| shown.color == color).unwrap_or_else(|| panic!("no {code:?} in {all:?}"))
+    }
+
+    fn opacity_of(&mut self, code: [f64; 3], time: f64) -> f64 {
+        self.at(time);
+        self.one(code).opacity
+    }
+
+    fn lit(&self) -> Vec<Shown> {
+        self.all().into_iter().filter(|shown| shown.color == [36. / 255., 129. / 255., 204. / 255.]).collect()
+    }
+}
+
+const PULSE: [(f64, f64); 7] =
+    [(0., 0.), (0.1, 0.54477838), (0.25, 0.94203834), (0.5, 1.), (0.75, 0.94203834), (0.9, 0.54477838), (1., 0.)];
+
+#[test]
+fn a_view_pulses_from_what_it_shows_and_ends_there() {
+    let mut screen = signs();
+    for (name, code, rest) in [("plain", [255., 0., 0.], 1.), ("faint", [254., 0., 0.], 0.8)] {
+        let start = screen.surface.now + 1.;
+        screen.sign(name, Sign::Pulse { start });
+        for (time, share) in PULSE {
+            let moves = screen.at(start - 10. + time);
+            check(screen.one(code).opacity, rest + (0.5 - rest) * share);
+            assert_eq!(moves, time < 1.);
+        }
+    }
+}
+
+#[test]
+fn a_second_pulse_begins_where_the_first_one_is() {
+    let mut screen = signs();
+    screen.sign("plain", Sign::Pulse { start: 11. });
+    check(screen.opacity_of([255., 0., 0.], 1.1), 0.72761081);
+    screen.sign("plain", Sign::Pulse { start: 11.1 });
+    check(screen.opacity_of([255., 0., 0.], 1.1), 0.72761081);
+    check(screen.opacity_of([255., 0., 0.], 1.35), 0.51319270);
+    check(screen.opacity_of([255., 0., 0.], 1.6), 0.5);
+    check(screen.opacity_of([255., 0., 0.], 2.1), 1.);
+}
+
+#[test]
+fn a_shake_swings_four_times_from_the_step_that_shows_it() {
+    let mut screen = signs();
+    screen.sign("plain", Sign::Shake { whole: false });
+    let swings = [(1., -3.), (1.01, -1.5), (1.02, 0.), (1.04, 3.), (1.06, 0.), (1.09, -1.5), (1.2, 3.), (1.31, -1.5), (1.32, 0.)];
+    for (time, wanted) in swings {
+        let moves = screen.at(time);
+        check(screen.one([255., 0., 0.]).left, wanted);
+        check(screen.one([254., 0., 0.]).left, 0.);
+        assert_eq!(moves, time < 1.32);
+    }
+    screen.sign("plain", Sign::Shake { whole: false });
+    screen.at(2.);
+    screen.sign("plain", Sign::Shake { whole: true });
+    screen.at(2.1);
+    check(screen.one([255., 0., 0.]).left, -3.);
+}
+
+#[test]
+fn a_shake_finds_the_view_that_swift_finds() {
+    let shaken = |name: &str, whole| {
+        let mut screen = signs();
+        let rest = screen.at(1.);
+        assert!(!rest);
+        let before = screen.all();
+        screen.page.point_out(name, Sign::Shake { whole }).unwrap();
+        screen.at(2.);
+        let moved = |(old, new): &(Shown, Shown)| close(new.left, old.left - 3.);
+        let pairs: Vec<_> = before.into_iter().zip(screen.all()).collect();
+        assert!(pairs.iter().all(|pair| moved(pair) || close(pair.1.left, pair.0.left)));
+        pairs.into_iter().filter(moved).map(|(old, _)| old.color.map(|part| part * 255.)).collect::<Vec<_>>()
+    };
+    assert_eq!(shaken("plain", false), [[255., 0., 0.]]);
+    assert_eq!(shaken("row", false)[0], [0., 0., 255.]);
+    assert_eq!(shaken("auth.password", false)[0], [0., 0., 254.]);
+    assert_eq!(shaken("code", false)[0], [0., 0., 252.]);
+    assert_eq!(shaken("time", false)[0], [0., 0., 251.]);
+    assert_eq!(shaken("shared", false), [[253., 0., 0.]]);
+    assert_eq!(shaken("shortcut", true)[0], [0., 0., 250.]);
+    for name in ["shortcut", "auth.hidden", "missing"] {
+        assert!(shaken(name, false).is_empty(), "{name}");
+    }
+    assert!(shaken("auth.password", true).is_empty());
+}
+
+#[test]
+fn a_row_lights_up_with_its_divider_and_the_light_follows_the_id() {
+    let mut screen = signs();
+    let list = screen.one([251., 0., 0.]).top;
+    screen.sign("first", Sign::Light { start: 11. });
+    screen.at(1.);
+    assert!(screen.lit().is_empty());
+    for (time, share) in PULSE {
+        assert_eq!(screen.at(1. + time), time < 1.);
+        let lit = screen.lit();
+        if share == 0. {
+            assert!(lit.is_empty());
+            continue;
+        }
+        let [light] = lit[..] else { panic!("{lit:?}") };
+        assert_eq!((light.left, light.top, light.width, light.height), (0., list, 100., 41.));
+        check(light.opacity, share * 0.5 * 0.4);
+    }
+    screen.sign("first", Sign::Light { start: 13. });
+    screen.at(3.2);
+    screen.send(3.3, "swap");
+    let lit = screen.lit();
+    assert_eq!((lit.len(), lit[0].top, lit[0].height), (1, list + 41., 40.));
+    screen.sign("first", Sign::Dark);
+    assert!(!screen.at(3.4));
+    assert!(screen.lit().is_empty());
+}
+
+#[test]
+fn a_light_stays_inside_the_rounded_card_of_its_row() {
+    let mut screen = signs();
+    let card = screen.one([249., 0., 0.]);
+    screen.sign("carded", Sign::Light { start: 11. });
+    screen.at(1.5);
+    let lit = screen.lit();
+    let [light] = lit[..] else { panic!("{lit:?}") };
+    assert_eq!((light.left, light.top, light.width, light.height), (card.left, card.top + 10., 60., 40.));
+}
+
+#[test]
+fn a_sign_waits_for_the_events_of_the_next_step_and_ends_with_its_view() {
+    let mut screen = signs();
+    screen.page.point_out("gone", Sign::Pulse { start: 11. }).unwrap();
+    screen.page.point_out("gone", Sign::Shake { whole: false }).unwrap();
+    screen.at(1.1);
+    check(screen.one([252., 0., 0.]).opacity, 0.72761081);
+    check(screen.one([252., 0., 0.]).left, -3.);
+    screen.send(1.12, "hide");
+    assert!(!screen.at(1.14));
+    screen.page.point_out("gone", Sign::Light { start: 11.2 }).unwrap();
+    screen.at(1.4);
+    assert!(screen.lit().is_empty());
+    assert!(!screen.at(2.3));
+    screen.page.point_out("second", Sign::Shake { whole: false }).unwrap();
+    screen.send(3., "swap");
+    let shift = |screen: &Screen, code| screen.one(code).left;
+    check(shift(&screen, [250., 0., 0.]) - shift(&screen, [251., 0., 0.]), 3.);
+    assert!(screen.page.point_out("plain", Sign::Pulse { start: f64::NAN }).is_err());
+    assert!(screen.page.snapshot().is_ok());
 }

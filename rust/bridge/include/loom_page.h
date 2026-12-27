@@ -19,6 +19,7 @@ LoomBridgeAnswer loom_page_observe(uint64_t id, const uint8_t *_Nonnull request,
 LoomBridgeAnswer loom_page_frame(uint64_t id);
 LoomBridgeAnswer loom_page_refresh_environment(uint64_t id, const uint8_t *_Nonnull config, size_t length);
 LoomBridgeAnswer loom_page_input(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
+LoomBridgeAnswer loom_page_point_out(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
 LoomBridgeAnswer loom_page_turn(uint64_t id, const uint8_t *_Nullable commands, size_t length);
 LoomBridgeAnswer loom_page_step(uint64_t id, const uint8_t *_Nonnull commands, size_t length);
 LoomBridgeAnswer loom_page_advance(uint64_t id, const uint8_t *_Nonnull commands, size_t length);

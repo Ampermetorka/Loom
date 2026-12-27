@@ -41,6 +41,10 @@ impl Kind {
         matches!(self, Kind::HStack | Kind::Button | Kind::HList)
     }
 
+    pub fn is_input(self) -> bool {
+        matches!(self, Kind::TextField | Kind::SearchField | Kind::TokenField | Kind::TimePicker | Kind::CodeField | Kind::KeyEntry)
+    }
+
     fn scrolls_rows(self) -> bool {
         matches!(self, Kind::Scroll | Kind::HScroll | Kind::List | Kind::HList)
     }

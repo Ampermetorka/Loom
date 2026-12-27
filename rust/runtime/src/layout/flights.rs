@@ -133,7 +133,7 @@ impl PageLayout {
         })
     }
 
-    fn carries(&self, session: &Session<'_>, e: u32, id: &str) -> Result<bool> {
+    pub(crate) fn carries(&self, session: &Session<'_>, e: u32, id: &str) -> Result<bool> {
         let (values, text) = (session.values(), self.id(session, e));
         Ok(values.canonical(&text)? == values.canonical(id)?)
     }
@@ -142,7 +142,7 @@ impl PageLayout {
         self.text_of(session, e, ID)
     }
 
-    fn text_of(&self, session: &Session<'_>, e: u32, key: u16) -> String {
+    pub(crate) fn text_of(&self, session: &Session<'_>, e: u32, key: u16) -> String {
         let instance = &session.instances()[self.instance_of(e) as usize];
         let props = instance.properties.slice(session.properties()).unwrap_or_default();
         let id = props.iter().rev().find(|p| p.key == key).map(|p| p.value);

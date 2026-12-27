@@ -406,7 +406,7 @@ impl PageLayout {
         }
     }
 
-    pub(super) fn is_left_out(&self, e: u32, hidden: bool) -> bool {
+    pub(crate) fn is_left_out(&self, e: u32, hidden: bool) -> bool {
         let tree = &self.layout.tree;
         let mut child = e;
         loop {

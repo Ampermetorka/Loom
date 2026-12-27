@@ -1693,6 +1693,7 @@ impl Traversal<'_> {
             && (leaf || !self.effects.has_cuts())
             && !self.movers.covers(e)
             && self.answers.look(e).is_none()
+            && self.signs.look(e).is_none() && !self.signs.light(e)
             && !self.tabs.shows(e) && self.tabs.element() != Some(e)
             && (!scope.transforms
                 || (self.poses.is_empty() || !self.poses.contains_key(&e))
@@ -1946,6 +1947,11 @@ impl Traversal<'_> {
                 paint.opacity = face.opacity;
             }
         }
+        let sign = if transparent || is_alone { None } else { self.signs.look(e) };
+        if let Some(sign) = sign {
+            paint.opacity = sign.opacity.unwrap_or(paint.opacity);
+            into.wake = Some(into.wake.map_or(sign.wake, |old| old.min(sign.wake)));
+        }
         let answer = if transparent || is_alone { None } else { self.answers.look(e) };
         if let Some(answer) = answer {
             paint.opacity *= answer.dim;
@@ -2055,6 +2061,8 @@ impl Traversal<'_> {
                 | Kind::TokenField
         ) || is_alone
             || answer.is_some()
+            || sign.is_some()
+            || self.signs.light(e)
             || shown.is_some()
             || side.is_some()
             || entrance.is_some()
@@ -2200,6 +2208,10 @@ impl Traversal<'_> {
         let pose = row_flight.map(|r| Affine::moved(r.offset(),0.)).map_or(pose,|shift|Some(pose.map_or(shift,|t|t.then(shift))));
         let pose = if is_alone || self.tabs.element().is_none() { pose } else { self.tab_press(e, frame, pose) };
         let pose = path.map_or(pose, |path| path.moved(pose));
+        let pose = sign.filter(|sign| sign.shift != 0.).map_or(pose, |sign| {
+            let shift = Affine::moved(sign.shift, 0.);
+            Some(pose.map_or(shift, |pose| pose.then(shift)))
+        });
         let pose = answer.filter(|answer| answer.scale != 1.).map_or(pose, |answer| {
             let scaled = self.turned(e, Turn { scale: [answer.scale; 2], ..Turn::STILL }, frame);
             Some(pose.map_or(scaled, |pose| scaled.then(pose)))
@@ -2636,6 +2648,14 @@ impl Traversal<'_> {
                 if let Some(ties) = ties {
                     self.close_ties(e, content, ties, pen.into);
                 }
+            }
+            for (lit, color, wake) in self.lights(e) {
+                let [x, y] = inner.origin;
+                let frame = Frame { x: lit.x + x, y: lit.y + y, ..lit };
+                if color[3] > 0. {
+                    pen.put(Step::Fill { shell: Shell { frame, radii: [0.; 4], smooth: false }, color });
+                }
+                pen.again(wake);
             }
             if has_physics && scope.stage.is_some() {
                 let simulations = pen.into.simulations.clone();
