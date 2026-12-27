@@ -588,6 +588,7 @@ pub(super) fn clipped(
     draw: impl FnMut(&mut Batch<'_>, Range<usize>) -> Result<(), Error>,
 ) -> Result<(), Error> {
     if !scene.exits.samples.is_empty()
+        && scene.exits.opens(body.start)
         && let Some(groups) = batch.previous.filter(|_| batch.hosted_depth == 0)
     {
         groups.draw(scene, batch, true, None, Some(alpha), |sample| sample.host == Some(element))?;

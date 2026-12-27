@@ -234,6 +234,7 @@ pub struct ExitGroups {
     taken_parts: Vec<(u64, u32, Option<u32>)>,
     dressed: Vec<u32>,
     dresses: Vec<u32>,
+    contents: Vec<usize>,
     turned: Vec<(u32, [f64; 2])>,
     screen: Option<(InstanceId, Size, Grid)>,
     pub time: f64,
@@ -640,6 +641,10 @@ impl ExitGroups {
         (!self.sources.is_empty() || !self.samples.is_empty()) && self.dressed.binary_search(&element).is_ok()
     }
 
+    pub fn opens(&self, content: usize) -> bool {
+        self.contents.binary_search(&content).is_ok()
+    }
+
     pub(crate) fn is_leaving(&self) -> bool {
         !self.active.is_empty()
     }
@@ -845,6 +850,7 @@ impl ExitGroups {
         places.clear();
         self.places = places;
         self.starts.clear();
+        self.contents.clear();
         if tracks {
             self.memory.ensure(page.layout.tree.nodes.len());
         }
@@ -866,7 +872,7 @@ impl ExitGroups {
                     _ => at + 1,
                 };
                 let container = match command.step {
-                    Step::Group { effect: Effect::Clip(_), .. } => Some((start + 1, false)),
+                    Step::Group { effect: Effect::Clip(_), .. } => Some((start + 1..at, false)),
                     _ => commands.get(start..at).and_then(dressed).and_then(|look| {
                         if look.is_turned {
                             let turn = turns.binary_search_by_key(&start, |&(at, _)| at).ok()?;
@@ -876,17 +882,18 @@ impl ExitGroups {
                         if !look.is_clipped {
                             self.dressed.push(command.element);
                         }
-                        Some((start + look.content, look.is_clear))
+                        Some((start + look.content.start..start + look.content.end, look.is_clear))
                     }),
                 };
+                self.contents.extend(container.as_ref().map(|(content, _)| content.start));
                 if let Some((content, is_clear)) = container
-                    && content < at
+                    && !content.is_empty()
                     && at <= end
                     && pending.len() < LIMIT
                 {
                     let parent = command.element;
                     let clip = Some((parent, page.identity(parent).0));
-                    pending.push((content, at, clip, clip, if is_clear { keeper } else { clip }));
+                    pending.push((content.start, content.end, clip, clip, if is_clear { keeper } else { clip }));
                 }
                 if start + 1 < at
                     && at <= end
@@ -983,6 +990,7 @@ impl ExitGroups {
                 }
             }
         }
+        self.contents.sort_unstable();
         self.dressed.sort_unstable();
         self.dressed.dedup();
         self.turned.sort_unstable_by_key(|&(element, _)| element);
@@ -1221,7 +1229,7 @@ fn dressed_around(page: &PageLayout, dressed: &[u32], inner: u32, outer: Option<
 }
 
 struct Look {
-    content: usize,
+    content: Range<usize>,
     is_turned: bool,
     is_clipped: bool,
     is_clear: bool,
@@ -1248,7 +1256,35 @@ fn dressed(steps: &[Command]) -> Option<Look> {
         }
         content += 1;
     }
-    is_dressed.then_some(Look { content, is_turned, is_clipped, is_clear })
+    if !is_dressed {
+        return None;
+    }
+    let clip = if is_clipped { None } else { own_clip(steps, content) };
+    Some(Look {
+        is_turned,
+        is_clipped: is_clipped || clip.is_some(),
+        is_clear: is_clear && clip.is_none(),
+        content: clip.unwrap_or(content..steps.len()),
+    })
+}
+
+fn own_clip(steps: &[Command], mut at: usize) -> Option<Range<usize>> {
+    let [Command { element: own, step: Step::Group { end: last, .. }, .. }, ..] = steps else { return None };
+    let start = (*last as usize).checked_sub(steps.len())?;
+    while let Some(Command { element, step, .. }) = steps.get(at)
+        && element == own
+    {
+        let end = match step {
+            Step::Group { end, .. } => (*end as usize).checked_sub(start)?.max(at + 1),
+            _ => at + 1,
+        };
+        if matches!(step, Step::Group { effect: Effect::Clip(_), .. }) {
+            let is_last = steps.get(end..)?.iter().all(|command| command.element == *own);
+            return is_last.then_some(at + 1..end);
+        }
+        at = end;
+    }
+    None
 }
 
 fn only_shifts(steps: &[Command]) -> bool {

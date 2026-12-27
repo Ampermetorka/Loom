@@ -1440,6 +1440,45 @@ fn a_view_leaves_inside_a_small_or_turned_container() {
 }
 
 #[test]
+fn a_view_leaves_once_from_a_container_with_a_fill_and_a_clip() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d06000a000573686f776e072366663030303007233030666630300e7c666164652f312f6c696e6561720a746f704c6561",
+        "64696e67072330303030666606626f74746f6d03746f700723666666666666010207080001010200010101000010110003110005",
+        "020a0003080b00030800110004110005030a0003140b000328330005040013000001010f00012601000102020005020005050a00",
+        "03140b00032811000506160004000000000000e03f020003110003110005020a0003080b00030800110004110005030a0003140b",
+        "000328330005040013000001060f00012601000107020007020005050a0003140b000328110005062a0002160004000000000000",
+        "e03f69000328020508110003110005020a0003080b00030800110004110005030a0003140b0003283300050400130000010b0f00",
+        "01260100010c02000a020005050a0003140b00032811000506130003046e00080003040304140005092a00021600040000000000",
+        "00e03f69000350020a0d020003020005050a0003780b0003280304090e0f0000070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(60., 20., 1.).unwrap();
+    let mut surface = PageSurface { viewport: Size { width: 60., height: 20. }, ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |is_shown, now| {
+        surface.now = now;
+        let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_shown))], &[], surface, &mut host).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let picture = capture.expose().unwrap();
+        [7, 27, 47].map(|x| picture.get_pixel(x, 10).0).map(|[r, g, b, _]| [r, g, b])
+    };
+    let near = |shown: [[u8; 3]; 3], expected: [[u8; 3]; 3]| {
+        let mut colors = shown.as_flattened().iter().zip(expected.as_flattened());
+        assert!(colors.all(|(a, b)| a.abs_diff(*b) <= 1), "{shown:?} {expected:?}");
+    };
+    shown(true, 1.);
+    near(shown(true, 2.), [[0, 128, 0]; 3]);
+    shown(false, 3.);
+    near(shown(false, 3.5), [[0, 64, 64]; 3]);
+}
+
+#[test]
 fn an_element_removed_while_its_entrance_blurs_it_is_blurred_once() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
