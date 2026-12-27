@@ -8,6 +8,7 @@ import tempfile
 
 
 TARGETS = ["compiler", "runtime", "json", "regex", "date", "vm"]
+FILES = ["audioPayload", "shader", "spelling", "zstandard", "soundFile", "aseprite"]
 SEEDS = [7, 4269, 0x10AD, 2**64 - 1]
 
 
@@ -152,7 +153,7 @@ final class ZZRustParity: XCTestCase {
 
 
 def compare_package(rust, repo, scratch, count):
-    targets = ["decoder", *TARGETS]
+    targets = ["decoder", *TARGETS, *FILES]
     jobs = [(t, seed, start, count if start == 0 else 20) for t in targets for seed in SEEDS for start in (0, 47790)]
     test = repo / "Tests/LoomFuzzTests/ZZRustParity.swift"
     with tempfile.TemporaryDirectory() as tmp:
@@ -169,6 +170,11 @@ def compare_package(rust, repo, scratch, count):
     rusty = []
     for t, seed, start, n in jobs:
         rusty += [f"{t}\t{seed}\t" + line for line in lines([rust, "fuzz-input", t, str(seed), str(start), str(n)], "rust")]
+    if len(swift) != len(rusty):
+        print(f"{len(swift)} lines from Swift, {len(rusty)} from Rust")
+    differing = sorted({a.split("\t")[0] for a, b in zip(swift, rusty) if a != b})
+    if differing:
+        print("different inputs for", ", ".join(differing))
     equal = sum(a == b for a, b in zip(swift, rusty)) if len(swift) == len(rusty) else 0
     print(f"{equal}/{len(rusty)} identical inputs from the real LoomFuzz module")
     return equal == len(rusty)

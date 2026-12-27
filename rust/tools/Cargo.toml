@@ -7,10 +7,13 @@ license = "MIT"
 publish = false
 
 [dependencies]
+loom-aseprite-import = { path = "../aseprite-import" }
+loom-audio-payload = { path = "../audio-payload" }
 loom-compiler = { path = "../compiler" }
 loom-numbers = { path = "../numbers" }
 loom-regex = { path = "../regex" }
 loom-runtime = { path = "../runtime", features = ["probe"] }
+loom-spelling = { path = "../spelling" }
 loom-strings = { path = "../strings" }
 loom-svg = { path = "../svg" }
 loom-vectors = { path = "../vectors" }

@@ -43,6 +43,12 @@ fn ported_targets_produce_deterministic_inputs_and_execute_cleanly() {
         (Target::Json, 40),
         (Target::Regex, 40),
         (Target::Date, 40),
+        (Target::AudioPayload, 40),
+        (Target::Shader, 400),
+        (Target::Spelling, 200),
+        (Target::Zstandard, 2000),
+        (Target::SoundFile, 400),
+        (Target::Aseprite, 200),
     ];
     for (target, count) in counts {
         assert!(target.ported());
@@ -64,6 +70,9 @@ fn inputs_match_the_ones_swift_makes() {
     assert_eq!(json(2), "61223a7b2262803a5b225c757b2261223a7b2262803a5b225c754438330400754445383304007544453030");
     assert_eq!(input(Target::Vm, 7, 3).unwrap(), b"vm seed 7 iteration 3\n");
     assert_eq!(super::corpus().len(), 3);
+    assert_eq!(hex(&input(Target::AudioPayload, 7, 1).unwrap()), "5447413101000200401f00000c0000000000806f3e0000");
+    assert!(hex(&input(Target::Spelling, 7, 0).unwrap()).starts_with("53455420f354462d380a434f4d504f554e444d494e20310a"));
+    assert!(hex(&input(Target::Shader, 7, 1).unwrap()).starts_with("4c4f4f4d5f4c415945525f45464645434354287329207b0a"));
 }
 
 #[test]

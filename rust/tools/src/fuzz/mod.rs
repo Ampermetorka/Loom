@@ -1,6 +1,8 @@
 
 pub mod command;
 pub mod driver;
+mod corpora;
+mod files;
 mod grammar;
 mod rng;
 mod samples;
@@ -87,7 +89,19 @@ impl Target {
     pub fn ported(self) -> bool {
         matches!(
             self,
-            Target::Decoder | Target::Compiler | Target::Vm | Target::Runtime | Target::Json | Target::Regex | Target::Date
+            Target::Decoder
+                | Target::Compiler
+                | Target::Vm
+                | Target::Runtime
+                | Target::Json
+                | Target::Regex
+                | Target::Date
+                | Target::AudioPayload
+                | Target::Shader
+                | Target::Spelling
+                | Target::Zstandard
+                | Target::SoundFile
+                | Target::Aseprite
         )
     }
 
@@ -174,9 +188,14 @@ fn mutate(valid: &[u8], rng: &mut Rng) -> Vec<u8> {
 }
 
 fn token_soup(rng: &mut Rng) -> String {
+    let count = 1 + rng.below(60);
+    token_soup_from(rng, &TOKENS, count)
+}
+
+fn token_soup_from(rng: &mut Rng, tokens: &[&str], count: usize) -> String {
     let mut source = String::new();
-    for _ in 0..1 + rng.below(60) {
-        source += rng.pick(&TOKENS);
+    for _ in 0..count {
+        source += rng.pick(tokens);
         if rng.chance(70) {
             source += " ";
         }
@@ -253,7 +272,13 @@ pub fn input(target: Target, seed: u64, iteration: i64) -> Option<Vec<u8>> {
             if is_multiple(iteration, 6) { input } else { mutate(&input, &mut rng) }
         }
         Target::Vm => format!("vm seed {seed} iteration {iteration}\n").into_bytes(),
-        _ => return None,
+        Target::AudioPayload => files::audio_input(&mut rng, iteration),
+        Target::Shader => files::shader_input(&mut rng, iteration),
+        Target::Spelling => files::spelling_input(&mut rng),
+        Target::Zstandard => files::zstandard_input(&mut rng),
+        Target::SoundFile => files::sound_input(&mut rng, iteration),
+        Target::Aseprite => files::aseprite_input(&mut rng),
+        Target::ModelPayload | Target::Gltf => return None,
     })
 }
 
@@ -304,6 +329,12 @@ fn execute(target: Target, data: &[u8], rng: &mut Rng) {
             let _ = crate::date::parse(&String::from_utf8_lossy(data));
         }
         Target::Vm => vm::execute(rng),
-        _ => {}
+        Target::AudioPayload => files::execute_audio(data),
+        Target::Shader => files::execute_shader(data),
+        Target::Spelling => files::execute_spelling(data, rng),
+        Target::Zstandard => files::execute_zstandard(data),
+        Target::SoundFile => files::execute_sound(data),
+        Target::Aseprite => files::execute_aseprite(data),
+        Target::ModelPayload | Target::Gltf => {}
     }
 }
