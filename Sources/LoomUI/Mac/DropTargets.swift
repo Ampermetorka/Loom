@@ -88,7 +88,7 @@ extension LoomView {
     }
 
     func registerDropTypesIfNeeded() {
-        guard runtime.dropTargets, !dropRegistered else { return }
+        guard !dropRegistered else { return }
         dropRegistered = true
         registerForDraggedTypes(LoomDropContents.types)
     }
@@ -107,6 +107,9 @@ extension LoomView: LoomDropReceiver {
 
     private func point(of drag: NSDraggingInfo) -> CGPoint { convert(drag.draggingLocation, from: nil) }
 
+    func pageDrop(_ contents: LoomDropContents, phase: String, drag: NSDraggingInfo?) -> Bool? {
+        rustPage?.drop(contents, phase: phase, at: drag.map { projectedPoint(fromView: point(of: $0)) } ?? .zero)
+    }
     func dropContents(_ drag: NSDraggingInfo) -> LoomDropContents { LoomDropContents(drag.draggingPasteboard) }
     func dropElement(under drag: NSDraggingInfo, where accepts: (Element) -> Bool) -> Element? { hit(runtime.root, point(of: drag), accepts)?.0 }
     func hostDropOperation(_ drag: NSDraggingInfo) -> NSDragOperation? { hostDropTarget(for: drag.draggingPasteboard)?.update(drag) }

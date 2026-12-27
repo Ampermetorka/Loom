@@ -594,7 +594,14 @@ final class LoomRustSession: LoomPageSession {
         return accept([.string("render"), .list(settings), .list(scrolls)]) != nil
     }
     func theme(_ colors: Value, _ wallpaper: Value) -> Bool { accept([.string("theme"), colors, wallpaper]) != nil }
-    private func accept(_ command: [Value]) -> [Int]? {
+    func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool {
+        var taken = false
+        _ = accept([.string("drop"), .string(phase), .double(point.x), .double(point.y), .int(Int(contents.kinds)),
+                    .list(contents.files.map(Value.string)), .string(contents.text), .string(contents.board)]) { taken = $0 == 1 }
+        return taken
+    }
+
+    private func accept(_ command: [Value], reply: ((UInt8?) -> Void)? = nil) -> [Int]? {
         let previous = runtime?.observedPageState
         guard let runtime, var reader = request(command), let ms = reader.count(), let deadline = reader.double(), let count = reader.count() else { return nil }
         var changed: [Int] = []
@@ -626,6 +633,7 @@ final class LoomRustSession: LoomPageSession {
             guard let name = reader.text(), let args = reader.values() else { return nil }
             runtime.pageEffect(kind, name, args, slot: slot, request: request, branch: branch)
         }
+        reply?(reader.byte())
         return changed
     }
 }
@@ -987,6 +995,9 @@ final class LoomRustPage {
         display.sceneModel = scene?.usesPageScene == true ? scene?.sceneModel : nil
         display.sceneChanged = { [weak self] in self?.resources += 1; self?.sync(.update) }
         let runtime = view.runtime, theme = view.renderer.theme
+        if !view.dropRegistered, runtime.pageSession != nil, runtime.document.nodes.contains(where: { $0.props.contains { $0.key == .onDrop || $0.key == .onDropHover } }) {
+            view.registerDropTypesIfNeeded()
+        }
         simpleTaps = runtime.document.nodes.allSatisfy(Self.supportsTap)
         simpleText = runtime.document.nodes.allSatisfy(Self.supportsText)
         spokenItems.removeAll()
@@ -1752,6 +1763,15 @@ final class LoomRustPage {
             layers[ObjectIdentifier(element)] = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
         }
         return layers.isEmpty ? nil : layers
+    }
+
+    func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool? {
+        guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
+        flushPendingSync()
+        if shown != 0 { surface = nil; sync(.scroll); flushPendingSync() }
+        let taken = session.drop(contents, phase: phase, at: point)
+        view.updateIfPending()
+        return taken
     }
 
     func tooltipRegions(in clip: CGRect) -> [LoomTooltipRegion]? {

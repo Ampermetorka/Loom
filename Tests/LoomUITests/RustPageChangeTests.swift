@@ -118,6 +118,23 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testDropOnScrolledRustRowLeavesSwiftRowsAsleep() throws {
+        try withRustUI {
+            let (view, window) = try makeHostedView(Self.fixture("rust-page-drop-rows"), state: [:], size: CGSize(width: 200, height: 120))
+            view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 200, animated: false)
+            flush(view)
+            XCTAssertTrue(view.registeredDraggedTypes.contains(.fileURL))
+            let drag = ShieldDraggingInfo(files: ["/tmp/row.txt"], location: view.convert(CGPoint(x: 45, y: 20), to: nil), window: window)
+            XCTAssertEqual(view.draggingEntered(drag), .copy)
+            XCTAssertEqual(view.runtime.value(of: "over"), .int(5))
+            XCTAssertTrue(view.performDragOperation(drag))
+            XCTAssertEqual(view.runtime.value(of: "dropped"), .list([.int(5), .string("/tmp/row.txt")]))
+            XCTAssertEqual(view.runtime.value(of: "over"), .int(-1))
+            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertEqual(realizedCount(in: view), 0)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

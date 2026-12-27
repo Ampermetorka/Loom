@@ -65,6 +65,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let snap = live.page.snapshot().ok()?;
             let session = snap.session;
             let before = session.revision();
+            let mut drop_result = None;
             match *request {
                 [Input::Text("readShared"), index] => {
                     let mut out = frame::Writer(Vec::new());
@@ -106,6 +107,18 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             })
                         })
                         .ok()?;
+                }
+                [Input::Text("drop"), Input::Text(phase), x, y, kinds, Input::List(paths), Input::Text(content), Input::Text(board)] => {
+                    use loom_runtime::controls::{Point, drops::{DropContents, DropKinds}};
+                    let point = Point { x: number(x)?, y: number(y)? };
+                    let paths = paths.iter().map(|&path| text(path).map(str::to_owned)).collect::<Option<Vec<_>>>()?;
+                    let drop = DropContents { kinds: DropKinds::from_bits(integer(kinds)?)?, files: paths, text: content.to_owned(), board: board.to_owned() };
+                    drop_result = Some(match phase {
+                        "over" => live.page.drag_over(point, &drop, live.surface, &mut live.metrics).ok()?,
+                        "land" => live.page.drop_at(point, &drop, live.surface, &mut live.metrics).ok()?,
+                        "leave" => { live.page.drag_left(&drop, live.surface, &mut live.metrics).ok()?; false }
+                        _ => return None,
+                    });
                 }
                 [Input::Text("render"), settings, moved] => {
                     let scrolls = list(moved)?
@@ -202,7 +215,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 _ => return None,
             }
-            outcome(live.page.snapshot().ok()?.session, before)
+            let mut reply = outcome(live.page.snapshot().ok()?.session, before)?;
+            reply.extend(drop_result.map(u8::from));
+            Some(reply)
         })
     })
 }
