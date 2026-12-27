@@ -46,6 +46,17 @@ impl StepFills {
         };
         let mut drawing = Self::default();
         let colors = Self::chart_colors(snapshot, &preview.colors);
+        for (index, points) in preview.bands {
+            if let Some(&color) = colors.get(index) {
+                drawing.chart_path(
+                    area,
+                    points.iter().map(|p| (p.x, p.y)),
+                    color,
+                    PathStyle::Fill { even_odd: false },
+                    None,
+                )?;
+            }
+        }
         for (index, points) in preview.strokes {
             if let Some(&color) = colors.get(index) {
                 drawing.chart_line(
@@ -223,6 +234,96 @@ impl StepFills {
         }
     }
 
+    fn currency_icon(&mut self, currency: &str, ox: f64, oy: f64, tint: u32) -> Result<(), Error> {
+        let p = |x: f64, y: f64| [(ox + x) as f32, (oy + y) as f32];
+        match currency {
+            "TON" => {
+                let verbs = [0u8, 1, 3, 1, 3, 1, 3, 4, 0, 1];
+                if verbs.len() > MAX_COMMANDS.saturating_sub(self.verbs.len()) {
+                    return Err(Error::Limit);
+                }
+                let quad = |from: (f64, f64), ctrl: (f64, f64), to: (f64, f64)| {
+                    [
+                        p(
+                            from.0 + (ctrl.0 - from.0) * (2. / 3.),
+                            from.1 + (ctrl.1 - from.1) * (2. / 3.),
+                        ),
+                        p(
+                            to.0 + (ctrl.0 - to.0) * (2. / 3.),
+                            to.1 + (ctrl.1 - to.1) * (2. / 3.),
+                        ),
+                        p(to.0, to.1),
+                    ]
+                };
+                let c1 = quad((7., 0.8), (7.8, 0.8), (7.6, 1.8));
+                let c2 = quad((4.3, 7.4), (4., 7.9), (3.7, 7.4));
+                let c3 = quad((0.4, 1.8), (0.2, 0.8), (1., 0.8));
+                let points = [
+                    p(1., 0.8),
+                    p(7., 0.8),
+                    c1[0],
+                    c1[1],
+                    c1[2],
+                    p(4.3, 7.4),
+                    c2[0],
+                    c2[1],
+                    c2[2],
+                    p(0.4, 1.8),
+                    c3[0],
+                    c3[1],
+                    c3[2],
+                    p(4., 1.),
+                    p(4., 7.3),
+                ];
+                self.commands.push(Command::Path(self.paths.len() as u32));
+                self.paths.push(Path {
+                    verbs: TableRange {
+                        start: self.verbs.len() as u32,
+                        count: verbs.len() as u32,
+                    },
+                    coordinates: TableRange {
+                        start: self.coordinates.len() as u32,
+                        count: (points.len() * 2) as u32,
+                    },
+                    transform: Affine::IDENTITY,
+                    color: tint,
+                    gradient: None,
+                    style: PathStyle::Stroke {
+                        width: 1.1,
+                        miter: 10.,
+                        cap: 0,
+                        join: 1,
+                        dash: TableRange::default(),
+                    },
+                });
+                self.verbs.extend_from_slice(&verbs);
+                self.coordinates.extend(points.as_flattened());
+                Ok(())
+            }
+            "XTR" => {
+                let points = (0..10).map(|index| {
+                    let radius = if index % 2 == 0 { 4. } else { 1.75 };
+                    let angle = -std::f64::consts::FRAC_PI_2
+                        + f64::from(index) * std::f64::consts::PI / 5.;
+                    (4.2 + angle.cos() * radius, 4.2 + angle.sin() * radius)
+                });
+                self.chart_path(
+                    Frame {
+                        x: ox,
+                        y: oy,
+                        width: 0.,
+                        height: 0.,
+                    },
+                    points,
+                    0xffaa00ff,
+                    PathStyle::Fill { even_odd: false },
+                    None,
+                )
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub fn step_chart(
         source: &ChartSource<'_>,
         snapshot: &Snapshot<'_, '_>,
@@ -265,8 +366,15 @@ impl StepFills {
             }
         }
         let fill_alpha = source.area_fill_alpha();
-        let paths = chart.strokes.len() * if fill_alpha.is_some() { 2 } else { 1 };
-        if paths + chart.vertical.len() * 2 + chart.horizontal.len() + 5 > MAX_COMMANDS {
+        let has_currency = matches!(chart.currency.as_str(), "TON" | "XTR");
+        let icons = if has_currency {
+            chart.vertical.iter().filter(|(_, _, right, _)| !*right).count()
+        } else {
+            0
+        };
+        let paths =
+            chart.bands.len() + chart.strokes.len() * if fill_alpha.is_some() { 2 } else { 1 };
+        if paths + icons + chart.vertical.len() * 2 + chart.horizontal.len() + 5 > MAX_COMMANDS {
             return Err(Error::Limit);
         }
         if let Some(alpha) = fill_alpha {
@@ -312,6 +420,17 @@ impl StepFills {
                 )?;
             }
         }
+        for (index, points) in chart.bands {
+            if let Some(&color) = colors.get(index) {
+                drawing.chart_path(
+                    area,
+                    points.iter().map(|p| (p.x, p.y)),
+                    color,
+                    PathStyle::Fill { even_odd: false },
+                    None,
+                )?;
+            }
+        }
         for (index, points) in chart.strokes {
             if let Some(&color) = colors.get(index) {
                 drawing.chart_line(
@@ -329,7 +448,7 @@ impl StepFills {
             width: area.width + 32.,
             height: area.height + 2.,
         }));
-        let (grid, baseline) = if source.mitered_stroke() && !chart.dual_axis {
+        let (grid, baseline) = if source.uses_bar_grid(chart.dual_axis) {
             let bar = if theme.dark { 0xbacce173 } else { 0x25252933 };
             (bar, bar)
         } else if theme.dark {
@@ -362,13 +481,16 @@ impl StepFills {
             let tint = series
                 .and_then(|i| colors.get(i).copied())
                 .unwrap_or(secondary);
-            let x = area.x
-                + if *right {
-                    area.width - (label.width + 2.).ceil()
-                } else {
-                    0.
-                };
-            drawing.label(label, x + 0.5, y - 18.5, tint);
+            let has_icon = !*right && !chart.currency.is_empty();
+            let lead = if has_icon { 11. } else { 0. };
+            let width = (label.width + lead + 2.).ceil();
+            let height = (label.height + 2.).ceil();
+            let x = area.x + if *right { area.width - width } else { 0. };
+            let top = y - 19.;
+            if has_icon {
+                drawing.currency_icon(&chart.currency, x + 0.5, top + (height - 8.) * 0.5, tint)?;
+            }
+            drawing.label(label, x + lead + 0.5, top + 0.5, tint);
         }
         for (x, value) in &chart.horizontal {
             let label = line(value, 11., 400.)?;

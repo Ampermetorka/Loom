@@ -47,8 +47,9 @@ pub(super) fn scales(
     right: Option<Span>,
     height: f64,
     visible: [bool; 2],
+    percent: bool,
 ) -> (VerticalScale, Option<VerticalScale>) {
-    let left = vertical_scale(left, height, false);
+    let left = vertical_scale(left, height, percent);
     if let Some(right) = right {
         let (a, b) = align_scales(
             left,
@@ -129,7 +130,7 @@ impl StepScales {
             let axes = track.axes;
             let height =
                 (tree.n(element).frame.height - if axes.header { 75. } else { 47. }).max(1.);
-            let (left, right) = scales(axes.left, axes.right, height, axes.visible);
+            let (left, right) = scales(axes.left, axes.right, height, axes.visible, false);
             let target = Shown {
                 left: left.range(),
                 right: right.map(|r| r.range()),

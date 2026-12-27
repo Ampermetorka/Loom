@@ -8037,3 +8037,191 @@ ZStack(alignment: .topLeading) {
         Some(base.target)
     );
 }
+
+#[test]
+fn stacked_area_percent_and_pie_preview_draw_filled_bands_and_percent_bar_grid() {
+    use loom_render::list::PathStyle;
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::page::{Page, Surface};
+    let surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 180.,
+        },
+        ..Surface::default()
+    };
+    let bounds = Frame {
+        x: 0.,
+        y: 0.,
+        width: 240.,
+        height: 180.,
+    };
+    let label = |_: &str, _: f32, _: f32| {
+        Ok(Label {
+            block: 1,
+            width: 12.,
+            height: 12.,
+            ascent: 9.,
+        })
+    };
+    for (kind, expect_bar_grid) in [(".stackedArea", false), (".percent", true)] {
+        let source = format!(
+            r#"Chart(type: {kind}, series: [["id": "a", "values": [20, 40, 30]], ["id": "b", "values": [30, 10, 20]]], x: [1, 2, 3])"#
+        );
+        let bytes = compiled(&source);
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let snap = page.snapshot().unwrap();
+        let chart = snap
+            .display
+            .drawing()
+            .unwrap()
+            .commands
+            .iter()
+            .find_map(|c| c.chart(snap.session, snap.layout).unwrap())
+            .unwrap();
+        assert_eq!(chart.uses_bar_grid(false), expect_bar_grid);
+        let step = chart.stroke_chart(bounds, 2., false).unwrap().unwrap();
+        assert_eq!(step.bands.len(), 2);
+        assert!(step.strokes.is_empty());
+        if expect_bar_grid {
+            let labels: Vec<&str> = step.vertical.iter().map(|(_, t, _, _)| t.as_str()).collect();
+            assert_eq!(labels, vec!["0", "25", "50", "75", "100"]);
+        }
+        let drawing = StepFills::step_chart(&chart, &snap, bounds, label)
+            .unwrap()
+            .expect("band chart");
+        let list = drawing.list();
+        assert_eq!(list.paths.len(), 2);
+        for path in list.paths {
+            assert!(matches!(path.style, PathStyle::Fill { even_odd: false }));
+            assert_eq!(path.verbs.slice(list.verbs).unwrap().last(), Some(&4));
+        }
+        let preview = StepFills::step_preview(&chart, &snap, Frame { height: 48., ..bounds })
+            .unwrap()
+            .expect("band preview");
+        let preview_list = preview.list();
+        assert_eq!(preview_list.paths.len(), 2);
+        for path in preview_list.paths {
+            assert!(matches!(path.style, PathStyle::Fill { even_odd: false }));
+        }
+    }
+    let pie_bytes = compiled(
+        r#"Chart(type: .pie, series: [["id": "a", "values": [20, 40, 30]], ["id": "b", "values": [30, 10, 20]]], x: [1, 2, 3])"#,
+    );
+    let pie_page = Page::open_bytes(&pie_bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let pie_snap = pie_page.snapshot().unwrap();
+    let pie_chart = pie_snap
+        .display
+        .drawing()
+        .unwrap()
+        .commands
+        .iter()
+        .find_map(|c| c.chart(pie_snap.session, pie_snap.layout).unwrap())
+        .unwrap();
+    let pie_preview = StepFills::step_preview(&pie_chart, &pie_snap, Frame { height: 48., ..bounds })
+        .unwrap()
+        .expect("pie preview");
+    assert_eq!(pie_preview.list().paths.len(), 2);
+}
+
+#[test]
+fn currency_axes_draw_ton_and_xtr_icons_and_rate_converted_right_ticks() {
+    use loom_render::list::PathStyle;
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::page::{Page, Surface};
+    let surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 180.,
+        },
+        ..Surface::default()
+    };
+    let bounds = Frame {
+        x: 0.,
+        y: 0.,
+        width: 240.,
+        height: 180.,
+    };
+    let label = |_: &str, _: f32, _: f32| {
+        Ok(Label {
+            block: 1,
+            width: 16.,
+            height: 12.,
+            ascent: 9.,
+        })
+    };
+    let ton_bytes = compiled(
+        r#"Chart(type: .line, series: [["id": "rev", "values": [1000000000, 4000000000, 8000000000]]], x: [1, 2, 3], options: ["currency": "TON", "rate": 5.0])"#,
+    );
+    let ton_page = Page::open_bytes(&ton_bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let ton_snap = ton_page.snapshot().unwrap();
+    let ton_chart = ton_snap
+        .display
+        .drawing()
+        .unwrap()
+        .commands
+        .iter()
+        .find_map(|c| c.chart(ton_snap.session, ton_snap.layout).unwrap())
+        .unwrap();
+    let ton_step = ton_chart.stroke_chart(bounds, 2., false).unwrap().unwrap();
+    let left_count = ton_step.vertical.iter().filter(|(_, _, right, _)| !*right).count();
+    let right_ticks: Vec<&str> = ton_step
+        .vertical
+        .iter()
+        .filter(|(_, _, right, _)| *right)
+        .map(|(_, text, _, _)| text.as_str())
+        .collect();
+    assert!(left_count > 0);
+    assert_eq!(right_ticks.len(), left_count);
+    assert!(right_ticks.iter().any(|text| text.starts_with("~$")));
+    let ton_drawing = StepFills::step_chart(&ton_chart, &ton_snap, bounds, label)
+        .unwrap()
+        .expect("ton chart");
+    let ton_list = ton_drawing.list();
+    let icon_paths: Vec<_> = ton_list.paths.iter().skip(1).collect();
+    assert_eq!(icon_paths.len(), left_count);
+    for icon in icon_paths {
+        assert!(matches!(
+            icon.style,
+            PathStyle::Stroke {
+                width,
+                cap: 0,
+                join: 1,
+                ..
+            } if (width - 1.1).abs() < 1e-4
+        ));
+        assert_eq!(
+            icon.verbs.slice(ton_list.verbs).unwrap(),
+            &[0, 1, 3, 1, 3, 1, 3, 4, 0, 1]
+        );
+    }
+    assert!(ton_list.text.iter().any(|line| (line.x - (ton_step.plot.x + 11.5) as f32).abs() < 1e-4));
+
+    let xtr_bytes = compiled(
+        r#"Chart(type: .line, series: [["id": "stars", "values": [10, 40, 80]]], x: [1, 2, 3], options: ["currency": "XTR"])"#,
+    );
+    let xtr_page = Page::open_bytes(&xtr_bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let xtr_snap = xtr_page.snapshot().unwrap();
+    let xtr_chart = xtr_snap
+        .display
+        .drawing()
+        .unwrap()
+        .commands
+        .iter()
+        .find_map(|c| c.chart(xtr_snap.session, xtr_snap.layout).unwrap())
+        .unwrap();
+    let xtr_step = xtr_chart.stroke_chart(bounds, 2., false).unwrap().unwrap();
+    let xtr_left = xtr_step.vertical.iter().filter(|(_, _, right, _)| !*right).count();
+    let xtr_drawing = StepFills::step_chart(&xtr_chart, &xtr_snap, bounds, label)
+        .unwrap()
+        .expect("xtr chart");
+    let xtr_list = xtr_drawing.list();
+    let stars: Vec<_> = xtr_list.paths.iter().skip(1).collect();
+    assert_eq!(stars.len(), xtr_left);
+    for star in stars {
+        assert_eq!(star.color, 0xffaa00ff);
+        assert!(matches!(star.style, PathStyle::Fill { even_odd: false }));
+        assert_eq!(star.verbs.slice(xtr_list.verbs).unwrap().len(), 11);
+    }
+}
+
