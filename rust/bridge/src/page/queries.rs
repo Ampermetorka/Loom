@@ -62,9 +62,12 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.control_hit(point).ok()?.is_some().into())?;
         }
-        [Input::Text("tap"), x, y] => {
+        [Input::Text(kind @ ("tap" | "menu" | "menuText")), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
-            let hit = page.control_hit(point).ok()??;
+            let hit = match kind {
+                "tap" => page.control_hit(point),
+                _ => page.context_hit(point, kind == "menuText"),
+            }.ok()??;
             let at = hit.instance;
             let frame = page.control_frame(at).ok()?;
             let session = page.snapshot().ok()?.session;
@@ -170,4 +173,19 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         _ => return None,
     }
     Some(w.0)
+}
+
+#[test]
+fn context_hits_keep_the_local_point_and_skip_disabled_rows() {
+    let id = super::motion_tests::test_page(r#"state hits = 0
+VStack(spacing: 0) {
+    Rect().frame(width: 80, height: 40).onMenu { hits += 1 }
+    Rect().frame(width: 80, height: 40).onMenu { hits += 1 }.disabled(true)
+}"#);
+    let hit = |y| query(id, &[Input::Text("menu"), Input::Int(202), Input::Int(y)]);
+    let bytes = hit(649).unwrap();
+    assert_eq!(f64::from_le_bytes(bytes[12..20].try_into().unwrap()), 32.);
+    assert_eq!(f64::from_le_bytes(bytes[20..28].try_into().unwrap()), 9.);
+    assert!(hit(692).is_none());
+    assert!(crate::free(id));
 }

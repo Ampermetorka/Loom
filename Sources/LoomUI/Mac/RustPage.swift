@@ -1906,13 +1906,13 @@ final class LoomRustPage {
         }
     }
 
-    func tap(at point: CGPoint) -> Tap? {
-        let projected = view.projectedPoint(fromView: point)
-        guard simpleTaps, var reader = answer([.string("tap"), .double(projected.x), .double(projected.y)], geometry: true),
+    func tap(at point: CGPoint, menu: Bool = false) -> Tap? {
+        let projected = view.projectedPoint(fromView: point), kind = menu ? (view.textMenu == nil ? "menu" : "menuText") : "tap"
+        guard menu || simpleTaps, var reader = answer([.string(kind), .double(projected.x), .double(projected.y)], geometry: true),
               let identity = reader.integer(8), let index = reader.count(), view.runtime.document.nodes.indices.contains(index),
               let lx = reader.double(), let ly = reader.double(), let frame = reader.rect(), let locals = reader.values(), let row = reader.rows()?.first,
-              case let .action(action) = view.runtime.document.nodes[index].props.last(where: { $0.key == .onTap })?.value else { return nil }
-        let element = Element.tapTarget(row, node: Int32(index), locals: locals, action: action, frame: frame)
+              case let .action(action) = view.runtime.document.nodes[index].props.last(where: { $0.key == (menu ? .onMenu : .onTap) })?.value else { return nil }
+        let element = Element.tapTarget(row, node: Int32(index), locals: locals, action: action, frame: frame, menu: menu)
         return Tap(identity: identity, element: element, point: point, local: CGPoint(x: lx, y: ly))
     }
 

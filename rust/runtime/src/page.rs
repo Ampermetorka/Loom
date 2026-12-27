@@ -859,6 +859,18 @@ impl<'doc> Page<'doc> {
         state.view.translated_frame(instance).ok_or(Error::PageFault)
     }
 
+    pub fn context_hit(&mut self, point: Point, text_menu: bool) -> Result<Option<crate::controls::hit::Hit>> {
+        if text_menu && self.text_hit(point)?.is_some() {
+            return Ok(None);
+        }
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        Ok(state.controls.menu_hit(&scene, point).filter(|h| {
+            scene.targets[h.instance as usize].control.kind != crate::controls::widgets::Kind::Segments
+        }))
+    }
+
     pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
         self.hit_where(point, |_, control| control.interactive() && !control.busy)
     }

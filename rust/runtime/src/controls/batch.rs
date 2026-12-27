@@ -543,6 +543,11 @@ impl Controls {
             .filter(|h| !scene.targets[h.instance as usize].control.busy)
     }
 
+    pub(crate) fn menu_hit(&mut self, scene: &Scene<'_>, point: Point) -> Option<Hit> {
+        let hit = self.hit(scene, point, |_, t| t.on_menu.is_some() && !t.control.disabled)?;
+        (!self.yields(scene, hit.instance, point, false)).then_some(hit)
+    }
+
     fn pressed(&mut self, scene: &Scene<'_>, p: Point) -> Option<Hit> {
         let mut cover = NativeCover::new(scene.tree.nodes.iter().any(|node| node.above_natives));
         let mut control = None;
@@ -623,10 +628,7 @@ impl Controls {
                     }
                 }
                 Input::ContextMenu { point, segments } => {
-                    if let Some(hit) = self.hit(scene, point, |_, t| {
-                        t.on_menu.is_some() && !t.control.disabled
-                    }) && !self.yields(scene, hit.instance, point, false)
-                    {
+                    if let Some(hit) = self.menu_hit(scene, point) {
                         let t = scene.targets[hit.instance as usize];
                         if let Some(action) = t.on_menu {
                             let segment = segments

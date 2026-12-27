@@ -3235,11 +3235,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if wantsAccessibilityRowProxy(e) {
             guard prepareAccessibilityRowAction(e), let liveTarget = e.menuOwner else { return false }
             target = liveTarget
-        } else {
-            target = initialTarget
-        }
-        let rect = rect(of: target)
-        return openMenu(target, at: CGPoint(x: rect.midX, y: rect.midY))
+        } else { target = initialTarget }
+        let rect = rect(of: target); return openMenu(target, at: CGPoint(x: rect.midX, y: rect.midY))
     }
 
     func openMenu(_ e: Element, at point: CGPoint) -> Bool {
@@ -3249,6 +3246,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func rightMouseDown(with event: NSEvent) {
+        if loomRustControls, rustDeferredLayout, onHostSecondaryPointer == nil, !usesNativeParagraphTextInteraction,
+           let hit = rustPage?.tap(at: convert(event.locationInWindow, from: nil), menu: true) {
+            releasePointerLock()
+            if openMenu(hit.element, event: event, local: hit.local) { return }
+        }
         prepareInput()
         if !takesSecondaryPress(event) { super.rightMouseDown(with: event) }
     }
@@ -5594,8 +5596,7 @@ extension LoomView {
             if let element = hit.element, hasTextSelection(in: element), let box = textBox(element),
                box.selectionRects(textSelection.range).contains(where: { $0.standardized.contains(textPoint(element, box, root: p)) }),
                openTextMenu(element, event: event, at: p) { return true }
-            menuEvent = event
-            defer { menuEvent = nil }
+            menuEvent = event; defer { menuEvent = nil }
             return hit.perform("menu", in: runtime)
         }
         guard let e = contextMenuElement(at: p) else { return false }
