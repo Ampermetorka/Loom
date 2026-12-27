@@ -23,7 +23,7 @@ final class LoomTextSelection {
 
 extension LoomView {
     func textBox(_ e: Element) -> TextBox? {
-        guard e.kind == .text, !e.style.hidden else { return nil }
+        guard loomRustControls ? loom_selection_box(e.kind == .text, e.style.hidden) : (e.kind == .text && !e.style.hidden) else { return nil }
         return e.textLayout as? TextBox
     }
 
@@ -35,6 +35,7 @@ extension LoomView {
     private func textPoint(_ e: Element, _ box: TextBox, local: CGPoint) -> CGPoint {
         let inset = e.style.padding, content = CGRect(x: inset.leading, y: inset.top, width: e.frame.width - inset.horizontal, height: e.frame.height - inset.vertical)
         let origin = LoomTextSelectionRules.origin(of: box.size, in: content, align: e.style.textAlign)
+        if loomRustControls { let p = loom_selection_local(local.x, local.y, origin.x, origin.y); return CGPoint(x: p.x, y: p.y) }
         return CGPoint(x: local.x - origin.x, y: local.y - origin.y)
     }
 
@@ -164,31 +165,28 @@ extension LoomView {
         let p = convert(event.locationInWindow, from: nil), shift = event.eventModifiers.contains(.shift)
         let anchored = textSelection.anchorElement, pressed = textSelection.anchor
         (textSelection.anchor, textSelection.anchorElement, textSelection.downLocation) = (nil, nil, nil)
-        let release = loomRustControls ? loom_selection_press(event.clickCount, shift, usesNativeParagraphTextInteraction, false, false) : nil
+        let release = loomRustControls ? loom_selection_release(event.clickCount, shift, usesNativeParagraphTextInteraction, anchored != nil,
+            pressed != nil, textSelection.element === anchored, textSelection.range.length, textSelection.hasSelection) : nil
         if release?.multiple ?? (event.clickCount >= 2),
-           let e = anchored ?? (usesNativeParagraphTextInteraction ? selectableText(at: p)?.0 : nil),
+           let e = anchored ?? ((release?.seek ?? usesNativeParagraphTextInteraction) ? selectableText(at: p)?.0 : nil),
            let box = textBox(e) {
             let local = textPoint(e, box, root: p)
-            if release?.words ?? (event.clickCount == 2), let pressed, textSelection.element === e, textSelection.range.length > 0,
-               box.wordRange(at: pressed, nativeParagraph: usesNativeParagraphTextInteraction) != box.wordRange(at: local, nativeParagraph: usesNativeParagraphTextInteraction) {
-                return true
-            }
+            if release?.compare ?? (event.clickCount == 2 && textSelection.element === e && textSelection.range.length > 0), let pressed,
+               box.wordRange(at: pressed, nativeParagraph: usesNativeParagraphTextInteraction) != box.wordRange(at: local, nativeParagraph: usesNativeParagraphTextInteraction) { return true }
             let unit = LoomTextPress.unit(clicks: event.clickCount, selectsWhole: e.style.selectWhole)
             let range = unit == .paragraph ? box.paragraphRange(at: local, nativeParagraph: usesNativeParagraphTextInteraction) :
                 (unit == .whole ? NSRange(location: 0, length: box.string.length) : box.wordRange(at: local, nativeParagraph: usesNativeParagraphTextInteraction))
             if let range = range { setTextSelection(e, range) }
             return true
         }
-        if release?.extend ?? (event.clickCount == 1 && shift), textSelection.hasSelection, let e = textSelection.element, let box = textBox(e) {
-            if anchored == nil, isTextInteractionOccluded(at: p, matching: { $0 === e }) {
-                return false
-            }
+        if release?.extend ?? (event.clickCount == 1 && shift && textSelection.hasSelection), let e = textSelection.element, let box = textBox(e) {
+            if anchored == nil, isTextInteractionOccluded(at: p, matching: { $0 === e }) { return false }
             let index = box.findCharacterIndex(textPoint(e, box, root: p), nativeParagraph: usesNativeParagraphTextInteraction, allowsEnd: true)
             let range = textSelection.range
             setTextSelection(e, NSRange(LoomTextPress.extended(range.location..<NSMaxRange(range), to: index)))
             return true
         }
-        return textSelection.hasSelection || anchored != nil
+        return release?.handled ?? (textSelection.hasSelection || anchored != nil)
     }
 
     var freezesWindowParticles: Bool {

@@ -7076,3 +7076,18 @@ control_calls! {
     fn loom_menu_child_source(empty:bool,can_load:bool,pending:isize,row:isize) -> u8 = 0, menu::child_source(empty,can_load,pending,row);
     fn loom_menu_child_delta(offset:f64,rest:f64) -> f64 = 0., offset-rest;
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_selection_matches(source:*const u8,n:usize,shown:*const u8,count:usize)->bool{
+    guard(false, || n==count && shown_string(source,n,|a|shown_string(shown,count,|b|Some(a==b))).unwrap_or(false))
+}
+control_calls! {
+    fn loom_selection_release(clicks:isize,shift:bool,native:bool,anchored:bool,pressed:bool,same:bool,length:isize,selected:bool) -> find_text::Release = find_text::Release::default(), find_text::release(clicks,shift,native,anchored,pressed,same,length,selected);
+    fn loom_selection_source(hosted:bool,paragraph:bool,original:bool,matching:bool) -> u8 = 0, find_text::copy_source(hosted,paragraph,original,matching);
+    fn loom_selection_links(library:bool,markdown:bool) -> u8 = 0, find_text::copy_links(library,markdown);
+    fn loom_selection_box(text:bool,hidden:bool) -> bool = false, text && !hidden;
+    fn loom_selection_spans(host:bool,empty:bool) -> bool = false, !host && !empty;
+    fn loom_selection_local(x:f64,y:f64,left:f64,top:f64) -> scroll::ControlRect = scroll::ControlRect::default(), scroll::ControlRect{x:x-left,y:y-top,..Default::default()};
+    fn loom_text_menu_passive(text:bool,selectable:bool,disabled:bool,direct:bool) -> bool = false, find_text::menu_passive(text,selectable,disabled,direct);
+    fn loom_text_menu_yields(opens:bool,yields:bool) -> bool = false, opens && yields;
+}

@@ -751,3 +751,73 @@ mod walk_tests {
         assert_eq!(within(isize::MIN, 6, 3, 2, 12), -1);
     }
 }
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Release {
+    pub multiple: bool,
+    pub compare: bool,
+    pub extend: bool,
+    pub seek: bool,
+    pub handled: bool,
+}
+pub fn release(
+    clicks: isize,
+    shift: bool,
+    native: bool,
+    anchored: bool,
+    pressed: bool,
+    same: bool,
+    length: isize,
+    selected: bool,
+) -> Release {
+    let press = selection(clicks, shift, native, false, false);
+    Release {
+        multiple: press.multiple,
+        compare: press.words && pressed && same && length > 0,
+        extend: press.extend && selected,
+        seek: native && !anchored,
+        handled: selected || anchored,
+    }
+}
+pub fn copy_source(hosted: bool, paragraph: bool, original: bool, matching: bool) -> u8 {
+    if original && matching {
+        1
+    } else if hosted && paragraph {
+        2
+    } else {
+        0
+    }
+}
+pub fn copy_links(library: bool, markdown: bool) -> u8 {
+    if library {
+        1
+    } else if markdown {
+        2
+    } else {
+        0
+    }
+}
+pub fn menu_passive(text: bool, selectable: bool, disabled: bool, direct: bool) -> bool {
+    text && !selectable && !disabled && direct
+}
+#[cfg(test)]
+mod copying_tests {
+    use super::*;
+    #[test]
+    fn original_formatting_requires_the_exact_displayed_text() {
+        assert_eq!(copy_source(true, true, true, true), 1);
+        assert_eq!(copy_source(true, true, true, false), 2);
+        assert_eq!(copy_source(false, true, true, false), 0);
+        assert_eq!(copy_links(false, true), 2);
+        assert_eq!(copy_links(true, true), 1);
+    }
+    #[test]
+    fn release_distinguishes_dragged_words_from_extension() {
+        let words = release(2, false, true, true, true, true, 4, true);
+        assert!(words.compare && words.handled && !words.extend);
+        let shift = release(1, true, true, false, false, true, 2, true);
+        assert!(shift.extend && shift.seek && !shift.compare);
+        assert!(!release(1, true, false, false, false, false, 0, false).handled);
+    }
+}
