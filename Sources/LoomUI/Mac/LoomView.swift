@@ -850,6 +850,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         layoutEngine.fractionalFrames = runtime.document.usesFractionalFrames
         renderer.fractionalFrames = layoutEngine.fractionalFrames
         retired.replacement = runtime
+        rustTap = nil
         rustDeferredLayout = false
         rustLayoutChecked = nil
         forgetWarmRanges()
@@ -1765,7 +1766,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func prepareInput(_ caller: StaticString = #function) {
         if inputTap != nil { return }
         guard rustDeferredLayout || runtime.hasDeferredRust else { return }
-        if rustPage?.isLive == true, !runtime.hasDeferredRust, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges { return }
+        if LoomRustPage.isOn, rustPage?.isLive == true, !runtime.hasDeferredRust, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges { return }
         wakeSwiftLayout(caller)
     }
 
@@ -3596,9 +3597,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseUp(with event: NSEvent) {
-        if let held = rustTap, pressed === held.element, let hit = rustPage?.tap(at: convert(event.locationInWindow, from: nil)),
-           held.identity == hit.identity, held.element.node == hit.element.node {
-            inputTap = LoomRustPage.Tap(identity: hit.identity, element: held.element, point: hit.point, local: hit.local)
+        if let held = rustTap, pressed === held.element, let hit = rustPage?.tap(at: convert(event.locationInWindow, from: nil)) {
+            let same = held.identity == hit.identity && held.element.node == hit.element.node && held.element.locals.elementsEqual(hit.element.locals)
+            inputTap = same ? LoomRustPage.Tap(identity: hit.identity, element: held.element, point: hit.point, local: hit.local) : hit
         }
         defer { rustTap = nil; inputTap = nil }
         prepareInput()

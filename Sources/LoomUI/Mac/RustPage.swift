@@ -360,6 +360,11 @@ package struct LoomRustReader {
     mutating func count() -> Int? { integer(4).map { Int($0) } }
     package mutating func double() -> Double? { integer(8).map { Double(bitPattern: $0) } }
 
+    mutating func rect() -> CGRect? {
+        guard let x = double(), let y = double(), let width = double(), let height = double() else { return nil }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
     package mutating func text() -> String? {
         guard let count = count(), at + count <= end else { return nil }
         defer { at += count }
@@ -960,6 +965,7 @@ final class LoomRustPage {
         display.sceneModel = scene?.usesPageScene == true ? scene?.sceneModel : nil
         display.sceneChanged = { [weak self] in self?.resources += 1; self?.sync(.update) }
         let runtime = view.runtime, theme = view.renderer.theme
+        simpleTaps = runtime.document.nodes.allSatisfy(Self.supportsTap)
         scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
         var colors: [String: Value] = [:]
         for (name, color) in theme.colors { colors[name] = LoomTheme.srgbComponents(color).map { .list($0.map { .double(min(1, max(0, $0))) }) } }
@@ -1581,7 +1587,9 @@ final class LoomRustPage {
         let identity: UInt64, element: Element, point: CGPoint, local: CGPoint
     }
 
-    private lazy var simpleTaps = view.runtime.document.nodes.allSatisfy { node in
+    private var simpleTaps = false
+
+    private static func supportsTap(_ node: Node) -> Bool {
         switch node.kind {
         case .scroll, .list, .forEach, .vstack, .hstack, .zstack, .text, .rect, .spacer, .image: break
         default: return false
@@ -1596,12 +1604,11 @@ final class LoomRustPage {
     }
 
     func tap(at point: CGPoint) -> Tap? {
-        guard simpleTaps, var reader = answer([.string("tap"), .double(point.x), .double(point.y)], geometry: true),
+        let projected = view.projectedPoint(fromView: point)
+        guard simpleTaps, var reader = answer([.string("tap"), .double(projected.x), .double(projected.y)], geometry: true),
               let identity = reader.integer(8), let index = reader.count(), view.runtime.document.nodes.indices.contains(index),
-              let lx = reader.double(), let ly = reader.double(), let x = reader.double(), let y = reader.double(),
-              let width = reader.double(), let height = reader.double(), let locals = reader.values(), let row = reader.rows()?.first,
+              let lx = reader.double(), let ly = reader.double(), let frame = reader.rect(), let locals = reader.values(), let row = reader.rows()?.first,
               case let .action(action) = view.runtime.document.nodes[index].props.last(where: { $0.key == .onTap })?.value else { return nil }
-        let frame = CGRect(x: x, y: y, width: width, height: height)
         let element = Element.tapTarget(row, node: Int32(index), locals: locals, action: action, frame: frame)
         return Tap(identity: identity, element: element, point: point, local: CGPoint(x: lx, y: ly))
     }
@@ -1612,9 +1619,8 @@ final class LoomRustPage {
     }
 
     func frame(of id: String) -> CGRect? {
-        guard !id.isEmpty, var reader = answer([.string("frame"), .string(id)], geometry: true),
-              let x = reader.double(), let y = reader.double(), let width = reader.double(), let height = reader.double() else { return nil }
-        return CGRect(x: x, y: y, width: width, height: height)
+        guard !id.isEmpty, var reader = answer([.string("frame"), .string(id)], geometry: true) else { return nil }
+        return reader.rect()
     }
 
     func style(of id: String) -> ElementStyle? {
