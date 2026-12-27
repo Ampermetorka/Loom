@@ -42,6 +42,8 @@ const DRAGS: &str = "<body style='margin:0;font:16px monospace'><a href=second s
 <div id=text contenteditable style='position:absolute;left:0;top:60px;height:20px'>selected words</div>\
 <iframe srcdoc=\"<body style='margin:0'><a href=second>link</a>\" style='position:absolute;left:0;top:80px;width:60px;height:20px;border:0'></iframe>";
 
+const WORDS: &str = "<body style='margin:0'><script>const tell = body => window.webkit.messageHandlers.app.postMessage(body)</script>\
+<input value='one two' onclick=\"select(); tell('selected')\" oninput='tell({left: value})' style='position:absolute;left:0;top:0;width:100px;height:40px;border:0'>";
 const CLIPBOARD: &str = "<body style='margin:0'><script>const tell = body => window.webkit.messageHandlers.app.postMessage(body)</script>\
 <button style='position:absolute;left:0;top:0;width:100px;height:40px' onclick=\"navigator.clipboard.readText().then(read => tell({read}), error => tell({read: error.name}))\">paste</button>\
 <button style='position:absolute;left:0;top:40px;width:100px;height:40px' onclick=\"navigator.clipboard.writeText('address').then(() => tell('written'))\">copy</button>\
@@ -133,6 +135,10 @@ impl Engine {
 <div title='Outer' style='position:absolute;left:100px;top:40px'><form style='margin:0'><input name=title style='display:none'><b>form</b></form></div>",
                     "app://site/tips-frame" => "<body style='margin:0'><svg width=60 height=20><title>Drawn</title><rect width=60 height=20 fill='#0f0'/></svg>",
                     "app://site/second" => "<title>Second</title>two",
+                    "app://site/words" | "app://advert/words" => WORDS,
+                    "app://site/holds-site" => "<iframe src='app://site/words' style='position:absolute;left:0;top:0;border:0'></iframe>",
+                    "app://site/holds-advert" => "<iframe src='app://advert/words' style='position:absolute;left:0;top:0;border:0'></iframe>",
+                    "app://site/copies" => "<body oncopy=\"event.clipboardData.setData('text/plain', 'cells'); event.preventDefault()\">",
                     "app://site/go-link" => "<body style='margin:0'><a href='second' style='position:absolute;width:100px;height:40px'>a</a>",
                     "app://site/go-script" => "<body style='margin:0'><button style='position:absolute;width:100px;height:40px' onclick=\"location.href='second'\">b</button>",
                     "app://site/go-later" => "<body style='margin:0'><button style='position:absolute;width:100px;height:40px' onclick=\"setTimeout(() => location.href = 'second', 100)\">b</button>",
@@ -557,6 +563,25 @@ fn a_page_under_wayland_copies_through_the_app() {
     }
     engine.click(50, 20);
     engine.until("paste");
+}
+
+#[test]
+fn text_in_a_frame_is_copied_and_a_page_can_choose_what_is_copied() {
+    let mut engine = Engine::start(json!({}));
+    for page in ["words", "holds-site", "holds-advert"] {
+        engine.load(&format!("app://site/{page}"));
+        engine.send(json!({"do": "focus", "value": true}));
+        engine.click(50, 20);
+        engine.wait(|event| event["body"] == "selected");
+        for cuts in [false, true] {
+            engine.send(json!({"do": "copy", "cuts": cuts}));
+            assert_eq!(engine.until("copied")["text"], "one two", "{page}");
+            assert_eq!(engine.seen.drain(..).any(|event| event["body"]["left"] == ""), cuts, "{page}");
+        }
+    }
+    engine.load("app://site/copies");
+    engine.send(json!({"do": "copy", "cuts": false}));
+    assert_eq!(engine.until("copied")["text"], "cells");
 }
 
 #[test]
