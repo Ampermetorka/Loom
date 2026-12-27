@@ -723,21 +723,24 @@ impl ExitGroups {
             };
             if let Some(exit) = HostedExit::start(source.departure.as_ref().clone().during(page), data, now) {
                 let parent = source.parent.filter(|_| !source.departure.sinks && !source.departure.lifts);
-                let trail = match parent.and_then(|host| orders.after(page, source.id, host)) {
-                    Some(views) => {
+                let former = parent.and_then(|host| orders.after(page, source.id, host));
+                let rank = former.as_ref().map(|(_, rank)| *rank);
+                let trail = match former {
+                    Some((views, _)) => {
                         let around = std::iter::successors(parent.map(|(host, _)| host), |&e| Some(page.layout.tree.n(e).parent).filter(|&e| e != NIL)).collect::<Vec<_>>();
                         let above = places.iter().filter(|place| place.start >= source.end && around.contains(&place.element)).take(TRAIL);
                         Trail { views, over: above.map(|place| (place.element, place.id, place.run.len())).collect(), parent }
                     }
                     None => Trail { views: later(&places, source).map(|place| (place.element, place.id)).collect(), over: Arc::default(), parent: None },
                 };
-                let (start, rank) = match source.parent {
+                let (start, rank) = match (rank, source.parent) {
+                    (Some(rank), _) => (source.start, rank),
                     _ if source.departure.lifts => (usize::MAX, usize::MAX),
-                    Some((owner, _)) => {
+                    (_, Some((owner, _))) => {
                         let earlier = places.iter().take_while(|place| place.start < source.start);
                         (source.start, earlier.filter(|place| place.scope == source.scope && place.parent == owner).count())
                     }
-                    None => (source.start, 0),
+                    _ => (source.start, 0),
                 };
                 let order = Order { painted: self.active.len(), parent: source.parent, rank };
                 self.active.push(OrderedExit { exit, trail, place: (start, true), order });

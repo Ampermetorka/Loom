@@ -9,6 +9,19 @@ from replay import prepare
 
 
 def check(swift, native):
+    replay_exit(swift, native, "successive groups", '''state phase = 0
+on change() { phase = 1 }
+on hide() { phase = 2 }
+ZStack {
+ Rect().fill("#ffffff").frame(width:156,height:76)
+ ZStack {
+  for i in (phase == 0 ? [1,2] : phase == 1 ? [3] : []) key i {
+   ZStack {
+    Rect().fill(i == 2 ? "#2255ff" : "#dd3344").frame(width:40,height:36)
+   }.transition("|fade/0.2")
+  }
+ }
+}''', [{"handle": {"name": "change", "args": []}}])
     replay_exit(swift, native, "explicit exit", group("", '.transition("fade/0.2/linear|fade/0.2/linear")'))
     replay_exit(swift, native, "timed exit", group("meta structuralAnimation = 0.2", ""))
     replay_exit(swift, native, "resize before the parent first appears", '''state phase = 0

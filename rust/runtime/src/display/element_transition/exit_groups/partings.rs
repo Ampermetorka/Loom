@@ -32,7 +32,8 @@ pub(crate) struct Partings {
 
 struct Order {
     views: Vec<(u32, u64)>,
-    gone: Map<u64, usize>,
+    gone: Map<u64, (usize, usize)>,
+    rank: usize,
 }
 
 #[derive(Default)]
@@ -147,7 +148,7 @@ fn gather_former(page: &PageLayout, (parent, id): (u32, u64), units: &mut Vec<Ch
 
 impl Order {
     fn of(page: &PageLayout, host: (u32, u64)) -> Self {
-        let mut order = Self { views: Vec::new(), gone: Map::default() };
+        let mut order = Self { views: Vec::new(), gone: Map::default(), rank: 0 };
         order.add(page, host);
         order
     }
@@ -158,10 +159,11 @@ impl Order {
         units.sort_by(|a, b| a.depth.total_cmp(&b.depth));
         for unit in units {
             if !page.present(unit.element, unit.id) {
-                self.gone.insert(unit.id, self.views.len());
+                self.gone.insert(unit.id, (self.views.len(), self.rank));
             } else if unit.is_view {
                 self.views.push((unit.element, unit.id));
             }
+            self.rank += usize::from(unit.is_view);
             if !unit.is_view && unit.depth != 0. {
                 self.add(page, (unit.element, unit.id));
             }
@@ -170,14 +172,14 @@ impl Order {
 }
 
 impl Orders {
-    pub(super) fn after(&mut self, page: &PageLayout, id: u64, host: (u32, u64)) -> Option<Followers> {
+    pub(super) fn after(&mut self, page: &PageLayout, id: u64, host: (u32, u64)) -> Option<(Followers, usize)> {
         if page.partings.overflows || !page.present(host.0, host.1) {
             return None;
         }
         let order = self.orders.entry(host.1).or_insert_with(|| Order::of(page, host));
-        let &at = order.gone.get(&id)?;
+        let &(at, rank) = order.gone.get(&id)?;
         let after = self.after.entry((host.1, at));
-        Some(after.or_insert_with(|| order.views[at..].iter().take(TRAIL).copied().collect()).clone())
+        Some((after.or_insert_with(|| order.views[at..].iter().take(TRAIL).copied().collect()).clone(), rank))
     }
 
     pub(super) fn relinked(&mut self, page: &PageLayout, views: &Followers, host: (u32, u64)) -> Followers {
@@ -192,7 +194,7 @@ impl Orders {
             if page.present(element, id) {
                 next.push((element, id));
             } else if page.leaves(id)
-                && let Some(after) = self.after(page, id, host)
+                && let Some((after, _)) = self.after(page, id, host)
             {
                 next.extend_from_slice(&after);
                 break;
