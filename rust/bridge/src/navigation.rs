@@ -878,3 +878,28 @@ pub fn lift_extent(slots: &[ControlRect]) -> ControlRect {
         },
     )
 }
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+
+    #[test]
+    fn loaded_rows_end_at_sections_or_disabled_neighbors() {
+        let range = row_range(45, 100, 2, 44, &[2, 2, 1], Some(&[40, 60]));
+        assert_eq!((range.low, range.high), (41, 45));
+        let range = row_range(45, 100, 2, 44, &[1, 2, 2], Some(&[40, 60]));
+        assert_eq!((range.low, range.high), (45, 59));
+        assert_eq!(row_range(40, 100, 2, 40, &[2], Some(&[40])).low, -1);
+        assert_eq!(row_range(0, 2, 1, 0, &[0, 2], None).low, -1);
+    }
+
+    #[test]
+    fn lazy_drop_requests_the_neighbor_before_advancing() {
+        assert_eq!(next_row(1, 6, 3, 9, true), !5);
+        assert_eq!(next_row(1, 3, 3, 9, true), 3);
+        assert_eq!(next_row(12, 5, 3, 9, true), !6);
+        assert_eq!(next_row(12, 5, 3, 9, false), 9);
+        let hit = row_target(20., 32., 100., 3., 5., false, false, true, 0, &[]);
+        assert_eq!((hit.x, hit.y), (77., 27.));
+    }
+}
