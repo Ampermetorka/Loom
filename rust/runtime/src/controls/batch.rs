@@ -510,6 +510,10 @@ impl Controls {
         self.press_look
     }
 
+    pub(crate) fn presses_link(&self) -> bool {
+        self.links.takes_press()
+    }
+
     fn set_press_look(&mut self, id: Option<u32>) {
         if self.press_look != id {
             self.press_look = id;
@@ -730,7 +734,7 @@ impl Controls {
                                 .filter(|_| t.control.kind != Kind::Field && !self.links.takes_press())
                                 .map(|delay| input.time + delay),
                         });
-                        if (t.press_feedback || t.state_content) && !t.control.disabled {
+                        if t.press_feedback || t.state_content && !t.control.disabled {
                             self.set_press_look(Some(hit.instance));
                         }
                         if state.activates_on_press
@@ -749,7 +753,7 @@ impl Controls {
                         && let Some(t) = scene.targets.get(id as usize)
                         && (t.press_feedback || t.state_content)
                     {
-                        let shown = !t.control.disabled
+                        let shown = (!t.control.disabled || t.press_feedback && t.control.kind != Kind::Button)
                             && self.hit(scene, point, |i, _| i == id).is_some();
                         self.set_press_look(shown.then_some(id));
                     }

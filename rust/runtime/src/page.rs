@@ -534,6 +534,7 @@ impl<'doc> Page<'doc> {
             || self.layout.awaits_rows()
             || self.layout.has_entrances()
             || self.layout.asks_for_more()
+            || self.layout.answers.is_due
             || self
                 .interaction
                 .as_ref()
@@ -590,7 +591,7 @@ impl<'doc> Page<'doc> {
         Ok(Snapshot {
             session_id: self.session_id,
             seconds: self.surface.now,
-            moves_on: self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.has_entrances() || self.layout.asks_for_more() || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now)) || self.display.drawing().is_some_and(|s| s.wake.is_some()),
+            moves_on: self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.has_entrances() || self.layout.asks_for_more() || self.layout.answers.is_due || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now)) || self.display.drawing().is_some_and(|s| s.wake.is_some()),
             pager_turns: &self.pager_turns,
             resources: self.resources,
             revision: self.revision,
@@ -813,7 +814,10 @@ impl<'doc> Page<'doc> {
             return Err(Error::InvalidReference);
         }
         self.step(events, &[], surface, host)?;
-        self.control(inputs, surface, host, tap)?;
+        self.layout.answers.is_paused = true;
+        let controlled = self.control(inputs, surface, host, tap);
+        self.layout.answers.is_paused = false;
+        controlled?;
         let changes = self
             .interaction
             .as_ref()
@@ -1541,6 +1545,11 @@ impl<'doc> Page<'doc> {
                     {
                         redraws |= scene.preview_bar(target.identity, fraction);
                     }
+                    if let Change::PressLook(look) = change {
+                        let look = look.and_then(|i| self.layout.element(i as usize));
+                        let scales = !interaction.controls.presses_link();
+                        self.layout.show_press(session, look, surface.now, surface.reduces_motion, scales)?;
+                    }
                     if let Change::TouchTitles { instance, touch } = change {
                         let id = session.instances()[instance as usize].identity;
                         if let Some(scene) = self.display.drawing_mut() {
@@ -1645,7 +1654,8 @@ impl<'doc> Page<'doc> {
             || self.slides.moving() && self.surface.now != surface.now
             || self.layout.is_moving()
             || self.layout.awaits_rows()
-            || (self.layout.has_entrances() || self.layout.content_moving()) && self.surface.now != surface.now
+            || self.layout.answers.is_due
+            || (self.layout.has_entrances() || self.layout.content_moving() || self.layout.answers.moves()) && self.surface.now != surface.now
             || Surface {
                 now: surface.now,
                 ..self.surface
@@ -1792,6 +1802,7 @@ impl<'doc> Page<'doc> {
             self.layout.focus_outline_at(&self.session, state.controls.focus, &mut state.view, surface.now, field, None)?;
         }
         self.layout.outlined_at(surface.now, self.session.revision());
+        self.layout.follow_press(&self.session, surface.now)?;
         if self.slides.display_rows(&mut self.layout, &mut self.session, host, stage, surface.viewport, surface.grid, &mut self.display)?
             && !self.display.skip_field_labels
             && !self.display.flat_dirty

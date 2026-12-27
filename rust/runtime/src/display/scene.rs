@@ -1671,6 +1671,7 @@ impl Traversal<'_> {
             && paint.background.is_none() && !has_effects
             && (leaf || !self.effects.has_cuts())
             && !self.movers.covers(e)
+            && self.answers.look(e).is_none()
             && !self.tabs.shows(e) && self.tabs.element() != Some(e)
             && (!scope.transforms
                 || (self.poses.is_empty() || !self.poses.contains_key(&e))
@@ -1924,6 +1925,11 @@ impl Traversal<'_> {
                 paint.opacity = face.opacity;
             }
         }
+        let answer = if transparent || is_alone { None } else { self.answers.look(e) };
+        if let Some(answer) = answer {
+            paint.opacity *= answer.dim;
+            into.wake = answer.wake.map(|wake| into.wake.map_or(wake, |old| old.min(wake))).or(into.wake);
+        }
         let looped = if shown.is_some() && !is_alone { self.movers.looped(e).cloned() } else { None };
         let loops = |part| looped.as_ref().is_some_and(|known| known.has(part));
         let (turns, fades) = (loops(LoopPart::Turn), loops(LoopPart::Fade));
@@ -2026,6 +2032,7 @@ impl Traversal<'_> {
                 | Kind::ChartLegend | Kind::CodeField | Kind::TextField | Kind::SearchField
                 | Kind::TokenField
         ) || is_alone
+            || answer.is_some()
             || shown.is_some()
             || side.is_some()
             || entrance.is_some()
@@ -2171,6 +2178,10 @@ impl Traversal<'_> {
         let pose = row_flight.map(|r| Affine::moved(r.offset(),0.)).map_or(pose,|shift|Some(pose.map_or(shift,|t|t.then(shift))));
         let pose = if is_alone || self.tabs.element().is_none() { pose } else { self.tab_press(e, frame, pose) };
         let pose = path.map_or(pose, |path| path.moved(pose));
+        let pose = answer.filter(|answer| answer.scale != 1.).map_or(pose, |answer| {
+            let scaled = self.turned(e, Turn { scale: [answer.scale; 2], ..Turn::STILL }, frame);
+            Some(pose.map_or(scaled, |pose| scaled.then(pose)))
+        });
         let scaled = path.and_then(|path| path.scaled(frame));
         let mirrored = self.layout.tree.n(e).has(bit::RTL);
         let unit = effects.and_then(|fx| fx.anchor).map_or([0.5; 2], |a| a.unit(mirrored));

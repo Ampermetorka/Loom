@@ -517,7 +517,8 @@ impl PageLayout {
             | self.text_paths.tick(stage)
             | (!self.native_loops && self.text_rolls.tick(stage))
             | self.image_fades.tick(stage)
-            | self.step_scales.tick(&self.layout.tree, stage);
+            | self.step_scales.tick(&self.layout.tree, stage)
+            | self.tick_answers(&stage);
         let flat = if skip_flat {
             let shown = Some((self.stamp(), viewport, grid));
             if into.shown != shown || !into.presenting {
@@ -540,7 +541,7 @@ impl PageLayout {
                 let node = self.layout.tree.n(e);
                 node.kids.count != 0 && self.posed(e, node.frame).is_some()
             });
-            if self.outline.is_none() && self.search_turns.is_empty() && self.tabs.element().is_none() && !self.text_morphing() && self.watched.is_empty() && !self.has_exit_styles() && !drawing.as_ref().is_some_and(|s| s.exits.holds_items()) && self.effects.is_empty() && !transformed_container && !into.layers.iter().any(|layer| {
+            if self.outline.is_none() && !self.answers.shows() && self.search_turns.is_empty() && self.tabs.element().is_none() && !self.text_morphing() && self.watched.is_empty() && !self.has_exit_styles() && !drawing.as_ref().is_some_and(|s| s.exits.holds_items()) && self.effects.is_empty() && !transformed_container && !into.layers.iter().any(|layer| {
                 let node = self.layout.tree.n(layer.element);
                 let paint = &self.paints[layer.element as usize];
                 matches!(node.kind, Kind::CodeField | Kind::StepSlider | Kind::TimePicker | Kind::Spinner | Kind::Scene3D | Kind::Chart | Kind::ChartPreview | Kind::ChartLegend)

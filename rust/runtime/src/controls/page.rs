@@ -143,6 +143,12 @@ fn read_properties(
     let mut border_width = 0.;
     let mut shadow = 0.;
     let mut has_effects = false;
+    let mut dims = control.kind != Kind::Field
+        && !matches!(
+            kind,
+            Element::Toggle | Element::Slider | Element::StepSlider | Element::Segments | Element::ColorPicker
+                | Element::Chart | Element::ChartPreview | Element::ChartLegend
+        );
     let color = |value| -> Result<bool> {
         Ok(
             matches!(value,Value::String(id) if crate::builtins::color::Color::parse(values.string(id)?).is_some()),
@@ -209,9 +215,7 @@ fn read_properties(
             94 | 95 => has_effects |= values.double(v).is_some_and(|n| n.is_finite() && n != 0.),
             97 | 164 | 182 => has_effects |= values.truth(v)?,
             115 => target.hover_color = color(v)?,
-            116 => {
-                target.press_feedback |= values.double(v).is_some_and(|v| v.is_finite() && v < 1.)
-            }
+            116 => dims &= !values.double(v).is_some_and(|v| v.is_finite() && v >= 1.),
             117 => control.long_press = p.action,
             177 | 178 => {
                 target.state_content |= match v {
@@ -339,6 +343,7 @@ fn read_properties(
         && (control.mirrored
             || matches!(control.kind, Kind::Toggle | Kind::StepSlider)
             || control.kind == Kind::Slider && !control.vertical);
+    target.press_feedback |= dims && !target.hover_color;
     focus.kind = control.kind;
     focus.disabled = control.disabled;
     focus.interactive = control.interactive();
@@ -2152,6 +2157,8 @@ mod tests {
             changes,
             &[
                 Change::Focus(Some(row)),
+                Change::PressLook(Some(row)),
+                Change::PressLook(None),
                 Change::Activate {
                     instance: row,
                     local: Some(Point { x: 1., y: 1. })
