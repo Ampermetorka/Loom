@@ -350,6 +350,7 @@ fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
     use loom_render::{
         TableRange,
         page_text::{QuoteBox, TextBackground, TextLayer},
+        quote_bar::QuoteBar,
         runtime::{Align, Bindings, DisplayLayer, Op, Rgba},
         search_icon::{IconMark, SearchIcon},
     };
@@ -434,7 +435,7 @@ fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
     let quotes = &[QuoteBox {
         frame: frame(),
         fill: 0,
-        color: 0,
+        bar: QuoteBar::new([0.; 4], None, None),
         header: None,
     }];
     for (layer, reason) in [
