@@ -1261,6 +1261,51 @@ fn fractional_picture_content_draws_through_a_turned_layer() {
 }
 
 #[test]
+fn a_picture_beside_a_blend_turns_with_its_group() {
+    use loom_render::list::Trust;
+    use loom_render::runtime::{Page, PageLayout, PageSurface, Size};
+    struct RedBlue<'a>(&'a PageLayout, u32);
+    impl loom_render::runtime::Bindings for RedBlue<'_> {
+        fn layout(&self) -> Option<&PageLayout> {
+            Some(self.0)
+        }
+        fn picture(&self, _: &DisplayLayer, frame: Frame) -> Result<Picture, Error> {
+            let shape = BoxShape { frame, ..Default::default() };
+            Ok(Picture { handle: self.1, time: 0., shape, image: frame, tint: None, opacity: 1., grows: 1. })
+        }
+    }
+    let mirrored = concat!(
+        "4c4f4f4d040003000170086d756c7469706c790000000000030400031d0005010a0003500b000350000400041d0005010a000328",
+        "0b000328560005020002000292000301930003020200010200000700",
+    );
+    let tilted = concat!(
+        "4c4f4f4d060006000170086d756c7469706c7904617869730576616c75650179010203040000000000030400031d0005010a0003",
+        "500b000350000400041d0005010a0003280b00032856000502000200014e00080005050378020001020000070000",
+    );
+    let _guard = media::tests::exclusive();
+    let (none, red, blue) = ([0, 0, 0, 255], [255, 0, 0, 255], [0, 0, 255, 255]);
+    let decoded = resources::DecodedPicture::rgba(2, 1, &[red, blue].concat()).unwrap();
+    let mut capture = Capture::open(40., 40., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let surface = PageSurface { viewport: Size { width: 40., height: 40. }, ..Default::default() };
+    let pages = [
+        (1, mirrored, vec![(5, blue), (34, red)]),
+        (2, tilted, vec![(5, none), (13, red), (26, blue), (34, none)]),
+    ];
+    for (display, hex, colors) in pages {
+        let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let snapshot = page.step(&[], &[], surface, &mut measure).unwrap();
+        let resources = RedBlue(snapshot.layout, decoded.handle().unwrap());
+        let frame = RuntimeFrame { display: snapshot.display, resources: &resources };
+        let shown = capture.render(Revision { session: 1, display, resources: 1 }, Input::Runtime(frame)).unwrap().unwrap();
+        for (x, color) in colors {
+            assert_eq!(shown.get_pixel(x, 20).0, color, "page {display}, x {x}");
+        }
+    }
+}
+
+#[test]
 fn bitmap_blur_expands_the_image_before_compositing() {
     use loom_render::drawing::Effect;
     assert!(picture_has_shape(Effect::Blur(1.), false, 0.7, |shape| {
@@ -1794,6 +1839,29 @@ fn leaving_pixels(page: &str, steps: &[(f64, &[u32])], at: [u32; 2]) -> Vec<[u8;
         pixels.push(pixel);
     }
     pixels
+}
+
+#[test]
+fn a_view_leaves_in_its_place_inside_a_child_of_a_mirrored_group_with_a_blend() {
+    let see_through = concat!(
+        "4c4f4f4d040008000573686f776e072330303030303007236666303030300e7c666164652f312f6c696e6561720a746f704c6561",
+        "64696e670723666666666666086d756c7469706c790001010200010101000008110003110005020a0003500b0003500011000411",
+        "0005030a0003280b000350330005040013000001010f00012601000102020004020005050a0003280b0003501600040000000000",
+        "00e03f0103110003110005060a0003500b00035000020001560005070105020005020005050a0003500b00035092000301930003",
+        "02030004060700000700",
+    );
+    let cut = concat!(
+        "4c4f4f4d040008000573686f776e072330303030303007236666303030300e7c666164652f312f6c696e6561720a746f704c6561",
+        "64696e670723666666666666086d756c7469706c790001010200010101000008110003110005020a0003500b0003500011000411",
+        "0005030a0003280b000350330005040013000001010f00012601000102020004020005050a0003280b0003502a00020103110003",
+        "110005060a0003500b00035000020001560005070105020005020005050a0003500b000350920003019300030203000406070000",
+        "0700",
+    );
+    let steps: [(f64, &[u32]); 2] = [(1., &[0]), (1.5, &[])];
+    for (page, red) in [(see_through, 64_u8), (cut, 128)] {
+        let [left, right] = [10, 30].map(|x| leaving_pixels(page, &steps, [x, 20])[2][0]);
+        assert!(left == 0 && right.abs_diff(red) <= 1, "{left} {right} {red}");
+    }
 }
 
 #[test]

@@ -83,7 +83,7 @@ fn glass_rims_transform_curve_points_before_rounding_to_float() {
                 ty: dy + (y + height / 2.) * (1. - scale),
                 ..Affine::IDENTITY
             };
-            let canvas = Canvas { t, alpha: 1., flat: false, mixing: false, shifted: false, transformed: None };
+            let canvas = Canvas { t, alpha: 1., flat: false, mixing: false, shifted: false, transformed: None, refused: None };
             let panel = BoxShape { frame: Frame { x, y, width, height }, radii: [radius; 4], smooth: false };
             host::begin(host::rect(0., 0., 136., 35.), backing);
             rim(canvas, panel, true);

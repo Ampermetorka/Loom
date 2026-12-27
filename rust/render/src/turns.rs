@@ -136,6 +136,15 @@ impl Projection {
         (p == 0. && q == 0. && r > 0.).then(|| Affine { a: a / r, b: b / r, c: c / r, d: d / r, tx: tx / r, ty: ty / r })
     }
 
+    pub fn flattened(self, part: Frame) -> Affine {
+        let [a, b, p, c, d, q, tx, ty, r] = self.0;
+        let (x, y) = (part.x + part.width / 2., part.y + part.height / 2.);
+        let w = (x * p + y * q + r).max(NEAR);
+        let (u, v) = ((x * a + y * c + tx) / w, (x * b + y * d + ty) / w);
+        let (a, b, c, d) = ((a - u * p) / w, (b - v * p) / w, (c - u * q) / w, (d - v * q) / w);
+        Affine { a, b, c, d, tx: u - a * x - c * y, ty: v - b * x - d * y }
+    }
+
     pub fn is_finite(self) -> bool {
         self.0.iter().all(|&v| (v as f32).is_finite())
     }
@@ -171,6 +180,9 @@ mod tests {
         let deep = [cosine, 0., -sine, sine / 400., 0., 1., 0., 0., sine, 0., cosine, -cosine / 400., 0., 0., 0., 1.];
         let turned = Projection::around(deep, [60., 25.]);
         assert!(turned.affine().is_none() && turned.is_finite());
+        let flat = turned.flattened(card);
+        assert!(flat.straight() && (flat.a - cosine).abs() < 1e-12 && (flat.d - 1.).abs() < 1e-12);
+        assert!((flat.tx - 60. * (1. - cosine)).abs() < 1e-9 && flat.ty.abs() < 1e-9);
         let [left, right] = [10., 110.].map(|x| x * turned.0[2] + turned.0[8]);
         assert!(((left + right) / 2. - 1.).abs() < 1e-12 && left != right);
         assert_eq!(turned.raster(card, 2.) * 4. % 1., 0.);
