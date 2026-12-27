@@ -4180,7 +4180,7 @@ LOOM_FILL(copied) {
     pictures
         .prepare_with_sprites(&snap, 1., true, |_, _| Ok(None), |_| None, |texture| {
             asked.push((texture.consumer, texture.id.to_string(), texture.is_reduced));
-            Ok(Some(ShownTexture { picture: picture.clone(), is_moving: false }))
+            Ok(Some(ShownTexture { picture: Some(picture.clone()), ..Default::default() }))
         })
         .unwrap();
     let tree = &snap.layout.layout.tree;
@@ -4190,6 +4190,54 @@ LOOM_FILL(copied) {
     assert_eq!((image.width, image.height), (8, 8));
     let row = &image.pixels[4 * 8 * 4..5 * 8 * 4];
     assert_eq!((&row[4..8], &row[24..28]), (&red[..], &blue[..]));
+}
+
+#[test]
+fn a_shader_reads_the_picture_of_the_app_that_it_names() {
+    use loom_render::scene_pictures::{FillPicture, ScenePictures, ShownTexture};
+    use loom_runtime::page::{Page, Surface};
+    let source = r##"
+MetalView("copied", textures: [["asset": "giftSymbol:7"], ["asset": "nowhere", "filter": "trilinear"]])
+    .frame(width: 8, height: 4)
+
+shader copied """
+LOOM_FILL(copied) {
+    float2 uv = position / u.targetSize;
+    return half4(inputs.sample0(uv) + inputs.sample1(uv));
+}
+"""
+"##;
+    let bytes = compiled(source);
+    let surface = Surface { viewport: Size { width: 8., height: 4. }, ..Surface::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let snap = page.snapshot().unwrap();
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    let picture = FillPicture::new(2, 1, &[red, blue].concat(), false).unwrap();
+    let mut asked = Vec::new();
+    let mut pictures = ScenePictures::default();
+    pictures
+        .prepare_with_sprites(&snap, 1., true, |_, _| Ok(None), |_| None, |texture| {
+            asked.push((texture.id.to_string(), texture.asset, texture.is_reduced));
+            let is_known = texture.id == "giftSymbol:7";
+            Ok(Some(ShownTexture { picture: is_known.then(|| picture.clone()), is_awaited: !is_known, ..Default::default() }))
+        })
+        .unwrap();
+    assert!(pictures.awaits());
+    let size = Some([8., 4.]);
+    assert_eq!(asked, [("giftSymbol:7".to_string(), size, false), ("nowhere".to_string(), size, true)]);
+    let image = pictures.images().first().unwrap();
+    assert_eq!((image.width, image.height), (8, 4));
+    let row = &image.pixels[2 * 8 * 4..3 * 8 * 4];
+    assert_eq!((&row[4..8], &row[24..28]), (&red[..], &blue[..]));
+    let mut again = |is_there: bool| {
+        pictures
+            .prepare_with_sprites(&snap, 1., true, |_, _| Ok(None), |_| None, |_| {
+                Ok(Some(ShownTexture { picture: Some(picture.clone()), is_awaited: !is_there, ..Default::default() }))
+            })
+            .unwrap()
+    };
+    assert_eq!([again(false), again(true), again(true)], [true, true, false]);
+    assert!(!pictures.awaits());
 }
 
 #[test]

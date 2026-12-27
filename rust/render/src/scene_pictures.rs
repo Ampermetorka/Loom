@@ -25,15 +25,18 @@ use world::{Live, World};
 pub type GlyphAtlasBuilder = fn(&ShaderGlyphAtlas, f64) -> Option<GlyphAtlas>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ElementTexture<'a> {
+pub struct NamedTexture<'a> {
     pub consumer: u32,
     pub id: &'a str,
     pub is_reduced: bool,
+    pub asset: Option<[f64; 2]>,
 }
 
+#[derive(Default)]
 pub struct ShownTexture {
-    pub picture: FillPicture,
+    pub picture: Option<FillPicture>,
     pub is_moving: bool,
+    pub is_awaited: bool,
 }
 
 pub struct SceneImage {
@@ -198,6 +201,7 @@ pub struct ScenePictures {
     session: Option<u64>,
     has_scene3d: bool,
     fills_active: bool,
+    awaits: bool,
     retained: Vec<Retained>,
     scratch: SceneInputs,
     fills: loom_scene_3d::DocumentFills,
@@ -235,6 +239,10 @@ impl ScenePictures {
 
     pub fn refining(&self) -> bool {
         self.retained.iter().any(|r| r.raster.refining())
+    }
+
+    pub fn awaits(&self) -> bool {
+        self.awaits
     }
 
     pub fn prepare(&mut self, snapshot: &Snapshot<'_, '_>, scale: f64) -> Result<bool, Error> {
@@ -280,13 +288,14 @@ impl ScenePictures {
         capture: bool,
         mut panel: impl FnMut(usize, f64) -> Result<Option<PanelTexture>, Error>,
         mut sprite: impl FnMut(&str) -> Option<PanelTexture>,
-        mut element_texture: impl FnMut(ElementTexture<'_>) -> Result<Option<ShownTexture>, Error>,
+        mut named_texture: impl FnMut(NamedTexture<'_>) -> Result<Option<ShownTexture>, Error>,
     ) -> Result<bool, Error> {
         let stamp = (Revision::from(snapshot), scale.to_bits());
         if self.revision == Some(stamp) && !self.retained.iter().any(|r| r.raster.refining()) {
             return Ok(false);
         }
         self.revision = None;
+        self.awaits = false;
         self.images.clear();
         if self.session != Some(snapshot.session_id) {
             self.retained.clear();
@@ -331,12 +340,17 @@ impl ScenePictures {
                     let element = snapshot.session.instances().get(cmd.instance as usize).map(|v| v.identity);
                     let mut pictures = FillPictures::default();
                     for (shown, texture) in pictures.shown.iter_mut().zip(&program.textures) {
-                        if let Some(ShaderTexture { source: TextureSource::Element(id), filter, .. }) = texture {
-                            let is_reduced = *filter == TextureFilter::Trilinear;
-                            if let Some(found) = element_texture(ElementTexture { consumer: cmd.element, id, is_reduced })? {
-                                *shown = Some(found.picture);
-                                pictures.is_moving |= found.is_moving;
-                            }
+                        let Some(ShaderTexture { source, filter, .. }) = texture else { continue };
+                        let (id, asset) = match source {
+                            TextureSource::Element(id) => (id, None),
+                            TextureSource::Asset(name) => (name, Some(FillPicture::asked(size, magnitude))),
+                            TextureSource::Numbers { .. } => continue,
+                        };
+                        let is_reduced = *filter == TextureFilter::Trilinear;
+                        if let Some(found) = named_texture(NamedTexture { consumer: cmd.element, id, is_reduced, asset })? {
+                            *shown = found.picture;
+                            pictures.is_moving |= found.is_moving;
+                            self.awaits |= found.is_awaited;
                         }
                     }
                     if let Some(image) = self.fills.render_with_pictures(
@@ -569,7 +583,7 @@ impl ScenePictures {
             });
             first.world.0.lock().map_err(|_| Error::Resource)?.more = more;
         }
-        self.revision = Some(stamp);
+        self.revision = (!self.awaits).then_some(stamp);
         Ok(true)
     }
 }

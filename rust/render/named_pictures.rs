@@ -257,28 +257,26 @@ impl NamedPictures {
     }
 
     fn art(&mut self, name: &str) -> Option<Size> {
-        let mut image = HostPicture::default();
-        if let Some(resolve) = RESOLVE.get() {
-            let named = char_p::Box::try_from(name.to_owned()).ok()?;
-            let mode = char_p::Box::try_from(String::new()).ok()?;
-            image = resolve(named.as_ref().into(), mode.as_ref().into(), 0., 0., 1., 0);
-            if image.ticket != 0 {
-                self.owned.push(still::DerivedImage {
-                    id: image.id,
-                    ticket: image.ticket,
-                });
-            }
-        }
-        if image.id == 0 && !name.starts_with('\x1f') && let Some(dark) = self.proof_appearance {
-            image = self.proof(name, dark);
-        }
-        (image.id != 0).then_some(Size {
-            width: image.width,
-            height: image.height,
-        })
+        self.plain(name).map(|image| Size { width: image.width, height: image.height })
     }
 
     pub(crate) fn sprite(&mut self, name: &str) -> Option<(usize, usize, Vec<u8>)> {
+        still::image_rgba(self.plain(name)?.id)
+    }
+
+    pub(crate) fn texture(&mut self, name: &str, [width, height]: [f64; 2], scale: f64) -> Option<(u32, u32)> {
+        let hosted = Some(self.slot(name, "fill", width, height, scale, 0., 0)).filter(|image| image.id != 0);
+        let image = hosted.or_else(|| self.plain(name));
+        if image.is_none() {
+            self.missing.insert(name.to_owned());
+        }
+        image.map(|HostPicture { id, .. }| {
+            super::loom_image_keep(id, 0);
+            (id, super::loom_image_stamp(id))
+        })
+    }
+
+    fn plain(&mut self, name: &str) -> Option<HostPicture> {
         let mut image = HostPicture::default();
         if let Some(resolve) = RESOLVE.get() {
             let named = char_p::Box::try_from(name.to_owned()).ok()?;
@@ -294,10 +292,7 @@ impl NamedPictures {
         if image.id == 0 && !name.starts_with('\x1f') && let Some(dark) = self.proof_appearance {
             image = self.proof(name, dark);
         }
-        if image.id == 0 {
-            return None;
-        }
-        still::image_rgba(image.id)
+        (image.id != 0).then_some(image)
     }
 
     fn proof(&mut self, name: &str, dark: bool) -> HostPicture {
@@ -492,6 +487,20 @@ mod tests {
         assert_eq!(pictures.proof_frame("preview", false, 200.5, 45.).0.id, 1);
         assert_eq!(pictures.proof_frame("preview", false, f64::NAN, 45.).0.id, 1);
         assert_eq!(pictures.proof_frame("\x1f4069000000000000x4046800000000000\x1fpreview", false, 1., 1.).0.id, 0);
+    }
+
+    #[test]
+    fn a_texture_takes_the_picture_of_its_size_before_the_plain_one_and_reports_a_missing_one() {
+        let mut pictures = NamedPictures::default();
+        pictures.proof_appearance = Some(false);
+        for (key, id) in [("preview", 1), ("\x1f4069000000000000x4046800000000000\x1fpreview", 2)] {
+            pictures.catalog.insert((false, key.into()), HostPicture { id, ..Default::default() });
+        }
+        assert_eq!(pictures.texture("preview", [200., 45.], 2.).unwrap().0, 2);
+        assert_eq!(pictures.texture("preview", [200., 60.], 2.).unwrap().0, 1);
+        assert!(pictures.missing.is_empty());
+        assert_eq!(pictures.texture("nowhere", [200., 60.], 2.), None);
+        assert_eq!(pictures.missing.first().unwrap(), "nowhere");
     }
 
     #[test]

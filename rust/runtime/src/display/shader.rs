@@ -81,6 +81,7 @@ pub enum TextureFilter {
 pub enum TextureSource {
     Numbers { width: u32, height: u32, values: Arc<[f32]> },
     Element(Arc<str>),
+    Asset(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -466,13 +467,12 @@ fn parse_texture(values: Values<'_>, item: Value) -> Result<Option<ShaderTexture
         },
         _ => return Ok(None),
     };
-    for forbidden in ["asset", "glyphs"] {
-        if fields.find(forbidden)?.is_some() {
-            return Ok(None);
-        }
+    if fields.find("glyphs")?.is_some() {
+        return Ok(None);
     }
-    if let Some(element) = fields.find("element")? {
-        let Value::String(id) = element else {
+    let (element, asset) = (fields.find("element")?, fields.find("asset")?);
+    if let Some(named) = element.or(asset) {
+        let Value::String(id) = named else {
             return Ok(None);
         };
         let id = values.string(id)?;
@@ -481,8 +481,9 @@ fn parse_texture(values: Values<'_>, item: Value) -> Result<Option<ShaderTexture
                 return Ok(None);
             }
         }
-        let is_named = !id.is_empty() && id.len() <= MAX_TEXTURE_NAME;
-        return Ok(is_named.then(|| ShaderTexture { source: TextureSource::Element(id.into()), wrap, filter }));
+        let is_named = !id.is_empty() && id.len() <= MAX_TEXTURE_NAME && (element.is_none() || asset.is_none());
+        let source = if element.is_some() { TextureSource::Element } else { TextureSource::Asset };
+        return Ok(is_named.then(|| ShaderTexture { source: source(id.into()), wrap, filter }));
     }
     if filter == TextureFilter::Trilinear {
         return Ok(None);
@@ -977,7 +978,7 @@ fn read_textures(
             continue;
         }
         match parse_texture(values, item)? {
-            Some(ShaderTexture { source: TextureSource::Element(_), .. }) if !trusted => {}
+            Some(ShaderTexture { source: TextureSource::Element(_) | TextureSource::Asset(_), .. }) if !trusted => {}
             Some(texture) => out[index] = Some(texture),
             None => partial = true,
         }
@@ -1482,6 +1483,30 @@ mod tests {
         ] {
             assert_eq!(read(&wrong, true), (None, true));
         }
+    }
+
+    #[test]
+    fn a_texture_names_a_picture_of_the_app() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut read = |fields: &[(&str, Input<'_>)], trusted| {
+            let list = Input::List(&[Input::Record(fields)]).value(&constants, &mut arena).unwrap();
+            let ([first, _], _, partial) = read_textures(Values { constants: &constants, arena: &arena }, list, trusted).unwrap();
+            (first, partial)
+        };
+        let gift = [("asset", Input::Text("giftSymbol:7")), ("wrap", Input::Text("repeat")), ("filter", Input::Text("trilinear"))];
+        let made = ShaderTexture {
+            source: TextureSource::Asset("giftSymbol:7".into()),
+            wrap: TextureWrap::Repeat,
+            filter: TextureFilter::Trilinear,
+        };
+        assert_eq!(read(&gift, true), (Some(made), false));
+        assert_eq!(read(&gift, false), (None, false));
+        let long = "e".repeat(201);
+        for name in [Input::Text(""), Input::Text(&long), Input::Int(1)] {
+            assert_eq!(read(&[("asset", name)], true), (None, true));
+        }
+        assert_eq!(read(&[gift[0], ("noise", Input::Int(1))], true), (None, true));
     }
 
     #[test]

@@ -69,14 +69,14 @@ pub struct Samples {
     owner: PhantomData<Rc<()>>,
 }
 
-fn dimensions(id: u32) -> [usize; 2] {
+pub(in crate::desktop) fn dimensions(id: u32) -> [usize; 2] {
     [
         loom_image_width(id) as usize,
         loom_image_height(id) as usize,
     ]
 }
 
-fn copy(id: u32, size: [usize; 2]) -> Option<Vec<u8>> {
+pub(in crate::desktop) fn copy(id: u32, size: [usize; 2]) -> Option<Vec<u8>> {
     let mut pixels = vec![0; bytes(size).ok()?];
     still::loom_image_read(id, pixels.as_mut_slice().into()).then_some(pixels)
 }

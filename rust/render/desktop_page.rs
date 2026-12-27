@@ -666,6 +666,7 @@ impl DesktopPage {
                     self.active_children & (1 << i) == 0
                         || (!page.scenes.refining()
                             && !page.tokens.moving
+                            && !page.scenes.awaits()
                             && page.players.waits(loom_host_active())
                             && loom_bridge::with_page_snapshot(*id, |s| {
                                 page.resources.text.revision() == Some((&s).into())
@@ -731,7 +732,7 @@ impl DesktopPage {
                 self.presenter
                     .update(surface, scene.revision(), scene.frame())?;
                 self.active_children = active;
-                self.last = (!self.presenter.awaits).then_some(stamp);
+                self.last = (!self.presenter.awaits && !self.root.scenes.awaits()).then_some(stamp);
                 self.pending = self.presenter.scene.clone();
                 Ok(())
             })
