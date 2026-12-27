@@ -3059,3 +3059,92 @@ fn a_field_with_several_lines_scrolls_to_its_caret() {
         assert!(caret(&last)[0] > *ink(&last).last().unwrap() && *caret(&last).last().unwrap() <= 55, "{text:?} {:?}", caret(&last));
     }
 }
+
+fn fractional_box(
+    [factor, backing]: [f64; 2],
+    [width, height]: [f64; 2],
+    border: f64,
+    left: f64,
+    offset: f64,
+    opacity: f64,
+) -> Option<Vec<(gpui::Bounds<gpui::Pixels>, f32)>> {
+    use crate::desktop::stage::PathStyleKey;
+    use loom_render::runtime::{Grid, SlotId, StateInput};
+
+    let _guard = media::tests::exclusive();
+    let hex = concat!(
+        "4c4f4f4d06000b00017701680465646765046c65667402647805616c70686107233362383266360723316533",
+        "613861076c656164696e6709706978656c536e617001010a000601040000000000a054400204666666666626",
+        "48400304000000000000f83f0403000503000603020006010100010101010102010104010105010103000211",
+        "000a110005070a01000b0101fc000113000314140005081501022c01032d0003001601040000000402000509",
+        "0801050a0003f0010b0003a001010001000008000200",
+    );
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    let state = [(0, width), (1, height), (2, border), (3, left), (4, offset), (5, opacity)]
+        .map(|(slot, value)| (SlotId(slot), StateInput::Double(value)));
+    let grid = Grid { factor, backing };
+    let mut measure = DesktopMeasurer::new(grid.density());
+    let surface = PageSurface {
+        viewport: Size { width: 120., height: 80. },
+        grid,
+        ..Default::default()
+    };
+    let page = Page::open_bytes(&bytes, Trust::App, &state, &[], surface, &mut measure).unwrap();
+    let snapshot = page.snapshot().unwrap();
+    snapshot.display.drawing()?;
+    let mut native = NativePage::default();
+    let scene = native.proof_scene(&snapshot).unwrap();
+    let mut presenter = Presenter::default();
+    let view = Surface { width: 120., height: 80., scale: grid.density() as f32, effects: false };
+    presenter.update(view, scene.revision(), Input::Runtime(scene.frame())).unwrap();
+    let paths = presenter.scene.as_ref().unwrap().items().iter().map(|item| {
+        let Shape::Path(path, _) = &item.shape else { panic!("expected an unsnapped path") };
+        let width = match path.contours.style {
+            PathStyleKey::Fill(_) => 0.,
+            PathStyleKey::Stroke { width, .. } => f32::from_bits(width),
+        };
+        (path.bounds, width)
+    });
+    Some(paths.collect())
+}
+
+#[test]
+fn a_border_between_pixels_stays_on_the_edge_of_its_box() {
+    let bounds = rect(0., 15., 82.5, 48.3);
+    assert_eq!(fractional_box([1., 2.], [82.5, 48.3], 1.5, 0., 0., 1.), Some(vec![(bounds, 0.), (bounds, 1.5)]));
+}
+
+#[test]
+fn a_zoomed_border_follows_the_fractional_box_on_a_single_density_display() {
+    let bounds = rect(0., 16., 82., 48.);
+    assert_eq!(fractional_box([1.25, 1.], [82., 48.], 1.5, 0., 0., 1.), Some(vec![(bounds, 0.), (bounds, 1.5)]));
+}
+
+#[test]
+fn a_border_wider_than_its_fractional_box_leaves_only_the_fill() {
+    assert_eq!(fractional_box([1., 2.], [4.25, 48.], 6., 10., 0., 1.), Some(vec![(rect(10., 16., 4.25, 48.), 0.)]));
+}
+
+#[test]
+fn a_fractional_box_without_a_border_stays_flat() {
+    assert_eq!(fractional_box([1., 2.], [82.5, 48.3], 0., 0., 0., 1.), None);
+}
+
+#[test]
+fn a_border_follows_a_box_offset_between_pixels() {
+    let paths = fractional_box([1., 1.], [82., 48.], 1.5, 0., 0.35, 1.).unwrap();
+    assert_eq!(paths.len(), 2);
+    for ((bounds, width), expected) in paths.into_iter().zip([0., 1.5]) {
+        assert!((f32::from(bounds.origin.x) - 0.35).abs() < 0.00001);
+        assert_eq!(bounds, rect(f32::from(bounds.origin.x), 16., 82., 48.));
+        assert_eq!(width, expected);
+    }
+}
+
+#[test]
+fn an_invisible_fractional_border_stays_flat() {
+    assert_eq!(fractional_box([1., 1.], [82.5, 48.], 1.5, 0., 0., 0.), None);
+}

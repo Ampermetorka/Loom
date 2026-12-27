@@ -2149,7 +2149,10 @@ impl Painter<'_> {
                 let between = self.between(command.element, shell.frame, canvas);
                 self.shade(batch, canvas, shell, between, gradient)
             }
-            Step::Border { shell, stroke } => self.edge(batch, canvas, shell, stroke),
+            Step::Border { shell, stroke } => {
+                let between = self.between(command.element, shell.frame, canvas);
+                self.edge(batch, canvas, shell, between, stroke)
+            }
             Step::Path {
                 path,
                 frame,
@@ -2594,6 +2597,7 @@ impl Painter<'_> {
         batch: &mut Batch<'_>,
         canvas: Canvas,
         shell: Shell,
+        between: bool,
         stroke: Stroke,
     ) -> Result<(), Error> {
         let dash = stroke.dash.slice(&self.scene.dashes).ok_or(Error::Index)?;
@@ -2601,12 +2605,13 @@ impl Painter<'_> {
         if shell.frame.width <= 0. || shell.frame.height <= 0. {
             return Ok(());
         }
+        let shape = shape(shell);
         self.border.prepare(
-            shape(shell),
+            shape,
             color,
             Border::Line {
                 border: stroke.width,
-                width: None,
+                width: (between && dash.is_empty() && !shape.needs_contour()).then_some(stroke.width),
                 dash,
                 phase: stroke.phase,
                 trim: stroke.trim,
