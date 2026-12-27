@@ -2184,10 +2184,15 @@ impl Controls {
             self.wheel_owner = None;
         }
         if self.wheel_owner.is_some_and(|id| {
+            let nodes = &scene.tree.nodes;
             scene
                 .targets
                 .get(id as usize)
                 .is_none_or(|t| t.control.busy || t.scroll.is_none_or(|s| s.furthest <= 0.))
+                || std::iter::successors(Some(id), |&child| {
+                    nodes.get(child as usize)?.parent.filter(|&p| p < child)
+                })
+                .any(|at| nodes.get(at as usize).is_none_or(|node| node.hidden))
         }) {
             self.wheel_owner = None;
             self.wheel_router.reset();
