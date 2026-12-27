@@ -9,7 +9,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-parser = argparse.ArgumentParser(description="Make one minute of synthetic stereo sound in every format, decode it with Swift and Rust in turns on one core, print the medians.")
+parser = argparse.ArgumentParser(description="Make synthetic stereo sound in every format, decode it with Swift and Rust in turns on one core, print the medians.")
 parser.add_argument("out", type=Path, help="directory for build products and the sound files")
 parser.add_argument("--runs", type=int, default=3, help="rounds of Swift and Rust in turns")
 parser.add_argument("--repeats", type=int, default=7, help="decodings of one file in one program run")
@@ -82,15 +82,17 @@ formats = {
     "MP3": ("mp3", ["-c:a", "libmp3lame", "-b:a", "192k"]),
     "Ogg Vorbis": ("ogg", ["-c:a", "libvorbis", "-q:a", "5"]),
 }
+inputs = out / f"{args.seconds}s"
+inputs.mkdir(exist_ok=True)
 files = {}
 for signal, make in (("tones", tone), ("noise", noise), ("speech-like", speech), ("silence", silence)):
-    source = out / f"{signal}.wav"
+    source = inputs / f"{signal}.wav"
     if not source.exists():
         write_wave(source, make(random.Random(360)))
     for name, (extension, codec) in formats.items():
         if args.only and not re.search(args.only, f"{name} {signal}"):
             continue
-        target = out / f"{signal}-{name.replace(' ', '-')}.{extension}"
+        target = inputs / f"{signal}-{name.replace(' ', '-')}.{extension}"
         if not target.exists():
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", source, *codec, target], check=True)
         files[(name, signal)] = target
