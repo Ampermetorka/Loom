@@ -6,8 +6,8 @@ import LoomCore
 import XCTest
 
 final class RustPageChangeTests: XCTestCase {
-    private func makeHostedView(_ source: String, state: [String: Value], size: CGSize) throws -> (LoomView, NSWindow) {
-        let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), trust: .app, rendersInitially: false)
+    private func makeHostedView(_ source: String, state: [String: Value], size: CGSize, layers: LoomHostedLayerFactory? = nil) throws -> (LoomView, NSWindow) {
+        let view = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: state, frame: CGRect(origin: .zero, size: size), layers: layers, trust: .app, rendersInitially: false)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = view; window.orderFrontRegardless()
         view.updateNow(); flush(view)
@@ -18,9 +18,9 @@ final class RustPageChangeTests: XCTestCase {
     private func firstScroll(in root: Element) -> Element? { root.kind == .scroll ? root : root.children.lazy.compactMap(firstScroll(in:)).first }
     private func realizedCount(in view: LoomView) -> Int { view.runtime.lazyForEaches.reduce(0) { $0 + ($1.lazyRows?.compactMap { $0 }.count ?? 0) } }
 
-    private func withRustUI(_ body: () throws -> Void) rethrows {
+    private func withRustUI(_ isOn: Bool = true, _ body: () throws -> Void) rethrows {
         let wasOn = LoomRustPage.isOn, oldUI = getenv("TG_RUST_UI").map { String(cString: $0) }
-        setenv("TG_RUST_UI", "1", 1); LoomRustPage.isOn = true
+        setenv("TG_RUST_UI", isOn ? "1" : "0", 1); LoomRustPage.isOn = isOn
         defer { LoomRustPage.isOn = wasOn; if let oldUI { setenv("TG_RUST_UI", oldUI, 1) } else { unsetenv("TG_RUST_UI") } }
         try body()
     }
@@ -220,6 +220,62 @@ final class RustPageChangeTests: XCTestCase {
                 let above = Array(sequence(first: field.layer, next: \.superlayer))
                 XCTAssertTrue(above.contains { $0 === host.layer }, "update \(turn)")
                 XCTAssertTrue(above.allSatisfy { $0.opacity > 0 && !$0.isHidden }, "update \(turn)")
+            }
+        }
+    }
+
+    private func withHostedPicture(_ body: (LoomView, @escaping (Bool, String) -> Void) throws -> Void) throws {
+        let art = CALayer(), picture = CALayer(), hosted = LoomHostedArtwork(art, playsMedia: false)
+        art.addSublayer(picture)
+        let source = "state shown = true\nstate dashed = false\nstate count = 0\nZStack { if shown { Media(\"own:picture\").frame(width: 40, height: 40) }\nText(\"count \\(count)\")\nif dashed { Rect().border(.red, 2, dash: [4, 2]).frame(width: 40, height: 20) } }"
+        let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 120, height: 80), layers: { $0.style.image == "own:picture" ? hosted : nil })
+        defer { window.close() }
+        try body(view) { shown, step in
+            XCTAssertTrue(art.sublayers?.first === picture, "\(step): the layer of the host is empty")
+            let above = Array(sequence(first: picture as CALayer, next: \.superlayer))
+            XCTAssertEqual(above.contains { $0 === view.layer } && above.allSatisfy { $0.opacity > 0 && !$0.isHidden }, shown, step)
+        }
+    }
+
+    func testAHostedLayerComesBackWithItsPicture() throws {
+        for isOn in [false, true] {
+            try withRustUI(isOn) {
+                try withHostedPicture { view, check in
+                    XCTAssertEqual(view.rustPage?.isLive ?? false, isOn)
+                    check(true, "opened, rust \(isOn)")
+                    for turn in 1 ... 2 {
+                        view.runtime.set("shown", .bool(false)); view.updateNow(); flush(view); check(false, "left \(turn), rust \(isOn)")
+                        view.runtime.set("shown", .bool(true)); view.updateNow(); flush(view); check(true, "back \(turn), rust \(isOn)")
+                        view.runtime.set("count", .int(turn)); view.updateNow(); flush(view); check(true, "another value \(turn), rust \(isOn)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testAHostedLayerStaysInTheRustPageWhenSwiftDrawsAgain() throws {
+        try withRustUI {
+            try withHostedPicture { view, check in
+                let filter = view.hostedLayerFilter
+                for turn in 1 ... 2 {
+                    view.hostedLayerFilter = filter; flush(view)
+                    XCTAssertEqual(view.rustPage?.isLive, true); check(true, "drawn again \(turn)")
+                    view.runtime.set("count", .int(turn)); view.updateNow(); flush(view); check(true, "another value \(turn)")
+                }
+                view.runtime.set("dashed", .bool(true)); view.updateNow(); flush(view)
+                XCTAssertEqual(view.rustPage?.isLive, false); check(true, "refused after it was drawn again")
+            }
+        }
+    }
+
+    func testAHostedLayerIsSeenAfterARefusalAndAfterIt() throws {
+        try withRustUI {
+            try withHostedPicture { view, check in
+                view.runtime.set("dashed", .bool(true)); view.updateNow(); flush(view)
+                XCTAssertEqual(view.rustPage?.isLive, false); check(true, "refused")
+                view.runtime.set("count", .int(1)); view.updateNow(); flush(view); check(true, "refused, another value")
+                view.runtime.set("dashed", .bool(false)); view.theme = .dark; view.updateNow(); flush(view)
+                XCTAssertEqual(view.rustPage?.isLive, true); check(true, "live again")
             }
         }
     }

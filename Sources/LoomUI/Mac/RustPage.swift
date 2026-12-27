@@ -1197,6 +1197,15 @@ final class LoomRustPage {
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
         stopFrames?(); stopFrames = nil
         drawn.values.forEach(clear); drawn.removeAll()
+        returnHostedLayers()
+    }
+
+    private func returnHostedLayers() {
+        guard view.renderer.hostedLayers != nil else { return }
+        for element in elements({ $0.kind == .media }).values.joined() {
+            guard let own = element.renderObject as? LoomLayer, let hosted = own.hosted?.layer, hosted.superlayer !== own else { continue }
+            own.insertSublayer(hosted, at: 0)
+        }
     }
 
     private func clear(_ old: Drawn) {
