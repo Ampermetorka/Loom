@@ -2647,7 +2647,7 @@ Scene3D(camera: .ortho(size: 4, position: [0, 0, 10]), paused: true) {
 }
 
 #[test]
-fn glass_and_baked_glass_panels_do_not_clip_children_unless_glass_clip_is_set() {
+fn glass_and_baked_glass_panels_never_clip_children() {
     use loom_runtime::{
         display::{Effect, Scene, Step},
         page::{Page, Surface},
@@ -2670,8 +2670,35 @@ ZStack {{
     };
     assert!(!clipped(r##"radius: 12, tint: "#334455", tintAlpha: 0.7"##));
     assert!(!clipped(r#"radius: 12, look: "baked""#));
+    assert!(!clipped(r#"radius: 12, clip: true"#));
+    assert!(!clipped(r#"radius: 12, look: "baked", clip: true"#));
     assert!(clipped(r#"radius: 12, forceBlur: true"#));
-    assert!(clipped(r#"radius: 12, clip: true"#));
+}
+
+#[test]
+fn glass_shown_as_a_blur_clips_children_only_when_told_and_to_the_corners_of_the_view() {
+    use loom_runtime::{
+        display::{Effect, Scene, Step},
+        page::{Page, Surface},
+    };
+    let bytes = compiled(
+        r##"
+HStack {
+    ZStack { Rect().fill("#ff0000") }.frame(width: 40, height: 40).glass(radius: 4, forceBlur: true, clip: true).cornerRadius(12)
+    ZStack { Rect().fill("#ff0000") }.frame(width: 40, height: 40).glass(radius: 4, forceBlur: true, clip: true).cornerRadius(12).clip()
+}
+"##,
+    );
+    let surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let mut scene = Scene::default();
+    let snap = page.snapshot().unwrap();
+    assert!(snap.layout.display_scene(snap.display, &mut scene));
+    let corners = scene.commands.iter().filter_map(|c| match c.step {
+        Step::Group { effect: Effect::Clip(shell), .. } => Some(shell.radii),
+        _ => None,
+    });
+    assert_eq!(corners.collect::<Vec<_>>(), [[12.; 4]]);
 }
 
 #[test]

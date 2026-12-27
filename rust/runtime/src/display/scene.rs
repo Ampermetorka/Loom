@@ -2192,8 +2192,7 @@ impl Traversal<'_> {
             self.put_content(e, kind, &paint, effects, content, ink, grid, clip, &mut pen);
         }
         if clips && !(leaf && is_plain(kind)) {
-            let clip_shell = effects.and_then(|fx| fx.glass()).filter(|g| g.clip).map_or(shell, |g| g.shell(shell));
-            pen.open(Effect::Clip(clip_shell));
+            pen.open(Effect::Clip(shell));
         }
         if shows && !clips_itself(kind) {
             self.put_content(e, kind, &paint, effects, content, ink, grid, clip, &mut pen);
@@ -2993,9 +2992,6 @@ impl PageLayout {
     }
 
     pub(crate) fn clips_children_with(&self, e: u32, kind: Kind, effects: Option<&Effects>) -> bool {
-        if effects.is_some_and(|fx| fx.glass().is_some_and(|g| g.clip)) {
-            return true;
-        }
         let is_glass = effects.is_some_and(|fx| fx.glass().is_some_and(|g| g.lens || g.baked));
         let scrolls = matches!(kind, Kind::Scroll | Kind::HScroll);
         let clips = scrolls || (self.paints[e as usize].clips || kind == Kind::InfiniteProgress) && !is_glass;

@@ -520,6 +520,34 @@ fn a_child_keeps_scaling_as_its_parent_leaves() {
 }
 
 #[test]
+fn a_glass_that_clips_itself_is_not_merged_with_its_group() {
+    use loom_render::runtime::PageEvent;
+
+    let hex = concat!(
+        "4c4f4f4d0600070005617061727405676c617373086d6174657269616c0672616469757304636c697003637574010203",
+        "040001010100020400050200031401000c030304050100020101000001031100030a00033c0b00033c57010000110003",
+        "0a00033c0b00033c5700080005020314000100020100030cc7000318020001020106000000070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut host = NativeHost::default();
+    let surface = PageSurface { viewport: Size { width: 96., height: 96. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let screen = Surface { width: 96., height: 96., scale: 1., effects: true };
+    let resources = PageResources::default();
+    let mut presenter = Presenter::default();
+    let mut lenses = |snapshot: loom_render::runtime::Snapshot<'_, '_>| {
+        let scene = resources.scene(&snapshot, Prepared::default());
+        presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+        let items = presenter.scene.as_ref().unwrap().items();
+        items.iter().filter(|item| matches!(item.shape, Shape::Glass(_))).count()
+    };
+    assert_eq!(lenses(page.snapshot().unwrap()), 1);
+    let cut = PageEvent::Handler("cut", &[]);
+    assert_eq!(lenses(page.step(&[cut], &[], surface, &mut host).unwrap()), 2);
+}
+
+#[test]
 fn exiting_shadow_fades_before_alpha_is_packed() {
     use loom_render::runtime::PageEvent;
 
