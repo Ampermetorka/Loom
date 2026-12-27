@@ -191,6 +191,34 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         [Input::Text("contains"), Input::Text(name), Input::Bool(pending)] => {
             w.byte(page.snapshot().ok()?.session.may_have_element(name, pending).ok()?.into())?;
         }
+        [Input::Text("openingFrames")] => {
+            use loom_runtime::layout::tree::bit;
+            let snapshot = page.snapshot().ok()?;
+            let tree = &snapshot.layout.layout.tree;
+            let mut lazy = None;
+            for (at, item) in snapshot.session.instances().iter().enumerate() {
+                if let Some(list) = lazy {
+                    if item.parent.is_some_and(|parent| parent >= list) {
+                        continue;
+                    }
+                    lazy = None;
+                }
+                let element = snapshot.layout.element(at)?;
+                if !tree.is_live(element) {
+                    return None;
+                }
+                let node = tree.n(element);
+                if tree.is_lazy(element) {
+                    lazy = Some(at as u32);
+                }
+                w.u32(item.node.0)?;
+                w.byte(item.kind)?;
+                w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1)?;
+                w.u32(u32::from(node.choice))?;
+                let f = node.frame;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+            }
+        }
         [Input::Text("frame"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let f = page.control_frame(at).ok()?;
@@ -227,4 +255,24 @@ VStack(spacing: 0) {
     assert_eq!(f64::from_le_bytes(bytes[20..28].try_into().unwrap()), 9.);
     assert!(hit(692).is_none());
     assert!(crate::free(id));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::page::motion_tests::test_page;
+
+    #[test]
+    fn opening_frames_leave_out_lazy_rows_and_keep_following_siblings() {
+        let id = test_page("VStack { ScrollView { List { for i in range(200) key i { Rect().frame(height: 30) } } }.frame(height: 90)\nRect().frame(width: 20, height: 10) }");
+        let frames = query(id, &[Input::Text("openingFrames")]).unwrap();
+        let records = frames.chunks_exact(42);
+        assert!(records.remainder().is_empty());
+        let kinds = records.map(|row| row[4]).collect::<Vec<_>>();
+        assert_eq!(kinds, [0, 12, 13, 16, 17]);
+        let tail = &frames[frames.len() - 16..];
+        assert_eq!(f64::from_le_bytes(tail[..8].try_into().unwrap()), 20.0);
+        assert_eq!(f64::from_le_bytes(tail[8..].try_into().unwrap()), 10.0);
+        assert!(crate::free(id));
+    }
 }

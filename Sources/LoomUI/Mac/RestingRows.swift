@@ -34,12 +34,13 @@ struct LoomRestingRows {
         return listRow ?? outer
     }
 
-    static func needsNoLayer(_ element: Element) -> Bool {
+    static func needsNoLayer(_ element: Element, opening: Bool = false) -> Bool {
         switch element.kind {
         case .vstack, .hstack, .zstack, .grid, .wrap, .group, .conditional, .forEach, .bind, .fits, .text, .image, .svg, .spacer, .divider, .button, .rect, .circle, .spinner: break
+        case .scroll, .hscroll, .list, .hlist, .media, .textField: if !opening { return false }
         default: return false
         }
-        guard !element.isLazy, !element.isPager else { return false }
+        guard opening || !element.isLazy, !element.isPager else { return false }
         guard element.hasExtendedStyle else { return true }
         let style = element.style
         return !style.belowNatives && !style.aboveNatives && style.flightSource.isEmpty && style.flightTargetId == nil
@@ -67,9 +68,9 @@ extension Renderer {
         return true
     }
 
-    func needsNoLayers(_ element: Element, onlyFresh: Bool) -> Bool {
-        LoomRestingRows.needsNoLayer(element) && !isHostedElsewhere(element)
-            && element.children.allSatisfy { onlyFresh && !LoomRestingRows.isFresh($0) || needsNoLayers($0, onlyFresh: onlyFresh) }
+    func needsNoLayers(_ element: Element, onlyFresh: Bool, opening: Bool = false) -> Bool {
+        LoomRestingRows.needsNoLayer(element, opening: opening) && !isHostedElsewhere(element)
+            && element.children.allSatisfy { onlyFresh && !LoomRestingRows.isFresh($0) || needsNoLayers($0, onlyFresh: onlyFresh, opening: opening) }
     }
 
     func restRows(_ on: Bool, in root: Element) {

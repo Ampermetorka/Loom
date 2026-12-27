@@ -108,6 +108,8 @@ final class RustPageChangeTests: XCTestCase {
             let (view, _) = try makeHostedView("Rect().id(\"trial\")", state: [:], size: CGSize(width: 80, height: 60))
             XCTAssertEqual(view.rustPage?.isLive, true)
             XCTAssertEqual(view.renderPasses, 0)
+            XCTAssertEqual(view.layoutMeasures, 0)
+            XCTAssertEqual(try XCTUnwrap(view.element(id: "trial")).frame, view.bounds)
             let (tabs, _) = try makeHostedView(Self.fixture("rust-page-sized-tabs"), state: [:], size: CGSize(width: 240, height: 160))
             XCTAssertEqual(tabs.frame(ofElement: "action")?.width, 60)
             XCTAssertEqual(tabs.renderPasses, 1)

@@ -23,7 +23,8 @@ final class LoomTextSelection {
 extension LoomView {
     func textBox(_ e: Element) -> TextBox? {
         guard loomRustControls ? loom_selection_box(e.kind == .text, e.style.hidden) : (e.kind == .text && !e.style.hidden) else { return nil }
-        return e.textLayout as? TextBox
+        guard e.textLayout == nil, LoomSwiftTrial.enabled, rustDeferredLayout, rustPage?.isLive == true, e.frame.width > 0 else { return e.textLayout as? TextBox }
+        return textSystem.box(e, maxWidth: max(0, e.frame.width - e.style.padding.horizontal))
     }
 
     func textPoint(_ e: Element, _ box: TextBox, root p: CGPoint) -> CGPoint {

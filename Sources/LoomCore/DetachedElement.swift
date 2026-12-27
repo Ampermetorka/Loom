@@ -4,10 +4,7 @@ package struct LoomElementRow {
     package let kind: NodeKind
     package let properties: [(PropKey, Value)]
 
-    package init(kind: NodeKind, properties: [(PropKey, Value)]) {
-        self.kind = kind
-        self.properties = properties
-    }
+    package init(kind: NodeKind, properties: [(PropKey, Value)]) { (self.kind, self.properties) = (kind, properties) }
 }
 
 package struct LoomBackdropStyle {
@@ -114,6 +111,12 @@ extension Element {
         frame = CGRect(origin: .zero, size: size)
         needsLayout = false
         subtreeNeedsLayout = false
+    }
+
+    package func adoptRustFrame(_ rect: CGRect, direction: UInt8, choice: Int) {
+        frame = rect
+        storedDirection = (direction & 1 == 0 ? 0 : Element.directionRTL) | (direction & 2 == 0 ? 0 : Element.directionMirrored)
+        if kind == .fits { fitsChoice = choice }
     }
 
     package func adoptRustScroll(content: CGSize, size: CGSize, offset: CGPoint) {

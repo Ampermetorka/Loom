@@ -1218,16 +1218,7 @@ final class LoomRustPage {
         return scrolls
     }
 
-    private func scrollElements() -> [Int32: [Element]] {
-        var elements: [Int32: [Element]] = [:]
-        func visit(_ element: Element) {
-            if element.kind.isScroll { elements[element.node, default: []].append(element) }
-            let node = Int(element.node)
-            guard !scrollBranches.indices.contains(node) || scrollBranches[node] else { return }
-            element.children.forEach(visit)
-        }
-        visit(view.runtime.root); return elements
-    }
+    private func scrollElements() -> [Int32: [Element]] { elements({ $0.kind.isScroll }, branches: scrollBranches) }
 
     static func scrollBranches(_ nodes: [Node]) -> [Bool] {
         var known = [Bool?](repeating: nil, count: nodes.count)
@@ -1242,11 +1233,14 @@ final class LoomRustPage {
         return nodes.indices.map { holds(Int32($0)) }
     }
 
-    private func elements(_ isWanted: (Element) -> Bool) -> [Int32: [Element]] {
-        var elements: [Int32: [Element]] = [:]
-        if isWanted(view.runtime.root) { elements[view.runtime.root.node] = [view.runtime.root] }
-        view.runtime.root.forEachDescendant { if isWanted($0) { elements[$0.node, default: []].append($0) } }
-        return elements
+    private func elements(_ isWanted: (Element) -> Bool, branches: [Bool] = []) -> [Int32: [Element]] {
+        var result: [Int32: [Element]] = [:]
+        func visit(_ e: Element) {
+            if isWanted(e) { result[e.node, default: []].append(e) }
+            if !branches.indices.contains(Int(e.node)) || branches[Int(e.node)] { e.children.forEach(visit) }
+        }
+        visit(view.runtime.root)
+        return result
     }
 
     private func remeasureMedia() {
@@ -1264,11 +1258,9 @@ final class LoomRustPage {
         }
         places.removeAll(keepingCapacity: true); guard !scrolls.isEmpty else { return [] }
         var known = elements ?? scrollElements()
-        if adoptOffset {
-            var counts: [Int32: Int] = [:]
-            if scrolls.contains(where: { let i = counts[$0.node, default: 0]; counts[$0.node] = i + 1; return i >= (known[$0.node]?.count ?? 0) }) {
-                view.wakeSwiftLayout(); known = scrollElements()
-            }
+        var counts: [Int32: Int] = [:]
+        if adoptOffset, scrolls.contains(where: { let i = counts[$0.node, default: 0]; counts[$0.node] = i + 1; return i >= (known[$0.node]?.count ?? 0) }) {
+            view.wakeSwiftLayout(); known = scrollElements()
         }
         elements = known
         var seen: [Int32: Int] = [:], result: [Value] = []
@@ -1737,6 +1729,7 @@ final class LoomRustPage {
         guard isLive, let page else { return nil }
         var layers: [ObjectIdentifier: CALayer] = [:]
         forEachName(where: { $0.kind == .text }) { element, name in
+            _ = view.textBox(element)
             layers[ObjectIdentifier(element)] = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
         }
         return layers
@@ -2009,10 +2002,7 @@ final class LoomRustPage {
     private var simpleTaps = false, simpleText = false
 
     private static func supportsTap(_ node: Node) -> Bool {
-        switch node.kind {
-        case .scroll, .list, .forEach, .vstack, .hstack, .zstack, .text, .rect, .spacer, .image: break
-        default: return false
-        }
+        guard [.scroll, .list, .forEach, .vstack, .hstack, .zstack, .text, .rect, .spacer, .image].contains(node.kind) else { return false }
         return node.props.allSatisfy { property in
             if case .action = property.value { return property.key == .onTap }
             switch property.key {
@@ -2071,10 +2061,7 @@ final class LoomRustPage {
     }
 
     private static func supportsText(_ node: Node) -> Bool {
-        switch node.kind {
-        case .text, .vstack, .hstack, .zstack, .spacer, .rect: break
-        default: return false
-        }
+        guard [.text, .vstack, .hstack, .zstack, .spacer, .rect].contains(node.kind) else { return false }
         return !node.props.contains { [.secretField, .spans, .mask, .clip, .rotation, .scale, .scaleX, .scaleY, .shader, .transform, .keyframes, .roll, .contentTransition].contains($0.key) }
     }
 
@@ -2083,9 +2070,7 @@ final class LoomRustPage {
               var reader = answer([.string("text"), .double(point.x), .double(point.y)], geometry: true),
               let node = reader.count(), let x = reader.double(), let y = reader.double() else { return nil }
         func find(_ e: Element) -> Element? {
-            if e.node == node, e.kind == .text { return e }
-            for child in e.children { if let text = find(child) { return text } }
-            return nil
+            e.node == node && e.kind == .text ? e : e.children.lazy.compactMap(find).first
         }
         return find(view.runtime.root).map { ($0, CGPoint(x: x, y: y)) }
     }
@@ -2132,9 +2117,22 @@ final class LoomRustPage {
         let r = loom_popover_anchor(page.id, Array(id.utf8), id.utf8.count, .init(view.projectedRect(fromView: view.visibleRect)))
         return r.width == 0 ? nil : view.viewRect(fromProjection: CGRect(x: r.x, y: r.y, width: r.width, height: r.height))
     }
+
+    private var changesFromRender: Bool { (view.runtime.pageSession as? LoomRustSession)?.changesFromRender == true && !view.runtime.hasPendingTreeChanges }
+    func adoptOpeningFrames() -> Bool {
+        guard var reader = answer([.string("openingFrames")], geometry: true, allowsPending: changesFromRender) else { return false }
+        func place(_ element: Element) -> Bool {
+            guard reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,
+                  let direction = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
+            element.adoptRustFrame(frame, direction: direction, choice: choice)
+            if element.hasExtendedStyle { LoomView.notePose(element, LoomView.localPose(element) != nil) }
+            return element.children.allSatisfy(place)
+        }
+        return place(view.runtime.root) && reader.isAtEnd
+    }
+
     func frame(of id: String) -> CGRect? {
-        let rendered = (view.runtime.pageSession as? LoomRustSession)?.changesFromRender == true && !view.runtime.hasPendingTreeChanges
-        guard !id.isEmpty, var reader = answer([.string("frame"), .string(id)], geometry: true, allowsPending: rendered) else { return nil }
+        guard !id.isEmpty, var reader = answer([.string("frame"), .string(id)], geometry: true, allowsPending: changesFromRender) else { return nil }
         return reader.rect()
     }
 
