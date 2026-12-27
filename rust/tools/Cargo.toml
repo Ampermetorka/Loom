@@ -19,3 +19,6 @@ loom-svg = { path = "../svg" }
 loom-vectors = { path = "../vectors" }
 loom-wire-bytes = { path = "../wire-bytes" }
 loom-render = { path = "../render" }
+
+[dev-dependencies]
+loom-motion = { path = "../motion" }

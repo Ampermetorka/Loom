@@ -319,6 +319,7 @@ dependencies = [
  "loom-aseprite-import",
  "loom-audio-payload",
  "loom-compiler",
+ "loom-motion",
  "loom-numbers",
  "loom-regex",
  "loom-render",

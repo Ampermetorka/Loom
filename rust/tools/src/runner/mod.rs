@@ -13,7 +13,7 @@ pub mod preview;
 mod screen;
 pub mod shot;
 pub mod strings;
-mod values;
+pub mod values;
 mod viewport;
 
 use crate::{

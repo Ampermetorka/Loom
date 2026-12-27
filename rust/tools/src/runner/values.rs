@@ -9,7 +9,7 @@ use loom_runtime::{
     values::Values,
 };
 
-pub(super) fn export(values: Values<'_>, value: Runtime) -> Result<Value, String> {
+pub fn export(values: Values<'_>, value: Runtime) -> Result<Value, String> {
     fn convert(
         values: Values<'_>,
         value: Runtime,
@@ -108,7 +108,7 @@ fn size(v: &Value) -> usize {
     }
 }
 
-pub(super) fn with_inputs<T>(
+pub fn with_inputs<T>(
     args: &[&Value],
     f: impl FnOnce(&[Input<'_>]) -> Result<T, String>,
 ) -> Result<T, String> {
