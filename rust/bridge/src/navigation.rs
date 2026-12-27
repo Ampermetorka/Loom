@@ -540,6 +540,9 @@ pub fn advance(
 }
 
 #[cfg(test)]
+pub(super) mod replay;
+
+#[cfg(test)]
 mod route_tests {
     use super::*;
     #[test]

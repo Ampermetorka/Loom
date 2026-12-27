@@ -1,0 +1,133 @@
+window 400 ltr | - A A free - still | A 0,0 1 1 A@0,0 -
+back | no A A free - still | A 0,0 1 1 A@0,0 -
+root | no A A free - still | A 0,0 1 1 A@0,0 -
+escape | no A A free - still | A 0,0 1 1 A@0,0 -
+begin 5 | no A A free began still | A 0,0 1 1 A@0,0 -
+push B | yes AB B locked - moving | A 0,0 1 1 A@0,0 s | B 400,0 1 0 B+@400,0 sb
+wait 60 | - AB B locked - moving | A -52.870828,0 1 1 A@-52.870828,0 s | B 240.989992,0 1 0.916016 B+@240.989992,0 sb
+escape | yes AB B locked - moving | A -52.870828,0 1 1 A@-52.870828,0 s | B 240.989992,0 1 0.916016 B+@240.989992,0 sb
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+sheet on | - AB B free - still | B 0,0 1 1 B+@0,0 -
+escape | no AB B free - still | B 0,0 1 1 B+@0,0 -
+left | no AB B free - still | B 0,0 1 1 B+@0,0 -
+command | no AB B free - still | B 0,0 1 1 B+@0,0 -
+pointer | no AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 5 | no AB B free - still | B 0,0 1 1 B+@0,0 -
+sheet off | - AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 5 horizontal | no AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 5 diagonal | no AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 0 | no AB B free - still | B 0,0 1 1 B+@0,0 -
+begin NaN | no AB B free - still | B 0,0 1 1 B+@0,0 -
+begin -5 | no AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 5 | yes AB B locked+swipe began still | A 0,0 1 1 A@0,0 - | B 0,0 1 1 B+@0,0 -
+move 5 10 | yes AB B locked+swipe changed still | A -133,0 1 1 A@-133,0 - | B 0,0 1 1 B+@0,0 -
+move 150 180 | yes AB B locked+swipe changed still | A -83,0 1 1 A@-83,0 - | B 150,0 0.250000 1 B+@150,0 -
+sheet on | - AB B locked+swipe - still | A -83,0 1 1 A@-83,0 - | B 150,0 0.250000 1 B+@150,0 -
+end 120 | yes AB B free committed,cancelled still | B 0,0 1 1 B+@0,0 -
+sheet off | - AB B free - still | B 0,0 1 1 B+@0,0 -
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 5 | yes AB B locked+swipe began still | A 0,0 1 1 A@0,0 - | B 0,0 1 1 B+@0,0 -
+move 5 10 | yes AB B locked+swipe changed still | A -133,0 1 1 A@-133,0 - | B 0,0 1 1 B+@0,0 -
+move 100 180 | yes AB B locked+swipe changed still | A -99.666667,0 1 1 A@-99.666667,0 - | B 100,0 0.500000 1 B+@100,0 -
+end 120 | yes AB B free cancelled moving | A -99.666667,0 1 1 A@-99.666667,0 s | B 100,0 0.500000 1 B+@100,0 sf
+wait 80 | - AB B free - moving | A -117.825946,0 1 1 A@-117.825946,0 s | B 45.522161,0 0.785440 1 B+@45.522161,0 sf
+begin 5 | no AB B free - moving | A -117.825946,0 1 1 A@-117.825946,0 s | B 45.522161,0 0.785440 1 B+@45.522161,0 sf
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 5 | yes AB B locked+swipe began still | A 0,0 1 1 A@0,0 - | B 0,0 1 1 B+@0,0 -
+move 5 10 | yes AB B locked+swipe changed still | A -133,0 1 1 A@-133,0 - | B 0,0 1 1 B+@0,0 -
+move 101 180 | yes AB B locked+swipe changed still | A -99.333333,0 1 1 A@-99.333333,0 - | B 101,0 0.495000 1 B+@101,0 -
+end 120 | yes A A locked committed moving | A -99.333333,0 1 1 A@-99.333333,0 s | B 101,0 0.495000 1 B+@101,0 sb
+wait 70 | - A A locked - moving | A -52.222624,0 1 1 A@-52.222624,0 s | B 242.806398,0 0.495000 0.048027 B+@242.806398,0 sb
+wait 500 | - A A free - still | A 0,0 1 1 A@0,0 -
+
+window 320 rtl | - A A free - still | A 0,0 1 1 A@0,0 -
+push B full | yes AB B locked - moving | A 0,0 1 1 A@0,0 s | B -320,0 1 0 B+@-320,0 sb
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 4 | no AB B free - still | B 0,0 1 1 B+@0,0 -
+begin -4 | yes AB B locked+swipe began still | A 320,0 1 1 A@320,0 - | B 0,0 1 1 B+@0,0 -
+move -4 20 | yes AB B locked+swipe changed still | A 320,0 1 1 A@320,0 - | B 0,0 1 1 B+@0,0 -
+move -1000000000 140 | yes AB B locked+swipe changed still | A 0,0 1 1 A@0,0 - | B -320,0 0 1 B+@-320,0 -
+move 140 130 | yes AB B locked+swipe changed still | A 140,0 1 1 A@140,0 - | B -180,0 0.437500 1 B+@-180,0 -
+cancel 5 | yes AB B free cancelled moving | A 140,0 1 1 A@140,0 s | B -180,0 0.437500 1 B+@-180,0 sf
+wait 60 | - AB B free - moving | A 211.554504,0 1 1 A@211.554504,0 s | B -108.445496,0 0.687917 1 B+@-108.445496,0 sf
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+begin -4 | yes AB B locked+swipe began still | A 320,0 1 1 A@320,0 - | B 0,0 1 1 B+@0,0 -
+move -4 20 | yes AB B locked+swipe changed still | A 320,0 1 1 A@320,0 - | B 0,0 1 1 B+@0,0 -
+move -145 130 | yes AB B locked+swipe changed still | A 175,0 1 1 A@175,0 - | B -145,0 0.546875 1 B+@-145,0 -
+move 201 120 | yes AB B locked+swipe changed still | A 320,0 1 1 A@320,0 - | B 0,0 1 1 B+@0,0 -
+move -45 120 | yes AB B locked+swipe changed still | A 275,0 1 1 A@275,0 - | B -45,0 0.859375 1 B+@-45,0 -
+end 120 | yes AB B free cancelled moving | A 275,0 1 1 A@275,0 s | B -45,0 0.859375 1 B+@-45,0 sf
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+begin -4 | yes AB B locked+swipe began still | A 320,0 1 1 A@320,0 - | B 0,0 1 1 B+@0,0 -
+move -4 20 | yes AB B locked+swipe changed still | A 320,0 1 1 A@320,0 - | B 0,0 1 1 B+@0,0 -
+move -201 130 | yes AB B locked+swipe changed still | A 119,0 1 1 A@119,0 - | B -201,0 0.371875 1 B+@-201,0 -
+end 100 | yes A A locked committed moving | A 119,0 1 1 A@119,0 s | B -201,0 0.371875 1 B+@-201,0 sb
+wait 60 | - A A locked - moving | A 71.694523,0 1 1 A@71.694523,0 s | B -248.305477,0 0.371875 0.083984 B+@-248.305477,0 sb
+wait 500 | - A A free - still | A 0,0 1 1 A@0,0 -
+
+window 1200 ltr | - A A free - still | A 0,0 1 1 A@0,0 -
+push B | yes AB B locked - moving | A 0,0 1 1 A@0,0 s | B 1200,0 1 0 B+@1200,0 sb
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 4 | yes AB B locked+swipe began still | A 0,0 1 1 A@0,0 - | B 0,0 1 1 B+@0,0 -
+move 4 8 | yes AB B locked+swipe changed still | A -400,0 1 1 A@-400,0 - | B 0,0 1 1 B+@0,0 -
+move 65 8 | yes AB B locked+swipe changed still | A -378.333333,0 1 1 A@-378.333333,0 - | B 65,0 0.891667 1 B+@65,0 -
+end 100 | yes AB B free cancelled moving | A -378.333333,0 1 1 A@-378.333333,0 s | B 65,0 0.891667 1 B+@65,0 sf
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+begin 4 | yes AB B locked+swipe began still | A 0,0 1 1 A@0,0 - | B 0,0 1 1 B+@0,0 -
+move 4 8 | yes AB B locked+swipe changed still | A -400,0 1 1 A@-400,0 - | B 0,0 1 1 B+@0,0 -
+move 65 8 | yes AB B locked+swipe changed still | A -378.333333,0 1 1 A@-378.333333,0 - | B 65,0 0.891667 1 B+@65,0 -
+end 5 | yes A A locked committed moving | A -378.333333,0 1 1 A@-378.333333,0 s | B 65,0 0.891667 1 B+@65,0 sb
+wait 60 | - A A locked - moving | A -227.936367,0 1 1 A@-227.936367,0 s | B 516.190898,0 0.891667 0.083984 B+@516.190898,0 sb
+wait 500 | - A A free - still | A 0,0 1 1 A@0,0 -
+
+window 500 ltr | - A A free - still | A 0,0 1 1 A@0,0 -
+push B | yes AB B locked - moving | A 0,0 1 1 A@0,0 s | B 500,0 1 0 B+@500,0 sb
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+push C | yes ABC C locked - moving | B 0,0 1 1 B+@0,0 s | C 500,0 1 0 C+@500,0 sb
+wait 500 | - ABC C free - still | C 0,0 1 1 C+@0,0 -
+back | yes AB B locked - moving | B -167,0 1 1 B+@-167,0 s | C 0,0 1 1 C+@0,0 sb
+wait 90 | - AB B locked - moving | B -65.396791,0 1 1 B+@-65.396791,0 s | C 304.201223,0 1 0.015099 C+@304.201223,0 sb
+push D | yes ABD D locked - moving | B -65.396791,0 1 1 B+@-65.396791,0 s | D 500,0 1 0 D+@500,0 sb | C 304.201223,0 1 0.015099 C+@304.201223,0 sb
+wait 80 | - ABD D locked - moving | B -120.748024,0 1 1 B+@-120.748024,0 s | D 227.610805,0 1 0.972919 D+@227.610805,0 sb | C 449.600025,0 1 0 C+@449.600025,0 s
+wait 250 | - ABD D locked - moving | B -166.535309,0 1 1 B+@-166.535309,0 s | D 2.286795,0 1 1 D+@2.286795,0 s
+root | no ABD D locked - moving | B -166.535309,0 1 1 B+@-166.535309,0 s | D 2.286795,0 1 1 D+@2.286795,0 s
+wait 200 | - ABD D free - still | D 0,0 1 1 D+@0,0 -
+left | yes AB B locked - moving | B -167,0 1 1 B+@-167,0 s | D 0,0 1 1 D+@0,0 sb
+wait 500 | - AB B free - still | B 0,0 1 1 B+@0,0 -
+command | yes A A free - still | A 0,0 1 1 A@0,0 -
+push E | yes AE E locked - moving | A 0,0 1 1 A@0,0 s | E 500,0 1 0 E+@500,0 sb
+wait 500 | - AE E free - still | E 0,0 1 1 E+@0,0 -
+pointer | yes A A free - still | A 0,0 1 1 A@0,0 -
+push F | yes AF F locked - moving | A 0,0 1 1 A@0,0 s | F 500,0 1 0 F+@500,0 sb
+wait 500 | - AF F free - still | F 0,0 1 1 F+@0,0 -
+escape | yes A A free - still | A 0,0 1 1 A@0,0 -
+push G | yes AG G locked - moving | A 0,0 1 1 A@0,0 s | G 500,0 1 0 G+@500,0 sb
+wait 500 | - AG G free - still | G 0,0 1 1 G+@0,0 -
+push H | yes AGH H locked - moving | G 0,0 1 1 G+@0,0 s | H 500,0 1 0 H+@500,0 sb
+wait 500 | - AGH H free - still | H 0,0 1 1 H+@0,0 -
+push I | yes AGHI I locked - moving | H 0,0 1 1 H+@0,0 s | I 500,0 1 0 I+@500,0 sb
+wait 500 | - AGHI I free - still | I 0,0 1 1 I+@0,0 -
+root | yes A A locked - moving | A -167,0 1 1 A@-167,0 s | I 0,0 1 1 I+@0,0 sb
+wait 70 | - A A locked - moving | A -87.797095,0 1 1 A@-87.797095,0 s | I 237.134445,0 1 0.048027 I+@237.134445,0 sb
+wait 500 | - A A free - still | A 0,0 1 1 A@0,0 -
+
+window 360 ltr reduced | - A A free - still | A 0,0 1 1 A@0,0 -
+header 40 | - A A free - still | A 0,40 1 1 A@0,40 -
+push B disabled | yes AB B locked - moving | A 0,40 1 1 A@0,40 s | B 360,40 1 0 B+@360,40 sb
+wait 80 | - AB B locked - moving | A -65.373407,40 1 1 A@-65.373407,40 s | B 163.879780,40 1 0.972919 B+@163.879780,40 sb
+wait 500 | - AB B free - still | B 0,40 1 1 B+@0,40 -
+begin 5 | no AB B free began still | B 0,40 1 1 B+@0,40 -
+push C distance | yes ABC C locked - moving | B 0,40 1 1 B+@0,40 s | C 360,40 1 0 C+@360,40 sb
+wait 500 | - ABC C free - still | C 0,40 1 1 C+@0,40 -
+begin 4 | yes ABC C locked+swipe began still | B 0,40 1 1 B+@0,40 - | C 0,40 1 1 C+@0,40 -
+move 4 8 | yes ABC C locked+swipe changed still | B -120,40 1 1 B+@-120,40 - | C 0,40 1 1 C+@0,40 -
+move 60 8 | yes ABC C locked+swipe changed still | B -100,40 1 1 B+@-100,40 - | C 60,40 0.666667 1 C+@60,40 -
+end 5 | yes ABC C free cancelled moving | B -100,40 1 1 B+@-100,40 s | C 60,40 0.666667 1 C+@60,40 sf
+wait 500 | - ABC C free - still | C 0,40 1 1 C+@0,40 -
+begin 5 | yes ABC C locked+swipe began still | B 0,40 1 1 B+@0,40 - | C 0,40 1 1 C+@0,40 -
+move 5 10 | yes ABC C locked+swipe changed still | B -120,40 1 1 B+@-120,40 - | C 0,40 1 1 C+@0,40 -
+move 200 200 | yes ABC C locked+swipe changed still | B -53.333333,40 1 1 B+@-53.333333,40 - | C 200,40 0 1 C+@200,40 -
+cancel 20 | yes AB B locked committed moving | B -53.333333,40 1 1 B+@-53.333333,40 s | C 200,40 0 1 C+@200,40 sb
+wait 500 | - AB B free - still | B 0,40 1 1 B+@0,40 -
+back | yes A A free - still | A 0,40 1 1 A@0,40 -
+wait 500 | - A A free - still | A 0,40 1 1 A@0,40 -

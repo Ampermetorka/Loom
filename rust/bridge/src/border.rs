@@ -3685,6 +3685,11 @@ mod tests {
     };
 
     #[test]
+    fn page_navigation_matches_the_swift_recording() {
+        nav::replay::compare(loom_nav_back, loom_nav_swipe);
+    }
+
+    #[test]
     fn editing_an_initialized_buffer_keeps_the_background_and_checks_both_ranges() {
         let mut out = [4u32, 9];
         let at = out.as_mut_ptr();
