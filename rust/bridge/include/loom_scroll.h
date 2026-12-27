@@ -172,6 +172,7 @@ typedef struct { double amount; bool flush, wait, step; } LoomWheelBatch;
 typedef struct { bool notify, schedule; double delay; } LoomWheelActivity;
 typedef struct { double grab, offset; bool holds, scroll, animate; } LoomKnobPress;
 LoomWheelBatch loom_wheel_batch(double queued, bool same, double dy, bool deferred, double offset, double limit);
+uint8_t loom_scroll_event(uint8_t phase, bool vertical, bool follows, bool current, double offset, double previous);
 LoomWheelActivity loom_wheel_activity(uint8_t phase, bool live, bool handles, bool same, double rest);
 bool loom_wheel_frame(bool queued, bool dirty, bool gliding);
 bool loom_wheel_flush(bool rendered, double delta);

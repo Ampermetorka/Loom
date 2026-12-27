@@ -7187,3 +7187,7 @@ control_calls! {
     fn loom_menu_opening(count:usize,kind:isize,numbered:bool,hover:bool,stay:bool,motion:bool) -> menu::Opening = menu::Opening::default(), menu::opening(count,kind,numbered,hover,stay,motion);
     fn loom_menu_panel_bounds(rect:ControlRect,owner:ControlRect,screen:ControlRect,parent:ControlRect,inside:bool,full:bool,rtl:bool,keep:bool,stay:bool) -> ControlRect = rect, menu::panel_bounds(rect,owner,screen,parent,inside,full,rtl,keep,stay);
 }
+
+control_calls! {
+    fn loom_scroll_event(phase:u8,vertical:bool,follows:bool,current:bool,offset:f64,previous:f64) -> u8 = 0, scroll::live_event(phase,vertical,follows,current,offset,previous);
+}

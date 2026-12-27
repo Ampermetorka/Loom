@@ -2001,3 +2001,35 @@ fn path_tracks_keep_plateau_edges_and_rebase_the_scale() {
     assert!(path_at(&stops[..9], 5.).is_none());
     assert!(path_at(&[0.; 10], 5.).is_none());
 }
+
+pub fn live_event(
+    phase: u8,
+    vertical: bool,
+    follows: bool,
+    current: bool,
+    offset: f64,
+    previous: f64,
+) -> u8 {
+    if !vertical || !follows {
+        return 0;
+    }
+    match phase {
+        1 => 1,
+        2 if current && previous != offset => 2,
+        3 if current => 3,
+        _ => 0,
+    }
+}
+
+#[test]
+fn live_events_follow_only_the_claimed_vertical_list() {
+    let event = |phase, current, offset| live_event(phase, true, true, current, offset, 20.);
+    assert_eq!(event(1, false, 20.), 1);
+    assert_eq!(event(2, true, 20.), 0);
+    assert_eq!(event(2, true, 21.), 2);
+    assert_eq!(event(2, false, 21.), 0);
+    assert_eq!(event(3, false, 21.), 0);
+    assert_eq!(event(3, true, 21.), 3);
+    assert_eq!(live_event(1, false, true, true, 0., 0.), 0);
+    assert_eq!(live_event(1, true, false, true, 0., 0.), 0);
+}
