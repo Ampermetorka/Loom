@@ -1,5 +1,5 @@
 pub use loom_strings::characters;
-use loom_strings::{character_length, splits_between, stands_alone};
+use loom_strings::{canonical, character_length, splits_between, stands_alone};
 use std::sync::OnceLock;
 
 mod lowered;
@@ -132,11 +132,49 @@ fn place(text: &str, part: &str) -> Option<Option<usize>> {
     None
 }
 
+fn unicode_find(text: &str, part: &str, start: usize) -> Option<i64> {
+    if text.len() > MAX_BYTES || part.len() > MAX_BYTES {
+        return None;
+    }
+    if part.is_empty() {
+        let total = characters(text).count();
+        return Some(if start > total { -1 } else { start as i64 });
+    }
+    let needle: Vec<_> = characters(part).map(canonical).collect();
+    let mut failure = vec![0; needle.len()];
+    let mut prefix = 0;
+    for i in 1..needle.len() {
+        while prefix > 0 && needle[i] != needle[prefix] {
+            prefix = failure[prefix - 1];
+        }
+        if needle[i] == needle[prefix] {
+            prefix += 1;
+        }
+        failure[i] = prefix;
+    }
+    let mut matched = 0;
+    for (seen, cluster) in characters(text).skip(start).enumerate() {
+        let cluster = canonical(cluster);
+        while matched > 0 && cluster != needle[matched] {
+            matched = failure[matched - 1];
+        }
+        if cluster == needle[matched] {
+            matched += 1;
+            if matched == needle.len() {
+                return Some((start + (seen + 1 - matched)) as i64);
+            }
+        }
+    }
+    Some(-1)
+}
+
 pub(crate) fn contains(text: &str, part: &str) -> Option<bool> {
     if part.is_empty() {
         return Some(true);
     }
-    place(text, part).map(|at| at.is_some())
+    place(text, part)
+        .map(|at| at.is_some())
+        .or_else(|| unicode_find(text, part, 0).map(|at| at >= 0))
 }
 
 pub(crate) fn find(text: &str, part: &str, start: usize) -> Option<i64> {
@@ -144,19 +182,20 @@ pub(crate) fn find(text: &str, part: &str, start: usize) -> Option<i64> {
         return count(text).map(|count| if start > count { -1 } else { start as i64 });
     }
     if start == 0 {
-        return match place(text, part)? {
-            Some(at) => count(&text[..at]).map(|count| count as i64),
-            None => Some(-1),
+        return match place(text, part) {
+            Some(Some(at)) => count(&text[..at]).map(|count| count as i64),
+            Some(None) => Some(-1),
+            None => unicode_find(text, part, 0),
         };
     }
-    if !single(text) || !kept(part) {
-        return None;
+    if single(text) && kept(part) {
+        let Some(from) = offset(text, start) else {
+            return Some(-1);
+        };
+        let found = position(&text[from..], part);
+        return Some(found.map_or(-1, |at| (start + length(&text[from..from + at])) as i64));
     }
-    let Some(from) = offset(text, start) else {
-        return Some(-1);
-    };
-    let found = position(&text[from..], part);
-    Some(found.map_or(-1, |at| (start + length(&text[from..from + at])) as i64))
+    unicode_find(text, part, start)
 }
 
 fn unicode_borders(text: &str, part: &str, is_end: bool) -> Option<bool> {
@@ -235,7 +274,7 @@ pub(crate) fn trimmed(text: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_BYTES, contains_lowered, find_lowered, has_one_spelling, position};
+    use super::{MAX_BYTES, contains, contains_lowered, find, find_lowered, has_one_spelling, position, unicode_find};
     use crate::binary::Constants;
     use crate::builtin_table::call;
     use crate::builtins::batch::{Request, finish};
@@ -653,5 +692,122 @@ mod tests {
                 assert_eq!(found, Ok(Value::Bool(false)));
             }
         }
+    }
+
+    #[test]
+    fn unicode_find_and_contains_match_swift_clusters() {
+        let cases = [
+            ("café", "cafe\u{301}", 0, Some(0), Some(true)),
+            ("café", "e\u{301}", 0, Some(3), Some(true)),
+            ("cafe\u{301}", "é", 0, Some(3), Some(true)),
+            ("cafe\u{301}", "é", 3, Some(3), Some(true)),
+            ("cafe\u{301}", "é", 4, Some(-1), Some(false)),
+            ("йод", "и\u{306}о", 0, Some(0), Some(true)),
+            ("аи\u{306}од", "йо", 0, Some(1), Some(true)),
+            ("аи\u{306}од", "йо", 1, Some(1), Some(true)),
+            ("аи\u{306}од", "йо", 2, Some(-1), Some(false)),
+            ("한글", "\u{1112}\u{1161}\u{11ab}", 0, Some(0), Some(true)),
+            ("a\u{1112}\u{1161}\u{11ab}b", "한", 0, Some(1), Some(true)),
+            ("a\u{1112}\u{1161}\u{11ab}b", "b", 2, Some(2), Some(true)),
+            ("a\u{1112}\u{1161}\u{11ab}b", "b", 3, Some(-1), Some(false)),
+            ("a\u{37e}b", ";", 0, Some(1), Some(true)),
+            ("a;b", "\u{37e}", 0, Some(1), Some(true)),
+            ("a;b", "\u{37e}", 2, Some(-1), Some(false)),
+            ("e\u{301}", "e", 0, Some(-1), Some(false)),
+            ("e\u{301}", "\u{301}", 0, Some(-1), Some(false)),
+            ("a\u{323}\u{301}", "a\u{301}\u{323}", 0, Some(0), Some(true)),
+            ("a\u{300}\u{301}", "a\u{301}\u{300}", 0, Some(-1), Some(false)),
+            ("🇺🇸", "🇺", 0, Some(-1), Some(false)),
+            ("a🇺🇸b", "🇺🇸", 1, Some(1), Some(true)),
+            ("a🇺🇸b", "🇺🇸", 2, Some(-1), Some(false)),
+            ("🇺🇦🇺🇸", "🇦🇺", 0, Some(-1), Some(false)),
+            ("👩\u{200d}👧", "👩", 0, Some(-1), Some(false)),
+            ("👩\u{200d}👧", "👧", 0, Some(-1), Some(false)),
+            ("a👩\u{200d}👧b", "👩\u{200d}👧", 1, Some(1), Some(true)),
+            ("a\r\nb", "\r", 0, Some(-1), Some(false)),
+            ("a\r\nb", "\n", 0, Some(-1), Some(false)),
+            ("a\r\nb", "\r\n", 0, Some(1), Some(true)),
+            ("a\r\nb", "b", 1, Some(2), Some(true)),
+            ("a\r\nb", "b", 3, Some(-1), Some(false)),
+            ("café", "", 0, Some(0), Some(true)),
+            ("café", "", 4, Some(4), Some(true)),
+            ("café", "", 5, Some(-1), Some(true)),
+            ("a\u{1100}\u{1161}", "", 2, Some(2), Some(true)),
+            ("a\u{1100}\u{1161}", "", 3, Some(-1), Some(true)),
+            ("ééé", "e\u{301}é", 0, Some(0), Some(true)),
+            ("ééé", "e\u{301}é", 1, Some(1), Some(true)),
+            ("ééé", "e\u{301}é", 2, Some(-1), Some(false)),
+            ("\u{600}é", "é", 0, Some(-1), Some(false)),
+            ("a\u{1d15e}", "\u{1d157}\u{1d165}", 0, Some(1), Some(true)),
+            ("abab", "ab", 1, Some(2), Some(true)),
+            ("aab", "ab", 0, Some(1), Some(true)),
+            ("", "", 0, Some(0), Some(true)),
+            ("", "", 1, Some(-1), Some(true)),
+            ("", "é", 0, Some(-1), Some(false)),
+        ];
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        for (text, part, start, expected_find, expected_contains) in cases {
+            assert_eq!(
+                unicode_find(text, part, start),
+                expected_find,
+                "unicode_find({text:?}, {part:?}, {start})"
+            );
+            assert_eq!(
+                find(text, part, start),
+                expected_find,
+                "find({text:?}, {part:?}, {start})"
+            );
+            if start == 0 {
+                assert_eq!(
+                    contains(text, part),
+                    expected_contains,
+                    "contains({text:?}, {part:?})"
+                );
+            }
+            let h = arena.push_text(text).unwrap();
+            let n = arena.push_text(part).unwrap();
+            assert_eq!(
+                crate::builtins::call(&constants, &mut arena, 74, &[h, n, Value::Int(start as i64)]),
+                Ok(Value::Int(expected_find.unwrap())),
+                "builtins op 74 ({text:?}, {part:?}, {start})"
+            );
+            assert_eq!(
+                call(&constants, &mut arena, 74, &[h, n, Value::Int(start as i64)]),
+                Ok(Value::Int(expected_find.unwrap())),
+                "table op 74 ({text:?}, {part:?}, {start})"
+            );
+            if start == 0 {
+                assert_eq!(
+                    crate::builtins::call(&constants, &mut arena, 11, &[h, n]),
+                    Ok(Value::Bool(expected_contains.unwrap())),
+                    "builtins op 11 ({text:?}, {part:?})"
+                );
+                assert_eq!(
+                    call(&constants, &mut arena, 11, &[h, n]),
+                    Ok(Value::Bool(expected_contains.unwrap())),
+                    "table op 11 ({text:?}, {part:?})"
+                );
+            }
+        }
+        let within = "e\u{301}".repeat(MAX_BYTES / 3);
+        assert!(within.len() <= MAX_BYTES);
+        assert_eq!(unicode_find(&within, "é", 10), Some(10));
+        assert_eq!(find(&within, "é", 10), Some(10));
+        assert_eq!(contains(&within, "é"), Some(true));
+        let over = "e\u{301}".repeat(MAX_BYTES / 3 + 1);
+        assert!(over.len() > MAX_BYTES);
+        assert_eq!(unicode_find(&over, "é", 0), None);
+        assert_eq!(find(&over, "é", 0), None);
+        assert_eq!(find(&over, "é", 1), None);
+        assert_eq!(contains(&over, "é"), None);
+        assert_eq!(unicode_find("é", &over, 0), None);
+        assert_eq!(find("é", &over, 0), None);
+        assert_eq!(contains("é", &over), None);
+        let over_h = arena.push_text(&over).unwrap();
+        let needle = arena.push_text("é").unwrap();
+        assert!(crate::builtins::call(&constants, &mut arena, 11, &[over_h, needle]).is_err());
+        assert!(crate::builtins::call(&constants, &mut arena, 74, &[over_h, needle, Value::Int(0)]).is_err());
+        assert!(crate::builtins::call(&constants, &mut arena, 74, &[over_h, needle, Value::Int(1)]).is_err());
     }
 }
