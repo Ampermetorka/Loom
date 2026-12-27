@@ -40,11 +40,15 @@ impl Part<'_> {
             let hidden = self.hidden.saturating_sub(index * FRAMES).min(FRAMES);
             let place = (index * FRAMES).saturating_sub(self.hidden);
             for (channel, plane) in self.output.iter_mut().enumerate() {
-                reader.render(channel, &mut sound).ok()?;
                 let plane = plane.get_mut(place..)?;
                 let count = plane.len().min(FRAMES - hidden);
                 let plane = &mut plane[..count];
-                plane.copy_from_slice(&sound[hidden..hidden + count]);
+                if count == FRAMES {
+                    reader.render(channel, plane).ok()?;
+                } else {
+                    reader.render(channel, &mut sound).ok()?;
+                    plane.copy_from_slice(&sound[hidden..hidden + count]);
+                }
                 clip(plane).ok()?;
             }
         }
@@ -202,6 +206,9 @@ mod tests {
             assert_eq!(noise_after(reader.steps), reader.noise);
             for (skipped, end) in [
                 (0, usize::MAX),
+                (1, 3 * FRAMES + 1),
+                (FRAMES - 1, 4 * FRAMES - 1),
+                (FRAMES + 1, 6 * FRAMES + 1),
                 (1024, 70 * 1024),
                 (2112, 69 * 1024 + 5),
                 (20 * 1024 + 7, 50 * 1024),
