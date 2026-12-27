@@ -62,6 +62,8 @@ pub struct ControlPage {
     has_text_actions: bool,
     read: Option<(u64, [u64; 3])>,
     scrolls: Vec<Scrolled>,
+    lists: Vec<u32>,
+    pins: Vec<(u32, u32)>,
     paths: Vec<Ridden>,
     pub(crate) reduces_motion: bool,
     pub(crate) row_dirty: bool,
@@ -346,11 +348,13 @@ fn read_properties(
 impl ControlPage {
     pub fn sync(&mut self, session: &Session<'_>, page: &mut PageLayout) -> Result<()> {
         page.follow_page();
+        self.unpin();
         if (self.keeps(session, page) || self.is_untouched(session, page))
             && self.follow_scrolls(&page.layout.tree)
         {
             self.follow_paths(page);
             self.follow_values(session)?;
+            self.pin_headers(page)?;
             self.revision = session.revision();
             self.read = Some((self.revision, page.shape()));
             self.ready = true;
@@ -376,6 +380,7 @@ impl ControlPage {
         self.z.clear();
         self.rows.clear();
         self.scrolls.clear();
+        self.lists.clear();
         let tree = &page.layout.tree;
         if page.element(instances.len()).is_some() || page.element(0) != Some(page.root()) {
             return Err(Error::InvalidReference);
@@ -409,6 +414,9 @@ impl ControlPage {
                 transparent: n.kind.transparent(),
                 ..Default::default()
             };
+            if tree.is_lazy(e) {
+                self.lists.push(e);
+            }
             let mut focus = FocusNode::default();
             let mut target = Target {
                 identity: item.identity,
@@ -630,9 +638,40 @@ impl ControlPage {
             root.hover_questions = Some(hover_questions);
         }
         self.has_text_actions = has_text_actions;
+        self.pin_headers(page)?;
         self.read = Some((session.revision(), page.shape()));
         self.ready = true;
         Ok(())
+    }
+
+    fn pin_headers(&mut self, page: &PageLayout) -> Result<()> {
+        for at in 0..self.lists.len() {
+            let list = self.lists[at];
+            let Some((views, shift)) = page.pinned_views(list) else { continue };
+            for view in views {
+                let (mut child, mut shift) = (view, Some(shift));
+                while child != list {
+                    self.pin(self.by_element[child as usize], shift.take())?;
+                    child = page.layout.tree.n(child).parent;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn unpin(&mut self) {
+        while let Some((parent, index)) = self.pins.pop() {
+            let node = &mut self.nodes[parent as usize];
+            node.pinned_children = match node.pinned_children {
+                TableRange { count: 1, .. } => TableRange::default(),
+                TableRange { start, count } => TableRange { start: start + 1, count: count - 1 },
+            };
+            node.children.count += 1;
+            let start = node.children.start as usize;
+            let edges = &mut self.edges[start + index as usize..start + node.children.count as usize];
+            edges[edges.len() - 1].pinned_shift = None;
+            edges.rotate_right(1);
+        }
     }
 
     pub(crate) fn keeps(&self, session: &Session<'_>, page: &PageLayout) -> bool {
@@ -821,25 +860,25 @@ impl ControlPage {
         if !self.ready || !shift.is_finite() {
             return Err(Error::InvalidReference);
         }
-        let parent = self
-            .nodes
-            .get(row as usize)
-            .and_then(|n| n.parent)
-            .ok_or(Error::InvalidReference)?;
+        self.pin(row, Some(shift))
+    }
+
+    fn pin(&mut self, child: u32, shift: Option<f64>) -> Result<()> {
+        let parent = self.nodes.get(child as usize).and_then(|n| n.parent).ok_or(Error::InvalidReference)?;
         let node = &mut self.nodes[parent as usize];
+        if node.pinned_children.slice(&self.edges).is_some_and(|edges| edges.iter().any(|e| e.child == child)) {
+            return Ok(());
+        }
         let start = node.children.start as usize;
         let end = start + node.children.count as usize;
         let edges = &mut self.edges[start..end];
-        let index = edges
-            .iter()
-            .position(|e| e.child == row)
-            .ok_or(Error::InvalidReference)?;
-        edges[index].pinned_shift = Some(shift);
+        let index = edges.iter().position(|e| e.child == child).ok_or(Error::InvalidReference)?;
+        edges[index].pinned_shift = shift;
         edges[index..].rotate_left(1);
         node.children.count -= 1;
         node.pinned_children.start = (end - 1) as u32;
         node.pinned_children.count += 1;
-        self.read = None;
+        self.pins.push((parent, index as u32));
         Ok(())
     }
 
