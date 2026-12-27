@@ -17,6 +17,10 @@ public protocol LoomMediaSlot: AnyObject {
     var background: ColorRef? { get }
     var slotId: String { get }
     var isMedia: Bool { get }
+    var isSelectable: Bool { get }
+    var hasHeightLimit: Bool { get }
+    var animatesOpacity: Bool { get }
+    func ancestorValue<Result>(_ resolve: (String) -> Result?) -> Result?
 }
 
 extension Element: LoomMediaSlot {
@@ -34,6 +38,17 @@ extension Element: LoomMediaSlot {
     public var background: ColorRef? { style.background }
     public var slotId: String { style.id }
     public var isMedia: Bool { kind == .media }
+    public var isSelectable: Bool { style.selectable }
+    public var hasHeightLimit: Bool { style.maxHeight != nil }
+    public var animatesOpacity: Bool { (style.keyframes?.values["opacity"]?.count ?? 0) > 1 }
+    public func ancestorValue<Result>(_ resolve: (String) -> Result?) -> Result? {
+        var next = parent
+        while let current = next {
+            if let result = resolve(current.style.id) { return result }
+            next = current.parent
+        }
+        return nil
+    }
 }
 
 public protocol LoomSlotLayer: LoomLayerProvider {

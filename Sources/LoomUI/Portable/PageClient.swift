@@ -23,10 +23,13 @@ public extension LoomView {
         runtime.perform(action: action, on: element, arguments: arguments, directInput: directInput)
         return true
     }
-}
-
-public extension LoomView {
-    func attachmentLayer(id: String) -> LoomPlatformLayer? { element(id: id).flatMap(attachmentLayer(for:)) }
+    private func pageElement(id: String) -> Element? {
+        #if os(macOS) && !LOOM_PORTABLE
+        if rustPage?.isLive == true, let root = runtime.root { return element(id: id, within: root) }
+        #endif
+        return element(id: id)
+    }
+    func attachmentLayer(id: String) -> LoomPlatformLayer? { pageElement(id: id).flatMap(attachmentLayer(for:)) }
 
     func attachmentLayer(for element: Element) -> LoomPlatformLayer? {
         #if os(macOS) && !LOOM_PORTABLE
@@ -40,11 +43,12 @@ public extension LoomView {
     }
 
     func pageRect(id: String) -> CGRect? {
-        guard let element = element(id: id) else { return nil }
+        guard let element = pageElement(id: id) else { return nil }
         #if os(macOS) && !LOOM_PORTABLE
         if rustPage?.isLive == true, let source = attachmentLayer(for: element), let layer, source.isDescendant(of: layer) {
             return layer.convert(source.bounds, from: source)
         }
+        if rustPage?.isLive == true { wakeSwiftLayout(); return self.element(id: id).map(rect(of:)) }
         #endif
         return rect(of: element)
     }
@@ -60,3 +64,13 @@ public extension LoomView {
 public extension LoomLayerHost {
     func attachmentLayer(id: String) -> LoomHostLayer? { element(id: id)?.appKitLayer }
 }
+
+public protocol LoomScrollMetrics: AnyObject {
+    var frame: CGRect { get }
+    var contentSize: CGSize { get }
+    var scrollOffset: CGPoint { get }
+    var contentInsetTop: CGFloat { get }
+    var contentInsetBottom: CGFloat { get }
+}
+
+extension Element: LoomScrollMetrics {}
