@@ -758,7 +758,7 @@ final class LoomRustPage {
         if kind == .glass { return surface(id, rows, bytes, frame, theme) }
         guard let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true) else { return nil }
         let layer = CALayer()
-        if made.element.kind == .codeField || made.element.kind == .timePicker { fieldPlaces.add(layer); return layer }
+        if [.codeField, .timePicker, .scene3D].contains(made.element.kind) { fieldPlaces.add(layer); return layer }
         if view.nativeKinds.contains(made.element.kind), view.renderer.hostedLayers?(made.element) == nil {
             if made.element.kind.isInkedField { fieldPlaces.add(layer) }; return layer
         }
@@ -1037,8 +1037,8 @@ final class LoomRustPage {
     }
 
     func place(of field: Element) -> CALayer? {
-        guard isLive else { return nil }
         if let place = placedFields.object(forKey: field), isShown(place) { return place }
+        guard isLive else { return nil }
         looseFields.add(field)
         return nil
     }
@@ -1054,10 +1054,10 @@ final class LoomRustPage {
         let places = inRust ? fieldPlaces.allObjects.filter { (fields == nil || $0.sublayers?.isEmpty != false) && isShown($0) } : []
         looseFields.removeAllObjects()
         guard !inRust || !places.isEmpty else { return }
-        for element in fields ?? Array(elements({ $0.kind.isInkedField }).values.joined()) {
+        for element in fields ?? Array(elements({ $0.kind.isInkedField || $0.kind == .scene3D }).values.joined()) {
             guard let own = element.renderObject as? CALayer else { continue }
             let control = view.natives[ObjectIdentifier(element)], inked = own as? LoomInkedField
-            guard control != nil || inked != nil else { continue }
+            guard control != nil || inked != nil || element.kind == .scene3D else { continue }
             let frame = own.convert(own.bounds, to: view.content), last = placedFields.object(forKey: element)
             let found = places.filter { place in
                 let shown = place.convert(place.bounds, to: root)
@@ -1069,6 +1069,7 @@ final class LoomRustPage {
             let host = control?.view.superview ?? view
             (control as? LoomSearchFieldControl)?.search.attach(to: place, in: host)
             (control as? LoomTokenFieldControl)?.field.attach(to: place, in: host)
+            if element.kind == .scene3D { view.plugins.forEach { $0.didPlace(element) } }
         }
     }
 
