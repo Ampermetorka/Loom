@@ -351,9 +351,9 @@ impl PageLayout {
             })
         };
         let prefix = if !secure && Element::from_code(node.kind) == Some(Element::TextField) {
-            crate::controls::field_label::affix(string(166).unwrap_or(""), edit.multiline).len()
+            crate::controls::field_label::affix(string(166).unwrap_or(""), edit.multiline)
         } else {
-            0
+            "".into()
         };
         let caret = string(285).and_then(|name| self.theme.resolve_color(name));
         if self.active_field(instance).is_some_and(|f| {
@@ -372,7 +372,7 @@ impl PageLayout {
                 edit,
                 key_window,
                 blink,
-                prefix,
+                prefix: prefix.into_owned(),
                 caret,
             }),
         }));

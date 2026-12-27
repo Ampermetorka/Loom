@@ -1,4 +1,4 @@
-use super::{Error, TableRange, resources};
+use super::{Error, TableRange, desktop_field, resources};
 use loom_render::text::TextPress;
 use resources::{Face, Paragraphs, Row, Span};
 use std::{
@@ -967,16 +967,6 @@ pub(super) fn lay<'a>(
     })
 }
 
-struct FieldBlock(u32);
-
-impl loom_render::page_text::field_geometry::ShapedField for FieldBlock {
-    fn glyph_x(&self, line: usize, byte: usize) -> f64 {
-        crate::desktop::text::loom_text_x(self.0, line as u32, byte as u32).into()
-    }
-
-    fn extents(&self, _: usize, _: std::ops::Range<usize>, _: impl FnMut(std::ops::RangeInclusive<f64>)) {}
-}
-
 pub(super) fn shape<'a>(
     cache: &mut Paragraphs,
     headers: &mut Vec<resources::ShapedText>,
@@ -1084,8 +1074,8 @@ pub(super) fn shape<'a>(
         let size = measured.answer(true).size;
         let mut origin = search.paint([size.width, size.height], scale, &assets, output)?;
         let area = search.query_area(output);
-        let shape = FieldBlock(block.handle());
-        origin[0] -= output.field_shift(area, [measured.reach.ceil(), size.height], &shape, rows[0].bytes.count as usize, false);
+        let end = rows[0].bytes.count as usize;
+        origin[0] -= desktop_field::shift(output, area, [measured.reach.ceil(), size.height], block.handle(), end, false);
         measured.paint_at(origin, loom_render::runtime::Align::Start, false, output)?;
     } else if let Some(field) = field_lines {
         let mut origin = measured.origin(request);
@@ -1104,9 +1094,8 @@ pub(super) fn shape<'a>(
         }
         if field.single_line() && !field.wraps() {
             let size = [measured.reach.ceil(), measured.size.height];
-            let shape = FieldBlock(block.handle());
             let end = rows[0].bytes.count as usize;
-            origin[0] -= output.field_shift(request.inner, size, &shape, end, request.suffix.is_some());
+            origin[0] -= desktop_field::shift(output, request.inner, size, block.handle(), end, request.suffix.is_some());
         }
         if let Some(font) = spans.first().map(|span| span.face)
             && let Some(dots) = field.dots(font.size.into(), font.weight.into())

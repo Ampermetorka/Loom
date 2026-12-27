@@ -729,6 +729,17 @@ pub(in crate::desktop) fn metrics(face: Face<'_>) -> super::LoomTextFace {
     made
 }
 
+pub(in crate::desktop) fn glyph_edges(row: loom_render::list::TextLine, byte: usize) -> loom_render::page_text::caret_places::GlyphEdges {
+    let glyph = super::loom_text_glyph(row.block, row.line, byte as u32);
+    loom_render::page_text::caret_places::GlyphEdges {
+        byte: glyph.start as usize,
+        left: glyph.left.into(),
+        right: glyph.right.into(),
+        rtl: glyph.backwards,
+        count: glyph.glyphs as usize,
+    }
+}
+
 pub(in crate::desktop) fn feature_set(tags: &[&str]) -> u32 {
     super::STATE.with_borrow_mut(|state| {
         for index in 0x8000..0x83ff {

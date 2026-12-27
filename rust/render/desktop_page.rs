@@ -24,7 +24,7 @@ mod desktop_text_cache;
 #[path = "desktop_protection.rs"]
 mod protection;
 use crate::desktop::window::loom_host_active;
-use super::{Error, Presenter, Revision, Scene, Surface, TableRange, faded, resources};
+use super::{Error, Presenter, Revision, Scene, Surface, TableRange, desktop_field, faded, resources};
 use loom_render::{
     bindings::{HostedRevisions, PageResources, PageScene, Prepared},
     page_paint::PagePaint,

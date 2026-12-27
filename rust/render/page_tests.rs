@@ -1965,3 +1965,22 @@ fn pressed_hidden_words_fade_in_and_then_look_like_plain_words() {
     assert!(shown(&mut page, &mut native, &mut measure, 3.2) == whole);
     assert_eq!(clicked_link(&mut page, at(4.), &mut measure, 60., 20.).as_deref(), Some("a"));
 }
+
+#[test]
+fn the_caret_in_mixed_directions_stands_where_swift_puts_it() {
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let mut capture = Capture::open(220., 52., 2.).unwrap();
+    for (text, from_left) in [
+        ("ab אבג cd", &[0, 1, 2, 3, 5, 4, 6, 7, 8, 9][..]),
+        ("אב abc גד", &[9, 8, 7, 6, 4, 5, 3, 2, 1, 0]),
+        ("12 אב", &[5, 4, 3, 2, 1, 0]),
+    ] {
+        let mut shot = |selection| field_picture(&mut capture, 2., false, text, selection, 0.);
+        let away = shot(None);
+        let mut places: Vec<_> = (0..from_left.len()).map(|at| (changed_columns(&shot(Some([at, at])), &away)[0], at)).collect();
+        places.sort();
+        assert_eq!(places.iter().map(|place| place.1).collect::<Vec<_>>(), from_left, "{text} {places:?}");
+        assert!(places.windows(2).all(|pair| pair[0].0 < pair[1].0), "{text} {places:?}");
+    }
+}

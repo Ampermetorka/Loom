@@ -41,7 +41,7 @@ impl FieldView {
         if is_edited {
             self.shown = Some((active.identity, active.edit.clone()));
         }
-        let hint = active.prefix == 0 && active.edit.text().is_empty();
+        let hint = active.prefix.is_empty() && active.edit.text().is_empty();
         let placement = FieldBox {
             area,
             multiline: false,
@@ -55,7 +55,7 @@ impl FieldView {
         .place(width, height, shape.glyph_x(0, end));
         let layout = FieldLayout {
             edit: &active.edit,
-            bytes: FieldBytes::Plain { prefix: active.prefix },
+            bytes: FieldBytes::Plain { prefix: active.prefix.len() },
             shape,
             lines: &[Line { end, ..Line::default() }],
             placement,

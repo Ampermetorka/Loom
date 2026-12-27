@@ -1,5 +1,5 @@
 pub use loom_runtime::layout::tree::bit::RTL;
-pub use loom_runtime::controls::{field, field_display, field_geometry, tokens};
+pub use loom_runtime::controls::{caret_places, field, field_display, field_geometry, tokens};
 pub use loom_runtime::controls::field_label::FieldLines;
 use crate::{
     Frame, TableRange,
@@ -293,7 +293,11 @@ fn text_clip(view: Frame, bounds: Frame, lines: impl Iterator<Item = (f64, f64)>
     })
 }
 
-impl TextOutput<'_> {
+impl<'a> TextOutput<'a> {
+    pub fn active_field(&self) -> Option<&'a field_display::ActiveField> {
+        self.active
+    }
+
     pub fn take_lines(&mut self) -> Vec<TextLine> {
         self.lines.split_off(self.first_line)
     }

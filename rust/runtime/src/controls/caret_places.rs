@@ -1,4 +1,11 @@
+use super::{
+    field::TextEdit,
+    field_geometry::Line,
+    field_label::{FieldLines, LINE_BREAKS},
+};
 use std::ops::Range;
+
+const LONGEST_LINE: usize = 4096;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Letter {
@@ -370,6 +377,50 @@ impl CaretPlaces {
             i.checked_sub(1)
         }?;
         self.stops.contains(&next).then(|| self.places[next])
+    }
+}
+
+pub struct FieldText<'a> {
+    pub prefix: &'a str,
+    pub edit: &'a TextEdit,
+    pub lines: &'a [Line],
+}
+
+impl FieldText<'_> {
+    pub fn caret_places(
+        &self,
+        line: usize,
+        x: impl Fn(usize) -> f64,
+        glyph: impl Fn(usize) -> GlyphEdges,
+    ) -> Option<CaretPlaces> {
+        let (text, before) = (self.edit.text(), self.prefix.len());
+        let row = self.lines.get(line)?;
+        let start = row.start.saturating_sub(before);
+        let mut end = row.end.saturating_sub(before).min(text.len());
+        let next = self.lines.get(line + 1).map(|next| next.start.saturating_sub(before));
+        if next.and_then(|next| text.get(..next)).is_some_and(|above| above.ends_with(LINE_BREAKS)) {
+            end = start + text.get(start..end)?.trim_end_matches(LINE_BREAKS).len();
+        }
+        let content = text.get(start..end)?;
+        if content.is_empty() || content.len() > LONGEST_LINE {
+            return None;
+        }
+        let last = before + end;
+        let (mut byte, mut unit) = (before + start, self.edit.utf16_for_byte(start));
+        let mut edges = glyph(byte);
+        let letters: Vec<_> = loom_strings::characters(content)
+            .map(|character| {
+                let (from, units) = (byte, unit..unit + character.encode_utf16().count());
+                (byte, unit) = (byte + character.len(), units.end);
+                let following = (byte < last).then(|| glyph(byte));
+                let letter = Letter::from_glyph(units, from, [x(from), x(byte)], edges, following.map(|next| next.byte));
+                edges = following.unwrap_or(edges);
+                letter
+            })
+            .collect();
+        let whole = [self.prefix, text].concat();
+        let rtl = FieldLines::paragraph_directions(&whole, std::iter::once(row.start as u32)).next();
+        Some(CaretPlaces::new(&letters, rtl == Some(true), next == Some(end)))
     }
 }
 

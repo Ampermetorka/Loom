@@ -6,7 +6,7 @@ use loom_render::geometry::Affine;
 use loom_render::runtime::{DisplayLayer, Op, Pose, RuntimeFrame, packed, rectangle, transform};
 
 #[path = "desktop_field.rs"]
-mod desktop_field;
+pub(super) mod desktop_field;
 
 #[path = "vector_clip.rs"]
 mod vector_clip;

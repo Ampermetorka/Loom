@@ -253,3 +253,61 @@ fn ligature_parts_use_the_shaper_advances_between_letters() {
     assert_eq!((second.leading, second.trailing), (22., 12.));
     assert_eq!((only.leading, only.trailing), (32., 12.));
 }
+
+fn field_places(prefix: &str, text: &str, starts: &[usize], line: usize) -> Option<CaretPlaces> {
+    let edit = TextEdit::new(text, 0, starts.len() > 1);
+    let whole = [prefix, text].concat();
+    let ends = starts[1..].iter().copied().chain([whole.len()]);
+    let lines: Vec<_> = starts.iter().zip(ends).map(|(&start, end)| Line { start, end, ..Line::default() }).collect();
+    let start = starts[line];
+    let row = whole[start..lines[line].end].trim_end_matches(LINE_BREAKS);
+    let is_hebrew = |byte: usize| row[byte - start..].starts_with(|c| ('א'..='ת').contains(&c));
+    let column = |byte: usize| row[..byte - start].chars().count();
+    let glyph = |byte: usize| {
+        let same = |c: char| ('א'..='ת').contains(&c) == is_hebrew(byte);
+        let run = row[..byte - start].trim_end_matches(same);
+        let first = run.chars().count();
+        let rtl = is_hebrew(byte);
+        let length = row[run.len()..].chars().take_while(|&c| same(c)).count();
+        let left = if rtl { 2 * first + length - column(byte) - 1 } else { column(byte) } as f64;
+        GlyphEdges { byte, left, right: left + 1., rtl, count: 1 }
+    };
+    FieldText { prefix, edit: &edit, lines: &lines }.caret_places(line, |byte| column(byte) as f64, glyph)
+}
+
+fn shown(places: Option<CaretPlaces>) -> Vec<(usize, f64)> {
+    let mut places: Vec<_> = places.unwrap().places().iter().map(|place| (place.unit, place.x)).collect();
+    places.sort_by_key(|place| place.0);
+    places
+}
+
+#[test]
+fn a_line_of_a_field_reads_its_letters_from_the_glyphs() {
+    let places = shown(field_places("", "ab אבגc", &[0], 0));
+    assert_eq!(places, [(0, 0.), (1, 1.), (2, 2.), (3, 3.), (4, 5.), (5, 4.), (6, 6.), (7, 7.)]);
+    let behind = shown(field_places("x ", "אב", &[0], 0));
+    assert_eq!(behind, [(0, 2.), (1, 3.), (2, 4.)]);
+    let hebrew = shown(field_places("ש ", "ab", &[0], 0));
+    assert_eq!(hebrew, [(0, 4.), (1, 3.), (2, 2.)]);
+}
+
+#[test]
+fn a_line_of_a_field_ends_before_its_line_break_and_counts_in_utf16() {
+    let text = "a😀\nאב\r\nc";
+    let starts = [0, 6, 12];
+    assert_eq!(shown(field_places("", text, &starts, 0)), [(0, 0.), (1, 1.), (3, 2.)]);
+    assert_eq!(shown(field_places("", text, &starts, 1)), [(4, 2.), (5, 1.), (6, 0.)]);
+    assert_eq!(shown(field_places("", text, &starts, 2)), [(8, 0.), (9, 1.)]);
+    assert_eq!(field_places("", text, &starts, 1).unwrap().stops().len(), 3);
+    let wrapped = field_places("", "אבגד", &[0, 4], 0).unwrap();
+    assert_eq!(units(wrapped.stops()), [1, 0]);
+}
+
+#[test]
+fn an_empty_or_very_long_line_has_no_places_of_its_own() {
+    assert!(field_places("", "", &[0], 0).is_none());
+    assert!(field_places("ab", "", &[0], 0).is_none());
+    assert!(field_places("", "אב\n", &[0, 5], 1).is_none());
+    assert!(field_places("", &"א".repeat(2048), &[0], 0).is_some());
+    assert!(field_places("", &"א".repeat(2049), &[0], 0).is_none());
+}
