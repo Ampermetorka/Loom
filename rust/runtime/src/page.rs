@@ -121,6 +121,7 @@ pub struct Page<'doc> {
     resources: u64,
     revision: u64,
     failed: bool,
+    retries: bool,
     host_changed: bool,
     host_timers: bool,
     looks_ahead: bool,
@@ -426,6 +427,7 @@ impl<'doc> Page<'doc> {
             resources: 0,
             revision: 0,
             failed: false,
+            retries: false,
             host_changed: config.deferred,
             host_timers: config.deferred,
             looks_ahead: false,
@@ -590,12 +592,21 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<Snapshot<'_, 'doc>> {
         if self.failed {
-            return Err(Error::PageFault);
+            if !std::mem::take(&mut self.retries) {
+                return Err(Error::PageFault);
+            }
+            self.failed = false;
+            self.host_changed = true;
         }
         match catch_unwind(AssertUnwindSafe(|| {
             self.advance(events, scrolls, surface, host)
         })) {
-            Ok(result) => result?,
+            Ok(result) => {
+                if self.failed {
+                    self.settle(&result);
+                }
+                result?;
+            }
             Err(_) => {
                 self.failed = true;
                 return Err(Error::PageFault);
@@ -756,7 +767,7 @@ impl<'doc> Page<'doc> {
             Ok(true)
         }))
         .unwrap_or(Err(Error::PageFault));
-        self.failed = result.is_err();
+        self.settle(&result);
         if matches!(result, Ok(true)) {
             self.leave_unseen_focus(host)?;
         }
@@ -1007,7 +1018,7 @@ impl<'doc> Page<'doc> {
             Ok(true)
         }))
         .unwrap_or(Err(Error::PageFault));
-        self.failed = result.is_err();
+        self.settle(&result);
         if matches!(result, Ok(true)) {
             self.leave_unseen_focus(host)?;
         }
@@ -1336,7 +1347,7 @@ impl<'doc> Page<'doc> {
             Ok(())
         }))
         .unwrap_or(Err(Error::PageFault));
-        self.failed = result.is_err();
+        self.settle(&result);
         result?;
         self.leave_unseen_focus(host)
     }
@@ -1409,6 +1420,14 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    fn settle<T>(&mut self, result: &Result<T>) {
+        self.failed = result.is_err();
+        self.retries = !matches!(result, Ok(_) | Err(Error::PageFault));
+        if let Some(state) = self.interaction.as_mut().filter(|_| result.is_err()) {
+            state.controls.pending_field = None;
+        }
+    }
+
     fn leave_unseen_focus(&mut self, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
         let Some(state) = &mut self.interaction else { return Ok(()) };
         let removed = std::mem::take(&mut state.controls.focus_is_removed) && state.controls.focus.is_none();
@@ -1427,7 +1446,7 @@ impl<'doc> Page<'doc> {
             self.present_with_field(self.surface, host, false, None, Some(captured))
         }))
         .unwrap_or(Err(Error::PageFault));
-        self.failed = result.is_err();
+        self.settle(&result);
         result
     }
 
