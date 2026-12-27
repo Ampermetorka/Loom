@@ -83,6 +83,7 @@ pub trait TextGeometry {
 pub struct Editing {
     pub windows: bool,
     pub mac: bool,
+    pub field: bool,
     pub secure: bool,
     pub clipboard: Clipboard,
     words: WordMap,
@@ -189,7 +190,8 @@ impl Editing {
                 0_f64.max(next.min(start - distance))
             };
         }
-        self.goal = Some(point);
+        let leaves = !(0. ..metrics.used_height).contains(&next);
+        self.goal = (!self.field || !leaves).then_some(point);
         geometry.closest(point)
     }
 
@@ -244,7 +246,16 @@ impl Editing {
                     "ToEndOfLine" => true,
                     _ => (name == "ToRightEndOfLine") != geometry.right_to_left(at),
                 };
-                let line = geometry.line(caret);
+                let range = edit.selection();
+                let line = if self.field && !extending && !range.is_empty() {
+                    let index = if end { range.end } else { range.start };
+                    geometry.line(Caret {
+                        index,
+                        upstream: caret.upstream && caret.index == index,
+                    })
+                } else {
+                    geometry.line(caret)
+                };
                 if !end {
                     line.start
                 } else if line.is_empty() || line.end > edit.length() {
@@ -366,7 +377,9 @@ impl Editing {
                 if !permissions.editable {
                     return Ok(Answer::Pass);
                 }
-                edit.unmark(rules)?;
+                if !self.field {
+                    edit.unmark(rules)?;
+                }
                 edit.end_group();
                 match selector {
                     "undo:" if edit.revertible() => edit.undo(),
@@ -411,6 +424,12 @@ impl Editing {
                     });
                 }
                 let was_marked = edit.marked().is_some();
+                let backward = selector.contains("Backward") || selector.contains("ToBeginning");
+                if self.field && was_marked && backward {
+                    edit.cancel();
+                    self.reset_selection();
+                    return Ok(Answer::Handled);
+                }
                 edit.unmark(rules)?;
                 let mut range = edit.selection();
                 if range.is_empty() {

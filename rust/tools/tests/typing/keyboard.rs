@@ -136,6 +136,7 @@ impl Keyboard {
         let mut editing = Editing::default();
         editing.windows = system == System::Windows;
         editing.mac = system == System::Mac;
+        editing.field = true;
         Self {
             system,
             editing,
