@@ -1,4 +1,4 @@
-use super::effects::Fields;
+use super::effects::{Fields, key};
 use super::motion::FRAME;
 use super::scene::{Effect, Pen, SceneGradient, Shell, Step, axial};
 use super::theme::{Ink, Rgba, Theme};
@@ -14,7 +14,7 @@ pub struct Shimmer {
     base: Ink,
     shine: Ink,
     fill: Ink,
-    pub outside: Option<Ink>,
+    outside: Option<Ink>,
     area: Option<[f64; 2]>,
     origin: [f64; 2],
     band: f64,
@@ -44,22 +44,19 @@ impl Shimmer {
         };
         let vertical = fields.input("vertical")?.truthy();
         let is_static = fields.input("static")?.truthy();
-        let number = |name| -> Result<Option<f64>> {
-            Ok(fields.find(name)?.and_then(|v| fields.values.double(v)).filter(|v| !v.is_nan()))
+        let area = if let Some(&[w, h]) = fields.list("within")?
+            && let (Some(width), Some(height)) = (fields.values.double(w), fields.values.double(h))
+            && width > 0.0
+            && height > 0.0
+        {
+            Some([width.min(WIDEST), height.min(WIDEST)])
+        } else {
+            None
         };
-        let pair = |name| -> Result<Option<[Option<f64>; 2]>> {
-            let list = fields.list(name)?.filter(|list| list.len() == 2);
-            Ok(list.map(|list| [fields.values.double(list[0]), fields.values.double(list[1])]))
+        let origin = match fields.list("at")? {
+            Some(&[x, y]) => [fields.coordinate(x)?, fields.coordinate(y)?],
+            _ => [0.0; 2],
         };
-        let area = match pair("within")? {
-            Some([Some(width), Some(height)]) if width > 0.0 && height > 0.0 => {
-                Some([width.min(WIDEST), height.min(WIDEST)])
-            }
-            _ => None,
-        };
-        let origin = pair("at")?.map_or([0.0; 2], |at| {
-            at.map(|at| at.filter(|at| at.is_finite()).unwrap_or(0.0))
-        });
         Ok(Some(Self {
             base,
             shine,
@@ -67,8 +64,16 @@ impl Shimmer {
             outside,
             area,
             origin,
-            band: number("band")?.unwrap_or(if vertical { 250.0 } else { 320.0 }).max(1.0),
-            duration: number("duration")?.unwrap_or(if is_static { 0.7 } else { 1.5 }).max(0.05),
+            band: fields
+                .input("band")?
+                .double()
+                .unwrap_or(if vertical { 250.0 } else { 320.0 })
+                .max(1.0),
+            duration: fields
+                .input("duration")?
+                .double()
+                .unwrap_or(if is_static { 0.7 } else { 1.5 })
+                .max(0.05),
             is_static,
             vertical,
         }))
@@ -89,6 +94,9 @@ impl Shimmer {
     }
 
     pub(super) fn draw(&self, theme: &Theme, shell: Shell, time: Option<f64>, pen: &mut Pen<'_>) {
+        if pen.into.native_loops && self.outside.is_some() {
+            pen.into.missing.push((pen.element, key::GRADIENT));
+        }
         self.band(theme, shell, time, pen);
         if let Some(ink) = self.outside.and_then(Ink::shown)
             && shell.radii != [0.; 4]

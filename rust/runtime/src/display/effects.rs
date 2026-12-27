@@ -1327,16 +1327,12 @@ impl Effects {
                     found.has_gradient = prop.value != Value::Null;
                     let kind = fields.input("type")?;
                     if kind.text() == Some("shimmer") {
-                        let read = Shimmer::read(&fields, theme)?;
-                        if read.is_some_and(|shimmer| shimmer.outside.is_some()) {
-                            found.missing = key::GRADIENT;
-                        }
-                        if let Some(shimmer) = read {
+                        if let Some(shimmer) = Shimmer::read(&fields, theme)? {
                             found.extra_mut().shimmer = Some(Box::new(shimmer));
+                            continue;
                         } else if let Some(extra) = found.extra.as_deref_mut() {
                             extra.shimmer = None;
                         }
-                        continue;
                     }
                     if kind.text() == Some("wallpaper") {
                         if let Some(wallpaper) = Wallpaper::read(&fields, theme, limits.duration)? {

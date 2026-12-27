@@ -2590,6 +2590,159 @@ fn an_element_that_leaves_during_an_endless_movement_goes_from_the_place_it_show
 }
 
 #[test]
+fn a_shimmer_draws_the_band_before_the_outside_and_rests_between_sweeps() {
+    use loom_render::{
+        list::{Command, PathStyle},
+        scene_drawing::SceneDrawing,
+    };
+    use loom_runtime::page::{Page, Surface};
+
+    let viewport = Size {
+        width: 100.,
+        height: 40.,
+    };
+    let frame = Frame {
+        width: viewport.width,
+        height: viewport.height,
+        ..Frame::default()
+    };
+    for outside in ["#0000ff", "clear"] {
+        let bytes = compiled(&format!(
+            r##"
+            Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ff0000"], band: 40,
+                            static: true, outside: "{outside}").cornerRadius(12).frame(width: 100, height: 40)
+        "##
+        ));
+        for backing in [1., 2.] {
+            let surface = |now| Surface {
+                viewport,
+                now,
+                grid: Grid {
+                    backing,
+                    ..Grid::default()
+                },
+                ..Surface::default()
+            };
+            let mut page =
+                Page::open_bytes(&bytes, Trust::App, &[], &[], surface(1.), &mut Room).unwrap();
+            for (now, center) in [
+                (1.2, Some(0.39683324)),
+                (1.5, Some(1.0337025)),
+                (2., None),
+                (3.2, Some(0.39683324)),
+            ] {
+                let shot = page.step(&[], &[], surface(now), &mut Room).unwrap();
+                let scene = shot.display.drawing().unwrap();
+                let drawing = SceneDrawing::new(scene, frame, &(), shot.display).unwrap();
+                let list = drawing.list();
+                assert_eq!(list.quads.len(), if center.is_some() { 2 } else { 1 });
+                assert!(list.quads.iter().all(|q| q.shape.radii == [0.; 4]));
+                assert_eq!(list.quads[0].color, 0xddddddff);
+                if let Some(center) = center {
+                    assert_eq!(scene.wake, Some(1. / 60.));
+                    let gradient = list.quads[1].gradient.unwrap();
+                    let stops = gradient.stops.slice(list.stops).unwrap();
+                    assert_eq!(
+                        stops.iter().map(|s| s.color).collect::<Vec<_>>(),
+                        [0xff000000, 0xff0000ff, 0xff000000]
+                    );
+                    assert_eq!(stops[1].at, center);
+                } else {
+                    assert_eq!(scene.wake, Some(1.));
+                }
+                if outside == "clear" {
+                    assert!(list.paths.is_empty());
+                } else {
+                    assert!(matches!(list.commands.last(), Some(Command::Path(0))));
+                    assert_eq!(list.paths[0].color, 0x0000ffff);
+                    assert!(matches!(
+                        list.paths[0].style,
+                        PathStyle::Fill { even_odd: true }
+                    ));
+                }
+            }
+            page.set_native_loops();
+            let shot = page.step(&[], &[], surface(3.4), &mut Room).unwrap();
+            assert_eq!(shot.display.drawing().unwrap().missing.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn a_shimmer_uses_the_swift_limits_for_its_origin_band_and_duration() {
+    use loom_runtime::page::{Page, Surface};
+
+    let stops = |options: &str| {
+        let bytes = compiled(&format!(
+            r##"
+            Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ff0000"], {options}).frame(width: 100, height: 40)
+        "##
+        ));
+        let surface = Surface {
+            viewport: Size {
+                width: 100.,
+                height: 40.,
+            },
+            now: 1.125,
+            ..Surface::default()
+        };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        page.snapshot()
+            .unwrap()
+            .display
+            .drawing()
+            .unwrap()
+            .stops
+            .clone()
+    };
+    assert!(!stops("band: 40").is_empty());
+    assert!(stops(r#"band: 40, at: ["inf", 0]"#).is_empty());
+    assert!(stops(r#"vertical: true, at: [0, "-inf"]"#).is_empty());
+    assert_eq!(stops(r#"at: ["nan", 5]"#), stops("at: [0, 5]"));
+    assert_eq!(stops(r#"band: "nan""#), stops("band: 1"));
+    assert_eq!(stops(r#"duration: "nan""#), stops("duration: 0.05"));
+}
+
+#[test]
+fn a_single_shimmer_color_falls_back_to_a_still_gradient() {
+    use loom_render::scene_drawing::SceneDrawing;
+    use loom_runtime::page::{Page, Surface};
+
+    let bytes = compiled(
+        r##"Rect().gradient(type: "shimmer", colors: ["#dddddd"]).frame(width: 100, height: 40)"##,
+    );
+    let surface = Surface {
+        viewport: Size {
+            width: 100.,
+            height: 40.,
+        },
+        now: 1.5,
+        ..Surface::default()
+    };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let shot = page.snapshot().unwrap();
+    let scene = shot.display.drawing().unwrap();
+    let frame = Frame {
+        width: 100.,
+        height: 40.,
+        ..Frame::default()
+    };
+    let drawing = SceneDrawing::new(scene, frame, &(), shot.display).unwrap();
+    let list = drawing.list();
+    let stops = list.quads[0]
+        .gradient
+        .unwrap()
+        .stops
+        .slice(list.stops)
+        .unwrap();
+    assert_eq!(
+        stops.iter().map(|s| (s.at, s.color)).collect::<Vec<_>>(),
+        [(0., 0xddddddff), (1., 0xddddddff)]
+    );
+    assert_eq!(scene.wake, None);
+}
+
+#[test]
 fn a_spinner_wakes_the_page_only_when_the_display_does_not_turn_it() {
     use loom_runtime::page::{Page, Surface};
     let bytes = compiled("VStack { Spinner().frame(width: 20, height: 20) Text(\"A\") }");
