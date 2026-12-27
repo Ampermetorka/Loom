@@ -751,3 +751,71 @@ Text(format.languageName("de") ?? "")
         "{stopped}"
     );
 }
+
+#[test]
+fn an_action_runs_once_when_its_list_exchanges_rows() {
+    let dir = std::env::temp_dir().join(format!("loom-once-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("list.loom");
+    fs::write(
+        &path,
+        r#"import scroll
+meta width = 200
+meta height = 200
+state answers = 0
+state moves = 0
+state at = 0
+state tall = 20
+state box = nil
+on go(y) {
+    emit("went", y)
+    scroll.reveal("rows")
+    scroll.toOffset("rows", y, false)
+}
+on answered() { answers += 1 }
+on grow() {
+    tall = 40
+    emit("grew")
+    scroll.reveal("rows")
+}
+ScrollView(offset: $at) {
+    List(spacing: 0) {
+        for i in range(200) key i { Rect().width(80).height(20).id("row-" + i) }
+    }
+}.frame(width: 200, height: 200).id("rows").onChange { moves += 1; emit("moved", str(newValue)) }
+Rect().width(80).height(tall).geometry($box).onChange { if box.height == 40 { emit("resized") } }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "once" {
+    handle("go", args: [1000])
+    expect(element("row-50").visible)
+    expect(!element("row-0").exists)
+    expectEvent("went", count: 1)
+    expectCall("scroll.toOffset", count: 1)
+    expectCall("scroll.reveal", count: 1)
+    expect(answers == 1)
+    expectEvent("moved", args: ["1000"], count: 1)
+    expect(moves == 1)
+}
+test "during layout" {
+    handle("grow")
+    expectEvent("grew", count: 1)
+    expectCall("scroll.reveal", count: 1)
+    expect(answers == 1)
+    expectEvent("resized", count: 1)
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("mock.json"),
+        r#"{"libraries":{"scroll.reveal":{"sequence":[{"reply":{"handler":"answered"}}]}}}"#,
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "2 passed, 0 failed", "{}", report.json());
+}

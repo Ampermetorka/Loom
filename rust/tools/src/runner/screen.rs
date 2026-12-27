@@ -387,11 +387,12 @@ impl Screen<'_> {
     pub(super) fn layout(&mut self) -> Result<(), String> {
         for _ in 0..32 {
             let revision = self.runtime.revision();
+            let known = self.runtime.effects().len();
             let reduces_motion = self.reduces_motion();
             self.viewport
                 .show(&mut self.runtime, self.time / 1000., reduces_motion)?;
             if revision != self.runtime.revision() {
-                self.collect()?
+                self.collect_from(known)?
             }
             if !self
                 .runtime
@@ -426,12 +427,16 @@ impl Screen<'_> {
         journal.hide(shown.filter_map(bound).chain(fixed))
     }
     fn collect(&mut self) -> Result<(), String> {
+        self.collect_from(0)
+    }
+    fn collect_from(&mut self, mut known: usize) -> Result<(), String> {
         let mut immediate = Vec::new();
         for _ in 0..10000 {
             if let Some(journal) = &self.journal {
                 self.hide_secrets(journal)
             }
-            self.collect_effects(&mut immediate)?;
+            self.collect_effects(known, &mut immediate)?;
+            known = 0;
             if immediate.is_empty() {
                 return Ok(());
             }
@@ -455,12 +460,16 @@ impl Screen<'_> {
         }
         Err("too many mock responses".into())
     }
-    fn collect_effects(&mut self, immediate: &mut Vec<(SlotId, u64, Value)>) -> Result<(), String> {
+    fn collect_effects(
+        &mut self,
+        known: usize,
+        immediate: &mut Vec<(SlotId, u64, Value)>,
+    ) -> Result<(), String> {
         if let Err(message) = self.mocks.take(&mut self.calls) {
             self.fault(message)?
         }
         let values = self.runtime.values();
-        for effect in self.runtime.effects() {
+        for effect in self.runtime.effects().iter().skip(known) {
             let (function, args, target) = match effect {
                 Effect::Emit { name, args } => {
                     let name = values.string(*name).map_err(reason)?;

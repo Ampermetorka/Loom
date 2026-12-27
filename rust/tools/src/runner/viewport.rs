@@ -70,9 +70,11 @@ impl<T: TextHost> LayoutHost for T {
         size: Size,
         moment: Moment,
     ) -> Result<(), String> {
-        page.show(session, self, size).map_err(reason)?;
-        page.move_scrolls(session, self, size, moment)
-            .map(|_| ())
+        session
+            .project(|session| {
+                page.show(session, self, size)?;
+                page.move_scrolls(session, self, size, moment).map(|_| ())
+            })
             .map_err(reason)
     }
 }
