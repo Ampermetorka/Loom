@@ -1606,6 +1606,43 @@ pub struct SpokenItem {
     instance: u32,
 }
 
+pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
+    use loom_runtime::page::AccessAction;
+    let handle = find::<PageHandle>(item.page)?;
+    let mut guard = handle.try_lock().ok()?;
+    let snapshot = guard.as_mut()?.page.snapshot().ok()?;
+    let instances = snapshot.session.instances();
+    let current = instances.get(item.instance as usize)?;
+    if current.identity.0 != item.identity {
+        return None;
+    }
+    let mut offered = Vec::new();
+    loom_runtime::access::visit_actions(snapshot.session, snapshot.layout, item.instance, |action, swipe| {
+        offered.push((action, swipe));
+    }).ok()?;
+    let mut out = frame::Writer(Vec::new());
+    out.count(offered.iter().take_while(|(offer, _)| !matches!(offer.action, AccessAction::Named(_))).count())?;
+    for (offer, swipe) in offered {
+        let (code, index, key, identity) = match offer.action {
+            AccessAction::MoveBack => (1, 0, String::new(), item.identity),
+            AccessAction::MoveForward => (2, 0, String::new(), item.identity),
+            AccessAction::Swipe(_) => {
+                let (row, key) = swipe?;
+                let target = instances.get(row as usize)?;
+                (3, target.node.0, key, target.identity.0)
+            }
+            AccessAction::Named(index) => (4, index, String::new(), item.identity),
+            _ => return None,
+        };
+        out.byte(code)?;
+        out.string(&offer.name)?;
+        out.u32(index)?;
+        out.string(&key)?;
+        out.put(&identity.to_le_bytes())?;
+    }
+    Some(out.0)
+}
+
 pub(crate) fn spoken_bounds(item: SpokenItem, surface: SpokenSurface, clipped: bool) -> Option<crate::scroll::ControlRect> {
     let handle = find::<PageHandle>(item.page)?;
     let mut guard = handle.try_lock().ok()?;
@@ -2023,6 +2060,8 @@ pub(crate) mod motion_tests {
         surface.bounds = ControlRect { width: full.width / 2., ..full };
         assert_eq!(spoken_bounds(item(identity), surface, true).unwrap().width, full.width / 2.);
         assert!(spoken_bounds(item(u64::MAX), surface, true).is_none());
+        assert!(spoken_commands(item(u64::MAX)).is_none());
+        assert_eq!(spoken_commands(item(identity)).unwrap(), 0u32.to_le_bytes());
         assert!(crate::free(id));
     }
 

@@ -21,6 +21,7 @@ double loom_access_distance(double start, double end, double low, double high);
 typedef struct { LoomControlRect bounds; double shown; uint32_t slide; } LoomSpokenSurface;
 typedef struct { uint64_t page, identity; uint32_t instance; } LoomSpokenItem;
 LoomBridgeAnswer loom_access_tree(uint64_t id, bool sensitive, LoomSpokenSurface surface, double x, double y);
+LoomBridgeAnswer loom_access_commands(LoomSpokenItem item);
 LoomControlRect loom_access_bounds(LoomSpokenItem item, LoomSpokenSurface surface, bool clipped);
 uint8_t loom_access_press(bool disabled, bool text, bool link, bool handler, bool single, bool field, bool toggle);
 #endif

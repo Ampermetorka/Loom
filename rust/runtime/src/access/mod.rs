@@ -6,7 +6,7 @@ mod links;
 mod role;
 
 pub(crate) use actions::perform;
-pub use actions::{OfferedAction, offered_actions};
+pub use actions::{OfferedAction, offered_actions, visit_actions};
 pub use allowed::{Allowed, allowed};
 pub use links::{TextLink, text_links};
 pub use role::{Reading, Role};

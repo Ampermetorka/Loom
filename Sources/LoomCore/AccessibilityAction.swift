@@ -2,9 +2,7 @@ import CLoomBridge
 package struct LoomAccessibilityAction {
     package let name: String, handler: () -> Bool
 
-    package init(name: String, handler: @escaping () -> Bool) {
-        (self.name, self.handler) = (name, handler)
-    }
+    package init(name: String, handler: @escaping () -> Bool) { (self.name, self.handler) = (name, handler) }
 }
 
 public struct LoomNamedAction: Equatable {
@@ -61,9 +59,7 @@ public enum LoomSwipeAction {
         guard let row, !row.style.disabled else { return nil }
         var result: [Option] = []
         options(of: row) { fields, label in
-            if !label.title.isEmpty && !named.contains(where: { $0.name == label.title }) {
-                result.append(make(fields, label))
-            }
+            if !label.title.isEmpty && !named.contains(where: { $0.name == label.title }) { result.append(make(fields, label)) }
         }
         return (row, result)
     }
@@ -79,9 +75,7 @@ public enum LoomSwipeAction {
         guard case let .record(fields) = row.style.reveal, !LoomSwipeOptionLists.drags(fields) else { return }
         let lists = LoomSwipeOptionLists(fields)
         func read(_ side: Value) {
-            for case let .record(option) in side.asList ?? [] {
-                visit(option, LoomSwipeOptionFields.label(in: option))
-            }
+            for case let .record(option) in side.asList ?? [] { visit(option, LoomSwipeOptionFields.label(in: option)) }
         }
         read(lists.leading)
         read(lists.trailing)
@@ -116,8 +110,7 @@ package struct LoomAccessibilityActions {
     }
 
     private mutating func append(_ name: String, _ command: Command) {
-        names.append(name)
-        commands.append(command)
+        names.append(name); commands.append(command)
     }
 
     package func selection(at value: Double, matching current: @autoclosure () -> Self) -> Command? {
@@ -129,9 +122,7 @@ package struct LoomAccessibilityActions {
     }
 
     package func actions(controls: [LoomAccessibilityAction], perform: @escaping (Command, String) -> Bool) -> [LoomAccessibilityAction] {
-        var actions = zip(names, commands).map { name, command in
-            LoomAccessibilityAction(name: name) { perform(command, name) }
-        }
+        var actions = zip(names, commands).map { name, command in LoomAccessibilityAction(name: name) { perform(command, name) } }
         actions.insert(contentsOf: controls, at: controlsAt)
         return actions
     }

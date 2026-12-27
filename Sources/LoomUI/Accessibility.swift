@@ -2,8 +2,7 @@ import Foundation
 import LoomCore
 
 struct LoomAccessibilityGroupContext: Equatable {
-    let voiceOver: Bool
-    let segmentParent: ObjectIdentifier?
+    let voiceOver: Bool, segmentParent: ObjectIdentifier?
 }
 
 extension LoomView: LoomAccessibilityHost {
@@ -60,8 +59,7 @@ extension LoomView {
     }
 
     func customActions(for e: Element) -> [LoomAccessibilityAction] {
-        let moves = reorderActions(for: e)
-        let list = LoomAccessibilityActions(for: e, moves: moves?.actions ?? [], charts: chartSteps(for: e))
+        let moves = reorderActions(for: e), list = LoomAccessibilityActions(for: e, moves: moves?.actions ?? [], charts: chartSteps(for: e))
         let actions = list.actions(controls: sliderActions(for: e) + segmentActions(for: e)) { [weak self, weak e, weak row = list.row, weak group = moves?.group] command, name in
             guard let self, let e else { return false }
             switch command {
@@ -81,10 +79,12 @@ extension LoomView {
             }
             return true
         }
+        return availableActions(actions, for: e)
+    }
+
+    func availableActions(_ actions: [LoomAccessibilityAction], for e: Element) -> [LoomAccessibilityAction] {
         guard runtime.hasBusy else { return actions }
-        return actions.map { action in
-            LoomAccessibilityAction(name: action.name) { [weak e] in e?.isInBusySubtree != true && action.handler() }
-        }
+        return actions.map { action in LoomAccessibilityAction(name: action.name) { [weak e] in e?.isInBusySubtree != true && action.handler() } }
     }
 
     func sliderActions(for e: Element) -> [LoomAccessibilityAction] {
@@ -108,7 +108,7 @@ extension LoomView {
         }
     }
 
-    private func performChartStep(_ step: ChartAccessibility.Step, on e: Element) -> Bool {
+    func performChartStep(_ step: ChartAccessibility.Step, on e: Element) -> Bool {
         switch step {
         case .page, .period:
             guard let next = (e.renderObject as? ChartPreviewLayer)?.take(step) else { return false }

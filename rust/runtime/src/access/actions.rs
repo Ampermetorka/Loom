@@ -153,28 +153,41 @@ pub fn offered_actions(
     layout: &PageLayout,
     instance: u32,
 ) -> Result<Vec<OfferedAction>> {
-    if waits(session, instance)? {
-        return Ok(Vec::new());
-    }
     let mut offered = Vec::new();
+    visit_actions(session, layout, instance, |action, _| offered.push(action))?;
+    Ok(offered)
+}
+
+pub fn visit_actions(
+    session: &Session<'_>,
+    layout: &PageLayout,
+    instance: u32,
+    mut visit: impl FnMut(OfferedAction, Option<(u32, String)>),
+) -> Result<()> {
+    if waits(session, instance)? {
+        return Ok(());
+    }
     if let Some(Move { list, from, range }) = moving(session, layout, instance)? {
         let host = layout.element(list as usize).and_then(|e| layout.layout.tree.host_kind(e));
         let horizontal = matches!(host, Some(Kind::HStack | Kind::HScroll | Kind::HList));
         let moves = reorder::actions(from as usize, range, horizontal, |key| session.translation(key));
-        offered.extend(moves.map(|(name, by)| OfferedAction {
-            action: if by < 0 { AccessAction::MoveBack } else { AccessAction::MoveForward },
-            name: name.to_owned(),
-        }));
+        for (name, by) in moves {
+            visit(OfferedAction {
+                action: if by < 0 { AccessAction::MoveBack } else { AccessAction::MoveForward },
+                name: name.to_owned(),
+            }, None);
+        }
     }
     let named = named(session, instance)?;
     if let Some(swipe) = swipe(session, instance, &named)? {
-        offered.extend(swipe.options.into_iter().map(|(place, item)| OfferedAction {
-            action: AccessAction::Swipe(place),
-            name: item.title,
-        }));
+        for (place, item) in swipe.options {
+            visit(OfferedAction { action: AccessAction::Swipe(place), name: item.title }, Some((swipe.row, item.id)));
+        }
     }
-    offered.extend(named);
-    Ok(offered)
+    for action in named {
+        visit(action, None);
+    }
+    Ok(())
 }
 
 pub(crate) fn perform(
