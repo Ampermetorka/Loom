@@ -8,6 +8,9 @@ use crate::{
 };
 use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage};
 
+mod text;
+pub use text::{GlyphMask, GlyphSource};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaintError {
     Invalid(Error),
@@ -25,13 +28,30 @@ pub fn paint(
     list: DisplayList<'_>,
     content: &Display,
 ) -> Result<PictureLayer, PaintError> {
-    surface.validate()?;
-    RuntimeFrame {
+    let runtime = RuntimeFrame {
         display: content,
         resources: &(),
-    }
-    .compose(list)
-    .validate()?;
+    };
+    render(surface, list, runtime, None)
+}
+
+pub fn paint_with_text(
+    surface: Surface,
+    list: DisplayList<'_>,
+    runtime: RuntimeFrame<'_>,
+    glyphs: &dyn GlyphSource,
+) -> Result<PictureLayer, PaintError> {
+    render(surface, list, runtime, Some(glyphs))
+}
+
+fn render(
+    surface: Surface,
+    list: DisplayList<'_>,
+    runtime: RuntimeFrame<'_>,
+    glyphs: Option<&dyn GlyphSource>,
+) -> Result<PictureLayer, PaintError> {
+    surface.validate()?;
+    runtime.compose(list).validate()?;
     let frame = Frame {
         width: f64::from((surface.width * surface.scale).ceil()),
         height: f64::from((surface.height * surface.scale).ceil()),
@@ -40,7 +60,8 @@ pub fn paint(
     let mut image = PictureLayer::covering(frame)?;
     let painter = Painter {
         list,
-        content,
+        runtime,
+        glyphs,
         scale: surface.scale.into(),
         rounded_clip: false,
     };
@@ -51,7 +72,8 @@ pub fn paint(
 #[derive(Clone, Copy)]
 struct Painter<'a> {
     list: DisplayList<'a>,
-    content: &'a Display,
+    runtime: RuntimeFrame<'a>,
+    glyphs: Option<&'a dyn GlyphSource>,
     scale: f64,
     rounded_clip: bool,
 }
@@ -75,18 +97,44 @@ impl Painter<'_> {
                 }
                 Command::Layers(range) => {
                     for i in range.start..range.start + range.count {
-                        let layer = &self.content.layers[i as usize];
+                        let layer = &self.runtime.display.layers[i as usize];
                         let bounds = clip.intersect(
                             Edges::frame(layer.clip).device(self.scale, !self.rounded_clip),
                         );
-                        let ops = self.content.ops(i as usize);
+                        let ops = self.runtime.display.ops(i as usize);
+                        if self.runtime.has_hosted_content(layer.instance) {
+                            return Err(Unsupported("hosted content"));
+                        }
                         if ops.is_empty() {
+                            use crate::Kind;
+                            let kind = self
+                                .runtime
+                                .resources
+                                .layout()
+                                .and_then(|layout| {
+                                    layout.layout.tree.nodes.get(layer.element as usize)
+                                })
+                                .map(|node| node.kind);
+                            if matches!(
+                                kind,
+                                Some(Kind::ZStack | Kind::HStack | Kind::VStack | Kind::Group)
+                            ) {
+                                continue;
+                            }
                             return Err(Unsupported("hosted content"));
                         }
                         for &op in ops {
+                            if let Op::Text {
+                                frame,
+                                color,
+                                align,
+                            } = op
+                            {
+                                self.text(image, layer, frame, color, align, bounds)?;
+                                continue;
+                            }
                             let quad = rectangle(op, layer.opacity).ok_or_else(|| {
                                 Unsupported(match op {
-                                    Op::Text { .. } => "text",
                                     Op::Picture { .. } => "picture",
                                     Op::Vector { .. } => "vector",
                                     _ => "unresolved corners",
@@ -96,7 +144,7 @@ impl Painter<'_> {
                         }
                     }
                 }
-                Command::Text(_) => return Err(Unsupported("text")),
+                Command::Text(i) => self.line(image, self.list.text[i as usize], clip)?,
                 Command::Picture(_) => return Err(Unsupported("picture")),
                 Command::GradientPicture(_) => return Err(Unsupported("gradient")),
                 Command::Path(_) => return Err(Unsupported("path")),

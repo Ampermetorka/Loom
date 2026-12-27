@@ -4,9 +4,9 @@ use loom_compiler::{Options, libraries::Libraries};
 use loom_render::{
     Frame,
     list::{BoxShape, Command, DisplayList, Error, Layer, Quad, Surface, TextLine},
-    runtime::{Display, Grid, PageLayout, Size},
+    runtime::{Display, Grid, PageLayout, RuntimeFrame, Size},
     scene_drawing::SceneDrawing,
-    software::{PaintError, paint},
+    software::{GlyphMask, GlyphSource, PaintError, paint, paint_with_text},
 };
 use loom_runtime::{
     binary::DecodeProfile,
@@ -242,6 +242,230 @@ fn invalid_lists_and_missing_text_are_not_blank_pictures() {
         paint(surface(f32::NAN), list, &content).err(),
         Some(PaintError::Invalid(Error::Surface))
     );
+}
+
+struct Letters;
+
+impl GlyphSource for Letters {
+    fn masks(
+        &self,
+        line: TextLine,
+        scale: f32,
+        draw: &mut dyn FnMut(GlyphMask<'_>) -> Result<(), PaintError>,
+    ) -> Result<(), PaintError> {
+        assert_eq!((line.block, line.line), (27, 3));
+        assert_eq!(scale, 2.);
+        draw(GlyphMask {
+            origin: [
+                (line.x * scale) as i32 - 1,
+                (line.baseline * scale) as i32 - 1,
+            ],
+            width: 3,
+            coverage: &[255, 0, 128, 128, 255, 0],
+            rgba: [1., 0., 0., line.opacity],
+        })
+    }
+}
+
+fn letter() -> TextLine {
+    TextLine {
+        block: 27,
+        line: 3,
+        x: 0.,
+        baseline: 1.,
+        scale: 1.,
+        opacity: 0.5,
+        tint: None,
+    }
+}
+
+#[test]
+fn shaped_line_clips_at_the_left_edge_and_keeps_coverage() {
+    let list = DisplayList {
+        commands: &[Command::Text(0)],
+        text: &[letter()],
+        ..Default::default()
+    };
+    let frame = RuntimeFrame {
+        display: &Display::default(),
+        resources: &(),
+    };
+    let image = paint_with_text(surface(2.), list, frame, &Letters).unwrap();
+    let pixels = image.bgra().as_chunks::<4>().0;
+    for (i, &pixel) in pixels.iter().enumerate() {
+        let alpha = match i {
+            17 => 64,
+            32 => 128,
+            _ => 0,
+        };
+        assert_eq!(pixel, [0, 0, alpha, alpha], "{i}");
+    }
+}
+
+#[test]
+fn malformed_glyph_masks_are_refused_even_beyond_the_clip() {
+    struct Mask(usize, usize, f32);
+    impl GlyphSource for Mask {
+        fn masks(
+            &self,
+            _: TextLine,
+            _: f32,
+            draw: &mut dyn FnMut(GlyphMask<'_>) -> Result<(), PaintError>,
+        ) -> Result<(), PaintError> {
+            draw(GlyphMask {
+                origin: [i32::MAX, i32::MIN],
+                width: self.0,
+                coverage: &[255; 4097][..self.1],
+                rgba: [1., 0., 0., self.2],
+            })
+        }
+    }
+
+    let list = DisplayList {
+        commands: &[Command::Text(0)],
+        text: &[letter()],
+        ..Default::default()
+    };
+    let frame = RuntimeFrame {
+        display: &Display::default(),
+        resources: &(),
+    };
+    let draw = |mask: &Mask| paint_with_text(surface(1.), list, frame, mask);
+    for (mask, error) in [
+        (Mask(0, 0, 1.), Error::Resource),
+        (Mask(2, 3, 1.), Error::Resource),
+        (Mask(1, 1, -0.5), Error::Resource),
+        (Mask(1, 1, f32::NAN), Error::Resource),
+        (Mask(1, 4097, 1.), Error::Limit),
+        (Mask(4097, 4097, 1.), Error::Limit),
+    ] {
+        assert_eq!(draw(&mask).err(), Some(PaintError::Invalid(error)));
+    }
+    let image = draw(&Mask(4096, 4096, 1.)).unwrap();
+    assert!(image.bgra().iter().all(|&b| b == 0));
+}
+
+#[test]
+fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
+    use loom_render::{
+        TableRange,
+        page_text::{QuoteBox, TextBackground, TextLayer},
+        runtime::{Align, Bindings, DisplayLayer, Op, Rgba},
+        search_icon::{IconMark, SearchIcon},
+    };
+
+    struct Labels(TextLine);
+    impl Bindings for Labels {
+        fn text(
+            &self,
+            _: &DisplayLayer,
+            _: Frame,
+            _: Rgba,
+            _: Align,
+        ) -> Result<&[TextLine], Error> {
+            Ok(std::slice::from_ref(&self.0))
+        }
+    }
+
+    struct Cached<'a>(TextLayer<'a>);
+    impl Bindings for Cached<'_> {
+        fn text_layer(&self, _: &DisplayLayer) -> Option<Result<TextLayer<'_>, Error>> {
+            Some(Ok(self.0))
+        }
+    }
+
+    let mut display = Display::default();
+    display.layers.push(DisplayLayer {
+        element: 0,
+        instance: 0,
+        frame: frame(),
+        clip: frame(),
+        opacity: 0.5,
+        ops: 0,
+    });
+    display.ops.push(Op::Text {
+        frame: frame(),
+        color: [1.; 4],
+        align: Align::Start,
+    });
+    let list = DisplayList {
+        commands: &[Command::Layers(TableRange { start: 0, count: 1 })],
+        ..Default::default()
+    };
+    let draw = |resources: &dyn Bindings| {
+        paint_with_text(
+            surface(2.),
+            list,
+            RuntimeFrame {
+                display: &display,
+                resources,
+            },
+            &Letters,
+        )
+    };
+    assert_eq!(
+        paint(surface(2.), list, &display).err(),
+        Some(PaintError::Unsupported("text"))
+    );
+    let image = draw(&Labels(letter())).unwrap();
+    assert_eq!(image.bgra().as_chunks::<4>().0[32], [0, 0, 64, 64]);
+    let entry = TextLayer {
+        lines: &[letter()],
+        turns: &[],
+        attachments: &[],
+        icons: &[],
+        backgrounds: &[],
+        spoilers: &[],
+        quotes: &[],
+        clip: None,
+    };
+    assert_eq!(draw(&Cached(entry)).unwrap().bgra(), image.bgra());
+    let backgrounds = [TextBackground {
+        frame: frame(),
+        radius: 0.,
+        color: 0,
+    }];
+    let spoilers = [frame()];
+    let icons = [IconMark {
+        frame: frame(),
+        color: 0,
+        icon: SearchIcon::Clear,
+    }];
+    let quotes = &[QuoteBox {
+        frame: frame(),
+        fill: 0,
+        color: 0,
+        header: None,
+    }];
+    for (layer, reason) in [
+        (
+            TextLayer {
+                backgrounds: &backgrounds,
+                ..entry
+            },
+            "text background",
+        ),
+        (
+            TextLayer {
+                spoilers: &spoilers,
+                ..entry
+            },
+            "text spoiler",
+        ),
+        (
+            TextLayer {
+                icons: &icons,
+                ..entry
+            },
+            "text icon",
+        ),
+        (TextLayer { quotes, ..entry }, "text quote"),
+    ] {
+        assert_eq!(
+            draw(&Cached(layer)).err(),
+            Some(PaintError::Unsupported(reason))
+        );
+    }
 }
 
 #[test]

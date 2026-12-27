@@ -9,6 +9,7 @@ pub use loom_render::{Frame, TableRange, list::*};
 
 use loom_render::drawing::{SwapMove, SwapPose};
 pub use loom_render::runtime::{Bindings, Display, DisplayLayer, Input, Op, RuntimeFrame};
+pub use soft::with_glyphs;
 
 #[cfg(feature = "capture")]
 #[path = "capture.rs"]

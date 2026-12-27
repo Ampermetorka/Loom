@@ -61,6 +61,100 @@ impl TextHost for NativeHost {
 }
 impl AccessHost for NativeHost {}
 
+fn software_text_page(
+    bytes: &[u8],
+    scale: f32,
+) -> Result<loom_render::picture_layer::PictureLayer, loom_render::software::PaintError> {
+    use loom_render::{runtime::Grid, scene_drawing::SceneDrawing, software::paint_with_text};
+    let size = Size {
+        width: 128.,
+        height: 40.,
+    };
+    let surface = PageSurface {
+        viewport: size,
+        grid: Grid {
+            backing: scale.into(),
+            ..Grid::default()
+        },
+        ..Default::default()
+    };
+    with_glyphs(|glyphs| {
+        let mut host = DesktopMeasurer::new(scale.into());
+        let page = Page::open_bytes(bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let mut native = NativePage::default();
+        let prepared = native.proof_scene(&snapshot).unwrap();
+        let runtime = prepared.frame();
+        let bounds = Frame {
+            width: size.width,
+            height: size.height,
+            ..Frame::default()
+        };
+        let screen = Surface {
+            width: 128.,
+            height: 40.,
+            scale,
+            effects: true,
+        };
+        let pixels = if let Some(scene) = snapshot.display.drawing() {
+            let drawing = SceneDrawing::new(scene, bounds, runtime.resources, snapshot.display)?;
+            paint_with_text(screen, drawing.list(), drawing.frame(runtime), glyphs)?
+        } else {
+            let count = runtime.display.layers.len() as u32;
+            let commands = [Command::Layers(TableRange { start: 0, count })];
+            let list = DisplayList {
+                commands: if count == 0 { &[] } else { &commands },
+                ..Default::default()
+            };
+            paint_with_text(screen, list, runtime, glyphs)?
+        };
+        Ok(pixels)
+    })
+}
+
+#[test]
+fn software_letters_use_the_prepared_page_without_a_window() {
+    std::thread::spawn(|| {
+        for case in include_str!("proof/software/text.txt").lines() {
+            let (name, rest) = case.split_once(' ').unwrap();
+            let (hex, _) = rest.split_once(' ').unwrap();
+            let bytes: Vec<_> = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            let scales: &[f32] = if name == "part" {
+                &[1., 2., 8.]
+            } else {
+                &[1., 2.]
+            };
+            for &scale in scales {
+                assert!(text::system().is_none());
+                let result = software_text_page(&bytes, scale);
+                assert!(text::system().is_none());
+                if name == "part" && scale < 8. || name == "edge" && scale == 1. {
+                    assert_eq!(
+                        result.err(),
+                        Some(loom_render::software::PaintError::Unsupported(
+                            "text between pixels"
+                        )),
+                        "{name} at {scale}x"
+                    );
+                    continue;
+                }
+                let image = result.unwrap_or_else(|e| panic!("{name} at {scale}x: {e:?}"));
+                let pixels = image.bgra().as_chunks::<4>().0;
+                let top = pixels.iter().map(|p| p[3]).max().unwrap();
+                assert_eq!(top == 0, name == "blank", "{name} at {scale}x");
+                if name == "half" {
+                    assert!(top <= 128, "{top} at {scale}x");
+                }
+            }
+        }
+    })
+    .join()
+    .unwrap();
+}
+
 #[test]
 fn measured_page_text_reaches_the_window_and_its_retained_scene() {
     let _guard = media::tests::exclusive();
