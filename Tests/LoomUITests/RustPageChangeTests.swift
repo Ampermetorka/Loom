@@ -176,13 +176,13 @@ final class RustPageChangeTests: XCTestCase {
 
     func testConditionalMediaOnlyNeedsAHostWhenItsRustRowAppears() throws {
         try withRustUI {
-            let size = CGSize(width: 200, height: 120)
-            let source = "state shown = false\nScrollView { List(spacing: 0) { for i in range(200) key i { ZStack { if shown && i == 5 { Media(\"test\").frame(width: 70, height: 30) } }.frame(height: 40).fillWidth() }.rowHeight(40) } }"
-            let (view, _) = try makeHostedView(source, state: [:], size: size, media: { _, _ in EmptyControl() })
-            view.updateNow()
-            flush(view)
-            let scroll = try XCTUnwrap(view.firstScroll())
-            view.scroll(scroll, toOffset: 200, animated: false)
+            let source = "state ready = false\nstate shown = false\nScrollView { List(spacing: 0) { for i in range(200) key i { ZStack { if shown && i == 5 { Media(\"test\").frame(width: 70, height: 30) } }.frame(height: 40).fillWidth() }.rowHeight(40) } }"
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 120), media: { _, _ in EmptyControl() })
+            var ready: Value?
+            view.onUpdate = { [weak view] _ in ready = view?.value(of: "ready") }
+            view.set("ready", .bool(true)); view.updateNow(); flush(view)
+            XCTAssertEqual(ready, .bool(true))
+            view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 200, animated: false)
             flush(view)
             XCTAssertTrue(view.rustDeferredLayout)
             XCTAssertEqual(realizedCount(in: view), 0)

@@ -1458,23 +1458,23 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !updating, tokens.isStale(in: runtime) { applyTheme(LoomThemeRequest(tokenBase ?? appliedTheme)) }
         let rustOwns = rustOwnsLayout
         if rustOwns, rustPage?.isLive == true, !force, committed, !updating,
-           reorderAnimation == nil, curve == nil, rowMotion == nil,
-           content.frame.size == bounds.size,
+           reorderAnimation == nil, curve == nil, rowMotion == nil, content.frame.size == bounds.size,
            !runtime.hasPendingTreeChanges, pendingHostTextLayout.isEmpty, heldUpdate == nil, !revealsHeldLayouts,
            scrollRequests.isEmpty, scrollOffsetsToPreserve.isEmpty,
            !applyScrollInsets() {
+            let changed = runtime.hasPendingChanges
             runtime.deferFlushForRust()
             rustDeferredLayout = true
-            syncRustPage(.update, swift: 0)
+            syncRustPage(.update)
+            if changed && rustDeferredLayout { onUpdate?(metrics) }
             return
         }
         if rustOwns {
             if rustDeferredLayout { runtime.deferFlushForRust() }
-            rustDeferredLayout = true
         } else if rustDeferredLayout || runtime.hasDeferredRust {
             runtime.restoreDeferredFlush()
-            rustDeferredLayout = false
         }
+        rustDeferredLayout = rustOwns
         if LoomRustPage.isOn, rustPage?.hasFailed != true { renderer.restRows(true, in: runtime.root) }
         let first = !committed
         let wasUpdating = updating
