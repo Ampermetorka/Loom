@@ -92,4 +92,15 @@ bool loom_flight_snapshot(bool snapshot, bool picture);
 bool loom_flight_same(bool id, bool window);
 bool loom_flight_mask(double radius);
 bool loom_flight_release(bool overlay, bool animation);
+bool loom_row_group(uint8_t row, uint8_t parent, bool handler);
+bool loom_row_descend(uint8_t kind);
+bool loom_row_horizontal(uint8_t kind);
+LoomControlRect loom_row_slot(LoomControlRect slot, LoomControlRect frame, double mirror);
+LoomControlRect loom_row_empty(LoomControlRect slot, double end, bool horizontal);
+typedef struct { bool active, landing, dropRow, moved; } LoomRowState;
+LoomRowState loom_row_state(uint8_t phase, intptr_t from, intptr_t hole);
+bool loom_row_grid(bool lazy, bool grid, size_t count);
+bool loom_row_current(bool parent, intptr_t index, intptr_t hole, bool order, bool root);
+double loom_row_start(bool horizontal, LoomControlRect frame, double x, double y);
+double loom_row_corner(double radius, double width, double height);
 #endif

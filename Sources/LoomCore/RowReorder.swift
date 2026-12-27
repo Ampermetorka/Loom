@@ -6,7 +6,8 @@ public extension Element {
     var reorderableRow: (loop: Element, row: Element)? {
         var node: Element? = self
         while let row = node {
-            if row.kind == .group, let loop = row.parent, loop.kind == .forEach, loop.style.onMove != nil { return (loop, row) }
+            if let loop = row.parent, loomRustControls ? loom_row_group(row.kind.rawValue, loop.kind.rawValue, loop.style.onMove != nil)
+                : row.kind == .group && loop.kind == .forEach && loop.style.onMove != nil { return (loop, row) }
             node = row.parent
         }
         return nil
@@ -14,14 +15,15 @@ public extension Element {
 
     var isMovableRow: Bool {
         !style.moveDisabled && !children.contains {
-            switch $0.kind {
+            if loomRustControls { return loom_row_descend($0.kind.rawValue) ? !$0.isMovableRow : $0.style.moveDisabled }
+            return switch $0.kind {
             case .conditional, .group, .bind: !$0.isMovableRow
             default: $0.style.moveDisabled
             }
         }
     }
 
-    var rowLineIsHorizontal: Bool { kind == .hstack || kind == .hscroll || kind == .hlist }
+    var rowLineIsHorizontal: Bool { loomRustControls ? loom_row_horizontal(kind.rawValue) : kind == .hstack || kind == .hscroll || kind == .hlist }
 
     func reorderIndex(of row: Element) -> Int? {
         isLazy ? row.locals.last?.asInt : children.firstIndex { $0 === row }
@@ -72,11 +74,19 @@ public extension Element {
         return children.map { row in
             var slot = CGRect.null
             for view in row.layoutChildren {
+                if loomRustControls {
+                    let r = loom_row_slot(.init(slot), .init(view.frame), view.mirroredInParent ? Double(LayoutEngine.mirrorWidth(container)) : .nan)
+                    slot = CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
+                    continue
+                }
                 var frame = view.frame
                 if view.mirroredInParent { frame.origin.x = LayoutEngine.mirrorWidth(container) - frame.maxX }
                 slot = slot.union(frame)
             }
-            if slot.isNull { slot = CGRect(x: horizontal ? end : 0, y: horizontal ? 0 : end, width: 0, height: 0) }
+            if loomRustControls {
+                let r = loom_row_empty(.init(slot), end, horizontal)
+                slot = CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
+            } else if slot.isNull { slot = CGRect(x: horizontal ? end : 0, y: horizontal ? 0 : end, width: 0, height: 0) }
             end = horizontal ? slot.maxX : slot.maxY
             return slot
         }

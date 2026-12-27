@@ -1,7 +1,7 @@
 use super::key;
 use crate::controls::{reorder, reveal};
 use crate::layout::page::PageLayout;
-use crate::layout::tree::{Kind, NIL};
+use crate::layout::tree::NIL;
 use crate::model::Value;
 use crate::page::AccessAction;
 use crate::session::{EvaluatedProperty, Event, Input, Session};
@@ -106,9 +106,10 @@ fn is_movable(session: &Session<'_>, layout: &PageLayout, e: u32) -> Result<bool
         return Ok(false);
     }
     for &child in layout.layout.children(e) {
-        let held = match layout.layout.n(child).kind {
-            Kind::Conditional | Kind::Group | Kind::Bind => !is_movable(session, layout, child)?,
-            _ => holds(session, layout.instance_of(child), key::MOVE_DISABLED)?,
+        let held = if reorder::descends(layout.layout.n(child).kind) {
+            !is_movable(session, layout, child)?
+        } else {
+            holds(session, layout.instance_of(child), key::MOVE_DISABLED)?
         };
         if held {
             return Ok(false);
@@ -122,8 +123,7 @@ fn moving(session: &Session<'_>, layout: &PageLayout, instance: u32) -> Result<O
     let mut row = instance;
     let list = loop {
         let Some(parent) = instances[row as usize].parent else { return Ok(None) };
-        if instances[row as usize].kind == Kind::Group as u8
-            && instances[parent as usize].kind == Kind::ForEach as u8
+        if reorder::row_group(instances[row as usize].kind, instances[parent as usize].kind)
             && acts(session, parent, key::ON_MOVE)?
         {
             break parent;
@@ -169,7 +169,7 @@ pub fn visit_actions(
     }
     if let Some(Move { list, from, range }) = moving(session, layout, instance)? {
         let host = layout.element(list as usize).and_then(|e| layout.layout.tree.host_kind(e));
-        let horizontal = matches!(host, Some(Kind::HStack | Kind::HScroll | Kind::HList));
+        let horizontal = host.is_some_and(reorder::horizontal);
         let moves = reorder::actions(from as usize, range, horizontal, |key| session.translation(key));
         for (name, by) in moves {
             visit(OfferedAction {

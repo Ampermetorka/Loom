@@ -1,3 +1,4 @@
+import CLoomBridge
 import LoomCore
 import LoomCoreAnimationCA
 
@@ -60,9 +61,7 @@ extension LoomView {
 
     func moveRange(_ fe: Element, around index: Int) -> ClosedRange<Int>? { fe.movableRange(around: index) }
 
-    func slotRect(_ group: Element) -> CGRect? {
-        ReorderLiftMath.unionSlotRect(group.layoutChildren.map(frameInRoot))
-    }
+    func slotRect(_ group: Element) -> CGRect? { ReorderLiftMath.unionSlotRect(group.layoutChildren.map(frameInRoot)) }
 
     func reorderMouseDown(_ p: CGPoint) {
         reorder?.holding?.cancel()
@@ -95,11 +94,8 @@ extension LoomView {
 
     func reorderMouseUp() -> Bool {
         guard let r = reorder else { return false }
-        guard r.drag.phase == .dragging else {
-            if !r.drag.isActive {
-                r.holding?.cancel()
-                reorder = nil
-            }
+        guard loomRustControls ? loom_row_state(r.drag.phase.rawValue, r.drag.from, r.drag.hole).dropRow : r.drag.phase == .dragging else {
+            if !r.drag.isActive { r.holding?.cancel(); reorder = nil }
             return r.landing
         }
         dropReorder(r)
@@ -113,8 +109,7 @@ extension LoomView {
         lift.plateFrame = rect
         r.lift = lift
         addSubview(lift.host)
-        renderer.lifted = r.row
-        renderer.liftHost = lift.content
+        (renderer.lifted, renderer.liftHost) = (r.row, lift.content)
         LoomPresentationPlan.markForRender(r.row)
         updateForReorder(animation: 0, curve: nil)
         return true
@@ -141,7 +136,8 @@ extension LoomView {
         guard let lift = r.lift else { return }
         let horizontal = r.drag.horizontal
         let contentStart = r.drag.grid ? nil : r.scroll.map { s in
-            horizontal ? frameInRoot(s).minX - s.scrollOffset.x : frameInRoot(s).minY - s.scrollOffset.y
+            let frame = frameInRoot(s), offset = s.scrollOffset
+            return loomRustControls ? CGFloat(loom_row_start(horizontal, .init(frame), offset.x, offset.y)) : horizontal ? frame.minX - offset.x : frame.minY - offset.y
         }
         let target = r.drag.position(at: p, from: lift.plate.position, contentStart: contentStart)
         guard target != lift.plate.position else { return }
@@ -202,11 +198,7 @@ extension LoomView {
 
     func cancelReorder(revert: Bool) {
         guard let r = reorder else { return }
-        guard r.drag.isActive else {
-            r.holding?.cancel()
-            reorder = nil
-            return
-        }
+        guard r.drag.isActive else { r.holding?.cancel(); reorder = nil; return }
         r.lift?.plate.removeAllAnimations()
         if revert, r.drag.hasMoved { _ = r.moveHole(to: r.drag.from) }
         landReorder(r, emit: false)
@@ -231,7 +223,7 @@ extension LoomView {
         if plate.backgroundColor != r.plate?.color { plate.backgroundColor = r.plate?.color }
         let card = r.plate == nil ? nil : r.roundedCard
         let path = card.map { card in
-            let frame = frameInRoot(card).offsetBy(dx: -slot.minX, dy: -slot.minY), radius = min(card.style.cornerRadius, frame.width / 2, frame.height / 2)
+            let frame = frameInRoot(card).offsetBy(dx: -slot.minX, dy: -slot.minY), radius = loomRustControls ? CGFloat(loom_row_corner(card.style.cornerRadius, frame.width, frame.height)) : min(card.style.cornerRadius, frame.width / 2, frame.height / 2)
             return CGPath(roundedRect: frame, cornerWidth: radius, cornerHeight: radius, transform: nil)
         } ?? CGPath(rect: plate.bounds, transform: nil)
         guard lift.shape.path != path else { return }

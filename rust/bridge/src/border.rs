@@ -6965,3 +6965,16 @@ control_calls! {
     fn loom_flight_mask(radius:f64) -> bool = false, radius>0.;
     fn loom_flight_release(overlay:bool,animation:bool) -> bool = false, !overlay && !animation;
 }
+
+control_calls! {
+    fn loom_row_group(row:u8,parent:u8,handler:bool) -> bool = false, handler && loom_runtime::controls::reorder::row_group(row,parent);
+    fn loom_row_descend(kind:u8) -> bool = false, nav::descendant(kind);
+    fn loom_row_horizontal(kind:u8) -> bool = false, nav::row_direction(kind);
+    fn loom_row_slot(slot:ControlRect,frame:ControlRect,mirror:f64) -> ControlRect = slot, nav::row_slot(slot,frame,mirror);
+    fn loom_row_empty(slot:ControlRect,end:f64,horizontal:bool) -> ControlRect = slot, nav::row_empty(slot,end,horizontal);
+    fn loom_row_state(phase:u8,from:isize,hole:isize) -> nav::DragState = nav::DragState::default(), nav::drag_state(phase,from,hole);
+    fn loom_row_grid(lazy:bool,grid:bool,count:usize) -> bool = false, lazy || grid && count==1;
+    fn loom_row_current(parent:bool,index:isize,hole:isize,order:bool,root:bool) -> bool = false, parent && index==hole && order && root;
+    fn loom_row_start(horizontal:bool,frame:ControlRect,x:f64,y:f64) -> f64 = 0., if horizontal {frame.x-x}else{frame.y-y};
+    fn loom_row_corner(radius:f64,width:f64,height:f64) -> f64 = 0., radius.min(width/2.).min(height/2.);
+}

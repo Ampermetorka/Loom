@@ -903,3 +903,73 @@ mod row_tests {
         assert_eq!((hit.x, hit.y), (77., 27.));
     }
 }
+
+use loom_runtime::{controls::reorder as rows, layout::tree::Kind};
+
+pub fn row_direction(kind: u8) -> bool {
+    Kind::from_code(kind).is_some_and(rows::horizontal)
+}
+pub fn descendant(kind: u8) -> bool {
+    Kind::from_code(kind).is_some_and(rows::descends)
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct DragState {
+    active: bool,
+    landing: bool,
+    drop_row: bool,
+    moved: bool,
+}
+pub fn drag_state(phase: u8, from: isize, hole: isize) -> DragState {
+    DragState {
+        active: phase != 0,
+        landing: phase == 2,
+        drop_row: phase == 1,
+        moved: hole != from,
+    }
+}
+pub fn row_slot(slot: ControlRect, frame: ControlRect, mirror: f64) -> ControlRect {
+    let mut next = frame;
+    if mirror.is_finite() {
+        next.x = mirror - (frame.x + frame.width);
+    }
+    lift_extent(&[slot, next])
+}
+pub fn row_empty(slot: ControlRect, end: f64, horizontal: bool) -> ControlRect {
+    if slot.x == f64::INFINITY || slot.y == f64::INFINITY {
+        ControlRect {
+            x: if horizontal { end } else { 0. },
+            y: if horizontal { 0. } else { end },
+            ..Default::default()
+        }
+    } else {
+        slot
+    }
+}
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+    #[test]
+    fn horizontal_rows_and_mirrored_empty_slots() {
+        assert!(row_direction(Kind::HList as u8));
+        assert!(!row_direction(Kind::VStack as u8));
+        assert!(descendant(Kind::Group as u8));
+        let missing = ControlRect {
+            x: f64::INFINITY,
+            y: f64::INFINITY,
+            ..Default::default()
+        };
+        assert_eq!(row_empty(missing, 18., true).x, 18.);
+        let frame = ControlRect {
+            x: 5.,
+            y: 3.,
+            width: 9.,
+            height: 15.,
+        };
+        let slot = row_slot(missing, frame, 55.);
+        assert_eq!((slot.x, slot.width), (41., 9.));
+        let union = row_slot(slot, frame, f64::NAN);
+        assert_eq!((union.x, union.width), (5., 45.));
+    }
+}

@@ -12,14 +12,14 @@ open class RowDrag {
         guard let container = row.layoutChildren.first?.layoutParent, let index = loop.reorderIndex(of: row), let range = loop.movableRange(around: index) else { return nil }
         (self.loop, self.row, self.container, self.runtime) = (loop, row, container, runtime)
         drag = ReorderDrag(from: index, range: range, down: down, row: slot, horizontal: container.rowLineIsHorizontal, hold: loop.style.hold,
-                           grid: loop.isLazyGrid || container.kind == .grid && row.layoutChildren.count == 1, lazy: loop.isLazy)
+                           grid: loomRustControls ? loom_row_grid(loop.isLazyGrid, container.kind == .grid, row.layoutChildren.count) : loop.isLazyGrid || container.kind == .grid && row.layoutChildren.count == 1, lazy: loop.isLazy)
     }
 
     public var isCurrent: Bool {
-        guard row.parent === loop, loop.reorderIndex(of: row) == drag.hole, loop.displayOrder == order else { return false }
         var top = loop
         while let parent = top.parent { top = parent }
-        return top === runtime.root
+        if loomRustControls { return loom_row_current(row.parent === loop, loop.reorderIndex(of: row) ?? -1, drag.hole, loop.displayOrder == order, top === runtime.root) }
+        return row.parent === loop && loop.reorderIndex(of: row) == drag.hole && loop.displayOrder == order && top === runtime.root
     }
 
     public func fate(isBusy: Bool) -> Fate {

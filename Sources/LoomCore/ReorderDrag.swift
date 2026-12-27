@@ -18,9 +18,9 @@ public struct ReorderDrag {
     }
 
     private var drag: LoomDragInput { .init(top: rowTop, bottom: rowBottom, x: down.x, y: down.y, horizontal: horizontal, hold: hold, grid: grid) }
-    public var isActive: Bool { phase != .waiting }
-    public var isLanding: Bool { phase == .landing }
-    public var hasMoved: Bool { hole != from }
+    public var isActive: Bool { loomRustControls ? loom_row_state(phase.rawValue, from, hole).active : phase != .waiting }
+    public var isLanding: Bool { loomRustControls ? loom_row_state(phase.rawValue, from, hole).landing : phase == .landing }
+    public var hasMoved: Bool { loomRustControls ? loom_row_state(phase.rawValue, from, hole).moved : hole != from }
 
     public mutating func startsLift(at point: CGPoint) -> Bool {
         if loomRustControls {
@@ -101,17 +101,13 @@ public enum ReorderMove: CaseIterable {
         }
     }
 
-    public struct Action {
-        public let name: String, offset: Int
-    }
+    public struct Action { public let name: String, offset: Int }
 
     public static func actions(from index: Int, in range: ClosedRange<Int>, horizontal: Bool, localize: (String) -> String?) -> [Action] {
         available(from: index, in: range).map { Action(name: $0.title(horizontal: horizontal).text(localize), offset: $0.offset) }
     }
 
-    static func available(from index: Int, in range: ClosedRange<Int>) -> [ReorderMove] {
-        allCases.filter { destination(from: index, by: $0.offset, in: range) != nil }
-    }
+    static func available(from index: Int, in range: ClosedRange<Int>) -> [ReorderMove] { allCases.filter { destination(from: index, by: $0.offset, in: range) != nil } }
 
     public static func destination(from index: Int, by offset: Int, in range: ClosedRange<Int>) -> Int? {
         if loomRustControls {
