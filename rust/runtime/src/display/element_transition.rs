@@ -1,5 +1,5 @@
 mod exit_groups;
-pub use exit_groups::{ExitGroups, Sample as ExitSample};
+pub use exit_groups::{ExitGroups, ExitPlacementSample, ExitShadowSample, Sample as ExitSample};
 use super::{Grid, Stage, motion::FRAME};
 use crate::{
     hashing::Map,

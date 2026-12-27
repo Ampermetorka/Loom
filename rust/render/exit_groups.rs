@@ -400,7 +400,6 @@ impl Groups {
             .filter(|s| s.sinks == sinks && s.before == before && belongs(s))
         {
             let pose = sample.pose;
-            let rect = sample.frame;
             for (source, record) in self
                 .previous
                 .iter()
@@ -413,8 +412,6 @@ impl Groups {
                     matches!(&item.shape, Shape::Image(image) if image.radii == Default::default() && covers(&item.clip, &item.shape))
                 }));
                 let rect = geometry.map_or(sample.frame, |geometry| geometry.frame);
-                let x = pose.offset.x + (1. - pose.scale) * (rect.x + rect.width * 0.5);
-                let y = pose.offset.y + (1. - pose.scale) * (rect.y + rect.height * 0.5);
                 batch.spend(items.len())?;
                 for (_, child) in &source.arrivals {
                     batch.spend(child.record.items.len())?;
@@ -645,7 +642,8 @@ fn shadowed_image(batch: &Batch<'_>, items: &[Item], sample: &drawing::ExitSampl
     let Some(geometry) = sample.geometry else { return false };
     let Some(shadow) = geometry.shadow else { return false };
     let color = loom_render::runtime::packed(shadow.color, 1.);
-    let t = geometry.placed;
+    let [x, y] = batch.scroll_snap;
+    let t = geometry.placed.then(drawing::Affine::moved(x, y));
     if color & 255 == 0 || sample.pose.scale != 1. || sample.pose.blur_radius != 0.
         || image.bounds != image.image || image.opacity != 1.
     {
@@ -1236,6 +1234,64 @@ mod tests {
     fn a_leaving_quad_follows_the_difference_of_two_snapped_scroll_offsets() {
         assert_eq!(replay_quad(2.375, 1.625, 1.), gpui::px(0.));
         assert_eq!(replay_quad(2.375, 1.625, 2.), gpui::px(1.));
+    }
+
+    #[test]
+    fn a_leaving_image_and_its_rebuilt_shadow_follow_the_snapped_scroll_offset() {
+        use super::super::super as host;
+        use super::super::{DisplayList, Stage, rect};
+        use loom_render::drawing::{Affine, ExitPlacementSample, ExitSample, ExitShadowSample};
+        use loom_render::motion::{Point, element_transition::Pose};
+
+        let frame = Frame { x: 0., y: 0., width: 24., height: 24. };
+        let position = Affine::moved(20. - 1.625, 12. - 1.625);
+        let sample = ExitSample {
+            id: 1,
+            scope: Some(0),
+            host: None,
+            before: None,
+            sinks: false,
+            frame: position.bounds(frame),
+            pose: Pose { offset: Point { x: 0., y: 0. }, scale: 1., opacity: 1., blur_radius: 0., blur_own: 0. },
+            zoom: None,
+            geometry: Some(ExitPlacementSample {
+                frame: position.bounds(frame),
+                placed: position,
+                delta: Affine::moved(0., 0.),
+                shadow: Some(ExitShadowSample {
+                    frame,
+                    offset: [1., 2.],
+                    radius: 3.,
+                    color: [0., 0., 0., 1.],
+                }),
+            }),
+            time: 0.05,
+        };
+        let bounds = rect(18., 10., 24., 24.);
+        let data = std::sync::Arc::new(gpui::RenderImage::from_frames(std::iter::empty()));
+        let item = Item {
+            clip: bounds,
+            curve: Default::default(),
+            shape: Shape::Image(crate::desktop::media::Draw::whole(bounds, data)),
+        };
+        let mut local = Stage::default();
+        host::swap(&mut local);
+        for (scale, x, y) in [(1., 18., 10.), (2., 18.5, 10.5)] {
+            host::begin(rect(0., 0., 64., 64.), scale as f32);
+            let mut batch = Batch::new(DisplayList::default(), false);
+            batch.scroll_snap = loom_render::clip::scroll_shift(
+                loom_render::geometry::Affine::IDENTITY, [1.625; 2], scale,
+            );
+            assert!(shadowed_image(&batch, std::slice::from_ref(&item), &sample));
+            let built = host::end();
+            let [shadow, image] = built.items() else { panic!("expected shadow and image") };
+            let Shape::Shadow(shadow, ..) = shadow.shape else { panic!("expected shadow") };
+            let Shape::Image(image) = &image.shape else { panic!("expected image") };
+            let expected = rect(x, y, 24., 24.);
+            assert_eq!(shadow, expected);
+            assert_eq!(image.bounds, expected);
+        }
+        host::swap(&mut local);
     }
 
     fn replay_quad(old: f64, new: f64, scale: f64) -> gpui::Pixels {
