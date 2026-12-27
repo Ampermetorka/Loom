@@ -459,6 +459,11 @@ package struct LoomRustReader {
         return (kind, font, foreground)
     }
 
+    mutating func hostedLeaf(size: CGSize = .zero) -> Element? {
+        var style = Style()
+        return readLeaf(into: &style).map { Element.hostedLeaf(kind: $0.kind, style: style, font: $0.font, foreground: $0.foreground, size: size) }
+    }
+
     mutating func rows() -> [LoomElementRow]? {
         var rows: [LoomElementRow] = []
         while !isAtEnd {
@@ -753,12 +758,12 @@ final class LoomRustPage {
             var out = LoomRustPacket.size(size); out[5] = 3; out.append(broke == true ? 2 : broke == false ? 1 : 0); return out
         case 1: var style = Style(); return request.readLeaf(into: &style).map { LoomRustPacket.size(view.textSystem.imageSize(style, font: $0.font)) }
         case 5:
-            guard let width = request.double(), let height = request.double(), let node = request.integer(4), let index = request.count(),
-                  let rows = request.rows(), let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true) else { return nil }
-            let known = medias ?? elements { $0.kind == .media }; medias = known
-            let same = known[Int32(truncatingIfNeeded: node)] ?? [], shown = index < same.count ? same[index] : nil
+            guard let width = request.double(), let height = request.double(), let node = request.integer(4), let index = request.count(), let leaf = request.hostedLeaf() else { return nil }
             let offered = CGSize(width: width.isFinite ? CGFloat(width) : .infinity, height: height.isFinite ? CGFloat(height) : .infinity)
-            guard let size = withExtendedLifetime(made.ancestors, { view.textSystem.mediaSize(shown ?? made.element, offered: offered) }) else { return nil }
+            if view.childDocuments[leaf.style.image] == nil { return view.textSystem.mediaSize(leaf, offered: offered).map(LoomRustPacket.size) }
+            if medias == nil { medias = elements { $0.kind == .media } }
+            let same = medias?[Int32(truncatingIfNeeded: node)] ?? [], shown = index < same.count ? same[index] : nil
+            guard let size = view.textSystem.mediaSize(shown ?? leaf, offered: offered) else { return nil }
             if let shown { measured[ObjectIdentifier(shown)] = Measured(element: shown, size: shown.frame.size) }
             return LoomRustPacket.size(size)
         case 6:
@@ -875,6 +880,16 @@ final class LoomRustPage {
         if !drawn.isEmpty, let old = drawn[id], old.size == frame.size, old.theme == theme, old.scale == view.renderer.scale,
            old.request.count == count, old.request.elementsEqual(raw[0 ..< count]) { return old.layer }
         var reader = LoomRustReader(raw, count: count)
+        if kind == .media {
+            guard view.renderer.hostedLayers != nil else { return CALayer() }
+            guard let element = reader.hostedLeaf(size: frame.size), element.kind == .media else { return nil }
+            let layer = drawn[id]?.layer as? LoomLayer ?? LoomLayer(), renderer = view.renderer
+            layer.owner = element; layer.bounds.size = frame.size
+            renderer.hostMedia(element, layer)
+            if let host = layer.hosted?.layer, host.superlayer !== layer { layer.insertSublayer(host, at: 0) }
+            drawn[id] = Drawn(request: owned ?? Array(raw[0 ..< count]), size: frame.size, theme: theme, scale: renderer.scale, elements: [element], renderer: renderer, layer: layer)
+            return layer
+        }
         if kind == .text || kind == .picture {
             var fast = reader, style = Style()
             if let leaf = fast.readLeaf(into: &style), let paint = directLeaf(kind, style, leaf.font, leaf.foreground, frame.size) {
@@ -1149,7 +1164,7 @@ final class LoomRustPage {
     }
 
     func adopt(_ overlay: CALayer, frame: CGRect) {
-        let glass = drawn.values.lazy.filter { $0.layer is LoomLayer }.compactMap { $0.layer.superlayer }.first { shown in
+        let glass = drawn.values.lazy.filter { $0.elements.isEmpty }.compactMap { $0.layer.superlayer }.first { shown in
             let placed = shown.convert(shown.bounds, to: root)
             return abs(placed.minX - frame.minX) < 1 && abs(placed.minY - frame.minY) < 1 && abs(placed.width - frame.width) < 1 && abs(placed.height - frame.height) < 1
         }
@@ -1459,7 +1474,9 @@ final class LoomRustPage {
 
     private func clear(_ old: Drawn) {
         if let group = (old.layer as? LoomLayer)?.surface?.glassGroup { old.renderer.recycleGlassGroup(group); return }
-        if let layer = old.layer as? LoomLayer { old.renderer.applyBackdropSurface(layer, LoomBackdropStyle(Style())) }
+        if let layer = old.layer as? LoomLayer {
+            if old.elements.isEmpty { old.renderer.applyBackdropSurface(layer, LoomBackdropStyle(Style())) } else { old.renderer.unhost(layer) }
+        }
     }
 
     private func forgetRemoved() {

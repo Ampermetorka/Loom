@@ -646,6 +646,16 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testHostedMediaDoesNotRequestSwiftDrawing() throws {
+        try withTrialLog { url in
+            try withHostedPicture { view, check in
+                XCTAssertEqual(view.rustPage?.isLive, true)
+                check(true, "opened")
+                XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("\tdraw.piece.media"))
+            }
+        }
+    }
+
     func testAHostedLayerComesBackWithItsPicture() throws {
         for isOn in [false, true] {
             try withRustUI(isOn) {

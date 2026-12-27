@@ -2082,7 +2082,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 }
                 setObj(display->_inputs, identifier, input);
             }
-            if (s->kind >= LoomMacResourceText && s->kind <= LoomMacResourceVector) {
+            if (s->kind >= LoomMacResourceText && s->kind <= LoomMacResourceVector && s->kind != LoomMacResourceMedia) {
                 CALayer *item = content.sublayers.firstObject;
                 if (item) {
                     item.backgroundColor = NULL;

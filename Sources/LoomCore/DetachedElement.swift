@@ -28,6 +28,13 @@ extension Element {
         }
     }
 
+    package static func hostedLeaf(kind: NodeKind, style: Style, font: FontSpec, foreground: ColorRef?, size: CGSize) -> Element {
+        let element = Element(node: 0, kind: kind, scope: LocalScope.make(capacity: 0))
+        element.updateStyle { $0 = style; $0.font = font; $0.foreground = foreground }
+        element.place(size)
+        return element
+    }
+
     package static func tapTarget(_ row: LoomElementRow, node: Int32, locals: [Value], action: Int32, frame: CGRect) -> Element {
         let element = Element(node: node, kind: row.kind, scope: LocalScope.make(locals))
         element.updateStyle { style in
