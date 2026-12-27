@@ -2343,7 +2343,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageSearch {
         return (node, start ..< end)
     }
 
-    func firstVisibleRow() -> (node: Int32, index: Int, place: CGFloat)? { places.first?.row.map { ($0.node, $0.index, $0.place - (slid == places.first?.instance ? shown : 0)) } }
+    func firstVisibleRow() -> (node: Int32, index: Int, place: CGFloat)? { flushPendingSync(); return places.first?.row.map { ($0.node, $0.index, $0.place - (slid == places.first?.instance ? shown : 0)) } }
 
     private func settleScrolls(_ elements: inout [Int32: [Element]]?) -> Bool {
         if loomRustControls {

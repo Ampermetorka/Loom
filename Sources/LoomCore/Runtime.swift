@@ -1568,7 +1568,7 @@ public final class LoomRuntime {
     }
 
     public func refreshEnvironment() {
-        guard !isPreparingLazyRowResource else { return }
+        guard !isPreparingLazyRowResource, !usesPlatformNodes else { return }
         refreshing = true
         let saved = beginMarks()
         update(root, changed: SlotSet(), localsChanged: false)

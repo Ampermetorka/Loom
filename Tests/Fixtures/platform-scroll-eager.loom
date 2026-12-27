@@ -6,4 +6,4 @@ ZStack(alignment: .topLeading) {
     ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 30).fillWidth().id("r" + str(row)) }.rowHeight(30) } }.id("history")
     if pagesOn { Pager(selection: $page) { Text("First"); Text("Second") } }
     HStack { for badge in badges key badge { Rect().frame(width: 8, height: 8).id("badge" + str(badge)) } }
-}
+}.id("screen" + str(page))

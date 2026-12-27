@@ -126,6 +126,14 @@ final class RustPageChangeTests: XCTestCase {
             let secure = try open(Self.fixture("rust-page-secure-time"), CGSize(width: 220, height: 100))
             XCTAssertEqual(secure.fields.values.first?.frame.width, 170 - 2 * secure.textFieldInset)
             XCTAssertNotNil((secure.element(id: "time")?.renderObject as? TimePickerLayer)?.inkPlace)
+            let feed = try open(Self.fixture("rust-page-observers"), CGSize(width: 200, height: 120))
+            XCTAssertEqual(feed.renderPasses, 0)
+            XCTAssertEqual(feed.value(of: "loads"), .int(1))
+            XCTAssertEqual(feed.value(of: "changes"), .int(0))
+            feed.publish("revision", .int(2)); feed.updateNow(); flush(feed)
+            XCTAssertEqual(feed.value(of: "changes"), .int(1))
+            XCTAssertEqual(feed.value(of: "loads"), .int(1))
+            XCTAssertEqual(realizedCount(in: feed), 0)
             let (bound, _) = try makeHostedView(Self.fixture("rust-page-bound-size"), state: [:], size: view.bounds.size)
             bound.publish("revision", .int(1)); bound.updateNow(); flush(bound)
             XCTAssertEqual(bound.value(of: "seen"), .int(1))
@@ -355,19 +363,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testLazyPointerRoutesHoverAndPressToTheVisibleRustRow() throws {
-        let source = """
-        state over = -1
-        state picked = -1
-        state activations = 0
-        ScrollView {
-            List(spacing: 0) {
-                for i in range(200) key i {
-                    Rect().frame(height: 40).id("row" + str(i)).pressOpacity(1).tapOnPress(true)
-                        .onHover { over = hovering ? i : -1 }.onTap { picked = i; activations += 1 }
-                }.rowHeight(40)
-            }
-        }
-        """
+        let source = try Self.fixture("rust-page-pointer-rows")
         try comparePages(source) { reference, page in
             for view in [reference, page] {
                 LoomRustPage.isOn = view === page
@@ -435,6 +431,8 @@ final class RustPageChangeTests: XCTestCase {
         try withRustUI {
             let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 210, height: 120))
             let scroll = try XCTUnwrap(view.firstScroll()), list = try XCTUnwrap(view.runtime.lazyForEaches.first)
+            view.runtime.refreshEnvironment()
+            XCTAssertTrue(view.runtime.usesPlatformNodes)
             XCTAssertNotNil(view.rustPage?.frame(of: "badge7"))
             XCTAssertNil(view.element(id: "badge7", within: view.runtime.root))
             XCTAssertEqual(realizedCount(in: view), 0)

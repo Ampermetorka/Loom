@@ -1,0 +1,9 @@
+state revision = 0
+state changes = 0
+state loads = 0
+ScrollView {
+    List {
+        for i in range(2) key i { Rect().frame(height: 40) }.rowHeight(40)
+    }
+}.loadMore().onChange(of: revision) { changes += 1 }
+on loadMore(id) { loads += 1 }

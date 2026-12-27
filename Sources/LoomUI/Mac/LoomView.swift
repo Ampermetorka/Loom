@@ -1726,7 +1726,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if runtime.pageSession == nil || runtime.hasLoadMore || !runtime.lazyForEaches.isEmpty {
             if runtime.hasGeometryBindings { return "geometry" }
-            if let rustDocumentBlocker { return rustDocumentBlocker }
+            if let rustDocumentBlocker, runtime.pageSession == nil || !LoomSwiftTrial.enabled { return rustDocumentBlocker }
         }
         return !committed && LoomSwiftTrial.enabled && runtime.pageSession != nil && runtime.lazyForEaches.isEmpty && !runtime.hasPagers && plugins.isEmpty ? nil : rustNativeBlocker
     }
