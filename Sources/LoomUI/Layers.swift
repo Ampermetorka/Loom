@@ -850,9 +850,10 @@ final class TextRasterizer {
     }
 
     static func crop(_ box: TextBox, size: CGSize, scale: CGFloat, inset: Insets, align: Align, pw: Int, ph: Int) -> (x: Int, y: Int)? {
-        guard LoomBitmap.rowBytes(pw) * ph < LoomBitmap.ownedLimit, let ink = box.ink(), !ink.isEmpty else { return nil }
-        let o = box.outset
-        let at = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: size), inset: inset, align: align)
+        guard LoomBitmap.rowBytes(pw) * ph < LoomBitmap.ownedLimit else { return nil }
+        if box.outset == TextLayer.outset, size.width - box.size.width <= 12, size.height - box.size.height <= 12 { return (0, 0) }
+        guard let ink = box.ink(), !ink.isEmpty else { return nil }
+        let o = box.outset, at = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: size), inset: inset, align: align)
         let pad = box.smoothFonts(at: scale) ? TextBox.inkPad + 1 : TextBox.inkPad
         return InkPixelBox(x: InkPixelSpan(from: (ink.minX + at.x + o.width) * scale, to: (ink.maxX + at.x + o.width) * scale, pad: pad),
                            y: InkPixelSpan(from: (ink.minY + at.y + o.height) * scale, to: (ink.maxY + at.y + o.height) * scale, pad: pad))
@@ -888,9 +889,8 @@ final class TextRasterizer {
         let ph = bh + Int(o.height * 2 * scale)
         guard pw <= LoomRuntimeLimits.bitmapSide, ph <= LoomRuntimeLimits.bitmapSide, pw * ph <= LoomRuntimeLimits.bitmapPixels else { return nil }
         var my = 0
-        if LoomBitmap.rowBytes(pw) * ph < LoomBitmap.ownedLimit, let ink = box.ink(), !ink.isEmpty {
-            let at = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: plan.size), inset: plan.inset, align: plan.align)
-            let pad = box.smoothFonts(at: scale) ? TextBox.inkPad + 1 : TextBox.inkPad
+        if LoomBitmap.rowBytes(pw) * ph < LoomBitmap.ownedLimit, box.outset != TextLayer.outset || plan.size.height - box.size.height > 12, let ink = box.ink(), !ink.isEmpty {
+            let at = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: plan.size), inset: plan.inset, align: plan.align), pad = box.smoothFonts(at: scale) ? TextBox.inkPad + 1 : TextBox.inkPad
             my = InkPixelSpan(from: (ink.minY + at.y + o.height) * scale, to: (ink.maxY + at.y + o.height) * scale, pad: pad).margin(in: ph) ?? 0
         }
         return LoomBitmap.draw(width: pw, height: ph - 2 * my, space: plan.key.space, shareStride: true) { ctx in
