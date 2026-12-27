@@ -1656,7 +1656,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !interactionHidden.isEmpty { applyInteractionHidden() }
         renderer.slideCurve = nil
         if !resumes.isEmpty { renderer.clearPinOffsets() }
-        if !plugins.isEmpty { for p in plugins { p.didRender(self) } }
+        if !plugins.isEmpty { for p in plugins where !presentsPageScenes || (p as? LoomPageScene)?.usesPageScene != true { p.didRender(self) } }
         if !rowPinFollowers.isEmpty { notePinnedRowsRendered() }
         traceFrame?(self)
         if hasTooltips, !isLiveResizing { syncTooltips() }

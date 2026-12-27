@@ -16,6 +16,7 @@ pub(super) struct Audio {
     emitters: BTreeMap<u64, Emitter>,
     next: u64,
     revision: Option<(u64, bool)>,
+    settings: Vec<u8>,
 }
 
 struct Emitter {
@@ -177,6 +178,7 @@ impl Audio {
                 w.floats(&vector.map(f64::from))?;
             }
         }
+        let header = w.0.len();
         let mut next = BTreeMap::new();
         let mut trigger_bytes = 0usize;
         for i in (1..instances.len()).chain(0..instances.len().min(1)) {
@@ -284,7 +286,15 @@ impl Audio {
             }
         }
         self.emitters = next;
+        let permission_changed = self.revision.is_none_or(|(_, old)| old != allowed);
         self.revision = Some(stamp);
+        if !permission_changed && self.settings == w.0 {
+            return Some(Vec::new());
+        }
+        self.settings.clear();
+        if header <= 64 << 10 {
+            self.settings.extend_from_slice(&w.0[..header]);
+        }
         Some(w.0)
     }
 }
@@ -389,6 +399,31 @@ pub(crate) fn orders(id: u64, allowed: bool) -> crate::LoomBridgeAnswer {
         let live = guard.as_mut()?;
         live.audio.frame(live.page.snapshot().ok()?, allowed)
     })
+}
+
+#[test]
+fn a_sibling_changing_size_does_not_resend_unchanged_audio_settings() {
+    use super::{Output, motion_tests};
+    let id = motion_tests::test_page(
+        r#"
+state show = true
+ZStack {
+    Rect().frame(width: 80, height: 80).audio(volume: 0.25)
+    if show { Rect().frame(width: 20, height: 20) }
+}
+"#,
+    );
+    let read = || {
+        let command = orders(id, true);
+        assert_eq!(command.state, crate::DONE);
+        assert!(crate::free(command.id));
+        command.length
+    };
+    assert!(read() > 0);
+    let result = super::step(id, Some(&motion_tests::packet(Some(false), None)), Output::Advance);
+    assert_eq!(result.state, crate::DONE);
+    assert_eq!(read(), 0);
+    assert!(crate::free(id));
 }
 
 #[test]
