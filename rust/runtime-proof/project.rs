@@ -864,6 +864,7 @@ impl Report {
                     });
                 }
             }
+            answers.entry(("time.media", "pure")).or_insert((Kind::Pure, Vec::new()));
             let bindings: Vec<_> = answers
                 .iter()
                 .map(|(&(name, _), (kind, replies))| Binding {
