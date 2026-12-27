@@ -1332,11 +1332,13 @@ impl<'a> Session<'a> {
 
     pub fn refresh_environment(&mut self, environment: Environment<'a>) -> Result<()> {
         self.calls.clear();
+        let keep_rows = self.has_lazy_rows() && environment.forms.is_none();
         let previous = self.hosts.environment.replace(Box::new(environment));
-        if let Err(e) = self.step(&[Event::Refresh]) {
+        if let Err(e) = self.run(&[Event::Refresh], &[], keep_rows) {
             self.hosts.environment = previous;
             return Err(e);
         }
+        self.settle();
         self.environment_revision = self.revision;
         Ok(())
     }
@@ -1848,14 +1850,14 @@ impl<'a> Session<'a> {
 
     fn dispatch(&mut self, events: &[Event<'_>], leaving: &[&appearance::View]) -> Result<()> {
         let revision = self.revision;
-        self.run(events, leaving)?;
+        self.run(events, leaving, false)?;
         if self.revision != revision {
             self.settle();
         }
         Ok(())
     }
 
-    fn run(&mut self, events: &[Event<'_>], leaving: &[&appearance::View]) -> Result<()> {
+    fn run(&mut self, events: &[Event<'_>], leaving: &[&appearance::View], keep_rows: bool) -> Result<()> {
         let idle = match events {
             [] => true,
             [Event::Clock(time)] => {
@@ -1972,7 +1974,7 @@ impl<'a> Session<'a> {
             .ok_or(Error::Limit("revision"))?;
         let mut reuse = self.trust == Trust::App
             && self.frame.arena.used_bytes() < self.compact_at
-            && !events.iter().any(|event| matches!(event, Event::Refresh));
+            && (keep_rows || !events.iter().any(|event| matches!(event, Event::Refresh)));
         loop {
             let mut next = if reuse {
                 let mut next = FrameState {
@@ -2161,7 +2163,7 @@ impl<'a> Session<'a> {
         };
         let outcome = match plays {
             true => self.play(&mut turn, events, leaving, prior),
-            false => self.build_tree(&mut turn, prior),
+            false => self.build_tree(&mut turn, prior, true),
         };
         turn.budget.swap_calls_with(calls);
         outcome
@@ -2375,14 +2377,19 @@ impl<'a> Session<'a> {
         if prior.is_none() && leaving.is_empty() && events.iter().all(Event::keeps_tree) && turn.state.orders.is_empty() {
             return Ok(Rebuilt::Due);
         }
-        self.build_tree(turn, prior)
+        self.build_tree(turn, prior, !matches!(events, [Event::Refresh]))
     }
 
-    fn build_tree<'t>(&'t self, turn: &mut Turn<'t, '_>, prior: Option<Values<'t>>) -> Result<Rebuilt> {
+    fn build_tree<'t>(
+        &'t self,
+        turn: &mut Turn<'t, '_>,
+        prior: Option<Values<'t>>,
+        keep_elements: bool,
+    ) -> Result<Rebuilt> {
         let values = prior.unwrap_or_else(|| turn.values());
         turn.ids = Identities::resume(self.next_identity, self.instances(), values, self.identities.take())?;
         turn.state.reads.clear();
-        turn.before = (prior.is_none() && turn.state.orders.is_empty()).then(|| {
+        turn.before = (keep_elements && prior.is_none() && turn.state.orders.is_empty()).then(|| {
             let written = &turn.state.written;
             self.plans.before(&self.document, &self.frame, written)
         });
