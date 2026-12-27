@@ -628,7 +628,7 @@ final class LoomRustSession: LoomPageSession {
 }
 
 final class LoomRustPage {
-    static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1"
+    static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" || LoomSwiftTrial.enabled
     private final class OpeningText {
         let key: TextKey, theme: Int
         var metrics: [CGFloat: (CGSize, Bool?)] = [:]
@@ -894,6 +894,7 @@ final class LoomRustPage {
         if view.nativeKinds.contains(made.element.kind), view.renderer.hostedLayers?(made.element) == nil {
             if made.element.kind.isInkedField { fieldPlaces.add(layer) }; return layer
         }
+        view.traceSwift("draw.piece.\(made.element.kind)")
         let renderer = pieceRenderer(layer)
         made.element.place(frame.size)
         if made.element.kind == .text { _ = view.textSystem.measureText(made.element, maxWidth: frame.width) }
@@ -905,6 +906,7 @@ final class LoomRustPage {
 
     private func surface(_ id: UInt64, _ rows: [LoomElementRow], _ bytes: [UInt8], _ frame: CGRect, _ theme: Int, group: Bool) -> CALayer? {
         guard let element = Element.detachedGlass(rows, group: group) else { return nil }
+        view.traceSwift(group ? "draw.glassGroup" : "draw.glass")
         let old = drawn[id], renderer = old?.renderer ?? pieceRenderer(group ? LoomLayer() : CALayer(), glass: true)
         if renderer.theme.identity != theme { renderer.theme = view.renderer.theme }
         renderer.scale = view.renderer.scale
@@ -982,6 +984,7 @@ final class LoomRustPage {
             page = session.handle
             return session.theme(.record(colors), wallpaper()) && session.render(surfaceValues(current), [])
         }
+        view.traceSwift("vm.displayOnly")
         runtime.setRustSync(true)
         displaySession = LoomRustSession(runtime, owner: self, settings: .list(surfaceValues(current)), colors: .record(colors), backdrop: wallpaper())
         page = displaySession?.handle
@@ -1898,8 +1901,7 @@ final class LoomRustPage {
 private struct Hosted { weak var host: LoomPresentationHost?; let origin: CGPoint }
 extension LoomPresentationHost { fileprivate var shownBySwift: [CALayer] { (layer?.sublayers ?? []).filter { $0 === loadedForeground || ($0 as? LoomLayer)?.owner != nil } } }
 extension CALayer { fileprivate var opacityInSwift: Float { Float((self as? LoomLayer)?.owner?.style.opacity ?? 1) } }
-extension NodeKind { fileprivate var isInkedField: Bool { [.textField, .searchField, .tokenField, .codeField, .timePicker].contains(self) } }
-extension Document { fileprivate var rustSignature: String { "\(nodes.count).\(exprs.count).\(actions.count).\(state.count).\(handlers.count)." + state.prefix(6).map(\.name).joined(separator: ",") } }
+extension NodeKind { var isInkedField: Bool { [.textField, .searchField, .tokenField, .codeField, .timePicker].contains(self) } }
 
 enum LoomRustTimes {
     enum Reason: String { case open, update, theme, scroll, motion }
@@ -1935,17 +1937,14 @@ enum LoomRustFallbacks {
     }
     #if DEBUG
     static func noteWake(_ document: Document, _ caller: StaticString) {
-        if getenv("TG_RUST_UI_LOG") != nil { write("wake", document.rustSignature, String(describing: caller), "") }
+        if LoomSwiftTrial.enabled { write("wake", document.pageID, String(describing: caller), "layout.deferred") }
+        else if getenv("TG_RUST_UI_LOG") != nil { write("wake", document.rustSignature, String(describing: caller), "") }
     }
     #endif
     static func noteLive(_ name: String) { if live.insert(name).inserted { write("live", name, "", "") } }
     static func note(_ name: String, stage: String, reason: String) { let key = [name, stage, reason].joined(separator: "\t"); refused[key, default: 0] += 1; if refused[key] == 1 { write("fallback", name, stage, reason) } }
     static func noteCompared(_ name: String, _ difference: String) { write(difference.isEmpty ? "same" : "differs", name, "pixels", difference) }
     fileprivate static func write(_ state: String, _ name: String, _ stage: String, _ reason: String) {
-        let line = [state, name, stage, reason.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\t", with: " ")].joined(separator: "\t") + "\n"
-        guard let path = ProcessInfo.processInfo.environment["TG_RUST_UI_LOG"] else { return NSLog("[rust-ui] %@", line) }
-        if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
-        guard let file = FileHandle(forWritingAtPath: path) else { return }
-        file.seekToEndOfFile(); file.write(Data(line.utf8)); file.closeFile(); writeNames(beside: path)
+        if let path = LoomSwiftTrial.write(state, name, stage, reason) { writeNames(beside: path) }
     }
 }

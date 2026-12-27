@@ -11,7 +11,7 @@ public extension LoomView {
 
     func element(id: String) -> Element? {
         #if os(macOS) && !LOOM_PORTABLE
-        wakeSwiftLayout()
+        if LoomSwiftTrial.enabled { prepareInput() } else { wakeSwiftLayout() }
         #endif
         return element(id: id, within: runtime.root)
     }

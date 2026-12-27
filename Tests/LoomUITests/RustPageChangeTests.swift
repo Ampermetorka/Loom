@@ -43,6 +43,26 @@ final class RustPageChangeTests: XCTestCase {
         return try body()
     }
 
+    func testSwiftOffReportsLiveLayoutRequester() throws {
+        try withRustUI {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let old = ProcessInfo.processInfo.environment["TG_RUST_UI_LOG"], trial = LoomSwiftTrial.enabled
+            setenv("TG_RUST_UI_LOG", url.path, 1)
+            LoomSwiftTrial.enabled = true
+            defer {
+                LoomSwiftTrial.enabled = trial
+                if let old { setenv("TG_RUST_UI_LOG", old, 1) } else { unsetenv("TG_RUST_UI_LOG") }
+                try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.removeItem(atPath: url.path + ".names")
+            }
+            let (view, _) = try makeHostedView("Rect().id(\"trial\")", state: [:], size: CGSize(width: 80, height: 60))
+            XCTAssertEqual(view.rustPage?.isLive, true)
+            XCTAssertNotNil(view.element(id: "trial")); XCTAssertTrue(view.rustDeferredLayout)
+            view.wakeSwiftLayout()
+            XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("\t\(#function)\tlayout."))
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))
