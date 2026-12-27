@@ -468,13 +468,18 @@ fn overwrite_same_shape_row(
     remaining: &mut usize,
     out_dirty: &mut Vec<u32>,
 ) {
-    frame.instances[old_r.start as usize].row_key =
-        frame.instances[new_r.start as usize].row_key;
     let len = old_r.end - old_r.start;
     for off in 0..len {
         let new_idx = new_r.start + off;
         let old_inst = frame.instances[(old_r.start + off) as usize];
         let new_inst = frame.instances[new_idx as usize];
+        let place = &mut frame.instances[(old_r.start + off) as usize];
+        (place.row_key, place.row_index) = (new_inst.row_key, new_inst.row_index);
+        if old_inst.kind == 16
+            && let Some(list) = frame.lists.get_mut(&old_inst.identity)
+        {
+            list.instance = old_r.start + off;
+        }
         if old_inst.locals.count > 0 {
             let old_l = old_inst.locals.start as usize;
             let new_l = new_inst.locals.start as usize;
@@ -1791,6 +1796,15 @@ impl Session<'_> {
         let mut recycled_ids = None;
 
         if !patched_indices.is_empty() {
+            let inner_lists: HashMap<InstanceId, rows::List> = match self.frame.lists.len() {
+                1 => HashMap::new(),
+                _ => {
+                    let inner = self.frame.lists.iter().filter(|(id, _)| **id != list_id);
+                    inner.map(|(&id, list)| (id, list.clone())).collect()
+                }
+            };
+            let inner_windows = inner_lists.iter().map(|(&id, list)| (id, list.window.carried(list.count, list.items)));
+            let inner_windows = inner_windows.collect();
             let patched_old_ranges: Vec<Range<u32>> = patched_indices
                 .iter()
                 .map(|&idx| tracked[idx].old_start..tracked[idx].old_end)
@@ -1834,7 +1848,7 @@ impl Session<'_> {
             let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut turn = Turn {
                     ids,
-                    windows: HashMap::new(),
+                    windows: inner_windows,
                     budget: build_budget,
                     animation_ms: 0,
                     action_steps: 0,
@@ -1927,6 +1941,7 @@ impl Session<'_> {
                     self.frame.slots[slot.0 as usize] = current;
                     rollback_in_place(&mut self.frame.arena, old_range, &undo);
                     self.frame.return_to(marks);
+                    self.frame.lists.extend(inner_lists);
                     self.frame.moved = old_moved;
                     return Err(error);
                 }
@@ -1943,9 +1958,11 @@ impl Session<'_> {
                 self.frame.slots[slot.0 as usize] = current;
                 rollback_in_place(&mut self.frame.arena, old_range, &undo);
                 self.frame.return_to(marks);
+                self.frame.lists.extend(inner_lists);
                 self.frame.moved = old_moved;
                 return Ok(false);
             }
+            self.frame.keep_seen(&inner_lists, None, &self.document.constants)?;
         }
 
         self.frame.slots[slot.0 as usize] = new_slot_val;

@@ -97,6 +97,7 @@ impl Window {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct List {
     pub(super) count: u32,
     pub(super) window: Window,
