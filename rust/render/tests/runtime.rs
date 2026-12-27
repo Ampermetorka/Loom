@@ -2356,6 +2356,52 @@ fn a_radial_progress_cuts_its_glyph_and_its_badge_out_of_its_own_group() {
 }
 
 #[test]
+fn what_moves_gets_an_even_beat_from_a_host_that_calls_with_every_refresh() {
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled("VStack { Text(\"A\").keyframes(scale: [1, 1.5, 1], duration: 60) }");
+    let surface = |now| Surface { viewport: Size { width: 100., height: 100. }, now, ..Surface::default() };
+    for opened in [10., 1_798_390_000.] {
+        for (rate, pictures, latest) in [(60, 60, 0.002), (75, 75, 0.0005), (90, 45, 0.002), (120, 60, 0.002), (144, 72, 0.001)] {
+            for late in [0., latest] {
+                let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(opened + late), &mut Room).unwrap();
+                page.set_native_loops();
+                let mut last = page.snapshot().unwrap().revision;
+                let mut shown = Vec::new();
+                for call in 1..=rate {
+                    let time = opened + f64::from(call) / f64::from(rate);
+                    let (immediate, due) = page.motion_schedule();
+                    if immediate || due <= time {
+                        let revision = page.step(&[], &[], surface(time + late), &mut Room).unwrap().revision;
+                        if revision != last { shown.push(call); }
+                        last = revision;
+                    }
+                }
+                let even: Vec<_> = (1..=pictures).map(|at| at * rate / pictures).collect();
+                assert_eq!(shown, even, "{rate} calls a second, {late} s late, opened at {opened}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wait_shorter_or_longer_than_a_frame_ends_exactly_when_it_is_over() {
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled("Spinner().frame(width: 20, height: 20)");
+    let surface = |now| Surface { viewport: Size { width: 100., height: 100. }, now, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(10.), &mut Room).unwrap();
+    let step = page.motion_schedule().1;
+    for wait in [0.002, 0.01, 0.03] {
+        let now = step - wait;
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(now), &mut Room).unwrap();
+        let (immediate, due) = page.motion_schedule();
+        assert!(!immediate && (due - step).abs() < 1e-9, "{wait}: {due} instead of {step}");
+    }
+    let revision = page.snapshot().unwrap().revision;
+    assert_eq!(page.step(&[], &[], surface(step - 0.001), &mut Room).unwrap().revision, revision);
+    assert!(page.step(&[], &[], surface(step + 0.001), &mut Room).unwrap().revision > revision);
+}
+
+#[test]
 fn delayed_keyframe_wake_reports_its_deadline_instead_of_immediate_motion() {
     use loom_runtime::page::{Page, Surface};
     let bytes = compiled("VStack { Text(\"A\").keyframes(scale: [1, 1.5, 1], duration: 0.45) }");

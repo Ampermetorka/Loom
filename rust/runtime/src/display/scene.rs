@@ -33,6 +33,7 @@ use crate::model::{Frame, TableRange};
 use std::sync::Arc;
 
 const UNSEEN: f64 = 0.001;
+const EARLY: f64 = 0.004;
 const CULL_MARGIN: f64 = 60.0;
 
 fn widened_clip(frame: Frame, margin: f64) -> Frame {
@@ -234,6 +235,10 @@ pub struct Scene {
 }
 
 impl Scene {
+    pub(crate) fn next(&self, shown_at: f64) -> Option<f64> {
+        self.wake.map(|wake| shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) })
+    }
+
     pub fn wave(&self, instance: u32) -> Option<&super::glass_wave::Sample> {
         self.waves.values().find(|wave| wave.drawn && wave.instance == instance).map(|wave| &wave.sample)
     }
