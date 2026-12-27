@@ -2063,6 +2063,8 @@ public final class DesktopStage: LoomWindowSystem {
         return ((target as? LoomView)?.documentTextInput as? LoomTextEditor)?.isEditable == true
     }
 
+    public var mayMoveText: Bool { !inputMethodComposes && typing?.text.isSecret != true && editing?.view.isInSecureTextField != true }
+
     public func isOffered(_ asked: UInt32) -> Bool { isOffered && asked == session }
 
     private func takeOffer() {
