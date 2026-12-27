@@ -489,8 +489,8 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
-    @available(macOS 26, *)
     func testLiveGlassGroupMatchesSwiftDuringStretchAndMembershipChanges() throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("needs Liquid Glass") }
         func frames(_ rust: Bool) throws -> [[CGRect]] {
             try withRustUI(rust) {
                 var snapshots: [[CGRect]] = []
