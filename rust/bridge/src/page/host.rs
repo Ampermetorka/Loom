@@ -830,6 +830,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn segment_wheel_keeps_the_hit_identity_and_moves_accessibility_slots() {
+        use super::super::{motion_tests, segment_target, turn_segments};
+        let doc = motion_tests::test_document(r#"Segments(titles: ["A", "B", "C", "D", "E", "F", "G"], selected: 0, fit: true).frame(width: 112, height: 40)"#);
+        let page = super::super::open_hosted(Some(&doc), 2, Some(&opening()), Asker::new(1, native));
+        assert_eq!(page.state, crate::DONE);
+        let id = page.id;
+        let center = crate::with_page_snapshot(id, |s| {
+            let index = s.session.instances().iter().position(|n| n.kind == 0x1a).unwrap();
+            let r = s.layout.layout.tree.n(s.layout.element(index).unwrap()).frame;
+            (r.x + r.width / 2., r.y + r.height / 2.)
+        }).unwrap();
+        let target = || segment_target(id, center.0, center.1).unwrap();
+        let offset = || crate::with_page_snapshot(id, |s| {
+            let index = s.session.instances().iter().position(|n| n.kind == 0x1a).unwrap();
+            s.display.drawing().unwrap().segment_offset(s.layout, s.layout.element(index).unwrap())
+        }).unwrap();
+        assert!(target().limit > 0.);
+        assert!(segment_target(id, -100., -100.).is_none());
+        assert_eq!(turn_segments(target(), 0., -15., false), None);
+        assert_eq!(turn_segments(target(), -15., 0., false), Some(2));
+        assert_eq!(offset(), 15.);
+        assert_eq!(turn_segments(target(), 0., 20., true), Some(2));
+        assert_eq!(offset(), 0.);
+        let stale = target();
+        assert!(crate::free(id));
+        assert_eq!(turn_segments(stale, -15., 0., false), None);
+    }
+
+    #[test]
     fn segment_children_recheck_the_label_slot_and_live_identity() {
         use super::super::{SpokenItem, motion_tests, spoken_segment};
         use crate::with_page_snapshot;

@@ -7303,3 +7303,8 @@ extern "C" fn loom_menu_child_focus(keyboard:bool,row:isize,parent:isize,flags:*
 extern "C" fn loom_access_segment(item:crate::page::SpokenItem,index:usize,text:*const u8,count:usize)->crate::page::SpokenSegment{
     guard(Default::default(), || shown_string(text,count,|title| crate::page::spoken_segment(item,index,title)).unwrap_or_default())
 }
+
+control_calls! {
+    fn loom_segment_target(page:u64,x:f64,y:f64) -> crate::page::SegmentTarget = Default::default(), crate::page::segment_target(page,x,y).unwrap_or_default();
+    fn loom_segment_turn(target:crate::page::SegmentTarget,x:f64,y:f64,shift:bool) -> u8 = 0, crate::page::turn_segments(target,x,y,shift).unwrap_or(0);
+}

@@ -960,6 +960,20 @@ impl<'doc> Page<'doc> {
         self.hit_where(point, |_, control| control.interactive() && !control.busy)
     }
 
+    pub fn segment_wheel_at(&mut self, point: Point) -> Result<Option<(u64, f64)>> {
+        use crate::layout::tree::Kind;
+        let Some(hit) = self.hit_where(point, |kind, _| kind == Kind::Segments as u8)? else { return Ok(None) };
+        let id = self.session.instances()[hit.instance as usize].identity;
+        Ok(self.display.drawing().and_then(|scene| scene.strip_limit(id)).map(|limit| (id.0, limit)))
+    }
+
+    pub fn turn_segment_wheel(&mut self, id: u64, x: f64, y: f64, shift: bool) -> Option<bool> {
+        if !x.is_finite() || !y.is_finite() { return None; }
+        let changed = self.display.drawing_mut()?.turn_strip(crate::identity::InstanceId(id), x, y, shift)?;
+        if changed { self.layout.redraw(); }
+        Some(changed)
+    }
+
     pub fn wheel_blocked(&mut self, point: Point, paging: bool) -> Result<bool> {
         if paging {
             return Ok(false);

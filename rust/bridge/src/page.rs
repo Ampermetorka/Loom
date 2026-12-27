@@ -1288,6 +1288,27 @@ pub struct RevealLocation {
     found: bool,
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct SegmentTarget {
+    pub(crate) page: u64,
+    identity: u64,
+    limit: f64,
+}
+
+pub(crate) fn segment_target(id: u64, x: f64, y: f64) -> Option<SegmentTarget> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let (identity, limit) = guard.as_mut()?.page.segment_wheel_at(loom_runtime::controls::Point { x, y }).ok()??;
+    Some(SegmentTarget { page: id, identity, limit })
+}
+
+pub(crate) fn turn_segments(target: SegmentTarget, x: f64, y: f64, shift: bool) -> Option<u8> {
+    let handle = find::<PageHandle>(target.page)?;
+    let mut guard = handle.try_lock().ok()?;
+    guard.as_mut()?.page.turn_segment_wheel(target.identity, x, y, shift).map(|changed| if changed { 2 } else { 1 })
+}
+
 pub(crate) fn wheel_blocked(id: u64, x: f64, y: f64, paging: bool) -> Option<bool> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;

@@ -29,8 +29,7 @@ struct LoomSegmentsWheel<Event: LoomInputEvent> {
             let r = loom_horizontal_turn(id, .init(x: event.scrollingDeltaX, y: event.scrollingDeltaY, offset: 0, limit: Double(layer?.maximumScrollOffset ?? 0), phase: p, momentum: m,
                 precise: event.hasPreciseScrollingDeltas, shift: event.eventModifiers.contains(.shift), present: layer != nil, rendered: false, horizontal: false, passes: false, rtl: false, pager: false))
             let earlier = r.release ? held : []
-            if r.clear { held.removeAll() }
-            if r.hold { held.append(event) }
+            if r.clear { held.removeAll() }; if r.hold { held.append(event) }
             owner = r.keep ? layer : nil
             if r.scroll, layer?.scrollWheel(deltaX: r.x, deltaY: r.y, shift: r.shift) != true, r.check { return .passes(earlier: []) }
             return r.target ? .consumed : .passes(earlier: earlier)

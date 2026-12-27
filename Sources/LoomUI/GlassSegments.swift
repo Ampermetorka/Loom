@@ -533,8 +533,7 @@ final class SegmentsLayer: LoomLayer {
 
     func drag(to p: CGPoint) {
         if let native = positionedNative() { return native.drag(to: p) }
-        state.layout.bounds = bounds
-        perform(state.drag(to: p))
+        state.layout.bounds = bounds; perform(state.drag(to: p))
     }
 
     func release(at p: CGPoint) -> (index: Int, changed: Bool)? {
@@ -563,15 +562,13 @@ final class SegmentsLayer: LoomLayer {
             if native.model.pressing { native.cancel() }
             return
         }
-        state.layout.bounds = bounds
-        perform(state.cancel())
+        state.layout.bounds = bounds; perform(state.cancel())
     }
 
     func scrollWheel(deltaX: CGFloat, deltaY: CGFloat, shift: Bool) -> Bool {
         state.layout.bounds = bounds
         guard let change = state.wheel(deltaX: deltaX, deltaY: deltaY, shift: shift) else { return false }
-        perform(change)
-        return true
+        perform(change); return true
     }
 }
 

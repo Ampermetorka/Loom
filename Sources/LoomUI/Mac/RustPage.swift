@@ -675,7 +675,7 @@ final class LoomRustSession: LoomPageSession {
     }
 }
 
-final class LoomRustPage {
+final class LoomRustPage: LoomSegmentsWheelTarget {
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" || LoomSwiftTrial.enabled
     private final class OpeningText {
         let key: TextKey, theme: Int
@@ -1493,8 +1493,7 @@ final class LoomRustPage {
     func layers(of rows: [Element]) -> [ObjectIdentifier: [CALayer]] {
         guard isLive, let page, !rows.isEmpty else { return [:] }
         flushPendingSync()
-        let wanted = Set(rows.map(ObjectIdentifier.init))
-        var layers: [ObjectIdentifier: [CALayer]] = [:]
+        let wanted = Set(rows.map(ObjectIdentifier.init)); var layers: [ObjectIdentifier: [CALayer]] = [:]
         forEachName(where: { wanted.contains(ObjectIdentifier($0)) }) { element, name in
             layers[ObjectIdentifier(element)] = display.layers(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
         }
@@ -1503,6 +1502,18 @@ final class LoomRustPage {
 
     private var jumps: [ObjectIdentifier: (animation: CABasicAnimation, layers: [CALayer])] = [:]
     func blocksWheel(_ p: CGPoint, paging: Bool) -> Bool { page.map { loom_wheel_blocked($0.id, p.x, p.y, paging) } ?? false }
+    private var segmentTarget = LoomSegmentTarget()
+    var maximumScrollOffset: CGFloat { CGFloat(segmentTarget.limit) }
+    func segments(at p: CGPoint) -> LoomSegmentsWheelTarget? {
+        guard let page else { return nil }; segmentTarget = loom_segment_target(page.id, p.x, p.y)
+        return segmentTarget.page == 0 ? nil : self
+    }
+    func scrollWheel(deltaX: CGFloat, deltaY: CGFloat, shift: Bool) -> Bool {
+        guard isLive, segmentTarget.page == page?.id else { return false }
+        let step = loom_segment_turn(segmentTarget, deltaX, deltaY, shift)
+        if step == 2 { surface = nil; sync(.scroll); flushPendingSync() }
+        return step != 0
+    }
     func wheelHit(_ p: CGPoint?, horizontal: Bool, bouncing: Bool) -> Element? {
         guard let page, !places.isEmpty else { return nil }
         let hit = loom_wheel_hit(page.id, Double(p?.x ?? .nan), Double(p?.y ?? .nan), horizontal, bouncing)

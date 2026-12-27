@@ -3916,8 +3916,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func scrollWheel(with event: NSEvent) {
-        if tokenFieldScrollWheel(event) { return }
-        if onHostScrollWheel?(event) == true { return }
+        if tokenFieldScrollWheel(event) || onHostScrollWheel?(event) == true { return }
         if pointerLockState != nil, routeCapturedPointer(event) { return }
         scrollWheel(with: event, at: convert(event.locationInWindow, from: nil))
     }
@@ -4004,31 +4003,26 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func scrollWheelAfterReveal(_ event: NSEvent, at p: CGPoint) {
         if !plugins.isEmpty, plugins.contains(where: { $0.scrollWheel(self, at: p, event: event) }) { return }
-        if verticalSliderWheel(event, at: p) { return }
-        if swipeScrollWheel(event, at: p) { return }
-        if pagerScrollWheel(event, at: p) { return }
-        if segmentsScrollWheel(event, at: p) { return }
+        if verticalSliderWheel(event, at: p) || swipeScrollWheel(event, at: p) { return }
+        if pagerScrollWheel(event, at: p) || segmentsScrollWheel(event, at: p) { return }
         scrollWheelPastSegments(event, at: p)
     }
 
-    private func segmentsLayer(at p: CGPoint) -> SegmentsLayer? {
+    private func segmentsLayer(at p: CGPoint) -> LoomSegmentsWheelTarget? {
+        if loomRustControls, let page = rustPage, page.isLive { return page.segments(at: projectedPoint(fromView: p)) }
         guard renderer.segmentsCount > 0, let (e, _) = hit(runtime.root, p, { $0.kind == .segments }) else { return nil }
         return e.renderObject as? SegmentsLayer
     }
 
     private func segmentsScrollWheel(_ event: NSEvent, at p: CGPoint) -> Bool {
-        switch segmentsWheel.route(event, target: { segmentsLayer(at: p) }) {
-        case .consumed: return true
-        case let .passes(earlier):
-            for event in earlier { scrollWheelPastSegments(event, at: p) }
-            return false
-        }
+        guard case let .passes(earlier) = segmentsWheel.route(event, target: { segmentsLayer(at: p) }) else { return true }
+        for event in earlier { scrollWheelPastSegments(event, at: p) }
+        return false
     }
 
     private func scrollWheelPastSegments(_ event: NSEvent, at p: CGPoint) {
         if let strip = stripWheel.target(of: event, releasing: &releasedStripEvents, strip: { horizontalScroll(at: p) }) {
-            guard shouldScroll?(event) ?? true else { return }
-            if stretchStrip(strip, with: event) { return }
+            guard shouldScroll?(event) ?? true, !stretchStrip(strip, with: event) else { return }
             let previous = loomRustControls ? strip.scrollPosition : strip.scrollOffset.x
             scroll(strip, byX: LoomLayerScrolling.wheelDistance(event, strip: strip))
             if (loomRustControls ? strip.scrollPosition : strip.scrollOffset.x) != previous { refreshHover(scrolled: strip) }
@@ -4038,8 +4032,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let events = releasedStripEvents; releasedStripEvents.removeAll()
         for earlier in events where shouldScroll?(earlier) ?? true { _ = layerScrollMotion.wheel(earlier, at: p, scrolling: nil) }
         guard shouldScroll?(event) ?? true else { return }
-        if layerScrollMotion.wheel(event, at: p, scrolling: nil) { return }
-        if onUnconsumedScrollWheel?(event) == true { return }
+        if layerScrollMotion.wheel(event, at: p, scrolling: nil) || onUnconsumedScrollWheel?(event) == true { return }
         super.scrollWheel(with: event)
     }
 
@@ -4964,7 +4957,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func scroll(_ e: Element, byX dx: CGFloat) {
         if e === stretchedStrip { endStripStretch() }
-        if e.moveScroll(by: dx) { applyScroll(e) }
+        moveScroll(e, by: dx)
     }
 
     func navigateScroll(_ e: Element, by dy: CGFloat, aligning: LoomMinimalRevealAlignment? = nil) {

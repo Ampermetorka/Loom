@@ -440,6 +440,17 @@ impl super::Scene {
         (titles.position.is_none() && titles.picked().map(|i| i as f64) != Some(position)).then_some(position)
     }
 
+    pub(crate) fn strip_limit(&self, id: InstanceId) -> Option<f64> {
+        let strip = self.strips.get(&id)?;
+        strip.drawn.then_some(strip.state.layout.maximum)
+    }
+
+    pub(crate) fn turn_strip(&mut self, id: InstanceId, x: f64, y: f64, shift: bool) -> Option<bool> {
+        let strip = self.strips.get_mut(&id).filter(|s| s.drawn)?;
+        let change = strip.state.wheel(x, y, shift)?;
+        Some(!matches!(change, Change::None))
+    }
+
     pub fn segment_offset(&self, page: &PageLayout, element: u32) -> f64 {
         if page.segment_titles(element).is_none() {
             return 0.;
