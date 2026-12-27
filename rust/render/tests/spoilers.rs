@@ -119,6 +119,19 @@ fn dust_goes_on_beside_views_that_stay_as_they_were() {
 }
 
 #[test]
+fn dust_goes_on_after_the_dust_before_it_is_gone() {
+    let source = r#"
+state hides = true
+on turn() { hides = false }
+VStack {
+    VStack { Text(spans: [["text": "first", "spoiler": hides]]) }
+    VStack { Text(spans: [["text": "second", "spoiler": true]]) }
+}
+"#;
+    assert_eq!(wakes(source, Stage::at(5.), 2), [DUST; 3]);
+}
+
+#[test]
 fn a_page_of_hidden_words_moves_on_unless_the_display_moves_them() {
     let surface = |now| Surface { viewport: SIZE, now, ..Surface::default() };
     let bytes = compiled(HIDDEN);
