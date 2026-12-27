@@ -210,6 +210,7 @@ struct Channel {
     values: [i32; 576],
     spectrum: [f32; 576],
     used: usize,
+    tail_granules: u8,
     synth: Synth,
 }
 impl Default for Channel {
@@ -220,6 +221,7 @@ impl Default for Channel {
             values: [0; 576],
             spectrum: [0.0; 576],
             used: 0,
+            tail_granules: 0,
             synth: Synth::default(),
         }
     }
@@ -351,6 +353,14 @@ impl Channel {
         Ok(())
     }
     fn render(&mut self, g: Granule, bands: &[Band], out: &mut Vec<f32>) {
+        if self.used != 0 {
+            self.tail_granules = 2;
+        } else if self.tail_granules != 0 {
+            self.tail_granules -= 1;
+        } else {
+            out.resize(out.len() + 576, 0.0);
+            return;
+        }
         let mut ordered = [0.0; 576];
         if g.kind == 2 {
             for band in bands.iter().filter(|b| b.start < self.used) {

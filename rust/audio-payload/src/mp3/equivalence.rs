@@ -97,3 +97,36 @@ fn reservoir_compacts_across_many_frames() {
     assert_eq!(planes[1].len(), count);
     assert!(planes[0].iter().all(|s| s.is_finite()));
 }
+
+#[test]
+fn silent_granules_preserve_the_tail_and_the_next_attack() {
+    for gap in [0, 1, 2, 3, 4, 17] {
+        let mut channel = super::Channel::default();
+        let mut reference = super::Channel::default();
+        let mut samples = Vec::new();
+        let mut expected = Vec::new();
+        for step in 0..(gap + 2) * 8 {
+            let g = super::Granule {
+                kind: step % 4,
+                mixed: step % 8 >= 4,
+                ..Default::default()
+            };
+            let bands = super::layout(0, g.shape());
+            let active = step % (gap + 2) == gap;
+            channel.used = if active { 576 } else { 0 };
+            channel.spectrum.fill(0.0);
+            if active {
+                channel.spectrum[3] = 0.75;
+                channel.spectrum[565] = -0.5;
+            }
+            reference.used = 576;
+            reference.spectrum = channel.spectrum;
+            channel.render(g, &bands, &mut samples);
+            reference.render(g, &bands, &mut expected);
+        }
+        assert_eq!(samples.len(), expected.len());
+        for (i, (a, b)) in samples.iter().zip(&expected).enumerate() {
+            assert_eq!(a.to_bits(), b.to_bits(), "gap {gap}, sample {i}");
+        }
+    }
+}
