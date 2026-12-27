@@ -105,6 +105,7 @@ pub struct Scene<'a> {
     pub tree: HitTree<'a>,
     pub targets: &'a mut [Target],
     pub focus_order: &'a [u32],
+    pub focus_left_out: &'a [(u32, u32)],
     pub root: u32,
 }
 
@@ -1195,9 +1196,12 @@ impl Controls {
                         Request::Ignore => (),
                     }
                 }
-                Input::Traverse { forward } => {
-                    self.set_focus(FocusOrder::next(scene.focus_order, self.focus, forward))
-                }
+                Input::Traverse { forward } => self.set_focus(FocusOrder::step(
+                    scene.focus_order,
+                    scene.focus_left_out,
+                    self.focus,
+                    forward,
+                )),
                 Input::Key(key) => {
                     if let Some(instance) = self.focus
                         && let Some(t) = scene.targets.get(instance as usize)

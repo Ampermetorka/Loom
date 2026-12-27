@@ -860,6 +860,7 @@ impl ControlPage {
             choices: &self.choices,
             scale: self.scale.max(1.),
             focus_order: self.order.items(),
+            focus_left_out: self.order.left_out(),
             root: 0,
         })
     }
