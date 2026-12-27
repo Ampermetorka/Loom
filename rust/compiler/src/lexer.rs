@@ -92,6 +92,13 @@ enum Region {
     BlockComment,
 }
 
+pub(crate) fn is_identifier_part(c: &str) -> bool {
+    match c.as_bytes() {
+        [b] if b.is_ascii() => matches!(b, b'0'..=b'9' | b'@'..=b'Z' | b'_' | b'a'..=b'z'),
+        _ => is_letter(c) || is_number(c),
+    }
+}
+
 impl<'a> Lexer<'a> {
     pub fn new(source: &'a str, offset_base: u64, line: u32) -> Self {
         Lexer {
@@ -202,13 +209,6 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn is_identifier_part(c: &str) -> bool {
-        match c.as_bytes() {
-            [b] if b.is_ascii() => matches!(b, b'0'..=b'9' | b'@'..=b'Z' | b'_' | b'a'..=b'z'),
-            _ => is_letter(c) || is_number(c),
-        }
-    }
-
     fn at_raw_quote(&self) -> bool {
         self.source.as_bytes()[self.i..].starts_with(b"\"\"\"")
     }
@@ -221,7 +221,7 @@ impl<'a> Lexer<'a> {
                 _ => return,
             }
             let c = self.current();
-            if !Self::is_identifier_part(c) {
+            if !is_identifier_part(c) {
                 return;
             }
             self.step(c);
@@ -336,6 +336,40 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    pub fn tokens_before_error(&mut self) -> Vec<Token> {
+        let mut produced = Vec::new();
+        while let Ok(token) = self.token() {
+            let ended = token.kind == TokenKind::Eof;
+            produced.push(token);
+            if ended {
+                break;
+            }
+        }
+        produced
+    }
+
+    pub fn tokens_without_invalid(&mut self) -> (Vec<Token>, Option<u64>) {
+        self.comments.get_or_insert_default();
+        let mut produced: Vec<Token> = Vec::new();
+        loop {
+            self.skip_trivia();
+            let (start, is_quoted) = (self.i, self.is(self.i, "\""));
+            match self.token() {
+                Ok(token) if token.kind == TokenKind::Eof => {
+                    produced.push(token);
+                    return (produced, None);
+                }
+                Ok(token) => produced.push(token),
+                Err(_) if is_quoted => break,
+                Err(_) if self.i == start => self.advance(),
+                Err(_) => {}
+            }
+        }
+        let comment = self.comments.as_ref().and_then(|c| c.last()).map_or(0, |c| c.1);
+        let token = produced.last().map_or(0, |t| t.end);
+        (produced, Some(comment.max(token)))
+    }
+
     pub fn tokens_and_errors(&mut self) -> (Vec<Token>, Vec<CompileError>) {
         let start_comments = self.comments.as_ref().map_or(0, Vec::len);
         let start = (self.i, self.line, self.col, self.u16);
@@ -418,7 +452,7 @@ impl<'a> Lexer<'a> {
             }
             if self.is(self.i, "p")
                 && self.is(self.i + 1, "x")
-                && !(self.i + 2 < self.source.len() && Self::is_identifier_part(self.at(self.i + 2)))
+                && !(self.i + 2 < self.source.len() && is_identifier_part(self.at(self.i + 2)))
             {
                 self.advance();
                 self.advance();
@@ -825,6 +859,17 @@ mod tests {
             [Ident("a".into()), Ident("b".into()), String("".into()), Ident("d".into()), String("e".into()), Eof]
         );
         assert_eq!(errors.iter().map(|e| (e.line, e.column)).collect::<Vec<_>>(), [(1, 3), (1, 7)]);
+    }
+
+    #[test]
+    fn invalid_characters_are_left_out_until_a_string_stays_open() {
+        use TokenKind::*;
+        let kinds = |source| {
+            let (tokens, end) = Lexer::new(source, 0, 1).tokens_without_invalid();
+            (tokens.into_iter().map(|t| t.kind).collect::<Vec<_>>(), end)
+        };
+        assert_eq!(kinds("a # b"), (vec![Ident("a".into()), Ident("b".into()), Eof], None));
+        assert_eq!(kinds("a /* c */ \"b\nd"), (vec![Ident("a".into())], Some(9)));
     }
 
     #[test]

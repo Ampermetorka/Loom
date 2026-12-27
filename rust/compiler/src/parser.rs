@@ -111,6 +111,21 @@ impl Parser {
         self
     }
 
+    pub fn knowing(mut self, imports: BTreeSet<String>, aliases: BTreeSet<String>, enums: BTreeSet<String>) -> Self {
+        (self.imports, self.module_aliases, self.enum_names) = (imports, aliases, enums);
+        self.rereads = true;
+        self
+    }
+
+    pub fn seek(&mut self, index: usize) {
+        (self.p, self.depth) = (index, 0);
+        (self.return_chain_too_long, self.found_unclosed_brace) = (false, false);
+    }
+
+    pub fn place(&self) -> usize {
+        self.p
+    }
+
     fn finished_list<T>(&self, mut list: Vec<T>) -> Vec<T> {
         if self.compact_lists {
             list.shrink_to_fit();
@@ -864,7 +879,7 @@ impl Parser {
         Ok(self.finished_list(out))
     }
 
-    fn view(&mut self) -> Result<View> {
+    pub fn view(&mut self) -> Result<View> {
         self.nested(Self::view_body)
     }
 
@@ -1145,7 +1160,7 @@ impl Parser {
         Ok(Stmt::Timer { kind, key, delay, binding, body, loc })
     }
 
-    fn statement(&mut self) -> Result<Stmt> {
+    pub fn statement(&mut self) -> Result<Stmt> {
         self.nested(Self::statement_body)
     }
 

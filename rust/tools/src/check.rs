@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod localization;
+pub(crate) mod localization;
 mod sites;
 use crate::repair::{Change, Findings, Fix, repair};
 

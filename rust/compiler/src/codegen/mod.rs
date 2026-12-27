@@ -42,7 +42,7 @@ use crate::syntax::{
     ActionFunction, Component, Expr as Ast, FileAst, Location, LoomType, PureBinding, PureFunction, View,
 };
 
-pub use modules::ModuleSource;
+pub use modules::{ModuleSource, builtin_module};
 pub(crate) use modules::{ModuleGraph, is_module};
 use modules::PRELUDE_MODULE;
 

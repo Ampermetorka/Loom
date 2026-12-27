@@ -173,15 +173,28 @@ fn with_assets<T>(
     compile(&resource, &binary)
 }
 
+pub fn check(
+    source: &str,
+    options: &loom_compiler::Options<'_>,
+    on_parsed: &mut dyn FnMut(),
+) -> Result<loom_compiler::Compiled, loom_compiler::CompileError> {
+    let Some(file) = options.source_id.map(Path::new) else {
+        return loom_compiler::check(source, options, on_parsed);
+    };
+    with_assets(file, |resource, binary| {
+        loom_compiler::check_with_assets(source, options, resource, binary, on_parsed)
+    })
+}
+
 pub fn is_module(source: &str) -> bool {
+    parse_module(source).is_some()
+}
+
+pub fn parse_module(source: &str) -> Option<loom_compiler::syntax::FileAst> {
     use loom_compiler::{Lexer, Parser, syntax::Stmt};
-    let Ok(tokens) = Lexer::new(source, 0, 1).tokens() else {
-        return false;
-    };
-    let Ok(file) = Parser::new(tokens, false).file(false) else {
-        return false;
-    };
-    file.roots.is_empty()
+    let tokens = Lexer::new(source, 0, 1).tokens().ok()?;
+    let file = Parser::new(tokens, false).file(false).ok()?;
+    let is_module = file.roots.is_empty()
         && file.handlers.is_empty()
         && file.sources.is_empty()
         && file.meta.is_empty()
@@ -205,7 +218,8 @@ pub fn is_module(source: &str) -> bool {
             })
             || !file.state.is_empty()
             || !file.types.is_empty()
-            || !file.module_imports.is_empty())
+            || !file.module_imports.is_empty());
+    is_module.then_some(file)
 }
 
 pub fn screens(root: &Path, exclude_modules: bool) -> std::collections::BTreeMap<String, PathBuf> {

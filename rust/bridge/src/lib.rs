@@ -6,6 +6,8 @@ mod asset_values;
 mod border;
 mod charts;
 mod grid_path;
+#[cfg(feature = "language-server")]
+mod language_server;
 mod mac_display;
 mod nav_grid;
 mod markdown;

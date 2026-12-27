@@ -4,6 +4,7 @@ module CLoomBridge {
     header "loom_charts.h"
     header "loom_grid_path.h"
     header "loom_nav_grid.h"
+    header "loom_language_server.h"
     header "loom_markdown.h"
     header "loom_ascii_3d.h"
     header "loom_mixer.h"

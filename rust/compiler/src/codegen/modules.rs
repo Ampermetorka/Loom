@@ -14,7 +14,7 @@ pub(super) const PRELUDE_MODULE: i32 = -1;
 pub(crate) const BUILTIN_NAMES: [&str; 7] =
     ["loom:vec3", "loom:vec2", "loom:flight", "loom:wind", "loom:chase", "loom:steer", "loom:weather"];
 
-fn builtin_text(path: &str) -> Option<&'static str> {
+pub fn builtin_module(path: &str) -> Option<&'static str> {
     Some(match path {
         "loom:vec3" => include_str!("../../modules/vec3.loom"),
         "loom:vec2" => include_str!("../../modules/vec2.loom"),
@@ -464,7 +464,7 @@ impl Linker<'_> {
         }
         let builtin = path.starts_with("loom:");
         let input = if builtin {
-            let Some(text) = builtin_text(path) else {
+            let Some(text) = builtin_module(path) else {
                 return Err(Failure::Message(format!("unknown built-in module {path} ({})", BUILTIN_NAMES.join(", "))));
             };
             ModuleSource { id: path.to_owned(), text: text.to_owned() }

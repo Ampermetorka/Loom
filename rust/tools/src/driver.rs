@@ -264,31 +264,7 @@ pub fn run(args: &[String]) -> ExitCode {
             }
         }
         [cmd, args @ ..] if cmd == "lsp" => {
-            use crate::{
-                arguments::{Arguments, OPTIONS},
-                lsp::server::Server,
-            };
-            let configured = (|| {
-                let parsed = Arguments::parse("lsp", args, OPTIONS, &["--stdio"])?;
-                parsed.require("lsp", 0..=0)?;
-                parsed.environment()
-            })();
-            let mut server = Server::default();
-            match configured {
-                Err(e) => {
-                    eprintln!("{e}");
-                    return ExitCode::from(2);
-                }
-                Ok(config) => {
-                    server.environment = config.env;
-                    if let Some((Some(path), source)) = config.prelude {
-                        server.bind_prelude(source, &path)
-                    }
-                }
-            }
-            ExitCode::from(
-                crate::lsp::stream::serve(io::stdin(), io::stdout().lock(), server).unwrap_or(1),
-            )
+            ExitCode::from(crate::lsp::launch::Launch::new(args).run())
         }
 
         [cmd, args @ ..] if cmd == "check" => check_command::run(args),

@@ -8,7 +8,11 @@ publish = false
 [lib]
 crate-type = ["staticlib", "rlib"]
 
+[features]
+language-server = ["dep:loom-tools"]
+
 [dependencies]
+loom-tools = { path = "../tools", optional = true }
 loom-asset-values = { path = "../asset-values" }
 loom-charts = { path = "../charts" }
 loom-audio-mixer = { path = "../audio-mixer" }

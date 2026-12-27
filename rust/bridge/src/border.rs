@@ -338,6 +338,11 @@ crate::border! {
     answer loom_markdown_substitute = crate::markdown::substitute;
 }
 
+#[cfg(feature = "language-server")]
+crate::border! {
+    fill loom_language_server_run = crate::language_server::run;
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn loom_markdown_marks(
     text: *const u16,

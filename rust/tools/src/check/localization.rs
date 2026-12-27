@@ -8,6 +8,18 @@ pub(super) fn check(
     strings: &HashMap<String, String>,
     report: &mut Report,
 ) {
+    unknown(source, strings, |text, line| {
+        let mut issue = Issue::new(file, "error", text);
+        issue.line = Some(line);
+        report.issues.push(issue);
+    })
+}
+
+pub(crate) fn unknown(
+    source: &str,
+    strings: &HashMap<String, String>,
+    mut found: impl FnMut(String, u32),
+) {
     if strings.is_empty() || !(source.contains("l10n") || source.contains("tr")) {
         return;
     }
@@ -63,9 +75,7 @@ pub(super) fn check(
             key
         };
         if !strings.contains_key(key) {
-            let mut issue = Issue::new(file, "error", format!("unknown localization key {key}"));
-            issue.line = Some(token.loc.line);
-            report.issues.push(issue);
+            found(format!("unknown localization key {key}"), token.loc.line)
         }
     }
 }

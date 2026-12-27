@@ -169,6 +169,25 @@ pub fn utf16_column(line: &str, column: u32) -> usize {
     columns(line).take(column.saturating_sub(1) as usize).map(|c| c.encode_utf16().count()).sum()
 }
 
+pub fn error_range(line: &str, column: u32) -> std::ops::Range<usize> {
+    let (mut units, mut current) = (0, 1);
+    let mut rest = loom_strings::characters(line).skip_while(|character| {
+        let is_before = current < column as usize;
+        if is_before {
+            units += character.encode_utf16().count();
+            current += columns(character).count();
+        }
+        is_before
+    });
+    let first = rest.next().unwrap_or(" ");
+    let mut length = first.encode_utf16().count();
+    if crate::lexer::is_identifier_part(first) {
+        let more = rest.take_while(|character| crate::lexer::is_identifier_part(character));
+        length += more.map(|character| character.encode_utf16().count()).sum::<usize>();
+    }
+    units..units + length
+}
+
 pub(crate) fn is_letter(text: &str) -> bool {
     text.chars().next().is_some_and(char::is_alphabetic)
 }

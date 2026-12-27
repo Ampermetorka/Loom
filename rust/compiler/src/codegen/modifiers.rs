@@ -992,10 +992,10 @@ impl Codegen<'_> {
             let mut fields = Vec::new();
             for a in &m.args {
                 let ArgValue::Expr(e) = &a.value else {
-                    return Err(error(format!("{} takes values, not actions", m.name), Some(m.loc)));
+                    return Err(error(format!("{} takes values, not actions", m.name), a.loc.or(Some(m.loc))));
                 };
                 let Some(label) = a.label.as_deref().filter(|l| *l == "top" || *l == "bottom") else {
-                    return Err(error(format!(".{} takes top: and bottom:", m.name), Some(m.loc)));
+                    return Err(error(format!(".{} takes top: and bottom:", m.name), a.loc.or(Some(m.loc))));
                 };
                 fields.push((label.to_owned(), e.clone()));
             }
