@@ -538,3 +538,47 @@ Text(text.find(source, needle) ?? -1).id("offset")
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(summary, "1 passed, 0 failed", "{json}");
 }
+
+#[test]
+fn text_trim_characters_runs_natively_without_mocks() {
+    let dir = std::env::temp_dir().join(format!("loom-trim-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("trim.loom");
+    fs::write(
+        &path,
+        r#"import text
+state label = ""
+Text(text.trimCharacters(label) ?? "").id("label")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        "test \"trim\" {\n\
+            set(label: \"x \u{301}\")\n\
+            expect(element(\"label\").text == \"x\")\n\
+            set(label: \"\u{2028}a\u{2028}\")\n\
+            expect(element(\"label\").text == \"a\")\n\
+            set(label: \"a\u{2028}b\")\n\
+            expect(element(\"label\").text == \"a\\nb\")\n\
+            set(label: \"x \u{301}\u{302}\")\n\
+            expect(element(\"label\").text == \"x\")\n\
+            set(label: \"  \u{301}  \")\n\
+            expect(element(\"label\").text == \"\u{301}\")\n\
+            set(label: \"\u{3000}日本\u{3000}\")\n\
+            expect(element(\"label\").text == \"日本\")\n\
+            set(label: \"a\u{200B}\")\n\
+            expect(element(\"label\").text == \"a\")\n\
+            set(label: \"\u{FEFF}a\")\n\
+            expect(element(\"label\").text == \"\u{FEFF}a\")\n\
+            set(label: \"🇺🇸 \u{301}\")\n\
+            expect(element(\"label\").text == \"🇺🇸\")\n\
+        }\n",
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    let summary = report.summary();
+    let json = report.json();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(summary, "1 passed, 0 failed", "{json}");
+}

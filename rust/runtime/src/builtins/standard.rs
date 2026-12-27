@@ -1,6 +1,7 @@
 use crate::binary::Constants;
 use crate::model::Value::{self, *};
 use crate::values::{Arena, Error, Result, Values};
+use std::borrow::Cow;
 use std::string::String as Text;
 
 fn currency(amount: i64, name: &str, trim: bool) -> Text {
@@ -298,6 +299,72 @@ fn ranges(
     Ok(MatchResult::Replaced(output))
 }
 
+fn is_whitespace_or_newline(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x0009..=0x000D
+            | 0x0020
+            | 0x0085
+            | 0x00A0
+            | 0x1680
+            | 0x2000..=0x200B
+            | 0x2028..=0x2029
+            | 0x202F
+            | 0x205F
+            | 0x3000
+    )
+}
+
+fn trimmed_bounds(text: &str) -> (usize, usize) {
+    let start = text
+        .char_indices()
+        .find(|&(_, ch)| !is_whitespace_or_newline(ch))
+        .map_or(text.len(), |(i, _)| i);
+    let rest = &text[start..];
+    let mut end = rest.len();
+    while end > 0 {
+        let mut after = None;
+        let mut cluster_start = end;
+        for ch in rest[..end].chars().rev() {
+            if after.is_some_and(|after| loom_strings::splits_between(ch, after)) {
+                break;
+            }
+            cluster_start -= ch.len_utf8();
+            after = Some(ch);
+        }
+        while cluster_start < end {
+            let len = loom_strings::character_length(&rest[cluster_start..end]);
+            if cluster_start + len >= end {
+                break;
+            }
+            cluster_start += len;
+        }
+        let cluster = &rest[cluster_start..end];
+        if let Some((offset, _)) = cluster
+            .char_indices()
+            .find(|&(_, ch)| is_whitespace_or_newline(ch))
+        {
+            end = cluster_start + offset;
+        } else {
+            break;
+        }
+    }
+    (start, start + end)
+}
+
+fn trim_characters_native(source: &str) -> Cow<'_, str> {
+    if source.is_ascii() {
+        return Cow::Borrowed(source.trim_matches(char::is_whitespace));
+    }
+    if source.contains('\u{2028}') {
+        let normalized = source.replace('\u{2028}', "\n");
+        let (start, end) = trimmed_bounds(&normalized);
+        return Cow::Owned(normalized[start..end].to_owned());
+    }
+    let (start, end) = trimmed_bounds(source);
+    Cow::Borrowed(&source[start..end])
+}
+
 fn trimmed<'s>(v: Values<'_>, s: &'s str, facts: &[Value]) -> Result<&'s str> {
     if s.is_ascii() {
         return Ok(s.trim_matches(char::is_whitespace));
@@ -502,6 +569,12 @@ pub(crate) fn resolve(
                 return Ok(first);
             }
             if name == "text.trimCharacters" {
+                if facts.is_empty() {
+                    return match trim_characters_native(s) {
+                        Cow::Borrowed(trimmed) if trimmed.len() == s.len() => Ok(first),
+                        trimmed => a.string(trimmed.into_owned()),
+                    };
+                }
                 let trimmed = trimmed(v, s, facts)?;
                 if !trimmed.contains('\u{2028}') {
                     if trimmed.len() == s.len() {
@@ -591,6 +664,7 @@ pub(crate) fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Value::String as Str;
 
     fn text_of(c: &Constants<'_>, a: &Arena, value: Value) -> Text {
         Values {
@@ -813,5 +887,118 @@ mod tests {
             super::resolve(&constants, &mut arena, "text.find", &[source, needle], &[range]),
             Ok(Int(7))
         );
+    }
+
+    #[test]
+    fn text_trim_characters_matches_swift_corpus_natively() {
+        let corpus = [
+            ("", ""),
+            (" ", ""),
+            ("\n", ""),
+            ("x", "x"),
+            ("  +15550100  ", "+15550100"),
+            ("\n\nline\n", "line"),
+            ("x \u{301}", "x"),
+            (" \u{301}x", "\u{301}x"),
+            ("x\u{301} ", "x\u{301}"),
+            ("\r\nx\r\n", "x"),
+            ("\u{2028}a\u{2028}", "a"),
+            ("\t x \t", "x"),
+            ("\u{00A0}x\u{00A0}", "x"),
+            ("x\u{2029}", "x"),
+            ("\u{3000}日本\u{3000}", "日本"),
+            ("👍🏽 ", "👍🏽"),
+            (" 👨‍👩‍👧 ", "👨‍👩‍👧"),
+            ("e\u{301} ", "e\u{301}"),
+            ("a\u{200B}", "a"),
+            ("\u{FEFF}a", "\u{FEFF}a"),
+            ("x \u{301}\u{302}", "x"),
+            ("x\n\u{301}", "x\n\u{301}"),
+            ("  \u{301}  ", "\u{301}"),
+            ("\u{301}", "\u{301}"),
+            ("ab c", "ab c"),
+            ("x \u{20E3}", "x"),
+            ("🇺🇸 \u{301}", "🇺🇸"),
+            ("a\u{2028}b", "a\nb"),
+            ("a \u{301} \u{302}", "a"),
+            ("x\u{0600} \u{301}", "x\u{0600}"),
+            ("\u{0600} x", "\u{0600} x"),
+            ("a \u{200D}👍", "a \u{200D}👍"),
+            ("x\r\u{2028}", "x"),
+            ("x\u{200B}\u{301}", "x\u{200B}\u{301}"),
+            ("x\u{0085}\u{301}", "x\u{0085}\u{301}"),
+            ("x\u{1680}\u{301}", "x"),
+            ("x\u{2000}\u{301}", "x"),
+        ];
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        for (input, expected) in corpus {
+            let arg = arena.string(input.to_owned()).unwrap();
+            let result = call(&constants, &mut arena, "text.trimCharacters", &[arg]).unwrap();
+            let Str(id) = result else {
+                panic!("expected string for {input:?}, got {result:?}");
+            };
+            let values = Values {
+                constants: &constants,
+                arena: &arena,
+            };
+            assert_eq!(values.string(id).unwrap(), expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn text_trim_characters_rejects_oversized_non_string_and_invalid_facts() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let oversized = arena.string(" ".repeat(65_537)).unwrap();
+        assert_eq!(
+            call(&constants, &mut arena, "text.trimCharacters", &[oversized]),
+            Ok(Null)
+        );
+        assert_eq!(
+            call(&constants, &mut arena, "text.trimCharacters", &[Int(1)]),
+            Ok(Null)
+        );
+        let non_ascii = arena.string("x\u{00A0}".to_owned()).unwrap();
+        let bad_flags = arena.string("Z".to_owned()).unwrap();
+        assert_eq!(
+            resolve(
+                &constants,
+                &mut arena,
+                "text.trimCharacters",
+                &[non_ascii],
+                &[bad_flags]
+            ),
+            Err(Error::InvalidReference)
+        );
+        assert_eq!(
+            resolve(
+                &constants,
+                &mut arena,
+                "text.trimCharacters",
+                &[non_ascii],
+                &[Int(1)]
+            ),
+            Err(Error::Unsupported(
+                "Foundation whitespace and character boundaries"
+            ))
+        );
+        let good_flags = arena.string("BD".to_owned()).unwrap();
+        let result = resolve(
+            &constants,
+            &mut arena,
+            "text.trimCharacters",
+            &[non_ascii],
+            &[good_flags],
+        )
+        .unwrap();
+        let Str(id) = result else {
+            panic!("expected string with valid facts, got {result:?}");
+        };
+        let values = Values {
+            constants: &constants,
+            arena: &arena,
+        };
+        assert_eq!(values.string(id).unwrap(), "x");
     }
 }
