@@ -59,7 +59,7 @@ uint8_t loom_menu_direction(double x, double y, LoomControlRect shape);
 typedef struct { intptr_t hovered, highlighted; bool stop; } LoomHitRow;
 LoomHitRow loom_menu_row(intptr_t index, LoomControlRect rect, double x, double y, bool highlight, intptr_t hovered, intptr_t highlighted);
 bool loom_menu_selectable(bool separator, bool inert);
-bool loom_menu_submenu(bool empty, bool loader);
+bool loom_menu_has_submenu(bool empty, bool loader);
 bool loom_menu_opens(bool children, bool same, bool source, bool title);
 intptr_t loom_menu_match(const uint8_t *_Nonnull rows, size_t count, uint8_t kind, intptr_t selected, bool repeated, bool plain);
 #endif

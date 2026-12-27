@@ -24,7 +24,7 @@ public struct LoomMenuEntry {
 
     public var selectable: Bool { loomRustControls ? loom_menu_selectable(separator, inert) : !separator && !inert }
 
-    public var hasSubmenu: Bool { loomRustControls ? loom_menu_submenu(submenu.isEmpty, loadSubmenu != nil) : !submenu.isEmpty || loadSubmenu != nil }
+    public var hasSubmenu: Bool { loomRustControls ? loom_menu_has_submenu(submenu.isEmpty, loadSubmenu != nil) : !submenu.isEmpty || loadSubmenu != nil }
 
     package func opensSubmenu(titled title: String, from source: AnyObject?) -> Bool {
         loomRustControls ? loom_menu_opens(hasSubmenu, self.source === source, source != nil, self.title == title) : hasSubmenu && self.source === source && (source != nil || self.title == title)

@@ -6619,7 +6619,7 @@ control_calls! {
 control_calls! {
     fn loom_menu_row(i:isize,rect:ControlRect,x:f64,y:f64,highlight:bool,hovered:isize,highlighted:isize) -> menu::HitRow = menu::HitRow::default(), menu::hit_row(i,rect,x,y,highlight,hovered,highlighted);
     fn loom_menu_selectable(separator:bool,inert:bool) -> bool = false, !separator && !inert;
-    fn loom_menu_submenu(empty:bool,loader:bool) -> bool = false, !empty || loader;
+    fn loom_menu_has_submenu(empty:bool,loader:bool) -> bool = false, !empty || loader;
     fn loom_menu_opens(children:bool,same:bool,source:bool,title:bool) -> bool = false, children && same && (source || title);
 }
 
@@ -6630,7 +6630,7 @@ extern "C" fn loom_menu_match(rows:*const u8,count:usize,kind:u8,selected:isize,
 
 control_calls! {
     fn loom_route_wheel(p:u64,m:u64,t:bool,r:bool,coasting:bool,c:bool,hit:i8) -> scroll::WheelRoute = scroll::WheelRoute::default(), scroll::route(p,m,t,r,coasting,c,hit);
-    fn loom_route_x(x:f64,rtl:bool) -> f64 = x, if rtl {-x} else {x};
+    fn loom_wheel_delta_x(x:f64,rtl:bool) -> f64 = x, if rtl {-x} else {x};
     fn loom_scroll_destination(to:f64,shown:f64,current:f64,limit:f64,bottom:bool,aim:f64,explicit:bool) -> f64 = to, scroll::destination(to,shown,current,limit,bottom,aim,explicit);
     fn loom_scroll_decision(target:f64,old:f64,animated:bool,duration:f64) -> scroll::ScrollDecision = scroll::ScrollDecision::default(), scroll::decision(target,old,animated,duration);
     fn loom_scroll_install(d:f64,r:f64) -> bool = false, d!=0. && r>0.;

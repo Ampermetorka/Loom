@@ -107,7 +107,7 @@ double loom_indicator_drag(LoomIndicatorKnob knob, double y, double grab, double
 
 typedef struct { uint8_t target, momentum, delivery, phase, inertia; bool resolved, claims, needsHit; } LoomWheelRoute;
 LoomWheelRoute loom_route_wheel(uint64_t phase, uint64_t momentum, bool target, bool resolved, bool coasting, bool claims, int8_t hit);
-double loom_route_x(double x, bool rtl);
+double loom_wheel_delta_x(double x, bool rtl);
 double loom_scroll_destination(double to, double shown, double current, double limit, bool bottom, double aim, bool explicitAim);
 typedef struct { double moveBy; bool wait, fly, cancel; } LoomScrollDecision;
 LoomScrollDecision loom_scroll_decision(double target, double old, bool animated, double duration);

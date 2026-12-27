@@ -57,7 +57,7 @@ public struct LoomScrollRoute {
     }
 
     public static func arguments(for e: Element, dx: Double, dy: Double, at local: CGPoint, phase: String, momentum: String = "", time: Double, precise: Bool, modifiers: Value, inverted: Bool = false) -> [Value] {
-        [.double(loomRustControls ? loom_route_x(dx, e.rightToLeft) : e.rightToLeft ? -dx : dx), .double(dy), .string(phase), .bool(!momentum.isEmpty), .double(Double(local.x)), .double(Double(local.y)),
+        [.double(loomRustControls ? loom_wheel_delta_x(dx, e.rightToLeft) : e.rightToLeft ? -dx : dx), .double(dy), .string(phase), .bool(!momentum.isEmpty), .double(Double(local.x)), .double(Double(local.y)),
          .double(time), .bool(precise), modifiers, .bool(inverted), .string(momentum)]
     }
 
