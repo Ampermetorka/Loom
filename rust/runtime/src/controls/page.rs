@@ -1,7 +1,7 @@
 use super::{
     Point,
     actions::{Actions, Tap},
-    batch::{Change, Controls, Scene, Target, TextContentType, TimedInput},
+    batch::{Change, Controls, Scene, SelectableTextTarget, Target, TextContentType, TextSelectionMode, TimedInput},
     choice::ChoiceInput,
     hit::{HitEdge, HitNode, HitTree, ProjectivePose},
     keyboard::{FocusNode, FocusOrder},
@@ -61,6 +61,7 @@ pub struct ControlPage {
     order: FocusOrder,
     ready: bool,
     has_text_actions: bool,
+    has_selectable_text: bool,
     read: Option<(u64, [u64; 3])>,
     scrolls: Vec<Scrolled>,
     lists: Vec<u32>,
@@ -169,6 +170,10 @@ fn read_properties(
                 let clip = values.truth(v)?;
                 node.clips = clip;
                 node.escapes_frame &= !clip;
+            }
+            56 => {
+                target.selectable = values.truth(v)?;
+                target.select_whole = matches!(v, Value::String(s) if values.string(s)? == "all");
             }
             58 => control.disabled = values.truth(v)?,
             61 => target.on_menu = p.action,
@@ -357,6 +362,25 @@ fn read_properties(
     Ok(z)
 }
 
+fn skips_hit(nodes: &[HitNode], instance: u32) -> bool {
+    let mut current = Some(instance);
+    let mut steps = nodes.len();
+    while let Some(idx) = current {
+        if steps == 0 {
+            return true;
+        }
+        steps -= 1;
+        let Some(node) = nodes.get(idx as usize) else {
+            return true;
+        };
+        if node.hit_through || node.invisible {
+            return true;
+        }
+        current = node.parent;
+    }
+    false
+}
+
 impl ControlPage {
     pub fn sync(&mut self, session: &Session<'_>, page: &mut PageLayout) -> Result<()> {
         page.follow_page();
@@ -374,6 +398,7 @@ impl ControlPage {
         }
         self.ready = false;
         self.has_text_actions = false;
+        self.has_selectable_text = false;
         self.read = None;
         let instances = session.instances();
         self.by_element.clear();
@@ -404,6 +429,7 @@ impl ControlPage {
         let mut reveal_rows = false;
         let mut reveal_drags = false;
         let mut has_text_actions = false;
+        let mut has_selectable_text = false;
         let mut hover_questions = 0u8;
         let occluder = super::links::occluder(session)?;
         for (index, item) in instances.iter().enumerate() {
@@ -500,6 +526,7 @@ impl ControlPage {
                 || occluder.map_or(Ok(false), |id| super::links::is_named(session.values(), props, id))?;
             target.is_text = n.kind == Element::Text;
             has_text_actions |= target.on_text_action.is_some();
+            has_selectable_text |= target.is_text && target.selectable;
             if let Some(parent) = item.parent {
                 target.control.busy |= self.targets[parent as usize].control.busy;
             }
@@ -654,6 +681,7 @@ impl ControlPage {
             root.hover_questions = Some(hover_questions);
         }
         self.has_text_actions = has_text_actions;
+        self.has_selectable_text = has_selectable_text;
         self.pin_headers(page)?;
         self.read = Some((session.revision(), page.shape()));
         self.ready = true;
@@ -1544,24 +1572,6 @@ impl ControlPage {
         &mut self,
         point: Point,
     ) -> Option<super::text_actions::TextActionTarget> {
-        fn skips_hit(nodes: &[HitNode], instance: u32) -> bool {
-            let mut current = Some(instance);
-            let mut steps = nodes.len();
-            while let Some(idx) = current {
-                if steps == 0 {
-                    return true;
-                }
-                steps -= 1;
-                let Some(node) = nodes.get(idx as usize) else {
-                    return true;
-                };
-                if node.hit_through || node.invisible {
-                    return true;
-                }
-                current = node.parent;
-            }
-            false
-        }
         fn has_handler(nodes: &[HitNode], targets: &[Target], instance: u32) -> bool {
             let mut current = Some(instance);
             let mut steps = nodes.len();
@@ -1663,6 +1673,69 @@ impl ControlPage {
             .iter()
             .find(|t| t.identity == id)
             .and_then(|t| t.content_type)
+    }
+
+    pub fn has_selectable_text(&self) -> bool {
+        self.ready && self.has_selectable_text
+    }
+
+    pub fn selectable_for_identity(
+        &self,
+        id: crate::identity::InstanceId,
+    ) -> Option<TextSelectionMode> {
+        if !self.ready {
+            return None;
+        }
+        let target = self.targets.iter().find(|t| t.identity == id)?;
+        if !target.is_text || !target.selectable {
+            return None;
+        }
+        Some(if target.select_whole {
+            TextSelectionMode::Whole
+        } else {
+            TextSelectionMode::Standard
+        })
+    }
+
+    pub fn selectable_text_at(&mut self, point: Point) -> Option<SelectableTextTarget> {
+        if !self.ready || !self.has_selectable_text {
+            return None;
+        }
+        let mut walk = super::hit::HitWalk::default();
+        let tree = HitTree {
+            nodes: &mut self.nodes,
+            edges: &self.edges,
+            poses: &self.poses,
+            lazy: &[],
+            offsets: &[],
+            grid_starts: &[],
+            row_edges: &[],
+            content_poses: &[],
+        };
+        let targets = &self.targets;
+        let hit = walk.first(&tree, 0, point, |hit| {
+            if skips_hit(tree.nodes, hit.instance) {
+                return false;
+            }
+            let Some(t) = targets.get(hit.instance as usize) else {
+                return false;
+            };
+            if (t.takes_text && !t.is_text) || (t.control.interactive() && !t.is_text) {
+                return true;
+            }
+            t.is_text && t.selectable && !t.control.disabled && !t.control.busy
+        })?;
+        drop(tree);
+        let target = self.targets.get(hit.instance as usize)?;
+        if !target.is_text || !target.selectable || target.control.disabled || target.control.busy {
+            return None;
+        }
+        Some(SelectableTextTarget {
+            target: target.identity,
+            instance: hit.instance,
+            local: hit.point,
+            select_whole: target.select_whole,
+        })
     }
 }
 
@@ -2172,6 +2245,53 @@ mod tests {
         }
         for invalid in ["", "Password", "USERNAME", "onetimecode", "email", "tel"] {
             assert_eq!(TextContentType::parse(invalid), None);
+        }
+    }
+
+    #[test]
+    fn selectable_property_truthiness_and_whole_mode_match_swift() {
+        use crate::{binary::Constants, values::Arena};
+        let mut arena = Arena::default();
+        let s_all = arena.push_text("all").unwrap();
+        let s_other = arena.push_text("other").unwrap();
+        let s_empty = arena.push_text("").unwrap();
+        let constants = Constants::default();
+        let values = Values {
+            constants: &constants,
+            arena: &arena,
+        };
+        let cases = [
+            (Value::Bool(true), true, false),
+            (Value::Bool(false), false, false),
+            (Value::Null, false, false),
+            (s_all, true, true),
+            (s_other, true, false),
+            (s_empty, false, false),
+        ];
+        for (value, want_selectable, want_whole) in cases {
+            let prop = EvaluatedProperty {
+                key: 56,
+                value,
+                action: None,
+                binding: None,
+            };
+            let mut node = HitNode::default();
+            let mut focus = FocusNode::default();
+            let mut target = Target::default();
+            read_properties(
+                values,
+                &[prop],
+                Element::Text,
+                &mut node,
+                &mut focus,
+                &mut target,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+            )
+            .unwrap();
+            assert_eq!(target.selectable, want_selectable);
+            assert_eq!(target.select_whole, want_whole);
         }
     }
 }

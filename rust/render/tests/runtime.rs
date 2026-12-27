@@ -6812,3 +6812,154 @@ VStack(alignment: .leading, spacing: 4) {
         );
     }
 }
+
+#[test]
+fn text_selectable_modes_reactive_updates_and_has_selectable_text() {
+    use loom_runtime::{
+        controls::{Point, batch::TextSelectionMode},
+        layout::tree::Kind as Element,
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let surface = Surface {
+        viewport: Size {
+            width: 300.,
+            height: 200.,
+        },
+        ..Surface::default()
+    };
+
+    let plain_bytes = compiled(r#"Text("no selection").frame(width: 100, height: 20)"#);
+    let mut plain = Page::open_bytes(&plain_bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(!plain.has_selectable_text().unwrap());
+    assert_eq!(plain.selectable_text_at(Point { x: 10., y: 10. }).unwrap(), None);
+
+    let source = r##"
+state mode = "all"
+ZStack(alignment: .topLeading) {
+    Text("std").frame(width: 80, height: 20).offset(x: 10, y: 10).selectable()
+    Text("whole").frame(width: 80, height: 20).offset(x: 10, y: 40).selectable("all")
+    Text("plain").frame(width: 80, height: 20).offset(x: 10, y: 70)
+    Text("dyn").frame(width: 80, height: 20).offset(x: 10, y: 100).selectable(mode)
+    Rect().frame(width: 80, height: 20).offset(x: 10, y: 130).selectable("all")
+}.frame(width: 300, height: 200)
+"##;
+    let bytes = compiled(source);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    assert!(page.has_selectable_text().unwrap());
+
+    let texts: Vec<_> = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .filter(|inst| inst.kind == Element::Text as u8)
+        .map(|inst| inst.identity)
+        .collect();
+    assert_eq!(texts.len(), 4);
+    let rect_id = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .find(|inst| inst.kind == Element::Rect as u8)
+        .map(|inst| inst.identity)
+        .unwrap();
+
+    assert_eq!(
+        page.selectable_for_identity(texts[0]).unwrap(),
+        Some(TextSelectionMode::Standard)
+    );
+    assert_eq!(
+        page.selectable_for_identity(texts[1]).unwrap(),
+        Some(TextSelectionMode::Whole)
+    );
+    assert_eq!(page.selectable_for_identity(texts[2]).unwrap(), None);
+    assert_eq!(
+        page.selectable_for_identity(texts[3]).unwrap(),
+        Some(TextSelectionMode::Whole)
+    );
+    assert_eq!(page.selectable_for_identity(rect_id).unwrap(), None);
+
+    let hit_std = page.selectable_text_at(Point { x: 20., y: 20. }).unwrap().unwrap();
+    assert_eq!(hit_std.target, texts[0]);
+    assert!(!hit_std.select_whole);
+    let hit_whole = page.selectable_text_at(Point { x: 20., y: 50. }).unwrap().unwrap();
+    assert_eq!(hit_whole.target, texts[1]);
+    assert!(hit_whole.select_whole);
+    assert_eq!(page.selectable_text_at(Point { x: 20., y: 80. }).unwrap(), None);
+    assert_eq!(page.selectable_text_at(Point { x: 20., y: 140. }).unwrap(), None);
+
+    let hit_dyn = page.selectable_text_at(Point { x: 20., y: 110. }).unwrap().unwrap();
+    assert_eq!(hit_dyn.target, texts[3]);
+    assert!(hit_dyn.select_whole);
+
+    for (next, want_mode, want_hit) in [
+        ("", None, None),
+        ("word", Some(TextSelectionMode::Standard), Some(false)),
+        ("all", Some(TextSelectionMode::Whole), Some(true)),
+    ] {
+        page.step(
+            &[Event::Set(SlotId(0), Input::Text(next))],
+            &[],
+            surface,
+            &mut Room,
+        )
+        .unwrap();
+        assert_eq!(page.selectable_for_identity(texts[3]).unwrap(), want_mode);
+        let hit = page.selectable_text_at(Point { x: 20., y: 110. }).unwrap();
+        assert_eq!(hit.map(|h| h.select_whole), want_hit);
+    }
+}
+
+#[test]
+fn text_selectable_disabled_busy_hit_through_and_covering_button() {
+    use loom_runtime::{
+        controls::Point,
+        layout::tree::Kind as Element,
+        page::{Page, Surface},
+    };
+    let source = r##"
+state taps = 0
+ZStack(alignment: .topLeading) {
+    Text("disabled").frame(width: 80, height: 20).offset(x: 10, y: 10).selectable().disabled(true)
+    Text("busy").frame(width: 80, height: 20).offset(x: 10, y: 40).selectable().busy(true)
+    Text("under").frame(width: 80, height: 20).offset(x: 10, y: 70).zIndex(1).selectable("all")
+    Text("overlay").frame(width: 80, height: 20).offset(x: 10, y: 70).zIndex(2).selectable().hitThrough(true)
+    Text("covered").frame(width: 80, height: 20).offset(x: 10, y: 100).zIndex(1).selectable()
+    Button("Cover") { taps = taps + 1 }.frame(width: 80, height: 20).offset(x: 10, y: 100).zIndex(2)
+}.frame(width: 240, height: 160)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 160.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let texts: Vec<_> = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .filter(|inst| inst.kind == Element::Text as u8)
+        .map(|inst| inst.identity)
+        .collect();
+    assert_eq!(texts.len(), 6);
+    let under_id = texts[2];
+
+    assert_eq!(page.selectable_text_at(Point { x: 20., y: 20. }).unwrap(), None);
+    assert_eq!(page.selectable_text_at(Point { x: 20., y: 50. }).unwrap(), None);
+
+    let through = page.selectable_text_at(Point { x: 20., y: 80. }).unwrap().unwrap();
+    assert_eq!(through.target, under_id);
+    assert!(through.select_whole);
+
+    assert_eq!(page.selectable_text_at(Point { x: 20., y: 110. }).unwrap(), None);
+}

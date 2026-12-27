@@ -1000,6 +1000,36 @@ impl<'doc> Page<'doc> {
             .is_some_and(|state| state.view.has_text_actions()))
     }
 
+    pub fn has_selectable_text(&mut self) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.has_selectable_text()))
+    }
+
+    pub fn selectable_for_identity(
+        &mut self,
+        id: crate::identity::InstanceId,
+    ) -> Result<Option<crate::controls::batch::TextSelectionMode>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.selectable_for_identity(id)))
+    }
+
+    pub fn selectable_text_at(
+        &mut self,
+        point: Point,
+    ) -> Result<Option<crate::controls::batch::SelectableTextTarget>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_mut()
+            .and_then(|state| state.view.selectable_text_at(point)))
+    }
+
     pub fn text_action_handler(
         &mut self,
         id: crate::identity::InstanceId,

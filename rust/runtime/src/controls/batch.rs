@@ -40,6 +40,20 @@ impl TextContentType {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextSelectionMode {
+    Standard,
+    Whole,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelectableTextTarget {
+    pub target: InstanceId,
+    pub instance: u32,
+    pub local: super::Point,
+    pub select_whole: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Target {
     pub identity: crate::identity::InstanceId,
@@ -84,6 +98,8 @@ pub struct Target {
     pub takes_press_first: bool,
     pub takes_text: bool,
     pub is_text: bool,
+    pub selectable: bool,
+    pub select_whole: bool,
     pub role_none: bool,
     pub cursor: Option<u32>,
     pub tooltip: Option<u32>,
