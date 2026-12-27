@@ -189,6 +189,7 @@ pub struct Scene {
     pub(super) pies: Map<InstanceId, super::pie::Motion>,
     waves: Map<InstanceId, Box<super::glass_wave::Motion>>,
     voices: Map<InstanceId, Box<super::voice_blob::Motion>>,
+    code_digits: Map<InstanceId, super::code_digits::CodeDigits>,
     voice_serial: u64,
     waves_shown: Vec<(u32, u64)>,
     pub waves_leaving: Vec<super::LeavingWave>,
@@ -300,6 +301,10 @@ impl Scene {
 
     pub fn wave(&self, instance: u32) -> Option<&super::glass_wave::Sample> {
         self.waves.values().find(|wave| wave.drawn && wave.instance == instance).map(|wave| &wave.sample)
+    }
+
+    pub fn code_field(&self, instance: u32) -> Option<&super::code_digits::CodeFieldSample> {
+        self.code_digits.values().find(|digits| digits.drawn && digits.instance == instance).map(|digits| &digits.sample)
     }
 
     pub(crate) fn preview_bar(&mut self, id: InstanceId, fraction: Option<f64>) -> bool {
@@ -930,6 +935,7 @@ impl PageLayout {
         keep_drawn(&mut into.pies, |p| &mut p.drawn);
         keep_drawn(&mut into.waves, |wave| &mut wave.drawn);
         keep_drawn(&mut into.voices, |voice| &mut voice.drawn);
+        keep_drawn(&mut into.code_digits, |digits| &mut digits.drawn);
         keep_drawn(&mut into.bars, |bar| &mut bar.drawn);
         keep_drawn(&mut into.timers, |timer| &mut timer.drawn);
         keep_drawn(&mut into.meters, |p| &mut p.drawn);
@@ -3705,6 +3711,21 @@ impl PageLayout {
         }
         if kind == Kind::CodeField {
             let count = self.layout.tree.style(e).columns.max(1);
+            let props = effects.and_then(Effects::code_field);
+            let disabled = props.is_some_and(|(_, disabled)| disabled);
+            let active = self.active_code(pen.instance);
+            let text = active
+                .map(|(text, _)| text)
+                .or_else(|| props.map(|(text, _)| text))
+                .unwrap_or("");
+            let caret = active.map(|(_, caret)| caret);
+            let now = self.movers.time.unwrap_or(0.);
+            let digits = pen.into.code_digits.entry(self.identity(e)).or_default();
+            let moving = digits.update(pen.instance, count, text, caret, active.is_some(), disabled, now);
+            pen.into.breaks += 1;
+            if moving {
+                pen.again(FRAME);
+            }
             let color = self.theme.color(Ink::NONE, "surface");
             for frame in crate::controls::code_entry::CodeCells::new(frame, count).frames() {
                 let shell = Shell { frame, radii: [10.; 4], smooth: true };

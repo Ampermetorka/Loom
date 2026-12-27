@@ -1,5 +1,7 @@
 #[path = "chart_steps.rs"]
 mod chart_steps;
+#[path = "code_fills.rs"]
+mod code_fills;
 #[path = "pie_labels.rs"]
 mod pie_labels;
 #[path = "time_fills.rs"]

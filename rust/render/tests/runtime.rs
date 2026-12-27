@@ -6232,3 +6232,145 @@ ZStack(alignment: .topLeading) {
     assert_eq!(payload, Value::Null);
     assert_eq!(rect, vec![1.5, 2.5, 120., 18.]);
 }
+
+#[test]
+fn code_field_draws_outline_disabled_tint_and_digit_transitions_like_swift() {
+    use loom_motion::CodeDigitMotion;
+    use loom_render::{
+        list::{Command, Layer},
+        runtime::packed,
+        step_fills::{Label, StepFills},
+    };
+    use loom_runtime::controls::batch::{Input as ControlInput, TimedInput};
+    use loom_runtime::display::Step;
+    use loom_runtime::layout::tree::Kind;
+    use loom_runtime::page::{Page, Surface};
+    use loom_runtime::session::{Event, Input};
+
+    let source = r##"
+state code = "47"
+state locked = false
+ZStack(alignment: .topLeading) {
+    CodeField(count: 2, code: $code).disabled(locked)
+}
+"##;
+    let bytes = compiled(source);
+    let mut surface = Surface {
+        viewport: Size { width: 140., height: 80. },
+        now: 0.,
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let snap = page.snapshot().unwrap();
+    let scene = snap.display.drawing().unwrap();
+    let (instance, frame) = scene
+        .commands
+        .iter()
+        .find_map(|c| match c.step {
+            Step::Control { kind: Kind::CodeField, frame } => Some((c.instance, frame)),
+            _ => None,
+        })
+        .unwrap();
+    let sample = scene.code_field(instance).unwrap();
+    assert_eq!(sample.count, 2);
+    assert_eq!(sample.outlined, None);
+    assert!(!sample.disabled);
+    assert_eq!(sample.digits.len(), 2);
+    assert_eq!(sample.digits[0].digit, 4);
+    assert_eq!(sample.digits[1].digit, 7);
+    assert_eq!(scene.wake, None);
+
+    let mut shaped = Vec::new();
+    let fills = StepFills::code_field(sample, &snap, frame, |text| {
+        shaped.push(text.to_owned());
+        Ok(Label { block: shaped.len() as u32, width: 14., height: 28., ascent: 22. })
+    })
+    .unwrap();
+    assert_eq!(shaped, vec!["4", "7"]);
+    let list = fills.list();
+    assert!(list.quads.is_empty());
+    assert!(list.layers.is_empty());
+    assert_eq!(list.text.len(), 2);
+    assert_eq!(list.text[0].x, 23.);
+    assert_eq!(list.text[1].x, 71.);
+    assert_eq!(list.text[0].baseline, 29.);
+    assert_eq!(list.text[0].tint, Some(packed(snap.layout.theme.token("text"), 1.)));
+
+    surface.now = 0.5;
+    let (focused, _) = page
+        .step_inputs(
+            &[],
+            &[TimedInput { time: 0.5, event: ControlInput::Focus(Some(instance)) }],
+            surface,
+            &mut Room,
+            |_, _, _| unreachable!(),
+        )
+        .unwrap();
+    let scene_focused = focused.display.drawing().unwrap();
+    assert_eq!(scene_focused.wake, None);
+    let sample_focused = scene_focused.code_field(instance).unwrap();
+    assert_eq!(sample_focused.outlined, Some(1));
+    let fills_focused = StepFills::code_field(sample_focused, &focused, frame, |_| {
+        Ok(Label { block: 1, width: 14., height: 28., ascent: 22. })
+    })
+    .unwrap();
+    let flist = fills_focused.list();
+    assert_eq!(flist.quads.len(), 1);
+    assert_eq!(flist.quads[0].color, 0);
+    assert_eq!(flist.quads[0].border, 1.);
+    assert_eq!(flist.quads[0].border_color, packed(focused.layout.theme.token("accent"), 1.));
+    assert!(flist.quads[0].shape.smooth);
+    assert_eq!(flist.quads[0].shape.radii, [10.; 4]);
+    assert_eq!(flist.quads[0].shape.frame.x, 58.);
+
+    surface.now = 1.0;
+    let changed = page
+        .step(&[Event::Set(SlotId(0), Input::Text("7"))], &[], surface, &mut Room)
+        .unwrap();
+    let scene_at_change = changed.display.drawing().unwrap();
+    assert!(scene_at_change.wake.is_some());
+
+    surface.now = 1.1;
+    let mid = page.step(&[], &[], surface, &mut Room).unwrap();
+    let scene_mid = mid.display.drawing().unwrap();
+    assert!(scene_mid.wake.is_some());
+    let sample_mid = scene_mid.code_field(instance).unwrap();
+    let cell0: Vec<_> = sample_mid.digits.iter().filter(|d| d.cell == 0).collect();
+    assert_eq!(cell0.len(), 2);
+    assert_eq!(cell0[0].digit, 4);
+    assert_eq!(cell0[0].pose, CodeDigitMotion::leaving(1.1 - 1.0, 1.0));
+    assert_eq!(cell0[1].digit, 7);
+    assert_eq!(cell0[1].pose, CodeDigitMotion::entering(1.1 - 1.0));
+    let fills_mid = StepFills::code_field(sample_mid, &mid, frame, |_| {
+        Ok(Label { block: 1, width: 14., height: 28., ascent: 22. })
+    })
+    .unwrap();
+    let mid_list = fills_mid.list();
+    assert!(mid_list.commands.iter().any(|c| matches!(c, Command::Group { children: 1, .. })));
+    assert!(mid_list.layers.iter().any(|l| matches!(l, Layer::Transform(_))));
+
+    surface.now = 1.3;
+    let settled = page.step(&[], &[], surface, &mut Room).unwrap();
+    let scene_settled = settled.display.drawing().unwrap();
+    assert_eq!(scene_settled.wake, None);
+    let sample_settled = scene_settled.code_field(instance).unwrap();
+    assert_eq!(sample_settled.digits.len(), 1);
+    assert_eq!(sample_settled.digits[0].digit, 7);
+
+    surface.now = 1.4;
+    let locked = page
+        .step(&[Event::Set(SlotId(1), Input::Bool(true))], &[], surface, &mut Room)
+        .unwrap();
+    let sample_locked = locked.display.drawing().unwrap().code_field(instance).unwrap();
+    assert!(sample_locked.disabled);
+    assert_eq!(sample_locked.outlined, None);
+    let fills_locked = StepFills::code_field(sample_locked, &locked, frame, |_| {
+        Ok(Label { block: 1, width: 14., height: 28., ascent: 22. })
+    })
+    .unwrap();
+    assert!(fills_locked.list().quads.is_empty());
+    assert_eq!(
+        fills_locked.list().text[0].tint,
+        Some(packed(locked.layout.theme.token("secondary"), 1.))
+    );
+}

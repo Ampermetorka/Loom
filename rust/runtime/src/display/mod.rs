@@ -22,6 +22,8 @@ pub(crate) mod pointer_tilt;
 mod voice_blob;
 pub mod glass_wave;
 mod fire_timer;
+mod code_digits;
+pub use code_digits::{CodeFieldDigit, CodeFieldSample};
 mod color_picker;
 mod radial;
 pub use radial::PlacedIcon;

@@ -342,6 +342,7 @@ fn build_template(
             | Kind::FireTimer
             | Kind::VoiceBlob
             | Kind::Segments
+            | Kind::CodeField
     );
     let special_effects_kind = const_has_effects;
     let (mut is_vertical, mut is_line, mut has_width) = (false, false, false);

@@ -200,6 +200,7 @@ pub(crate) struct ExtraEffects {
     pub(super) ring: Option<Box<super::infinite::Ring>>,
     pub(super) toggle: Option<Box<super::toggle::Toggle>>,
     pub(super) slider: Option<Box<super::slider::Slider>>,
+    pub(super) code_field: Option<Box<(Box<str>, bool)>>,
     pub(crate) wallpaper: Option<Box<Wallpaper>>,
     pub(crate) spaced: Option<Box<Spaced>>,
     pub(crate) shader: Option<Box<Shader>>,
@@ -862,6 +863,11 @@ impl Effects {
     }
 
     #[inline(always)]
+    pub(super) fn code_field(&self) -> Option<(&str, bool)> {
+        self.extra.as_deref().and_then(|e| e.code_field.as_deref()).map(|(t, d)| (t.as_ref(), *d))
+    }
+
+    #[inline(always)]
     pub(super) fn radial(&self) -> Option<&super::radial::Meter> {
         self.extra.as_deref().and_then(|e| e.radial.as_deref())
     }
@@ -1214,6 +1220,18 @@ impl Effects {
         if kind == Kind::VoiceBlob { found.extra_mut().voice = Some(Box::new(super::voice_blob::Voice::read(values, props)?)); }
         if kind == Kind::FireTimer {
             found.extra_mut().timer = Some(Box::new(super::fire_timer::Timer::read(values, props, theme)?));
+        }
+        if kind == Kind::CodeField {
+            let mut text = String::new();
+            let mut disabled = false;
+            for prop in props.iter().filter(|p| p.action.is_none()) {
+                match prop.key {
+                    0 | 37 => values.write_text(prop.value, &mut text)?,
+                    58 => disabled = values.truth(prop.value)?,
+                    _ => {}
+                }
+            }
+            found.extra_mut().code_field = Some(Box::new((text.into_boxed_str(), disabled)));
         }
         if kind == Kind::RadialProgress { found.extra_mut().radial = Some(Box::new(super::radial::Meter::read(values, props)?)); }
         if kind == Kind::ColorPicker {
