@@ -1253,7 +1253,7 @@ impl Codegen<'_> {
 }
 
 pub(super) fn modifiers_type() -> LoomType {
-    LoomType::List(Box::new(LoomType::Named("string".into())))
+    LoomType::List(LoomType::Named("string".into()).into())
 }
 
 fn event_value(key: PropKey, name: &str) -> Option<LoomType> {

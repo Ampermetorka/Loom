@@ -559,7 +559,7 @@ impl Codegen<'_> {
                 };
                 for (parameter, value) in params.iter().zip(args) {
                     if let Some(ty) = types.parameters.get(parameter) {
-                        let expected = substitute(ty, &types.generics, &bindings);
+                        let expected = self.substitute(ty, &types.generics, &bindings);
                         self.require_type(value, &expected, scope, Some(l), 0)?;
                     }
                 }
@@ -989,7 +989,7 @@ impl Codegen<'_> {
                     bound.insert(parameter.clone(), closure);
                     continue;
                 }
-                let expected = substitute(annotation, &types.generics, &generics);
+                let expected = self.substitute(annotation, &types.generics, &generics);
                 self.require_type(argument, &expected, scope, Some(loc), 0)?;
                 declared_types.insert(parameter.clone(), expected);
             }
@@ -1003,8 +1003,8 @@ impl Codegen<'_> {
             binding.declared = binding
                 .declared
                 .as_ref()
-                .filter(|ty| substitute(ty, &unbound, &HashMap::new()) == **ty)
-                .map(|ty| substitute(ty, &types.generics, &generics));
+                .filter(|ty| self.substitute(ty, &unbound, &HashMap::new()) == **ty)
+                .map(|ty| self.substitute(ty, &types.generics, &generics));
         }
         self.emit_scoped_call(
             &values,
@@ -1540,18 +1540,5 @@ impl Codegen<'_> {
         let result = self.emit(expression, &Scope::root(module), code);
         self.constant_stack.remove(key);
         result
-    }
-}
-
-pub(super) fn substitute(ty: &LoomType, generics: &BTreeSet<String>, bindings: &HashMap<String, LoomType>) -> LoomType {
-    match ty {
-        LoomType::Named(name) if generics.contains(name) => bindings.get(name).cloned().unwrap_or(LoomType::Unknown),
-        LoomType::List(m) => LoomType::List(Box::new(substitute(m, generics, bindings))),
-        LoomType::Optional(m) => LoomType::Optional(Box::new(substitute(m, generics, bindings))),
-        LoomType::Dictionary(k, m) => LoomType::Dictionary(
-            Box::new(substitute(k, generics, bindings)),
-            Box::new(substitute(m, generics, bindings)),
-        ),
-        _ => ty.clone(),
     }
 }

@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::{BinaryOp, UnaryOp, Value};
 
-use super::exprs::substitute;
 use super::pixels::{is_length, is_px, is_whole, part, px};
 use super::{Codegen, Result, Scope, error};
 use crate::contract::{Call, merged};
@@ -14,11 +13,11 @@ fn named(name: &str) -> LoomType {
 }
 
 fn optional(t: LoomType) -> LoomType {
-    LoomType::Optional(Box::new(t))
+    LoomType::Optional(t.into())
 }
 
 fn list(t: LoomType) -> LoomType {
-    LoomType::List(Box::new(t))
+    LoomType::List(t.into())
 }
 
 impl Codegen<'_> {
@@ -227,7 +226,7 @@ impl Codegen<'_> {
             return Ok(());
         }
         if !self.charge(1) {
-            return Err(error("the document takes more than 10000000 steps to compile", loc));
+            return Err(error("the document takes more than 10000000 steps to compile", self.work_location.or(loc)));
         }
         if depth >= 128 {
             return Err(error("typed expression is too deeply nested", loc));
@@ -285,7 +284,7 @@ impl Codegen<'_> {
                         self.charge(fields.len());
                         fields.values().all(|field| elements.iter().any(|ty| self.compatible(field, ty)))
                     } else {
-                        elements.iter().any(|ty| self.compatible(base, &LoomType::Dictionary(key.clone(), Box::new((*ty).clone()))))
+                        elements.iter().any(|ty| self.compatible(base, &LoomType::Dictionary(key.clone(), (*ty).clone().into())))
                             || *base == LoomType::Null || matches!(base, LoomType::Named(n) if matches!(n.as_str(),"record" | "value" | "any"))
                     };
                     if !matches { return Err(error(format!("expected {expected}, got {base}"), loc)); }
@@ -348,12 +347,13 @@ impl Codegen<'_> {
 
     fn canonical(&self, ty: &LoomType) -> LoomType {
         let Some(modules) = &self.modules else { return ty.clone() };
+        if !self.charge(1) { return ty.clone() }
         match ty {
             LoomType::Named(name) => LoomType::Named(modules.type_symbol(name, 0)),
             LoomType::List(a) => list(self.canonical(a)),
             LoomType::Optional(a) => optional(self.canonical(a)),
             LoomType::Dictionary(k, v) => {
-                LoomType::Dictionary(Box::new(self.canonical(k)), Box::new(self.canonical(v)))
+                LoomType::Dictionary(self.canonical(k).into(), self.canonical(v).into())
             }
             LoomType::Null | LoomType::Unknown => ty.clone(),
         }
@@ -417,7 +417,7 @@ impl Codegen<'_> {
             (LoomType::List(a), LoomType::List(b)) => self.common_type(a,b).map(list),
             (LoomType::Optional(a), LoomType::Optional(b)) => self.common_type(a,b).map(optional),
             (LoomType::Dictionary(ak,av), LoomType::Dictionary(bk,bv)) => Some(LoomType::Dictionary(
-                Box::new(self.common_type(ak,bk)?), Box::new(self.common_type(av,bv)?))),
+                self.common_type(ak,bk)?.into(), self.common_type(av,bv)?.into())),
             _ if self.compatible(a,b) => Some(b.clone()),
             _ if self.compatible(b,a) => Some(a.clone()),
             _ => None,
@@ -441,9 +441,31 @@ impl Codegen<'_> {
     }
 
     pub(super) fn type_of(&self, e: &Ast, scope: &Scope, depth: usize) -> LoomType {
-        if !self.charge(1) || depth >= 64 {
+        if depth >= 64 || !self.charge(0) {
             return LoomType::Unknown;
         }
+        let ty = self.inferred_type(e, scope, depth);
+        if self.count_type(&ty, 0) { ty } else { LoomType::Unknown }
+    }
+
+    pub(super) fn substitute(
+        &self, ty: &LoomType, generics: &BTreeSet<String>, bindings: &HashMap<String, LoomType>,
+    ) -> LoomType {
+        if !self.charge(1) { return LoomType::Unknown }
+        match ty {
+            LoomType::Named(name) if generics.contains(name) => bindings.get(name)
+                .filter(|ty| self.count_type(ty, 0)).cloned().unwrap_or(LoomType::Unknown),
+            LoomType::List(m) => list(self.substitute(m, generics, bindings)),
+            LoomType::Optional(m) => optional(self.substitute(m, generics, bindings)),
+            LoomType::Dictionary(k, m) => LoomType::Dictionary(
+                self.substitute(k, generics, bindings).into(),
+                self.substitute(m, generics, bindings).into(),
+            ),
+            _ => ty.clone(),
+        }
+    }
+
+    fn inferred_type(&self, e: &Ast, scope: &Scope, depth: usize) -> LoomType {
         let infer = |x: &Ast| self.type_of(x, scope, depth + 1);
         match e {
             Ast::Ident(name, _) | Ast::Binding(name, _) => {
@@ -624,7 +646,7 @@ impl Codegen<'_> {
                 let bindings = self
                     .generic_bindings(types, &function.params, arguments, scope, None, depth + 1)
                     .unwrap_or_default();
-                return substitute(ty, &types.generics, &bindings);
+                return self.substitute(ty, &types.generics, &bindings);
             }
         }
         let user = self.pure_declaration(&symbol).is_some();

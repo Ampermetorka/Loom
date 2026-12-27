@@ -204,9 +204,9 @@ struct Linker<'r> {
 fn remap(ty: &LoomType, table: &BTreeMap<String, String>) -> LoomType {
     match ty {
         LoomType::Named(name) => LoomType::Named(table.get(name).cloned().unwrap_or_else(|| name.clone())),
-        LoomType::List(e) => LoomType::List(Box::new(remap(e, table))),
-        LoomType::Dictionary(k, v) => LoomType::Dictionary(Box::new(remap(k, table)), Box::new(remap(v, table))),
-        LoomType::Optional(w) => LoomType::Optional(Box::new(remap(w, table))),
+        LoomType::List(e) => LoomType::List(remap(e, table).into()),
+        LoomType::Dictionary(k, v) => LoomType::Dictionary(remap(k, table).into(), remap(v, table).into()),
+        LoomType::Optional(w) => LoomType::Optional(remap(w, table).into()),
         LoomType::Null | LoomType::Unknown => ty.clone(),
     }
 }
