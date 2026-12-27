@@ -1,7 +1,6 @@
 use crate::{
-    Error, Limits, Payload, Sound,
+    Error, Limits, Payload, Sound, bad_samples,
     sound::{Reader, place},
-    track::peak,
 };
 use std::ops::Range;
 
@@ -120,7 +119,7 @@ impl Encoding {
     }
 
     fn is_loud(self, samples: &[f32]) -> bool {
-        matches!(self, Self::Float { .. }) && peak(samples) > 4.0f32.to_bits()
+        matches!(self, Self::Float { .. }) && bad_samples(samples, f32::to_bits)
     }
 }
 

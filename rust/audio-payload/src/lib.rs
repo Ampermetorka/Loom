@@ -98,6 +98,14 @@ impl Limits {
     }
 }
 
+fn bad_samples<T: Copy>(samples: &[T], bits: impl Fn(T) -> u32) -> bool {
+    samples.chunks(1024).any(|block| {
+        block.iter().fold(false, |bad, &sample| {
+            bad | (bits(sample) & 0x7fff_ffff > 4.0f32.to_bits())
+        })
+    })
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Payload {
     pub rate: i64,
@@ -135,11 +143,7 @@ impl Payload {
             return Err(Error::BadFormat);
         }
         limits.payload_size(self.rate, channels, frames)?;
-        if self
-            .samples
-            .iter()
-            .any(|x| x.to_bits() & 0x7fff_ffff > 4.0f32.to_bits())
-        {
+        if bad_samples(&self.samples, f32::to_bits) {
             return Err(Error::BadSamples);
         }
         Ok(())
@@ -196,10 +200,7 @@ impl<'a> Pcm<'a> {
             _ => {}
         }
         let samples = &bytes[16..];
-        let peak = samples.as_chunks::<4>().0.iter().fold(0u32, |peak, b| {
-            peak.max(u32::from_le_bytes(*b) & 0x7fff_ffff)
-        });
-        if peak > 4.0f32.to_bits() {
+        if bad_samples(samples.as_chunks::<4>().0, u32::from_le_bytes) {
             return Err(Error::BadSamples);
         }
         Ok(Self {
@@ -342,17 +343,39 @@ mod sample_tests {
                 };
                 for edge in [4.0, -4.0, -0.0, f32::from_bits(1)] {
                     payload.samples[position] = edge;
+                    assert_eq!(payload.validate(Limits::STANDARD), Ok(()));
                     assert!(Pcm::parse(&payload.encode().unwrap(), Limits::STANDARD).is_ok());
                 }
                 let high = f32::from_bits(4.0f32.to_bits() + 1);
                 for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, high, -high] {
                     payload.samples[position] = invalid;
+                    assert_eq!(payload.validate(Limits::STANDARD), Err(Error::BadSamples));
                     assert_eq!(
                         Pcm::parse(&payload.encode().unwrap(), Limits::STANDARD).unwrap_err(),
                         Error::BadSamples
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn checks_both_sides_of_a_block_boundary_and_the_last_sample() {
+        let mut payload = Payload {
+            rate: 48000,
+            channels: 2,
+            frames: 1025,
+            samples: vec![4.0; 2050],
+        };
+        assert_eq!(payload.validate(Limits::STANDARD), Ok(()));
+        for position in [0, 1023, 1024, 2047, 2048, 2049] {
+            payload.samples[position] = f32::NAN;
+            assert_eq!(payload.validate(Limits::STANDARD), Err(Error::BadSamples));
+            assert_eq!(
+                Pcm::parse(&payload.encode().unwrap(), Limits::STANDARD).unwrap_err(),
+                Error::BadSamples
+            );
+            payload.samples[position] = -4.0;
         }
     }
 
