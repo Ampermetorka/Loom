@@ -57,6 +57,7 @@ struct Pending {
 
 #[derive(Default)]
 pub(super) struct Library {
+    leased: Mutex<std::collections::HashSet<u64>>,
     formatter: bool,
     answers: std::sync::RwLock<HashMap<Vec<u8>, Vec<u8>>>,
     pending: Option<Mutex<Pending>>,
@@ -262,7 +263,27 @@ impl Library {
     }
 }
 
+impl Library {
+    pub(super) fn released_rows(&self, session: &loom_runtime::session::Session<'_>, nodes: &[u32]) -> Option<Vec<u64>> {
+        let mut held = self.leased.lock().ok()?;
+        let live: std::collections::HashSet<_> = session.instances().iter().filter(|i| i.kind == 19 && nodes.contains(&i.node.0)).map(|i| i.identity.0).collect();
+        let gone = held.difference(&live).copied().collect();
+        held.retain(|id| live.contains(id));
+        Some(gone)
+    }
+}
+
 impl LibraryHost for Library {
+    fn prepare_row(&self, node: u32, row: u64, key: Value, item: Value, values: Values<'_>) -> Result<()> {
+        let Some(asker) = self.asker else { return Err(Error::InvalidReference) };
+        if self.leased.lock().map_err(|_| Error::PageFault)?.contains(&row) { return Ok(()) }
+        let mut w = Writer(Vec::new());
+        w.u32(node).and_then(|_| w.put(&row.to_le_bytes())).and_then(|_| w.value(values, key, 0)).and_then(|_| w.value(values, item, 0)).ok_or(Error::Limit("host row"))?;
+        if asker.ask_with(super::host::ROW_PREPARE, &mut w.0, |reply| (reply == [1]).then_some(())).is_none() { return Err(Error::InvalidReference) }
+        self.leased.lock().map_err(|_| Error::PageFault)?.insert(row);
+        Ok(())
+    }
+
     fn resolve(&self, name: &str, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()> {
         if self.asker.is_some() {
             return self.ask(FUNCTION, |w| w.string(name), args, call);

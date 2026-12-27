@@ -543,6 +543,9 @@ final class LoomRustSession: LoomPageSession {
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
             return
+        case 11:
+            guard let node = reader.count().flatMap(Int32.init(exactly:)), let id = reader.integer(8), let key = reader.value(), let item = reader.value() else { return }
+            answer = [runtime.preparePageRow(id, node: node, key: key, item: item) ? 1 : 0]
         case 7, 9:
             guard let slot = reader.count(), let start = reader.count(), let count = reader.count(), reader.isAtEnd, runtime.document.state.indices.contains(slot) else { return }
             if kind == 9, count == 0 {
@@ -588,7 +591,26 @@ final class LoomRustSession: LoomPageSession {
         if name == "resume" { _ = accept([.string(name)]) }
         else { _ = request([.string(name)] + (id.map { [.int(Int($0))] } ?? [])) }
     }
+    private var leasedLists: [Int32] = []
+    func stopPageRows() {
+        guard let runtime, !leasedLists.isEmpty else { return }
+        leasedLists = []
+        _ = request([.string("leaseLists"), .list([])])
+        _ = request([.string("retireRows"), .list([])])
+        runtime.releasePageRows()
+        if runtime.hasPendingLazyRowRemovals { _ = owner?.finishPageRows() }
+    }
+    func retirePageRows() {
+        guard let runtime, runtime.hasLazyRowResources, var reply = request([.string("retireRows"), .list(leasedLists.map { .int(Int($0)) })]) else { return }
+        while let id = reply.integer(8) { runtime.releasePageRow(id) }
+        if runtime.hasPendingLazyRowRemovals { _ = owner?.finishPageRows() }
+    }
     func render(_ settings: [Value], _ scrolls: [Value]) -> Bool {
+        let nodes = owner?.leasedLists ?? []
+        if nodes != leasedLists {
+            guard request([.string("leaseLists"), .list(nodes.map { .int(Int($0)) })]) != nil else { return false }
+            leasedLists = nodes
+        }
         dirty = false
         return accept([.string("render"), .list(settings), .list(scrolls)]) != nil
     }
@@ -1033,9 +1055,12 @@ final class LoomRustPage {
                                 .double(Double(parts.size.width)), .double(Double(parts.size.height)), .list(colors)])
     }
 
+    fileprivate var leasedLists: [Int32] { view.runtime.pageResourceLists ?? [] }
+    fileprivate func finishPageRows() -> Bool { view.finishLazyRowRemovals([]) }
+
     private func hostRowWindows() -> Value? {
         let runtime = view.runtime
-        guard runtime.hasLazyRowResources else { return nil }
+        guard runtime.hasLazyRowResources, !view.rustDeferredLayout || runtime.pageSession == nil else { return nil }
         return .list(runtime.lazyForEaches.compactMap { list in
             guard runtime.hasLazyRowResources(for: list) else { return nil }
             let node = Value.int(Int(list.node))
@@ -1567,6 +1592,7 @@ final class LoomRustPage {
         stopFrames?(); stopFrames = nil
         drawn.values.forEach(clear); drawn.removeAll()
         returnHostedLayers()
+        (view.runtime.pageSession as? LoomRustSession)?.stopPageRows()
         showSelection()
         view.placeFocusRing()
     }
@@ -1651,6 +1677,7 @@ final class LoomRustPage {
         isWorking = true
         defer {
             isWorking = false
+            if isLive, view.runtime.hasLazyRowResources { (view.runtime.pageSession as? LoomRustSession)?.retirePageRows() }
             if isLive, view.rustDeferredLayout, view.rustNativeBlocker != nil { view.wakeSwiftLayout() }
             if isLive, view.rustDeferredLayout, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
             if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }

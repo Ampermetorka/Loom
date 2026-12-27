@@ -129,6 +129,18 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => return None,
                     });
                 }
+                [Input::Text("leaseLists"), Input::List(nodes)] => {
+                    let nodes = nodes.iter().copied().map(integer).collect::<Option<Vec<u32>>>()?;
+                    live.page.with_session(|s| s.lease_lists(nodes)).ok()?;
+                    return Some(vec![1]);
+                }
+                [Input::Text("retireRows"), Input::List(nodes)] => {
+                    let nodes = nodes.iter().copied().map(integer).collect::<Option<Vec<u32>>>()?;
+                    let gone = live.library.released_rows(session, &nodes)?;
+                    let mut w = frame::Writer(Vec::new());
+                    for row in gone { w.put(&row.to_le_bytes())?; }
+                    return Some(w.0);
+                }
                 [Input::Text("render"), settings, moved] => {
                     let scrolls = list(moved)?
                         .iter()

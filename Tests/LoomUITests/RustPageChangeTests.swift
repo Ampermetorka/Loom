@@ -216,6 +216,35 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testLivePageOwnsLazyRowResourceLifetimes() throws {
+        try withRustUI {
+            let functions = LoomLibraries([LoomLibrary(name: "app", summary: "", functions: [LoomFunction("app.rowData", ["k"], kind: .pure, access: .app, summary: "")])])
+            var active: [Value: LoomLazyRowLifetime] = [:], prepared = Set<LoomLazyRowLifetime>(), retired = Set<LoomLazyRowLifetime>()
+            functions.implement("app.rowData") { args in
+                XCTAssertNotNil(active[args[0]])
+                return .string(args[0].text)
+            }
+            let source = "import app\nstate rows = []\nScrollView { List(spacing: 0) { for r in rows key r { Text(app.rowData(r)).frame(height: 40) }.rowHeight(40) } }"
+            let frame = CGRect(x: 0, y: 0, width: 200, height: 160)
+            var context = LoomUIContext(theme: .light, localize: { $0 }); context.libraries = functions
+            let view = LoomView(document: try LoomCompiler.compile(source, libraries: functions), theme: .light, initialState: ["rows": .list((0..<200).map(Value.int))], frame: frame, native: context, trust: .app, rendersInitially: false)
+            XCTAssertTrue(view.bindLazyRowResources(to: try XCTUnwrap(view.runtime.lazyForEaches.first), prepare: { life, item in
+                XCTAssertEqual(life.key, item); XCTAssertTrue(prepared.insert(life).inserted); active[item] = life
+            }, retire: { life in
+                XCTAssertTrue(retired.insert(life).inserted); if active[life.key] === life { active[life.key] = nil }
+            }))
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; windows.append(window); window.contentView = view; window.orderFrontRegardless()
+            view.updateNow(); flush(view)
+            XCTAssertNotNil(active[.int(0)])
+            let scroll = try XCTUnwrap(view.firstScroll())
+            view.scroll(scroll, toOffset: 4000, animated: false); flush(view)
+            XCTAssertNotNil(active[.int(100)]); XCTAssertNil(active[.int(0)])
+            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+            XCTAssertFalse(retired.isEmpty); XCTAssertLessThan(active.count, 40)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

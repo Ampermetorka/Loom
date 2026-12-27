@@ -1871,6 +1871,29 @@ public final class LoomRuntime {
     package var hasLazyRowResources: Bool { lazyRowResources?.isActive == true }
     package func hasLazyRowResources(for list: Element) -> Bool { lazyRowResources?.bindings[ObjectIdentifier(list)] != nil }
     package var hasPendingLazyRowRemovals: Bool { lazyRowResources?.awaitsRetirement == true }
+    package var pageResourceLists: [Int32]? {
+        guard let resources = lazyRowResources else { return [] }
+        let bound = lazyForEaches.filter { resources.bindings[ObjectIdentifier($0)] != nil }
+        let nodes = bound.map(\.node)
+        let wanted = Set(nodes)
+        return wanted.count == resources.bindings.count && lazyForEaches.lazy.filter { wanted.contains($0.node) }.count == wanted.count ? nodes : nil
+    }
+    package func preparePageRow(_ id: UInt64, node: Int32, key: Value, item: Value) -> Bool {
+        guard let resources = lazyRowResources, !resources.preparing, let list = lazyForEaches.first(where: { $0.node == node }),
+              let binding = resources.bindings[ObjectIdentifier(list)] else { return false }
+        if resources.pageRows[id] == nil { resources.prepare(binding, list: ObjectIdentifier(list), key: key, item: item, peers: resources.live.values) { resources.pageRows[id] = $0 } }
+        return true
+    }
+    package func releasePageRows() {
+        guard let resources = lazyRowResources, !resources.pageRows.isEmpty else { return }
+        resources.recycled.append(contentsOf: resources.pageRows.values)
+        resources.pageRows.removeAll()
+    }
+    package func releasePageRow(_ id: UInt64) {
+        guard let resources = lazyRowResources, let lease = resources.pageRows.removeValue(forKey: id) else { return }
+        resources.recycled.append(lease)
+    }
+
     package var isPreparingLazyRowResource: Bool { lazyRowResources?.preparing == true }
 
     package func bindLazyRowResources(to list: Element, prepare: @escaping (LoomLazyRowLifetime, Value) -> Void,
@@ -1943,6 +1966,7 @@ public final class LoomRuntime {
         for removal in resources.removals.values { detach(removal.root) }
         for lease in resources.takeRetiring(resources.removals.values.map(\.root)) { lease.end() }
         for lease in resources.live.values { lease.end() }
+        for lease in resources.pageRows.values { lease.end() }
         return true
     }
 
@@ -2284,11 +2308,7 @@ public final class LoomRuntime {
     private func prepareLazyRowResources(_ row: Element, list: Element, item: Value) {
         guard let resources = lazyRowResources, let binding = resources.bindings[ObjectIdentifier(list)], trust == .app, lazyAllowed else { return }
         precondition(Thread.isMainThread)
-        let lifetime = LoomLazyRowLifetime(key: row.key)
-        resources.live[ObjectIdentifier(row)] = LazyRowResources.Lease(lifetime: lifetime, retire: binding.retire)
-        resources.preparing = true
-        binding.prepare(lifetime, item)
-        resources.preparing = false
+        resources.prepare(binding, list: ObjectIdentifier(list), key: row.key, item: item, peers: resources.pageRows.values) { resources.live[ObjectIdentifier(row)] = $0 }
     }
 
     private func refreshReboundLazyRow(_ row: Element, elementCount: Int) {

@@ -112,6 +112,7 @@ pub trait SceneHost: LibraryHost {
 }
 
 pub trait LibraryHost: Send + Sync {
+    fn prepare_row(&self, _node: u32, _row: u64, _key: Value, _item: Value, _values: Values<'_>) -> Result<()> { Ok(()) }
     fn resolve(&self, name: &str, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()>;
     fn builtin(&self, _: u8, _: &[Value], _: &mut LibraryCall<'_, '_>) -> Result<()> {
         Ok(())
@@ -201,6 +202,7 @@ pub(crate) type GameLink = std::sync::Arc<std::sync::Mutex<crate::display::GameQ
 type SceneLink = std::sync::Weak<dyn SceneHost>;
 
 pub(crate) struct Hosts<'a> {
+    pub(super) leased_lists: Vec<u32>,
     pub(crate) game_queries: Option<GameLink>,
     scene: std::sync::OnceLock<std::sync::Mutex<SceneLink>>,
     functions: Vec<std::ops::Range<usize>>,
@@ -259,6 +261,7 @@ impl<'a> Hosts<'a> {
             functions.push(start..overloads.len());
         }
         Ok(Self {
+            leased_lists: Vec::new(),
             functions,
             overloads,
             game_queries,

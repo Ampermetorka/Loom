@@ -399,20 +399,7 @@ final class LazyRowResourceTests: XCTestCase {
 
     func testStagedRevisionAndSameTurnDeleteKeepFrozenTextAndRejectBackgroundHostReads() throws {
         let probe = Probe()
-        let view = try makeView(probe, source: """
-        import lease
-        state rows = []
-        ScrollView {
-            List(spacing: 0) {
-                for row in rows key row.k {
-                    ZStack {
-                        Text(spans: lease.spans(row.k, row.rev)).frame(height: row.h).fillWidth().id("m" + row.k)
-                    }.frame(height: row.h).fillWidth().background(.accent)
-                     .transition("|shrink/0.3").id("exit" + row.k)
-                }
-            }
-        }.fillHeight()
-        """)
+        let view = try makeView(probe, source: Self.fixture("lazy-resource-revision"))
         let window = makeWindow(view)
         defer { window.close() }
         let list = try XCTUnwrap(view.runtime.lazyForEaches.first)
@@ -551,13 +538,7 @@ final class LazyRowResourceTests: XCTestCase {
     }
 
     func testBindingIsIsolatedToTheTrustedLazyInstanceAndEndsWithItsConditionalAncestor() throws {
-        let child = """
-        VStack {
-            for child in ["inner"] key child {
-                Text(child + row.k).id("child" + row.k)
-            }
-        }
-        """
+        let child = try Self.fixture("lazy-resource-nested-row")
         let extra = """
         for ordinary in rows key ordinary.k {
             Text(ordinary.k).id("ordinary" + ordinary.k).frame(height: ordinary.h)
