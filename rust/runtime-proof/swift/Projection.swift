@@ -218,7 +218,7 @@ struct Snapshot {
             guard !e.style.hidden, !e.isInactiveAlternative else { return }
             let r = LoomFocusTraversal.absoluteFrame(e), path = paths[ObjectIdentifier(e)]!
             if !e.kind.isTransparent, !r.isEmpty, overlap(r, clip) != nil {
-                row(path,"display.\(ordinal)",list([string(String(describing: e.kind)),rect(r),rect(clip),bits(e.style.opacity)]))
+                row(path,"display.\(ordinal)",list([string(String(describing: e.kind)),rect(r),rect(clip),bits(e.kind == .segments && e.style.disabled ? LoomSegmentsInks.disabledOpacity * e.style.opacity : e.style.opacity)]))
                 ordinal += 1
                 if let pixels = scenePixels(e) { row(path, "paint.scenePixels", "b" + Data(pixels).base64EncodedString()) }
                 var drawing = FlatDrawing<Palette>()
