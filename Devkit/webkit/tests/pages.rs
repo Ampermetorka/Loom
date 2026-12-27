@@ -679,3 +679,37 @@ fn a_page_tells_where_text_is_typed_and_takes_composed_text() {
     engine.send(json!({"do": "run", "script": "document.activeElement.blur()", "call": 9}));
     engine.wait(|event| event["event"] == "field" && event["field"].is_null());
 }
+
+#[test]
+fn typing_can_be_undone_and_done_again_unless_the_page_does_it_itself() {
+    let mut engine = Engine::start(json!({}));
+    engine.load("app://site/form");
+    engine.send(json!({"do": "focus", "value": true}));
+    engine.field("line.focus()");
+    let press = |engine: &mut Engine, key: &str, modifiers: u32| {
+        for down in [true, false] {
+            engine.send(json!({"do": "key", "key": key, "text": if modifiers == 0 { key } else { "" }, "modifiers": modifiers, "down": down}));
+        }
+    };
+    let undone = |typed: &str| json!({"typed": typed, "kind": "historyUndo"});
+    let redone = |typed: &str| json!({"typed": typed, "kind": "historyRedo"});
+    press(&mut engine, "a", 0);
+    press(&mut engine, "b", 0);
+    engine.wait(|event| event["body"]["typed"] == "ab");
+    engine.send(json!({"do": "insert", "text": " cd"}));
+    engine.wait(|event| event["body"]["typed"] == "ab cd");
+    press(&mut engine, "z", 2);
+    let back = engine.wait(|event| event["body"]["kind"] == "historyUndo")["body"]["typed"].as_str().unwrap().to_owned();
+    assert!(back.len() < 5, "{back}");
+    press(&mut engine, "z", 3);
+    engine.wait(|event| event["body"] == redone("ab cd"));
+    press(&mut engine, "z", 2);
+    engine.wait(|event| event["body"] == undone(&back));
+    press(&mut engine, "y", 2);
+    engine.wait(|event| event["body"] == redone("ab cd"));
+    engine.call("window.own = []; line.addEventListener('keydown', event => { own.push(event.key); event.preventDefault() })", json!({}), false);
+    press(&mut engine, "z", 2);
+    press(&mut engine, "y", 2);
+    let kept = engine.call("while (own.length < 2) await new Promise(requestAnimationFrame); await new Promise(done => setTimeout(done, 200)); return [own.join(), line.value]", json!({}), false);
+    assert_eq!(kept["value"], json!(["z,y", "ab cd"]));
+}

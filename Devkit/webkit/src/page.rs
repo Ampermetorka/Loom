@@ -513,6 +513,13 @@ impl Page {
             }
         });
         view.connect_show_notification(|_, _| true);
+        view.connect_local("key-press-event", true, |values| {
+            let step = values[1].get::<gdk::Event>().ok()?.downcast_ref::<gdk::EventKey>().and_then(input::step);
+            if let (Some(step), Ok(view)) = (step, values[0].get::<WebView>()) {
+                view.execute_editing_command(step);
+            }
+            Some(step.is_some().to_value())
+        });
         let fills = |value: bool| {
             let with = with.clone();
             move |_: &WebView| {
