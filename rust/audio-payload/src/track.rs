@@ -3,6 +3,7 @@ use crate::{
     aac::{Aac, Config},
     alac::Alac,
 };
+use std::{sync::OnceLock, thread::available_parallelism};
 
 pub(crate) enum Codec {
     Aac(Config),
@@ -52,7 +53,6 @@ impl Codec {
             Self::Alac(mut d) => {
                 let longest = admit(rate, channels, &packets, skipped, end, file_size, limits)?;
                 if skipped == 0
-                    && packets.len().min(end.div_ceil(d.frame_length)) > Alac::MIN_PACKETS_PER_JOB
                     && let Some((frames, samples)) = d.split(&packets, end, longest)
                 {
                     return Ok(Payload {
@@ -76,6 +76,11 @@ impl Codec {
             }
         }
     }
+}
+
+pub(crate) fn cores() -> usize {
+    static CORES: OnceLock<usize> = OnceLock::new();
+    *CORES.get_or_init(|| available_parallelism().map_or(1, |n| n.get().min(4)))
 }
 
 pub(crate) fn planes(channels: usize, capacity: usize) -> Result<Vec<Vec<f32>>, Error> {

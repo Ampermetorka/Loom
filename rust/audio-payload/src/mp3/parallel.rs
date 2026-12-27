@@ -1,5 +1,5 @@
 use super::{Decoder, File};
-use crate::Limits;
+use crate::{Limits, track::cores};
 
 const SHORTEST: usize = 64;
 
@@ -77,8 +77,7 @@ impl File {
         {
             return None;
         }
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-        let share = needed.div_ceil(cores).max(SHORTEST);
+        let share = needed.div_ceil(cores()).max(SHORTEST);
         if self.skipped >= share * step {
             return None;
         }

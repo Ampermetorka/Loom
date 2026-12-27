@@ -1,4 +1,4 @@
-use crate::{Error, bits::Bits};
+use crate::{Error, bits::Bits, track::cores};
 
 #[derive(Clone)]
 pub(crate) struct Alac {
@@ -15,7 +15,7 @@ pub(crate) struct Alac {
 }
 
 impl Alac {
-    pub(crate) const MIN_PACKETS_PER_JOB: usize = 8;
+    const MIN_PACKETS_PER_JOB: usize = 8;
 
     pub(crate) fn new(cookie: &[u8]) -> Result<Self, Error> {
         let header = cookie.first_chunk::<24>().ok_or(Error::BadFormat)?;
@@ -62,45 +62,54 @@ impl Alac {
     fn fill(&mut self, packets: &[&[u8]], output: &mut [&mut [f32]]) -> Option<()> {
         for (index, packet) in packets.iter().enumerate() {
             let frames = self.packet(packet).ok()?;
-            for (dest, plane) in output.iter_mut().zip(&self.planes) {
-                let dest = dest.get_mut(index * self.frame_length..)?;
-                let count = dest.len().min(self.frame_length);
-                for (to, &from) in dest.iter_mut().zip(plane.get(..frames)?.get(..count)?) {
-                    *to = self.sound(from);
-                }
+            self.place(frames, index * self.frame_length, output)?;
+        }
+        Some(())
+    }
+
+    fn place(&self, frames: usize, first: usize, output: &mut [&mut [f32]]) -> Option<()> {
+        for (dest, plane) in output.iter_mut().zip(&self.planes) {
+            let dest = dest.get_mut(first..)?;
+            let count = dest.len().min(self.frame_length);
+            for (to, &from) in dest.iter_mut().zip(plane.get(..frames)?.get(..count)?) {
+                *to = self.sound(from);
             }
         }
         Some(())
     }
 
     pub(crate) fn split(
-        &self,
+        &mut self,
         packets: &[&[u8]],
         end: usize,
         longest: usize,
     ) -> Option<(usize, Vec<f32>)> {
         let needed = end.div_ceil(self.frame_length).min(packets.len());
         let (last, before) = packets[..needed].split_last()?;
-        let length = self.clone().packet(last).ok()?;
+        let length = self.packet(last).ok()?;
         let whole = before.len().checked_mul(self.frame_length)?;
         let frames = end.min(whole.checked_add(length)?);
         if frames > longest || frames < end && needed < packets.len() {
             return None;
         }
-        let packets = &packets[..needed];
-        let bytes: usize = packets.iter().map(|p| p.len()).sum();
+        let bytes: usize = packets[..needed].iter().map(|p| p.len()).sum();
         if frames.checked_mul(self.channels)? / 256 > bytes {
             return None;
         }
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-        let share = packets.len().div_ceil(cores).max(Self::MIN_PACKETS_PER_JOB);
+        let share = before
+            .len()
+            .div_ceil(cores())
+            .max(Self::MIN_PACKETS_PER_JOB);
         let mut samples = Vec::new();
         samples
             .try_reserve_exact(frames.checked_mul(self.channels)?)
             .ok()?;
         samples.resize(frames * self.channels, 0.0);
-        let mut parts: Vec<_> = packets.chunks(share).map(|own| (own, Vec::new())).collect();
+        let mut parts: Vec<_> = before.chunks(share).map(|own| (own, Vec::new())).collect();
+        let mut ends = Vec::new();
         for plane in samples.chunks_exact_mut(frames) {
+            let (plane, end) = plane.split_at_mut_checked(whole)?;
+            ends.push(end);
             for (part, own) in parts
                 .iter_mut()
                 .zip(plane.chunks_mut(share * self.frame_length))
@@ -108,16 +117,18 @@ impl Alac {
                 part.1.push(own);
             }
         }
+        self.place(length, 0, &mut ends)?;
         let mut parts = parts.into_iter();
-        let (packets, mut own) = parts.next()?;
+        let (packets, mut own) = parts.next().unwrap_or_default();
         std::thread::scope(|scope| {
             let others: Vec<_> = parts
                 .map(|(packets, mut own)| {
-                    let read = move || self.clone().fill(packets, &mut own);
+                    let mut decoder = self.clone();
+                    let read = move || decoder.fill(packets, &mut own);
                     std::thread::Builder::new().spawn_scoped(scope, read)
                 })
                 .collect();
-            self.clone().fill(packets, &mut own)?;
+            self.fill(packets, &mut own)?;
             others
                 .into_iter()
                 .try_for_each(|other| other.ok()?.join().ok()?)
@@ -357,15 +368,48 @@ impl Predictor {
             output[i] = (residuals[i].wrapping_add(output[i - 1]) << spare) >> spare;
         }
         match count {
-            4 => self.apply::<4>(residuals, output, spare),
-            6 => self.apply::<6>(residuals, output, spare),
-            8 => self.apply::<8>(residuals, output, spare),
-            _ => self.apply::<0>(residuals, output, spare),
+            4 if width <= 25 => self.follow::<4>(residuals, output, spare),
+            5 if width <= 25 => self.follow::<5>(residuals, output, spare),
+            6 if width <= 25 => self.follow::<6>(residuals, output, spare),
+            8 if width <= 25 => self.follow::<8>(residuals, output, spare),
+            _ => self.apply(residuals, output, spare),
         }
     }
-    fn apply<const N: usize>(&mut self, residuals: &[i32], output: &mut [i32], spare: u32) {
-        let count = if N == 0 { self.taps.len() } else { N };
-        let taps = &mut self.taps[..count];
+    fn follow<const N: usize>(&self, residuals: &[i32], output: &mut [i32], spare: u32) {
+        let mut taps: [i32; N] = std::array::from_fn(|k| self.taps[N - 1 - k]);
+        let half = (1i32 << self.shift) / 2;
+        for i in N + 1..output.len().min(residuals.len()) {
+            let (before, after) = output.split_at_mut(i);
+            let Some((&base, recent)) = before[i - N - 1..].split_first() else {
+                return;
+            };
+            let Some(recent) = recent.first_chunk::<N>() else {
+                return;
+            };
+            let deltas: [i32; N] = std::array::from_fn(|k| recent[k].wrapping_sub(base));
+            let sum = (0..N).fold(half, |sum, k| {
+                sum.wrapping_add(taps[k].wrapping_mul(deltas[k]))
+            });
+            let error = residuals[i];
+            let value = error.wrapping_add(base).wrapping_add(sum >> self.shift);
+            after[0] = (value << spare) >> spare;
+            let sign = error >> 31;
+            let round = sign & ((1 << self.shift) - 1);
+            let mut left = error.wrapping_abs();
+            let sizes: [i32; N] = std::array::from_fn(|k| (deltas[k].abs() + round) >> self.shift);
+            let steps: [i32; N] = std::array::from_fn(|k| {
+                let turned = (deltas[k] ^ sign) - sign;
+                i32::from(turned > 0) - i32::from(turned < 0)
+            });
+            for k in 0..N {
+                taps[k] = i32::from((taps[k] + if left > 0 { steps[k] } else { 0 }) as i16);
+                left -= (k as i32 + 1) * sizes[k];
+            }
+        }
+    }
+    fn apply(&mut self, residuals: &[i32], output: &mut [i32], spare: u32) {
+        let count = self.taps.len();
+        let taps = &mut self.taps[..];
         let half = (1i32 << self.shift) / 2;
         for i in count + 1..output.len() {
             let base = output[i - count - 1];
@@ -517,19 +561,26 @@ mod tests {
         let mut cookie = [0; 24];
         cookie[2] = 1;
         (cookie[5], cookie[8], cookie[9]) = (16, 14, 2);
-        let alac = Alac::new(&cookie).unwrap();
-        let sizes = |short: usize| (0..60).map(move |at| if at == short { 100 } else { 256 });
-        for (short, end, whole) in [
-            (60, 60 * 256, true),
-            (60, 60 * 256 - 90, true),
-            (59, 60 * 256, true),
-            (59, usize::MAX, true),
-            (60, 41 * 256 + 3, true),
-            (59, 1, true),
-            (30, 60 * 256, false),
-            (40, 41 * 256, false),
+        let mut alac = Alac::new(&cookie).unwrap();
+        let size = |at: usize, short: usize| if at == short { 100 } else { 256 };
+        for (count, short, end, whole) in [
+            (60, 60, 60 * 256, true),
+            (60, 60, 60 * 256 - 90, true),
+            (60, 59, 60 * 256, true),
+            (60, 59, usize::MAX, true),
+            (60, 60, 41 * 256 + 3, true),
+            (60, 59, 1, true),
+            (60, 30, 60 * 256, false),
+            (60, 40, 41 * 256, false),
+            (1, 1, 256, true),
+            (1, 0, usize::MAX, true),
+            (2, 1, 300, true),
+            (9, 9, 9 * 256, true),
+            (10, 9, usize::MAX, true),
         ] {
-            let packets: Vec<_> = sizes(short).map(|n| packet(n, &mut seed)).collect();
+            let packets: Vec<_> = (0..count)
+                .map(|at| packet(size(at, short), &mut seed))
+                .collect();
             let packets: Vec<_> = packets.iter().map(Vec::as_slice).collect();
             let mut planes = vec![Vec::new(); 2];
             let mut reader = alac.clone();
@@ -539,7 +590,7 @@ mod tests {
             let frames = planes[0].len().min(end);
             let expected = [&planes[0][..frames], &planes[1][..frames]].concat();
             let found = alac.split(&packets, end, 1 << 20);
-            assert_eq!(found.is_some(), whole, "{short} {end}");
+            assert_eq!(found.is_some(), whole, "{count} {short} {end}");
             assert!(found.is_none_or(|found| found == (frames, expected)));
             assert_eq!(alac.split(&packets, end, frames - 1), None);
             let mut damaged = packets.clone();

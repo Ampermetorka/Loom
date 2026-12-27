@@ -1,4 +1,4 @@
-use crate::{Error, Limits, Payload};
+use crate::{Error, Limits, Payload, track::cores};
 
 use crate::bits::Bits;
 
@@ -542,8 +542,7 @@ impl Stream {
     }
 
     fn starts(&self, audio: &[u8]) -> Vec<(usize, usize)> {
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-        let length = (audio.len() / cores).max(PART);
+        let length = (audio.len() / cores()).max(PART);
         let mut starts = vec![(0, 0)];
         for from in (length..audio.len().saturating_sub(length / 2)).step_by(length) {
             let after = starts.last().map_or(0, |last| last.1);
