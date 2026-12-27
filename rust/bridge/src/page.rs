@@ -1436,6 +1436,9 @@ pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
     bytes(|| packet(data?, |request| {
         let [Input::Text(name), Input::List(args), Input::Bool(action)] = list(request)? else { return None };
         with_page_snapshot(id, |snapshot| {
+            if *action && name.starts_with("audio.") {
+                return audio::command(&snapshot, name, args);
+            }
             snapshot.session.scene_call(name, args, *action, |values, value| {
                 let mut out = frame::Writer(Vec::new());
                 out.value(values, value, 0)?;

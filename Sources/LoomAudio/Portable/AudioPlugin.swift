@@ -82,6 +82,7 @@ public final class LoomAudioPlugin {
     public let session: LoomAudioSession
     let trust: LoomTrust, limits: LoomAudioTrustLimits
     let hasSoundProps: Bool, hasAudioProps: Bool, needsSpatialElements: Bool
+    var pageAction: ((String, [Value]) -> Bool)?
     var pageListener: SIMD3<Float>?, page3D = false
     var configValue: Value = .null, config: LoomAudioConfiguration
     var overrides = LoomAudioVolumes()
@@ -435,6 +436,7 @@ public final class LoomAudioPlugin {
 
     public func perform(_ name: String, _ args: [Value]) {
         guard allowed || name == "audio.pause" || name == "audio.resume" || name.hasPrefix("audio.stop") || name == "audio.volume" else { return }
+        if pageAction?(name, args) == true { return }
         let text = { (i: Int) -> String in i < args.count ? (args[i].asString ?? "") : "" }
         switch name {
         case "audio.play":

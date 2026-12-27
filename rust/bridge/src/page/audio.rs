@@ -2,6 +2,7 @@ use super::{PageHandle, find, frame::Writer};
 use loom_runtime::{
     model::{Trust, Value},
     page::Snapshot,
+    session::Input,
     session::EvaluatedProperty,
     values::Values,
 };
@@ -286,6 +287,99 @@ impl Audio {
         self.revision = Some(stamp);
         Some(w.0)
     }
+}
+
+fn finite(item: &Input<'_>) -> Option<f64> {
+    match item {
+        Input::Int(n) => Some(*n as f64),
+        Input::Double(n) if (*n as f32).is_finite() => Some(*n),
+        _ => None,
+    }
+}
+
+pub(super) fn command(s: &Snapshot<'_, '_>, name: &str, args: &[Input<'_>]) -> Option<Vec<u8>> {
+    let mut w = Writer(Vec::new());
+    let number = |index: usize, default| args.get(index).and_then(finite).unwrap_or(default);
+    let text = |index: usize| match args.get(index) {
+        Some(Input::Text(text)) => *text,
+        _ => "",
+    };
+    match name {
+        "audio.play" | "audio.playAt" => {
+            let point = if name == "audio.playAt" {
+                let Some(Input::List(items)) = args.get(1) else {
+                    return Some(w.0);
+                };
+                if items.len() < 2 {
+                    return Some(w.0);
+                }
+                let coordinate = |i: usize| match items.get(i) {
+                    Some(Input::Double(v)) if !(*v as f32).is_finite() => None,
+                    item => Some(item.and_then(finite).unwrap_or(0.)),
+                };
+                let (Some(x), Some(y), Some(z)) = (coordinate(0), coordinate(1), coordinate(2)) else {
+                    return Some(w.0);
+                };
+                Some(if items.len() >= 3 && s.session.scene_listener().is_some() {
+                    Position::Space([x as f32, y as f32, z as f32])
+                } else {
+                    Position::Flat([x, y])
+                })
+            } else {
+                None
+            };
+            let vol = number(if point.is_some() { 2 } else { 1 }, 1.);
+            let pan = if point.is_some() { 0. } else { number(2, 0.) };
+            let pitch = number(3, 1.);
+            w.byte(2)?;
+            w.string("")?;
+            w.string(text(0))?;
+            w.floats(&[vol, pitch, pan, 0.])?;
+            w.byte(4)?;
+            w.byte(((pitch - 1.).abs() > 0.001).into())?;
+            write_position(&mut w, point)?;
+        }
+        "audio.stop" => stop(&mut w, text(0), number(1, 0.05).clamp(0., 10.))?,
+        "audio.preload" => {
+            if let Some(Input::List(items)) = args.first() {
+                for item in items.iter().take(32) {
+                    if let Input::Text(name) = item {
+                        w.byte(3)?;
+                        w.string(name)?;
+                    }
+                }
+            }
+        }
+        "audio.stopAll" | "audio.pause" | "audio.resume" => {
+            w.byte(match name {
+                "audio.stopAll" => 4,
+                "audio.pause" => 5,
+                _ => 6,
+            })?;
+            w.string("")?;
+        }
+        _ => return None,
+    }
+    Some(w.0)
+}
+
+#[test]
+fn host_audio_actions_use_the_emitter_protocol_and_keep_asset_lookups_bounded() {
+    let id = super::motion_tests::test_page("Rect().frame(width: 80, height: 80)");
+    crate::with_page_snapshot(id, |s| {
+        let point = [Input::Int(5), Input::Double(4.)];
+        let data = command(&s, "audio.playAt", &[Input::Text("clip"), Input::List(&point), Input::Double(0.75)]).unwrap();
+        assert_eq!(data[0], 2);
+        assert_eq!(data[data.len() - 17], 1);
+        assert_eq!(&data[data.len() - 8..], &4f64.to_le_bytes());
+        assert!(data.windows(8).any(|v| v == 0.75f64.to_le_bytes()));
+        let names = [Input::Text("effect"); 100];
+        let items = command(&s, "audio.preload", &[Input::List(&names)]).unwrap();
+        assert_eq!(items.windows(6).filter(|v| *v == b"effect").count(), 32);
+        let data = command(&s, "audio.stop", &[Input::Text("k"), Input::Int(22)]).unwrap();
+        assert_eq!(&data[data.len() - 8..], &10f64.to_le_bytes());
+    }).unwrap();
+    assert!(crate::free(id));
 }
 
 pub(crate) fn orders(id: u64, allowed: bool) -> crate::LoomBridgeAnswer {

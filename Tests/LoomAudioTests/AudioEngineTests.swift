@@ -125,6 +125,10 @@ final class AudioEngineTests: XCTestCase {
         XCTAssertTrue(view.rustDeferredLayout)
         XCTAssertEqual(plugin.session.settings.master, 0.25)
         XCTAssertTrue(plugin.emitters.isEmpty)
+        XCTAssertEqual(plugin.pageAction?("audio.pause", []), true)
+        XCTAssertTrue(plugin.session.userPaused)
+        XCTAssertEqual(plugin.pageAction?("audio.resume", []), true)
+        XCTAssertFalse(plugin.session.userPaused)
     }
 
     func testAudioConfigurationFollowsViewChangesWithAndWithoutEmitters() throws {

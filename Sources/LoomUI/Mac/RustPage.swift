@@ -324,6 +324,7 @@ package protocol LoomPageAudio: LoomPageScene {
     var pageAudioAllowed: Bool { get }
     func endPageAudio()
     func receiveAudio(_ reader: inout LoomRustReader)
+    func receiveEffects(_ reader: inout LoomRustReader)
 }
 
 package struct LoomRustReader {
@@ -1464,8 +1465,9 @@ final class LoomRustPage {
         guard let page else { return .null }
         let packet = LoomRustPacket(.list([.string(name), .list(args), .bool(action)]), compact: true)
         guard let bytes = LoomRustHandle.bytes(LoomRustSceneCall(page.id, packet.bytes, packet.bytes.count)) else { return .null }
-        if action { resources += 1; if !isTicking { sync(.update) } }
         var reader = LoomRustReader(bytes)
+        if name.hasPrefix("audio."), let audio = pageAudio { audio.receiveEffects(&reader); return .bool(true) }
+        if action { resources += 1; if !isTicking { sync(.update) } }
         return reader.value() ?? .null
     }
 

@@ -18,7 +18,10 @@ extension LoomAudio {
 
     static func registerViews() {
         LoomPlugins.register { view, document in
-            LoomAudioPlugin.applies(to: document) ? LoomAudioPlugin(view: view) : nil
+            guard LoomAudioPlugin.applies(to: document) else { return nil }
+            let plugin = LoomAudioPlugin(view: view)
+            plugin.pageAction = { [weak plugin, weak view] in plugin?.usesPageScene == true && view?.sceneCall($0, $1, true) == .bool(true) }
+            return plugin
         }
     }
 }
@@ -58,9 +61,16 @@ extension LoomAudioPlugin: LoomPageAudio {
         pageListener = SIMD3(Float(x), Float(y), 0)
         session.setGamePaused(config.paused || paused)
         updateListener()
+        receiveEffects(&reader)
+    }
+
+    package func receiveEffects(_ reader: inout LoomRustReader) {
         while !reader.isAtEnd {
             guard let code = reader.byte(), let key = reader.text() else { return }
             if code == 0 { guard let fade = reader.double() else { return }; stop(key, fade: fade); continue }
+            if code == 3 { resolve(key, plays: false) { _ in }; continue }
+            if code == 4 { loading.removeAll(); session.stopAll(); continue }
+            if code == 5 || code == 6 { session.setUserPaused(code == 5); continue }
             let name = code == 2 ? reader.text() : nil
             guard let volume = reader.double(), let pitch = reader.double() else { return }
             let pan = name == nil ? 0 : reader.double(), reach = name == nil ? 0 : reader.double()
