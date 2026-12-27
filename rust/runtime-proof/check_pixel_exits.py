@@ -101,6 +101,22 @@ ZStack {
         }.transition("|fade/0.2")
     }
 }''', slots=("emptySlot",))
+    replay_exit(swift, native, "departing glass members do not replay their shared panel", '''state joined = true
+on hide() { joined = false }
+ZStack(alignment: .topLeading) {
+    Rect().fill("#194673").frame(width: 154, height: 78)
+    ZStack(alignment: .topLeading) {
+        for i in (joined ? [1, 2] : []) key i {
+            ZStack {}.frame(width: 55, height: 28)
+                .glass(radius: 14, tint: [1, 1, 1, 0.4], appearance: "", shadow: true, border: true, interactive: true, fadesOut: true)
+                .margin(leading: 12 + (i - 1) * 60, top: 20)
+                .animation(duration: 0.2, curve: "easeOut").transition("|fade/0.2")
+        }
+    }.frame(width: 154, height: 78).glassGroup(spacing: 5)
+    if !joined {
+        ZStack {}.frame(width: 55, height: 28).glass(radius: 14, shadow: true, border: true, interactive: true).margin(leading: 12, top: 20)
+    }
+}''')
     timed_panel = '''state visible = false
 on show() {
     visible = true

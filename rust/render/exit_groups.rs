@@ -904,6 +904,9 @@ impl Groups {
                                 image.image = placed_image(image.image, placement(geometry.delta));
                             }
                             if let Shape::Glass(ref mut glass) = shape {
+                                if !source.joined.is_empty() && lens(index).is_none() {
+                                    continue;
+                                }
                                 let factor = opacity * fade;
                                 if factor != 1. || scales || slid.is_some() {
                                     let slid = slid.unwrap_or_default().by;
