@@ -1566,7 +1566,10 @@ impl Effects {
             (extra.matrix, extra.depth) = (depth.whole().map(Arc::new), Some(Arc::new(depth)));
         }
         found.plain_shadow = plain;
-        if found.shadow.is_none() && plain > 0.0 {
+        let has_path = found.path().is_some();
+        if let Some(shadow) = &mut found.shadow {
+            shadow.follows_content |= has_path;
+        } else if plain > 0.0 {
             found.shadow = Some(Shadow {
                 ink: theme.ink("#000000ff", true),
                 radius: plain,
@@ -1577,10 +1580,6 @@ impl Effects {
         }
         if let Some(motions) = &mut found.motions {
             motions.scrub = scrub;
-        }
-        let has_path = found.path().is_some();
-        if let Some(shadow) = &mut found.shadow {
-            shadow.follows_content |= has_path;
         }
         if kind == Kind::Segments {
             let segments = Box::new(super::SegmentTitles::read(values, props)?);

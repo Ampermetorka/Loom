@@ -2946,6 +2946,36 @@ ZStack {
 }
 
 #[test]
+fn a_plain_shadow_of_a_path_is_the_shadow_of_its_box_like_swift() {
+    use loom_runtime::{
+        display::{Effect, Scene, Step},
+        page::{Page, Surface},
+    };
+    let shadows = |shadow: &str| {
+        let source = format!(r##"
+ZStack {{
+    Path("M0 0L20 0L10 20Z").fill("#ffffff").frame(width: 20, height: 20){shadow}
+}}.frame(width: 40, height: 40)
+"##);
+        let surface = Surface { viewport: Size { width: 40., height: 40. }, ..Surface::default() };
+        let bytes = compiled(&source);
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let mut scene = Scene::default();
+        let snap = page.snapshot().unwrap();
+        assert!(snap.layout.display_scene(snap.display, &mut scene));
+        let found = scene.commands.iter().filter_map(|command| match command.step {
+            Step::Shadow { radius, .. } => Some(("box", radius)),
+            Step::Group { effect: Effect::Shadow { radius, .. }, .. } => Some(("outline", radius)),
+            _ => None,
+        });
+        found.collect::<Vec<_>>()
+    };
+    assert_eq!(shadows(".shadow(6)"), [("box", 6.)]);
+    assert_eq!(shadows(".shadow(radius: 5)"), [("outline", 5.)]);
+    assert_eq!(shadows(".shadow(6).shadow(radius: 5)"), [("outline", 5.)]);
+}
+
+#[test]
 fn emitter_sprites_are_loaded_for_3d_scenes_and_paint_particles() {
     use loom_render::scene_pictures::{PanelTexture, ScenePictures};
     use loom_runtime::page::{Page, Surface};
