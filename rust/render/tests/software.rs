@@ -3,7 +3,7 @@
 use loom_compiler::{Options, libraries::Libraries};
 use loom_render::{
     Frame,
-    list::{BoxShape, Command, DisplayList, Error, Layer, Quad, Surface, TextLine},
+    list::{BoxShape, Command, Cutout, DisplayList, Error, Layer, Quad, Surface, TextLine},
     runtime::{Display, Grid, PageLayout, RuntimeFrame, Size},
     scene_drawing::SceneDrawing,
     software::{GlyphMask, GlyphSource, PaintError, paint, paint_with_text},
@@ -882,4 +882,59 @@ fn a_blurred_shadow_keeps_its_weight_and_spreads_past_the_shape() {
     assert!(alpha(&soft) > alpha(&sharp));
     // A clear shadow draws nothing under the box.
     assert_eq!(shaded([0., 0.], 1., 0, 1.).bgra(), shaded([0., 0.], 0., 0, 1.).bgra());
+}
+
+fn cut(mode: Cutout, bounds: Frame) -> loom_render::picture_layer::PictureLayer {
+    // Red everywhere but the right column; the children are a box at 2..6 x 1..5,
+    // half clear on its left side.
+    let quads = [
+        solid(0., 0., 7., 6., 0xff0000ff),
+        solid(2., 1., 2., 4., 0x0000ff80),
+        solid(4., 1., 2., 4., 0x0000ffff),
+    ];
+    let commands = [
+        Command::Quad(0),
+        Command::Group { layer: 0, children: 2 },
+        Command::Quad(1),
+        Command::Quad(2),
+    ];
+    painted(Layer::Cut { bounds, mode }, &commands, &quads)
+}
+
+#[test]
+fn a_cut_takes_the_children_out_of_the_picture_or_leaves_only_them() {
+    let all = Frame { x: 0., y: 0., width: 8., height: 6. };
+    let out = cut(Cutout::DestinationOut, all);
+    assert_eq!(pixel(&out, 0, 0), [0, 0, 255, 255]);
+    assert_eq!(pixel(&out, 2, 2), [0, 0, 127, 127]);
+    assert_eq!(pixel(&out, 4, 2), [0; 4]);
+    assert_eq!(pixel(&out, 6, 2), [0, 0, 255, 255]);
+    assert_eq!(pixel(&out, 7, 2), [0; 4]);
+    let only = cut(Cutout::SourceOut, all);
+    // The children survive only where nothing was drawn, the rest of the area is cleared.
+    assert_eq!(pixel(&only, 0, 0), [0; 4]);
+    assert_eq!(pixel(&only, 2, 2), [0; 4]);
+    assert_eq!(pixel(&only, 7, 2), [0; 4]);
+    let quads = [solid(0., 0., 4., 6., 0xff0000ff), solid(2., 1., 4., 4., 0x0000ffff)];
+    let commands = [Command::Quad(0), Command::Group { layer: 0, children: 1 }, Command::Quad(1)];
+    let only = painted(Layer::Cut { bounds: all, mode: Cutout::SourceOut }, &commands, &quads);
+    assert_eq!(pixel(&only, 0, 0), [0; 4]);
+    assert_eq!(pixel(&only, 3, 2), [0; 4]);
+    assert_eq!(pixel(&only, 5, 2), [255, 0, 0, 255]);
+    let copied = cut(Cutout::Copy, all);
+    assert_eq!(pixel(&copied, 4, 2), [255, 0, 0, 255]);
+    assert_eq!(pixel(&copied, 0, 0), [0, 0, 255, 255]);
+}
+
+#[test]
+fn a_cut_leaves_the_picture_outside_its_bounds_alone() {
+    let near = Frame { x: 3., y: 0., width: 2., height: 6. };
+    let out = cut(Cutout::DestinationOut, near);
+    // The area is a pixel wider on each side: columns 2..6 change, 1 and 6 do not.
+    assert_eq!(pixel(&out, 1, 2), [0, 0, 255, 255]);
+    assert_eq!(pixel(&out, 6, 2), [0, 0, 255, 255]);
+    assert_eq!(pixel(&out, 5, 2), [0; 4]);
+    let only = cut(Cutout::SourceOut, near);
+    assert_eq!(pixel(&only, 0, 0), [0, 0, 255, 255]);
+    assert_eq!(pixel(&only, 3, 3), [0; 4]);
 }

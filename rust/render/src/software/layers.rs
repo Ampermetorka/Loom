@@ -4,10 +4,10 @@ use super::{Painter, PaintError, corners};
 use crate::{
     Frame,
     geometry::{Affine, Edges},
-    list::{Command, Error},
+    list::{Command, Cutout, Error},
     picture_layer::PictureLayer,
 };
-use loom_pixels::{Blur, Image, blur, floats, bytes, polygon_coverage};
+use loom_pixels::{Area, Blur, Image, blur, floats, bytes, polygon_coverage};
 
 impl Painter<'_> {
     /// `Layer::Transform`: the children are drawn upright into a layer of
@@ -234,5 +234,78 @@ impl Painter<'_> {
         shown.draw_pixels(source, frame, moved, false, None, None)?;
         shown.composite(&content, 1.)?;
         self.lay(image, shown, whole, clip)
+    }
+
+    /// `Layer::Cut`: inside `bounds` (a pixel wider on each side) the children
+    /// are drawn on a clear layer and combined with what is already there.
+    /// `DestinationOut` takes the shape of the children out of the picture,
+    /// `SourceOut` leaves only what the children draw where the picture was
+    /// clear, and `Copy` takes the shape out and draws the children in its
+    /// place. Outside of the bounds, or of `clip`, nothing changes.
+    pub(super) fn cut(
+        &self,
+        image: &mut PictureLayer,
+        bounds: Frame,
+        mode: Cutout,
+        children: &[Command],
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        let region = Edges::frame(bounds).device(self.scale, false);
+        let region = Edges {
+            left: region.left - 1.,
+            top: region.top - 1.,
+            right: region.right + 1.,
+            bottom: region.bottom + 1.,
+        };
+        let whole = {
+            let area = image.area();
+            Edges {
+                left: area.columns.start as f64,
+                top: area.rows.start as f64,
+                right: area.columns.end as f64,
+                bottom: area.rows.end as f64,
+            }
+        };
+        let part = region.intersect(clip).intersect(whole);
+        if children.is_empty() || !part.positive() {
+            return self.draw(image, children, Edges::default());
+        }
+        let (layer, _) = self.isolated(image, children)?;
+        let area = image.area().clone();
+        let width = (area.columns.end - area.columns.start) as usize;
+        let height = (area.rows.end - area.rows.start) as usize;
+        let mut out = image.bgra().to_vec();
+        let drawn = layer.bgra();
+        let scaled = |value: u8, by: u8| ((u32::from(value) * u32::from(255 - by) + 127) / 255) as u8;
+        for y in part.top as i64..part.bottom as i64 {
+            for x in part.left as i64..part.right as i64 {
+                let at = ((y - area.rows.start) as usize * width + (x - area.columns.start) as usize) * 4;
+                let (under, over) = (&image.bgra()[at..at + 4], &drawn[at..at + 4]);
+                for channel in 0..4 {
+                    out[at + channel] = match mode {
+                        Cutout::SourceOut => scaled(over[channel], under[3]),
+                        Cutout::DestinationOut | Cutout::Copy => scaled(under[channel], over[3]),
+                    };
+                }
+            }
+        }
+        let pixels = Image::new(&out, width, height, width * 4).ok_or(Error::Geometry)?;
+        let mut made = image.empty();
+        let frame = Frame {
+            x: whole.left,
+            y: whole.top,
+            width: whole.right - whole.left,
+            height: whole.bottom - whole.top,
+        };
+        made.draw_pixels(pixels, frame, Affine::IDENTITY, true, None, None)?;
+        let replaced = Area {
+            columns: part.left as i64..part.right as i64,
+            rows: part.top as i64..part.bottom as i64,
+        };
+        image.ink().canvas_mut().replace(&replaced, made.ink().canvas());
+        if matches!(mode, Cutout::Copy) {
+            self.draw(image, children, part)?;
+        }
+        Ok(())
     }
 }

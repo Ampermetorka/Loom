@@ -186,7 +186,7 @@ impl Painter<'_> {
             ),
             Layer::Transform(t) => return self.turned(image, t, children, clip),
             Layer::Mask { content, .. } => return self.masked(image, content, children, clip),
-            Layer::Cut { .. } => return Err(Unsupported("cutout")),
+            Layer::Cut { bounds, mode } => return self.cut(image, bounds, mode, children, clip),
             Layer::CrossFade { before, progress } => {
                 return self.crossed(image, before, progress, children, clip);
             }
