@@ -120,6 +120,64 @@ fn slice_graphemes(text: &str, from: usize, through: Option<usize>) -> Result<&s
     Ok(&text[start..end])
 }
 
+fn trim_graphemes(text: &str) -> Result<&str> {
+    if text.len() > letters::MAX_BYTES {
+        return Err(GRAPHEMES);
+    }
+    let mut start = text.len();
+    let mut end = 0;
+    let mut at = 0;
+    for cluster in loom_strings::characters(text) {
+        let next = at + cluster.len();
+        if !cluster.starts_with(char::is_whitespace) {
+            if start == text.len() {
+                start = at;
+            }
+            end = next;
+        }
+        at = next;
+    }
+    if start == text.len() {
+        Ok("")
+    } else {
+        Ok(&text[start..end])
+    }
+}
+
+fn count_graphemes(text: &str) -> Result<usize> {
+    if text.is_ascii() {
+        return Ok(text.len() - text.matches("\r\n").count());
+    }
+    letters::count(text).ok_or(GRAPHEMES)
+}
+
+fn words_graphemes(text: &str) -> Result<Vec<&str>> {
+    if text.len() > letters::MAX_BYTES {
+        return Err(GRAPHEMES);
+    }
+    let mut parts = Vec::new();
+    let mut start = None;
+    let mut at = 0;
+    for cluster in loom_strings::characters(text) {
+        let next = at + cluster.len();
+        if cluster.starts_with(char::is_whitespace) {
+            if let Some(begin) = start.take() {
+                parts.push(&text[begin..at]);
+                if parts.len() > COLLECTION_LIMIT {
+                    return Ok(parts);
+                }
+            }
+        } else if start.is_none() {
+            start = Some(at);
+        }
+        at = next;
+    }
+    if let Some(begin) = start {
+        parts.push(&text[begin..at]);
+    }
+    Ok(parts)
+}
+
 pub(super) fn find(text: &str, needle: &str, start: usize) -> Result<i64> {
     if needle.is_empty() && start == 0 {
         return Ok(0);
@@ -264,7 +322,10 @@ pub(super) fn transform(op: u8, source: &str) -> Result<Cow<'_, str>> {
         24 => Cow::Borrowed(if source.is_ascii() {
             source.trim_matches(|c| matches!(c, ' ' | '\t'..='\r'))
         } else {
-            letters::trimmed(source).ok_or(GRAPHEMES)?
+            match letters::trimmed(source) {
+                Some(trimmed) => trimmed,
+                None => trim_graphemes(source)?,
+            }
         }),
         _ => return Err(Error::Builtin(op)),
     })
@@ -321,19 +382,33 @@ pub(super) fn call(
             if source.len() <= 1 || source == "\r\n" {
                 return Ok(a);
             }
-            plain(&source)?;
-            let mut out = std::string::String::with_capacity(source.len());
-            let mut end = source.len();
-            while end > 0 {
-                let start = if source[..end].ends_with("\r\n") {
-                    end - 2
-                } else {
-                    end - 1
-                };
-                out.push_str(&source[start..end]);
-                end = start;
+            if !source.is_ascii() {
+                if source.len() > letters::MAX_BYTES {
+                    return Err(GRAPHEMES);
+                }
+                let clusters: Vec<_> = loom_strings::characters(&source).collect();
+                if clusters.len() <= 1 && matches!(a, String(_)) {
+                    return Ok(a);
+                }
+                let mut out = std::string::String::with_capacity(source.len());
+                for cluster in clusters.into_iter().rev() {
+                    out.push_str(cluster);
+                }
+                out
+            } else {
+                let mut out = std::string::String::with_capacity(source.len());
+                let mut end = source.len();
+                while end > 0 {
+                    let start = if source[..end].ends_with("\r\n") {
+                        end - 2
+                    } else {
+                        end - 1
+                    };
+                    out.push_str(&source[start..end]);
+                    end = start;
+                }
+                out
             }
-            out
         }
         31 => {
             let from = v.integer(b).unwrap_or(0).max(0) as usize;
@@ -381,23 +456,34 @@ pub(super) fn call(
             } else {
                 Cow::Borrowed(" ")
             };
-            plain(&source)?;
-            plain(&pad)?;
+            let is_unicode = !source.is_ascii() || !pad.is_ascii();
+            if is_unicode && (source.len() > letters::MAX_BYTES || pad.len() > letters::MAX_BYTES) {
+                return Err(GRAPHEMES);
+            }
             let width = v.integer(b).unwrap_or(0).clamp(0, STRING_BYTES as i64) as usize;
-            let count = source.len() - source.matches("\r\n").count();
+            let count = count_graphemes(&source)?;
             if width <= count || pad.is_empty() {
                 if matches!(a, String(_)) {
                     return Ok(a);
                 }
                 source.into_owned()
             } else {
-                let period = pad.len() - pad.matches("\r\n").count();
+                let period = count_graphemes(&pad)?;
                 let repeats = (width - count) / period;
-                let tail = offset(&pad, (width - count) % period);
-                let size = source.len() + tail + repeats * pad.len();
-                if size > STRING_BYTES {
+                let rem = (width - count) % period;
+                let tail = if pad.is_ascii() {
+                    offset(&pad, rem)
+                } else {
+                    slice_graphemes(&pad, 0, Some(rem))?.len()
+                };
+                let Some(size) = repeats
+                    .checked_mul(pad.len())
+                    .and_then(|n| n.checked_add(source.len()))
+                    .and_then(|n| n.checked_add(tail))
+                    .filter(|&size| size <= STRING_BYTES)
+                else {
                     return Ok(Null);
-                }
+                };
                 let mut out = std::string::String::with_capacity(size);
                 if op == 33 {
                     out.push_str(&source)
@@ -420,13 +506,14 @@ pub(super) fn call(
                     return Ok(Null);
                 }
                 source.split(separator).take(COLLECTION_LIMIT + 1).collect()
-            } else {
-                plain(&source)?;
+            } else if source.is_ascii() {
                 source
                     .split(|c| matches!(c, ' ' | '\t'..='\r'))
                     .filter(|s| !s.is_empty())
                     .take(COLLECTION_LIMIT + 1)
                     .collect()
+            } else {
+                words_graphemes(&source)?
             };
             if parts.len() > COLLECTION_LIMIT {
                 return Ok(Null);
@@ -587,8 +674,205 @@ mod tests {
     use crate::binary::Constants;
     use crate::letters;
     use crate::model::Value;
-    use crate::values::{Arena, Values};
+    use crate::values::{Arena, STRING_BYTES, Values};
     use std::borrow::Cow;
+
+    #[test]
+    fn trim_handles_unicode_grapheme_clusters() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut trim = |input: &str| {
+            let source = arena.push_text(input).unwrap();
+            let result = call(&constants, &mut arena, 24, &[source]).unwrap();
+            let values = Values {
+                constants: &constants,
+                arena: &arena,
+            };
+            (values.text(result).unwrap(), result == source)
+        };
+
+        assert_eq!(trim("\u{00A0}привет\u{3000}"), ("привет".into(), false));
+        assert_eq!(trim(" \u{301}日本語\u{00A0}\u{301}"), ("日本語".into(), false));
+        assert_eq!(trim(" \u{301}a\u{301} \u{301}"), ("a\u{301}".into(), false));
+        assert_eq!(trim("\r\n\u{301}a\r\n\u{301}"), ("\u{301}a\r\n\u{301}".into(), false));
+        assert_eq!(trim("\t\u{301}a\n\u{301}"), ("\u{301}a\n\u{301}".into(), false));
+        assert_eq!(
+            trim("\u{0085}\u{1680}\u{2000}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}ё\u{00A0}"),
+            ("ё".into(), false)
+        );
+        assert_eq!(trim("\u{200B}a\u{200B}"), ("\u{200B}a\u{200B}".into(), true));
+        assert_eq!(trim(" \u{200B}a\u{200B} "), ("\u{200B}a\u{200B}".into(), false));
+        assert_eq!(trim("\u{0600} a"), ("\u{0600} a".into(), true));
+        assert_eq!(trim(" \u{301}\u{00A0}\u{3000}\r\n"), ("".into(), false));
+        assert_eq!(trim(" \u{200D}a"), ("a".into(), false));
+        assert_eq!(trim(" \u{301}🇺🇸\u{00A0}👨\u{200d}👩\u{200d}👧\u{3000}"), ("🇺🇸\u{00A0}👨\u{200d}👩\u{200d}👧".into(), false));
+        assert_eq!(trim("🇺🇸👨\u{200d}👩\u{200d}👧"), ("🇺🇸👨\u{200d}👩\u{200d}👧".into(), true));
+        assert_eq!(trim(" \u{301}e\u{301}\u{3000}"), ("e\u{301}".into(), false));
+
+        let within = format!("{}e\u{301}", "\u{00A0}".repeat(letters::MAX_BYTES / 2 - 2));
+        assert!(within.len() <= letters::MAX_BYTES);
+        assert_eq!(trim(&within), ("e\u{301}".into(), false));
+
+        let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
+        assert!(over.len() > letters::MAX_BYTES);
+        let source = arena.push_text(&over).unwrap();
+        assert_eq!(call(&constants, &mut arena, 24, &[source]), Err(GRAPHEMES));
+    }
+
+    #[test]
+    fn reverse_handles_unicode_grapheme_clusters() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut reverse = |input: &str| {
+            let source = arena.push_text(input).unwrap();
+            let result = call(&constants, &mut arena, 20, &[source]).unwrap();
+            let values = Values {
+                constants: &constants,
+                arena: &arena,
+            };
+            (values.text(result).unwrap(), result == source)
+        };
+
+        assert_eq!(reverse("привет"), ("тевирп".into(), false));
+        assert_eq!(reverse("日本語"), ("語本日".into(), false));
+        assert_eq!(
+            reverse("e\u{301}a\r\nb🇺🇸👨\u{200d}👩\u{200d}👧"),
+            ("👨\u{200d}👩\u{200d}👧🇺🇸b\r\nae\u{301}".into(), false)
+        );
+        assert_eq!(reverse(" \u{301}x"), ("x \u{301}".into(), false));
+        assert_eq!(reverse("a\u{200B}b"), ("b\u{200B}a".into(), false));
+        assert_eq!(reverse("\u{00A0}x\u{3000}"), ("\u{3000}x\u{00A0}".into(), false));
+        assert_eq!(reverse("🇺🇸"), ("🇺🇸".into(), true));
+        assert_eq!(reverse("👨\u{200d}👩\u{200d}👧"), ("👨\u{200d}👩\u{200d}👧".into(), true));
+        assert_eq!(reverse("e\u{301}"), ("e\u{301}".into(), true));
+        assert_eq!(reverse("é"), ("é".into(), true));
+
+        let within = format!("{}x", "e\u{301}".repeat(letters::MAX_BYTES / 3 - 1));
+        assert!(within.len() <= letters::MAX_BYTES);
+        let reversed_within = format!("x{}", "e\u{301}".repeat(letters::MAX_BYTES / 3 - 1));
+        assert_eq!(reverse(&within), (reversed_within, false));
+
+        let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
+        assert!(over.len() > letters::MAX_BYTES);
+        let source = arena.push_text(&over).unwrap();
+        assert_eq!(call(&constants, &mut arena, 20, &[source]), Err(GRAPHEMES));
+    }
+
+    #[test]
+    fn pad_handles_unicode_grapheme_clusters_and_limits() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut pad = |op: u8, input: &str, width: i64, fill: Option<&str>| {
+            let source = arena.push_text(input).unwrap();
+            let mut args = vec![source, Value::Int(width)];
+            if let Some(fill) = fill {
+                args.push(arena.push_text(fill).unwrap());
+            }
+            let result = call(&constants, &mut arena, op, &args).unwrap();
+            let values = Values {
+                constants: &constants,
+                arena: &arena,
+            };
+            (values.text(result).unwrap(), result == source)
+        };
+
+        assert_eq!(pad(32, "прив", 6, Some("·")), ("··прив".into(), false));
+        assert_eq!(pad(33, "прив", 6, Some("·")), ("прив··".into(), false));
+        assert_eq!(pad(32, "日本", 5, Some("語テ")), ("語テ語日本".into(), false));
+        assert_eq!(pad(33, "日本", 5, Some("語テ")), ("日本語テ語".into(), false));
+        assert_eq!(pad(32, "e\u{301}", 4, Some("🇺🇸👨\u{200d}👩\u{200d}👧")), ("🇺🇸👨\u{200d}👩\u{200d}👧🇺🇸e\u{301}".into(), false));
+        assert_eq!(pad(33, "e\u{301}", 4, Some("🇺🇸👨\u{200d}👩\u{200d}👧")), ("e\u{301}🇺🇸👨\u{200d}👩\u{200d}👧🇺🇸".into(), false));
+        assert_eq!(pad(32, " \u{301}", 3, Some("\r\n\u{00A0}")), ("\r\n\u{00A0} \u{301}".into(), false));
+        assert_eq!(pad(33, " \u{301}", 3, Some("\r\n\u{00A0}")), (" \u{301}\r\n\u{00A0}".into(), false));
+        assert_eq!(pad(32, "a", 3, Some("\u{200B}\u{3000}")), ("\u{200B}\u{3000}a".into(), false));
+        assert_eq!(pad(32, "🇺🇸", 3, None), ("  🇺🇸".into(), false));
+        assert_eq!(pad(33, "🇺🇸", 3, None), ("🇺🇸  ".into(), false));
+        assert_eq!(pad(32, "🇺🇸", 1, Some("🔥")), ("🇺🇸".into(), true));
+        assert_eq!(pad(33, "🇺🇸", 5, Some("")), ("🇺🇸".into(), true));
+        assert_eq!(pad(32, "a\r\nb", 4, Some("é")), ("éa\r\nb".into(), false));
+
+        let source = arena.push_text("🇺🇸").unwrap();
+        let emoji = arena.push_text("🔥").unwrap();
+        assert_eq!(
+            call(&constants, &mut arena, 32, &[source, Value::Int(STRING_BYTES as i64), emoji]),
+            Ok(Value::Null)
+        );
+        assert_eq!(
+            call(&constants, &mut arena, 33, &[source, Value::Int((STRING_BYTES / 4) as i64), emoji]),
+            Ok(Value::Null)
+        );
+
+        let e_acute = arena.push_text("é").unwrap();
+        assert_eq!(
+            call(&constants, &mut arena, 32, &[source, Value::Int(1 + (STRING_BYTES as i64 - 8) / 2), e_acute])
+                .map(|v| Values { constants: &constants, arena: &arena }.text(v).unwrap().len()),
+            Ok(STRING_BYTES)
+        );
+        assert_eq!(
+            call(&constants, &mut arena, 32, &[source, Value::Int(2 + (STRING_BYTES as i64 - 8) / 2), e_acute]),
+            Ok(Value::Null)
+        );
+
+        let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
+        let over_val = arena.push_text(&over).unwrap();
+        let space = arena.push_text(" ").unwrap();
+        assert_eq!(call(&constants, &mut arena, 32, &[over_val, Value::Int(10), space]), Err(GRAPHEMES));
+        assert_eq!(call(&constants, &mut arena, 33, &[source, Value::Int(10), over_val]), Err(GRAPHEMES));
+        assert_eq!(call(&constants, &mut arena, 32, &[space, Value::Int(10), over_val]), Err(GRAPHEMES));
+        assert_eq!(call(&constants, &mut arena, 32, &[over_val, Value::Int(1), space]), Err(GRAPHEMES));
+    }
+
+    #[test]
+    fn words_handles_unicode_grapheme_clusters() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut words = |input: &str| {
+            let source = arena.push_text(input).unwrap();
+            let result = call(&constants, &mut arena, 96, &[source]).unwrap();
+            let values = Values {
+                constants: &constants,
+                arena: &arena,
+            };
+            let Value::List(range) = result else {
+                panic!("expected list, got {result:?}");
+            };
+            let items = values.list(range).unwrap();
+            let same = items.len() == 1 && items[0] == source;
+            let strings: Vec<_> = items
+                .iter()
+                .map(|&item| values.text(item).unwrap())
+                .collect();
+            (strings, same)
+        };
+
+        assert_eq!(words("привет\u{00A0}мир"), (vec!["привет".into(), "мир".into()], false));
+        assert_eq!(words("日本\u{3000}語"), (vec!["日本".into(), "語".into()], false));
+        assert_eq!(
+            words(" \u{301}a\u{00A0}b\u{200B}c\u{3000}d\r\n\u{301}e\u{0085}"),
+            (vec!["a".into(), "b\u{200B}c".into(), "d".into(), "\u{301}e".into()], false)
+        );
+        assert_eq!(
+            words("\u{0085}\u{1680}\u{2000}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}"),
+            (Vec::<String>::new(), false)
+        );
+        assert_eq!(
+            words("🇺🇸\u{00A0}👨\u{200d}👩\u{200d}👧\r\ne\u{301}"),
+            (vec!["🇺🇸".into(), "👨\u{200d}👩\u{200d}👧".into(), "e\u{301}".into()], false)
+        );
+        assert_eq!(words("日本語"), (vec!["日本語".into()], true));
+        assert_eq!(words("a\u{200B}b"), (vec!["a\u{200B}b".into()], true));
+        assert_eq!(words(" \u{301}\r\n\u{00A0}\u{3000}"), (Vec::<String>::new(), false));
+        assert_eq!(words("\t\u{301}x\n\u{301}"), (vec!["\u{301}x".into(), "\u{301}".into()], false));
+
+        let within = format!("{}e\u{301}", "a\u{00A0}".repeat(letters::MAX_BYTES / 3 - 2));
+        assert!(within.len() <= letters::MAX_BYTES);
+        assert_eq!(words(&within).0.last().map(String::as_str), Some("e\u{301}"));
+
+        let over = "e\u{301}".repeat(letters::MAX_BYTES / 3 + 1);
+        assert!(over.len() > letters::MAX_BYTES);
+        let source = arena.push_text(&over).unwrap();
+        assert_eq!(call(&constants, &mut arena, 96, &[source]), Err(GRAPHEMES));
+    }
 
     #[test]
     fn slice_handles_unicode_grapheme_clusters() {
