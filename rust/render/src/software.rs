@@ -10,6 +10,7 @@ use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage}
 
 mod blend;
 mod layers;
+mod path;
 mod pictures;
 mod shadow;
 mod text;
@@ -170,7 +171,7 @@ impl Painter<'_> {
                 Command::Text(i) => self.line(image, self.list.text[i as usize], clip)?,
                 Command::Picture(i) => self.picture(image, self.list.pictures[i as usize], clip)?,
                 Command::GradientPicture(_) => return Err(Unsupported("gradient")),
-                Command::Path(_) => return Err(Unsupported("path")),
+                Command::Path(i) => self.path(image, self.list.paths[i as usize], clip)?,
                 Command::Glass(_) => return Err(Unsupported("glass")),
                 Command::Shadow(i) => self.box_shadow(image, self.list.shadows[i as usize], clip)?,
             }

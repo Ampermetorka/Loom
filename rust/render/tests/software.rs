@@ -724,6 +724,8 @@ fn transformed_groups_against_the_mac_snapshots_at_2x() {
             "two-boxes-turned 720/76",
             "mask-box 92/23",
             "mask-faded 0/0",
+            "path-fill 76/2",
+            "path-curve-stroke 248/22",
         ]
     );
 }
@@ -1029,4 +1031,70 @@ fn rounded_clear_and_inset_shadows() {
     inset.inset = true;
     let list = DisplayList { commands: &[Command::Shadow(0)], shadows: &[inset], ..Default::default() };
     assert_eq!(paint(surface(1.), list, &Display::default()).err(), Some(PaintError::Unsupported("inset shadow")));
+}
+
+fn drawn(style: loom_render::list::PathStyle, verbs: &[u8], points: &[f32], scale: f32) -> Result<loom_render::picture_layer::PictureLayer, loom_render::software::PaintError> {
+    let path = loom_render::list::Path {
+        verbs: loom_render::TableRange { start: 0, count: verbs.len() as u32 },
+        coordinates: loom_render::TableRange { start: 0, count: points.len() as u32 },
+        transform: loom_render::geometry::Affine::IDENTITY,
+        style,
+        color: 0x000000ff,
+        gradient: None,
+    };
+    let list = DisplayList {
+        commands: &[Command::Path(0)],
+        paths: &[path],
+        dashes: &[3.],
+        verbs,
+        coordinates: points,
+        ..Default::default()
+    };
+    paint(surface(scale), list, &Display::default())
+}
+
+#[test]
+fn a_path_is_filled_and_stroked_in_points_at_the_page_scale() {
+    use loom_render::list::PathStyle::{Fill, Stroke};
+    let square = [0u8, 1, 1, 1, 4];
+    let corners = [1., 1., 5., 1., 5., 4., 1., 4.];
+    for scale in [1_usize, 2] {
+        let s = scale as f32;
+        let at = |image: &loom_render::picture_layer::PictureLayer, x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 8 * scale + x][3];
+        let fill = drawn(Fill { even_odd: false }, &square, &corners, s).unwrap();
+        assert_eq!(at(&fill, 3 * scale, 2 * scale), 255);
+        assert_eq!(at(&fill, scale - 1, 2 * scale), 0);
+        assert_eq!(at(&fill, 5 * scale, 2 * scale), 0);
+        let dash = loom_render::TableRange { start: 0, count: 0 };
+        let line = drawn(Stroke { width: 2., miter: 4., cap: 0, join: 0, dash }, &square, &corners, s).unwrap();
+        assert_eq!(at(&line, 3 * scale, 2 * scale), 0);
+        assert_eq!(at(&line, scale, 2 * scale), 255);
+        assert_eq!(at(&line, 3 * scale, scale), 255);
+    }
+}
+
+#[test]
+fn an_even_odd_path_has_a_hole_and_a_curve_is_followed() {
+    use loom_render::list::PathStyle::Fill;
+    let two = [0u8, 1, 1, 1, 4, 0, 1, 1, 1, 4];
+    let points = [0., 0., 6., 0., 6., 6., 0., 6., 2., 2., 4., 2., 4., 4., 2., 4.];
+    let at = |image: &loom_render::picture_layer::PictureLayer, x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 8 + x][3];
+    let hole = drawn(Fill { even_odd: true }, &two, &points, 1.).unwrap();
+    assert_eq!((at(&hole, 1, 1), at(&hole, 3, 3)), (255, 0));
+    let solid = drawn(Fill { even_odd: false }, &two, &points, 1.).unwrap();
+    assert_eq!(at(&solid, 3, 3), 255);
+    let bow = drawn(Fill { even_odd: false }, &[0, 2, 4], &[0., 4., 3., 0., 6., 4.], 1.).unwrap();
+    // The curve peaks at y = 2 above x = 3 and is at y = 2.89 above x = 1.
+    assert_eq!((at(&bow, 3, 1), at(&bow, 3, 3), at(&bow, 1, 3), at(&bow, 1, 1)), (0, 255, 255, 0));
+    assert!((1..254).contains(&at(&bow, 1, 2)), "{}", at(&bow, 1, 2));
+    assert!((200..255).contains(&at(&bow, 3, 2)), "{}", at(&bow, 3, 2));
+    assert_eq!(at(&bow, 7, 3), 0);
+}
+
+#[test]
+fn a_dashed_path_is_refused() {
+    use loom_render::list::PathStyle::Stroke;
+    let dash = loom_render::TableRange { start: 0, count: 1 };
+    let result = drawn(Stroke { width: 1., miter: 4., cap: 0, join: 0, dash }, &[0, 1], &[0., 0., 4., 0.], 1.);
+    assert!(matches!(result, Err(loom_render::software::PaintError::Unsupported("dashed path"))));
 }
