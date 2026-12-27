@@ -1297,6 +1297,12 @@ pub(crate) fn wheel_hit(id: u64, x: f64, y: f64, horizontal: bool, bounce: bool)
     Some(found.map_or(-1, |index| index as isize))
 }
 
+pub(crate) fn scroll_instance(id: u64, name: Option<&str>) -> Option<isize> {
+    let handle = find::<PageHandle>(id)?;
+    let guard = handle.try_lock().ok()?;
+    guard.as_ref()?.page.scroll_instance(name).map(|i| i as isize)
+}
+
 pub(crate) fn reveal_ready(id: u64, name: &str) -> Option<bool> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
@@ -2282,6 +2288,8 @@ pub(crate) mod motion_tests {
             let result = step(id, Some(&packet(Some(shown), None)), Output::Advance);
             assert_eq!(result.state, crate::DONE);
             let bytes = check(id, usize::from(shown));
+            assert_eq!(scroll_instance(id, None).is_some(), shown);
+            assert_eq!(scroll_instance(id, Some("missing")), None);
             assert_eq!(wheel_hit(id, 210., 680., false, true).unwrap() >= 0, shown);
             assert_eq!(wheel_hit(id, 210., 680., true, false), Some(-1));
             assert_eq!(wheel_blocked(id, 210., 680., false), Some(false));

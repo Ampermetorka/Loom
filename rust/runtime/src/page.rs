@@ -828,6 +828,21 @@ impl<'doc> Page<'doc> {
             .is_some_and(|state| state.view.takes_click(point, paints_background)))
     }
 
+    pub fn scroll_instance(&self, name: Option<&str>) -> Option<u32> {
+        let root = self.layout.root();
+        if self.failed || root == crate::layout::tree::NIL {
+            return None;
+        }
+        let e = match name {
+            None => self.layout.first_scroll(root)?,
+            Some(name) => self.layout.find(&self.session, name).ok()??,
+        };
+        if self.layout.layout.tree.n(e).kind != crate::layout::tree::Kind::Scroll {
+            return None;
+        }
+        self.layout.instance(e)
+    }
+
     pub fn reveal_ready(&mut self, name: &str) -> bool {
         !self.failed && !name.is_empty() && (self.named_instance(name).is_some()
             || self.layout.matching_row(&mut self.session, name, None).ok().flatten().is_some())

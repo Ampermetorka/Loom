@@ -1179,6 +1179,11 @@ final class LoomRustPage {
         guard let f = revealLocation(id)?.frame else { return }
         _ = LoomRevealMotion.flash(frame: CGRect(x: f.x, y: f.y, width: f.width, height: f.height), color: LoomRevealRuntimePlan.lightColor(view.theme), delay: 0, in: root)
     }
+    private func indexedScroll(_ name: String?) -> Element? {
+        guard let page, !places.isEmpty else { return nil }
+        let id = Array((name ?? "").utf8), i = loom_scroll_instance(page.id, id, id.count, name != nil)
+        return places.first { $0.instance == i }?.element
+    }
     func enqueue(_ request: LoomScrollRequest) -> Bool {
         guard isLive, let page else { return false }
         let kind: UInt8, anchor: String, value: CGFloat
@@ -1218,8 +1223,7 @@ final class LoomRustPage {
             guard !scrollBranches.indices.contains(node) || scrollBranches[node] else { return }
             element.children.forEach(visit)
         }
-        visit(view.runtime.root)
-        return elements
+        visit(view.runtime.root); return elements
     }
 
     static func scrollBranches(_ nodes: [Node]) -> [Bool] {
@@ -1255,8 +1259,7 @@ final class LoomRustPage {
         if adoptOffset || view.rustDeferredLayout, lostScroll(from: places, to: scrolls) {
             view.wakeSwiftLayout(); elements = nil
         }
-        places.removeAll(keepingCapacity: true)
-        guard !scrolls.isEmpty else { return [] }
+        places.removeAll(keepingCapacity: true); guard !scrolls.isEmpty else { return [] }
         var known = elements ?? scrollElements()
         if adoptOffset {
             var counts: [Int32: Int] = [:]
@@ -1679,7 +1682,7 @@ final class LoomRustPage {
     func stop() {
         placeFields(inRust: false)
         pageAudio?.endPageAudio()
-        displaySession = nil; page = nil; isLive = false; view.runtime.setRustSync(false); hosted.indices.forEach(detachRoute); hosted = []
+        displaySession = nil; page = nil; isLive = false; view.scrollIndex.live = nil; view.runtime.setRustSync(false); hosted.indices.forEach(detachRoute); hosted = []
         root.removeFromSuperlayer(); display.lowerRoot.removeFromSuperlayer(); display.upperRoot.removeFromSuperlayer()
         paintSwift(opacity: 1)
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
@@ -2100,6 +2103,7 @@ final class LoomRustPage {
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
         if runtime.pageSession != nil, let query = view.rustNativeQuery { view.rustNativeBlocker = page.nativeBlocker(query) }
+        if loomRustControls, view.scrollIndex.live == nil { view.scrollIndex.live = { [weak self] in self?.indexedScroll($0) } }
         (isLive, hasFailed) = (true, false); view.restRows(true); schedule(); compareLater()
         if loomRustControls, runtime.document.hasScrollPaths, !drawn.isEmpty { view.plugin(LoomScrollPaths.self)?.didRender(view) }
     }

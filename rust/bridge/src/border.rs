@@ -7166,3 +7166,8 @@ control_calls! {
     fn loom_wheel_defer(holds:bool,frames:bool) -> bool = false, holds && frames;
     fn loom_wheel_catch(gesture:bool,owned:bool) -> bool = false, !gesture && owned;
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_scroll_instance(page:u64,id:*const u8,count:usize,named:bool)->isize{
+    guard(-1, || shown_string(id,count,|name|crate::page::scroll_instance(page,named.then_some(name))).unwrap_or(-1))
+}
