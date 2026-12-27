@@ -1446,6 +1446,33 @@ ZStack {
 }
 
 #[test]
+fn a_vertical_list_that_bends_also_draws_the_rows_just_below_its_edge() {
+    use loom_runtime::{display::{Scene, Step}, layout::tree::Kind};
+    for (axis, modifier, bends, last) in [("", ".bendsBottom()", true, 78.), ("", ".bendsBottom(false)", false, 70.), ("(.horizontal)", ".bendsBottom()", false, 70.)] {
+        let bytes = drawing_document(&format!(r#"
+ScrollView{axis} {{
+    VStack(spacing: 0) {{
+        for i in range(40) key i {{ Rect().background(.white).frame(width: 60, height: 2) }}
+    }}
+}}.frame(width: 60, height: 72){modifier}
+"#));
+        let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let size = Size { width: 60., height: 72. };
+        let mut page = PageLayout::default();
+        page.show(&mut session, &mut Lines, size).unwrap();
+        let scroll = page.layout.tree.nodes.iter().position(|n| matches!(n.kind, Kind::Scroll | Kind::HScroll)).unwrap() as u32;
+        assert_eq!(page.bends_bottom(scroll), bends);
+        let mut scene = Scene::default();
+        page.scene(size, Grid::default(), &mut scene);
+        let rows = scene.commands.iter().filter_map(|command| match command.step {
+            Step::Fill { shell, .. } => Some(shell.frame.y),
+            _ => None,
+        });
+        assert_eq!(rows.fold(0., f64::max), last, "{axis} {modifier}");
+    }
+}
+
+#[test]
 fn ascii_cells_use_the_desktop_masks_and_the_physical_pixel_grid() {
     use loom_compiler::{Options, libraries::Libraries};
     use loom_render::scene_pictures::ScenePictures;
