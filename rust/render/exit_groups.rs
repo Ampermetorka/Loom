@@ -722,7 +722,7 @@ impl Groups {
                 let lens = |index: usize| source.lenses.iter().find(|(at, _)| *at == index).map(|(_, lens)| lens);
                 let frosted = items.iter().any(|i| matches!(i.shape, Shape::Backdrop(_)));
                 let masks = mask_parts(items);
-                let direct = size == 1. || frosted || items.iter().any(|i| matches!(i.shape, Shape::Blend(..)));
+                let direct = size == 1. || frosted || items.iter().any(|i| matches!(i.shape, Shape::Blend(..) | Shape::Pattern(_)));
                 let whole = |index: usize| source.wholes.iter().find(|whole| whole.items.contains(&index));
                 let is_plain = geometry.is_none() && sample.zoom.is_none() && source.scales.is_empty() && source.colors.is_empty() && source.slides.is_empty();
                 let reaches_corner = transformed && is_even && batch.depth != 0 && {
@@ -1256,7 +1256,7 @@ fn redraw(shape: &mut Shape, outline: &Outline) {
 fn shifts(shape: &Shape) -> bool {
     match shape {
         Shape::Masked(inner, _) => shifts(inner),
-        Shape::Quad(..) | Shape::Text(..) | Shape::Image(_) | Shape::Shadow(..) | Shape::Backdrop(_) | Shape::Blend(..) | Shape::Group(..) | Shape::Path(..) => true,
+        Shape::Quad(..) | Shape::Text(..) | Shape::Image(_) | Shape::Shadow(..) | Shape::Backdrop(_) | Shape::Blend(..) | Shape::Pattern(_) | Shape::Group(..) | Shape::Path(..) => true,
         _ => false,
     }
 }
@@ -1317,6 +1317,11 @@ fn stretch_by(shape: &mut Shape, factor: f64, place: &dyn Fn(f32, usize) -> f32)
         Shape::Blend(_, bounds, radii, _) => {
             scaled(bounds);
             *radii *= factor as f32;
+        }
+        Shape::Pattern(pattern) => {
+            scaled(&mut pattern.bounds);
+            scaled(&mut pattern.tile);
+            pattern.radii *= factor as f32;
         }
         Shape::Backdrop(drop) => drop.place(stretched(&drop.bounds, factor, place), factor as f32, 1.),
         Shape::Path(outline, _) => {
@@ -1386,6 +1391,7 @@ pub(super) fn adjust_opacity(
         Shape::Shadow(_, _, shadow) => packed(&mut shadow.color.a),
         Shape::Text(_, _, _, _, _, _, opacity, _) => adjust(opacity),
         Shape::Image(draw) => adjust(&mut draw.opacity),
+        Shape::Pattern(pattern) => adjust(&mut pattern.opacity),
         Shape::Backdrop(drop) => drop.place(drop.bounds, 1., factor as f32),
         Shape::Masked(inner, _) => return adjust_opacity(inner, stops, factor),
         _ => return false,
@@ -1438,16 +1444,6 @@ pub(super) fn copy_shape(
             };
             Shape::Blend(*blend, *bounds, *radii, fill)
         }
-        Shape::Pattern(p) if still => Shape::Pattern(Box::new(super::super::Pattern {
-            blend: p.blend,
-            bounds: p.bounds,
-            radii: p.radii,
-            tile: p.tile,
-            columns: p.columns,
-            opacity: p.opacity,
-            id: p.id,
-            picture: p.picture.clone(),
-        })),
         other => replay::moved(other, by, copy_stops).ok_or(Error::Effect)?,
     };
     valid.then_some(copied).ok_or(Error::Index)
@@ -1478,6 +1474,36 @@ mod tests {
         assert!(moved == outline(stroke(1.), &steps, &[2.], bounds));
         assert!(moved.contours.steps == steps);
         assert_eq!((moved.bounds, moved.area), (bounds, bounds));
+    }
+
+    #[test]
+    fn a_wallpaper_pattern_moves_grows_and_fades_with_the_view_that_leaves() {
+        use super::super::super::Pattern;
+        use super::super::rect;
+        use crate::desktop::blend::Blend;
+        use gpui::{Corners, EffectContents, EffectFormat, EffectImage, EffectTexture, point, px};
+        let texture = EffectTexture { size: [1, 1], format: EffectFormat::Rgba8Unorm, mip_levels: 1 };
+        let picture = Rc::new(EffectImage { texture, contents: EffectContents::Pixels(vec![255; 4]) });
+        let pattern = |bounds, tile, radius, opacity| {
+            Shape::Pattern(Box::new(Pattern {
+                blend: Blend::new(8, false).unwrap(),
+                bounds,
+                radii: Corners::all(px(radius)),
+                tile,
+                columns: 3,
+                opacity,
+                id: 1,
+                picture: Rc::clone(&picture),
+            }))
+        };
+        let shown = pattern(rect(10., 20., 200., 100.), rect(10., 20., 80., 100.), 8., 0.5);
+        let mut next = Recorded::default();
+        let mut leaving = copy_shape(&shown, &Recorded::default(), &mut next, 0, point(px(4.), px(6.))).unwrap();
+        assert!(leaving == pattern(rect(14., 26., 200., 100.), rect(14., 26., 80., 100.), 8., 0.5));
+        assert!(shifts(&leaving));
+        stretch(&mut leaving, 0.5, |value, axis| value * 0.5 + [3., -5.][axis]);
+        assert!(adjust_opacity(&mut leaving, &mut [], 0.5));
+        assert!(leaving == pattern(rect(10., 8., 100., 50.), rect(10., 8., 40., 50.), 4., 0.25));
     }
 
     #[test]

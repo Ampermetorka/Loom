@@ -32,6 +32,7 @@ use loom_render::{
     extent::path_bounds,
     geometry::{Affine, Edges},
     list::ColorStop,
+    placement::{ImageDrawing, Placement},
     runtime::{DisplayLayer, Op, PageLayout, Rgba, RuntimeFrame, packed},
     scene_content::FieldLabels,
     scroll_bend::ScrollBend,
@@ -40,6 +41,7 @@ use loom_render::{
 };
 
 const BLACK: Rgba = [0., 0., 0., 1.];
+const SOFT_LIGHT: u32 = 8;
 const SWEEP_STEPS: i32 = 12;
 const FADE_LEVELS: [f32; 32] = [
     1.,
@@ -375,6 +377,18 @@ fn grouped(batch: &mut Batch<'_>, area: Frame, clears: bool) -> Option<()> {
         clears,
     )
     .then_some(())
+}
+
+fn seen(batch: &Batch<'_>, canvas: Canvas, shell: Shell) -> BoxShape {
+    let mut own = shape(shell);
+    let magnitude = canvas.t.magnitude();
+    own.frame = canvas.t.bounds(own.frame);
+    own.radii = own.radii.map(|r| (f64::from(r) * magnitude) as f32);
+    if batch.depth != 0 {
+        let scale = stage(|s| f64::from(s.scale));
+        own = own.clipped(&batch.clips[..batch.depth], scale);
+    }
+    own
 }
 
 fn clipped(
@@ -1691,7 +1705,6 @@ impl Painter<'_> {
         let mut kind = kind;
         if let MaskOperand::Image { slice, asset_scale, fallback, .. } = operand {
             if let Some(asset) = self.frame.resources.mask_image(index) {
-                use loom_render::placement::{ImageDrawing, Placement};
                 let mut drawing = ImageDrawing::default();
                 let size = if let Some(scale) = asset_scale.filter(|v| v.is_finite() && *v > 0.) {
                     loom_render::runtime::Size {
@@ -2183,15 +2196,7 @@ impl Painter<'_> {
                 if canvas.alpha <= 0. || !canvas.t.straight() {
                     return Ok(());
                 }
-                let mut own = shape(shell);
-                own.frame = canvas.t.bounds(own.frame);
-                own.radii = own
-                    .radii
-                    .map(|r| (f64::from(r) * canvas.t.magnitude()) as f32);
-                if batch.depth != 0 {
-                    let scale = stage(|s| f64::from(s.scale));
-                    own = own.clipped(&batch.clips[..batch.depth], scale);
-                }
+                let own = seen(batch, canvas, shell);
                 let [x, y, w, h] = placement(own.frame);
                 let [ix, iy, iw, ih] = placement(canvas.t.bounds(frame));
                 let [a, b, c, d] = own.radii;
@@ -2217,7 +2222,7 @@ impl Painter<'_> {
                 Ok(())
             }
             Step::Shader { shell, shader } => self.document_fill(batch, canvas, command.instance, shell, shader),
-            Step::Pattern { .. } => Ok(()),
+            Step::Pattern { shell, pattern, frame } => self.pattern(batch, canvas, shell, pattern, frame),
             Step::Letters { copy, frame, .. } => {
                 if self.between(command.element, frame, canvas) {
                     let mut draw = |batch: &mut Batch<'_>, inner: Canvas| self.letters(batch, command.instance, copy, inner);
@@ -2761,6 +2766,58 @@ impl Painter<'_> {
         }
     }
 
+    fn pattern(
+        &self,
+        batch: &mut Batch<'_>,
+        canvas: Canvas,
+        shell: Shell,
+        index: u32,
+        frame: Frame,
+    ) -> Result<(), Error> {
+        let pattern = self.scene.patterns.get(index as usize).ok_or(Error::Index)?;
+        let Some(asset) = self.frame.resources.pattern_image(index) else {
+            return Ok(());
+        };
+        let tiles = pattern.tiles([asset.size.width, asset.size.height], frame);
+        let Some(first) = tiles.first() else {
+            return Ok(());
+        };
+        if !pattern.blends {
+            return clipped(batch, canvas, shape(shell), |batch| {
+                let mut drawing = ImageDrawing::default();
+                let scale = stage(|s| f64::from(s.scale));
+                tiles.iter().try_for_each(|tile| {
+                    let picture = Picture {
+                        handle: asset.handle,
+                        time: asset.time,
+                        shape: BoxShape { frame: *tile, ..Default::default() },
+                        image: *tile,
+                        tint: asset.tint,
+                        opacity: 1.,
+                        grows: asset.grows,
+                    };
+                    drawing.prepare(picture, Placement::Stretch, asset.size, canvas.t, scale, asset.viewport)?;
+                    list(batch, canvas, drawing.list(), canvas.alpha)
+                })
+            });
+        }
+        if !canvas.t.straight() || canvas.flat {
+            return Ok(());
+        }
+        let own = seen(batch, canvas, shell);
+        let [x, y, w, h] = placement(own.frame);
+        let [tx, ty, tw, th] = placement(canvas.t.bounds(*first));
+        let [a, b, c, d] = own.radii;
+        if w > 0. && h > 0. {
+            let opacity = (pattern.opacity * canvas.alpha) as f32;
+            let painted = host::media::loom_pattern_paint(asset.handle, SOFT_LIGHT, false, x, y, w, h, tx, ty, tw, th, tiles.len() as u32, a, b, c, d, opacity);
+            if !painted && host::media::awaits_pixels(asset.handle) {
+                super::AWAITS_PICTURE.set(true);
+            }
+        }
+        Ok(())
+    }
+
     fn backdrop(
         &mut self,
         batch: &mut Batch<'_>,
@@ -2787,14 +2844,8 @@ impl Painter<'_> {
         if !canvas.t.straight() || canvas.flat {
             return false;
         }
-        let mut own = shape(shell);
         let magnitude = canvas.t.magnitude();
-        own.frame = canvas.t.bounds(own.frame);
-        own.radii = own.radii.map(|r| (f64::from(r) * magnitude) as f32);
-        if batch.depth != 0 {
-            let scale = stage(|s| f64::from(s.scale));
-            own = own.clipped(&batch.clips[..batch.depth], scale);
-        }
+        let own = seen(batch, canvas, shell);
         let [x, y, w, h] = placement(own.frame);
         if w <= 0. || h <= 0. || canvas.alpha <= 0. {
             return true;

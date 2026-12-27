@@ -361,6 +361,9 @@ impl NamedPictures {
                 id: image.id,
                 ticket: image.ticket,
             });
+            if request.bitmap {
+                return Ok(None);
+            }
         }
         if image.id == 0 && request.inline_emoji {
             let Some(dark) = self.proof_appearance else { return Ok(None) };
@@ -532,6 +535,7 @@ mod tests {
             original_colors: false,
             asked: None,
             optional: false,
+            bitmap: false,
         }
     }
 

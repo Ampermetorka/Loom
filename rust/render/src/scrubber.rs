@@ -58,5 +58,6 @@ fn named(
         original_colors: false,
         asked: None,
         optional: false,
+        bitmap: false,
     })
 }

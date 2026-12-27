@@ -145,6 +145,7 @@ impl SearchField {
             original_colors: true,
             asked: None,
             optional: true,
+            bitmap: false,
         }
     }
 

@@ -310,6 +310,7 @@ pub(super) fn spans<'a>(
                     original_colors: is_emoji,
                     asked: None,
                     optional: false,
+                    bitmap: false,
                 },
             });
         }

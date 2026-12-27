@@ -1749,6 +1749,90 @@ fn built_in_shader_fills_draw_without_a_document_picture() {
 }
 
 #[test]
+fn a_wallpaper_pattern_is_drawn_over_its_tiles_like_swift() {
+    use super::super::super as host;
+    use crate::desktop::{blend::Blend, glass::{loom_glass_supported, set_window_effects}};
+    use loom_render::drawing::{Command as SceneCommand, Pattern, Scene, Shell, Step};
+    use loom_render::page_images::ImageAsset;
+    use loom_render::runtime::Size;
+    struct Wall(Option<ImageAsset>);
+    impl loom_render::runtime::Bindings for Wall {
+        fn pattern_image(&self, pattern: u32) -> Option<&ImageAsset> {
+            self.0.as_ref().filter(|_| pattern == 0)
+        }
+    }
+    let _guard = media::tests::exclusive();
+    let effects = loom_glass_supported();
+    set_window_effects(true);
+    let decoded = resources::DecodedPicture::rgba(3, 5, &[128u8; 60]).unwrap();
+    let handle = decoded.handle().unwrap();
+    let mut resources = Wall(Some(ImageAsset {
+        handle,
+        size: Size { width: 300., height: 500. },
+        tint: None,
+        time: 0.,
+        grows: 1.,
+        viewport: None,
+    }));
+    let frame = Frame { x: 10., y: 20., width: 700., height: 500. };
+    let shell = Shell { frame: Frame { width: 640., ..frame }, radii: [8.; 4], smooth: false };
+    let mut scene = Scene::default();
+    scene.commands.push(SceneCommand { element: 0, instance: 0, step: Step::Pattern { shell, pattern: 0, frame } });
+    scene.patterns.push(Pattern { name: None, size: None, tiled: true, blends: true, opacity: 0.5, from_bottom: true });
+    let display = Display::default();
+    let paint = |scene: &Scene, resources: &Wall, t: Affine| {
+        let mut local = Stage::default();
+        host::swap(&mut local);
+        host::begin(rect(0., 0., 2000., 2000.), 1.);
+        let mut batch = Batch::new(DisplayList::default(), false);
+        scene_batch::page(&mut batch, RuntimeFrame { display: &display, resources }, scene, t, 0.5).unwrap();
+        let built = host::end();
+        host::swap(&mut local);
+        built
+    };
+    let place = Affine { a: 2., d: 2., tx: 4., ty: 5., ..Affine::IDENTITY };
+    let blended = paint(&scene, &resources, place);
+    let [item] = blended.items() else { panic!("one blended pattern") };
+    let Shape::Pattern(pattern) = &item.shape else { panic!("one blended pattern") };
+    assert!(pattern.blend == Blend::new(8, false).unwrap());
+    assert_eq!(pattern.bounds, rect(24., 45., 1280., 1000.));
+    assert_eq!(pattern.tile, rect(24., 45., 600., 1000.));
+    assert_eq!((pattern.columns, pattern.opacity, f32::from(pattern.radii.top_left)), (3, 0.25, 16.));
+    assert!(paint(&scene, &resources, Affine { a: 0., b: 1., c: -1., d: 0., tx: 900., ty: 0. }).items().is_empty());
+
+    scene.patterns[0].blends = false;
+    let plain = paint(&scene, &resources, place);
+    let tiles: Vec<_> = plain
+        .items()
+        .iter()
+        .filter_map(|item| match &item.shape {
+            Shape::Image(draw) => Some((draw.image, draw.opacity)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tiles, [24., 624., 1224.].map(|x| (rect(x, 45., 600., 1000.), 0.5)));
+
+    scene.patterns[0].tiled = false;
+    scene.patterns[0].size = Some([50., 50.]);
+    let whole = paint(&scene, &resources, Affine::IDENTITY);
+    let [Item { shape: Shape::Image(draw), .. }] = whole.items() else { panic!("one picture over the whole frame") };
+    assert_eq!(draw.image, rect(10., -80., 700., 700.));
+    resources.0 = None;
+    assert!(paint(&scene, &resources, place).items().is_empty());
+
+    let path = std::env::temp_dir().join("loom-awaited-pattern.png");
+    image::RgbaImage::new(3, 5).save(&path).unwrap();
+    let handle = media::loom_image_open(char_p::new(path.to_string_lossy().into_owned()).as_ref());
+    resources.0 = Some(ImageAsset { handle, size: Size { width: 300., height: 500. }, tint: None, time: 0., grows: 1., viewport: None });
+    scene.patterns[0].blends = true;
+    AWAITS_PICTURE.set(false);
+    assert!(paint(&scene, &resources, place).items().is_empty());
+    assert!(AWAITS_PICTURE.replace(false));
+    std::fs::remove_file(path).unwrap();
+    set_window_effects(effects);
+}
+
+#[test]
 fn a_hosted_picture_stays_with_the_group_that_leaves() {
     use loom_render::list::Trust;
     use loom_render::runtime::{Page, PageEvent, PageLayout, PageSurface, Size, SlotId, StateInput};

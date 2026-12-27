@@ -18,6 +18,31 @@ pub struct ImageAsset {
     pub viewport: Option<Affine>,
 }
 
+pub const THEME_WALLPAPER: &str = "\u{1f}wallpaper";
+
+fn named<'a>(snapshot: &Snapshot<'_, '_>, name: &'a str) -> ImageRequest<'a> {
+    let color = |token| crate::runtime::packed(snapshot.layout.theme.token(token), 1.);
+    ImageRequest {
+        identity: Default::default(),
+        name: name.into(),
+        shape: Default::default(),
+        placement: crate::placement::Placement::Fit,
+        sampling: Default::default(),
+        mode: "fit".into(),
+        tint_rgba: None,
+        current_rgba: color("text"),
+        accent_rgba: color("accent"),
+        tint: loom_runtime::model::Value::Null,
+        symbol: loom_runtime::model::Value::Null,
+        grayscale: false,
+        inline_emoji: false,
+        original_colors: false,
+        asked: None,
+        optional: false,
+        bitmap: false,
+    }
+}
+
 #[derive(Default)]
 pub struct PageImages {
     revision: Option<(Revision, Affine)>,
@@ -29,6 +54,7 @@ pub struct PageImages {
     assets: Vec<Option<ImageAsset>>,
     pub(crate) masks: std::collections::BTreeMap<u32, ImageAsset>,
     pub(crate) arts: Vec<Option<ImageAsset>>,
+    pub(crate) patterns: Vec<Option<ImageAsset>>,
     pub(crate) segment_icons: std::collections::BTreeMap<(u32, usize), ImageAsset>,
 }
 
@@ -95,6 +121,7 @@ impl PageImages {
         self.segment_icons.clear();
         self.masks.clear();
         self.arts.clear();
+        self.patterns.clear();
         if self.session != Some(snapshot.session_id) {
             self.session = Some(snapshot.session_id);
             self.has_segments = snapshot
@@ -111,26 +138,30 @@ impl PageImages {
                 return Err(Error::Limit);
             }
             for name in &scene.arts {
-                let color = |token| crate::runtime::packed(snapshot.layout.theme.token(token), 1.);
-                let mut request = ImageRequest {
-                    identity: Default::default(),
-                    name: name.as_ref().into(),
-                    shape: Default::default(),
-                    placement: crate::placement::Placement::Fit,
-                    sampling: Default::default(),
-                    mode: "fit".into(),
-                    tint_rgba: None,
-                    current_rgba: color("text"),
-                    accent_rgba: color("accent"),
-                    tint: loom_runtime::model::Value::Null,
-                    symbol: loom_runtime::model::Value::Null,
-                    grayscale: false,
-                    inline_emoji: false,
-                    original_colors: false,
-                    asked: None,
-                    optional: false,
-                };
-                self.arts.push(resolve(&mut request, None)?);
+                self.arts.push(resolve(&mut named(snapshot, name), None)?);
+            }
+            if !scene.patterns.is_empty() {
+                self.patterns.resize_with(scene.patterns.len(), || None);
+                for command in &scene.commands {
+                    let loom_runtime::display::Step::Pattern { pattern: index, frame, .. } = command.step else {
+                        continue;
+                    };
+                    total += 1;
+                    if total > MAX_COMMANDS {
+                        return Err(Error::Limit);
+                    }
+                    let pattern = scene.patterns.get(index as usize).ok_or(Error::Index)?;
+                    let mut request = ImageRequest {
+                        mode: "fill".into(),
+                        current_rgba: 0x000000ff,
+                        original_colors: true,
+                        asked: Some(pattern.size.unwrap_or([frame.width, frame.height])),
+                        optional: true,
+                        bitmap: pattern.blends,
+                        ..named(snapshot, pattern.name.as_deref().unwrap_or(THEME_WALLPAPER))
+                    };
+                    self.patterns[index as usize] = resolve(&mut request, None)?;
+                }
             }
             if !scene.masks.is_empty() || self.has_segments {
                 for command in &scene.commands {
@@ -161,6 +192,7 @@ impl PageImages {
                         original_colors: true,
                         asked: None,
                         optional: false,
+                        bitmap: false,
                     };
                     if let Some(asset) = resolve(&mut request, None)? {
                         self.masks.insert(operand, asset);
@@ -210,6 +242,7 @@ impl PageImages {
                         original_colors: false,
                         asked: None,
                         optional: false,
+                        bitmap: false,
                     };
                     if let Some(asset) = resolve(&mut request, None)? {
                         self.segment_icons.insert((command.element, index), asset);

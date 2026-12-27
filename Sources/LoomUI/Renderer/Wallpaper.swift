@@ -98,11 +98,7 @@ extension Painter {
     }
 
     private func picture(of pattern: WallpaperPattern, in frame: CGSize) -> (id: UInt32?, size: CGSize)? {
-        if let image = pattern.picture {
-            if themePattern?.image !== image || themePattern?.picture.exists == false { themePattern = OwnedDerivedImage(image.packedPixels, width: UInt32(image.width)).map { (image, $0, turn) } }
-            themePattern?.turn = turn
-            return themePattern.map { ($0.picture.id, image.pixelSize) }
-        }
+        if let image = pattern.picture { return picture(of: image) }
         if images.hostHandles(pattern.name) {
             spoil()
             guard let shown = images.host?(pattern.name, pattern.args.size ?? frame) else { return nil }
@@ -112,5 +108,16 @@ extension Painter {
         guard let art = images.art(pattern.name), !images.loading(pattern.name), let size = images.size(pattern.name) else { return nil }
         guard case let .bitmap(id, _) = art else { return (nil, size) }
         return (id, size)
+    }
+
+    private func picture(of image: LoomPixelImage) -> (id: UInt32?, size: CGSize)? {
+        if themePattern?.image !== image || themePattern?.picture.exists == false { themePattern = OwnedDerivedImage(image.packedPixels, width: UInt32(image.width)).map { (image, $0, turn) } }
+        themePattern?.turn = turn
+        return themePattern.map { ($0.picture.id, image.pixelSize) }
+    }
+
+    func themeWallpaperPicture() -> UInt32? {
+        guard case let .pattern(image, _, _, _, _)? = palette.wallpaper().mode else { return nil }
+        return picture(of: image)?.id
     }
 }

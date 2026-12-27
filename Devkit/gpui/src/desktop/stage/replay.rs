@@ -1,4 +1,4 @@
-use super::{Fill, Frame, Group, Item, Shape, Stage, stage};
+use super::{Fill, Frame, Group, Item, Pattern, Shape, Stage, stage};
 use crate::desktop::{media::Draw, window::loom_host_redraw};
 use gpui::{Bounds, Pixels, Point, point, px};
 use safer_ffi::prelude::*;
@@ -92,6 +92,7 @@ pub(super) fn moved(shape: &Shape, by: Point<Pixels>, stops: impl FnOnce(u32, u1
             Shape::Text(*id, *line, x + f32::from(by.x), baseline + f32::from(by.y), *scale, *zooms, *opacity, *ink)
         }
         Shape::Image(draw) => Shape::Image(Draw { bounds: draw.bounds + by, image: draw.image + by, radii: draw.radii, opacity: draw.opacity, data: Arc::clone(&draw.data) }),
+        Shape::Pattern(pattern) => Shape::Pattern(Box::new(Pattern { bounds: pattern.bounds + by, tile: pattern.tile + by, ..(**pattern).clone() })),
         Shape::Group(group, bounds) => Shape::Group(*group, *bounds + by),
         Shape::Backdrop(drop) => {
             let mut drop = drop.clone();

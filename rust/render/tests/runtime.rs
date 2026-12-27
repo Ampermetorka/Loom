@@ -5424,6 +5424,61 @@ ZStack {{
 }
 
 #[test]
+fn a_wallpaper_asks_for_its_pattern_in_the_size_swift_asks_for() {
+    use loom_render::{
+        bindings::{PageScene, Prepared},
+        geometry::Affine,
+        list::Revision,
+        page_images::{ImageAsset, PageImages, THEME_WALLPAPER},
+    };
+    use loom_runtime::{display::HostWallpaper, page::{Page, Surface}};
+    let bytes = compiled(r##"
+ZStack {
+    Rectangle().frame(width: 100, height: 60).gradient(colors: ["#ff0000", "#00ff00"], type: "wallpaper", pattern: "leaves", patternSize: [40, 80], invert: false)
+    Rectangle().frame(width: 100, height: 60).gradient(colors: ["#ff0000", "#00ff00"], type: "wallpaper")
+    Rectangle().frame(width: 100, height: 60).gradient(colors: ["#ff0000", "#00ff00"], type: "wallpaper", pattern: "stars", invert: true)
+    Rectangle().frame(width: 100, height: 60).gradient(colors: ["#ff0000", "#00ff00"], type: "wallpaper", pattern: "gone")
+    Rectangle().frame(width: 100, height: 60).gradient(colors: nil, type: "wallpaper")
+}
+"##);
+    let surface = Surface { viewport: Size { width: 100., height: 60. }, ..Surface::default() };
+    let colors = vec![[1., 0., 0., 1.], [0., 1., 0., 1.]];
+    let theme = (HostWallpaper::Pattern { size: [30., 60.], colors, intensity: 50., rotation: 0. }, 0);
+    let page = Page::open_hosted_with_environment(&bytes, Trust::App, &[], &[], Default::default(), surface, None, theme, &mut Room).unwrap();
+    let snapshot = page.snapshot().unwrap();
+    let mut asked = Vec::new();
+    let mut images = PageImages::default();
+    images
+        .prepare(&snapshot, Affine::IDENTITY, |request| {
+            assert!(request.optional && request.original_colors);
+            assert_eq!((request.mode.as_ref(), request.current_rgba), ("fill", 0x000000ff));
+            asked.push((request.name.to_string(), request.asked, request.bitmap));
+            Ok((request.name != "gone").then_some(ImageAsset {
+                handle: asked.len() as u32,
+                size: Size { width: 30., height: 20. },
+                tint: None,
+                time: 0.,
+                grows: 1.,
+                viewport: None,
+            }))
+        })
+        .unwrap();
+    assert_eq!(asked, [
+        ("leaves".to_owned(), Some([40., 80.]), true),
+        ("stars".to_owned(), Some([100., 60.]), false),
+        ("gone".to_owned(), Some([100., 60.]), true),
+        (THEME_WALLPAPER.to_owned(), Some([30., 60.]), true),
+    ]);
+    let scene = PageScene::new(&snapshot, Prepared {
+        image_rows: Some((&images, Revision::from(&snapshot))),
+        ..Prepared::default()
+    });
+    let resources = scene.frame().resources;
+    let handles = [0, 1, 2, 3].map(|index| resources.pattern_image(index).map(|image| image.handle));
+    assert_eq!(handles, [Some(1), Some(2), None, Some(4)]);
+}
+
+#[test]
 fn hit_testing_through_pointer_tilt_reaches_projected_button() {
     use loom_runtime::{
         controls::{Point, actions::Tap, batch::{Input, TimedInput}},

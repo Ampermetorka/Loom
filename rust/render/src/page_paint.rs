@@ -42,6 +42,7 @@ pub struct ImageRequest<'a> {
     pub original_colors: bool,
     pub asked: Option<[f64; 2]>,
     pub optional: bool,
+    pub bitmap: bool,
 }
 
 pub struct PagePaint<'a> {
@@ -175,6 +176,7 @@ impl<'a> PagePaint<'a> {
             original_colors: self.text(last(props, 282))? == "original",
             asked: layout.asked_size(layer.element),
             optional: false,
+            bitmap: false,
         })
     }
 

@@ -52,6 +52,7 @@ pub fn release_hosted(session: u64, id: u32) {
 
 #[cfg(test)]
 pub use still::loom_image_read;
+pub use pattern::loom_pattern_paint;
 pub use pixels::{Cache as PixelCache, loom_pixels_paint, swap};
 use extent::Extent;
 use soft::{Soft, decoded, reduced};

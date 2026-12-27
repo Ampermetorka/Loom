@@ -35,6 +35,7 @@ pub struct Blend {
     linear: bool,
 }
 
+#[derive(Clone)]
 pub struct Pattern {
     pub blend: Blend,
     pub bounds: Bounds<Pixels>,
