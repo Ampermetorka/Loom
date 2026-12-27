@@ -1,4 +1,4 @@
-use super::{Bits, Decoder};
+use super::{Bits, Decoder, Setup};
 use crate::{
     Error,
     track::{clip, cores},
@@ -6,7 +6,7 @@ use crate::{
 
 const SHORTEST: usize = 32768;
 
-impl Decoder {
+impl Decoder<'_> {
     fn copy_packets(
         &mut self,
         packets: &[&[u8]],
@@ -34,7 +34,9 @@ impl Decoder {
         }
         Err(Error::BadFormat)
     }
+}
 
+impl Setup {
     fn places(&self, packets: &[&[u8]], skipped: usize, end: usize) -> Option<Vec<(usize, usize)>> {
         let count = cores().min((end - skipped) / SHORTEST).max(1);
         let mut places = vec![(0, 0)];
@@ -45,7 +47,7 @@ impl Decoder {
                 break;
             }
             let (long, _) = self.mode(&mut Bits::new(packet).ok()?).ok()?;
-            let size = self.setup.sizes[usize::from(long)];
+            let size = self.sizes[usize::from(long)];
             if index > 0 {
                 position = position.checked_add((previous + size) / 4)?;
             }
@@ -66,7 +68,6 @@ impl Decoder {
         samples: &mut [f32],
     ) -> Option<()> {
         let frames = end - skipped;
-        let channels = self.spectra.len();
         let places = self.places(packets, skipped, end)?;
         let mut parts = places.iter().map(|_| Vec::new()).collect::<Vec<_>>();
         for mut plane in samples.chunks_exact_mut(frames) {
@@ -81,7 +82,7 @@ impl Decoder {
             let last = places
                 .get(index + 1)
                 .map_or(packets.len(), |place| place.0 + 1);
-            let mut decoder = Decoder::from_setup(self.setup.clone(), channels)?;
+            let mut decoder = Decoder::new(self)?;
             let skip = if index == 0 { skipped } else { 0 };
             decoder.copy_packets(&packets[places[index].0..last], skip, &mut output)
         };
@@ -115,7 +116,7 @@ mod tests {
         let packet = |i: usize| &file.bytes[file.packets[i].clone()];
         let mut header = Bits::new(&packet(0)[28..29]).unwrap();
         let sizes = [1 << header.read(4), 1 << header.read(4)];
-        let decoder = Decoder::new(2, sizes, packet(2)).unwrap();
+        let setup = Setup::new(2, sizes, packet(2)).unwrap();
         let mut seed = 1u32;
         let mut next = |count: usize| {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -133,7 +134,7 @@ mod tests {
             })
             .collect();
         let mut planes = vec![Vec::new(); 2];
-        let mut reader = Decoder::from_setup(decoder.setup.clone(), 2).unwrap();
+        let mut reader = Decoder::new(&setup).unwrap();
         for packet in &packets {
             reader.decode(packet, &mut planes).unwrap();
         }
@@ -142,14 +143,14 @@ mod tests {
         for (skipped, end) in [(0, count), (700, count - 90), (90_000, count), (5, 9000)] {
             let expected = [&planes[0][skipped..end], &planes[1][skipped..end]].concat();
             let mut found = vec![0.0; expected.len()];
-            let done = decoder.fill(&packets, skipped, end, &mut found);
+            let done = setup.fill(&packets, skipped, end, &mut found);
             assert!(done.is_some() && found == expected, "{skipped} {end}");
         }
-        assert_eq!(decoder.places(&packets, 0, count).unwrap().len(), cores());
+        assert_eq!(setup.places(&packets, 0, count).unwrap().len(), cores());
         for place in [0, 300, 899] {
             let mut damaged = packets.clone();
             damaged[place] = &[1];
-            let done = decoder.fill(&damaged, 0, count, &mut vec![0.0; count * 2]);
+            let done = setup.fill(&damaged, 0, count, &mut vec![0.0; count * 2]);
             assert_eq!(done, None);
         }
     }

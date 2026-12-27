@@ -2,7 +2,6 @@ mod book;
 mod floor;
 mod ogg;
 mod parallel;
-use std::sync::Arc;
 mod residue;
 use crate::{
     Error, Limits, Payload, Sound,
@@ -73,6 +72,7 @@ impl Mapping {
     }
 }
 struct Setup {
+    channels: usize,
     sizes: [usize; 2],
     books: Vec<Book>,
     floors: Vec<Floor>,
@@ -81,15 +81,15 @@ struct Setup {
     modes: Vec<(bool, usize)>,
     windows: [Vec<f32>; 2],
 }
-struct Decoder {
-    setup: Arc<Setup>,
+struct Decoder<'a> {
+    setup: &'a Setup,
     transforms: [Transform; 2],
     spectra: Vec<Vec<f32>>,
     tails: Vec<Vec<f32>>,
     wave: Vec<f32>,
     residue_scratch: residue::Scratch,
 }
-impl Decoder {
+impl Setup {
     fn new(channels: usize, sizes: [usize; 2], setup: &[u8]) -> Result<Self, Error> {
         let mut b = open(setup, 5)?;
         let mut room = (1 << 20, 1 << 22);
@@ -132,20 +132,29 @@ impl Decoder {
                 })
                 .collect()
         });
-        Self::from_setup(
-            Arc::new(Setup {
-                sizes,
-                books,
-                floors,
-                residues,
-                mappings,
-                modes,
-                windows,
-            }),
+        Ok(Self {
             channels,
-        )
+            sizes,
+            books,
+            floors,
+            residues,
+            mappings,
+            modes,
+            windows,
+        })
     }
-    fn from_setup(setup: Arc<Setup>, channels: usize) -> Result<Self, Error> {
+    fn mode(&self, b: &mut Bits<'_>) -> Result<(bool, usize), Error> {
+        let audio = !b.flag();
+        let index = b.read(width(self.modes.len() - 1));
+        if !audio || !b.has(0) {
+            return Err(Error::BadFormat);
+        }
+        self.modes.get(index).copied().ok_or(Error::BadFormat)
+    }
+}
+impl<'a> Decoder<'a> {
+    fn new(setup: &'a Setup) -> Result<Self, Error> {
+        let channels = setup.channels;
         let sizes = setup.sizes;
         let transforms = [
             Transform::new(sizes[0] / 2, 1.0).ok_or(Error::BadFormat)?,
@@ -160,17 +169,9 @@ impl Decoder {
             residue_scratch: residue::Scratch::default(),
         })
     }
-    fn mode(&self, b: &mut Bits<'_>) -> Result<(bool, usize), Error> {
-        let audio = !b.flag();
-        let index = b.read(width(self.setup.modes.len() - 1));
-        if !audio || !b.has(0) {
-            return Err(Error::BadFormat);
-        }
-        self.setup.modes.get(index).copied().ok_or(Error::BadFormat)
-    }
     fn decode(&mut self, p: &[u8], planes: &mut [Vec<f32>]) -> Result<(), Error> {
         let mut b = Bits::new(p)?;
-        let (long, map) = self.mode(&mut b)?;
+        let (long, map) = self.setup.mode(&mut b)?;
         let kind = usize::from(long);
         let count = self.setup.sizes[kind] / 2;
         if long {
@@ -285,14 +286,14 @@ pub(crate) fn open_ogg(input: &[u8], limits: Limits) -> Result<Sound, Error> {
         return Err(Error::BadFormat);
     }
     open(packet(1), 3)?;
-    let decoder = Decoder::new(channels, sizes, packet(2))?;
+    let setup = Setup::new(channels, sizes, packet(2))?;
     let longest = limits.max_frames(i64::from(rate));
     let mut marks = file.marks.iter().filter(|m| m.packets > 3);
     let first = marks.next();
     let final_mark = marks.last().or(first);
     let (mut last, mut count, mut start) = (0i64, 0i64, 0i64);
     for i in 3..file.packets.len() {
-        let (long, _) = decoder.mode(&mut Bits::new(packet(i))?)?;
+        let (long, _) = setup.mode(&mut Bits::new(packet(i))?)?;
         let size = sizes[usize::from(long)] as i64;
         if last != 0 {
             count = count
@@ -330,7 +331,7 @@ pub(crate) fn open_ogg(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     let frames = usize::try_from(end - skipped).map_err(|_| Error::LimitExceeded)?;
     let track = Track {
         file,
-        decoder,
+        setup,
         rate,
         skipped: skipped as usize,
         end: end as usize,
@@ -345,7 +346,7 @@ pub(crate) fn open_ogg(input: &[u8], limits: Limits) -> Result<Sound, Error> {
 
 struct Track {
     file: ogg::File,
-    decoder: Decoder,
+    setup: Setup,
     rate: u32,
     skipped: usize,
     end: usize,
@@ -354,7 +355,7 @@ struct Track {
 
 impl Track {
     fn is_likely(&self, frames: usize) -> bool {
-        let count = frames.saturating_mul(self.decoder.spectra.len());
+        let count = frames.saturating_mul(self.setup.channels);
         let bytes: usize = self.file.packets[3..].iter().map(|place| place.len()).sum();
         count <= 1 << 22 || count / 256 <= bytes
     }
@@ -363,17 +364,17 @@ impl Track {
 impl Reader for Track {
     fn fill(&self, _: &[u8], samples: &mut [f32]) -> Option<()> {
         let packets = slices(&self.file.bytes, &self.file.packets[3..])?;
-        self.decoder.fill(&packets, self.skipped, self.end, samples)
+        self.setup.fill(&packets, self.skipped, self.end, samples)
     }
 
     fn whole(&self, _: &[u8]) -> Result<Payload, Error> {
-        let channels = self.decoder.spectra.len();
-        let mut decoder = Decoder::from_setup(self.decoder.setup.clone(), channels)?;
+        let channels = self.setup.channels;
+        let mut decoder = Decoder::new(&self.setup)?;
         crate::track::decode(
             self.rate,
             channels,
             slices(&self.file.bytes, &self.file.packets[3..]).ok_or(Error::BadFormat)?,
-            self.decoder.setup.sizes[1] / 2,
+            self.setup.sizes[1] / 2,
             self.skipped,
             self.end,
             self.file.bytes.len(),
