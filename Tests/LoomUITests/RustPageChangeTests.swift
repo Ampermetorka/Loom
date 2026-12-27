@@ -341,6 +341,38 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testLazyPointerRoutesHoverAndPressToTheVisibleRustRow() throws {
+        let source = """
+        state over = -1
+        state picked = -1
+        state activations = 0
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(200) key i {
+                    Rect().frame(height: 40).id("row" + str(i)).pressOpacity(1).tapOnPress(true)
+                        .onHover { over = hovering ? i : -1 }.onTap { picked = i; activations += 1 }
+                }.rowHeight(40)
+            }
+        }
+        """
+        try comparePages(source) { reference, page in
+            for view in [reference, page] {
+                LoomRustPage.isOn = view === page
+                view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 200, animated: false)
+                flush(view)
+                let frame = try XCTUnwrap(view.frame(ofElement: "row5"))
+                try mouse(view, .mouseMoved, frame.midX, frame.midY)
+                XCTAssertEqual(view.runtime.value(of: "over"), .int(5))
+                try mouse(view, .leftMouseDown, frame.midX, frame.midY)
+                XCTAssertEqual(view.runtime.value(of: "picked"), .int(5))
+                try mouse(view, .leftMouseUp, frame.midX, frame.midY)
+                flush(view)
+                XCTAssertEqual(view.runtime.value(of: "activations"), .int(1))
+                if view === page { XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0) }
+            }
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

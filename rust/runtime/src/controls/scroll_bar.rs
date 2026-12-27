@@ -21,7 +21,7 @@ impl Scene<'_> {
             .then_some((s, bar))
     }
 
-    pub(super) fn bar_at(
+    pub(crate) fn bar_at(
         &self,
         walk: &mut HitWalk,
         point: Point,

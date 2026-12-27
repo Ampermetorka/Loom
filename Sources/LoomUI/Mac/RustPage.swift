@@ -622,15 +622,23 @@ final class LoomRustSession: LoomPageSession {
         dirty = false
         return accept([.string("render"), .list(settings), .list(scrolls)]) != nil
     }
+    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double) -> (changed: Bool, focus: Bool, cursor: String)? {
+        var result: (changed: Bool, focus: Bool, cursor: String)?
+        _ = accept([.string("pointer"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time)]) {
+            if let changed = $0.byte(), let focus = $0.byte(), let cursor = $0.text() { result = (changed != 0, focus != 0, cursor) }
+        }
+        if result?.changed == true { dirty = true }
+        return result
+    }
     func theme(_ colors: Value, _ wallpaper: Value) -> Bool { accept([.string("theme"), colors, wallpaper]) != nil }
     func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool {
         var taken = false
         _ = accept([.string("drop"), .string(phase), .double(point.x), .double(point.y), .int(Int(contents.kinds)),
-                    .list(contents.files.map(Value.string)), .string(contents.text), .string(contents.board)]) { taken = $0 == 1 }
+                    .list(contents.files.map(Value.string)), .string(contents.text), .string(contents.board)]) { taken = $0.byte() == 1 }
         return taken
     }
 
-    private func accept(_ command: [Value], reply: ((UInt8?) -> Void)? = nil) -> [Int]? {
+    private func accept(_ command: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         let previous = runtime?.observedPageState
         guard let runtime, var reader = request(command), let ms = reader.count(), let deadline = reader.double(), let count = reader.count() else { return nil }
         var changed: [Int] = []
@@ -662,7 +670,7 @@ final class LoomRustSession: LoomPageSession {
             guard let name = reader.text(), let args = reader.values() else { return nil }
             runtime.pageEffect(kind, name, args, slot: slot, request: request, branch: branch)
         }
-        reply?(reader.byte())
+        reply?(&reader)
         return changed
     }
 }
@@ -1997,6 +2005,7 @@ final class LoomRustPage {
     private func answer(_ request: [Value], geometry: Bool = false, allowsPending: Bool = false) -> LoomRustReader? {
         guard isLive, !isWorking, Self.isOn, view.rustDeferredLayout, allowsPending || !view.runtime.hasPendingChanges else { return nil }
         flushPendingSync()
+        if geometry, shown != 0 { surface = nil; sync(.scroll); flushPendingSync() }
         guard isLive, !geometry || shown == 0 else { return nil }
         return observe(request)
     }
@@ -2099,6 +2108,16 @@ final class LoomRustPage {
         let taken = session.drop(contents, phase: phase, at: point)
         view.updateIfPending()
         return taken
+    }
+
+    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value]) -> (focus: Bool, cursor: String)? {
+        guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
+        flushPendingSync()
+        if shown != 0 { surface = nil; sync(.scroll); flushPendingSync() }
+        let point = view.projectedPoint(fromView: p)
+        guard let result = session.pointer([.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime) else { return nil }
+        if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
+        return (result.focus, result.cursor)
     }
 
     func tooltipRegions(in clip: CGRect) -> [LoomTooltipRegion]? {

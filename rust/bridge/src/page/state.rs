@@ -66,6 +66,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let session = snap.session;
             let before = session.revision();
             let mut drop_result = None;
+            let mut pointer_result = None;
             match *request {
                 [Input::Text(mode @ ("readShared" | "listCount")), index] => {
                     let value = *session.state().get(integer::<usize>(index)?)?;
@@ -116,6 +117,29 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             })
                         })
                         .ok()?;
+                }
+                [Input::Text("pointer"), event, wx, wy, mods, now] => {
+                    use loom_runtime::controls::{Point, actions::Tap, batch::{Input as Control, TimedInput}};
+                    let event = super::interaction::control(event)?;
+                    let point = match event {
+                        Control::ClickPress { point, .. } | Control::Hover { point, .. } => Some(point),
+                        Control::MovePress { .. } | Control::Release { .. } | Control::CancelPress => None,
+                        _ => return None,
+                    };
+                    if let Some(point) = point {
+                        if live.page.needs_platform_pointer(point, matches!(event, Control::ClickPress { .. })).ok()? { return None; }
+                    }
+                    let mut surface = live.surface;
+                    surface.now = number(now)?;
+                    let modifiers = integer(mods)?;
+                    let window = Point { x: number(wx)?, y: number(wy)? };
+                    let allows_focus = match event { Control::ClickPress { point, .. } => !live.page.declines_focus_at(point).ok()?, _ => false };
+                    let revision = live.page.snapshot().ok()?.revision;
+                    let (snapshot, changes) = live.page.step_inputs(&[], &[TimedInput { time: surface.now, event }], surface, &mut live.metrics,
+                        |_, local, _| Tap { local: local.unwrap_or_default(), window, modifiers }).ok()?;
+                    let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing;
+                    live.surface = surface;
+                    pointer_result = Some((changed, allows_focus, if let Some(at) = point { live.page.cursor_at(at, true).ok()?.unwrap_or("").to_owned() } else { String::new() }));
                 }
                 [Input::Text("drop"), Input::Text(phase), x, y, kinds, Input::List(paths), Input::Text(content), Input::Text(board)] => {
                     use loom_runtime::controls::{Point, drops::{DropContents, DropKinds}};
@@ -238,6 +262,14 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             }
             let mut reply = outcome(live.page.snapshot().ok()?.session, before)?;
             reply.extend(drop_result.map(u8::from));
+            if let Some((changed, allows_focus, cursor)) = pointer_result {
+                let mut writer = frame::Writer(reply);
+                writer.byte(changed.into())?;
+                writer.byte(allows_focus.into())?;
+                writer.string(&cursor)?;
+                return Some(writer.0)
+            }
+
             Some(reply)
         })
     })

@@ -3314,8 +3314,25 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         runtime.document.meta["tableRowPointerActivation"]?.isTruthy == true
     }
 
+    private var rustPress = false, rustHover = false
+
+    private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String)? {
+        guard rustDeferredLayout, !runtime.lazyForEaches.isEmpty || plugin(LoomRowPins.self) != nil, plugins.allSatisfy({ $0 is LoomRowPins }), focused == nil, pointerLockState == nil, !runtime.lookHandlers, !usesNativeParagraphTextInteraction,
+              hitTestDepthContainerID == nil, hostedSubviewPressRegions.isEmpty, onHostPrimaryPointer == nil,
+              textSelection.element == nil, reorder == nil, pressed == nil, !event.modifierFlags.contains(.control) else { return nil }
+        let loc = event.locationInWindow
+        return rustPage?.pointer(kind, at: convert(loc, from: nil), window: loc, flags: event.modifierFlags.rawValue, extra: extra)
+    }
+
     public override func mouseDown(with event: NSEvent) {
         rustTap = nil
+        if event.clickCount == 1, let hit = pagePointer(0, event: event, extra: [.int(1)]) {
+            rustPress = true
+            if onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true {
+                if window?.firstResponder !== self { window?.makeFirstResponder(self) }
+            }
+            return
+        }
         if rustDeferredLayout, !runtime.lazyForEaches.isEmpty, event.clickCount == 1, !event.modifierFlags.contains(.control),
            hitTestDepthContainerID == nil, onHostPrimaryPointer == nil, !usesNativeParagraphTextInteraction {
             inputTap = rustPage?.tap(at: convert(event.locationInWindow, from: nil))
@@ -3515,6 +3532,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if rustPress, pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)]) != nil { return }
         prepareInput()
         if keyEntryMouseDragged(event) { return }
         if let e = colorPickerTracking {
@@ -3595,6 +3613,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if rustPress {
+            rustPress = false
+            if pagePointer(1, event: event, extra: [.null, .bool(false)]) != nil { return }
+        }
         if let held = rustTap, pressed === held.element, let hit = rustPage?.tap(at: convert(event.locationInWindow, from: nil)) {
             let same = held.identity == hit.identity && held.element.node == hit.element.node && held.element.locals.elementsEqual(hit.element.locals)
             inputTap = same ? LoomRustPage.Tap(identity: hit.identity, element: held.element, point: hit.point, local: hit.local) : hit
@@ -5490,7 +5512,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseMoved(with event: NSEvent) {
-        prepareInput()
         if pointerLockState != nil, routeCapturedPointer(event) { return }
         if let stale = pressed, !LoomView.primaryButtonDown() {
             pressed = nil
@@ -5500,6 +5521,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let windowPoint = event.locationInWindow
         guard trackPointerHover(at: windowPoint) else { return }
         let p = convert(windowPoint, from: nil)
+        if followPageHover(event, at: p) {
+            for plugin in plugins { plugin.mouseMoved(self, at: p) }
+            onHostPointerMove?(p)
+            return
+        }
+        leaveRustHover()
+        prepareInput()
         withPointerHits(at: p) {
             updateLinkCursor(p)
             updateTextActionHover(p)
@@ -5512,11 +5540,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseEntered(with event: NSEvent) {
-        prepareInput()
         let windowPoint = event.locationInWindow
         guard trackPointerHover(at: windowPoint) else { return }
         let p = convert(windowPoint, from: nil)
-        if !(tracksPointerDuringDrag && LoomView.primaryButtonDown()) {
+        if !(tracksPointerDuringDrag && LoomView.primaryButtonDown()), !followPageHover(event, at: p) {
+            leaveRustHover()
+            prepareInput()
             updateHover(p)
             updateChartHover(p)
         }
@@ -5525,7 +5554,23 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseExited(with event: NSEvent) { clearPointerHover() }
 
+    private func followPageHover(_ event: NSEvent, at point: CGPoint) -> Bool {
+        guard let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor else { return false }
+        rustHover = true
+        let cursor = pointerCursor.map { $0(point) } ?? Self.cursor(named: name)
+        if let cursor { cursor.set(); linkCursor = true }
+        else if linkCursor { updateLinkCursor(nil) }
+        return true
+    }
+
+    private func leaveRustHover() {
+        guard rustHover else { return }
+        rustHover = false
+        _ = rustPage?.pointer(2, at: CGPoint(x: bounds.minX - 1, y: bounds.minY - 1), window: hoverWindowPoint ?? .zero, flags: 0, extra: [.null, .bool(false)])
+    }
+
     private func clearPointerHover() {
+        leaveRustHover()
         hoverWindowPoint = nil
         updateLinkCursor(nil)
         updateTextActionHover(nil)

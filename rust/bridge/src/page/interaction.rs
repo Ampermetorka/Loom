@@ -33,7 +33,7 @@ fn optional_point(v: Input<'_>) -> Option<Option<Point>> {
     }
 }
 
-fn control(v: Input<'_>) -> Option<Control<'_>> {
+pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
     Some(match list(v)? {
         &[Input::Int(0), x, y, clicks] => Control::ClickPress {
             point: point(x, y)?,

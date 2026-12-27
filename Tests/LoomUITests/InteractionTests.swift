@@ -129,11 +129,7 @@ final class InteractionTests: LoomUITestCase {
 
     func testDisablingAPressedButtonPreventsActivationOnRelease() throws {
         let window = window()
-        let view = try makeView("""
-        state locked = false
-        state sends = 0
-        Button("Send") { sends += 1 }.disabled(locked).id("send")
-        """, window: window)
+        let view = try makeView(Self.fixture("pointer-disabled-release"), window: window)
         let button = try XCTUnwrap(view.element(id: "send"))
         let frame = view.renderedFrame(button)
         let point = CGPoint(x: frame.midX, y: frame.midY)
@@ -659,16 +655,7 @@ final class InteractionTests: LoomUITestCase {
 
     func testTopmostPressTargetOptInRejectsReleaseOverAnotherControl() throws {
         let window = window()
-        let view = try makeView("""
-        state body = 0
-        state child = 0
-        ZStack(alignment: .topLeading) {
-            ZStack(alignment: .trailing) {
-                Rect().frame(width: 30, height: 30).fill(.green)
-                    .onTap { child = child + 1 }.id("child")
-            }.background(.red).frame(width: 120, height: 50).onTap { body = body + 1 }.id("body")
-        }.fillWidth().fillHeight()
-        """, window: window)
+        let view = try makeView(Self.fixture("pointer-topmost-release"), window: window)
         let body = try XCTUnwrap(view.element(id: "body"))
         let outer = CGPoint(x: 89, y: 25)
         let inner = CGPoint(x: 91, y: 25)
