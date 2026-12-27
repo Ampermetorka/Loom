@@ -1247,7 +1247,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
             w.u32(instance.node.0)?;
             let x = slides.iter().find(|(strip, _)| *strip == e).map_or(offset.x, |slide| slide.1);
             w.floats(&[x, offset.y, content.width, content.height, frame.width, frame.height])?;
-            if let Some((node, row, place)) = snapshot.layout.first_whole_row(e) {
+            if let Some((node, row, place)) = snapshot.layout.row_in_view(e) {
                 w.u32(u32::MAX)?;
                 w.u32(node)?;
                 w.u32(u32::try_from(row).ok()?)?;

@@ -522,8 +522,9 @@ final class LoomRustPage {
 
         func distance(deferred: Bool) -> CGFloat? {
             guard let element, element.rendered else { return nil }
-            if !deferred, let rows, let row, rows.offsetsLaidOut, let place = rows.verticalListPlace, place.scroll === element, rows.rowOffsets.indices.contains(row.index) {
-                return row.place - (rows.rowOffsets[row.index] + place.top - element.scrollPosition)
+            if !deferred, let rows, let row, rows.offsetsLaidOut, let place = rows.verticalListPlace, place.scroll === element, row.index <= rows.rowOffsets.count {
+                let top = row.index < rows.rowOffsets.count ? rows.rowOffsets[row.index] : rows.totalHeight
+                return row.place - (top + place.top - element.scrollPosition)
             }
             return element.kind == .hscroll ? element.scrollOffset.x - offset.x : element.scrollPosition - offset.y
         }
@@ -969,26 +970,17 @@ final class LoomRustPage {
     func alignSwiftScrolls() -> Bool {
         guard isLive else { return false }
         var moved = false
-        for place in places {
+        for var place in places {
             guard let element = place.element, element.rendered else { continue }
-            let delta = slid == place.instance ? shown : 0
-            if let row = place.row, let list = view.runtime.lazyForEaches.first(where: { $0.node == row.node && $0.verticalListPlace?.scroll === element }), list.rowCount > row.index {
-                for _ in 0 ..< 4 {
-                    guard list.offsetsLaidOut, list.rowOffsets.indices.contains(row.index), let vertical = list.verticalListPlace, vertical.scroll === element else { break }
-                    let target = element.clampedScrollOffset(list.rowOffsets[row.index] + vertical.top - row.place + delta)
-                    if abs(element.scrollOffset.y - target) <= 0.01 { break }
-                    element.settleScroll(at: target)
-                    element.touchToRoot()
-                    moved = true
-                    view.settleLazyRowsForRustWake()
-                }
-            } else {
-                let target = element.clampedScrollOffset((element.kind == .hscroll ? place.offset.x : place.offset.y) + delta)
-                if abs(element.scrollPosition - target) > 0.01 {
-                    element.settleScroll(at: target)
-                    element.touchToRoot()
-                    moved = true
-                }
+            place.rows = place.row.flatMap { row in view.runtime.lazyForEaches.first { $0.node == row.node && $0.verticalListPlace?.scroll === element } }
+            for _ in 0 ..< 4 {
+                guard let distance = place.distance(deferred: false) else { break }
+                let target = element.clampedScrollOffset(element.scrollPosition - distance + (slid == place.instance ? shown : 0))
+                if abs(element.scrollPosition - target) <= 0.01 { break }
+                element.settleScroll(at: target)
+                element.touchToRoot()
+                moved = true
+                view.settleLazyRowsForRustWake()
             }
         }
         return moved

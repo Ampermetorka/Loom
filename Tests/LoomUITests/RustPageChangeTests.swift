@@ -137,6 +137,14 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testAPageWithAFieldStaysAtItsEndBelowATallElement() throws {
+        try withRustUI {
+            let (view, window) = try makeHostedView("state tall = 900\nstate draft = \"\"\nVStack(spacing: 0) { ScrollView(anchor: .bottom) { VStack(spacing: 0) { List(spacing: 0) { for i in range(200) key i { Rect().frame(width: 50, height: 90) } }; Rect().frame(width: 50, height: tall) } }.grow(); TextField(text: $draft) }", state: [:], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            for height in [950.0, 1000, 1050] { view.runtime.set("tall", .double(height)); view.updateNow(); flush(view); XCTAssertEqual(view.rustPage?.firstVisibleRow()?.index, 200) }
+        }
+    }
+
     func testDeferredSwiftLayoutSupportsClickAccessibilityAndText() throws {
         try withRustUI {
             let items = Value.list((0 ..< 120).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: "word ", count: 1 + ($0 % 5) * 6))]) })
