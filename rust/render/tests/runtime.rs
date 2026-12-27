@@ -1397,6 +1397,68 @@ fn drawing_document(source: &str) -> Vec<u8> {
 }
 
 #[test]
+fn curved_clip_on_a_group_uses_the_covering_fill() {
+    use loom_render::{
+        bindings::{PageScene, Prepared},
+        vector::{VectorDrawing, path_bounds},
+    };
+
+    let render = |child: &str| -> Result<_, Error> {
+        let bytes = drawing_document(&format!(r##"
+Svg("""<svg viewBox='0 0 100 100'>
+    <defs>
+        <clipPath id='c'><circle cx='50' cy='50' r='35'/></clipPath>
+        <clipPath id='box'><rect x='5' y='5' width='90' height='90'/></clipPath>
+        <clipPath id='empty'/>
+    </defs>
+    <g clip-path='url(#c)' opacity='0.5'>{child}</g>
+    <rect x='90' y='90' width='10' height='10' fill='#ff0000'/>
+</svg>""").frame(width: 100, height: 100)
+"##));
+        let surface = PageSurface {
+            viewport: Size { width: 100., height: 100. },
+            ..Default::default()
+        };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let scene = PageScene::new(&snapshot, Prepared::default());
+        let frame = scene.frame();
+        let (layer, op) = frame.display.layers.iter().enumerate().find_map(|(i, layer)| {
+            frame.display.ops(i).iter().find_map(|&op| {
+                matches!(op, Op::Vector { .. }).then_some((layer, op))
+            })
+        }).unwrap();
+        let (pictures, trust) = frame.resources.vector_source(layer).unwrap();
+        let drawing = VectorDrawing::from_op(pictures, op, trust)?;
+        let list = drawing.list();
+        let [path, next] = list.paths else { panic!() };
+        assert_eq!(next.color, 0xff0000ff);
+        let bounds = path_bounds(
+            path.verbs.slice(list.verbs).unwrap(),
+            path.coordinates.slice(list.coordinates).unwrap(),
+            path.transform,
+            false,
+        )?;
+        Ok((path.color, bounds.unwrap()))
+    };
+    let fill = "<rect width='100' height='100' fill='#2485d4'/>";
+    let bounds = Frame { x: 15., y: 15., width: 70., height: 70. };
+    for clip in ["", "clip-path='url(#box)'"] {
+        let child = format!("<g {clip} opacity='0.5' transform='translate(2 3)'>{fill}</g>");
+        assert_eq!(render(&child), Ok((0x2485d440, bounds)));
+    }
+    assert_eq!(render(&format!("{fill}{fill}")), Err(Error::Effect));
+    for attr in [
+        "transform='translate(30 0)'",
+        "clip-path='url(#c)'",
+        "clip-path='url(#empty)'",
+        "filter='blur(1)'",
+    ] {
+        assert_eq!(render(&format!("<g {attr}>{fill}</g>")), Err(Error::Effect), "{attr}");
+    }
+}
+
+#[test]
 fn nested_pager_returns_to_the_selection_after_a_raw_scroll() {
     use loom_runtime::layout::tree::Kind;
     for (container, expected) in [("Pager(selection: $page)", 0.), ("ScrollView(.horizontal)", 240.)] {
