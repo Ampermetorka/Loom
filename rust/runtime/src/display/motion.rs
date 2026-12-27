@@ -1123,7 +1123,7 @@ impl Traits<'_> {
     fn sees(&self, channel: Channel, has_shadow: bool) -> bool {
         match channel {
             Channel::ShadowOpacity => has_shadow,
-            Channel::DashPhase => self.is_line && self.has_dash,
+            Channel::DashPhase => self.is_svg || self.is_line && self.has_dash,
             channel if channel.is_line() => self.is_line,
             _ => true,
         }

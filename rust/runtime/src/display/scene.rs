@@ -2452,9 +2452,8 @@ impl Traversal<'_> {
                     pen.into.emissions.insert(id, emission);
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() { pen.again(wake); }
                 }
-                let bends = shown.is_some_and(|shown| [shown.line_width, shown.phase].iter().any(Option::is_some));
                 let shades = effects.motions.as_ref().and_then(|motions| motions.keyframes.as_ref()).is_some_and(|keys| keys.shades());
-                if bends && kind == Kind::Svg || shades && self.native_loops {
+                if shades && self.native_loops {
                     pen.into.missing.push((e, key::KEYFRAMES));
                 }
                 if effects.missing != 0 && !(displacement && pen.into.native_loops && effects.missing == key::BACKDROP) {
@@ -3055,8 +3054,8 @@ impl Traversal<'_> {
         let mut path_idx = (pen.into.paths.len() > paths_before).then_some(paths_before as u32);
         let fits = !fx.original_size;
         let even_odd = fx.even_odd;
-        let cap = fx.line().cap;
-        let join = fx.line().join;
+        let cap = fx.line().cap.unwrap_or_default();
+        let join = fx.line().join.unwrap_or_default();
         let base_phase = fx.line().phase;
         let base_trim = fx.line().trim;
         let blur_limit = page.limits.blur;
@@ -3987,7 +3986,8 @@ fn stored(dashes: &mut Vec<f64>, dash: &[f64]) -> TableRange {
 
 fn stroke(effects: &Effects, width: f64, color: Rgba, dash: TableRange) -> Stroke {
     let line = &effects.line();
-    Stroke { width, color, dash, phase: line.phase, trim: line.trim, cap: line.cap, join: line.join }
+    let (cap, join) = (line.cap.unwrap_or_default(), line.join.unwrap_or_default());
+    Stroke { width, color, dash, phase: line.phase, trim: line.trim, cap, join }
 }
 
 mod effect_table;

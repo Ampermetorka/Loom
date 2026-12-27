@@ -144,9 +144,19 @@ impl crate::layout::page::PageLayout {
         self.effects.get(&element).is_some_and(|fx| fx.bends_below)
     }
 
-    pub fn vector_trim(&self, element: u32) -> Option<[f64; 2]> {
-        self.movers.shown(element).and_then(|shown| shown.trim)
-            .or_else(|| self.effects.get(&element)?.line().trim)
+    pub fn vector_stroke(&self, element: u32) -> VectorStroke<'_> {
+        let line = self.effects.get(&element).map(|effects| effects.line());
+        let shown = self.movers.shown(element);
+        let width = shown.and_then(|shown| shown.line_width);
+        VectorStroke {
+            moves: width.is_some() || shown.is_some_and(|shown| shown.phase.is_some()),
+            trim: shown.and_then(|shown| shown.trim).or(line.and_then(|line| line.trim)),
+            dash: line.map_or(&[], |line| &line.dash),
+            phase: shown.and_then(|shown| shown.phase).or(line.map(|line| line.phase)).unwrap_or(0.0),
+            width,
+            cap: line.and_then(|line| line.cap),
+            join: line.and_then(|line| line.join),
+        }
     }
 
     pub fn moving_corners(&self, element: u32) -> Option<([f64; 4], bool)> {
@@ -156,4 +166,15 @@ impl crate::layout::page::PageLayout {
         };
         Some((values, smooth))
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VectorStroke<'a> {
+    pub moves: bool,
+    pub trim: Option<[f64; 2]>,
+    pub dash: &'a [f64],
+    pub phase: f64,
+    pub width: Option<f64>,
+    pub cap: Option<Cap>,
+    pub join: Option<Join>,
 }

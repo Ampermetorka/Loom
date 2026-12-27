@@ -1,0 +1,12 @@
+VStack(spacing: 0) {
+    Svg("""<svg width="60" height="12"><path d="M0 6 H60" stroke="#ffffff" stroke-width="4"/></svg>""")
+        .frame(width: 60, height: 12).dash([20, 20])
+    Svg("""<svg width="60" height="12"><path d="M20 6 H40" stroke="#ffffff" stroke-width="4" stroke-linecap="square"/></svg>""")
+        .frame(width: 60, height: 12).lineCap("butt")
+    Svg("""<svg width="60" height="12"><path d="M20 14 V6 H60" fill="none" stroke="#ffffff" stroke-width="8"/></svg>""")
+        .frame(width: 60, height: 12).lineJoin("bevel")
+    Svg("""<svg width="60" height="12"><path d="M0 6 H60" stroke="#ffffff" stroke-width="4" stroke-dasharray="20 20"/></svg>""")
+        .frame(width: 60, height: 12).keyframes(lineDashPhase: [0, 40], duration: 1, curve: "linear")
+    Svg("""<svg width="60" height="12"><path d="M0 6 H60" stroke="#ffffff" stroke-width="4"/></svg>""")
+        .frame(width: 60, height: 12).keyframes(lineWidth: [0, 16], duration: 1, curve: "linear")
+}.frame(width: 60, height: 60)

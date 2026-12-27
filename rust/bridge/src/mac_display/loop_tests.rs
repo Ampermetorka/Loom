@@ -83,3 +83,18 @@ fn a_blur_whose_opacity_and_turn_never_end_keeps_its_movement() {
     assert!(!moves_on(page));
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+#[test]
+fn a_page_with_a_moving_stroke_on_an_svg_is_left_to_swift() {
+    let is_drawn = |more: &str| {
+        let page = motion_tests::test_page(&format!(
+            r##"VStack {{ Svg("""<svg viewBox="0 0 60 12"><path d="M0 6H60" stroke="#ffffff"/></svg>""").frame(width: 60, height: 12){more} }}"##
+        ));
+        let nodes = crate::with_page_snapshot(page, |s| Presenter::default().collect(s, 2., &mut None)).flatten();
+        assert!(crate::free(page));
+        nodes.is_some()
+    };
+    let moves = [".keyframes(lineWidth: [2, 16], duration: 1)", ".keyframes(lineDashPhase: [0, 20], duration: 1)"];
+    assert_eq!([is_drawn(""), is_drawn(".dash([5, 2])")], [true, true]);
+    assert_eq!(moves.map(is_drawn), [false, false]);
+}

@@ -1,5 +1,6 @@
-use super::{VectorPaint, VectorPicture, affine, path_bounds};
+use super::{VectorPaint, VectorPicture, VectorStroke, affine, path_bounds};
 use crate::{Frame, geometry::Affine, list::Error, path::coordinate_count};
+use loom_runtime::display::Join;
 
 #[derive(Clone, Copy)]
 struct Area {
@@ -69,10 +70,11 @@ impl Areas {
         coordinates: &[f32],
         index: usize,
         transform: Affine,
+        own: VectorStroke<'_>,
     ) -> Result<bool, Error> {
         self.boxes.clear();
         self.blocks.clear();
-        self.visit(source, coordinates, index, transform)
+        self.visit(source, coordinates, index, transform, own)
     }
 
     fn visit(
@@ -81,6 +83,7 @@ impl Areas {
         coordinates: &[f32],
         index: usize,
         transform: Affine,
+        own: VectorStroke<'_>,
     ) -> Result<bool, Error> {
         let n = source.nodes[index];
         if n.is_group {
@@ -92,6 +95,7 @@ impl Areas {
                     coordinates,
                     child,
                     affine(source, item.transform).then(transform),
+                    own,
                 )? {
                     return Ok(true);
                 }
@@ -104,12 +108,15 @@ impl Areas {
             return Ok(filled);
         }
         let margin = if n.is_stroked() {
-            let reach = if n.join == 0 {
+            let reach = if own.join.map_or(n.join == 0, |join| join == Join::Miter) {
                 f64::from(n.miter).max(std::f64::consts::SQRT_2)
             } else {
                 std::f64::consts::SQRT_2
             };
-            f64::from(n.stroke_width) * transform.magnitude() / 2. * reach
+            own.width
+                .unwrap_or(f64::from(n.stroke_width) * transform.magnitude())
+                / 2.
+                * reach
         } else {
             0.
         };

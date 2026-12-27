@@ -160,8 +160,8 @@ pub struct Line {
     pub trim: Option<[f64; 2]>,
     pub dash: Vec<f64>,
     pub phase: f64,
-    pub cap: Cap,
-    pub join: Join,
+    pub cap: Option<Cap>,
+    pub join: Option<Join>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -295,8 +295,8 @@ static DEFAULT_LINE: Line = Line {
     trim: None,
     dash: Vec::new(),
     phase: 0.0,
-    cap: Cap::Butt,
-    join: Join::Miter,
+    cap: None,
+    join: None,
 };
 
 static EMPTY_EFFECTS: Effects = Effects {
@@ -1187,6 +1187,7 @@ impl Effects {
             key::BACKFACE => !value.truthy(),
             key::CONTENT_MODE => value.text() == Some("original"),
             key::FILL_RULE => value.text() == Some("evenOdd"),
+            key::LINE_CAP | key::LINE_JOIN if kind == Kind::Svg => value.text().is_some_and(|name| !name.is_empty()),
             key::LINE_CAP => matches!(value.text(), Some("round" | "square")),
             key::LINE_JOIN => matches!(value.text(), Some("round" | "bevel")),
             key::ANCHOR => !matches!(kind, Kind::Scroll | Kind::HScroll),
@@ -1437,22 +1438,22 @@ impl Effects {
                     }
                 }
                 key::LINE_CAP => {
-                    let cap = match value.text() {
-                        Some("round") => Cap::Round,
-                        Some("square") => Cap::Square,
+                    let cap = value.text().filter(|name| !name.is_empty()).map(|name| match name {
+                        "round" => Cap::Round,
+                        "square" => Cap::Square,
                         _ => Cap::Butt,
-                    };
-                    if cap != Cap::Butt || found.extra.as_deref().is_some_and(|e| e.line.is_some()) {
+                    });
+                    if cap.is_some() || found.extra.as_deref().is_some_and(|e| e.line.is_some()) {
                         found.extra_mut().line.get_or_insert_default().cap = cap;
                     }
                 }
                 key::LINE_JOIN => {
-                    let join = match value.text() {
-                        Some("round") => Join::Round,
-                        Some("bevel") => Join::Bevel,
+                    let join = value.text().filter(|name| !name.is_empty()).map(|name| match name {
+                        "round" => Join::Round,
+                        "bevel" => Join::Bevel,
                         _ => Join::Miter,
-                    };
-                    if join != Join::Miter || found.extra.as_deref().is_some_and(|e| e.line.is_some()) {
+                    });
+                    if join.is_some() || found.extra.as_deref().is_some_and(|e| e.line.is_some()) {
                         found.extra_mut().line.get_or_insert_default().join = join;
                     }
                 }

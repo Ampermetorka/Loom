@@ -2342,6 +2342,10 @@ impl Presenter {
                             color,
                             tint,
                         } => {
+                            if s.layout.vector_stroke(cmd.element).moves {
+                                self.reason = format!("Unsupported moving stroke of a vector at element {}", cmd.element);
+                                return None;
+                            }
                             style.kind = 12;
                             style.rect(snap_frame(frame));
                             style.args[0] = picture as f64;

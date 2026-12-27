@@ -5,6 +5,7 @@ use crate::{
     path::coordinate_count,
     runtime::{Rgba, packed},
 };
+pub use loom_runtime::display::VectorStroke;
 pub use loom_runtime::document::{Picture as VectorPicture, VectorLimits, VectorPaint};
 
 #[derive(Default)]
@@ -12,6 +13,8 @@ pub struct VectorDrawing<'a> {
     verbs: std::borrow::Cow<'a, [u8]>,
     coordinates: Vec<f32>,
     dashes: Vec<f32>,
+    patterns: Vec<f64>,
+    phase: f64,
     layers: Vec<crate::list::Layer>,
     stops: Vec<ColorStop>,
     paths: Vec<Path>,
@@ -59,6 +62,11 @@ fn affine(source: &VectorPicture<'_>, index: i32) -> Affine {
     }
 }
 
+fn unit(transform: Affine) -> f64 {
+    let scale = transform.magnitude();
+    if scale > 0. { 1. / scale } else { 1. }
+}
+
 mod brush;
 mod clip;
 mod overlap;
@@ -69,6 +77,15 @@ impl<'a> VectorDrawing<'a> {
         op: crate::runtime::Op,
         trust: Trust,
     ) -> Result<Self, Error> {
+        Self::stroked(pictures, op, trust, VectorStroke::default())
+    }
+
+    pub fn stroked(
+        pictures: &'a [VectorPicture<'_>],
+        op: crate::runtime::Op,
+        trust: Trust,
+        stroke: VectorStroke<'_>,
+    ) -> Result<Self, Error> {
         let crate::runtime::Op::Vector {
             frame,
             picture,
@@ -78,13 +95,10 @@ impl<'a> VectorDrawing<'a> {
         else {
             return Err(Error::Resource);
         };
-        Self::new(
-            pictures.get(picture as usize).ok_or(Error::Index)?,
-            frame,
-            color,
-            tint,
-            trust,
-        )
+        let picture = pictures.get(picture as usize).ok_or(Error::Index)?;
+        let mut drawing = Self::plan(picture, frame, color, tint, trust, stroke)?;
+        drawing.trim_strokes(stroke.trim.unwrap_or([0., 1.]))?;
+        Ok(drawing)
     }
 
     pub fn new(
@@ -93,6 +107,17 @@ impl<'a> VectorDrawing<'a> {
         current: Rgba,
         tint: Option<Rgba>,
         trust: Trust,
+    ) -> Result<Self, Error> {
+        Self::plan(source, frame, current, tint, trust, VectorStroke::default())
+    }
+
+    fn plan(
+        source: &'a VectorPicture<'_>,
+        frame: Frame,
+        current: Rgba,
+        tint: Option<Rgba>,
+        trust: Trust,
+        own: VectorStroke<'_>,
     ) -> Result<Self, Error> {
         source
             .validate(match trust {
@@ -112,6 +137,7 @@ impl<'a> VectorDrawing<'a> {
             coordinates: source.points.iter().collect(),
             paths: Vec::with_capacity(source.nodes.len()),
             commands: Vec::with_capacity(source.nodes.len()),
+            phase: own.phase,
             ..Default::default()
         };
         let mut clips = clip::Clips::new(source, &result.coordinates);
@@ -166,8 +192,8 @@ impl<'a> VectorDrawing<'a> {
             if node.effect >= 0 {
                 return Err(Error::Effect);
             }
-            let isolate =
-                node.opacity < 1. && areas.overlaps(source, &result.coordinates, i, transform)?;
+            let isolate = node.opacity < 1.
+                && areas.overlaps(source, &result.coordinates, i, transform, own)?;
             if isolate {
                 groups[1] = Some(result.commands.len());
                 result.commands.push(Command::Group {
@@ -235,24 +261,34 @@ impl<'a> VectorDrawing<'a> {
                     brush.resolve(node.stroke, f64::from(node.stroke_opacity) * alpha)?
             {
                 let scale = transform.magnitude();
-                let dash = TableRange {
-                    start: result.dashes.len() as u32,
-                    count: node.dash_count as u32,
-                };
-                let lengths = source
-                    .dashes
-                    .range(node.dash_start as usize, dash.count as usize)
-                    .ok_or(Error::Index)?;
-                result
-                    .dashes
-                    .extend(lengths.map(|v| (f64::from(v) * scale) as f32));
+                let start = result.dashes.len();
+                if own.dash.is_empty() {
+                    let lengths = source
+                        .dashes
+                        .range(node.dash_start as usize, node.dash_count as usize)
+                        .ok_or(Error::Index)?
+                        .map(f64::from);
+                    result.patterns.extend(lengths);
+                    result
+                        .dashes
+                        .extend(result.patterns[start..].iter().map(|v| (v * scale) as f32));
+                } else {
+                    let lengths = &own.dash[..own.dash.len().min(32)];
+                    result
+                        .patterns
+                        .extend(lengths.iter().map(|v| v * unit(transform)));
+                    result.dashes.extend(lengths.iter().map(|&v| v as f32));
+                }
                 emit(
                     PathStyle::Stroke {
-                        width: (f64::from(node.stroke_width) * scale) as f32,
+                        width: own.width.unwrap_or(f64::from(node.stroke_width) * scale) as f32,
                         miter: node.miter,
-                        cap: node.cap.into(),
-                        join: node.join.into(),
-                        dash,
+                        cap: own.cap.map_or(node.cap.into(), |cap| cap as u32),
+                        join: own.join.map_or(node.join.into(), |join| join as u32),
+                        dash: TableRange {
+                            start: start as u32,
+                            count: (result.dashes.len() - start) as u32,
+                        },
                     },
                     stroke,
                 );
@@ -268,29 +304,36 @@ impl<'a> VectorDrawing<'a> {
         if !start.is_finite() || !end.is_finite() {
             return Err(Error::Geometry);
         }
-        if start <= 0. && end >= 1. {
+        if start <= 0. && end >= 1. && self.phase == 0. {
             return Ok(());
         }
-        let trim = Trim { start, end, ..Trim::default() };
         let mut traced = Stroke::default();
         let mut work = 0usize;
         StrokeOutlines::with_cached(|outlines| -> Result<(), Error> {
             for path in &mut self.paths {
-                if !matches!(path.style, PathStyle::Stroke { .. }) {
+                let PathStyle::Stroke { dash, .. } = &mut path.style else {
                     continue;
-                }
+                };
                 if start.clamp(0., 1.) >= end.clamp(0., 1.) {
                     path.verbs = TableRange::default();
                     path.coordinates = TableRange::default();
                     continue;
                 }
-                if !outlines.trace(
+                let trim = Trim {
+                    start,
+                    end,
+                    dash: dash.slice(&self.patterns).ok_or(Error::Index)?,
+                    phase: self.phase * unit(path.transform),
+                    scale: 1.,
+                };
+                outlines.trace(
                     path.verbs.slice(&self.verbs).ok_or(Error::Index)?,
                     path.coordinates.slice(&self.coordinates).ok_or(Error::Index)?,
                     trim,
                     &mut traced,
-                )? {
-                    return Err(Error::Limit);
+                )?;
+                if traced.dashes.is_empty() {
+                    *dash = TableRange::default();
                 }
                 work = work.checked_add(traced.verbs.len()).ok_or(Error::Limit)?;
                 if work > 1 << 20 {

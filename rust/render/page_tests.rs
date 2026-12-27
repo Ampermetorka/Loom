@@ -1198,6 +1198,31 @@ fn a_blurred_symbol_softens_its_own_picture_at_its_own_place() {
 }
 
 #[test]
+fn an_svg_is_drawn_with_the_stroke_of_its_element() {
+    let hex = include_str!("tests/fixtures/svg-stroke.txt").trim_end();
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(60., 60., 1.).unwrap();
+    let mut surface = PageSurface { viewport: Size { width: 60., height: 60. }, ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |now, places: [[u32; 2]; 3]| {
+        surface.now = now;
+        let snapshot = page.step(&[], &[], surface, &mut host).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let picture = capture.expose().unwrap();
+        places.map(|[x, y]| picture.get_pixel(x, y).0[0])
+    };
+    assert_eq!(shown(0.5, [[10, 6], [30, 6], [50, 6]]), [255, 0, 255], "dash");
+    assert_eq!(shown(0.5, [[18, 18], [21, 18], [41, 18]]), [0, 255, 0], "cap");
+    assert_eq!(shown(0.5, [[16, 26], [20, 30], [40, 30]]), [0, 255, 255], "join");
+    assert_eq!(shown(0.5, [[10, 42], [30, 42], [50, 42]]), [0, 255, 0], "phase");
+    assert_eq!(shown(0.5, [[30, 49], [30, 51], [30, 56]]), [0, 255, 255], "width");
+}
+
+#[test]
 fn a_roll_turns_the_digits_in_and_ends_as_the_plain_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
