@@ -223,14 +223,17 @@ impl Alac {
         if mix_shift >= 32 {
             return Err(Error::BadFormat);
         }
-        let predictors: Vec<_> = (0..count).map(|_| Predictor::read(bits)).collect();
+        let mut left = [0; 31];
+        let mut right = [0; 31];
+        let first = Predictor::read(bits, &mut left);
+        let second = (count == 2).then(|| Predictor::read(bits, &mut right));
         if shift > 0 {
             bits.require(frames * count * shift as usize)?;
             for low in &mut self.low[..frames * count] {
                 *low = bits.read(shift) as i32;
             }
         }
-        for (index, predictor) in predictors.into_iter().enumerate() {
+        for (index, predictor) in std::iter::once(first).chain(second).enumerate() {
             residuals(
                 bits,
                 &mut self.residuals[..frames],
@@ -318,20 +321,23 @@ fn residuals(
     bits.require(0)
 }
 
-struct Predictor {
+struct Predictor<'a> {
     mode: u64,
     shift: u32,
     scale: u64,
-    taps: Vec<i32>,
+    taps: &'a mut [i32],
 }
 
-impl Predictor {
-    fn read(bits: &mut Bits<'_>) -> Self {
+impl<'a> Predictor<'a> {
+    fn read(bits: &mut Bits<'_>, storage: &'a mut [i32; 31]) -> Self {
         let mode = bits.read(4);
         let shift = bits.read(4) as u32;
         let scale = bits.read(3);
-        let count = bits.read(5);
-        let taps = (0..count).map(|_| bits.signed(16)).collect();
+        let count = bits.read(5) as usize;
+        let taps = &mut storage[..count];
+        for tap in &mut *taps {
+            *tap = bits.signed(16);
+        }
         Self {
             mode,
             shift,
@@ -479,6 +485,24 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_predictors_read_only_their_own_taps() {
+        let mut bytes = vec![0x21, 0x7f];
+        for value in -15i16..=15 {
+            bytes.extend(value.to_be_bytes());
+        }
+        bytes.extend([0x03, 0x40, 0xa5]);
+        let mut bits = Bits::new(&bytes).unwrap();
+        let mut left = [0; 31];
+        let mut right = [1; 31];
+        let first = Predictor::read(&mut bits, &mut left);
+        let second = Predictor::read(&mut bits, &mut right);
+        assert!(first.taps.iter().copied().eq(-15..=15));
+        assert_eq!((second.shift, second.scale), (3, 2));
+        assert!(second.taps.is_empty());
+        assert_eq!(bits.read(8), 0xa5);
+    }
+
+    #[test]
     fn every_order_predicts_like_the_plain_loop() {
         let mut seed = 3;
         for round in 0..1200 {
@@ -488,7 +512,7 @@ mod tests {
             let mut residuals: Vec<_> = (0..300)
                 .map(|_| ((next(&mut seed) << 1) as i32) >> (32 - width).max(small))
                 .collect();
-            let taps: Vec<_> = (0..count).map(|_| next(&mut seed) as i32 >> 19).collect();
+            let mut taps: Vec<_> = (0..count).map(|_| next(&mut seed) as i32 >> 19).collect();
             let shift = next(&mut seed) as u32 % 16;
             if round % 3 == 0 {
                 for at in (count + 2..300).step_by(count + 5) {
@@ -496,15 +520,21 @@ mod tests {
                     residuals[at - 1] = 0;
                 }
             }
-            let predictor = || Predictor {
+            let predictor = |taps| Predictor {
                 mode: 0,
                 shift,
                 scale: 0,
-                taps: taps.clone(),
+                taps,
             };
             let (mut quick, mut slow) = (vec![0; 300], vec![0; 300]);
-            plain(&mut predictor(), &residuals, &mut slow, 32 - width);
-            predictor().restore(&mut residuals, &mut quick, width);
+            let mut reference = taps.clone();
+            plain(
+                &mut predictor(&mut reference),
+                &residuals,
+                &mut slow,
+                32 - width,
+            );
+            predictor(&mut taps).restore(&mut residuals, &mut quick, width);
             assert_eq!(quick, slow, "{count} taps, width {width}, shift {shift}");
         }
     }
@@ -512,17 +542,18 @@ mod tests {
     #[test]
     fn the_largest_difference_moves_a_tap_like_any_other() {
         let mut residuals = [0, 0, i32::MIN, -1, 0, 0, 0, 0];
-        let predictor = || Predictor {
+        let predictor = |taps| Predictor {
             mode: 0,
             shift: 0,
             scale: 0,
-            taps: vec![0],
+            taps,
         };
         let (mut quick, mut slow) = ([0; 8], [0; 8]);
-        let mut used = predictor();
+        let mut reference = [0];
+        let mut used = predictor(&mut reference);
         plain(&mut used, &residuals, &mut slow, 0);
-        assert_ne!(used.taps, [0]);
-        predictor().restore(&mut residuals, &mut quick, 32);
+        assert_ne!(used.taps, &[0]);
+        predictor(&mut [0]).restore(&mut residuals, &mut quick, 32);
         assert_eq!(quick, slow);
     }
 
