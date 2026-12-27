@@ -5,6 +5,7 @@ mod commands;
 pub mod contracts;
 pub mod drive;
 pub mod profile;
+pub mod run;
 pub mod expression;
 mod lookup;
 mod mocks;
@@ -123,6 +124,7 @@ struct Prepared<'a> {
     bytes: Vec<u8>,
     registry: &'a Libraries,
     trust: loom_compiler::Trust,
+    journal: Option<std::rc::Rc<run::Log>>,
 }
 
 impl Prepared<'_> {
@@ -371,6 +373,7 @@ fn prepare<'a>(
         functions,
         registry,
         trust: env.trust,
+        journal: None,
     })
 }
 pub mod graph;

@@ -626,6 +626,7 @@ impl Session<'_> {
         let mut revision = Revision::new(&mut self.plans);
         self.frame.trade_values(next);
         let marks = self.frame.marks();
+        let recorded = crate::journal::count();
         let before = self.frame.instances.len() as u32;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut budget = Budget::for_trust(self.trust);
@@ -664,6 +665,7 @@ impl Session<'_> {
                 self.frame.accept(&mut revision, before);
             }
             _ => {
+                crate::journal::keep(recorded);
                 self.frame.undo(&mut revision);
                 self.frame.return_to(marks);
                 self.frame.trade_values(next);

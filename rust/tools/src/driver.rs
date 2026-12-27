@@ -31,6 +31,7 @@ pub fn handles(args: &[String]) -> bool {
                     | "inspect"
                     | "bench"
                     | "budget"
+                    | "run"
                     | "profile"
                     | "survey"
                     | "test"
@@ -165,6 +166,7 @@ pub fn run(args: &[String]) -> ExitCode {
         [cmd, args @ ..] if cmd == "graph" => {
             command_result(args, crate::runner::graph::command(args))
         }
+        [cmd, args @ ..] if cmd == "run" => command_result(args, crate::runner::run::command(args)),
         [cmd, args @ ..] if cmd == "bench" => {
             command_result(args, crate::runner::bench::command(args))
         }

@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::builtins;
 use crate::document::{Document, Instruction};
+use crate::journal::Moment;
 use crate::model::{ExprId, SlotId, Trust, Value};
 use crate::operations::binary;
 use crate::values::{Arena, Error, Result, Values};
@@ -706,9 +707,17 @@ impl Machine<'_, '_> {
                 Host(f, n) => {
                     self.budget.calls.asked += 1;
                     let start = base.max(self.stack.len().saturating_sub(n as usize));
+                    let started = crate::journal::started();
                     let reply =
                         self.hosts
                             .pure(doc, self.arena, f, &self.stack[start..], self.trust)?;
+                    if let Some(started) = started {
+                        let nanos = started.elapsed().as_nanos() as u64;
+                        let name = doc.functions.get(f as usize).and_then(|id| doc.constants.string(*id)).ok_or(Error::InvalidReference)?;
+                        let arguments = &self.stack[start..];
+                        let values = Values { constants: &doc.constants, arena: self.arena };
+                        crate::journal::record(values, self.slots, Moment::Asked { name, arguments, value: reply, nanos })
+                    }
                     self.stack.truncate(start);
                     reply
                 }

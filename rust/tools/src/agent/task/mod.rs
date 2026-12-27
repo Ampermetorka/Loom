@@ -112,7 +112,7 @@ fn shown(path: &str) -> &str {
     short.unwrap_or(path)
 }
 
-fn standardized(path: &Path) -> PathBuf {
+pub(crate) fn standardized(path: &Path) -> PathBuf {
     let mut parts = PathBuf::new();
     for part in std::path::absolute(path).unwrap_or_default().components() {
         if part == Component::ParentDir {

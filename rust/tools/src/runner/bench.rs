@@ -101,7 +101,7 @@ fn mocked(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-fn save(path: &Path, text: &str) -> Result<(), String> {
+pub(super) fn save(path: &Path, text: &str) -> Result<(), String> {
     let mut name = path.file_name().ok_or("Invalid path")?.to_owned();
     name.push(format!(".{}", std::process::id()));
     let temporary = path.with_file_name(name);

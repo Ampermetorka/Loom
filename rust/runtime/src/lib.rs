@@ -17,6 +17,7 @@ mod vm;
 pub mod probe;
 #[cfg(not(feature = "probe"))]
 mod probe;
+pub mod journal;
 pub mod session;
 mod format;
 pub mod span_storage;

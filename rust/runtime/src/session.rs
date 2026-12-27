@@ -41,6 +41,7 @@ mod updates;
 use crate::document::{ActionOp, Document};
 use crate::environment::Environment;
 use crate::host::{Effect, Hosts, Kind, Subscription};
+use crate::journal::Moment;
 use crate::model::*;
 use crate::values::{Arena, Error, Result, Values};
 use crate::vm::{Budget, Machine};
@@ -527,6 +528,12 @@ impl<'a> Turn<'a, '_> {
         }
     }
 
+    fn journal(&self, moment: Moment<'_>) {
+        if crate::journal::active() {
+            crate::journal::record(self.values(), &self.state.slots, moment)
+        }
+    }
+
     fn capture_fits(&self, locals: &[Value], maximum: usize) -> Result<bool> {
         let mut remaining = maximum
             .checked_sub(16)
@@ -643,6 +650,7 @@ impl<'a> Turn<'a, '_> {
 
     fn deliver(&mut self, slot: SlotId, input: Input<'_>) -> Result<()> {
         let value = input.value(&self.doc.constants, &mut self.state.arena)?;
+        self.journal(Moment::Delivered { slot, value });
         let before = self.state.written.len();
         self.assign(slot, value)?;
         self.notify_change(slot, before)
@@ -772,6 +780,7 @@ impl<'a> Turn<'a, '_> {
                     .constants
                     .string(self.doc.functions[call.function as usize])
                     .ok_or(Error::InvalidReference)?;
+                self.journal(Moment::Subscribed { slot: source.slot, name, arguments: &args });
                 let initial = if let Some(host) = opening {
                     crate::host::library_answer(
                         host,
@@ -1237,6 +1246,9 @@ impl<'a> Turn<'a, '_> {
                         self.trust,
                     )?;
                     let args = self.arguments(call.arguments, locals)?;
+                    if let Some(name) = self.doc.functions.get(call.function as usize).and_then(|id| self.doc.constants.string(*id)) {
+                        self.journal(Moment::Called { name, arguments: &args })
+                    }
                     self.state.effects.push(Effect::Action {
                         function: call.function,
                         args,
@@ -1244,17 +1256,20 @@ impl<'a> Turn<'a, '_> {
                 }
                 ActionOp::Emit(name, args) => {
                     let mut args = self.arguments(args, locals)?;
+                    let label = self.doc.constants.string(name).ok_or(Error::InvalidReference)?;
                     if self.handler_depth < 8
                         && let Some(h) = self.doc.handlers.iter().find(|h| {
-                            self.doc.constants.string(h.name) == self.doc.constants.string(name)
+                            self.doc.constants.string(h.name) == Some(label)
                         })
                     {
+                        self.journal(Moment::Handled { name: label, arguments: &args });
                         args.resize(h.parameters as usize, Value::Null);
                         self.handler_depth += 1;
                         let result = self.action(h.action, &mut args, depth + 1);
                         self.handler_depth -= 1;
                         result?;
                     } else {
+                        self.journal(Moment::Emitted { name: label, arguments: &args });
                         self.state.effects.push(Effect::Emit { name, args });
                     }
                 }
@@ -1860,6 +1875,13 @@ impl<'a> Session<'a> {
         retired
     }
 
+    #[cfg(feature = "probe")]
+    pub fn start_sources(&mut self) -> Result<()> {
+        self.suspend_sources();
+        self.live_sources = true;
+        self.step(&[Event::Handler("", &[])])
+    }
+
     pub fn activate_sources(&mut self) -> Result<()> {
         if self.live_sources {
             return Ok(());
@@ -1945,6 +1967,7 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let write = match events {
+            _ if crate::journal::active() => None,
             [Event::Set(slot, value)] => Some((*slot, Write::Direct(*value))),
             [Event::Source { slot, value, .. }]
                 if !self
@@ -1992,6 +2015,7 @@ impl<'a> Session<'a> {
         }
         if leaving.is_empty()
             && self.trust == Trust::App
+            && !crate::journal::active()
             && self.frame.arena.used_bytes() < self.compact_at
             && match self.patch_lazy_list(events) {
                 Err(Error::Limit("value arena")) => false,
@@ -2007,6 +2031,7 @@ impl<'a> Session<'a> {
         let mut reuse = self.trust == Trust::App
             && self.frame.arena.used_bytes() < self.compact_at
             && (keep_rows || !events.iter().any(|event| matches!(event, Event::Refresh)));
+        let recorded = crate::journal::count();
         loop {
             let mut next = if reuse {
                 let mut next = FrameState {
@@ -2060,6 +2085,7 @@ impl<'a> Session<'a> {
                         next.arena.rewind(mark);
                         self.frame.arena = next.arena;
                         if error == Error::Limit("value arena") {
+                            crate::journal::keep(recorded);
                             reuse = false;
                             continue;
                         }
@@ -2333,11 +2359,13 @@ impl<'a> Session<'a> {
                     else {
                         continue;
                     };
+                    let taken = if crate::journal::active() { args.len() } else { h.parameters as usize };
                     let mut locals = args
                         .iter()
-                        .take(h.parameters as usize)
+                        .take(taken)
                         .map(|a| a.value(&self.document.constants, &mut turn.state.arena))
                         .collect::<Result<Vec<_>>>()?;
+                    turn.journal(Moment::Handled { name, arguments: &locals });
                     locals.resize(h.parameters as usize, Value::Null);
                     turn.action(h.action, &mut locals, 0)?;
                 }

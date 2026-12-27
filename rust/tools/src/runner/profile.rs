@@ -103,8 +103,8 @@ pub fn command(args: &[String]) -> Result<String, String> {
     Ok(text)
 }
 
-fn first_change(document: &Document, state: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
-    let secrets = document
+pub(super) fn secret_slots(document: &Document) -> BTreeSet<usize> {
+    document
         .nodes
         .iter()
         .filter(|node| node.kind == NodeKind::TextField)
@@ -123,7 +123,11 @@ fn first_change(document: &Document, state: &BTreeMap<String, Value>) -> BTreeMa
                     _ => None,
                 })
         })
-        .collect::<BTreeSet<_>>();
+        .collect()
+}
+
+fn first_change(document: &Document, state: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    let secrets = secret_slots(document);
     document
         .state
         .iter()
