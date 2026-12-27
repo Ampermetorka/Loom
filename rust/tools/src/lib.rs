@@ -10,6 +10,7 @@ pub mod fixture;
 pub mod fuzz;
 pub mod inspector;
 pub use loom_compiler::formatter;
+pub mod live;
 pub mod lsp;
 pub mod repair;
 pub use loom_compiler::{Record, Value};
