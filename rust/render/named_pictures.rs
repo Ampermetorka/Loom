@@ -337,7 +337,7 @@ impl NamedPictures {
         if request.name.is_empty() {
             return Ok(None);
         }
-        let mut frame = request.shape.frame;
+        let frame = request.shape.frame;
         let [width, height] = request.asked.unwrap_or([frame.width, frame.height]);
         let name = char_p::Box::try_from(request.name.to_string()).ok();
         let mode = char_p::Box::try_from(request.mode.to_string()).ok();
@@ -391,7 +391,6 @@ impl NamedPictures {
             image = self.symbol_fill(request, name.as_ref(), scale, element)?;
         } else if let Some((page, _)) = source {
             self.place_symbol(request, &mut image, hosted, scale, page);
-            frame = request.shape.frame;
         }
         if image.id == 0
             && let Some((page, _)) = source
@@ -422,7 +421,14 @@ impl NamedPictures {
             if request.grayscale && tint.is_none() {
                 id = self.samples.gray(id).unwrap_or(id);
             }
-            id = self.samples.picture(id, request.sampling, [frame.width * scale, frame.height * scale]);
+            if request.sampling != loom_render::sampling::Sampling::Linear
+                && !matches!(request.placement, loom_render::placement::Placement::Slice(_))
+            {
+                let source = Size { width: image.width, height: image.height };
+                request.placement.parts(source, request.shape.frame, Affine::IDENTITY, scale, None, |_, placed| {
+                    id = self.samples.picture(id, request.sampling, [placed.width * scale, placed.height * scale]);
+                })?;
+            }
         }
         Ok(Some(ImageAsset {
             handle: id,
