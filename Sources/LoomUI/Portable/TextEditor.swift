@@ -112,8 +112,6 @@ public class LoomTextEditor: NSObject {
     var dropCaretIndex: Int?
     var pendingDrag: (event: LoomInputEvent, range: NSRange, index: Int)?
     var draggedRange: NSRange?
-    var autoscrollTimer: Timer?
-    var autoscrollEvent: LoomInputEvent?
     var pendingUpstream = false
     var textChecking = LoomTextCheckingSession()
     var ownedStorageEdits = 0
@@ -141,7 +139,6 @@ public class LoomTextEditor: NSObject {
 
     deinit {
         blinkTimer?.invalidate()
-        autoscrollTimer?.invalidate()
         bounceTimer?.invalidate()
     }
 
@@ -168,7 +165,6 @@ public class LoomTextEditor: NSObject {
         view.onHostLayout = nil
         view.onHostScrollWheel = nil
         self.view = nil
-        stopAutoscrolling()
         stopBounce()
         setFocused(false)
         didDetach(from: view)
