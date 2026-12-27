@@ -1,3 +1,4 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 
@@ -6,16 +7,11 @@ enum LoomScrollFlightTiming {
     static let glidePinHoldDuration: TimeInterval = 3600
 
     struct CriticalSpring: Equatable {
-        let mass: CGFloat
-        let stiffness: CGFloat
-        let damping: CGFloat
-        let initialVelocity: CGFloat
+        let mass: CGFloat, stiffness: CGFloat, damping: CGFloat, initialVelocity: CGFloat
     }
 
     struct GlideKeyframes: Equatable {
-        let span: TimeInterval
-        let offsets: [CGFloat]
-        let keyTimes: [Double]
+        let span: TimeInterval, offsets: [CGFloat], keyTimes: [Double]
     }
 
     static func pinTrack(from: CGFloat, begin: TimeInterval, end: TimeInterval, progress: (TimeInterval) -> Double) -> (times: [TimeInterval], offsets: [CGFloat]) {
@@ -45,7 +41,7 @@ enum LoomScrollFlightTiming {
     }
 
     static func shouldPruneCounterKeys(count: Int) -> Bool {
-        count > counterKeyPruneThreshold
+        loomRustControls ? loom_flight_prune(count) : count > counterKeyPruneThreshold
     }
 
     static func revealDisplacement(from p0: CGFloat, target: CGFloat, scale: CGFloat) -> CGFloat {
