@@ -1,5 +1,40 @@
 use super::*;
-use loom_runtime::model::{ActionId, ExprId};
+use loom_runtime::model::{ActionId, ExprId, Value};
+
+fn shared(out: &mut frame::Writer, values: Values<'_>, value: Value) -> Option<()> {
+    if let Some(slot) = values.snapshot_slot(value) {
+        out.byte(9)?;
+        return out.u32(slot.0);
+    }
+    let Value::List(range) = value else { return out.value(values, value, 0) };
+    let items = values.list(range).ok()?;
+    if !items.iter().any(|&item| values.snapshot_row(item).is_some()) {
+        return out.value(values, value, 0);
+    }
+    out.byte(10)?;
+    out.count(items.len())?;
+    let mut index = 0;
+    while index < items.len() {
+        let item = items[index];
+        if let Some((slot, start)) = values.snapshot_row(item) {
+            let mut n = 1;
+            while index + n < items.len()
+                && values.snapshot_row(items[index + n]) == Some((slot, start + n))
+            {
+                n += 1;
+            }
+            out.count(n)?;
+            out.u32(slot.0)?;
+            out.count(start)?;
+            index += n;
+        } else {
+            out.count(0)?;
+            out.value(values, item, 1)?;
+            index += 1;
+        }
+    }
+    Some(())
+}
 
 fn outcome(session: &Session<'_>, before: u64) -> Option<Vec<u8>> {
     let mut out = frame::Writer(Vec::new());
@@ -31,6 +66,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let session = snap.session;
             let before = session.revision();
             match *request {
+                [Input::Text("readShared"), index] => {
+                    let mut out = frame::Writer(Vec::new());
+                    shared(&mut out, session.values(), *session.state().get(integer::<usize>(index)?)?)?;
+                    return Some(out.0);
+                }
                 [Input::Text("read"), index] => {
                     let mut out = frame::Writer(Vec::new());
                     if matches!(index, Input::Null) {

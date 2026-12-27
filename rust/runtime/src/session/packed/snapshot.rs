@@ -33,6 +33,12 @@ impl Span {
 }
 
 impl crate::values::Values<'_> {
+    pub fn snapshot_row(self, value: Value) -> Option<(SlotId, usize)> {
+        let Value::Record(id) = value else { return None };
+        let (source, index) = self.arena.lazy_row(id)?;
+        Some((source.data.snapshot.as_ref()?.slot, index))
+    }
+
     pub fn snapshot_slot(self, value: Value) -> Option<SlotId> {
         let Value::List(range) = value else { return None };
         let rows = self.list(range).ok()?;
@@ -490,6 +496,8 @@ mod tests {
         edited[112] = Value::Null;
         let replaced = arena.list(&edited).unwrap();
         let view = Values { constants: &constants, arena: &arena };
+        assert_eq!(view.snapshot_row(edited[112]), None);
+        assert_eq!(view.snapshot_row(edited[113]), Some((SlotId(3), 112)));
         assert_eq!(view.snapshot_slot(reordered), None);
         assert_eq!(view.snapshot_slot(replaced), None);
         assert_eq!(view.snapshot_slot(Value::List(range)), Some(SlotId(3)));

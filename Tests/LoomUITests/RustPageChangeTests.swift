@@ -850,11 +850,9 @@ final class RustPageChangeTests: XCTestCase {
         try withRustUI {
             let source = "state messages = []\nScrollView(anchor: .bottom) { List(spacing: 4) { for m in messages key m.id { VStack { Text(m.body) }.padding(8).fillWidth().id(\"m\\(m.id)\") } } }"
             let messages = Value.list((1 ... 300).map { .record(["id": .int($0), "body": .string("msg \($0) " + String(repeating: "lorem ipsum ", count: 1 + ($0 * 7 % 11)))]) })
-            let size = CGSize(width: 340, height: 360)
-            LoomRustPage.isOn = false
-            let (swiftView, _) = try makeHostedView(source, state: ["messages": messages], size: size)
-            LoomRustPage.isOn = true
-            let (rustView, _) = try makeHostedView(source, state: ["messages": messages], size: size)
+            let size = CGSize(width: 340, height: 360), state = ["messages": messages]
+            LoomRustPage.isOn = false; let (swiftView, _) = try makeHostedView(source, state: state, size: size)
+            LoomRustPage.isOn = true; let (rustView, _) = try makeHostedView(source, state: state, size: size)
             XCTAssertEqual(rustView.rustPage?.isLive, true)
             for target in [15, 150, 260, 42] {
                 let id = "m\(target)"
@@ -864,6 +862,10 @@ final class RustPageChangeTests: XCTestCase {
                 let rustFirst = try XCTUnwrap(rustView.rustPage?.firstVisibleRow())
                 XCTAssertEqual(rustFirst.place, swiftView.rect(of: try XCTUnwrap(swiftView.element(id: "m\(rustFirst.index + 1)"))).minY, accuracy: 2.0, "first visible row mismatch after reveal(\(id))")
             }
+            let changes: [LoomListOp] = [.move(key: .int(200), to: 4, from: 199), .patch(key: .int(1), fields: ["body": .string("edited")], at: 0), .remove(key: .int(300), at: 299)]
+            XCTAssertEqual(rustView.runtime.value(of: "messages"), messages)
+            for view in [swiftView, rustView] { XCTAssertTrue(view.runtime.applyListOps("messages", changes)) }
+            XCTAssertEqual(rustView.runtime.value(of: "messages"), swiftView.runtime.value(of: "messages"))
         }
     }
 

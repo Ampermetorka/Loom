@@ -337,18 +337,14 @@ package protocol LoomPageAudio: LoomPageScene {
 }
 
 package struct LoomRustReader {
-    private let bytes: [UInt8]
-    private let end: Int
-    private var at = 0
+    private let bytes: [UInt8], end: Int
+    private var at: Int
 
     init(_ bytes: [UInt8], start: Int = 0, count: Int? = nil) { self.bytes = bytes; at = start; end = min(count ?? bytes.count, bytes.count) }
     package var isAtEnd: Bool { at >= end }
     mutating func slice(_ n: Int) -> LoomRustReader? { guard at + n <= end else { return nil }; defer { at += n }; return LoomRustReader(bytes, start: at, count: at + n) }
 
-    package mutating func byte() -> UInt8? {
-        guard at < end else { return nil }
-        at += 1; return bytes[at - 1]
-    }
+    package mutating func byte() -> UInt8? { guard at < end else { return nil }; defer { at += 1 }; return bytes[at] }
 
     mutating func integer(_ size: Int) -> UInt64? {
         guard at + size <= end else { return nil }
@@ -371,10 +367,17 @@ package struct LoomRustReader {
         return String(decoding: bytes[at ..< at + count], as: UTF8.self)
     }
 
-    mutating func values() -> [Value]? {
-        guard let count = count() else { return nil }
-        var items: [Value] = []; items.reserveCapacity(min(count, 64))
-        for _ in 0 ..< count { guard let item = value() else { return nil }; items.append(item) }
+    mutating func values(snapshots: [Int: [Value]]? = nil) -> [Value]? {
+        guard let total = count(), snapshots == nil || total <= VM.collectionLimit else { return nil }
+        var items: [Value] = []; items.reserveCapacity(snapshots == nil ? min(total, 64) : total)
+        while items.count < total {
+            guard let n = snapshots == nil ? 0 : count(), n <= total - items.count else { return nil }
+            if n == 0 { guard let item = value() else { return nil }; items.append(item) }
+            else {
+                guard let slot = count(), let rows = snapshots?[slot], let start = count(), start + n <= rows.count else { return nil }
+                items.append(contentsOf: rows[start ..< start + n])
+            }
+        }
         return items
     }
 
@@ -388,6 +391,7 @@ package struct LoomRustReader {
         case 5: return text().map { .string($0) }
         case 6: return values().map { .list($0) }
         case 9: return count().flatMap { snapshots[$0] }.map(Value.list)
+        case 10: return values(snapshots: snapshots).map(Value.list)
         case 7:
             guard let count = count() else { return nil }
             var fields = Dictionary<String, Value>(minimumCapacity: min(count, 64))
@@ -483,8 +487,7 @@ final class LoomRustSession: LoomPageSession {
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:]
 
     static func start(_ runtime: LoomRuntime) -> LoomPageSession? {
-        guard LoomRustPage.isOn, Thread.isMainThread, runtime.trust == .app else { return nil }
-        return LoomRustSession(runtime)
+        LoomRustPage.isOn && Thread.isMainThread && runtime.trust == .app ? LoomRustSession(runtime) : nil
     }
 
     init?(_ runtime: LoomRuntime, owner: LoomRustPage? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null) {
@@ -502,8 +505,7 @@ final class LoomRustSession: LoomPageSession {
         if owner == nil { _ = send([.int(2), .int(0)]) }
     }
     deinit {
-        wake?.cancel()
-        let key = id
+        wake?.cancel(); let key = id
         if Thread.isMainThread { Self.hosts[key] = nil } else { DispatchQueue.main.async { Self.hosts[key] = nil } }
     }
     static func bindings(_ runtime: LoomRuntime) -> Value {
@@ -571,17 +573,13 @@ final class LoomRustSession: LoomPageSession {
         var reader = request([.string("read"), .null])
         return reader?.values() ?? Array(repeating: .null, count: runtime?.document.state.count ?? 0)
     }
-    func read(_ slot: Int) -> Value {
-        var reader = request([.string("read"), .int(slot)])
-        return reader?.value() ?? .null
-    }
-    func evaluate(_ expression: Int32, _ locals: [Value]) -> Value {
-        var reader = request([.string("evalShared"), .int(Int(expression)), .list(locals)])
+    private func shared(_ command: [Value]) -> Value {
+        var reader = request(command)
         return reader?.value(snapshots: snapshots) ?? .null
     }
-    func send(_ event: [Value]) -> [Int] {
-        accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)]) ?? []
-    }
+    func read(_ slot: Int) -> Value { shared([.string(snapshots.isEmpty ? "read" : "readShared"), .int(slot)]) }
+    func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { shared([.string("evalShared"), .int(Int(expression)), .list(locals)]) }
+    func send(_ event: [Value]) -> [Int] { accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)]) ?? [] }
     func control(_ name: String, _ id: UInt64?) {
         if name == "resume" { _ = accept([.string(name)]) }
         else { _ = request([.string(name)] + (id.map { [.int(Int($0))] } ?? [])) }
