@@ -870,6 +870,43 @@ fn an_element_shrinks_to_its_anchor_as_it_leaves() {
 }
 
 #[test]
+fn a_view_that_comes_in_fades_and_blurs_as_one_piece() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d0400080004736f6674026f6e07236666666666660a666164652b626c757238072330303030666607236666303030",
+        "30057363616c6500020101020100020101000101010009110004110005030a00033c0b00033c330005040013000001000f00",
+        "012601000101110003110005050a0003500b00035000110003110005060a00033c0b00033c00020001330005070203041300",
+        "0001050f000126010101060200030a0003500b000350110005030202070800000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 40., height: 40. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let mut capture = Capture::open(40., 40., 1.).unwrap();
+    let mut middle = |is_soft: bool, is_shown: bool, now: f64| {
+        surface.now = now;
+        let events = [(0, is_soft), (1, is_shown)].map(|(slot, value)| PageEvent::Set(SlotId(slot), StateInput::Bool(value)));
+        let snapshot = page.step(&events, &[], surface, &mut measure).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap().get_pixel(20, 20).0
+    };
+    for (is_soft, now) in [(false, 1.), (true, 1.1), (true, 1.2), (true, 1.292)] {
+        middle(is_soft, false, now);
+    }
+    let shades = [2., 2.05, 2.1, 4.].map(|now| {
+        let [red, green, blue, _] = middle(true, true, now);
+        assert_eq!((red, green), (255, blue));
+        green
+    });
+    assert_eq!([shades[0], shades[3]], [255, 0]);
+    assert!(shades.is_sorted_by(|before, after| before > after), "{shades:?}");
+}
+
+#[test]
 fn exiting_shadow_fades_before_alpha_is_packed() {
     use loom_render::runtime::PageEvent;
 
