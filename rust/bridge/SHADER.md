@@ -4,7 +4,7 @@ LoomCore gives a document program or the typed output of LoomCompiler to loom_sh
 
 The bridge compares exact words and the reading mode for up to eight recent records of at most 4,096 words each. The index uses weak references. A program or any of its workers keeps the checked code alive. Larger programs reuse their own handle without a second copy of the input.
 
-A program builds its CPU instructions once, on the first request for a worker. Workers share immutable instructions and have separate registers. A busy worker or layer refuses re-entry. A Swift machine that samples textures owns a numeric slot until it is released. The first 64 live samplers have individual slots in a fixed table. Further samplers use a dictionary. The synchronous callback returns a color by value. No registry lock is held across execution, visits or sampling.
+A program builds its CPU instructions once, on the first request for a worker. Workers share immutable instructions and have separate registers. A worker of a material has four lanes, one for each point of a run. All other workers have eight. A busy worker or layer refuses re-entry. A Swift machine that samples textures owns a numeric slot until it is released. The first 64 live samplers have individual slots in a fixed table. Further samplers use a dictionary. The synchronous callback returns a color by value. No registry lock is held across execution, visits or sampling.
 
 ## Program data
 

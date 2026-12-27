@@ -4,8 +4,29 @@ use crate::{LoomBridgeAnswer, bytes, find, keep};
 use loom_shader_program::{Input, Kind, Machine, Program, Sampler, Value};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-type Cpu = Machine<8>;
 type Shader = Arc<Prepared>;
+
+#[derive(Clone)]
+enum Cpu {
+    Four(Machine<4>),
+    Eight(Machine<8>),
+}
+
+impl Cpu {
+    fn new(program: &Program) -> Result<Self, String> {
+        Ok(match program.kind {
+            Kind::Material => Self::Four(Machine::new(program)?),
+            _ => Self::Eight(Machine::new(program)?),
+        })
+    }
+
+    fn eight(&mut self) -> Option<&mut Machine<8>> {
+        match self {
+            Self::Four(_) => None,
+            Self::Eight(m) => Some(m),
+        }
+    }
+}
 
 struct Worker {
     cpu: Mutex<Cpu>,
@@ -213,6 +234,13 @@ pub(crate) fn info(id: u64, out: &mut [u64]) -> bool {
     let Ok(m) = worker.cpu.try_lock() else {
         return false;
     };
+    match &*m {
+        Cpu::Four(m) => describe(m, out),
+        Cpu::Eight(m) => describe(m, out),
+    }
+}
+
+fn describe<const N: usize>(m: &Machine<N>, out: &mut [u64]) -> bool {
     let [cost, used, size] = out else {
         return false;
     };
@@ -224,7 +252,7 @@ pub(crate) fn info(id: u64, out: &mut [u64]) -> bool {
     true
 }
 
-fn set(m: &mut Cpu, mut changes: u64, values: &[f32]) -> bool {
+fn set<const N: usize>(m: &mut Machine<N>, mut changes: u64, values: &[f32]) -> bool {
     let (slots, tail) = values.as_chunks::<4>();
     if slots.len() != 8 + Input::ALL.len() * 4 + 5
         || !tail.is_empty()
@@ -241,11 +269,12 @@ fn set(m: &mut Cpu, mut changes: u64, values: &[f32]) -> bool {
             let i = bit - 8;
             let input = Input::ALL[i];
             let at = 8 + 4 * i;
-            let mut lanes = [[0.; 8]; 9];
+            let mut lanes = [[0.; N]; 9];
             let rows = &mut lanes[..input.ty().components()];
             for (row, v) in rows.iter_mut().zip(&slots[at..]) {
-                row[..4].copy_from_slice(v);
-                row[4..].copy_from_slice(v);
+                for four in row.as_chunks_mut().0 {
+                    *four = *v;
+                }
             }
             m.set_lanes(input, rows);
         }
@@ -267,12 +296,26 @@ pub(crate) fn run(
     let Ok(mut m) = worker.cpu.try_lock() else {
         return false;
     };
+    match &mut *m {
+        Cpu::Four(m) => evaluate(m, changes, slots, mode, out, sample),
+        Cpu::Eight(m) => evaluate(m, changes, slots, mode, out, sample),
+    }
+}
+
+fn evaluate<const N: usize>(
+    m: &mut Machine<N>,
+    changes: u64,
+    slots: &[f32],
+    mode: u32,
+    out: &mut [f32],
+    sample: &mut Sampler<'_>,
+) -> bool {
     let Some(result) = out.first_chunk_mut::<16>() else {
         return false;
     };
     if mode > 16
         || !allowed(m.cost(), mode.count_ones() as usize, MAX_WORK)
-        || !set(&mut m, changes, slots)
+        || !set(m, changes, slots)
     {
         return false;
     }
@@ -311,6 +354,9 @@ pub(crate) fn draw(
     let Ok(mut m) = worker.cpu.try_lock() else {
         return false;
     };
+    let Some(m) = m.eight() else {
+        return false;
+    };
     let (pixels, tail) = out.as_chunks_mut::<4>();
     if !(1..=16384).contains(&width)
         || pixels.is_empty()
@@ -320,7 +366,7 @@ pub(crate) fn draw(
         || pixels.len() / width > 16384
         || m.kind() != Kind::Fill
         || !allowed(m.cost(), pixels.len(), budget)
-        || !set(&mut m, changes, slots)
+        || !set(m, changes, slots)
     {
         return false;
     }
@@ -366,10 +412,13 @@ pub(crate) fn add(id: u64, placer: u64, count: usize, time: f32, args: &[f32]) -
     let (Ok(mut coverage), Ok(mut placer)) = (check.try_lock(), worker.cpu.try_lock()) else {
         return false;
     };
+    let Some(placer) = placer.eight() else {
+        return false;
+    };
     let (args, tail) = args.as_chunks::<4>();
     tail.is_empty()
         && allowed(placer.cost(), count, MAX_WORK)
-        && coverage.add(&mut placer, count, time, args)
+        && coverage.add(placer, count, time, args)
 }
 
 pub(crate) struct Sprites {
@@ -388,6 +437,9 @@ impl Sprites {
             return false;
         };
         let (Ok(mut fragment), Ok(mut placer)) = (f.cpu.try_lock(), p.cpu.try_lock()) else {
+            return false;
+        };
+        let Some((fragment, placer)) = fragment.eight().zip(placer.eight()) else {
             return false;
         };
         let (arguments, tail) = args.as_chunks::<4>();
@@ -418,7 +470,7 @@ impl Sprites {
         {
             return false;
         }
-        if !coverage.add(&mut placer, count, time, arguments) {
+        if !coverage.add(placer, count, time, arguments) {
             return false;
         }
         let job = Placement {
@@ -429,7 +481,7 @@ impl Sprites {
             size,
             arguments,
         };
-        job.draw(&mut fragment, &mut placer, target, sample);
+        job.draw(fragment, placer, target, sample);
         true
     }
 
@@ -457,6 +509,9 @@ pub(crate) fn records(
         return false;
     };
     let Ok(mut fragment) = worker.cpu.try_lock() else {
+        return false;
+    };
+    let Some(fragment) = fragment.eight() else {
         return false;
     };
     let Some((&time, args)) = params.split_first() else {
@@ -505,13 +560,152 @@ pub(crate) fn records(
         size,
         arguments,
     }
-    .records(&mut fragment, packed, pixels, sample)
+    .records(fragment, packed, pixels, sample)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::free;
+    use loom_shader_program::{Binary, Expr, Function, Intrinsic, Stmt, Type};
+
+    fn material() -> Program {
+        let call = |k, x| Expr::Intrinsic(k, vec![x]);
+        let op = |k, a, b| Expr::Binary(k, Box::new(a), Box::new(b));
+        let part = |i, k| Expr::Swizzle(Box::new(Expr::Input(i)), vec![k]);
+        let x = part(Input::SurfaceWorld, 0);
+        let sum = op(
+            Binary::Add,
+            Expr::Local(0),
+            call(
+                Intrinsic::Sin,
+                op(Binary::Multiply, x.clone(), Expr::Local(0)),
+            ),
+        );
+        let far = op(
+            Binary::Greater,
+            Expr::Local(0),
+            part(Input::SurfaceNormal, 1),
+        );
+        let color = [
+            Expr::Local(0),
+            call(Intrinsic::Fract, x.clone()),
+            op(
+                Binary::Divide,
+                Expr::Input(Input::Time),
+                part(Input::SurfaceColor, 3),
+            ),
+            Expr::Swizzle(Box::new(Expr::Argument(Box::new(Expr::Int(3)))), vec![2]),
+        ];
+        let body = vec![
+            Stmt::Assign(0, vec![], part(Input::SurfaceScreen, 1)),
+            Stmt::Loop {
+                slot: 1,
+                start: 0,
+                count: 6,
+                step: 1,
+                body: vec![
+                    Stmt::Branch(far, vec![Stmt::Exit], vec![]),
+                    Stmt::Assign(0, vec![], sum),
+                ],
+            },
+            Stmt::Branch(
+                op(Binary::Less, x.clone(), Expr::Float(-2.)),
+                vec![Stmt::Result(Some(Expr::Construct(
+                    Type::FLOAT4,
+                    vec![call(Intrinsic::Floor, x)],
+                )))],
+                vec![],
+            ),
+            Stmt::Result(Some(Expr::Construct(Type::FLOAT4, color.into()))),
+        ];
+        Program {
+            kind: Kind::Material,
+            globals: vec![],
+            global_values: vec![],
+            functions: vec![Function {
+                parameters: 0,
+                locals: vec![Type::FLOAT, Type::INT],
+                returns: Type::FLOAT4,
+                body,
+            }],
+        }
+    }
+
+    #[test]
+    fn four_points_of_a_material_get_the_colors_of_single_points() {
+        let program = material();
+        let mut single = Machine::<1>::new(&program).unwrap();
+        let shader = Prepared {
+            program,
+            work: OnceLock::new(),
+            machine: OnceLock::new(),
+        };
+        let shader = keep(|_| 0, || Some(Arc::new(shader)));
+        let worker = machine(shader.id);
+        let mut about = [0; 3];
+        assert!(info(worker.id, &mut about));
+        assert_eq!(about[2], 4 * single.register_bytes() as u64);
+        let mut slots = vec![[0f32; 4]; 8 + Input::ALL.len() * 4 + 5];
+        let mut seed = 7u32;
+        let mut hits = [0; 3];
+        for round in 0..2000 {
+            for v in slots.as_flattened_mut() {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *v = (seed >> 8) as f32 / 1_048_576. - 8.;
+            }
+            let mask = round % 15 + 1;
+            let mut out = [0.; 16];
+            let changes = (1 << (8 + Input::ALL.len())) - 1;
+            assert!(run(
+                worker.id,
+                changes,
+                slots.as_flattened(),
+                mask,
+                &mut out,
+                &mut |_, _, _| [0.; 4]
+            ));
+            for lane in (0..4).filter(|lane| mask >> lane & 1 != 0) {
+                for (i, &input) in Input::ALL.iter().enumerate() {
+                    let rows = &slots[8 + 4 * i..][..input.ty().components()];
+                    let values: Vec<_> = rows.iter().map(|row| [row[lane]]).collect();
+                    single.set_lanes(input, &values);
+                }
+                (0..8).for_each(|i| single.set_argument(i, slots[i]));
+                let expected = single.run(1).map(|v| v[0].to_bits());
+                assert_eq!(
+                    expected,
+                    std::array::from_fn(|k| out[4 * k + lane].to_bits()),
+                    "{round} {lane}"
+                );
+                let place = 8 + 4 * Input::SurfaceWorld as usize;
+                hits[if slots[place][lane] < -2. {
+                    0
+                } else {
+                    1 + usize::from(out[lane] > 1.)
+                }] += 1;
+            }
+        }
+        assert!(hits.iter().all(|&n| n > 300), "{hits:?}");
+        assert!(!run(
+            worker.id,
+            0,
+            slots.as_flattened(),
+            16,
+            &mut [0.; 16],
+            &mut |_, _, _| [0.; 4]
+        ));
+        assert!(!draw(
+            worker.id,
+            0,
+            slots.as_flattened(),
+            2,
+            &mut [0.; 16],
+            1e6,
+            &mut |_, _, _| [0.; 4]
+        ));
+        assert!(free(worker.id) && free(shader.id));
+    }
 
     #[test]
     fn identical_live_records_share_code_but_never_own_the_last_reference() {
