@@ -722,12 +722,27 @@ impl Pen<'_> {
     }
 
     fn path_glass(&mut self, path: u32, frame: Frame, even_odd: bool, glass: super::GlassStyle, theme: &super::Theme) {
-        let tint = glass.shown_tint(self.into.glass_tints);
-        let fill = super::glass_fill(theme, glass.dark, tint, glass.strength, self.into.reduced_transparency);
-        let stroke = glass.border.then_some(Stroke {
-            width: 0.5, color: flat_border(glass.dark),
-            dash: TableRange::default(), phase: 0., trim: None, cap: Cap::Butt, join: Join::Miter,
-        });
+        let (fill, stroke) = if glass.baked && !self.into.reduced_transparency {
+            let base = glass.baked_fill(theme);
+            let fill = if glass.shadow {
+                let coat = base[3] * (2. - base[3]);
+                let shade = if glass.dark { 0.32 } else { 0.13 };
+                let alpha = 1. - (1. - coat) * (1. - shade * base[3]);
+                let share = if alpha > 0. { coat / alpha } else { 0. };
+                [base[0] * share, base[1] * share, base[2] * share, alpha]
+            } else {
+                base
+            };
+            (fill, None)
+        } else {
+            let tint = glass.shown_tint(self.into.glass_tints);
+            let fill = super::glass_fill(theme, glass.dark, tint, glass.strength, self.into.reduced_transparency);
+            let stroke = glass.border.then_some(Stroke {
+                width: 0.5, color: flat_border(glass.dark),
+                dash: TableRange::default(), phase: 0., trim: None, cap: Cap::Butt, join: Join::Miter,
+            });
+            (fill, stroke)
+        };
         let start = self.into.commands.len() as u32;
         self.put(Step::Path { path, frame, fits: true, fill: Some(fill), even_odd, stroke });
         self.into.glass.push((TableRange { start, count: 1 }, glass));
