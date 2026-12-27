@@ -10,7 +10,7 @@ from replay import prepare
 
 
 def check(swift, native):
-    replay_exit(swift, native, "a timer animates a fade without an explicit exit", '''state shown = false
+    timed_fade = '''state shown = false
 on show() {
     withAnimation(0.2) { shown = true }
     after(1.5) { withAnimation(0.2) { shown = false } }
@@ -22,11 +22,16 @@ ZStack {
     if shown {
         VStack {
             Spacer()
-            Rect().fill("#336699").frame(width: 50, height: 24)
+            CONTENT
         }.fillWidth().fillHeight().transition(.fade)
     }
 }
-''', [{"handle": {"name": "show", "args": []}}, {"advance": 1600}])
+'''
+    expire_fade = [{"handle": {"name": "show", "args": []}}, {"advance": 1600}]
+    replay_exit(swift, native, "a timer animates a fade without an explicit exit",
+                timed_fade.replace("CONTENT", 'Rect().fill("#336699").frame(width: 50, height: 24)'), expire_fade)
+    replay_exit(swift, native, "a timed panel keeps the text that entered with it",
+                timed_fade.replace("CONTENT", 'Text("Saved").padding(6).background("#336699").cornerRadius(8)'), expire_fade)
     replay_exit(swift, native, "successive groups", '''state phase = 0
 on change() { phase = 1 }
 on hide() { phase = 2 }

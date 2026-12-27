@@ -531,6 +531,7 @@ struct Scope<'a> {
     stage: Option<Stage>,
     presenting: bool,
     transforms: bool,
+    holding_exit: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -983,7 +984,7 @@ impl PageLayout {
             self.reaches.resize(self.paints.len(), Reach::UNKNOWN);
             let transforms = !self.poses.is_empty() || !self.watched.is_empty()
                 || self.effects.has_scroll_paths() || self.entrances.moves() || self.matching.has_transforms() || !self.row_flights.is_empty();
-            let scope = Scope { pinned: &[], physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.0; 2], shift: None, stage, presenting: stage.is_some(), transforms };
+            let scope = Scope { pinned: &[], physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.0; 2], shift: None, stage, presenting: stage.is_some(), transforms, holding_exit: false };
             let root = self.root();
             Traversal::Layout(self).compose(root, &scope, grid, into);
             self.draw_outline(into);
@@ -1445,6 +1446,7 @@ impl PageLayout {
             stage: None,
             presenting: false,
             transforms: true,
+            holding_exit: false,
         };
         Traversal::Displayed(self).compose(root, &scope, grid, &mut drawing);
         drawing.is_complete().then_some((size, drawing))
@@ -1504,6 +1506,7 @@ impl PageLayout {
             stage: None,
             presenting: false,
             transforms: true,
+            holding_exit: false,
         };
         Traversal::Displayed(self).compose_layer(source, &scope, true, grid, into);
         into.is_complete().then_some(size)
@@ -1529,7 +1532,7 @@ impl PageLayout {
         into.shown = None;
         if self.root() != NIL {
             let clip = Frame { x: 0., y: 0., width: size.width, height: size.height };
-            let scope = Scope { pinned: &[], physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.; 2], shift: None, stage: None, presenting: display.presenting, transforms: true };
+            let scope = Scope { pinned: &[], physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.; 2], shift: None, stage: None, presenting: display.presenting, transforms: true, holding_exit: false };
             Traversal::Displayed(self).compose(self.root(), &scope, grid, into);
         }
         into.is_complete() && display.is_complete()
@@ -1989,7 +1992,7 @@ impl Traversal<'_> {
         let (turns, fades) = (loops(LoopPart::Turn), loops(LoopPart::Fade));
         let unseen = paint.opacity <= UNSEEN && !fades || side == Some(None);
         let transforms = scope.transforms && !is_alone;
-        let entrance = if transforms { self.entrances.pose(e) } else { None };
+        let entrance = if transforms && !scope.holding_exit { self.entrances.pose(e) } else { None };
         let keep_exit = !unseen && scope.stage.is_some()
             && (!self.matching.matches_views || self.entrances.timer_pending)
             && entrance.is_some_and(|p| p.opacity == 0. && p.offset.x == 0. && p.offset.y == 0. && p.blur(0., self.limits.blur) == 0.)
@@ -2578,6 +2581,7 @@ impl Traversal<'_> {
                 stage: scope.stage,
                 presenting: scope.presenting,
                 transforms: scope.transforms,
+                holding_exit: scope.holding_exit || keep_exit && self.entrances.timer_pending,
             };
             pen.into.depth += 1;
             let group = glass_group.map(|spacing| {
