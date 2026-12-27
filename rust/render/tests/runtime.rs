@@ -7077,3 +7077,147 @@ ZStack(alignment: .topLeading) {
     assert!(page.declines_focus_for_identity(rect_id).unwrap());
     assert!(page.declines_focus_at(p).unwrap());
 }
+
+#[test]
+fn move_disabled_boundaries_middle_and_nested_conditional_wrappers() {
+    use loom_runtime::{
+        layout::tree::Kind as Element,
+        page::{Page, Surface},
+    };
+    let source = r##"
+state items = [
+    ["id": "a", "fixed": true],
+    ["id": "b", "fixed": false],
+    ["id": "c", "fixed": false],
+    ["id": "d", "fixed": true],
+    ["id": "e", "fixed": false],
+    ["id": "f", "fixed": false]
+]
+VStack(alignment: .leading, spacing: 2) {
+    for item in items key item.id {
+        if item.fixed {
+            Text(item.id).moveDisabled(true)
+        } else {
+            Text(item.id)
+        }
+    }
+}.frame(width: 200, height: 200)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 200.,
+            height: 200.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let instances = page.snapshot().unwrap().session.instances().to_vec();
+    let (loop_idx, loop_inst) = instances
+        .iter()
+        .enumerate()
+        .find(|(_, inst)| inst.kind == Element::ForEach as u8)
+        .unwrap();
+    let loop_id = loop_inst.identity;
+    let rows: Vec<_> = instances
+        .iter()
+        .filter(|inst| inst.parent == Some(loop_idx as u32))
+        .map(|inst| inst.identity)
+        .collect();
+    assert_eq!(rows.len(), 6);
+
+    let movable: Vec<bool> = rows
+        .iter()
+        .map(|&id| page.is_movable_row_for_identity(id).unwrap())
+        .collect();
+    assert_eq!(movable, vec![false, true, true, false, true, true]);
+
+    let texts: Vec<_> = instances
+        .iter()
+        .filter(|inst| inst.kind == Element::Text as u8)
+        .map(|inst| inst.identity)
+        .collect();
+    assert_eq!(texts.len(), 6);
+    assert!(page.move_disabled_for_identity(texts[0]).unwrap());
+    assert!(!page.move_disabled_for_identity(texts[1]).unwrap());
+    assert!(page.move_disabled_for_identity(texts[3]).unwrap());
+    assert!(!page.move_disabled_for_identity(texts[4]).unwrap());
+
+    assert_eq!(page.movable_range_for_loop(loop_id, 0, usize::MAX).unwrap(), None);
+    assert_eq!(page.movable_range_for_loop(loop_id, 1, usize::MAX).unwrap(), Some(1..=2));
+    assert_eq!(page.movable_range_for_loop(loop_id, 2, usize::MAX).unwrap(), Some(1..=2));
+    assert_eq!(page.movable_range_for_loop(loop_id, 3, usize::MAX).unwrap(), None);
+    assert_eq!(page.movable_range_for_loop(loop_id, 4, usize::MAX).unwrap(), Some(4..=5));
+    assert_eq!(page.movable_range_for_loop(loop_id, 5, usize::MAX).unwrap(), Some(4..=5));
+    assert_eq!(page.movable_range_for_loop(loop_id, 6, usize::MAX).unwrap(), None);
+}
+
+#[test]
+fn move_disabled_reactive_toggle_updates_row_and_range_in_place() {
+    use loom_runtime::{
+        layout::tree::Kind as Element,
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let source = r##"
+state locked = true
+VStack(alignment: .leading, spacing: 2) {
+    for i in [0, 1, 2, 3] key i {
+        if i == 2 {
+            Text("mid").moveDisabled(locked)
+        } else {
+            Text("row")
+        }
+    }
+}.frame(width: 200, height: 160)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 200.,
+            height: 160.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let instances = page.snapshot().unwrap().session.instances().to_vec();
+    let (loop_idx, loop_inst) = instances
+        .iter()
+        .enumerate()
+        .find(|(_, inst)| inst.kind == Element::ForEach as u8)
+        .unwrap();
+    let loop_id = loop_inst.identity;
+    let rows: Vec<_> = instances
+        .iter()
+        .filter(|inst| inst.parent == Some(loop_idx as u32))
+        .map(|inst| inst.identity)
+        .collect();
+    assert_eq!(rows.len(), 4);
+
+    assert!(!page.is_movable_row_for_identity(rows[2]).unwrap());
+    assert_eq!(page.movable_range_for_loop(loop_id, 1, usize::MAX).unwrap(), Some(0..=1));
+    assert_eq!(page.movable_range_for_loop(loop_id, 2, usize::MAX).unwrap(), None);
+    assert_eq!(page.movable_range_for_loop(loop_id, 3, usize::MAX).unwrap(), Some(3..=3));
+
+    page.step(
+        &[Event::Set(SlotId(0), Input::Bool(false))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert!(page.is_movable_row_for_identity(rows[2]).unwrap());
+    assert_eq!(page.movable_range_for_loop(loop_id, 2, usize::MAX).unwrap(), Some(0..=3));
+    assert_eq!(page.movable_range_for_loop(loop_id, 1, 1).unwrap(), Some(0..=2));
+
+    page.step(
+        &[Event::Set(SlotId(0), Input::Bool(true))],
+        &[],
+        surface,
+        &mut Room,
+    )
+    .unwrap();
+    assert!(!page.is_movable_row_for_identity(rows[2]).unwrap());
+    assert_eq!(page.movable_range_for_loop(loop_id, 1, usize::MAX).unwrap(), Some(0..=1));
+}

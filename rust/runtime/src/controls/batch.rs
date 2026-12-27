@@ -108,6 +108,8 @@ pub struct Target {
     pub drag_threshold: Option<f64>,
     pub yields_to_controls: bool,
     pub declines_focus: bool,
+    pub move_disabled: bool,
+    pub row_descends: bool,
     pub is_scroll_control: bool,
     pub scroll: Option<ScrollPosition>,
     pub insets: [f64; 2],

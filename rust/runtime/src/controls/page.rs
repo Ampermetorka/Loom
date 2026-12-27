@@ -237,6 +237,7 @@ fn read_properties(
                 }
             }
             171 => target.scrub_hover = p.action.is_some(),
+            176 => target.move_disabled = values.truth(v)?,
             174 => {
                 z = super::swift_max(
                     -1000.,
@@ -472,6 +473,7 @@ impl ControlPage {
                     Element::List | Element::HList | Element::Scroll | Element::HScroll
                 ),
                 is_media: n.kind == Element::Media,
+                row_descends: matches!(n.kind, Element::Conditional | Element::Group | Element::Bind),
                 is_picker: matches!(n.kind, Element::ColorPicker | Element::TimePicker),
                 is_cursor_field: matches!(
                     n.kind,
@@ -1810,6 +1812,75 @@ impl ControlPage {
         hit.and_then(|h| self.targets.get(h.instance as usize))
             .is_some_and(|t| t.declines_focus)
     }
+
+    fn is_movable_row_instance(&self, instance: u32, depth: usize) -> bool {
+        if depth == 0 {
+            return false;
+        }
+        let Some(target) = self.targets.get(instance as usize) else {
+            return false;
+        };
+        if target.move_disabled {
+            return false;
+        }
+        let Some(children) = self
+            .focus
+            .get(instance as usize)
+            .and_then(|f| f.children.slice(&self.logical))
+        else {
+            return true;
+        };
+        for &child in children {
+            let Some(child_target) = self.targets.get(child as usize) else {
+                return false;
+            };
+            if child_target.row_descends {
+                if !self.is_movable_row_instance(child, depth - 1) {
+                    return false;
+                }
+            } else if child_target.move_disabled {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn move_disabled_for_identity(&self, id: crate::identity::InstanceId) -> bool {
+        self.ready
+            && self
+                .targets
+                .iter()
+                .find(|t| t.identity == id)
+                .is_some_and(|t| t.move_disabled)
+    }
+
+    pub fn is_movable_row_for_identity(&self, id: crate::identity::InstanceId) -> bool {
+        if !self.ready {
+            return false;
+        }
+        let Some(index) = self.targets.iter().position(|t| t.identity == id) else {
+            return false;
+        };
+        self.is_movable_row_instance(index as u32, self.nodes.len().max(1))
+    }
+
+    pub fn movable_range_for_loop(
+        &self,
+        loop_id: crate::identity::InstanceId,
+        index: usize,
+        reach: usize,
+    ) -> Option<std::ops::RangeInclusive<usize>> {
+        if !self.ready {
+            return None;
+        }
+        let loop_idx = self.targets.iter().position(|t| t.identity == loop_id)?;
+        let rows = self.focus.get(loop_idx)?.children.slice(&self.logical)?;
+        let depth = self.nodes.len().max(1);
+        super::reorder::movable_range(index, rows.len(), reach, None, |i| {
+            rows.get(i)
+                .map(|&row| self.is_movable_row_instance(row, depth))
+        })
+    }
 }
 
 #[cfg(test)]
@@ -2411,6 +2482,52 @@ mod tests {
             )
             .unwrap();
             assert_eq!(target.declines_focus, expected);
+        }
+    }
+
+    #[test]
+    fn move_disabled_property_matches_swift_truthiness() {
+        use crate::{binary::Constants, values::Arena};
+        let mut arena = Arena::default();
+        let s_empty = arena.push_text("").unwrap();
+        let s_fixed = arena.push_text("fixed").unwrap();
+        let constants = Constants::default();
+        let values = Values {
+            constants: &constants,
+            arena: &arena,
+        };
+        let cases = [
+            (Value::Bool(true), true),
+            (Value::Bool(false), false),
+            (Value::Null, false),
+            (Value::Int(1), true),
+            (Value::Int(0), false),
+            (s_empty, false),
+            (s_fixed, true),
+        ];
+        for (value, expected) in cases {
+            let prop = EvaluatedProperty {
+                key: 176,
+                value,
+                action: None,
+                binding: None,
+            };
+            let mut node = HitNode::default();
+            let mut focus = FocusNode::default();
+            let mut target = Target::default();
+            read_properties(
+                values,
+                &[prop],
+                Element::Text,
+                &mut node,
+                &mut focus,
+                &mut target,
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+            )
+            .unwrap();
+            assert_eq!(target.move_disabled, expected);
         }
     }
 }

@@ -1124,6 +1124,41 @@ impl<'doc> Page<'doc> {
             .and_then(|state| state.view.selectable_text_at(point)))
     }
 
+    pub fn move_disabled_for_identity(
+        &mut self,
+        id: crate::identity::InstanceId,
+    ) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.move_disabled_for_identity(id)))
+    }
+
+    pub fn is_movable_row_for_identity(
+        &mut self,
+        id: crate::identity::InstanceId,
+    ) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.is_movable_row_for_identity(id)))
+    }
+
+    pub fn movable_range_for_loop(
+        &mut self,
+        loop_id: crate::identity::InstanceId,
+        index: usize,
+        reach: usize,
+    ) -> Result<Option<std::ops::RangeInclusive<usize>>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.movable_range_for_loop(loop_id, index, reach)))
+    }
+
     pub fn text_action_handler(
         &mut self,
         id: crate::identity::InstanceId,
