@@ -6627,3 +6627,43 @@ control_calls! {
 extern "C" fn loom_menu_match(rows:*const u8,count:usize,kind:u8,selected:isize,repeat:bool,plain:bool)->isize {
     guard(-1, || menu_rows(rows,count,-1,|bits| menu::match_index(bits,kind,selected,repeat,plain)))
 }
+
+control_calls! {
+    fn loom_route_wheel(p:u64,m:u64,t:bool,r:bool,coasting:bool,c:bool,hit:i8) -> scroll::WheelRoute = scroll::WheelRoute::default(), scroll::route(p,m,t,r,coasting,c,hit);
+    fn loom_route_x(x:f64,rtl:bool) -> f64 = x, if rtl {-x} else {x};
+    fn loom_scroll_destination(to:f64,shown:f64,current:f64,limit:f64,bottom:bool,aim:f64,explicit:bool) -> f64 = to, scroll::destination(to,shown,current,limit,bottom,aim,explicit);
+    fn loom_scroll_decision(target:f64,old:f64,animated:bool,duration:f64) -> scroll::ScrollDecision = scroll::ScrollDecision::default(), scroll::decision(target,old,animated,duration);
+    fn loom_scroll_install(d:f64,r:f64) -> bool = false, d!=0. && r>0.;
+    fn loom_scroll_visible(y:f64,residual:f64) -> f64 = y, y+residual;
+    fn loom_scroll_rate(rate:isize,present:bool) -> isize = 60, if present {rate} else {60};
+    fn loom_scroll_area(scroll:bool,pager:bool,limit:f64) -> bool = false, scroll && !pager && limit>0.;
+    fn loom_scroll_elastic(value:f64,limit:f64) -> f64 = 0., value-loom_motion::clamped(value,limit);
+    fn loom_scroll_settle(view:scroll::Viewport) -> i8 = -1, { let mut p=view.position(); if p.horizontal {-1} else { p.settle(p.value); i8::from(p.sticks_to_bottom) } };
+    fn loom_pin_state(held:bool,bottom:bool,sticky:bool,rtl:bool,value:f64,limit:f64,height:f64,lead:f64,top:f64,end:f64,padding:f64) -> scroll::Pin = scroll::Pin::default(), scroll::pin(held,bottom,sticky,rtl,value,limit,height,lead,top,end,padding);
+    fn loom_pin_target(value:f64,before:f64,after:f64,elastic:bool,rtl:bool,old:f64,new:f64) -> f64 = value, scroll::pin_target(value,before,after,elastic,rtl,old,new);
+    fn loom_pin_rows(edge:bool,held:bool) -> bool = false, !edge && !held;
+    fn loom_pin_bottom(edge:bool,bottom:bool,populated:bool) -> bool = false, edge && bottom && populated;
+    fn loom_pin_placed(count:isize,laid:bool,offsets:isize,heights:isize) -> bool = false, count>0 && laid && offsets==count && heights==count;
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_glide_project(times:*mut f64,count:usize,offsets:*mut f64,length:usize,position:f64,hold:f64)->f64 {
+    guard(f64::NAN,||{
+        if count<2 || count>1_000_001 || length>1_000_000 || overlaps(times,count,offsets,length) {return f64::NAN;}
+        lend_written(times,count,|times|{
+            lend_written(offsets,length,|offsets|{
+                times.zip(offsets).and_then(|(times,offsets)|loom_runtime::controls::track::GlideTrack::project(times,offsets,position,hold)).unwrap_or(f64::NAN)
+            })
+        })
+    })
+}
+
+control_calls! {
+    fn loom_pin_steps(span:f64) -> usize = 1, loom_runtime::controls::track::pin_steps(span);
+    fn loom_pin_time(begin:f64,span:f64,i:usize,count:usize) -> f64 = begin, begin+span*i as f64/count as f64;
+    fn loom_pin_offset(from:f64,progress:f64) -> f64 = 0., -from*(1.-progress);
+    fn loom_glide_blend_from(moved:f64,from:f64,begin:f64,duration:f64,start:f64) -> f64 = moved, moved+scroll::blend(from,begin,duration,start);
+    fn loom_trail_match(t:f64,old:f64,y:f64,position:f64,base:f64) -> bool = false, !((t-old).abs()>0.000001 || (y+base-position).abs()>0.001);
+    fn loom_trail_span(last:f64,first:f64) -> f64 = 0., (last-first).max(1./240.);
+    fn loom_trail_step(base:f64,previous:f64) -> f64 = 0., previous-base;
+}

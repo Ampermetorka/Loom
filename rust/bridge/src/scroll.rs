@@ -1061,3 +1061,189 @@ impl Knob {
         Scroller::from(self.bar).offset(y, grab, self.frame(false, scale).height)
     }
 }
+
+use loom_runtime::controls::wheel::{Phase as RoutePhase, ScrollOutcome, ScrollRoute};
+
+#[repr(C)]
+#[derive(Default)]
+pub struct WheelRoute {
+    target: u8,
+    momentum: u8,
+    delivery: u8,
+    phase: u8,
+    inertia: u8,
+    resolved: bool,
+    claims: bool,
+    needs_hit: bool,
+}
+
+pub fn route(
+    phase: u64,
+    momentum: u64,
+    target: bool,
+    resolved: bool,
+    coasting: bool,
+    claims: bool,
+    hit: i8,
+) -> WheelRoute {
+    let mut state =
+        ScrollRoute::from_bindings(target.then_some(1), resolved, coasting.then_some(2), claims);
+    let phase = RoutePhase::from_flags(phase);
+    let momentum = RoutePhase::from_flags(momentum);
+    if hit < 0 && state.needs_hit(phase, momentum) {
+        return WheelRoute {
+            needs_hit: true,
+            ..Default::default()
+        };
+    }
+    let outcome = state.route(phase, momentum, || (hit > 0).then_some(3));
+    let (target, resolved, coasting, claims) = state.bindings();
+    let code = |phase| match phase {
+        RoutePhase::None => 0,
+        RoutePhase::Began => 1,
+        RoutePhase::Ended => 3,
+        RoutePhase::Cancelled => 4,
+        _ => 2,
+    };
+    let (delivery, phase, inertia) = match outcome {
+        ScrollOutcome::Pass => (0, 0, 0),
+        ScrollOutcome::Swallow => (4, 0, 0),
+        ScrollOutcome::Deliver {
+            instance,
+            phase,
+            momentum,
+        } => (instance as u8, code(phase), code(momentum)),
+    };
+    WheelRoute {
+        target: target.unwrap_or_default() as u8,
+        momentum: coasting.unwrap_or_default() as u8,
+        delivery,
+        phase,
+        inertia,
+        resolved,
+        claims,
+        needs_hit: false,
+    }
+}
+
+pub fn destination(
+    to: f64,
+    shown: f64,
+    position: f64,
+    limit: f64,
+    bottom: bool,
+    aim: f64,
+    explicit: bool,
+) -> f64 {
+    if bottom && !explicit {
+        limit
+    } else {
+        loom_motion::clamped(
+            if explicit {
+                aim
+            } else {
+                to + (position - shown)
+            },
+            limit,
+        )
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct ScrollDecision {
+    pub move_by: f64,
+    pub wait: bool,
+    pub fly: bool,
+    pub cancel: bool,
+}
+
+pub fn decision(target: f64, old: f64, animated: bool, duration: f64) -> ScrollDecision {
+    let active = animated && duration > 0.;
+    ScrollDecision {
+        move_by: target - old,
+        wait: active && target == old,
+        fly: active && target != old,
+        cancel: !animated || duration <= 0.,
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Pin {
+    edge: bool,
+    populated: bool,
+}
+
+pub fn pin(
+    held: bool,
+    bottom: bool,
+    sticky: bool,
+    rtl: bool,
+    value: f64,
+    limit: f64,
+    height: f64,
+    lead: f64,
+    top: f64,
+    end: f64,
+    padding: f64,
+) -> Pin {
+    let edge = !held
+        && if bottom {
+            sticky
+        } else if rtl {
+            value >= limit - 0.5
+        } else {
+            value <= 0.5
+        };
+    Pin {
+        edge,
+        populated: height - lead > top + end + padding + 0.5,
+    }
+}
+
+pub fn pin_target(
+    value: f64,
+    before: f64,
+    after: f64,
+    elastic: bool,
+    rtl: bool,
+    old: f64,
+    new: f64,
+) -> f64 {
+    let next = value + if rtl { old - new } else { new - old };
+    if elastic && (value < 0. || value > before + 0.5) {
+        next
+    } else {
+        loom_motion::clamped(next, after)
+    }
+}
+
+#[cfg(test)]
+mod wheel_route_tests {
+    use super::*;
+    #[test]
+    fn resolution_is_lazy_and_lost_momentum_is_swallowed() {
+        assert!(!route(32, 0, false, false, false, false, -1).needs_hit);
+        assert!(route(1, 0, false, false, false, false, -1).needs_hit);
+        let begin = route(1, 0, false, false, false, false, 1);
+        assert!(begin.resolved);
+        assert_eq!((begin.delivery, begin.target, begin.phase), (3, 3, 1));
+        let end = route(8, 0, true, true, false, false, -1);
+        assert_eq!((end.delivery, end.momentum, end.phase), (1, 1, 3));
+        assert!(!end.resolved && end.claims);
+        assert_eq!(route(0, 4, false, false, true, true, -1).delivery, 2);
+        let gone = route(0, 8, false, false, false, true, -1);
+        assert_eq!(gone.delivery, 4);
+        assert!(!gone.claims);
+    }
+
+    #[test]
+    fn row_pins_follow_the_visible_edge_and_keep_overscroll() {
+        assert!(pin(false, false, false, true, 199.5, 200., 40., 0., 0., 0., 0.).edge);
+        assert_eq!(pin_target(199., 200., 200., false, true, 10., 1.), 200.);
+        assert_eq!(pin_target(-8., 200., 200., true, false, 10., 1.), -17.);
+        assert_eq!(destination(199., 100., 93., 202., true, 0., false), 202.);
+        assert_eq!(destination(199., 100., 93., 202., true, 41., true), 41.);
+    }
+}

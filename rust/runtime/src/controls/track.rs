@@ -9,6 +9,14 @@ pub fn reveal_displacement(from: f64, target: f64, scale: f64) -> f64 {
     (from * scale).round() / scale - (-target * scale).round() / scale
 }
 
+pub fn pin_steps(span: f64) -> usize {
+    if span.is_finite() && span > 0. {
+        (span * 120.).ceil().clamp(1., 12_000.) as usize
+    } else {
+        1
+    }
+}
+
 pub fn pin_track(
     samples: &mut GlideSamples,
     from: f64,
@@ -17,11 +25,7 @@ pub fn pin_track(
     mut progress: impl FnMut(f64) -> f64,
 ) {
     let span = end - begin;
-    let steps = if span.is_finite() && span > 0. {
-        (span * 120.).ceil().clamp(1., 12_000.) as usize
-    } else {
-        1
-    };
+    let steps = pin_steps(span);
     samples.times.clear();
     samples.offsets.clear();
     samples.times.reserve(steps + 1);
@@ -89,17 +93,20 @@ impl GlideTrack<'_> {
     pub fn keyframes(self, frames: &mut GlideSamples, hold: f64) -> Option<f64> {
         frames.times.clear();
         frames.offsets.clear();
-        let times = &self.samples.times;
-        let first = *times.first()?;
-        let span = swift_max(times.last()? - first, 0.) + hold;
-        frames.times.reserve(times.len() + 1);
-        frames
-            .times
-            .extend(times.iter().map(|t| (t - first) / span));
+        frames.times.extend_from_slice(&self.samples.times);
+        if frames.times.is_empty() { return None; }
         frames.times.push(1.);
-        frames
-            .offsets
-            .extend(self.samples.offsets.iter().map(|x| -x - self.position));
+        frames.offsets.extend_from_slice(&self.samples.offsets);
+        Self::project(&mut frames.times, &mut frames.offsets, self.position, hold)
+    }
+
+    pub fn project(times: &mut [f64], offsets: &mut [f64], position: f64, hold: f64) -> Option<f64> {
+        let (end, samples) = times.split_last_mut()?;
+        let first = *samples.first()?;
+        let span = swift_max(samples.last()? - first, 0.) + hold;
+        *end = 1.;
+        for t in samples { *t = (*t - first) / span; }
+        for offset in offsets { *offset = -*offset - position; }
         Some(span)
     }
 }

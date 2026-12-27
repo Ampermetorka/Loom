@@ -17,9 +17,9 @@ extension Element {
         set { if kind == .hscroll { scrollOffset.x = newValue } else { scrollOffset.y = newValue } }
     }
 
-    public var overscroll: CGFloat { scrollPosition - clampedScrollOffset(scrollPosition) }
+    public var overscroll: CGFloat { loomRustControls ? loom_scroll_elastic(scrollPosition, furthestScrollOffset) : scrollPosition - clampedScrollOffset(scrollPosition) }
 
-    public var furthestScrollOffset: CGFloat { kind == .hscroll ? max(0, contentSize.width - frame.width) : maxScrollOffset }
+    public var furthestScrollOffset: CGFloat { kind == .hscroll ? LoomScrollNavigationPlan.maxOffset(contentHeight: contentSize.width, viewportHeight: frame.width) : maxScrollOffset }
 
     public var scrolledFraction: Double {
         if loomRustControls { return loom_scroll_ratio(viewport(scrollPosition)) }
@@ -29,7 +29,7 @@ extension Element {
 
     public var scrolledPercent: Double { loomRustControls ? loom_scroll_fraction(viewport(scrollPosition)) : min(100, max(0, (scrolledFraction * 100).rounded())) }
 
-    public var isScrollArea: Bool { kind.isScroll && !isPager && furthestScrollOffset > 0 }
+    public var isScrollArea: Bool { loomRustControls ? loom_scroll_area(kind.isScroll, isPager, furthestScrollOffset) : kind.isScroll && !isPager && furthestScrollOffset > 0 }
 
     public var pageLength: CGFloat { loomRustControls ? loom_scroll_page_length(viewport(0)) : kind == .hscroll ? max(1, frame.width - 24) : pageDistance }
 
@@ -60,7 +60,10 @@ extension Element {
 
     public func settleScroll(at offset: CGFloat) {
         scrollPosition = offset
-        if kind != .hscroll { sticksToBottom = isAtBottom }
+        if loomRustControls {
+            let bottom = loom_scroll_settle(viewport(offset))
+            if bottom >= 0 { sticksToBottom = bottom != 0 }
+        } else if kind != .hscroll { sticksToBottom = isAtBottom }
     }
 
     public func moveScroll(by distance: CGFloat) -> Bool {

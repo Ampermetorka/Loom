@@ -104,4 +104,31 @@ LoomIndicatorTrack loom_indicator_track(LoomIndicatorStyle style, double height,
 LoomControlRect loom_indicator_frame(LoomIndicatorKnob knob, bool expanded, double scale);
 bool loom_indicator_contains(LoomIndicatorKnob knob, double x, double y, double top, double length);
 double loom_indicator_drag(LoomIndicatorKnob knob, double y, double grab, double scale);
+
+typedef struct { uint8_t target, momentum, delivery, phase, inertia; bool resolved, claims, needsHit; } LoomWheelRoute;
+LoomWheelRoute loom_route_wheel(uint64_t phase, uint64_t momentum, bool target, bool resolved, bool coasting, bool claims, int8_t hit);
+double loom_route_x(double x, bool rtl);
+double loom_scroll_destination(double to, double shown, double current, double limit, bool bottom, double aim, bool explicitAim);
+typedef struct { double moveBy; bool wait, fly, cancel; } LoomScrollDecision;
+LoomScrollDecision loom_scroll_decision(double target, double old, bool animated, double duration);
+bool loom_scroll_install(double displacement, double remaining);
+double loom_scroll_visible(double offset, double residual);
+intptr_t loom_scroll_rate(intptr_t rate, bool present);
+bool loom_scroll_area(bool scroll, bool pager, double limit);
+double loom_scroll_elastic(double value, double limit);
+int8_t loom_scroll_settle(LoomScrollViewport view);
+typedef struct { bool edge, populated; } LoomPinState;
+LoomPinState loom_pin_state(bool held, bool bottom, bool sticky, bool rtl, double value, double limit, double height, double lead, double top, double end, double padding);
+double loom_pin_target(double value, double before, double after, bool elastic, bool rtl, double oldY, double newY);
+bool loom_pin_rows(bool edge, bool held);
+bool loom_pin_bottom(bool edge, bool bottom, bool populated);
+bool loom_pin_placed(intptr_t count, bool laid, intptr_t offsets, intptr_t heights);
+double loom_glide_project(double *_Nonnull times, size_t count, double *_Nonnull offsets, size_t length, double position, double hold);
+size_t loom_pin_steps(double span);
+double loom_pin_time(double begin, double span, size_t index, size_t count);
+double loom_pin_offset(double from, double progress);
+double loom_glide_blend_from(double moved, double from, double begin, double duration, double start);
+bool loom_trail_match(double time, double oldTime, double y, double position, double base);
+double loom_trail_span(double last, double first);
+double loom_trail_step(double base, double previous);
 #endif
