@@ -1648,7 +1648,7 @@ fn a_legacy_strike_is_one_bar_over_the_text() {
     let cut = shown("legacy", "Old price that is too long for its box");
     let [(left, right)] = bars(&cut)[..] else { panic!("{:?}", bars(&cut)) };
     assert!(left == 0 && right > 80, "{right}");
-    let over_dots = (0..24).filter(|&y| (90..100).all(|x| cut[(x, y)].0[0] < 40));
+    let over_dots = (0..24).filter(|&y| (right - 9..=right).all(|x| cut[(x, y)].0[0] < 40));
     assert_eq!(over_dots.count(), 1);
     assert!(shown("legacy", "Old price") == legacy);
 }
