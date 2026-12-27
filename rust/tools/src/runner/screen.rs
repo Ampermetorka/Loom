@@ -192,7 +192,15 @@ impl Screen<'_> {
         nearest_only: bool,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
-        Self::run_with_layout(p, scenario, nearest_only, &mut Fallback, None, play)
+        Self::run_with_layout(
+            p,
+            scenario,
+            nearest_only,
+            &mut Fallback,
+            Some(Fallback),
+            None,
+            play,
+        )
     }
 
     pub(super) fn run_measured<T>(
@@ -202,7 +210,7 @@ impl Screen<'_> {
         backing: f64,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
-        Self::run_with_layout(p, scenario, false, host, Some(backing), play)
+        Self::run_with_layout(p, scenario, false, host, None, Some(backing), play)
     }
 
     fn run_with_layout<T>(
@@ -210,6 +218,7 @@ impl Screen<'_> {
         scenario: &Scenario,
         nearest_only: bool,
         host: &mut dyn LayoutHost,
+        letters: Option<Fallback>,
         backing: Option<f64>,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
@@ -259,6 +268,7 @@ impl Screen<'_> {
                 functions
                     .iter()
                     .filter_map(|(f, i)| Some((f.name.as_ref(), inputs[(*i)?]))),
+                letters,
             );
             let bindings = functions
                 .iter()

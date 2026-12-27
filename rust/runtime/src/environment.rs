@@ -333,23 +333,23 @@ impl<'a> Environment<'a> {
         name: &str,
         args: &[Value],
     ) -> Result<Option<Value>> {
-        let Some(entries) = self.libraries.get(name) else {
-            return Ok(None);
-        };
-        for entry in entries {
+        for entry in self.libraries.get(name).into_iter().flatten() {
             if crate::host::arguments_match(c, a, entry.arguments, args)? {
                 let facts = entry
                     .facts
                     .iter()
                     .map(|v| v.value(c, a))
                     .collect::<Result<Vec<_>>>()?;
-                if matches!(name, "text.measure" | "text.size" | "text.drawingSize") {
+                if measures(name) {
                     return measurement(c, a, name, &facts).map(Some);
                 }
                 return crate::builtins::standard::resolve(c, a, name, args, &facts).map(Some);
             }
         }
-        Ok(None)
+        match self.pure {
+            Some(host) if measures(name) => measured(c, a, host, name, args),
+            _ => Ok(None),
+        }
     }
 
     pub(crate) fn handles(&self, op: u8) -> bool {
@@ -436,6 +436,54 @@ fn exact(side: f64) -> Value {
     } else {
         Value::Double(side)
     }
+}
+
+fn measures(name: &str) -> bool {
+    matches!(name, "text.measure" | "text.size" | "text.drawingSize")
+}
+
+fn measured(
+    c: &Constants<'_>,
+    a: &mut Arena,
+    host: &dyn crate::host::PureHost,
+    name: &str,
+    args: &[Value],
+) -> Result<Option<Value>> {
+    let v = Values {
+        constants: c,
+        arena: a,
+    };
+    let arg = |i: usize| args.get(i).copied().unwrap_or(Value::Null);
+    let text = match arg(0) {
+        spans @ (Value::List(_) | Value::Spans(_)) => crate::layout::page::plain_text(v, spans)?,
+        source => {
+            let style = match arg(1) {
+                font @ Value::Record(_) => v.lookup(font, "markdown")?,
+                _ => Value::Null,
+            };
+            v.with_markdown_runs(style, v.text(source)?, Value::Null, |text, _, _| text)?
+        }
+    };
+    let bounded = name != "text.drawingSize";
+    let width = v
+        .double(arg(2))
+        .filter(|w| bounded && w.is_finite() && *w > 0.)
+        .unwrap_or(f64::INFINITY);
+    let limit = v.integer(arg(3)).filter(|_| bounded).unwrap_or(0).max(0);
+    let Some((size, lines)) = host.text_size(&text, width, limit) else {
+        return Ok(None);
+    };
+    let (size, lines) = if text.is_empty() {
+        ([0.; 2], 0)
+    } else {
+        (size, lines)
+    };
+    let facts = [
+        Value::Double(size[0]),
+        Value::Double(size[1]),
+        Value::Int(lines),
+    ];
+    measurement(c, a, name, &facts[..if bounded { 3 } else { 2 }]).map(Some)
 }
 
 fn measurement(c: &Constants<'_>, a: &mut Arena, name: &str, facts: &[Value]) -> Result<Value> {

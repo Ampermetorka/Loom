@@ -25,18 +25,25 @@ pub(super) fn measure(text: &str, max_width: f64) -> (f64, usize) {
     (width as f64 * 7., lines)
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Fallback;
+impl Fallback {
+    pub(super) fn size(self, text: &str, max_width: f64, line_limit: i64) -> (Size, usize) {
+        let (width, mut lines) = measure(text, max_width);
+        if line_limit > 0 {
+            lines = lines.min(line_limit as usize)
+        }
+        let size = Size {
+            width: width.min(max_width.max(0.)),
+            height: lines as f64 * 16.,
+        };
+        (size, lines)
+    }
+}
 impl TextHost for Fallback {
     fn text(&mut self, item: TextItem<'_>, max_width: f64) -> TextAnswer {
-        let (width, mut lines) = measure(item.text, max_width);
-        if item.line_limit > 0 {
-            lines = lines.min(item.line_limit as usize)
-        }
         TextAnswer {
-            size: Size {
-                width: width.min(max_width.max(0.)),
-                height: lines as f64 * 16.,
-            },
+            size: self.size(item.text, max_width, item.line_limit).0,
             reusable: true,
         }
     }

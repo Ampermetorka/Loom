@@ -34,6 +34,10 @@ pub trait PureHost: Sync {
         None
     }
 
+    fn text_size(&self, _text: &str, _max_width: f64, _line_limit: i64) -> Option<([f64; 2], i64)> {
+        None
+    }
+
     fn reply(&self, name: &str, values: Values<'_>, args: &[Value]) -> Result<Option<Input<'_>>>;
 }
 

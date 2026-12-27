@@ -1,4 +1,4 @@
-use super::values::export;
+use super::{values::export, viewport::Fallback};
 use crate::{Value, json, protocol::encode};
 use loom_runtime::{
     host::{PureHost, SourceHost},
@@ -33,13 +33,18 @@ struct Trace {
 }
 pub(super) struct Mocks<'a> {
     scripts: BTreeMap<&'a str, Input<'a>>,
+    letters: Option<Fallback>,
     trace: Mutex<Trace>,
     playing: AtomicBool,
 }
 impl<'a> Mocks<'a> {
-    pub(super) fn new(scripts: impl Iterator<Item = (&'a str, Input<'a>)>) -> Self {
+    pub(super) fn new(
+        scripts: impl Iterator<Item = (&'a str, Input<'a>)>,
+        letters: Option<Fallback>,
+    ) -> Self {
         Self {
             scripts: scripts.collect(),
+            letters,
             trace: Mutex::default(),
             playing: AtomicBool::new(false),
         }
@@ -87,6 +92,11 @@ impl<'a> Mocks<'a> {
     }
 }
 impl PureHost for Mocks<'_> {
+    fn text_size(&self, text: &str, max_width: f64, line_limit: i64) -> Option<([f64; 2], i64)> {
+        let (size, lines) = self.letters?.size(text, max_width, line_limit);
+        Some(([size.width, size.height], lines as i64))
+    }
+
     fn reply(&self, name: &str, values: Values<'_>, args: &[Runtime]) -> Result<Option<Input<'_>>> {
         if name == "time.media" && !self.scripts.contains_key(name) {
             static ORIGIN: OnceLock<Instant> = OnceLock::new();

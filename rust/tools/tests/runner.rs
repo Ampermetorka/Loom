@@ -664,3 +664,90 @@ Text(text.replacing(source, needle, replacement) ?? "").id("result")
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(summary, "1 passed, 0 failed", "{json}");
 }
+
+#[test]
+fn a_text_is_measured_with_the_letters_it_is_laid_out_with() {
+    let dir = std::env::temp_dir().join(format!("loom-measured-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("page.loom");
+    fs::write(
+        &path,
+        r#"import text
+meta width = 400
+state words = "one two three four"
+func full(source, font) = text.measure(source, font)
+func measured(source, width, limit) = text.measure(source, 13, width, limit)
+func shown(source, width, limit) = str(measured(source, width, limit))
+func sized(source, width, limit) = str(text.size(source, 13, width, limit))
+func drawn(source) = str(text.drawingSize(source, 13))
+VStack(alignment: .leading) {
+    Text(words).id("free")
+    Text(words).frame(width: 60).id("narrow")
+    Text(words).lineLimit(2).frame(width: 60).id("cut")
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "laid out" {
+    expect(shown(words, nil, nil) == "[126, 16, 1]")
+    expect(element("free").frame.width == measured(words, nil, nil)[0])
+    expect(element("free").frame.height == measured(words, nil, nil)[1])
+    expect(shown(words, 60, nil) == "[56, 48, 3]")
+    expect(element("narrow").frame.height == measured(words, 60, nil)[1])
+    expect(shown(words, 60, 2) == "[56, 32, 2]")
+    expect(element("cut").frame.height == measured(words, 60, 2)[1])
+}
+test "edges" {
+    expect(shown("abcd", 0, 0) == "[28, 16, 1]")
+    expect(shown("abcd", -5, -1) == "[28, 16, 1]")
+    expect(shown("abcd", "wide", "all") == "[28, 16, 1]")
+    expect(shown("a\nb", nil, 0) == "[7, 32, 2]")
+    expect(shown("", 60, 1) == "[0, 0, 0]")
+    expect(shown(nil, 60, 1) == "[0, 0, 0]")
+    expect(shown([], 60, 1) == "[0, 0, 0]")
+    expect(shown([["text": ""]], 60, 1) == "[0, 0, 0]")
+    expect(shown([["text": "ab"], ["text": "cd", "size": 20]], nil, nil) == "[28, 16, 1]")
+    expect(shown(12, nil, nil) == "[14, 16, 1]")
+    expect(shown("abcd", 4.5, nil) == "[5, 64, 4]")
+    expect(sized("abcd", 4.5, nil) == "[4.5, 64, 4]")
+    expect(drawn("ab ") == "[21, 16]")
+    expect(drawn("") == "[0, 0]")
+    expect(full("a **bold** b", ["size": 13, "markdown": "bold"])[0] == 56)
+}
+test "script" { scenario("wide") expect(shown("a", nil, nil) == "[90, 20, 1]") }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("mock.json"),
+        r#"{"scenarios":{"wide":{"libraries":{"text.measure":[90,20,1]}}}}"#,
+    )
+    .unwrap();
+    let missing = dir.join("missing.loom");
+    fs::write(
+        &missing,
+        r#"import format
+import text
+Text(str(text.measure("a")[0]))
+Text(format.languageName("de") ?? "")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        missing.with_extension("test.loom"),
+        r#"test "stops" { expect(true) }"#,
+    )
+    .unwrap();
+    let env = Environment::default();
+    let report = runner::run(&path, &env, None, None).unwrap();
+    let stopped = runner::run(&missing, &env, None, None).unwrap().summary();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "3 passed, 0 failed", "{}", report.json());
+    assert!(stopped.starts_with("0 passed, 1 failed"), "{stopped}");
+    assert!(
+        stopped.contains(r#"Unsupported("Foundation formatter")"#),
+        "{stopped}"
+    );
+}
