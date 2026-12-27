@@ -199,6 +199,44 @@ fn named_day(c: &Constants<'_>, a: &mut Arena, seconds: f64, facts: &[Value]) ->
     a.string(result)
 }
 
+fn find_utf16(source: &str, needle: &str) -> Option<usize> {
+    let pat: Vec<_> = loom_strings::characters(needle)
+        .map(loom_strings::canonical)
+        .collect();
+    if pat.is_empty() {
+        return None;
+    }
+    let mut failure = vec![0usize; pat.len()];
+    let mut matched = 0usize;
+    for i in 1..pat.len() {
+        while matched > 0 && pat[i].as_ref() != pat[matched].as_ref() {
+            matched = failure[matched - 1];
+        }
+        if pat[i].as_ref() == pat[matched].as_ref() {
+            matched += 1;
+        }
+        failure[i] = matched;
+    }
+    let mut starts = vec![0usize; pat.len()];
+    let mut utf16_pos = 0usize;
+    matched = 0;
+    for (idx, cluster) in loom_strings::characters(source).enumerate() {
+        starts[idx % pat.len()] = utf16_pos;
+        let canonical = loom_strings::canonical(cluster);
+        while matched > 0 && canonical.as_ref() != pat[matched].as_ref() {
+            matched = failure[matched - 1];
+        }
+        if canonical.as_ref() == pat[matched].as_ref() {
+            matched += 1;
+            if matched == pat.len() {
+                return Some(starts[(idx + 1 - pat.len()) % pat.len()]);
+            }
+        }
+        utf16_pos += cluster.encode_utf16().count();
+    }
+    None
+}
+
 enum MatchResult {
     Missing,
     Original,
@@ -474,6 +512,9 @@ pub(crate) fn resolve(
                 return a.string(trimmed.replace('\u{2028}', "\n"));
             }
             if !s.is_ascii() || !needle.is_ascii() || s.contains("\r\n") {
+                if name == "text.find" && facts.is_empty() {
+                    return Ok(find_utf16(s, needle).map_or(Null, |i| Int(i as i64)));
+                }
                 let find = name == "text.find";
                 let value = ranges(v, facts, s, (!find).then_some(replacement))?;
                 return match value {
@@ -720,6 +761,57 @@ mod tests {
                 &[Int(1)]
             ),
             Err(Error::Unsupported("Unicode emoji properties"))
+        );
+    }
+
+    #[test]
+    fn text_find_runs_natively_with_utf16_and_canonical_matching() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let mut find = |source: &str, needle: &str| {
+            let source = arena.push_text(source).unwrap();
+            let needle = arena.push_text(needle).unwrap();
+            call(&constants, &mut arena, "text.find", &[source, needle])
+        };
+
+        assert_eq!(find("a\n\n\nb", "\n\n\n"), Ok(Int(1)));
+        assert_eq!(find("a\r\nb", "\n"), Ok(Null));
+        assert_eq!(find("a\r\nb", "\r"), Ok(Null));
+        assert_eq!(find("a\r\nb", "\r\n"), Ok(Int(1)));
+        assert_eq!(find("a\r\nb", "b"), Ok(Int(3)));
+        assert_eq!(find("a\r\n\n\nb", "\n\n"), Ok(Int(3)));
+        assert_eq!(find("\r\n\r\na", "\r\na"), Ok(Int(2)));
+        assert_eq!(find("caf\u{00E9}", "e\u{0301}"), Ok(Int(3)));
+        assert_eq!(find("cafe\u{0301}", "\u{00E9}"), Ok(Int(3)));
+        assert_eq!(find("cafe\u{0301}", "f\u{00E9}"), Ok(Int(2)));
+        assert_eq!(find("a\u{0323}\u{0302}z", "a\u{0302}\u{0323}"), Ok(Int(0)));
+        assert_eq!(find("\u{D55C}\u{AE00}", "\u{1112}\u{1161}\u{11AB}"), Ok(Int(0)));
+        assert_eq!(find("\u{037E}", ";"), Ok(Int(0)));
+        assert_eq!(find("Привет мир", "мир"), Ok(Int(7)));
+        assert_eq!(find("😀x", "x"), Ok(Int(2)));
+        assert_eq!(find("👍🏽x", "👍"), Ok(Null));
+        assert_eq!(find("👍🏽x", "x"), Ok(Int(4)));
+        assert_eq!(find("abc", ""), Ok(Null));
+        assert_eq!(find("abc", "z"), Ok(Null));
+        assert_eq!(find("a\u{0301}", "a"), Ok(Null));
+        let long_ok = format!("{}x", "😀".repeat(32767));
+        assert_eq!(find(&long_ok, "x"), Ok(Int(65534)));
+        let long_over = format!("{}x", "a".repeat(65536));
+        assert_eq!(find(&long_over, "x"), Ok(Null));
+        let needle_over = "a".repeat(65537);
+        assert_eq!(find("abc", &needle_over), Ok(Null));
+    }
+
+    #[test]
+    fn text_find_keeps_facts_path_when_facts_are_provided() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let source = arena.push_text("Привет мир").unwrap();
+        let needle = arena.push_text("мир").unwrap();
+        let range = arena.list(&[Int(13), Int(19)]).unwrap();
+        assert_eq!(
+            super::resolve(&constants, &mut arena, "text.find", &[source, needle], &[range]),
+            Ok(Int(7))
         );
     }
 }

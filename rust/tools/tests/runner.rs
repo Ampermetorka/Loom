@@ -497,3 +497,44 @@ Text(text.withoutEmoji(label)).id("label")
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(summary, "1 passed, 0 failed", "{json}");
 }
+
+#[test]
+fn text_find_runs_natively_without_mocks() {
+    let dir = std::env::temp_dir().join(format!("loom-find-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("find.loom");
+    fs::write(
+        &path,
+        r#"import text
+state source = ""
+state needle = ""
+Text(text.find(source, needle) ?? -1).id("offset")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        "test \"find\" {\n\
+            set(source: \"a\\n\\n\\nb\", needle: \"\\n\\n\\n\")\n\
+            expect(element(\"offset\").text == \"1\")\n\
+            set(source: \"Привет мир\", needle: \"мир\")\n\
+            expect(element(\"offset\").text == \"7\")\n\
+            set(source: \"😀x\", needle: \"x\")\n\
+            expect(element(\"offset\").text == \"2\")\n\
+            set(source: \"a\r\nb\", needle: \"\\n\")\n\
+            expect(element(\"offset\").text == \"-1\")\n\
+            set(source: \"a\r\nb\", needle: \"\r\n\")\n\
+            expect(element(\"offset\").text == \"1\")\n\
+            set(source: \"caf\u{00E9}\", needle: \"e\u{0301}\")\n\
+            expect(element(\"offset\").text == \"3\")\n\
+            set(source: \"abc\", needle: \"\")\n\
+            expect(element(\"offset\").text == \"-1\")\n\
+        }\n",
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    let summary = report.summary();
+    let json = report.json();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(summary, "1 passed, 0 failed", "{json}");
+}
