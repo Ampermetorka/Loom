@@ -6986,5 +6986,5 @@ control_calls! {
     fn loom_find_reuse(cost:isize,glyphs:isize) -> bool = false, cost<=glyphs;
     fn loom_find_retain(cached:bool,spoiler:bool) -> bool = false, !cached && !spoiler;
     fn loom_find_accepts(accepted:bool,selection:bool,included:bool) -> bool = false, accepted && (!selection || included);
-    fn loom_find_center(mid:f64,parent:f64) -> f64 = 0., mid-parent;
+    fn loom_find_strip_delta(mid:f64,parent:f64) -> f64 = 0., mid-parent;
 }

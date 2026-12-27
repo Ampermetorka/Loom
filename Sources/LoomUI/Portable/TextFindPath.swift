@@ -36,7 +36,7 @@ enum LoomTextFindPath {
         var ancestor = element.parent
         while let parent = ancestor {
             if parent.kind == .hscroll {
-                move(parent, loomRustControls ? loom_find_center(frame(element).midX, frame(parent).midX) : frame(element).midX - frame(parent).midX)
+                move(parent, loomRustControls ? loom_find_strip_delta(frame(element).midX, frame(parent).midX) : frame(element).midX - frame(parent).midX)
             }
             ancestor = parent.parent
         }

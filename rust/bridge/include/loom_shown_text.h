@@ -70,5 +70,5 @@ intptr_t loom_find_balance(intptr_t glyphs, intptr_t spent);
 bool loom_find_reuse(intptr_t cost, intptr_t glyphs);
 bool loom_find_retain(bool cached, bool spoiler);
 bool loom_find_accepts(bool accepted, bool selection, bool included);
-double loom_find_center(double mid, double parent);
+double loom_find_strip_delta(double mid, double parent);
 #endif
