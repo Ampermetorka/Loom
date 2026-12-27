@@ -165,6 +165,29 @@ fn as_string(values: Values<'_>, value: Value) -> Result<Option<String>> {
     })
 }
 
+pub enum ControlAction {
+    Slider(bool),
+    Segment { index: u32, changed: bool, title: String },
+}
+
+pub fn control_actions(session: &Session<'_>, layout: &PageLayout, instance: u32) -> Result<Vec<ControlAction>> {
+    let props = actions::properties(session, instance)?;
+    let kind = Kind::from_code(session.instances()[instance as usize].kind);
+    let mut result = Vec::new();
+    if kind == Some(Kind::Slider) && actions::last(props, 128).is_some_and(|p| !matches!(p.value, Value::Null))
+        && Allowed::for_item(session, instance, false, false)?.has(Allowed::EDIT) {
+        result.extend([ControlAction::Slider(true), ControlAction::Slider(false)]);
+    }
+    if kind == Some(Kind::Segments) && !actions::holds(session, instance, key::DISABLED)? && !actions::waits(session, instance)? {
+        let Some((titles, _)) = layout.element(instance as usize).and_then(|e| layout.segment_titles(e)) else { return Ok(result) };
+        let index = titles.picked();
+        for (at, title) in titles.labels.iter().enumerate() {
+            result.push(ControlAction::Segment { index: at as u32, changed: Some(at) != index, title: title.clone() });
+        }
+    }
+    Ok(result)
+}
+
 fn items(values: Values<'_>, value: Value) -> Result<&[Value]> {
     match value {
         Value::List(range) => values.list(range),

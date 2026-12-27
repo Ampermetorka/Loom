@@ -1653,7 +1653,7 @@ pub(crate) fn spoken_rights(item: SpokenItem, direction: i32) -> Option<SpokenRi
         let press = if focus { 5 } else if allowed.has(Allowed::PRESS) {
             crate::access::press(false, false, false, s.session.trust() == Trust::App && action(223), item.linked, false, kind == Kind::Toggle)
         } else { 0 };
-        let adjust = if !allowed.has(Allowed::ADJUST) { 0 } else if action(255) { 1 } else if kind == Kind::StepSlider { 2 } else { 3 };
+        let adjust = if !allowed.has(Allowed::ADJUST) { 0 } else if action(255) && direction.unsigned_abs() <= 1 { 1 } else if kind == Kind::StepSlider { 2 } else { 3 };
         let selected = match property(218).map(|p| p.value) {
             None | Some(Value::Null) => -1,
             Some(value) => i8::from(s.session.values().truth(value).ok()?),
@@ -1686,8 +1686,20 @@ pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
     loom_runtime::access::visit_actions(snapshot.session, snapshot.layout, item.instance, |action, swipe| {
         offered.push((action, swipe));
     }).ok()?;
+    use loom_runtime::access::{ControlAction, control_actions};
+    let controls = control_actions(snapshot.session, snapshot.layout, item.instance).ok()?;
+    let split = offered.iter().take_while(|(offer, _)| !matches!(offer.action, AccessAction::Named(_))).count();
     let mut out = frame::Writer(Vec::new());
-    out.count(offered.iter().take_while(|(offer, _)| !matches!(offer.action, AccessAction::Named(_))).count())?;
+    out.count(split.checked_add(controls.len())?)?;
+    let mut named = Vec::new();
+    for control in controls {
+        let (code, name, index) = match control {
+            ControlAction::Slider(up) => (if up { 5 } else { 6 }, String::from(if up { "Up" } else { "Down" }), 0),
+            ControlAction::Segment { index, changed, title } => (if changed { 7 } else { 8 }, title, index),
+        };
+        named.push((code, name, index, String::new(), item.identity));
+    }
+    let mut commands = Vec::new();
     for (offer, swipe) in offered {
         let (code, index, key, identity) = match offer.action {
             AccessAction::MoveBack => (1, 0, String::new(), item.identity),
@@ -1700,8 +1712,12 @@ pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
             AccessAction::Named(index) => (4, index, String::new(), item.identity),
             _ => return None,
         };
+        commands.push((code, offer.name, index, key, identity));
+    }
+    commands.splice(split..split, named);
+    for (code, name, index, key, identity) in commands {
         out.byte(code)?;
-        out.string(&offer.name)?;
+        out.string(&name)?;
         out.u32(index)?;
         out.string(&key)?;
         out.put(&identity.to_le_bytes())?;

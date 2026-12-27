@@ -190,6 +190,13 @@ fn an_accessibility_adjust_handler_receives_the_direction_before_the_default_ste
             );
         }
         let normal = row(&page, "Plain slider");
+        {
+            use loom_runtime::access::{ControlAction::Slider, control_actions};
+            let snapshot = page.snapshot().unwrap();
+            let slider = snapshot.access[normal.1 as usize].instance;
+            let offered = control_actions(snapshot.session, snapshot.layout, slider).unwrap();
+            assert!(matches!(offered.as_slice(), [Slider(true), Slider(false)]));
+        }
         assert!(adjust(&mut page, &mut host, normal, up));
         assert_eq!(
             page.snapshot().unwrap().session.state()[..4],

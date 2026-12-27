@@ -243,10 +243,10 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
     override func accessibilityPerformIncrement() -> Bool { adjust(up: true) }
     override func accessibilityPerformDecrement() -> Bool { adjust(up: false) }
 
-    private func adjust(up: Bool) -> Bool {
+    private func adjust(up: Bool, step: Bool = false) -> Bool {
         guard let view, let element, rustItem != nil || !view.isBusy(element) else { return false }
         if let rustItem {
-            let rights = loom_access_rights(rustItem, up ? 1 : -1)
+            let rights = loom_access_rights(rustItem, (up ? 1 : -1) * (step ? 2 : 1))
             switch rights.adjust {
             case 1: guard let action = element.style.onAccessibilityAdjust else { return false }; view.runtime.perform(action: action, on: element, arguments: [.bool(up)])
             case 2: guard rights.changes else { return false }; view.nativeChanged(element, .int(Int(rights.value)))
@@ -320,10 +320,13 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
             var target: Element? = e
             if kind == 3 { while let row = target, row.style.onReveal == nil { target = row.parent } }
             let action = kind == 3 ? target?.style.onReveal : e.style.onAccessibilityAction
-            result.append(LoomAccessibilityAction(name: name) { [weak self, weak view, weak e, weak target] in
+            let title = kind == 5 || kind == 6 ? view.localizedAction("VoiceOver.Common." + name, name) : name
+            result.append(LoomAccessibilityAction(name: title) { [weak self, weak view, weak e, weak target] in
                 guard let view, let e, let target, self?.element === e, view.rustPage?.isLive == true, !view.isBusy(e), view.isAttached(target),
                       self?.rustItem?.page == item.page, self?.rustItem?.identity == item.identity,
                       (try? loom_access_commands(item).bytes()) == data else { return false }
+                if kind == 5 || kind == 6 { return self?.adjust(up: kind == 5, step: true) ?? false }
+                if kind == 7 || kind == 8 { view.pickSegment(e, index, changed: kind == 7); return true }
                 if kind <= 2 { return e.reorderableRow.map { view.accessibilityMove($0.row, by: kind == 1 ? -1 : 1) } ?? false }
                 guard let action, !target.style.disabled, !target.style.hidden,
                       kind == 3 ? (Int(target.node) == index && target.style.onReveal == action) : target.style.onAccessibilityAction == action else { return false }
@@ -335,15 +338,14 @@ final class LoomAccessibilityElement: NSAccessibilityElement {
             LoomAccessibilityAction(name: name) { [weak view, weak e] in guard let view, let e, !view.isBusy(e) else { return false }; return view.performChartStep(step, on: e) }
         }
         guard controlsAt <= result.count else { return [] }
-        let controls = view.sliderActions(for: e) + view.segmentActions(for: e)
-        result.insert(contentsOf: view.availableActions(controls, for: e) + charts, at: controlsAt)
+        result.insert(contentsOf: charts, at: controlsAt)
         return result
     }
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
         guard mountedRowProxy != false, link == nil, let view = view, let element = element else { return nil }
-        let actions = (rustItem.map { spokenActions($0, view, element) } ?? view.customActions(for: element)).map(\.appKitAction)
-        return actions.isEmpty ? nil : actions
+        let actions = rustItem.map { spokenActions($0, view, element) } ?? view.customActions(for: element)
+        return actions.isEmpty ? nil : actions.map(\.appKitAction)
     }
 
     override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
