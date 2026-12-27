@@ -1315,3 +1315,79 @@ ZStack {{
     .unwrap();
     assert_eq!(image.bgra().as_chunks::<4>().0[24 * 64 + 32][3], 255);
 }
+
+fn hosting(scale: f32, opacity: f64, frame_at: [f64; 2]) -> Result<loom_render::picture_layer::PictureLayer, PaintError> {
+    use loom_render::{
+        TableRange,
+        bindings::Prepared,
+        runtime::{DisplayLayer, HostedPage, Op},
+    };
+    let at = |x, y, width, height| Frame { x, y, width, height };
+    let fill = |frame, color| Op::Fill { frame, color, radius: 0., ellipse: false };
+    let mut inner = Display::default();
+    inner.layers.push(DisplayLayer {
+        element: 0,
+        instance: 0,
+        frame: at(0., 0., 4., 3.),
+        clip: at(0., 0., 4., 3.),
+        opacity: 1.,
+        ops: 0,
+    });
+    inner.ops.extend([fill(at(0., 0., 2., 2.), [1., 0., 0., 1.]), fill(at(3., 2., 4., 4.), [0., 1., 0., 1.])]);
+    let mut outer = Display::default();
+    let host = DisplayLayer {
+        element: 0,
+        instance: 0,
+        frame: at(0., 0., 8., 6.),
+        clip: at(0., 0., 8., 6.),
+        opacity: 1.,
+        ops: 0,
+    };
+    outer.layers.extend([host, DisplayLayer {
+        element: 1,
+        instance: 1,
+        frame: at(frame_at[0], frame_at[1], 4., 3.),
+        clip: at(0., 0., 8., 6.),
+        opacity,
+        ops: 0,
+    }]);
+    let hosts = [HostedPage {
+        instance: 1,
+        page: RuntimeFrame { display: &inner, resources: &() },
+    }];
+    let resources = Prepared { hosted: &hosts, ..Default::default() };
+    let list = DisplayList {
+        commands: &[Command::Layers(TableRange { start: 0, count: 2 })],
+        ..Default::default()
+    };
+    paint_with_text(surface(scale), list, RuntimeFrame { display: &outer, resources: &resources }, &Letters)
+}
+
+#[test]
+fn a_hosted_page_is_drawn_at_the_corner_of_its_host_and_cut_by_its_frame() {
+    let red = [0, 0, 255, 255];
+    for scale in [1usize, 2] {
+        let image = hosting(scale as f32, 1., [2., 1.]).unwrap();
+        let px = |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 8 * scale + x];
+        // the red square is 2x2 points from (2, 1), the green one is cut at 6 x 4
+        for (x, y, expected) in [
+            (2 * scale, scale, red),
+            (4 * scale - 1, 3 * scale - 1, red),
+            (4 * scale, scale, [0; 4]),
+            (2 * scale - 1, scale, [0; 4]),
+            (5 * scale, 3 * scale, [0, 255, 0, 255]),
+            (6 * scale - 1, 4 * scale - 1, [0, 255, 0, 255]),
+            (6 * scale, 3 * scale, [0; 4]),
+            (5 * scale, 4 * scale, [0; 4]),
+        ] {
+            assert_eq!(px(x, y), expected, "{x},{y} at {scale}x");
+        }
+    }
+    let faded = hosting(1., 0.5, [2., 1.]).unwrap();
+    assert_eq!(faded.bgra().as_chunks::<4>().0[8 + 2], [0, 0, 128, 128]);
+    assert_eq!(
+        hosting(1., 1., [2.5, 1.]).err(),
+        Some(PaintError::Unsupported("hosted content between pixels"))
+    );
+    assert_eq!(hosting(2., 1., [2.5, 1.]).unwrap().bgra().as_chunks::<4>().0[2 * 16 + 5], red);
+}
