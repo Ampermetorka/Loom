@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::{BinaryOp, Builtin, EachOp, UnaryOp, Value};
+use crate::{BinaryOp, Builtin, EachOp, TypeCompletion, UnaryOp, Value};
 
 use super::pixels::{is_length, is_px, is_whole, part, px};
 use super::{Codegen, Result, Scope, error};
@@ -327,6 +327,12 @@ impl Codegen<'_> {
                 }
                 (TypeShape::Enumeration(cases), Ast::EnumCase(case)) => {
                     let name = &case.name;
+                    if name == TypeCompletion::MARKER && let LoomType::Named(ty) = expected
+                        && let Some(decl) = self.file.types.get(ty)
+                    {
+                        let fields = decl.bare_cases().map(|c| (c.clone(), ty.clone())).collect();
+                        return Err(TypeCompletion::report(fields, true));
+                    }
                     if !cases.contains(name) {
                         return Err(error(format!("unknown case {name} on {expected}"), loc));
                     }
@@ -842,6 +848,11 @@ impl Codegen<'_> {
         if let Some(name) = self.enum_reference(base, scope)
             && let Some(TypeShape::Enumeration(cases)) = self.file.types.get(&name).map(|t| &t.shape)
         {
+            if field == TypeCompletion::MARKER {
+                let mut fields: Vec<_> = cases.iter().map(|c| (c.clone(), name.clone())).collect();
+                fields.push(("allCases".into(), format!("[{name}]")));
+                return Err(TypeCompletion::report(fields, true));
+            }
             if !cases.contains(field) {
                 return Err(error(format!("unknown case {field} on {name}"), loc));
             }
@@ -851,10 +862,14 @@ impl Codegen<'_> {
             return Ok(Some(field.to_owned()));
         }
         let ty = self.type_of(base, scope, 0);
-        if let Some(TypeShape::Record(fields)) = self.declaration(&ty)
-            && !fields.contains_key(field)
-        {
-            return Err(error(format!("unknown field {field} on {ty}"), loc));
+        if let Some(TypeShape::Record(fields)) = self.declaration(&ty) {
+            if field == TypeCompletion::MARKER {
+                let members = fields.into_iter().map(|(key, ty)| (key, ty.to_string())).collect();
+                return Err(TypeCompletion::report(members, false));
+            }
+            if !fields.contains_key(field) {
+                return Err(error(format!("unknown field {field} on {ty}"), loc));
+            }
         }
         Ok(None)
     }

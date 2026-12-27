@@ -44,6 +44,18 @@ fn local_references_use_canonically_equivalent_names() {
 }
 
 #[test]
+fn member_completion_reports_declared_fields_and_cases() {
+    assert_eq!(
+        compile_page("type Item { title: string }\nstate item: Item = [\"title\": \"Hi\"]\nText(item.@loomCompleteMember)").unwrap_err(),
+        r#"TypeCompletion(fields: [("title", "string")], isEnum: false)"#
+    );
+    assert_eq!(
+        compile_page("enum Tab { all, unread }\nstate tab: Tab = .@loomCompleteMember\nText(tab)").unwrap_err(),
+        r#"TypeCompletion(fields: [("all", "Tab"), ("unread", "Tab")], isEnum: true)"#
+    );
+}
+
+#[test]
 fn typed_action_arguments_are_checked_at_the_call() {
     let source = r#"type Item { title: string }
 state title = ""
