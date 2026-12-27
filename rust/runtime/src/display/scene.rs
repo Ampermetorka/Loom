@@ -773,7 +773,7 @@ impl Pen<'_> {
             }
             if now == at as usize + 1 {
                 if matches!(self.into.commands[at as usize],
-                    Command { step: Step::Group { effect: Effect::Clip(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Transform(_), .. }, element, .. }
+                    Command { step: Step::Group { effect: Effect::Clip(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Transform(_) | Effect::Mask { .. }, .. }, element, .. }
                     if self.into.exits.leaves_from(element))
                 {
                     self.into.breaks += 1;
@@ -3270,7 +3270,9 @@ impl Traversal<'_> {
         if let Step::Group { effect: Effect::Mask { stencil, .. }, .. } = &mut into.commands[group as usize].step {
             *stencil = now;
         }
-        if now > group + 1 {
+        let has_content = now > group + 1;
+        if has_content || into.exits.leaves_from(mask) {
+            into.breaks += usize::from(!has_content);
             into.depth += 1;
             for index in 0..self.layout.tree.children(mask).len() {
                 let child = self.layout.tree.children(mask)[index];
@@ -3426,7 +3428,7 @@ impl PageLayout {
         }
         if fade.is_some() || paint.opacity != 1.0 {
             pen.open(Effect::Opacity(paint.opacity));
-        } else if blur <= 0. && pen.into.exits.dresses(e) {
+        } else if blur <= 0. && effects.is_none_or(|effects| effects.mask().is_none()) && pen.into.exits.dresses(e) {
             pen.into.breaks += 1;
             pen.open(Effect::Opacity(1.0));
         }

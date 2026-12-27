@@ -1238,13 +1238,17 @@ impl Painter<'_> {
         if let Some([x, y]) = scene.exits.turned(own) {
             (batch.exit_space, batch.scroll_snap) = (moved(-x, -y).then(canvas.t), [0.; 2]);
         }
-        let result = if scene.exits.is_open(own) {
-            super::exit_groups::clipped(batch, scene, own, range, canvas.alpha, |batch, range| self.walk(batch, range, canvas))
+        let result = if scene.exits.is_open(own) && scene.exits.opens(range.start) {
+            self.opened(batch, own, range, canvas)
         } else {
             self.inner(batch, range.start, range.end, canvas)
         };
         (batch.exit_space, batch.scroll_snap) = outer;
         result
+    }
+
+    fn opened(&mut self, batch: &mut Batch<'_>, own: u32, range: std::ops::Range<usize>, canvas: Canvas) -> Result<(), Error> {
+        super::exit_groups::clipped(batch, self.scene, own, range, canvas.alpha, |batch, range| self.walk(batch, range, canvas))
     }
 
     fn projected(
@@ -1684,8 +1688,10 @@ impl Painter<'_> {
         operand: &MaskOperand,
         index: u32,
     ) -> Result<(), Error> {
+        let holds = self.scene.exits.leaves_from(owner);
         let bare = |element: u32| {
             element == owner
+                && !holds
                 && self
                     .layout
                     .is_none_or(|p| p.layout.tree.nodes.get(owner as usize).is_some_and(|n| n.kids.count == 0))
@@ -1703,6 +1709,7 @@ impl Painter<'_> {
                     }
                 } else { asset.size };
                 let ink = if batch.depth == 0
+                    && !holds
                     && let [command] = self.scene.commands[body.clone()]
                     && command.element == owner
                     && self.layout.is_none_or(|p| p.is_bare_fill(owner))
@@ -1731,13 +1738,13 @@ impl Painter<'_> {
             } else if let Some(fallback) = fallback {
                 kind = *fallback;
             } else {
-                return self.walk(batch, body, canvas);
+                return self.opened(batch, owner, body, canvas);
             }
         }
         let still = !self.layout.is_some_and(|p| p.moves(owner));
         let extent = match (kind, operand) {
             (MaskKind::Sweep | MaskKind::Shimmer, _) => {
-                return self.swept(batch, body, canvas, kind, bounds, operand);
+                return self.swept(batch, owner, body, canvas, kind, bounds, operand);
             }
             (MaskKind::Content, _) => {
                 if stencil.is_empty() {
@@ -1866,7 +1873,7 @@ impl Painter<'_> {
             (MaskKind::Image, _) => canvas.t.bounds(bounds),
             _ => {
                 let Some(shell) = kind.shell(bounds) else {
-                    return self.walk(batch, body, canvas);
+                    return self.opened(batch, owner, body, canvas);
                 };
                 if still
                     && batch.depth == 0
@@ -1889,7 +1896,9 @@ impl Painter<'_> {
         if grouped(batch, extent, false).is_none() {
             return Ok(());
         }
-        let drawn = self.walk(batch, body, canvas);
+        let before = batch.sources.len();
+        let drawn = self.opened(batch, owner, body, canvas);
+        super::exit_groups::preserve(&mut batch.sources[before..]);
         host::loom_group_next();
         let ink = Canvas {
             alpha: 1.,
@@ -2007,9 +2016,11 @@ impl Painter<'_> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn swept(
         &mut self,
         batch: &mut Batch<'_>,
+        owner: u32,
         body: std::ops::Range<usize>,
         canvas: Canvas,
         kind: MaskKind,
@@ -2024,7 +2035,7 @@ impl Painter<'_> {
             .map(|(_, band)| *band)
             .or_else(|| operand.at(bounds.width, 0.));
         let (Some(band), true) = (band, canvas.t.straight()) else {
-            return self.walk(batch, body, canvas);
+            return self.opened(batch, owner, body, canvas);
         };
         let scale = stage(|s| f64::from(s.scale)).max(1.);
         let mut area = Edges::frame(canvas.t.bounds(bounds));
@@ -2046,6 +2057,12 @@ impl Painter<'_> {
             }
         }
         edges.push(area.right);
+        if self.scene.exits.sources.iter().any(|source| body.contains(&source.start)) {
+            let departing = self.departing.clone();
+            super::exit_groups::keep(batch, |batch| self.opened(batch, owner, body.clone(), canvas))?;
+            self.departing = departing;
+        }
+        let (kept, had_edge) = (batch.sources.len(), std::mem::replace(&mut batch.has_edge, true));
         for pair in edges.windows(2) {
             let [left, right] = [pair[0], pair[1]];
             let strip = Edges {
@@ -2059,10 +2076,12 @@ impl Painter<'_> {
                 alpha: canvas.alpha * band.alpha(((left + right) / 2. - from) / by),
                 ..canvas
             };
-            let result = self.walk(batch, body.clone(), inner);
+            let result = self.opened(batch, owner, body.clone(), inner);
+            batch.sources.truncate(kept);
             host::loom_clip_pop();
             result?;
         }
+        batch.has_edge = had_edge;
         Ok(())
     }
 
