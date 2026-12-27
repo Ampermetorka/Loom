@@ -82,6 +82,7 @@ public final class LoomAudioPlugin {
     public let session: LoomAudioSession
     let trust: LoomTrust, limits: LoomAudioTrustLimits
     let hasSoundProps: Bool, hasAudioProps: Bool
+    package var usesPageScene = false
     var pageAction: ((String, [Value]) -> Bool)?
     var pageListener: SIMD3<Float>?, page3D = false
     var configValue: Value = .null, config: LoomAudioConfiguration
@@ -101,8 +102,7 @@ public final class LoomAudioPlugin {
         config = LoomAudioConfiguration(.null, limits: limits)
         session = LoomAudioSession(engine: engine)
         let doc = view.runtime.document
-        hasSoundProps = doc.uses(.sound)
-        hasAudioProps = doc.uses(.audio)
+        (hasSoundProps, hasAudioProps) = (doc.uses(.sound), doc.uses(.audio))
         var s = session.settings
         s.maxVoices = limits.voices
         s.maxVolume = limits.volume

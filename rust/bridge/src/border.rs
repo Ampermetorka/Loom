@@ -1940,8 +1940,8 @@ extern "C" fn loom_page_scene_clock(id: u64, tick: bool) -> f64 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_page_audio(id: u64, allowed: bool) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::page::audio::orders(id, allowed))
+extern "C" fn loom_page_audio(id: u64, allowed: u8) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::page::audio::orders(id, match allowed { 2 => None, n => Some(n == 1) }))
 }
 
 #[unsafe(no_mangle)]

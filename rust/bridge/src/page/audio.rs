@@ -18,6 +18,7 @@ pub(super) struct Audio {
     next: u64,
     revision: Option<(u64, bool)>,
     settings: Vec<u8>,
+    wants_loop: bool,
 }
 
 struct Attached {
@@ -166,11 +167,18 @@ fn stop(w: &mut Writer, key: &str, fade: f64) -> Option<()> {
 }
 
 impl Audio {
-    fn frame(&mut self, snapshot: Snapshot<'_, '_>, allowed: bool) -> Option<Vec<u8>> {
+    fn frame(&mut self, snapshot: Snapshot<'_, '_>, permission: Option<bool>) -> Option<Vec<u8>> {
+        let allowed = permission.unwrap_or_else(|| self.revision.is_some_and(|(_, old)| old));
         let stamp = (snapshot.revision, allowed);
         if self.revision == Some(stamp) {
-            return Some(Vec::new());
+            return Some(if self.wants_loop && permission.is_none() {
+                vec![255]
+            } else {
+                Vec::new()
+            });
         }
+        let mut serial = self.next;
+        let mut wants_loop = false;
         let mut w = Writer(Vec::new());
         let session = snapshot.session;
         let values = session.values();
@@ -250,8 +258,8 @@ impl Audio {
             let key = if let Some(old) = old {
                 old.key.clone()
             } else {
-                self.next = self.next.checked_add(1)?;
-                format!("~r{}", self.next)
+                serial = serial.checked_add(1)?;
+                format!("~r{serial}")
             };
             let name = field("name")
                 .and_then(|v| text(values, v))
@@ -264,13 +272,19 @@ impl Audio {
             if trigger_bytes > 1 << 20 {
                 return None;
             }
-            let playing = allowed && flag("playing", true) && !name.is_empty();
-            let looping = playing && flag("loop", false);
-            let fire = playing
-                && !looping
+            let playing = flag("playing", true) && !name.is_empty();
+            let repeat = playing && flag("loop", false);
+            let trigger_edge = playing
+                && !repeat
                 && old.map_or(value.is_none(), |o| {
                     value.is_some() && o.trigger != trigger.0
                 });
+            if permission.is_none() && (repeat || trigger_edge) {
+                return Some(vec![255]);
+            }
+            wants_loop |= repeat;
+            let looping = allowed && repeat;
+            let fire = allowed && trigger_edge;
             let volume = number("volume", 1.);
             let pitch = number("pitch", 1.);
             let fade = number("fade", 0.05).clamp(0., 10.);
@@ -345,6 +359,8 @@ impl Audio {
             self.attached
                 .retain(|_, voice| indices.contains_key(&voice.target));
         }
+        self.next = serial;
+        self.wants_loop = wants_loop;
         self.emitters = next;
         let permission_changed = self.revision.is_none_or(|(_, old)| old != allowed);
         self.revision = Some(stamp);
@@ -570,12 +586,12 @@ fn host_audio_actions_use_the_emitter_protocol_and_keep_asset_lookups_bounded() 
     assert!(crate::free(id));
 }
 
-pub(crate) fn orders(id: u64, allowed: bool) -> crate::LoomBridgeAnswer {
+pub(crate) fn orders(id: u64, allowed: impl Into<Option<bool>>) -> crate::LoomBridgeAnswer {
     crate::bytes(|| {
         let handle = find::<PageHandle>(id)?;
         let mut guard = handle.try_lock().ok()?;
         let live = guard.as_mut()?;
-        live.audio.frame(live.page.snapshot().ok()?, allowed)
+        live.audio.frame(live.page.snapshot().ok()?, allowed.into())
     })
 }
 
@@ -627,12 +643,22 @@ VStack {
         assert!(crate::free(result.id));
         data
     };
+    let probe = || {
+        let result = orders(page, None);
+        assert_eq!(result.state, crate::DONE);
+        let data = find::<Vec<u8>>(result.id).unwrap();
+        assert!(crate::free(result.id));
+        data
+    };
+    assert_eq!(&**probe(), &[255]);
     let first = read(true);
     assert_eq!(first[25], 2);
     assert!(first.windows(4).any(|b| b == b"loop"));
     assert!(!first.windows(3).any(|b| b == b"pop"));
     assert!(read(true).is_empty());
+    assert_eq!(&**probe(), &[255]);
     assert_eq!(read(false)[25], 0);
+    assert_eq!(&**probe(), &[255]);
     assert_eq!(read(true)[25], 2);
     let changed = super::step(
         page,
@@ -640,9 +666,11 @@ VStack {
         Output::Advance,
     );
     assert_eq!(changed.state, crate::DONE);
+    assert_eq!(&**probe(), &[255]);
     let removed = read(true);
     assert!(removed.windows(3).any(|b| b == b"pop"));
     assert_eq!(removed[removed.len() - 16], 0);
     assert!(read(true).is_empty());
+    assert!(probe().is_empty());
     assert!(crate::free(page));
 }

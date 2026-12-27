@@ -1660,8 +1660,9 @@ final class LoomRustPage {
             _ = readMotion()
         }
         if let page, let audio = pageAudio, audio.usesPageScene,
-           let bytes = LoomRustHandle.bytes(LoomRustAudio(page.id, audio.pageAudioAllowed)), !bytes.isEmpty {
-            var reader = LoomRustReader(bytes)
+           let bytes = LoomRustHandle.bytes(LoomRustAudio(page.id, 2)), !bytes.isEmpty,
+           let packet = bytes.first == 255 ? LoomRustHandle.bytes(LoomRustAudio(page.id, audio.pageAudioAllowed ? 1 : 0)) : bytes, !packet.isEmpty {
+            var reader = LoomRustReader(packet)
             audio.receiveAudio(&reader)
         }
         if isMoving || deadline.isFinite, stopFrames == nil { stopFrames = view.loomFrames(maxFps: 60) { [weak self] _ in self?.tick() } }
