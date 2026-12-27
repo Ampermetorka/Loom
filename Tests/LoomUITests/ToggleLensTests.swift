@@ -18,12 +18,7 @@ final class ToggleLensTests: LoomUITestCase {
     }
 
     private func makeView(_ body: String = "Toggle(value: on).onTap { on = !on }") throws -> (LoomView, Element, ToggleLayer) {
-        let view = try loomView("state on = false\nVStack { \(body) }", width: 200, height: 100, encoded: true)
-        shown(view)
-        var found: Element?
-        view.runtime.root.forEachDescendant { if found == nil, $0.kind == .toggle { found = $0 } }
-        let toggle = try XCTUnwrap(found)
-        return (view, toggle, try XCTUnwrap(toggle.renderObject as? ToggleLayer))
+        try hostedView("state on = false\nVStack { \(body) }")
     }
 
     private func mouse(_ type: NSEvent.EventType, at e: Element, dx: CGFloat = 0, in view: LoomView) -> NSEvent {

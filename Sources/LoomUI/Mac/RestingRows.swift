@@ -37,7 +37,7 @@ struct LoomRestingRows {
     static func needsNoLayer(_ element: Element, opening: Bool = false) -> Bool {
         switch element.kind {
         case .vstack, .hstack, .zstack, .grid, .wrap, .group, .conditional, .forEach, .bind, .fits, .text, .image, .svg, .spacer, .divider, .button, .rect, .circle, .spinner: break
-        case .scroll, .hscroll, .list, .hlist, .media, .textField: if !opening { return false }
+        case .scroll, .hscroll, .list, .hlist, .media, .textField, .toggle, .progress, .radialProgress, .infiniteProgress, .fireTimer, .voiceBlob, .glassWave: if !opening { return false }
         default: return false
         }
         guard opening || !element.isLazy, !element.isPager else { return false }

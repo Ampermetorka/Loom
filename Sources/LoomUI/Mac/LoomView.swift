@@ -2942,18 +2942,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var pointerCensus: PointerCensus { runtime.pointerCensus }
 
     private func liftToggle(at p: CGPoint) {
-        guard let (t, _) = hit(runtime.root, p, { $0.kind == .toggle && !$0.style.disabled }), let l = t.renderObject as? ToggleLayer else { return }
+        guard let (t, _) = hit(runtime.root, p, { $0.kind == .toggle && !$0.style.disabled }) else { return }
+        if t.renderObject == nil, rustDeferredLayout { wakeSwiftLayout() }
+        guard let l = t.renderObject as? ToggleLayer else { return }
         l.setLifted(true)
-        liftedToggle = l
-        toggleDrag = LoomToggleDrag.Session(element: t, at: p, shown: l.isOn, value: t.style.value != 0)
+        (liftedToggle, toggleDrag) = (l, LoomToggleDrag.Session(element: t, at: p, shown: l.isOn, value: t.style.value != 0))
         installToggleEscape()
     }
 
     private func dropToggle() {
         liftedToggle?.setDragOffset(0, animated: true)
         liftedToggle?.setLifted(false)
-        liftedToggle = nil
-        toggleDrag = nil
+        (liftedToggle, toggleDrag) = (nil, nil)
         removeToggleEscape()
     }
 
@@ -2973,8 +2973,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         l.setDragOffset(0)
         if let e = d.element { l.move(to: e.style.value != 0, animated: false) }
         l.setLifted(false, animated: false)
-        liftedToggle = nil
-        toggleDrag = nil
+        (liftedToggle, toggleDrag) = (nil, nil)
         removeToggleEscape()
         longPress?.cancel()
         longPress = nil
@@ -3803,6 +3802,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func activate(_ e: Element, flipping t: Element, directInput: Bool = false, at local: CGPoint? = nil) {
         if runtime.hasBusy, e.isInBusySubtree || t.isInBusySubtree { return }
+        if t.renderObject == nil, rustDeferredLayout { wakeSwiftLayout() }
         guard let l = t.renderObject as? ToggleLayer, LoomToggleChoice.isKept(by: t, in: e) else {
             activate(e, directInput: directInput, at: local)
             return
