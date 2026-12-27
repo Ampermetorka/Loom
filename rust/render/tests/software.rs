@@ -938,3 +938,34 @@ fn a_cut_leaves_the_picture_outside_its_bounds_alone() {
     assert_eq!(pixel(&only, 0, 0), [0, 0, 255, 255]);
     assert_eq!(pixel(&only, 3, 3), [0; 4]);
 }
+
+/// A picture of one opaque `below` colour, a box of `top` over it, mixed by `mode`.
+fn blended(mode: u32, linear: bool, below: u32, top: u32) -> [u8; 4] {
+    let quads = [solid(0., 0., 8., 6., below), solid(0., 0., 4., 6., top)];
+    let commands = [Command::Quad(0), Command::Group { layer: 0, children: 1 }, Command::Quad(1)];
+    let image = painted(Layer::Blend { mode, linear }, &commands, &quads);
+    assert_eq!(pixel(&image, 6, 3), bgra_of(below), "outside the children");
+    pixel(&image, 1, 3)
+}
+
+fn bgra_of(rgba: u32) -> [u8; 4] {
+    let [r, g, b, a] = rgba.to_be_bytes();
+    [b, g, r, a]
+}
+
+#[test]
+fn a_blend_mixes_the_children_into_the_picture_by_the_formulas_of_the_window() {
+    // Every number is the shader's formula worked out by hand for these colours.
+    let red = 0xff0000ff;
+    let grey = 0x808080ff;
+    assert_eq!(blended(1, false, red, grey), [0, 0, 128, 255]); // multiply: 1 * 128/255
+    assert_eq!(blended(2, false, red, grey), [128, 128, 255, 255]); // screen
+    assert_eq!(blended(4, false, red, grey), [0, 0, 128, 255]); // darken
+    assert_eq!(blended(5, false, red, grey), [128, 128, 255, 255]); // lighten
+    assert_eq!(blended(10, false, red, grey), [128, 128, 127, 255]); // difference
+    assert_eq!(blended(17, false, 0x404040ff, grey), [192, 192, 192, 255]); // plus
+    // The same multiply in linear light: both go through the sRGB curve and back.
+    assert_eq!(blended(1, true, 0x808080ff, 0x808080ff), [61, 61, 61, 255]);
+    // Where the picture was clear, the children are kept as they are.
+    assert_eq!(blended(1, false, 0x00000000, 0x336699ff), [153, 102, 51, 255]);
+}

@@ -8,6 +8,7 @@ use crate::{
 };
 use loom_pixels::{Area, Outline, Place, Round, polygon_coverage, round_coverage};
 
+mod blend;
 mod layers;
 mod text;
 pub use text::{GlyphMask, GlyphSource};
@@ -194,7 +195,7 @@ impl Painter<'_> {
             Layer::ContentShadow { offset, sigma, color } => {
                 return self.shaded(image, offset, sigma, color, children, clip);
             }
-            Layer::Blend { .. } => return Err(Unsupported("blend")),
+            Layer::Blend { mode, linear } => return self.blended(image, mode, linear, children, clip),
         };
         if children.is_empty() || !bounds.positive() || opacity == 0. {
             return self.draw(image, children, Edges::default());

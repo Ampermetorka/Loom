@@ -58,7 +58,7 @@ impl Painter<'_> {
 
     /// The children drawn upright into a blank layer of the picture's size,
     /// with the edges of the whole layer.
-    fn isolated(&self, image: &PictureLayer, children: &[Command]) -> Result<(PictureLayer, Edges), PaintError> {
+    pub(super) fn isolated(&self, image: &PictureLayer, children: &[Command]) -> Result<(PictureLayer, Edges), PaintError> {
         let mut content = image.empty();
         let area = content.area().clone();
         let whole = Edges {
