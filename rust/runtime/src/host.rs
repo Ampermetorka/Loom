@@ -375,6 +375,7 @@ impl<'a> Hosts<'a> {
             return Ok(rows.unwrap_or(Value::Null));
         };
         let b = entry;
+        let mut missing = Error::MissingReply(function);
         if entry.standard {
             let result = crate::builtins::standard::call(&doc.constants, arena, name, args);
             if matches!(result, Err(Error::Unsupported(_)))
@@ -391,6 +392,7 @@ impl<'a> Hosts<'a> {
             {
                 return result;
             }
+            missing = result.err().unwrap_or(missing);
         }
         for reply in b.replies {
             if arguments_match(&doc.constants, arena, reply.arguments, args)? {
@@ -418,7 +420,7 @@ impl<'a> Hosts<'a> {
                 return Ok(value);
             }
         }
-        Err(Error::MissingReply(function))
+        Err(missing)
     }
 }
 

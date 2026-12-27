@@ -111,6 +111,11 @@ impl PureHost for Mocks<'_> {
             let media = ORIGIN.get_or_init(Instant::now).elapsed().as_secs_f64();
             return Ok(Some(Input::Double(media)));
         }
+        let system = ["format.", "text.", "time."];
+        if system.iter().any(|library| name.starts_with(library)) && !self.scripts.contains_key(name)
+        {
+            return Ok(None);
+        }
         let args = args
             .iter()
             .map(|&v| export(values, v).map_err(|_| Error::InvalidReference))

@@ -1,8 +1,10 @@
+use super::locale::Formats;
 use crate::{Record, Value};
 use loom_compiler::{Document, Expr, Instr, Node, NodeKind, Prop, PropKey, PropValue};
 use loom_runtime::{
     binary::DecodeProfile,
     document::decode,
+    environment::Environment,
     model::Trust,
     model::Value as Runtime,
     session::{Input, Session},
@@ -143,9 +145,12 @@ pub(super) fn compute(code: Vec<Instr>) -> Result<Value, String> {
         extra: None,
     };
     let bytes = document.encoded()?;
-    let session = Session::open(
+    let session = Session::open_with_environment(
         decode(&bytes, DecodeProfile::Bundled).map_err(reason)?,
         Trust::App,
+        &[],
+        &[],
+        Environment::default().with_fact_host(&Formats::OPCODES, Formats::system().as_ref()),
     )
     .map_err(reason)?;
     let p = session

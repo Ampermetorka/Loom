@@ -1,6 +1,7 @@
 use super::{
     Prepared,
     expression::{ALLOWED, Resolver},
+    locale::Formats,
     mocks::Mocks,
     run::Log,
     values::{export, reason, with_inputs},
@@ -23,7 +24,7 @@ use loom_runtime::{
     },
     display::{Display, Grid, Stage},
     document::decode,
-    environment::{Answer, Environment, FactHost, Query},
+    environment::Environment,
     host::{Binding, Effect, Kind},
     identity::InstanceId,
     journal::Recording,
@@ -42,31 +43,6 @@ fn error(doc: &Document, e: loom_runtime::values::Error) -> String {
             format!("{}: {e:?}", doc.functions[i as usize])
         }
         _ => reason(e),
-    }
-}
-struct HeadlessImages;
-
-impl HeadlessImages {
-    const SYMBOL: u8 = loom_compiler::Builtin::SymbolAvailable as u8;
-    const SIZE: u8 = loom_compiler::Builtin::ImageSize as u8;
-}
-
-impl FactHost for HeadlessImages {
-    fn resolve(
-        &self,
-        _: loom_runtime::values::Values<'_>,
-        queries: &[Query<'_>],
-    ) -> loom_runtime::values::Result<Vec<Answer<'_>>> {
-        queries
-            .iter()
-            .map(|q| {
-                Ok(Answer::Value(match q.opcode {
-                    Self::SYMBOL => Input::Bool(false),
-                    Self::SIZE => Input::Null,
-                    _ => return Err(loom_runtime::values::Error::InvalidReference),
-                }))
-            })
-            .collect()
     }
 }
 
@@ -287,10 +263,8 @@ impl Screen<'_> {
                 .with_translations(p.translations.clone())
                 .with_millisecond_clock()
                 .with_pure_host(&mocks)
-                .with_fact_host(
-                    &[HeadlessImages::SYMBOL, HeadlessImages::SIZE],
-                    &HeadlessImages,
-                );
+                .with_fact_host(&Formats::OPCODES, Formats::system().as_ref())
+                .with_library_host(Formats::system().clone());
             let environment = if simulate_mocks {
                 environment.with_source_host(&mocks)
             } else {
