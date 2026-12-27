@@ -26,3 +26,5 @@ pub mod tree;
 pub mod workers;
 pub mod world;
 pub mod world_types;
+
+pub use solver::Kernels;

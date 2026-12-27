@@ -3,6 +3,8 @@
 use std::env;
 use std::time::Instant;
 
+use loom_bridge::physics_kernels;
+use loom_physics::Kernels;
 use loom_physics::math::{Quat, V3};
 use loom_physics::scenes::Scenes;
 use loom_physics::shapes::Geometry;
@@ -35,6 +37,7 @@ struct Config {
     phases: bool,
     memory: bool,
     solve_min: Option<usize>,
+    portable: bool,
 }
 
 fn parse_args() -> Config {
@@ -48,6 +51,7 @@ fn parse_args() -> Config {
         phases: false,
         memory: false,
         solve_min: None,
+        portable: false,
     };
     let mut i = 1;
     while i < args.len() {
@@ -79,6 +83,7 @@ fn parse_args() -> Config {
             }
             "--phases" => cfg.phases = true,
             "--memory" => cfg.memory = true,
+            "--portable" => cfg.portable = true,
             "--solve-min" => {
                 if i + 1 < args.len() {
                     cfg.solve_min = Some(args[i + 1].parse().unwrap_or(512));
@@ -195,6 +200,11 @@ fn run_scene(
         def.parallel_solve_bundles = smin;
     }
     w.set_def(def);
+    w.solver_ws.kernels = if cfg.portable {
+        Kernels::default()
+    } else {
+        physics_kernels()
+    };
     w.watchdog.enabled = false;
     w.profiling = cfg.phases;
 

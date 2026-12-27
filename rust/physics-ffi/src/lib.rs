@@ -2,6 +2,8 @@
 
 pub mod protocol;
 
+pub use loom_physics::Kernels;
+
 pub const LOOM_PHYSICS_OK: i32 = 0;
 pub const LOOM_PHYSICS_ERR_INVALID_ARGS: i32 = -1;
 pub const LOOM_PHYSICS_ERR_INVALID_HANDLE: i32 = -2;

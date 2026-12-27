@@ -7,9 +7,11 @@ use crate::joint_solver::{
     JointWorkspace, place_joints, place_joints_atomic, prepare_joints, solve_joints,
     solve_joints_atomic, store_joints, warm_start_joints, warm_start_joints_atomic,
 };
+#[cfg(target_arch = "x86_64")]
+use crate::math::Fused;
 use crate::math::{
-    F4, M3, Quat, SWIFT_FLOAT_PI, V3, any_perpendicular, fused_mul_add_f4, fused_neg_mul_add_f4,
-    integrate_quat, transpose4, world_inertia,
+    F4, M3, Multiply, Portable, Quat, SWIFT_FLOAT_PI, V3, any_perpendicular, integrate_quat,
+    transpose4, world_inertia,
 };
 use crate::shapes::LANES;
 use crate::softness::ContactSoftness;
@@ -20,6 +22,68 @@ use crate::world_types::{
     BodySim, BodyState, BodyType, Contact, ContactFlags, Joint, ManifoldPoint, VelocityStep,
     WorldDef,
 };
+
+#[derive(Clone, Copy)]
+enum Stage {
+    WarmStart,
+    Push(f32, f32),
+    Relax,
+    Restitution(f32),
+}
+
+#[derive(Clone, Copy)]
+pub struct Kernels {
+    own: fn(Stage, &mut [BodyState], &mut BundlePart),
+    shared: fn(Stage, &mut SharedStates, &mut BundlePart),
+}
+
+impl Default for Kernels {
+    fn default() -> Self {
+        Self {
+            own: run::<Portable, _>,
+            shared: |stage, states, part| run::<Portable, _>(stage, states, part),
+        }
+    }
+}
+
+impl Kernels {
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx,fma")]
+    pub fn fused() -> Self {
+        Self {
+            own: run_fused,
+            shared: run_shared_fused,
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx,fma")]
+fn run_fused(stage: Stage, states: &mut [BodyState], part: &mut BundlePart) {
+    run::<Fused, _>(stage, states, part);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx,fma")]
+fn run_shared_fused(stage: Stage, states: &mut SharedStates, part: &mut BundlePart) {
+    run::<Fused, _>(stage, states, part);
+}
+
+#[inline(always)]
+fn run<M: Multiply, S: SolverStates + ?Sized>(
+    stage: Stage,
+    states: &mut S,
+    part: &mut BundlePart,
+) {
+    match stage {
+        Stage::WarmStart => warm_start_bundles::<M, _>(states, part),
+        Stage::Push(inv_h, max_bias) => {
+            solve_bundles::<M, true, _>(states, part, inv_h, max_bias);
+        }
+        Stage::Relax => solve_bundles::<M, false, _>(states, part, 0.0, 0.0),
+        Stage::Restitution(threshold) => restitution_bundles::<M, _>(states, part, threshold),
+    }
+}
 
 pub struct BundleFlags;
 
@@ -506,32 +570,22 @@ fn vstep(edge: F4, x: F4) -> F4 {
 }
 
 #[inline(always)]
-fn mad(a: F4, b: F4, c: F4) -> F4 {
-    fused_mul_add_f4(a, b, c)
+fn dot3w<M: Multiply>(ax: F4, ay: F4, az: F4, bx: F4, by: F4, bz: F4) -> F4 {
+    M::mad(ax, bx, M::mad(ay, by, az * bz))
 }
 
 #[inline(always)]
-fn nmad(a: F4, b: F4, c: F4) -> F4 {
-    fused_neg_mul_add_f4(a, b, c)
+fn apply_linear<M: Multiply>(a: &mut VelW, b: &mut VelW, m_a: F4, m_b: F4, px: F4, py: F4, pz: F4) {
+    a.vx = M::nmad(m_a, px, a.vx);
+    a.vy = M::nmad(m_a, py, a.vy);
+    a.vz = M::nmad(m_a, pz, a.vz);
+    b.vx = M::mad(m_b, px, b.vx);
+    b.vy = M::mad(m_b, py, b.vy);
+    b.vz = M::mad(m_b, pz, b.vz);
 }
 
 #[inline(always)]
-fn dot3w(ax: F4, ay: F4, az: F4, bx: F4, by: F4, bz: F4) -> F4 {
-    mad(ax, bx, mad(ay, by, az * bz))
-}
-
-#[inline(always)]
-fn apply_linear(a: &mut VelW, b: &mut VelW, m_a: F4, m_b: F4, px: F4, py: F4, pz: F4) {
-    a.vx = nmad(m_a, px, a.vx);
-    a.vy = nmad(m_a, py, a.vy);
-    a.vz = nmad(m_a, pz, a.vz);
-    b.vx = mad(m_b, px, b.vx);
-    b.vy = mad(m_b, py, b.vy);
-    b.vz = mad(m_b, pz, b.vz);
-}
-
-#[inline(never)]
-fn warm_start_bundles<S: SolverStates + ?Sized>(st: &mut S, part: &BundlePart) {
+fn warm_start_bundles<M: Multiply, S: SolverStates + ?Sized>(st: &mut S, part: &BundlePart) {
     let points = &part.points;
     for batch in part.bundles[..part.count].chunks(st.batch()) {
         st.read(batch, false);
@@ -549,26 +603,26 @@ fn warm_start_bundles<S: SolverStates + ?Sized>(st: &mut S, part: &BundlePart) {
             for p in &points[first..first + count] {
                 let imp = p.n_imp;
                 total += imp;
-                a.wx = nmad(imp, p.icr_ax, a.wx);
-                a.wy = nmad(imp, p.icr_ay, a.wy);
-                a.wz = nmad(imp, p.icr_az, a.wz);
-                b.wx = mad(imp, p.icr_bx, b.wx);
-                b.wy = mad(imp, p.icr_by, b.wy);
-                b.wz = mad(imp, p.icr_bz, b.wz);
+                a.wx = M::nmad(imp, p.icr_ax, a.wx);
+                a.wy = M::nmad(imp, p.icr_ay, a.wy);
+                a.wz = M::nmad(imp, p.icr_az, a.wz);
+                b.wx = M::mad(imp, p.icr_bx, b.wx);
+                b.wy = M::mad(imp, p.icr_by, b.wy);
+                b.wz = M::mad(imp, p.icr_bz, b.wz);
             }
             let i1 = c.t1_imp;
             let i2 = c.t2_imp;
-            let px = mad(total, nx, mad(i1, c.t1x, i2 * c.t2x));
-            let py = mad(total, ny, mad(i1, c.t1y, i2 * c.t2y));
-            let pz = mad(total, nz, mad(i1, c.t1z, i2 * c.t2z));
-            apply_linear(&mut a, &mut b, m_a, m_b, px, py, pz);
+            let px = M::mad(total, nx, M::mad(i1, c.t1x, i2 * c.t2x));
+            let py = M::mad(total, ny, M::mad(i1, c.t1y, i2 * c.t2y));
+            let pz = M::mad(total, nz, M::mad(i1, c.t1z, i2 * c.t2z));
+            apply_linear::<M>(&mut a, &mut b, m_a, m_b, px, py, pz);
             let tw = c.twist_imp;
-            a.wx = nmad(i1, c.ic1_ax, nmad(i2, c.ic2_ax, nmad(tw, c.in_ax, a.wx)));
-            a.wy = nmad(i1, c.ic1_ay, nmad(i2, c.ic2_ay, nmad(tw, c.in_ay, a.wy)));
-            a.wz = nmad(i1, c.ic1_az, nmad(i2, c.ic2_az, nmad(tw, c.in_az, a.wz)));
-            b.wx = mad(i1, c.ic1_bx, mad(i2, c.ic2_bx, mad(tw, c.in_bx, b.wx)));
-            b.wy = mad(i1, c.ic1_by, mad(i2, c.ic2_by, mad(tw, c.in_by, b.wy)));
-            b.wz = mad(i1, c.ic1_bz, mad(i2, c.ic2_bz, mad(tw, c.in_bz, b.wz)));
+            a.wx = M::nmad(i1, c.ic1_ax, M::nmad(i2, c.ic2_ax, M::nmad(tw, c.in_ax, a.wx)));
+            a.wy = M::nmad(i1, c.ic1_ay, M::nmad(i2, c.ic2_ay, M::nmad(tw, c.in_ay, a.wy)));
+            a.wz = M::nmad(i1, c.ic1_az, M::nmad(i2, c.ic2_az, M::nmad(tw, c.in_az, a.wz)));
+            b.wx = M::mad(i1, c.ic1_bx, M::mad(i2, c.ic2_bx, M::mad(tw, c.in_bx, b.wx)));
+            b.wy = M::mad(i1, c.ic1_by, M::mad(i2, c.ic2_by, M::mad(tw, c.in_by, b.wy)));
+            b.wz = M::mad(i1, c.ic1_bz, M::mad(i2, c.ic2_bz, M::mad(tw, c.in_bz, b.wz)));
             st.set_velocities(2 * row, c.a, c.write_a, a);
             st.set_velocities(2 * row + 1, c.b, c.write_b, b);
         }
@@ -576,8 +630,8 @@ fn warm_start_bundles<S: SolverStates + ?Sized>(st: &mut S, part: &BundlePart) {
     }
 }
 
-#[inline(never)]
-fn solve_bundles<const USE_BIAS: bool, S: SolverStates + ?Sized>(
+#[inline(always)]
+fn solve_bundles<M: Multiply, const USE_BIAS: bool, S: SolverStates + ?Sized>(
     st: &mut S,
     part: &mut BundlePart,
     inv_h: f32,
@@ -605,7 +659,7 @@ fn solve_bundles<const USE_BIAS: bool, S: SolverStates + ?Sized>(
             if USE_BIAS {
                 d_a = st.deltas(2 * row, c.a);
                 d_b = st.deltas(2 * row + 1, c.b);
-                dpn = dot3w(
+                dpn = dot3w::<M>(
                     d_b.dpx - d_a.dpx,
                     d_b.dpy - d_a.dpy,
                     d_b.dpz - d_a.dpz,
@@ -621,30 +675,30 @@ fn solve_bundles<const USE_BIAS: bool, S: SolverStates + ?Sized>(
             let count = c.point_count as usize;
             let mut total = zero;
             for p in &mut points[first..first + count] {
-                let vn = dot3w(b.vx - a.vx, b.vy - a.vy, b.vz - a.vz, nx, ny, nz)
-                    + dot3w(b.wx, b.wy, b.wz, p.cr_bx, p.cr_by, p.cr_bz)
-                    - dot3w(a.wx, a.wy, a.wz, p.cr_ax, p.cr_ay, p.cr_az);
+                let vn = dot3w::<M>(b.vx - a.vx, b.vy - a.vy, b.vz - a.vz, nx, ny, nz)
+                    + dot3w::<M>(b.wx, b.wy, b.wz, p.cr_bx, p.cr_by, p.cr_bz)
+                    - dot3w::<M>(a.wx, a.wy, a.wz, p.cr_ax, p.cr_ay, p.cr_az);
                 let old = p.n_imp;
                 let impulse = if USE_BIAS {
                     let s = dpn
-                        + dot3w(d_b.tx, d_b.ty, d_b.tz, p.cr_bx, p.cr_by, p.cr_bz)
-                        - dot3w(d_a.tx, d_a.ty, d_a.tz, p.cr_ax, p.cr_ay, p.cr_az)
+                        + dot3w::<M>(d_b.tx, d_b.ty, d_b.tz, p.cr_bx, p.cr_by, p.cr_bz)
+                        - dot3w::<M>(d_a.tx, d_a.ty, d_a.tz, p.cr_ax, p.cr_ay, p.cr_az)
                         + p.base;
                     let soft = vstep(s, zero);
                     let hard = one - soft;
                     let bias = soft * vmax(bias_rate * s, neg_max_bias) + hard * (s * inv_h_w);
-                    let ms = mad(soft, mass_scale, hard);
+                    let ms = M::mad(soft, mass_scale, hard);
                     let isc = soft * impulse_scale;
-                    nmad(p.n_mass * ms, vn + bias, -(isc * old))
+                    M::nmad(p.n_mass * ms, vn + bias, -(isc * old))
                 } else {
-                    nmad(p.n_mass, vn, zero)
+                    M::nmad(p.n_mass, vn, zero)
                 };
                 let new_impulse = vmax(old + impulse, zero);
                 let applied = new_impulse - old;
                 p.n_imp = new_impulse;
                 p.max_n = vmax(p.max_n, applied);
                 total += new_impulse;
-                apply_linear(
+                apply_linear::<M>(
                     &mut a,
                     &mut b,
                     m_a,
@@ -653,28 +707,28 @@ fn solve_bundles<const USE_BIAS: bool, S: SolverStates + ?Sized>(
                     applied * ny,
                     applied * nz,
                 );
-                a.wx = nmad(applied, p.icr_ax, a.wx);
-                a.wy = nmad(applied, p.icr_ay, a.wy);
-                a.wz = nmad(applied, p.icr_az, a.wz);
-                b.wx = mad(applied, p.icr_bx, b.wx);
-                b.wy = mad(applied, p.icr_by, b.wy);
-                b.wz = mad(applied, p.icr_bz, b.wz);
+                a.wx = M::nmad(applied, p.icr_ax, a.wx);
+                a.wy = M::nmad(applied, p.icr_ay, a.wy);
+                a.wz = M::nmad(applied, p.icr_az, a.wz);
+                b.wx = M::mad(applied, p.icr_bx, b.wx);
+                b.wy = M::mad(applied, p.icr_by, b.wy);
+                b.wz = M::mad(applied, p.icr_bz, b.wz);
             }
             let max_f = c.friction * total;
             let dvx = b.vx - a.vx;
             let dvy = b.vy - a.vy;
             let dvz = b.vz - a.vz;
-            let v1 = dot3w(dvx, dvy, dvz, c.t1x, c.t1y, c.t1z)
-                + dot3w(b.wx, b.wy, b.wz, c.c1_bx, c.c1_by, c.c1_bz)
-                - dot3w(a.wx, a.wy, a.wz, c.c1_ax, c.c1_ay, c.c1_az);
-            let v2 = dot3w(dvx, dvy, dvz, c.t2x, c.t2y, c.t2z)
-                + dot3w(b.wx, b.wy, b.wz, c.c2_bx, c.c2_by, c.c2_bz)
-                - dot3w(a.wx, a.wy, a.wz, c.c2_ax, c.c2_ay, c.c2_az);
+            let v1 = dot3w::<M>(dvx, dvy, dvz, c.t1x, c.t1y, c.t1z)
+                + dot3w::<M>(b.wx, b.wy, b.wz, c.c1_bx, c.c1_by, c.c1_bz)
+                - dot3w::<M>(a.wx, a.wy, a.wz, c.c1_ax, c.c1_ay, c.c1_az);
+            let v2 = dot3w::<M>(dvx, dvy, dvz, c.t2x, c.t2y, c.t2z)
+                + dot3w::<M>(b.wx, b.wy, b.wz, c.c2_bx, c.c2_by, c.c2_bz)
+                - dot3w::<M>(a.wx, a.wy, a.wz, c.c2_ax, c.c2_ay, c.c2_az);
             let o1 = c.t1_imp;
             let o2 = c.t2_imp;
-            let mut n1 = nmad(c.t1_mass, v1, o1);
-            let mut n2 = nmad(c.t2_mass, v2, o2);
-            let mag2 = mad(n1, n1, n2 * n2);
+            let mut n1 = M::nmad(c.t1_mass, v1, o1);
+            let mut n2 = M::nmad(c.t2_mass, v2, o2);
+            let mag2 = M::mad(n1, n1, n2 * n2);
             let limit2 = max_f * max_f;
             let over = vstep(limit2, mag2);
             let scale = over * (max_f * (one / (mag2 + eps)).sqrt()) + (one - over);
@@ -684,33 +738,33 @@ fn solve_bundles<const USE_BIAS: bool, S: SolverStates + ?Sized>(
             c.t2_imp = n2;
             let a1 = n1 - o1;
             let a2 = n2 - o2;
-            apply_linear(
+            apply_linear::<M>(
                 &mut a,
                 &mut b,
                 m_a,
                 m_b,
-                mad(a1, c.t1x, a2 * c.t2x),
-                mad(a1, c.t1y, a2 * c.t2y),
-                mad(a1, c.t1z, a2 * c.t2z),
+                M::mad(a1, c.t1x, a2 * c.t2x),
+                M::mad(a1, c.t1y, a2 * c.t2y),
+                M::mad(a1, c.t1z, a2 * c.t2z),
             );
-            a.wx = nmad(a1, c.ic1_ax, nmad(a2, c.ic2_ax, a.wx));
-            a.wy = nmad(a1, c.ic1_ay, nmad(a2, c.ic2_ay, a.wy));
-            a.wz = nmad(a1, c.ic1_az, nmad(a2, c.ic2_az, a.wz));
-            b.wx = mad(a1, c.ic1_bx, mad(a2, c.ic2_bx, b.wx));
-            b.wy = mad(a1, c.ic1_by, mad(a2, c.ic2_by, b.wy));
-            b.wz = mad(a1, c.ic1_bz, mad(a2, c.ic2_bz, b.wz));
-            let vt = dot3w(b.wx - a.wx, b.wy - a.wy, b.wz - a.wz, nx, ny, nz);
+            a.wx = M::nmad(a1, c.ic1_ax, M::nmad(a2, c.ic2_ax, a.wx));
+            a.wy = M::nmad(a1, c.ic1_ay, M::nmad(a2, c.ic2_ay, a.wy));
+            a.wz = M::nmad(a1, c.ic1_az, M::nmad(a2, c.ic2_az, a.wz));
+            b.wx = M::mad(a1, c.ic1_bx, M::mad(a2, c.ic2_bx, b.wx));
+            b.wy = M::mad(a1, c.ic1_by, M::mad(a2, c.ic2_by, b.wy));
+            b.wz = M::mad(a1, c.ic1_bz, M::mad(a2, c.ic2_bz, b.wz));
+            let vt = dot3w::<M>(b.wx - a.wx, b.wy - a.wy, b.wz - a.wz, nx, ny, nz);
             let max_t = max_f * c.twist_r;
             let ot = c.twist_imp;
-            let nt = vmin(vmax(nmad(c.twist_mass, vt, ot), -max_t), max_t);
+            let nt = vmin(vmax(M::nmad(c.twist_mass, vt, ot), -max_t), max_t);
             c.twist_imp = nt;
             let at = nt - ot;
-            a.wx = nmad(at, c.in_ax, a.wx);
-            a.wy = nmad(at, c.in_ay, a.wy);
-            a.wz = nmad(at, c.in_az, a.wz);
-            b.wx = mad(at, c.in_bx, b.wx);
-            b.wy = mad(at, c.in_by, b.wy);
-            b.wz = mad(at, c.in_bz, b.wz);
+            a.wx = M::nmad(at, c.in_ax, a.wx);
+            a.wy = M::nmad(at, c.in_ay, a.wy);
+            a.wz = M::nmad(at, c.in_az, a.wz);
+            b.wx = M::mad(at, c.in_bx, b.wx);
+            b.wy = M::mad(at, c.in_by, b.wy);
+            b.wz = M::mad(at, c.in_bz, b.wz);
             st.set_velocities(2 * row, c.a, c.write_a, a);
             st.set_velocities(2 * row + 1, c.b, c.write_b, b);
         }
@@ -718,8 +772,8 @@ fn solve_bundles<const USE_BIAS: bool, S: SolverStates + ?Sized>(
     }
 }
 
-#[inline(never)]
-fn restitution_bundles<S: SolverStates + ?Sized>(
+#[inline(always)]
+fn restitution_bundles<M: Multiply, S: SolverStates + ?Sized>(
     st: &mut S,
     part: &mut BundlePart,
     threshold: f32,
@@ -747,17 +801,17 @@ fn restitution_bundles<S: SolverStates + ?Sized>(
             let count = c.point_count as usize;
             for p in &mut points[first..first + count] {
                 let active = has_e * vstep(p.rel_v, neg_threshold) * (one - vstep(p.max_n, zero));
-                let vn = dot3w(b.vx - a.vx, b.vy - a.vy, b.vz - a.vz, nx, ny, nz)
-                    + dot3w(b.wx, b.wy, b.wz, p.cr_bx, p.cr_by, p.cr_bz)
-                    - dot3w(a.wx, a.wy, a.wz, p.cr_ax, p.cr_ay, p.cr_az);
-                let impulse = -p.n_mass * mad(e, p.rel_v, vn);
+                let vn = dot3w::<M>(b.vx - a.vx, b.vy - a.vy, b.vz - a.vz, nx, ny, nz)
+                    + dot3w::<M>(b.wx, b.wy, b.wz, p.cr_bx, p.cr_by, p.cr_bz)
+                    - dot3w::<M>(a.wx, a.wy, a.wz, p.cr_ax, p.cr_ay, p.cr_az);
+                let impulse = -p.n_mass * M::mad(e, p.rel_v, vn);
                 let old = p.n_imp;
                 let candidate = vmax(old + impulse, zero);
                 let new_impulse = active * candidate + (one - active) * old;
                 let applied = new_impulse - old;
                 p.n_imp = new_impulse;
                 p.max_n = vmax(p.max_n, applied);
-                apply_linear(
+                apply_linear::<M>(
                     &mut a,
                     &mut b,
                     m_a,
@@ -766,12 +820,12 @@ fn restitution_bundles<S: SolverStates + ?Sized>(
                     applied * ny,
                     applied * nz,
                 );
-                a.wx = nmad(applied, p.icr_ax, a.wx);
-                a.wy = nmad(applied, p.icr_ay, a.wy);
-                a.wz = nmad(applied, p.icr_az, a.wz);
-                b.wx = mad(applied, p.icr_bx, b.wx);
-                b.wy = mad(applied, p.icr_by, b.wy);
-                b.wz = mad(applied, p.icr_bz, b.wz);
+                a.wx = M::nmad(applied, p.icr_ax, a.wx);
+                a.wy = M::nmad(applied, p.icr_ay, a.wy);
+                a.wz = M::nmad(applied, p.icr_az, a.wz);
+                b.wx = M::mad(applied, p.icr_bx, b.wx);
+                b.wy = M::mad(applied, p.icr_by, b.wy);
+                b.wz = M::mad(applied, p.icr_bz, b.wz);
             }
             st.set_velocities(2 * row, c.a, c.write_a, a);
             st.set_velocities(2 * row + 1, c.b, c.write_b, b);
@@ -1185,6 +1239,7 @@ const RELAX: u32 = 6;
 const RESTITUTION: u32 = 7;
 
 pub(crate) struct SolveJob {
+    kernels: Kernels,
     parts: BundleParts,
     velocity_steps: Vec<VelocityStep>,
     states: Vec<BodyState>,
@@ -1243,12 +1298,13 @@ impl Work for SolveJob {
                     return part.prepare(&self.coloring, &rows);
                 }
                 let states = &mut SharedStates::new(&self.atomic_states, part.batch);
-                match task {
-                    WARM_START => warm_start_bundles(states, part),
-                    PUSH => solve_bundles::<true, _>(states, part, self.inv_h, self.max_bias),
-                    RELAX => solve_bundles::<false, _>(states, part, self.inv_h, self.max_bias),
-                    _ => restitution_bundles(states, part, self.threshold),
-                }
+                let stage = match task {
+                    WARM_START => Stage::WarmStart,
+                    PUSH => Stage::Push(self.inv_h, self.max_bias),
+                    RELAX => Stage::Relax,
+                    _ => Stage::Restitution(self.threshold),
+                };
+                (self.kernels.shared)(stage, states, part);
             }
         }
     }
@@ -1329,6 +1385,7 @@ impl SolveJob {
 }
 
 pub struct SolverWorkspace {
+    pub kernels: Kernels,
     parts: BundleParts,
     pub velocity_steps: Vec<VelocityStep>,
     pub atomic_states: Vec<AtomicBodyState>,
@@ -1345,6 +1402,7 @@ impl Default for SolverWorkspace {
 impl SolverWorkspace {
     pub fn new() -> Self {
         Self {
+            kernels: Kernels::default(),
             parts: BundleParts::default(),
             velocity_steps: Vec::new(),
             atomic_states: Vec::new(),
@@ -1523,11 +1581,11 @@ pub(crate) fn solve_step_with_runner<R>(
             }
             warm_start_joints(joint_ws, states);
             for part in ws.parts.used_mut() {
-                warm_start_bundles(states, part);
+                (ws.kernels.own)(Stage::WarmStart, states, part);
             }
             solve_joints(joint_ws, states, true);
             for part in ws.parts.used_mut() {
-                solve_bundles::<true, _>(states, part, inv_h, max_bias);
+                (ws.kernels.own)(Stage::Push(inv_h, max_bias), states, part);
             }
             for &body_id in awake.iter() {
                 let st = &mut states[body_id as usize];
@@ -1542,12 +1600,12 @@ pub(crate) fn solve_step_with_runner<R>(
             place_joints(joint_ws, states, h, joint_soft);
             solve_joints(joint_ws, states, false);
             for part in ws.parts.used_mut() {
-                solve_bundles::<false, _>(states, part, inv_h, max_bias);
+                (ws.kernels.own)(Stage::Relax, states, part);
             }
         }
         store_joints(joint_ws);
         for part in ws.parts.used_mut() {
-            restitution_bundles(states, part, threshold);
+            (ws.kernels.own)(Stage::Restitution(threshold), states, part);
             store_bundles(part, contacts);
         }
         return;
@@ -1560,6 +1618,7 @@ pub(crate) fn solve_step_with_runner<R>(
 
     let most_points = coloring.most_points();
     let job = SolveJob {
+        kernels: ws.kernels,
         parts: core::mem::take(&mut ws.parts),
         velocity_steps: core::mem::take(&mut ws.velocity_steps),
         states: core::mem::take(states),

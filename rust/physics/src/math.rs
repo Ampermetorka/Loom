@@ -587,6 +587,40 @@ impl F4 {
     }
 }
 
+pub(crate) trait Multiply {
+    fn mad(a: F4, b: F4, c: F4) -> F4;
+
+    #[inline(always)]
+    fn nmad(a: F4, b: F4, c: F4) -> F4 {
+        Self::mad(-a, b, c)
+    }
+}
+
+pub(crate) struct Portable;
+
+impl Multiply for Portable {
+    #[inline(always)]
+    fn mad(a: F4, b: F4, c: F4) -> F4 {
+        fused_mul_add_f4(a, b, c)
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+pub(crate) struct Fused;
+
+#[cfg(target_arch = "x86_64")]
+impl Multiply for Fused {
+    #[inline(always)]
+    fn mad(a: F4, b: F4, c: F4) -> F4 {
+        F4([
+            a.0[0].mul_add(b.0[0], c.0[0]),
+            a.0[1].mul_add(b.0[1], c.0[1]),
+            a.0[2].mul_add(b.0[2], c.0[2]),
+            a.0[3].mul_add(b.0[3], c.0[3]),
+        ])
+    }
+}
+
 #[inline(always)]
 pub fn fused_mul_add_f32(a: f32, b: f32, c: f32) -> f32 {
     #[cfg(all(target_arch = "x86_64", not(target_feature = "fma")))]

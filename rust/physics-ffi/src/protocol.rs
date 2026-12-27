@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+use loom_physics::Kernels;
 use loom_physics::collide::{ClipVertex, Collide, LocalManifold, Scratch, TerrainManifold};
 use loom_physics::deformables::{
     ParticleBody, ParticleBodySpec, ParticleCollider, ParticleKind, ParticleObstacles,
@@ -1299,7 +1300,7 @@ pub enum DeformableCommand {
     GetVelocities,
 }
 
-pub fn world_create(input: &[u8]) -> Result<u64, i32> {
+pub fn world_create(input: &[u8], kernels: Kernels) -> Result<u64, i32> {
     let def = if input.is_empty() {
         WorldDef::default()
     } else {
@@ -1308,8 +1309,10 @@ pub fn world_create(input: &[u8]) -> Result<u64, i32> {
         r.finish()?;
         d
     };
+    let mut world = World::new(def);
+    world.solver_ws.kernels = kernels;
     let session = WorldSession {
-        world: World::new(def),
+        world,
         last_out: Vec::new(),
     };
     let mut table = worlds().lock().map_err(|_| LOOM_PHYSICS_ERR_PANIC)?;

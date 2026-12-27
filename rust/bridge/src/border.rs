@@ -1853,11 +1853,21 @@ extern "C" fn loom_physics_2d_list(id: u64, what: u32) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || physics_2d::list(id, what))
 }
 
+pub fn physics_kernels() -> loom_physics_ffi::Kernels {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx") && is_x86_feature_detected!("fma") {
+        return unsafe { loom_physics_ffi::Kernels::fused() };
+    }
+    loom_physics_ffi::Kernels::default()
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn loom_physics_world_create(input: *const u8, count: usize) -> u64 {
     guard(0, || {
         lend_short(input, count, |input| {
-            input.map_or(0, |input| protocol::world_create(input).unwrap_or(0))
+            input.map_or(0, |input| {
+                protocol::world_create(input, physics_kernels()).unwrap_or(0)
+            })
         })
     })
 }
