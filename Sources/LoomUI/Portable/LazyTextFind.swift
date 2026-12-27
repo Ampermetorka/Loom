@@ -2,7 +2,9 @@ import CLoomBridge
 import Foundation
 import LoomCore
 
-protocol LoomPageSearch {
+protocol LoomPageRows {
+    func heldPosition(_ scroll: Element) -> LoomView.LoomScrollPosition?
+    func holdPosition(_ position: LoomView.LoomScrollPosition?, _ scroll: Element?, _ update: Bool, _ once: Bool)
     func revealText(_ entry: LoomRenderedTextEntry, _ rects: [CGRect]) -> Bool
     func searchScope(_ list: Element) -> LoomTextFindScope?
     func searchRow(_ list: Element, _ index: Int, _ budget: Int) -> LoomLazyTextFindRow?
@@ -52,7 +54,7 @@ public final class LoomLazyTextSearch {
         let first = processedRows, deadline = LoomHostClock.now + LoomLazyTextFindPlan.rowBudgetSeconds
         let end = loomRustControls ? 0 : buffer.batchEnd(maximumRows: maximumRows)
         let batch = LoomRuntime.TextProjectionBatch(runtime)
-        let page = view.searchPage, rows = page == nil ? view.findRows(of: list, scope: scope, projection: projection) : nil
+        let page = view.rowPage, rows = page == nil ? view.findRows(of: list, scope: scope, projection: projection) : nil
         while loomRustControls || processedRows < end {
             if loomRustControls {
                 let next = loom_find_walk(processedRows, totalRows, first, maximumRows, buffer.remainingGlyphs, matches.count, LoomHostClock.now, deadline)
@@ -95,7 +97,7 @@ public final class LoomLazyTextSearch {
         precondition(Thread.isMainThread)
         guard validate(), match.search == id, let result = buffer.record(at: match.index), let view, let list, let runtime else { return nil }
         let resultRange = NSRange(location: result.location, length: result.length)
-        if let page = view.searchPage {
+        if let page = view.rowPage {
             guard page.showRow(list, result.row), let rendered = renderedMatch(match, in: view.renderedTextSnapshot()), view.reveal(rendered) else { return nil }
             return renderedMatch(match, in: view.renderedTextSnapshot())
         }
@@ -121,7 +123,7 @@ public final class LoomLazyTextSearch {
               view.isCurrent(snapshot), let state = view.renderedTextState else { return nil }
         let resultRange = NSRange(location: result.location, length: result.length)
         var element: Element?
-        if view.searchPage == nil {
+        if view.rowPage == nil {
             guard let row = list.lazyRows?[result.row], row.key == result.key, let target = LoomTextFindPath.element(at: result.path, within: row) else { return nil }
             element = target
         }
@@ -148,7 +150,7 @@ public final class LoomLazyTextSearch {
         guard let view, let list, let runtime, view.permitsTextSearch(true),
               loomRustControls ? loom_find_valid(view.runtime === runtime, view.theme.identity, themeIdentity, view.textVisibilityGeneration, visibilityGeneration, view.bounds.width, view.bounds.height, viewSize.width, viewSize.height)
                 : (view.runtime === runtime && view.theme.identity == themeIdentity && view.textVisibilityGeneration == visibilityGeneration && view.bounds.size == viewSize),
-              (view.searchPage.map { $0.searchScope(list) == scope } ?? (scope.revision == nil && scope.holds(for: list, in: runtime))) else {
+              (view.rowPage.map { $0.searchScope(list) == scope } ?? (scope.revision == nil && scope.holds(for: list, in: runtime))) else {
             buffer.invalidate(); releaseSelection(); matches.removeAll(); return false
         }
         return true
@@ -156,7 +158,7 @@ public final class LoomLazyTextSearch {
 }
 
 extension LoomView {
-    var searchPage: LoomPageSearch? {
+    var rowPage: LoomPageRows? {
         #if os(macOS) && !LOOM_PORTABLE
         if loomRustControls, let page = rustPage, page.isLive { return page }
         #endif
@@ -170,7 +172,7 @@ extension LoomView {
         precondition(Thread.isMainThread)
         guard permitsTextSearch(trust == .app), !runtime.hasLazyRowResources else { return nil }
         let scope: LoomTextFindScope
-        if let page = searchPage { guard let live = page.searchScope(list) else { return nil }; scope = live }
+        if let page = rowPage { guard let live = page.searchScope(list) else { return nil }; scope = live }
         else { guard LoomTextFindScope.canSearch(list, in: runtime) else { return nil }; scope = LoomTextFindScope(of: list, in: runtime) }
         return LoomLazyTextSearch(view: self, list: list, query: query, projection: projection, scope: scope)
     }

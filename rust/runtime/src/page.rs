@@ -567,6 +567,11 @@ impl<'doc> Page<'doc> {
         self.display.set_timer_wall(wall);
     }
 
+    pub fn hold_row(&mut self, instance: Option<u32>, key: Option<crate::session::Input<'_>>, offset: f64, once: bool) -> Result<()> {
+        self.host_changed |= self.layout.hold_row(&self.session, instance, key, offset, once)?;
+        Ok(())
+    }
+
     pub fn request_scroll(&mut self, request: crate::layout::request::ScrollRequest) {
         self.layout.scroll_to(request);
     }
@@ -2105,6 +2110,7 @@ impl<'doc> Page<'doc> {
         self.layout.build_more_rows();
         self.session
             .show(&mut self.layout, host, surface.viewport)?;
+        self.layout.place_held_rows(&mut self.session, host, surface.viewport)?;
         self.session.dispatch_scrolls(&mut self.layout)?;
         let moved = self.layout.move_scrolls(
             &mut self.session,

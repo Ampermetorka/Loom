@@ -218,7 +218,7 @@ pub(super) fn equal_rows<'a>(
     }
 }
 
-fn same(a: Values<'_>, x: Value, b: Values<'_>, y: Value, depth: usize) -> Option<bool> {
+pub(super) fn same(a: Values<'_>, x: Value, b: Values<'_>, y: Value, depth: usize) -> Option<bool> {
     if x == y && std::ptr::eq(a.arena, b.arena) {
         return Some(true);
     }

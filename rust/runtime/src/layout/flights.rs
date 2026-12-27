@@ -23,8 +23,18 @@ struct Motion {
     sticks_to_bottom: bool,
 }
 
+struct HeldRow {
+    scroll: InstanceId,
+    key: crate::model::Value,
+    storage: crate::values::Arena,
+    offset: f64,
+    index: Option<u32>,
+    once: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Flights {
+    anchors: Vec<HeldRow>,
     pending: Vec<(ScrollRequest, Option<InstanceId>)>,
     moving: Vec<Motion>,
     kept: Vec<InstanceId>,
@@ -60,6 +70,58 @@ struct Mover<'a, 's, H> {
 }
 
 impl PageLayout {
+    pub(crate) fn hold_row(&mut self, session: &Session<'_>, instance: Option<u32>, key: Option<crate::session::Input<'_>>, offset: f64, once: bool) -> Result<bool> {
+        let Some(instance) = instance else {
+            self.flights.anchors.clear();
+            return Ok(false);
+        };
+        let Some(scroll) = self.element(instance as usize) else { return Ok(false); };
+        let id = self.identity(scroll);
+        let next = if let Some(value) = key {
+            let mut storage = crate::values::Arena::default();
+            let key = value.value(&session.document().constants, &mut storage)?;
+            Some(HeldRow {scroll: id, key, storage, offset, index: None, once})
+        } else { None };
+        self.flights.anchors.retain(|a| a.scroll != id);
+        if let Some(anchor) = next {
+            self.cancel_scroll(scroll);
+            self.flights.anchors.push(anchor);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    pub(crate) fn place_held_rows<H: TextHost>(&mut self, session: &mut Session<'_>, host: &mut H, viewport: Size) -> Result<()> {
+        if self.flights.anchors.is_empty() { return Ok(()); }
+        let mut anchors = std::mem::take(&mut self.flights.anchors);
+        for _ in 0..SETTLING_ROUNDS {
+            let mut moved = false;
+            for hold in &mut anchors {
+                let Some(scroll) = self.live(hold.scroll) else { continue };
+                let Some((list, origin, rows)) = self.pin_rows(scroll) else { continue };
+                if session.lazy_rows(list).is_none() { continue; }
+                hold.index = session.held_row_index(list, hold.key, &hold.storage, hold.index).unwrap_or(None);
+                let Some(top) = hold.index.and_then(|i| rows.offsets.get(i as usize)) else { continue };
+                let target = clamped(origin + top - hold.offset, furthest(&self.layout.tree, scroll));
+                let by = target - position(&self.layout.tree, scroll);
+                if by.abs() > 0.01 { moved |= self.scroll_by(scroll, by); }
+            }
+            if !moved { break; }
+            session.show(self, host, viewport)?;
+        }
+        anchors.retain_mut(|hold| {
+            if hold.once { return false; }
+            let Some(scroll) = self.live(hold.scroll) else { return false };
+            if let Some((_, origin, rows)) = self.pin_rows(scroll)
+                && let Some(top) = hold.index.and_then(|i| rows.offsets.get(i as usize)) {
+                hold.offset = origin + top - position(&self.layout.tree, scroll);
+            }
+            true
+        });
+        self.flights.anchors = anchors;
+        Ok(())
+    }
+
     pub fn scroll_to(&mut self, request: ScrollRequest) {
         self.flights.pending.push((request, None));
     }

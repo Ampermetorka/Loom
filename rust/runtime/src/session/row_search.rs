@@ -324,3 +324,35 @@ impl Session<'_> {
         result
     }
 }
+
+impl Session<'_> {
+    pub(crate) fn held_row_index(&mut self, id: InstanceId, key: Value, storage: &Arena, hint: Option<u32>) -> Result<Option<u32>> {
+        let list = self.frame.lists.get(&id).ok_or(Error::InvalidReference)?;
+        let (items, count) = (list.items, list.count);
+        let source = &self.frame.instances[list.instance as usize];
+        let requested = Values { constants: &self.document.constants, arena: storage };
+        for item in &self.instances()[list.instance as usize + 1..] {
+            if item.parent.is_none_or(|p| p < list.instance) { break; }
+            if item.parent == Some(list.instance) && item.row_key.is_some_and(|v| row_edit::same(self.values(), v, requested, key, 0) == Some(true)) {
+                return Ok(item.row_index);
+            }
+        }
+        let node = *self.document.tree.node(source.node).ok_or(Error::InvalidReference)?;
+        let mut scope = source.locals.slice(&self.frame.locals).ok_or(Error::InvalidReference)?.to_vec();
+        let mark = self.frame.arena.mark();
+        let result = self.with_turn(|turn| {
+            let requested = Values { constants: &turn.doc.constants, arena: storage };
+            for i in hint.filter(|&i| i < count).into_iter().chain((0..count).filter(|i| Some(*i) != hint)) {
+                turn.budget.charge(1)?;
+                turn.state.reads.clear();
+                let value = turn.row(node, items, i, &mut scope)?;
+                if row_edit::same(turn.values(), value, requested, key, 0) == Some(true) {
+                    return Ok(Some(i));
+                }
+            }
+            Ok(None)
+        });
+        self.frame.arena.rewind(mark);
+        result
+    }
+}

@@ -37,7 +37,7 @@ extension LoomView {
         precondition(Thread.isMainThread)
         guard let entry = findEntry(match) else { return false }
         let rects = entry.rects(of: match)
-        if let page = searchPage { return page.revealText(entry, rects) }
+        if let page = rowPage { return page.revealText(entry, rects) }
         defer { didRevealFindMatch() }
         return reveal(rects, of: entry.element, scale: findRevealScale) { findScrollConverter(for: entry, in: $0) }
     }

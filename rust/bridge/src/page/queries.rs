@@ -224,6 +224,28 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.string(&region.text)?;
             }
         }
+        [Input::Text("heldRow"), Input::Int(instance), slide] => {
+            let snapshot = page.snapshot().ok()?;
+            let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
+            let (node, index, y) = snapshot.layout.row_in_view(scroll)?;
+            let (id, _, _) = snapshot.layout.pin_rows(scroll)?;
+            if snapshot.session.list_node(id)? != node { return None; }
+            let index = u32::try_from(index).ok()?;
+            w.floats(&[y - number(slide)?])?;
+            let end = index.checked_add(1)?;
+            page.with_session(|session| session.with_row_keys(id, index..end, |values, keys| {
+                w.value(values, *keys.first()?, 0)
+            })).ok()??;
+        }
+        [Input::Text("holdRow"), Input::Int(instance), key, offset, Input::Bool(once)] => {
+            page.hold_row(Some(u32::try_from(instance).ok()?), Some(key), number(offset)?, once).ok()?;
+            w.byte(1)?;
+        }
+        [Input::Text("releaseRow"), Input::Int(instance)] => {
+            let scroll = if instance == -1 { None } else { Some(u32::try_from(instance).ok()?) };
+            page.hold_row(scroll, None, 0., false).ok()?;
+            w.byte(1)?;
+        }
         [Input::Text("pinRows"), Input::Int(instance)] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
@@ -600,5 +622,42 @@ fn find_reads_one_unmounted_row_without_changing_the_live_window() {
     assert!(get("findRow", 201).is_none());
     assert!(get("findRowTarget", 177).is_some());
     assert_eq!(query(id, &[Input::Text("findLeaves")]).unwrap(), before);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn holding_a_key_keeps_the_same_row_in_the_window_across_insertions() {
+    use super::{Event, SlotId, Output};
+    let id = super::motion_tests::test_page("state rows = []\nScrollView { List(spacing: 0) { for i in rows key i { Rect().frame(height: 40) } } }.frame(width: 200, height: 150)");
+    let handle = find::<PageHandle>(id).unwrap();
+    let show = |items: std::ops::Range<i64>, height| {
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let values: Vec<_> = items.map(Input::Int).collect();
+        let surface = super::Surface { viewport: super::Size {width: 200., height}, ..live.surface };
+        super::perform(live, surface, &[Event::Set(SlotId(0), Input::List(&values))], &[], Output::Advance).unwrap();
+    };
+    show(0..100, 150.);
+    let scroll = {
+        let mut guard = handle.lock().unwrap();
+        let snapshot = guard.as_mut().unwrap().page.snapshot().unwrap();
+        let at = snapshot.session.instances().iter().position(|i| i.kind == 12).unwrap();
+        Input::Int(at as i64)
+    };
+    let held = || query(id,&[Input::Text("heldRow"),scroll,Input::Double(0.)]).unwrap();
+    let first = held();
+    query(id,&[Input::Text("holdRow"),scroll,Input::Int(67),Input::Double(8.),Input::Bool(false)]).unwrap();
+    show(-5..100, 150.);
+    let row = held();
+    assert_ne!(first,row);
+    assert_eq!(f64::from_le_bytes(row[..8].try_into().unwrap()),8.);
+    assert_eq!(i64::from_le_bytes(row[9..].try_into().unwrap()), 67);
+    show(-12..100, 150.);
+    assert_eq!(held(),row);
+    show(-12..100, 1360.);
+    let bottom = held();
+    assert_eq!(f64::from_le_bytes(bottom[..8].try_into().unwrap()), 0.);
+    assert_eq!(i64::from_le_bytes(bottom[9..].try_into().unwrap()), 66);
+    query(id,&[Input::Text("releaseRow"),scroll]).unwrap();
     assert!(crate::free(id));
 }

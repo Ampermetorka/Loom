@@ -713,7 +713,7 @@ final class LoomRustSession: LoomPageSession {
     }
 }
 
-final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageSearch {
+final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" || LoomSwiftTrial.enabled
     private final class OpeningText {
         let key: TextKey, theme: Int
@@ -2334,6 +2334,18 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageSearch {
     }
 
     private var pinTable: (scroll: Int, rows: LoomPinRows)?
+    func heldPosition(_ scroll: Element) -> LoomView.LoomScrollPosition? {
+        flushPendingSync()
+        guard let p = places.first(where: { $0.element === scroll }), var r = observe([.string("heldRow"), .int(p.instance), .double(slid == p.instance ? shown : 0)]), let offset = r.double(), let key = r.value() else { return nil }
+        return .init(key: key, offset: offset)
+    }
+    func holdPosition(_ position: LoomView.LoomScrollPosition?, _ scroll: Element?, _ update: Bool, _ once: Bool) {
+        let instance = scroll.flatMap { e in places.first { $0.element === e }?.instance }; guard scroll == nil || instance != nil else { return }
+        guard let position, let instance else { _ = observe([.string("releaseRow"), .int(instance ?? -1)]); return }
+        if observe([.string("holdRow"), .int(instance), position.key, .double(position.offset), .bool(once)]) != nil, update {
+            sync(.scroll); flushPendingSync()
+        }
+    }
     func pinRows(_ scroll: Element) -> LoomPinRows? {
         flushPendingSync()
         guard view.rustDeferredLayout, let place = places.first(where: { $0.element === scroll }) else { return nil }
