@@ -6,13 +6,14 @@ mod links;
 mod role;
 mod segments;
 
-pub(crate) use actions::perform;
+pub(crate) use actions::{perform, turn};
 pub use actions::{OfferedAction, offered_actions, visit_actions};
 pub use allowed::{Allowed, allowed};
 pub use links::{TextLink, text_links};
 pub use role::{Reading, Role};
 pub use segments::{Segment, Segments, segments};
 
+use crate::controls::{page::scroll_position, scroll::ScrollPosition};
 use crate::layout::page::PageLayout;
 use crate::layout::style::flag;
 use crate::layout::tree::{Kind, NIL};
@@ -98,6 +99,12 @@ pub struct AccessNode {
     pub link: Option<String>,
 }
 
+impl AccessNode {
+    pub fn scroll_bar(&self, page: &PageLayout) -> Option<ScrollPosition> {
+        (self.role == Role::ScrollBar).then(|| scroll_position(&page.layout.tree, self.element).0)
+    }
+}
+
 #[derive(Default)]
 struct Spoken {
     label: String,
@@ -125,6 +132,7 @@ struct Reader<'a, 'd, H> {
     session: &'a Session<'d>,
     host: &'a H,
     focus: Option<u32>,
+    scroll_bars: bool,
     around_focus: Vec<u32>,
     nodes: Vec<AccessNode>,
 }
@@ -636,6 +644,36 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         Ok(())
     }
 
+    fn scrolling(&mut self, e: u32, parent: Option<u32>) -> Result<()> {
+        let tree = &self.page.layout.tree;
+        if tree.is_pager(e) {
+            return Ok(());
+        }
+        let position = scroll_position(tree, e).0;
+        if position.furthest <= 0. {
+            return Ok(());
+        }
+        if self.nodes.len() >= MAX_NODES {
+            return Err(Error::Limit("access nodes"));
+        }
+        let instance = self.page.instance_of(e);
+        self.nodes.push(AccessNode {
+            element: e,
+            instance,
+            parent,
+            role: Role::ScrollBar,
+            label: self.string(e, key::LABEL)?,
+            value: None,
+            number: Some(position.scrolled_percent()),
+            on: None,
+            help: self.string(e, key::HELP)?,
+            enabled: !self.truth(e, key::DISABLED)? && !actions::waits(self.session, instance)?,
+            focused: false,
+            link: None,
+        });
+        Ok(())
+    }
+
     fn visit(&mut self, e: u32, parent: Option<u32>) -> Result<()> {
         if self.hidden(e) {
             return Ok(());
@@ -643,6 +681,9 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         let mut traits = self.traits(e)?;
         if self.withheld(&traits.role) {
             return Ok(());
+        }
+        if self.scroll_bars && traits.role.is_empty() && matches!(self.kind(e), Kind::Scroll | Kind::HScroll) {
+            self.scrolling(e, parent)?;
         }
         let mut parent = parent;
         if let Some(role) = self.role(e, &mut traits)? {
@@ -698,6 +739,16 @@ impl PageLayout {
         host: &impl AccessHost,
         focus: Option<u32>,
     ) -> Result<Vec<AccessNode>> {
+        self.access_rows(session, host, focus, false)
+    }
+
+    pub(crate) fn access_rows(
+        &mut self,
+        session: &Session<'_>,
+        host: &impl AccessHost,
+        focus: Option<u32>,
+        scroll_bars: bool,
+    ) -> Result<Vec<AccessNode>> {
         let root = self.root();
         let focus = focus.and_then(|instance| self.element(instance as usize));
         let mut reader = Reader {
@@ -705,6 +756,7 @@ impl PageLayout {
             session,
             host,
             focus,
+            scroll_bars,
             around_focus: Vec::new(),
             nodes: Vec::new(),
         };
@@ -725,6 +777,9 @@ impl PageLayout {
         let parent = |&e: &u32| Some(self.layout.n(e).parent).filter(|&parent| parent != NIL);
         for e in std::iter::successors(Some(current), parent) {
             let is_held = |node: &AccessNode| {
+                if node.role == Role::ScrollBar {
+                    return false;
+                }
                 if Some(e) == spoken {
                     node.role != Role::StaticText
                         && std::iter::successors(Some(node.element), parent).any(|above| above == e)

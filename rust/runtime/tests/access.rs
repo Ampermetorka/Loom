@@ -337,3 +337,100 @@ fn a_focused_control_keeps_its_name_in_the_frame_a_press_adds_a_row_above_it() {
     assert_eq!(heard(&page), (["Anna", "Boris", "Decline", "Add"].map(String::from).to_vec(), vec![2]));
     assert_eq!(pressed(&mut page, 2), ["decline"]);
 }
+
+#[test]
+fn a_scroll_view_without_a_role_reports_its_position() {
+    let data = compiled(include_str!("fixtures/bound-scroll.txt").trim());
+    let mut page = Page::open_bytes(&data, Trust::App, &[], &[], surface(), &mut Lines).unwrap();
+    let instance = page.named_instance("list").unwrap();
+    let positions = |page: &Page<'_>| {
+        let view = page.snapshot().unwrap();
+        view.access.iter().filter(|n| n.instance == instance).map(|n| n.number).collect::<Vec<_>>()
+    };
+    assert_eq!(positions(&page), [Some(0.)]);
+    page.step(&[Event::Handler("jump", &[])], &[], surface(), &mut Lines).unwrap();
+    assert_eq!(positions(&page), [Some(30.)]);
+}
+
+fn scroll_action(page: &mut Page<'_>, row: u32, action: AccessAction) -> bool {
+    let revision = page.snapshot().unwrap().revision;
+    page.accessibility_action(revision, row, action, Tap::default(), &mut Lines).unwrap()
+}
+
+#[test]
+fn scroll_bar_pages_start_at_the_destination_of_a_pending_glide() {
+    let data = compiled(include_str!("fixtures/bound-scroll.txt").trim());
+    let mut page = Page::open_bytes(&data, Trust::App, &[], &[], surface(), &mut Lines).unwrap();
+    let before = page.snapshot().unwrap().revision;
+    assert!(scroll_action(&mut page, 0, AccessAction::Increment));
+    assert!(page.snapshot().unwrap().moves_on);
+    assert!(!page.accessibility_action(before, 0, AccessAction::Increment, Tap::default(), &mut Lines).unwrap());
+    assert!(scroll_action(&mut page, 0, AccessAction::Increment));
+    let end = Surface { now: 2., ..surface() };
+    let view = page.step(&[], &[], end, &mut Lines).unwrap();
+    assert_eq!(view.layout.layout.offset(view.access[0].element).y, 352.);
+    assert_eq!(view.access[0].number, Some(88.));
+    assert!(scroll_action(&mut page, 0, AccessAction::Decrement));
+    let view = page.step(&[], &[], Surface { now: 4., ..end }, &mut Lines).unwrap();
+    assert_eq!(view.layout.layout.offset(view.access[0].element).y, 176.);
+}
+
+#[test]
+fn scroll_bars_use_the_viewport_and_its_axis_in_both_directions() {
+    use loom_runtime::access::{Allowed, allowed};
+    use loom_runtime::controls::Point;
+    let data = compiled(include_str!("fixtures/scroll-bar.txt").lines().next().unwrap());
+    let viewport = Size { width: 400., height: 450. };
+    for right_to_left in [false, true] {
+        let surface = Surface { viewport, right_to_left, reduces_motion: true, ..surface() };
+        let mut page = Page::open_bytes(&data, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+        let view = page.snapshot().unwrap();
+        let bars: Vec<_> = view.access.iter().enumerate()
+            .filter(|(_, n)| n.role == Role::ScrollBar)
+            .map(|(i, _)| i as u32).collect();
+        assert_eq!(bars.len(), 10);
+        let bar = &view.access[0];
+        let frame = view.display.layers.iter().find(|l| l.instance == bar.instance).unwrap().frame;
+        assert_eq!((frame.x, frame.y, frame.width, frame.height), (if right_to_left { 300. } else { 0. }, 0., 100., 150.));
+        assert_eq!(allowed(view.session, bar).unwrap(), Allowed(Allowed::REVEAL.0 | Allowed::ADJUST.0 | Allowed::EDIT.0));
+        assert_eq!(view.access[1].role, Role::Button);
+        assert_eq!(view.access[1].parent, bar.parent);
+        let row = view.access[1].instance;
+        let point = Point { x: frame.x + 50., y: 25. };
+        assert_eq!(page.control_hit(point).unwrap().unwrap().instance, row);
+        let position = |page: &Page<'_>, row: u32| {
+            let view = page.snapshot().unwrap();
+            view.access[row as usize].scroll_bar(view.layout).unwrap()
+        };
+        let strip = bars[4];
+        assert!(!position(&page, 0).horizontal);
+        assert_eq!(position(&page, 0).page_percent(), 42.);
+        assert_eq!(position(&page, bars[5]).page_length, 86.);
+        assert!(position(&page, strip).horizontal);
+        assert_eq!(position(&page, strip).page_percent(), 76.);
+        assert!(scroll_action(&mut page, strip, AccessAction::ScrollTo(25.5)));
+        let start = if right_to_left { 74.5 } else { 25.5 };
+        assert_eq!(position(&page, strip).value, start);
+        assert!(scroll_action(&mut page, strip, AccessAction::Decrement));
+        assert_eq!(position(&page, strip).value, if right_to_left { 100. } else { 0. });
+        assert!(scroll_action(&mut page, strip, AccessAction::Increment));
+        assert_eq!(position(&page, strip).value, if right_to_left { 0. } else { 76. });
+        assert!(scroll_action(&mut page, strip, AccessAction::Increment));
+        assert_eq!(position(&page, strip).value, if right_to_left { 24. } else { 100. });
+        for (percent, expected) in [(1e300, 300.), (-10., 0.), (33.5, 100.5)] {
+            assert!(scroll_action(&mut page, 0, AccessAction::ScrollTo(percent)));
+            assert_eq!(position(&page, 0).value, expected);
+        }
+        for percent in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(!scroll_action(&mut page, 0, AccessAction::ScrollTo(percent)));
+        }
+        assert!(!scroll_action(&mut page, 0, AccessAction::Press));
+        assert!(!scroll_action(&mut page, 1, AccessAction::ScrollTo(50.)));
+        assert_eq!(position(&page, 0).value, 100.5);
+        let view = page.step(&[Event::Handler("work", &[Given::Bool(true)])], &[], surface, &mut Lines).unwrap();
+        let busy = &view.access[bars[6] as usize];
+        assert!(!busy.enabled);
+        assert_eq!(allowed(view.session, busy).unwrap(), Allowed::default());
+        assert!(!scroll_action(&mut page, bars[6], AccessAction::Increment));
+    }
+}

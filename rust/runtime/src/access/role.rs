@@ -16,6 +16,7 @@ pub enum Role {
     TabGroup,
     TextField,
     RadioGroup,
+    ScrollBar,
 }
 
 impl Role {

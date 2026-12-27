@@ -71,6 +71,9 @@ pub fn allowed(session: &Session<'_>, node: &AccessNode) -> Result<Allowed> {
 }
 
 pub(super) fn control(session: &Session<'_>, node: &AccessNode) -> Result<Allowed> {
+    if node.role == super::Role::ScrollBar && !waits(session, node.instance)? {
+        return Ok(Allowed(Allowed::REVEAL.0 | Allowed::ADJUST.0 | Allowed::EDIT.0));
+    }
     Allowed::for_item(session, node.instance, node.focused, node.link.is_some())
 }
 

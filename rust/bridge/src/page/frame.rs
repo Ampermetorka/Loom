@@ -336,7 +336,12 @@ pub(super) fn accessibility(s: Snapshot<'_, '_>) -> Option<Vec<u8>> {
         }
         w.byte(node.focused as u8)?;
         w.u32(allowed(s.session, node).ok()?.0)?;
-        let actions = offered_actions(s.session, s.layout, node.instance).ok()?;
+        let bar = node.scroll_bar(s.layout);
+        let actions = if bar.is_some() {
+            Vec::new()
+        } else {
+            offered_actions(s.session, s.layout, node.instance).ok()?
+        };
         w.count(actions.len())?;
         for action in actions {
             let (kind, index) = match action.action {
@@ -347,6 +352,7 @@ pub(super) fn accessibility(s: Snapshot<'_, '_>) -> Option<Vec<u8>> {
                 AccessAction::Press
                 | AccessAction::Increment
                 | AccessAction::Decrement
+                | AccessAction::ScrollTo(_)
                 | AccessAction::Link(_)
                 | AccessAction::Segment(_) => return None,
             };
@@ -373,6 +379,10 @@ pub(super) fn accessibility(s: Snapshot<'_, '_>) -> Option<Vec<u8>> {
             if let Some(frame) = segment.frame {
                 w.rect(frame)?;
             }
+        }
+        if let Some(position) = bar {
+            w.floats(&[position.page_percent()])?;
+            w.byte(position.horizontal as u8)?;
         }
     }
     Some(w.0)

@@ -1,6 +1,8 @@
 use super::key;
+use crate::controls::scroll::{PageDirection, ScrollPosition};
 use crate::controls::{reorder, reveal};
 use crate::layout::page::PageLayout;
+use crate::layout::request::{Aim, ScrollRequest};
 use crate::layout::tree::NIL;
 use crate::model::Value;
 use crate::page::AccessAction;
@@ -190,6 +192,36 @@ pub fn visit_actions(
     Ok(())
 }
 
+pub(crate) fn turn(
+    session: &Session<'_>,
+    layout: &mut PageLayout,
+    e: u32,
+    position: ScrollPosition,
+    action: AccessAction,
+) -> bool {
+    let target = match action {
+        AccessAction::Increment | AccessAction::Decrement => {
+            let direction = match (position.horizontal, action == AccessAction::Increment) {
+                (true, true) => PageDirection::Right,
+                (true, false) => PageDirection::Left,
+                (false, true) => PageDirection::Down,
+                (false, false) => PageDirection::Up,
+            };
+            position.turning(direction, layout.scroll_goal(e))
+        }
+        AccessAction::ScrollTo(percent) if percent.is_finite() => Some(position.at_percent(percent)),
+        _ => None,
+    };
+    let Some(offset) = target else { return false };
+    let request = ScrollRequest {
+        id: layout.id(session, e),
+        aim: Aim::Offset(position.clamp(offset)),
+        animated: true,
+    };
+    layout.glide(e, request);
+    true
+}
+
 pub(crate) fn perform(
     session: &mut Session<'_>,
     layout: &mut PageLayout,
@@ -214,7 +246,7 @@ pub(crate) fn perform(
         }
         AccessAction::MoveBack => return shift(session, layout, instance, -1),
         AccessAction::MoveForward => return shift(session, layout, instance, 1),
-        AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::Link(_) | AccessAction::Segment(_) => {
+        AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::ScrollTo(_) | AccessAction::Link(_) | AccessAction::Segment(_) => {
             return Ok(false);
         }
     };

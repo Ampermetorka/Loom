@@ -93,13 +93,16 @@ fn attached(tree: &Tree, e: u32) -> Option<[f64; 2]> {
 }
 
 fn read_scroll(tree: &Tree, e: u32, node: &mut HitNode, target: &mut Target) {
+    let (position, offset, insets) = scroll_position(tree, e);
+    node.scroll_offset = Some(offset);
+    target.insets = insets;
+    target.scroll = Some(position);
+}
+
+pub(crate) fn scroll_position(tree: &Tree, e: u32) -> (ScrollPosition, Point, [f64; 2]) {
     let frame = tree.n(e).frame;
     let horizontal = tree.n(e).kind == Element::HScroll;
     let offset = tree.offset(e);
-    node.scroll_offset = Some(Point {
-        x: offset.x,
-        y: offset.y,
-    });
     let viewport = if horizontal { frame.width } else { frame.height };
     let insets = if horizontal {
         [0.; 2]
@@ -107,8 +110,7 @@ fn read_scroll(tree: &Tree, e: u32, node: &mut HitNode, target: &mut Target) {
         tree.scroll(e)
             .map_or([0.; 2], |s| [s.inset_top, s.inset_bottom])
     };
-    target.insets = insets;
-    target.scroll = Some(ScrollPosition {
+    let position = ScrollPosition {
         value: if horizontal { offset.x } else { offset.y },
         furthest: if horizontal {
             (tree.content(e).width - frame.width).max(0.)
@@ -119,7 +121,8 @@ fn read_scroll(tree: &Tree, e: u32, node: &mut HitNode, target: &mut Target) {
         page_length: ScrollPosition::page_step(viewport, insets),
         horizontal,
         sticks_to_bottom: tree.sticks_to_bottom(e),
-    });
+    };
+    (position, Point { x: offset.x, y: offset.y }, insets)
 }
 
 fn read_properties(

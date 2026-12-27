@@ -63,7 +63,7 @@ pub struct Scroll {
     pub distance: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AccessAction {
     Press,
     Increment,
@@ -72,6 +72,7 @@ pub enum AccessAction {
     Swipe(u32),
     Link(u32),
     Segment(u32),
+    ScrollTo(f64),
     MoveBack,
     MoveForward,
 }
@@ -571,8 +572,12 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn spoken_nodes(&mut self, host: &impl AccessHost) -> Result<Vec<AccessNode>> {
+        self.access_rows(host, false)
+    }
+
+    fn access_rows(&mut self, host: &impl AccessHost, scroll_bars: bool) -> Result<Vec<AccessNode>> {
         let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
-        let mut nodes = self.layout.access(&self.session, host, focus)?;
+        let mut nodes = self.layout.access_rows(&self.session, host, focus, scroll_bars)?;
         self.layout.mark_focus(&mut nodes, focus, host.spoken());
         Ok(nodes)
     }
@@ -702,7 +707,7 @@ impl<'doc> Page<'doc> {
         };
         let on_control = matches!(
             action,
-            AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::Link(_) | AccessAction::Segment(_)
+            AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::ScrollTo(_) | AccessAction::Link(_) | AccessAction::Segment(_)
         );
         if revision != self.revision || on_control && !node.enabled {
             return Ok(false);
@@ -744,6 +749,9 @@ impl<'doc> Page<'doc> {
                 )
             };
             let performed = match action {
+                _ if node.role == access::Role::ScrollBar => Ok(target.scroll.is_some_and(|position| {
+                    access::turn(&self.session, &mut self.layout, node.element, position, action)
+                })),
                 _ if let Some(target) = link => state.actions.follow_link(&mut self.session, instance, target).map(|()| true),
                 AccessAction::Press => dispatch(Change::Activate {
                     instance,
@@ -761,7 +769,7 @@ impl<'doc> Page<'doc> {
                     instance,
                     index: index as usize,
                 }),
-                AccessAction::Link(_) => Ok(false),
+                AccessAction::Link(_) | AccessAction::ScrollTo(_) => Ok(false),
                 AccessAction::Named(_)
                 | AccessAction::Swipe(_)
                 | AccessAction::MoveBack
@@ -1811,7 +1819,7 @@ impl<'doc> Page<'doc> {
             state.controls.rebind_instances(captured, self.session.instances());
         }
         if surface.accessibility {
-            self.access = self.spoken_nodes(host)?;
+            self.access = self.access_rows(host, true)?;
         } else {
             self.access.clear();
         }
