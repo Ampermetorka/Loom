@@ -269,7 +269,7 @@ public enum LoomLocaleFormatters {
         defer { lock.unlock() }
         let key = ZoneLocaleKey(locale: locale, timeZone: timeZone, pattern: template)
         let formatter = cached(&templateFormatters, key) {
-            let f = formatter(locale, timeZone)
+            let f = Self.formatter(locale, timeZone)
             f.dateFormat = localizedPattern(template, locale: locale)
             return f
         }
@@ -283,7 +283,7 @@ public enum LoomLocaleFormatters {
         defer { lock.unlock() }
         let key = PatternKey(locale: locale, timeZone: timeZone, pattern: pattern, currentCalendar: currentCalendar)
         let formatter = cached(&patternFormatters, key) {
-            let f = formatter(locale, timeZone)
+            let f = Self.formatter(locale, timeZone)
             if currentCalendar { f.calendar = calendar(in: timeZone) }
             f.dateFormat = pattern
             return f
@@ -295,7 +295,7 @@ public enum LoomLocaleFormatters {
         lock.lock()
         defer { lock.unlock() }
         let formatter = cached(&shortTimeFormatters, locale) {
-            let f = formatter(locale, TimeZone(secondsFromGMT: 0))
+            let f = Self.formatter(locale, TimeZone(secondsFromGMT: 0))
             LoomFormatters.set(.time, on: f)
             return f
         }
