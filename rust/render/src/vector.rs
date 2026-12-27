@@ -6,7 +6,9 @@ use crate::{
     runtime::{Rgba, packed},
 };
 pub use loom_runtime::display::VectorStroke;
-pub use loom_runtime::document::{Picture as VectorPicture, VectorLimits, VectorPaint};
+pub use loom_runtime::document::{
+    Picture as VectorPicture, VectorClip, VectorLimits, VectorNode, VectorPaint,
+};
 
 #[derive(Default)]
 pub struct VectorDrawing<'a> {
@@ -21,7 +23,7 @@ pub struct VectorDrawing<'a> {
     commands: Vec<Command>,
 }
 
-fn fit(source: &VectorPicture<'_>, frame: Frame) -> Affine {
+pub fn fit(source: &VectorPicture<'_>, frame: Frame) -> Affine {
     let [x, y, w, h] = source.view_box.map(f64::from);
     let (mut sx, mut sy) = (frame.width / w, frame.height / h);
     let (mut dx, mut dy) = (0., 0.);
@@ -50,7 +52,7 @@ fn fit(source: &VectorPicture<'_>, frame: Frame) -> Affine {
     })
 }
 
-fn affine(source: &VectorPicture<'_>, index: i32) -> Affine {
+pub fn affine(source: &VectorPicture<'_>, index: i32) -> Affine {
     let t = source.transform(index);
     Affine {
         a: t.a,

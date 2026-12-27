@@ -484,7 +484,9 @@ pub(super) fn draw(
                 let _clip = vector_clip::push(frame, exact);
                 if let Some((sources, trust)) = resources.vector_source(layer) {
                     let stroke = resources.layout().map(|layout| layout.vector_stroke(layer.element)).unwrap_or_default();
-                    let plan = loom_render::vector::VectorDrawing::stroked(sources, op, trust, stroke)?;
+                    let Some(plan) = vector_clip::prepare(batch, sources, trust, op, stroke, opacity, exact)? else {
+                        continue;
+                    };
                     drawing(batch, plan.list(), opacity, exact)?;
                 } else {
                     let list = resources.vector(layer, frame, picture, color, tint)?;
