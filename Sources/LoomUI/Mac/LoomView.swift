@@ -1400,10 +1400,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func updateNow(movingRows duration: Double) {
-        guard committed, duration > 0 else {
-            updateNow()
-            return
-        }
+        guard committed, duration > 0 else { return updateNow() }
         rowMotion = duration
         renderer.lingeringMotions.removeAll()
         renderer.resetMotionReference()
@@ -1515,10 +1512,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if revealsHeldLayouts { revealsHeldLayouts = false; result.needsLayout = true }
         let textsAlone = !force && !offMainShaping && pendingHostTextLayout.isEmpty && result.repaintsText
         if !pendingHostTextLayout.isEmpty {
-            for e in pendingHostTextLayout.values {
-                e.invalidateLayout()
-                e.dirty.insert(.layout)
-            }
+            for e in pendingHostTextLayout.values { e.invalidateLayout(); e.dirty.insert(.layout) }
             pendingHostTextLayout.removeAll(keepingCapacity: true)
             result.needsLayout = true
         }
@@ -1544,7 +1538,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             && natives.values.allSatisfy { $0.view.autoresizingMask.isEmpty || $0.view.superview?.autoresizesSubviews == false }
         let rustDraws = LoomSwiftTrial.enabled && first && rustOwns && runtime.pageSession != nil && plugins.isEmpty
             && removed.isEmpty && renderer.needsNoLayers(runtime.root, onlyFresh: false)
-        if scope.laysOut(result) {
+        let needsFrames = !rustDraws || !pointerCensus.isEmpty || !runtime.document.actions.isEmpty
+            || runtime.document.nodes.contains { $0.kind == .button || $0.props.contains { $0.key == .id } }
+        if needsFrames, scope.laysOut(result) {
             if textsAlone || resizesRootAlone { layoutEngine.recordMoves() }
             runtime.realizeRevealedRows()
             if committed, !force, !contentResized, reorderAnimation == nil, result.animation == 0, motion.isEmpty { removed += releaseOutdatedRows() }
@@ -1819,9 +1815,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     @discardableResult
-    func publishSettlingGeometry() -> Bool {
-        runtime.publishGeometry(feedback: .heldFor(seconds: 0.25, now: ProcessInfo.processInfo.systemUptime))
-    }
+    func publishSettlingGeometry() -> Bool { runtime.publishGeometry(feedback: .heldFor(seconds: 0.25, now: ProcessInfo.processInfo.systemUptime)) }
 
     private func publishSettlingGeometry(resuming resumes: [Resume]) -> Bool {
         let shown = resumes.map(\.scroll.scrollOffset.y)
