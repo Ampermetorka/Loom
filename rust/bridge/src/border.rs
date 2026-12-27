@@ -6690,3 +6690,39 @@ control_calls! {
     fn loom_find_row_target(row:f64,top:f64,position:f64,height:f64) -> f64 = position, row-top+position-height/2.;
     fn loom_find_cache(observed:bool,evaluate:bool,image:bool) -> bool = false, observed && !evaluate && !image;
 }
+
+control_calls! {
+    fn loom_nav_push(animated:bool,depth:isize,clear:bool,empty:bool,immediate:bool,always:bool,primary:bool,main:bool) -> nav::Stack = nav::Stack::default(), nav::push(animated,depth,clear,empty,immediate,always,primary,main);
+    fn loom_nav_change(attached:bool,motion:bool,push:bool,swiping:bool,remove:bool,inset:f64) -> nav::Stack = nav::Stack::default(), nav::change(attached,motion,push,swiping,remove,inset);
+    fn loom_nav_back(animated:bool,empty:bool,always:bool,forced:bool) -> bool = false, forced || always || (animated && !empty);
+    fn loom_nav_key(locked:bool,covered:bool,depth:isize) -> nav::KeyRoute = nav::KeyRoute::default(), nav::key_route(locked,covered,depth);
+    fn loom_nav_depart(in_stack:bool,animated:bool,left:f64,previous:f64,known:bool) -> u8 = 1, nav::departure(in_stack,animated,left,previous,known);
+    fn loom_nav_release(shown:bool,replaced:bool,animated:bool) -> u8 = 0, if !shown || !replaced {0} else if animated {2} else {1};
+    fn loom_nav_target(close:bool,empty:bool,index:isize,specified:bool,depth:isize,locked:bool,at_root:bool) -> isize = -1, nav::target(close,empty,index,specified,depth,locked,at_root);
+    fn loom_nav_remove(root:bool,index:isize,specified:bool,depth:isize,opens:bool) -> u8 = 0, nav::removal(root,index,specified,depth,opens);
+    fn loom_nav_kept(index:isize) -> isize = 1, index.saturating_add(1);
+    fn loom_nav_frame(input:nav::Layout) -> nav::PageFrame = nav::PageFrame::default(), input.frame();
+    fn loom_nav_initial(frame:ControlRect,left:f64,top:f64) -> ControlRect = ControlRect::default(), nav::initial(frame,left,top);
+    fn loom_nav_columns(w:f64,l:f64,t:f64,k:f64,rtl:bool,own:f64,host:f64,reserved:bool,hosted:bool) -> nav::Columns = nav::Columns::default(), nav::columns(w,l,t,k,rtl,own,host,reserved,hosted);
+    fn loom_nav_advance(sample:nav::Sample,phase:u8,event:u64,x:f64,y:f64,time:f64,inverted:bool,rtl:bool,width:f64,flings:bool) -> nav::SwipeUpdate = nav::SwipeUpdate::default(), nav::advance(sample,phase,event,x,y,time,inverted,rtl,width,flings);
+    fn loom_nav_swipe(back:bool,phase:u8,moving:bool,covered:bool,claimed:bool) -> u8 = 0, if !back || (phase==1 && (moving || covered || claimed)) {0}else{phase};
+}
+
+control_calls! {
+    fn loom_nav_stage(push:bool,interactive:bool,duration:f64) -> nav::FadePlan = nav::FadePlan::default(), nav::staging(push,interactive,duration);
+    fn loom_nav_park(push:bool,attached:bool) -> bool = false, loom_motion::pages::Staging::new(push,false,0.).parks_before_attach(attached);
+    fn loom_nav_step(current:ControlRect,target:ControlRect,animated:bool,layer:bool) -> u8 = 0, nav::frame_step(current,target,animated,layer);
+    fn loom_nav_resize(y:f64,shown:ControlRect,placed_y:f64,placed:ControlRect) -> u8 = 0, nav::frame_change(y,shown,placed_y,placed);
+    fn loom_nav_back_plan(stage:nav::Stage,active:nav::Route,previous:nav::Route,shift:f64) -> nav::BackPlan = nav::BackPlan::default(), nav::back(stage,active,previous,shift);
+}
+
+control_calls! {
+    fn loom_nav_stage_change(m:f64,t:f64,r:bool,f:f64,d:f64,a:bool) -> u8 = 0, nav::stage_change(m,t,r,f,d,a);
+    fn loom_nav_header(reserved:f64,bottom:f64,height:f64,real:f64) -> nav::Header = nav::Header::default(), nav::header(reserved,bottom,height,real);
+    fn loom_nav_dismiss(top:f64,height:f64) -> f64 = f64::NAN, loom_motion::pages::HeaderRows::dismissal(top,height).unwrap_or(f64::NAN);
+    fn loom_nav_corners(bl:bool,br:bool,tr:bool,tl:bool,r:f64,s:f64) -> ControlRect = ControlRect::default(), nav::corners(bl,br,tr,tl,r,s);
+    fn loom_nav_landing(frame:ControlRect,viewport:ControlRect,area:f64,x:f64,y:f64) -> f64 = 0., nav::landing(frame,viewport,area,x,y);
+    fn loom_nav_moves(w:f64,h:f64) -> bool = false, loom_motion::modal::ModalMorphRun::moves_content(loom_motion::Size{width:w,height:h});
+    fn loom_nav_morph(reduced:bool,content:bool,control:ControlRect,modal:ControlRect) -> bool = false, loom_motion::modal::ModalMorphRun::can_start(reduced,content,control.menu_rect(),modal.menu_rect());
+    fn loom_nav_stop(g:isize,now:isize,opening:bool,lands:bool) -> u8 = 0, if g!=now{0}else if opening || lands {2}else{1};
+}
