@@ -867,6 +867,10 @@ fn keep_drawn<K, V>(map: &mut Map<K, V>, mut drawn: impl FnMut(&mut V) -> &mut b
 }
 
 impl PageLayout {
+    pub fn prepares_entering_media(&self) -> bool {
+        self.matching.matches_views
+    }
+
     pub fn scene(&mut self, viewport: Size, grid: Grid, into: &mut Scene) -> bool {
         self.stage_scene(None, viewport, grid, into, None, false, true)
     }
@@ -1717,7 +1721,7 @@ impl Traversal<'_> {
     }
 
     fn await_media(&self, e: u32, kind: Kind, frame: Frame, clip: Frame, into: &mut Scene) {
-        if kind == Kind::Media && self.matching.matches_views && touches_margin(frame, clip, CULL_MARGIN) {
+        if kind == Kind::Media && self.prepares_entering_media() && touches_margin(frame, clip, CULL_MARGIN) {
             let step = Step::Control { kind, frame };
             into.entering_media.push(Command { element: e, instance: self.instance_of(e), step });
         }
@@ -1948,7 +1952,8 @@ impl Traversal<'_> {
         let unseen = paint.opacity <= UNSEEN && !fades || side == Some(None);
         let transforms = scope.transforms && !is_alone;
         let entrance = if transforms { self.entrances.pose(e) } else { None };
-        let keep_exit = !unseen && scope.stage.is_some() && !self.matching.matches_views
+        let keep_exit = !unseen && scope.stage.is_some()
+            && (!self.matching.matches_views || self.entrances.timer_pending)
             && entrance.is_some_and(|p| p.opacity == 0. && p.offset.x == 0. && p.offset.y == 0. && p.blur(0., self.limits.blur) == 0.)
             && self.keeps_entrance(e) && self.can_hold_exit(e, 0);
         let entrance = entrance.filter(|_| !keep_exit);
@@ -2835,7 +2840,9 @@ impl Traversal<'_> {
 
     fn can_hold_exit(&self, e: u32, depth: usize) -> bool {
         let tree = &self.layout.tree;
-        depth < MAX_DEPTH && !tree.is_lazy(e) && tree.n(e).kind != Kind::Media
+        depth < MAX_DEPTH && !tree.is_lazy(e)
+            && (!self.matching.matches_views || !self.matching.named(e))
+            && (tree.n(e).kind != Kind::Media || depth > 0 && self.entrances.timer_pending)
             && tree.children(e).iter().all(|&child| self.can_hold_exit(child, depth + 1))
     }
 

@@ -28,6 +28,7 @@ pub(crate) struct Entrances {
     styled: Vec<u64>,
     time: f64,
     pub(crate) update_duration: f64,
+    pub(crate) timer_pending: bool,
     running: f64,
     active: Map<u32, Moving>,
 }

@@ -262,6 +262,7 @@ impl PageLayout {
     }
 
     pub(crate) fn begin_update(&mut self, session: &Session<'_>) {
+        self.entrances.timer_pending = session.has_timers();
         let updates = &mut self.movers.updates;
         let duration = f64::from(session.animation_ms()) / 1000.0;
         let is_asked = duration > 0.0 && updates.announced != session.revision();

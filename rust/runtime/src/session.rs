@@ -1754,6 +1754,10 @@ impl<'a> Session<'a> {
         &self.frame.reused
     }
 
+    pub(crate) fn has_timers(&self) -> bool {
+        !self.frame.timers.is_empty()
+    }
+
     pub fn cancel_timers(&mut self) {
         self.frame.timers.clear();
     }

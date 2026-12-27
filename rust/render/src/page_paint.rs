@@ -18,6 +18,7 @@ pub struct MediaSlot<'a> {
 }
 
 pub struct PresentedMedia<'a> {
+    pub held: bool,
     pub layer: DisplayLayer,
     pub slot: MediaSlot<'a>,
     pub transform: crate::geometry::Affine,
@@ -249,6 +250,15 @@ impl<'a> PagePaint<'a> {
         layout: &PageLayout,
         display: &crate::runtime::Display,
     ) -> Result<Vec<PresentedMedia<'a>>, Error> {
+        self.media_places(layout, display, false)
+    }
+
+    pub fn media_places(
+        &self,
+        layout: &PageLayout,
+        display: &crate::runtime::Display,
+        include_held: bool,
+    ) -> Result<Vec<PresentedMedia<'a>>, Error> {
         let mut found = Vec::new();
         if let Some(drawing) = display.drawing() {
             let mut transform = crate::geometry::Affine::IDENTITY;
@@ -256,7 +266,7 @@ impl<'a> PagePaint<'a> {
             let mut stack: Vec<(usize, crate::geometry::Affine, f64)> = Vec::new();
             let mut hidden_until = 0;
             for (index, command) in drawing.commands.iter().enumerate() {
-                if index < hidden_until {
+                if !include_held && index < hidden_until {
                     continue;
                 }
                 while let Some(&(end, saved_t, saved_a)) = stack.last() {
@@ -283,7 +293,7 @@ impl<'a> PagePaint<'a> {
                             transform = next.then(transform);
                         }
                         crate::drawing::Effect::Opacity(_) if drawing.exits.unseen.binary_search(&index).is_ok() => {
-                            hidden_until = end as usize;
+                            hidden_until = hidden_until.max(end as usize);
                         }
                         crate::drawing::Effect::Opacity(by) => {
                             stack.push((end as usize, transform, opacity));
@@ -327,6 +337,7 @@ impl<'a> PagePaint<'a> {
                         };
                         if let Some(slot) = self.media_slot(&layer)? {
                             found.push(PresentedMedia {
+                                held: index < hidden_until && !layout.prepares_entering_media(),
                                 layer,
                                 slot,
                                 transform,
@@ -342,7 +353,7 @@ impl<'a> PagePaint<'a> {
                 let (element, instance) = (command.element, command.instance);
                 let layer = DisplayLayer { element, instance, frame, clip: frame, opacity: 0., ops: 0 };
                 if let Some(slot) = self.media_slot(&layer)? {
-                    found.push(PresentedMedia { layer, slot, transform: crate::geometry::Affine::IDENTITY, opacity: 0. });
+                    found.push(PresentedMedia { held: false, layer, slot, transform: crate::geometry::Affine::IDENTITY, opacity: 0. });
                 }
             }
             return Ok(found);
@@ -350,6 +361,7 @@ impl<'a> PagePaint<'a> {
         for entry in self.presented_media(layout, display) {
             let (layer, slot) = entry?;
             found.push(PresentedMedia {
+                held: false,
                 layer,
                 slot,
                 transform: crate::geometry::Affine::IDENTITY,

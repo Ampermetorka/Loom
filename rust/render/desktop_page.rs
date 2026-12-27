@@ -139,7 +139,7 @@ impl NativePage {
             }
         }
         let places = paint
-            .presented_media_places(snapshot.layout, snapshot.display)
+            .media_places(snapshot.layout, snapshot.display, true)
             .map_err(|e| format!("hosted slot: {e:?}"))?;
         let mut order: Vec<(u32, u64, usize)> = Vec::new();
         if (!places.is_empty() || exits.has_active())
@@ -194,13 +194,16 @@ impl NativePage {
                         owner_parent,
                     };
                     let animated = ["lottie:", "sticker:", "emoji:"].iter().any(|p| saved.source.starts_with(p));
-                    if (animated || saved.picture.is_none() && departure.element == departure.owner)
+                    if (animated || saved.picture.is_none())
                         && let Some(at) = position.map(|i| order[i].2)
                         && let Some(scene) = snapshot.display.drawing()
                     {
                         for source in &scene.exits.sources {
                             if source.id != element && (source.start..source.end).contains(&at) {
                                 exits.remember_group(source.id, &saved);
+                                if source.id == departure.owner.0 && saved.picture.is_none() {
+                                    return Ok(());
+                                }
                             }
                         }
                     }
@@ -220,10 +223,10 @@ impl NativePage {
             );
             if image.id == 0 {
                 remember(None)?;
-                missing(&slot.source)?;
+                if !media.held { missing(&slot.source)?; }
                 continue;
             }
-            let time = players.time(element, &slot.source, image.id);
+            let time = if media.held { 0. } else { players.time(element, &slot.source, image.id) };
             let placement = Placement::parse(mode).unwrap_or(Placement::Fit);
             let mut picture = None;
             let mut count = 0;
