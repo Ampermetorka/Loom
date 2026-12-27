@@ -382,7 +382,7 @@ impl PageLayout {
             if own.is_some() && parent != NIL && self.layout.tree.n(parent).kind.transparent() {
                 branch = Some((parent, self.identity(parent).0));
             }
-            if own.is_none() && animation <= 0. && !self.animates {
+            if own.is_none() && self.structural_animation <= 0. && !self.animates {
                 return None;
             }
             (root, ExitStyle::Fade(own), false, false)

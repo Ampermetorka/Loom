@@ -82,7 +82,7 @@ impl Memory {
         owner
     }
 
-    pub(super) fn departure(&mut self, page: &PageLayout, e: u32, instance: usize, duration: f64, next: usize) -> Option<Arc<Departure>> {
+    pub(super) fn departure(&mut self, page: &PageLayout, e: u32, instance: usize, next: usize) -> Option<Arc<Departure>> {
         let source = std::mem::replace(&mut self.known[e as usize].source, next as u32);
         let old = self.former.get(source as usize).filter(|old| old.departure.stays(page, e));
         #[cfg(test)]
@@ -91,7 +91,7 @@ impl Memory {
         {
             self.reused += usize::from(old.is_some());
         }
-        old.map(|old| old.departure.clone()).or_else(|| page.departure(instance, instance, duration).map(Arc::new))
+        old.map(|old| old.departure.clone()).or_else(|| page.departure(instance, instance, 0.).map(Arc::new))
     }
 }
 

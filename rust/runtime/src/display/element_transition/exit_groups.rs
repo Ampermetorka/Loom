@@ -1135,9 +1135,8 @@ impl ExitGroups {
             return None;
         }
         let instance = page.instance(element)? as usize;
-        let duration = if page.entrances.has_style(element) { 0. } else { page.structural_animation };
         let index = self.sources.len();
-        let departure = self.memory.departure(page, element, instance, duration, index)?;
+        let departure = self.memory.departure(page, element, instance, index)?;
         let parent = page.layout.tree.host(element).map(|e| (e, page.identity(e).0));
         let parent_origin = parent.map_or([0.; 2], |(parent, _)| page.content_origin(parent, true));
         let frame = page.shown_frame_at(element, parent_origin);
