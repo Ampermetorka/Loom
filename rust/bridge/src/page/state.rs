@@ -41,9 +41,25 @@ fn changed(out: &mut frame::Writer, session: &Session<'_>, slot: SlotId, known: 
     if known == revision {
         return out.byte(0);
     }
+    let values = session.values();
+    let value = *session.state().get(slot.0 as usize)?;
+    if let Value::List(range) = value
+        && let Some(edit) = session.list_edit_since(slot, known)
+    {
+        let rows = values.list(range).ok()?.get(edit.start..edit.new_end)?;
+        out.byte(2)?;
+        out.u64(revision)?;
+        out.count(edit.start)?;
+        out.count(edit.old_end)?;
+        out.count(rows.len())?;
+        for &row in rows {
+            out.value(values, row, 1)?;
+        }
+        return Some(());
+    }
     out.byte(1)?;
     out.u64(revision)?;
-    shared(out, session.values(), *session.state().get(slot.0 as usize)?)
+    shared(out, values, value)
 }
 
 fn outcome(session: &Session<'_>, before: u64) -> Option<Vec<u8>> {

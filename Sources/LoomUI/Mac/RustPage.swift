@@ -508,7 +508,17 @@ final class LoomRustSession: LoomPageSession {
         Self.hosts[id] = Host(session: self)
         let document = [UInt8]((owner == nil ? runtime.document : runtime.document.withoutBehaviour()).encoded())
         let settings: Value = settings ?? .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
-        var fields = [settings, Self.bindings(runtime), Self.initial(runtime), colors, backdrop]
+        var bindings: [Value] = []
+        for name in runtime.document.functions {
+            for function in runtime.functions(named: name) where runtime.trust.allows(function.access) {
+                bindings.append(.list([.string(name), .int(Int(function.kind.rawValue)), .int(Int(function.access.rawValue)), .int(function.arity.lowerBound), .int(function.arity.upperBound)]))
+            }
+        }
+        let initial = runtime.slots.enumerated().map { slot, value -> Value in
+            if case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count), .bool(true)]) }
+            return .list([.int(slot), value])
+        }
+        var fields = [settings, Value.list(bindings), .list(initial), colors, backdrop]
         if owner == nil { fields.append(.bool(true)) }
         let config = LoomRustPacket(.list(fields), compact: true)
         handle = LoomRustHandle(LoomRustOpenPage(document, document.count, UInt32(runtime.trust.rawValue), config.bytes, config.bytes.count, id, Self.ask))
@@ -519,21 +529,6 @@ final class LoomRustSession: LoomPageSession {
     deinit {
         wake?.cancel(); let key = id
         if Thread.isMainThread { Self.hosts[key] = nil } else { DispatchQueue.main.async { Self.hosts[key] = nil } }
-    }
-    static func bindings(_ runtime: LoomRuntime) -> Value {
-        var bindings: [Value] = []
-        for name in runtime.document.functions {
-            for function in runtime.functions(named: name) where runtime.trust.allows(function.access) {
-                bindings.append(.list([.string(name), .int(Int(function.kind.rawValue)), .int(Int(function.access.rawValue)), .int(function.arity.lowerBound), .int(function.arity.upperBound)]))
-            }
-        }
-        return .list(bindings)
-    }
-    static func initial(_ runtime: LoomRuntime) -> Value {
-        .list(runtime.slots.enumerated().map {
-            if case let .list(items) = $0.element, items.count >= 256 { return .list([.int($0.offset), .null, .int(items.count), .bool(true)]) }
-            return .list([.int($0.offset), $0.element])
-        })
     }
     private static let ask: LoomRustAsk = { host, kind, request, length in
         guard let session = hosts[host]?.session, let runtime = session.runtime else { return }
@@ -611,22 +606,27 @@ final class LoomRustSession: LoomPageSession {
     private func changed(_ slots: Range<Int>) -> [Value] {
         guard var reader = request([.string("changed"), .int(slots.lowerBound), .list(slots.map { .int(reads[$0]?.revision ?? 0) })]) else { return slots.map { _ in .null } }
         return slots.map { slot in
-            if reader.byte() != 0 {
-                let revision = reader.integer(8).map(Int.init), value = reader.value(snapshots: snapshots)
-                reads[slot] = revision.flatMap { revision in value.map { (revision, $0) } }
+            guard let tag = reader.byte() else { return .null }
+            if tag != 0 {
+                guard let revision = reader.integer(8).flatMap(Int.init(exactly:)) else { return .null }
+                if tag == 2 {
+                    guard var rows = reads.removeValue(forKey: slot)?.value.asList, let start = reader.count(), let end = reader.count(),
+                          start <= end, end <= rows.count, let replacement = reader.values() else { return .null }
+                    rows.replaceSubrange(start ..< end, with: replacement)
+                    reads[slot] = (revision, .list(rows))
+                } else { reads[slot] = reader.value(snapshots: snapshots).map { (revision, $0) } }
             }
             return reads[slot]?.value ?? .null
         }
     }
     private func shared(_ command: [Value]) -> Value {
         var reader = request(command)
-        return reader?.value(snapshots: snapshots) ?? .null
+        return reader?.slot().map(read) ?? reader?.value(snapshots: snapshots) ?? .null
     }
     func listCount(_ slot: Int) -> Int? { shared([.string("listCount"), .int(slot)]).asInt }
     func read(_ slot: Int) -> Value { Thread.isMainThread ? changed(slot ..< slot + 1)[0] : shared([.string(snapshots.isEmpty ? "read" : "readShared"), .int(slot)]) }
     func evaluate(_ expression: Int32, _ locals: [Value]) -> Value {
-        var reader = request([.string("evalShared"), .int(Int(expression)), .list(locals)])
-        return reader?.slot().map(read) ?? reader?.value(snapshots: snapshots) ?? .null
+        shared([.string("evalShared"), .int(Int(expression)), .list(locals)])
     }
     func send(_ event: [Value]) -> [Int] {
         if event.first == .int(7) { owner?.captureMoves(event) }

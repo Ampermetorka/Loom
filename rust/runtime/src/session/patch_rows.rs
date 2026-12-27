@@ -24,6 +24,48 @@ enum AppliedOp {
     Splice { at: usize, removed: usize, added: usize },
 }
 
+pub(super) struct ListRevision {
+    slot: SlotId,
+    before: u64,
+    after: u64,
+    edit: Edit,
+}
+
+impl Session<'_> {
+    pub fn list_edit_since(&self, slot: SlotId, before: u64) -> Option<Edit> {
+        let last = self.last_list_edit.as_ref()?;
+        (last.slot == slot && last.before == before && self.slot_revision(slot)? == last.after)
+            .then_some(last.edit)
+    }
+
+    fn commit_list_revision(
+        &mut self,
+        slot: SlotId,
+        revision: u64,
+        field: Option<&str>,
+        ops: &[AppliedOp],
+    ) {
+        let current = &mut self.slot_revisions[slot.0 as usize];
+        self.last_list_edit = match (field, ops) {
+            (None, [AppliedOp::Replace(i)]) => Some((*i, 1, 1)),
+            (None, [AppliedOp::Insert(i)]) => Some((*i, 0, 1)),
+            (None, [AppliedOp::Remove(i)]) => Some((*i, 1, 0)),
+            (None, [AppliedOp::Splice { at, removed, added }]) if *added <= 1 => {
+                Some((*at, *removed, *added))
+            }
+            _ => None,
+        }
+        .map(|(start, removed, added)| ListRevision {
+            slot,
+            before: *current,
+            after: revision,
+            edit: Edit { start, old_end: start + removed, new_end: start + added },
+        });
+        *current = revision;
+        self.revision = revision;
+    }
+}
+
 #[derive(Clone, Copy)]
 enum UndoOp {
     Replace { at: usize, old: Value },
@@ -2155,8 +2197,7 @@ impl Session<'_> {
                 self.frame.effects.clear();
                 self.frame.animation_ms = 0;
             }
-            self.slot_revisions[slot.0 as usize] = revision;
-            self.revision = revision;
+            self.commit_list_revision(slot, revision, field, &applied_ops);
             return Ok(true);
         }
 
@@ -2339,8 +2380,7 @@ impl Session<'_> {
             self.frame.effects.clear();
             self.frame.animation_ms = 0;
         }
-        self.slot_revisions[slot.0 as usize] = revision;
-        self.revision = revision;
+        self.commit_list_revision(slot, revision, field, &applied_ops);
         Ok(true)
     }
 }
@@ -3029,7 +3069,10 @@ mod tests {
             let p0_fields = [("text", Input::Text("patched-first"))];
             let p0 = [ListOp::Patch { key: Input::Int(2), fields: &p0_fields, at: Some(1) }];
             let ev0 = Event::ListOps { slot: SlotId(0), field: None, generation: None, ops: &p0 };
+            let initial = fast.slot_revision(SlotId(0)).unwrap();
             fast.step(&[ev0.clone()]).unwrap();
+            assert_eq!(fast.list_edit_since(SlotId(0), initial), Some(Edit { start: 1, old_end: 2, new_end: 2 }));
+            assert_eq!(fast.list_edit_since(SlotId(1), initial), None);
             full.step(&[ev0, Event::Refresh]).unwrap();
             fast_page.show(&mut fast, &mut Cells, viewport).unwrap();
             full_page.show(&mut full, &mut Cells, viewport).unwrap();
@@ -3059,8 +3102,13 @@ mod tests {
                 let ev_ins = Event::ListOps { slot: SlotId(0), field: None, generation: None, ops: &ins_op };
 
                 if step % 4 == 0 {
+                    let prior = fast.slot_revision(SlotId(0)).unwrap();
                     fast.step(&[ev_ins.clone()]).unwrap();
+                    assert_eq!(fast.list_edit_since(SlotId(0), prior), Some(Edit { start: cur_len, old_end: cur_len, new_end: cur_len + 1 }));
+                    let inserted = fast.slot_revision(SlotId(0)).unwrap();
                     fast.step(&[ev_patch.clone()]).unwrap();
+                    assert_eq!(fast.list_edit_since(SlotId(0), prior), None);
+                    assert_eq!(fast.list_edit_since(SlotId(0), inserted), Some(Edit { start: patch_idx, old_end: patch_idx + 1, new_end: patch_idx + 1 }));
                     full.step(&[ev_ins, Event::Refresh]).unwrap();
                     full.step(&[ev_patch, Event::Refresh]).unwrap();
                     cur_len += 1;
