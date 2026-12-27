@@ -584,6 +584,24 @@ final class LoomRustSession: LoomPageSession {
         let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list(command), compact: true).bytes
         return LoomRustHandle.bytes(LoomRustAdvance(handle.id, packet, packet.count)).map { LoomRustReader($0) }
     }
+    func platformNodes(pins: Bool) -> LoomPlatformNodes? {
+        guard let handle else { return nil }
+        let query = LoomRustPacket(.list([.string("platformNodes"), .bool(pins)])).bytes
+        guard let bytes = try? loom_page_observe(handle.id, query, query.count).bytes() else { return nil }
+        var reader = LoomRustReader(bytes)
+        guard let drops = reader.byte(), let count = reader.count() else { return nil }
+        var nodes: [LoomPlatformNodes.Node] = []
+        for _ in 0..<count {
+            guard let node = reader.count(), let parent = reader.count(), let size = reader.count() else { return nil }
+            var properties: [(PropKey, Value)] = []
+            for _ in 0..<size {
+                guard let key = reader.integer(2), let prop = PropKey(rawValue: UInt16(key)), let value = reader.value() else { return nil }
+                properties.append((prop, value))
+            }
+            nodes.append((Int32(truncatingIfNeeded: node), Int32(truncatingIfNeeded: parent), properties))
+        }
+        return LoomPlatformNodes(nodes: nodes, drops: drops != 0)
+    }
     func snapshot() -> [Value] {
         let count = runtime?.document.state.count ?? 0
         if Thread.isMainThread { return changed(0 ..< count) }

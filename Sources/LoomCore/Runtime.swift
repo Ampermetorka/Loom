@@ -600,7 +600,7 @@ public final class Element {
             swap(&value, &storedKey)
         }
     }
-    public let scope: LocalScope
+    public internal(set) var scope: LocalScope
     public var locals: LocalScope { scope }
     var values: [Value] = []
 
@@ -1104,7 +1104,14 @@ public final class LoomGeometryTarget {
     }
 }
 
+package struct LoomPlatformNodes {
+    package typealias Node = (node: Int32, parent: Int32, properties: [(PropKey, Value)])
+    package let nodes: [Node], drops: Bool
+    package init(nodes: [Node], drops: Bool) { self.nodes = nodes; self.drops = drops }
+}
+
 package protocol LoomPageSession: AnyObject {
+    func platformNodes(pins: Bool) -> LoomPlatformNodes?
     func read(_ slot: Int) -> Value
     func listCount(_ slot: Int) -> Int?
     func snapshot() -> [Value]
@@ -1227,6 +1234,8 @@ public final class LoomRuntime {
         pageCalls.removeAll()
         for group in old.values { for token in group.values { token.cancel() } }
     }
+    private var platformNodes: [Int32: Element]?
+    package var usesPlatformNodes: Bool { platformNodes != nil }
     private var storedRoot: Element?
     public private(set) var root: Element! { get { storedRoot } set { storedRoot = newValue } }
     public weak var delegate: LoomRuntimeDelegate?
@@ -3013,7 +3022,8 @@ public final class LoomRuntime {
         if let session = openSession?(self) { pageSession = session; swiftSlots = [] }
         deferLazyForRust = deferLazy
         meterEnter()
-        self.root = instantiate(document.root, scope: LocalScope.empty, parent: nil)
+        if lazy, !hasGeometryBindings, let plan = pageSession?.platformNodes(pins: document.hasRowPins) { adoptPlatformNodes(plan) }
+        if root == nil { root = instantiate(document.root, scope: .empty, parent: nil) }
         meterLeave()
         deferLazyForRust = false
         isBuildingInitialTree = false
@@ -4906,7 +4916,7 @@ public final class LoomRuntime {
 
     public var hasPendingChanges: Bool { !changedSlots.isEmpty || pending.needsLayout || !pending.changed.isEmpty || !valueChanges.isEmpty }
     package var hasPendingTreeChanges: Bool { pending.needsLayout || !pending.changed.isEmpty || !valueChanges.isEmpty || !retiringLazyRows.isEmpty || !pendingHydrateLazy.isEmpty }
-    package var hasDeferredRust: Bool { !deferredRustSlots.isEmpty || !deferredLazyLists.isEmpty }
+    package var hasDeferredRust: Bool { usesPlatformNodes || !deferredRustSlots.isEmpty || !deferredLazyLists.isEmpty }
 
     package func setRustSync(_ on: Bool) { rustSyncing = on && pageSession == nil; rustDirtySlots = SlotSet(); rustFullSlots = SlotSet(); rustListOps.removeAll(keepingCapacity: true) }
 
@@ -4933,6 +4943,14 @@ public final class LoomRuntime {
     }
 
     package func restoreDeferredFlush() {
+        if platformNodes != nil {
+            isBuildingInitialTree = true
+            meterEnter()
+            root = instantiate(document.root, scope: .empty, parent: nil)
+            meterLeave()
+            for e in platformNodes?.values ?? [:].values where e.isLazy { lazyRowResources?.unregister(e); retireLazyList(e) }
+            platformNodes = nil; isBuildingInitialTree = false; pending.needsLayout = true
+        }
         guard !deferredRustSlots.isEmpty || !deferredLazyLists.isEmpty else { return }
         for target in boundLists.keys where deferredRustSlots.contains(target.slot) {
             setBoundListValues(for: target, to: .null)
@@ -5277,9 +5295,33 @@ public final class LoomRuntime {
         }
     }
 
+    private func adoptPlatformNodes(_ plan: LoomPlatformNodes) {
+        var elements: [Int32: Element] = [:]
+        for entry in plan.nodes {
+            guard nodes.indices.contains(Int(entry.node)), entry.parent < 0 || elements[entry.parent] != nil else { return }
+            let e = Element(node: entry.node, kind: nodes[Int(entry.node)].kind, scope: .empty)
+            e.updateStyle { s in for (key, value) in entry.properties { s.apply(key, value) } }
+            if let parent = elements[entry.parent] { e.parent = parent; parent.children.append(e) }
+            elements[entry.node] = e
+        }
+        guard let root = elements[document.root] else { return }
+        self.root = root
+        for entry in plan.nodes {
+            guard let e = elements[entry.node] else { continue }
+            if e.kind == .scroll { registerScrollTarget(e) }
+            if e.kind == .forEach { e.lazyRows = []; e.rowHeights = []; registerLazyList(e) }
+        }
+        dropTargets = plan.drops
+        platformNodes = elements
+    }
+
     private func instantiate(_ index: Int32, scope: LocalScope, parent: Element?) -> Element {
         let node = nodes[Int(index)]
-        let e = Element(node: index, kind: node.kind, scope: node.kind == .bind ? LocalScope.make(capacity: Int(node.locals) + node.props.count) : scope)
+        let locals = node.kind == .bind ? LocalScope.make(capacity: Int(node.locals) + node.props.count) : scope
+        let e: Element
+        if let kept = platformNodes?.removeValue(forKey: index) {
+            e = kept; e.scope = locals; e.storedStyle = Style(); e.children = []
+        } else { e = Element(node: index, kind: node.kind, scope: locals) }
         e.parent = parent
         if e.kind == .scroll { registerScrollTarget(e) }
         e.dirty = [.created, .paint, .layout]

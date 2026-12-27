@@ -6,20 +6,7 @@ import XCTest
 
 final class LazyRevealTests: XCTestCase {
     func testRevealUsesCurrentOrderAndIDWhenKeysRemainStable() throws {
-        let view = try loomView("""
-        state rows = []
-        ScrollView {
-            List(spacing: 0) {
-                for row in rows key row.key {
-                    HStack {
-                        Text("Row")
-                        Spacer()
-                        Rect().frame(width: 8, height: 8)
-                    }.frame(height: 40).fillWidth().id(row.id)
-                }
-            }
-        }
-        """, width: 347, height: 400, trust: .app)
+        let view = try loomView(Self.fixture("platform-scroll-reveal"), width: 347, height: 400, trust: .app)
         let window = makeWindow(view, deferred: true)
         defer { window.close() }
 

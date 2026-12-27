@@ -1,0 +1,4 @@
+if showChild {
+    let childSpans = lease.spans(row.k, row.rev)
+    Text(spans: childSpans).frame(height: 18).fillWidth().id("leasedChild")
+}

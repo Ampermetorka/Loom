@@ -6,22 +6,7 @@ import XCTest
 
 final class LazyAppearanceTests: LoomUITestCase {
     private func makeView() throws -> LoomView {
-        return shown(try loomView("""
-        state items = range(0, 300)
-        state appeared = []
-        state disappeared = []
-        state tick = 0
-        ScrollView {
-            LazyGrid(columns: 3, spacing: 2, cellHeight: 60) {
-                for it in items key it {
-                    Text("\\(it) \\(tick)").frame(height: 60)
-                        .onAppear { appeared = appeared + [it] }
-                        .onDisappear { disappeared = disappeared + [it] }
-                        .id("tile-\\(it)")
-                }
-            }
-        }.frame(width: 300, height: 300)
-        """, width: 300, height: 300, encoded: true))
+        return shown(try loomView(Self.fixture("platform-scroll-appearance"), width: 300, height: 300, encoded: true))
     }
 
     private func ints(_ view: LoomView, _ name: String) -> [Int] {

@@ -1,0 +1,9 @@
+state rows = range(200)
+state pagesOn = false
+state page = 0
+state badges = [4, 7, 12]
+ZStack(alignment: .topLeading) {
+    ScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 30).fillWidth().id("r" + str(row)) }.rowHeight(30) } }.id("history")
+    if pagesOn { Pager(selection: $page) { Text("First"); Text("Second") } }
+    HStack { for badge in badges key badge { Rect().frame(width: 8, height: 8).id("badge" + str(badge)) } }
+}

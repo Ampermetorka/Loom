@@ -428,6 +428,24 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testRustOpeningBuildsOnlyItsPlatformScrollHandles() throws {
+        let source = try Self.fixture("platform-scroll-eager")
+        try withRustUI {
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 210, height: 120))
+            let scroll = try XCTUnwrap(view.firstScroll()), list = try XCTUnwrap(view.runtime.lazyForEaches.first)
+            XCTAssertNotNil(view.rustPage?.frame(of: "badge7"))
+            XCTAssertNil(view.element(id: "badge7", within: view.runtime.root))
+            XCTAssertEqual(realizedCount(in: view), 0)
+            view.scroll(scroll, toOffset: 300, animated: false)
+            XCTAssertEqual(scroll.scrollOffset.y, 300)
+            view.wakeSwiftLayout()
+            XCTAssertTrue(view.firstScroll() === scroll)
+            XCTAssertTrue(view.runtime.lazyForEaches.first === list)
+            XCTAssertNotNil(view.element(id: "badge7", within: view.runtime.root))
+            XCTAssertEqual(scroll.scrollOffset.y, 300)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

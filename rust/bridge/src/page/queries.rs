@@ -33,6 +33,46 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             w.byte(if field { 2 } else { state })?;
         }
         [Input::Text("mediaSlots")] => super::media_slots::write(page, &mut w)?,
+        [Input::Text("platformNodes"), Input::Bool(pins)] => {
+            let session = page.snapshot().ok()?.session;
+            let all = session.instances();
+            let mut keep = vec![false; all.len()];
+            let mut lists = false;
+            let mut drops = false;
+            for (at, item) in all.iter().enumerate() {
+                if item.kind == 30 && item.properties.slice(session.properties())?.iter().any(|p| p.key == 192 && session.values().truth(p.value).unwrap_or(true)) { return None }
+                drops |= item.properties.slice(session.properties())?.iter().any(|p| matches!(p.key, 184 | 185) && p.action.is_some());
+                let lazy = item.kind == 16 && session.lazy_rows(item.identity).is_some();
+                if !lazy && !matches!(item.kind, 12 | 30) { continue }
+                lists |= lazy;
+                let mut parent = Some(at);
+                while let Some(index) = parent {
+                    if keep[index] { break }
+                    let ancestor = all.get(index)?;
+                    if ancestor.row_index.is_some() { return None }
+                    keep[index] = true;
+                    parent = ancestor.parent.map(|p| p as usize);
+                }
+            }
+            if !lists && !pins { return None }
+            *keep.first_mut()? = true;
+            w.byte(drops.into())?;
+            w.count(keep.iter().filter(|&&kept| kept).count())?;
+            let mut nodes = std::collections::HashSet::new();
+            for (_, item) in all.iter().enumerate().filter(|(at, _)| keep[*at]) {
+                if !nodes.insert(item.node) { return None }
+                w.u32(item.node.0)?;
+                w.u32(item.parent.map_or(u32::MAX, |parent| all[parent as usize].node.0))?;
+                let mut props = item.properties.slice(session.properties())?.iter().filter(|p| {
+                    matches!(item.kind, 12 | 30 | 13 | 33) && p.action.is_none() && p.binding.is_none()
+                });
+                w.count(props.clone().count())?;
+                for p in &mut props {
+                    w.put(&p.key.to_le_bytes())?;
+                    w.value(session.values(), p.value, 0)?;
+                }
+            }
+        }
         [Input::Text("fieldOrder")] => {
             for item in page.snapshot().ok()?.session.instances() {
                 if item.kind == loom_runtime::layout::tree::Kind::TextField as u8 {

@@ -1,0 +1,12 @@
+state items = []
+ScrollView {
+    List(spacing: 0) {
+        for item in items key item.id {
+            if item.id % 2 == 0 {
+                HStack { Rect().fill("#3366cc").frame(height: 40).fillWidth().id("c\(item.id)") }
+            } else {
+                Rect().fill("#cc6633").frame(height: 40).fillWidth().id("c\(item.id)")
+            }
+        }
+    }
+}

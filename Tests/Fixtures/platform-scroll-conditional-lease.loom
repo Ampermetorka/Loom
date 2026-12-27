@@ -1,0 +1,3 @@
+for ordinary in rows key ordinary.k {
+    Text(ordinary.k).id("ordinary" + ordinary.k).frame(height: ordinary.h)
+}

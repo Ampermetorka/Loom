@@ -1,0 +1,8 @@
+state items = []
+ScrollView {
+    List(spacing: 0) {
+        for item in items key item.id {
+            Rect().fill("#3366cc").frame(height: 40).fillWidth().id("c\(item.id)")
+        }.onMove { emit("move", from, to) }
+    }
+}

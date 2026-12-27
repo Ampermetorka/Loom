@@ -539,11 +539,7 @@ final class LazyRowResourceTests: XCTestCase {
 
     func testBindingIsIsolatedToTheTrustedLazyInstanceAndEndsWithItsConditionalAncestor() throws {
         let child = try Self.fixture("lazy-resource-nested-row")
-        let extra = """
-        for ordinary in rows key ordinary.k {
-            Text(ordinary.k).id("ordinary" + ordinary.k).frame(height: ordinary.h)
-        }
-        """
+        let extra = try Self.fixture("platform-scroll-conditional-lease")
         let (probe, view, list) = try boundView(source: source(extra: extra, child: child))
         let other = try XCTUnwrap(view.runtime.lazyForEaches.last)
         XCTAssertFalse(list === other)
@@ -662,17 +658,8 @@ final class LazyRowResourceTests: XCTestCase {
     }
 
     func testConsumedFlushDetachesTransparentChildOfLiveLeasedRow() throws {
-        let child = """
-        if showChild {
-            let childSpans = lease.spans(row.k, row.rev)
-            Text(spans: childSpans).frame(height: 18).fillWidth().id("leasedChild")
-        }
-        """
-        let extra = """
-        if showChild {
-            Text("Ordinary").frame(height: 18).fillWidth().id("ordinary")
-        }
-        """
+        let child = try Self.fixture("platform-scroll-detached-lease-1")
+        let extra = try Self.fixture("platform-scroll-detached-lease-2")
         let (probe, view, list) = try boundView(source: "state showChild = true\n" + source(extra: extra, child: child))
         let runtime = view.runtime
         runtime.set("rows", rows(1))

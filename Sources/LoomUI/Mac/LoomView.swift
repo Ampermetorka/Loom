@@ -1476,7 +1476,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if changed && rustDeferredLayout { onUpdate?(metrics) }
             return
         }
-        if rustOwns, rustDeferredLayout { runtime.deferFlushForRust() }
+        if rustOwns, rustDeferredLayout || runtime.usesPlatformNodes { runtime.deferFlushForRust() }
         if !rustOwns, rustDeferredLayout || runtime.hasDeferredRust { runtime.restoreDeferredFlush() }
         if !rustOwns { rustPage?.forgetMediaSlots() }
         rustDeferredLayout = rustOwns
@@ -1550,7 +1550,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             && !layoutEngine.hasDeferredResize && renderer.presentations.isEmpty && renderer.screenWallpapers.count == 0
             && natives.values.allSatisfy { $0.view.autoresizingMask.isEmpty || $0.view.superview?.autoresizesSubviews == false }
         let openingRustPage = first && rustOwns && runtime.pageSession != nil && (removed.isEmpty || LoomSwiftTrial.enabled && removed.allSatisfy { !$0.rendered && $0.renderObject == nil })
-        let placesRows = openingRustPage && ((!runtime.lazyForEaches.isEmpty && !runtime.hasPagers) || plugin(LoomRowPins.self) != nil)
+        let placesRows = openingRustPage && ((!runtime.lazyForEaches.isEmpty && (!runtime.hasPagers || runtime.usesPlatformNodes)) || plugin(LoomRowPins.self) != nil)
         var rustDraws = placesRows, rustFrames = placesRows
         if openingRustPage, !placesRows, LoomSwiftTrial.enabled, plugins.isEmpty {
             renderer.resizeRoot(contentFrame)
@@ -1784,6 +1784,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         #endif
         wakingSwiftLayout = true
         defer { wakingSwiftLayout = false }
+        rustPage?.flushPendingSync()
         runtime.deferLazyForRust = false
         runtime.restoreDeferredFlush()
         rustDeferredLayout = false

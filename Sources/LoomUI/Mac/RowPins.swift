@@ -32,7 +32,7 @@ final class LoomRowPins: LoomViewPlugin {
     }
 
     private func rows(_ scroll: Element, in source: LoomView) -> LoomPinRows? {
-        source.rustDeferredLayout ? source.rustPage?.pinRows(scroll) : state.rowCache.rows(of: scroll, in: source.runtime)
+        source.rustDeferredLayout || source.runtime.usesPlatformNodes ? source.rustPage?.pinRows(scroll) : state.rowCache.rows(of: scroll, in: source.runtime)
     }
 
     func hold() {

@@ -1,0 +1,7 @@
+state items = []
+state selected = "c250"
+ScrollView(.horizontal, reveal: selected) {
+    List(.horizontal, spacing: 0) {
+        for item in items key item.id { Rect().fill("#3366cc").frame(width: 50, height: 30).id("c\(item.id)") }
+    }
+}.frame(height: 30)
