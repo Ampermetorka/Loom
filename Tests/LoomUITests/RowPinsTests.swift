@@ -135,15 +135,7 @@ final class RowPinsTests: LoomUITestCase {
     }
 
     func testAPlainContainerMovesWithEverythingInIt() throws {
-        let (list, pins, scroll) = try pair("""
-        state line = 8
-        ZStack(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                Rect().frame(width: 40, height: 20).offset(x: 5, y: 3).onTap { emit("open") }.id("area")
-                HStack(spacing: 0) { Rect().frame(width: 30, height: 10) }.accessibility("Open", role: "button").id("plain")
-            }.frame(width: 200, height: 30).rowPin(id: "pin", from: 2, to: 12, line: line).id("pin")
-        }.fillWidth().fillHeight()
-        """)
+        let (list, pins, scroll) = try pair(Self.fixture("row-pin-container"))
         let area = try XCTUnwrap(pins.element(withId: "area")), plain = try XCTUnwrap(pins.element(withId: "plain"))
         XCTAssertNil(plain.renderObject)
         func check(_ top: CGFloat) throws {
@@ -178,13 +170,7 @@ final class RowPinsTests: LoomUITestCase {
     }
 
     func testABottomPinAndASecondLevel() throws {
-        let (list, pins, scroll) = try pair("""
-        ZStack(alignment: .topLeading) {
-            Rect().frame(width: 36, height: 36).rowPin(from: 2, to: 12, line: 10, edge: .bottom, top: 3, bottom: 7).id("photo")
-            Rect().frame(height: 30).fillWidth().rowPin(from: 0, to: 39).id("date")
-            Rect().frame(height: 24).fillWidth().rowPin(from: 1, to: 39, level: 1).id("topic")
-        }.fillWidth().fillHeight()
-        """)
+        let (list, pins, scroll) = try pair(Self.fixture("row-pin-bottom-level"))
         self.scroll(list, scroll, to: 0)
         XCTAssertEqual(try y("photo", in: pins), 254)
         XCTAssertEqual(try y("topic", in: pins), 50)
@@ -210,14 +196,7 @@ final class RowPinsTests: LoomUITestCase {
     }
 
     func testAViewAddedWithAChangeTravelsWithItsRows() throws {
-        let (list, pins, scroll) = try pair("""
-        state split = false
-        ZStack(alignment: .topLeading) {
-            Rect().frame(width: 30, height: 30).rowPin(from: split ? 4 : 1, to: 5, line: 10, edge: .bottom).id("whole")
-            if split { Rect().frame(width: 30, height: 30).rowPin(from: 1, to: 2, line: 10, edge: .bottom).id("part") }
-            if split { Rect().frame(width: 30, height: 30).rowPin(from: 100, line: 10, edge: .bottom).id("stranger") }
-        }.fillWidth().fillHeight()
-        """)
+        let (list, pins, scroll) = try pair(Self.fixture("row-pin-changing-run"))
         self.scroll(list, scroll, to: 0)
         pins.holdRowPins()
         list.runtime.set("rows", .list((0 ..< 40).filter { $0 != 3 }.map { .int($0) } + [.int(100)]))
@@ -237,15 +216,7 @@ final class RowPinsTests: LoomUITestCase {
     }
 
     func testTheDocumentBuildsOnlyThePinsNearTheViewport() throws {
-        let (list, pins, scroll) = try pair("""
-        state near = [0, -1]
-        on rowPinRows(first, last) { near = [first, last] }
-        ZStack(alignment: .topLeading) {
-            for run in filter(range(100), run => run * 4 + 3 >= near[0] && run * 4 <= near[1]) key run {
-                Rect().frame(width: 30, height: 30).rowPin(from: run * 4, to: run * 4 + 3, edge: .bottom).id("p\\(run)")
-            }
-        }.fillWidth().fillHeight()
-        """, rows: 400)
+        let (list, pins, scroll) = try pair(Self.fixture("row-pin-window"), rows: 400)
         self.scroll(list, scroll, to: 10_000)
         XCTAssertNil(pins.element(withId: "p0"))
         XCTAssertNil(pins.element(withId: "p99"))
@@ -299,14 +270,7 @@ final class RowPinsTests: LoomUITestCase {
     }
 
     func testAHostedViewInAPinMovesWithItWhileTheListScrollsAndLoadsRows() throws {
-        let (list, pins, scroll) = try pair("""
-        ZStack(alignment: .topLeading) {
-            for photo in range(2) key photo {
-                ZStack(alignment: .topLeading) { Media("live:\\(photo)").frame(width: 36, height: 36).id("m\\(photo)") }
-                    .frame(width: 200, height: 36).rowPin(from: photo * 3 + 5, to: photo * 3 + 7, line: 10, edge: .bottom).id("p\\(photo)")
-            }
-        }.fillWidth().fillHeight()
-        """, media: { _, _ in EmptyControl(layerBacked: true) })
+        let (list, pins, scroll) = try pair(Self.fixture("row-pin-hosted-view"), media: { _, _ in EmptyControl(layerBacked: true) })
         list.coalescesListScrollUpdates = true
         func check(_ note: String) throws {
             for photo in 0 ..< 2 {
@@ -415,14 +379,7 @@ final class RowPinsTests: LoomUITestCase {
     }
 
     func testTheDocumentHearsWhichViewsFloatHowFarAndWhenOneIsGone() throws {
-        let (list, pins, scroll) = try pair("""
-        state log = []
-        state days = [0, 1]
-        on rowPinHeld(id, held, away) { log = log + ["\\(id) \\(held) \\(away)"] }
-        ZStack(alignment: .topLeading) {
-            for day in days key day { Rect().frame(height: 20).fillWidth().rowPin(id: "d\\(day)", from: day * 10, to: day * 10 + 9, line: 0).id("d\\(day)") }
-        }.fillWidth().fillHeight()
-        """)
+        let (list, pins, scroll) = try pair(Self.fixture("row-pin-fast-scroll"))
         func log() throws -> [String] {
             defer { pins.runtime.set("log", .list([])) }
             return try XCTUnwrap(pins.runtime.value(of: "log")?.asList).compactMap(\.asString)

@@ -156,6 +156,22 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testPinnedOverlayUsesRustRowGeometryWithoutRealizingTheList() throws {
+        try withRustUI {
+            let size = CGSize(width: 200, height: 160)
+            let (list, _) = try makeHostedView("state rows = range(200)\nScrollView { List(spacing: 0) { for i in rows key i { Rect().frame(height: 30 + i % 3) }.rowHeight(30 + i % 3) } }", state: [:], size: size)
+            let (pins, _) = try makeHostedView(Self.fixture("rust-page-row-pins"), state: [:], size: size)
+            pins.pinRows(to: list)
+            let scroll = try XCTUnwrap(list.firstScroll())
+            list.scroll(scroll, toOffset: 320, animated: false)
+            flush(list)
+            let date = try XCTUnwrap(pins.element(withId: "d1"))
+            XCTAssertEqual(try XCTUnwrap(pins.rustPage?.pinnedLayer(of: date)).frame.minY, 8)
+            XCTAssertTrue(list.rustDeferredLayout)
+            XCTAssertEqual(realizedCount(in: list), 0)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

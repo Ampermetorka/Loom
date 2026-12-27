@@ -82,6 +82,21 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.string(&region.text)?;
             }
         }
+        [Input::Text("pinRows"), Input::Int(instance)] => {
+            let snapshot = page.snapshot().ok()?;
+            let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
+            let (list, origin, rows) = snapshot.layout.pin_rows(scroll)?;
+            w.floats(&[origin])?;
+            w.count(rows.offsets.len())?;
+            let end = rows.offsets.len().try_into().ok()?;
+            let estimate = rows.resolved_estimate();
+            for (&offset, &height) in rows.offsets.iter().zip(&rows.heights) {
+                w.floats(&[offset, loom_runtime::layout::rows::known(height, estimate)])?;
+            }
+            page.with_session(|session| session.with_row_keys(list, 0..end, |values, keys| {
+                keys.iter().try_for_each(|&key| w.value(values, key, 0))
+            })).ok()??;
+        }
         [Input::Text("rows"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;

@@ -31,11 +31,15 @@ final class LoomRowPins: LoomViewPlugin {
         place()
     }
 
+    private func rows(_ scroll: Element, in source: LoomView) -> LoomPinRows? {
+        source.rustDeferredLayout ? source.rustPage?.pinRows(scroll) : state.rowCache.rows(of: scroll, in: source.runtime)
+    }
+
     func hold() {
         held = true
         guard state.before == nil else { return }
         let source = view?.rowPinSource, scroll = source?.firstScroll()
-        state.hold(scroll: scroll, rows: source.flatMap { source in scroll.flatMap { state.rowCache.rows(of: $0, in: source.runtime) } })
+        state.hold(scroll: scroll, rows: source.flatMap { source in scroll.flatMap { rows($0, in: source) } })
     }
 
     func release(duration: Double, timing: CAMediaTimingFunction) {
@@ -54,7 +58,7 @@ final class LoomRowPins: LoomViewPlugin {
 
     func place(rowsChanged: Bool = false) {
         if rowsChanged { state.rowCache.reset() }
-        guard !held, let view, let source = view.rowPinSource, let scroll = source.firstScroll(), let rows = state.rowCache.rows(of: scroll, in: source.runtime) else { return }
+        guard !held, let view, let source = view.rowPinSource, let scroll = source.firstScroll(), let rows = rows(scroll, in: source) else { return }
         let offset = scroll.scrollOffset.y
         if !announcing, state.updateWindow(rows: rows, at: offset, viewport: scroll.frame.height, in: view.runtime) != nil {
             announcing = true
@@ -78,7 +82,7 @@ final class LoomRowPins: LoomViewPlugin {
 
     func scrolled() {
         place()
-        guard let view, let source = view.rowPinSource, let scroll = source.firstScroll(), let rows = state.rowCache.rows(of: scroll, in: source.runtime) else { return }
+        guard let view, let source = view.rowPinSource, let scroll = source.firstScroll(), let rows = rows(scroll, in: source) else { return }
         guard let change = state.scrollState.moved(to: LoomRowPinScrollView(scroll: scroll, rows: rows), handler: view.runtime.hasHandler("rowPinScroll")) else { return }
         movedAt = LoomHostClock.now
         if change.starts {
@@ -117,7 +121,6 @@ extension LoomView {
         rowPinSource = source
         rowPinObserver = source?.addScrollObserver { [weak self] _ in self?.rowPins?.scrolled() }
         source?.rowPinFollowers.append(LoomRowPinFollower(view: self))
-        source?.wakeSwiftLayout()
         rowPins?.sourceChanged()
     }
 

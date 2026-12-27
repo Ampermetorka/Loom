@@ -1564,6 +1564,7 @@ final class LoomRustPage {
         defer {
             isWorking = false
             if isLive, view.rustDeferredLayout, view.rustNeedsNativeLayout, !view.rustNativeKinds.isEmpty { view.wakeSwiftLayout() }
+            if isLive, view.rustDeferredLayout, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
             if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }
             if let page, let physics = view.plugins.first(where: { $0 is LoomPage2D }) as? LoomPage2D, physics.usesPageScene,
                !physics.pagePhysicsEvents.isEmpty, case let .list(notes) = sceneCall("p2d.events", physics.pagePhysicsEvents, false) {
@@ -1804,6 +1805,23 @@ final class LoomRustPage {
         return LoomKeyframes.parse(value)
     }
 
+    private var pinTable: (scroll: Int, rows: LoomPinRows)?
+    func pinRows(_ scroll: Element) -> LoomPinRows? {
+        flushPendingSync()
+        guard view.rustDeferredLayout, let place = places.first(where: { $0.element === scroll }) else { return nil }
+        if let pinTable, pinTable.scroll == place.instance { return pinTable.rows }
+        guard var reader = answer([.string("pinRows"), .int(place.instance)]), let origin = reader.double(), let count = reader.count() else { return nil }
+        var offsets: [CGFloat] = [], heights: [CGFloat] = [], indices: [Value: Int] = [:]
+        for _ in 0..<count {
+            guard let offset = reader.double(), let height = reader.double() else { return nil }
+            offsets.append(offset); heights.append(height)
+        }
+        for index in 0..<count { guard let key = reader.value() else { return nil }; if indices[key] == nil { indices[key] = index } }
+        let rows = LoomPinRows(offsets: offsets, heights: heights, origin: origin, indices: indices)
+        pinTable = (place.instance, rows)
+        return rows
+    }
+
     func visibleRows(in scroll: Element) -> (node: Int32, range: Range<Int>)? {
         flushPendingSync()
         guard let place = places.first(where: { $0.element === scroll }),
@@ -1853,6 +1871,7 @@ final class LoomRustPage {
                 guard settleScrolls(&elements) else { return fail("scroll", reason) }
             }
         }
+        pinTable = nil
         guard let page else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
         attach()
