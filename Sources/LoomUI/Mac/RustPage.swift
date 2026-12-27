@@ -794,14 +794,32 @@ final class LoomRustPage {
                                 .double(Double(parts.size.width)), .double(Double(parts.size.height)), .list(colors)])
     }
 
+    private func hostRowWindows() -> Value? {
+        let runtime = view.runtime
+        guard runtime.hasLazyRowResources else { return nil }
+        return .list(runtime.lazyForEaches.compactMap { list in
+            guard runtime.hasLazyRowResources(for: list) else { return nil }
+            let node = Value.int(Int(list.node))
+            if list.stickyRows == nil, !list.isLazyGrid, let (scroll, top) = list.verticalListPlace,
+               let rows = list.lazyRows, !rows.isEmpty, list.rowOffsets.count == rows.count {
+                let visible = LoomRowWindow(top: scroll.scrollOffset.y - top, viewport: scroll.frame.height, padding: view.lazyViewportPadding)
+                let start = list.row(before: visible.lower), end = max(start, list.rowOffsets.prefixEnd { $0 <= visible.upper })
+                if rows[start..<end].allSatisfy({ $0 != nil }) { return .list([node, .int(start), .int(end)]) }
+            }
+            return .list([node, .list(list.children.compactMap { $0.locals.last })])
+        })
+    }
+
     private func currentSurface() -> Surface {
         Surface(size: view.bounds.size, scale: view.renderer.scale, flags: (view.renderer.theme.isDark ? 1 : 0) | (view.isRightToLeftLayout ? 2 : 0) | 16,
                 resources: resources, top: view.scrollInsets?.top ?? 0, bottom: (view.scrollInsets?.bottom ?? 0) + view.footerInset, hasInsets: view.scrollInsets != nil || view.footerInset > 0)
     }
 
     private func surfaceValues(_ s: Surface) -> [Value] {
-        let base: [Value] = [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(Date().timeIntervalSince1970), .double(1), .double(Double(s.scale)), .int(s.flags), .null, .int(s.resources)]
-        return s.hasInsets ? base + [.double(Double(s.top)), .double(Double(s.bottom))] : base
+        var base: [Value] = [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(Date().timeIntervalSince1970), .double(1), .double(Double(s.scale)), .int(s.flags), .null, .int(s.resources)]
+        if s.hasInsets { base += [.double(Double(s.top)), .double(Double(s.bottom))] }
+        if let rows = hostRowWindows() { if !s.hasInsets { base += [.null, .null] }; base.append(rows) }
+        return base
     }
 
     private static func sameStorage(_ a: [Value], _ b: [Value]) -> Bool {
