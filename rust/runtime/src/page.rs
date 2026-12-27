@@ -822,6 +822,11 @@ impl<'doc> Page<'doc> {
             .is_some_and(|state| state.view.takes_click(point, paints_background)))
     }
 
+    pub fn reveal_ready(&mut self, name: &str) -> bool {
+        !self.failed && !name.is_empty() && (self.named_instance(name).is_some()
+            || self.layout.matching_row(&mut self.session, name, None).ok().flatten().is_some())
+    }
+
     pub fn named_instance(&self, name: &str) -> Option<u32> {
         let element = self.layout.find(&self.session, name).ok()??;
         self.layout.instance(element)

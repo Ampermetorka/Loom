@@ -1260,6 +1260,39 @@ fn visible_busy(session: &Session<'_>) -> Option<bool> {
     Some(false)
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct RevealLocation {
+    pub frame: crate::scroll::ControlRect,
+    offset: f64,
+    node: u32,
+    ordinal: u32,
+    found: bool,
+}
+
+pub(crate) fn reveal_ready(id: u64, name: &str) -> Option<bool> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    Some(guard.as_mut()?.page.reveal_ready(name))
+}
+
+pub(crate) fn reveal_location(id: u64, name: &str, scroll: u32) -> Option<RevealLocation> {
+    if name.is_empty() { return None; }
+    let handle = find::<PageHandle>(id)?;
+    let guard = handle.try_lock().ok()?;
+    let page = &guard.as_ref()?.page;
+    let instance = page.named_instance(name)?;
+    let snapshot = page.snapshot().ok()?;
+    let (frame, offset) = snapshot.layout.reveal_location(instance, scroll)?;
+    let instances = snapshot.session.instances();
+    let node = instances.get(instance as usize)?.node.0;
+    let ordinal = crate::mac_display::name(instances, instance as usize);
+    Some(RevealLocation {
+        frame: crate::scroll::ControlRect { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
+        node, ordinal, offset, found: true,
+    })
+}
+
 pub(crate) fn request_scroll(id: u64, request: loom_runtime::layout::request::ScrollRequest) -> Option<()> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;

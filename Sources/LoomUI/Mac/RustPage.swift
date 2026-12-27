@@ -1148,7 +1148,30 @@ final class LoomRustPage {
         return LoomRustAdvance(page.id, packet.bytes, packet.bytes.count).state == 0
     }
 
-    private var scrollingToRow = false
+    private var scrollingToRow = false, flashOnArrival: String?
+    func revealReady(_ id: String) -> Bool? { isLive ? page.map { loom_reveal_ready($0.id, Array(id.utf8), id.utf8.count) } : nil }
+    func revealLocation(_ id: String, in scroll: Element? = nil) -> LoomRevealLocation? {
+        guard isLive, let page else { return nil }
+        let instance = scroll.flatMap { e in places.first { $0.element === e }?.instance }.map(UInt32.init) ?? .max
+        let row = loom_reveal_location(page.id, Array(id.utf8), id.utf8.count, instance)
+        return row.found ? row : nil
+    }
+    func pulse(_ id: String, _ since: TimeInterval) {
+        guard let page, let row = revealLocation(id) else { return }
+        for layer in display.layers(page: page.id, node: row.node, ordinal: row.ordinal) { LoomRevealMotion.pulse(layer, since: since) }
+    }
+    func reveal(_ id: String, _ edge: LoomRevealEdge?, _ previous: String, _ animated: Bool, _ flash: Bool) -> Bool {
+        guard isLive, let page, loom_scroll_enqueue(page.id, Array(id.utf8), id.utf8.count, edge == nil ? 4 : edge == .top ? 5 : 6, Array(previous.utf8), previous.utf8.count, view.renderer.scale, animated) else { return false }
+        (scrollingToRow, flashOnArrival) = (true, flash ? id : nil)
+        sync(.scroll); flushPendingSync()
+        return revealLocation(id) != nil
+    }
+    private func flashArrival() {
+        guard !scrollingToRow, let id = flashOnArrival else { return }
+        flashOnArrival = nil
+        guard let f = revealLocation(id)?.frame else { return }
+        _ = LoomRevealMotion.flash(frame: CGRect(x: f.x, y: f.y, width: f.width, height: f.height), color: LoomRevealRuntimePlan.lightColor(view.theme), delay: 0, in: root)
+    }
     func enqueue(_ request: LoomScrollRequest) -> Bool {
         guard isLive, let page else { return false }
         let kind: UInt8, anchor: String, value: CGFloat
@@ -2038,7 +2061,7 @@ final class LoomRustPage {
         case .changed: forgetRemoved()
         default: break
         }
-        showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeInputs()
+        flashArrival(); showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeInputs()
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
         if view.runtime.pageSession != nil, (!view.rustNativeKinds.isEmpty || !view.rustProtectedFields.isEmpty) {

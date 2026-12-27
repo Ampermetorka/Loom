@@ -7066,7 +7066,10 @@ control_calls! {
 #[unsafe(no_mangle)]
 extern "C" fn loom_scroll_enqueue(page:u64, id:*const u8, count:usize, kind:u8, anchor:*const u8, length:usize, value:f64, animated:bool)->bool{
     guard(false, || shown_string(id,count,|name|shown_string(anchor,length,|a|{
-        crate::page::request_scroll(page,scroll::request(name,kind,a,value,animated)?)
+        let number = if matches!(kind, 5 | 6) {
+            crate::page::reveal_location(page, a, u32::MAX).map_or(0., |r| r.frame.height)
+        } else { value };
+        crate::page::request_scroll(page,scroll::request(name,kind,a,number,animated)?)
     })).is_some())
 }
 
@@ -7107,4 +7110,25 @@ control_calls! {
 
 control_calls! {
     fn loom_access_rights(item:crate::page::SpokenItem, direction:i32) -> crate::page::SpokenRights = crate::page::SpokenRights::default(), crate::page::spoken_rights(item, direction).unwrap_or_default();
+}
+
+control_calls! {
+    fn loom_reveal_shows(row:f64,height:f64,offset:f64,top:f64,bottom:f64,viewport:f64) -> bool = false, loom_runtime::layout::request::shows(row,height,offset,top,bottom,viewport);
+    fn loom_reveal_launch(shown:f64,target:f64,viewport:f64,limit:f64) -> nav::RevealEdge = nav::RevealEdge::default(), nav::launch(shown,target,viewport,limit);
+    fn loom_reveal_minimal(row:f64,height:f64,viewport:f64,offset:f64,content:f64,top:f64,bottom:f64,limit:f64,start:bool,previous:f64) -> nav::RevealEdge = nav::RevealEdge::default(), nav::minimal(row,height,viewport,offset,content,top,bottom,limit,start,previous);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_reveal_location(page:u64, id:*const u8, count:usize, scroll:u32)->crate::page::RevealLocation{
+    guard(crate::page::RevealLocation::default(), || shown_string(id,count,|name|crate::page::reveal_location(page,name,scroll)).unwrap_or_default())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_reveal_ready(page:u64,id:*const u8,count:usize)->bool{
+    guard(false, || shown_string(id,count,|name|crate::page::reveal_ready(page,name)).unwrap_or(false))
+}
+
+control_calls! {
+    fn loom_reveal_pending(minimal:bool,same:bool,matching:bool,waiting:bool,answer:u8) -> u8 = 0, nav::pending(minimal,same,matching,waiting,answer);
+    fn loom_reveal_due(minimal:bool,waiting:bool) -> bool = false, minimal && !waiting;
 }

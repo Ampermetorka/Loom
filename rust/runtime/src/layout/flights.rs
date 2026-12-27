@@ -166,6 +166,13 @@ impl PageLayout {
         id: &str,
         within: Option<InstanceId>,
     ) -> Result<Option<InstanceId>> {
+        let Some((identity, row)) = self.matching_row(session, id, within)? else { return Ok(None) };
+        self.build_row_at(session, identity, row)
+    }
+
+    pub(crate) fn matching_row(
+        &self, session: &mut Session<'_>, id: &str, within: Option<InstanceId>,
+    ) -> Result<Option<(InstanceId, u32)>> {
         let within = within.and_then(|row| self.live(row));
         let (mut shown, mut left) = (Vec::new(), Vec::new());
         for &list in &self.lists {
@@ -181,7 +188,7 @@ impl PageLayout {
                 continue;
             }
             let Some(row) = session.row_with_id(identity, id)? else { continue };
-            return self.build_row_at(session, identity, row);
+            return Ok(Some((identity, row)));
         }
         Ok(None)
     }

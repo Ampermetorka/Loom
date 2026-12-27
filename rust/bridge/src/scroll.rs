@@ -1875,6 +1875,8 @@ pub fn request(
         1 => Aim::Reveal(value),
         2 if number.is_finite() => Aim::Offset(number),
         3 if number.is_finite() => Aim::By(number),
+        4 => Aim::Centered(if value > 0. { value } else { 1. }),
+        5 | 6 => Aim::Minimal { top: kind == 5, previous: value },
         _ => return None,
     };
     Some(request::ScrollRequest {
@@ -1897,5 +1899,8 @@ mod action_tests {
         assert_eq!(aim(2, 25.), Some(request::Aim::Offset(25.)));
         assert_eq!(aim(3, -5.), Some(request::Aim::By(-5.)));
         assert_eq!(aim(3, f64::INFINITY), None);
+        assert_eq!(aim(4, 2.), Some(request::Aim::Centered(2.)));
+        assert_eq!(aim(5, 12.), Some(request::Aim::Minimal { top: true, previous: 12. }));
+        assert_eq!(aim(6, 5.), Some(request::Aim::Minimal { top: false, previous: 5. }));
     }
 }

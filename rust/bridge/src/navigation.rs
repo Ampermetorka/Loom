@@ -144,35 +144,7 @@ impl Sample {
     }
 }
 
-pub fn center(
-    viewport: f64,
-    top: f64,
-    bottom: f64,
-    content: f64,
-    scale: f64,
-    row: f64,
-    row_height: f64,
-) -> f64 {
-    let height = (viewport - bottom).max(0.);
-    let document = content - top - bottom;
-    if document < height {
-        return f64::NAN;
-    }
-    let start = row - top;
-    let y = if row_height > height {
-        start
-    } else if start + row_height > height / 2. {
-        start - ((height - row_height) / 2. * scale).floor() / scale
-    } else {
-        0.
-    };
-    let y = y
-        .max(-top)
-        .min(document - height)
-        .round()
-        .min(document - viewport + bottom);
-    loom_motion::clamped(y + top, (content - viewport).max(0.))
-}
+pub use loom_runtime::layout::request::center;
 
 #[repr(C)]
 pub struct DragInput {
@@ -1062,4 +1034,71 @@ fn swipe_queries_observe_the_stage_after_callbacks() {
     assert_eq!(steps(3, &[2, 10]), [4, 8, 2, 10, 11]);
     assert_eq!(steps(3, &[]), [4, 8, 2, 9, 10]);
     assert_eq!(steps(4, &[]), [4, 12]);
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct RevealEdge {
+    value: f64,
+    possible: bool,
+}
+
+pub fn minimal(
+    row: f64,
+    height: f64,
+    viewport: f64,
+    offset: f64,
+    content: f64,
+    top: f64,
+    bottom: f64,
+    limit: f64,
+    start: bool,
+    previous: f64,
+) -> RevealEdge {
+    let (value, possible) = loom_runtime::layout::request::minimal(
+        row, height, viewport, offset, content, top, bottom, limit, start, previous,
+    );
+    RevealEdge { value, possible }
+}
+
+pub fn launch(shown: f64, target: f64, viewport: f64, limit: f64) -> RevealEdge {
+    let near = (shown - target).abs() <= viewport;
+    let start = if shown < target {
+        target - viewport
+    } else {
+        target + viewport
+    };
+    RevealEdge {
+        value: if near {
+            shown
+        } else {
+            loom_motion::clamped(start, limit)
+        },
+        possible: near,
+    }
+}
+
+pub fn pending(minimal: bool, same: bool, matching: bool, waiting: bool, answer: u8) -> u8 {
+    if !matching || minimal && !same {
+        return 0;
+    }
+    if !minimal {
+        return 1;
+    }
+    match answer {
+        0 => 2,
+        1 if !waiting => 3,
+        4 => 4,
+        _ => 5,
+    }
+}
+
+#[test]
+fn pending_reveals_do_not_retry_missing_rows_or_confuse_replacements() {
+    assert_eq!(pending(false, false, true, false, 0), 1);
+    assert_eq!(pending(true, false, true, false, 0), 0);
+    assert_eq!(pending(true, true, true, false, 0), 2);
+    assert_eq!(pending(true, true, true, false, 1), 3);
+    assert_eq!(pending(true, true, true, true, 1), 5);
+    assert_eq!(pending(true, true, true, true, 4), 4);
 }
