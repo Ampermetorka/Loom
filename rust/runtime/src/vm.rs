@@ -20,6 +20,7 @@ mod fast;
 pub(crate) use fast::{ExprPlan, try_eval};
 #[cfg(test)]
 mod limit_tests;
+mod search;
 
 pub(crate) struct Budget {
     calls: calls::Calls,
@@ -28,6 +29,7 @@ pub(crate) struct Budget {
     enforced: bool,
     action_floor: Option<usize>,
     expression: usize,
+    copies_searched_text: bool,
 }
 
 impl Budget {
@@ -39,6 +41,7 @@ impl Budget {
             enforced: true,
             action_floor: None,
             expression: 0,
+            copies_searched_text: false,
         }
     }
 
@@ -51,6 +54,7 @@ impl Budget {
                 enforced: false,
                 action_floor: None,
                 expression: 0,
+                copies_searched_text: false,
             }
         } else {
             Self::frame()
@@ -612,10 +616,23 @@ impl Machine<'_, '_> {
                     v
                 }
                 Call(op, n) => {
-                    if matches!(op, 40 | IMAGE_SIZE) {
-                        self.budget.calls.external += 1;
-                    }
                     let start = base.max(self.stack.len().saturating_sub(n as usize));
+                    if matches!(op, 3 | 40 | IMAGE_SIZE) {
+                        if op != 3 {
+                            self.budget.calls.external += 1;
+                        } else if !self.budget.copies_searched_text
+                            && matches!(code.get(pc + 1), Some(Call(11 | 74, 2)))
+                        {
+                            self.budget.consume(slice - left);
+                            let found =
+                                self.search_lowered(code, &mut pc, first..base, outer, start)?;
+                            slice = self.budget.slice();
+                            left = slice;
+                            if found {
+                                continue;
+                            }
+                        }
+                    }
                     let args = &self.stack[start..];
                     let cost = builtins::cost(self.values(), op, args)?;
                     if cost <= left {
