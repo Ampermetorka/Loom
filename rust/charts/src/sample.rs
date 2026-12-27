@@ -279,14 +279,20 @@ impl Totals {
         (self.start, self.count, self.end) = (0, 0, end);
     }
 
+    #[inline]
     fn sums(&mut self, data: &ChartData, range: Range<usize>, ahead: usize) -> &[f64] {
         if range.start < self.start || range.end > self.start + self.count {
-            self.start = range.start;
-            self.count = range.len().max(ahead.min(self.end - self.start));
-            self.sums.resize(self.sums.len().max(self.count), 0.0);
-            add_layers(&mut self.sums[..self.count], data, &self.layers, self.start, true);
+            self.add_up(data, range.clone(), ahead);
         }
         &self.sums[range.start - self.start..range.end - self.start]
+    }
+
+    #[inline(never)]
+    fn add_up(&mut self, data: &ChartData, range: Range<usize>, ahead: usize) {
+        self.start = range.start;
+        self.count = range.len().max(ahead.min(self.end - self.start));
+        self.sums.resize(self.sums.len().max(self.count), 0.0);
+        add_layers(&mut self.sums[..self.count], data, &self.layers, self.start, true);
     }
 
     pub fn highest(&mut self, data: &ChartData, range: Range<usize>) -> f64 {
@@ -337,6 +343,20 @@ impl Totals {
         }
         self.bounds = bounds;
         found
+    }
+
+    fn first_highest(&mut self, data: &ChartData, range: Range<usize>) -> usize {
+        if range.len() > BLOCK / 4 {
+            let Extrema { spread, high, .. } = self.extrema(data, range, false);
+            return self.place(data, high, spread.high);
+        }
+        let (mut highest, mut place) = (f64::NEG_INFINITY, range.start);
+        for (&sum, index) in self.sums(data, range.clone(), CHUNK).iter().zip(range) {
+            let wins = sum > highest;
+            highest = if wins { sum } else { highest };
+            place = if wins { index } else { place };
+        }
+        place
     }
 
     fn widest_pair(&mut self, data: &ChartData, range: Range<usize>) -> (Spread, usize, usize) {
@@ -616,17 +636,18 @@ impl BarSlots {
         check_length(data, weights, HIDDEN, window.end)?;
         self.totals.reset(data, |index| weight_of(weights, index), window.end);
         let stride = window.len() as f64 / buckets as f64;
-        for bucket in 0..buckets {
-            let start = window.start + (bucket as f64 * stride) as usize;
-            let end =
-                if bucket == buckets - 1 { window.end } else { window.start + ((bucket + 1) as f64 * stride) as usize };
+        self.slots.reserve(buckets);
+        let mut next = window.start;
+        for bucket in 1..=buckets {
+            let start = next;
+            next = if bucket == buckets { window.end } else { window.start + (bucket as f64 * stride) as usize };
+            let end = next;
             if start >= end {
                 continue;
             }
             let right = x[end - 1];
             let left = if start > 0 { x[start - 1] } else { x[start] - step_interval };
-            let Extrema { spread, high, .. } = self.totals.extrema(data, start..end, false);
-            let index = self.totals.place(data, high, spread.high);
+            let index = self.totals.first_highest(data, start..end);
             self.slots.push(BarSlot { index, x: right, width: max(1e-9, right - left) });
         }
         Ok(())

@@ -94,55 +94,33 @@ public enum ChartMath {
             return
         }
 
-        var runs: [LoomChartRun] = []
-        columnRuns(x: x, window: lo..<hi, lower: lowerX, upper: upperX, columns: columns, into: &runs)
-        let count = columnSamples(y: y, runs: runs, endpoints: preserveColumnEndpoints, into: &indices)
-        indices.removeLast(indices.count - count)
+        let runs = columnRuns(x: x, window: lo..<hi, lower: lowerX, upper: upperX, columns: columns)
+        indices = columnSamples(y: y, runs: runs, endpoints: preserveColumnEndpoints)
     }
 
     package static func pixelColumnRuns(
         x: [Double], window: Range<Int>, lowerX: Double, upperX: Double, columns: Int, into runs: inout [Range<Int>]
     ) {
-        var buffer: [LoomChartRun] = []
-        columnRuns(x: x, window: window.clamped(to: x.indices), lower: lowerX, upper: upperX, columns: columns, into: &buffer)
-        runs = buffer.map { $0.first..<$0.end }
+        runs = columnRuns(x: x, window: window.clamped(to: x.indices), lower: lowerX, upper: upperX, columns: columns).map { $0.first..<$0.end }
     }
 
-    static func columnRuns(
-        _ data: ChartObject? = nil, x: [Double] = [], window: Range<Int>, lower: Double, upper: Double, columns: Int,
-        into runs: inout [LoomChartRun]
-    ) {
-        guard columns > 0, window.count > columns else { runs.removeAll(keepingCapacity: true); return }
-        var room = min(columns + 2, window.count)
-        while true {
-            if runs.count < room { runs.append(contentsOf: repeatElement(LoomChartRun(), count: room - runs.count)) }
-            let count = withExtendedLifetime(data) {
-                loom_charts_runs(data?.id ?? 0, x, x.count, window.lowerBound, window.upperBound, lower, upper, columns, &runs, runs.count)
-            }
-            if count <= runs.count {
-                runs.removeLast(runs.count - count)
-                return
-            }
-            room = count
-        }
+    private static func columnRuns(x: [Double], window: Range<Int>, lower: Double, upper: Double, columns: Int) -> [LoomChartRun] {
+        guard columns > 0, window.count > columns else { return [] }
+        var runs = [LoomChartRun](repeating: LoomChartRun(), count: window.count)
+        let count = loom_charts_runs(x, x.count, window.lowerBound, window.upperBound, lower, upper, columns, &runs, runs.count)
+        return Array(runs.prefix(count))
     }
 
     package static func pixelColumnSamples(
         y: [Double], runs: [Range<Int>], preserveColumnEndpoints: Bool = false, into indices: inout [Int]
     ) {
-        let buffer = runs.map { LoomChartRun(first: $0.lowerBound, end: $0.upperBound) }
-        let count = columnSamples(y: y, runs: buffer, endpoints: preserveColumnEndpoints, into: &indices)
-        indices.removeLast(indices.count - count)
+        indices = columnSamples(y: y, runs: runs.map { LoomChartRun(first: $0.lowerBound, end: $0.upperBound) }, endpoints: preserveColumnEndpoints)
     }
 
-    static func columnSamples(
-        _ series: ChartObject? = nil, y: [Double] = [], runs: [LoomChartRun], endpoints: Bool, into indices: inout [Int]
-    ) -> Int {
-        let room = runs.count * (endpoints ? 4 : 2) + 2
-        if indices.count < room { indices = [Int](repeating: 0, count: room) }
-        return withExtendedLifetime(series) {
-            loom_charts_samples(series?.id ?? 0, y, y.count, runs, runs.count, endpoints, &indices, indices.count)
-        }
+    private static func columnSamples(y: [Double], runs: [LoomChartRun], endpoints: Bool) -> [Int] {
+        var samples = [Int](repeating: 0, count: runs.count * (endpoints ? 4 : 2) + 2)
+        let count = loom_charts_samples(y, y.count, runs, runs.count, endpoints, &samples, samples.count)
+        return Array(samples.prefix(count))
     }
 
     public static func decimateBars(
@@ -153,47 +131,16 @@ public enum ChartMath {
         maxBuckets: Int,
         stepInterval: Double
     ) -> [ChartBarBucket] {
-        guard !series.isEmpty else { return [] }
-        let weights = series.indices.map { $0 < weights.count ? weights[$0] : 1 }
-        return barSlots(x: x, series: series, weights: weights, window: window, maxBuckets: maxBuckets, stepInterval: stepInterval).map { slot in
-            let values = series.indices.map { weights[$0] > 0.001 ? Swift.max(0, series[$0].values[slot.index]) * weights[$0] : 0 }
-            return ChartBarBucket(x: slot.x, width: slot.width, index: slot.index, values: values)
+        let first = max(0, window.lowerBound), end = max(first, min(x.count, window.upperBound))
+        let buckets = max(8, maxBuckets), width = 3 + series.count
+        var numbers = [Double](repeating: 0, count: min(end - first, buckets) * width)
+        let isKnown = ChartData(x: x, series: series).kept.fill(&numbers) {
+            loom_charts_buckets($0, first, end, buckets, stepInterval, weights, weights.count, &$1, $1.count)
         }
-    }
-
-    struct BarSlot {
-        let index: Int
-        let x: Double
-        let width: Double
-    }
-
-    static func barSlots(
-        x: [Double], series: [ChartSeries], weights: [Double], window: Range<Int>, maxBuckets: Int, stepInterval: Double
-    ) -> [BarSlot] {
-        let lo = Swift.max(0, window.lowerBound)
-        let hi = Swift.min(x.count, window.upperBound)
-        guard lo < hi, !series.isEmpty else { return [] }
-        let count = hi - lo
-        let buckets = Swift.max(8, maxBuckets)
-        if count <= buckets {
-            return (lo..<hi).map { i in
-                let interval = i > 0 ? x[i] - x[i - 1] : i + 1 < x.count ? x[i + 1] - x[i] : nil
-                return BarSlot(index: i, x: x[i], width: interval.map { Swift.max(1e-9, $0) } ?? stepInterval)
-            }
+        guard isKnown else { return [] }
+        return stride(from: 0, to: numbers.count, by: width).map {
+            ChartBarBucket(x: numbers[$0], width: numbers[$0 + 1], index: Int(numbers[$0 + 2]), values: Array(numbers[($0 + 3)..<($0 + width)]))
         }
-        var totals = StackTotals(series, weights, end: hi)
-        var slots: [BarSlot] = []
-        slots.reserveCapacity(buckets)
-        let stride = Double(count) / Double(buckets)
-        for b in 0..<buckets {
-            let bLo = lo + Int(Double(b) * stride)
-            let bHi = b == buckets - 1 ? hi : lo + Int(Double(b + 1) * stride)
-            guard bLo < bHi else { continue }
-            let right = x[bHi - 1]
-            let left = bLo > 0 ? x[bLo - 1] : (x[bLo] - stepInterval)
-            slots.append(BarSlot(index: totals.firstPeak(in: bLo..<bHi), x: right, width: Swift.max(1e-9, right - left)))
-        }
-        return slots
     }
 
     public static func decimateStacked(
@@ -213,51 +160,6 @@ public enum ChartMath {
         guard isKnown, numbers[0] > 0 else { return ([], []) }
         let rows = (0...series.count).map { Array(numbers[(1 + $0 * width)...].prefix(Int(numbers[0]))) }
         return (rows[0], Array(rows.dropFirst()))
-    }
-
-    @inline(never)
-    private static func addPositive(_ values: ArraySlice<Double>, weight: Double, to sums: inout [Double]) {
-        var column = 0
-        for value in values {
-            sums[column] += Swift.max(0, value) * weight
-            column &+= 1
-        }
-    }
-
-    private struct StackTotals {
-        private static let length = 512
-        let layers: [(values: [Double], weight: Double)]
-        private let end: Int
-        private var start = 0
-        private var sums: [Double] = []
-
-        init(_ series: [ChartSeries], _ weights: [Double], end: Int) {
-            layers = series.indices.compactMap { index in
-                let weight = index < weights.count ? weights[index] : 1
-                return weight > 0.001 ? (series[index].values, weight) : nil
-            }
-            self.end = end
-        }
-
-        private mutating func cover(_ range: Range<Int>) {
-            guard range.lowerBound < start || range.upperBound > start + sums.count else { return }
-            start = range.lowerBound
-            sums = [Double](repeating: 0, count: Swift.max(range.count, Swift.min(Self.length, end - start)))
-            for layer in layers { addPositive(layer.values[start..<(start + sums.count)], weight: layer.weight, to: &sums) }
-        }
-
-        mutating func firstPeak(in range: Range<Int>) -> Int {
-            cover(range)
-            var peak = -1.0
-            var index = range.lowerBound
-            for i in range {
-                let sum = sums[i - start]
-                let isHigher = sum > peak
-                peak = isHigher ? sum : peak
-                index = isHigher ? i : index
-            }
-            return index
-        }
     }
 
     public static func verticalScale(

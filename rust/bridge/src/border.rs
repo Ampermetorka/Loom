@@ -999,7 +999,6 @@ numbers!(LoomChartRun);
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_charts_runs(
-    data: u64,
     x: *const f64,
     length: usize,
     first: usize,
@@ -1013,7 +1012,7 @@ extern "C" fn loom_charts_runs(
     guard(0, || {
         let mut count = 0;
         fill(x, length, runs, capacity, |x, out| {
-            count = charts::runs(data, x, first..end, lower, upper, columns, out);
+            count = charts::runs(x, first..end, lower, upper, columns, out);
             true
         });
         count
@@ -1022,7 +1021,6 @@ extern "C" fn loom_charts_runs(
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_charts_samples(
-    series: u64,
     y: *const f64,
     length: usize,
     runs: *const LoomChartRun,
@@ -1038,7 +1036,7 @@ extern "C" fn loom_charts_samples(
             (runs, count),
             (samples, capacity),
             |y, runs, out| {
-                written = charts::samples(series, y, runs, endpoints, out);
+                written = charts::samples(y, runs, endpoints, out);
                 true
             },
         );
@@ -1069,23 +1067,63 @@ extern "C" fn loom_charts_layout() -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_charts_stack(
+extern "C" fn loom_charts_plot(
     layout: u64,
     data: u64,
-    normalized: bool,
     frame: charts::LoomChartFrame,
     weights: *const f64,
     count: usize,
-    points: *mut [f64; 2],
+    output: *mut f64,
     length: usize,
 ) -> u32 {
-    fill(
-        weights,
-        count,
-        points.cast(),
-        length.saturating_mul(2),
-        |weights, points| charts::stack(layout, data, normalized, frame, weights, points),
+    change(
+        (weights, count),
+        (no_input(), 0),
+        (no_input(), 0),
+        (output, length / size_of::<f64>()),
+        |weights, _, _, output| charts::plot(layout, data, frame, weights, output),
     )
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_next(
+    layout: u64,
+    weights: *const f64,
+    count: usize,
+    output: *mut f64,
+    length: usize,
+) -> charts::LoomChartPoint {
+    guard(charts::LAST, || {
+        let mut following = None;
+        change(
+            (weights, count),
+            (no_input(), 0),
+            (no_input(), 0),
+            (output, length / size_of::<f64>()),
+            |weights, _, _, output| {
+                following = charts::next(layout, weights, output);
+                following.is_some()
+            },
+        );
+        following.unwrap_or(charts::LAST)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_buckets(
+    data: u64,
+    first: usize,
+    end: usize,
+    buckets: usize,
+    step: f64,
+    weights: *const f64,
+    count: usize,
+    numbers: *mut f64,
+    length: usize,
+) -> u32 {
+    fill(weights, count, numbers, length, |weights, numbers| {
+        charts::buckets(data, first..end, buckets, step, weights, numbers)
+    })
 }
 
 #[unsafe(no_mangle)]

@@ -71,7 +71,7 @@ public struct ChartData: Equatable {
         self.series = series
         self.isSyntheticX = isSyntheticX
         let ids = series.map(\.kept.id)
-        kept = ChartObject(x.isEmpty || ids.isEmpty ? nil : loom_charts_data(x, x.count, ids, ids.count))
+        kept = ChartObject(ids.isEmpty ? nil : loom_charts_data(x, x.count, ids, ids.count))
         self.xMin = x.first ?? 0
         self.xMax = x.last ?? 0
         if x.count >= 2, let first = x.first, let last = x.last {

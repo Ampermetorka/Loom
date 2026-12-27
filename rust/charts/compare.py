@@ -25,7 +25,7 @@ KINDS = range(8)
 LINE, AREA, STACKED_AREA, BARS, STACKED_BARS, PERCENT, STEP, PIE = KINDS
 AUTO, DAY, HOUR, MINUTES5, TIME_OF_DAY = range(5)
 INF, NAN = math.inf, math.nan
-MOVED = "limits ", "stack ", f"paths {STACKED_AREA} ", f"paths {PERCENT} "
+MOVED = "limits ", "stack ", "bars ", "paths "
 NEGATIVE_NANS = struct.unpack(">2d", bytes.fromhex("fff7d35d5aadf508fff8000000000000"))
 
 
