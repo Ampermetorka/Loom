@@ -566,6 +566,7 @@ impl PageText {
         self.revision = None;
         self.entries.clear();
         self.letters.clear();
+        self.quotes.clear();
         self.backgrounds.clear();
         self.spoilers.clear();
         self.lines.clear();

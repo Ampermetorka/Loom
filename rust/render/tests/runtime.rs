@@ -867,6 +867,23 @@ SearchField("Find", text: $query).frame(width: 240, height: 30)
 }
 
 #[test]
+fn quotes_do_not_pile_up_while_a_text_is_prepared_again_and_again() {
+    use loom_render::{list::MAX_COMMANDS, page_text::{PageText, QuoteBox}, quote_bar::QuoteBar};
+    use loom_runtime::page::{Page, Surface};
+    let surface = Surface { viewport: Size { width: 200., height: 60. }, ..Surface::default() };
+    let bytes = drawing_document(r#"Text("Quoted")"#);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+    let mut rows = PageText::default();
+    for resources in 1..4 {
+        let snapshot = page.step(&[], &[], Surface { resources, ..surface }, &mut Lines).unwrap();
+        assert!(rows.prepare(&snapshot, |request, output| {
+            let quote = QuoteBox { frame: request.inner, fill: 0, bar: QuoteBar::new([0.; 4], None, None), header: None };
+            (0..MAX_COMMANDS / 2).try_for_each(|_| output.quote(quote))
+        }).unwrap());
+    }
+}
+
+#[test]
 fn visible_text_uses_session_content_and_reuses_unchanged_shaping() {
     use loom_render::{
         bindings::{PageScene, Prepared},
