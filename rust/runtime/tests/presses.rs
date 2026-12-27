@@ -14,8 +14,9 @@ use loom_runtime::{
         engine::TextAnswer,
         page::{TextHost, TextItem},
     },
-    model::Trust,
+    model::{SlotId, Trust},
     page::{Page, Surface},
+    session::{Event, Input},
 };
 
 const PAGE: &str = include_str!("fixtures/presses.txt");
@@ -26,9 +27,8 @@ const HELD: &str = include_str!("fixtures/press-held.txt");
 const HELD_SWIFT: &str = include_str!("fixtures/press-held-swift.txt");
 const LAYERS: &str = include_str!("fixtures/press-layers.txt");
 const LAYERS_SWIFT: &str = include_str!("fixtures/press-layers-swift.txt");
-const STILL_DIFFERENT: [(&str, &str); 1] = [
-    ("a view that goes away under the press", "down 30 180 | press(true,30,20) nextover(true) | - | next"),
-];
+const GONE: &str = include_str!("fixtures/press-gone.txt");
+const GONE_SWIFT: &str = include_str!("fixtures/press-gone-swift.txt");
 const ID: u16 = 48;
 const SLOP: f64 = 3.;
 
@@ -55,7 +55,6 @@ struct Pointer<'a> {
     surface: Surface,
     at: Point,
     travel: PressTravel,
-    over: Option<InstanceId>,
     pressed: Option<InstanceId>,
     pointed: Option<InstanceId>,
 }
@@ -63,9 +62,10 @@ struct Pointer<'a> {
 impl<'a> Pointer<'a> {
     fn open(data: &'a [u8]) -> Self {
         let surface = Surface { viewport: Size { width: 300., height: 300. }, ..Surface::default() };
-        let page = Page::open_bytes(data, Trust::App, &[], &[], surface, &mut Host).unwrap();
+        let mut page = Page::open_bytes(data, Trust::App, &[], &[], surface, &mut Host).unwrap();
+        page.set_keeps_hovered(true);
         let (at, travel) = (Point::default(), PressTravel::new(Point::default()));
-        Self { page, surface, at, travel, over: None, pressed: None, pointed: None }
+        Self { page, surface, at, travel, pressed: None, pointed: None }
     }
 
     fn views(&self) -> Vec<InstanceId> {
@@ -91,20 +91,15 @@ impl<'a> Pointer<'a> {
         let inputs: Vec<_> = inputs.iter().map(|&event| TimedInput { time, event }).collect();
         let views = self.views();
         let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), ..Tap::default() };
-        let (_, changes) = self.page.step_inputs(&[], &inputs, self.surface, &mut Host, tap).unwrap();
+        let (_, changes) = self.page.step_inputs(&[Event::Clock(time)], &inputs, self.surface, &mut Host, tap).unwrap();
         let mut again = false;
         for change in changes {
             match *change {
-                Change::Hover { instance, inside, .. } => self.over = inside.then(|| views[instance as usize]),
                 Change::SearchHoverAgain => again = true,
                 Change::PressLook(view) => self.pressed = view.map(|view| views[view as usize]),
                 Change::HoverColor(view) => self.pointed = view.map(|view| views[view as usize]),
                 _ => (),
             }
-        }
-        if self.over.is_some_and(|view| !self.views().contains(&view)) {
-            self.over = None;
-            again = true;
         }
         if again {
             self.send(&[self.hover(true)]);
@@ -201,8 +196,7 @@ fn differences(page: &str, swift: &'static str) -> Vec<(&'static str, String)> {
 #[test]
 fn a_press_runs_what_it_runs_in_swift() {
     let different = differences(PAGE, SWIFT);
-    let different: Vec<_> = different.iter().map(|(script, line)| (*script, line.as_str())).collect();
-    assert_eq!(different, STILL_DIFFERENT);
+    assert!(different.is_empty(), "{different:#?}");
 }
 
 #[test]
@@ -215,6 +209,47 @@ fn a_row_does_not_hear_the_press_on_its_field() {
 fn a_held_button_moves_the_hover_color_only_with_a_pressed_view() {
     let different = differences(HELD, HELD_SWIFT);
     assert!(different.is_empty(), "{different:#?}");
+}
+
+#[test]
+fn a_view_that_goes_away_hears_that_the_pointer_left() {
+    let different = differences(GONE, GONE_SWIFT);
+    assert!(different.is_empty(), "{different:#?}");
+}
+
+#[test]
+fn a_page_that_does_not_keep_the_view_says_nothing_to_it() {
+    let data = bytes(GONE);
+    let mut pointer = Pointer::open(&data);
+    pointer.page.set_keeps_hovered(false);
+    ["move 20 10", "down 20 10", "up 20 10", "move 21 10"].map(|event| pointer.play(event));
+    assert_eq!(pointer.log(), " clicked(true,20,10) clicked(true,20,10) tap under(true,21,10)");
+}
+
+#[test]
+fn a_row_that_is_gone_keeps_its_values_until_it_hears_that_the_pointer_left() {
+    let data = bytes(GONE);
+    let mut pointer = Pointer::open(&data);
+    let row = |id, name| [("id", Input::Int(id)), ("name", Input::Text(name))];
+    let rows = [row(1, "first"), row(2, "second")];
+    let rows = rows.each_ref().map(|fields| Input::Record(fields));
+    pointer.page.step(&[Event::Set(SlotId(6), Input::List(&rows))], &[], pointer.surface, &mut Host).unwrap();
+    pointer.play("move 40 90");
+    pointer.press(1);
+    let (time, point) = (pointer.surface.now, pointer.at);
+    let click = [Touch::DoubleTap { point, clicks: 1 }, Touch::Release { point, window_local: None, cancelled: false }];
+    let click = click.map(|event| TimedInput { time, event });
+    let tap = |_, _, _| Tap::default();
+    let (_, changes) = pointer.page.step_inputs(&[], &click, pointer.surface, &mut Host, tap).unwrap();
+    assert!(changes.contains(&Change::SearchHoverAgain), "{changes:?}");
+    for round in 0..200 {
+        let text = "a long log ".repeat(4000 + round);
+        let events = [Event::Set(SlotId(0), Input::Text(&text)), Event::Refresh];
+        pointer.page.step(&events[..1 + round / 190], &[], pointer.surface, &mut Host).unwrap();
+    }
+    pointer.page.step(&[Event::Set(SlotId(0), Input::Text(""))], &[], pointer.surface, &mut Host).unwrap();
+    pointer.send(&[pointer.hover(true)]);
+    assert_eq!(pointer.log(), " first(false,40,10) second(true,40,10)");
 }
 
 #[test]

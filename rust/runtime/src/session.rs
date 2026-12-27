@@ -272,6 +272,7 @@ pub enum Event<'a> {
         instance: u32,
         property: u16,
     },
+    LeaveHovered,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -296,6 +297,7 @@ pub struct EvaluatedProperty {
 
 #[derive(Default)]
 struct FrameState {
+    hovered: appearance::Hovered,
     views: Vec<appearance::View>,
     local_plan: Option<locals::Plan>,
     usage: restricted::StateUsage,
@@ -2054,6 +2056,7 @@ impl<'a> Session<'a> {
                 let mut next = FrameState {
                     list_nodes: self.frame.list_nodes.clone(),
                     moved: self.frame.moved.clone(),
+                    hovered: self.frame.hovered.clone(),
                     views: self.frame.views.clone(),
                     timers: self.frame.timers.clone(),
                     pending: self.frame.pending.clone(),
@@ -2186,6 +2189,7 @@ impl<'a> Session<'a> {
             next.views
                 .push(view.transfer(self.values(), &mut next.arena)?);
         }
+        next.hovered = self.frame.hovered.transfer(self.values(), &mut next.arena)?;
         next.usage = self.frame.usage.clone();
         next.list_nodes.clone_from(&self.frame.list_nodes);
         next.moved.clone_from(&self.frame.moved);
@@ -2311,6 +2315,12 @@ impl<'a> Session<'a> {
                     }
                 }
                 Event::Refresh => (),
+                Event::LeaveHovered => {
+                    if let Some(mut view) = turn.state.hovered.left.take() && let Some(action) = view.leave {
+                        turn.target = Some(view.id);
+                        turn.action(action, &mut view.locals, 0)?;
+                    }
+                }
                 Event::Clock(time) => turn.advance(time)?,
                 Event::Reply {
                     request,

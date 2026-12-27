@@ -450,6 +450,7 @@ pub enum Change {
         inside: bool,
         local: Option<Point>,
     },
+    LeaveHovered,
     SearchHoverAgain,
     HoverColor(Option<u32>),
     HoverContent(Option<u32>),
@@ -505,6 +506,8 @@ pub struct Controls {
     press: Option<Press>,
     pub(super) links: LinkPress,
     hover: Option<u32>,
+    pub(crate) keeps_hovered: bool,
+    hover_is_removed: bool,
     hover_point: Point,
     hover_color: Option<u32>,
     hover_content: Option<u32>,
@@ -587,6 +590,12 @@ impl Controls {
         if self.press_look != id {
             self.press_look = id;
             self.changes.push(Change::PressLook(id));
+        }
+    }
+
+    pub(crate) fn ask_for_hover(&mut self) {
+        if self.hover_is_removed {
+            self.changes.push(Change::SearchHoverAgain);
         }
     }
 
@@ -2266,6 +2275,9 @@ impl Controls {
 
     fn hover(&mut self, scene: &Scene<'_>, p: Point, leave: Option<Point>, content: bool, relights: bool, time: f64) {
         use super::pointer::{HoverCandidate, HoverTargets};
+        if std::mem::take(&mut self.hover_is_removed) {
+            self.changes.push(Change::LeaveHovered);
+        }
         let questions = scene
             .targets
             .get(scene.root as usize)
@@ -2362,6 +2374,22 @@ impl Controls {
         let [pressed, colored, content] = [self.press_look, self.hover_color, self.hover_content]
             .map(|index| instances.get(index? as usize).map(|instance| instance.identity));
         crate::layout::Pointed { pressed, colored, content }
+    }
+
+    pub(crate) fn capture(&self, session: &mut crate::session::Session<'_>) -> CapturedInstances {
+        if self.keeps_hovered {
+            session.hold_hovered(self.hover, self.hover_point);
+        }
+        self.capture_instances(session.instances())
+    }
+
+    pub(crate) fn rebind(&mut self, captured: CapturedInstances, session: &mut crate::session::Session<'_>) {
+        let hovered = self.hover.is_some();
+        self.rebind_instances(captured, session.instances());
+        if self.keeps_hovered && hovered && self.hover.is_none() {
+            self.hover_is_removed = true;
+            session.lose_hovered();
+        }
     }
 
     pub fn capture_instances(&self, instances: &[crate::session::Instance]) -> CapturedInstances {

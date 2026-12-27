@@ -1059,7 +1059,7 @@ impl ControlPage {
                 }
             }
         }
-        let captured = controls.capture_instances(session.instances());
+        let captured = controls.capture(session);
         actions.links = controls.links.opened();
         actions.dispatch(session, scene.targets, controls.changes(), tap)?;
         for choice in actions.chose.drain(..) {
@@ -1070,7 +1070,7 @@ impl ControlPage {
         self.row_dirty = dirty;
         if self.revision != session.revision() {
             self.ready = false;
-            controls.rebind_instances(captured, session.instances());
+            controls.rebind(captured, session);
         }
         Ok(controls.changes())
     }

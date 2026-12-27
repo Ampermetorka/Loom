@@ -38,6 +38,7 @@ impl FrameState {
 
     fn sweep_with(&mut self, mark: ArenaMark, full: bool) {
         let Self {
+            hovered,
             views,
             local_plan,
             orders,
@@ -79,7 +80,7 @@ impl FrameState {
         for key in instances.iter_mut().filter_map(|instance| instance.row_key.as_mut()) {
             *key = sweep.value(*key);
         }
-        for view in views {
+        for view in views.iter_mut().chain(hovered.views()) {
             sweep.values(&mut view.locals);
         }
         for order in orders.values_mut() {

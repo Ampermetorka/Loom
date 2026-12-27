@@ -77,6 +77,7 @@ enum Call {
         link: usize,
     },
     Focus(SlotId, String),
+    LeaveHovered,
     Write(SlotId, Input<'static>),
     WriteList(SlotId, usize),
     RunList(u32, usize),
@@ -665,6 +666,7 @@ impl Actions {
                         self.call(instance, 167, &[id.map_or(Input::Null, Input::Int)]);
                     }
                 }
+                Change::LeaveHovered => self.calls.push(Call::LeaveHovered),
                 Change::RowSwipe(_)
                 | Change::ChooseToken { .. }
                 | Change::Finger(_)
@@ -780,6 +782,7 @@ impl Actions {
                     arguments: &lists[*list],
                 },
                 Call::Focus(slot, value) => Event::Set(*slot, Input::Text(value)),
+                Call::LeaveHovered => Event::LeaveHovered,
                 Call::Run {
                     instance,
                     property,

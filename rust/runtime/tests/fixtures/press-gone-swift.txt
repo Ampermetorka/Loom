@@ -1,0 +1,43 @@
+# a view that its click takes away
+move 20 10 | clicked(true,20,10) | - | clicked
+down 20 10 | clicked(true,20,10) | clicked | -
+up 20 10 | tap clicked(false,20,10) under(true,20,10) | - | under
+move 21 10 | under(true,21,10) | - | under
+# a view that its click takes away after the pointer has moved
+move 20 10 | clicked(true,20,10) | - | clicked
+down 20 10 | clicked(true,20,10) | clicked | -
+drag 22 12 | clicked(true,22,12) | clicked | -
+up 22 12 | tap clicked(false,22,12) under(true,22,12) | - | under
+move 80 20 | under(true,80,20) | - | under
+# a view in a stack that goes away under the press
+move 130 20 | held(true) | - | held
+down 130 20 | press(true) held(false) | - | -
+up 130 20 | | - | -
+move 131 20 | | - | -
+# a view that a timer takes away
+move 230 20 | timed(true,30,20) | - | timed
+down 230 20 | timed(true,30,20) | timed | -
+up 230 20 | tap | - | timed
+move 235 25 | timed(true,35,25) | - | timed
+wait 0.6 | timed(false,35,25) | - | -
+move 236 25 | | - | -
+# a view that goes away when the pointer comes
+move 30 60 | shy(true) shy(false) next(true) | - | next
+move 31 60 | | - | next
+move 30 230 | next(false) | - | -
+# a view that comes back when the pointer has left
+move 210 60 | back(true) | - | back
+down 210 60 | | back | -
+up 210 60 | tap back(false) | - | -
+move 211 60 | back(true) | - | back
+move 280 230 | back(false) | - | -
+# a row that its click removes from a list
+move 40 90 | one(true,40,10) | - | item-1
+down 40 90 | one(true,40,10) | item-1 | -
+up 40 90 | tap one(false,40,10) two(true,40,10) | - | item-2
+move 41 90 | two(true,41,10) | - | item-2
+# the last row of a list
+move 40 185 | four(true,40,15) | - | item-4
+down 40 185 | four(true,40,15) | item-4 | -
+up 40 185 | tap four(false,40,15) | - | -
+move 41 185 | | - | -

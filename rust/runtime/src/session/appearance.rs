@@ -1,5 +1,5 @@
 use super::*;
-use crate::controls::tab_session::Report;
+use crate::controls::{Point, tab_session::Report};
 use crate::layout::{
     box_model::Size,
     page::{PageLayout, TextHost},
@@ -25,6 +25,27 @@ impl View {
                 .map(|&v| values.transfer(v, arena, 0))
                 .collect::<Result<_>>()?,
         })
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Hovered {
+    now: Option<View>,
+    pub left: Option<View>,
+}
+
+impl Hovered {
+    pub(super) fn is_empty(&self) -> bool {
+        self.now.is_none() && self.left.is_none()
+    }
+
+    pub(super) fn views(&mut self) -> impl Iterator<Item = &mut View> {
+        self.now.iter_mut().chain(&mut self.left)
+    }
+
+    pub(super) fn transfer(&self, values: Values<'_>, arena: &mut Arena) -> Result<Self> {
+        let mut carry = |view: &Option<View>| view.as_ref().map(|view| view.transfer(values, arena)).transpose();
+        Ok(Self { now: carry(&self.now)?, left: carry(&self.left)? })
     }
 }
 
@@ -55,6 +76,24 @@ fn chosen(layout: &mut PageLayout, index: usize) -> Result<bool> {
 }
 
 impl Session<'_> {
+    pub(crate) fn hold_hovered(&mut self, instance: Option<u32>, last: Point) {
+        self.frame.hovered.now = instance.and_then(|at| {
+            let item = self.instances().get(at as usize)?;
+            let props = item.properties.slice(self.properties())?;
+            let leave = props.iter().find(|p| p.key == 160)?.action;
+            let mut locals = item.locals.slice(&self.frame.locals)?.to_vec();
+            locals.push(Value::Bool(false));
+            if props.iter().any(|p| p.key == 289 && p.value == Value::Bool(true)) {
+                locals.extend([Value::Double(last.x), Value::Double(last.y)]);
+            }
+            Some(View { id: item.identity, leave, locals })
+        });
+    }
+
+    pub(crate) fn lose_hovered(&mut self) {
+        self.frame.hovered.left = self.frame.hovered.now.take();
+    }
+
     pub(crate) fn dispatch_scrolls(&mut self, layout: &mut PageLayout) -> Result<()> {
         if self.frame.effects.is_empty() {
             return Ok(());

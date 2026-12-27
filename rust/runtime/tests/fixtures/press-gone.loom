@@ -1,0 +1,59 @@
+state log = ""
+state clicked = true
+state held = true
+state timed = true
+state shy = true
+state back = true
+state rows = [["id": 1, "name": "one"], ["id": 2, "name": "two"], ["id": 3, "name": "three"], ["id": 4, "name": "four"]]
+
+VStack(spacing: 0, alignment: .leading) {
+    HStack(spacing: 0) {
+        ZStack(alignment: .topLeading) {
+            Rect().frame(width: 100, height: 40).id("under").hoverColor("#ff0000").pressColor("#00ff00")
+                .onHover { log = log + " under(\(hovering),\(x),\(y))" }
+            if clicked {
+                Rect().frame(width: 40, height: 30).id("clicked").hoverColor("#ff0000").pressColor("#00ff00")
+                    .onTap { log = log + " tap"; clicked = false }
+                    .onHover { log = log + " clicked(\(hovering),\(x),\(y))" }
+            }
+        }.frame(width: 100, height: 40)
+        ZStack(alignment: .topLeading) {
+            if held {
+                VStack(spacing: 0) {
+                    Rect().frame(width: 60, height: 40).id("held").hoverColor("#ff0000").pressColor("#00ff00")
+                        .onPress { log = log + " press(\(pressed))"; if pressed { held = false } }
+                        .onHover { log = log + " held(\(hovering))" }
+                }
+            }
+        }.frame(width: 100, height: 40)
+        ZStack(alignment: .topLeading) {
+            if timed {
+                Rect().frame(width: 60, height: 40).id("timed").hoverColor("#ff0000").pressColor("#00ff00")
+                    .onTap { log = log + " tap"; after(0.5) { timed = false } }
+                    .onHover { log = log + " timed(\(hovering),\(x),\(y))" }
+            }
+        }.frame(width: 100, height: 40)
+    }
+    HStack(spacing: 0) {
+        if shy {
+            Rect().frame(width: 60, height: 40).id("shy").hoverColor("#ff0000").pressColor("#00ff00")
+                .onHover { log = log + " shy(\(hovering))"; if hovering { shy = false } }
+        }
+        Rect().frame(width: 60, height: 40).id("next").hoverColor("#ff0000").pressColor("#00ff00")
+            .onHover { log = log + " next(\(hovering))" }
+        Spacer().frame(width: 60, height: 40)
+        if back {
+            Rect().frame(width: 60, height: 40).id("back").hoverColor("#ff0000").pressColor("#00ff00")
+                .onTap { log = log + " tap"; back = false }
+                .onHover { log = log + " back(\(hovering))"; if !hovering { back = true } }
+        }
+    }
+    for row in rows key row.id {
+        Rect().frame(width: 200, height: 30).id("item-\(row.id)").hoverColor("#ff0000").pressColor("#00ff00")
+            .onTap { log = log + " tap"; rows = filter(rows, one => one.id != row.id) }
+            .onHover { log = log + " \(row.name)(\(hovering),\(x),\(y))" }
+    }
+    Text(log).lineLimit(1).frame(width: 300, height: 40).id("log")
+    Spacer()
+}
+.frame(width: 300, height: 300, alignment: .topLeading)
