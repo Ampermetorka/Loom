@@ -212,8 +212,38 @@ fn recycle<K, V, S: Default>(map: &mut HashMap<K, V, S>) {
     }
 }
 
+type SceneBuffers = (Vec<(u64, Node)>, Vec<Place>, Vec<loom_runtime::display::Command>);
+
+thread_local! {
+    static SCENE_BUFFERS: std::cell::Cell<Option<SceneBuffers>> = const { std::cell::Cell::new(None) };
+}
+
+impl Drop for Presenter {
+    fn drop(&mut self) {
+        let tree = &mut self.previous;
+        let bytes = tree.nodes.capacity() * size_of::<(u64, Node)>()
+            + tree.places.capacity() * size_of::<Place>()
+            + self.scene.commands.capacity() * size_of::<loom_runtime::display::Command>();
+        if bytes == 0 || bytes > 256 * 1024 {
+            return;
+        }
+        tree.nodes.clear();
+        tree.places.clear();
+        self.scene.commands.clear();
+        let _ = SCENE_BUFFERS.try_with(|slot| slot.set(Some((
+            std::mem::take(&mut tree.nodes),
+            std::mem::take(&mut tree.places),
+            std::mem::take(&mut self.scene.commands),
+        ))));
+    }
+}
+
 fn open() -> LoomBridgeAnswer {
-    keep(|_| 0, || Some(Mutex::new(Presenter::default())))
+    let mut presenter = Presenter::default();
+    if let Ok(Some(buffers)) = SCENE_BUFFERS.try_with(std::cell::Cell::take) {
+        (presenter.spare.nodes, presenter.spare.places, presenter.scene.commands) = buffers;
+    }
+    keep(|_| 0, || Some(Mutex::new(presenter)))
 }
 
 pub(crate) type Sink =
