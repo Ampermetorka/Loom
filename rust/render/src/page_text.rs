@@ -10,6 +10,7 @@ use crate::{
     search_slide::SearchSlides,
 };
 use loom_runtime::{
+    display::{Command, Step},
     identity::InstanceId, model::Value, page::Snapshot, session::{EvaluatedProperty, Session}, values::Values,
 };
 
@@ -67,6 +68,7 @@ pub struct TextRequest<'a> {
     pub alignment: Align,
     pub natural: bool,
     pub indents_from_right: bool,
+    pub is_keyframed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -116,6 +118,13 @@ pub fn requested<T>(
     requested_with_font(session, instance, properties, font, text, spans, place, visit)
 }
 
+fn smooth_fonts(session: &Session<'_>, properties: &[EvaluatedProperty]) -> Result<bool, Error> {
+    let smooth = properties.iter().rev()
+        .find(|p| p.key == 145 && p.action.is_none())
+        .map(|p| session.values().truth(p.value));
+    Ok(smooth.transpose().map_err(|_| Error::Index)?.unwrap_or(false))
+}
+
 fn requested_with_font<T>(
     session: &Session<'_>,
     instance: u32,
@@ -132,10 +141,7 @@ fn requested_with_font<T>(
         .rev()
         .find(|p| p.key == 67 && p.action.is_none())
         .map_or(Value::Null, |p| p.value);
-    let smooth_fonts = properties.iter().rev()
-        .find(|p| p.key == 145 && p.action.is_none())
-        .map(|p| session.values().truth(p.value))
-        .transpose().map_err(|_| Error::Index)?.unwrap_or(false);
+    let smooth_fonts = smooth_fonts(session, properties)?;
     session
         .values()
         .with_markdown_runs(style, text, spans, |text, spans, span_values| {
@@ -156,6 +162,7 @@ fn requested_with_font<T>(
                 alignment: place.alignment,
                 natural: place.natural,
                 indents_from_right: place.indents_from_right,
+                is_keyframed: false,
             })
         })
         .map_err(|_| Error::Resource)
@@ -429,9 +436,26 @@ struct Entry {
     shift: f64,
 }
 
+#[derive(Clone, Copy)]
+struct Letters {
+    instance: u32,
+    copy: u8,
+    lines: TableRange,
+    offset: f64,
+    tint: Option<u32>,
+}
+
+#[derive(Clone, Copy)]
+pub struct ShownLetters<'a> {
+    pub lines: &'a [TextLine],
+    pub offset: f64,
+    pub tint: Option<u32>,
+}
+
 #[derive(Default)]
 pub struct PageText {
     revision: Option<Revision>,
+    letters: Vec<Letters>,
     backgrounds: Vec<TextBackground>,
     spoilers: Vec<Frame>,
     quotes: Vec<QuoteBox>,
@@ -516,6 +540,7 @@ impl PageText {
         }
         self.revision = None;
         self.entries.clear();
+        self.letters.clear();
         self.backgrounds.clear();
         self.spoilers.clear();
         self.lines.clear();
@@ -811,9 +836,112 @@ impl PageText {
         if self.entries.windows(2).any(|pair| pair[0].instance == pair[1].instance) {
             return Err(Error::Index);
         }
+        self.prepare_letters(s, |layer, request, output| shape(cache, layer, None, request, None, output))?;
         self.revision = Some(stamp);
         Ok(true)
     }
+
+    fn prepare_letters(
+        &mut self,
+        s: &Snapshot<'_, '_>,
+        mut shape: impl FnMut(&DisplayLayer, TextRequest<'_>, &mut TextOutput<'_>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let Some(scene) = s.display.drawing().filter(|scene| !scene.letters.is_empty()) else { return Ok(()) };
+        let mut last: Option<(u32, TableRange, Rgba)> = None;
+        for &Command { element, instance, step } in &scene.commands {
+            let Step::Letters { text, copy, frame, color, align } = step else { continue };
+            let offset = match copy {
+                0 => 0.,
+                _ => {
+                    let copies = &s.layout.letters(element).ok_or(Error::Index)?.copies;
+                    copies.get(usize::from(copy) - 1).ok_or(Error::Index)?[0]
+                }
+            };
+            let (lines, ink) = match last {
+                Some((known, lines, ink)) if known == text => (lines, ink),
+                _ => {
+                    let frame = Frame { y: frame.y - offset, ..frame };
+                    let item = s.session.instances().get(instance as usize).ok_or(Error::Index)?;
+                    if s.layout.element(instance as usize) != Some(element) {
+                        return Err(Error::Index);
+                    }
+                    let properties = item.properties.slice(s.session.properties()).ok_or(Error::Index)?;
+                    let own = s.layout.layout.tree.n(element).frame;
+                    let layer = DisplayLayer { element, instance, frame, clip: frame, opacity: 1., ops: 0 };
+                    let padding = s.layout.insets(element);
+                    let request = TextRequest {
+                        kind: item.kind,
+                        identity: item.identity,
+                        instance,
+                        text: scene.letters.get(text as usize).ok_or(Error::Index)?.to_string(),
+                        spans: Value::Null,
+                        properties,
+                        font: crate::page_font::PageFont::read(s.session, instance)?,
+                        smooth_fonts: smooth_fonts(s.session, properties)?,
+                        span_values: s.session.values(),
+                        values: s.session.values(),
+                        inner: Frame {
+                            x: frame.x + padding.leading,
+                            y: frame.y + padding.top,
+                            width: (own.width - padding.horizontal()).max(0.),
+                            height: (own.height - padding.vertical()).max(0.),
+                        },
+                        color,
+                        suffix: None,
+                        alignment: align,
+                        natural: s.layout.paint(element).natural,
+                        indents_from_right: s.layout.indents_from_right(element),
+                        is_keyframed: true,
+                    };
+                    let first = self.lines.len();
+                    shape(&layer, request, &mut TextOutput {
+                        first_line: first,
+                        view: frame,
+                        clip: &mut None,
+                        first_background: self.backgrounds.len(),
+                        first_spoiler: self.spoilers.len(),
+                        first_picture: self.pictures.len(),
+                        first_icon: self.icons.len(),
+                        first_quote: 0,
+                        quotes: &mut Vec::new(),
+                        backgrounds: &mut self.backgrounds,
+                        spoilers: &mut self.spoilers,
+                        lines: &mut self.lines,
+                        turns: &mut self.turns,
+                        body: TextBody::default(),
+                        pictures: &mut self.pictures,
+                        icons: &mut self.icons,
+                        slides: &mut self.slides,
+                        active: None,
+                        view_of_field: &mut FieldView::default(),
+                        shift: &mut 0.,
+                    })?;
+                    let lines = appended(first, self.lines.len())?;
+                    last = Some((text, lines, color));
+                    (lines, color)
+                }
+            };
+            let tint = (color != ink).then(|| crate::runtime::packed(color, 1.));
+            self.letters.push(Letters { instance, copy, lines, offset, tint });
+        }
+        self.letters.sort_unstable_by_key(|item| (item.instance, item.copy));
+        if self.letters.windows(2).any(|pair| (pair[0].instance, pair[0].copy) == (pair[1].instance, pair[1].copy)) {
+            return Err(Error::Index);
+        }
+        Ok(())
+    }
+
+    pub fn letters(&self, instance: u32, copy: u8) -> Result<ShownLetters<'_>, Error> {
+        self.revision.ok_or(Error::Resource)?;
+        let found = self.letters.binary_search_by_key(&(instance, copy), |item| (item.instance, item.copy));
+        let letters = self.letters[found.map_err(|_| Error::Resource)?];
+        Ok(ShownLetters {
+            lines: letters.lines.slice(&self.lines).ok_or(Error::Index)?,
+            offset: letters.offset,
+            tint: letters.tint,
+        })
+    }
+
     pub fn revision(&self) -> Option<Revision> {
         self.revision
     }

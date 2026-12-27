@@ -2140,7 +2140,16 @@ impl Painter<'_> {
                 Ok(())
             }
             Step::Shader { shell, shader } => self.document_fill(batch, canvas, command.instance, shell, shader),
-            Step::Pattern { .. } | Step::Letters { .. } => Ok(()),
+            Step::Pattern { .. } => Ok(()),
+            Step::Letters { copy, frame, .. } => {
+                if self.between(command.element, frame, canvas) {
+                    let mut draw = |batch: &mut Batch<'_>, inner: Canvas| self.letters(batch, command.instance, copy, inner);
+                    if turned([frame.x, frame.y], None, batch, canvas, &mut draw)? {
+                        return Ok(());
+                    }
+                }
+                self.letters(batch, command.instance, copy, canvas)
+            }
             Step::Dust { specks, opacity, .. } => {
                 let specks = specks.slice(&self.scene.specks).ok_or(Error::Index)?;
                 super::desktop_dust::media(batch, specks, canvas.t, canvas.alpha * opacity)
@@ -2179,6 +2188,18 @@ impl Painter<'_> {
             }
         }
         self.draw(batch, &layer, ops, canvas)
+    }
+
+    fn letters(&self, batch: &mut Batch<'_>, instance: u32, copy: u8, canvas: Canvas) -> Result<(), Error> {
+        let shown = self.frame.resources.letters(instance, copy)?;
+        batch.spend(shown.lines.len())?;
+        let t = moved(0., shown.offset).then(canvas.t);
+        let exact = (t != Affine::IDENTITY).then_some(t);
+        if shown.tint.is_none() {
+            return batch.text_lines(shown.lines, exact, canvas.alpha);
+        }
+        let lines: Vec<_> = shown.lines.iter().map(|&line| super::TextLine { tint: shown.tint, ..line }).collect();
+        batch.text_lines(&lines, exact, canvas.alpha)
     }
 
     fn control(

@@ -440,6 +440,7 @@ impl NativePage {
                             Ok(())
                         },
                     ) {
+                        Ok((block, _)) if request.is_keyframed => self.blocks.push(block),
                         Ok((block, _)) if field_lines.is_none() && !used_inline && output.written_backgrounds().is_empty()
                             && output.written_spoilers().is_empty() && output.written_quotes().is_empty()
                             && snapshot.layout.text_path(layer.element).is_some() =>

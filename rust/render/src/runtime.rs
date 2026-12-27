@@ -95,6 +95,9 @@ pub trait Bindings {
     ) -> Result<&[TextLine], Error> {
         Err(Error::Resource)
     }
+    fn letters(&self, _instance: u32, _copy: u8) -> Result<crate::page_text::ShownLetters<'_>, Error> {
+        Err(Error::Resource)
+    }
     fn text_clip(&self, _layer: &DisplayLayer) -> Result<Option<crate::Frame>, Error> {
         Ok(None)
     }

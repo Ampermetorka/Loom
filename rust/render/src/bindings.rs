@@ -173,6 +173,12 @@ impl Bindings for Prepared<'_> {
         range.slice(self.lines).ok_or(Error::Index)
     }
 
+    fn letters(&self, instance: u32, copy: u8) -> Result<crate::page_text::ShownLetters<'_>, Error> {
+        let (rows, expected) = self.text_rows.ok_or(Error::Resource)?;
+        if rows.revision() != Some(expected) { return Err(Error::Resource); }
+        rows.letters(instance, copy)
+    }
+
     fn text_clip(&self, layer: &DisplayLayer) -> Result<Option<crate::Frame>, Error> {
         let Some((rows, expected)) = self.text_rows else { return Ok(None) };
         if rows.revision() != Some(expected) { return Err(Error::Resource); }

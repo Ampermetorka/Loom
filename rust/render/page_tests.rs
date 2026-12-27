@@ -1102,6 +1102,57 @@ fn a_roll_turns_the_digits_in_and_ends_as_the_plain_text() {
 }
 
 #[test]
+fn keyframed_letters_and_their_copies_are_drawn_like_plain_texts() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let pages = [
+        concat!(
+            "4c4f4f4d06001600072366663030303006636f70696573056375727665086475726174696f6e076f7061636974790773616d",
+            "706c65640573696e636504746578740574696d6573017905616c70686105636f6c6f7205636f756e7406636f756e74730773",
+            "706163696e6707776569676874730723303066663030066c696e65617201410237650a746f704c656164696e670209020304",
+            "05060708090a060b0c0d0e0f100000000000020300060000050019000328120005010a0003500b00033c4800080008010603",
+            "04000000000000e03f04000000000000e03f04000000000000e03f0511030406030304030403040603040000000000002940",
+            "0400000000000029400400000000000029400603060006010302060203020302051203020603030203000300020302060305",
+            "13051405140603030004000000000000e03f03020603030003160316000200030a0003a0010b0003a0010200051501000100",
+            "00070000",
+        ),
+        concat!(
+            "4c4f4f4d0400080004776f7264014104646f776e057368616465072366663030303007233030666630300a746f704c656164",
+            "696e670003010502030400000000000000000404000000000000f03f00040101000101020101010301010004000000000000",
+            "29400601000303000700010019000328120005050a0003500b00033c1601012d01020003000700010019000328120005060a",
+            "0003500b00033c160004000000000000e03f2d0103000200030a0003a0010b0003a001020005070200010200000700",
+        ),
+    ]
+    .map(|hex| (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect::<Vec<_>>());
+    let _guard = media::tests::exclusive();
+    for scale in [1., 1.5, 2.] {
+        let [mut letters, mut plain] = pages.each_ref().map(|bytes| {
+            let mut capture = Capture::open(80., 80., scale).unwrap();
+            let mut measure = DesktopMeasurer::new(f64::from(scale));
+            let mut surface = PageSurface { viewport: Size { width: 80., height: 80. }, now: 0.5, ..Default::default() };
+            surface.grid.backing = f64::from(scale);
+            let mut page = Page::open_bytes(bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+            let mut native = NativePage::default();
+            move |now: f64, events: &[PageEvent<'_>]| {
+                surface.now = now;
+                let snapshot = page.step(events, &[], surface, &mut measure).unwrap();
+                let scene = native.proof_scene(&snapshot).unwrap();
+                capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+                capture.expose().unwrap()
+            }
+        });
+        let colored = |image: &image::RgbaImage| [0, 1].map(|channel| image.pixels().any(|pixel| pixel.0[channel] > 60));
+        for (index, (now, word, down, shade)) in [(1., "A", 0., 1.), (1.25, "A", 5.5, 0.5), (1.5, "7e", 11., 0.), (1.75, "7e", 11., 0.)].into_iter().enumerate() {
+            let state = [StateInput::Text(word), StateInput::Double(down), StateInput::Double(shade)];
+            let events: Vec<_> = state.into_iter().enumerate().map(|(slot, value)| PageEvent::Set(SlotId(slot as u32), value)).collect();
+            let (shown, expected) = (letters(now, &[]), plain(1. + index as f64, &events));
+            assert_eq!(colored(&shown), [shade > 0., true], "{scale} {now}");
+            assert!(shown == expected, "{scale} {now}");
+        }
+    }
+}
+
+#[test]
 fn a_glyph_range_draws_only_its_part_of_the_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
