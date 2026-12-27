@@ -505,6 +505,10 @@ impl<'doc> Page<'doc> {
         self.layout.set_wallpaper(wallpaper, phase);
     }
 
+    pub fn set_timer_wall(&mut self, wall: Option<f64>) {
+        self.display.set_timer_wall(wall);
+    }
+
     pub fn slide_targets(&mut self) -> Vec<(u32, f64)> {
         self.slides.targets(&mut self.layout)
     }
@@ -1288,6 +1292,32 @@ impl<'doc> Page<'doc> {
         }
         if !self.display.is_complete() {
             return Err(Error::Limit("display layers"));
+        }
+        if let Some(events) = self
+            .display
+            .drawing_mut()
+            .map(|scene| std::mem::take(&mut scene.timer_events))
+            && !events.is_empty()
+        {
+            static HALF_ARG: [Input<'static>; 1] = [Input::Text("half")];
+            static TIMEOUT_ARG: [Input<'static>; 1] = [Input::Text("timeout")];
+            let calls: Vec<_> = events
+                .into_iter()
+                .filter(|note| {
+                    self.session
+                        .instances()
+                        .get(note.instance as usize)
+                        .is_some_and(|instance| instance.identity == note.id)
+                })
+                .map(|note| Event::ActivateWith {
+                    instance: note.instance,
+                    property: 36,
+                    arguments: if note.event == "half" { &HALF_ARG } else { &TIMEOUT_ARG },
+                })
+                .collect();
+            if !calls.is_empty() {
+                self.session.step(&calls)?;
+            }
         }
         self.layout.look_for_more(&self.session)?;
         if let (Some(state), Some(captured)) = (&mut self.interaction, captured) {

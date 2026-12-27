@@ -207,6 +207,10 @@ impl Display {
         self.drawing.as_deref_mut()
     }
 
+    pub fn set_timer_wall(&mut self, wall: Option<f64>) {
+        self.drawing.get_or_insert_default().set_timer_wall(wall);
+    }
+
     pub(crate) fn show_thumbs(&mut self, thumbs: Vec<(InstanceId, f64)>) -> bool {
         let changed = self.thumbs != thumbs;
         self.thumbs = thumbs;

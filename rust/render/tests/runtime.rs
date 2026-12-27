@@ -5139,3 +5139,95 @@ ZStack(alignment: .topLeading) {
     assert_eq!(slid(2), [still, by(20.), by(40.)]);
     assert_eq!(slid(0), [still, grown(20.), grown(40.)]);
 }
+
+#[test]
+fn fire_timer_markers_on_change_and_infinite_deadline_match_swift() {
+    use loom_runtime::{
+        display::Step,
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let bytes = compiled(
+        r##"
+state deadline = 0.0
+state sparks = true
+state events = ""
+FireTimer(deadline: deadline, timeout: 10.0, sparksWhilePaused: sparks)
+    .color("#ff6600")
+    .frame(width: 40, height: 40)
+    .onChange { events = events + (events == "" ? "" : ",") + newValue }
+"##,
+    );
+    let surface = Surface {
+        viewport: Size { width: 40., height: 40. },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let read_events = |page: &Page<'_>| -> String {
+        let snap = page.snapshot().unwrap();
+        let val = snap.session.state()[2];
+        snap.session.values().text(val).unwrap().to_owned()
+    };
+    let fills = |page: &Page<'_>| -> usize {
+        page.snapshot()
+            .unwrap()
+            .display
+            .drawing()
+            .unwrap()
+            .commands
+            .iter()
+            .filter(|c| matches!(c.step, Step::Fill { .. }))
+            .count()
+    };
+
+    let deadline_slot = SlotId(0);
+    page.set_timer_wall(Some(102.0));
+    page.step(
+        &[Event::Set(deadline_slot, Input::Double(110.0))],
+        &[],
+        Surface { now: 1.0, ..surface },
+        &mut Room,
+    )
+    .unwrap();
+    assert!(fills(&page) >= 1);
+    assert_eq!(read_events(&page), "");
+
+    page.set_timer_wall(Some(105.0));
+    page.step(&[], &[], Surface { now: 4.0, ..surface }, &mut Room).unwrap();
+    assert_eq!(read_events(&page), "half");
+
+    page.set_timer_wall(Some(106.0));
+    page.step(&[], &[], Surface { now: 5.0, ..surface }, &mut Room).unwrap();
+    assert_eq!(read_events(&page), "half");
+
+    page.set_timer_wall(Some(110.5));
+    page.step(&[], &[], Surface { now: 9.5, ..surface }, &mut Room).unwrap();
+    assert_eq!(read_events(&page), "half,timeout");
+
+    page.set_timer_wall(Some(111.0));
+    page.step(&[], &[], Surface { now: 10.0, ..surface }, &mut Room).unwrap();
+    assert_eq!(read_events(&page), "half,timeout");
+
+    page.step(
+        &[Event::Set(deadline_slot, Input::Double(f64::INFINITY))],
+        &[],
+        Surface { now: 11.0, ..surface },
+        &mut Room,
+    )
+    .unwrap();
+    assert_eq!(fills(&page), 0);
+    let paths = page
+        .snapshot()
+        .unwrap()
+        .display
+        .drawing()
+        .unwrap()
+        .commands
+        .iter()
+        .filter(|c| matches!(c.step, Step::Path { .. }))
+        .count();
+    assert_eq!(paths, 1);
+    assert!(!page.motion_schedule().0);
+    assert!(page.motion_schedule().1.is_infinite());
+}

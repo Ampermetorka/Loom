@@ -26,8 +26,9 @@ pub use counter_roll::{COUNTER_ROLL, ContentPose, CounterGlyph, CounterLine, Cou
 pub use counter_text::{CounterMatch, CounterSegment, digit, is_format, is_nondecreasing, numeric_value, segments};
 pub use curve::{Curve, CurveKind, Preset, SpringCurve, Timing, TimingCurve, bezier};
 pub use fire_timer::{
-    Countdown, FireTimer, FireTimerBlend, FireTimerEvents, FireTimerGeometry, FireTimerWake, PaceInput, Spark,
-    fire_angle, fire_delay, fire_longitude, fire_share, spark_diameter, sparks,
+    Countdown, FireTimer, FireTimerBlend, FireTimerEvents, FireTimerGeometry, FireTimerSpark,
+    FireTimerSparksSimulation, FireTimerWake, PaceInput, Spark, fire_angle, fire_delay,
+    fire_longitude, fire_share, spark_diameter, sparks,
 };
 pub use geometry::{Insets, Point, Rect, Size};
 pub use gesture::{

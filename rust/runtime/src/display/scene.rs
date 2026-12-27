@@ -190,6 +190,8 @@ pub struct Scene {
     waves_shown: Vec<(u32, u64)>,
     pub waves_leaving: Vec<super::LeavingWave>,
     timer_wall: Option<f64>,
+    timer_wall_override: Option<f64>,
+    pub(crate) timer_events: Vec<super::fire_timer::TimerEvent>,
     timers: Map<InstanceId, super::fire_timer::Motion>,
     meters: Map<InstanceId, super::radial::Motion>,
     pickers: Map<InstanceId, super::color_picker::Picker>,
@@ -379,8 +381,14 @@ impl Scene {
             .map_or([0.; 2], |index| self.turn_origins[index].1)
     }
 
+    pub fn set_timer_wall(&mut self, wall: Option<f64>) {
+        self.timer_wall_override = wall;
+        self.shown = None;
+    }
+
     fn clear(&mut self) {
         self.timer_wall = None;
+        self.timer_events.clear();
         self.swaps.clear();
         self.sprite_notes.clear();
         self.game.clear();
@@ -3491,10 +3499,19 @@ impl PageLayout {
                 return sample.draw(frame, self.theme.color(paint.foreground.or(paint.tint), "accent"), pen);
             }
             if kind == Kind::FireTimer && let Some(timer) = effects.timer().as_deref() {
-                let wall = *pen.into.timer_wall.get_or_insert_with(super::fire_timer::wall);
-                let state = pen.into.timers.entry(self.identity(e)).or_default().sample(timer, wall);
+                let wall = *pen
+                    .into
+                    .timer_wall
+                    .get_or_insert_with(|| pen.into.timer_wall_override.unwrap_or_else(super::fire_timer::wall));
+                let id = self.identity(e);
+                let mut motion = pen.into.timers.remove(&id).unwrap_or_default();
                 let fallback = self.theme.color(paint.foreground.or(paint.tint), "accent");
-                return timer.draw(state, frame, wall, grid, fallback, pen);
+                let trusted = self.physics_trust == crate::model::Trust::App;
+                let now = self.movers.time.unwrap_or_default();
+                let instance = pen.instance;
+                timer.draw(&mut motion, instance, id, trusted, frame, now, wall, grid, fallback, pen);
+                pen.into.timers.insert(id, motion);
+                return;
             }
             if kind == Kind::RadialProgress && let Some(meter) = effects.radial().cloned() {
                 let now = self.movers.loops();
