@@ -1562,6 +1562,46 @@ fn a_view_that_shrinks_beside_a_rounded_corner_is_cut_where_it_is() {
     assert_eq!(half_gone(-4.), covered(1..15));
 }
 
+#[test]
+fn the_only_view_of_a_see_through_stack_leaves_with_the_opacity_the_stack_has_now() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    // state shown, state strength; a stack with `.opacity(strength)` whose only view is a
+    // green square with `.transition("|fade/1/linear")`, on black.
+    let hex = "4c4f4f4d040006000573686f776e08737472656e67746807233030666630300e7c666164652f312f6c696e6561720723303030303030000201020204000000000000f03f00020101000101010005110004110005030a0003500b000350330005040013000001000f0001260100010100000116010101020200030a0003500b0003501100050501030400000700";
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let leave = |before: f64, after: f64| {
+        let mut capture = Capture::open(40., 40., 1.).unwrap();
+        let mut surface = PageSurface { viewport: Size { width: 40., height: 40. }, ..Default::default() };
+        let mut host = NativeHost::default();
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let mut native = NativePage::default();
+        let mut shown = |is_shown, strength, now| {
+            surface.now = now;
+            let state = [StateInput::Bool(is_shown), StateInput::Double(strength)];
+            let events: Vec<_> = state.into_iter().enumerate().map(|(slot, value)| PageEvent::Set(SlotId(slot as u32), value)).collect();
+            let snapshot = page.step(&events, &[], surface, &mut host).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            let picture = capture.expose().unwrap();
+            picture.get_pixel(20, 20).0[1]
+        };
+        shown(true, before, 1.);
+        shown(true, before, 2.);
+        shown(false, after, 3.);
+        [shown(false, after, 3.5), shown(false, after, 4.5)]
+    };
+    let near = |shown: [u8; 2], expected: [u8; 2]| {
+        assert!(shown.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 1), "{shown:?} {expected:?}");
+    };
+    // The view has faded half way after half a second, the stack counts with what it is now.
+    near(leave(1., 0.5), [64, 0]);
+    near(leave(0.5, 1.), [128, 0]);
+    near(leave(0.5, 0.5), [64, 0]);
+    near(leave(1., 1.), [128, 0]);
+}
+
 fn clicked_link(page: &mut Page<'_>, surface: PageSurface, measure: &mut DesktopMeasurer, x: f64, y: f64) -> Option<String> {
     use loom_render::runtime::{PageInput, Point, Tap, TimedInput};
     let point = Point { x, y };

@@ -263,6 +263,8 @@ ZStack(alignment: .topLeading) {
     replay_exit(swift, native, "a view of the row before a row that leaves", steps % ("for i in (step < 2 ? [0, 1, 2, 3] : [0, 2, 3]) key i { VStack { "
                 + f"if step == 2 && i == 2 {{ {new} }}\n{hint}\nif step == 0 && i == 0 {{ {old} }} }}{row} }}"), first=twice)
     replay_exit(swift, native, "a view alone in its stack", steps % f"VStack {{ if step == 0 {{ {old} }} }}\nif step == 2 {{ {new} }}", first=twice)
+    replay_exit(swift, native, "the only view of a see-through stack", stack(f"VStack {{ if visible {{ {old} }} }}.opacity(visible ? 1 : 0.5)\n{hint}"))
+    replay_exit(swift, native, "a see-through stack that keeps another view", stack(f"VStack {{ if visible {{ {old} }}\n{hint} }}.opacity(visible ? 1 : 0.5)"))
     replay_exit(swift, native, "a row whose neighbours change places later", "state step = 0\non hide() { if step < 2 { step = step + 1 } }\n\nZStack {\n"
                 + f"for i in (step == 0 ? [0, 1, 2, 3] : step == 1 ? [0, 2, 3] : [3, 0, 2]) key i {{ {colored} }}\n"
                 + '}.frame(width: 160, height: 80).background("#242424")\n', first=[{"handle": {"name": "hide", "args": []}}])

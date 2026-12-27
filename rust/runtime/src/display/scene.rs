@@ -1654,6 +1654,7 @@ impl Traversal<'_> {
         if scope.cube.is_none() && (!scope.transforms || !self.entrances.affects_reach(e)) && !self.tabs.shows(e)
             && !self.reaches_into(e, reach_clip, scope.origin)
             && !(empty(own) && !self.watched.is_empty() && self.watched.contains_key(&e))
+            && !(empty(own) && into.exits.leaves_from(e))
         {
             if scope.stage.is_some() && self.may_stir(e) {
                 into.breaks += 1;

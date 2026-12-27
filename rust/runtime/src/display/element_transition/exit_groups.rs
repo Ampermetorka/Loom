@@ -645,8 +645,10 @@ impl ExitGroups {
     }
 
     pub(crate) fn leaves_from(&self, element: u32) -> bool {
-        self.sources.iter().any(|source| source.host.is_some_and(|(host, _)| host == element))
+        let hosted = |host: Host| host.is_some_and(|(host, _)| host == element);
+        self.sources.iter().any(|source| hosted(source.host) || hosted(source.parent))
             || self.samples.iter().any(|sample| sample.host == Some(element))
+            || self.active.iter().any(|entry| hosted(entry.order.parent))
     }
 
     pub(crate) fn update(
