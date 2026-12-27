@@ -1,5 +1,5 @@
 use super::{Bits, Decoder};
-use crate::Error;
+use crate::{Error, track::cores};
 
 const SHORTEST: usize = 32768;
 
@@ -33,8 +33,7 @@ impl Decoder {
     }
 
     fn places(&self, packets: &[&[u8]], skipped: usize, end: usize) -> Option<Vec<(usize, usize)>> {
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-        let count = cores.min((end - skipped) / SHORTEST).max(1);
+        let count = cores().min((end - skipped) / SHORTEST).max(1);
         let mut places = vec![(0, 0)];
         let mut previous = 0;
         let mut position = 0usize;
@@ -152,8 +151,7 @@ mod tests {
             let found = decoder.decode_parallel(&packets, skipped, end);
             assert!(found == Some(Ok(expected)), "{skipped} {end}");
         }
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-        assert_eq!(decoder.places(&packets, 0, count).unwrap().len(), cores);
+        assert_eq!(decoder.places(&packets, 0, count).unwrap().len(), cores());
         for place in [0, 300, 899] {
             let mut damaged = packets.clone();
             damaged[place] = &[1];

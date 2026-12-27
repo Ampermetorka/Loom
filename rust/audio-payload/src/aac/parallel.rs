@@ -1,5 +1,5 @@
 use super::{Aac, Config, SEED};
-use crate::track::clip;
+use crate::track::{clip, cores};
 
 const FRAMES: usize = 1024;
 
@@ -81,8 +81,7 @@ impl Config {
         if frames == 0 || skipped.max(frames) > longest || count / 256 > bytes {
             return None;
         }
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-        let share = needed.div_ceil(cores).max(8);
+        let share = needed.div_ceil(cores()).max(8);
         let mut samples = Vec::new();
         samples.try_reserve_exact(count).ok()?;
         samples.resize(count, 0.0);
