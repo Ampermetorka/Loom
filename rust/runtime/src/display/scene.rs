@@ -756,6 +756,9 @@ impl Pen<'_> {
 
     pub(super) fn put(&mut self, step: Step) {
         let (element, instance) = (self.element, self.instance);
+        if self.into.commands.len() == self.into.commands.capacity() && self.into.commands.len() >= 256 {
+            self.into.commands.reserve_exact(self.into.commands.len() / 4);
+        }
         self.into.commands.push(Command { element, instance, step });
     }
 

@@ -2230,6 +2230,9 @@ impl PageLayout {
         let tree = &mut self.layout.tree;
         if changed {
             known.clear();
+            if keys.len() > known.capacity() {
+                known.reserve_exact(keys.len() + (keys.len() / 8).max(64));
+            }
             known.extend_from_slice(keys);
         }
         *laid = version;

@@ -996,7 +996,7 @@ impl Session<'_> {
             && frame_quiet
             && exclusive_list
             && !aliased_slot
-            && self.frame.arena.is_young_list(old_range, self.settled.mark())
+            && self.frame.arena.is_in_place_list(old_range, self.settled.mark())
             && list.patched.is_none()
             && list.seen.is_none_or(|(s, c)| match s {
                 Value::List(r) if r.start == old_range.start => c == list.count,
@@ -2214,6 +2214,9 @@ impl Session<'_> {
                 self.frame.effects.clear();
                 self.frame.animation_ms = 0;
             }
+            if in_place_list {
+                self.frame.arena.note_old_list_mutated(old_range, self.settled.mark());
+            }
             self.commit_list_revision(slot, revision, field, &applied_ops);
             return Ok(true);
         }
@@ -2397,6 +2400,9 @@ impl Session<'_> {
         if !self.projecting {
             self.frame.effects.clear();
             self.frame.animation_ms = 0;
+        }
+        if in_place_list {
+            self.frame.arena.note_old_list_mutated(old_range, self.settled.mark());
         }
         self.commit_list_revision(slot, revision, field, &applied_ops);
         Ok(true)
