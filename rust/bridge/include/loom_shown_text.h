@@ -6,6 +6,9 @@ typedef struct { intptr_t start, length; LoomControlRect box; intptr_t line; } L
 typedef struct { uint8_t generation[16]; intptr_t index, start, length; } LoomFindMatch;
 size_t loom_find_groups(const LoomFindMatch *_Nonnull hits, size_t count, int64_t *_Nonnull ends, size_t capacity);
 bool loom_find_validate(const LoomFindMatch *_Nonnull hits, size_t count, LoomFindMatch selection, const int64_t *_Nonnull lengths, size_t size);
+typedef struct { intptr_t start; double x, y, advance; } LoomFindInk;
+typedef struct { size_t count; intptr_t upper, line; double x, y, ascent, descent; } LoomFindRun;
+size_t loom_find_ink(const uint16_t *_Nonnull text, size_t units, const LoomShownRange *_Nonnull hidden, size_t exclusions, const LoomFindRun *_Nonnull runs, size_t lines, const LoomFindInk *_Nonnull ink, size_t count, LoomShownGlyph *_Nonnull output, size_t capacity);
 LoomBridgeAnswer loom_find_segments(const LoomShownGlyph *_Nonnull glyphs, size_t count);
 size_t loom_find_glyphs(const LoomShownGlyph *_Nonnull glyphs, size_t count, intptr_t start, intptr_t length, bool join, LoomShownGlyph *_Nonnull result, size_t capacity);
 uint8_t loom_shown_unit(intptr_t clicks, bool whole);

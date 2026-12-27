@@ -7408,3 +7408,17 @@ extern "C" fn loom_selection_lines(input:*const find_text::Line,count:usize,widt
         }))
     })
 }
+
+numbers!(find_text::Ink find_text::Run find_text::Exclusion);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_find_ink(text:*const u16,units:usize,hidden:*const find_text::Exclusion,exclusions:usize,runs:*const find_text::Run,lines:usize,ink:*const find_text::Ink,count:usize,output:*mut find_text::Glyph,capacity:usize)->usize {
+    guard(0, || {
+        if units > 16*1024*1024 || exclusions > 1_048_576 || count > 1_048_576 || lines > count || capacity != count
+            || overlaps(text,units,output,capacity) || overlaps(hidden,exclusions,output,capacity)
+            || overlaps(runs,lines,output,capacity) || overlaps(ink,count,output,capacity) {return 0;}
+        lend(text,units,|text| lend(hidden,exclusions,|hidden| lend(runs,lines,|runs| lend(ink,count,|ink| {
+            lend_written(output,capacity,|output| find_text::ink(text?,hidden?,runs?,ink?,output?))
+        })))).unwrap_or(0)
+    })
+}

@@ -1177,3 +1177,160 @@ fn selection_uses_the_window_and_keeps_an_absent_permission_provider_enabled() {
     assert!(!hidden.enabled && hidden.inactive && hidden.reset && hidden.use_host);
     assert!(!selection_context(0, 1, false, false).reset);
 }
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct Ink {
+    start: isize,
+    x: f64,
+    y: f64,
+    advance: f64,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct Run {
+    count: usize,
+    upper: isize,
+    line: isize,
+    x: f64,
+    y: f64,
+    ascent: f64,
+    descent: f64,
+}
+
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct Exclusion {
+    start: isize,
+    end: isize,
+}
+
+pub fn ink(
+    text: &[u16],
+    hidden: &[Exclusion],
+    runs: &[Run],
+    mut ink: &[Ink],
+    output: &mut [Glyph],
+) -> Option<usize> {
+    let mut gaps: Vec<_> = hidden
+        .iter()
+        .filter_map(|range| {
+            let start = usize::try_from(range.start.max(0)).ok()?;
+            let end = usize::try_from(range.end).ok()?.min(text.len());
+            (start < end).then_some((start, end))
+        })
+        .collect();
+    gaps.sort_unstable();
+    let mut last = 0;
+    for (_, end) in &mut gaps {
+        last = last.max(*end);
+        *end = last;
+    }
+    let mut boundaries = Vec::new();
+    let mut original = std::collections::BTreeMap::new();
+    let mut count = 0;
+    for run in runs {
+        let (letters, tail) = ink.split_at_checked(run.count)?;
+        ink = tail;
+        boundaries.clear();
+        boundaries.extend(letters.iter().map(|g| g.start));
+        boundaries.push(run.upper);
+        boundaries.sort_unstable();
+        boundaries.dedup();
+        if run.line < 0 {
+            original.extend(boundaries.windows(2).map(|p| (p[0], p[1])));
+            continue;
+        }
+        for g in letters {
+            let end = original
+                .get(&g.start)
+                .or_else(|| boundaries.get(boundaries.partition_point(|v| *v <= g.start)));
+            let (Ok(start), Some(end)) = (
+                usize::try_from(g.start),
+                end.and_then(|v| usize::try_from(*v).ok()),
+            ) else {
+                continue;
+            };
+            if start >= end
+                || end > text.len()
+                || text[start..end].contains(&0xfffc)
+                || gaps
+                    .get(gaps.partition_point(|gap| gap.1 <= start))
+                    .is_some_and(|gap| gap.0 < end)
+            {
+                continue;
+            }
+            let rect = ControlRect {
+                x: run.x + g.x.min(g.x + g.advance),
+                y: run.y - g.y - run.ascent,
+                width: g.advance.abs(),
+                height: run.ascent + run.descent,
+            };
+            if ![rect.x, rect.y, rect.width, rect.height]
+                .iter()
+                .all(|v| v.is_finite())
+                || rect.height <= 0.
+            {
+                continue;
+            }
+            *output.get_mut(count)? = Glyph {
+                start: g.start,
+                length: (end - start) as isize,
+                rect,
+                line: run.line,
+            };
+            count += 1;
+        }
+    }
+    ink.is_empty().then_some(count)
+}
+
+#[test]
+fn search_keeps_the_original_clusters_and_skips_hidden_or_replaced_glyphs() {
+    let text = [97, 98, 99, 100, 0xfffc, 101, 102];
+    let runs = [
+        Run {
+            count: 4,
+            upper: 7,
+            line: -1,
+            ..Run::default()
+        },
+        Run {
+            count: 5,
+            upper: 7,
+            line: 3,
+            ascent: 10.,
+            descent: 2.,
+            y: 20.,
+            ..Run::default()
+        },
+    ];
+    let letters = [0, 2, 4, 5, 5, 4, 2, 0, 0].map(|start| Ink {
+        start,
+        x: 15.,
+        advance: -6.,
+        ..Ink::default()
+    });
+    let mut out = [Glyph::default(); 9];
+    let hidden = [Exclusion { start: 3, end: 4 }];
+    assert_eq!(ink(&text, &hidden, &runs, &letters, &mut out), Some(3));
+    assert_eq!(
+        out[..3]
+            .iter()
+            .map(|g| (g.start, g.length, g.line))
+            .collect::<Vec<_>>(),
+        [(5, 2, 3), (0, 2, 3), (0, 2, 3)]
+    );
+    assert_eq!(
+        (
+            out[0].rect.x,
+            out[0].rect.y,
+            out[0].rect.width,
+            out[0].rect.height
+        ),
+        (9., 10., 6., 12.)
+    );
+    assert_eq!(ink(&text, &hidden, &runs, &letters[..7], &mut out), None);
+    assert_eq!(ink(&text, &hidden, &runs, &letters, &mut out[..2]), None);
+}

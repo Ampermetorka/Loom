@@ -4,8 +4,7 @@ struct LoomGlyphClusters {
     private let indices: [Int], end: Int, ends: [Int: Int]?
 
     init(_ indices: [Int], in run: Range<Int>) {
-        self.indices = indices
-        end = run.upperBound
+        (self.indices, end) = (indices, run.upperBound)
         let isOrdered = indices.allSatisfy(run.contains) && zip(indices, indices.dropFirst()).allSatisfy { $0 < $1 }
         ends = isOrdered ? nil : Self.ends(of: indices, in: run)
     }
@@ -22,22 +21,18 @@ struct LoomGlyphClusters {
 }
 
 struct LoomFindGlyphSource {
-    struct Ink {
-        let position: CGPoint, advance: CGFloat, ascent: CGFloat, descent: CGFloat
-    }
+    struct Ink { let position: CGPoint, advance: CGFloat, ascent: CGFloat, descent: CGFloat }
 
     private static let replacement = "\u{fffc}"
-
     private let string: NSString, excluded: IndexSet
 
     init(_ string: NSString, without ranges: [NSRange]) {
-        self.string = string
         var excluded = IndexSet()
         for range in ranges {
             let clipped = NSIntersectionRange(range, NSRange(location: 0, length: string.length))
             if clipped.length > 0 { excluded.insert(integersIn: clipped.location..<NSMaxRange(clipped)) }
         }
-        self.excluded = excluded
+        (self.string, self.excluded) = (string, excluded)
     }
 
     func glyph(from start: Int, to end: Int?, ink: Ink, origin: CGPoint, line: Int) -> LoomFindGlyph? {

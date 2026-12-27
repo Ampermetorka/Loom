@@ -34,20 +34,14 @@ struct LoomFindGlyphGroup {
             }
             return
         }
-        var available = IndexSet()
-        var span = first.range
+        var available = IndexSet(), span = first.range
         for glyph in glyphs.dropFirst() {
             if glyph.range.location > NSMaxRange(span) || NSMaxRange(glyph.range) < span.location {
                 available.insert(integersIn: span.location..<NSMaxRange(span))
                 span = glyph.range
-            } else {
-                span = NSUnionRange(span, glyph.range)
-            }
+            } else { span = NSUnionRange(span, glyph.range) }
         }
-        if available.isEmpty {
-            visit(span, self)
-            return
-        }
+        if available.isEmpty { visit(span, self); return }
         available.insert(integersIn: span.location..<NSMaxRange(span))
         let ranges = Array(available.rangeView)
         var grouped = Array(repeating: LoomFindGlyphGroup(), count: ranges.count)
@@ -71,14 +65,11 @@ struct LoomFindGlyphGroup {
     func rects(in range: NSRange) -> [CGRect] {
         if loomRustControls { return matching(range, joined: true).map(\.rect) }
         let glyphs = visibleGlyphs(in: range).sorted { $0.line == $1.line ? $0.rect.minX < $1.rect.minX : $0.line < $1.line }
-        var result: [CGRect] = []
-        var previousLine: Int?
+        var result: [CGRect] = [], previousLine: Int?
         for glyph in glyphs {
             if previousLine == glyph.line, let last = result.last, glyph.rect.minX <= last.maxX + 0.5 {
                 result[result.count - 1] = last.union(glyph.rect)
-            } else {
-                result.append(glyph.rect)
-            }
+            } else { result.append(glyph.rect) }
             previousLine = glyph.line
         }
         return result
@@ -87,9 +78,7 @@ struct LoomFindGlyphGroup {
     func visibleGlyphs(in range: NSRange) -> [LoomFindGlyph] {
         if loomRustControls { return matching(range, joined: false) }
         guard range.length > 0 else { return [] }
-        guard inSourceOrder else {
-            return glyphs.filter { NSIntersectionRange($0.range, range).length > 0 && $0.rect.width > 0 }
-        }
+        guard inSourceOrder else { return glyphs.filter { NSIntersectionRange($0.range, range).length > 0 && $0.rect.width > 0 } }
         let lower = glyphs.prefixEnd { NSMaxRange($0.range) <= range.location }
         let end = NSMaxRange(range)
         return glyphs[lower...].prefix { $0.range.location < end }.filter { $0.rect.width > 0 }
