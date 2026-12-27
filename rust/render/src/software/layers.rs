@@ -175,4 +175,64 @@ impl Painter<'_> {
         shown.cross(&previous, progress)?;
         self.lay(image, shown, whole, clip)
     }
+
+    /// `Layer::ContentShadow`: under what the children drew lies its own
+    /// shape, in `color`, moved by `offset` points and blurred by a Gaussian of
+    /// `sigma` points.
+    pub(super) fn shaded(
+        &self,
+        image: &mut PictureLayer,
+        offset: [f32; 2],
+        sigma: f32,
+        color: u32,
+        children: &[Command],
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        if children.is_empty() || !clip.positive() {
+            return self.draw(image, children, Edges::default());
+        }
+        let (content, whole) = self.isolated(image, children)?;
+        let area = content.area().clone();
+        let (width, height) = (
+            (area.columns.end - area.columns.start) as usize,
+            (area.rows.end - area.rows.start) as usize,
+        );
+        let [r, g, b, a] = color.to_be_bytes().map(|v| f32::from(v) / 255.);
+        let mut pixels = floats(content.bgra(), width, height, width * 4).ok_or(Error::Geometry)?;
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            let alpha = pixel[3] * a;
+            *pixel = [b * alpha, g * alpha, r * alpha, alpha];
+        }
+        if sigma > 0. {
+            let look = Blur {
+                radius: sigma,
+                radius_y: sigma,
+                within: None,
+                extends_edges: false,
+                linear_light: false,
+                size: [width as f64 / self.scale, height as f64 / self.scale],
+                scale: self.scale,
+            };
+            if !blur(&mut pixels, width, height, &look) {
+                return Err(Error::Geometry.into());
+            }
+        }
+        let shade = bytes(&pixels);
+        let source = Image::new(&shade, width, height, width * 4).ok_or(Error::Geometry)?;
+        let moved = Affine {
+            tx: f64::from(offset[0]) * self.scale,
+            ty: f64::from(offset[1]) * self.scale,
+            ..Affine::IDENTITY
+        };
+        let frame = Frame {
+            x: whole.left,
+            y: whole.top,
+            width: whole.right - whole.left,
+            height: whole.bottom - whole.top,
+        };
+        let mut shown = image.empty();
+        shown.draw_pixels(source, frame, moved, false, None, None)?;
+        shown.composite(&content, 1.)?;
+        self.lay(image, shown, whole, clip)
+    }
 }

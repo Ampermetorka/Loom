@@ -832,3 +832,54 @@ fn a_cross_fade_mixes_the_old_and_the_new_picture() {
         assert_eq!(pixel(&image, 6, 1), right, "{progress}");
     }
 }
+
+fn shaded(offset: [f32; 2], sigma: f32, color: u32, scale: f32) -> loom_render::picture_layer::PictureLayer {
+    let quads = [solid(1., 1., 2., 2., 0xff0000ff)];
+    let commands = [Command::Group { layer: 0, children: 1 }, Command::Quad(0)];
+    let layers = [Layer::ContentShadow { offset, sigma, color }];
+    let list = DisplayList {
+        commands: &commands,
+        quads: &quads,
+        layers: &layers,
+        ..Default::default()
+    };
+    paint(surface(scale), list, &Display::default()).unwrap()
+}
+
+#[test]
+fn a_content_shadow_lies_under_the_shape_moved_by_its_offset_in_points() {
+    for scale in [1_usize, 2] {
+        let s = scale as f32;
+        let image = shaded([2., 1.], 0., 0x00000080, s);
+        let at = |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 8 * scale + x];
+        // The box covers points 1..3 across and 1..3 down; the shadow 3..5 and 2..4.
+        assert_eq!(at(scale, scale), [0, 0, 255, 255]);
+        assert_eq!(at(scale * 2 - 1, scale * 2 - 1), [0, 0, 255, 255]);
+        assert_eq!(at(scale * 4 - 1, scale * 2), [0, 0, 0, 128]);
+        assert_eq!(at(scale * 3, scale * 2), [0, 0, 0, 128]);
+        assert_eq!(at(scale * 3, scale * 4 - 1), [0, 0, 0, 128]);
+        assert_eq!(at(scale * 5, scale * 2), [0; 4]);
+        assert_eq!(at(scale * 3, scale * 4), [0; 4]);
+        // The box stays on top where the two overlap.
+        assert_eq!(at(scale * 3 - 1, scale * 3 - 1), [0, 0, 255, 255]);
+    }
+}
+
+#[test]
+fn a_blurred_shadow_keeps_its_weight_and_spreads_past_the_shape() {
+    let sharp = shaded([0., 0.], 0., 0x000000ff, 2.);
+    let soft = shaded([0., 0.], 1., 0x000000ff, 2.);
+    let alpha = |image: &loom_render::picture_layer::PictureLayer| {
+        image.bgra().as_chunks::<4>().0.iter().map(|p| usize::from(p[3])).sum::<usize>()
+    };
+    // The box is opaque and over the shadow, so only the part around it counts.
+    let ring = |image: &loom_render::picture_layer::PictureLayer, from: usize| {
+        let pixels = image.bgra().as_chunks::<4>().0;
+        (0..pixels.len()).filter(|i| !(2..6).contains(&(i % 16)) || !(2..6).contains(&(i / 16))).map(|i| usize::from(pixels[i][3])).sum::<usize>() + from
+    };
+    assert_eq!(ring(&sharp, 0), 0);
+    assert!(ring(&soft, 0) > 100, "{}", ring(&soft, 0));
+    assert!(alpha(&soft) > alpha(&sharp));
+    // A clear shadow draws nothing under the box.
+    assert_eq!(shaded([0., 0.], 1., 0, 1.).bgra(), shaded([0., 0.], 0., 0, 1.).bgra());
+}

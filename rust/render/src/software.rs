@@ -191,7 +191,9 @@ impl Painter<'_> {
                 return self.crossed(image, before, progress, children, clip);
             }
             Layer::Blur(sigma) => return self.blurred(image, sigma, children, clip),
-            Layer::ContentShadow { .. } => return Err(Unsupported("shadow")),
+            Layer::ContentShadow { offset, sigma, color } => {
+                return self.shaded(image, offset, sigma, color, children, clip);
+            }
             Layer::Blend { .. } => return Err(Unsupported("blend")),
         };
         if children.is_empty() || !bounds.positive() || opacity == 0. {
