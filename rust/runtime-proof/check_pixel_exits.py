@@ -11,6 +11,21 @@ from replay import prepare
 def check(swift, native):
     replay_exit(swift, native, "explicit exit", group("", '.transition("fade/0.2/linear|fade/0.2/linear")'))
     replay_exit(swift, native, "timed exit", group("meta structuralAnimation = 0.2", ""))
+    replay_exit(swift, native, "resize before the parent first appears", '''state phase = 0
+on show() { withAnimation(0.25) { phase += 1 } }
+on hide() { withAnimation(0.25) { phase = 3 } }
+
+ZStack {
+    Rect().fill("#242424").frame(width: 120, height: 60)
+    if phase > 0 {
+        ZStack {
+            if phase > 1 {
+                Rect().fill("#cc6633").frame(width: phase == 2 ? 10 : 30, height: 20)
+            }
+        }.frame(width: 80, height: 50).transition(.fade)
+    }
+}
+''', [{"handle": {"name": "show", "args": []}}] * 2)
     replay_exit(swift, native, "first push", '''state visible = true
 state direction = ""
 on hide() {

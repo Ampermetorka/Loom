@@ -227,7 +227,10 @@ impl PageLayout {
         let tree = &self.layout.tree;
         let mut at = e;
         while at != NIL {
-            if self.was_hidden(at) {
+            if self.was_hidden(at)
+                || at != e && !self.matching.matches_views
+                    && self.entrances.pose(at).is_some_and(|pose| pose.opacity <= super::scene::UNSEEN)
+            {
                 return false;
             }
             at = tree.n(at).parent;
