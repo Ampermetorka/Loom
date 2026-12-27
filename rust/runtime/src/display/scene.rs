@@ -237,6 +237,14 @@ pub struct Scene {
     pub(crate) skip_fast_replica: bool,
 }
 
+impl super::Display {
+    pub fn request_animation_frame(&mut self) {
+        if let Some(scene) = self.drawing_mut() && scene.wake.is_some() {
+            scene.due = scene.drawn;
+        }
+    }
+}
+
 impl Scene {
     pub(crate) fn next(&self, shown_at: f64) -> Option<f64> {
         self.wake.map(|wake| shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) })

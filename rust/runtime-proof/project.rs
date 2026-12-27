@@ -945,6 +945,7 @@ impl Report {
             }
             let mut environment = Some(env);
             let mut display = Display::default();
+            let active = capture.is_some() && std::env::var("LOOM_PROOF_ACTIVE").as_deref() == Ok("1");
             let mut slides = loom_runtime::layout::slides::Slides::default();
             let mut outline = keyboard_outline::KeyboardOutline::default();
             for at in 0..*n {
@@ -1085,11 +1086,12 @@ impl Report {
                     let s = session.as_ref().ok_or("missing session")?;
                     if let Some(capture) = capture {
                         let stage = loom_runtime::display::Stage {
-                            active: false,
+                            active,
                             ..loom_runtime::display::Stage::at(host.now / 1000.0)
                         };
                         let grid = loom_runtime::display::Grid { factor: 1., backing: scale };
                         outline.update(&mut page, s)?;
+                        if active { display.request_animation_frame(); }
                         if slides.display(&mut page, stage, size, grid, &mut display) {
                             display.append_field_labels(&page, s).map_err(|e| format!("field labels: {e:?}"))?;
                         }
