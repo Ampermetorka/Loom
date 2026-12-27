@@ -1760,8 +1760,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return body()
     }
 
-    func wakeSwiftLayout() {
+    func prepareInput(_ caller: StaticString = #function) {
+        guard rustDeferredLayout || runtime.hasDeferredRust else { return }
+        if rustPage?.isLive == true, !runtime.hasDeferredRust, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges { return }
+        wakeSwiftLayout(caller)
+    }
+
+    func wakeSwiftLayout(_ caller: StaticString = #function) {
         guard rustDeferredLayout || runtime.hasDeferredRust, !wakingSwiftLayout, !updating, !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
+        #if DEBUG
+        if rustPage?.isLive == true { LoomRustFallbacks.noteWake(runtime.document, caller) }
+        #endif
         wakingSwiftLayout = true
         defer { wakingSwiftLayout = false }
         runtime.deferLazyForRust = false
@@ -3231,7 +3240,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func rightMouseDown(with event: NSEvent) {
-        wakeSwiftLayout()
+        prepareInput()
         if !takesSecondaryPress(event) { super.rightMouseDown(with: event) }
     }
 
@@ -3252,7 +3261,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func textLink(at point: CGPoint) -> (element: Element, target: String, frame: CGRect)? {
-        wakeSwiftLayout()
+        prepareInput()
         guard usesNativeParagraphTextInteraction || pointerCensus.contains(.markupText),
               let (element, _) = hitTextInteraction(at: point, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }),
               let box = textBox(element), !box.links.isEmpty || !box.quotes.isEmpty else { return nil }
@@ -3276,7 +3285,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func elementCursor(at p: CGPoint) -> NSCursor? { elementCursorName(at: p).flatMap(LoomHostCursor.named) }
 
     public func textAction(at point: CGPoint) -> (id: String, payload: Value, frame: CGRect, cursor: NSCursor)? {
-        wakeSwiftLayout()
+        prepareInput()
         guard let hit = textActionHit(at: point), let e = hit.element else { return nil }
         let origin = rect(of: e).origin
         return (hit.id, hit.payload, hit.frame.offsetBy(dx: origin.x, dy: origin.y), LoomHostCursor.named(hit.cursor) ?? .pointingHand)
@@ -3303,7 +3312,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseDown(with event: NSEvent) {
-        wakeSwiftLayout()
+        prepareInput()
         if let r = reorder, r.landing {
             landReorder(r, emit: true)
             updateNow()
@@ -3494,7 +3503,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseDragged(with event: NSEvent) {
-        wakeSwiftLayout()
+        prepareInput()
         if keyEntryMouseDragged(event) { return }
         if let e = colorPickerTracking {
             if let l = e.renderObject as? ColorPickerLayer, let hex = l.drag(to: l.convert(convert(event.locationInWindow, from: nil), from: content)) { nativeChanged(e, .string(hex)) }
@@ -3574,7 +3583,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseUp(with event: NSEvent) {
-        wakeSwiftLayout()
+        prepareInput()
         if keyEntryMouseUp() { return }
         if tokenFieldMouseUp(convert(event.locationInWindow, from: nil)) || searchFieldMouseUp(convert(event.locationInWindow, from: nil)) { return }
         if let e = colorPickerTracking {
@@ -3897,7 +3906,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func keyDown(with event: NSEvent) {
-        wakeSwiftLayout()
+        prepareInput()
         if let documentTextInput {
             if !hasMarkedText(), documentTextInput.handleKey(event) { return }
             if inputContext?.handleEvent(event) != true { super.keyDown(with: event) }
@@ -5319,7 +5328,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func hasControl(at point: CGPoint) -> Bool {
         guard !isHidden, bounds.contains(point) else { return false }
-        wakeSwiftLayout()
+        prepareInput()
         if hit(runtime.root, point, isInteractive) != nil { return true }
         var native = hitTest(superview.map { convert(point, to: $0) } ?? point)
         while let view = native, view !== self {
@@ -5331,7 +5340,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override var mouseDownCanMoveWindow: Bool {
         guard let window else { return super.mouseDownCanMoveWindow }
-        wakeSwiftLayout()
+        prepareInput()
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         return hit(runtime.root, point, isInteractive) == nil && super.mouseDownCanMoveWindow
     }
@@ -5506,7 +5515,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseMoved(with event: NSEvent) {
-        wakeSwiftLayout()
+        prepareInput()
         if pointerLockState != nil, routeCapturedPointer(event) { return }
         if let stale = pressed, !LoomView.primaryButtonDown() {
             pressed = nil
@@ -5528,7 +5537,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseEntered(with event: NSEvent) {
-        wakeSwiftLayout()
+        prepareInput()
         let windowPoint = event.locationInWindow
         guard trackPointerHover(at: windowPoint) else { return }
         let p = convert(windowPoint, from: nil)

@@ -44,6 +44,77 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    private func comparePages(_ source: String, state: [String: Value] = [:], _ body: (LoomView, LoomView) throws -> Void) throws {
+        try withRustUI {
+            let size = CGSize(width: 300, height: 240)
+            LoomRustPage.isOn = false
+            let (reference, first) = try makeHostedView(source, state: state, size: size)
+            defer { first.close() }
+            LoomRustPage.isOn = true
+            let (page, second) = try makeHostedView(source, state: state, size: size)
+            defer { second.close() }
+            XCTAssertEqual(page.rustPage?.isLive, true)
+            XCTAssertTrue(page.rustDeferredLayout)
+            try body(reference, page)
+            XCTAssertEqual(page.rustPage?.isLive, true)
+            XCTAssertTrue(page.rustDeferredLayout)
+            XCTAssertEqual(realizedCount(in: page), 0)
+        }
+    }
+
+    private func pointer(_ type: NSEvent.EventType, on view: LoomView, at point: CGPoint, clicks: Int = 1) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 1, windowNumber: view.window?.windowNumber ?? 0,
+                                         context: nil, eventNumber: 1, clickCount: clicks, pressure: 1))
+    }
+
+    func testButtonAndContextMenuKeepThePageDeferred() throws {
+        let source = """
+        state picked = 0
+        Rect().frame(width: 100, height: 50).onTap { picked = 1 }.onMenu { picked = 2 }.id("button")
+        """
+        for menu in [false, true] {
+            try comparePages(source) { reference, page in
+                let frame = reference.rect(of: try XCTUnwrap(reference.element(id: "button"))), point = CGPoint(x: frame.midX, y: frame.midY)
+                for view in [reference, page] {
+                    if menu { view.rightMouseDown(with: try pointer(.rightMouseDown, on: view, at: point)) }
+                    else {
+                        view.mouseDown(with: try pointer(.leftMouseDown, on: view, at: point))
+                        view.mouseUp(with: try pointer(.leftMouseUp, on: view, at: point))
+                    }
+                }
+                XCTAssertEqual(reference.runtime.value(of: "picked"), .int(menu ? 2 : 1))
+                XCTAssertEqual(page.runtime.value(of: "picked"), reference.runtime.value(of: "picked"))
+            }
+        }
+    }
+
+    func testTextSelectionAndHoverKeepThePageDeferred() throws {
+        try comparePages(#"Text("label").selectable().id("title")"#) { reference, page in
+            let frame = reference.rect(of: try XCTUnwrap(reference.element(id: "title"))), point = CGPoint(x: frame.midX, y: frame.midY)
+            for view in [reference, page] {
+                view.mouseMoved(with: try pointer(.mouseMoved, on: view, at: point))
+                XCTAssertTrue(page.rustDeferredLayout)
+                view.mouseDown(with: try pointer(.leftMouseDown, on: view, at: point, clicks: 2))
+                view.mouseUp(with: try pointer(.leftMouseUp, on: view, at: point, clicks: 2))
+            }
+            XCTAssertEqual(reference.selectedText, "label")
+            XCTAssertEqual(page.selectedText, reference.selectedText)
+        }
+    }
+
+    func testRoutedKeyKeepsThePageDeferred() throws {
+        try comparePages("state total = 0\nText(total)\non key(name) { total += 1 }") { reference, page in
+            for view in [reference, page] {
+                view.routesKeys = true
+                let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1, windowNumber: view.window?.windowNumber ?? 0,
+                                                          context: nil, characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124))
+                view.keyDown(with: event)
+            }
+            XCTAssertEqual(reference.runtime.value(of: "total"), .int(1))
+            XCTAssertEqual(page.runtime.value(of: "total"), reference.runtime.value(of: "total"))
+        }
+    }
+
     func testAFlightIsMirroredWhileTheSwiftLayoutStillSleeps() throws {
         try withRustUI {
             let (view, _) = try makeHostedView("Rect().frame(width: 40, height: 20).keyframes(opacity: [1, 0], duration: 0.3).id(\"flight\")", state: [:], size: CGSize(width: 100, height: 60))

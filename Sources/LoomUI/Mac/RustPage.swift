@@ -1758,6 +1758,11 @@ enum LoomRustFallbacks {
             try? Data(lines.utf8).write(to: URL(fileURLWithPath: path + ".names"))
         }
     }
+    #if DEBUG
+    static func noteWake(_ document: Document, _ caller: StaticString) {
+        if getenv("TG_RUST_UI_LOG") != nil { write("wake", document.rustSignature, String(describing: caller), "") }
+    }
+    #endif
     static func noteLive(_ name: String) { if live.insert(name).inserted { write("live", name, "", "") } }
     static func note(_ name: String, stage: String, reason: String) { let key = [name, stage, reason].joined(separator: "\t"); refused[key, default: 0] += 1; if refused[key] == 1 { write("fallback", name, stage, reason) } }
     static func noteCompared(_ name: String, _ difference: String) { write(difference.isEmpty ? "same" : "differs", name, "pixels", difference) }
