@@ -428,7 +428,8 @@ pub(super) fn draw(
                 }
                 for (at, icon) in icons.iter().enumerate() {
                     let _clip = clipped(images.len() + at);
-                    icon.draw(|list| drawing(batch, list, opacity, exact))?;
+                    let outer = exact.unwrap_or(Affine::IDENTITY);
+                    icon.draw(outer, |list| drawing(batch, list, opacity, None))?;
                 }
             }
             Op::Vector {
