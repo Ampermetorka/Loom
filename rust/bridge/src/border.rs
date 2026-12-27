@@ -6550,3 +6550,44 @@ control_calls! {
     fn loom_indicator_contains(knob:scroll::Knob,x:f64,y:f64,top:f64,length:f64) -> bool = false, knob.contains(x,y,top,length);
     fn loom_indicator_drag(knob:scroll::Knob,y:f64,grab:f64,scale:f64) -> f64 = 0., knob.drag(y,grab,scale);
 }
+
+use loom_motion::menu as placement;
+
+control_calls! {
+    fn loom_menu_fit(at:f64,length:f64,limit:f64,margin:f64) -> f64 = at, placement::fit(at,length,limit,margin);
+    fn loom_menu_root(trigger:ControlRect,button:ControlRect,size:ControlRect,bottom:bool,rtl:bool) -> ControlRect = ControlRect::default(), placement::root_frame(trigger.menu_point(),button.optional(),size.menu_size(),bottom,rtl).into();
+    fn loom_menu_submenu(item:ControlRect,item_size:ControlRect,size:ControlRect,rtl:bool) -> ControlRect = ControlRect::default(), placement::submenu_frame(item.menu_rect(),item_size.menu_size(),size.menu_size(),rtl).into();
+    fn loom_menu_adjust(rect:ControlRect,visible:ControlRect,full:bool,parent:ControlRect,rtl:bool) -> ControlRect = rect, placement::adjusted(rect.menu_rect(),visible.menu_rect(),full,parent.optional(),rtl).into();
+    fn loom_menu_anchor(rect:ControlRect,cursor:ControlRect,button:ControlRect) -> ControlRect = cursor, placement::anchor(rect.menu_rect(),cursor.menu_point(),button.optional()).into();
+    fn loom_menu_child_anchor(rect:ControlRect,item:ControlRect,panel:ControlRect) -> ControlRect = ControlRect::default(), placement::submenu_anchor(rect.menu_rect(),item.menu_rect(),panel.menu_rect()).into();
+    fn loom_menu_panel(menu:ControlRect,size:ControlRect,extra:f64,outer:bool) -> ControlRect = ControlRect::default(), placement::top_panel_frame(menu.menu_rect(),size.menu_size(),extra,outer).into();
+    fn loom_menu_panel_anchor(menu:ControlRect,frame:ControlRect,cursor:ControlRect) -> ControlRect = cursor, placement::top_panel_anchor(menu.menu_rect(),frame.menu_rect(),cursor.menu_point()).into();
+    fn loom_menu_origin(anchor:ControlRect,bounds:ControlRect,position:ControlRect,flipped:bool) -> ControlRect = anchor, placement::appearance_origin(anchor.menu_point(),bounds.menu_rect(),position.menu_point(),flipped).into();
+    fn loom_menu_resize(frame:ControlRect,size:ControlRect) -> ControlRect = frame, placement::resized_frame(frame.menu_rect(),size.menu_size()).into();
+    fn loom_menu_constrain(rect:ControlRect,visible:ControlRect,top:bool) -> ControlRect = rect, placement::constrained(rect.menu_rect(),visible.menu_rect(),top).into();
+}
+
+numbers!(menu::Identity);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_changes(entries:*const menu::Identity,count:usize,previous:*const menu::Identity,old_count:usize,level:usize,child:isize,selected:isize,hovered:isize)->menu::Changes {
+    guard(menu::Changes::default(),||{
+        if count>1_048_576 || old_count>1_048_576 {return menu::Changes::default();}
+        lend(entries,count,|new|lend(previous,old_count,|old| Some(menu::changes(new?,old?,level,child,selected,hovered)))).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_menu_path(levels:*mut i64,count:usize,row:isize)->usize {
+    guard(0,|| {
+        if count>1_048_576{return 0;}
+        lend_written(levels,count,|parents| parents.map_or(0,|p|menu::path(p,row)))
+    })
+}
+
+control_calls! {
+    fn loom_menu_loaded(row:isize,flags:u8,nonempty:bool,same_source:bool,has_source:bool,same_title:bool) -> bool = false, menu::loading(row,flags,nonempty,same_source,has_source,same_title);
+    fn loom_menu_focus(row:isize,revision:isize,now:isize,hovered:isize,selected:isize) -> u8 = 0, menu::focus(row,revision,now,hovered,selected);
+    fn loom_menu_dismiss(level:isize,count:isize,selected:isize,row:isize) -> isize = -1, menu::dismiss(level,count,selected,row);
+    fn loom_menu_width(screen:f64,minimum:f64) -> f64 = f64::NAN, loom_runtime::controls::submenu::width_limit(screen,minimum).unwrap_or(f64::NAN);
+}

@@ -1,8 +1,9 @@
 import CLoomBridge
 import LoomBridge
 import Foundation
+import LoomGeometry
 
-package let loomRustControls = ProcessInfo.processInfo.environment["TG_RUST_UI"] != "0"
+package let loomRustControls = loomRustGeometry
 
 package struct LoomGlideFrames: Equatable {
     static let fallbackPeriod: TimeInterval = 1.0 / 60

@@ -418,3 +418,214 @@ mod keyboard_tests {
         }
     }
 }
+
+use loom_motion::{Point as MenuPoint, Rect as MenuRect, Size as MenuSize};
+
+impl ControlRect {
+    pub fn menu_rect(self) -> MenuRect {
+        MenuRect::new(self.x, self.y, self.width, self.height)
+    }
+    pub fn menu_size(self) -> MenuSize {
+        MenuSize {
+            width: self.width,
+            height: self.height,
+        }
+    }
+    pub fn menu_point(self) -> MenuPoint {
+        MenuPoint {
+            x: self.x,
+            y: self.y,
+        }
+    }
+    pub fn optional(self) -> Option<MenuRect> {
+        (!self.width.is_nan()).then(|| self.menu_rect())
+    }
+}
+
+impl From<MenuRect> for ControlRect {
+    fn from(r: MenuRect) -> Self {
+        Self {
+            x: r.origin.x,
+            y: r.origin.y,
+            width: r.size.width,
+            height: r.size.height,
+        }
+    }
+}
+
+impl From<MenuPoint> for ControlRect {
+    fn from(p: MenuPoint) -> Self {
+        Self {
+            x: p.x,
+            y: p.y,
+            ..Default::default()
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Identity {
+    id: u64,
+    title: u64,
+    source: u64,
+    flags: u8,
+}
+impl Identity {
+    fn row(&self) -> Entry {
+        Entry {
+            id: (self.id != 0).then_some(self.id),
+            source: (self.source != 0).then_some(self.source),
+            title: self.title,
+            ..entry(self.flags)
+        }
+    }
+}
+
+#[repr(C)]
+pub struct Changes {
+    dismiss: isize,
+    child: isize,
+    selected: isize,
+    gained_selected: isize,
+    gained_hovered: isize,
+    clear_selection: bool,
+    clear_hover: bool,
+}
+impl From<submenu::Update> for Changes {
+    fn from(result: submenu::Update) -> Self {
+        Self {
+            dismiss: output(result.dismiss_from),
+            child: output(result.child),
+            selected: output(result.selected),
+            gained_selected: output(result.gained_selected),
+            gained_hovered: output(result.gained_hovered),
+            clear_selection: result.clear_selection,
+            clear_hover: result.clear_hover,
+        }
+    }
+}
+impl Default for Changes {
+    fn default() -> Self {
+        submenu::Update::default().into()
+    }
+}
+pub fn changes(
+    entries: &[Identity],
+    previous: &[Identity],
+    level: usize,
+    child: isize,
+    selected: isize,
+    hovered: isize,
+) -> Changes {
+    let rows = |items: &[Identity]| items.iter().map(Identity::row).collect::<Vec<_>>();
+    submenu::update(
+        &rows(entries),
+        &rows(previous),
+        level,
+        index(child),
+        index(selected),
+        index(hovered),
+    )
+    .into()
+}
+
+pub fn loading(
+    row: isize,
+    flags: u8,
+    nonempty: bool,
+    same_source: bool,
+    has_source: bool,
+    same_title: bool,
+) -> bool {
+    let load = submenu::Load {
+        request: 1,
+        row: 0,
+        title: 1,
+        source: has_source.then_some(1),
+        keyboard_revision: 0,
+    };
+    let current = Entry {
+        title: u64::from(same_title),
+        source: if same_source { load.source } else { Some(2) },
+        ..entry(flags)
+    };
+    row >= 0 && load.accept(&mut Some(1), &[current], nonempty)
+}
+pub fn focus(row: isize, revision: isize, now: isize, hovered: isize, selected: isize) -> u8 {
+    let Some(row) = index(row) else {
+        return 0;
+    };
+    let load = submenu::Load {
+        request: 1,
+        row,
+        title: 0,
+        source: None,
+        keyboard_revision: revision as u64,
+    };
+    let mut ask_hover = false;
+    let mut ask_selected = false;
+    let next = load.focus(
+        now as u64,
+        || {
+            ask_hover = hovered == -2;
+            index(hovered)
+        },
+        || {
+            ask_selected = selected == -2;
+            index(selected)
+        },
+    );
+    if ask_hover {
+        3
+    } else if ask_selected {
+        4
+    } else {
+        match next {
+            None => 0,
+            Some(Focus::Pointer) => 1,
+            Some(Focus::Keyboard) => 2,
+        }
+    }
+}
+pub fn dismiss(level: isize, count: isize, selected: isize, row: isize) -> isize {
+    let mut parent = false;
+    let mut selection = false;
+    let answer = submenu::dismiss(
+        index(level).unwrap_or(0),
+        index(count).unwrap_or(0),
+        || {
+            selection = selected == -2;
+            index(selected)
+        },
+        || {
+            parent = row == -2;
+            index(row)
+        },
+    );
+    if parent {
+        2
+    } else if selection {
+        3
+    } else {
+        answer.map_or(-1, isize::from)
+    }
+}
+pub fn path(parents: &mut [i64], row: isize) -> usize {
+    let Some(row) = index(row) else {
+        return 0;
+    };
+    let Some((_, values)) = parents.split_last() else {
+        return 0;
+    };
+    let levels = values
+        .iter()
+        .map(|&v| usize::try_from(v).ok())
+        .collect::<Vec<_>>();
+    let mut path = Vec::new();
+    submenu::menu_path(&levels, row, &mut path);
+    for (target, index) in parents.iter_mut().zip(&path) {
+        *target = *index as i64;
+    }
+    path.len()
+}
