@@ -316,6 +316,7 @@ pub(super) fn draw(
                 };
                 for quote in quotes {
                     batch.spend(3)?;
+                    let whole = quote.bar.color;
                     let backdrop = |batch: &mut Batch<'_>, frame, radii, ink| {
                         quad(batch, Quad {
                             shape: BoxShape { frame, radii, smooth: false },
@@ -329,16 +330,31 @@ pub(super) fn draw(
                         let header = super::Frame { height: 22., ..frame };
                         backdrop(batch, header, [3., 3., 0., 0.], ink)?;
                     }
-                    let bar = super::Frame { width: 3., ..frame };
+                    let bar = super::Frame { width: loom_render::quote_bar::WIDTH, ..frame };
                     if exact.is_some_and(|t| !t.straight()) {
-                        backdrop(batch, bar, [3., 0., 0., 3.], quote.color)?;
+                        backdrop(batch, bar, [3., 0., 0., 3.], whole)?;
                     } else {
                         let [x, y, w, h] = placement(exact.map_or(bar, |t| t.bounds(bar)));
                         host::loom_clip_push(x, y, w, h);
-                        let result = backdrop(batch, frame, [3.; 4], quote.color);
+                        let result = backdrop(batch, frame, [3.; 4], whole);
                         host::loom_clip_pop();
                         result?;
                     }
+                    quote.bar.stripes(bar, |ink, points| {
+                        batch.spend(1)?;
+                        host::loom_path_begin();
+                        for (index, &[x, y]) in points.iter().enumerate() {
+                            let (x, y) = exact.map_or((x, y), |t| t.apply(x, y));
+                            if index == 0 {
+                                host::loom_path_move(x as f32, y as f32);
+                            } else {
+                                host::loom_path_line(x as f32, y as f32);
+                            }
+                        }
+                        host::loom_path_close();
+                        host::loom_path_fill(super::faded(ink, opacity), false);
+                        Ok(())
+                    })?;
                 }
                 let (backgrounds, lines, images, icons, spoilers) = if let Some(entry) = cached {
                     (entry.backgrounds, entry.lines, entry.attachments, entry.icons, entry.spoilers)

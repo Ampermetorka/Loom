@@ -5,9 +5,13 @@ use super::{
 use loom_render::{
     Frame,
     inline::Band,
-    list::TextLine,
+    list::{BoxShape, Picture, TextLine},
+    page_images::{ImageAsset, PageImages},
+    page_paint::ImageRequest,
     page_text::{QuoteBox, TextOutput, TextRequest},
+    quote_bar::QuoteBar,
     runtime::{Align, Rgba, Size, Theme, packed},
+    search_field::SearchField,
     text::{MeasuredLine, Value, Values},
 };
 
@@ -21,6 +25,10 @@ pub(super) struct Quote<'a> {
     color: Rgba,
     space: f64,
     code: bool,
+    collapsible: bool,
+    secondary: Option<Rgba>,
+    tertiary: Option<Rgba>,
+    icon: Option<&'a str>,
     header: Option<&'a str>,
     link: Option<&'a str>,
 }
@@ -44,6 +52,10 @@ impl<'a> Quote<'a> {
             },
             space: 4.,
             code: false,
+            collapsible: false,
+            secondary: None,
+            tertiary: None,
+            icon: None,
             header: None,
             link: None,
         };
@@ -56,12 +68,16 @@ impl<'a> Quote<'a> {
                 Value::String(index) => v.string(index).map_err(|_| Error::Index),
                 _ => Err(Error::Resource),
             };
+            let mut color = || {
+                let ink = theme.ink(string()?, false);
+                Ok::<_, Error>(theme.color(ink, "accent"))
+            };
             match name {
                 "id" => quote.id = string()?,
-                "color" => {
-                    let ink = theme.ink(string()?, false);
-                    quote.color = theme.color(ink, "accent");
-                }
+                "color" => quote.color = color()?,
+                "secondary" => quote.secondary = Some(color()?),
+                "tertiary" => quote.tertiary = Some(color()?),
+                "icon" => quote.icon = Some(string()?).filter(|icon| !icon.is_empty()),
                 "space" => {
                     if let Some(n) = v.double(value).filter(|n| n.is_finite()) {
                         quote.space = n.clamp(0., 40.);
@@ -70,7 +86,7 @@ impl<'a> Quote<'a> {
                 "code" => quote.code = v.truth(value).map_err(|_| Error::Index)?,
                 "header" => quote.header = Some(string()?),
                 "link" => quote.link = Some(string()?).filter(|link| !link.is_empty()),
-                "collapsible" => {}
+                "collapsible" => quote.collapsible = v.truth(value).map_err(|_| Error::Index)?,
                 _ => missing("quote", name)?,
             }
         }
@@ -310,8 +326,12 @@ impl<'a> Layout<'a> {
             let frame = Frame { x: part.frame.x + x, y: part.frame.y + y, ..part.frame };
             output.quote(QuoteBox {
                 frame,
-                color: packed(quote.color, 1.),
-                fill: packed(quote.color, if quote.code { 0.25 } else { 0.1 }),
+                bar: QuoteBar::new(quote.color, quote.secondary, quote.tertiary),
+                fill: if quote.code {
+                    packed(quote.tertiary.unwrap_or(quote.color), 0.25)
+                } else {
+                    packed(quote.color, 0.1)
+                },
                 header: part.title.as_ref().map(|_| packed(quote.color, 0.2)),
             })?;
             if let Some(title) = &part.title {
@@ -334,6 +354,50 @@ impl<'a> Layout<'a> {
         );
         Ok(bands)
     }
+
+    pub(super) fn icons(
+        &self,
+        request: &TextRequest<'_>,
+        mut resolve: impl FnMut(&mut PageImages) -> Result<(), Error>,
+        output: &mut TextOutput<'_>,
+    ) -> Result<(), Error> {
+        let ask = |part: &QuoteFrame<'_>, name: &str| {
+            let color = packed(part.quote.color, 1.);
+            ImageRequest { optional: false, ..SearchField::icon(request, name.to_owned(), HEADER_BAR, Some(color), color) }
+        };
+        let (marked, asked): (Vec<_>, Vec<_>) =
+            self.boxes.iter().filter_map(|part| Some(((part, part.quote.icon?), ask(part, part.quote.icon?)))).unzip();
+        if asked.is_empty() {
+            return Ok(());
+        }
+        let found = PageImages::resolve_inline(asked, &mut resolve)?;
+        let [x, y] = request.block_origin(self.size);
+        let (shapes, asked): (Vec<_>, Vec<_>) = marked
+            .into_iter()
+            .zip(found)
+            .filter_map(|((part, name), found)| {
+                let Size { width, height } = found?.size;
+                let (inset, down) = match part.title {
+                    Some(_) => (3., (HEADER_BAR - height) / 2.),
+                    None => (4., 4.),
+                };
+                let frame = Frame {
+                    x: x + part.frame.x + part.frame.width - inset - width,
+                    y: y + part.frame.y + down,
+                    width,
+                    height,
+                };
+                let shape = BoxShape { frame, ..Default::default() };
+                Some((shape, ImageRequest { shape, ..ask(part, name) }))
+            })
+            .unzip();
+        for (shape, icon) in shapes.into_iter().zip(PageImages::resolve_inline(asked, resolve)?) {
+            if let Some(ImageAsset { handle, time, tint, grows, .. }) = icon {
+                output.attachment(Picture { handle, time, shape, image: shape.frame, tint, opacity: 1., grows })?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn line(block: u32, line: u32, [x, y]: [f64; 2]) -> TextLine {
@@ -354,7 +418,18 @@ mod tests {
 
     const FACE: Face<'static> = Face { family: ".SystemUIFont", size: 14., weight: 400., flags: 0, color: 0xff };
     const QUOTE: Quote<'static> =
-        Quote { id: "", color: [0., 0., 1., 1.], space: 4., code: false, header: None, link: None };
+        Quote {
+            id: "",
+            color: [0., 0., 1., 1.],
+            space: 4.,
+            code: false,
+            collapsible: false,
+            secondary: None,
+            tertiary: None,
+            icon: None,
+            header: None,
+            link: None,
+        };
 
     fn laid(parts: &[(&str, Option<Quote<'static>>)], limit: usize, cut: desktop_rows::Cut) -> Layout<'static> {
         laid_in(200., parts, limit, cut)
@@ -446,5 +521,50 @@ mod tests {
         }
         let layout = laid_in(28., &[("a\n", None), ("one", Some(QUOTE))], usize::MAX, desktop_rows::Cut::End);
         assert_eq!((layout.size.height, lefts(&layout)), (24., vec![0.]));
+    }
+
+    #[test]
+    fn an_icon_sits_in_the_corner_of_a_quote_or_in_its_header() {
+        use loom_render::{
+            list::Trust,
+            page_text::PageText,
+            runtime::{Page, PageSurface},
+        };
+        crate::desktop::text::tests::install_bundled();
+        let hex = "4c4f4f4d06000e000571756f746504746578740469636f6e02696405676c7970680171047369746504636f6465066865616465720741207469746c6506616273656e74040a656e64076c656164696e6704020102020304040809030401020000000000040300027d000601080008010505050605071900031a000300027d0006010800080202050a0505050605071900031a000300027d00060208000801050b050605070803050c1900031a000000020200050d0100030003000102030000070000";
+        let bytes: Vec<u8> =
+            (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()).collect();
+        let surface = PageSurface { viewport: Size { width: 200., height: 200. }, ..PageSurface::default() };
+        let mut measure = super::super::DesktopMeasurer::new(1.);
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let mut cache = super::super::resources::Paragraphs::default();
+        let mut places = Vec::new();
+        PageText::default()
+            .prepare_layers(&snapshot, |_, field, request, output| {
+                let mut asked = Vec::new();
+                let resolve = |batch: &mut PageImages| {
+                    batch
+                        .answer_inline(|request| {
+                            asked.push((request.shape.frame.width, request.shape.frame.height));
+                            let size = Size { width: 10., height: 6. };
+                            let icon = ImageAsset { handle: 7, size, tint: request.tint_rgba, time: 0., grows: 1., viewport: None };
+                            Ok((request.name == "glyph").then_some(icon))
+                        })
+                        .map(|_| ())
+                };
+                let mut theme = snapshot.layout.theme.clone();
+                desktop_rows::shape(&mut cache, &mut Vec::new(), &request, output, &mut theme, field, None, 1., resolve, |_, _| Ok(()))?;
+                let [quote] = output.written_quotes() else { panic!("{}", request.text) };
+                let place = |icon: &Picture| {
+                    assert_eq!(icon.tint, Some(quote.bar.color));
+                    [quote.frame.x + quote.frame.width - icon.image.x - 10., icon.image.y - quote.frame.y]
+                };
+                places.push((asked, output.written_pictures().iter().map(place).collect::<Vec<_>>()));
+                Ok(())
+            })
+            .unwrap();
+        let (icon, sized) = ((22., 22.), (10., 6.));
+        assert_eq!(places, [(vec![icon, sized], vec![[4., 4.]]), (vec![icon, sized], vec![[3., 8.]]), (vec![icon], vec![])]);
     }
 }

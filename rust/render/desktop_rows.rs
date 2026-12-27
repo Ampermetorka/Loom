@@ -1000,6 +1000,7 @@ pub(super) fn shape<'a>(
         ..
     } = &laid;
     let mut bands = if let Some(quotes) = quotes {
+        quotes.icons(request, &mut resolve, output)?;
         quotes.place(request, block, output)?
     } else {
         Vec::new()

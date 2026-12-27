@@ -23,6 +23,7 @@ pub mod search_icon;
 pub mod search_slide;
 mod path;
 pub mod placement;
+pub mod quote_bar;
 pub mod radial;
 pub mod runtime;
 pub mod sampling;

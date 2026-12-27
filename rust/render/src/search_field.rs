@@ -116,7 +116,7 @@ impl SearchField {
 
     pub fn icon(
         request: &TextRequest<'_>,
-        name: &'static str,
+        name: impl Into<std::borrow::Cow<'static, str>>,
         side: f64,
         tint: Option<u32>,
         gray: u32,

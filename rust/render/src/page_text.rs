@@ -211,7 +211,7 @@ impl TextBackground {
 pub struct QuoteBox {
     pub frame: Frame,
     pub fill: u32,
-    pub color: u32,
+    pub bar: crate::quote_bar::QuoteBar,
     pub header: Option<u32>,
 }
 
