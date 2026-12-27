@@ -622,3 +622,106 @@ fn straight_edges_keep_fractional_coverage_outside_rounded_clips() {
         }
     }
 }
+
+fn reds(source: &str, scale: usize) -> Vec<(usize, usize)> {
+    let image = snapshot(&mut page(source, 8, 6), 8, 6, scale);
+    let (width, pixels) = (8 * scale, image.bgra().as_chunks::<4>().0);
+    pixels
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| **p == [0, 0, 255, 255])
+        .map(|(i, _)| (i % width, i / width))
+        .collect()
+}
+
+fn square(modifier: &str) -> String {
+    format!(
+        "ZStack {{ Rect().frame(width: 4, height: 4).background(\"#FF0000\") }}.frame(width: 8, height: 6){modifier}"
+    )
+}
+
+fn block(left: usize, top: usize, width: usize, height: usize) -> Vec<(usize, usize)> {
+    (top..top + height)
+        .flat_map(|y| (left..left + width).map(move |x| (x, y)))
+        .collect()
+}
+
+#[test]
+fn a_scaled_group_is_drawn_smaller_around_its_middle_at_both_scales() {
+    assert_eq!(reds(&square(""), 1), block(2, 1, 4, 4));
+    assert_eq!(reds(&square(".scale(0.5)"), 1), block(3, 2, 2, 2));
+    assert_eq!(reds(&square(".scale(0.5)"), 2), block(6, 4, 4, 4));
+    // Doubled, the square reaches past the picture; the outer pixels sample
+    // the clear neighbour of the layer and stay partly covered.
+    assert_eq!(reds(&square(".scale(2)"), 1), block(1, 0, 6, 6));
+}
+
+#[test]
+fn a_turned_square_stays_a_square_and_a_collapsed_group_shows_nothing() {
+    for scale in [1, 2] {
+        assert_eq!(reds(&square(".rotation(90)"), scale), reds(&square(""), scale));
+        assert_eq!(reds(&square(".rotation(180)"), scale), reds(&square(""), scale));
+        assert_eq!(reds(&square(".scale(0)"), scale), vec![]);
+    }
+}
+
+#[test]
+fn a_group_that_is_moved_out_of_its_clip_is_cut_by_the_clip() {
+    let clipped = "ZStack { ZStack { Rect().frame(width: 4, height: 4).background(\"#FF0000\") }.frame(width: 8, height: 6).scale(2) }.frame(width: 8, height: 6).clip()";
+    assert_eq!(reds(clipped, 1), block(1, 0, 6, 6));
+    let inner = "ZStack { ZStack { ZStack { Rect().frame(width: 4, height: 4).background(\"#FF0000\") }.frame(width: 8, height: 6).scale(2) }.frame(width: 6, height: 4).clip() }.frame(width: 8, height: 6)";
+    // The inner box starts at the clip's left edge, so its soft first column stays
+    // soft, and nothing is left outside the 6 x 4 clip.
+    assert_eq!(reds(inner, 1), block(2, 1, 5, 4));
+}
+
+const CROP: [usize; 2] = [120, 100];
+
+/// The middle of a 400 x 700 page at 2x, straight RGBA over white.
+fn middle(image: &loom_render::picture_layer::PictureLayer) -> Vec<u8> {
+    let (width, height) = (800, 1400);
+    let (left, top) = ((width - CROP[0]) / 2, (height - CROP[1]) / 2);
+    let pixels = image.bgra().as_chunks::<4>().0;
+    let mut out = Vec::new();
+    for y in top..top + CROP[1] {
+        for x in left..left + CROP[0] {
+            let [b, g, r, a] = pixels[y * width + x];
+            out.extend([r + (255 - a), g + (255 - a), b + (255 - a), 255]);
+        }
+    }
+    out
+}
+
+#[test]
+fn transformed_groups_against_the_mac_snapshots_at_2x() {
+    let mut mac = include_bytes!("../proof/software/mac_layers.rgba").as_slice();
+    let mut seen = Vec::new();
+    for case in include_str!("../proof/software/layers.txt").trim().split("\n\n") {
+        let (name, source) = case.split_once('\n').unwrap();
+        let image = snapshot(&mut page(source, 400, 700), 400, 700, 2);
+        let actual = middle(&image);
+        let (expected, rest) = mac.split_at(actual.len());
+        mac = rest;
+        let mut changed = 0;
+        let mut max = 0;
+        for (a, b) in actual.as_chunks::<4>().0.iter().zip(expected.as_chunks::<4>().0) {
+            changed += usize::from(a != b);
+            max = max.max((0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap());
+        }
+        seen.push(format!("{name} {changed}/{max}"));
+    }
+    assert!(mac.is_empty());
+    assert_eq!(
+        seen,
+        [
+            "scale-half 0/0",
+            "scale-three-quarters 180/1",
+            "scale-one-and-a-half 720/31",
+            "turn-quarter 0/0",
+            "turn-thirty 295/46",
+            "turn-and-scale 268/55",
+            "rounded-scaled 260/28",
+            "two-boxes-turned 720/76",
+        ]
+    );
+}
