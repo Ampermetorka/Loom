@@ -994,6 +994,7 @@ extern "C" fn loom_charts_data(
 }
 
 use charts::LoomChartRun;
+use loom_charts::{HitTest, Span};
 
 numbers!(LoomChartRun);
 
@@ -1157,6 +1158,100 @@ extern "C" fn loom_charts_spreads(
             let is_done =
                 spreads.is_some_and(|spreads| charts::spreads(series, first, end, size, spreads));
             if is_done { DONE } else { REFUSED }
+        })
+    })
+}
+
+fn chart_window(
+    x: *const f64,
+    length: usize,
+    work: impl FnOnce(&[f64]) -> std::ops::Range<usize>,
+) -> LoomChartRun {
+    lend(x, length, |x| x.map_or(0..0, work).into())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_window(
+    x: *const f64,
+    length: usize,
+    lower: f64,
+    upper: f64,
+    leading: f64,
+    bleed: usize,
+) -> LoomChartRun {
+    guard((0..0).into(), || {
+        chart_window(x, length, |x| {
+            loom_charts::visible_window(x, Span::new(lower, upper), bleed, leading)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_scale_window(
+    x: *const f64,
+    length: usize,
+    lower: f64,
+    upper: f64,
+    leading: f64,
+) -> LoomChartRun {
+    guard((0..0).into(), || {
+        chart_window(x, length, |x| {
+            loom_charts::scale_window(x, Span::new(lower, upper), leading)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_scale(
+    lower: f64,
+    upper: f64,
+    height: f64,
+    percent: bool,
+) -> charts::LoomChartScale {
+    guard(charts::LoomChartScale::default(), || {
+        charts::scale(Span::new(lower, upper), height, percent)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_ticks(
+    x: *const f64,
+    length: usize,
+    axis: charts::LoomChartAxis,
+    ticks: *mut usize,
+    capacity: usize,
+) -> usize {
+    guard(0, || {
+        let mut count = None;
+        fill(x, length, ticks, capacity, |x, ticks| {
+            count = charts::ticks(x, axis, ticks);
+            count.is_some()
+        });
+        count.unwrap_or(0)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_hit(
+    x: *const f64,
+    length: usize,
+    lower: f64,
+    upper: f64,
+    position: f64,
+    step: f64,
+    midpoint: bool,
+    leading: f64,
+) -> charts::LoomChartPoint {
+    guard(charts::LAST, || {
+        let test = HitTest {
+            range: Span::new(lower, upper),
+            normalized_x: position,
+            step_interval: step,
+            midpoint,
+            leading_interval: leading,
+        };
+        lend(x, length, |x| {
+            x.map_or(charts::LAST, |x| charts::hit(x, test))
         })
     })
 }
