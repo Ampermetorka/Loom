@@ -2007,6 +2007,7 @@ impl PageLayout {
                     .is_none_or(|old| !std::sync::Arc::ptr_eq(old, &effects) && **old != *effects) =>
             {
                 self.follow_clock(e, effects.time_offset);
+                self.movers.is_timed |= effects.timing().is_some();
                 self.effects.insert(e, effects);
                 true
             }

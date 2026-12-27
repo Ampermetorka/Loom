@@ -7,7 +7,7 @@ use super::scene::is_plain;
 use super::update::{Updates, is_near};
 use crate::hashing::Map;
 use crate::layout::page::PageLayout;
-use crate::layout::tree::{Kind, NIL, bit};
+use crate::layout::tree::{Kind, NIL, Tree, bit};
 use crate::model::Frame;
 use loom_motion::Curve;
 use loom_motion::transforms::Matrix;
@@ -514,7 +514,7 @@ impl ExitSlides {
             return (from + at) as u32;
         }
         let motion = page.movers.motions.get(&e).filter(|motion| motion.paint == page.movers.paint && motion.glides());
-        let Some(Motion { center, size, radii, .. }) = motion.map(|motion| &**motion) else { return STILL };
+        let Some(Motion { center, size, radii, .. }) = motion.filter(|_| !page.movers.clocks.above(&page.layout.tree, e)).map(|motion| &**motion) else { return STILL };
         let mut glide = Glide { center: *center, size: *size, radii: *radii };
         if is_carried {
             glide.center = Track::new(glide.center.target);
@@ -834,6 +834,9 @@ pub(crate) struct Movers {
     pub shows_exits: bool,
     pub updates: Updates,
     pub naps: super::Naps,
+    pub clocks: super::view_clock::ViewClocks,
+    pub is_timed: bool,
+    is_followed: bool,
 }
 
 impl Movers {
@@ -850,7 +853,7 @@ impl Movers {
         self.updates.move_on(by, moves);
     }
 
-    pub fn begin(&mut self, size: [f64; 2], effects: &super::EffectTable, mut dropped: impl FnMut(u32)) {
+    pub fn begin(&mut self, size: [f64; 2], effects: &super::EffectTable, tree: &mut Tree) {
         if self.painted < self.motions.len() {
             let paint = self.paint;
             self.motions.retain(|&e, motion| {
@@ -858,15 +861,20 @@ impl Movers {
                     effects.get(&e).and_then(|fx| fx.motions.as_ref()?.keyframes.as_ref()) == Some(keys)
                 }));
                 if !stays && motion.lent {
-                    dropped(e);
+                    tree.forget_reach(e);
                 }
                 stays
             });
+        }
+        if !self.clocks.is_empty() {
+            let unseen = self.motions.iter().filter(|(_, motion)| motion.paint != self.paint).map(|(&e, _)| e);
+            self.clocks.begin(self.paint, tree, unseen);
         }
         self.updates.begin();
         if self.lending {
             self.lending = !self.updates.left.is_empty() || self.motions.values().any(|motion| motion.lent);
         }
+        self.is_followed = self.lending || self.is_timed;
         self.painted = 0;
         self.runs = 0;
         self.glides = false;
@@ -933,21 +941,23 @@ impl Movers {
         self.motions.get(&e).filter(|m| m.paint == self.paint)?.path.as_ref()?.shown.as_ref()
     }
 
-    pub(super) fn channel_track(&self, e: u32, channel: Channel) -> Option<Playing> {
+    #[inline]
+    pub(super) fn channel_track(&self, tree: &Tree, e: u32, channel: Channel) -> Option<Playing> {
         let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
         let playing = motion.playing.as_ref()?;
-        playing.has(|c| c == channel).then(|| playing.clone())
+        (playing.has(|c| c == channel) && !self.clocks.above(tree, e)).then(|| playing.clone())
     }
 
-    pub(super) fn moving_center(&self, e: u32) -> Option<Track<[f64; 2]>> {
+    #[inline]
+    pub(super) fn moving_center(&self, tree: &Tree, e: u32) -> Option<Track<[f64; 2]>> {
         let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
-        motion.center.runs().then_some(motion.center)
+        (motion.center.runs() && !self.clocks.above(tree, e)).then_some(motion.center)
     }
 
-    pub(super) fn exit_geometry(&self, e: u32, traits: &Traits<'_>) -> Option<ExitGeometry> {
+    pub(super) fn exit_geometry(&self, tree: &Tree, e: u32, traits: &Traits<'_>) -> Option<ExitGeometry> {
         let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
         let straight = |turn: Turn| turn.angle == 0. && turn.scale.into_iter().all(|v| v.is_finite() && v > 0.);
-        if self.lag != 0. || self.tail != 0. || motion.settling.is_some()
+        if self.lag != 0. || self.tail != 0. || self.clocks.above(tree, e) || motion.settling.is_some()
             || !straight(motion.turn.target) || motion.turn.start.is_some_and(|(turn, _)| !straight(turn))
             || motion.depth.as_ref().is_some_and(|depth| depth.runs())
         {
@@ -973,9 +983,10 @@ impl Movers {
         })
     }
 
-    pub(super) fn fill_track(&self, e: u32) -> Option<Track<Tone>> {
+    #[inline]
+    pub(super) fn fill_track(&self, tree: &Tree, e: u32) -> Option<Track<Tone>> {
         let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
-        motion.fill.runs().then_some(motion.fill)
+        (motion.fill.runs() && !self.clocks.above(tree, e)).then_some(motion.fill)
     }
 
     pub(super) fn gliding(&self) -> impl Iterator<Item = u32> {
@@ -1009,8 +1020,13 @@ impl Movers {
         }
     }
 
+    pub fn follows(&self, e: u32) -> bool {
+        self.is_followed && (self.covers(e) || self.clocks.holds(e))
+    }
+
     pub fn forget(&mut self, e: u32) {
         self.updates.forget(e);
+        self.clocks.forget(e);
         self.drop(e);
     }
 
@@ -1305,7 +1321,10 @@ impl PageLayout {
         if !owns && !self.movers.covers(e) {
             return None;
         }
-        let moving = self.advance(e, kind, model, stage);
+        let mut moving = self.advance(e, kind, model, stage);
+        if self.movers.is_timed && let Some((_, wake)) = &mut moving {
+            *wake = self.movers.paced(&self.layout.tree, e, *wake);
+        }
         if moving.is_none() && !owns {
             self.movers.drop(e);
             self.layout.tree.forget_reach(e);
@@ -1318,7 +1337,9 @@ impl PageLayout {
     fn advance(&mut self, e: u32, kind: Kind, model: &Shown, stage: &Stage) -> Option<(Shown, Option<f64>)> {
         let now = stage.time;
         let (lag, tail) = (self.movers.lag, self.movers.tail);
-        let played = now - lag;
+        let local = |time| self.movers.clocks.local(&self.layout.tree, e, time);
+        let played = local(now - lag);
+        let trail = if tail == 0.0 { 0.0 } else { (played - local(now - tail)).max(0.0) };
         let lands = self.movers.is_still || stage.is_tracking;
         let known = self.movers.motions.contains_key(&e);
         let left = if known { None } else { self.movers.updates.left.get(&e).copied() };
@@ -1418,10 +1439,10 @@ impl PageLayout {
                 };
                 is_turned = by.keeps && by.slide.is_none()
                     && (motion.center.target != center || motion.size.target.0 != [width, height] || motion.radii.target.values != model.radii);
-                shown = motion.aim(model, &traits, &by, played, tail);
+                shown = motion.aim(model, &traits, &by, played, trail);
                 if let Some(data) = traits.path {
                     let path = motion.path.get_or_insert_with(|| path_motion::Outline::new(data));
-                    path.aim_after(data, !effects.original_size, shown.frame, by.dress, by.keeps, played, tail);
+                    path.aim_after(data, !effects.original_size, shown.frame, by.dress, by.keeps, played, trail);
                 } else {
                     motion.path = None;
                 }
@@ -1429,7 +1450,7 @@ impl PageLayout {
                     let sides = traits.sides.unwrap_or_default();
                     let size = [model.frame.width, model.frame.height];
                     let moving = motion.sides.get_or_insert_with(|| Box::new(MovingSides::new([0.; 4], size)));
-                    moving.aim(sides, size, by.dress, by.keeps, played, tail);
+                    moving.aim(sides, size, by.dress, by.keeps, played, trail);
                 }
             }
         }
@@ -1484,7 +1505,7 @@ impl PageLayout {
                     settle(settling, &mut shown, played);
                 }
             }
-            motion.playing = next.map(|next| Playing::new(next, now, stage.media_offset));
+            motion.playing = next.map(|next| Playing::new(next, now, stage.media_offset, |time| movers.clocks.local(&self.layout.tree, e, time)));
         }
         motion.letters = None;
         let mut is_scrubbed = false;
@@ -1498,7 +1519,7 @@ impl PageLayout {
             let progress = motions.scrub.or_else(|| playing.progress(played)).filter(|_| motion.looped.is_none());
             if playing.source.is_timed() {
                 let timeline = timeline.filter(|_| motions.scrub.is_none());
-                let moment = playing.moment(timeline, progress, played);
+                let moment = playing.moment(timeline, progress, now - lag);
                 let glides = playing.source.is_sampled && moment.is_some_and(|moment| glide(playing, &traits, &mut shown, moment));
                 let letters = playing.letters(progress, moment, motions.has_own_text || motions.scrub.is_some(), shown.opacity);
                 if letters.as_ref().is_some_and(|letters| !letters.copies.is_empty()) {
@@ -1555,7 +1576,6 @@ impl PageLayout {
     }
 
     pub(crate) fn begin_motion(&mut self, size: [f64; 2]) {
-        let tree = &mut self.layout.tree;
-        self.movers.begin(size, &self.effects, |e| tree.forget_reach(e));
+        self.movers.begin(size, &self.effects, &mut self.layout.tree);
     }
 }

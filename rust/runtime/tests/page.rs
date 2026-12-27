@@ -1236,3 +1236,27 @@ fn host_rows_controls_lazy_realization_and_retirement() {
     assert_eq!(page.snapshot().unwrap().session.lazy_rows(list_id), Some((2000, 0..0)));
     assert_eq!(page.snapshot().unwrap().session.retained_rows(list_id), Some(&[][..]));
 }
+
+#[test]
+fn what_stands_with_its_clock_asks_for_no_frames() {
+    use loom_runtime::session::Input;
+    let hex = include_str!("fixtures/clocks-apart.txt").trim_end();
+    let data: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let time = |now| Surface { now, ..surface() };
+    for name in ["roll", "travel"] {
+        let mut host = Host::default();
+        let mut page = Page::open_bytes(&data, Trust::App, &[], &[], time(1.), &mut host).unwrap();
+        page.step(&[Event::Handler("still", &[])], &[], time(1.1), &mut host).unwrap();
+        page.step(&[Event::Handler(name, &[])], &[], time(1.2), &mut host).unwrap();
+        assert!(page.step(&[], &[], time(3.), &mut host).unwrap().moves_on, "{name}");
+        page.step(&[Event::Handler("run", &[Input::Int(0)])], &[], time(3.1), &mut host).unwrap();
+        assert!(!page.step(&[], &[], time(4.), &mut host).unwrap().moves_on, "{name}");
+        let runs = page.step(&[Event::Handler("run", &[Input::Int(100)])], &[], time(4.1), &mut host).unwrap();
+        assert!(runs.moves_on, "{name}");
+        page.step(&[Event::Handler("run", &[Input::Int(0)])], &[], time(4.2), &mut host).unwrap();
+        for (at, handler) in ["rest", "clock"].into_iter().enumerate() {
+            let rests = page.step(&[Event::Handler(handler, &[])], &[], time(4.3 + at as f64), &mut host).unwrap();
+            assert!(!rests.moves_on, "{name} {at}");
+        }
+    }
+}

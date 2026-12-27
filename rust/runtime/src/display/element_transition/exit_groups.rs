@@ -277,7 +277,7 @@ impl PageLayout {
         {
             return None;
         }
-        let track = self.movers.channel_track(element, Channel::Scale)?;
+        let track = self.movers.channel_track(&self.layout.tree, element, Channel::Scale)?;
         if self
             .effects
             .get(&element)?
@@ -321,7 +321,7 @@ impl PageLayout {
             return None;
         }
         let traits = self.traits(element, kind);
-        let motion = self.movers.exit_geometry(element, &traits)?;
+        let motion = self.movers.exit_geometry(&self.layout.tree, element, &traits)?;
         let shown = self.movers.shown(element)?;
         let origin = [frame.x - shown.frame.x, frame.y - shown.frame.y];
         let captured = ExitPlacement::placed(frame, shown.turn, traits.anchor)?.inverse()?;
@@ -348,7 +348,7 @@ impl PageLayout {
         {
             return None;
         }
-        let track = self.movers.channel_track(image, Channel::ShadowOpacity)?;
+        let track = self.movers.channel_track(&self.layout.tree, image, Channel::ShadowOpacity)?;
         let [x, y] = self.content_origin(self.layout.tree.n(element).parent, false);
         frame.x -= owner.x + x;
         frame.y -= owner.y + y;
@@ -369,7 +369,7 @@ impl PageLayout {
         if !matches!(leaf.step, Step::Fill { .. } | Step::Content(_)) {
             return None;
         }
-        let track = self.movers.channel_track(leaf.element, Channel::Opacity)?;
+        let track = self.movers.channel_track(&self.layout.tree, leaf.element, Channel::Opacity)?;
         if commands[..commands.len() - 1]
             .iter()
             .any(|c| !matches!(c.step, Step::Group { .. }))
@@ -392,7 +392,7 @@ impl PageLayout {
         if around.iter().any(|c| !matches!(c.step, Step::Group { .. })) {
             return None;
         }
-        ExitColor::capture(self.movers.fill_track(leaf.element)?, color, time)
+        ExitColor::capture(self.movers.fill_track(&self.layout.tree, leaf.element)?, color, time)
     }
 
     fn matched_owner(&self, mut e: u32, stop: u32) -> Option<u32> {
@@ -920,7 +920,7 @@ impl ExitGroups {
                 }
                 let is_unseen = self.unseen.binary_search(&start).is_ok();
                 let fade = if is_unseen {
-                    page.movers.channel_track(command.element, Channel::Opacity).map(ExitOpacity::unseen)
+                    page.movers.channel_track(&page.layout.tree, command.element, Channel::Opacity).map(ExitOpacity::unseen)
                 } else {
                     commands.get(start..at).and_then(|steps| page.exit_fade(steps, now))
                 };
@@ -1145,7 +1145,7 @@ impl ExitGroups {
         let motion = if let Some(placement) = page.exit_geometry(element, frame, steps, &departure) {
             Some(ExitMotion::Geometry(placement))
         } else if !page.movers.motions.is_empty()
-            && let Some(center) = page.movers.moving_center(element)
+            && let Some(center) = page.movers.moving_center(&page.layout.tree, element)
             && page.matching.arriving_frame(element).is_none()
         {
             Some(ExitMotion::Translation(Box::new(Translation { center, from: center.value(now) })))

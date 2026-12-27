@@ -512,8 +512,8 @@ pub(crate) struct Playing {
 }
 
 impl Playing {
-    pub fn new(source: &Arc<Keyframes>, now: f64, media_offset: f64) -> Self {
-        let clock = KeyframeClock::new(&source.options, now, media_offset, |time| time);
+    pub fn new(source: &Arc<Keyframes>, now: f64, media_offset: f64, local: impl Fn(f64) -> f64) -> Self {
+        let clock = KeyframeClock::new(&source.options, now, media_offset, local);
         Self { source: source.clone(), clock, media_offset, is_over: false }
     }
 
@@ -847,7 +847,7 @@ fn departure_track(channel: Channel) -> Playing {
         drives_control: false,
         only_numbers: true,
     });
-    Playing::new(&track, 10., 0.)
+    Playing::new(&track, 10., 0., |time| time)
 }
 
 #[test]

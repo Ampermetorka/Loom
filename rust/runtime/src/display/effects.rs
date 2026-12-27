@@ -222,6 +222,7 @@ pub(crate) struct ExtraEffects {
     pub(crate) text_roll: Option<Box<super::text_roll::Spec>>,
     pub(super) cube: Option<Box<super::cube::Cube>>,
     pub(crate) scroll_path: Option<Arc<super::scroll_path::ScrollPath>>,
+    pub(crate) timing: Option<super::view_clock::ViewTiming>,
 }
 
 impl ExtraEffects {
@@ -974,6 +975,11 @@ impl Effects {
     }
 
     #[inline(always)]
+    pub(crate) fn timing(&self) -> Option<super::view_clock::ViewTiming> {
+        self.extra.as_deref().and_then(|e| e.timing)
+    }
+
+    #[inline(always)]
     pub(crate) fn sides(&self) -> Option<[f64; 4]> {
         self.extra.as_deref().and_then(|e| e.sides.as_deref().copied())
     }
@@ -1535,7 +1541,9 @@ impl Effects {
                     }
                 }
                 key::TIME_OFFSET => found.time_offset = or(value.finite(), 0.0),
-                key::TRANSFORM | key::SPEED | key::BEGIN_TIME => found.missing = prop.key,
+                key::SPEED => found.extra_mut().timing.get_or_insert_default().speed = or(value.finite(), 1.0),
+                key::BEGIN_TIME => found.extra_mut().timing.get_or_insert_default().begin = or(value.finite(), 0.0),
+                key::TRANSFORM => found.missing = prop.key,
                 key::ALPHA_MORPHOLOGY if matches!(prop.value, Value::Record(_)) => {
                     let limit = limits.morphology.min(limits.blur);
                     let number = |key| -> Result<Option<f64>> { Ok(fields.find(key)?.and_then(|v| values.double(v))) };

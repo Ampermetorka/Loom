@@ -343,15 +343,19 @@ impl PageLayout {
             let parent = |&at: &u32| Some(tree.n(at).parent).filter(|&at| at != NIL);
             std::iter::successors(Some(inner), parent).any(|at| at == e)
         };
-        self.text_rolls.move_on(by, |inner| is_inside(tree, inner));
-        self.text_paths.move_on(by, |inner| is_inside(tree, inner));
+        self.movers.clocks.leap(tree, e, by);
+        let clocks = std::mem::take(&mut self.movers.clocks);
+        let follows = |tree: &Tree, inner| is_inside(tree, inner) && !clocks.between(tree, inner, e);
+        self.text_rolls.move_on(by, |inner| follows(tree, inner));
+        self.text_paths.move_on(by, |inner| follows(tree, inner));
         self.movers.move_on(by, |inner| {
-            let moves = is_inside(tree, inner);
-            if moves {
+            let moves = follows(tree, inner);
+            if is_inside(tree, inner) {
                 tree.forget_reach(inner);
             }
             moves
         });
+        self.movers.clocks = clocks;
     }
 
     pub(crate) fn is_in_list(&self, e: u32) -> bool {

@@ -514,8 +514,8 @@ impl PageLayout {
         let skip_flat = into.scene_only && !self.matching.watches();
         let ticks = self.text_morphs.tick(stage)
             | self.counters.tick(stage)
-            | self.text_paths.tick(stage)
-            | (!self.native_loops && self.text_rolls.tick(stage))
+            | self.text_paths.tick(stage, &self.movers.clocks, &self.layout.tree)
+            | (!self.native_loops && self.text_rolls.tick(stage, &self.movers.clocks, &self.layout.tree))
             | self.image_fades.tick(stage)
             | self.step_scales.tick(&self.layout.tree, stage)
             | self.tick_answers(&stage);
@@ -1130,7 +1130,7 @@ impl PageLayout {
         }
         let stirs = depth >= MAX_DEPTH
             || matches!(kind, Kind::Scroll | Kind::HScroll)
-            || self.effects.get(&e).is_some_and(|effects| effects.motions.is_some())
+            || self.effects.get(&e).is_some_and(|effects| effects.motions.is_some() || effects.timing().is_some())
             || (0..self.layout.tree.children(e).len()).any(|at| {
                 let child = self.layout.tree.children(e)[at];
                 self.holds_motion(child, depth + 1)

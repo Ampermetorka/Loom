@@ -54,7 +54,7 @@ impl PageLayout {
     pub(super) fn begin_naps(&mut self, stage: Option<Stage>) {
         let stage = stage.filter(|_| {
             let movers = &self.movers;
-            !movers.motions.is_empty() && !movers.lending && movers.updates.is_quiet() && !self.flies()
+            !movers.motions.is_empty() && movers.clocks.is_empty() && !movers.lending && movers.updates.is_quiet() && !self.flies()
         });
         let key = stage.map(|stage| {
             [self.stamp()[0], self.theme.generation(), self.pictures as u64, u64::from(stage.reduces_motion)]

@@ -1135,7 +1135,11 @@ impl PageLayout {
     }
 
     fn moved(&mut self, e: u32, kind: Kind, own: Frame, scope: &Scope, wake: &mut Option<f64>) -> Option<Shown> {
-        let effects = self.effects.get(&e);
+        let mut effects = self.effects.get(&e);
+        if self.movers.is_timed && (effects.is_some_and(|effects| effects.timing().is_some()) || self.movers.clocks.holds(e)) {
+            self.follow_timing(e);
+            effects = self.effects.get(&e);
+        }
         let motions = effects.and_then(|effects| effects.motions.as_ref());
         if motions.is_none() && !self.movers.covers(e) {
             return None;
@@ -1143,7 +1147,7 @@ impl PageLayout {
         let stage = scope.stage.or_else(|| motions?.scrub.map(|_| Stage::at(0.0)))?;
         let model = |fx: &Effects| self.model(e, kind, &self.paints[e as usize], fx, own);
         let model = effects.map_or_else(|| model(Effects::empty()), |fx| model(fx));
-        self.movers.hands_loops = self.native_loops && !self.movers.shows_exits && self.stands_free(e, own, scope);
+        self.movers.hands_loops = self.native_loops && !self.movers.shows_exits && !self.movers.clocks.above(&self.layout.tree, e) && self.stands_free(e, own, scope);
         let (shown, again) = self.moving(e, kind, &model, &stage)?;
         if let Some(again) = again
             && wake.is_none_or(|old| again < old)
@@ -1189,6 +1193,7 @@ impl PageLayout {
 
     fn quiet_repeat(&self, e: u32, kind: Kind, own: Frame, scope: &Scope) -> bool {
         if scope.physics.is_some()
+            || self.movers.clocks.above(&self.layout.tree, e)
             || self.entrances.affects_reach(e)
             || self.matching.arriving_frame(e).is_some()
             || self.row_flight(e).is_some()
@@ -1897,7 +1902,7 @@ impl Traversal<'_> {
         let mut paint = self.paints[e as usize];
         let mut owned_effects: Option<Arc<Effects>> = None;
         let layer = if paint.insets { self.layer(e, own) } else { own };
-        let mut shown = if transparent || matches!(self, Self::Layout(_)) && !has_effects && !self.movers.covers(e) {
+        let mut shown = if transparent || matches!(self, Self::Layout(_)) && !has_effects && !self.movers.follows(e) {
             None
         } else {
             self.moved(e, kind, layer, scope, &mut into.wake)
@@ -2891,6 +2896,7 @@ impl Traversal<'_> {
             || scope.chosen.is_some()
             || page.tabs.element().is_some()
             || page.tilts.aims()
+            || !page.movers.clocks.is_empty()
             || page.is_layered(e)
             || page.layout.tree.is_lazy(e)
             || scope.presenting && page.layout.tree.attached_slides(e).is_some()
@@ -2918,6 +2924,7 @@ impl Traversal<'_> {
         let Some(fx) = page.effects.get(&child) else { return false };
         let Some(path_data) = fx.path() else { return false };
         if fx.glass().is_some()
+            || fx.timing().is_some()
             || fx.shader().is_some()
             || fx.shadow.is_some()
             || fx.plain_shadow != 0.0
@@ -3730,7 +3737,11 @@ impl PageLayout {
             }
             if let Some(ring) = effects.ring() {
                 let color = self.theme.color(paint.foreground.or(paint.tint), "accent");
-                return ring.draw(self.identity(e), frame, color, self.movers.time, pen);
+                let unseen = pen.unseen;
+                pen.unseen |= self.movers.clocks.stands(&self.layout.tree, e);
+                ring.draw(self.identity(e), frame, color, self.clocked(e), pen);
+                pen.unseen = unseen;
+                return;
             }
             if let Some(toggle) = effects.toggle() {
                 let place = pen.toggle_position(self.identity(e), toggle.on, self.movers.loops());

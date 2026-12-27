@@ -150,7 +150,7 @@ impl PageLayout {
     pub(super) fn returns_while_leaving(&self, e: u32) -> bool {
         self.layout.tree.n(e).kind != Kind::Media
             && (self.entrances.has_style(e) || self.leaves_alone(e))
-            && self.movers.channel_track(e, Channel::Opacity).is_some()
+            && self.movers.channel_track(&self.layout.tree, e, Channel::Opacity).is_some()
     }
 
     fn entrance_silenced(&self, e: u32) -> bool {

@@ -161,9 +161,87 @@ fn moving_values_are_the_same_as_in_swift() {
     assert!(replay(include_str!("fixtures/motion-parts.txt")) > 700);
     assert!(replay(include_str!("fixtures/motion-updates.txt")) > 1200);
     assert_eq!(replay(include_str!("fixtures/view-clock.txt")), 15 * 10);
+    assert_eq!(replay(include_str!("fixtures/view-timing.txt")), 20 * 11);
     if let Ok(path) = std::env::var("MOTION") {
         println!("{} values", replay(&std::fs::read_to_string(path).unwrap()));
     }
+}
+
+#[test]
+fn a_clock_elsewhere_on_the_page_keeps_the_movement_of_a_view_that_can_leave() {
+    let data = bytes(include_str!("fixtures/clocks-apart.txt").trim_end());
+    let fades = |first: &'static str| {
+        let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let (mut page, mut scene) = (PageLayout::default(), Scene::default());
+        let mut draw = |session: &mut Session<'_>, time| {
+            page.show(session, &mut Cells, VIEWPORT).unwrap();
+            page.scene_at(Stage::at(time), VIEWPORT, Grid::default(), &mut scene);
+            scene.exits.sources.iter().map(|exit| exit.fades.len()).sum::<usize>()
+        };
+        draw(&mut session, 1.);
+        session.step(&[Event::Handler(first, &[])]).unwrap();
+        draw(&mut session, 1.1)
+    };
+    assert_eq!([fades("rest"), fades("clock")], [1, 1]);
+}
+
+#[test]
+fn a_clock_elsewhere_on_the_page_asks_for_no_frames_of_a_view_that_waits_or_is_not_seen() {
+    let data = bytes(include_str!("fixtures/clocks-apart.txt").trim_end());
+    let wake = |calls: &[&'static str]| {
+        let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let (mut page, mut scene) = (PageLayout::default(), Scene::default());
+        for (at, call) in ["still"].iter().chain(calls).enumerate() {
+            session.step(&[Event::Handler(call, &[])]).unwrap();
+            page.show(&mut session, &mut Cells, VIEWPORT).unwrap();
+            page.scene_at(Stage::at(1. + at as f64 * 0.1), VIEWPORT, Grid::default(), &mut scene);
+        }
+        page.scene_at(Stage::at(2.), VIEWPORT, Grid::default(), &mut scene);
+        scene.wake
+    };
+    assert!(wake(&["wait"]).is_some_and(|wake| wake > 3.));
+    assert_eq!(wake(&["clock", "wait"]), wake(&["rest", "wait"]));
+    assert_eq!(wake(&["roll", "wait"]), wake(&["rest", "wait"]));
+    assert_eq!([wake(&["lurk"]), wake(&["clock", "lurk"]), wake(&["roll", "lurk"])], [None; 3]);
+}
+
+#[test]
+fn a_repeat_that_was_not_seen_comes_back_where_its_clock_is() {
+    let data = bytes(include_str!("fixtures/clocks-away.txt").trim_end());
+    let places = |away: Option<(&'static str, [i64; 2])>| {
+        let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let (mut page, mut scene) = (PageLayout::default(), Scene::default());
+        let calls = [away.map(|(name, n)| (name, n[0])), away.map(|(name, n)| (name, n[1]))];
+        let steps = [(1., Some(("run", 50))), (2.3, Some(("run", 0))), (2.5, calls[0]), (3.1, None), (9.4, calls[1]), (9.7, None)];
+        for (time, call) in steps {
+            if let Some((name, n)) = call {
+                session.step(&[Event::Handler(name, &[Input::Int(n)])]).unwrap();
+            }
+            page.show(&mut session, &mut Cells, VIEWPORT).unwrap();
+            page.scene_at(Stage::at(time), VIEWPORT, Grid::default(), &mut scene);
+        }
+        let mut elements = BTreeMap::new();
+        visit(&page, &session, page.root(), &mut elements);
+        ["held", "half", "inside", "low", "lower"].map(|id| page.shown(elements[id], &Stage::at(9.7)).0.turn.offset[0])
+    };
+    let seen = places(None);
+    for (at, place) in [85., 17.5, 32.5, 85., 17.5].into_iter().enumerate() {
+        assert!((seen[at] - place).abs() < 1e-9, "{seen:?}");
+    }
+    assert_eq!([("see", [0, 1]), ("away", [3000, 0])].map(|away| places(Some(away))), [seen; 2]);
+}
+
+#[test]
+fn a_repeat_under_a_clock_is_not_left_to_the_host() {
+    let data = bytes(include_str!("fixtures/clocks-away.txt").trim_end());
+    let mut session = Session::open(decode(&data, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let (mut page, mut scene) = (PageLayout::default(), Scene::default());
+    page.set_native_loops(true);
+    page.show(&mut session, &mut Cells, VIEWPORT).unwrap();
+    for step in 0..40 {
+        page.scene_at(Stage::at(1. + f64::from(step) * 0.1), VIEWPORT, Grid::default(), &mut scene);
+    }
+    assert!(scene.wake.is_some());
 }
 
 #[test]
