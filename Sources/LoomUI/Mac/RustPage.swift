@@ -967,7 +967,7 @@ final class LoomRustPage {
         let runtime = view.runtime, theme = view.renderer.theme
         simpleTaps = runtime.document.nodes.allSatisfy(Self.supportsTap)
         simpleText = runtime.document.nodes.allSatisfy(Self.supportsText)
-        spokenRows.removeAll()
+        spokenItems.removeAll()
         spokenScroll = nil
         scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
         var colors: [String: Value] = [:]
@@ -1621,7 +1621,7 @@ final class LoomRustPage {
         return reader.byte().map { $0 != 0 }
     }
 
-    private var spokenRows: [UInt64: LoomRustSpokenItem] = [:]
+    private var spokenItems: [UInt64: LoomRustSpokenItem] = [:]
     private var spokenScroll: LoomAccessibilityElement?
 
     func spokenList() -> LoomAccessibilityElement? {
@@ -1636,7 +1636,7 @@ final class LoomRustPage {
             guard let identity = reader.integer(8), let role = reader.byte(), let enabled = reader.byte(),
                   let label = reader.text(), let help = reader.text(), let frame = reader.rect() else { return nil }
             guard frame.intersects(view.bounds) else { continue }
-            let item = spokenRows[identity] ?? LoomRustSpokenItem()
+            let item = spokenItems[identity] ?? LoomRustSpokenItem()
             item.view = view
             item.identity = identity
             item.frame = frame
@@ -1649,8 +1649,8 @@ final class LoomRustPage {
             items.append(item)
         }
         guard !items.isEmpty else { return nil }
-        for (id, old) in spokenRows where kept[id] == nil { old.view = nil }
-        spokenRows = kept
+        for (id, old) in spokenItems where kept[id] == nil { old.view = nil }
+        spokenItems = kept
         spokenScroll = scroll
         scroll.scrollArea = true
         scroll.groupChildren = items
