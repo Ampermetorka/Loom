@@ -3245,6 +3245,8 @@ fn a_growing_view_keeps_its_center_inside_moved_stacks_when_it_or_its_parent_lea
         ("", "", [50., 40.]),
         (".offset(x: 6, y: -4)", "", [56., 36.]),
         (".offset(x: 6, y: -4)", ".offset(x: 8, y: 8)", [64., 44.]),
+        (".offset(x: 6, y: -4)", ".scale(0.5)", [56., 36.]),
+        (".offset(x: 6, y: -4)", ".scale(0.5).offset(x: 8, y: 8)", [64., 44.]),
     ] {
         let source = format!(r##"
 meta structuralAnimation = 0

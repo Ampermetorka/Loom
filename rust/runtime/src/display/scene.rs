@@ -713,7 +713,7 @@ impl Pen<'_> {
             }
             if now == at as usize + 1 {
                 if matches!(self.into.commands[at as usize],
-                    Command { step: Step::Group { effect: Effect::Clip(_) | Effect::Opacity(_) | Effect::Blur(_), .. }, element, .. }
+                    Command { step: Step::Group { effect: Effect::Clip(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Transform(_), .. }, element, .. }
                     if self.into.exits.leaves_from(element))
                 {
                     self.into.breaks += 1;
@@ -974,7 +974,7 @@ impl PageLayout {
         }
         if track_exits {
             let body = into.body();
-            into.exits.update(self, stage, viewport, grid, &into.commands[..body], &into.waves_shown, &mut into.wake);
+            into.exits.update(self, stage, viewport, grid, &into.commands[..body], &into.waves_shown, &into.turn_origins, &mut into.wake);
             into.follow_leaving_waves(now);
         } else if into.exits.holds_items() {
             into.exits.clear();

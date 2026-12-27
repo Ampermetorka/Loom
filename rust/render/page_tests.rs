@@ -1248,6 +1248,56 @@ fn a_view_leaves_inside_a_see_through_or_blurred_container() {
 }
 
 #[test]
+fn a_view_leaves_inside_a_small_or_turned_container() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d040008000573686f776e0473697a6505616e676c65072330306666303007236666303030300e7c666164652f312f6c69",
+        "6e6561720a746f704c656164696e67000301020204000000000000e03f0304000000000000e03f00030101000101010101020006",
+        "110003110005040a0003500b00035000110004110005050a0003280b000328330005060013000001010f00012601000102020005",
+        "020005070a0003500b0003502e01012f0102020003020003020005070a0003500b00035001040500000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let leave = |before: [f64; 2], last: [f64; 2], after: [f64; 2]| {
+        let mut capture = Capture::open(40., 40., 1.).unwrap();
+        let mut surface = PageSurface { viewport: Size { width: 40., height: 40. }, ..Default::default() };
+        let mut host = NativeHost::default();
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let mut native = NativePage::default();
+        let mut shown = |is_shown, [size, angle]: [f64; 2], now| {
+            surface.now = now;
+            let state = [StateInput::Bool(is_shown), StateInput::Double(size), StateInput::Double(angle)];
+            let events: Vec<_> = state.into_iter().enumerate().map(|(slot, value)| PageEvent::Set(SlotId(slot as u32), value)).collect();
+            let snapshot = page.step(&events, &[], surface, &mut host).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            let picture = capture.expose().unwrap();
+            [[4, 4], [13, 13], [27, 13], [36, 4], [27, 27]].map(|[x, y]| picture.get_pixel(x, y).0).map(|[r, g, b, _]| [r, g, b])
+        };
+        shown(true, before, 1.);
+        shown(true, last, 2.);
+        shown(false, after, 3.);
+        shown(false, after, 3.5)
+    };
+    let (none, half, whole) = ([0; 3], [128, 128, 0], [0, 255, 0]);
+    let near = |shown: [[u8; 3]; 5], expected: [[u8; 3]; 5]| {
+        let mut colors = shown.as_flattened().iter().zip(expected.as_flattened());
+        assert!(colors.all(|(a, b)| a.abs_diff(*b) <= 1), "{shown:?} {expected:?}");
+    };
+    let (small, large) = ([none, half, whole, none, whole], [half, half, whole, whole, whole]);
+    let (small_turned, large_turned) = ([none, whole, half, none, whole], [whole, whole, half, half, whole]);
+    near(leave([0.5, 0.], [0.5, 0.], [0.5, 0.]), small);
+    near(leave([0.5, 0.], [0.5, 0.], [1., 0.]), large);
+    near(leave([1., 0.], [1., 0.], [0.5, 0.]), small);
+    near(leave([0.5, 0.], [1., 0.], [1., 0.]), large);
+    near(leave([1., 90.], [1., 90.], [1., 90.]), large_turned);
+    near(leave([0.5, 90.], [0.5, 90.], [0.5, 90.]), small_turned);
+    near(leave([0.5, 0.], [0.5, 0.], [1., 90.]), large_turned);
+    near(leave([1., 90.], [1., 90.], [0.5, 0.]), small);
+}
+
+#[test]
 fn a_view_that_shrinks_beside_a_rounded_corner_is_cut_where_it_is() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
