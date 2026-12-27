@@ -1400,14 +1400,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     package func updateIfPending() { if runtime.hasPendingChanges || heldUpdate != nil || !committed { updateNow() } }
 
     public func releaseRowPins(duration: Double = 0, timing: CAMediaTimingFunction = CAMediaTimingFunction(name: .easeOut)) {
-        guard let pins = plugin(LoomRowPins.self) else { return }
-        pins.release(duration: duration) { element, values, progress in
-            let key = pins.nextMotionKey()
-            LoomRowMotion.installVerticalKeyframes(on: element.renderObject, values: values, progress: progress, duration: duration, timing: timing, key: key)
-            for layer in self.hostedLayers(in: element) {
-                LoomRowMotion.installVerticalKeyframes(on: layer, values: values, progress: progress, duration: duration, timing: timing, key: key)
-            }
-        }
+        plugin(LoomRowPins.self)?.release(duration: duration, timing: timing)
     }
 
     public func updateNow(movingRows duration: Double) {

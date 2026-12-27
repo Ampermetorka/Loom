@@ -1328,9 +1328,10 @@ final class LoomRustPage {
         pinnedLayers = [:]
         guard let pins = view.plugin(LoomRowPins.self) else { return }
         forEachName(where: { $0.style.rowPin != .null }) { element, name in
-            pinnedLayers[ObjectIdentifier(element)] = display.pinnedLayer(node: UInt32(bitPattern: element.node), ordinal: name)
+            let layer = display.pinnedLayer(node: UInt32(bitPattern: element.node), ordinal: name)
+            pinnedLayers[ObjectIdentifier(element)] = layer
+            layer?.transform = pins.transform(for: element) ?? CATransform3DIdentity
         }
-        pins.mirrorAll()
     }
 
     func spokenRows() -> [(Element, Int, LoomAccessibilityInfo)]? {

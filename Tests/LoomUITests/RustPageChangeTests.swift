@@ -1,7 +1,7 @@
 #if DEBUG && os(macOS)
 import AppKit
 @testable import LoomCompiler
-import LoomCore
+@testable import LoomCore
 @testable import LoomUI
 import XCTest
 import LoomCoreAnimationCA
@@ -392,33 +392,71 @@ final class RustPageChangeTests: XCTestCase {
     func testPinnedPicturesStandAtTheirRowsOnTheRustPage() throws {
         try withRustUI {
             let size = CGSize(width: 200, height: 300)
-            let (list, _) = try makeHostedView("state rows = range(40)\nScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 50).fillWidth() }.rowHeight(50) } }.fillWidth().fillHeight()", state: [:], size: size)
-            let source = "state groups = [0, 1, 2, 3]\nZStack(alignment: .topLeading) { for g in groups key g { Circle().fill(\"#ff0000\").frame(width: 30, height: 30).rowPin(id: \"p\\(g)\", from: g * 10, to: g * 10 + 9, line: 8, edge: .bottom, bottom: 4).id(\"p\\(g)\") } }.fillWidth().fillHeight()"
+            let (list, _) = try makeHostedView("state rows = range(40)\nScrollView { List(spacing: 0) { for row in rows key row { Rect().fill(\"#808080\").frame(height: 50).fillWidth().id(\"r\\(row)\") }.rowHeight(50) } }.fillWidth().fillHeight()", state: [:], size: size)
+            let source = #"""
+            state groups = [0, 1, 2, 3]
+            ZStack(alignment: .topLeading) {
+                for g in groups key g { Circle().fill("#ff0000").frame(width: 30, height: 30).rowPin(id: "p\(g)", from: g * 10, to: g * 10 + 9, line: 8, edge: .bottom, bottom: 4).id("p\(g)") }
+                for d in range(4) key d { Rect().fill("#aaaaff").frame(height: 20).fillWidth().rowPin(id: "d\(d)", from: d * 10, to: d * 10 + 9, line: 8).id("d\(d)") }
+                Rect().fill("#ffff00").frame(height: 20).fillWidth().rowPin(from: 2, to: 39, line: 8, level: 1).id("topic")
+            }.fillWidth().fillHeight()
+            """#
             let pins = LoomView(document: try LoomCompiler.compile(source), theme: .light, initialState: [:], frame: CGRect(origin: .zero, size: size), trust: .app, rendersInitially: false)
-            list.addSubview(pins)
-            pins.updateNow(); flush(pins)
+            list.addSubview(pins); pins.updateNow(); flush(pins)
             pins.pinRows(to: list)
             let scroll = try XCTUnwrap(list.firstScroll())
+            let dates = (0 ..< 4).map { LoomSpanPin(start: CGFloat($0 * 500), end: CGFloat($0 * 500 + 500), height: 20, line: 8) }
+            let topic = LoomSpanPin(start: 100, end: 2000, height: 20, line: 8)
             func check(_ step: String, line: UInt = #line) throws {
+                flush(list)
                 XCTAssertEqual(pins.rustPage?.isLive, true, step, line: line)
-                let offset = scroll.scrollOffset.y
-                for g in 0 ..< 4 {
-                    let element = try XCTUnwrap(pins.element(withId: "p\(g)"))
-                    let layer = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: element), "\(step) \(g)", line: line)
-                    let end = CGFloat(g + 1) * 500 - offset, start = CGFloat(g) * 500 - offset
-                    let bottom = max(start + 30, min(end - 4, 300 - 8))
-                    XCTAssertEqual(layer.transform.m42 + 30, bottom, accuracy: 5, "\(step) \(g)", line: line)
+                XCTAssertEqual(list.rustPage?.isLive, true, step, line: line)
+                let index = Int(scroll.clampedScrollOffset(scroll.scrollPosition) / 50) + 1
+                let row = try XCTUnwrap(list.element(id: "r\(index)"))
+                let drawn = try XCTUnwrap(list.rustPage?.layers(of: [row])[ObjectIdentifier(row)]?.first)
+                let top = CGFloat(index * 50), height = scroll.frame.height
+                let model = top - drawn.convert(CGPoint.zero, to: list.layer).y
+                let shown = top - (try XCTUnwrap(drawn.presentation())).convert(CGPoint.zero, to: list.layer?.presentation()).y
+                func pin(_ id: String, _ expected: (CGFloat) -> CGFloat) throws {
+                    let element = try XCTUnwrap(pins.element(withId: id))
+                    let layer = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: element), "\(step) \(id)", line: line)
+                    XCTAssertEqual(layer.frame.minY, expected(model), "\(step) \(id) model", line: line)
+                    XCTAssertEqual(try XCTUnwrap(layer.presentation()).frame.minY, expected(shown), "\(step) \(id) shown", line: line)
                 }
+                for (g, date) in dates.enumerated() {
+                    try pin("p\(g)") { max(date.start - $0, min(date.end - 34 - $0, height - 38)) }
+                    try pin("d\(g)") { date.top(at: $0) - $0 }
+                }
+                try pin("topic") { topic.top(at: $0, below: dates, viewport: height) - $0 }
             }
             try check("open")
             for offset in [CGFloat(260), 730, 1400] {
-                list.scroll(scroll, by: offset - scroll.scrollOffset.y); flush(list); flush(pins)
+                list.scroll(scroll, by: offset - scroll.scrollOffset.y)
                 try check("at \(offset)")
             }
-            pins.publish("groups", .list([.int(0), .int(2), .int(1), .int(3)])); pins.updateNow(); flush(pins)
+            pins.publish("groups", .list([.int(0), .int(2), .int(1), .int(3)])); pins.updateNow()
             try check("changed")
-            list.scroll(scroll, by: -500); flush(list); flush(pins)
-            try check("back")
+            list.scroll(scroll, by: -500); try check("back")
+            pins.holdRowPins()
+            list.scroll(scroll, toOffset: 180, animated: false)
+            pins.releaseRowPins(duration: 0.2)
+            var time = CACurrentMediaTime()
+            let motion = list.layerScrollMotion
+            motion.glide.now = { time }
+            XCTAssertTrue(motion.startPhysicsGlide(scroll, velocity: 2600))
+            for frame in 1 ... 60 {
+                time += 1.0 / 120
+                XCTAssertTrue(motion.tickGlide())
+                try check("fling \(frame)")
+            }
+            motion.stopGlide(touching: true)
+            for y in [-24, 0, scroll.maxScrollOffset, scroll.maxScrollOffset + 24, scroll.maxScrollOffset] {
+                motion.place(scroll, y); try check("edge \(y)")
+            }
+            list.publish("rows", .list((0 ... 40).map(Value.int))); list.updateNow()
+            try check("append")
+            list.setFrameSize(CGSize(width: 240, height: 360)); list.updateNow()
+            try check("resize")
         }
     }
 
