@@ -758,6 +758,46 @@ impl<'doc> Page<'doc> {
             .is_some_and(|state| state.view.takes_click(point, paints_background)))
     }
 
+    pub fn named_instance(&self, name: &str) -> Option<u32> {
+        let element = self.layout.find(&self.session, name).ok()??;
+        self.layout.instance(element)
+    }
+
+    pub fn control_frame(&mut self, instance: u32) -> Result<crate::model::Frame> {
+        self.sync_controls()?;
+        let state = self.interaction.as_ref().ok_or(Error::PageFault)?;
+        state.view.translated_frame(instance).ok_or(Error::PageFault)
+    }
+
+    pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
+        self.hit_where(point, |_, control| control.interactive() && !control.busy)
+    }
+
+    pub fn text_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
+        use crate::layout::tree::Kind;
+        self.hit_where(point, |kind, _| matches!(Kind::from_code(kind), Some(Kind::Text)))
+    }
+
+    fn hit_where(
+        &mut self,
+        point: Point,
+        accepts: impl Fn(u8, crate::controls::widgets::Control) -> bool,
+    ) -> Result<Option<crate::controls::hit::Hit>> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        let mut walk = crate::controls::hit::HitWalk::default();
+        Ok(walk.first(&scene.tree, scene.root, point, |hit| {
+            let at = hit.instance as usize;
+            accepts(self.session.instances()[at].kind, scene.targets[at].control)
+        }))
+    }
+
+    pub fn read_accessibility(&mut self) -> Result<Vec<AccessNode>> {
+        let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
+        self.layout.access(&self.session, &access::Unattended, focus)
+    }
+
     pub fn foreground_hit(&mut self, point: Point) -> Result<bool> {
         self.sync_controls()?;
         Ok(self
