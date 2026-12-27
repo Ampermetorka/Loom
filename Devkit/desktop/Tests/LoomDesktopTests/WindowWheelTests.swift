@@ -42,5 +42,18 @@ final class WindowWheelTests: XCTestCase {
             XCTAssertEqual("\(consumed ? 1 : 0) \(visible.sorted().joined(separator: " "))", parts[1], "event \(line): \(parts[0])")
         }
     }
+
+    func testTheWheelTellsARustPageTheTimeOfItsPictures() throws {
+        let screen = try Screen(document: LoomCompiler.compile("Rect()"), title: "", size: size, state: [:])
+        let draws = Screen.rustDrawing
+        Screen.rustDrawing = true
+        defer { Screen.rustDrawing = draws }
+        var times: [Double] = []
+        _ = try film(screen, size, 1, steps: 3) { _ in
+            XCTAssertTrue(screen.drawsRustPage)
+            times.append(screen.rustPageNow * 60)
+        }
+        XCTAssertEqual(times.map { $0.rounded() }, [1, 2, 3])
+    }
 }
 #endif

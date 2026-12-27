@@ -260,34 +260,33 @@ fn note_rust_page_shield(guarded: bool) {
 }
 
 #[cfg(feature = "desktop")]
+fn show_rust_page(
+    handle: u64,
+    draw: impl FnOnce(&mut stage::runtime_render::DesktopPage) -> Result<bool, stage::runtime_render::Error>,
+) -> bool {
+    let shown = RUST_PAGE.with_borrow_mut(|page| {
+        let is_seen = draw(page).ok()?;
+        Some((page.is_guarded(), page.plays(), if is_seen { page.wait(handle, STAGED_AT.get()) } else { f64::INFINITY }))
+    });
+    let Some((guarded, plays, wait)) = shown else { return false };
+    note_rust_page_shield(guarded);
+    if plays { loom_host_pace(1. / 60.) }
+    if wait > 0. && wait <= SOON { loom_host_pace(wait + EARLY) } else { loom_host_wake(wait) }
+    true
+}
+
+#[cfg(feature = "desktop")]
 #[ffi_export]
 pub fn loom_host_page_draw(handle:u64, width:f32, height:f32, scale:f32) -> bool {
     let surface = stage::runtime_render::Surface { width, height, scale, effects:glass::loom_glass_supported() };
-    let result = RUST_PAGE.with_borrow_mut(|page| page.draw(handle, surface).map(|()| page.is_guarded()));
-    match result {
-        Ok(guarded) => {
-            note_rust_page_shield(guarded);
-            true
-        }
-        Err(_) => false,
-    }
+    show_rust_page(handle, |page| page.draw(handle, surface).map(|()| true))
 }
 
 #[cfg(feature = "desktop")]
 #[ffi_export]
 pub fn loom_host_page_place(handle: u64, width: f32, height: f32, scale: f32, x: f32, y: f32, background: u32) -> bool {
     let surface = stage::runtime_render::Surface { width, height, scale, effects: glass::loom_glass_supported() };
-    let result = RUST_PAGE.with_borrow_mut(|page| page.place(handle, surface, x, y, background).map(|()| (page.is_guarded(), page.plays())));
-    match result {
-        Ok((guarded, plays)) => {
-            note_rust_page_shield(guarded);
-            if plays {
-                loom_host_pace(1. / 60.);
-            }
-            true
-        }
-        Err(_) => false,
-    }
+    show_rust_page(handle, |page| page.place(handle, surface, x, y, background))
 }
 
 #[ffi_export]
@@ -2439,6 +2438,148 @@ mod tests {
         assert_eq!(counts, [(0, 0), (0, 0), (0, 0), (1, 1), (0, 0), (0, 0)]);
     }
 
+    const RING: &str = "4c4f4f4d04000300086665746368696e6707236666666666660000000000011f000500000501760004333333333333d33f120005020a0003500b000350000000000700";
+    const LIGHT: &str = "4c4f4f4d0600060006636f6c6f72730474797065072333303330333009236666666666663430077368696d6d6572010201020000000000011100040a000390030b000378130003104b000800060205030504050500000000070000";
+    const SWEEP: &str = "4c4f4f4d04000200072366666666666600000000000120000476000302120005010a0003500b000350000000000700";
+    const SPINNER: &str = "4c4f4f4d040001000000000000011500020a0003280b000328000000000700";
+    const PLAY: &str = "4c4f4f4d0400030004706c617907236666666666660000000000011f00050000050176000300120005020a0003500b000350000000000700";
+    const HOLDER: &str = "4c4f4f4d04000400056669727374067365636f6e640562656c6f770000000000061700031d0005010a000390030b000364001700031d0005020a000390030b000364001100020a000390030b0003a006001700031d0005030a000390030b000364000000010100030004000102030c000001040500000700";
+
+    #[derive(Clone, Copy)]
+    struct Shown {
+        children: &'static [(&'static str, &'static str)],
+        every: f64,
+        x: f32,
+        is_software: bool,
+        is_still: bool,
+        touches: &'static [i32],
+        steps_when_touched: bool,
+        is_hidden: bool,
+    }
+
+    const SHOWN: Shown = Shown { children: &[], every: 1001. / 120_000., x: 0., is_software: false, is_still: false, touches: &[], steps_when_touched: true, is_hidden: false };
+
+    fn open_page(document: &str, scale: f64, is_still: bool) -> u64 {
+        let config = [
+            b"LPI1\x06\x04\0\0\0\x06\x08\0\0\0".to_vec(),
+            [200., 100., 10., scale, scale].iter().flat_map(|n: &f64| [vec![4], n.to_le_bytes().to_vec()].concat()).collect(),
+            [vec![3, if is_still { 4 } else { 0 }], vec![0; 8], vec![3], vec![0; 8], [6, 0, 0, 0, 0].repeat(3)].concat(),
+        ]
+        .concat();
+        let document: Vec<_> = (0..document.len()).step_by(2).map(|at| u8::from_str_radix(&document[at..at + 2], 16).unwrap()).collect();
+        let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 0, config.as_ptr(), config.len());
+        assert_eq!(page.state, 0);
+        page.id
+    }
+
+    fn frames_of_page(document: &str, shown: Shown) -> [u32; 8] {
+        thread_local! {
+            static PAGES: RefCell<(Vec<u64>, Shown)> = const { RefCell::new((Vec::new(), SHOWN)) };
+            static IS_TOUCHED: Cell<bool> = const { Cell::new(false) };
+        }
+        extern "C" fn page_frame(_: f32, _: f32, scale: f32, _: f64) {
+            PREPARED.set(PREPARED.get() + 1);
+            let (pages, shown) = PAGES.with_borrow(Clone::clone);
+            if shown.is_software {
+                glass::ask_renderer(now(), || Some(true));
+            }
+            let tick = [b"LPI0".as_slice(), &now().to_le_bytes()].concat();
+            if !IS_TOUCHED.take() || shown.steps_when_touched {
+                for &page in &pages {
+                    assert_eq!(loom_bridge::loom_page_advance(page, tick.as_ptr(), tick.len()).state, 0);
+                }
+            }
+            loom_host_page_begin();
+            for (&(slot, _), &page) in shown.children.iter().zip(&pages[1..]) {
+                let slot = std::ffi::CString::new(slot).unwrap();
+                assert!(loom_host_page_child(slot.as_c_str().into(), page));
+            }
+            assert!(loom_host_page_place(pages[0], 200., 100., scale, shown.x, 0., 0));
+        }
+        extern "C" fn touched(_: u32, _: f32, _: f32, _: u32, _: u32, _: u32) {
+            IS_TOUCHED.set(true);
+            loom_host_redraw();
+        }
+        let _guard = media::tests::exclusive();
+        forget();
+        surface::recycle();
+        PAGES.set((std::iter::once(document).chain(shown.children.iter().map(|child| child.1)).map(|page| open_page(page, 2., shown.is_still)).collect(), shown));
+        TEST_TIME.set(Some(10.));
+        install_hooks(page_frame, touched, scroll, key);
+        let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &cx);
+        visual.update(|window, _| window.activate_window());
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.run_until_parked();
+        let counts = [1, 2, 3, 4, 5, 6, 7, 8].map(|frame| {
+            let before = PREPARED.get();
+            let visibility = match frame {
+                3 => Some(gpui::WindowVisibility::Hidden),
+                6 => Some(gpui::WindowVisibility::Visible),
+                _ => None,
+            };
+            if let Some(visibility) = visibility.filter(|_| shown.is_hidden) {
+                visual.platform_window().simulate_visibility_change(visibility);
+            }
+            if shown.touches.contains(&frame) {
+                let event = MouseMoveEvent { position: gpui::point(px(20. + frame as f32), px(40.)), pressed_button: None, modifiers: Modifiers::default() };
+                visual.update(|window, cx| window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx));
+            }
+            TEST_TIME.set(Some(10. + f64::from(frame) * shown.every));
+            visual.advance_clock(Duration::from_secs_f64(shown.every));
+            visual.platform_window().simulate_scheduled_frame();
+            visual.run_until_parked();
+            PREPARED.get() - before
+        });
+        TEST_TIME.set(None);
+        drop(visual);
+        drop(cx);
+        forget();
+        surface::recycle();
+        glass::reset();
+        let pages = PAGES.with_borrow_mut(|pages| std::mem::take(&mut pages.0));
+        assert!(pages.into_iter().all(|page| loom_bridge::loom_bridge_free(page)));
+        counts
+    }
+
+    #[test]
+    fn a_rust_page_asks_for_its_own_frames_while_something_moves() {
+        for page in [RING, LIGHT] {
+            assert_eq!(frames_of_page(page, SHOWN), [0, 1, 0, 1, 0, 1, 0, 1]);
+            assert_eq!(frames_of_page(page, Shown { is_software: true, ..SHOWN }), [0, 0, 0, 1, 0, 0, 0, 1]);
+            assert_eq!(frames_of_page(page, Shown { touches: &[1, 2, 3, 4, 5, 6, 7, 8], ..SHOWN }), [1; 8]);
+            assert_eq!(frames_of_page(page, Shown { is_hidden: true, ..SHOWN }), [0, 1, 0, 0, 0, 1, 0, 1]);
+        }
+        assert_eq!(frames_of_page(SWEEP, SHOWN), [1; 8]);
+        assert_eq!(frames_of_page(SWEEP, Shown { touches: &[1, 2, 3, 4, 5, 6, 7, 8], ..SHOWN }), [1; 8]);
+        assert_eq!(frames_of_page(SWEEP, Shown { every: 0.1, ..SHOWN }), [1, 1, 1, 1, 1, 1, 1, 0]);
+        assert_eq!(frames_of_page(SPINNER, SHOWN), [0, 0, 0, 0, 1, 0, 0, 0]);
+        for steps_when_touched in [true, false] {
+            assert_eq!(frames_of_page(SPINNER, Shown { touches: &[3], steps_when_touched, ..SHOWN }), [0, 0, 1, 0, 1, 0, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn a_rust_page_at_rest_asks_for_no_frame() {
+        assert_eq!(frames_of_page(PLAY, SHOWN), [0; 8]);
+        assert_eq!(frames_of_page(RING, Shown { is_still: true, ..SHOWN }), [0; 8]);
+        assert_eq!(frames_of_page(LIGHT, Shown { x: 900., ..SHOWN }), [0; 8]);
+    }
+
+    #[test]
+    fn a_rust_page_asks_for_the_earliest_frame_of_its_shown_children() {
+        let frames = |children| frames_of_page(HOLDER, Shown { children, ..SHOWN });
+        assert_eq!(frames(&[]), [0; 8]);
+        assert_eq!(frames(&[("first", PLAY), ("second", PLAY)]), [0; 8]);
+        assert_eq!(frames(&[("first", PLAY), ("second", LIGHT)]), [0, 1, 0, 1, 0, 1, 0, 1]);
+        assert_eq!(frames(&[("first", SPINNER), ("second", PLAY)]), [0, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(frames(&[("first", SPINNER), ("second", RING)]), [0, 1, 0, 1, 1, 1, 0, 1]);
+        assert_eq!(frames(&[("first", SPINNER), ("below", RING)]), [0, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(frames(&[("below", RING), ("elsewhere", LIGHT)]), [0; 8]);
+    }
+
     #[test]
     fn a_ticked_window_paints_only_when_a_frame_is_asked_for() {
         thread_local! {
@@ -3318,19 +3459,6 @@ mod tests {
         assert!(!shield::tests::is_wanted());
     }
 
-    fn open_page(document: &str, scale: f64) -> u64 {
-        let config = [
-            b"LPI1\x06\x04\0\0\0\x06\x08\0\0\0".to_vec(),
-            [200., 100., 10., scale, scale].iter().flat_map(|n: &f64| [vec![4], n.to_le_bytes().to_vec()].concat()).collect(),
-            [vec![3], vec![0; 9], vec![3], vec![0; 8], [6, 0, 0, 0, 0].repeat(3)].concat(),
-        ]
-        .concat();
-        let document: Vec<_> = (0..document.len()).step_by(2).map(|at| u8::from_str_radix(&document[at..at + 2], 16).unwrap()).collect();
-        let page = loom_bridge::loom_page_open(document.as_ptr(), document.len(), 0, config.as_ptr(), config.len());
-        assert_eq!(page.state, 0);
-        page.id
-    }
-
     #[test]
     fn a_rust_page_is_the_same_picture_wherever_it_is_placed() {
         const CHECK: &str = "4c4f4f4d04000500134d38203230204c3136203238204c3332203132086f726967696e616c072366666666666605726f756e64000000000001110007500005017e00050214000503150003065a0005040a0003500b000350000000000700";
@@ -3362,7 +3490,7 @@ mod tests {
         let most = |a: &image::RgbaImage, b: &image::RgbaImage| a.iter().zip(b.iter()).map(|(a, b)| a.abs_diff(*b)).max();
         for (scale, is_software) in [(1., false), (1.5, false), (1.5, true)] {
             let picture = |page: Option<&str>, x: f32, y: f32, background: u32| {
-                let page = page.map(|page| open_page(page, scale.into()));
+                let page = page.map(|page| open_page(page, scale.into(), false));
                 PLACED.set((page, x, y, background, is_software));
                 IS_DRAWN.set(page.is_none());
                 assert!(loom_host_capture(path.as_c_str().into(), 240., 120., scale, placed, mouse, scroll, key, stop));

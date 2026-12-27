@@ -22,7 +22,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     #if DEBUG && (os(Linux) || os(Windows))
     public typealias DisplayPage = (handle: UInt64, children: [(String, UInt64)])
     public static var rustPage: ((Screen, CGSize, Double, Double) throws -> DisplayPage)?
-    private static let rustDrawing = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" &&
+    static var rustDrawing = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" &&
         !(ProcessInfo.processInfo.environment["TG_ISOLATED_PROFILE"] ?? "").isEmpty
     private var staticPage: (CGSize, LoomInterfaceScale, UInt64, LoomBridgeObject?)?
     public private(set) var drawsRustPage = false
@@ -30,6 +30,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private static let rustWheel = ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] == "1"
     private var rustPagePlace: (handle: UInt64, origin: CGPoint, size: CGSize, scale: Double)?
     private var rustWheelMoves = false
+    private var rustPageTime: (shown: Double, at: Double)?
+    var rustPageNow: Double { rustPageTime.map { $0.shown + clock.uptime() - $0.at } ?? clock.now }
 
     func inputRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, events: [[UInt8]]) -> (consumed: Bool, moved: Bool) {
         var packet: [UInt8] = [76, 80, 73, 49]
@@ -40,7 +42,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         list(4)
         list(8)
         let grid = RenderWindows.current.grid(density: scale)
-        for n in [Double(size.width), Double(size.height), clock.now, Double(grid.factor), Double(grid.backing)] { packet += Self.rustNumber(n) }
+        for n in [Double(size.width), Double(size.height), rustPageNow, Double(grid.factor), Double(grid.backing)] { packet += Self.rustNumber(n) }
         packet += Self.rustNumber(rustFlags)
         packet.append(0)
         packet += Self.rustNumber(0)
@@ -91,6 +93,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         drawsRustPage = false
         rustPagePlace = nil
+        rustPageTime = nil
         guard Self.rustDrawing else { return false }
         guard !isSecret, !isShielded, !isHeldFromCapture(), !painter.leavesOutProtected,
               !document.uses(.secretField, .secretText) else { return fallback("protected surface") }
@@ -123,6 +126,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 staticPage = (size, grid, flags, try? LoomBridgeObject(opened))
             }
             guard let owner = staticPage?.3 else { return fallback("runtime requires host measurements or refused document") }
+            let tick = [76, 80, 73, 48] + Self.rustBytes(time.bitPattern)
+            guard loom_page_advance(owner.id, tick, tick.count).state == LOOM_BRIDGE_DONE else { return fallback("page refused its time") }
+            rustPageTime = (time, clock.uptime())
             page = (owner.id, [])
         }
         if rustWheelMoves {

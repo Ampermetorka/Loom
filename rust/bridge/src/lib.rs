@@ -13,7 +13,7 @@ mod nav_grid;
 mod markdown;
 mod mixer;
 mod page;
-pub use page::with_page_snapshot;
+pub use page::{page_wait, with_page_snapshot};
 mod morph;
 mod physics_2d;
 mod pixels;

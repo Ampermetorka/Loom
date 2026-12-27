@@ -746,7 +746,7 @@ impl DesktopPage {
         x: f32,
         y: f32,
         background: u32,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         if !x.is_finite() || !y.is_finite() {
             return Err(Error::Geometry);
         }
@@ -770,13 +770,15 @@ impl DesktopPage {
         self.put(&scene, surface, x, y, background)
     }
 
-    pub(super) fn put(&self, scene: &Scene, surface: Surface, x: f32, y: f32, background: u32) -> Result<(), Error> {
+    pub(super) fn put(&self, scene: &Scene, surface: Surface, x: f32, y: f32, background: u32) -> Result<bool, Error> {
         let by = gpui::point(gpui::px(x), gpui::px(y));
-        let zooms = super::stage(|stage| {
+        let (zooms, is_seen) = super::stage(|stage| {
             if !stage.is_painting || stage.blend.is_some() {
                 return Err(Error::Effect);
             }
             let outer = *stage.clips.last().ok_or(Error::Geometry)?;
+            let bounds = super::rect(x, y, surface.width, surface.height);
+            let shown = outer.intersect(&bounds);
             let before = stage.frame.items.len();
             let stops = stage.frame.stops.len();
             let scales = stage.text_scales[0].len();
@@ -789,9 +791,8 @@ impl DesktopPage {
                 return Err(Error::Limit);
             }
             if background & 255 != 0 {
-                let bounds = super::rect(x, y, surface.width, surface.height);
                 stage.frame.items.push(super::Item {
-                    clip: outer.intersect(&bounds),
+                    clip: shown,
                     shape: super::Shape::Quad(
                         bounds,
                         Default::default(),
@@ -845,17 +846,26 @@ impl DesktopPage {
             }
             stage.frame.specks += specks;
             stage.frame.page_text.push(self.presenter.blocks.clone());
-            Ok(zooms)
+            Ok((zooms, !shown.is_empty()))
         })?;
         if zooms {
             super::super::loom_host_redraw();
         }
-        Ok(())
+        Ok(is_seen)
     }
 
     pub(crate) fn plays(&self) -> bool {
         self.root.players.moves()
             || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children & (1 << i) != 0 && page.players.moves())
+    }
+
+    pub(crate) fn wait(&self, handle: u64, time: f64) -> f64 {
+        let children = self.children.iter().enumerate();
+        let shown = children.filter(|(slot, _)| self.active_children & (1 << slot) != 0);
+        std::iter::once(handle)
+            .chain(shown.map(|(_, child)| child.1))
+            .map(|page| loom_bridge::page_wait(page, time).unwrap_or(0.))
+            .fold(f64::INFINITY, f64::min)
     }
 
     pub(crate) fn is_guarded(&self) -> bool {

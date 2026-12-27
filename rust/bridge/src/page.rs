@@ -55,6 +55,7 @@ struct LivePage {
     library: std::sync::Arc<library::Library>,
     page: Page<'static>,
     surface: Surface,
+    shown: (f64, f64),
 }
 
 type PageHandle = Mutex<Option<LivePage>>;
@@ -1015,6 +1016,7 @@ fn configured(
                     element_scratch: Vec::new(),
                         page,
                         surface,
+                        shown: (f64::NAN, 0.),
                         metrics: host,
                         library: library.clone(),
                     },
@@ -1199,6 +1201,7 @@ pub(crate) fn open_hosted(
                     element_scratch: Vec::new(),
                     page,
                     surface,
+                    shown: (f64::NAN, 0.),
                     metrics,
                     library,
                 }))
@@ -1719,6 +1722,18 @@ pub(crate) fn scene_call(id: u64, data: Option<&[u8]>) -> LoomBridgeAnswer {
             }).ok().flatten()
         }).flatten()
     }))
+}
+
+pub fn page_wait(id: u64, host_time: f64) -> Option<f64> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let live = guard.as_mut()?;
+    let now = live.surface.now;
+    if live.shown.0 != now {
+        live.shown = (now, host_time);
+    }
+    let (moving, due) = live.page.motion_schedule();
+    Some(if moving { 0. } else { (due - now + live.shown.1 - host_time).max(0.) })
 }
 
 pub(crate) fn vectors(id: u64) -> LoomBridgeAnswer {
