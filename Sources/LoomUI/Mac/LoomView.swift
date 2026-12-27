@@ -4345,8 +4345,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let requestsFrame = prefetchSettled
         if LoomFrameCommit.deferWork(requestsFrame: requestsFrame, pass) { return }
         RunLoop.main.perform(inModes: [.common]) {
-            if LoomFrameCommit.deferWork(requestsFrame: requestsFrame, pass) { return }
-            pass()
+            if !LoomFrameCommit.deferWork(requestsFrame: requestsFrame, pass) { pass() }
         }
     }
 
@@ -4849,7 +4848,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 i += 1
             }
             if probed { continue }
-            var budget = prefetch ? prefetchBudget : 0
+            var budget = prefetch && !(rustPage?.isLive == true && layerScroll?.glide.owned == true && layerScroll?.glide.element === scroller) ? prefetchBudget : 0
             let margin = grid ? (lazyGridMargin ?? lazyMargin) : lazyMargin
             var ahead = LoomRowWindow(top: top, visibleTop: visibleTop, viewport: viewport, padding: margin)
             if prefetch, !horizontal, let scroller, let reach = (scroller.renderObject as? ScrollLayer)?.glideAhead(at: scroller.scrollOffset.y) {
@@ -5132,10 +5131,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             syncFields(resizeOnly: !updatesNativeContentOnScroll, allowFollowedMediaSkip: true)
             if revealSession != nil || !closingReveals.isEmpty { syncReveal() }
         }
-        if renderer.prefetchWanted {
-            layersPending = true
-            prefetchPending = true
-        }
+        if renderer.prefetchWanted { (layersPending, prefetchPending) = (true, true) }
         schedulePrefetch()
         metrics.lastRender = (CACurrentMediaTime() - t1) * 1000
         if entry > 0, CACurrentMediaTime() - entry > 0.003 {

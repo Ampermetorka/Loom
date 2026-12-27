@@ -2038,6 +2038,7 @@ impl Presenter {
                                 && let Some(fill_cmd) = scene.commands.get(i + 1)
                                 && fill_cmd.instance == cmd.instance
                                 && match fill_cmd.step {
+                                    Step::Content(Op::Picture { .. }) => item.kind == Kind::Image as u8,
                                     Step::Fill { shell, .. } => {
                                         drawn_corners || native_radius(shell).is_some()
                                     }
@@ -2327,6 +2328,10 @@ impl Presenter {
                                 node.name = slot.source.into_owned();
                             } else {
                                 style.kind = 10;
+                                if let Some((_, opacity)) = fill_opacity.take().filter(|(index, _)| *index == i) {
+                                    style.flags |= 64;
+                                    style.args[0] = opacity;
+                                }
                                 style.rect(content_frame(frame));
                                 node.name = page.image_name(&layer).ok()?.unwrap_or("").into();
                             }

@@ -1957,6 +1957,14 @@ pub(crate) mod motion_tests {
         answer.id
     }
 
+    pub(crate) fn show_with_image(id: u64, name: &str, size: Size) {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        live.metrics.images.insert(name.to_owned(), size);
+        perform(live, live.surface, &[Event::Set(SlotId(0), Input::Bool(true))], &[], Output::Advance).unwrap();
+    }
+
     pub(crate) fn packet(shown: Option<bool>, scroll: Option<u32>) -> Vec<u8> {
         let mut bytes = b"LPI1".to_vec();
         let list = |out: &mut Vec<u8>, count: u32| {

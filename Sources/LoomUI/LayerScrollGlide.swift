@@ -147,6 +147,7 @@ extension LoomLayerScrollMotion {
     }
 
     private func updateLookahead(_ layer: ScrollLayer, _ plan: LoomGlidePlan, at t: TimeInterval, model y: CGFloat) {
+        if view?.rustPage?.isLive == true { layer.clearGlideReach(); return }
         let now = min(t, glide.now?() ?? LoomHostClock.now)
         layer.reachGlide(lookahead(plan, at: t, model: y, fraction: glide.reachFraction), behind: plan.offset(at: now) - y, from: y)
     }

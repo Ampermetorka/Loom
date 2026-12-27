@@ -2051,6 +2051,11 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             layer.filters = @[filter]; break;
         }
         default: {
+            if (s->kind == LoomMacResourcePicture) {
+                float opacity = s->flags & 64 ? (float)s->args[0] : 1.0f;
+                if (dl) dlSetOpacity(dl, opacity);
+                else layer.opacity = opacity;
+            }
             id prepared = getObj(display->_prepared, identifier);
             if ([prepared isKindOfClass:LoomMacImagePaint.class]) {
                 LoomMacImagePaint *p = prepared;

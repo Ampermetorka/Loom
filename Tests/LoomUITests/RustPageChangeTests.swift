@@ -506,6 +506,7 @@ final class RustPageChangeTests: XCTestCase {
             for frame in 1 ... 60 {
                 time += 1.0 / 120
                 XCTAssertTrue(motion.tickGlide())
+                XCTAssertNil((scroll.renderObject as? ScrollLayer)?.glideAhead(at: scroll.scrollPosition))
                 try check("fling \(frame)")
             }
             motion.stopGlide(touching: true)
