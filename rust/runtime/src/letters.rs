@@ -158,9 +158,47 @@ pub(crate) fn find(text: &str, part: &str, start: usize) -> Option<i64> {
     Some(found.map_or(-1, |at| (start + length(&text[from..from + at])) as i64))
 }
 
+fn unicode_borders(text: &str, part: &str, is_end: bool) -> Option<bool> {
+    if part.is_empty() {
+        return Some(true);
+    }
+    if text.len() > MAX_BYTES || part.len() > MAX_BYTES {
+        return None;
+    }
+    if is_end {
+        let part_count = characters(part).count();
+        let mut lead = characters(text);
+        for _ in 0..part_count {
+            if lead.next().is_none() {
+                return Some(false);
+            }
+        }
+        let mut trail = characters(text);
+        while lead.next().is_some() {
+            trail.next();
+        }
+        Some(
+            trail
+                .zip(characters(part))
+                .all(|(actual, expected)| loom_strings::equal(actual, expected)),
+        )
+    } else {
+        let mut hay = characters(text);
+        for expected in characters(part) {
+            let Some(actual) = hay.next() else {
+                return Some(false);
+            };
+            if !loom_strings::equal(actual, expected) {
+                return Some(false);
+            }
+        }
+        Some(true)
+    }
+}
+
 pub(crate) fn borders(text: &str, part: &str, is_end: bool) -> Option<bool> {
     if !is_compared_by_bytes(text, part) {
-        return None;
+        return unicode_borders(text, part, is_end);
     }
     let (rest, edge) = if is_end {
         let rest = text.strip_suffix(part);
@@ -459,6 +497,143 @@ mod tests {
         let part = arena.push_text("\u{1d157}\u{1d165}").unwrap();
         let found = call(&constants, &mut arena, 11, &[source, part]);
         assert_eq!(found, Ok(Value::Bool(true)));
+    }
+
+    #[test]
+    fn unicode_borders_handle_prefix_and_suffix_like_swift() {
+        let constants = Constants::default();
+        let mut arena = Arena::default();
+        let prefix_cases = [
+            ("café", "cafe\u{301}", true),
+            ("cafe\u{301}", "café", true),
+            ("e\u{301}", "e", false),
+            ("e\u{301}", "\u{301}", false),
+            ("\u{301}a", "\u{301}", true),
+            ("a\u{301}", "\u{301}", false),
+            ("\u{301}\u{302}", "\u{301}", false),
+            ("привет", "при", true),
+            ("йод", "и\u{306}о", true),
+            ("йод", "и", false),
+            ("한글", "\u{1112}\u{1161}\u{11ab}", true),
+            ("\u{1112}\u{1161}\u{11ab}글", "한", true),
+            ("\u{1100}\u{1161}", "\u{1100}", false),
+            ("\u{1100}\u{1161}", "\u{ac00}", true),
+            ("\u{37e}ok", ";", true),
+            (";ok", "\u{37e}", true),
+            ("\u{212a}abc", "K", true),
+            ("\u{1d15e}x", "\u{1d157}\u{1d165}", true),
+            ("\u{00c5}x", "\u{212b}", true),
+            ("e\u{301}\u{323}", "e\u{323}\u{301}", true),
+            ("e\u{301}\u{302}", "e\u{302}\u{301}", false),
+            ("🇺🇸abc", "🇺", false),
+            ("🇺🇸abc", "🇺🇸", true),
+            ("👍🏽ok", "👍", false),
+            ("👍🏽ok", "👍🏽", true),
+            ("a\r\n", "a\r", false),
+            ("a\r\n", "\n", false),
+            ("a\r\n", "\r\n", false),
+            ("\r\n\r", "\r\n", true),
+            ("a\r\n\u{301}", "a\r\n", true),
+            ("a\r\n\u{301}", "a\r", false),
+            ("é\u{600}", "é", true),
+            ("\u{600}é", "\u{600}", false),
+            ("e\u{301}\u{200c}", "e\u{301}", false),
+            ("e\u{301}\u{200d}", "e\u{301}", false),
+            ("น้ำ", "น้", false),
+            ("", "", true),
+            ("abc", "", true),
+            ("", "a", false),
+            ("a", "ab", false),
+        ];
+        for (source, part, expected) in prefix_cases {
+            assert_eq!(
+                super::borders(source, part, false),
+                Some(expected),
+                "prefix {source:?} {part:?}"
+            );
+            let s = arena.push_text(source).unwrap();
+            let p = arena.push_text(part).unwrap();
+            assert_eq!(
+                crate::builtins::call(&constants, &mut arena, 46, &[s, p]),
+                Ok(Value::Bool(expected)),
+                "op 46 {source:?} {part:?}"
+            );
+            assert_eq!(
+                call(&constants, &mut arena, 46, &[s, p]),
+                Ok(Value::Bool(expected)),
+                "table op 46 {source:?} {part:?}"
+            );
+        }
+        let suffix_cases = [
+            ("café", "cafe\u{301}", true),
+            ("café", "e\u{301}", true),
+            ("cafe\u{301}", "é", true),
+            ("e\u{301}", "e", false),
+            ("e\u{301}", "\u{301}", false),
+            ("a\u{301}", "\u{301}", false),
+            ("привет", "вет", true),
+            ("мой", "ои\u{306}", true),
+            ("мой", "и", false),
+            ("한글", "\u{1100}\u{1173}\u{11af}", true),
+            ("글\u{1112}\u{1161}\u{11ab}", "한", true),
+            ("ok\u{37e}", ";", true),
+            ("ok;", "\u{37e}", true),
+            ("abc\u{212a}", "K", true),
+            ("x\u{1d15e}", "\u{1d157}\u{1d165}", true),
+            ("e\u{301}\u{323}", "e\u{323}\u{301}", true),
+            ("e\u{301}\u{302}", "e\u{302}\u{301}", false),
+            ("abc🇺🇸", "🇸", false),
+            ("abc🇺🇸", "🇺🇸", true),
+            ("🇺🇸🇺🇦", "🇦🇺", false),
+            ("🇺🇸🇺🇦", "🇺🇦", true),
+            ("ok👍🏽", "👍", false),
+            ("ok👍🏽", "🏽", false),
+            ("ok👍🏽", "👍🏽", true),
+            ("a\r\n", "\n", false),
+            ("a\r\n", "\r\n", true),
+            ("\r\nb", "\nb", false),
+            ("\r\n\r", "\r\n", false),
+            ("a\r\n\u{301}", "\r\n", false),
+            ("\u{600}é", "é", false),
+            ("é\u{600}", "\u{600}", true),
+            ("é\u{600}", "", true),
+            ("", "", true),
+            ("abc", "", true),
+            ("", "é", false),
+        ];
+        for (source, part, expected) in suffix_cases {
+            assert_eq!(
+                super::borders(source, part, true),
+                Some(expected),
+                "suffix {source:?} {part:?}"
+            );
+            let s = arena.push_text(source).unwrap();
+            let p = arena.push_text(part).unwrap();
+            assert_eq!(
+                crate::builtins::call(&constants, &mut arena, 47, &[s, p]),
+                Ok(Value::Bool(expected)),
+                "op 47 {source:?} {part:?}"
+            );
+            assert_eq!(
+                call(&constants, &mut arena, 47, &[s, p]),
+                Ok(Value::Bool(expected)),
+                "table op 47 {source:?} {part:?}"
+            );
+        }
+        let max_decomposed = "e\u{301}".repeat(MAX_BYTES / 3);
+        let over_decomposed = "e\u{301}".repeat(MAX_BYTES / 3 + 1);
+        let over_ascii = "a".repeat(MAX_BYTES + 1);
+        for is_end in [false, true] {
+            assert_eq!(super::borders(&max_decomposed, "é", is_end), Some(true));
+            assert_eq!(super::borders(&over_decomposed, "é", is_end), None);
+            assert_eq!(super::borders("é", &over_decomposed, is_end), None);
+            assert_eq!(super::borders(&over_ascii, "é", is_end), None);
+        }
+        let over = arena.push_text(&over_decomposed).unwrap();
+        let needle = arena.push_text("é").unwrap();
+        for op in [46, 47] {
+            assert!(crate::builtins::call(&constants, &mut arena, op, &[over, needle]).is_err());
+        }
     }
 
     #[test]
