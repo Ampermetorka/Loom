@@ -983,6 +983,9 @@ impl PageText {
     pub fn revision(&self) -> Option<Revision> {
         self.revision
     }
+    pub fn forget(&mut self) {
+        self.revision = None;
+    }
     fn entry(&self, layer: &DisplayLayer) -> Result<Entry, Error> {
         self.revision.ok_or(Error::Resource)?;
         self.entries

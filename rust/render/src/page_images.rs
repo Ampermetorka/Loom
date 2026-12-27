@@ -59,6 +59,10 @@ pub struct PageImages {
 }
 
 impl PageImages {
+    pub fn forget(&mut self) {
+        self.revision = None;
+    }
+
     pub fn resolve_inline(
         requests: Vec<ImageRequest<'static>>,
         prepare: impl FnOnce(&mut Self) -> Result<(), Error>,

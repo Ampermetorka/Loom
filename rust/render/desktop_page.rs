@@ -345,7 +345,16 @@ impl NativePage {
     }
 
     fn generation(&self) -> u64 {
-        self.scenes.generation().wrapping_add(self.tokens.generation)
+        self.scenes.generation().wrapping_add(self.tokens.generation).wrapping_add(self.pictures.arrivals())
+    }
+
+    fn asks_again(&mut self) -> bool {
+        let arrived = self.pictures.has_arrived();
+        if arrived {
+            self.resources.images.forget();
+            self.resources.text.forget();
+        }
+        arrived
     }
 
     fn prepare_resources(
@@ -655,6 +664,11 @@ impl DesktopPage {
             self.last = None;
             self.children.truncate(self.used);
         }
+        for page in std::iter::once(&mut self.root).chain(self.children.iter_mut().map(|child| &mut child.2)) {
+            if page.asks_again() {
+                self.last = None;
+            }
+        }
         self.pending = None;
         loom_bridge::with_page_snapshot(handle, |snapshot| {
             let stamp = (surface, Revision::from(&snapshot));
@@ -928,4 +942,52 @@ fn borrow_children(
         borrow_children(rest, empty, active >> 1, &frames, draw)
     })
     .ok_or(Error::Resource)?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::Shape;
+    use crate::desktop::media::{named_pictures::{HostPicture, loom_host_page_image_source}, tests::exclusive};
+    use loom_render::{
+        list::Trust,
+        runtime::{Page, PageSurface, Size},
+    };
+    use safer_ffi::prelude::char_p;
+    use std::cell::Cell;
+
+    thread_local! { static READY: Cell<HostPicture> = Cell::default(); }
+
+    extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+        READY.get()
+    }
+
+    #[test]
+    fn a_picture_that_comes_later_is_asked_for_again_and_drawn() {
+        let _guard = exclusive();
+        let hex = "4c4f4f4d040002000572697665720000000000020400031d0005010a0003500b000350000200020a0003500b00035001000100000700";
+        let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let surface = PageSurface { viewport: Size { width: 40., height: 40. }, ..Default::default() };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut DesktopMeasurer::new(1.)).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let (mut native, mut presenter) = (NativePage::default(), Presenter::default());
+        let mut show = || {
+            let again = native.asks_again();
+            native.prepare(&snapshot, |_| false).unwrap();
+            let scene = native.resources.scene(&snapshot, Prepared::default()).with_scene_generation(native.generation());
+            let screen = Surface { width: 40., height: 40., scale: 1., effects: false };
+            presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+            let items = presenter.scene.as_ref().unwrap().items();
+            (again, items.iter().filter(|item| matches!(item.shape, Shape::Image(_))).count())
+        };
+        loom_host_page_image_source(Some(answer));
+        let before = [show(), show()];
+        let decoded = resources::DecodedPicture::rgba(2, 2, &[128; 16]).unwrap();
+        READY.set(HostPicture { id: decoded.handle().unwrap(), width: 40., height: 40., ..Default::default() });
+        let after = [show(), show()];
+        loom_host_page_image_source(None);
+        READY.take();
+        assert_eq!(before, [(false, 0), (false, 0)]);
+        assert_eq!(after, [(true, 1), (false, 1)]);
+    }
 }

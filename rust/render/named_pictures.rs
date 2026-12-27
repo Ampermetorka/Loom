@@ -33,6 +33,25 @@ mod hosted_frames;
 type Resolve = extern "C" fn(char_p::Raw, char_p::Raw, f64, f64, f64, u32) -> HostPicture;
 thread_local! { static RESOLVE: Cell<Option<Resolve>> = const { Cell::new(None) }; }
 
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct Asked {
+    name: String,
+    mode: String,
+    size: [u64; 2],
+    scale: u64,
+    current: u32,
+}
+
+impl Asked {
+    fn answer(&self, resolve: Resolve) -> Option<HostPicture> {
+        let name = char_p::Box::try_from(self.name.clone()).ok()?;
+        let mode = char_p::Box::try_from(self.mode.clone()).ok()?;
+        let [width, height] = self.size.map(f64::from_bits);
+        let picture = resolve(name.as_ref().into(), mode.as_ref().into(), width, height, f64::from_bits(self.scale), self.current);
+        (picture.id != 0).then_some(picture)
+    }
+}
+
 #[ffi_export]
 pub fn loom_host_page_image_source(source: Option<Resolve>) {
     RESOLVE.set(source);
@@ -101,6 +120,8 @@ pub struct NamedPictures {
     reported: HashSet<String>,
     pub missing: std::collections::BTreeSet<String>,
     revision: Option<Revision>,
+    absent: HashSet<Asked>,
+    arrivals: u64,
 }
 
 impl NamedPictures {
@@ -131,6 +152,22 @@ impl NamedPictures {
             });
         }
         image
+    }
+
+    pub fn arrivals(&self) -> u64 {
+        self.arrivals
+    }
+
+    pub fn has_arrived(&mut self) -> bool {
+        let Some(resolve) = RESOLVE.get() else { return false };
+        let Some(picture) = self.absent.iter().find_map(|asked| asked.answer(resolve)) else { return false };
+        if picture.ticket != 0 {
+            still::loom_image_close_derived(still::DerivedImage { id: picture.id, ticket: picture.ticket });
+        }
+        self.absent.clear();
+        self.revision = None;
+        self.arrivals += 1;
+        true
     }
 
     fn is_live(&self) -> bool {
@@ -178,6 +215,7 @@ impl NamedPictures {
             self.frame += 1;
             self.samples.begin_frame();
             self.missing.clear();
+            self.absent.clear();
         }
         rows.prepare_placed(page, Affine::IDENTITY, |request, instance| {
             self.resolve(request, page.layout.layout.scale, Some((page, instance)))
@@ -359,6 +397,15 @@ impl NamedPictures {
             if request.bitmap {
                 return Ok(None);
             }
+        }
+        if image.id == 0 && self.proof_appearance.is_none() {
+            self.absent.insert(Asked {
+                name: request.name.to_string(),
+                mode: request.mode.to_string(),
+                size: [width, height].map(f64::to_bits),
+                scale: scale.to_bits(),
+                current: request.current_rgba,
+            });
         }
         if image.id == 0 && request.inline_emoji {
             let Some(dark) = self.proof_appearance else { return Ok(None) };
