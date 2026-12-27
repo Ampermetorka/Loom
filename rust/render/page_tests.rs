@@ -1285,6 +1285,45 @@ fn links_are_where_swift_finds_them() {
 }
 
 #[test]
+fn a_legacy_strike_is_one_bar_over_the_text() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = "4c4f4f4d04000800057374796c65066c65676163790174094f6c642070726963650723303030303030076c656164696e670723666666666666000201050203050400020101010101000002030005000100360002d701011b0003021200050500000004020005060a0003c8010b0003301100050701000100000700";
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(100., 24., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 100., height: 24. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |style: &str, text: &str| {
+        surface.now += 1.;
+        let state = [(0, style), (1, text)].map(|(slot, value)| PageEvent::Set(SlotId(slot), StateInput::Text(value)));
+        let snapshot = page.step(&state, &[], surface, &mut measure).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap()
+    };
+    let bars = |image: &image::RgbaImage| -> Vec<(u32, u32)> {
+        (0..24).filter_map(|y| {
+            let row: Vec<_> = (0..100).filter(|&x| image[(x, y)].0[0] < 40).collect();
+            (row.len() > 30 && row.windows(2).all(|pair| pair[1] == pair[0] + 1)).then(|| (row[0], row[row.len() - 1]))
+        }).collect()
+    };
+    let legacy = shown("legacy", "Old price");
+    let plain = shown("plain", "Old price");
+    assert!(legacy != plain);
+    assert_eq!(bars(&legacy).len(), 1);
+    assert_eq!(bars(&legacy)[0].0, 0);
+    let cut = shown("legacy", "Old price that is too long for its box");
+    let [(left, right)] = bars(&cut)[..] else { panic!("{:?}", bars(&cut)) };
+    assert!(left == 0 && right > 80, "{right}");
+    let over_dots = (0..24).filter(|&y| (90..100).all(|x| cut[(x, y)].0[0] < 40));
+    assert_eq!(over_dots.count(), 1);
+    assert!(shown("legacy", "Old price") == legacy);
+}
+
+#[test]
 fn a_text_longer_than_its_field_moves_with_its_caret_and_marks() {
     use loom_render::{
         page_text::{field::TextEdit, field_display::FieldUpdate},

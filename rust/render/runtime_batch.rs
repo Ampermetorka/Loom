@@ -391,13 +391,14 @@ pub(super) fn draw(
                     let [x, y, width, height] = placement(exact.map_or(clip, |t| t.bounds(clip)));
                     host::loom_clip_push(x, y, width, height);
                 }
-                let painted = fills(batch, under).and_then(|_| backgrounds.iter().try_for_each(|background| {
+                let marks = |batch: &mut Batch<'_>, covers_text| backgrounds.iter().filter(|mark| mark.covers_text == covers_text).try_for_each(|background| {
                     if !background.valid() { return Err(Error::Geometry); }
                     quad(batch, Quad {
                         shape: BoxShape {frame: background.frame, radii: [background.radius; 4], smooth: false},
                         color: super::faded(background.color, opacity), ..Default::default()
                     })
-                })).and_then(|_| {
+                });
+                let painted = fills(batch, under).and_then(|_| marks(batch, false)).and_then(|_| {
                     if turns.is_empty() {
                         return batch.text_lines(lines, exact, opacity);
                     }
@@ -405,7 +406,7 @@ pub(super) fn draw(
                     lines.iter().zip(turns).try_for_each(|(line, turned)| {
                         super::scene_batch::letter(batch, [frame.x, frame.y], *turned, outer, opacity, *line)
                     })
-                }).and_then(|_| fills(batch, over));
+                }).and_then(|_| marks(batch, true)).and_then(|_| fills(batch, over));
                 if clip.is_some() {
                     host::loom_clip_pop();
                 }

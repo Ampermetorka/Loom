@@ -895,6 +895,7 @@ fn visible_text_uses_session_content_and_reuses_unchanged_shaping() {
             out.spoiler(r.inner)?;
             out.background(loom_render::page_text::TextBackground {
                 frame: r.inner, radius: 2., color: 0x123456ff,
+                covers_text: false,
             })?;
             count += 1;
             out.line(TextLine {

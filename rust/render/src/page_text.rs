@@ -199,6 +199,7 @@ pub struct TextBackground {
     pub frame: Frame,
     pub radius: f32,
     pub color: u32,
+    pub covers_text: bool,
 }
 
 impl TextBackground {
@@ -892,6 +893,7 @@ mod text_clipping_tests {
             frame: Frame { y: 13.5, ..view },
             color: 0xff,
             radius: 2.,
+            covers_text: false,
         };
         let cut = text_clip(view, bounds, std::iter::empty(), &[mark]);
         assert_eq!(cut, Some(Frame { x: 8., y: 13., width: 84., height: 30. }));

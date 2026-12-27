@@ -115,6 +115,7 @@ pub(super) fn spans<'a>(
         .filter(|x| x.is_finite())
         .unwrap_or(0.)
         .clamp(-100., 100.) as f32;
+    let has_legacy_strike = named(prop(215), request.values)? == "legacy";
     let mut append = |range: TableRange, attrs| {
         let mut face = base;
         let mut kern = base_kern;
@@ -343,6 +344,17 @@ pub(super) fn spans<'a>(
                     descent: metrics.descent.into(),
                 });
             }
+        }
+        if has_legacy_strike && face.flags & 4 != 0 {
+            face.flags &= !4;
+            highlights.push(super::desktop_highlights::Highlight {
+                shape: Shape::Strike,
+                bytes: range,
+                color: face.color,
+                padding: 0.,
+                ascent: face.metrics()?.cap_height.into(),
+                descent: 0.,
+            });
         }
         result.push(resources::Span {
             bytes: range,

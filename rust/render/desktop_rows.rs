@@ -750,7 +750,7 @@ pub(super) fn lay<'a>(
 ) -> Result<Laid<'a>, Error> {
     use super::{desktop_text, face};
     use loom_render::text::{FirstLineIndent, LineGrid, Value};
-    let font = face(request)?;
+    let mut font = face(request)?;
     let bytes = TableRange {
         start: 0,
         count: request.text.len().try_into().map_err(|_| Error::Limit)?,
@@ -772,6 +772,9 @@ pub(super) fn lay<'a>(
         &mut quotes,
         missing,
     )?;
+    if highlights.iter().any(|mark| mark.shape == super::desktop_highlights::Shape::Strike) {
+        font.flags &= !4;
+    }
     if let Some(dots) = field_lines.and_then(|field| field.dots(font.size.into(), font.weight.into())) {
         for span in &mut spans {
             span.kern = dots.kern as f32;
@@ -1113,6 +1116,7 @@ pub(super) fn shape<'a>(
                         },
                         radius: radius as f32,
                         color: font.color,
+                        covers_text: false,
                     })?;
                 }
             }

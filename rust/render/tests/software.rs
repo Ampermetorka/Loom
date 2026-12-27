@@ -425,6 +425,7 @@ fn runtime_letters_keep_layer_opacity_and_refuse_missing_text_effects() {
         frame: frame(),
         radius: 0.,
         color: 0,
+        covers_text: false,
     }];
     let spoilers = [frame()];
     let icons = [IconMark {
