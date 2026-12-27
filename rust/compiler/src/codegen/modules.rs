@@ -261,18 +261,18 @@ fn remap_view(view: &View, table: &BTreeMap<String, String>) -> View {
 impl Linker<'_> {
     fn connect(&mut self, file: &FileAst, id: i32, source_id: Option<&str>) -> std::result::Result<(), Failure> {
         let mut own: BTreeMap<String, String> = BTreeMap::new();
-        let mut names: Vec<&String> = file
-            .components
-            .keys()
-            .chain(file.functions.iter().map(|f| &f.name))
-            .chain(file.state.iter().map(|s| &s.0))
+        let mut declarations: Vec<_> = file.components.values().map(|c| (&c.name, c.loc))
+            .chain(file.functions.iter().map(|f| (&f.name, f.loc)))
+            .chain(file.state.iter().map(|s| (&s.0, s.2)))
             .collect();
-        names.sort();
+        declarations.sort_by_key(|&(name, loc)| (name, loc.offset));
         let linked_name = |name: &str| if id == 0 { name.to_owned() } else { format!("@{id}.{name}") };
-        for name in names {
+        for (name, loc) in declarations {
             let linked = linked_name(name);
-            if own.insert(name.clone(), linked.clone()).is_some() {
-                return Err(Failure::Message(format!("duplicate declaration {name}")));
+            if own.insert(name.clone(), linked.clone()).is_some() && id != 0 {
+                let mut failure = error(format!("duplicate declaration {name}"), Some(loc));
+                failure.file = source_id.map(str::to_owned);
+                return Err(Failure::Compile(failure));
             }
             self.graph.origins.insert(linked, id);
         }

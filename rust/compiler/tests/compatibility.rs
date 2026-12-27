@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use loom_compiler::{Document, NodeKind, Options, PropKey, Trust, compile, libraries::Libraries};
+use loom_compiler::{Document, ModuleSource, NodeKind, Options, PropKey, Trust, compile, libraries::Libraries};
 
 fn compile_page(source: &str) -> Result<Document, String> {
     let options = Options {
@@ -90,4 +90,28 @@ fn dictionary_member_type_follows_the_value_and_optional_container() {
         let source = format!("state data: [string: string]? = nil\nfunc read(d: [string: string]?) -> string = d.{member}\nText(read(data))");
         assert_eq!(compile_page(&source).unwrap_err(), "2:6: expected string, got string?");
     }
+}
+
+#[test]
+fn module_duplicates_point_to_the_declaration_and_entry_names_use_their_own_namespaces() {
+    let imported = |source: &str, module: &str| {
+        let resolver = |path: &str, _: Option<&str>| Ok(ModuleSource { id: path.to_string(), text: module.to_string() });
+        let options = Options {
+            trust: Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: Some(&resolver),
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        compile(&format!("import \"./shared.loom\"\n{source}"), &options).map(|_| ())
+    };
+    let label = r#"component Label(text) { Text(text) }"#;
+    let error = imported("state query = 0\nstate query = 1\nText(query)", label).unwrap_err();
+    assert_eq!(error.to_string(), "3:7: duplicate state query");
+    imported("state total = 2\nfunc total(items) = count(items)\nText(str(total) + str(total([1])))", label).unwrap();
+    let error = imported("Label(1)", &format!("{label}\nlet inset = 4\nlet inset = 8")).unwrap_err();
+    assert_eq!(error.to_string(), "3:5: duplicate declaration inset");
+    assert_eq!(error.file.as_deref(), Some("./shared.loom"));
 }
