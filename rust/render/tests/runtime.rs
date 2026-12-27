@@ -3062,6 +3062,277 @@ ZStack(alignment: .topLeading) {
 }
 
 #[test]
+fn a_leaving_view_is_drawn_below_what_comes_after_it() {
+    use loom_runtime::{
+        display::{Command, Step},
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let old = r##"ZStack { Rect().fill("#cc6633").frame(width: 60, height: 40) }.transition("fade/0.4|fade/0.4")"##;
+    let new = r##"Rect().fill("#003399").frame(width: 30, height: 60)"##;
+    let hint = r##"Rect().fill("#33cc66").frame(width: 5, height: 5)"##;
+    for (name, body, below) in [
+        ("a later branch", format!("if shown {{ {old} }}\nif !shown {{ {new} }}"), true),
+        ("an earlier branch", format!("if !shown {{ {new} }}\nif shown {{ {old} }}"), false),
+        ("the other side", format!("if shown {{ {old} }} else {{ {new} }}"), false),
+        ("a branch inside of a later one", format!("if shown {{ {old} }}\nif true {{ if !shown {{ {new} }} }}"), true),
+        ("a later branch that loses a view", format!("if shown {{ {old} }}\nif shown {{ {hint} }} else {{ {new} }}"), false),
+        ("a view that was hidden", format!("if shown {{ {old} }}\n{new}.hidden(shown)"), true),
+        ("a lower view", format!("if shown {{ {old} }}\nif !shown {{ {new}.zIndex(-1) }}"), false),
+        ("a higher view", format!("if !shown {{ {new}.zIndex(1) }}\nif shown {{ {old} }}"), true),
+        ("a branch that goes with the view", format!("if shown {{ if true {{ {old} }} }}\nif !shown {{ {new} }}"), true),
+        ("a branch outside of its stack", format!("VStack {{ if shown {{ {old} }} }}\nif !shown {{ {new} }}"), true),
+        ("a branch before its stack", format!("if !shown {{ {new} }}\nVStack {{ if shown {{ {old} }} }}"), false),
+        ("a view inside of a new stack", format!("if shown {{ {old} }}\nif !shown {{ VStack {{ {new} }} }}"), true),
+        ("a view that is higher, but less", format!("if shown {{ {old}.zIndex(2) }}\nif !shown {{ {new}.zIndex(1) }}"), false),
+        ("a lifted group", format!("Group {{ if shown {{ {old} }} }}.zIndex(3)\nif !shown {{ {new}.zIndex(1) }}"), false),
+        ("another new branch", format!("if shown {{ {old} }} else if true {{ {new} }}"), false),
+        ("a new view between two", format!("if shown {{ {old} }}\nif !shown {{ {new} }}\n{hint}"), true),
+        ("a new view before another in a later stack", format!("if shown {{ {old} }}\nVStack {{ if !shown {{ {new} }}\n{hint} }}"), true),
+        ("a view that is clear at first", format!("if shown {{ {old} }}\nif !shown {{ ZStack {{ {new} }}.transition(\"fade/0.4|fade/0.4\") }}"), true),
+        ("a view that is clear at first, before", format!("if !shown {{ ZStack {{ {new} }}.transition(\"fade/0.4|fade/0.4\") }}\nif shown {{ {old} }}"), false),
+        ("a row before one that gains a view", format!("for i in range(shown ? 0 : 1, 3) key i {{ VStack {{ if !shown && i == 1 {{ {new} }}\n{hint} }}.transition(\"|fade/0.4\") }}"), true),
+        ("a row before one that swaps its view", format!("for i in range(shown ? 0 : 1, 3) key i {{ VStack {{ if shown || i != 1 {{ {hint} }} else {{ {new} }} }}.transition(\"|fade/0.4\") }}"), true),
+        ("a row after one that gains a view", format!("for i in range(0, shown ? 3 : 2) key i {{ VStack {{ if !shown && i == 1 {{ {new} }}\n{hint} }}.transition(\"|fade/0.4\") }}"), false),
+        ("a new row in place of the last", format!("for i in range(shown ? 0 : 1, shown ? 1 : 2) key i {{ ZStack {{ if i == 0 {{ {hint} }} else {{ {new} }} }}.transition(\"|fade/0.4\") }}"), false),
+        ("a row whose neighbours change places", format!("for i in (shown ? [0, 1, 2, 3] : [3, 0, 2]) key i {{ VStack {{ if !shown && i == 3 {{ {new} }} else {{ {hint} }} }}.transition(\"|fade/0.4\") }}"), false),
+        ("a view before a lifted group", format!("if shown {{ {old} }}\nGroup {{ VStack {{ {hint} }}.zIndex(2)\nVStack {{ if !shown {{ {new} }}\n{hint} }}.zIndex(1) }}.zIndex(3)"), true),
+        ("a row before one that swaps its view and moves back", format!("for i in (shown ? [0, 1, 2] : [2, 1]) key i {{ VStack {{ if i == 2 {{ {new} }} else if shown {{ {hint} }} else {{ {hint} }} }}.transition(\"|fade/0.4\") }}"), false),
+        ("a view inside of a card with a border", format!("VStack {{ if shown {{ {old} }} }}.frame(width: 80, height: 80).background(\"#003399\").border(\"#33cc66\", width: 2)"), false),
+        ("a view inside of a border with two sides", format!("ZStack {{ {hint}\nif shown {{ {old} }} }}.frame(width: 60, height: 40).border(\"#003399\", top: 4, bottom: 4)"), true),
+        ("a view alone on a card with two sides", format!("ZStack {{ if shown {{ {old} }} }}.frame(width: 60, height: 40).background(\"#242424\").border(\"#003399\", top: 4, bottom: 4)"), true),
+        ("a view that leaves with many", format!("if shown {{ {old}\nVStack {{ for i in range(70) {{ {hint} }} }} }}\nif !shown {{ {new} }}"), true),
+    ] {
+        let bytes = compiled(&format!("state shown = true\nZStack {{\n{body}\n}}.frame(width: 100, height: 100)\n"));
+        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.step(&[], &[], surface, &mut Room).unwrap();
+        for (now, events) in [(1., vec![Event::Set(SlotId(0), Input::Bool(false))]), (1.1, vec![])] {
+            surface.now = now;
+            let snap = page.step(&events, &[], surface, &mut Room).unwrap();
+            let scene = snap.display.drawing().unwrap();
+            let [sample] = scene.exits.samples[..] else { panic!("{name}: {} views leave", scene.exits.samples.len()) };
+            let blue = |c: &Command| matches!(c.step, Step::Fill { color, .. } if (color[2] - 0.6).abs() < 1e-6);
+            let Some(at) = scene.commands.iter().position(blue) else {
+                assert!(now == 1. && sample.before.is_none(), "{name} at {now}");
+                continue;
+            };
+            assert_eq!(sample.before.is_some_and(|before| before <= at), below, "{name} at {now}");
+            assert!(sample.before.is_none_or(|before| !below || !scene.commands[..before].iter().any(blue)), "{name} at {now}");
+        }
+    }
+}
+
+#[test]
+fn a_view_that_leaves_second_finds_its_place_in_a_container_that_changed() {
+    use loom_runtime::{
+        display::{Command, Step},
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let old = r##"if step == 0 { ZStack { Rect().fill("#cc6633").frame(width: 60, height: 40) }.transition("|fade/0.8") }
+        if step < 3 { ZStack { Rect().fill("#cc3366").frame(width: 30, height: 60) }.transition("|fade/0.8") }"##;
+    for (name, body) in [
+        ("no longer clipped", format!("ZStack {{ ZStack {{ {old} }}\nRect().fill(\"#33cc66\").frame(width: 5, height: 5) }}.clip(step < 2)")),
+        ("no longer see-through", format!("ZStack {{ {old} }}.frame(width: 80, height: 80).border(\"#003399\", top: 4, bottom: 4).opacity(step < 2 ? 0.5 : 1)")),
+    ] {
+        let bytes = compiled(&format!("state step = 0\nZStack {{\n{body}\n}}.frame(width: 100, height: 100)\n"));
+        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.step(&[], &[], surface, &mut Room).unwrap();
+        for step in 1..=3 {
+            surface.now = 1. + step as f64 / 10.;
+            let snap = page.step(&[Event::Set(SlotId(0), Input::Int(step))], &[], surface, &mut Room).unwrap();
+            if step < 3 {
+                continue;
+            }
+            let scene = snap.display.drawing().unwrap();
+            let sample = scene.exits.samples.iter().find(|sample| sample.frame.width == 30.).expect(name);
+            let fills = |commands: &[Command]| commands.iter().filter(|c| matches!(c.step, Step::Fill { .. })).count();
+            assert!(fills(&scene.commands) > 0, "{name}");
+            assert_eq!(sample.before.map(|before| fills(&scene.commands[..before])), Some(0), "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_leaving_row_stays_below_the_next_row_that_changes_later() {
+    use loom_runtime::{
+        display::{Command, Step},
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    for (name, rows, gains, below) in [
+        ("gains a view", "range(step > 0 ? 1 : 0, 3)", 1, [0, 0]),
+        ("another moves to the front", "(step == 0 ? [1, 0, 2, 3] : step == 1 ? [1, 2, 3] : [3, 1, 2])", 9, [1, 2]),
+    ] {
+        let bytes = compiled(&format!(r##"
+state step = 0
+ZStack {{
+    for i in {rows} key i {{
+        VStack {{
+            if step == 2 && i == {gains} {{ Rect().fill("#003399").frame(width: 30, height: 60) }}
+            Rect().fill("#33cc66").frame(width: 5, height: 5)
+        }}.transition("|fade/0.4")
+    }}
+}}.frame(width: 100, height: 100)
+"##));
+        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.step(&[], &[], surface, &mut Room).unwrap();
+        for (now, step) in [(1., 1), (1.1, 2)] {
+            surface.now = now;
+            let snap = page.step(&[Event::Set(SlotId(0), Input::Int(step))], &[], surface, &mut Room).unwrap();
+            let scene = snap.display.drawing().unwrap();
+            let [sample] = scene.exits.samples[..] else { panic!("{name}: {} views leave", scene.exits.samples.len()) };
+            let fills = |commands: &[Command]| commands.iter().filter(|c| matches!(c.step, Step::Fill { .. })).count();
+            assert_eq!(sample.before.map(|before| fills(&scene.commands[..before])), Some(below[step as usize - 1]), "{name}, step {step}");
+        }
+    }
+    for (name, body, count, below) in [
+        ("a view of the row before a row that leaves", r##"for i in (step < 2 ? [0, 1, 2, 3] : [0, 2, 3]) key i {
+            VStack {
+                if step == 2 && i == 2 { Rect().fill("#003399").frame(width: 30, height: 60) }
+                Rect().fill("#33cc66").frame(width: 5, height: 5)
+                if step == 0 && i == 0 { ZStack { Rect().fill("#cc6633").frame(width: 60, height: 40) }.transition("|fade/0.4") }
+            }.transition("|fade/0.4")
+        }"##, 2, 1),
+        ("a view alone in its stack", r##"VStack { if step == 0 { ZStack { Rect().fill("#cc6633").frame(width: 60, height: 40) }.transition("|fade/0.4") } }
+        if step == 2 { Rect().fill("#003399").frame(width: 30, height: 60) }"##, 1, 0),
+    ] {
+        let bytes = compiled(&format!("state step = 0\nZStack {{\n{body}\n}}.frame(width: 100, height: 100)\n"));
+        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.step(&[], &[], surface, &mut Room).unwrap();
+        surface.now = 1.;
+        let snap = page.step(&[Event::Set(SlotId(0), Input::Int(1))], &[], surface, &mut Room).unwrap();
+        let first = snap.display.drawing().unwrap().exits.samples[0].id;
+        drop(snap);
+        surface.now = 1.1;
+        let snap = page.step(&[Event::Set(SlotId(0), Input::Int(2))], &[], surface, &mut Room).unwrap();
+        let scene = snap.display.drawing().unwrap();
+        assert_eq!(scene.exits.samples.len(), count, "{name}");
+        let sample = scene.exits.samples.iter().find(|sample| sample.id == first).unwrap();
+        let fills = |commands: &[Command]| commands.iter().filter(|c| matches!(c.step, Step::Fill { .. })).count();
+        assert_eq!(sample.before.map(|before| fills(&scene.commands[..before])), Some(below), "{name}");
+    }
+}
+
+#[test]
+fn a_view_that_leaves_a_pinned_header_stays_above_the_rows() {
+    use loom_runtime::{
+        display::{Display, Grid, Stage, Step},
+        layout::tree::Kind,
+        model::SlotId,
+        session::{Event, Input},
+    };
+    let bytes = drawing_document(r##"
+state shown = true
+ScrollView { List(spacing: 0) {
+    for i in range(50) key i {
+        if i == 0 {
+            HStack { if shown { ZStack { Rect().fill("#cc6633").frame(width: 60, height: 10) }.transition("|fade/0.4") } }.frame(width: 100, height: 20).background("#003399").sticky()
+        } else {
+            Rect().fill("#33cc66").frame(width: 100, height: 20)
+        }
+    }
+} }.frame(width: 100, height: 100)
+"##);
+    let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let (mut page, mut display) = (PageLayout::default(), Display::default());
+    let size = Size { width: 100., height: 100. };
+    page.show(&mut session, &mut Lines, size).unwrap();
+    page.display_at(Stage::at(0.), size, Grid::default(), &mut display);
+    let scroll = page.layout.tree.nodes.iter().position(|n| n.kind == Kind::Scroll).unwrap() as u32;
+    assert!(page.scroll_by(scroll, 50.));
+    for (now, shown) in [(1., true), (2., false), (2.1, false)] {
+        session.step(&[Event::Set(SlotId(0), Input::Bool(shown))]).unwrap();
+        page.show(&mut session, &mut Lines, size).unwrap();
+        page.display_at(Stage::at(now), size, Grid::default(), &mut display);
+        let scene = display.drawing().unwrap();
+        assert_eq!(scene.exits.samples.len(), usize::from(!shown), "{now}");
+        let header = scene.commands.iter().position(|c| matches!(c.step, Step::Fill { color, .. } if (color[2] - 0.6).abs() < 1e-6)).unwrap();
+        let row = scene.commands.iter().rposition(|c| matches!(c.step, Step::Fill { color, .. } if (color[1] - 0.8).abs() < 1e-6)).unwrap();
+        assert!(row < header, "{now}");
+        assert!(scene.exits.samples.iter().all(|sample| sample.before.is_none_or(|before| before > header)), "{now}");
+    }
+}
+
+#[test]
+fn a_leaving_view_stays_for_one_frame_below_the_view_that_takes_its_place() {
+    use loom_runtime::{
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let bytes = compiled(r##"
+state shown = true
+ZStack {
+    if shown { ZStack { Rect().fill("#cc6633").frame(width: 60, height: 40) }.matchedGeometry("mark").animation(duration: 0.4, curve: "linear").transition("fade/0.4|fade/0.4") }
+    if !shown { ZStack { Rect().fill("#003399").frame(width: 30, height: 60) }.matchedGeometry("mark").animation(duration: 0.4, curve: "linear").transition("|fade/0.4") }
+}.frame(width: 100, height: 100)
+"##);
+    let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 0., ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let _ = page.step(&[], &[], surface, &mut Room).unwrap();
+    let mut left = Vec::new();
+    for (now, events) in [(1., vec![Event::Set(SlotId(0), Input::Bool(false))]), (1.1, vec![])] {
+        surface.now = now;
+        let snap = page.step(&events, &[], surface, &mut Room).unwrap();
+        left.push(snap.display.drawing().unwrap().exits.samples.iter().map(|sample| sample.before.is_some()).collect::<Vec<_>>());
+    }
+    assert_eq!(left, [vec![true], vec![]]);
+}
+
+#[test]
+fn a_leaving_view_stays_below_what_follows_the_next_one_that_leaves() {
+    use loom_runtime::{
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let green = |more: &str| format!(r##"ZStack {{ Rect().fill("#33cc66").frame(width: 50, height: 50) }}{more}"##);
+    for (meta, second, below) in [
+        ("", format!("if shown == 1 {{ {} }}", green(".transition(\"fade/0.4|fade/0.4\")")), true),
+        ("", format!("if shown == 1 {{ {} }}", green(".transition(\"|fade/0.4\")")), true),
+        ("", format!("if shown < 2 {{ {} }}", green(".transition(\"|fade/0.4\")")), true),
+        ("", format!("if shown < 2 {{ Group {{ {} }}.transition(\"|fade/0.4\") }}", green("")), true),
+        ("", format!("if shown < 2 {{ {} }}", green(".transition(\"fade\").animation(duration: 0.4, curve: \"linear\")")), true),
+        ("", format!("if shown == 1 {{ {} }}", green(".transition(\"fade/0.4|none\")")), false),
+        ("", format!("if shown < 2 {{ {} }}", green("")), false),
+        ("meta structuralAnimation = 0.4", format!("if shown < 2 {{ {} }}", green("")), true),
+    ] {
+        let bytes = compiled(&format!(r##"
+{meta}
+state shown = 0
+ZStack {{
+    if shown == 0 {{ ZStack {{ Rect().fill("#cc6633").frame(width: 60, height: 40) }}.transition("|fade/0.4") }}
+    {second}
+    if shown == 2 {{ Rect().fill("#003399").frame(width: 30, height: 60) }}
+}}.frame(width: 100, height: 100)
+"##));
+        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.step(&[], &[], surface, &mut Room).unwrap();
+        surface.now = 1.;
+        let snap = page.step(&[Event::Set(SlotId(0), Input::Int(1))], &[], surface, &mut Room).unwrap();
+        let first = snap.display.drawing().unwrap().exits.samples[0].id;
+        drop(snap);
+        for (now, events) in [(1., vec![Event::Set(SlotId(0), Input::Int(2))]), (1.1, vec![])] {
+            surface.now = now;
+            let snap = page.step(&events, &[], surface, &mut Room).unwrap();
+            let samples = &snap.display.drawing().unwrap().exits.samples;
+            let sample = samples.iter().find(|sample| sample.id == first).unwrap();
+            let is_clear = now == 1. && !meta.is_empty();
+            assert_eq!(sample.before.is_some(), below && !is_clear, "{meta} {second} at {now}");
+        }
+    }
+}
+
+#[test]
 fn voice_waves_go_on_while_their_element_leaves() {
     use loom_runtime::{
         display::{Outline, Step},

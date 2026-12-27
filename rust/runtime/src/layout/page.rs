@@ -296,6 +296,7 @@ pub struct PageLayout {
     pub(crate) text_rolls: crate::display::TextRolls,
     pub(crate) watched: Map<u32, crate::display::Watched>,
     pub(crate) entrances: crate::display::Entrances,
+    pub(crate) partings: crate::display::Partings,
     pub(crate) pinned: Vec<(u32, Vec<super::window::PinnedRow>)>,
     pub structural_animation: f64,
     pub(crate) animates: bool,
@@ -452,6 +453,7 @@ impl Default for PageLayout {
             text_rolls: Default::default(),
             watched: Default::default(),
             entrances: Default::default(),
+            partings: Default::default(),
             pinned: Vec::new(),
             structural_animation: 0.0,
             animates: false,
@@ -1585,8 +1587,18 @@ impl PageLayout {
 
     pub(super) fn adopt_children(&mut self, e: u32) {
         if self.layout.tree.children(e) != self.children.as_slice() {
+            self.part_children(e);
             self.layout.tree.set_children(e, &self.children);
             self.layout.tree.mark(e, true, ParentChange::None);
+        }
+    }
+
+    pub(super) fn part_children(&mut self, e: u32) {
+        if self.removed.is_empty() || !self.partings.is_watched() || !self.has_exit_styles() {
+            return;
+        }
+        if self.layout.tree.children(e).iter().any(|&child| self.bound[child as usize].instance == u32::MAX) {
+            self.keep_former_children(e);
         }
     }
 
@@ -1597,6 +1609,11 @@ impl PageLayout {
         let has_effects = !self.effects.is_empty();
         let has_row_flights = !self.row_flights.is_empty();
         let has_segment_widths = !self.segment_widths.is_empty();
+        if self.partings.is_watched() && self.has_exit_styles() {
+            for at in 0..self.removed.len() {
+                self.note_way_out(self.removed[at]);
+            }
+        }
         for &e in &self.removed {
             let side = self.bound[e as usize].side;
             if side != 0 {

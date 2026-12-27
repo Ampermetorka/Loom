@@ -148,7 +148,7 @@ fn successive_exits_keep_sibling_order_when_the_next_stack_inserts_a_view() {
     shown.present(1.0);
     let first = &shown.display.drawing().unwrap().exits.samples;
     assert_eq!(first.len(), 1);
-    assert_eq!(first[0].before, Some(1));
+    assert_eq!(first[0].before, Some(0));
     shown.act(Act::Do("next"));
     shown.present(1.0);
     let exits = &shown.display.drawing().unwrap().exits.samples;
