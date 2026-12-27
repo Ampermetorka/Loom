@@ -546,9 +546,12 @@ impl Stream {
         }
     }
 
-    fn starts(&self, audio: &[u8]) -> Vec<(usize, usize)> {
+    fn splits(&self, audio: &[u8]) -> Vec<(usize, usize)> {
+        let mut starts = Vec::<(usize, usize)>::new();
+        if audio.len() <= PART + PART / 2 {
+            return starts;
+        }
         let length = (audio.len() / cores()).max(PART);
-        let mut starts = vec![(0, 0)];
         for from in (length..audio.len().saturating_sub(length / 2)).step_by(length) {
             let after = starts.last().map_or(0, |last| last.1);
             let found = (from..from + length / 2).find_map(|offset| {
@@ -597,19 +600,19 @@ impl Stream {
     }
 
     fn fill(&self, audio: &[u8], samples: &mut [f32]) -> Option<()> {
-        let starts = self.starts(audio);
+        let splits = self.splits(audio);
         let mut planes: Vec<_> = samples.chunks_exact_mut(self.total).collect();
-        let mut parts = Vec::new();
-        for (offset, place) in starts.into_iter().rev() {
-            let tail: Vec<_> = planes
+        if splits.is_empty() {
+            return self.part(audio, &mut planes).map(|_| ());
+        }
+        let mut parts = Vec::with_capacity(splits.len());
+        for (offset, place) in splits.into_iter().rev() {
+            let own = planes
                 .iter_mut()
-                .map(|plane| std::mem::take(plane).split_at_mut(place))
-                .collect();
-            let (rest, own): (Vec<_>, Vec<_>) = tail.into_iter().unzip();
-            planes = rest;
+                .map(|plane| plane.split_off_mut(place..))
+                .collect::<Option<Vec<_>>>()?;
             parts.push((&audio[offset..], own));
         }
-        let first = parts.pop();
         std::thread::scope(|scope| {
             let others: Vec<_> = parts
                 .into_iter()
@@ -621,8 +624,7 @@ impl Stream {
                     )
                 })
                 .collect();
-            let (audio, mut own) = first?;
-            let mut before = self.part(audio, &mut own)?;
+            let mut before = self.part(audio, &mut planes)?;
             for (length, other) in others.into_iter().rev() {
                 let next = other.ok()?.join().ok()??;
                 if before.left != length || !next.first.follows(&before.last) {
@@ -810,6 +812,25 @@ mod tests {
     fn split(stream: &Stream, audio: &[u8]) -> Option<Vec<f32>> {
         let mut samples = vec![7.0; stream.total * stream.channels];
         stream.fill(audio, &mut samples).map(|()| samples)
+    }
+
+    #[test]
+    fn streams_around_the_split_threshold_check_the_last_frame() {
+        let mut seed = 7;
+        for count in [1, 5, 6, 9] {
+            let (mut bytes, _) = file(count, &mut seed);
+            let stream = Stream {
+                rate: 44100,
+                channels: 2,
+                depth: 16,
+                block: 4096,
+                total: count * 4096,
+            };
+            let expected = stream.whole(&bytes, stream.total).unwrap();
+            assert_eq!(split(&stream, &bytes), Some(expected));
+            bytes.pop();
+            assert!(split(&stream, &bytes).is_none());
+        }
     }
 
     #[test]
