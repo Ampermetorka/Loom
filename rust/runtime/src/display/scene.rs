@@ -1932,7 +1932,6 @@ impl Traversal<'_> {
             && entrance.is_some_and(|p| p.opacity == 0. && p.offset.x == 0. && p.offset.y == 0. && p.blur(0., self.limits.blur) == 0.)
             && self.keeps_entrance(e) && self.can_hold_exit(e, 0);
         let entrance = entrance.filter(|_| !keep_exit);
-        let rests = keep_exit && !self.movers.lending;
         if let Some(p) = entrance {
             paint.opacity *= p.opacity;
         }
@@ -2065,7 +2064,7 @@ impl Traversal<'_> {
             if enters && is_awaited {
                 self.await_media(e, kind, frame, clip, into);
             }
-            if !leaf && enters && (self.movers.lending || is_awaited) {
+            if !leaf && enters && (self.movers.lending && self.native_loops || is_awaited) {
                 let clip = if self.clips_children_with(e, kind, effects) { self.seen_through(e, clip, frame) } else { clip };
                 let offset = self.layout.tree.offset(e);
                 let origin = [content.x - offset.x, content.y - offset.y];
@@ -2074,6 +2073,8 @@ impl Traversal<'_> {
             }
             return;
         }
+        let rests = keep_exit && !self.movers.lending
+            || !self.native_loops && (keep_exit || returns || held && !self.matching.matches_views);
         let softened = if let Some((world, container)) = scope.physics
             && let Some(spec) = effects.and_then(|fx| fx.soft())
         {
