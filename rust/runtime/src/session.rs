@@ -1701,6 +1701,9 @@ impl<'a> Session<'a> {
     pub fn instances(&self) -> &[Instance] {
         &self.frame.instances
     }
+    pub fn instance_locals(&self, at: u32) -> Option<&[Value]> {
+        self.instances().get(at as usize)?.locals.slice(&self.frame.locals)
+    }
     pub fn properties(&self) -> &[EvaluatedProperty] {
         &self.frame.properties
     }

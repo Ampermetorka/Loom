@@ -11,6 +11,23 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.control_hit(point).ok()?.is_some().into())?;
         }
+        [Input::Text("tap"), x, y] => {
+            let point = Point { x: number(x)?, y: number(y)? };
+            let hit = page.control_hit(point).ok()??;
+            let at = hit.instance;
+            let frame = page.control_frame(at).ok()?;
+            let session = page.snapshot().ok()?.session;
+            let item = session.instances().get(at as usize)?;
+            let locals = session.instance_locals(at)?;
+            w.put(&item.identity.0.to_le_bytes())?;
+            w.u32(item.node.0)?;
+            w.floats(&[hit.point.x, hit.point.y, frame.x, frame.y, frame.width, frame.height])?;
+            w.count(locals.len())?;
+            for &value in locals {
+                w.value(session.values(), value, 0)?;
+            }
+            host::append_element(session, at, &mut w.0)?;
+        }
         [Input::Text("rows"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;

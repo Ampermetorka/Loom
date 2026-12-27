@@ -19,6 +19,16 @@ extension Element {
         }
     }
 
+    package static func tapTarget(_ row: LoomElementRow, node: Int32, locals: [Value], action: Int32, frame: CGRect) -> Element {
+        let element = Element(node: node, kind: row.kind, scope: LocalScope.make(locals))
+        element.updateStyle { style in
+            for (key, value) in row.properties { style.apply(key, value) }
+            style.onTap = action
+        }
+        element.frame = frame
+        return element
+    }
+
     package static func detached(_ rows: [LoomElementRow], vectors: [LoomVector], contentOnly: Bool) -> (element: Element, ancestors: [Element])? {
         var chain: [Element] = []
         for (index, row) in rows.enumerated() {

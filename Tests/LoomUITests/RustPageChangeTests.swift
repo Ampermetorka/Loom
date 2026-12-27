@@ -179,6 +179,31 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testLazyTapUsesTheRustRowAndKeepsSwiftRowsAsleep() throws {
+        let source = """
+        state rows = []
+        state picked = -1
+        ScrollView { List { for item in rows key item.id {
+            HStack { Text(item.body) }.frame(height: 40).fillWidth().onTap { picked = item.id }.id("r\\(item.id)")
+        } } }
+        """
+        try comparePages(source, state: ["rows": Self.rows]) { reference, page in
+            for view in [reference, page] {
+                view.scroll(try XCTUnwrap(firstScroll(in: view.runtime.root)), toOffset: 920, animated: false)
+                flush(view)
+            }
+            let frame = reference.rect(of: try XCTUnwrap(reference.element(id: "r25"))), point = CGPoint(x: frame.midX, y: frame.midY)
+            XCTAssertEqual(page.frame(ofElement: "r25"), frame)
+            for view in [reference, page] {
+                view.mouseDown(with: try pointer(.leftMouseDown, on: view, at: point))
+                XCTAssertTrue(page.rustDeferredLayout)
+                view.mouseUp(with: try pointer(.leftMouseUp, on: view, at: point))
+            }
+            XCTAssertEqual(reference.runtime.value(of: "picked"), .int(25))
+            XCTAssertEqual(page.runtime.value(of: "picked"), reference.runtime.value(of: "picked"))
+        }
+    }
+
     func testAFlightIsMirroredWhileTheSwiftLayoutStillSleeps() throws {
         try withRustUI {
             let (view, _) = try makeHostedView("Rect().frame(width: 40, height: 20).keyframes(opacity: [1, 0], duration: 0.3).id(\"flight\")", state: [:], size: CGSize(width: 100, height: 60))

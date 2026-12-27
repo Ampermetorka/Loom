@@ -1577,6 +1577,35 @@ final class LoomRustPage {
         return LoomRustReader(result)
     }
 
+    struct Tap {
+        let identity: UInt64, element: Element, point: CGPoint, local: CGPoint
+    }
+
+    private lazy var simpleTaps = view.runtime.document.nodes.allSatisfy { node in
+        switch node.kind {
+        case .scroll, .list, .forEach, .vstack, .hstack, .zstack, .text, .rect, .spacer, .image: break
+        default: return false
+        }
+        return node.props.allSatisfy { property in
+            if case .action = property.value { return property.key == .onTap }
+            switch property.key {
+            case .selectable, .onLink, .spans, .ripple, .pressColor, .hoverColor, .pressOpacity, .pressScale, .backdrop, .tapOnPress, .reveal, .busy: return false
+            default: return true
+            }
+        }
+    }
+
+    func tap(at point: CGPoint) -> Tap? {
+        guard simpleTaps, var reader = answer([.string("tap"), .double(point.x), .double(point.y)], geometry: true),
+              let identity = reader.integer(8), let index = reader.count(), view.runtime.document.nodes.indices.contains(index),
+              let lx = reader.double(), let ly = reader.double(), let x = reader.double(), let y = reader.double(),
+              let width = reader.double(), let height = reader.double(), let locals = reader.values(), let row = reader.rows()?.first,
+              case let .action(action) = view.runtime.document.nodes[index].props.last(where: { $0.key == .onTap })?.value else { return nil }
+        let frame = CGRect(x: x, y: y, width: width, height: height)
+        let element = Element.tapTarget(row, node: Int32(index), locals: locals, action: action, frame: frame)
+        return Tap(identity: identity, element: element, point: point, local: CGPoint(x: lx, y: ly))
+    }
+
     func hasControl(at point: CGPoint) -> Bool? {
         guard var reader = answer([.string("control"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
         return reader.byte().map { $0 != 0 }
