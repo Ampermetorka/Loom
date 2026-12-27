@@ -1,6 +1,6 @@
 use crate::brush::{Brush, Tray};
 use crate::geometry::Face;
-use crate::{BAND, Coverage, Pass, Triangle, blend, gloss, material::opacity};
+use crate::{BAND, Coverage, Pass, Triangle, blend, gloss, material::opacity, shader::Shades};
 use std::ops::Range;
 
 pub(crate) const X: [f32; 4] = [0.375, 0.875, 0.125, 0.625];
@@ -14,6 +14,7 @@ pub(crate) struct Lane {
     pub(crate) samples: Vec<[u32; 4]>,
     seen: Vec<Seen>,
     pub(crate) tray: Tray,
+    pub(crate) shades: Shades,
     events: crate::layers::Events,
 }
 
@@ -108,6 +109,7 @@ impl Lane {
             + 4 * self.centers.capacity()
             + size_of::<Seen>() * self.seen.capacity()
             + self.tray.bytes()
+            + self.shades.bytes()
     }
 
     pub fn draw(&mut self, frame: &Pass<'_>, top: usize, pixels: &mut [u8], depth: &mut [f32], info: &mut [[u8; 4]]) {
@@ -317,7 +319,8 @@ impl Lane {
             return;
         }
         for (i, (line, owners)) in rows.chunks_exact_mut(width).zip(self.owner.chunks_exact(width)).enumerate() {
-            Brush::new(frame, top + i, line, &mut self.tray).row(&owners[left..end], left);
+            let brush = Brush::new(frame, top + i, line, &mut self.tray);
+            brush.primed(&self.shades, i * width).row(&owners[left..end], left);
             for mixed in &self.tray.mixed {
                 let colors = mixed.colors;
                 let color = if frame.linear { gloss::resolve(colors) } else { average(colors) };
@@ -349,7 +352,7 @@ impl Lane {
                 self.cover(t, id + 1, width, top, bottom);
             }
         }
-        frame.prime_shaders(&self.owner[..(bottom - top) * width], top);
+        frame.prime_shaders(&self.owner[..(bottom - top) * width], top, &mut self.shades);
         (left, end, solid.len())
     }
 
@@ -358,7 +361,7 @@ impl Lane {
         self.samples.resize(rows.len(), [0; 4]);
         let lines = rows.chunks_exact_mut(width).zip(self.owner.chunks_exact(width));
         for (i, ((line, owners), samples)) in lines.zip(self.samples.chunks_exact_mut(width)).enumerate() {
-            Brush::new(frame, top + i, line, &mut self.tray).row(owners, 0);
+            Brush::new(frame, top + i, line, &mut self.tray).primed(&self.shades, i * width).row(owners, 0);
             for (samples, pixel) in samples.iter_mut().zip(line) {
                 *samples = [u32::from_le_bytes(*pixel); 4];
             }

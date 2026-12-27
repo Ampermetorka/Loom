@@ -150,7 +150,8 @@ impl MaterialFrame {
         for (row, line) in rows.chunks_exact_mut(pass.width).enumerate() {
             let places = row * pass.width..(row + 1) * pass.width;
             let owners = &lane.owner[places.clone()];
-            Brush::new(&pass, top + row, line, &mut lane.tray).beside(&self.shaders).row(owners, 0);
+            let brush = Brush::new(&pass, top + row, line, &mut lane.tray).beside(&self.shaders);
+            brush.primed(&lane.shades, places.start).row(owners, 0);
             let mut mixed = lane.tray.mixed.iter().peekable();
             for (x, (&ids, colors)) in owners.iter().zip(&colors[places.clone()]).enumerate() {
                 let mut found = [u32::from_le_bytes(line[x]); 4];
