@@ -2065,6 +2065,10 @@ final class LoomRustPage {
         return !node.props.contains { [.secretField, .spans, .mask, .clip, .rotation, .scale, .scaleX, .scaleY, .shader, .transform, .keyframes, .roll, .contentTransition].contains($0.key) }
     }
 
+    func cursor(at p: CGPoint, buttons: Bool, hidden: Bool, action: String?, link: Bool, field: Bool, selectable: Bool) -> String? {
+        var reader = answer([.string("cursor"), .double(p.x), .double(p.y), .bool(buttons), .bool(hidden), action.map(Value.string) ?? .null, .bool(link), .bool(field), .bool(selectable)], geometry: true)
+        return reader?.text()
+    }
     func text(at point: CGPoint) -> (element: Element, local: CGPoint)? {
         guard simpleText, !view.runtime.hasDeferredRust, !view.runtime.hasPendingChanges,
               var reader = answer([.string("text"), .double(point.x), .double(point.y)], geometry: true),

@@ -3298,17 +3298,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func resolvedCursor(at p: CGPoint) -> NSCursor? {
         if let cursor = keyEntryCursorName(at: p).flatMap(LoomHostCursor.named) { return cursor }
         if let pointerCursor { return textActionCursor(at: p) ?? pointerCursor(p) }
+        if loomRustControls, let page = rustPage, page.isLive {
+            return page.cursor(at: projectedPoint(fromView: p), buttons: Self.buttonPointer, hidden: spoiler(at: p) != nil, action: textActionHit(at: p)?.cursor,
+                               link: link(at: p) != nil, field: lazyField(at: p) != nil, selectable: pointerCensus.contains(.selectableText) && selectableText(at: p) != nil).flatMap(LoomHostCursor.named)
+        }
         return textCursor(at: p) ?? elementCursor(at: p)
     }
 
     private func updateLinkCursor(_ p: CGPoint?) {
-        if let cursor = p.flatMap({ resolvedCursor(at: $0) }) {
-            cursor.set()
-            linkCursor = true
-        } else if linkCursor {
-            NSCursor.arrow.set()
-            linkCursor = false
-        }
+        if let cursor = p.flatMap({ resolvedCursor(at: $0) }) { cursor.set(); linkCursor = true }
+        else if linkCursor { NSCursor.arrow.set(); linkCursor = false }
     }
 
     private var usesTableRowPointerActivation: Bool {

@@ -7,7 +7,6 @@ extension TextBox {
     func selectedSpans(_ range: NSRange) -> LoomRichText? {
         if let hostSpans { return hostSpans.rich.slice(range) }; return key.selectedSpans(range, of: string)
     }
-
     var copied: LoomCopiedText { LoomCopiedText(string: string, isHosted: key.host != nil, attributed: attributed, spans: selectedSpans) }
 }
 
@@ -92,8 +91,7 @@ extension LoomView {
     }
 
     func preservesSelection(on target: Element) -> Bool {
-        guard let preserve = preservesTextSelectionOnPress, let element = textSelection.element,
-              hasTextSelection(in: element) else { return false }
+        guard let preserve = preservesTextSelectionOnPress, let element = textSelection.element, hasTextSelection(in: element) else { return false }
         return preserve(element, target)
     }
 
@@ -356,8 +354,7 @@ extension LoomView {
     }
 
     @objc func copy(_ sender: Any?) {
-        prepareInput()
-        if documentTextInput?.performCommand(#selector(copy(_:)), sender: sender) == true { return }
+        prepareInput(); if documentTextInput?.performCommand(#selector(copy(_:)), sender: sender) == true { return }
         if !copySelectedText(), let text = selectedText { LoomHostPasteboard.copy(text) }
     }
 }

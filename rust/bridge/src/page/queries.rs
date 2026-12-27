@@ -121,6 +121,20 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }
             host::append_element(session, at, &mut w.0)?;
         }
+        [Input::Text("cursor"), x, y, Input::Bool(buttons), Input::Bool(hidden), action,
+            Input::Bool(link), Input::Bool(field), Input::Bool(selectable)] => {
+            let action = match action {
+                Input::Text(s) => Some(s),
+                Input::Null => None,
+                _ => return None,
+            };
+            let shape = loom_runtime::controls::hover::over_text(hidden, || action, || link, field, || selectable);
+            let point = Point { x: number(x)?, y: number(y)? };
+            w.string(match shape {
+                Some(name) => name,
+                None => page.cursor_at(point, buttons).ok()??,
+            })?;
+        }
         [Input::Text("text"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             let hit = page.text_hit(point).ok()??;
@@ -275,4 +289,21 @@ mod tests {
         assert_eq!(f64::from_le_bytes(tail[8..].try_into().unwrap()), 10.0);
         assert!(crate::free(id));
     }
+}
+
+#[test]
+fn cursor_uses_text_before_button_and_host_cursor_targets() {
+    let id = super::motion_tests::test_page(r#"state hits = 0
+Rect().frame(width: 80, height: 40).onTap { hits += 1 }"#);
+    let hit = |buttons, hidden, action, link, selectable| {
+        query(id, &[Input::Text("cursor"), Input::Int(202), Input::Int(680),
+            Input::Bool(buttons), Input::Bool(hidden), action, Input::Bool(link),
+            Input::Bool(false), Input::Bool(selectable)]).map(|v| v[4..].to_vec())
+    };
+    assert!(hit(false, false, Input::Null, false, false).is_none());
+    assert_eq!(hit(true, false, Input::Null, false, false).unwrap(), b"pointingHand");
+    assert_eq!(hit(true, false, Input::Null, false, true).unwrap(), b"iBeam");
+    assert_eq!(hit(true, false, Input::Text("iBeam"), true, true).unwrap(), b"iBeam");
+    assert_eq!(hit(true, true, Input::Text("iBeam"), false, true).unwrap(), b"pointingHand");
+    assert!(crate::free(id));
 }
