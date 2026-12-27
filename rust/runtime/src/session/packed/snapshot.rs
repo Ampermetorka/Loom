@@ -17,6 +17,19 @@ struct Column {
     data: Vec<u8>,
     offsets: Vec<u32>,
     ends: Vec<u32>,
+    spans: Vec<Span>,
+}
+
+struct Span {
+    first: usize,
+    offset: usize,
+    width: usize,
+}
+
+impl Span {
+    fn offset(&self, index: usize) -> usize {
+        self.offset + (index - self.first) * self.width
+    }
 }
 
 impl Snapshot {
@@ -154,7 +167,8 @@ impl Snapshot {
         if cursor.count()? != self.count {
             return None;
         }
-        let mut offsets = Vec::with_capacity(if runs { self.bounds.len() } else { self.count });
+        let mut offsets = Vec::new();
+        let mut spans = Vec::<Span>::new();
         let mut ends = Vec::new();
         let mut repeated_bytes = 0;
         let mut stats = PassStats::default();
@@ -183,7 +197,7 @@ impl Snapshot {
             if !matches!(cursor.0.first(), Some(0..=5 | 8 | 10..=12)) {
                 return None;
             }
-            offsets.push((data.len() - cursor.0.len()) as u32);
+            let offset = data.len() - cursor.0.len();
             cursor.pass_inline_value(
                 5,
                 2,
@@ -194,6 +208,24 @@ impl Snapshot {
                 true,
                 None,
             )?;
+            if runs || !offsets.is_empty() {
+                offsets.push(offset as u32);
+            } else {
+                let width = data.len() - cursor.0.len() - offset;
+                if spans.last().is_none_or(|s| s.width != width) {
+                    if spans.len() == 8 {
+                        offsets.reserve_exact(self.count);
+                        for (n, span) in spans.iter().enumerate() {
+                            let end = spans.get(n + 1).map_or(i, |s| s.first);
+                            offsets.extend((span.first..end).map(|row| span.offset(row) as u32));
+                        }
+                        spans.clear();
+                        offsets.push(offset as u32);
+                    } else {
+                        spans.push(Span { first: i, offset, width });
+                    }
+                }
+            }
             repeated_bytes = stats.amounts.bytes - before;
             if stats.amounts.bytes > self.bounds[i / CHUNK_ROWS].1 {
                 return None;
@@ -204,6 +236,7 @@ impl Snapshot {
             data,
             offsets,
             ends,
+            spans,
         })
     }
 
@@ -253,6 +286,11 @@ impl Snapshot {
 
 impl Column {
     fn value(&self, index: usize) -> Option<&[u8]> {
+        if !self.spans.is_empty() {
+            let span = self.spans.iter().rev().find(|s| s.first <= index)?;
+            let start = span.offset(index);
+            return self.data.get(start..start + span.width);
+        }
         let runs = !self.ends.is_empty();
         let index = if runs { self.ends.partition_point(|&end| end as usize <= index) } else { index };
         let end = self.offsets.get(index + 1).map_or(self.data.len(), |&i| i as usize - usize::from(runs));
@@ -357,6 +395,32 @@ mod tests {
         assert!(project(&[255, 12, 1, 255]).is_none());
         assert!(project(&[255, 9]).is_none());
         assert!(project(&[30, 8, 224, 12, 7, 65, 65, 65, 65, 65, 65, 65]).is_none());
+    }
+
+    #[test]
+    fn projection_handles_fixed_widths_switches_and_dense_offsets() {
+        for switches in [0, 1, 7, 8, 9, 255] {
+            let mut data = list(256);
+            let mut values = Vec::new();
+            for i in 0..256 {
+                let bytes = if i.min(switches) % 2 == 0 { vec![8] } else { vec![10, i as u8] };
+                data.extend_from_slice(&bytes);
+                values.push(bytes);
+            }
+            let snapshot = Snapshot {
+                read: Arc::new(move |_, _, _| Some(data.clone())),
+                slot: SlotId(3),
+                count: 256,
+                names: vec!["id".into()].into_boxed_slice(),
+                bounds: vec![(64, 192); 8],
+                columns: OnceLock::new(),
+            };
+            let column = snapshot.project(0).unwrap();
+            for (i, value) in values.iter().enumerate().rev() {
+                assert_eq!(column.value(i), Some(value.as_slice()));
+            }
+            assert!(column.value(256).is_none());
+        }
     }
 
     #[test]
