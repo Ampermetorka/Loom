@@ -35,6 +35,7 @@ pub mod scene_drawing;
 mod path_lens;
 pub mod scene_lens;
 pub mod scene_pictures;
+pub mod software;
 pub mod step_fills;
 
 mod scene_masks;
