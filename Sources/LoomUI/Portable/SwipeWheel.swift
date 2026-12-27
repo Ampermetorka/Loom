@@ -1,41 +1,42 @@
+import CLoomBridge
 import Foundation
 import LoomCore
 
 struct LoomSwipeWheel<Held> {
     enum State {
-        case idle
-        case waitingForDirection(Held)
-        case tracking(translation: CGFloat, skipsNextChange: Bool)
-        case suppressingMomentum
+        case idle, waitingForDirection(Held), tracking(translation: CGFloat, skipsNextChange: Bool), suppressingMomentum
     }
-
     enum Step: Equatable {
-        case ignore
-        case report
-        case update(CGFloat)
+        case ignore, report, update(CGFloat)
         case end(translation: CGFloat, updates: Bool, cancelled: Bool, consumes: Bool)
     }
-
     private(set) var state = State.idle
-
-    var isTracking: Bool {
-        guard case .tracking = state else { return false }
-        return true
+    fileprivate var binding: LoomRevealState {
+        switch state {
+        case .idle: return .init()
+        case .waitingForDirection: return .init(kind: 1, translation: 0, skip: false)
+        case let .tracking(t, skip): return .init(kind: 2, translation: t, skip: skip)
+        case .suppressingMomentum: return .init(kind: 3, translation: 0, skip: false)
+        }
     }
-
+    fileprivate mutating func apply(_ s: LoomRevealState) {
+        switch s.kind {
+        case 1: break
+        case 2: state = .tracking(translation: s.translation, skipsNextChange: s.skip)
+        case 3: state = .suppressingMomentum
+        default: state = .idle
+        }
+    }
+    var isTracking: Bool { if case .tracking = state { return true }; return false }
     static func isVertical(dx: CGFloat, dy: CGFloat) -> Bool { dy != 0 && abs(dy) >= abs(dx) }
-
     static func canStart(dx: CGFloat, dy: CGFloat, needsHorizontal: Bool) -> Bool {
         !needsHorizontal || LoomSwipeStart.isSideways(dx: dx, dy: dy)
     }
-
     static func direction(dx: CGFloat, dy: CGFloat, phase: LoomEventPhase) -> CGFloat? {
         guard phase == .began || phase == .changed, abs(dx) > abs(dy) else { return nil }
         return dx > 0 ? 1 : -1
     }
-
     mutating func reset() { state = .idle }
-
     mutating func consumesMomentum(_ momentum: LoomEventPhase) -> Bool {
         switch state {
         case .tracking: return true
@@ -45,7 +46,6 @@ struct LoomSwipeWheel<Held> {
         case .idle, .waitingForDirection: return false
         }
     }
-
     mutating func track(_ phase: LoomEventPhase, dx: CGFloat, needsHorizontal: Bool) -> Step? {
         guard case let .tracking(translation, skipsNextChange) = state else { return nil }
         switch phase {
@@ -61,18 +61,14 @@ struct LoomSwipeWheel<Held> {
         default: return .ignore
         }
     }
-
     mutating func hold(_ held: Held) { state = .waitingForDirection(held) }
-
     mutating func begin(dx: CGFloat, needsHorizontal: Bool) -> CGFloat? {
         state = .tracking(translation: needsHorizontal ? 0 : dx, skipsNextChange: needsHorizontal)
         return needsHorizontal ? nil : dx
     }
-
     mutating func release() -> Held? {
         guard case let .waitingForDirection(held) = state else { return nil }
-        state = .idle
-        return held
+        state = .idle; return held
     }
 }
 
@@ -101,13 +97,32 @@ protocol LoomSwipeWheelHost: AnyObject {
 
 extension LoomSwipeWheelHost {
     func revealScrollWheel(_ event: WheelEvent, phase: LoomEventPhase, momentum: LoomEventPhase, at point: CGPoint?) -> Bool {
-        if !momentum.isEmpty { return revealWheel.consumesMomentum(momentum) }
-        if phase == .mayBegin {
-            return !requiresHorizontalRevealStart && point.flatMap { revealElement(at: $0) } != nil
+        if loomRustControls {
+            let d = revealScrollDelta(event)
+            let input = LoomRevealInput(state: revealWheel.binding, phase: UInt64(phase.rawValue), momentum: UInt64(momentum.rawValue), dx: d.x, dy: d.y,
+                                        horizontal: requiresHorizontalRevealStart, inverted: isRevealScrollInverted, pointed: point != nil)
+            let probe = loom_reveal_probe(input)
+            if probe.close_first { closeReveal(animated: true) }
+            let row = probe.hit ? point.flatMap { revealElement(at: $0) } : revealWheelCandidate
+            let r = loom_reveal_turn(input, row != nil, row?.rightToLeft ?? false, row === revealedElement, isRevealActive, isRevealOpen)
+            if probe.replace { revealWheelCandidate = row }
+            if !r.keep { revealWheelCandidate = nil }
+            if r.direction != 0 {
+                guard let row, r.check == 0 || allowsRevealDirection?(r.check) != false, beginReveal(row, direction: r.direction) else { revealWheel.reset(); return false }
+                revealScrollStarted()
+            }
+            if r.hold, let point { revealWheel.hold(heldRevealScroll(event, at: point)) }
+            if r.replay, let held = revealWheel.release() { replayRevealScroll(held) }
+            revealWheel.apply(r.state)
+            if r.update { updateReveal(translation: r.translation, velocity: nil) }
+            if r.end { endReveal(translation: r.translation, velocity: nil, cancelled: r.cancel) }
+            if r.claim { claimRevealScroll(event) }
+            if r.close { closeReveal(animated: true) }
+            return r.used
         }
-        let delta = revealScrollDelta(event)
-        let dy = delta.y
-        let dx = isRevealScrollInverted ? delta.x : -delta.x
+        if !momentum.isEmpty { return revealWheel.consumesMomentum(momentum) }
+        if phase == .mayBegin { return !requiresHorizontalRevealStart && point.flatMap { revealElement(at: $0) } != nil }
+        let delta = revealScrollDelta(event), dy = delta.y, dx = isRevealScrollInverted ? delta.x : -delta.x
         if phase == .began {
             if revealWheel.isTracking { closeReveal(animated: true) }
             revealWheel.reset()
@@ -117,9 +132,7 @@ extension LoomSwipeWheelHost {
             switch step {
             case .ignore: break
             case .report: claimRevealScroll(event)
-            case let .update(translation):
-                updateReveal(translation: translation, velocity: nil)
-                claimRevealScroll(event)
+            case let .update(translation): updateReveal(translation: translation, velocity: nil); claimRevealScroll(event)
             case let .end(translation, updates, cancelled, consumes):
                 if updates { updateReveal(translation: translation, velocity: nil) }
                 endReveal(translation: translation, velocity: nil, cancelled: cancelled)
@@ -136,8 +149,7 @@ extension LoomSwipeWheelHost {
         }
         if dx == 0 && dy == 0 {
             if phase == .began, let point {
-                revealWheel.hold(heldRevealScroll(event, at: point))
-                return true
+                revealWheel.hold(heldRevealScroll(event, at: point)); return true
             }
             if phase == .changed || phase == .stationary { return true }
         }
@@ -147,8 +159,7 @@ extension LoomSwipeWheelHost {
            beginReveal(row, direction: direction) {
             revealScrollStarted()
             if let translation = revealWheel.begin(dx: dx, needsHorizontal: requiresHorizontalRevealStart) { updateReveal(translation: translation, velocity: nil) }
-            claimRevealScroll(event)
-            return true
+            claimRevealScroll(event); return true
         }
         if let held = revealWheel.release(), vertical { replayRevealScroll(held) }
         if vertical && isRevealOpen { closeReveal(animated: true) }

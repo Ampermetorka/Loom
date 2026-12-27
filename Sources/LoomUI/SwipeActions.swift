@@ -697,9 +697,7 @@ extension LoomView {
     }
 
     func finishAllReveals() {
-        revealWheel.reset()
-        revealWheelCandidate = nil
-        finishSwipeDrag(cancelled: true)
+        revealWheel.reset(); revealWheelCandidate = nil; finishSwipeDrag(cancelled: true)
         if let s = revealSession { finishReveal(s) }
         for s in closingReveals { finishReveal(s) }
     }
@@ -804,21 +802,14 @@ extension LoomView {
         LoomLayerTransaction.commit()
     }
 
-    public func handleRevealScrollWheel(_ event: LoomInputEvent, at point: CGPoint?) -> Bool {
-        revealScrollWheel(event, phase: event.eventPhase, momentum: event.eventMomentum, at: point)
-    }
+    public func handleRevealScrollWheel(_ event: LoomInputEvent, at point: CGPoint?) -> Bool { revealScrollWheel(event, phase: event.eventPhase, momentum: event.eventMomentum, at: point) }
 
     func revealScrollDelta(_ event: LoomInputEvent) -> CGPoint { CGPoint(x: event.scrollingDeltaX, y: event.scrollingDeltaY) }
 
     func heldRevealScroll(_ event: LoomInputEvent, at point: CGPoint) -> LoomSwipeHeldEvent { LoomSwipeHeldEvent(event: event, point: point) }
 
-    func replayRevealScroll(_ held: LoomSwipeHeldEvent) {
-        if let event = held.event.appKitEvent { scrollWheelAfterReveal(event, at: held.point) }
-    }
-
-    func claimRevealScroll(_ event: LoomInputEvent) {
-        if let event = event.appKitEvent { onClaimedRevealScroll?(event) }
-    }
+    func replayRevealScroll(_ held: LoomSwipeHeldEvent) { if let event = held.event.appKitEvent { scrollWheelAfterReveal(event, at: held.point) } }
+    func claimRevealScroll(_ event: LoomInputEvent) { if let event = event.appKitEvent { onClaimedRevealScroll?(event) } }
 
     func syncReveal() {
         if let s = revealSession { syncReveal(s) }
@@ -877,10 +868,7 @@ extension LoomView: LoomSwipeWheelHost, LoomSwipePressHost {
 
     var revealedElement: Element? { revealSession?.element }
 
-    func revealScrollStarted() {
-        pendingReveal = nil
-        layerScroll?.yieldTouch()
-    }
+    func revealScrollStarted() { pendingReveal = nil; layerScroll?.yieldTouch() }
 
     var revealPressed: Int? {
         get { revealSession?.pressed }
