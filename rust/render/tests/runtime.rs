@@ -3368,6 +3368,140 @@ StepSlider(value: step, steps: ["A", "B", "C"]).onChange { step = newValue }.fra
     assert!((held - first - 60.).abs() < 0.01, "{first} {held}");
 }
 
+fn seek_fill(frame: &loom_runtime::page::Snapshot<'_, '_>) -> f64 {
+    frame.display.drawing().unwrap().commands.iter().find_map(|command| match command.step {
+        loom_runtime::display::Step::Fill { shell, color } if color == [1., 0., 0., 1.] => Some(shell.frame.width),
+        _ => None,
+    }).unwrap_or(0.)
+}
+
+#[test]
+fn a_non_live_seek_bar_displays_the_drag_without_committing_it() {
+    use loom_runtime::{
+        controls::{Point, actions::Tap, batch::{Input, TimedInput}},
+        model::Value,
+        page::{Page, Surface},
+        session::{Event, Input as State},
+    };
+    for backing in [1., 2.] {
+        for (playback, after_drag) in [
+            ("", None),
+            (r#".playback(["duration": 100, "begin": 1000, "speed": 0])"#, Some(0.)),
+            (r#".playback(["duration": 100, "begin": 1000, "speed": 1])"#, Some(25.)),
+            (r#".playback(["duration": 100, "speed": 1])"#, Some(0.)),
+        ] {
+            let bytes = compiled(&format!(r##"
+state at = 0.25
+state marker = false
+ZStack(alignment: .topLeading) {{
+    Slider(at, min: 0, max: 1, lineWidth: 4).linear(["live": false]){playback}.padding(h: 50)
+        .frame(width: 200, height: 40).tint("#ff0000")
+        .onChange {{ at = newValue; emit("seek", newValue) }}
+    if marker {{ Rect().fill("#0000ff").frame(width: 1, height: 1) }}
+}}"##));
+            for cancelled in [false, true] {
+                let surface = Surface { viewport: Size { width: 200., height: 40. }, grid: Grid { factor: 1., backing }, now: 1000., ..Default::default() };
+                let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+                let at = |x| Point { x, y: 20. };
+                let initial = if playback.is_empty() { 25. } else { 0. };
+                let end = if cancelled { 0.25 } else { 0.75 };
+                let end_width = after_drag.unwrap_or(end * 100.);
+                for (time, event, width, value, emits) in [
+                    (1000., None, initial, 0.25, 0),
+                    (1005., Some(Input::Press { point: at(100.) }), 50., 0.25, 0),
+                    (1010., Some(Input::MovePress { point: at(125.), threshold: 3. }), 75., 0.25, 0),
+                    (1020., None, 75., 0.25, 0),
+                    (1025., Some(Input::Release { point: at(125.), window_local: None, cancelled }), end_width, end, usize::from(!cancelled)),
+                ] {
+                    let surface = Surface { now: time, ..surface };
+                    let input = event.map(|event| TimedInput { time: surface.now, event });
+                    let redraw = (time == 1020.).then_some(Event::Set(SlotId(1), State::Bool(true)));
+                    let (frame, _) = page.step_inputs(redraw.as_slice(), input.as_slice(), surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+                    assert_eq!(seek_fill(&frame), width, "scale={backing} playback={playback} cancel={cancelled}");
+                    assert_eq!(frame.session.state()[0], Value::Double(value));
+                    if time == 1020. {
+                        assert!(frame.display.drawing().unwrap().commands.iter().any(|command| matches!(command.step, loom_runtime::display::Step::Fill { color, .. } if color == [0., 0., 1., 1.])));
+                    }
+                    let effects = frame.session.effects();
+                    if emits == 0 {
+                        assert!(effects.is_empty());
+                    } else {
+                        assert!(matches!(effects, [loom_runtime::host::Effect::Emit { args, .. }] if args.as_slice() == [Value::Double(end)]));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn removing_a_held_seek_bar_does_not_lend_its_preview_to_a_replacement() {
+    use loom_runtime::{
+        controls::{Point, actions::Tap, batch::{Input, TimedInput}},
+        page::{Page, Surface},
+        session::{Event, Input as State},
+    };
+    let bytes = compiled(r##"
+state visible = true
+state at = 0.25
+VStack(spacing: 0) {
+    if visible {
+        Slider(at, lineWidth: 4).linear(["live": false]).frame(width: 100, height: 40)
+            .tint("#ff0000").onChange { at = newValue }
+    } else {
+        Slider(0.1, lineWidth: 4).linear(["live": false]).frame(width: 100, height: 40)
+            .tint("#ff0000")
+    }
+}"##);
+    let surface = Surface { viewport: Size { width: 100., height: 40. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let point = Point { x: 80., y: 20. };
+    let input = TimedInput { time: 0., event: Input::Press { point } };
+    let (pressed, _) = page.step_inputs(&[], &[input], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+    assert_eq!(seek_fill(&pressed), 80.);
+    for (visible, want) in [(false, 10.), (true, 25.)] {
+        let changed = page.step(&[Event::Set(SlotId(0), State::Bool(visible))], &[], surface, &mut Room).unwrap();
+        assert_eq!(seek_fill(&changed), want);
+    }
+}
+
+#[test]
+fn a_seek_bar_can_become_live_while_held_without_leaving_a_preview() {
+    use loom_runtime::{
+        controls::{Point, actions::Tap, batch::{Input, TimedInput}},
+        page::{Page, Surface},
+        session::{Event, Input as State},
+    };
+    for live in [true, false] {
+        let bytes = compiled(&format!(r##"
+state streams = {live}
+state at = 0.25
+VStack(spacing: 0) {{
+    Slider(at, lineWidth: 4).linear(["live": streams]).padding(h: 50)
+        .frame(width: 200, height: 40).tint("#ff0000")
+        .onChange {{ at = newValue }}
+}}"##));
+        for backing in [1., 2.] {
+            let surface = Surface { viewport: Size { width: 200., height: 40. }, grid: Grid { factor: 1., backing }, ..Default::default() };
+            let pixel = |width: f64| (width * backing).floor() / backing;
+            let at = |x| Point { x, y: 20. };
+            for cancelled in [true, false] {
+                let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+                let send = |page: &mut Page<'_>, event| {
+                    let (frame, _) = page.step_inputs(&[], &[TimedInput { time: 0., event }], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+                    seek_fill(&frame)
+                };
+                assert_eq!(send(&mut page, Input::Press { point: at(100.75) }), if live { 25. } else { pixel(50.75) });
+                assert_eq!(send(&mut page, Input::MovePress { point: at(125.75), threshold: 3. }), pixel(75.75));
+                page.step(&[Event::Set(SlotId(0), State::Bool(true))], &[], surface, &mut Room).unwrap();
+                let finish = Input::Release { point: at(90.75), window_local: None, cancelled };
+                let width = if !cancelled { 40.75 } else if live { 75.75 } else { 25. };
+                assert_eq!(send(&mut page, finish), pixel(width), "initial live={live} cancelled={cancelled}");
+            }
+        }
+    }
+}
+
 #[test]
 fn hosted_media_exit_follows_ancestor_transition_when_ancestor_leaves() {
     let picture = loom_render::list::Picture {

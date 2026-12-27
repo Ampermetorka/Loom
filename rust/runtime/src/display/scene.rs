@@ -243,6 +243,10 @@ impl Scene {
         self.waves.values().find(|wave| wave.drawn && wave.instance == instance).map(|wave| &wave.sample)
     }
 
+    pub(crate) fn preview_bar(&mut self, id: InstanceId, fraction: Option<f64>) -> bool {
+        self.bars.get_mut(&id).is_some_and(|bar| bar.preview(fraction))
+    }
+
     pub fn checkmark_pose(&self, id: InstanceId) -> Option<[f64; 2]> {
         self.checkmarks.get(&id).filter(|p| p.drawn).map(|p| p.pose)
     }

@@ -889,6 +889,12 @@ impl<'doc> Page<'doc> {
                         change,
                         Change::Focus(_) | Change::PressLook(_) | Change::HoverColor(_) | Change::HoverContent(_)
                     );
+                    if let Change::Preview { instance, fraction } = change
+                        && let Some(target) = interaction.view.targets().get(instance as usize)
+                        && let Some(scene) = self.display.drawing_mut()
+                    {
+                        redraws |= scene.preview_bar(target.identity, fraction);
+                    }
                     if let Change::TouchTitles { instance, touch } = change {
                         let id = session.instances()[instance as usize].identity;
                         if let Some(scene) = self.display.drawing_mut() {
