@@ -3,6 +3,7 @@ import itertools
 import math
 import os
 import random
+import re
 import shutil
 import statistics
 import struct
@@ -37,23 +38,24 @@ rust = args.candidate.resolve() if args.candidate else out / "target/release/exa
 def compile_swift():
     scratch = out / "swift"
     build = scratch / "release"
-    env = dict(os.environ, LOOM_PORTABLE="1")
+    library = swift_bridge.library(out / "target")
+    env = dict(os.environ, LOOM_PORTABLE="1", LOOM_RUST_LIBRARY=str(out / "target/release"))
     subprocess.run(["swift", "build", "-c", "release", "-j", "5", "--disable-sandbox",
                     "--scratch-path", scratch, "--target", "LoomNavigation"], cwd=loom, env=env, check=True)
     modules = ["LoomGeometry", "LoomCoreAnimation", "LoomCore", "LoomWireBytes", "LoomLayoutPlans", "LoomSIMD", "LoomPortableSIMD", "LoomGame", "LoomBridge"]
     objects = [o for m in modules for o in sorted((build / (m + ".build")).glob("*.o"))]
     sources = sorted((loom / "Sources/LoomNavigation/Portable").glob("*.swift"))
     includes = build / "Modules"
-    products = scratch / "out/Products/Release"
+    products = next((scratch / "out/Products").glob("Release*"), build)
     if (products / "LoomGeometry.o").exists():
         includes = products
         objects = [products / (m + ".o") for m in modules]
     for bundle in includes.glob("*LoomLayoutPlans.bundle"):
         shutil.copytree(bundle, out / bundle.name, dirs_exist_ok=True)
     shutil.copyfile(here / "reference.swift.in", out / "main.swift")
-    subprocess.run(["swiftc", "-O", "-whole-module-optimization", "-package-name", "loom", "-DLOOM_PORTABLE",
+    subprocess.run(["swiftc", "-O", "-whole-module-optimization", "-package-name", re.sub(r"\W", "_", loom.name.lower()), "-DLOOM_PORTABLE",
                     "-I", includes, *swift_bridge.include(out / "target"), *sources, out / "main.swift", *objects,
-                    *swift_bridge.library(out / "target"), "-o", swift], cwd=out, check=True)
+                    *library, "-o", swift], cwd=out, check=True)
 
 if args.swift:
     compile_swift()
@@ -114,7 +116,7 @@ def compare():
             break
         data = ("\n".join(inputs) + "\n").encode()
         def run(program):
-            return subprocess.run([program], input=data, stdout=subprocess.PIPE, check=True).stdout.splitlines()
+            return subprocess.run([program], input=data, env=dict(os.environ, TG_RUST_UI="0"), stdout=subprocess.PIPE, check=True).stdout.splitlines()
         a, b = run(swift), run(rust)
         if len(a) != len(inputs) or len(b) != len(inputs):
             sys.exit(f"expected {len(inputs)} lines, Swift {len(a)}, Rust {len(b)}")
