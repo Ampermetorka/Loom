@@ -652,6 +652,7 @@ final class LoomRustPage {
     }()
     private lazy var tints = LoomImageCache<CGColor>(byteLimit: 256 << 10, countLimit: 32)
     private var pendingTextRasters: [() -> Void] = []
+    private var batchResults: [(TextKey?, OpeningText?, CGFloat)] = [], batchJobs: [(key: TextKey, widths: [CGFloat])] = [], batchExact: Set<Int> = []
 
     private func openingText(_ key: TextKey) -> OpeningText? {
         guard !isLive, view.trust == .app, !key.secret, key.host == nil, !key.hostFallback, key.markdown.isEmpty,
@@ -785,11 +786,18 @@ final class LoomRustPage {
             guard let count = request.count() else { return nil }
             let ts = view.textSystem, mainOnly = ts.requiresMainThreadHostText
             var results: [(TextKey?, OpeningText?, CGFloat)] = [], jobs: [(key: TextKey, widths: [CGFloat])] = [], exact: Set<Int> = []
-            results.reserveCapacity(count)
+            swap(&results, &batchResults); swap(&jobs, &batchJobs); swap(&exact, &batchExact)
+            defer {
+                if batchResults.isEmpty { results.removeAll(keepingCapacity: results.capacity <= 128); batchResults = results }
+                if batchJobs.isEmpty { jobs.removeAll(keepingCapacity: jobs.capacity <= 128); batchJobs = jobs }
+                if batchExact.isEmpty { exact.removeAll(keepingCapacity: exact.capacity <= 128); batchExact = exact }
+            }
+            if results.capacity < count { results.reserveCapacity(count) }
+            if jobs.capacity < count { jobs.reserveCapacity(count) }
             for _ in 0 ..< count {
                 guard let wc = request.byte().map(Int.init), let ideal = request.byte() else { return nil }
-                var ws: [CGFloat] = []; ws.reserveCapacity(wc)
-                for _ in 0 ..< wc { guard let w = request.double() else { return nil }; ws.append(w.isFinite ? max(0, CGFloat(w).rounded(.down)) : .greatestFiniteMagnitude) }
+                var ws: [CGFloat] = []
+                if wc > 0 { ws.reserveCapacity(wc); for _ in 0 ..< wc { guard let w = request.double() else { return nil }; ws.append(w.isFinite ? max(0, CGFloat(w).rounded(.down)) : .greatestFiniteMagnitude) } }
                 guard let len = request.count(), var sub = request.slice(len) else { return nil }
                 var style = Style(), key: TextKey?
                 if let leaf = sub.readLeaf(into: &style), !style.hasCounter {
@@ -800,8 +808,7 @@ final class LoomRustPage {
                 if ideal != 0 { results.append((key, entry, .greatestFiniteMagnitude)) }
                 for w in ws { results.append((key, entry, w)) }
                 if let key, entry == nil || (ideal != 0 && entry?.metrics[.greatestFiniteMagnitude] == nil) || ws.contains(where: { entry?.metrics[$0] == nil }) {
-                    if ideal == 0 && !ws.isEmpty { exact.insert(jobs.count) }
-                    jobs.append((key, ws))
+                    if ideal == 0 && !ws.isEmpty { exact.insert(jobs.count) }; jobs.append((key, ws))
                 }
             }
             if !jobs.isEmpty { ts.prepare(jobs, exact: exact) }

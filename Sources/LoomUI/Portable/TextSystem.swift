@@ -685,36 +685,34 @@ public final class TextSystem: TextMeasurer {
     static var prepareWorkerLimit = 4
 
     private struct PrepareWork {
-        let key: TextKey
-        var existingIdeal: TextBox?
-        var needsIdeal: Bool
-        var widths: [CGFloat]
-        let ownerJob: Int
-        let ownerExact: Bool
-        let reuseBase: TextBox?
+        let key: TextKey; var existingIdeal: TextBox?; var needsIdeal: Bool; var widths: [CGFloat]
+        let ownerJob: Int, ownerExact: Bool, reuseBase: TextBox?
     }
 
     private final class PrepareChunkResult {
-        var ideals: [(job: Int, box: TextBox)] = []
-        var boxes: [TextBox] = []
-        var shaped = 0
+        var ideals: [(job: Int, box: TextBox)] = [], boxes: [TextBox] = [], shaped = 0
     }
 
     private struct PrepareState {
-        let resizing: Bool
-        let theme: LoomTheme
-        let identity: Int
-        let palette: Int
-        let revision: Int
+        let resizing: Bool, theme: LoomTheme, identity: Int, palette: Int, revision: Int
         let fonts: [FontSpec: (LoomFont, LoomCoreTextBackend.Style, CGFloat, CGFloat)]
     }
 
+    private var prepareWork: [PrepareWork] = [], prepareFirst: [TextKey: (job: Int, work: Int)] = [:], prepareProduced: [TextBox] = [], prepareChunks: [PrepareChunkResult] = []
+
     func prepare(_ jobs: [(key: TextKey, widths: [CGFloat])], exact: Set<Int> = [], attach owners: [Element]? = nil) {
-        var work: [PrepareWork] = []
-        var first: [TextKey: (job: Int, work: Int)] = [:]
-        first.reserveCapacity(jobs.count)
-        var ideal = [TextBox?](repeating: nil, count: owners == nil ? 0 : jobs.count)
-        var duplicates: [(job: Int, of: Int)] = []
+        var work: [PrepareWork] = [], first: [TextKey: (job: Int, work: Int)] = [:], produced: [TextBox] = [], chunks: [PrepareChunkResult] = []
+        swap(&work, &prepareWork); swap(&first, &prepareFirst); swap(&produced, &prepareProduced); swap(&chunks, &prepareChunks)
+        defer {
+            for c in chunks { c.ideals.removeAll(keepingCapacity: c.ideals.capacity <= 64); c.boxes.removeAll(keepingCapacity: c.boxes.capacity <= 64); c.shaped = 0 }
+            if prepareChunks.isEmpty { if chunks.count > 8 { chunks.removeAll() }; prepareChunks = chunks }
+            if prepareProduced.isEmpty { produced.removeAll(keepingCapacity: produced.capacity <= 128); prepareProduced = produced }
+            if prepareFirst.isEmpty { first.removeAll(keepingCapacity: first.capacity <= 256); prepareFirst = first }
+            if prepareWork.isEmpty { work.removeAll(keepingCapacity: work.capacity <= 128); prepareWork = work }
+        }
+        if first.capacity < jobs.count { first.reserveCapacity(jobs.count) }
+        if work.capacity < jobs.count { work.reserveCapacity(jobs.count) }
+        var ideal = [TextBox?](repeating: nil, count: owners == nil ? 0 : jobs.count), duplicates: [(job: Int, of: Int)] = []
         for (j, job) in jobs.enumerated() {
             let key = job.key.hashingContentOnce()
             let probed = job.widths.isEmpty
@@ -808,56 +806,45 @@ public final class TextSystem: TextMeasurer {
         }
         if !work.isEmpty {
             lock.lock()
-            let theme = current
-            let palette = paletteKey ?? {
-                let key = LoomSharedTextBoxes.palette(theme)
-                paletteKey = key
-                return key
-            }()
+            let theme = current, palette = paletteKey ?? { let key = LoomSharedTextBoxes.palette(theme); paletteKey = key; return key }()
             let state = PrepareState(resizing: liveResizing, theme: theme, identity: theme.identity, palette: palette, revision: generation, fonts: fonts)
             lock.unlock()
-            let workers = work.count < 4 ? 1 : min(work.count, max(1, Self.prepareWorkerLimit))
-            let total = work.count
-            func shape(_ worker: Int, into boxes: inout [TextBox], shaped: inout Int, own: (Int, TextBox) -> Void) {
-                boxes.reserveCapacity((total + workers - 1) / workers)
-                autoreleasepool {
-                    var idx = worker
-                    while idx < total {
-                        let item = work[idx]
-                        let out = layoutGroup(item.key, existingIdeal: item.existingIdeal, needsIdeal: item.needsIdeal, widths: item.widths, generation: nil, state: state, reuseBase: item.reuseBase)
-                        if item.ownerJob >= 0, let b = item.ownerExact ? (out.boxes.first(where: { $0.key == item.key }) ?? out.ideal) : out.ideal { own(item.ownerJob, b) }
-                        boxes.append(contentsOf: out.boxes)
-                        shaped += out.shaped
-                        idx += workers
-                    }
-                }
-            }
-            var produced: [TextBox] = []
+            let workers = work.count < 4 ? 1 : min(work.count, max(1, Self.prepareWorkerLimit)), total = work.count
             var totalShaped = 0
-            if workers == 1 {
-                shape(0, into: &produced, shaped: &totalShaped) { ideal[$0] = $1 }
-            } else {
-                let chunks = (0..<workers).map { _ in PrepareChunkResult() }
-                let group = DispatchGroup()
-                for worker in 0..<workers {
-                    prepareQueue.async(group: group) {
-                        let chunk = chunks[worker]
-                        shape(worker, into: &chunk.boxes, shaped: &chunk.shaped) { chunk.ideals.append(($0, $1)) }
+            do {
+                let items = work
+                func shape(_ worker: Int, into boxes: inout [TextBox], shaped: inout Int, own: (Int, TextBox) -> Void) {
+                    if boxes.capacity < (total + workers - 1) / workers { boxes.reserveCapacity((total + workers - 1) / workers) }
+                    autoreleasepool {
+                        var idx = worker
+                        while idx < total {
+                            let item = items[idx]
+                            let out = layoutGroup(item.key, existingIdeal: item.existingIdeal, needsIdeal: item.needsIdeal, widths: item.widths, generation: nil, state: state, reuseBase: item.reuseBase)
+                            if item.ownerJob >= 0, let b = item.ownerExact ? (out.boxes.first(where: { $0.key == item.key }) ?? out.ideal) : out.ideal { own(item.ownerJob, b) }
+                            boxes.append(contentsOf: out.boxes); shaped += out.shaped; idx += workers
+                        }
                     }
                 }
-                group.wait()
-                produced.reserveCapacity(chunks.reduce(0) { $0 + $1.boxes.count })
-                for chunk in chunks {
-                    for pair in chunk.ideals { ideal[pair.job] = pair.box }
-                    produced.append(contentsOf: chunk.boxes)
-                    totalShaped += chunk.shaped
+                if workers == 1 {
+                    shape(0, into: &produced, shaped: &totalShaped) { ideal[$0] = $1 }
+                } else {
+                    while chunks.count < workers { chunks.append(PrepareChunkResult()) }
+                    let group = DispatchGroup()
+                    for worker in 0..<workers {
+                        let chunk = chunks[worker]
+                        prepareQueue.async(group: group) { shape(worker, into: &chunk.boxes, shaped: &chunk.shaped) { chunk.ideals.append(($0, $1)) } }
+                    }
+                    group.wait()
+                    let needed = (0..<workers).reduce(0) { $0 + chunks[$1].boxes.count }
+                    if produced.capacity < needed { produced.reserveCapacity(needed) }
+                    for worker in 0..<workers {
+                        let chunk = chunks[worker]
+                        for pair in chunk.ideals { ideal[pair.job] = pair.box }
+                        produced.append(contentsOf: chunk.boxes); totalShaped += chunk.shaped
+                    }
                 }
             }
-            if totalShaped > 0 {
-                lock.lock()
-                layoutCount += totalShaped
-                lock.unlock()
-            }
+            if totalShaped > 0 { lock.lock(); layoutCount += totalShaped; lock.unlock() }
             insertBatch(produced, generation: nil)
         }
         guard let owners else { return }
