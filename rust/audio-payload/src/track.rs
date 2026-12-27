@@ -108,6 +108,14 @@ pub(crate) fn cores() -> usize {
     *CORES.get_or_init(|| available_parallelism().map_or(1, |n| n.get().min(4)))
 }
 
+pub(crate) fn packet_share(needed: usize, minimum: usize) -> usize {
+    if needed <= minimum {
+        minimum
+    } else {
+        needed.div_ceil(cores()).max(minimum)
+    }
+}
+
 pub(crate) fn planes(channels: usize, capacity: usize) -> Result<Vec<Vec<f32>>, Error> {
     (0..channels)
         .map(|index| {

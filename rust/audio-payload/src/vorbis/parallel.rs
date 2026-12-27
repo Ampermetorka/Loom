@@ -36,8 +36,12 @@ impl Decoder {
     }
 
     fn places(&self, packets: &[&[u8]], skipped: usize, end: usize) -> Option<Vec<(usize, usize)>> {
-        let count = cores().min((end - skipped) / SHORTEST).max(1);
         let mut places = vec![(0, 0)];
+        let limit = (end - skipped) / SHORTEST;
+        if limit < 2 {
+            return Some(places);
+        }
+        let count = cores().min(limit);
         let mut previous = 0;
         let mut position = 0usize;
         for (index, packet) in packets.iter().enumerate() {

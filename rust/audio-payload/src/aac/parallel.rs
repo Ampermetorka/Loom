@@ -1,5 +1,5 @@
 use super::{Aac, Config, SEED};
-use crate::track::{clip, cores};
+use crate::track::{clip, packet_share};
 
 const FRAMES: usize = 1024;
 
@@ -91,7 +91,7 @@ impl Config {
         let frames = samples.len() / self.channels;
         let needed = skipped.checked_add(frames)?.div_ceil(FRAMES);
         let packets = packets.get(..needed)?;
-        let share = needed.div_ceil(cores()).max(8);
+        let share = packet_share(needed, 8);
         let mut parts: Vec<_> = (0..needed)
             .step_by(share)
             .map(|start| {

@@ -1,5 +1,5 @@
 use super::{Decoder, File};
-use crate::{Limits, track::cores};
+use crate::{Limits, track::packet_share};
 
 const SHORTEST: usize = 64;
 
@@ -77,7 +77,7 @@ impl File {
         {
             return None;
         }
-        let share = needed.div_ceil(cores()).max(SHORTEST);
+        let share = packet_share(needed, SHORTEST);
         (self.skipped < share * step).then_some(frames)
     }
 
@@ -85,7 +85,7 @@ impl File {
         let frames = samples.len() / self.channels;
         let step = self.header.granules() * 576;
         let needed = self.skipped.checked_add(frames)?.div_ceil(step);
-        let share = needed.div_ceil(cores()).max(SHORTEST);
+        let share = packet_share(needed, SHORTEST);
         let starts: Vec<_> = (0..needed).step_by(share).collect();
         let mut parts: Vec<_> = starts.iter().map(|_| Vec::new()).collect();
         for mut plane in samples.chunks_exact_mut(frames) {
