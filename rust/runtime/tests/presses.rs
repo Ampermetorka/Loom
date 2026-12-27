@@ -24,6 +24,8 @@ const FIELDS: &str = include_str!("fixtures/press-fields.txt");
 const FIELDS_SWIFT: &str = include_str!("fixtures/press-fields-swift.txt");
 const HELD: &str = include_str!("fixtures/press-held.txt");
 const HELD_SWIFT: &str = include_str!("fixtures/press-held-swift.txt");
+const LAYERS: &str = include_str!("fixtures/press-layers.txt");
+const LAYERS_SWIFT: &str = include_str!("fixtures/press-layers-swift.txt");
 const STILL_DIFFERENT: [(&str, &str); 4] = [
     ("a disabled view", "down 30 60 | | - | -"),
     ("in and out", "move 270 100 | hover(false,35,21) | - | only"),
@@ -215,5 +217,11 @@ fn a_row_does_not_hear_the_press_on_its_field() {
 #[test]
 fn a_held_button_moves_the_hover_color_only_with_a_pressed_view() {
     let different = differences(HELD, HELD_SWIFT);
+    assert!(different.is_empty(), "{different:#?}");
+}
+
+#[test]
+fn a_layer_and_a_field_at_one_place_share_the_press_as_in_swift() {
+    let different = differences(LAYERS, LAYERS_SWIFT);
     assert!(different.is_empty(), "{different:#?}");
 }

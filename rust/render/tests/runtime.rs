@@ -5148,6 +5148,7 @@ ZStack(alignment: .topLeading) {
 fn hit_through_routes_clicks_and_native_cover_without_blocking_loom_taps() {
     use loom_runtime::{
         controls::{Point, actions::Tap, batch::{Input, TimedInput}},
+        model::Value,
         page::{Page, Surface},
     };
     let source = r##"
@@ -5186,23 +5187,24 @@ ZStack(alignment: .topLeading) {
     assert!(!page.foreground_hit(below_field).unwrap());
     assert!(!page.hides_native(field).unwrap());
 
-    let inputs = [
-        TimedInput { time: 0.01, event: Input::Press { point } },
-        TimedInput {
-            time: 0.02,
-            event: Input::Release { point, window_local: None, cancelled: false },
-        },
-    ];
-    let changes = page
-        .step_inputs(&[], &inputs, surface, &mut Room, |_, local, _| Tap {
+    let mut taps_after = |point| {
+        let inputs = [
+            TimedInput { time: 0.01, event: Input::Press { point } },
+            TimedInput {
+                time: 0.02,
+                event: Input::Release { point, window_local: None, cancelled: false },
+            },
+        ];
+        page.step_inputs(&[], &inputs, surface, &mut Room, |_, local, _| Tap {
             local: local.unwrap_or_default(),
             window: point,
             modifiers: 0,
         })
-        .unwrap()
-        .1
-        .to_vec();
-    assert!(!changes.is_empty(), "hitThrough must not block Loom onTap");
+        .unwrap();
+        page.snapshot().unwrap().session.state()[2]
+    };
+    assert_eq!(taps_after(point), Value::Int(0), "the field takes the press, as in Swift");
+    assert_eq!(taps_after(Point { x: 20., y: 35. }), Value::Int(1), "hitThrough must not block Loom onTap");
 
     let solid = r##"
 state text = ""
