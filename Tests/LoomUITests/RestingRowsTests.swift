@@ -48,16 +48,7 @@ final class RestingRowsTests: XCTestCase {
     }
 
     func testAskingForNestedDrawingWakesTheOuterRow() throws {
-        let view = LoomView(document: try LoomCompiler.compile("""
-        VStack {
-            for name in ["one", "two"] key name {
-                VStack {
-                    Text(name).id(name)
-                    for part in ["child"] key part { Text(part).id(name + part) }
-                }
-            }
-        }
-        """))
+        let view = LoomView(document: try LoomCompiler.compile(Self.fixture("resting-nested-rows")))
         view.frame = CGRect(x: 0, y: 0, width: 200, height: 200)
         view.updateNow()
         func element(_ id: String) throws -> Element { try XCTUnwrap(view.element(id: id)) }

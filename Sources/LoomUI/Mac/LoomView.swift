@@ -1549,14 +1549,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             && pins.isEmpty && motion.isEmpty && reorderAnimation == nil && curve == nil && !runtime.hasGeometryBindings
             && !layoutEngine.hasDeferredResize && renderer.presentations.isEmpty && renderer.screenWallpapers.count == 0
             && natives.values.allSatisfy { $0.view.autoresizingMask.isEmpty || $0.view.superview?.autoresizesSubviews == false }
-        let openingRustPage = first && rustOwns && runtime.pageSession != nil && removed.isEmpty
+        let openingRustPage = first && rustOwns && runtime.pageSession != nil && (removed.isEmpty || LoomSwiftTrial.enabled && removed.allSatisfy { !$0.rendered && $0.renderObject == nil })
         let placesRows = openingRustPage && ((!runtime.lazyForEaches.isEmpty && !runtime.hasPagers) || plugin(LoomRowPins.self) != nil)
-        var rustDraws = placesRows
-        if openingRustPage, !placesRows, LoomSwiftTrial.enabled, plugins.isEmpty, renderer.needsNoLayers(runtime.root, onlyFresh: false, opening: true) {
+        var rustDraws = placesRows, rustFrames = placesRows
+        if openingRustPage, !placesRows, LoomSwiftTrial.enabled, plugins.isEmpty {
             renderer.resizeRoot(contentFrame)
             syncRustPage(.open)
-            rustDraws = rustNativeBlocker == nil && rustPage?.adoptOpeningFrames() == true
-            if rustDraws { placedForInput = runtime }
+            rustFrames = rustNativeBlocker == nil && rustPage?.adoptOpeningFrames() == true
+            if rustFrames { placedForInput = runtime }
+            rustDraws = rustFrames && renderer.needsNoLayers(runtime.root, onlyFresh: false, opening: rustPage)
         }
         func layoutPass(initial: Bool) {
             let scrolls = initial && rustOwns ? runtime.lazyForEaches.compactMap { $0.listPlace?.scroll }.filter { $0.contentSize != .zero }.map { ($0, $0.scrollOffset, $0.contentSize) } : []
@@ -1570,7 +1571,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             runtime.endInsertions()
             rebaseHeldRows()
         }
-        if !rustDraws, scope.laysOut(result) {
+        if !rustFrames, scope.laysOut(result) {
             if textsAlone || resizesRootAlone { layoutEngine.recordMoves() }
             runtime.realizeRevealedRows()
             if committed, !force, !contentResized, reorderAnimation == nil, result.animation == 0, motion.isEmpty { removed += releaseOutdatedRows() }
@@ -1618,6 +1619,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         for r in resumes { renderer.setPinOffset(ObjectIdentifier(r.scroll), r.flight.destination(in: r.scroll)) }
         let textsPlaced = moved != nil && !insetsChanged && !contentResized && !layoutEngine.hasDeferredResize
         let drawing = LoomUpdateDrawing(scope: scope, change: change, needsLayout: result.needsLayout, removesRows: !removed.isEmpty, hasCurve: curve != nil)
+        if rustDraws, !removed.isEmpty { runtime.parkDetachedLazyRows(removed) }
         if placesRows { renderer.resizeRoot(contentFrame) }
         else if let resizedContainers {
             renderer.resizeRoot(contentFrame)
@@ -1654,7 +1656,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if belowView != nil || !renderer.lowered.isEmpty { syncRaisedView(animation: animation, below: true) }
         if resizedContainers == nil { syncFields(animation: animation, resizeOnly: result.changed.isEmpty && isLiveResizing) }
         if !renderer.presentations.isEmpty { syncPresentationHostFrames(animation: reorderAnimation == nil ? result.animation : 0, curve: result.animationCurve) }
-        if runtime.dropTargets, dropShield != nil || !renderer.raised.isEmpty { syncDropShield() }
+        if !rustDraws, runtime.dropTargets, dropShield != nil || !renderer.raised.isEmpty { syncDropShield() }
         if !keyframeMirrors.isEmpty { syncKeyframeMirrors() }
         clearFocusOutsideSelection()
         if animation > 0 {
@@ -1696,7 +1698,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard finishLazyRowRemovals(removed) else { return }
         anchoredPopover?.refreshAnchor(settled: !contentResized)
         if !wakingSwiftLayout { updating = wasUpdating }
-        if !wakingSwiftLayout && (!rustDraws || placesRows) { syncRustPage(.update, swift: (t3 - t0) * 1000) }
+        if !wakingSwiftLayout && (!rustFrames || placesRows) { syncRustPage(.update, swift: (t3 - t0) * 1000) }
         onUpdate?(metrics)
         checkLoadMore()
     }

@@ -2768,8 +2768,9 @@ final class Renderer {
                 scrollMoving = compensateShifts && (navigating || s.hasResiduals)
             }
             if e.kind == .textField || e.kind == .timePicker || e.kind == .codeField || e.kind == .keyEntry || (hostsNative(e.kind) && l.hosted == nil) {
-                let id = ObjectIdentifier(e)
-                controls[id] = e
+                let control = e.kind == .textField ? (hostView as? LoomView)?.rustPage?.hostedInput(for: e) ?? e : e
+                let id = ObjectIdentifier(control)
+                controls[id] = control
                 noteWalkedControl(id)
                 if e.kind == .media, liftsOverMedia, followsMedia, scrollRaisedHost != nil, !walkingLifted { markOverMedia(e) }
             }

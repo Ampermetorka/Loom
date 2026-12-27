@@ -1494,6 +1494,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         }
     }
 
+    var hasStaticPlanes: Bool { places.isEmpty }
     var hasUpperPlane: Bool { display.upperRoot.sublayers?.isEmpty == false }
     func hitsForeground(_ point: CGPoint) -> Bool? {
         guard view.rustDeferredLayout, var reply = answer([.string("foreground"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
@@ -1981,7 +1982,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
             if isLive, view.rustDeferredLayout {
                 if hasUpperPlane { _ = view.raisedLayerHost(); attach(); view.raiseAboveNatives() }
                 else if view.raisedView != nil { view.syncRaisedView(animation: 0) }
-                if view.runtime.dropTargets, hasUpperPlane || view.dropShield != nil { view.syncDropShield() }
+                if view.runtime.dropTargets { view.syncDropShield() }
             }
             if isLive, view.rustDeferredLayout, needsSwiftPins { view.wakeSwiftLayout() }
             if pinsChanged { pinsChanged = false; view.plugin(LoomRowPins.self)?.place() }
@@ -2234,7 +2235,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
     func adoptOpeningFrames() -> Bool {
         guard var reader = answer([.string("openingFrames")], geometry: true, allowsPending: changesFromRender) else { return false }
         func place(_ element: Element) -> Bool {
-            guard reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,
+            guard !element.isPager, reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,
                   let direction = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
             element.adoptRustFrame(frame, direction: direction, choice: choice)
             if element.hasExtendedStyle { LoomView.notePose(element, LoomView.localPose(element) != nil) }
