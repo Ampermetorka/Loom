@@ -541,6 +541,7 @@ pub struct Controls {
     hover_color: Option<u32>,
     hover_content: Option<u32>,
     press_look: Option<u32>,
+    press_point: Option<(u32, Point)>,
     scroll: ScrollRoute,
     pub(super) wheel_router: super::chain::Router,
     wheel_chain: Vec<super::chain::Target>,
@@ -609,6 +610,10 @@ impl Controls {
 
     pub fn press_look(&self) -> Option<u32> {
         self.press_look
+    }
+
+    pub(crate) fn take_press_point(&mut self) -> Option<(u32, Point)> {
+        self.press_point.take()
     }
 
     pub(crate) fn presses_link(&self) -> bool {
@@ -866,6 +871,7 @@ impl Controls {
                                 .map(|delay| input.time + delay),
                         });
                         if t.press_feedback || t.state_content && !t.control.disabled {
+                            self.press_point = Some((hit.instance, hit.point));
                             self.set_press_look(Some(hit.instance));
                         }
                         if state.activates_on_press

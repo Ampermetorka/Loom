@@ -8453,3 +8453,258 @@ VStack(spacing: 4) {
     assert!(!plain_page.has_morph_radius().unwrap());
 }
 
+#[test]
+fn ripple_grows_from_press_point_clips_to_box_fills_at_reach_and_fades_on_release() {
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        display::{Effect, Step},
+        page::{Page, Surface},
+    };
+    let source = r##"
+Button("Tap") { }
+    .frame(width: 120, height: 40)
+    .cornerRadius(8)
+    .pressScale(1.0)
+    .ripple("#3366ff80")
+"##;
+    let bytes = compiled(source);
+    let base = Surface {
+        viewport: Size {
+            width: 120.,
+            height: 40.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
+    let tap = |_, _, _| Tap {
+        local: Point { x: 0., y: 0. },
+        window: Point { x: 0., y: 0. },
+        modifiers: 0,
+    };
+    let press_pt = Point { x: 20., y: 10. };
+    let ripple_fills = |page: &Page| -> Vec<(bool, Frame, [f64; 4], [f64; 4])> {
+        let snap = page.snapshot().unwrap();
+        let Some(drawing) = snap.display.drawing() else {
+            return Vec::new();
+        };
+        let commands = &drawing.commands;
+        let mut out = Vec::new();
+        for (idx, cmd) in commands.iter().enumerate() {
+            if let Step::Fill { shell, color } = cmd.step
+                && (color[0] - 0x33 as f64 / 255.).abs() < 0.01
+                && (color[2] - 1.).abs() < 0.01
+            {
+                let clipped = idx > 0
+                    && matches!(
+                        commands[idx - 1].step,
+                        Step::Group {
+                            effect: Effect::Clip(box_shell),
+                            ..
+                        } if box_shell.radii == [8.; 4]
+                    );
+                out.push((clipped, shell.frame, shell.radii, color));
+            }
+        }
+        out
+    };
+    assert!(ripple_fills(&page).is_empty());
+
+    let down = [TimedInput {
+        time: 0.,
+        event: Input::ClickPress {
+            point: press_pt,
+            clicks: 1,
+        },
+    }];
+    page.step_inputs(&[], &down, Surface { now: 0., ..base }, &mut Room, tap)
+        .unwrap();
+    page.step_inputs(&[], &[], Surface { now: 0.05, ..base }, &mut Room, tap)
+        .unwrap();
+    let growing = ripple_fills(&page);
+    assert_eq!(growing.len(), 1);
+    let (clipped, frame, radii, color) = growing[0];
+    assert!(clipped);
+    assert!((frame.x + frame.width / 2. - 20.).abs() < 0.01);
+    assert!((frame.y + frame.height / 2. - 10.).abs() < 0.01);
+    assert!((radii[0] - frame.width / 2.).abs() < 0.01);
+    assert!(frame.width > 0. && frame.width < 200.);
+    assert!((color[3] - 0x80 as f64 / 255.).abs() < 0.01);
+    assert!(page.snapshot().unwrap().moves_on);
+
+    page.step_inputs(&[], &[], Surface { now: 0.8, ..base }, &mut Room, tap)
+        .unwrap();
+    let settled = ripple_fills(&page);
+    assert_eq!(settled.len(), 1);
+    assert!(!settled[0].0);
+    assert_eq!(settled[0].1.width, 120.);
+    assert_eq!(settled[0].1.height, 40.);
+    assert_eq!(settled[0].2, [8.; 4]);
+    assert!(!page.snapshot().unwrap().moves_on);
+
+    let up = [TimedInput {
+        time: 1.0,
+        event: Input::Release {
+            point: press_pt,
+            window_local: Some(press_pt),
+            cancelled: false,
+        },
+    }];
+    page.step_inputs(&[], &up, Surface { now: 1.0, ..base }, &mut Room, tap)
+        .unwrap();
+    page.step_inputs(&[], &[], Surface { now: 1.1, ..base }, &mut Room, tap)
+        .unwrap();
+    let fading = ripple_fills(&page);
+    assert_eq!(fading.len(), 1);
+    assert!((fading[0].3[3] - (0x80 as f64 / 255.) * 0.5).abs() < 0.02);
+    assert!(page.snapshot().unwrap().moves_on);
+
+    page.step_inputs(&[], &[], Surface { now: 1.25, ..base }, &mut Room, tap)
+        .unwrap();
+    assert!(ripple_fills(&page).is_empty());
+    assert!(!page.snapshot().unwrap().moves_on);
+}
+
+#[test]
+fn ripple_ends_on_drag_out_without_restarting_on_return_and_skips_disabled_and_toggle() {
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        display::Step,
+        page::{Page, Surface},
+    };
+    let source = r##"
+state on = false
+VStack(spacing: 0) {
+    Button("Live") { }.frame(width: 100, height: 40).ripple("#ff000080")
+    Button("Off") { }.disabled(true).frame(width: 100, height: 40).ripple("#ff000080")
+    Toggle(isOn: $on).frame(width: 100, height: 40).ripple("#ff000080")
+}.frame(width: 100, height: 120)
+"##;
+    let bytes = compiled(source);
+    let base = Surface {
+        viewport: Size {
+            width: 100.,
+            height: 120.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
+    let tap = |_, _, _| Tap {
+        local: Point { x: 0., y: 0. },
+        window: Point { x: 0., y: 0. },
+        modifiers: 0,
+    };
+    let count_ripples = |page: &Page| -> usize {
+        page.snapshot()
+            .unwrap()
+            .display
+            .drawing()
+            .map_or(0, |drawing| {
+                drawing
+                    .commands
+                    .iter()
+                    .filter(|cmd| {
+                        matches!(
+                            cmd.step,
+                            Step::Fill { color, .. }
+                                if (color[0] - 1.).abs() < 0.01 && color[1] == 0. && color[2] == 0.
+                        )
+                    })
+                    .count()
+            })
+    };
+
+    let disabled_down = [TimedInput {
+        time: 0.,
+        event: Input::ClickPress {
+            point: Point { x: 50., y: 60. },
+            clicks: 1,
+        },
+    }];
+    page.step_inputs(&[], &disabled_down, Surface { now: 0., ..base }, &mut Room, tap)
+        .unwrap();
+    page.step_inputs(&[], &[], Surface { now: 0.05, ..base }, &mut Room, tap)
+        .unwrap();
+    assert_eq!(count_ripples(&page), 0);
+
+    let toggle_down = [TimedInput {
+        time: 0.1,
+        event: Input::ClickPress {
+            point: Point { x: 50., y: 100. },
+            clicks: 1,
+        },
+    }];
+    page.step_inputs(&[], &toggle_down, Surface { now: 0.1, ..base }, &mut Room, tap)
+        .unwrap();
+    page.step_inputs(&[], &[], Surface { now: 0.15, ..base }, &mut Room, tap)
+        .unwrap();
+    assert_eq!(count_ripples(&page), 0);
+
+    let live_down = [TimedInput {
+        time: 0.2,
+        event: Input::ClickPress {
+            point: Point { x: 50., y: 20. },
+            clicks: 1,
+        },
+    }];
+    page.step_inputs(&[], &live_down, Surface { now: 0.2, ..base }, &mut Room, tap)
+        .unwrap();
+    page.step_inputs(&[], &[], Surface { now: 0.25, ..base }, &mut Room, tap)
+        .unwrap();
+    assert_eq!(count_ripples(&page), 1);
+
+    let drag_out = [TimedInput {
+        time: 0.3,
+        event: Input::MovePress {
+            point: Point { x: 50., y: 80. },
+            threshold: 3.,
+        },
+    }];
+    page.step_inputs(&[], &drag_out, Surface { now: 0.3, ..base }, &mut Room, tap)
+        .unwrap();
+    let drag_back = [TimedInput {
+        time: 0.35,
+        event: Input::MovePress {
+            point: Point { x: 50., y: 20. },
+            threshold: 3.,
+        },
+    }];
+    page.step_inputs(&[], &drag_back, Surface { now: 0.35, ..base }, &mut Room, tap)
+        .unwrap();
+    page.step_inputs(&[], &[], Surface { now: 0.6, ..base }, &mut Room, tap)
+        .unwrap();
+    assert_eq!(count_ripples(&page), 0);
+
+    let same_batch = [
+        TimedInput {
+            time: 1.0,
+            event: Input::ClickPress {
+                point: Point { x: 30., y: 20. },
+                clicks: 1,
+            },
+        },
+        TimedInput {
+            time: 1.0,
+            event: Input::Release {
+                point: Point { x: 30., y: 20. },
+                window_local: Some(Point { x: 30., y: 20. }),
+                cancelled: false,
+            },
+        },
+    ];
+    page.step_inputs(&[], &same_batch, Surface { now: 1.0, ..base }, &mut Room, tap)
+        .unwrap();
+    page.step_inputs(&[], &[], Surface { now: 1.05, ..base }, &mut Room, tap)
+        .unwrap();
+    assert_eq!(count_ripples(&page), 1);
+    page.step_inputs(&[], &[], Surface { now: 1.25, ..base }, &mut Room, tap)
+        .unwrap();
+    assert_eq!(count_ripples(&page), 0);
+}

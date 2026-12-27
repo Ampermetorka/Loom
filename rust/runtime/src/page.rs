@@ -1877,6 +1877,7 @@ impl<'doc> Page<'doc> {
                     tap,
                     |spot, session| host.text_press(spot, session),
                 )?;
+                let mut press_point = interaction.controls.take_press_point();
                 let changes = interaction.controls.changes();
                 let mut changed = interaction.view.row_dirty || before != session.revision();
                 for input in inputs {
@@ -1917,9 +1918,12 @@ impl<'doc> Page<'doc> {
                         redraws |= scene.preview_bar(target.identity, fraction);
                     }
                     if let Change::PressLook(look) = change {
+                        let point = look
+                            .and_then(|i| press_point.take_if(|(id, _)| *id == i))
+                            .map(|(_, p)| [p.x, p.y]);
                         let look = look.and_then(|i| self.layout.element(i as usize));
                         let scales = !interaction.controls.presses_link();
-                        self.layout.show_press(session, look, surface.now, surface.reduces_motion, scales)?;
+                        self.layout.show_press(session, look, point, surface.now, surface.reduces_motion, scales)?;
                     }
                     if let Change::TouchTitles { instance, touch } = change {
                         let id = session.instances()[instance as usize].identity;

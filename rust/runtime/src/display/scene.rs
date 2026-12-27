@@ -2446,6 +2446,9 @@ impl Traversal<'_> {
             }
             if !bare {
                 self.surface(kind, &paint, effects, shell, shown.map(|shown| shown.fill.color), shown.map(|shown| shown.edge.color), &mut pen);
+                if answer.is_some() {
+                    self.draw_ripples(e, kind, shell, &mut pen);
+                }
             }
             if let Some(effects) = effects {
                 pen.into.guarded |= effects.guarded;
@@ -3482,6 +3485,65 @@ impl PageLayout {
         }
         pen.open(Effect::Mask { kind, bounds, stencil: u32::MAX, operand });
         Some((group, kind))
+    }
+
+    fn draw_ripples(&self, e: u32, kind: Kind, mut shell: Shell, pen: &mut Pen<'_>) {
+        let frame = shell.frame;
+        if !(frame.width > 0.0 && frame.height > 0.0) {
+            return;
+        }
+        if shell.radii == [0.0; 4] {
+            match kind {
+                Kind::TextField => {
+                    let r = 6.0f64.min(frame.width.min(frame.height) * 0.5);
+                    shell.radii = [r; 4];
+                }
+                Kind::SearchField => {
+                    let r = (frame.height * 0.5).min(frame.width * 0.5);
+                    shell.radii = [r; 4];
+                }
+                _ => {}
+            }
+        }
+        let time = self.answers.now();
+        for ripple in self.answers.ripples(e) {
+            let radius = ripple.wave.radius(time);
+            let opacity = ripple.wave.opacity(time);
+            if !(radius > 0.0 && opacity > 0.0) {
+                continue;
+            }
+            let mut color = self.theme.rgba(ripple.ink);
+            color[3] *= opacity;
+            if !(color[3] > 0.0) {
+                continue;
+            }
+            let [cx, cy] = ripple.center;
+            let farthest = cx
+                .abs()
+                .max((frame.width - cx).abs())
+                .hypot(cy.abs().max((frame.height - cy).abs()));
+            if radius >= farthest - 0.01 {
+                pen.put(Step::Fill { shell, color });
+            } else {
+                let above = pen.into.open.len();
+                pen.open(Effect::Clip(shell));
+                let dot = Frame {
+                    x: frame.x + cx - radius,
+                    y: frame.y + cy - radius,
+                    width: radius * 2.0,
+                    height: radius * 2.0,
+                };
+                pen.put(Step::Fill {
+                    shell: Shell {
+                        frame: dot,
+                        radii: [radius; 4],
+                        smooth: false,
+                    },
+                    color,
+                });
+                pen.close(above);
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
