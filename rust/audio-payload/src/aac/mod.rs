@@ -4,7 +4,10 @@ mod parallel;
 mod tables;
 use self::channel::{Channel, Windows};
 use crate::{Container, Error, Limits, Payload, Sound, bits::Bits, transform::Transform};
-use std::{f64::consts::PI, sync::LazyLock};
+use std::{
+    f64::consts::PI,
+    sync::{LazyLock, OnceLock},
+};
 
 const RATES: [u32; 13] = [
     96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
@@ -413,9 +416,19 @@ impl Aac {
                 }
             }
         } else {
-            self.long
-                .inverse(spectrum, &mut self.block[..])
-                .ok_or(Error::BadFormat)?;
+            static SILENT: OnceLock<[f32; 2048]> = OnceLock::new();
+            if c.windows.bands == 0
+                && let Some(block) = SILENT.get()
+            {
+                self.block.copy_from_slice(block);
+            } else {
+                self.long
+                    .inverse(spectrum, &mut self.block[..])
+                    .ok_or(Error::BadFormat)?;
+                if c.windows.bands == 0 {
+                    SILENT.get_or_init(|| *self.block);
+                }
+            }
             if c.windows.sequence == 0 {
                 let windows = &*LONG;
                 for (((sample, old), value), gain) in output
@@ -529,4 +542,32 @@ pub(crate) fn open(input: &[u8], limits: Limits) -> Result<Sound, Error> {
     }
     let config = config.ok_or(Error::BadFormat)?;
     crate::track::Codec::Aac(config).open(input, packets, 0, usize::MAX, limits)
+}
+
+#[test]
+fn empty_bands_keep_the_overlap_and_signs_of_zero() {
+    let decode = |empty: bool| {
+        let config = Config {
+            rate: 44100,
+            index: 4,
+            channels: 1,
+            layout: Vec::new(),
+        };
+        let mut reader = Aac::new(config).unwrap();
+        reader.overlaps[0][17] = 0.25;
+        let mut planes = [Vec::new()];
+        for shape in [0, 32, 0] {
+            let packet: &[u8] = if empty {
+                &[0, 200, shape, 7]
+            } else {
+                &[0, 200, shape, 128, 35, 128]
+            };
+            reader.decode(packet, &mut planes).unwrap();
+        }
+        planes[0].iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    };
+    let samples = decode(true);
+    assert_eq!(samples[17], 0.25f32.to_bits());
+    assert!(samples.contains(&(-0.0f32).to_bits()));
+    assert_eq!(samples, decode(false));
 }
