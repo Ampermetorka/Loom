@@ -7,7 +7,7 @@ use crate::{
     list::{Command, Error},
     picture_layer::PictureLayer,
 };
-use loom_pixels::{Image, polygon_coverage};
+use loom_pixels::{Blur, Image, blur, floats, bytes, polygon_coverage};
 
 impl Painter<'_> {
     /// `Layer::Transform`: the children are drawn upright into a layer of
@@ -33,15 +33,8 @@ impl Painter<'_> {
         if !device.is_finite() {
             return Err(Error::Geometry.into());
         }
-        let mut content = image.empty();
+        let (content, whole) = self.isolated(image, children)?;
         let area = content.area().clone();
-        let whole = Edges {
-            left: area.columns.start as f64,
-            top: area.rows.start as f64,
-            right: area.columns.end as f64,
-            bottom: area.rows.end as f64,
-        };
-        self.draw(&mut content, children, whole)?;
         let (width, height) = (
             (area.columns.end - area.columns.start) as usize,
             (area.rows.end - area.rows.start) as usize,
@@ -60,6 +53,71 @@ impl Painter<'_> {
             turned.ink().canvas_mut().keep(&coverage);
         }
         image.composite(&turned, 1.)?;
+        Ok(())
+    }
+
+    /// The children drawn upright into a blank layer of the picture's size,
+    /// with the edges of the whole layer.
+    fn isolated(&self, image: &PictureLayer, children: &[Command]) -> Result<(PictureLayer, Edges), PaintError> {
+        let mut content = image.empty();
+        let area = content.area().clone();
+        let whole = Edges {
+            left: area.columns.start as f64,
+            top: area.rows.start as f64,
+            right: area.columns.end as f64,
+            bottom: area.rows.end as f64,
+        };
+        self.draw(&mut content, children, whole)?;
+        Ok((content, whole))
+    }
+
+    /// `Layer::Blur`: what the children drew is blurred as a whole by a
+    /// Gaussian of `sigma` points and then cut by the clip. Nothing beyond the
+    /// picture is blurred in, and the edges of the picture are clear.
+    pub(super) fn blurred(
+        &self,
+        image: &mut PictureLayer,
+        sigma: f32,
+        children: &[Command],
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        if sigma <= 0. || children.is_empty() || !clip.positive() {
+            return self.draw(image, children, if sigma <= 0. { clip } else { Edges::default() });
+        }
+        let (content, whole) = self.isolated(image, children)?;
+        let area = content.area().clone();
+        let (width, height) = (
+            (area.columns.end - area.columns.start) as usize,
+            (area.rows.end - area.rows.start) as usize,
+        );
+        let mut pixels = floats(content.bgra(), width, height, width * 4).ok_or(Error::Geometry)?;
+        let look = Blur {
+            radius: sigma,
+            radius_y: sigma,
+            within: None,
+            extends_edges: false,
+            linear_light: false,
+            size: [width as f64 / self.scale, height as f64 / self.scale],
+            scale: self.scale,
+        };
+        if !blur(&mut pixels, width, height, &look) {
+            return Err(Error::Geometry.into());
+        }
+        let blurred = bytes(&pixels);
+        let source = Image::new(&blurred, width, height, width * 4).ok_or(Error::Geometry)?;
+        let mut shown = image.empty();
+        let frame = Frame {
+            x: whole.left,
+            y: whole.top,
+            width: whole.right - whole.left,
+            height: whole.bottom - whole.top,
+        };
+        shown.draw_pixels(source, frame, Affine::IDENTITY, true, None, None)?;
+        if clip.intersect(whole) != whole {
+            let coverage = polygon_coverage(&[corners(clip.intersect(whole))], false, shown.area());
+            shown.ink().canvas_mut().keep(&coverage);
+        }
+        image.composite(&shown, 1.)?;
         Ok(())
     }
 }

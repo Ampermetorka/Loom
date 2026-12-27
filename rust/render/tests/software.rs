@@ -725,3 +725,47 @@ fn transformed_groups_against_the_mac_snapshots_at_2x() {
         ]
     );
 }
+
+/// The alpha along the middle row of a picture at 2x, from the left edge.
+fn alpha_row(source: &str, row: usize) -> Vec<u8> {
+    let image = snapshot(&mut page(source, 8, 6), 8, 6, 2);
+    image.bgra().as_chunks::<4>().0[row * 16..(row + 1) * 16].iter().map(|p| p[3]).collect()
+}
+
+#[test]
+fn a_blurred_group_spreads_by_a_gaussian_of_sigma_points() {
+    // A box whose right edge is a step between pixel 11 and 12 (6 points at
+    // 2x); sigma 0.5 points is 1 pixel, and the edge reads the kernel of rust/pixels.
+    let source = |blur: &str| format!("ZStack {{ Rect().frame(width: 6, height: 6).background(\"#FF0000\") }}.frame(width: 8, height: 6).alignment(.leading){blur}");
+    let sharp = alpha_row(&source(""), 6);
+    assert_eq!(&sharp[..12], &[255; 12]);
+    assert_eq!(&sharp[12..], &[0; 4]);
+    let soft = alpha_row(&source(".blur(0.5)"), 6);
+    let kernel = loom_pixels::kernel(1.);
+    let reach = kernel.len() / 2;
+    for (x, &alpha) in soft.iter().enumerate() {
+        let expected: f32 = kernel
+            .iter()
+            .enumerate()
+            .map(|(k, w)| {
+                let at = x as i64 + k as i64 - reach as i64;
+                // outside the picture is clear
+                if (0..12).contains(&at) { *w } else { 0. }
+            })
+            .sum();
+        assert!(
+            (f32::from(alpha) - expected * 255.).abs() <= 1.01,
+            "x {x}: {alpha} against {}",
+            expected * 255.
+        );
+    }
+    assert!(soft[12] > 0 && soft[12] < 128 && soft[11] > 127 && soft[11] < 255);
+}
+
+#[test]
+fn a_group_without_blur_and_a_blur_of_nothing_are_not_changed() {
+    for modifier in [".blur(0)", ""] {
+        let source = format!("ZStack {{ Rect().frame(width: 4, height: 4).background(\"#FF0000\") }}.frame(width: 8, height: 6){modifier}");
+        assert_eq!(reds(&source, 1), block(2, 1, 4, 4));
+    }
+}

@@ -188,7 +188,7 @@ impl Painter<'_> {
             Layer::Mask { .. } => return Err(Unsupported("mask")),
             Layer::Cut { .. } => return Err(Unsupported("cutout")),
             Layer::CrossFade { .. } => return Err(Unsupported("cross-fade")),
-            Layer::Blur(_) => return Err(Unsupported("blur")),
+            Layer::Blur(sigma) => return self.blurred(image, sigma, children, clip),
             Layer::ContentShadow { .. } => return Err(Unsupported("shadow")),
             Layer::Blend { .. } => return Err(Unsupported("blend")),
         };
