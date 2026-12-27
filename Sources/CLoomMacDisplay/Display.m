@@ -184,6 +184,10 @@ enum {
     LoomDirtyUnpoolable = 1u << 11
 };
 
+@interface NSObject (LoomLayerFilter)
++ (id)filterWithType:(NSString *)type;
+@end
+
 @interface LoomDisplayLayer : CALayer {
 @public
     uint32_t _dirty;
@@ -2046,9 +2050,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             break;
         case 8: {
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
-            CIFilter *filter = [CIFilter filterWithName:@"CIGaussianBlur"];
-            [filter setValue:@(s->args[0]) forKey:kCIInputRadiusKey];
-            layer.filters = @[filter]; break;
+            id filter = [NSClassFromString(@"CAFilter") filterWithType:@"gaussianBlur"];
+            [filter setValue:@(s->args[0]) forKey:@"inputRadius"];
+            layer.filters = filter ? @[filter] : @[]; break;
         }
         default: {
             if (s->kind == LoomMacResourcePicture) {

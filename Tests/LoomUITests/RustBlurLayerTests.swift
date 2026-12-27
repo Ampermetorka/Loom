@@ -56,11 +56,11 @@ final class RustBlurLayerTests: XCTestCase {
     }
 
     func testABlurInAFilledElementSeesOnlyThatElement() throws {
-        let blur = try XCTUnwrap(blurs(".backdrop(blur: 12)", inside: ".frame(width: 100, height: 60).background(\"#00aa55\")").first)
-        let parent = try XCTUnwrap(blur.superlayer)
+        let parent = try XCTUnwrap(XCTUnwrap(blurs(".backdrop(blur: 12)", inside: ".frame(width: 100, height: 60).background(\"#00aa55\")").first).superlayer)
         XCTAssertEqual(parent.bounds.size, CGSize(width: 100, height: 60))
         XCTAssertNotNil(parent.backgroundColor)
         XCTAssertFalse(parent.masksToBounds)
+        XCTAssertEqual(try layers(open("Text(\"Header\").blur(6)").view).flatMap { $0.filters ?? [] }.map { "\(type(of: $0))" }, ["CAFilter"])
     }
 
     func testAFadingBlurIsTheOneOfSwift() throws {
