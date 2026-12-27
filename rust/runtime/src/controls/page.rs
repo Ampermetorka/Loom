@@ -233,6 +233,7 @@ fn read_properties(
             }
             184 => target.on_drop = p.action.is_some(),
             185 => target.on_drop_hover = p.action.is_some(),
+            186 => target.drop_kinds = super::drops::DropKinds::read(values, v)?,
             188 => control.vertical = values.truth(v)?,
             189 => {
                 let text = values.text(v)?;
@@ -1130,6 +1131,63 @@ impl ControlPage {
             current = node.parent;
         }
         true
+    }
+
+    pub fn takes_drops(&self) -> bool {
+        self.targets
+            .iter()
+            .any(|target| target.on_drop || target.on_drop_hover)
+    }
+
+    pub fn drop_target(&mut self, point: Point, accepts: impl Fn(&Target) -> bool) -> Option<u32> {
+        let possible = self.nodes.iter().any(|n| n.above_natives);
+        let mut cover = super::hit::NativeCover::new(possible);
+        let scene = self.scene()?;
+        let (tree, targets) = (&scene.tree, &*scene.targets);
+        let mut walk = super::hit::HitWalk::default();
+        let hit = walk.first(tree, scene.root, point, |hit| {
+            !cover.hides(tree.nodes, targets, hit.instance, |_| true)
+                && targets.get(hit.instance as usize).is_some_and(&accepts)
+        })?;
+        let target = targets.get(hit.instance as usize)?;
+        (!target.control.busy).then_some(hit.instance)
+    }
+
+    pub fn drop_chain(
+        &self,
+        from: Option<u32>,
+        kinds: super::drops::DropKinds,
+    ) -> Vec<crate::identity::InstanceId> {
+        super::drops::chain(&self.nodes, &self.targets, from, kinds)
+    }
+
+    pub fn drop_shield(
+        &self,
+        bounds: crate::model::Frame,
+        is_raised: impl Fn(u32) -> bool,
+    ) -> Option<super::drops::DropShield> {
+        let mut plan = super::drops::DropShieldPlan::default();
+        let mut shown = vec![0];
+        while let Some(index) = shown.pop() {
+            let node = self.nodes.get(index as usize)?;
+            let target = self.targets.get(index as usize)?;
+            if node.hidden {
+                continue;
+            }
+            if node.above_natives && super::drops::is_shielded(node, target, is_raised(index)) {
+                plan.cover(self.absolute_frame(index), target.drop_kinds);
+            }
+            for range in [node.pinned_children, node.children] {
+                let edges = range.slice(&self.edges)?;
+                shown.extend(
+                    edges
+                        .iter()
+                        .map(|edge| edge.child)
+                        .filter(|&child| child > index),
+                );
+            }
+        }
+        plan.shield(bounds)
     }
 
     fn tooltip_hit_index(&mut self, point: Point) -> Option<u32> {

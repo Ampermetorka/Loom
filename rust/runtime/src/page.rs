@@ -5,6 +5,7 @@ use crate::{
         Point,
         actions::{Actions, Tap},
         batch::{CapturedInstances, Change, Controls, TimedInput},
+        drops::{DropContents, DropShield, DropTargets, accepts, lands},
         page::ControlPage,
     },
     display::{Display, Grid},
@@ -90,6 +91,7 @@ struct Interaction {
     controls: Controls,
     actions: Actions,
     view: ControlPage,
+    drops: DropTargets,
     revision: u64,
 }
 
@@ -832,6 +834,119 @@ impl<'doc> Page<'doc> {
 
     pub fn take_unhandled_link(&mut self) -> Option<String> {
         self.interaction.as_mut()?.actions.unhandled_link.take()
+    }
+
+    pub fn takes_drops(&mut self) -> Result<bool> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state.view.takes_drops()))
+    }
+
+    pub fn drop_shield(&mut self, bounds: crate::model::Frame) -> Result<Option<DropShield>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.drop_shield(bounds, |_| true)))
+    }
+
+    pub fn drag_over(
+        &mut self,
+        point: Point,
+        contents: &DropContents,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        self.step(&[], &[], surface, host)?;
+        if contents.kinds.is_empty() {
+            return Ok(false);
+        }
+        if self.move_drag(Some(point), contents, surface, host)? {
+            self.move_drag(Some(point), contents, surface, host)?;
+        }
+        Ok(self
+            .interaction
+            .as_ref()
+            .is_some_and(|state| !state.drops.is_empty()))
+    }
+
+    pub fn drag_left(
+        &mut self,
+        contents: &DropContents,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<()> {
+        self.step(&[], &[], surface, host)?;
+        self.move_drag(None, contents, surface, host)?;
+        Ok(())
+    }
+
+    pub fn drop_at(
+        &mut self,
+        point: Point,
+        contents: &DropContents,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        self.step(&[], &[], surface, host)?;
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let target = state
+            .view
+            .drop_target(point, |target| lands(target, contents.kinds));
+        self.report_drag(target, Vec::new(), contents, surface, host)?;
+        Ok(target.is_some())
+    }
+
+    fn move_drag(
+        &mut self,
+        point: Option<Point>,
+        contents: &DropContents,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let kinds = contents.kinds;
+        let under = point.and_then(|point| {
+            state
+                .view
+                .drop_target(point, |target| accepts(target, kinds))
+        });
+        let chain = state.view.drop_chain(under, kinds);
+        self.report_drag(None, chain, contents, surface, host)
+    }
+
+    fn report_drag(
+        &mut self,
+        dropped: Option<u32>,
+        chain: Vec<crate::identity::InstanceId>,
+        contents: &DropContents,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<bool> {
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let change = state.drops.change(&chain, self.session.instances());
+        let calls = change.calls(dropped, state.view.targets());
+        if !calls.is_empty() {
+            let captured = state
+                .controls
+                .capture_instances(self.session.instances());
+            let session = &mut self.session;
+            let ran = catch_unwind(AssertUnwindSafe(|| {
+                contents.report(&calls, session.trust(), |events| session.step(events))
+            }));
+            self.failed = ran.is_err();
+            ran.unwrap_or(Err(Error::PageFault))?;
+            self.pager_turns.clear();
+            self.present_with_field(surface, host, false, None, Some(captured))?;
+        }
+        if let Some(state) = &mut self.interaction {
+            state.drops.hold(chain);
+        }
+        Ok(!change.is_empty())
     }
 
     fn sync_controls(&mut self) -> Result<()> {

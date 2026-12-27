@@ -49,6 +49,7 @@ pub struct Target {
     pub on_rotate: Option<ActionId>,
     pub on_drop: bool,
     pub on_drop_hover: bool,
+    pub drop_kinds: super::drops::DropKinds,
     pub is_media: bool,
     pub is_color_picker: bool,
     pub is_cursor_field: bool,

@@ -11,6 +11,7 @@ pub(crate) mod charts;
 pub mod choice;
 pub mod clipboard;
 pub mod code_entry;
+pub mod drops;
 pub mod editing;
 pub mod editor_menu;
 pub mod field;
@@ -92,6 +93,8 @@ fn frame_midpoint(origin: f64, length: f64) -> f64 {
     }
 }
 
+#[cfg(test)]
+mod drops_tests;
 #[cfg(test)]
 mod track_tests;
 #[cfg(test)]
