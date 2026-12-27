@@ -936,13 +936,12 @@ final class TextRasterizer {
         }
     }
 
-    private var batch: [Job] = []
-    private var liveBatch: [LiveJob] = []
+    private var batch: [Job] = [], liveBatch: [LiveJob] = []
     var drawsAhead = false
     private var syncDepth = 0
-    private var syncJobs: [Job] = []
-    private var liveJobs: [LiveJob] = []
-    private var hostRasters: [HostRaster] = []
+    private var syncJobs: [Job] = [], liveJobs: [LiveJob] = [], hostRasters: [HostRaster] = []
+    private var syncUnique: [Key: Int] = [:], syncFirst: [Int] = [], syncSlot: [Int] = []
+    private var liveUnique: [LiveTextLayer.Key: Int] = [:], liveFirst: [Int] = [], liveSlot: [Int] = []
     private let hostRasterGroup = DispatchGroup()
 
     func beginSync() { syncDepth += 1 }
@@ -994,10 +993,18 @@ final class TextRasterizer {
     }
 
     private func drawSyncJobs() {
-        var taken: [Job] = []
-        swap(&taken, &syncJobs)
-        var live: [LiveJob] = []
-        swap(&live, &liveJobs)
+        var taken: [Job] = [], live: [LiveJob] = [], first: [Int] = [], firstLive: [Int] = [], slot: [Int] = [], lSlot: [Int] = []
+        swap(&taken, &syncJobs); swap(&live, &liveJobs); swap(&first, &syncFirst); swap(&firstLive, &liveFirst); swap(&slot, &syncSlot); swap(&lSlot, &liveSlot)
+        defer {
+            syncUnique.removeAll(keepingCapacity: syncUnique.capacity <= 256)
+            liveUnique.removeAll(keepingCapacity: liveUnique.capacity <= 256)
+            if syncSlot.isEmpty { slot.removeAll(keepingCapacity: slot.capacity <= 256); syncSlot = slot }
+            if liveSlot.isEmpty { lSlot.removeAll(keepingCapacity: lSlot.capacity <= 256); liveSlot = lSlot }
+            if syncFirst.isEmpty { first.removeAll(keepingCapacity: first.capacity <= 256); syncFirst = first }
+            if liveFirst.isEmpty { firstLive.removeAll(keepingCapacity: firstLive.capacity <= 256); liveFirst = firstLive }
+            if syncJobs.isEmpty { taken.removeAll(keepingCapacity: taken.capacity <= 128); syncJobs = taken }
+            if liveJobs.isEmpty { live.removeAll(keepingCapacity: live.capacity <= 128); liveJobs = live }
+        }
         if !taken.allSatisfy(\.isActive) { taken.removeAll { !$0.isActive } }
         if taken.isEmpty, live.isEmpty { return }
         if taken.count == 1, live.isEmpty {
@@ -1007,43 +1014,31 @@ final class TextRasterizer {
             job.deliver(drawing)
             return
         }
-        let jobs = taken
-        let (first, slot) = Self.shared(jobs)
+        if syncUnique.capacity < taken.count { syncUnique.reserveCapacity(taken.count) }
+        for (i, j) in taken.enumerated() {
+            if !j.banded, let k = syncUnique[j.plan.key] { slot.append(k); continue }
+            if !j.banded { syncUnique[j.plan.key] = first.count }
+            slot.append(first.count); first.append(i)
+        }
         let shared = first.count
-        var uniqueLive: [LiveTextLayer.Key: Int] = [:]
-        uniqueLive.reserveCapacity(live.count)
-        var firstLive: [Int] = []
-        var liveSlot: [Int] = []
-        for (i, l) in live.enumerated() {
-            if l.raster.box.key.host == nil, let key = l.layer.key {
-                if let k = uniqueLive[key] {
-                    liveSlot.append(k)
-                } else {
-                    uniqueLive[key] = firstLive.count
-                    liveSlot.append(firstLive.count)
-                    firstLive.append(i)
+        if !live.isEmpty {
+            if liveUnique.capacity < live.count { liveUnique.reserveCapacity(live.count) }
+            for (i, l) in live.enumerated() {
+                if l.raster.box.key.host == nil, let key = l.layer.key {
+                    if let k = liveUnique[key] { lSlot.append(k); continue }
+                    liveUnique[key] = firstLive.count
                 }
-            } else {
-                liveSlot.append(firstLive.count)
-                firstLive.append(i)
+                lSlot.append(firstLive.count); firstLive.append(i)
             }
         }
-        let sharedLive = firstLive.count
-        let count = shared + sharedLive
-        let draw: (Int) -> Drawing? = { [first, live, firstLive] k in
-            k < shared ? jobs[first[k]].draw() : live[firstLive[k - shared]].raster.draw().map(Drawing.image)
+        let drawings = LoomParallel.mapOffMain(shared + firstLive.count, queue: queue) { [taken, first, live, firstLive] k in
+            k < shared ? taken[first[k]].draw() : live[firstLive[k - shared]].raster.draw().map(Drawing.image)
         }
-        let drawings = LoomParallel.mapOffMain(count, queue: queue, draw)
-        for (k, i) in first.enumerated() where jobs[i].store {
-            keep(drawings[k], jobs[i].plan.key, box: jobs[i].box)
-        }
-        for (i, j) in jobs.enumerated() { j.deliver(drawings[slot[i]]) }
+        for (k, i) in first.enumerated() where taken[i].store { keep(drawings[k], taken[i].plan.key, box: taken[i].box) }
+        for (i, j) in taken.enumerated() { j.deliver(drawings[slot[i]]) }
         for (i, l) in live.enumerated() {
-            guard case .image(let image) = drawings[shared + liveSlot[i]] else {
-                l.layer.finishContents(nil, version: l.version)
-                continue
-            }
-            l.layer.finishContents(image, version: l.version)
+            if case .image(let image) = drawings[shared + lSlot[i]] { l.layer.finishContents(image, version: l.version) }
+            else { l.layer.finishContents(nil, version: l.version) }
         }
     }
 
