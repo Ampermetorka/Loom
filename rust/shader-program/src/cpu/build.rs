@@ -107,6 +107,7 @@ pub(super) fn compile<const N: usize>(p: &Program) -> Result<Machine<N>> {
     run(&prepare, &b.code, 0..settled, &b.frames, &mut registers, &mut flow, &mut |_, _, _| [0.; 4]);
     prepare.drain(..settled);
     let fast = b.frames.last().and_then(|entry| fast::compile(&b.code, entry, registers.len()));
+    let steps = b.code.iter().any(|op| matches!(op, Op::Sample(.., None)));
     Ok(Machine {
         kind: p.kind,
         code: b.code.into(),
@@ -118,7 +119,7 @@ pub(super) fn compile<const N: usize>(p: &Program) -> Result<Machine<N>> {
         arguments: b.arguments,
         dirty: true,
         prepared_mask: 0,
-        settled: settled::is_settled(p),
+        settled: settled::is_settled(p) && !steps,
         slopes: false,
     })
 }
