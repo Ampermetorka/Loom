@@ -70,6 +70,18 @@ pub struct Shell {
     pub smooth: bool,
 }
 
+impl Shell {
+    fn new(kind: Kind, frame: Frame, corners: Radii) -> Self {
+        let Radii { values, smooth } = corners;
+        let radii = if values == [0.0; 4] {
+            [crate::controls::field_display::default_radius(kind, frame); 4]
+        } else {
+            values
+        };
+        Self { frame, radii, smooth }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GradientShape {
     Linear { angle: f64 },
@@ -2247,14 +2259,13 @@ impl Traversal<'_> {
             own_shift = Some(Shift { t: scaled.then(outer), is_uneven });
         }
         let shift = own_shift.as_ref().or(scope.shift);
-        let arriving = arrival.and_then(|_| {
-            let rest = self.shell(e, kind, &paint, effects, None, layer);
-            self.matching.arriving_radii(e, rest.radii).map(|values| Radii { values, smooth: rest.smooth })
+        let moved = shown.map(Shown::corners).or_else(|| {
+            arrival.map(|_| self.shell_radii(e, kind, &paint, effects, None, layer))
         });
-        let radii = arriving.or_else(|| shown.map(Shown::corners));
-        let shell = self.shell(e, kind, &paint, effects, radii, frame);
+        let corners = self.shell_radii(e, kind, &paint, effects, moved, frame);
+        let shell = Shell::new(kind, frame, corners);
         let effects = if named_match && let Self::Layout(page) = self {
-            page.matching.note(e, shift.unwrap_or(&Shift::NONE).t.bounds(frame), shell.radii);
+            page.matching.note(e, shift.unwrap_or(&Shift::NONE).t.bounds(frame), corners);
             if has_effects {
                 owned_effects.as_deref().or_else(|| self.effects.get(&e).map(Arc::as_ref))
             } else {
@@ -3274,28 +3285,24 @@ impl PageLayout {
                 Some(turn) => self.on_path(child, frame, (turn != Turn::STILL).then(|| self.turned(child, turn, frame))),
                 None => self.posed(child, frame),
             };
-            let shell = self.shell(child, node.kind, paint, effects, shown.map(Shown::corners), frame);
+            let corners = self.shell_radii(child, node.kind, paint, effects, shown.map(Shown::corners), frame);
+            let shell = Shell::new(node.kind, frame, corners);
             holes.push(Shell { frame: pose.map_or(frame, |pose| pose.bounds(frame)), ..shell });
         }
     }
 
-    fn shell(&self, e: u32, kind: Kind, paint: &Paint, effects: Option<&Effects>, moved: Option<Radii>, frame: Frame) -> Shell {
+    fn shell_radii(&self, e: u32, kind: Kind, paint: &Paint, effects: Option<&Effects>, moved: Option<Radii>, frame: Frame) -> Radii {
         let half = frame.width.min(frame.height).max(0.0) / 2.0;
         let corners = effects.and_then(|effects| self.corners(e, effects));
         let smooth = corners.is_some_and(|corners| corners.smooth);
-        let (radii, smooth) = match (kind, moved, corners) {
+        let (values, smooth) = match (kind, moved, corners) {
             (Kind::Circle, _, _) => ([half; 4], smooth),
             (_, Some(moved), _) => (moved.values.map(|radius| radius.min(half)), moved.smooth),
             (_, _, Some(corners)) => (corners.fitted(frame.width, frame.height), smooth),
             (_, _, None) if rounds(kind) => ([paint.radius.clamp(0.0, half); 4], false),
             _ => ([0.0; 4], false),
         };
-        let radii = if radii == [0.0; 4] {
-            [crate::controls::field_display::default_radius(kind, frame); 4]
-        } else {
-            radii
-        };
-        Shell { frame, radii, smooth }
+        Radii { values, smooth }
     }
 
     fn open_effects(

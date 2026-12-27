@@ -140,4 +140,12 @@ impl crate::layout::page::PageLayout {
         self.movers.shown(element).and_then(|shown| shown.trim)
             .or_else(|| self.effects.get(&element)?.line().trim)
     }
+
+    pub fn moving_corners(&self, element: u32) -> Option<([f64; 4], bool)> {
+        let motion::Radii { values, smooth } = match self.matching.arriving_corners(element) {
+            Some(corners) => corners,
+            None => self.movers.shown(element)?.corners(),
+        };
+        Some((values, smooth))
+    }
 }

@@ -453,6 +453,9 @@ impl<'a> PagePaint<'a> {
         if layout.element(layer.instance as usize) != Some(layer.element) {
             return Err(Error::Index);
         }
+        if let Some((radii, smooth)) = layout.moving_corners(layer.element) {
+            return fitted(layer.frame, radii, if smooth { "continuous" } else { "" });
+        }
         let props = self.properties(layer)?;
         let values = self.values;
         let node = layout.layout.tree.n(layer.element);

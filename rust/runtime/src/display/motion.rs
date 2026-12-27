@@ -207,6 +207,10 @@ impl<T: Blended> Track<T> {
         Self { target, start: None }
     }
 
+    pub fn departing(from: T, target: T, curve: Curve, began: f64) -> Self {
+        Self { target, start: (from != target).then(|| (from, Pace::new(curve, began))) }
+    }
+
     pub fn value(&self, now: f64) -> T {
         let Some((from, pace)) = &self.start else { return self.target };
         from.blended(self.target, pace.progress(now))
@@ -1362,6 +1366,11 @@ impl PageLayout {
         motion.paint = paint;
         let mut shown = *model;
         let mut is_turned = is_new;
+        if lag == 0.0 && self.matching.moving() && let Some(radii) = self.matching.take_radii(e, model.corners()) {
+            (motion.radii, motion.lent) = (radii, motions.moves().is_none());
+            let Radii { values, smooth } = radii.value(played);
+            (shown.radii, shown.smooth_corners) = (values, smooth);
+        }
         if !is_new {
             if lag != 0.0 {
                 shown = motion.look(model, played);

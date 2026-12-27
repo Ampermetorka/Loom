@@ -5136,6 +5136,61 @@ ZStack {{
 }
 
 #[test]
+fn the_corners_of_a_picture_are_drawn_where_their_motion_is() {
+    use loom_render::{geometry::Affine, page_images::PageImages};
+    use loom_runtime::{display::Step, page::{Page, Surface}, session::{Event, Input}};
+    let set = |slot, on| [Event::Set(SlotId(slot), Input::Bool(on))];
+    let alone = |corners: &str| format!("WHAT.frame(width: 60, height: 40).cornerRadius({corners})");
+    let moving = |corners: &str| format!("{}.animation(duration: 0.4, curve: \"linear\")", alone(corners));
+    let matched = |there: &str, here: &str| {
+        let [there, here] = [there, here].map(|corners| format!("{}.matchedGeometry(\"photo\")", moving(corners)));
+        format!("if on {{ {there} }} else {{ {here} }}")
+    };
+    let smooth = |corners: &str| format!("{corners}, curve: \"continuous\"");
+    let keyed = format!("{}.keyframes(cornerRadius: on ? [18, 2] : [], duration: 0.4, curve: \"linear\")", alone("4"));
+    let even = |radii: [f32; 6]| radii.map(|radius| [radius; 4]);
+    let uneven = [2., 2., 10., 10., 6., 2.].map(|radius| [radius, 0., 6., 0.]);
+    let (back, late) = (set(0, false), set(1, true));
+    let (plain, always) = ([false; 6], [true; 6]);
+    let at_rest = [true, false, false, false, false, true];
+    for (content, second, radii, is_smooth) in [
+        (moving(&smooth("on ? 18 : 2")), &back, even([2., 2., 10., 10., 6., 2.]), at_rest),
+        (moving("topLeading: on ? 18 : 2, bottomTrailing: 6"), &back, uneven, plain),
+        (alone("on ? 18 : 2"), &back, even([2., 18., 18., 2., 2., 2.]), plain),
+        (keyed, &back, even([4., 18., 10., 4., 4., 4.]), plain),
+        (matched(&smooth("18"), &smooth("2")), &back, even([2., 2., 10., 10., 6., 2.]), at_rest),
+        (matched(&smooth("6"), &smooth("6")), &back, even([6.; 6]), always),
+        (matched(&smooth("late ? 18 : 6"), &smooth("6")), &late, even([6., 6., 6., 6., 12., 18.]), [true, true, true, false, false, true]),
+        (matched("late ? 18 : 10", "2"), &late, even([2., 2., 6., 6., 12., 18.]), plain),
+    ] {
+        for what in ["Image(\"photo\").contentMode(\"fill\")", "Rect().fill(\"#336699\")"] {
+            let content = content.replace("WHAT", what);
+            let bytes = compiled(&format!("state on = false\nstate late = false\nZStack {{ {content} }}.frame(width: 80, height: 60).opacity(0.5)"));
+            let surface = |now| Surface { viewport: Size { width: 80., height: 60. }, now, ..Surface::default() };
+            let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.), &mut Room).unwrap();
+            let steps: [(f64, &[Event<'_>]); 6] = [(1., &[]), (2., &set(0, true)), (2.2, &[]), (2.2, second), (2.4, &[]), (3., &[])];
+            let shown = steps.map(|(now, events)| {
+                let snapshot = page.step(events, &[], surface(now), &mut Room).unwrap();
+                let fills = snapshot.display.drawing().unwrap().commands.iter().filter_map(|command| match command.step {
+                    Step::Fill { shell, .. } => Some((shell.radii.map(|radius| radius as f32), shell.smooth)),
+                    _ => None,
+                });
+                let mut corners: Vec<_> = fills.collect();
+                PageImages::default()
+                    .prepare(&snapshot, Affine::IDENTITY, |request| {
+                        corners.push((request.shape.radii, request.shape.smooth));
+                        Ok(None)
+                    })
+                    .unwrap();
+                corners
+            });
+            let expected: Vec<_> = radii.into_iter().zip(is_smooth).map(|corners| vec![corners]).collect();
+            assert_eq!(shown.to_vec(), expected, "{content}");
+        }
+    }
+}
+
+#[test]
 fn an_icon_that_leaves_a_tab_is_drawn_until_it_has_shrunk_away() {
     use loom_render::{geometry::Affine, page_images::PageImages};
     use loom_runtime::{page::{Page, Surface}, session::Event};
