@@ -4943,6 +4943,41 @@ Segments(titles: ["Posts", ["id": "gifts", "title": "Gifts", "icons": icons]], s
 }
 
 #[test]
+fn a_rotated_image_takes_clicks_around_its_resolved_center() {
+    use loom_runtime::{
+        controls::Point,
+        page::{Page, Surface},
+    };
+    for (right_to_left, flip, expected) in [
+        (false, false, [false, true, true]),
+        (false, true, [false, true, true]),
+        (true, false, [true, true, false]),
+        (true, true, [false, true, false]),
+    ] {
+        let bytes = compiled(&format!(
+            r#"
+ZStack {{
+    Image("arrow").frame(width: 80, height: 40).padding(leading: 24)
+        .rotation(90).flipsForRightToLeft({flip}).onTap {{ }}
+}}.frame(width: 300, height: 300)
+"#
+        ));
+        let surface = Surface {
+            viewport: Size {
+                width: 300.,
+                height: 300.,
+            },
+            right_to_left,
+            ..Surface::default()
+        };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let hits =
+            [124., 150., 176.].map(|x| page.takes_click(Point { x, y: 150. }, false).unwrap());
+        assert_eq!(hits, expected, "rtl={right_to_left} flip={flip}");
+    }
+}
+
+#[test]
 fn hit_testing_through_pointer_tilt_reaches_projected_button() {
     use loom_runtime::{
         controls::{Point, actions::Tap, batch::{Input, TimedInput}},

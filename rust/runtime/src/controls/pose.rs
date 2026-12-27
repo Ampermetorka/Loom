@@ -82,7 +82,7 @@ pub(super) fn project(
         }
         _ => false,
     };
-    if insets && !values.truth(read(258))? {
+    if insets && !target.control.mirrored {
         frame.x += padding.leading;
         frame.y += padding.top;
         frame.width = (frame.width - padding.horizontal()).max(0.);
