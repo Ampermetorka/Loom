@@ -129,6 +129,6 @@ impl crate::layout::page::PageLayout {
 
     pub fn vector_trim(&self, element: u32) -> Option<[f64; 2]> {
         self.movers.shown(element).and_then(|shown| shown.trim)
-            .or_else(|| self.effects.get(&element)?.line.trim)
+            .or_else(|| self.effects.get(&element)?.line().trim)
     }
 }

@@ -474,9 +474,9 @@ impl ControlPage {
             }
             let pose = page.pose(e);
             let effects = (!node.transparent).then(|| page.effects.get(&e)).flatten();
-            let own_matrix = effects.and_then(|fx| fx.matrix.as_deref()).copied();
+            let own_matrix = effects.and_then(|fx| fx.matrix().map(|m| **m));
             let look = effects
-                .and_then(|fx| fx.tilt.as_deref())
+                .and_then(|fx| fx.tilt().map(std::sync::Arc::as_ref))
                 .map(|tilt| {
                     page.tilts
                         .look(e, tilt, [n.frame.width, n.frame.height], page.layout.scale.max(1.))
@@ -501,7 +501,7 @@ impl ControlPage {
                     leaning,
                 )?);
             }
-            if effects.is_some_and(|fx| fx.scroll_path.is_some()) {
+            if effects.is_some_and(|fx| fx.scroll_path().is_some()) {
                 let own = node.pose.and_then(|at| self.poses.get(at as usize).copied());
                 let slot = self.poses.len() as u32;
                 node.pose = Some(slot);

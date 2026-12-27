@@ -17,7 +17,7 @@ pub(crate) const FRAME: f64 = 1.0 / 60.0;
 pub struct Motions {
     pub duration: f64,
     pub curve: Option<Curve>,
-    pub color: Option<Curve>,
+    pub color: Option<Box<Curve>>,
     pub keyframes: Option<Arc<Keyframes>>,
     pub has_own_text: bool,
     pub scrub: Option<f64>,
@@ -1001,7 +1001,7 @@ impl PageLayout {
     fn timeline(&self, e: u32) -> Option<Timeline> {
         let mut at = self.layout.tree.n(e).parent;
         while at != NIL {
-            let timeline = self.effects.get(&at).and_then(|fx| fx.motions.as_ref()?.keyframes.as_ref()?.timeline);
+            let timeline = self.effects.get(&at).and_then(|fx| fx.motions.as_ref()?.keyframes.as_ref()?.timeline.as_deref().copied());
             if timeline.is_some() {
                 return timeline;
             }
@@ -1025,14 +1025,14 @@ impl PageLayout {
     pub(crate) fn traits_with<'a>(&self, e: u32, kind: Kind, effects: Option<&'a Effects>) -> Traits<'a> {
         let node = self.layout.tree.n(e);
         let paint = &self.paints[e as usize];
-        let is_path = effects.is_some_and(|effects| effects.path.is_some());
+        let is_path = effects.is_some_and(|effects| effects.path().is_some());
         let is_svg = kind == Kind::Svg && (paint.vector as usize) < self.pictures;
         let is_right_to_left = node.has(bit::RTL);
         let anchor = effects.and_then(|effects| effects.anchor);
-        let line = effects.map(|effects| &effects.line);
+        let line = effects.map(Effects::line);
         let has_dash = line.is_some_and(|line| !line.dash.is_empty());
         Traits {
-            path: effects.and_then(|effects| effects.path.as_ref()),
+            path: effects.and_then(Effects::path),
             is_shape: matches!(kind, Kind::Rect | Kind::Circle | Kind::Divider) || is_path,
             is_path,
             is_svg,
@@ -1072,9 +1072,8 @@ impl PageLayout {
         let is_new = !known && left.is_none();
         let limits = self.limits;
         let blur_limit = limits.blur;
-        let empty = Effects::default();
         let fx_opt = self.effects.get(&e).map(Arc::as_ref);
-        let effects = fx_opt.unwrap_or(&empty);
+        let effects = fx_opt.unwrap_or(Effects::empty());
         let left_motion = left.map(|old| {
             let traits = self.traits_with(e, kind, fx_opt);
             let mut motion = Motion::new(&self.model(e, kind, &self.paints[e as usize], effects, old), &traits);
@@ -1139,7 +1138,7 @@ impl PageLayout {
                 }
                 let stands = is_hollow && motion.lent && !motion.runs() && is_near(motion.origin(), [x, y]);
                 let dress = curve.filter(|_| own.is_some() || update.is_some_and(|update| !update.only_moves));
-                let tint = motions.color.filter(|_| !lands).or(dress);
+                let tint = motions.color.as_deref().copied().filter(|_| !lands).or(dress);
                 let has_state = model.fill.has_state || motion.fill.target.has_state;
                 let tint = Paces::of(tint, played);
                 let fill = if has_state {
@@ -1186,7 +1185,7 @@ impl PageLayout {
             (None, None) => true,
             _ => false,
         };
-        let moves_mask = matches!(effects.mask, Some(super::MaskOperand::Path { .. }))
+        let moves_mask = matches!(effects.mask(), Some(super::MaskOperand::Path { .. }))
             && next.is_some_and(|keys| keys.moves_shape());
         if !is_same || moves_mask && !motion.moves_mask {
             motion.moves_mask = moves_mask;
@@ -1233,16 +1232,16 @@ impl PageLayout {
                 motion.letters = letters.map(Box::new);
             }
             shown.window = playing.window(progress, [shown.frame.width, shown.frame.height]);
-            if traits.is_path || matches!(effects.mask, Some(super::MaskOperand::Path { .. })) {
+            if traits.is_path || matches!(effects.mask(), Some(super::MaskOperand::Path { .. })) {
                 motion.keyed_path = progress.and_then(|u| playing.source.path.as_ref()?.sample(u));
             }
-            if matches!(effects.mask, Some(super::MaskOperand::Path { stroke, .. }) if stroke > 0.)
+            if matches!(effects.mask(), Some(super::MaskOperand::Path { stroke, .. }) if *stroke > 0.)
                 && playing.has(|c| matches!(c, Channel::StrokeStart | Channel::StrokeEnd | Channel::LineWidth))
             {
                 motion.mask_progress = progress;
             }
             motion.keyed_matrix = progress.and_then(|u| playing.matrix(u)).map(|keyed| {
-                Box::new(effects.matrix.as_deref().map_or(keyed, |own| keyed.concat(*own)))
+                Box::new(effects.matrix().map_or(keyed, |own| keyed.concat(**own)))
             });
             let has_shadow = shown.shadow.is_some();
             if let Some(progress) = progress

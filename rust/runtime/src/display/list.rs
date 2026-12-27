@@ -1166,7 +1166,7 @@ impl PageLayout {
             self.effects.get(&e).map(std::sync::Arc::as_ref)
         };
         let linear_slider = initial_effects
-            .and_then(|fx| fx.slider.as_ref())
+            .and_then(|fx| fx.slider())
             .is_some_and(super::slider::Slider::is_linear);
         let mut sides = if hidden || transparent || empty(frame) && !linear_slider {
             NOWHERE

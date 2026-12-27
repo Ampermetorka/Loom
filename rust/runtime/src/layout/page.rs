@@ -657,7 +657,7 @@ pub(super) fn describe(
     } else {
         None
     };
-    if tilt.is_some() { effects.get_or_insert_default().tilt = tilt.map(std::sync::Arc::new); }
+    if tilt.is_some() { effects.get_or_insert_default().extra_mut().tilt = tilt.map(std::sync::Arc::new); }
     if loading_chart.is_some() {
         effects.get_or_insert_default().loading_chart = loading_chart;
     }
@@ -1812,8 +1812,8 @@ impl PageLayout {
             }
         }
         if kind == Kind::Text {
-            self.text_paths.update(e, next.effects.as_ref().and_then(|fx| fx.text_path.as_deref()));
-            self.text_rolls.update(e, next.effects.as_ref().and_then(|fx| fx.text_roll.as_deref()));
+            self.text_paths.update(e, next.effects.as_ref().and_then(|fx| fx.text_path()));
+            self.text_rolls.update(e, next.effects.as_ref().and_then(|fx| fx.text_roll()));
             if next.has_text_morph
                 && matches!(last(props, &[149]), Some(Value::String(key)) if session.values().string(key)? == "textMorph")
             {
