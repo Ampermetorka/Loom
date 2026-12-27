@@ -86,3 +86,5 @@ When a replay using fresh drawing replies reaches an archived move without a des
 When a view-size retry encounters an unrecorded action, the recorder collects the calls made while drawing at that scale. It compares again from the first checkpoint and keeps the action failure in `drawingError`.
 
 The pixel host includes the source replies for `theme.scale` and `theme.components` when recording drawing calls. Run `python3 -B rust/runtime-proof/check_pixel_theme.py SWIFT_RECORDER` to check both replies and compare the traced and untraced pixels at both scales.
+
+While drawing, `theme.scale` is recorded at the backing scale being drawn, and every `effects.fly` and `effects.play` call with the handlers it sends and when. Run `python3 -B rust/runtime-proof/check_pixel_drawing_answers.py SWIFT_RECORDER NATIVE_RECORDER` to compare a page that measures text, reads both theme sources beside a bound host source and flies a sticker.

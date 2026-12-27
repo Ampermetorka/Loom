@@ -14,7 +14,7 @@ def check(swift):
 state backing = 0 from theme.scale()
 state colors = nil from theme.components([.text, .background])
 
-Rect().fill(colors == nil ? "#ff0000" : "#2481cc").frame(width: 10 + backing, height: 10)
+VStack { Rect().fill(colors == nil ? "#ff0000" : "#2481cc").frame(width: 10 + backing, height: 10) }
 ''')
         bundle = root / "bundle"
         subprocess.run([swift, "prepare", source, bundle], check=True)

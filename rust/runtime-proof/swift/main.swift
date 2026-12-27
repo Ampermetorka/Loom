@@ -155,23 +155,27 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
         }
         document.symbols = symbols
         let queries = LoomStandardLibrary.environmentQueries
+        let drawnScale = pixels ? Double(CommandLine.arguments[3]).map(Value.double) : nil
         var extraCalls: [Value] = [], overlayReplies: [String: [[Value]]] = [:]
-        if hosts != nil {
-            for name in document.functions {
-                if project, ["effects.fly", "effects.play"].contains(name), scenario.libraries[name] == nil {
-                    registry.implementAction(name) { args, call in
-                        let i = overlayReplies[name, default: []].count
-                        overlayReplies[name, default: []].append([])
-                        let start = now()
-                        let forwarded = LoomCall(id: call.id, origin: call.renderer, current: call.current,
-                                                 previous: call.previous, trust: call.trust) { handler, values in
-                            overlayReplies[name]?[i].append(.record(["handler": .string(handler), "args": .list(values),
-                                                                      "delayMs": .double((now() - start) * 1000)]))
-                            call.send(handler, values)
-                        }
-                        baseRegistry.callAction(name, args, forwarded)
-                    }
+        let overlays = ["effects.fly", "effects.play"].filter(document.functions.contains)
+        func recordOverlay(_ name: String, in registry: LoomLibraries, through live: LoomLibraries) {
+            registry.implementAction(name) { args, call in
+                if pixels { extraCalls.append(.list([.string(name), .string("action"), .list(args), .bool(false), .null, .null])) }
+                let i = overlayReplies[name, default: []].count
+                overlayReplies[name, default: []].append([])
+                let start = now()
+                let forwarded = LoomCall(id: call.id, origin: call.renderer, current: call.current,
+                                         previous: call.previous, trust: call.trust) { handler, values in
+                    overlayReplies[name]?[i].append(.record(["handler": .string(handler), "args": .list(values),
+                                                              "delayMs": .double((now() - start) * 1000)]))
+                    call.send(handler, values)
                 }
+                live.callAction(name, args, forwarded)
+            }
+        }
+        if hosts != nil {
+            for name in overlays where project && scenario.libraries[name] == nil { recordOverlay(name, in: registry, through: baseRegistry) }
+            for name in document.functions {
                 if let query = queries[name] {
                     LoomStandardLibrary.environmentQueries[name] = { args, environment in
                         let reply = query(args, environment)
@@ -182,7 +186,7 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
                 if ["theme.scale", "theme.components"].contains(name), registry.function(name, kind: .source) != nil {
                     registry.implementSource(name) { args, call, emit in
                         let theme = call.renderer as? LoomThemeReader
-                        let reply = name == "theme.scale" ? theme?.loomBackingScale : theme?.loomColorComponents(args.first ?? .null) ?? .null
+                        let reply = name == "theme.scale" ? drawnScale ?? theme?.loomBackingScale : theme?.loomColorComponents(args.first ?? .null) ?? .null
                         extraCalls.append(.list([.string(name), .string("source"), .list(args), .bool(reply != nil), reply ?? .null]))
                         if let reply { emit(reply) }
                         return {}
@@ -206,6 +210,7 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
                     live.callAction(name, args, call)
                 }
             }
+            for name in overlays { recordOverlay(name, in: traced, through: live) }
             screen.runtime.libraries = traced
         }
         clock = { [weak test = screen.test] in test?.seconds ?? 0 }
@@ -331,7 +336,9 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
         }
         if let hosts {
             let size = screen.test.size(for: document)
-            var positions: [String: Int] = [:]
+            func overlayReply(_ name: String) -> Value? {
+                (overlayReplies[name]?.removeFirst()).map { .record(["replies": .list($0)]) }
+            }
             let calls = screen.test.recordedCalls.map { name, args, answer, kind -> Value in
                 var reply = answer
                 if scenario.libraries[name] != nil, case let .record(fields) = answer,
@@ -339,18 +346,19 @@ func replay(_ dir: URL, bench: Bool, tools: LoomDeveloperTools) throws {
                     reply = fields["value"]
                 }
                 let response: Value
-                if let overlays = overlayReplies[name], kind == "action" {
-                    let i = positions[name, default: 0]
-                    positions[name] = i + 1
-                    response = .record(["replies": .list(overlays[i])])
-                } else if kind != "pure" { response = answer ?? .null }
+                if let overlay = overlayReply(name) { response = overlay }
+                else if kind != "pure" { response = answer ?? .null }
                 else if case let .record(spec)? = scenario.libraries[name], spec["sequence"] != nil { response = .string("sequence") }
                 else if name == "time.media" { response = .string(scenario.libraries[name] == nil ? "clock" : "fixed") }
                 else { response = .null }
                 return .list([.string(name), .string(kind), .list(args), .bool(reply != nil), reply ?? .null, response])
             }
+            let answered = extraCalls.map { call -> Value in
+                guard let fields = call.asList, let overlay = fields[0].asString.flatMap(overlayReply) else { return call }
+                return .list(fields.dropLast() + [overlay])
+            }
             var fields: [Value] = [.int(1 + script.steps.count), .double(size.width), .double(size.height),
-                             .bool(scenario.theme == "dark"), .list(calls + extraCalls), .bool(scenario.direction == "rtl")]
+                             .bool(scenario.theme == "dark"), .list(calls + answered), .bool(scenario.direction == "rtl")]
             if !scenario.strings.isEmpty { fields.append(.record(scenario.strings)) }
             packet(encoded(.list(fields)), to: hosts)
         }
