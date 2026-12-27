@@ -1340,7 +1340,7 @@ fn dressed(steps: &[Command]) -> Option<Look> {
             }
             Effect::Mix(_) | Effect::Project { .. } if is_turned => return None,
             Effect::Opacity(by) => (is_dressed, is_clear) = (true, is_clear && *by == 1.),
-            Effect::Blur(_) => (is_dressed, is_clear) = (true, false),
+            Effect::Blur(_) | Effect::Shadow { .. } | Effect::AlphaFilter(_) | Effect::Shader { .. } => (is_dressed, is_clear) = (true, false),
             Effect::Mask { kind, stencil, .. } => {
                 (is_dressed, is_clear) = (true, false);
                 if *kind == MaskKind::Content {
@@ -1383,7 +1383,7 @@ fn own_clip(steps: &[Command], own: u32, start: usize, mut at: usize) -> Option<
 
 fn only_shifts(steps: &[Command]) -> bool {
     let [Command { step: Step::Group { effect: Effect::Transform(by), .. }, element, .. }, next, ..] = steps else { return false };
-    let dresses = matches!(next.step, Step::Group { effect: Effect::Project { .. } | Effect::Mix(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Mask { .. }, .. });
+    let dresses = matches!(next.step, Step::Group { effect, .. } if effect.is_look() || matches!(effect, Effect::Project { .. } | Effect::Mix(_)));
     (by.a, by.b, by.c, by.d) == (1., 0., 0., 1.) && (next.element != *element || !dresses)
 }
 

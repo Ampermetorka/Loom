@@ -126,6 +126,12 @@ pub enum Effect {
     Mask { kind: MaskKind, bounds: Frame, stencil: u32, operand: u32 },
 }
 
+impl Effect {
+    pub fn is_look(&self) -> bool {
+        matches!(self, Self::AlphaFilter(_) | Self::Opacity(_) | Self::Blur(_) | Self::Shader { .. } | Self::Shadow { .. } | Self::Mask { .. })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Step {
     Shadow { shell: Shell, offset: [f64; 2], radius: f64, color: Rgba },
@@ -767,6 +773,11 @@ impl Pen<'_> {
         self.put(Step::Group { effect, end: 0 });
     }
 
+    fn has_look(&self) -> bool {
+        let own = self.into.open.iter().rev().filter_map(|&at| self.into.commands.get(at as usize));
+        own.take_while(|command| command.element == self.element).any(|command| matches!(command.step, Step::Group { effect, .. } if effect.is_look()))
+    }
+
     pub(super) fn close(&mut self, above: usize) {
         while self.into.open.len() > above {
             let Some(at) = self.into.open.pop() else { return };
@@ -776,8 +787,8 @@ impl Pen<'_> {
             }
             if now == at as usize + 1 {
                 if matches!(self.into.commands[at as usize],
-                    Command { step: Step::Group { effect: Effect::Clip(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Transform(_) | Effect::Mask { .. }, .. }, element, .. }
-                    if self.into.exits.leaves_from(element))
+                    Command { step: Step::Group { effect, .. }, element, .. }
+                    if (effect.is_look() || matches!(effect, Effect::Clip(_) | Effect::Transform(_))) && self.into.exits.leaves_from(element))
                 {
                     self.into.breaks += 1;
                 } else {
@@ -2406,6 +2417,10 @@ impl Traversal<'_> {
         if !transparent && (effects.is_some() || paint.opacity != 1.0 || entrance.is_some() || pen.into.exits.dresses(e)) {
             let fade = looped.as_ref().filter(|_| fades);
             stencil = self.open_effects(&paint, effects, shell, entrance, fade, &mut pen);
+            if pen.into.exits.dresses(e) && !pen.has_look() {
+                pen.into.breaks += 1;
+                pen.open(Effect::Opacity(1.0));
+            }
             if let Some(shader) = effects.and_then(|fx| fx.shader()) {
                 let reach = shader.reach([frame.width, frame.height]);
                 let read = crossing(frame, widened_clip(clip, reach));
@@ -3460,9 +3475,6 @@ impl PageLayout {
         }
         if fade.is_some() || paint.opacity != 1.0 {
             pen.open(Effect::Opacity(paint.opacity));
-        } else if blur <= 0. && effects.is_none_or(|effects| effects.mask().is_none()) && pen.into.exits.dresses(e) {
-            pen.into.breaks += 1;
-            pen.open(Effect::Opacity(1.0));
         }
         if blur > 0. {
             if pen.into.bends {

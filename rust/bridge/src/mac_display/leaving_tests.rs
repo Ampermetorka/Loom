@@ -173,6 +173,21 @@ fn a_view_that_leaves_stays_under_the_mask_of_its_parent() {
 }
 
 #[test]
+fn a_view_that_leaves_keeps_the_shadow_and_the_filter_of_its_parent() {
+    for look in [r##"shadow(color: "#0000ff", radius: 3, x: 0, y: 0, opacity: 1, path: false)"##, "alphaMorphology(radius: 3)"] {
+        for other in ["", &red("33")] {
+            let shown = page(&format!(r#"ZStack {{ {other} if shown {{ {}.transition("|fade/1/linear") }} }}.frame(width: 60, height: 60).{look}"#, red("ff")));
+            let path = shown.path(shown.colored(1.)[0]);
+            shown.set(1., false);
+            shown.at(1.5);
+            let [(holder, _)] = shown.holders().try_into().ok().unwrap();
+            assert_eq!(shown.path(holder)[1..], path[1..], "{look} {other}");
+            assert!(path.len() > 2, "{look} {other} {path:?}");
+        }
+    }
+}
+
+#[test]
 fn a_view_that_leaves_above_the_native_views_stays_above_them() {
     let shown = page(&format!(r#"ZStack {{ {} if shown {{ ZStack {{ {} }}.aboveNatives().transition("|fade/1/linear") }} }}"#, red("33"), red("ff")));
     let root = |id| shown.path(id).last().copied();
