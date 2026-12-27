@@ -1421,6 +1421,7 @@ pub(super) fn adjust_opacity(
         Shape::Text(_, _, _, _, _, _, opacity, _) => adjust(opacity),
         Shape::Image(draw) => adjust(&mut draw.opacity),
         Shape::Pattern(pattern) => adjust(&mut pattern.opacity),
+        Shape::Turned(turned) => adjust(&mut Rc::make_mut(turned).opacity),
         Shape::Backdrop(drop) => drop.place(drop.bounds, 1., factor as f32),
         Shape::Masked(inner, _) => return adjust_opacity(inner, stops, factor),
         _ => return false,

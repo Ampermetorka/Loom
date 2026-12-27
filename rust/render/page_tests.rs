@@ -1706,6 +1706,37 @@ fn an_element_removed_while_its_entrance_blurs_it_is_blurred_once() {
 }
 
 #[test]
+fn turned_text_fades_when_it_leaves() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d040005000573686f776e056c6967687407236666303030300e7c666164652f312f6c696e656172000101020001010100",
+        "00050300040000050212000503190003302f0003280002000133000504010013000001010f000126010001020200020a0003c801",
+        "0b00037801030400000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(100., 60., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 100., height: 60. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let mut brightest = |is_shown, now| {
+        surface.now = now;
+        let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_shown))], &[], surface, &mut measure).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap().pixels().map(|pixel| pixel.0[0]).max().unwrap()
+    };
+    let whole = f64::from(brightest(true, 1.));
+    assert!(whole > 200.);
+    brightest(false, 2.);
+    for (now, left) in [(2.25, 0.75), (2.5, 0.5), (2.75, 0.25)] {
+        assert!((f64::from(brightest(false, now)) - whole * left).abs() <= 1.5, "{now}");
+    }
+}
+
+#[test]
 fn text_is_drawn_at_its_size_while_it_shrinks_beside_a_mask() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
