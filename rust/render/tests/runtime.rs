@@ -2619,6 +2619,39 @@ fn a_radial_progress_wakes_the_page_only_when_the_display_does_not_turn_it() {
 }
 
 #[test]
+fn a_light_wakes_the_page_only_when_the_display_does_not_move_it() {
+    use loom_runtime::display::{Scene, Step};
+    use loom_runtime::page::{Page, Surface};
+    let surface = |now| Surface { viewport: Size { width: 100., height: 100. }, now, ..Surface::default() };
+    let moves = |colors: &str, more: &str, is_native: bool, now: f64| {
+        let bytes = compiled(&format!(
+            "VStack {{ Rect().frame(width: 80, height: 20).gradient(type: \"shimmer\", colors: {colors}{more}) Text(\"A\") }}"
+        ));
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(1.2), &mut Room).unwrap();
+        if is_native {
+            page.set_native_loops();
+            page.set_host_insets(Some([1., 0.])).unwrap();
+        }
+        page.step(&[], &[], surface(now), &mut Room).unwrap();
+        page.ensure_display().unwrap();
+        let (is_moving, due) = page.motion_schedule();
+        let (shot, mut scene) = (page.snapshot().unwrap(), Scene::default());
+        let scene = shot.layout.native_display_scene(shot.display, &mut scene).unwrap();
+        let has_light = scene.commands.iter().any(|c| matches!(c.step, Step::Fill { .. } | Step::Shade { .. }));
+        (has_light, is_moving || due.is_finite())
+    };
+    let (gray, clear) = ("[\"#303030\", \"#ffffff40\"]", "[\"clear\", \"#ffffff40\"]");
+    for now in [1.3, 2.4, 2.49] {
+        assert_eq!(moves(gray, "", false, now), (true, true), "{now}");
+        assert_eq!(moves(gray, "", true, now), (true, false), "{now}");
+        assert_eq!(moves(clear, "", true, now), (true, false), "{now}");
+        assert_eq!(moves(clear, ", vertical: true", true, now), (true, false), "{now}");
+    }
+    assert_eq!(moves(clear, ", static: true", true, 2.9), (true, false));
+    assert_eq!(moves(gray, ", outside: \"#ff0000\"", true, 1.3), (true, true));
+}
+
+#[test]
 fn a_radial_progress_cuts_its_glyph_and_its_badge_out_of_its_own_group() {
     use loom_runtime::display::{Effect, Mixing, Scene, Step};
     let drawn = |options: &str, is_native: bool| {
