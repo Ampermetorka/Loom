@@ -164,6 +164,52 @@ fn word_deletion_goes_past_the_line_break_on_a_mac() {
 }
 
 #[test]
+fn words_of_a_secure_field_are_one() {
+    for (windows, mac) in [(true, false), (false, false), (false, true)] {
+        for (secure, stop) in [(true, 0), (false, 4)] {
+            let mut state = Editing {
+                windows,
+                mac,
+                ..Default::default()
+            };
+            let mut other = TextEdit::new("a\nb\nc", 0, true);
+            state
+                .perform(&mut other, &ctx(), "deleteWordBackward:")
+                .unwrap();
+            state.secure = secure;
+            let mut edit = TextEdit::new("one two", 0, false);
+            state.perform(&mut edit, &ctx(), "moveWordLeft:").unwrap();
+            assert_eq!(edit.selection(), stop..stop);
+            edit.select(7, 7);
+            state
+                .perform(&mut edit, &ctx(), "moveWordLeftAndModifySelection:")
+                .unwrap();
+            assert_eq!(edit.selection(), stop..7);
+            edit.select(7, 7);
+            state
+                .perform(&mut edit, &ctx(), "deleteWordBackward:")
+                .unwrap();
+            assert_eq!(edit.text(), &"one two"[..stop]);
+        }
+        let mut state = Editing {
+            windows,
+            mac,
+            secure: true,
+            ..Default::default()
+        };
+        let mut edit = TextEdit::new("one two", 0, false);
+        edit.select(0, 0);
+        state.perform(&mut edit, &ctx(), "moveWordRight:").unwrap();
+        assert_eq!(edit.selection(), 7..7);
+        edit.select(1, 1);
+        state
+            .perform(&mut edit, &ctx(), "deleteWordForward:")
+            .unwrap();
+        assert_eq!(edit.text(), "o");
+    }
+}
+
+#[test]
 fn word_forward_includes_trailing_space_only_on_windows() {
     for windows in [false, true] {
         let mut state = Editing {

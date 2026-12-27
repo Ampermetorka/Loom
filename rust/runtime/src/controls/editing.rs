@@ -83,6 +83,7 @@ pub trait TextGeometry {
 pub struct Editing {
     pub windows: bool,
     pub mac: bool,
+    pub secure: bool,
     pub clipboard: Clipboard,
     words: WordMap,
     upstream: Option<usize>,
@@ -228,6 +229,8 @@ impl Editing {
                     edit.before(rules, at)?
                 }
             }
+            "WordLeft" | "WordBackward" if self.secure => 0,
+            "WordRight" | "WordForward" if self.secure => edit.length(),
             "WordLeft" | "WordRight" | "WordForward" | "WordBackward" => {
                 let visual = matches!(name, "WordLeft" | "WordRight");
                 let forward = matches!(name, "WordRight" | "WordForward")
@@ -419,13 +422,15 @@ impl Editing {
                         });
                     }
                     let at = edit.caret();
-                    let edge = if selector.starts_with("deleteBackward") {
+                    let edge = if selector.starts_with("deleteBackward") && self.secure {
+                        edit.before(rules, at)?
+                    } else if selector.starts_with("deleteBackward") {
                         edit.erased_before(rules, at)?
                     } else {
                         let target = self
                             .target(edit, rules, ctx.geometry, &base[6..], false)?
                             .index;
-                        if selector.starts_with("deleteWord") && !self.mac {
+                        if selector.starts_with("deleteWord") && !self.mac && !self.secure {
                             self.words.deletion_edge(at, target)
                         } else {
                             target

@@ -231,7 +231,9 @@ impl Keyboard {
                     .iter()
                     .position(|draft| Some(draft.identity) == identity);
                 let draft = draft.map(|at| self.drafts.remove(at));
-                self.field = Some(Field::open(screen, instance, draft));
+                let field = Field::open(screen, instance, draft);
+                self.editing.secure = field.actions.secure;
+                self.field = Some(field);
                 report_focus(screen, instance, true, true);
             }
         }
