@@ -4,6 +4,7 @@ import LoomCore
 public extension LoomDocumentHost {
     var pageSession: any LoomStateSession { runtime }
     func value(of name: String) -> Value? { pageSession.value(of: name) }
+    func listCount(of name: String) -> Int? { runtime.listCount(of: name) }
     func set(_ name: String, _ value: Value) { pageSession.set(name, value) }
     func set(_ name: String, _ value: Value, animation: Double) { runtime.set(name, value, animation: animation) }
     @discardableResult func dispatch(_ name: String, _ arguments: [Value] = [], directInput: Bool = false) -> Bool {

@@ -898,6 +898,7 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertEqual(rustView.runtime.value(of: "messages"), messages)
             for view in [swiftView, rustView] { XCTAssertTrue(view.runtime.applyListOps("messages", changes)) }
             XCTAssertEqual(rustView.runtime.value(of: "messages"), swiftView.runtime.value(of: "messages"))
+            for view in [swiftView, rustView] { XCTAssertEqual(view.listCount(of: "messages"), 299) }
         }
     }
 

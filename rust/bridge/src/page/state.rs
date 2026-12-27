@@ -67,9 +67,18 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let before = session.revision();
             let mut drop_result = None;
             match *request {
-                [Input::Text("readShared"), index] => {
+                [Input::Text(mode @ ("readShared" | "listCount")), index] => {
+                    let value = *session.state().get(integer::<usize>(index)?)?;
                     let mut out = frame::Writer(Vec::new());
-                    shared(&mut out, session.values(), *session.state().get(integer::<usize>(index)?)?)?;
+                    if mode == "listCount" {
+                        let count = match value {
+                            Value::List(range) => Value::Int(i64::from(range.count)),
+                            _ => Value::Null,
+                        };
+                        out.value(session.values(), count, 0)?;
+                    } else {
+                        shared(&mut out, session.values(), value)?;
+                    }
                     return Some(out.0);
                 }
                 [Input::Text("read"), index] => {

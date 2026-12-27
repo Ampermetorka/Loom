@@ -582,6 +582,7 @@ final class LoomRustSession: LoomPageSession {
         var reader = request(command)
         return reader?.value(snapshots: snapshots) ?? .null
     }
+    func listCount(_ slot: Int) -> Int? { shared([.string("listCount"), .int(slot)]).asInt }
     func read(_ slot: Int) -> Value { shared([.string(snapshots.isEmpty ? "read" : "readShared"), .int(slot)]) }
     func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { shared([.string("evalShared"), .int(Int(expression)), .list(locals)]) }
     func send(_ event: [Value]) -> [Int] { accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)]) ?? [] }

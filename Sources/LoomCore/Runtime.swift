@@ -1106,6 +1106,7 @@ public final class LoomGeometryTarget {
 
 package protocol LoomPageSession: AnyObject {
     func read(_ slot: Int) -> Value
+    func listCount(_ slot: Int) -> Int?
     func snapshot() -> [Value]
     func evaluate(_ expression: Int32, _ locals: [Value]) -> Value
     @discardableResult func send(_ event: [Value]) -> [Int]
@@ -3028,6 +3029,7 @@ public final class LoomRuntime {
     }
 
     public func value(of name: String) -> Value? { document.slot(named: name).map(slotValue) }
+    public func listCount(of name: String) -> Int? { document.slot(named: name).flatMap { listCount($0) } }
 
     public func set(_ name: String, _ value: Value) { if let s = document.slot(named: name) { set(slot: s, value) } }
 
@@ -4261,10 +4263,7 @@ public final class LoomRuntime {
         DispatchQueue.main.async { self?.handle(name, values) }
     }
 
-    private func listCount(_ slot: Int) -> Int? {
-        if case let .list(l) = slots[slot] { return l.count }
-        return nil
-    }
+    private func listCount(_ slot: Int) -> Int? { if let pageSession { return pageSession.listCount(slot) }; return swiftSlots[slot].asList?.count }
 
     private func listItem(_ slot: Int, _ index: Value) -> (Int, Value)? {
         guard case let .list(l) = slots[slot], let i = index.asInt, i >= 0, i < l.count else { return nil }
