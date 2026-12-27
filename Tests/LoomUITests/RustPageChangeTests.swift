@@ -29,6 +29,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     private func flush(_ view: LoomView) { view.layer?.sublayers?.forEach { $0.layoutIfNeeded() }; CATransaction.flush() }
+    private func scrollAndFlush(_ view: LoomView, _ element: Element, to offset: CGFloat) { view.scroll(element, toOffset: offset, animated: false); flush(view) }
     private func firstScroll(in root: Element) -> Element? { root.kind.isScroll ? root : root.children.lazy.compactMap(firstScroll(in:)).first }
     private func realizedCount(in view: LoomView) -> Int { view.runtime.lazyForEaches.reduce(0) { $0 + ($1.lazyRows?.compactMap { $0 }.count ?? 0) } }
 
@@ -110,6 +111,11 @@ final class RustPageChangeTests: XCTestCase {
             let (tabs, _) = try makeHostedView(Self.fixture("rust-page-sized-tabs"), state: [:], size: CGSize(width: 240, height: 160))
             XCTAssertEqual(tabs.frame(ofElement: "action")?.width, 60)
             XCTAssertEqual(tabs.renderPasses, 1)
+            let (bound, _) = try makeHostedView(Self.fixture("rust-page-bound-size"), state: [:], size: view.bounds.size)
+            bound.publish("revision", .int(1)); bound.updateNow(); flush(bound)
+            XCTAssertEqual(bound.value(of: "seen"), .int(1))
+            XCTAssertEqual(bound.frame(ofElement: "action")?.width, 76)
+            XCTAssertEqual(bound.renderPasses, 0)
             let (label, _) = try makeHostedView("Text(\"hello\")", state: [:], size: view.bounds.size)
             XCTAssertEqual(label.rustPage?.isLive, true)
             XCTAssertNil(label.element(id: "absent"))
@@ -156,8 +162,7 @@ final class RustPageChangeTests: XCTestCase {
             let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 120))
             let scroll = try XCTUnwrap(view.firstScroll())
             for first in [0, 1, 50] {
-                view.scroll(scroll, toOffset: CGFloat(first * 40), animated: false)
-                flush(view)
+                scrollAndFlush(view, scroll, to: CGFloat(first * 40))
                 XCTAssertEqual(view.tooltipRegions.map(\.text), (first..<first + 3).map { "row \($0)" })
                 XCTAssertEqual(view.tooltipRegions.map(\.rect.minY), [0, 40, 80])
                 XCTAssertTrue(view.rustDeferredLayout)
@@ -168,8 +173,7 @@ final class RustPageChangeTests: XCTestCase {
     func testDropOnScrolledRustRowLeavesSwiftRowsAsleep() throws {
         try withRustUI {
             let (view, window) = try makeHostedView(Self.fixture("rust-page-drop-rows"), state: [:], size: CGSize(width: 200, height: 120))
-            view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 200, animated: false)
-            flush(view)
+            scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 200)
             XCTAssertTrue(view.registeredDraggedTypes.contains(.fileURL))
             let drag = ShieldDraggingInfo(files: ["/tmp/row.txt"], location: view.convert(CGPoint(x: 45, y: 20), to: nil), window: window)
             XCTAssertEqual(view.draggingEntered(drag), .copy)
@@ -190,8 +194,7 @@ final class RustPageChangeTests: XCTestCase {
             view.onUpdate = { [weak view] _ in ready = view?.value(of: "ready") }
             view.set("ready", .bool(true)); view.updateNow(); flush(view)
             XCTAssertEqual(ready, .bool(true))
-            view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 200, animated: false)
-            flush(view)
+            scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 200)
             XCTAssertTrue(view.rustDeferredLayout)
             XCTAssertEqual(realizedCount(in: view), 0)
             view.publish("shown", .bool(true)); view.updateNow(); flush(view)
@@ -210,8 +213,7 @@ final class RustPageChangeTests: XCTestCase {
             let (pins, _) = try makeHostedView(Self.fixture("rust-page-row-pins"), state: [:], size: size)
             pins.pinRows(to: list)
             let scroll = try XCTUnwrap(list.firstScroll())
-            list.scroll(scroll, toOffset: 320, animated: false)
-            flush(list)
+            scrollAndFlush(list, scroll, to: 320)
             let date = try XCTUnwrap(pins.element(withId: "d1"))
             XCTAssertEqual(try XCTUnwrap(pins.rustPage?.pinnedLayer(of: date)).frame.minY, 8)
             XCTAssertTrue(list.rustDeferredLayout)
@@ -253,8 +255,7 @@ final class RustPageChangeTests: XCTestCase {
             let (view, _) = try makeHostedView("ScrollView { List(spacing: 0) { for i in range(200) key i { Rect().frame(height: 40).id(\"row\" + str(i)) }.rowHeight(40) } }", state: [:], size: CGSize(width: 200, height: 120))
             let scroll = try XCTUnwrap(view.firstScroll())
             XCTAssertEqual(scroll.contentSize.height, 8000)
-            view.scroll(scroll, toOffset: 200, animated: false)
-            flush(view)
+            scrollAndFlush(view, scroll, to: 200)
             XCTAssertEqual(view.rustPage?.firstVisibleRow()?.index, 5)
             XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("\tlayout."))
             XCTAssertTrue(view.rustDeferredLayout)
@@ -434,8 +435,7 @@ final class RustPageChangeTests: XCTestCase {
         try comparePages(Self.fixture("rust-page-keyed-buttons"), state: ["rows": Self.rows]) { reference, page in
             for view in [reference, page] {
                 LoomRustPage.isOn = view === page
-                view.scroll(try XCTUnwrap(firstScroll(in: view.runtime.root)), toOffset: 920, animated: false)
-                flush(view)
+                scrollAndFlush(view, try XCTUnwrap(firstScroll(in: view.runtime.root)), to: 920)
             }
             let frame = reference.rect(of: try XCTUnwrap(reference.element(id: "r25"))), point = CGPoint(x: frame.midX, y: frame.midY)
             XCTAssertEqual(page.frame(ofElement: "r25"), frame)

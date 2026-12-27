@@ -1566,7 +1566,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             rebaseHeldRows()
         }
         runtime.mergeLazyRowRemovals(into: &removed)
-        if runtime.hasGeometryBindings {
+        if runtime.hasGeometryBindings, !rustOwns {
             var passes = 0
             while passes < 2, publishSettlingGeometry(resuming: resumes) {
                 passes += 1
@@ -1716,14 +1716,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             rustNativeQuery = native.isEmpty && protected.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native), .list(protected)])).bytes
             if let page = (runtime.pageSession as? LoomRustSession)?.handle { rustNativeBlocker = rustNativeQuery.flatMap(page.nativeBlocker) }
             else { rustNativeBlocker = !protected.isEmpty ? "native.textField" : native.isEmpty ? nil : "native" }
-            rustDocumentBlocker = documentBlocker()
+            rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
         }
-        return rustDocumentBlocker ?? rustNativeBlocker
-    }
-
-    private func documentBlocker() -> String? {
-        if runtime.hasHandler("loadMore") { return "loadMore" }
-        return runtime.document.nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
+        if runtime.pageSession == nil || !runtime.lazyForEaches.isEmpty {
+            if runtime.hasGeometryBindings { return "geometry" }
+            if let rustDocumentBlocker { return rustDocumentBlocker }
+        }
+        return rustNativeBlocker
     }
 
     var rustOwnsLayout: Bool {
@@ -1736,7 +1735,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if reorder != nil || revealSession != nil || !closingReveals.isEmpty || pendingReveal != nil || minimalRevealAlignment != nil { return keepSwiftLayout("revealOrReorder") }
         if !plugins.allSatisfy({ ($0 as? LoomPageScene)?.usesPageScene == true }) || !interactionProxies.isEmpty { return keepSwiftLayout("pluginOrProxy") }
         if !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { return keepSwiftLayout("flight") }
-        if runtime.hasGeometryBindings { return keepSwiftLayout("geometry") }
         if !scrollRaisedViews.isEmpty || runtime.pageSession == nil && (raisedView != nil || belowView != nil || !renderer.raised.isEmpty || !renderer.lowered.isEmpty) { return keepSwiftLayout("overlay") }
         if textSelection.element != nil || holdsFocusRing || activeTextSearches != 0 { return keepSwiftLayout("textOrFocus") }
         if !accessibilityElements.isEmpty || anchoredPopover != nil { return keepSwiftLayout("accessibilityOrPopover") }

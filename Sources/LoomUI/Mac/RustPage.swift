@@ -491,7 +491,7 @@ final class LoomRustSession: LoomPageSession {
     weak var owner: LoomRustPage?
     private(set) var handle: LoomRustHandle?
     private var wake: DispatchWorkItem?, due = Double.infinity
-    private(set) var dirty = true
+    private(set) var dirty = true, changesFromRender = false
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:]
 
     static func start(_ runtime: LoomRuntime) -> LoomPageSession? {
@@ -632,7 +632,7 @@ final class LoomRustSession: LoomPageSession {
         guard let runtime, var reader = request(command), let ms = reader.count(), let deadline = reader.double(), let count = reader.count() else { return nil }
         var changed: [Int] = []
         for _ in 0 ..< count { guard let slot = reader.count() else { return nil }; changed.append(slot) }
-        if !changed.isEmpty { dirty = true }
+        if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
         if deadline != due {
             wake?.cancel()
             due = deadline
@@ -1997,7 +1997,8 @@ final class LoomRustPage {
     }
 
     func frame(of id: String) -> CGRect? {
-        guard !id.isEmpty, var reader = answer([.string("frame"), .string(id)], geometry: true) else { return nil }
+        let rendered = (view.runtime.pageSession as? LoomRustSession)?.changesFromRender == true && !view.runtime.hasPendingTreeChanges
+        guard !id.isEmpty, var reader = answer([.string("frame"), .string(id)], geometry: true, allowsPending: rendered) else { return nil }
         return reader.rect()
     }
 
