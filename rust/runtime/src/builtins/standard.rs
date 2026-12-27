@@ -94,6 +94,38 @@ fn duration(seconds: f64) -> Text {
     }
 }
 
+const DECIMAL_BASES: [u32; 77] = [
+    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6,
+    0x0D66, 0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80,
+    0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0,
+    0xFF10, 0x104A0, 0x10D30, 0x10D40, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0,
+    0x11650, 0x116C0, 0x116D0, 0x116DA, 0x11730, 0x118E0, 0x11950, 0x11BF0, 0x11C50, 0x11D50, 0x11DA0,
+    0x11DE0, 0x11F50, 0x16130, 0x16A60, 0x16AC0, 0x16B50, 0x16D70, 0x1CCF0, 0x1D7CE, 0x1D7D8, 0x1D7E2,
+    0x1D7EC, 0x1D7F6, 0x1E140, 0x1E2F0, 0x1E4F0, 0x1E5F1, 0x1E950, 0x1FBF0,
+];
+
+fn decimal_digit(ch: char) -> Option<u8> {
+    let code = u32::from(ch);
+    let idx = DECIMAL_BASES.partition_point(|&base| base <= code);
+    let base = *DECIMAL_BASES.get(idx.checked_sub(1)?)?;
+    let offset = code - base;
+    (offset < 10).then(|| b'0' + offset as u8)
+}
+
+fn unicode_digits(text: &str) -> Text {
+    let mut out = Text::new();
+    for cluster in loom_strings::characters(text) {
+        let mut chars = cluster.chars();
+        if let Some(ch) = chars.next()
+            && chars.next().is_none()
+            && let Some(digit) = decimal_digit(ch)
+        {
+            out.push(char::from(digit));
+        }
+    }
+    out
+}
+
 pub(crate) fn call(c: &Constants<'_>, a: &mut Arena, name: &str, args: &[Value]) -> Result<Value> {
     resolve(c, a, name, args, &[])
 }
@@ -369,8 +401,15 @@ pub(crate) fn resolve(
         }
         "text.number" | "text.digits" => {
             let s = super::text::text(v, first)?;
+            let owned;
             let properties = if s.is_ascii() {
                 s.as_ref()
+            } else if facts.is_empty() {
+                owned = unicode_digits(&s);
+                if name == "text.digits" {
+                    return a.string(owned);
+                }
+                owned.as_str()
             } else {
                 let [String(id)] = facts else {
                     return Err(Error::Unsupported("Unicode decimal digit values"));
@@ -505,10 +544,120 @@ pub(crate) fn resolve(
 
 #[cfg(test)]
 mod tests {
-    use super::call;
-    use crate::binary::Constants;
-    use crate::model::Value::{Bool, Int, Null};
-    use crate::values::Arena;
+    use super::*;
+
+    fn text_of(c: &Constants<'_>, a: &Arena, value: Value) -> Text {
+        Values {
+            constants: c,
+            arena: a,
+        }
+        .text(value)
+        .unwrap()
+    }
+
+    #[test]
+    fn unicode_decimal_digits_extract_across_scripts_and_mixed_text() {
+        let cases = [
+            ("۵۰", "50", Some(50)),
+            ("١٢٣", "123", Some(123)),
+            ("१२३", "123", Some(123)),
+            ("１２３", "123", Some(123)),
+            ("𝟙𝟚𝟛", "123", Some(123)),
+            ("Цена: 1,234 ₽", "1234", Some(1234)),
+            ("Привет", "", None),
+            ("Bot 🤖 42", "42", Some(42)),
+            ("٠٩", "09", Some(9)),
+        ];
+        for (input, expected_digits, expected_number) in cases {
+            let c = Constants::default();
+            let mut a = Arena::default();
+            let arg = a.push_text(input).unwrap();
+            let digits = resolve(&c, &mut a, "text.digits", &[arg], &[]).unwrap();
+            assert_eq!(text_of(&c, &a, digits), expected_digits, "{input:?}");
+            let number = resolve(&c, &mut a, "text.number", &[arg], &[]).unwrap();
+            assert_eq!(number, expected_number.map_or(Null, Int), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn unicode_decimal_digits_match_swift_grapheme_and_category_edges() {
+        let cases = [
+            ("1\u{0301}", "", None),
+            ("1\u{FE0F}\u{20E3}", "", None),
+            ("\u{06F5}\u{0301}", "", None),
+            ("²³", "", None),
+            ("Ⅳ", "", None),
+            ("1\u{200D}2", "2", Some(2)),
+            ("0\u{0301}5", "5", Some(5)),
+            ("1\u{FE0F}", "", None),
+            ("1\u{20E3}", "", None),
+            ("\u{0600}5", "", None),
+            ("\u{064B}5", "5", Some(5)),
+        ];
+        for (input, expected_digits, expected_number) in cases {
+            let c = Constants::default();
+            let mut a = Arena::default();
+            let arg = a.push_text(input).unwrap();
+            let digits = resolve(&c, &mut a, "text.digits", &[arg], &[]).unwrap();
+            assert_eq!(text_of(&c, &a, digits), expected_digits, "{input:?}");
+            let number = resolve(&c, &mut a, "text.number", &[arg], &[]).unwrap();
+            assert_eq!(number, expected_number.map_or(Null, Int), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn unicode_decimal_digits_truncate_number_at_18_and_keep_all_digits() {
+        let input = "۵".repeat(20);
+        let c = Constants::default();
+        let mut a = Arena::default();
+        let arg = a.push_text(&input).unwrap();
+        let digits = resolve(&c, &mut a, "text.digits", &[arg], &[]).unwrap();
+        assert_eq!(text_of(&c, &a, digits), "5".repeat(20));
+        let number = resolve(&c, &mut a, "text.number", &[arg], &[]).unwrap();
+        assert_eq!(number, Int(555_555_555_555_555_555));
+    }
+
+    #[test]
+    fn unicode_decimal_table_covers_adjacent_blocks_and_boundaries() {
+        for &base in &DECIMAL_BASES {
+            for offset in 0u32..10 {
+                let ch = char::from_u32(base + offset).unwrap();
+                assert_eq!(decimal_digit(ch), Some(b'0' + offset as u8));
+            }
+        }
+        for code in [
+            0x002Fu32, 0x003A, 0x065F, 0x066A, 0x06EF, 0x06FA, 0x116CF, 0x116E4, 0x1E5F0, 0x1E5FB,
+            0x1FBEF, 0x1FBFA,
+        ] {
+            let ch = char::from_u32(code).unwrap();
+            assert_eq!(decimal_digit(ch), None, "U+{code:04X}");
+        }
+    }
+
+    #[test]
+    fn unicode_decimal_digits_preserve_facts_validation() {
+        let c = Constants::default();
+        let mut a = Arena::default();
+        let input = a.push_text("۵a").unwrap();
+        let bad_facts = a.push_text("bad").unwrap();
+        assert_eq!(
+            resolve(&c, &mut a, "text.digits", &[input], &[bad_facts]),
+            Err(Error::InvalidReference)
+        );
+        let too_long = a.push_text("12345").unwrap();
+        assert_eq!(
+            resolve(&c, &mut a, "text.number", &[input], &[too_long]),
+            Err(Error::InvalidReference)
+        );
+        let wrong_type = Int(1);
+        assert_eq!(
+            resolve(&c, &mut a, "text.digits", &[input], &[wrong_type]),
+            Err(Error::Unsupported("Unicode decimal digit values"))
+        );
+        let valid_facts = a.push_text("5-").unwrap();
+        let out = resolve(&c, &mut a, "text.digits", &[input], &[valid_facts]).unwrap();
+        assert_eq!(text_of(&c, &a, out), "5");
+    }
 
     #[test]
     fn text_right_to_left_coerces_non_strings_to_false() {

@@ -337,6 +337,42 @@ test "long" { handle("start") advance(40000) expect(ticks == 4000) }
 }
 
 #[test]
+fn unicode_text_digits_and_number_run_natively_without_mocks() {
+    let dir = std::env::temp_dir().join(format!("loom-unicode-digits-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("digits.loom");
+    fs::write(
+        &path,
+        r#"import text
+state a = ""
+state b = ""
+state c = 0
+on compute(x, y) {
+    a = text.digits(x)
+    b = text.digits(y)
+    c = text.number(x)
+}
+Text(a)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "unicode digits" {
+    handle("compute", args: ["۵۰", "Цена: 1,234 ₽"])
+    expect(a == "50")
+    expect(b == "1234")
+    expect(c == 50)
+}
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "1 passed, 0 failed", "{}", report.json());
+}
+
+#[test]
 fn text_right_to_left_runs_natively_without_mocks() {
     let dir = std::env::temp_dir().join(format!("loom-rtl-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
