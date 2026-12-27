@@ -6195,10 +6195,12 @@ fn menu_rows<T>(rows: *const u8, count: usize, missing: T, work: impl FnOnce(&[u
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_menu_press(key: menu::Key, text: *const u8, size: usize, lengths: *const u32, count: usize) -> menu::Action {
-    if count > 3 * 65536 + 3 { return menu::Action::PASS; }
-    guard(menu::Action::PASS, || shown_string(text, size, |s| {
-        lend(lengths, count, |lengths| menu::press(key, s, lengths?))
-    }).unwrap_or(menu::Action::PASS))
+    guard(menu::Action::PASS, || {
+        if count > 3 * 65536 + 3 { return menu::Action::PASS; }
+        shown_string(text, size, |s| {
+            lend(lengths, count, |lengths| menu::press(key, s, lengths?))
+        }).unwrap_or(menu::Action::PASS)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -6242,7 +6244,7 @@ fn shown_string<T>(text: *const u8, length: usize, work: impl FnOnce(&str) -> Op
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_shown_holds(start: isize, length: isize, limit: isize) -> bool {
-    shown_text::holds(start, length, limit)
+    guard(false, || shown_text::holds(start, length, limit))
 }
 
 #[unsafe(no_mangle)]
@@ -6293,8 +6295,10 @@ control_calls! {
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_access_named(name: *const u8, length: usize) -> u8 {
-    if length > 32 { return 255; }
-    guard(255, || shown_string(name, length, Role::named).map_or(255, |r| r as u8))
+    guard(255, || {
+        if length > 32 { return 255; }
+        shown_string(name, length, Role::named).map_or(255, |r| r as u8)
+    })
 }
 
 use crate::navigation::{self as nav, DragInput};
