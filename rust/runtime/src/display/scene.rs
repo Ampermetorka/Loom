@@ -919,15 +919,15 @@ impl PageLayout {
     }
 
     pub fn scene(&mut self, viewport: Size, grid: Grid, into: &mut Scene) -> bool {
-        self.stage_scene(None, viewport, grid, into, None, false, true)
+        self.stage_scene(None, viewport, grid, into, None, false, super::Exits::Drawn)
     }
 
     pub fn scene_at(&mut self, stage: Stage, viewport: Size, grid: Grid, into: &mut Scene) -> bool {
-        self.stage_scene(Some(stage), viewport, grid, into, None, false, true)
+        self.stage_scene(Some(stage), viewport, grid, into, None, false, super::Exits::Drawn)
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn stage_scene(&mut self, stage: Option<Stage>, viewport: Size, grid: Grid, into: &mut Scene, entrance_wake: Option<Option<f64>>, flights: bool, track_exits: bool) -> bool {
+    pub(super) fn stage_scene(&mut self, stage: Option<Stage>, viewport: Size, grid: Grid, into: &mut Scene, entrance_wake: Option<Option<f64>>, flights: bool, exits: super::Exits) -> bool {
         let stamp = self.stamp();
         let rules = stage.map(|stage| [stage.reduces_motion, stage.is_tracking, stage.active]);
         let shown = Some((stamp, viewport, grid, rules));
@@ -948,7 +948,7 @@ impl PageLayout {
             into.still_since = now;
         }
         self.movers.begins_loops = now - into.still_since >= STILL;
-        self.movers.shows_exits = track_exits && self.has_exit_styles();
+        self.movers.shows_exits = exits == super::Exits::Drawn && self.has_exit_styles();
         let was_overflow = into.overflow;
         #[cfg(test)]
         let allow_keep = !into.skip_keep;
@@ -1037,8 +1037,10 @@ impl PageLayout {
             target.clone_from(&into.game);
             target.attach_physics(&into.simulations);
         }
+        let track_exits = exits != super::Exits::Skipped;
         if track_exits {
             let body = into.body();
+            into.exits.is_hosted = exits == super::Exits::Hosted;
             into.exits.update(self, stage, viewport, grid, &into.commands[..body], &into.waves_shown, &into.turn_origins, &mut into.wake);
             into.follow_leaving_waves(now);
         } else if into.exits.holds_items() {

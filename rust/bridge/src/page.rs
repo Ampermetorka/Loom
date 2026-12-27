@@ -19,7 +19,7 @@ use super::{LoomBridgeAnswer, bytes, find, keep};
 use input::{integer, list, number, packet, text};
 use loom_runtime::{
     access::AccessHost,
-    display::Grid,
+    display::{Exits, Grid},
     hashing::Map,
     host::{Kind, NamedBinding},
     identity::InstanceId,
@@ -2250,7 +2250,11 @@ fn perform(
         hosted.asker
     });
     live.page.set_scene_only(!matches!(output, Output::Display));
-    live.page.set_skip_exits(!matches!(output, Output::Display));
+    live.page.set_exits(match output {
+        Output::Display => Exits::Drawn,
+        Output::Advance => Exits::Hosted,
+        Output::Host => Exits::Skipped,
+    });
     let snap = live
         .page
         .step(events, scrolls, surface, &mut live.metrics)

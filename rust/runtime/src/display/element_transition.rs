@@ -1,5 +1,5 @@
 mod exit_groups;
-pub use exit_groups::{ExitGroups, ExitPlacementSample, ExitShadowSample, Sample as ExitSample, Source as ExitSource};
+pub use exit_groups::{ExitGroups, Exits, ExitPlacementSample, ExitShadowSample, Sample as ExitSample, Source as ExitSource};
 pub(crate) use exit_groups::Partings;
 use super::{Grid, Stage, keyframes::Channel, motion::FRAME};
 use crate::{

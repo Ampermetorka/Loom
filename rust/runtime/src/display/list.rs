@@ -167,7 +167,7 @@ pub struct Display {
     thumbs: Vec<(InstanceId, f64)>,
     pub(super) presenting: bool,
     pub(crate) scene_only: bool,
-    pub(crate) skip_exits: bool,
+    pub(crate) exits: super::Exits,
     pub(crate) flat_dirty: bool,
     pub(crate) skip_field_labels: bool,
     places: Vec<Place>,
@@ -578,7 +578,7 @@ impl PageLayout {
         }
         let scene = drawing.get_or_insert_with(Default::default);
         scene.set_reduced_transparency(self.reduces_transparency);
-        let changed = self.stage_scene(Some(stage), viewport, grid, scene, Some(entrance_wake), flights, !into.skip_exits);
+        let changed = self.stage_scene(Some(stage), viewport, grid, scene, Some(entrance_wake), flights, into.exits);
         into.drawing = drawing;
         changed || flat
     }

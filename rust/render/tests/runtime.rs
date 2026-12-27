@@ -2721,7 +2721,7 @@ fn an_element_that_leaves_during_an_endless_movement_goes_from_the_place_it_show
         let mut pages = looping(&format!("meta structuralAnimation = 0\nstate shown = true\nVStack {{ {source} }}"));
         let mut now = 99.6;
         for page in &mut pages {
-            page.set_skip_exits(!exits);
+            page.set_exits(if exits { loom_runtime::display::Exits::Drawn } else { loom_runtime::display::Exits::Skipped });
         }
         for _ in 0..10 {
             now += 0.053;

@@ -50,7 +50,8 @@ pub struct Source {
     motion: Option<ExitMotion>,
     host: Host,
     parent: Host,
-    parent_origin: [f64; 2],
+    carrier: Host,
+    carrier_origin: [f64; 2],
     pub scales: Vec<(Range<usize>, ExitScale)>,
     pub fades: Vec<(Range<usize>, ExitOpacity)>,
     pub colors: Vec<(Range<usize>, ExitColor)>,
@@ -159,6 +160,18 @@ pub struct Sample {
 }
 
 impl Sample {
+    pub fn since(&self, entered: Option<Pose>) -> (Pose, Affine) {
+        let pose = entered.map_or(self.pose, |drawn| self.pose.since(drawn));
+        let (scale, center) = (pose.scale, [self.frame.x + self.frame.width / 2., self.frame.y + self.frame.height / 2.]);
+        let about = |scale: f64, [x, y]: [f64; 2]| Affine::moved(-x, -y).then(Affine::scaled(scale, scale)).then(Affine::moved(x, y));
+        let inner = match (&self.geometry, self.zoom) {
+            (Some(geometry), _) => geometry.delta,
+            (None, Some((zoom, at))) => about(zoom, at),
+            _ => Affine::moved(0., 0.),
+        };
+        (pose, inner.then(about(scale, center)).then(Affine::moved(pose.offset.x, pose.offset.y)))
+    }
+
     fn painted_at(&self, commands: &[Command]) -> usize {
         let end = || commands.iter().rev().find_map(|command| match command.step {
             Step::Group { effect: Effect::Clip(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Transform(_), end }
@@ -178,6 +191,7 @@ struct Active {
     scale: Option<ExitScale>,
     motion: Option<ExitMotion>,
     parent: Host,
+    carrier: Host,
     origin: [f64; 2],
     waves: Vec<u64>,
 }
@@ -212,8 +226,17 @@ struct Found {
     any: u32,
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Exits {
+    #[default]
+    Drawn,
+    Hosted,
+    Skipped,
+}
+
 #[derive(Default)]
 pub struct ExitGroups {
+    pub(in crate::display) is_hosted: bool,
     pub unseen: Vec<usize>,
     pub sources: Vec<Source>,
     pub samples: Vec<Sample>,
@@ -517,6 +540,10 @@ impl PageLayout {
         }
     }
 
+    fn layer_around(&self, element: u32) -> Option<u32> {
+        std::iter::successors(self.layout.tree.host(element), |&e| self.layout.tree.host(e)).find(|&e| self.element_needs_layer(e))
+    }
+
     fn content_origin(&self, mut element: u32, include_offsets: bool) -> [f64; 2] {
         let tree = &self.layout.tree;
         let mut origin = [0., 0.];
@@ -632,6 +659,24 @@ impl ExitGroups {
         self.dresses.binary_search(&element).is_ok()
     }
 
+    pub fn spaces(&self, commands: &[Command]) -> Vec<(Range<usize>, Affine)> {
+        let mut spaces = Vec::new();
+        if self.turned.is_empty() {
+            return spaces;
+        }
+        let mut open: Vec<(usize, Affine)> = Vec::new();
+        for (at, command) in commands.iter().enumerate() {
+            let Step::Group { effect: Effect::Transform(by), end } = command.step else { continue };
+            open.retain(|group| group.0 > at);
+            let turn = open.last().map_or(by, |outer| by.then(outer.1));
+            open.push((end as usize, turn));
+            if let Some([x, y]) = self.turned(command.element) {
+                spaces.push((at..end as usize, Affine::moved(-x, -y).then(turn)));
+            }
+        }
+        spaces
+    }
+
     pub fn turned(&self, element: u32) -> Option<[f64; 2]> {
         let at = self.turned.binary_search_by_key(&element, |&(turned, _)| turned).ok()?;
         Some(self.turned[at].1)
@@ -733,8 +778,8 @@ impl ExitGroups {
                 places.sort_by_key(|place| place.start);
                 places_sorted = true;
             }
-            let mut origin = source.parent_origin;
-            if let Some((parent, key)) = source.parent
+            let mut origin = source.carrier_origin;
+            if let Some((parent, key)) = source.carrier
                 && page.present(parent, key)
             {
                 let carried = page.exit_carry(parent);
@@ -750,6 +795,7 @@ impl ExitGroups {
                 scale: source.scale.take(),
                 motion: source.motion.take(),
                 parent: source.parent,
+                carrier: source.carrier,
                 origin,
                 waves: std::mem::take(&mut source.waves),
             };
@@ -807,7 +853,7 @@ impl ExitGroups {
                         self.waves.extend_from_slice(&active.waves);
                     }
                     if gone && pose.opacity > 0. && pose.scale > 0. {
-                        if let Some((parent, _)) = active.parent {
+                        if let Some((parent, _)) = active.carrier {
                             let current = page.content_origin(parent, true);
                             pose.offset.x += current[0] - active.origin[0];
                             pose.offset.y += current[1] - active.origin[1];
@@ -928,7 +974,9 @@ impl ExitGroups {
                     continue;
                 }
                 let is_unseen = self.unseen.binary_search(&start).is_ok();
-                let fade = if is_unseen {
+                let fade = if self.is_hosted {
+                    None
+                } else if is_unseen {
                     page.movers.channel_track(&page.layout.tree, command.element, Channel::Opacity).map(ExitOpacity::unseen)
                 } else {
                     commands.get(start..at).and_then(|steps| page.exit_fade(steps, now))
@@ -937,12 +985,12 @@ impl ExitGroups {
                 let hidden = is_unseen.then_some(command.element);
                 let shown = start + usize::from(is_unseen);
                 let command = commands.get(shown).unwrap_or(command);
-                let scaling = commands.get(shown..at).and_then(|steps| {
+                let scaling = commands.get(shown..at).filter(|_| !self.is_hosted).and_then(|steps| {
                     let ([fill] | [_, fill]) = steps else { return None };
                     let Step::Fill { shell, .. } = fill.step else { return None };
                     page.exit_scale(command, (&commands[..start], &self.turned), fill.element, now, Some(shell.frame))
                 });
-                let color = commands.get(start..at).and_then(|steps| page.exit_color(steps, now)).map(|color| (start..at, color));
+                let color = commands.get(start..at).filter(|_| !self.is_hosted).and_then(|steps| page.exit_color(steps, now)).map(|color| (start..at, color));
                 let kept = open.iter().zip(chain.iter().rev()).take_while(|((element, _), owner)| element == *owner).count();
                 open.truncate(kept);
                 for (_, source) in &open {
@@ -994,7 +1042,7 @@ impl ExitGroups {
         self.dressed.sort_unstable();
         self.dressed.dedup();
         self.turned.sort_unstable_by_key(|&(element, _)| element);
-        if tracks {
+        if tracks && !self.is_hosted {
             self.follow(page, commands, changed);
         }
         if !self.samples.is_empty() {
@@ -1150,6 +1198,12 @@ impl ExitGroups {
         let parent = page.layout.tree.host(element).map(|e| (e, page.identity(e).0));
         let parent_origin = parent.map_or([0.; 2], |(parent, _)| page.content_origin(parent, true));
         let frame = page.shown_frame_at(element, parent_origin);
+        let (carrier, carrier_origin) = if self.is_hosted {
+            let carrier = page.layer_around(element).map(|e| (e, page.identity(e).0));
+            (carrier, carrier.map_or([0.; 2], |(carrier, _)| page.content_origin(carrier, true)))
+        } else {
+            (parent, parent_origin)
+        };
         let is_unseen = self.unseen.binary_search(&range.start).is_ok();
         let steps = commands.get(range.start + usize::from(is_unseen)..range.end)?;
         let motion = if let Some(placement) = page.exit_geometry(element, frame, steps, &departure) {
@@ -1170,7 +1224,8 @@ impl ExitGroups {
             is_unseen: false,
             host,
             parent,
-            parent_origin,
+            carrier,
+            carrier_origin,
             scales: Vec::new(),
             fades: Vec::new(),
             colors: Vec::new(),

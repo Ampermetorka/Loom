@@ -1,0 +1,253 @@
+use super::{Node, Presenter, Style, UPPER_ROOT, open, present};
+use crate::page::{Output, motion_tests, step};
+use std::{cell::RefCell, sync::Mutex};
+
+thread_local! {
+    static SENT: RefCell<Vec<(u32, u64)>> = const { RefCell::new(Vec::new()) };
+}
+
+extern "C" fn count(_: usize, event: u32, id: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+    SENT.with_borrow_mut(|sent| sent.push((event, id)));
+    true
+}
+
+struct Shown {
+    page: u64,
+    handle: u64,
+    start: f64,
+}
+
+impl Shown {
+    fn new(source: &str) -> Self {
+        let page = motion_tests::hosted(motion_tests::test_page(source));
+        let start = crate::with_page_snapshot(page, |s| s.seconds).unwrap();
+        let shown = Self { page, handle: open().id, start };
+        shown.at(1.);
+        shown
+    }
+
+    fn at(&self, seconds: f64) {
+        let time = [b"LPI0".as_slice(), &(self.start + seconds).to_le_bytes()].concat();
+        assert_eq!(step(self.page, Some(&time), Output::Advance).state, crate::DONE);
+        self.draw();
+    }
+
+    fn draw(&self) {
+        SENT.with_borrow_mut(Vec::clear);
+        assert!(present(self.handle, self.page, 2., 0, count).is_some());
+    }
+
+    fn set(&self, seconds: f64, shown: bool) {
+        const TIME: usize = 32;
+        let mut packet = motion_tests::packet(Some(shown), None);
+        packet[TIME] = 4;
+        packet[TIME + 1..TIME + 9].copy_from_slice(&(self.start + seconds).to_le_bytes());
+        assert_eq!(step(self.page, Some(&packet), Output::Advance).state, crate::DONE);
+        self.draw();
+    }
+
+    fn tree<T>(&self, read: impl FnOnce(&dyn Fn(u64) -> Node, &[u64]) -> T) -> T {
+        let state = crate::find::<Mutex<Presenter>>(self.handle).unwrap();
+        let state = state.lock().unwrap();
+        let nodes = &state.previous.nodes;
+        let ids: Vec<_> = nodes.iter().map(|(id, _)| *id).collect();
+        read(&|id| nodes.iter().find(|node| node.0 == id).unwrap().1.clone(), &ids)
+    }
+
+    fn colored(&self, red: f64) -> Vec<u64> {
+        self.tree(|node, ids| ids.iter().copied().filter(|&id| node(id).style.color == [red, 0., 0., 1.]).collect())
+    }
+
+    fn holders(&self) -> Vec<(u64, Node)> {
+        self.tree(|node, ids| ids.iter().map(|&id| (id, node(id))).filter(|(_, node)| node.style.kind == 6 && node.instance == u32::MAX && !node.is_leaving).collect())
+    }
+
+    fn path(&self, id: u64) -> Vec<u64> {
+        self.tree(|node, ids| {
+            let above = |id: &u64| ids.iter().copied().find(|&other| node(other).children.contains(id));
+            std::iter::successors(Some(id), above).collect()
+        })
+    }
+
+    fn moves_on(&self) -> bool {
+        crate::with_page_snapshot(self.page, |s| s.moves_on).unwrap()
+    }
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        assert!(crate::free(self.handle) && crate::free(self.page));
+    }
+}
+
+fn red(value: &str) -> String {
+    format!(r##"Rect().fill("#{value}0000").frame(width: 40, height: 20)"##)
+}
+
+fn page(leaving: &str) -> Shown {
+    Shown::new(&format!("meta structuralAnimation = 0\nstate shown = true\n{leaving}"))
+}
+
+#[test]
+fn a_view_that_leaves_fades_with_its_own_layer_and_the_page_rests_after_it() {
+    let shown = page(&format!(r#"ZStack {{ {} if shown {{ {}.transition("|fade/1/linear") }} {} }}"#, red("00"), red("ff"), red("33")));
+    let layer = shown.colored(1.);
+    assert_eq!((layer.len(), shown.holders().len(), shown.moves_on()), (1, 0, false));
+    shown.set(1., false);
+    for (seconds, opacity) in [(1.25, 0.75), (1.5, 0.5), (1.75, 0.25)] {
+        shown.at(seconds);
+        let [(holder, node)] = shown.holders().try_into().ok().unwrap();
+        assert!((node.style.color[3] - opacity).abs() < 1e-6, "{seconds} {}", node.style.color[3]);
+        assert_eq!((node.children.clone(), shown.colored(1.)), (layer.clone(), layer.clone()));
+        assert!(SENT.with_borrow(|sent| sent.iter().all(|&(event, id)| matches!(event, 1 | 5) || id == holder)));
+        let around = shown.path(holder)[1];
+        let order = shown.tree(|node, _| node(around).children);
+        let front = shown.colored(0.2)[0];
+        assert!(order.iter().position(|&id| id == holder) < order.iter().position(|&id| id == front));
+        assert!(shown.moves_on());
+    }
+    shown.at(2.1);
+    shown.at(2.2);
+    assert_eq!((shown.colored(1.).len(), shown.holders().len(), shown.moves_on()), (0, 0, false));
+}
+
+#[test]
+fn a_view_that_leaves_shrinks_and_moves_about_its_own_middle() {
+    let shown = page(&format!(r#"VStack {{ if shown {{ {}.transition("|shrink@0.5/1/linear") }} }}"#, red("ff")));
+    shown.set(1., false);
+    shown.at(1.5);
+    let [(_, node)] = shown.holders().try_into().ok().unwrap();
+    let layer = shown.colored(1.)[0];
+    let frame = shown.tree(|node, _| node(layer).style.frame);
+    let [a, b, c, d, x, y] = node.style.args;
+    assert!((a - 0.75).abs() < 1e-6 && (d - 0.75).abs() < 1e-6 && b == 0. && c == 0., "{:?}", node.style.args);
+    let middle = [frame[0] + frame[2] / 2., frame[1] + frame[3] / 2.];
+    assert!((middle[0] * a + x - middle[0]).abs() < 1e-6 && (middle[1] * d + y - middle[1]).abs() < 1e-6);
+}
+
+#[test]
+fn a_view_that_comes_back_replaces_its_leaving_copy() {
+    let shown = page(&format!(r#"VStack {{ if shown {{ {}.transition("|fade/1/linear") }} }}"#, red("ff")));
+    shown.set(1., false);
+    shown.at(1.5);
+    let leaving = shown.colored(1.);
+    shown.set(1.5, true);
+    shown.at(1.6);
+    shown.at(3.);
+    assert_eq!((shown.colored(1.).len(), shown.holders().len()), (1, 0));
+    assert_ne!(shown.colored(1.), leaving);
+    shown.set(3., false);
+    shown.at(3.5);
+    assert_eq!((shown.colored(1.).len(), shown.holders().len()), (1, 1));
+}
+
+#[test]
+fn a_view_that_leaves_stays_inside_the_clip_of_its_parent() {
+    let shown = page(&format!(r#"ZStack {{ if shown {{ {}.transition("|fade/1/linear") }} }}.frame(width: 60, height: 60).radius(9).clip()"#, red("ff")));
+    let before = shown.path(shown.colored(1.)[0]);
+    shown.set(1., false);
+    shown.at(1.5);
+    let [(holder, _)] = shown.holders().try_into().ok().unwrap();
+    assert_eq!(shown.path(holder)[1..], before[1..], "{before:?}");
+    assert!(before.len() > 2);
+}
+
+#[test]
+fn a_view_that_leaves_above_the_native_views_stays_above_them() {
+    let shown = page(&format!(r#"ZStack {{ {} if shown {{ ZStack {{ {} }}.aboveNatives().transition("|fade/1/linear") }} }}"#, red("33"), red("ff")));
+    let root = |id| shown.path(id).last().copied();
+    assert_eq!(root(shown.colored(1.)[0]), Some(UPPER_ROOT));
+    shown.set(1., false);
+    shown.at(1.5);
+    assert_eq!(root(shown.colored(1.)[0]), Some(UPPER_ROOT));
+    assert_eq!(shown.holders().len(), 1);
+}
+
+#[test]
+fn a_parent_that_leaves_takes_a_child_that_was_leaving_with_it() {
+    let source = r#"
+        ZStack { if shown { ZStack { INNER OUTER }.transition("|fade/2/linear") } }
+    "#;
+    let source = source.replace("INNER", &red("33")).replace("OUTER", &red("ff"));
+    let shown = page(&source);
+    shown.set(1., false);
+    shown.at(1.5);
+    assert_eq!((shown.colored(0.2).len(), shown.colored(1.).len(), shown.holders().len()), (1, 1, 1));
+}
+
+#[test]
+fn a_view_that_leaves_while_it_enters_starts_from_the_opacity_it_shows() {
+    let shown = page(&format!(r#"VStack {{ if shown {{ {}.transition("fade/1/linear|fade/1/linear") }} }}"#, red("ff")));
+    let seen = |shown: &Shown| {
+        let path = shown.path(shown.colored(1.)[0]);
+        shown.tree(|node, _| path.iter().map(|&id| node(id).style).map(|style| match style.kind {
+            5 => style.args[0],
+            6 if style.flags & 64 != 0 => style.color[3],
+            28 if style.flags & 64 != 0 => style.args[0],
+            _ => 1.,
+        }).product::<f64>())
+    };
+    shown.set(1., false);
+    shown.at(3.);
+    shown.set(3., true);
+    shown.at(3.5);
+    let entering = seen(&shown);
+    shown.set(3.5, false);
+    let start = seen(&shown);
+    shown.at(3.75);
+    let later = seen(&shown);
+    assert!(entering > 0.3 && entering < 0.7, "{entering}");
+    assert!((start - entering).abs() < 0.02 && later < start && later > 0., "{entering} {start} {later}");
+}
+
+#[test]
+fn a_view_that_leaves_moves_with_the_layer_around_it_and_not_with_a_plain_stack() {
+    let source = |look: &str| format!(r#"VStack(alignment: .leading) {{ if shown {{ {} }} HStack {{ if shown {{ {}.transition("|fade/1/linear") }} {} }}{look} }}"#, red("00"), red("ff"), red("33"));
+    for (look, by) in [("", 0.), (r##".background("#00ff00")"##, -14.)] {
+        let shown = page(&source(look));
+        shown.set(1., false);
+        shown.at(3.);
+        shown.set(3., true);
+        shown.at(3.1);
+        shown.set(3.1, false);
+        shown.at(3.5);
+        let [(_, node)] = shown.holders().try_into().ok().unwrap();
+        assert!((node.style.args[5] - by).abs() < 1., "{look} {:?}", node.style.args);
+    }
+}
+
+#[test]
+fn a_view_that_leaves_keeps_its_place_in_the_group_around_it() {
+    let layer = |shown: &Shown| shown.tree(|node, ids| ids.iter().copied().find(|&id| node(id).style.color == [1., 0., 0., 1.]).unwrap());
+    let place = |shown: &Shown| {
+        let layer = layer(shown);
+        let path = shown.path(layer);
+        shown.tree(|node, _| {
+            let [x, y, width, height] = node(layer).style.frame;
+            let turns: Vec<_> = path.iter().map(|&id| node(id).style).filter(|style| style.kind == 6).collect();
+            [[x, y], [x + width, y + height]].map(|corner| {
+                turns.iter().fold(corner, |[x, y], style| {
+                    let ([left, top, ..], [a, b, c, d, tx, ty]) = (style.frame, style.args);
+                    let (x, y) = (x - left, y - top);
+                    [x * a + y * c + tx + left, x * b + y * d + ty + top]
+                })
+            })
+        })
+    };
+    let near = |a: [[f64; 2]; 2], b: [[f64; 2]; 2]| a.as_flattened().iter().zip(b.as_flattened()).all(|(a, b)| (a - b).abs() < 1.);
+    for (look, value, after) in [("offset", "60", "60"), ("offset", "60", "0"), ("scale", "0.5", "0.5"), ("scale", "0.5", "1"), ("rotation", "90", "90"), ("scale", "1", "0.5")] {
+        let source = |value: &str, after: &str| {
+            let value = if look == "offset" { format!("x: shown ? {value} : {after}") } else { format!("shown ? {value} : {after}") };
+            format!(r#"HStack {{ {} if shown {{ {}.transition("|fade/1/linear") }} }}.{look}({value})"#, red("33"), red("ff"))
+        };
+        let leaving = page(&source(value, after));
+        let first = place(&leaving);
+        leaving.set(1., false);
+        leaving.at(1.5);
+        assert_eq!(leaving.holders().len(), 1, "{look} {value} {after}");
+        let still = page(&source(after, value));
+        let expected = if value == after { first } else { place(&still) };
+        let now = place(&leaving);
+        assert!(near(now, expected), "{look} {value} {after}: {first:?} {expected:?} {now:?}");
+    }
+}
