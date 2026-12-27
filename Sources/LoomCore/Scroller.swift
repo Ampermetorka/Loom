@@ -85,7 +85,7 @@ public struct LoomScrollTrack {
                   scrollerInsets: element.shownScrollerInsets, chromeInsets: (element.contentInsetTop, element.contentInsetBottom),
                   style: style, margin: margin, fixedWidths: fixedWidths, offset: element.scrollOffset.y)
     }
-    private func indicator(_ value: CGFloat?) -> LoomIndicatorKnob {
+    package func indicator(_ value: CGFloat?) -> LoomIndicatorKnob {
         .init(bar: scroller.bar, style: LoomScrollIndicator.indicator(style), width: width,
               normal: Double(fixedWidths?.resting ?? .nan), hover: Double(fixedWidths?.expanded ?? .nan), offset: Double(value ?? offset))
     }

@@ -7033,3 +7033,13 @@ control_calls! {
     fn loom_find_accepts(accepted:bool,selection:bool,included:bool) -> bool = false, accepted && (!selection || included);
     fn loom_find_strip_delta(mid:f64,parent:f64) -> f64 = 0., mid-parent;
 }
+
+control_calls! {
+    fn loom_wheel_batch(queued:f64,same:bool,dy:f64,deferred:bool,offset:f64,limit:f64) -> scroll::Batch = scroll::Batch::default(), scroll::batch(queued,same,dy,deferred,offset,limit);
+    fn loom_wheel_activity(phase:u8,live:bool,handles:bool,same:bool,rest:f64) -> scroll::Activity = scroll::Activity::default(), scroll::activity(phase,live,handles,same,rest);
+    fn loom_wheel_frame(queued:bool,dirty:bool,gliding:bool) -> bool = false, queued || dirty || gliding;
+    fn loom_wheel_flush(rendered:bool,delta:f64) -> bool = false, rendered && delta!=0.;
+    fn loom_wheel_track(horizontal:bool,shown:bool) -> bool = false, !horizontal && shown;
+    fn loom_bar_down(knob:scroll::Knob,y:f64,top:f64,scale:f64,jumps:bool,page:f64) -> scroll::KnobPress = scroll::KnobPress::default(), knob.down(y,top,scale,jumps,page);
+    fn loom_bar_drag(knob:scroll::Knob,y:f64,top:f64,scale:f64,grab:f64) -> f64 = 0., knob.drag(y-top,grab,scale.max(1.));
+}

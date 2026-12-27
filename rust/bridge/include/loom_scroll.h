@@ -160,4 +160,14 @@ bool loom_slide_due(bool moving, double deadline, double now);
 uint8_t loom_glide_course(bool owned, double now, double finish, bool tracking, bool ended, double last, double delay);
 double loom_glide_period(double rate);
 double loom_glide_shift(double current, double previous);
+typedef struct { double amount; bool flush, wait, step; } LoomWheelBatch;
+typedef struct { bool notify, schedule; double delay; } LoomWheelActivity;
+typedef struct { double grab, offset; bool holds, scroll, animate; } LoomKnobPress;
+LoomWheelBatch loom_wheel_batch(double queued, bool same, double dy, bool deferred, double offset, double limit);
+LoomWheelActivity loom_wheel_activity(uint8_t phase, bool live, bool handles, bool same, double rest);
+bool loom_wheel_frame(bool queued, bool dirty, bool gliding);
+bool loom_wheel_flush(bool rendered, double delta);
+bool loom_wheel_track(bool horizontal, bool shown);
+LoomKnobPress loom_bar_down(LoomIndicatorKnob knob, double y, double top, double scale, bool jumps, double page);
+double loom_bar_drag(LoomIndicatorKnob knob, double y, double top, double scale, double grab);
 #endif

@@ -1590,3 +1590,146 @@ mod slide_tests {
         assert_eq!(slide_request(3., 3.005), 0.);
     }
 }
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Batch {
+    amount: f64,
+    flush: bool,
+    wait: bool,
+    step: bool,
+}
+pub fn batch(queued: f64, same: bool, dy: f64, deferred: bool, offset: f64, limit: f64) -> Batch {
+    let flush = !deferred || !same;
+    let amount = if flush {
+        dy
+    } else if reversed(queued, dy) {
+        wheel_queue(queued, dy, offset, limit)
+    } else {
+        queued + dy
+    };
+    Batch {
+        amount,
+        flush,
+        wait: deferred,
+        step: !deferred && dy != 0.,
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct KnobPress {
+    grab: f64,
+    offset: f64,
+    holds: bool,
+    scroll: bool,
+    animate: bool,
+}
+impl Knob {
+    pub fn down(self, point: f64, top: f64, scale: f64, jumps: bool, page: f64) -> KnobPress {
+        let scale = scale.max(1.);
+        let knob = self.frame(true, scale);
+        let result = press(point, knob.y + top, knob.height, jumps, page);
+        let offset = if !result.holds {
+            self.offset + result.amount
+        } else if result.moves {
+            self.drag(point - top, result.amount, scale)
+        } else {
+            self.offset
+        };
+        KnobPress {
+            grab: result.amount,
+            offset,
+            holds: result.holds,
+            scroll: result.moves || !result.holds,
+            animate: !result.holds,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Activity {
+    pub notify: bool,
+    pub schedule: bool,
+    pub delay: f64,
+}
+pub fn activity(phase: u8, live: bool, handles: bool, same: bool, rest: f64) -> Activity {
+    match phase {
+        0 if handles && !live => Activity {
+            notify: !same,
+            schedule: true,
+            delay: rest,
+        },
+        1 => Activity {
+            notify: !live,
+            ..Default::default()
+        },
+        2 => Activity {
+            notify: live,
+            ..Default::default()
+        },
+        3 if live => Activity {
+            schedule: true,
+            delay: 0.05,
+            ..Default::default()
+        },
+        _ => Activity::default(),
+    }
+}
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    #[test]
+    fn grabbing_paging_and_jumping_use_the_displayed_knob() {
+        let knob = Knob {
+            bar: ScrollBar {
+                start: 0.,
+                track: 200.,
+                visible: 200.,
+                content: 800.,
+            },
+            style: IndicatorStyle {
+                width: 3.,
+                expanded: 8.,
+                inset: 0.,
+                radius: 2.,
+                top: 0.,
+                bottom: 0.,
+                styled: true,
+            },
+            width: 500.,
+            normal: 3.,
+            hover: 8.,
+            offset: 200.,
+        };
+        let frame = knob.frame(true, 2.);
+        let grab = knob.down(frame.y + 10. + frame.height * 0.5, 10., 2., false, 180.);
+        assert!(grab.holds && !grab.scroll && (grab.grab - 0.5).abs() < 1e-7);
+        let page = knob.down(200., 10., 2., false, 180.);
+        assert!(page.scroll && page.animate && !page.holds);
+        assert_eq!(page.offset, 380.);
+        let jump = knob.down(200., 10., 2., true, 180.);
+        assert!(jump.holds && jump.scroll && !jump.animate);
+        assert_eq!(jump.offset, knob.drag(190., jump.grab, 2.));
+    }
+    #[test]
+    fn coalescing_keeps_the_reversed_distance_at_edges() {
+        let turn = batch(38., true, -8., true, 92., 100.);
+        assert_eq!(turn.amount, 0.);
+        assert!(turn.wait && !turn.flush && !turn.step);
+        assert_eq!(batch(20., true, 4., true, 90., 100.).amount, 24.);
+        assert!(batch(5., false, 0., true, 0., 5.).flush);
+        assert!(batch(0., false, 9., false, 0., 5.).step);
+    }
+    #[test]
+    fn only_the_first_wheel_event_reports_the_start() {
+        assert!(activity(0, false, true, false, 0.2).notify);
+        let next = activity(0, false, true, true, 0.2);
+        assert!(!next.notify && next.schedule && next.delay == 0.2);
+        assert!(!activity(0, true, true, false, 0.2).schedule);
+        assert!(!activity(1, true, true, false, 0.).notify);
+        assert!(activity(2, true, true, false, 0.).notify);
+        assert!(!activity(3, false, true, false, 0.).schedule);
+    }
+}
