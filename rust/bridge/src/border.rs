@@ -6359,3 +6359,43 @@ control_calls! {
     fn loom_find_omission(laid:bool,secret:bool,empty:bool,displayed:bool,plain:bool) -> u8 = 0, find_text::omission(laid,secret,empty,displayed,plain);
     fn loom_find_entry(current:bool,index:isize,count:isize,start:isize,length:isize,limit:isize) -> bool = false, current && index>=0 && index<count && length>0 && shown_text::holds(start,length,limit);
 }
+
+use loom_runtime::access as spoken;
+
+control_calls! {
+    fn loom_access_chevron(point:u32) -> bool = false, char::from_u32(point).is_some_and(spoken::is_chevron);
+    fn loom_access_frame(clipped:bool,offscreen:bool,trusted:bool,visible:bool) -> u8 = 0, if trusted && !clipped && (offscreen || visible) {1} else if visible {2} else {0};
+    fn loom_access_allowed(disabled:bool,hidden:bool,handler:bool,offered:bool) -> bool = false, !disabled && !hidden && handler && offered;
+    fn loom_access_slider(kind:u8,disabled:bool,interactive:bool) -> bool = false, access::actions(kind,disabled,false,interactive,false,false,false).edit;
+    fn loom_access_index(index:f64,length:usize) -> isize = -1, if index>=0. && index.fract()==0. && index<length as f64 {index as isize} else {-1};
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_access_flags(name:*const u8,length:usize) -> u8 {
+    guard(1, || {
+        if length>32 {return 0;}
+        shown_string(name,length,|s|Some(match s {
+            "none"=>1,
+            "sensitive"=>2,
+            "tabGroup"=>4,
+            _ if Role::exposes_children(s)=>12,
+            _=>0,
+        })).unwrap_or(1)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_access_trim(text:*const u8,length:usize,chevrons:bool) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER,|| crate::bytes(|| shown_string(text,length,|s| {
+        Some(if chevrons {spoken::trimmed(s)} else {spoken::trim_text(s.to_owned())}.into_bytes())
+    })))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_access_single_link(text:*const u8,length:usize,start:isize,count:isize) -> bool {
+    guard(false, || shown_string(text,length,|s|{
+        let from=usize::try_from(start).ok()?;
+        let end=from.checked_add(usize::try_from(count).ok()?)?;
+        Some(spoken::is_single_link(s,from..end))
+    }).unwrap_or(false))
+}

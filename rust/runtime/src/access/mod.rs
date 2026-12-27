@@ -121,6 +121,20 @@ struct Reader<'a, 'd, H> {
     nodes: Vec<AccessNode>,
 }
 
+pub fn trim_text(raw: String) -> String {
+    let solid = |c: char| matches!(c, '!'..='~') || c.is_alphabetic();
+    let whole = raw.chars().next().is_none_or(solid) && raw.chars().next_back().is_none_or(solid);
+    if whole { raw } else { trim(&raw).to_owned() }
+}
+
+pub fn is_single_link(text: &str, range: std::ops::Range<usize>) -> bool {
+    let Some(part) = crate::controls::shown_text::copy(text,range,true) else {return false;};
+    let whole=trim(text);
+    !whole.is_empty() && trim(part)==whole
+}
+
+pub use content::{is_chevron, trimmed};
+
 fn trim(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || c == '\u{200b}')
 }
@@ -297,11 +311,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         if self.acts(e, key::ON_TAP)? {
             return Ok(false);
         }
-        let units: Vec<u16> = text.encode_utf16().collect();
-        let Some(part) = units.get(link.range.clone()) else { return Ok(false) };
-        let part = String::from_utf16_lossy(part);
-        let whole = trim(text);
-        Ok(!whole.is_empty() && trim(&part) == whole)
+        Ok(is_single_link(text, link.range.clone()))
     }
 
     fn role(&mut self, e: u32, traits: &mut Traits) -> Result<Option<Role>> {
@@ -409,13 +419,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 spans => self.span_text(e, text, spans)?,
             }
         };
-        Ok(Self::trim_text(raw))
-    }
-
-    fn trim_text(raw: String) -> String {
-        let solid = |c: char| matches!(c, '!'..='~') || c.is_alphabetic();
-        let whole = raw.chars().next().is_none_or(solid) && raw.chars().next_back().is_none_or(solid);
-        if whole { raw } else { trim(&raw).to_owned() }
+        Ok(trim_text(raw))
     }
 
     fn given(&self, e: u32) -> Result<Value> {
@@ -674,7 +678,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 return Err(Error::Limit("access nodes"));
             }
             let spoken = match traits.plain {
-                Some(text) => Spoken { label: Self::trim_text(text), ..Spoken::default() },
+                Some(text) => Spoken { label: trim_text(text), ..Spoken::default() },
                 None => self.spoken(e, role, &traits.role)?,
             };
             self.nodes.push(AccessNode {
