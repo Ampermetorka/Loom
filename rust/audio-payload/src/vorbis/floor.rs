@@ -147,7 +147,12 @@ impl Floor {
             _ => Err(Error::BadFormat),
         }
     }
-    pub fn decode(&self, b: &mut Bits<'_>, books: &[Book]) -> Option<Shape> {
+    pub fn decode(
+        &self,
+        b: &mut Bits<'_>,
+        books: &[Book],
+        previous: Option<Shape>,
+    ) -> Option<Shape> {
         match self {
             Self::Curve(c) => {
                 let amplitude = b.read(c.amp);
@@ -155,7 +160,11 @@ impl Floor {
                     return None;
                 }
                 let book = books.get(*c.choices.get(b.read(width(c.choices.len())))?)?;
-                let mut shape = Vec::with_capacity(c.order + 1);
+                let mut shape = match previous {
+                    Some(Shape::Curve(values)) => values,
+                    _ => Vec::with_capacity(c.order + 1),
+                };
+                shape.clear();
                 shape.push(amplitude as f32 * c.loudest as f32 / ((1u64 << c.amp) - 1) as f32);
                 let mut last = 0.0;
                 while shape.len() <= c.order {
@@ -173,7 +182,12 @@ impl Floor {
                     return None;
                 }
                 let w = width(l.range as usize - 1);
-                let mut values = vec![b.read(w) as i32, b.read(w) as i32];
+                let mut values = match previous {
+                    Some(Shape::Lines(values)) => values,
+                    _ => Vec::with_capacity(l.points.len()),
+                };
+                values.clear();
+                values.extend([b.read(w) as i32, b.read(w) as i32]);
                 for g in &l.parts {
                     let mut choice = if g.width > 0 {
                         books[g.master].decode(b)?
@@ -319,6 +333,32 @@ mod tests {
                 level += if to < from { -1 } else { 1 };
             }
         }
+    }
+
+    #[test]
+    fn a_new_floor_reuses_the_buffer_but_not_its_levels() {
+        let floor = Floor::Lines(Lines {
+            parts: Vec::new(),
+            step: 1,
+            range: 256,
+            points: vec![0, 8],
+            order: vec![0, 1],
+            neighbors: Vec::new(),
+        });
+        let read =
+            |bytes: &[u8], previous| floor.decode(&mut Bits::new(bytes).unwrap(), &[], previous);
+        let old = vec![255; 65];
+        let storage = old.as_ptr();
+        let shape = read(&[7, 10, 0], Some(Shape::Lines(old)));
+        let Some(Shape::Lines(values)) = &shape else {
+            panic!()
+        };
+        assert_eq!(values.as_ptr(), storage);
+        assert_eq!(values, &[3, 5]);
+        assert!(read(&[0], shape).is_none());
+        let next = read(&[11, 6, 0], Some(Shape::Curve(vec![1.0])));
+        assert!(matches!(&next, Some(Shape::Lines(v)) if v == &[5, 3]));
+        assert!(read(&[1], next).is_none());
     }
 
     #[test]

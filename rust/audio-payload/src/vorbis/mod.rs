@@ -10,7 +10,7 @@ use crate::{
     transform::Transform,
 };
 use book::{Bits, Book, width};
-use floor::Floor;
+use floor::{Floor, Shape};
 use residue::Residue;
 
 fn open(packet: &[u8], kind: u8) -> Result<Bits<'_>, Error> {
@@ -87,6 +87,8 @@ struct Decoder {
     spectra: Vec<Vec<f32>>,
     tails: Vec<Vec<f32>>,
     wave: Vec<f32>,
+    shapes: Vec<Option<Shape>>,
+    heard: Vec<bool>,
     residue_scratch: residue::Scratch,
 }
 impl Decoder {
@@ -157,6 +159,8 @@ impl Decoder {
             spectra: vec![vec![0.0; sizes[1] / 2]; channels],
             tails: vec![Vec::new(); channels],
             wave: vec![0.0; sizes[1]],
+            shapes: (0..channels).map(|_| None).collect(),
+            heard: vec![false; channels],
             residue_scratch: residue::Scratch::default(),
         })
     }
@@ -177,19 +181,35 @@ impl Decoder {
             b.skip(2);
         }
         let map = &self.setup.mappings[map];
-        let shapes: Vec<_> = map
-            .floors
-            .iter()
-            .map(|&f| self.setup.floors[f].decode(&mut b, &self.setup.books))
-            .collect();
-        let mut heard: Vec<_> = shapes.iter().map(Option::is_some).collect();
+        let heard = &mut self.heard;
+        let mut silent_pair = true;
+        for (i, &f) in map.floors.iter().enumerate() {
+            let previous = self.shapes[i].take();
+            silent_pair &= previous.is_none();
+            self.shapes[i] = self.setup.floors[f].decode(&mut b, &self.setup.books, previous);
+            heard[i] = self.shapes[i].is_some();
+            silent_pair &= !heard[i];
+        }
+        if silent_pair {
+            for (tail, plane) in self.tails.iter_mut().zip(planes) {
+                if !tail.is_empty() {
+                    let frames = (tail.len() + count) / 2;
+                    plane
+                        .try_reserve(frames)
+                        .map_err(|_| Error::LimitExceeded)?;
+                    plane.resize(plane.len() + frames, 0.0);
+                }
+                tail.resize(count, 0.0);
+            }
+            return Ok(());
+        }
         for &(a, c) in &map.couples {
             if heard[a] || heard[c] {
                 heard[a] = true;
                 heard[c] = true;
             }
         }
-        for (s, &h) in self.spectra.iter_mut().zip(&heard) {
+        for (s, &h) in self.spectra.iter_mut().zip(heard.iter()) {
             if h {
                 s[..count].fill(0.0);
             }
@@ -200,7 +220,7 @@ impl Decoder {
                 &self.setup.books,
                 &mut self.spectra,
                 chs,
-                &heard,
+                heard,
                 count,
                 &mut self.residue_scratch,
             );
@@ -217,7 +237,7 @@ impl Decoder {
             }
         }
         for (i, plane) in planes.iter_mut().enumerate() {
-            if let Some(shape) = &shapes[i] {
+            if let Some(shape) = &self.shapes[i] {
                 self.setup.floors[map.floors[i]].apply(shape, &mut self.spectra[i][..count]);
                 self.transforms[kind]
                     .inverse(&self.spectra[i], &mut self.wave)
@@ -380,5 +400,36 @@ impl Reader for Track {
             self.limits,
             |p, planes| decoder.decode(p, planes),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silent_floors_keep_the_overlap_and_the_previous_block_size() {
+        let bytes = include_bytes!("../../tests/fixtures/joint.ogg");
+        let file = ogg::File::parse(bytes).unwrap();
+        let packet = |i: usize| &file.bytes[file.packets[i].clone()];
+        let mut header = Bits::new(&packet(0)[28..29]).unwrap();
+        let sizes = [1 << header.read(4), 1 << header.read(4)];
+        let mut reader = Decoder::new(2, sizes, packet(2)).unwrap();
+        let mut planes = vec![Vec::new(); 2];
+        reader.decode(packet(3), &mut planes).unwrap();
+        assert!(planes.iter().all(Vec::is_empty));
+        reader.decode(&[0], &mut planes).unwrap();
+        let overlap = sizes[0] / 2;
+        assert!(planes.iter().all(|p| p.len() == overlap));
+        assert!(planes.iter().flatten().any(|&v| v != 0.0));
+        reader.decode(&[2], &mut planes).unwrap();
+        reader.decode(&[0], &mut planes).unwrap();
+        let end = overlap + (sizes[0] + sizes[1]) / 2;
+        for plane in &planes {
+            assert_eq!(plane.len(), end);
+            assert!(plane[overlap..].iter().all(|v| v.to_bits() == 0));
+        }
+        reader.decode(packet(3), &mut planes).unwrap();
+        assert!(planes.iter().any(|p| p[end..].iter().any(|&v| v != 0.0)));
     }
 }
