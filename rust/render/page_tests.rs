@@ -1173,6 +1173,44 @@ fn a_scroll_bar_is_drawn_over_the_rows_and_grows_under_the_pointer() {
 }
 
 #[test]
+fn the_wheel_moves_the_tokens_under_the_bar_of_their_field() {
+    use loom_render::runtime::{PageInput, Point, TimedInput, WheelPhase};
+    let hex = include_str!("../runtime/tests/fixtures/token-wheel.txt").lines().next().unwrap();
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(300., 108., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 300., height: 108. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |now: f64, dy: Option<f64>| {
+        surface.now = now;
+        let event = |dy| PageInput::Wheel {
+            point: Point { x: 100., y: 50. },
+            dx: 0.,
+            dy,
+            phase: WheelPhase::Changed,
+            momentum: WheelPhase::None,
+            precise: true,
+            modifiers: 0,
+            inverted: false,
+        };
+        let inputs: Vec<_> = dy.map(|dy| TimedInput { time: now, event: event(dy) }).into_iter().collect();
+        let (snapshot, _) = page.step_inputs(&[], &inputs, surface, &mut measure, |_, _, _| unreachable!()).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap()
+    };
+    let first = shown(1., None);
+    let turned = shown(2., Some(-10.));
+    let still = shown(4., None);
+    let moved = (0..290).flat_map(|x| (12..88).map(move |y| (x, y))).all(|(x, y)| first[(x, y + 10)] == still[(x, y)]);
+    assert!(moved && first != still);
+    let bar: Vec<_> = (0..300).filter(|&x| (0..108).any(|y| turned[(x, y)] != still[(x, y)])).collect();
+    assert_eq!(bar, (292..298).collect::<Vec<_>>());
+}
+
+#[test]
 fn a_rounded_design_wins_over_monospaced() {
     let _guard = media::tests::exclusive();
     let hex = "4c4f4f4d0400040009312e3578203130302507726f756e646564076c656164696e67000000000004030004000005011900031aac00050235000200030003000005011900031aac00050200030003000005011900031a3500020000000102000503030001020300000700";

@@ -134,6 +134,7 @@ pub struct Target {
     pub row_descends: bool,
     pub is_scroll_control: bool,
     pub scroll: Option<ScrollPosition>,
+    pub tokens: Option<ScrollPosition>,
     pub insets: [f64; 2],
     pub scroller_insets: [f64; 2],
     pub hides_indicators: bool,
@@ -222,6 +223,8 @@ pub struct Scene<'a> {
     pub focus_left_out: &'a [(u32, u32)],
     pub root: u32,
 }
+
+const WHEEL_LINE: f64 = 40.;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Input<'a> {
@@ -547,6 +550,7 @@ pub struct Controls {
     pub(super) wheel_router: super::chain::Router,
     wheel_chain: Vec<super::chain::Target>,
     wheel_owner: Option<u32>,
+    wheel_field: Option<crate::identity::InstanceId>,
     rolls_wheel: bool,
     wheel_roll: Option<(u32, super::scroll::WheelRoll)>,
     title_wheel: super::segments_wheel::TitleWheel,
@@ -1344,25 +1348,37 @@ impl Controls {
                     {
                         continue;
                     }
-                    if scene
-                        .targets
-                        .get(scene.root as usize)
-                        .is_some_and(|t| t.swallows_in_tree)
-                        && self.wheel_blocked(scene, point)
-                    {
+                    let field = if momentum == Phase::None {
+                        self.tokens_under(scene, point, dx, dy)
+                    } else {
+                        self.turned_field(scene)
+                    };
+                    if field.is_none() && self.wheel_blocked(scene, point) {
                         self.changes.push(Change::Consumed);
                         continue;
                     }
                     let mut route = std::mem::take(&mut self.scroll);
-                    let outcome = route.route(phase, momentum, || self.wheel_handler(scene, point));
+                    let outcome = route.route(phase, momentum, || {
+                        if field.is_some() { None } else { self.wheel_handler(scene, point) }
+                    });
                     self.scroll = route;
+                    if momentum == Phase::None && (dx != 0. || dy != 0.) {
+                        let taken = field.filter(|_| matches!(outcome, ScrollOutcome::Pass));
+                        self.wheel_field = taken.map(|field| scene.targets[field as usize].identity);
+                    }
                     match outcome {
                         ScrollOutcome::Pass => {
                             if phase == Phase::Cancelled || momentum == Phase::Cancelled {
                                 self.title_wheel = Default::default();
                                 self.wheel_router.reset();
                                 self.wheel_owner = None;
+                                self.wheel_field = None;
                             } else {
+                                if let Some(field) = field {
+                                    let lines = if precise { 1. } else { WHEEL_LINE };
+                                    self.turn_tokens(scene, field, -dy * lines, momentum);
+                                    continue;
+                                }
                                 if intercept(&mut self.walk, scene, input, &mut self.links, &mut self.changes) {
                                     continue;
                                 }
@@ -1719,7 +1735,7 @@ impl Controls {
         if let Some((id, distance)) = scrolled
             && let Some(at) = scene.targets.iter().position(|t| t.identity == id)
         {
-            let unit = if precise { 1. } else { 40. };
+            let unit = if precise { 1. } else { WHEEL_LINE };
             self.changes.push(Change::TouchTitles {
                 instance: at as u32,
                 touch: Touch::Scroll(distance * unit),
@@ -1823,7 +1839,8 @@ impl Controls {
 
     pub(super) fn move_scroll(&mut self, scene: &mut Scene<'_>, instance: u32, s: ScrollPosition) {
         self.dynamics.forget(instance);
-        scene.targets[instance as usize].scroll = Some(s);
+        let target = &mut scene.targets[instance as usize];
+        *(if target.tokens.is_some() { &mut target.tokens } else { &mut target.scroll }) = Some(s);
         self.publish_scroll(scene, instance, s);
     }
 
@@ -1952,17 +1969,62 @@ impl Controls {
     }
 
     pub(crate) fn wheel_blocked(&mut self, scene: &Scene<'_>, point: Point) -> bool {
-        let Some(hit) = self.hit(scene, point, |_, _| true) else {
-            return false;
-        };
-        let mut id = Some(hit.instance);
-        while let Some(i) = id {
-            if scene.targets[i as usize].swallows_scroll {
+        self.swallower(scene, point).is_some()
+    }
+
+    fn swallower(&mut self, scene: &Scene<'_>, point: Point) -> Option<u32> {
+        if !scene.targets.get(scene.root as usize).is_some_and(|t| t.swallows_in_tree) {
+            return None;
+        }
+        let hit = self.hit(scene, point, |_, _| true).filter(|hit| !scene.targets[hit.instance as usize].control.busy)?;
+        scene.above(hit.instance).find(|&at| scene.targets[at as usize].swallows_scroll)
+    }
+
+    fn tokens_under(&mut self, scene: &Scene<'_>, point: Point, dx: f64, dy: f64) -> Option<u32> {
+        let turns = dy != 0. && dy.abs() >= dx.abs();
+        if !turns || scene.targets.iter().all(|t| t.tokens.is_none()) {
+            return None;
+        }
+        let (mut is_covered, mut has_handler) = (false, false);
+        let found = self.walk.first(&scene.tree, scene.root, point, |hit| {
+            let Some(t) = scene.targets.get(hit.instance as usize) else { return false };
+            if t.is_cursor_field {
                 return true;
             }
-            id = scene.tree.nodes[i as usize].parent.filter(|p| *p < i);
+            is_covered |= t.scroll.is_some();
+            if t.on_scroll.is_some() && !t.control.disabled && !std::mem::replace(&mut has_handler, true) {
+                is_covered |= !t.control.busy;
+            }
+            is_covered
+        })?;
+        let field = found.instance;
+        let target = &scene.targets[field as usize];
+        if is_covered || target.tokens.is_none() || target.control.busy {
+            return None;
         }
-        false
+        self.swallower(scene, point).is_none_or(|swallower| scene.above(field).any(|at| at == swallower)).then_some(field)
+    }
+
+    fn turned_field(&mut self, scene: &Scene<'_>) -> Option<u32> {
+        let id = self.wheel_field?;
+        let at = scene.targets.iter().position(|t| t.identity == id && t.tokens.is_some() && !t.control.busy);
+        if at.is_none() {
+            self.wheel_field = None;
+        }
+        at.map(|at| at as u32)
+    }
+
+    fn turn_tokens(&mut self, scene: &mut Scene<'_>, field: u32, distance: f64, momentum: Phase) {
+        let Some(mut s) = scene.targets[field as usize].tokens else { return };
+        if momentum == Phase::None {
+            self.wheel_router.reset();
+            self.wheel_owner = None;
+        }
+        if s.move_by(distance) {
+            self.move_scroll(scene, field, s);
+        } else if momentum == Phase::None {
+            self.changes.push(Change::Consumed);
+        }
     }
 
     pub(crate) fn swipe_hit(&mut self, scene: &Scene<'_>, point: Point, row: bool) -> Option<Hit> {
@@ -2157,7 +2219,7 @@ impl Controls {
             }
             target = scene.tree.nodes[id as usize].parent.filter(|p| *p < id);
         }
-        let unit = if precise { 1. } else { 40. };
+        let unit = if precise { 1. } else { WHEEL_LINE };
         let pixels = Point {
             x: delta.x * unit,
             y: delta.y * unit,
@@ -2252,7 +2314,9 @@ impl Controls {
         if !s.horizontal {
             self.bars.scrolled = Some((scene.targets[instance as usize].identity, self.bar_time));
         }
-        if let Some(node) = scene.tree.nodes.get_mut(instance as usize) {
+        if scene.targets[instance as usize].tokens.is_none()
+            && let Some(node) = scene.tree.nodes.get_mut(instance as usize)
+        {
             let offset = node.scroll_offset.get_or_insert_default();
             if s.horizontal {
                 offset.x = s.value;

@@ -2440,6 +2440,7 @@ impl<'doc> Page<'doc> {
             }
             Ok(())
         })?;
+        self.layout.follow_token_rooms(&self.session, self.resources, host)?;
         self.layout.place_held_rows(&mut self.session, host, surface.viewport)?;
         self.session.dispatch_scrolls(&mut self.layout)?;
         let moved = self.layout.move_scrolls(

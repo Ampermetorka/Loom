@@ -9,6 +9,7 @@ pub use loom_runtime::{
         Point,
         actions::Tap,
         batch::{Input as PageInput, TimedInput},
+        wheel::Phase as WheelPhase,
     },
     display::{Display, DisplayLayer, FlightGroup, Grid, KeptRange, Op, Pose, Rgba, Speck, Theme},
     layout::page::PageLayout,

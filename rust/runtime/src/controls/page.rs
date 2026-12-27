@@ -99,6 +99,10 @@ fn attached(tree: &Tree, e: u32) -> Option<[f64; 2]> {
 
 fn read_scroll(tree: &Tree, e: u32, node: &mut HitNode, target: &mut Target) {
     let (position, offset, insets) = scroll_position(tree, e);
+    if tree.n(e).kind == Element::TokenField {
+        target.tokens = Some(position).filter(|s| s.furthest > 0. && !target.control.disabled);
+        return;
+    }
     node.scroll_offset = Some(offset);
     target.insets = insets;
     target.scroll = Some(position);
@@ -931,6 +935,10 @@ impl ControlPage {
                 &mut self.allows,
                 &mut self.embed_states,
             )?);
+            if n.kind == Element::TokenField {
+                read_scroll(tree, e, &mut node, &mut target);
+                self.scrolls.push(Scrolled { instance: index as u32, element: e, page: attached(tree, e) });
+            }
             target.is_shut_field = target.control.disabled
                 && matches!(n.kind, Element::TextField | Element::SearchField | Element::TokenField);
             target.takes_text = n.kind == Element::Text && !target.control.disabled

@@ -158,6 +158,21 @@ fn a_scroll_shows_the_bar_for_a_second_and_it_fades() {
 }
 
 #[test]
+fn a_page_whose_host_draws_its_own_bars_has_none_and_rests() {
+    let data = bytes(PLAIN);
+    let mut window = Window::open(&data, false);
+    window.page.set_native_loops();
+    window.wheel(100., -80.);
+    assert_eq!(window.offset(), 80.);
+    for x in [100., 195.] {
+        window.hover(x, 100.);
+        assert_eq!(window.bars(), []);
+        assert_eq!(window.page.motion_schedule(), (false, f64::INFINITY));
+        assert!(!window.page.snapshot().unwrap().moves_on);
+    }
+}
+
+#[test]
 fn every_way_of_scrolling_shows_the_bar() {
     let data = bytes(PLAIN);
     let mut window = Window::open(&data, false);

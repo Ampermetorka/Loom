@@ -2780,7 +2780,7 @@ impl Traversal<'_> {
                 None
             };
             self.edge(e, kind, &paint, effects, shell, shown.as_ref(), &mut pen);
-            if kind == Kind::Scroll {
+            if matches!(kind, Kind::Scroll | Kind::TokenField) {
                 self.put_scroller(e, frame, &mut pen);
             }
         }
