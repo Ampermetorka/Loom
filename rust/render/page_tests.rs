@@ -2284,3 +2284,62 @@ fn the_caret_in_mixed_directions_stands_where_swift_puts_it() {
         assert!(places.windows(2).all(|pair| pair[0].0 < pair[1].0), "{text} {places:?}");
     }
 }
+
+#[test]
+fn a_field_with_several_lines_scrolls_to_its_caret() {
+    use loom_render::{
+        page_text::{field::TextEdit, field_display::FieldUpdate},
+        runtime::{PageEvent, PageInput, SlotId, StateInput, TimedInput},
+    };
+    let hex = "4c4f4f4d04000600046e6f7465044e616d65072330303030303007236666303030300723666666666666000101050000000001090009210005022502001b0003121900031c1200050332000504110005050a0003c8010b000378000000000700";
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let text = "one\ntwo\nthree\nfour\nfive";
+    let mut capture = Capture::open(100., 60., 1.).unwrap();
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 100., height: 60. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let identity = page.snapshot().unwrap().session.instances()[0].identity;
+    let mut native = NativePage::default();
+    let mut shown = |text: &str, caret: Option<usize>| {
+        surface.now += 1.;
+        let mut edit = TextEdit::new(text, 0, true);
+        let mut inputs = vec![PageInput::Focus(caret.map(|_| 0))];
+        if let Some(at) = caret {
+            edit.select(at, at);
+            inputs.push(PageInput::Field(FieldUpdate { identity, edit: &edit, key_window: true }));
+        }
+        let inputs: Vec<_> = inputs.into_iter().map(|event| TimedInput { time: surface.now, event }).collect();
+        let state = [PageEvent::Set(SlotId(0), StateInput::Text(text))];
+        let (snapshot, _) = page.step_inputs(&state, &inputs, surface, &mut measure, |_, _, _| unreachable!()).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap()
+    };
+    let rows = |image: &image::RgbaImage, found: fn([u8; 4]) -> bool| -> Vec<u32> {
+        (0..60).filter(|&y| (10..90).any(|x| found(image[(x, y)].0))).collect()
+    };
+    let ink = |image: &image::RgbaImage| rows(image, |[r, g, b, _]| r < 120 && g < 120 && b < 120);
+    let caret = |image: &image::RgbaImage| rows(image, |[r, g, b, _]| r.max(g).max(b) - r.min(g).min(b) > 100);
+    let rest = ink(&shown(text, None));
+    let start = shown(text, Some(0));
+    assert_eq!(ink(&start), rest);
+    assert!((4..8).contains(&caret(&start)[0]));
+
+    let end = shown(text, Some(text.len()));
+    assert_ne!(ink(&end), rest);
+    assert!((50..=55).contains(caret(&end).last().unwrap()), "{:?}", caret(&end));
+    assert!(ink(&end).iter().all(|y| (5..55).contains(y)), "{:?}", ink(&end));
+
+    let above = shown(text, Some(16));
+    assert_eq!(ink(&above), ink(&end));
+    assert!(caret(&above)[0] < caret(&end)[0]);
+    assert_eq!(ink(&shown(text, Some(0))), rest);
+    assert_eq!(ink(&shown(text, None)), rest);
+
+    for text in ["one\n", "one\ntwo\nthree\n"] {
+        let last = shown(text, Some(text.len()));
+        assert!(caret(&last)[0] > *ink(&last).last().unwrap() && *caret(&last).last().unwrap() <= 55, "{text:?} {:?}", caret(&last));
+    }
+}

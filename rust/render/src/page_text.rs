@@ -5,7 +5,7 @@ use crate::{
     Frame, TableRange,
     field_view::FieldView,
     list::{Error, MAX_COMMANDS, Picture, Revision, TextLine},
-    runtime::{Align, DisplayLayer, Op, Rgba},
+    runtime::{Align, DisplayLayer, Op, Rgba, Size},
     search_icon::IconMark,
     search_slide::SearchSlides,
 };
@@ -408,14 +408,14 @@ impl<'a> TextOutput<'a> {
     pub fn field_shift(
         &mut self,
         area: Frame,
-        size: [f64; 2],
+        size: Size,
         shape: &impl field_geometry::ShapedField,
-        end: usize,
+        lines: &[field_geometry::Line],
+        height: [f64; 2],
         has_suffix: bool,
-    ) -> f64 {
+    ) -> [f64; 2] {
         self.active
-            .filter(|active| !active.edit.multiline)
-            .map_or(0., |active| self.view_of_field.shift(active, area, size, shape, end, has_suffix))
+            .map_or([0.; 2], |active| self.view_of_field.shift(active, area, size, shape, lines, height, has_suffix))
     }
 
     pub fn written_icons(&self) -> &[IconMark] {

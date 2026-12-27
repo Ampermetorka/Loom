@@ -132,6 +132,10 @@ impl FieldLines {
         self.multiline && self.placeholder_limit.is_none()
     }
 
+    pub fn opens_line(self, text: &str) -> bool {
+        self.editing() && text.ends_with(LINE_BREAKS)
+    }
+
     pub fn paragraph_directions<'a>(
         text: &'a str,
         starts: impl Iterator<Item = u32> + 'a,
@@ -635,6 +639,9 @@ mod tests {
         lines.placeholder_limit = None;
         lines.multiline = true;
         assert_eq!(lines.width(0.), 1.);
+        assert!(lines.opens_line("a\n") && !lines.opens_line("a\nb"));
+        lines.multiline = false;
+        assert!(!lines.opens_line("a\n"));
     }
 
     #[test]

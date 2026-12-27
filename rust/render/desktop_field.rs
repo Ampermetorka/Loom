@@ -1,3 +1,4 @@
+use super::super::resources::{LineGrid, Row};
 use crate::desktop::text;
 use loom_render::{
     Frame,
@@ -9,7 +10,7 @@ use loom_render::{
         field_display::{ActiveField, FieldInks, FieldPaint},
         field_geometry::{FieldBytes, FieldLayout, Line, Placement, ShapedField},
     },
-    runtime::{Align, DisplayLayer, Op, PageLayout},
+    runtime::{Align, DisplayLayer, Op, PageLayout, Size},
 };
 use std::ops::{Range, RangeInclusive};
 
@@ -56,17 +57,23 @@ impl ShapedField for Shape<'_> {
 pub(in crate::desktop) fn shift(
     output: &mut TextOutput<'_>,
     area: Frame,
-    size: [f64; 2],
+    size: Size,
     block: u32,
-    end: usize,
+    rows: &[Row],
+    grid: &LineGrid,
     has_suffix: bool,
-) -> f64 {
+) -> [f64; 2] {
     let Some(active) = output.active_field() else {
-        return 0.;
+        return [0.; 2];
     };
-    let row = TextLine { block, line: 0, x: 0., baseline: 0., scale: 1., opacity: 1., tint: None };
-    let line = Line { end, ..Line::default() };
-    output.field_shift(area, size, &Shape::new(&[row], &[line], active), end, has_suffix)
+    let (mut lines, mut drawn) = (Vec::with_capacity(rows.len()), Vec::with_capacity(rows.len()));
+    for (index, row) in rows.iter().enumerate() {
+        let (start, baseline) = (row.bytes.start as usize, grid.baseline(index));
+        lines.push(Line { start, end: start + row.bytes.count as usize, lead: 0., baseline });
+        drawn.push(TextLine { block, line: index as u32, x: 0., baseline: baseline as f32, scale: 1., opacity: 1., tint: None });
+    }
+    let height = [text::loom_text_ascent(block), text::loom_text_descent(block)].map(f64::from);
+    output.field_shift(area, size, &Shape::new(&drawn, &lines, active), &lines, height, has_suffix)
 }
 
 pub(super) fn paint(
