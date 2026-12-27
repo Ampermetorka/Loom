@@ -1082,6 +1082,10 @@ final class LoomRustPage {
 
     private func distances(_ elements: inout [Int32: [Element]]?, adoptOffset: Bool = false) -> [Value]? {
         guard let scrolls = readMotion() else { return nil }
+        if adoptOffset, lostScroll(from: places, to: scrolls) {
+            view.wakeSwiftLayout()
+            elements = nil
+        }
         places = []
         guard !scrolls.isEmpty else { return [] }
         var known = elements ?? scrollElements()
@@ -1111,6 +1115,17 @@ final class LoomRustPage {
             }
         }
         return result
+    }
+
+    private func lostScroll(from places: [Place], to scrolls: [Scroll]) -> Bool {
+        var left: [Int32: Int] = [:]
+        for place in places { if let element = place.element, element.rendered { left[element.node, default: 0] += 1 } }
+        for scroll in scrolls { left[scroll.node]? -= 1 }
+        guard left.contains(where: { $0.value > 0 }) else { return false }
+        return places.contains { place in
+            guard let element = place.element, left[element.node, default: 0] > 0 else { return false }
+            return element.kind == .scroll || element === view.paging.pager
+        }
     }
 
     func alignSwiftScrolls() -> Bool {
@@ -1745,6 +1760,7 @@ final class LoomRustPage {
             let sameDocument = opening?.document == next.document
             opening = next
             guard open() else { return fail("open", reason) }
+            if !sameDocument { places = [] }
             if deferred, !sameDocument { guard distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
             else { guard settleScrolls(&elements), !deferred || distances(&elements, adoptOffset: true) != nil else { return fail("scroll", reason) } }
         } else {

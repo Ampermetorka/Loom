@@ -3959,6 +3959,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func scrollWheel(with event: NSEvent, at p: CGPoint) {
         pendingReveal = nil
+        if runtime.hasSwallowsScroll, runtime.hasDeferredRust, event.momentumPhase.isEmpty, event.phase.isEmpty || !event.phase.isDisjoint(with: [.mayBegin, .began]) { wakeSwiftLayout() }
         if runtime.hasSwallowsScroll, !paging.gesture.isPaging, topmostHit(at: p, hasGuard: { $0.style.swallowsScroll }) { return }
         if runtime.scrollHandlers, gestureScroll(event, at: p) { return }
         if handleRevealScrollWheel(event, at: p) {

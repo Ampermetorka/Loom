@@ -922,6 +922,102 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    private func sendWheel(_ view: LoomView, _ dy: Int32, dx: Int32 = 0, phase: Int64) throws {
+        let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: event)), at: CGPoint(x: 100, y: 120)); flush(view)
+    }
+
+    private func drag(_ view: LoomView, by dy: Int32) throws {
+        try sendWheel(view, 0, phase: 1)
+        for _ in 0 ..< 8 { try sendWheel(view, dy, phase: 2); view.layerScrollMotion.tick(1.0 / 120) }
+    }
+
+    private static let covered = "state rows = []\nstate cards = []\nstate open = true\nZStack(alignment: .topLeading) { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(\"back\"); if open { VStack { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(\"sheet\").fillWidth().fillHeight() }.fillWidth().fillHeight().background(.background) }; for card in cards key card.id { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(card.name).fillWidth().fillHeight().background(.background) } }"
+    private static func cards(_ ids: Int...) -> Value { .list(ids.map { .record(["id": .int($0), "name": .string("card \($0)")]) }) }
+
+    func testAClosedSheetStopsItsListAndOpensAtTheTop() throws {
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(Self.covered, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            XCTAssertEqual(view.rustPage?.isLive == true, isRust)
+            let sheet = try XCTUnwrap(view.element(id: "sheet"))
+            view.scroll(sheet, toOffset: 300, animated: false); flush(view)
+            XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(sheet, velocity: 3000), "rust \(isRust)"); flush(view)
+            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view)
+            view.layerScrollMotion.tick(1.0 / 120)
+            XCTAssertFalse(view.layerScrollMotion.glide.owned, "rust \(isRust)")
+            view.runtime.set("open", .bool(true)); view.updateNow(); flush(view)
+            XCTAssertEqual(try XCTUnwrap(view.element(id: "sheet")).scrollPosition, 0, accuracy: 0.01, "rust \(isRust)")
+        }
+    }
+
+    func testTheWheelReachesTheListBehindAClosedSheet() throws {
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(Self.covered, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            let back = try XCTUnwrap(view.element(id: "back"))
+            try drag(view, by: -10); try sendWheel(view, 0, phase: 4); flush(view)
+            XCTAssertEqual(back.scrollPosition, 0, accuracy: 0.01, "rust \(isRust)")
+            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view)
+            try drag(view, by: -10); flush(view)
+            XCTAssertGreaterThan(back.scrollPosition, 40, "rust \(isRust)")
+        }
+    }
+
+    func testARemovedCardStopsItsListAndTheOthersKeepTheirPlaces() throws {
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(Self.covered, state: ["rows": Self.rows, "open": .bool(false), "cards": Self.cards(1, 2)], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            let first = try XCTUnwrap(view.element(id: "card 1")), second = try XCTUnwrap(view.element(id: "card 2"))
+            view.scroll(first, toOffset: 120, animated: false); flush(view)
+            XCTAssertTrue(view.layerScrollMotion.startPhysicsGlide(second, velocity: 3000), "rust \(isRust)"); flush(view)
+            view.runtime.set("cards", Self.cards(1)); view.updateNow(); flush(view)
+            view.layerScrollMotion.tick(1.0 / 120)
+            XCTAssertFalse(view.layerScrollMotion.glide.owned, "rust \(isRust)")
+            XCTAssertEqual(first.scrollPosition, 120, accuracy: 0.01, "rust \(isRust)")
+            view.runtime.set("cards", Self.cards(1, 2)); view.updateNow(); flush(view)
+            view.scroll(try XCTUnwrap(view.element(id: "card 2")), toOffset: 200, animated: false); flush(view)
+            view.runtime.set("cards", Self.cards(2)); view.updateNow(); flush(view)
+            try drag(view, by: -10); flush(view)
+            XCTAssertEqual(try XCTUnwrap(view.element(id: "card 2")).scrollPosition, 280, accuracy: 15, "rust \(isRust)")
+        }
+    }
+
+    func testAPagerThatLeavesDuringASwipeLetsGoOfTheGesture() throws {
+        let source = "state open = true\nstate page = 0\nZStack { Rect().fill(\"#336699\"); if open { Pager(selection: $page) { for i in range(4) { Text(\"page \\(i)\").fillWidth().fillHeight() } }.fillWidth().fillHeight() } }"
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            try sendWheel(view, 0, phase: 1)
+            for _ in 0 ..< 6 { try sendWheel(view, 0, dx: -20, phase: 2) }
+            XCTAssertEqual(view.paging.pager?.rendered, true, "rust \(isRust)")
+            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view)
+            XCTAssertNotEqual(view.paging.pager?.rendered, true, "rust \(isRust)")
+        }
+    }
+
+    func testAClosedCoverGivesTheWheelBack() throws {
+        let source = "state rows = []\nstate open = true\nZStack(alignment: .topLeading) { ScrollView { List(spacing: 0) { for item in rows key item.id { Text(item.body).frame(height: 40).fillWidth() } } }.id(\"back\"); if open { ZStack { Text(\"card\") }.fillWidth().fillHeight().swallowsScroll() } }"
+        try inBothDisplays { isRust in
+            let (view, window) = try makeHostedView(source, state: ["rows": Self.rows], size: CGSize(width: 300, height: 400))
+            defer { window.close() }
+            XCTAssertEqual(view.runtime.pageSession != nil, isRust)
+            let back = try XCTUnwrap(view.element(id: "back"))
+            try drag(view, by: -10); try sendWheel(view, 0, phase: 4); flush(view)
+            XCTAssertEqual(back.scrollPosition, 0, accuracy: 0.01, "rust \(isRust)")
+            view.runtime.set("open", .bool(false)); view.updateNow(); flush(view)
+            try drag(view, by: -10); flush(view)
+            XCTAssertGreaterThan(back.scrollPosition, 40, "rust \(isRust)")
+            try sendWheel(view, 0, phase: 4)
+            view.runtime.set("open", .bool(true)); view.updateNow(); flush(view)
+            let held = back.scrollPosition
+            try drag(view, by: -10); flush(view)
+            XCTAssertEqual(back.scrollPosition, held, accuracy: 0.01, "rust \(isRust)")
+        }
+    }
+
     func testALayerUsedAgainKeepsNothingOfItsFormerElement() throws {
         try withRustUI {
             let source = try Self.fixture("rust-page-reuse")
