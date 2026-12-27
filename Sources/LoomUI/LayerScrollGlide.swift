@@ -194,7 +194,7 @@ extension LoomLayerScrollMotion {
             place(e, y)
         }
         movedUnderPointer = e
-        if view?.rustScrollSurface != true { (e.renderObject as? ScrollLayer)?.flashIndicator() }
+        view?.scrollBar(of: e)?.flashIndicator()
         return inner
     }
 

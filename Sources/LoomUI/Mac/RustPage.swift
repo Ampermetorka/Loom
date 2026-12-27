@@ -889,6 +889,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
     private let selectionMark = CAShapeLayer()
+    private(set) lazy var scrollBars = LoomRustScrollBars(self, in: view, over: root)
+    private var hasStepped = false
 
     init(_ view: LoomView) {
         self.view = view
@@ -1944,6 +1946,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         for key in moves where selectionMark.animation(forKey: key) == nil { letters.animation(forKey: key).map { selectionMark.add($0, forKey: key) } }
     }
 
+    func isScrolling(_ element: Element) -> Bool { places.contains { $0.element === element } }
+
+    func lastLayer(of element: Element, frame: inout CGRect) -> CALayer? {
+        guard let page, let place = places.first(where: { $0.element === element }) else { return nil }
+        return display.lastLayer(page: page.id, scroll: UInt32(place.instance), viewport: &frame)
+    }
+
     private func detachRoute(_ index: Int) {
         for isForeground in [false, true] { display.root(route: UInt(index), isForeground: isForeground).removeFromSuperlayer() }
         hosted[index].host?.shownBySwift.forEach { $0.opacity = $0.opacityInSwift }
@@ -1986,6 +1995,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         (view.runtime.pageSession as? LoomRustSession)?.stopPageRows()
         showSelection()
         view.placeFocusRing()
+        scrollBars.leave()
     }
 
     private func returnHostedLayers() {
@@ -2102,7 +2112,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if sceneTick > 0 { let dt = sceneTick; sceneTick = 0; view.handleTick(dt) }
         }
         let opened = page != nil, start = CACurrentMediaTime()
-        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); TextRasterizer.shared.endSync() }
+        LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); if self.isLive { self.scrollBars.show(afterStep: self.hasStepped); self.hasStepped = false }; TextRasterizer.shared.endSync() }
         if !pendingTextRasters.isEmpty { pendingTextRasters.forEach { $0() }; pendingTextRasters.removeAll() }
         let spent = (CACurrentMediaTime() - start) * 1000
         LoomRustTimes.spent += spent
@@ -2171,6 +2181,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         switch display.present(page: page.id, scale: view.renderer.scale) {
         case .fallback: return false
         case .changed:
+            hasStepped = true
             if let slid, distance != 0, !slide(slid, by: distance) { return false }
             forgetRemoved(); placeInputs()
         default: break
@@ -2545,7 +2556,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let moveRows = prepareMoves()
         switch display.present(page: page.id, scale: view.renderer.scale) {
         case .fallback: return fail("draw", display.fallbackReason)
-        case .changed: forgetRemoved()
+        case .changed: hasStepped = true; forgetRemoved()
         default: break
         }
         moveRows()
