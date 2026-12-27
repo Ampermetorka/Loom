@@ -5,6 +5,8 @@ mod card_tests;
 mod copy_tests;
 #[cfg(test)]
 mod shader_tests;
+#[cfg(test)]
+mod slide_tests;
 mod places;
 mod slide;
 mod tree;
