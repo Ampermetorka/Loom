@@ -764,7 +764,7 @@ impl<'doc> Page<'doc> {
     pub fn control_frame(&mut self, instance: u32) -> Result<crate::model::Frame> {
         self.sync_controls()?;
         let state = self.interaction.as_ref().ok_or(Error::PageFault)?;
-        Ok(state.view.absolute_frame(instance))
+        state.view.translated_frame(instance).ok_or(Error::PageFault)
     }
 
     pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {

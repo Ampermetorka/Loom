@@ -1578,7 +1578,7 @@ final class LoomRustPage {
 
     private func slide(_ instance: Int, by distance: CGFloat) -> Bool { page.map { display.slide(page: $0.id, scroll: UInt32(instance), distance: Double(distance), scale: view.renderer.scale) } ?? false }
     private func answer(_ request: [Value], geometry: Bool = false) -> LoomRustReader? {
-        guard isLive, !isWorking, Self.isOn, view.rustDeferredLayout else { return nil }
+        guard isLive, !isWorking, Self.isOn, view.rustDeferredLayout, !view.runtime.hasPendingChanges else { return nil }
         flushPendingSync()
         guard isLive, let page, !geometry || shown == 0 else { return nil }
         let bytes = LoomRustPacket(.list(request)).bytes
@@ -1625,11 +1625,13 @@ final class LoomRustPage {
     private var spokenScroll: LoomAccessibilityElement?
 
     func spokenList() -> LoomAccessibilityElement? {
-        guard simpleTaps, view.runtime.root.kind == .scroll, view.runtime.root.style.accessibilityRole.isEmpty,
+        guard isLive, view.rustDeferredLayout, simpleTaps, view.runtime.root.kind == .scroll, view.runtime.root.style.accessibilityRole.isEmpty,
               view.runtime.lazyForEaches.count == 1, places.count == 1, view.accessibilityRowProxyPolicy == nil,
+              let rows = visibleRows(in: view.runtime.root), !rows.range.isEmpty,
               var reader = answer([.string("read")], geometry: true) else { return nil }
         let scroll = spokenScroll ?? LoomAccessibilityElement()
         var items: [LoomRustSpokenItem] = [], kept: [UInt64: LoomRustSpokenItem] = [:]
+        items.reserveCapacity(rows.range.count)
         while !reader.isAtEnd {
             guard let identity = reader.integer(8), let role = reader.byte(), let enabled = reader.byte(),
                   let label = reader.text(), let help = reader.text(), let frame = reader.rect() else { return nil }
@@ -1647,6 +1649,7 @@ final class LoomRustPage {
             items.append(item)
         }
         guard !items.isEmpty else { return nil }
+        for (id, old) in spokenRows where kept[id] == nil { old.view = nil }
         spokenRows = kept
         spokenScroll = scroll
         scroll.scrollArea = true

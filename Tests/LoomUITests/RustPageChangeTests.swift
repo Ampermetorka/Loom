@@ -144,7 +144,7 @@ final class RustPageChangeTests: XCTestCase {
                 }
                 let frame = try XCTUnwrap(reference.frame(ofElement: "target"))
                 XCTAssertEqual(page.frame(ofElement: "target"), frame)
-                XCTAssertEqual(page.style(ofElement: "target")?.opacity, reference.style(ofElement: "target")?.opacity)
+                XCTAssertEqual(page.visualStyle(ofElement: "target")?.opacity, reference.visualStyle(ofElement: "target")?.opacity)
                 for x in [frame.minX - 2, frame.midX, frame.maxX + 2] {
                     let point = CGPoint(x: x, y: frame.midY)
                     XCTAssertEqual(page.rustPage?.hasControl(at: point), reference.hasControl(at: point))
@@ -152,6 +152,24 @@ final class RustPageChangeTests: XCTestCase {
                 }
                 XCTAssertTrue(page.rustDeferredLayout)
             }
+        }
+    }
+
+    func testScaledAncestorsDoNotReturnUnscaledControlBounds() throws {
+        let source = #"VStack { Rect().frame(width: 60, height: 20).id("child") }.scale(0.5)"#
+        try withRustUI {
+            let size = CGSize(width: 300, height: 240)
+            LoomRustPage.isOn = false
+            let (reference, first) = try makeHostedView(source, state: [:], size: size)
+            defer { first.close() }
+            let expected = try XCTUnwrap(reference.frame(ofElement: "child"))
+            LoomRustPage.isOn = true
+            let (page, second) = try makeHostedView(source, state: [:], size: size)
+            defer { second.close() }
+            XCTAssertTrue(page.rustDeferredLayout)
+            XCTAssertNil(page.rustPage?.frame(of: "child"))
+            XCTAssertEqual(page.frame(ofElement: "child"), expected)
+            XCTAssertFalse(page.rustDeferredLayout)
         }
     }
 

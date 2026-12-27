@@ -1038,7 +1038,25 @@ impl ControlPage {
             .unwrap_or(0.)
     }
 
-    pub(crate) fn absolute_frame(&self, instance: u32) -> crate::model::Frame {
+    pub(crate) fn translated_frame(&self, instance: u32) -> Option<crate::model::Frame> {
+        let mut current = instance;
+        for _ in 0..self.nodes.len() {
+            let node = self.nodes.get(current as usize)?;
+            if node.plugin_pose || node.content_pose.is_some() {
+                return None;
+            }
+            if let Some(i) = node.pose {
+                if !self.poses.get(i as usize)?.is_translation() {
+                    return None;
+                }
+            }
+            let Some(parent) = node.parent else { return Some(self.absolute_frame(instance)) };
+            current = parent;
+        }
+        None
+    }
+
+    fn absolute_frame(&self, instance: u32) -> crate::model::Frame {
         let Some(node) = self.nodes.get(instance as usize) else {
             return crate::model::Frame::default();
         };
