@@ -45,10 +45,15 @@ impl<'a> Reader<'a> {
             return Err(damaged());
         }
         let last = self.bit + n;
-        let mut scratch = [0; 8];
-        let len = last.div_ceil(8);
-        scratch[..len].copy_from_slice(self.bytes.get(..len).ok_or_else(damaged)?);
-        let value = u64::from_le_bytes(scratch) >> self.bit & ((1 << n) - 1);
+        let word = if let Some(word) = self.bytes.first_chunk() {
+            u64::from_le_bytes(*word)
+        } else {
+            let mut scratch = [0; 8];
+            let len = last.div_ceil(8);
+            scratch[..len].copy_from_slice(self.bytes.get(..len).ok_or_else(damaged)?);
+            u64::from_le_bytes(scratch)
+        };
+        let value = word >> self.bit & ((1 << n) - 1);
         self.take(last / 8)?;
         self.bit = last % 8;
         Ok(value as u32)
@@ -146,6 +151,7 @@ impl Coder<'_> {
             self.state = self.state << 8 | u32::from(last)
         }
     }
+    #[inline]
     fn symbol(&mut self, table: &Table) -> u32 {
         while self.state < self.base && !self.bytes.is_empty() {
             self.refill()

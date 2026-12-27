@@ -10,16 +10,20 @@ impl Wrap {
         }
         Ok(Self(a.into(), b.into()))
     }
-    fn apply(&self, p: i32, d: i32) -> i32 {
-        let n = i64::from(p).clamp(self.0, self.1) + i64::from(d);
+    fn step(&self, p: i64, d: i32) -> i64 {
+        let n = p.clamp(self.0, self.1) + i64::from(d);
         let span = 1 + self.1 - self.0;
-        (if n > self.1 {
+        let n = if n > self.1 {
             n - span
         } else if n < self.0 {
             n + span
         } else {
             n
-        }) as i32
+        };
+        i64::from(n as i32)
+    }
+    fn apply(&self, p: i32, d: i32) -> i32 {
+        self.step(p.into(), d) as i32
     }
 }
 pub(super) struct Oct(i64);
@@ -129,10 +133,29 @@ pub(super) struct Positions {
     pub values: Arc<[i32]>,
 }
 type V = [i64; 3];
+fn divided(a: i64, b: i64) -> i64 {
+    if a.unsigned_abs() < 1 << 52 && b < 1 << 52 {
+        (a as f64 / b as f64) as i64
+    } else {
+        a / b
+    }
+}
+fn root(square: u64) -> u64 {
+    let near = ((square as f64).sqrt() as u64).min(u64::from(u32::MAX));
+    if near * near > square {
+        near - 1
+    } else {
+        near + u64::from(square - near * near > 2 * near)
+    }
+}
 impl Positions {
-    fn at(&self, c: u32) -> V {
-        let j = self.surface.entry(c) * 3;
-        std::array::from_fn(|k| self.values[j + k].into())
+    fn reader(&self) -> impl Fn(u32) -> V {
+        let values = self.values.as_chunks::<3>().0;
+        let entries = &self.surface.entries[..];
+        |vertex| {
+            let place = &values[entries[vertex as usize] as usize];
+            [place[0].into(), place[1].into(), place[2].into()]
+        }
     }
 }
 pub(super) fn integers(
@@ -217,6 +240,10 @@ impl Surface {
             }
         }
         let w = Wrap::read(r)?;
+        if !constrained {
+            self.parallelograms(v, n, w);
+            return Ok(());
+        }
         for (entry, &start) in self.corners.iter().enumerate() {
             let mut found = [[0; 3]; 4];
             let mut len = 0;
@@ -230,9 +257,6 @@ impl Surface {
                         found[len] = p.map(|i| i * n);
                         len += 1
                     }
-                }
-                if !constrained {
-                    break;
                 }
                 c = if left {
                     self.t.left(c)
@@ -250,12 +274,10 @@ impl Surface {
             let mut pred = [0i32; 16];
             let mut used = 0;
             for &[a, b, d] in &found[..len] {
-                if constrained {
-                    let (left, flags) = &mut creases[len - 1];
-                    *left = left.checked_sub(1).ok_or_else(damaged)?;
-                    if flags.as_mut().ok_or_else(damaged)?.next() {
-                        continue;
-                    }
+                let (left, flags) = &mut creases[len - 1];
+                *left = left.checked_sub(1).ok_or_else(damaged)?;
+                if flags.as_mut().ok_or_else(damaged)?.next() {
+                    continue;
                 }
                 used += 1;
                 for j in 0..n {
@@ -267,17 +289,44 @@ impl Surface {
             }
             for j in 0..n {
                 let i = entry * n + j;
-                let p = if used > 0 {
-                    pred[j] / used
-                } else if entry > 0 {
-                    v[i - n]
-                } else {
-                    0
+                let p = match used {
+                    0 if entry > 0 => v[i - n],
+                    0 | 1 => pred[j],
+                    2 => pred[j] / 2,
+                    3 => pred[j] / 3,
+                    _ => pred[j] / 4,
                 };
                 v[i] = w.apply(p, v[i])
             }
         }
         Ok(())
+    }
+    fn parallelograms(&self, v: &mut [i32], n: usize, w: Wrap) {
+        for (entry, &start) in self.corners.iter().enumerate() {
+            let (known, rest) = v.split_at_mut(entry * n);
+            let values = &mut rest[..n];
+            let far = self.t.opposite(start);
+            let corners = [far, next(far), prev(far)];
+            if far != NONE
+                && let [a, b, d] = corners.map(|c| self.entry(c))
+                && a < entry
+                && b < entry
+                && d < entry
+            {
+                let [a, b, d] = [a, b, d].map(|i| &known[i * n..][..n]);
+                for (j, value) in values.iter_mut().enumerate() {
+                    *value = w.apply(b[j].wrapping_add(d[j]).wrapping_sub(a[j]), *value)
+                }
+            } else if entry > 0 {
+                for (value, &last) in values.iter_mut().zip(&known[known.len() - n..]) {
+                    *value = w.apply(last, *value)
+                }
+            } else {
+                for value in values {
+                    *value = w.apply(0, *value)
+                }
+            }
+        }
     }
     fn texture(
         &self,
@@ -299,41 +348,45 @@ impl Surface {
             })
             .collect();
         let w = Wrap::read(r)?;
-        let values = v.as_chunks_mut::<2>().0;
-        for (i, &c) in self.corners.iter().enumerate() {
-            let n = self.entry(next(c));
-            let p = self.entry(prev(c));
-            let mut pred = if n < i {
-                values[n]
-            } else if i > 0 {
-                values[i - 1]
-            } else {
-                [0; 2]
-            };
-            if n < i
-                && p < i
-                && values[n] != values[p]
-                && let Some([length, along, height]) =
-                    projection(pos.at(c), pos.at(next(c)), pos.at(prev(c)))
-            {
-                let h = if turns.pop().ok_or_else(damaged)? {
-                    height
-                } else {
-                    -height
-                };
-                let [x, y] = values[n].map(i64::from);
-                let [a, b] = values[p].map(i64::from);
-                let u = a - x;
-                let z = b - y;
-                let calc = |o: i64, s: i64, t: i64| {
-                    (o.wrapping_mul(length)
-                        .wrapping_add(s.wrapping_mul(along))
-                        .wrapping_add(t.wrapping_mul(h))
-                        / length) as i32
-                };
-                pred = [calc(x, u, z), calc(y, z, -u)];
+        let at = pos.reader();
+        let vertices = &self.t.vertices[..];
+        let places = &pos.surface.t.vertices[..];
+        let mut known: Vec<[i64; 2]> = Vec::with_capacity(self.corners.len());
+        let mut last = [0; 2];
+        for (&c, delta) in self.corners.iter().zip(v.as_chunks_mut::<2>().0) {
+            let (after, before) = (next(c) as usize, prev(c) as usize);
+            let mut pred = last;
+            if let Some(&start) = known.get(self.entries[vertices[after] as usize] as usize) {
+                pred = start;
+                if let Some(&end) = known.get(self.entries[vertices[before] as usize] as usize)
+                    && start != end
+                    && let Some([length, along, height]) = projection(
+                        at(places[c as usize]),
+                        at(places[after]),
+                        at(places[before]),
+                    )
+                {
+                    let h = if turns.pop().ok_or_else(damaged)? {
+                        height
+                    } else {
+                        -height
+                    };
+                    let [x, y] = start;
+                    let u = end[0] - x;
+                    let z = end[1] - y;
+                    let calc = |o: i64, s: i64, t: i64| {
+                        let sum = o
+                            .wrapping_mul(length)
+                            .wrapping_add(s.wrapping_mul(along))
+                            .wrapping_add(t.wrapping_mul(h));
+                        i64::from(divided(sum, length) as i32)
+                    };
+                    pred = [calc(x, u, z), calc(y, z, -u)]
+                }
             }
-            values[i] = std::array::from_fn(|j| w.apply(pred[j], values[i][j]))
+            last = [w.step(pred[0], delta[0]), w.step(pred[1], delta[1])];
+            known.push(last);
+            *delta = [last[0] as i32, last[1] as i32]
         }
         Ok(())
     }
@@ -341,17 +394,23 @@ impl Surface {
         let oct = Oct::read(r)?;
         let mut flips = r.flags()?;
         let mut areas = vec![[0i64; 3]; self.corners.len()];
-        for c in (0..self.t.vertices.len() as u32).step_by(3) {
-            let [a, b, d] = [c, c + 1, c + 2].map(|k| pos.at(k));
+        let faces = self.t.vertices.as_chunks::<3>().0;
+        let places = pos.surface.t.vertices.as_chunks::<3>().0;
+        let at = pos.reader();
+        for (face, place) in faces.iter().zip(places) {
+            let (a, b, d) = (at(place[0]), at(place[1]), at(place[2]));
             let whole = area(a, b, d);
-            for (corner, n, p) in [(c, b, d), (c + 1, d, a), (c + 2, a, b)] {
-                let i = self.entry(corner);
-                let delta = if pos.surface.split {
-                    area(pos.at(self.corners[i]), n, p)
+            for (vertex, n, p) in [(face[0], b, d), (face[1], d, a), (face[2], a, b)] {
+                let i = self.entries[vertex as usize] as usize;
+                let [x, y, z] = if pos.surface.split {
+                    area(at(pos.surface.t.vertices[self.corners[i] as usize]), n, p)
                 } else {
                     whole
                 };
-                areas[i] = std::array::from_fn(|j| areas[i][j].wrapping_add(delta[j]))
+                let sum = &mut areas[i];
+                sum[0] = sum[0].wrapping_add(x);
+                sum[1] = sum[1].wrapping_add(y);
+                sum[2] = sum[2].wrapping_add(z)
             }
         }
         for (pair, mut normal) in v.as_chunks_mut::<2>().0.iter_mut().zip(areas) {
@@ -362,11 +421,12 @@ impl Surface {
             };
             let sum = magnitude(normal);
             if sum > 1 << 29 {
-                normal = normal.map(|n| n / (sum >> 29))
+                normal = normal.map(|n| divided(n, sum >> 29))
             }
             let sum = magnitude(normal);
             let mut canonical = if sum > 0 {
-                let [x, y, _] = normal.map(|n| i64::from((n.wrapping_mul(oct.0) / sum) as i32));
+                let [x, y, _] =
+                    normal.map(|n| i64::from(divided(n.wrapping_mul(oct.0), sum) as i32));
                 let z = oct.0 - x.abs() - y.abs();
                 [x, y, if normal[2] >= 0 { z } else { -z }]
             } else {
@@ -398,7 +458,48 @@ fn projection(a: V, b: V, c: V) -> Option<V> {
         return None;
     }
     let along = dot(side, edge);
-    let foot = std::array::from_fn(|i| side[i].wrapping_sub(edge[i].wrapping_mul(along) / length));
-    let height = (dot(foot, foot).wrapping_mul(length) as u64).isqrt();
+    let foot =
+        std::array::from_fn(|i| side[i].wrapping_sub(divided(edge[i].wrapping_mul(along), length)));
+    let height = root(dot(foot, foot).wrapping_mul(length) as u64);
     Some([length, along, height as i64])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn division_and_root_are_exact() {
+        let mut noise = 88_172_645_463_325_252u64;
+        let mut random = |bits: u32| {
+            noise ^= noise << 13;
+            noise ^= noise >> 7;
+            noise ^= noise << 17;
+            noise >> (64 - bits)
+        };
+        for round in 0..200_000 {
+            let bits = round % 62 + 1;
+            let b = (random(round / 62 % 62 + 1) >> 1) as i64 + 1;
+            let near = (random(bits) as i64).wrapping_mul(b);
+            let any = random(bits) as i64;
+            for a in [near, near.wrapping_sub(1), near.wrapping_add(1), any] {
+                assert_eq!(divided(a, b), a / b, "{a} / {b}");
+                assert_eq!(
+                    divided(a.wrapping_neg(), b),
+                    a.wrapping_neg() / b,
+                    "-{a} / {b}"
+                );
+            }
+            let side = random(bits.min(32));
+            for square in [side * side, (side * side).wrapping_sub(1), random(64)] {
+                assert_eq!(root(square), square.isqrt(), "{square}");
+            }
+        }
+        for edge in [1 << 52, (1 << 52) - 1, (1 << 52) + 1, i64::MAX, i64::MIN] {
+            for b in [1, 2, 3, (1 << 26) - 1, (1 << 52) - 1, 1 << 52, i64::MAX] {
+                assert_eq!(divided(edge, b), edge / b, "{edge} / {b}");
+            }
+        }
+        assert_eq!(root(u64::MAX), u64::from(u32::MAX));
+    }
 }

@@ -144,9 +144,7 @@ impl Mesh {
                         let surface =
                             Arc::new(Surface::new(t.clone(), order == 1, split.is_some()));
                         let mut entries = vec![0; points];
-                        for (i, &p) in m.indices.iter().enumerate() {
-                            entries[p as usize] = surface.entry(i as u32) as u32
-                        }
+                        surface.spread(&m.indices, &mut entries);
                         let mapping = (surface, Arc::<[u32]>::from(entries));
                         if split.is_none() {
                             known[order] = Some(mapping.clone())
@@ -227,12 +225,13 @@ impl Mesh {
                     return Err(damaged());
                 }
                 let step = range / ((1u32 << bits) - 1) as f32;
-                a.values = Values::Float(
-                    v.iter()
-                        .enumerate()
-                        .map(|(i, &x)| x as f32 * step + low[i % n])
-                        .collect(),
-                )
+                let mut values = vec![0.; v.len()];
+                for (row, source) in values.chunks_exact_mut(n).zip(v.chunks_exact(n)) {
+                    for ((value, &x), low) in row.iter_mut().zip(source).zip(&low) {
+                        *value = x as f32 * step + low
+                    }
+                }
+                a.values = Values::Float(values)
             } else if a.item.coder == 3 {
                 let oct = Oct::new(r.byte()?)?;
                 a.values = Values::Float(
@@ -256,15 +255,12 @@ impl Mesh {
         })
     }
     pub fn data(&self, id: Option<usize>, a: Accessor) -> Result<Vec<u8>> {
-        let mut out = Vec::new();
         let Some(id) = id else {
-            if a.element() != "SCALAR" || a.count() != self.indices.len() || a.component == 5126 {
+            let count = self.indices.len();
+            if a.element() != "SCALAR" || a.count() != count || a.component == 5126 {
                 return Err(mismatch());
             }
-            for &x in &self.indices {
-                put(&mut out, a.component, x.into())?
-            }
-            return Ok(out);
+            return integers_as(a.component, &self.indices, &[0], count, i64::from);
         };
         let attr = self
             .attributes
@@ -275,47 +271,59 @@ impl Mesh {
         if n != a.components() || attr.entries.len() != a.count() {
             return Err(mismatch());
         }
-        let unsigned = attr.item.format % 2 == 0;
-        for &entry in attr.entries.iter() {
-            let start = (entry as usize).checked_mul(n).ok_or_else(mismatch)?;
-            match &attr.values {
-                Values::Float(v) => {
-                    if a.component != 5126 {
-                        return Err(mismatch());
-                    }
-                    for x in v.get(start..start + n).ok_or_else(mismatch)? {
-                        out.extend(x.to_le_bytes())
-                    }
-                }
-                Values::Int(v) => {
-                    for &x in v.get(start..start + n).ok_or_else(mismatch)? {
-                        put(
-                            &mut out,
-                            a.component,
-                            if unsigned {
-                                i64::from(x as u32)
-                            } else {
-                                x.into()
-                            },
-                        )?
-                    }
-                }
+        match &attr.values {
+            Values::Float(v) if a.component == 5126 => {
+                packed(v, &attr.entries, n, |x| Some(x.to_le_bytes()))
             }
+            Values::Float(_) => Err(mismatch()),
+            Values::Int(v) if attr.item.format % 2 == 0 => {
+                integers_as(a.component, v, &attr.entries, n, |x| i64::from(x as u32))
+            }
+            Values::Int(v) => integers_as(a.component, v, &attr.entries, n, i64::from),
         }
-        Ok(out)
     }
 }
-fn put(out: &mut Vec<u8>, component: usize, v: i64) -> Result<()> {
-    match component {
-        5120 => out.push(i8::try_from(v).map_err(|_| mismatch())? as u8),
-        5121 => out.push(u8::try_from(v).map_err(|_| mismatch())?),
-        5122 => out.extend(i16::try_from(v).map_err(|_| mismatch())?.to_le_bytes()),
-        5123 => out.extend(u16::try_from(v).map_err(|_| mismatch())?.to_le_bytes()),
-        5125 => out.extend(u32::try_from(v).map_err(|_| mismatch())?.to_le_bytes()),
-        5126 => out.extend((v as f32).to_le_bytes()),
-        _ => return Err(mismatch()),
+fn packed<T: Copy, const WIDTH: usize>(
+    values: &[T],
+    entries: &[u32],
+    n: usize,
+    pack: impl Fn(T) -> Option<[u8; WIDTH]>,
+) -> Result<Vec<u8>> {
+    let mut out = vec![0; entries.len() * n * WIDTH];
+    let rows = out.as_chunks_mut().0.chunks_exact_mut(n);
+    for (row, &entry) in rows.zip(entries) {
+        let start = entry as usize * n;
+        let source = values.get(start..start + n).ok_or_else(mismatch)?;
+        for (place, &x) in row.iter_mut().zip(source) {
+            *place = pack(x).ok_or_else(mismatch)?
+        }
     }
-    Ok(())
+    Ok(out)
+}
+fn integers_as<T: Copy>(
+    component: usize,
+    values: &[T],
+    entries: &[u32],
+    n: usize,
+    wide: impl Fn(T) -> i64,
+) -> Result<Vec<u8>> {
+    match component {
+        5120 => packed(values, entries, n, |x| {
+            Some(i8::try_from(wide(x)).ok()?.to_le_bytes())
+        }),
+        5121 => packed(values, entries, n, |x| Some([u8::try_from(wide(x)).ok()?])),
+        5122 => packed(values, entries, n, |x| {
+            Some(i16::try_from(wide(x)).ok()?.to_le_bytes())
+        }),
+        5123 => packed(values, entries, n, |x| {
+            Some(u16::try_from(wide(x)).ok()?.to_le_bytes())
+        }),
+        5125 => packed(values, entries, n, |x| {
+            Some(u32::try_from(wide(x)).ok()?.to_le_bytes())
+        }),
+        5126 => packed(values, entries, n, |x| Some((wide(x) as f32).to_le_bytes())),
+        _ => Err(mismatch()),
+    }
 }
 fn descriptions(r: &mut Reader<'_>, count: usize) -> Result<Vec<Vec<Descriptor>>> {
     let mut groups = Vec::with_capacity(count);

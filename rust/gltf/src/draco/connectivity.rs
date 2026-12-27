@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 pub(super) const NONE: u32 = u32::MAX;
 pub(super) fn next(c: u32) -> u32 {
@@ -66,23 +66,45 @@ impl Corners {
         }
         Ok(())
     }
-    fn split(&self, flags: &mut Flags<'_>) -> Option<Self> {
-        let mut table = None;
+    fn edges(&self) -> Vec<u32> {
+        let mut edges = vec![0; self.vertices.len() / 2];
+        let mut count = 0;
         for (i, &opp) in self.opposites.iter().enumerate() {
-            if opp != NONE && opp as usize > i && flags.next() {
+            if let Some(edge) = edges.get_mut(count) {
+                *edge = i as u32
+            }
+            count += usize::from(opp != NONE && opp as usize > i)
+        }
+        edges.truncate(count);
+        edges
+    }
+    fn split(&self, edges: &[u32], flags: &mut Flags<'_>, torn: &mut [bool]) -> Option<Self> {
+        let mut table = None;
+        for &edge in edges {
+            if flags.next() {
+                let opp = self.opposites[edge as usize];
                 let t = table.get_or_insert_with(|| self.clone());
-                t.opposites[i] = NONE;
+                t.opposites[edge as usize] = NONE;
                 t.opposites[opp as usize] = NONE;
+                for c in [edge, opp] {
+                    torn[self.vertex(next(c))] = true;
+                    torn[self.vertex(prev(c))] = true
+                }
             }
         }
         let mut t = table?;
         t.first.clear();
-        for &start in &self.first {
+        let mut whole = vec![NONE; self.first.len()];
+        for (old, &start) in self.first.iter().enumerate() {
             if start == NONE {
                 continue;
             }
             let v = t.first.len();
             t.first.push(start);
+            if !torn[old] {
+                whole[old] = v as u32;
+                continue;
+            }
             let mut c = start;
             loop {
                 if c != start && t.opposite(next(c)) == NONE {
@@ -103,6 +125,7 @@ impl Corners {
                 }
             }
         }
+        renumber(&mut t.vertices, &self.vertices, &whole);
         Some(t)
     }
     fn join(&mut self, a: u32, b: u32) -> Result<()> {
@@ -113,10 +136,18 @@ impl Corners {
         self.opposites[b as usize] = a;
         Ok(())
     }
-    fn place(&mut self, c: u32, v: usize) {
+    fn place(&mut self, c: u32, side: u32, v: usize) {
         self.vertices[c as usize] = v as u32;
-        if self.opposite(next(c)) == NONE {
+        if self.opposites[side as usize] == NONE {
             self.first[v] = c
+        }
+    }
+}
+fn renumber(places: &mut [u32], vertices: &[u32], whole: &[u32]) {
+    for (place, &v) in places.iter_mut().zip(vertices) {
+        let new = whole[v as usize];
+        if new != NONE {
+            *place = new
         }
     }
 }
@@ -209,7 +240,7 @@ impl Connectivity {
             }
         }
         let mut context: Option<usize> = None;
-        let mut parked: HashMap<usize, Vec<u32>> = HashMap::new();
+        let mut parked: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
         for i in 0..steps {
             let step = if let Some(bits) = &mut symbols {
                 if bits.bits(1)? == 0 {
@@ -224,7 +255,8 @@ impl Connectivity {
                 7
             };
             let c = (i * 3) as u32;
-            let merged = b.add(step, c, parked.remove(&i))?;
+            let due = parked.first_entry().filter(|entry| *entry.key() == i);
+            let merged = b.add(step, c, due.map(|entry| entry.remove()))?;
             if kind == 2 {
                 let [tip, n, p] = [c, c + 1, c + 2].map(|k| b.t.vertex(k));
                 if let Some(lost) = merged {
@@ -273,11 +305,13 @@ impl Connectivity {
             b.fill()
         }
         b.t.check()?;
+        let mut torn = vec![false; b.t.first.len()];
+        let edges = if tables > 0 { b.t.edges() } else { Vec::new() };
         let tables: Vec<_> = seams
             .iter_mut()
-            .map(|flags| b.t.split(flags).map(Arc::new))
+            .map(|flags| b.t.split(&edges, flags, &mut torn).map(Arc::new))
             .collect();
-        let indices = b.points(&tables, points);
+        let indices = b.points(&tables, &torn, points);
         Ok(Self {
             corners: Arc::new(b.t),
             tables,
@@ -362,15 +396,15 @@ impl Builder {
                 [self.alloc()?, self.alloc()?, self.alloc()?]
             }
         };
-        self.t.place(c, tip);
-        self.t.place(c + 1, n);
-        self.t.place(c + 2, p);
+        self.t.place(c, c + 1, tip);
+        self.t.place(c + 1, c + 2, n);
+        self.t.place(c + 2, c, p);
         *self.active.last_mut().ok_or_else(damaged)? = c;
         if let Some(lost) = merged {
             let mut turned = next(self.t.opposite(c + 1));
             while turned != NONE {
                 self.spend()?;
-                self.t.place(turned, tip);
+                self.t.place(turned, next(turned), tip);
                 turned = self.t.left(turned)
             }
             self.t.first[lost] = NONE;
@@ -394,7 +428,8 @@ impl Builder {
             self.t.join(c + 2, d)?;
             for (i, side) in [b, d, a].into_iter().enumerate() {
                 let v = self.t.vertex(next(side));
-                self.t.place(c + i as u32, v);
+                let corner = c + i as u32;
+                self.t.place(corner, next(corner), v);
                 self.holes[v] = false;
             }
             face += 1
@@ -429,12 +464,23 @@ impl Builder {
             *v = places[*v as usize]
         }
     }
-    fn points(&self, tables: &[Option<Arc<Corners>>], expected: usize) -> Result<Vec<u32>> {
+    fn points(
+        &self,
+        tables: &[Option<Arc<Corners>>],
+        torn: &[bool],
+        expected: usize,
+    ) -> Result<Vec<u32>> {
         let mut count = 0;
         let split: Vec<_> = tables.iter().flatten().collect();
         let mut points = vec![0; self.t.vertices.len()];
+        let mut whole = vec![NONE; self.t.first.len()];
         for (v, &first) in self.t.first.iter().enumerate() {
             if first == NONE {
+                continue;
+            }
+            if !torn[v] {
+                whole[v] = count;
+                count += 1;
                 continue;
             }
             let mut start = first;
@@ -468,6 +514,7 @@ impl Builder {
         if count as usize != expected {
             return Err(mismatch());
         }
+        renumber(&mut points, &self.t.vertices, &whole);
         Ok(points)
     }
 }
