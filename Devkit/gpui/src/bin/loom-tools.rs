@@ -1,11 +1,11 @@
 #![forbid(unsafe_code)]
 
-use loom_gpui::runtime_render::{DesktopMeasurer, NativePage, with_glyphs};
+use loom_gpui::runtime_render::{DesktopMeasurer, DesktopPictures, NativePage, with_glyphs};
 use loom_render::{
     Frame, TableRange,
     list::{Command, DisplayList},
     scene_drawing::SceneDrawing,
-    software::paint_with_text,
+    software::paint_with_pictures,
 };
 use loom_tools::runner::shot::{HostedShot, command_with_host};
 use std::process::ExitCode;
@@ -32,7 +32,13 @@ fn main() -> ExitCode {
                                 .map_err(|error| {
                                     format!("could not prepare screenshot: {error:?}")
                                 })?;
-                        paint_with_text(surface, drawing.list(), drawing.frame(runtime), glyphs)
+                        paint_with_pictures(
+                            surface,
+                            drawing.list(),
+                            drawing.frame(runtime),
+                            Some(glyphs),
+                            &DesktopPictures,
+                        )
                     } else {
                         let count = runtime.display.layers.len() as u32;
                         let commands = [Command::Layers(TableRange { start: 0, count })];
@@ -40,7 +46,7 @@ fn main() -> ExitCode {
                             commands: if count == 0 { &[] } else { &commands },
                             ..Default::default()
                         };
-                        paint_with_text(surface, list, runtime, glyphs)
+                        paint_with_pictures(surface, list, runtime, Some(glyphs), &DesktopPictures)
                     };
                     pixels.map_err(|error| format!("could not paint screenshot: {error:?}"))
                 })

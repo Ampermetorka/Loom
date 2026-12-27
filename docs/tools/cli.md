@@ -77,7 +77,7 @@ The Rust screenshot command can use desktop fonts without opening a window. From
 cargo run --manifest-path Devkit/gpui/Cargo.toml --features desktop-tools --bin loom-tools -- shot screen.loom out.png
 ```
 
-This build uses the same scenario and output arguments as the standalone Rust command. The CPU painter currently supports boxes and text. It reports an error for unsupported drawing operations or `LOOM_SHOT_TREE=1`.
+This build uses the same scenario and output arguments as the standalone Rust command. It draws boxes, text and static images up to 512×512 pixels supplied by the proof picture catalog (`LOOM_PROOF_PICTURE_CATALOG`). The command reports an error for unsupported drawing operations or `LOOM_SHOT_TREE=1`. See the [proof picture catalog format](../../rust/runtime-proof/PIXELS.md).
 
 A screenshot batch requires unique PNG names on the destination volume. If a scenario named `checkout-dark` would share a filename with the automatic dark shot for `checkout`, rename one of the scenarios. The command reports the conflict before writing screenshots.
 
