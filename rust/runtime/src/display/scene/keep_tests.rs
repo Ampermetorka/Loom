@@ -241,6 +241,26 @@ fn kept_scene_subtrees_match_fresh_across_non_dyadic_scrolls_and_updates() {
 }
 
 #[test]
+fn a_kept_line_without_a_dash_does_not_need_the_dash_of_another() {
+    let page = concat!(
+        "4c4f4f4d04000700066d61726b656407233030303066660a4d322035204c33382035086f726967696e616c072366663030303002",
+        "676f0001010200020101000100010101000001071100050a0003500b000314140005021500030459000602030803040013000001",
+        "000f000126010001010200020a0003500b0003140102110006500005037e00050414000505150003040a0003500b000314000200",
+        "000104000003010003140a0003780b0003780203050601060000000700",
+    );
+    let bytes = hex_bytes(page);
+    let [kept, fresh] = [false, true].map(|skip_keep| {
+        let mut shown = Shown::open(&bytes, skip_keep);
+        shown.draw(0.0);
+        shown.session.step(&[Event::Handler("go", &[])]).unwrap();
+        shown.draw(FRAME);
+        shown.scene
+    });
+    assert!(kept.kept_commands() > 0 && kept.dashes.is_empty());
+    assert_scenes_match(&kept, &fresh, "the dash is gone");
+}
+
+#[test]
 fn delayed_path_replicas_match_slow_path_and_share_path_entry() {
     use crate::display::effects::{Effects, Replicas};
     use std::sync::Arc;

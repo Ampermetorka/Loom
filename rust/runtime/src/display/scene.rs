@@ -4001,6 +4001,9 @@ fn is_flat_matrix(matrix: &loom_motion::transforms::Matrix) -> bool {
 }
 
 fn stored(dashes: &mut Vec<f64>, dash: &[f64]) -> TableRange {
+    if dash.is_empty() {
+        return TableRange::default();
+    }
     let start = dashes.len() as u32;
     dashes.extend_from_slice(dash);
     TableRange { start, count: dash.len() as u32 }
