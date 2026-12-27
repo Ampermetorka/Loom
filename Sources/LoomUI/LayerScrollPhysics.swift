@@ -21,7 +21,9 @@ private extension ScrollGestureVelocityModel.Event {
 final class LoomTrackpad {
     private let rust: LoomBridgeObject?
     private var legacy: ScrollTrackpadGestureModel?
-    private(set) var releaseVelocity = 0.0
+    var canonicalOrigin: Double { rust?.use { loom_trackpad_origin($0) } ?? legacy?.canonicalOrigin ?? 0 }
+    var isStretched: Bool { rust?.use { loom_trackpad_stretched($0) } ?? legacy?.isStretched ?? false }
+    var releaseVelocity: Double { rust?.use { loom_trackpad_velocity($0) } ?? legacy?.releaseVelocity ?? 0 }
 
     init(_ sample: ScrollGestureVelocityModel.Event, _ track: LoomScrollStretch.Track, _ origin: CGFloat, _ scale: CGFloat) {
         rust = loomRustControls ? try? LoomBridgeObject(loom_trackpad_new(track.edges, origin, scale, sample.wheel)) : nil
@@ -42,15 +44,10 @@ final class LoomTrackpad {
     }
 
     func step(_ track: LoomScrollStretch.Track, _ shown: CGFloat, lift: Bool = false) -> LoomWheelStep {
-        if let rust {
-            let step = rust.use { loom_trackpad_step($0, track.edges, shown, lift) }
-            releaseVelocity = step.velocity
-            return step
-        }
+        if let rust { return rust.use { loom_trackpad_step($0, track.edges, shown, lift) } }
         legacy?.geometry = track.geometry
         if let origin = legacy?.canonicalOrigin, abs(origin - shown) > 1e-6 { legacy?.moveCanonicalOrigin(to: shown) }
         let origin = (lift ? legacy?.lift().origin : legacy?.synchronize().canonicalOrigin) ?? Double(shown)
-        releaseVelocity = legacy?.releaseVelocity ?? 0
         let clamped = track.held(origin)
         if clamped != origin { legacy?.moveCanonicalOrigin(to: clamped) }
         return .init(origin: clamped, velocity: releaseVelocity, by: clamped - shown, place: track.stretches(shown) || track.stretches(clamped))

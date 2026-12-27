@@ -82,6 +82,12 @@ pub fn trackpad(edges: ScrollEdges, origin: f64, scale: f64, e: WheelSample) -> 
     )
 }
 
+pub fn observe<T: Default>(id: u64, read: impl FnOnce(&TrackpadGesture) -> T) -> T {
+    find::<Gesture>(id)
+        .and_then(|handle| handle.lock().ok().map(|gesture| read(&gesture)))
+        .unwrap_or_default()
+}
+
 pub fn receive(id: u64, event: WheelSample, momentum: bool) {
     if let Some(handle) = find::<Gesture>(id)
         && let Ok(mut gesture) = handle.lock()
