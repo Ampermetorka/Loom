@@ -1,5 +1,5 @@
 use crate::{
-    access::{AccessHost, AccessNode},
+    access::{self, AccessHost, AccessNode},
     binary::DecodeProfile,
     controls::{
         Point,
@@ -66,6 +66,7 @@ pub enum AccessAction {
     Press,
     Increment,
     Decrement,
+    Named(u32),
 }
 
 pub struct Snapshot<'s, 'doc> {
@@ -582,20 +583,6 @@ impl<'doc> Page<'doc> {
             return Ok(false);
         }
         let instance = node.instance;
-        let change = match action {
-            AccessAction::Press => Change::Activate {
-                instance,
-                local: Some(tap.local),
-            },
-            AccessAction::Increment => Change::Adjust {
-                instance,
-                direction: 1,
-            },
-            AccessAction::Decrement => Change::Adjust {
-                instance,
-                direction: -1,
-            },
-        };
         let result = catch_unwind(AssertUnwindSafe(|| {
             let state = self.interaction.get_or_insert_with(Box::default);
             if state.revision != self.revision {
@@ -611,13 +598,31 @@ impl<'doc> Page<'doc> {
                 return Ok(false);
             }
             let captured = state.controls.capture_instances(self.session.instances());
-            if !state.actions.dispatch_accessibility(
-                &mut self.session,
-                scene.targets,
-                &mut state.controls,
-                change,
-                tap,
-            )? {
+            let mut dispatch = |change| {
+                state.actions.dispatch_accessibility(
+                    &mut self.session,
+                    scene.targets,
+                    &mut state.controls,
+                    change,
+                    tap,
+                )
+            };
+            let performed = match action {
+                AccessAction::Press => dispatch(Change::Activate {
+                    instance,
+                    local: Some(tap.local),
+                }),
+                AccessAction::Increment => dispatch(Change::Adjust {
+                    instance,
+                    direction: 1,
+                }),
+                AccessAction::Decrement => dispatch(Change::Adjust {
+                    instance,
+                    direction: -1,
+                }),
+                AccessAction::Named(index) => access::perform(&mut self.session, instance, index),
+            }?;
+            if !performed {
                 return Ok(false);
             }
             if self.display.show_thumbs(state.controls.thumbs(self.surface.now)) {
