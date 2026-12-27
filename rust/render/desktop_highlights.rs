@@ -25,17 +25,14 @@ pub(super) struct Highlight {
 }
 
 pub(super) fn line_metrics(
-    text: &str,
     spans: &[Span<'_>],
     row: &Row,
+    next: u32,
     ellipsis: Face<'_>,
 ) -> Result<(f64, f64), Error> {
     let mut ascent = 0_f32;
     let mut descent = 0_f32;
-    let mut end = row.bytes.start + row.bytes.count;
-    if row.cut.is_none() && text.as_bytes().get(end as usize) == Some(&b'\n') {
-        end += 1;
-    }
+    let end = row.cut.map_or(next, |_| row.bytes.start + row.bytes.count);
     let first =
         spans.partition_point(|span| span.bytes.start + span.bytes.count <= row.bytes.start);
     let shown = spans[first..]

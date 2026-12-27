@@ -430,7 +430,7 @@ pub(super) fn rows(
     width: f64,
     limit: usize,
     cut: Cut,
-) -> Result<(Vec<Row>, u32, Option<f64>, f64), Error> {
+) -> Result<(Vec<Row>, u32, Option<f64>, f64, u32), Error> {
     let cs = clusters(cache, text, spans)?;
     let byte = |i: usize| if i == 0 { 0 } else { cs[i - 1].end };
     let width = if cut == Cut::Balance && limit == usize::MAX {
@@ -522,15 +522,15 @@ pub(super) fn rows(
             narrowest = narrowest.max(held(&cs[start..end]).min(width));
         }
         rows.push(row);
+        start = end;
         if rows.len() == limit {
             break;
         }
-        start = end;
     }
     if rows.is_empty() {
         rows.push(Row { bytes: range(0, 0), cut: None });
     }
-    Ok((rows, token_color, cut_width, narrowest))
+    Ok((rows, token_color, cut_width, narrowest, byte(start)))
 }
 
 pub(super) struct Laid<'a> {
@@ -538,6 +538,7 @@ pub(super) struct Laid<'a> {
     pub rows: Vec<Row>,
     pub grid: loom_render::text::LineGrid,
     font: Face<'a>,
+    end: u32,
     fixed: Option<f64>,
     spans: Vec<Span<'a>>,
     marks: Vec<loom_render::inline::Mark>,
@@ -573,7 +574,7 @@ impl<'t> Laid<'t> {
         {
             return Ok(quote.link);
         }
-        let metrics = self.line_metrics(&request.text)?;
+        let metrics = self.line_metrics()?;
         let lines = self.lines(&metrics, &bands);
         let mut is_covered = false;
         lines.spoilers(&self.spoilers, self.fixed.unwrap_or(self.height), |frame| {
@@ -593,9 +594,10 @@ impl<'t> Laid<'t> {
         Ok(None)
     }
 
-    fn line_metrics(&self, text: &str) -> Result<Vec<(f64, f64)>, Error> {
-        let metrics = |row| super::desktop_highlights::line_metrics(text, &self.spans, row, self.font);
-        self.rows.iter().map(metrics).collect()
+    fn line_metrics(&self) -> Result<Vec<(f64, f64)>, Error> {
+        let ends = self.rows[1..].iter().map(|row| row.bytes.start).chain([self.end]);
+        let metrics = |(row, end)| super::desktop_highlights::line_metrics(&self.spans, row, end, self.font);
+        self.rows.iter().zip(ends).map(metrics).collect()
     }
 
     fn lines<'a>(
@@ -772,7 +774,7 @@ pub(super) fn lay<'a>(
     if counts {
         limit = 1;
     }
-    let (rows, token_color, cut_width, narrowest) = rows(
+    let (rows, token_color, cut_width, narrowest, end) = rows(
         cache,
         &request.text,
         &spans,
@@ -818,6 +820,7 @@ pub(super) fn lay<'a>(
         rows,
         grid,
         font,
+        end,
         fixed,
         spans,
         marks,
@@ -878,7 +881,7 @@ pub(super) fn shape<'a>(
         if quote.is_none() {
             bands = laid.bands(request, &measured)?;
         }
-        let metrics = laid.line_metrics(&request.text)?;
+        let metrics = laid.line_metrics()?;
         super::desktop_highlights::paint(
             highlights,
             block.handle(),
@@ -1144,9 +1147,9 @@ mod tests {
                     let mut plan = |width| {
                         rows(&mut cache, text, &spans, face(400., size), width, usize::MAX, Cut::End).unwrap()
                     };
-                    let (lines, _, _, narrowest) = plan(width);
+                    let (lines, _, _, narrowest, _) = plan(width);
                     assert!(narrowest <= width);
-                    let (again, _, _, same) = plan(narrowest.ceil());
+                    let (again, _, _, same, _) = plan(narrowest.ceil());
                     assert_eq!(again.iter().map(|r| r.bytes).collect::<Vec<_>>(), lines.iter().map(|r| r.bytes).collect::<Vec<_>>());
                     assert_eq!(same, narrowest);
                     let (closer, ..) = plan(narrowest - 0.001);
@@ -1178,7 +1181,7 @@ mod tests {
             runtime::{Page, PageSurface, Size},
         };
         crate::desktop::text::tests::install_bundled();
-        let hex = "4c4f4f4d0600110004746578740341622005696d6167650473746172012a032063640473697a65010a0263640a6261636b67726f756e6405626164676506616363656e74023132132061206c696e652074686174206973206375740e20686572650a616e642068657265076c656164696e67050101020301020701040a0b0701030307010000000000050300037d00060308000502080105040505080005061900031a0a00039003000300037d000603080005020801050405050802032c05061900031a0a00039003000300037d000604080005020801050405050802032c0508080005091900031a0a00039003000300047d0006040803050c02031a050d08040504031a05050802031a050e0802033c050f1900032c1b0003020a0003b4010000000201000300020005100400010203040000070000";
+        let hex = "4c4f4f4d0600130004746578740341622005696d6167650473746172012a032063640473697a65010a0263640a6261636b67726f756e6405626164676506616363656e74023132132061206c696e652074686174206973206375740e20686572650a616e642068657265016104636c6970076c656164696e67050101020301020701040a0b0701030307010000000000080300037d00060308000502080105040505080005061900031a0a00039003000300037d000603080005020801050405050802032c05061900031a0a00039003000300037d000604080005020801050405050802032c0508080005091900031a0a00039003000300047d0006040803050c02031a050d08040504031a05050802031a050e0802033c050f1900032c1b0003020a0003b401000300037d0006030801050405050802032c0508080005101900031a0a000328000300037d0006030801050405050802032c0508080005101900031a0a000318000300057d0006030801050405050802032c0508080005101900031a8b0005111b0003020a0003180000000201000300020005120700010203040506070000070000";
         let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
         let surface = PageSurface { viewport: Size { width: 300., height: 400. }, ..PageSurface::default() };
         let mut measure = super::super::DesktopMeasurer::new(1.);
@@ -1206,7 +1209,7 @@ mod tests {
             let (ascent, descent) = line(size);
             ((-ascent).floor() + (ascent + descent).ceil() / 2. + 1. - star.size.height / 2.).floor()
         };
-        assert_eq!(tops, [top(13.), top(22.), top(22.), top(22.)]);
+        assert_eq!(tops, [top(13.), top(22.), top(22.), top(22.), top(22.), top(13.), top(13.)]);
         assert_eq!(badges, [line(22.).0 + line(22.).1 + 2.]);
     }
 
