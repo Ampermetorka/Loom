@@ -653,6 +653,133 @@ fn symbols_keep_their_picture_while_a_page_scrolls() {
     assert_eq!((back.len(), back.intersection(&sharp).count()), (2, 1));
 }
 
+const HALVES: [[u8; 4]; 2] = [[255; 4], [0, 0, 0, 255]];
+
+fn host_pictures<T>(
+    hex: &str,
+    picture: [f64; 2],
+    width: f64,
+    look: impl Fn(&media::Draw) -> T,
+) -> [Vec<T>; 2] {
+    use media::named_pictures::{HostPicture, loom_host_page_image_source};
+    use safer_ffi::prelude::char_p;
+    use std::cell::Cell;
+
+    thread_local! { static PICTURE: Cell<(u32, [f64; 2])> = const { Cell::new((0, [0.; 2])) }; }
+    extern "C" fn supply(
+        _: char_p::Raw,
+        _: char_p::Raw,
+        _: f64,
+        _: f64,
+        _: f64,
+        _: u32,
+    ) -> HostPicture {
+        let (id, [width, height]) = PICTURE.get();
+        HostPicture {
+            id,
+            width,
+            height,
+            ..Default::default()
+        }
+    }
+
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    let _guard = media::tests::exclusive();
+    let decoded = resources::DecodedPicture::rgba(2, 1, HALVES.as_flattened()).unwrap();
+    PICTURE.set((decoded.handle().unwrap(), picture));
+    loom_host_page_image_source(Some(supply));
+    let pictures = [1., 2.].map(|scale| {
+        let mut measure = DesktopMeasurer::new(scale);
+        let viewport = Size { width, height: 24. };
+        let mut surface = PageSurface {
+            viewport,
+            ..Default::default()
+        };
+        surface.grid.backing = scale;
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&page.snapshot().unwrap()).unwrap();
+        let screen = Surface {
+            width: viewport.width as f32,
+            height: viewport.height as f32,
+            scale: scale as f32,
+            effects: false,
+        };
+        let mut presenter = Presenter::default();
+        presenter
+            .update(screen, scene.revision(), scene.frame())
+            .unwrap();
+        let items = presenter.scene.as_ref().unwrap().items();
+        items
+            .iter()
+            .filter_map(|item| match &item.shape {
+                Shape::Image(draw) => Some(look(draw)),
+                _ => None,
+            })
+            .collect()
+    });
+    loom_host_page_image_source(None);
+    pictures
+}
+
+fn picture_place(draw: &media::Draw) -> [f32; 4] {
+    let (origin, size) = (draw.image.origin, draw.image.size);
+    [origin.x, origin.y, size.width, size.height].map(f32::from)
+}
+
+#[test]
+fn a_symbol_size_places_the_picture_a_host_supplies() {
+    let hex = concat!(
+        "4c4f4f4d0900070009686f73742e69636f6e0473697a650663656e7465720466696c6c09486f7374",
+        "5f49636f6e03746f700101020000000000070400041d0005010e04080003240a0003300b00033000",
+        "0400041d0005010e04080003500a0003300b000330000400051d0005010e040800049a9999999999",
+        "2e407e0005030a0003300b000330000400051d0005010e04080003247e0005040a0003300b000330",
+        "000400041d0005050e04080003240a0003300b000330000400031d0005010a0003300b0003300001",
+        "0002010003000200050606000102030405060000070000",
+    );
+    let [once, twice] = host_pictures(hex, [24., 12.], 144., picture_place);
+    let row = |centered: [f32; 4]| {
+        [
+            [3., 7.5, 18., 9.],
+            [24., 6., 24., 12.],
+            centered,
+            [60., 0., 48., 24.],
+            [96., 6., 24., 12.],
+            [120., 6., 24., 12.],
+        ]
+    };
+    assert_eq!(once, row([52., 8., 16., 8.]));
+    assert_eq!(twice, row([52.25, 8.125, 15.5, 7.75]));
+}
+
+#[test]
+fn a_blurred_symbol_softens_its_own_picture_at_its_own_place() {
+    use crate::desktop::blur;
+
+    let hex = concat!(
+        "4c4f4f4d0900040009686f73742e69636f6e0473697a6503746f700101020000000000030400051d",
+        "0005010e040800032c0a00031e0b00031e4d0004666666666666e63f000400051d0005010e040800",
+        "03240a0003300b0003304d0004666666666666e63f00010002010003000200050302000102000007",
+        "0000",
+    );
+    let soft = |[x, y, side]: [f32; 3]| {
+        let reach = blur::REACH * 0.7;
+        let whole = side + 2. * reach;
+        let shape = blur::Shape::new([side; 2], [0., 0., side, side], 0.7).unwrap();
+        let own = blur::blur(&HALVES, (2, 1), true, shape).unwrap();
+        ([x - reach, y - reach, whole, whole], own.pixels)
+    };
+    let expected = [[0., 0., 15.], [18., 3., 18.]].map(soft);
+    for pictures in host_pictures(hex, [24., 24.], 39., |draw| {
+        (picture_place(draw), draw.data.as_bytes(0).unwrap().to_vec())
+    }) {
+        assert!(pictures == expected);
+    }
+}
+
 #[test]
 fn a_roll_turns_the_digits_in_and_ends_as_the_plain_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};

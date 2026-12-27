@@ -1059,7 +1059,7 @@ impl Painter<'_> {
         let [Draw::Picture(index)] = list.commands else { return Ok(None) };
         list.validate()?;
         let picture = list.pictures[*index as usize];
-        Ok((picture.shape.frame == layer.frame && picture.shape.radii == [0.; 4]).then_some(picture))
+        Ok((picture.shape.radii == [0.; 4]).then_some(picture))
     }
 
     fn softened(
