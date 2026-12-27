@@ -1800,3 +1800,63 @@ mod drift_tests {
         assert!(settle_after_stop(125., 500., false).is_nan());
     }
 }
+
+#[repr(C)]
+#[derive(Default)]
+pub struct LiveFlight {
+    value: f64,
+    remaining: f64,
+    active: bool,
+}
+pub fn displayed(old: f64, residual: f64, start: f64, duration: f64, now: f64) -> LiveFlight {
+    let remaining = NavigationPlan::remaining(Some(start + duration), now, 0.);
+    let active = remaining > 0. && residual.is_finite();
+    LiveFlight {
+        value: if active { old - residual } else { old },
+        remaining: remaining.max(0.),
+        active,
+    }
+}
+pub fn jump_displacement(
+    old: f64,
+    presented: f64,
+    target: f64,
+    viewport: f64,
+    furthest: f64,
+    replacing: bool,
+    settled: f64,
+    scale: f64,
+) -> f64 {
+    let plan = NavigationPlan::new(Jump {
+        old,
+        presented,
+        target,
+        viewport,
+        furthest,
+        replacing,
+        content: -old,
+        duration: 0.,
+        now: 0.,
+    });
+    let far = plan.is_far_after_settling(presented, settled, viewport);
+    NavigationPlan::displacement(plan.start(far), -target, scale)
+}
+#[cfg(test)]
+mod navigation_live {
+    use super::*;
+    #[test]
+    fn the_next_jump_begins_at_the_visible_position() {
+        let p = displayed(300., 25., 9., 2., 10.);
+        assert!(p.active && p.value == 275. && p.remaining == 1.);
+        assert_eq!(
+            jump_displacement(300., p.value, 325., 200., 1200., true, 325., 2.),
+            50.
+        );
+        assert_eq!(
+            jump_displacement(300., p.value, 1125., 200., 1200., true, 1125., 2.),
+            200.
+        );
+        let expired = displayed(300., 25., 9., 2., 11.);
+        assert!(!expired.active && expired.value == 300. && expired.remaining == 0.);
+    }
+}

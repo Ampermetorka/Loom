@@ -1,7 +1,5 @@
 import AppKit
 import CLoomMacDisplay
-import CLoomBridge
-import LoomBridge
 import LoomCore
 
 final class LoomRustHandle {
@@ -1227,8 +1225,7 @@ final class LoomRustPage {
         var seen: [Int32: Int] = [:], result: [Value] = []
         let deferred = view.rustDeferredLayout
         for scroll in scrolls {
-            let index = seen[scroll.node, default: 0]
-            seen[scroll.node] = index + 1
+            let index = seen[scroll.node, default: 0]; seen[scroll.node] = index + 1
             guard let same = known[scroll.node], index < same.count else { continue }
             let element = same[index]
             if adoptOffset { element.adoptRustScroll(content: scroll.content, size: scroll.size, offset: scroll.offset) }
@@ -1439,13 +1436,44 @@ final class LoomRustPage {
         return layers
     }
 
+    private var jumps: [ObjectIdentifier: (animation: CABasicAnimation, layers: [CALayer])] = [:]
+    func jumpLayers(_ e: Element) -> [CALayer] {
+        guard let page, let place = places.first(where: { $0.element === e }) else { return [] }
+        return display.layers(page: page.id, node: .max, ordinal: UInt32(place.instance))
+    }
+    func jumpLayer(_ e: Element) -> CALayer? { jumps[ObjectIdentifier(e)]?.layers.first }
+    func jump(_ e: Element, stop: Bool = false) -> LoomLiveFlight? {
+        let id = ObjectIdentifier(e)
+        guard let (a, layers) = jumps[id] else { return nil }
+        let residual = layers.first.flatMap { l in l.presentation().map { $0.position.y - l.position.y } } ?? (a.fromValue as? NSValue)?.pointValue.y ?? 0
+        let p = loom_scroll_displayed(e.scrollPosition, residual, a.beginTime, a.duration, CACurrentMediaTime())
+        if stop || !p.active { clearJump(id) }
+        return p.active ? p : nil
+    }
+    private func clearJump(_ id: ObjectIdentifier) {
+        jumps.removeValue(forKey: id)?.layers.forEach { $0.removeAnimation(forKey: "loom.scroll.jump") }
+    }
+    func installJump(_ e: Element, _ displacement: CGFloat, _ duration: Double, _ timing: LoomTiming?) {
+        let id = ObjectIdentifier(e), a = ScrollLayer.flight(displacement, CACurrentMediaTime(), duration, timing, LoomScrollMotionPlan.resolvedScreenRate(view.screenRate))
+        jumps[id] = (a, []); flyScrolls(); view.notePinnedRowsGlide()
+        view.scheduleScrollCompletion(duration) { [weak self, weak a] in if let self, let a, self.jumps[id]?.animation === a { self.clearJump(id) } }
+    }
     private func flyScrolls() {
-        if !flying.isEmpty {
-            flying.removeAll { flight in
-                guard flight.content.animation(forKey: flight.key) == nil else { return false }
-                flight.layers.forEach { $0.removeAnimation(forKey: flight.key) }
-                return true
+        if loomRustControls {
+            guard isLive, !jumps.isEmpty, let page else { return }
+            for place in places {
+                guard let e = place.element, let (a, old) = jumps[ObjectIdentifier(e)] else { continue }
+                let layers = display.layers(page: page.id, node: .max, ordinal: UInt32(place.instance))
+                for layer in old where !layers.contains(layer) { layer.removeAnimation(forKey: "loom.scroll.jump") }
+                for layer in layers where layer.animation(forKey: "loom.scroll.jump") == nil { layer.add(a, forKey: "loom.scroll.jump") }
+                jumps[ObjectIdentifier(e)] = (a, layers)
             }
+            return
+        }
+        flying.removeAll { flight in
+            guard flight.content.animation(forKey: flight.key) == nil else { return false }
+            flight.layers.forEach { $0.removeAnimation(forKey: flight.key) }
+            return true
         }
         guard isLive, let page else { return }
         for place in places {
@@ -1732,8 +1760,8 @@ final class LoomRustPage {
 
     private func onlyScrolls(_ nextSurface: Surface) -> Bool {
         guard isLive, !routesChanged, !view.runtime.document.hasScrollPaths, nextSurface == surface else { return false }
-        var moved: (instance: Int, distance: CGFloat)?
         let deferred = view.rustDeferredLayout
+        var moved: (instance: Int, distance: CGFloat)?
         for place in places {
             if loomRustControls {
                 let step = loom_slide_step(Double(place.distance(deferred: deferred) ?? .nan), !deferred && place.row != nil && place.rows == nil,

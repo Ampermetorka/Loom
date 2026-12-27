@@ -21,8 +21,7 @@ final class LoomRowPins: LoomViewPlugin {
     func nextMotionKey() -> String { motionSerial &+= 1; return "loom.rowPin.move.\(motionSerial)" }
 
     func didRender(_ view: LoomView) {
-        state.collect(in: view.runtime.root)
-        place()
+        state.collect(in: view.runtime.root); place()
     }
 
     func sourceChanged() {
@@ -43,8 +42,7 @@ final class LoomRowPins: LoomViewPlugin {
     }
 
     func release(duration: Double, timing: CAMediaTimingFunction) {
-        held = false
-        place()
+        held = false; place()
         let motions = state.release(animated: duration > 0 && view?.window != nil && !reducesMotion)
         guard let view, !motions.isEmpty else { return }
         for move in motions {
@@ -59,15 +57,13 @@ final class LoomRowPins: LoomViewPlugin {
     func place(rowsChanged: Bool = false) {
         if rowsChanged { state.rowCache.reset() }
         guard !held, let view, let source = view.rowPinSource, let scroll = source.firstScroll(), let rows = rows(scroll, in: source) else { return }
-        let offset = scroll.scrollOffset.y
+        let offset = scroll.scrollPosition
         if !announcing, state.updateWindow(rows: rows, at: offset, viewport: scroll.frame.height, in: view.runtime) != nil {
-            announcing = true
-            view.updateNow()
-            announcing = false
+            announcing = true; view.updateNow(); announcing = false
         }
         var result: (moved: Bool, changes: [LoomRowPinHeldChange]) = (false, [])
         let live = source.rustPage?.isLive == true
-        let glide = (live ? nil : source.glidePath(of: scroll)) ?? flightPath(of: scroll)
+        let glide = (live ? nil : source.glidePath(of: scroll)) ?? flightPath(of: scroll, page: live && loomRustControls ? source.rustPage : nil)
         LoomLayerTransaction.still {
             result = state.place(scroll: scroll, rows: rows, scale: view.content.contentsScale, heldAlong: [offset] + (glide?.offsets ?? []).map { offset + $0 }, awayAt: offset, allowHop: !live && view.window != nil && !reducesMotion) { plan, step in
                 if step.moved && (!live || step.element.renderObject != nil || step.shift == 0 || !LoomView.isPosed(step.element)) { view.refreshTransform(step.element) }

@@ -177,4 +177,7 @@ double loom_glide_recover(double value, double limit, bool touching);
 bool loom_glide_launch(bool rendered, bool horizontal, bool live, bool vertical);
 bool loom_glide_runs(double finish, double now);
 uint8_t loom_glide_attached(bool rendered, bool live, bool layer, bool issued, bool track);
+typedef struct { double value, remaining; bool active; } LoomLiveFlight;
+LoomLiveFlight loom_scroll_displayed(double old, double residual, double start, double duration, double now);
+double loom_scroll_jump_displacement(double old, double shown, double target, double viewport, double limit, bool replacing, double settled, double scale);
 #endif
