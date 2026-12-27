@@ -437,8 +437,12 @@ impl Scene {
     }
 
     pub fn turn_origin(&self, command: usize) -> [f64; 2] {
-        self.turn_origins.binary_search_by_key(&command, |&(at, _)| at)
-            .map_or([0.; 2], |index| self.turn_origins[index].1)
+        self.known_turn_origin(command).unwrap_or_default()
+    }
+
+    pub fn known_turn_origin(&self, command: usize) -> Option<[f64; 2]> {
+        let index = self.turn_origins.binary_search_by_key(&command, |&(at, _)| at).ok()?;
+        Some(self.turn_origins[index].1)
     }
 
     pub fn set_timer_wall(&mut self, wall: Option<f64>) {
@@ -1083,7 +1087,7 @@ impl PageLayout {
         effects.one_sided && self.movers.matrix(e, Some(effects)).is_some_and(|matrix| matrix.faces_away())
     }
 
-    pub(super) fn pivot(&self, e: u32, frame: Frame) -> [f64; 2] {
+    pub fn pivot(&self, e: u32, frame: Frame) -> [f64; 2] {
         let is_mirrored = self.layout.tree.n(e).has(bit::RTL);
         let anchor = self.effects.get(&e).and_then(|effects| effects.anchor);
         let [x, y] = anchor.map_or([0.5; 2], |anchor| anchor.unit(is_mirrored));
@@ -3890,6 +3894,11 @@ impl PageLayout {
                 return toggle.draw(super::list::inset(frame, self.insets(e)), at, paint, &self.theme, pen);
             }
             if let Some(slider) = effects.slider().as_ref() {
+                let is_placed = self.native_loops
+                    && slider.is_linear()
+                    && !self.moves(e)
+                    && !self.layout.tree.style(e).has(flag::FRACTIONAL);
+                let frame = if is_placed { grid.snapped(frame) } else { frame };
                 let motion = self.movers.time.filter(|_| slider.is_linear()).map(|time| {
                     let curve = self.movers.loops().and_then(|_| {
                         effects.motions.as_ref().and_then(|m| m.moves())
@@ -3899,7 +3908,7 @@ impl PageLayout {
                         time,
                         media: time + self.movers.media_offset,
                         curve,
-                        target: self.layout.tree.n(e).frame,
+                        target: if is_placed { frame } else { self.layout.tree.n(e).frame },
                     }
                 });
                 return slider.draw(frame, self.insets(e), grid, paint, &self.theme, motion, pen);

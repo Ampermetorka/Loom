@@ -1,0 +1,71 @@
+use super::{Node, Presenter, open, present};
+use crate::page::{Output, motion_tests, step};
+use std::sync::Mutex;
+
+extern "C" fn accept(_: usize, _: u32, _: u64, _: u64, _: u32, _: &super::Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+    true
+}
+
+fn shown<T>(source: &str, read: impl FnOnce(&[(u64, Node)]) -> T) -> T {
+    let page = motion_tests::hosted(motion_tests::test_page(source));
+    let packet = motion_tests::packet(Some(true), None);
+    assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
+    let id = open();
+    assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
+    let state = crate::find::<Mutex<Presenter>>(id.id).unwrap();
+    let answer = read(&state.lock().unwrap().previous.nodes);
+    drop(state);
+    assert!(crate::free(id.id) && crate::free(page));
+    answer
+}
+
+fn turned(pose: &str, leading: f64) -> ([f64; 4], [f64; 6]) {
+    let source = format!(
+        r##"state shown = false
+ZStack(alignment: .topLeading) {{ Rect().fill("#ff0000").frame(width: 36, height: 20){pose}.margin(leading: {leading}, top: 10.2) }}.frame(width: 300, height: 100)"##
+    );
+    shown(&source, |nodes| {
+        let (id, ink) = nodes.iter().find(|(_, node)| node.style.color == [1., 0., 0., 1.]).unwrap();
+        let (_, turn) = nodes.iter().find(|(_, node)| node.style.kind == 6 && node.children.contains(id)).unwrap();
+        (ink.style.frame, turn.style.args)
+    })
+}
+
+fn placed([x, y]: [f64; 2], [a, b, c, d, tx, ty]: [f64; 6]) -> [f64; 2] {
+    [x * a + y * c + tx, x * b + y * d + ty]
+}
+
+fn near(a: [f64; 2], b: [f64; 2]) {
+    assert!((a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6, "{a:?} {b:?}");
+}
+
+#[test]
+fn a_mirrored_view_between_two_pixels_covers_the_pixels_of_its_own_layer() {
+    for leading in [56., 56.375, 91.7, 120.2] {
+        let ([x, y, width, height], turn) = turned(".scale(x: -1, y: 1)", leading);
+        assert_eq!([x * 2., y * 2.].map(f64::fract), [0.; 2]);
+        near(placed([x, y], turn), [x + width, y]);
+        near(placed([x + width, y + height], turn), [x, y + height]);
+    }
+}
+
+#[test]
+fn a_turned_view_between_two_pixels_turns_around_the_middle_of_its_own_layer() {
+    for pose in [".rotation(30)", ".scale(0.5)", ".scale(x: -1, y: 1).rotation(90)"] {
+        let ([x, y, width, height], turn) = turned(pose, 56.375);
+        let middle = [x + width / 2., y + height / 2.];
+        near(placed(middle, turn), middle);
+    }
+}
+
+#[test]
+fn a_linear_slider_between_two_pixels_fills_the_track_of_its_own_layer() {
+    for (leading, value, expected) in [(122.6667, 0.6, [122.5, 69.]), (6., 0.6, [6., 68.5]), (122.6667, 1., [122.5, 115.])] {
+        let source = format!(
+            r##"state shown = false
+ZStack(alignment: .topLeading) {{ Slider(shown ? {value} : 0, lineWidth: 2).linear(["align": "center", "round": true, "live": false]).tint("#ff0000").frame(width: 114.6667, height: 10).margin(leading: {leading}, top: 2) }}.frame(width: 360, height: 40)"##
+        );
+        let [x, _, width, _] = shown(&source, |nodes| nodes.iter().find(|(_, node)| node.style.color == [1., 0., 0., 1.]).unwrap().1.style.frame);
+        near([x, width], expected);
+    }
+}

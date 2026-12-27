@@ -32,6 +32,17 @@ impl Grid {
         self.backing * self.factor
     }
 
+    pub fn snapped(self, frame: Frame) -> Frame {
+        let edge = |v: f64| (v * self.density()).round() / self.density();
+        let (x, y) = (edge(frame.x), edge(frame.y));
+        Frame {
+            x,
+            y,
+            width: (edge(frame.x + frame.width) - x).max(0.),
+            height: (edge(frame.y + frame.height) - y).max(0.),
+        }
+    }
+
     fn ends_inside_pixel(self, length: f64) -> bool {
         (length * self.density()).fract() != 0.0
     }

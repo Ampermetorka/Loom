@@ -10,6 +10,8 @@ mod loop_tests;
 #[cfg(test)]
 mod shader_tests;
 #[cfg(test)]
+mod grid_tests;
+#[cfg(test)]
 mod slide_tests;
 mod particles;
 pub(crate) mod panels;
@@ -22,7 +24,7 @@ use places::Change;
 use tree::{Place, Tree};
 use crate::{LoomBridgeAnswer, find, keep, with_page_snapshot};
 use loom_render::page_paint::PagePaint;
-use loom_runtime::display::{Affine, AlphaFilter, Effect, Loop, LoopPart, MaskKind, MaskOperand, Mixing, Op, Outline, Scene, Shell, Step};
+use loom_runtime::display::{Affine, AlphaFilter, Effect, Grid, Loop, LoopPart, MaskKind, MaskOperand, Mixing, Op, Outline, Scene, Shell, Step};
 use loom_runtime::hashing::Map;
 use loom_runtime::layout::tree::Kind;
 use loom_runtime::model::{Frame, Value};
@@ -300,14 +302,7 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
 }
 
 fn snapped(frame: Frame, scale: f64) -> Frame {
-    let edge = |v: f64| (v * scale).round() / scale;
-    let (x, y) = (edge(frame.x), edge(frame.y));
-    Frame {
-        x,
-        y,
-        width: (edge(frame.x + frame.width) - x).max(0.),
-        height: (edge(frame.y + frame.height) - y).max(0.),
-    }
+    Grid { backing: scale, factor: 1. }.snapped(frame)
 }
 
 fn wallpaper_axis(
@@ -1126,6 +1121,14 @@ impl Presenter {
                 } else {
                     frame
                 }
+            };
+            let pivot_shift = |command: usize| {
+                let (Some([x, y]), Some(((width, height), _))) = (scene.known_turn_origin(command), own_sizes) else {
+                    return [0.; 2];
+                };
+                let frame = Frame { x, y, width, height };
+                let [from, to] = [frame, snap_frame(frame)].map(|frame| s.layout.pivot(cmd.element, frame));
+                [to[0] - from[0], to[1] - from[1]]
             };
             let props = item.properties.slice(s.session.properties())?;
             let prop_value = |key: u16| {
@@ -2058,8 +2061,11 @@ impl Presenter {
                         }
                         Effect::Transform(t) => {
                             style.kind = 6;
+                            let [dx, dy] = pivot_shift(i);
+                            let t = Affine::moved(-dx, -dy).then(t).then(Affine::moved(dx, dy));
                             style.args = [t.a, t.b, t.c, t.d, t.tx, t.ty];
                             if let Some((turns, [x, y])) = scene.loop_at(i) {
+                                let (x, y) = (x + dx, y + dy);
                                 (style.frame[0], style.frame[1]) = (x, y);
                                 style.args[4] += x * t.a + y * t.c - x;
                                 style.args[5] += x * t.b + y * t.d - y;
@@ -2147,7 +2153,8 @@ impl Presenter {
                         }
                         Effect::Project { matrix, anchor } => {
                             style.kind = 24;
-                            style.args[..2].copy_from_slice(&anchor);
+                            let [dx, dy] = pivot_shift(i);
+                            style.args[..2].copy_from_slice(&[anchor[0] + dx, anchor[1] + dy]);
                             if node.operands.capacity() == 0 {
                                 node.operands = tree.take_operands();
                             }
