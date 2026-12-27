@@ -1,0 +1,5 @@
+state password = ""
+state hidden = true
+VStack {
+    TextField("Password", text: $password).secure(hidden).accessibilityLabel("Password").frame(width: 200, height: 30)
+}

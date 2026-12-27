@@ -2,6 +2,7 @@ use super::{page::PageLayout, style::flag, tree::Kind as Element};
 use crate::controls::{
     field::TextEdit,
     field_display::{ActiveField, Blink, FieldUpdate},
+    field_label::mask,
     pickers::{TimeKey, TimePicker, TimeValue, time_key_name},
 };
 use crate::{
@@ -300,13 +301,18 @@ impl PageLayout {
             Some(Element::TextField | Element::SearchField | Element::TokenField)
         ) || props.iter().any(|p| {
             p.action.is_none()
-                && matches!(p.key, 63 | 241 | 244)
+                && matches!(p.key, 241 | 244)
                 && values.truth(p.value).unwrap_or(true)
         }) {
             self.set_outline(None);
             return Ok(());
         }
-        let text = self.content(session, instance)?.0;
+        let secure = props
+            .iter()
+            .rev()
+            .find(|p| p.key == 63 && p.action.is_none())
+            .is_some_and(|p| values.truth(p.value).unwrap_or(true));
+        let typed = self.content(session, instance)?.0;
         let identity = node.identity;
         let old = match self.outline.as_ref() {
             Some(FocusOutline::Field { active, .. }) if active.identity == identity => Some(active),
@@ -314,15 +320,22 @@ impl PageLayout {
         };
         let update = update.filter(|u| u.identity == identity);
         let key_window = window.unwrap_or_else(|| update.map_or_else(|| old.is_none_or(|f| f.key_window), |u| u.key_window));
-        let source = update.filter(|u| u.edit.committed_text() == text);
-        let edit = if let Some(source) = source {
-            source.edit.for_display()
-        } else if let Some(previous) = old.filter(|f| f.edit.committed_text() == text) {
-            previous.edit.for_display()
+        let source = update.map(|u| u.edit).filter(|edit| edit.committed_text() == typed);
+        let shown = old.map(|f| &f.edit);
+        let known = source.or(shown.filter(|edit| edit.committed_text() == typed));
+        let hidden = shown.filter(|edit| {
+            let dots = edit.committed_text();
+            known.is_none() && dots.starts_with('•') && mask(&typed).is_ok_and(|mask| mask == dots)
+        });
+        let edit = if let Some(edit) = known {
+            if secure { edit.masked()? } else { edit.for_display() }
+        } else if let Some(edit) = hidden {
+            if secure { edit.for_display() } else { edit.unmasked(&typed) }
         } else {
             let multiline = props
                 .iter()
                 .any(|p| p.key == 27 && values.integer(p.value).unwrap_or(1) > 1);
+            let text = if secure { mask(&typed)? } else { typed };
             TextEdit::new(&text, 0, multiline)
         };
         let mut blink = Blink::new(time);
@@ -337,7 +350,7 @@ impl PageLayout {
                 _ => None,
             })
         };
-        let prefix = if Element::from_code(node.kind) == Some(Element::TextField) {
+        let prefix = if !secure && Element::from_code(node.kind) == Some(Element::TextField) {
             crate::controls::field_label::affix(string(166).unwrap_or(""), edit.multiline).len()
         } else {
             0

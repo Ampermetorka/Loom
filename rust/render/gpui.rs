@@ -579,7 +579,7 @@ impl<'a> Batch<'a> {
         exact: Option<loom_render::geometry::Affine>,
         opacity: f64,
     ) -> Result<(), Error> {
-        if lines.is_empty() {
+        if lines.iter().all(|line| line.opacity == 0.) {
             return Ok(());
         }
         if exact.is_none() {

@@ -25,8 +25,11 @@ const SUFFIX: u16 = 175;
 const SECRET_FIELD: u16 = 241;
 const SECRET_TEXT: u16 = 244;
 
-fn mask(text: &str) -> Result<String> {
-    let count = loom_strings::characters(text).count();
+pub(crate) fn mask(text: &str) -> Result<String> {
+    dots(loom_strings::characters(text).count())
+}
+
+pub(super) fn dots(count: usize) -> Result<String> {
     if count > crate::values::STRING_BYTES / "•".len() {
         return Err(Error::Limit("field mask"));
     }
@@ -324,6 +327,9 @@ impl FieldLabel {
         let active = layout.active_field(layer.instance);
         let bound = if host_field {
             String::new()
+        } else if let Some(active) = active {
+            let shown = active.edit.text();
+            if secure { mask(shown)? } else { shown.to_owned() }
         } else if secure {
             let value = props
                 .iter()
@@ -336,11 +342,7 @@ impl FieldLabel {
                 _ => return Ok(None),
             }
         } else {
-            if let Some(active) = active {
-                active.edit.text().to_owned()
-            } else {
-                layout.content(session, layer.instance)?.0
-            }
+            layout.content(session, layer.instance)?.0
         };
         let limit = values.integer(get(LINE_LIMIT)).unwrap_or(1);
         let affixes = plain && !host_field && !secure;

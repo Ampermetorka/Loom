@@ -127,6 +127,40 @@ impl TextEdit {
         }
     }
 
+    pub(crate) fn masked(&self) -> crate::values::Result<Self> {
+        let hide = |state: &Snapshot, marked: Option<&Range<usize>>| {
+            let mut end = 0;
+            let ends: Vec<_> = loom_strings::characters(&state.text)
+                .map(|character| {
+                    end += character.encode_utf16().count();
+                    end
+                })
+                .collect();
+            let dot = |unit| ends.partition_point(|&end| end <= unit);
+            let hidden = Snapshot {
+                text: super::field_label::dots(ends.len())?.into(),
+                anchor: dot(state.anchor),
+                caret: dot(state.caret),
+            };
+            Ok::<_, crate::values::Error>((hidden, marked.map(|range| dot(range.start)..dot(range.end))))
+        };
+        let (state, marked) = hide(&self.state, self.marked.as_ref())?;
+        let origin = self.origin.as_ref().map(|state| hide(state, None)).transpose()?;
+        Ok(Self {
+            state,
+            marked,
+            origin: origin.map(|(state, _)| state),
+            ..Self::new("", 0, self.multiline)
+        })
+    }
+
+    pub(crate) fn unmasked(&self, text: &str) -> Self {
+        let unit = |dots| loom_strings::characters(text).take(dots).map(|character| character.encode_utf16().count()).sum();
+        let mut edit = Self::new(text, 0, self.multiline);
+        edit.select(unit(self.anchor()), unit(self.caret()));
+        edit
+    }
+
     pub fn text(&self) -> &str {
         &self.state.text
     }

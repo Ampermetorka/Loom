@@ -1260,3 +1260,72 @@ fn what_stands_with_its_clock_asks_for_no_frames() {
         }
     }
 }
+
+#[test]
+fn a_secure_field_with_the_focus_holds_dots_and_never_the_letters() {
+    use loom_runtime::{
+        controls::{
+            batch::{Input, TimedInput},
+            field::TextEdit,
+            field_display::FieldUpdate,
+            field_label::FieldLabel,
+        },
+        layout::tree::Kind,
+        model::SlotId,
+        session::Input as State,
+    };
+    let hex = include_str!("fixtures/secure-field.txt").trim_end();
+    let data: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let mut host = Host::default();
+    let mut page = Page::open_bytes(&data, Trust::App, &[], &[], surface(), &mut host).unwrap();
+    let field = |page: &Page<'_>| {
+        let view = page.snapshot().unwrap();
+        let at = view.session.instances().iter().position(|i| i.kind == Kind::TextField as u8).unwrap();
+        (at as u32, view.session.instances()[at].identity)
+    };
+    let (instance, identity) = field(&page);
+    let mut typed = TextEdit::new("q\u{301}👩‍👧Zж", 0, false);
+    let length = typed.length();
+    let mut composed = typed.clone();
+    composed.mark("語", None);
+    let mut shown = |edit: Option<&TextEdit>, text: &str| {
+        let field = edit.map(|edit| Input::Field(FieldUpdate { identity, edit, key_window: true }));
+        let inputs: Vec<_> = [Input::Focus(Some(instance))].into_iter().chain(field).map(|event| TimedInput { time: 0., event }).collect();
+        let state = [Event::Set(SlotId(0), State::Text(text))];
+        let (view, _) = page.step_inputs(&state, &inputs, surface(), &mut host, |_, _, _| unreachable!()).unwrap();
+        let active = &view.layout.active_field(instance).expect("a secure field shows its caret").edit;
+        let layer = view.display.layers.iter().find(|layer| layer.instance == instance).unwrap();
+        let label = FieldLabel::read(view.layout, view.session, layer).unwrap().unwrap().text;
+        let steps: Vec<_> = view.display.drawing().unwrap().commands.iter().map(|command| command.step).collect();
+        let told = format!("{:?} {:?} {steps:?} {:?}", view.display.layers, view.display.ops, view.access);
+        for letters in [label.as_str(), active.text(), active.committed_text(), &told] {
+            assert!(!letters.contains(['q', '👩', '👧', 'Z', 'ж', '語']), "{letters}");
+        }
+        assert!(view.access.iter().any(|node| node.label == "Password" && node.value.is_none()));
+        assert_eq!(label, if text.is_empty() { "Password" } else { active.text() });
+        (label, active.anchor(), active.caret(), active.marked())
+    };
+    let text = typed.text().to_owned();
+    assert_eq!(shown(None, &text), ("••••".into(), 4, 4, None));
+    let places: Vec<_> = (0..=length).map(|unit| {
+        typed.select(length, unit);
+        shown(Some(&typed), &text).2
+    }).collect();
+    assert_eq!(places, [0, 0, 1, 1, 1, 1, 1, 2, 3, 4]);
+    typed.select(2, length);
+    assert_eq!(shown(Some(&typed), &text), ("••••".into(), 1, 4, None));
+    assert_eq!(shown(None, &text), ("••••".into(), 1, 4, None));
+    assert_eq!(shown(Some(&composed), &text), ("•••••".into(), 5, 5, Some(4..5)));
+    assert_eq!(shown(None, "Zж"), ("••".into(), 2, 2, None));
+    assert_eq!(shown(None, "").0, "Password");
+    typed.select(2, length);
+    shown(Some(&typed), &text);
+    let mut switched = |hidden| {
+        let state = [Event::Set(SlotId(1), State::Bool(hidden))];
+        let view = page.step(&state, &[], surface(), &mut host).unwrap();
+        let edit = &view.layout.active_field(instance).unwrap().edit;
+        (edit.text().to_owned(), edit.anchor(), edit.caret())
+    };
+    assert_eq!(switched(false), (text, 2, length));
+    assert_eq!(switched(true), ("••••".into(), 1, 4));
+}

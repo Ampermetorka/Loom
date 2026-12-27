@@ -1742,3 +1742,71 @@ fn the_links_of_a_text_are_told_where_swift_finds_them() {
     }
     assert!(compared > 30, "{compared}");
 }
+
+fn field_picture(capture: &mut Capture, scale: f64, secure: bool, text: &str, selection: Option<[usize; 2]>, now: f64) -> image::RgbaImage {
+    use loom_render::{
+        page_text::{field::TextEdit, field_display::FieldUpdate},
+        runtime::{PageEvent, PageInput, SlotId, StateInput, TimedInput},
+    };
+    let hex = include_str!("../runtime/tests/fixtures/secure-field.txt").trim_end();
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let mut measure = DesktopMeasurer::new(scale);
+    let mut surface = PageSurface { viewport: Size { width: 220., height: 52. }, ..Default::default() };
+    surface.grid.backing = scale;
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let instances = page.snapshot().unwrap().session.instances();
+    let field = instances.iter().position(|i| i.kind == loom_render::Kind::TextField as u8).unwrap();
+    let identity = instances[field].identity;
+    let mut edit = TextEdit::new(text, 0, false);
+    let mut inputs = Vec::new();
+    if let Some([anchor, caret]) = selection {
+        edit.select(anchor, caret);
+        inputs.push(PageInput::Focus(Some(field as u32)));
+        inputs.push(PageInput::Field(FieldUpdate { identity, edit: &edit, key_window: true }));
+    }
+    let inputs: Vec<_> = inputs.into_iter().map(|event| TimedInput { time: 0., event }).collect();
+    let state = [PageEvent::Set(SlotId(0), StateInput::Text(text)), PageEvent::Set(SlotId(1), StateInput::Bool(secure))];
+    page.step_inputs(&state, &inputs, surface, &mut measure, |_, _, _| unreachable!()).unwrap();
+    surface.now = now;
+    let snapshot = page.step(&[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let scene = native.proof_scene(&snapshot).unwrap();
+    let mut presenter = Presenter::default();
+    let screen = Surface { width: 220., height: 52., scale: scale as f32, effects: false };
+    presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+    let drawn = presenter.scene.as_ref().unwrap().items().iter().any(|item| matches!(item.shape, Shape::Text(..)));
+    assert_eq!(drawn, !secure);
+    capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+    capture.expose().unwrap()
+}
+
+fn changed_columns(a: &image::RgbaImage, b: &image::RgbaImage) -> Vec<u32> {
+    (0..a.width()).filter(|&x| (0..a.height()).any(|y| a.get_pixel(x, y) != b.get_pixel(x, y))).collect()
+}
+
+#[test]
+fn a_secure_field_shows_its_caret_and_selection_between_the_dots() {
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    for scale in [1., 1.25, 1.5, 2.] {
+        let mut capture = Capture::open(220., 52., scale as f32).unwrap();
+        let mut shot = |text: &str, selection, now| field_picture(&mut capture, scale, true, text, selection, now);
+        let away = shot("illi", None, 0.);
+        assert!(shot("WM語ж", None, 0.) == away);
+        let mut places = Vec::new();
+        for at in 0..=4 {
+            let shown = shot("illi", Some([at, at]), 0.);
+            assert!(shot("WM語ж", Some([at, at]), 0.) == shown);
+            assert!(shot("illi", Some([at, at]), 0.6) == away);
+            let caret = changed_columns(&shown, &away);
+            assert!((1..=scale.ceil() as usize).contains(&caret.len()), "{scale} {at} {caret:?}");
+            places.push(caret[0]);
+        }
+        assert!(places.is_sorted_by(|a, b| a < b), "{scale} {places:?}");
+        let marked = shot("illi", Some([1, 3]), 0.);
+        assert!(shot("WM語ж", Some([1, 3]), 0.6) == marked);
+        let columns = changed_columns(&marked, &away);
+        let ends = [columns[0], columns[columns.len() - 1] + 1];
+        assert!(ends[0].abs_diff(places[1]) <= 1 && ends[1].abs_diff(places[3]) <= 1, "{scale} {ends:?} {places:?}");
+    }
+}
