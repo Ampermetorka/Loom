@@ -1081,7 +1081,7 @@ impl PageLayout {
         }
     }
 
-    pub(super) fn inherited_ink(&self, child: u32, under: u32, fallback: Ink) -> Ink {
+    pub(crate) fn inherited_ink(&self, child: u32, under: u32, fallback: Ink) -> Ink {
         let tree = &self.layout.tree;
         let mut at = tree.n(child).parent;
         while at != NIL && at != under {

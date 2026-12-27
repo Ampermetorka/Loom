@@ -6,6 +6,7 @@ use loom_render::{
     Frame,
     inline::Band,
     page_text::{TextBackground, TextOutput},
+    text::{ShownLetter, characters},
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -273,6 +274,53 @@ impl Lines<'_> {
             });
             Ok(())
         })
+    }
+
+    pub fn letters(&self, text: &str, hidden: &[TableRange]) -> Result<Vec<ShownLetter>, Error> {
+        let end = |range: TableRange| range.start + range.count;
+        let overlaps = |range: TableRange, from: u32, to: u32| range.start < to && end(range) > from;
+        let mut letters = Vec::new();
+        let (mut line, mut covered, mut byte, mut unit) = (0, 0, 0, 0);
+        for character in characters(text) {
+            let (from, units) = (byte, unit..unit + character.encode_utf16().count());
+            byte += character.len() as u32;
+            unit = units.end;
+            while self.rows.get(line + 1).is_some_and(|row| row.bytes.start <= from) {
+                line += 1;
+            }
+            while hidden.get(covered).is_some_and(|&range| end(range) <= from) {
+                covered += 1;
+            }
+            let row = self.rows.get(line).ok_or(Error::Index)?;
+            if from < row.bytes.start
+                || hidden.get(covered).is_some_and(|&range| overlaps(range, from, byte))
+                || row.cut.is_some_and(|cut| overlaps(cut, from, byte))
+            {
+                continue;
+            }
+            let Some([left, right]) = self.edges(character, from, line, end(row.bytes)) else { continue };
+            let [x, y] = self.bands.get(line).ok_or(Error::Index)?.origin;
+            let (ascent, descent) = *self.metrics.get(line).ok_or(Error::Index)?;
+            let frame = Frame { x: x + left, y: y - ascent, width: right - left, height: ascent + descent };
+            letters.push(ShownLetter { units, frame, line });
+        }
+        Ok(letters)
+    }
+
+    fn edges(&self, character: &str, from: u32, line: usize, end: u32) -> Option<[f64; 2]> {
+        use crate::desktop::text;
+        let index = line as u32;
+        let width = text::loom_text_line_width(self.block, index);
+        if from + character.len() as u32 > end {
+            let is_break = character.starts_with(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}']);
+            let x = f64::from(text::loom_text_x(self.block, index, end).min(width));
+            return (is_break && from == end).then_some([x, x]);
+        }
+        let (left, right) = character.char_indices().fold((f32::INFINITY, f32::NEG_INFINITY), |(left, right), (at, _)| {
+            let [from, to] = text::loom_text_glyph(self.block, index, from + at as u32).edges();
+            (left.min(from).min(to), right.max(from).max(to))
+        });
+        Some([left.min(width), right.min(width)].map(f64::from))
     }
 
     fn pieces(

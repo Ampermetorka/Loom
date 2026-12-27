@@ -143,6 +143,12 @@ pub struct LoomTextGlyph {
     emoji: bool,
 }
 
+impl LoomTextGlyph {
+    pub(crate) fn edges(&self) -> [f32; 2] {
+        [self.left, self.right]
+    }
+}
+
 struct QuickClasses;
 
 impl BidiDataSource for QuickClasses {

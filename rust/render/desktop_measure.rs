@@ -4,7 +4,7 @@ use loom_render::{
     page_text::{FieldLines, TextPlace, TextRequest, requested},
     runtime::{Align, Size, Theme},
     text::{
-        AccessHost, EvaluatedProperty, ImageItem, InstanceId, Session, TextAnswer, TextHost,
+        AccessHost, EvaluatedProperty, ImageItem, InstanceId, Session, ShownText, TextAnswer, TextHost,
         TextItem, TextLink, TextPress, TextSpot, Value, Values,
     },
 };
@@ -162,7 +162,7 @@ impl DesktopMeasurer {
         Some(clusters.iter().map(|c| f64::from(c.advance)).sum::<f64>().ceil())
     }
 
-    fn linked<T>(
+    fn at_spot<T>(
         &mut self,
         spot: TextSpot,
         session: &Session<'_>,
@@ -171,7 +171,7 @@ impl DesktopMeasurer {
         let item = session.instances().get(spot.instance as usize)?;
         let place = TextPlace {
             inner: spot.inner,
-            color: [0., 0., 0., 1.],
+            color: spot.color,
             suffix: None,
             alignment: spot.align,
             natural: spot.natural,
@@ -180,13 +180,22 @@ impl DesktopMeasurer {
         };
         let props = item.properties.slice(session.properties())?;
         requested(session, spot.instance, props, spot.text, spot.spans, place, |request| {
-            if request.spans == Value::Null {
-                return None;
-            }
             let laid = self.laid(&request, None)?;
             read(&laid, &request).ok()
         })
         .ok()?
+    }
+
+    fn linked<T>(
+        &mut self,
+        spot: TextSpot,
+        session: &Session<'_>,
+        read: impl FnOnce(&desktop_rows::Laid<'_>, &TextRequest<'_>) -> Result<T, super::Error>,
+    ) -> Option<T> {
+        let read = |laid: &desktop_rows::Laid<'_>, request: &TextRequest<'_>| {
+            (request.spans != Value::Null).then(|| read(laid, request)).transpose()
+        };
+        self.at_spot(spot, session, read)?
     }
 }
 
@@ -339,6 +348,12 @@ impl TextHost for DesktopMeasurer {
     fn link_frames(&mut self, spot: TextSpot, links: &[TextLink], session: &Session<'_>) -> Vec<Option<Frame>> {
         self.linked(spot, session, |laid, request| laid.link_frames(request, links))
             .unwrap_or_else(|| vec![None; links.len()])
+    }
+
+    fn shown_text(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<ShownText> {
+        self.at_spot(spot, session, |laid, request| {
+            Ok(ShownText { letters: laid.shown_letters(request)?, text: request.text.to_string() })
+        })
     }
 
     fn text_broke(&mut self, element: InstanceId) -> Option<bool> {

@@ -582,6 +582,7 @@ pub(super) struct Laid<'a> {
     emoji: Vec<(loom_render::inline::Mark, loom_render::page_paint::ImageRequest<'static>)>,
     highlights: Vec<super::desktop_highlights::Highlight>,
     spoilers: Vec<TableRange>,
+    pictured: Vec<TableRange>,
     links: Vec<super::desktop_highlights::Link<'a>>,
     quotes: Option<super::desktop_quotes::Layout<'a>>,
     counts: bool,
@@ -671,6 +672,22 @@ impl<'t> Laid<'t> {
             frames.push(frame);
         }
         Ok(frames)
+    }
+
+    pub fn shown_letters(
+        &self,
+        request: &loom_render::page_text::TextRequest<'_>,
+    ) -> Result<Vec<loom_render::text::ShownLetter>, Error> {
+        let is_hidden = |span: &&Span<'_>| {
+            let is_picture = || self.pictured.binary_search_by_key(&span.bytes.start, |range| range.start).is_ok();
+            span.bytes.count > 0 && (span.face.color & 255 == 0 || is_picture())
+        };
+        let hidden: Vec<_> = self.spans.iter().filter(is_hidden).map(|span| span.bytes).collect();
+        let mut widths = Vec::new();
+        let measured = self.measured(&mut widths, request.inner.width)?;
+        let bands = self.bands(measured.origin(request), request, &measured)?;
+        let metrics = self.line_metrics()?;
+        self.lines(&metrics, &bands).letters(&request.text, &hidden)
     }
 
     fn line_metrics(&self) -> Result<Vec<(f64, f64)>, Error> {
@@ -785,6 +802,7 @@ pub(super) fn lay<'a>(
             span.kern = dots.kern as f32;
         }
     }
+    let pictured = inline.iter().map(|picture| spans[picture.span].bytes).collect();
     let mut marks = Vec::new();
     let mut emoji = Vec::new();
     if !inline.is_empty() {
@@ -960,6 +978,7 @@ pub(super) fn lay<'a>(
         emoji,
         highlights,
         spoilers,
+        pictured,
         links,
         quotes,
         height,

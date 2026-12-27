@@ -1719,6 +1719,63 @@ fn links_are_where_swift_finds_them() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
+fn the_letters_of_a_text_stand_where_swift_shows_them() {
+    use loom_render::Frame;
+    let _guard = media::tests::exclusive();
+    crate::desktop::text::tests::install_bundled();
+    let number = |text: &str| text.parse::<f64>().unwrap();
+    let mut compared = 0;
+    for part in include_str!("tests/shown_letters.txt").split("page ").skip(1) {
+        let mut lines = part.lines();
+        let [name, direction, hex] = lines.next().unwrap().split(' ').collect::<Vec<_>>()[..] else { panic!("{part}") };
+        let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let mut measure = DesktopMeasurer::new(1.);
+        let viewport = Size { width: 200., height: 300. };
+        let at = |now| PageSurface { viewport, right_to_left: direction == "rtl", now, ..Default::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], at(0.), &mut measure).unwrap();
+        let kinds: Vec<_> = page.snapshot().unwrap().session.instances().iter().map(|item| item.kind).collect();
+        let mut texts = (0..).zip(kinds).filter(|(_, kind)| *kind == loom_render::Kind::Text as u8).map(|(at, _)| at);
+        let (mut text, mut before) = (0, Vec::new());
+        for line in lines {
+            let (when, rows) = line.split_once('|').unwrap_or((line, ""));
+            let mut answers: Vec<[f64; 7]> = Vec::new();
+            for row in rows.split('|').filter(|row| !row.is_empty()) {
+                let words: Vec<_> = row.split(' ').collect();
+                let [line, y, height] = [words[0], words[1], words[2]].map(number);
+                for word in &words[3..] {
+                    let (units, sides) = word.split_once('@').unwrap();
+                    let ((start, count), (x, width)) = (units.split_once('+').unwrap(), sides.split_once(':').unwrap());
+                    answers.push([number(start), number(count), line, number(x), y, number(width), height]);
+                }
+            }
+            if when == "uncovered" {
+                let layers = &page.snapshot().unwrap().display.layers;
+                let place = layers.iter().find(|layer| layer.instance == text).unwrap().frame;
+                let &[.., x, y, width, height] = answers.iter().find(|letter| letter[5] > 2. && !before.contains(*letter)).unwrap();
+                let [x, y] = [place.x + x + width / 2., place.y + y + height / 2.];
+                clicked_link(&mut page, at(1.), &mut measure, x, y);
+                page.step(&[], &[], at(2.), &mut measure).unwrap();
+            } else {
+                text = texts.next().unwrap();
+            }
+            let shown = page.shown_text(text, &mut measure).unwrap().unwrap();
+            assert_eq!(shown.letters.len(), answers.len(), "{name} {when}");
+            for (letter, answer) in shown.letters.iter().zip(&answers) {
+                let Frame { x, y, width, height } = letter.frame;
+                let ours = [letter.units.start as f64, letter.units.len() as f64, letter.line as f64, x, y, width, height];
+                let is_same = ours.iter().zip(answer).all(|(ours, swift)| (ours - swift).abs() < 0.03);
+                assert!(is_same, "{name} {when}: {ours:?} {answer:?}");
+            }
+            compared += answers.len();
+            before = answers;
+        }
+        assert_eq!(texts.next(), None, "{name}");
+    }
+    assert!(compared > 700, "{compared}");
+}
+
+#[test]
 fn a_legacy_strike_is_one_bar_over_the_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 

@@ -1,4 +1,5 @@
-use loom_strings::{character_length, characters, splits_between, stands_alone};
+pub use loom_strings::characters;
+use loom_strings::{character_length, splits_between, stands_alone};
 use std::sync::OnceLock;
 
 mod lowered;

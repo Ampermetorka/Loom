@@ -12,7 +12,7 @@ use super::window::{Asked, Margins, Pin, PinnedRow};
 use crate::hashing::{Map, WordHasher};
 use crate::display::{
     Defaults, EffectTable, Effects, GradientSpace, GradientSpaces, HostWallpaper, Ink,
-    MotionLimits, Movers, Paint, Pose, Reach, Theme,
+    MotionLimits, Movers, Paint, Pose, Reach, Rgba, Theme,
 };
 use crate::controls::Point;
 use crate::identity::InstanceId;
@@ -168,6 +168,7 @@ pub struct TextSpot {
     pub text: String,
     pub spans: Value,
     pub inner: Frame,
+    pub color: Rgba,
     pub align: Align,
     pub natural: bool,
     pub indents_from_right: bool,
@@ -212,6 +213,19 @@ impl TextSpot {
 pub enum TextPress {
     Hidden,
     Link(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShownLetter {
+    pub units: Range<usize>,
+    pub frame: Frame,
+    pub line: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShownText {
+    pub text: String,
+    pub letters: Vec<ShownLetter>,
 }
 
 #[derive(Clone, Copy)]
@@ -268,6 +282,9 @@ pub trait TextHost {
     }
     fn text_press(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<TextPress> {
         self.text_link(spot, session).map(TextPress::Link)
+    }
+    fn shown_text(&mut self, _: TextSpot, _: &Session<'_>) -> Option<ShownText> {
+        None
     }
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
         None
@@ -1030,7 +1047,10 @@ impl PageLayout {
         let e = self.element(instance as usize).ok_or(Error::InvalidReference)?;
         let (text, spans) = content(session.values(), Kind::Text, props)?;
         let (frame, padding) = (self.layout.tree.n(e).frame, self.insets(e));
+        let ink = self.paint(e).foreground;
+        let ink = if ink.is_none() { self.inherited_ink(e, NIL, ink) } else { ink };
         Ok(Some(TextSpot {
+            color: self.theme.color(ink, "text"),
             layout: self.shape(),
             press_index: None,
             instance,

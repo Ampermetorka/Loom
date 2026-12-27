@@ -15,7 +15,7 @@ use crate::{
     layout::{
         box_model::Size,
         flights::{Moment, Turn},
-        page::{PageLayout, TextHost},
+        page::{PageLayout, ShownText, TextHost},
         tree::Kind,
     },
     model::{Frame, SlotId, Trust},
@@ -1749,6 +1749,11 @@ impl<'doc> Page<'doc> {
     pub fn time_frames(&self, row: u32, host: &mut impl TextHost) -> Result<Vec<Frame>> {
         let Some(node) = self.access.get(row as usize) else { return Ok(Vec::new()) };
         access::time_frames(&self.session, &self.layout, node, |text| host.line_size(text, TimeLayout::FONT_SIZE, TimeLayout::FONT_WEIGHT, None))
+    }
+
+    pub fn shown_text(&self, instance: u32, host: &mut impl TextHost) -> Result<Option<ShownText>> {
+        let spot = self.layout.text_spot(&self.session, instance, Point::default())?;
+        Ok(spot.and_then(|spot| host.shown_text(spot, &self.session)))
     }
 
     fn sync_controls(&mut self) -> Result<()> {
