@@ -945,6 +945,17 @@ impl<'doc> Page<'doc> {
         Ok(crate::controls::filter::allows(pattern, text))
     }
 
+    pub fn content_type_for_identity(
+        &mut self,
+        id: crate::identity::InstanceId,
+    ) -> Result<Option<crate::controls::batch::TextContentType>> {
+        self.sync_controls()?;
+        Ok(self
+            .interaction
+            .as_ref()
+            .and_then(|state| state.view.content_type_for_identity(id)))
+    }
+
     pub fn tooltip_regions(
         &mut self,
         clip: crate::model::Frame,

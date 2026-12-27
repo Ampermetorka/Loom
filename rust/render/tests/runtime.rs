@@ -6633,3 +6633,124 @@ VStack(alignment: .leading, spacing: 4) {
     assert!(can_commit_marked(true, &edit.allow, 4, 4));
     assert!(!can_commit_marked(true, &edit.allow, 2, 3));
 }
+
+#[test]
+fn field_content_type_reads_static_values_rejects_unknown_and_defaults_none() {
+    use loom_runtime::{
+        controls::batch::TextContentType,
+        identity::InstanceId,
+        layout::tree::Kind as Element,
+        page::{Page, Surface},
+    };
+    let source = r##"
+state u = ""
+state p = ""
+state c = ""
+state e = ""
+state d = ""
+VStack(alignment: .leading, spacing: 4) {
+    TextField("User", text: $u).contentType("username")
+    TextField("Pass", text: $p).contentType("password")
+    TextField("Code", text: $c).contentType("oneTimeCode")
+    TextField("Email", text: $e).contentType("email")
+    TextField("Default", text: $d)
+}.frame(width: 240, height: 220)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 220.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let fields: Vec<_> = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .filter(|inst| inst.kind == Element::TextField as u8)
+        .map(|inst| inst.identity)
+        .collect();
+    assert_eq!(fields.len(), 5);
+
+    let expected = [
+        Some(TextContentType::Username),
+        Some(TextContentType::Password),
+        Some(TextContentType::OneTimeCode),
+        None,
+        None,
+    ];
+    for (id, want) in fields.into_iter().zip(expected) {
+        assert_eq!(page.content_type_for_identity(id).unwrap(), want);
+        if let Some(kind) = want {
+            assert_eq!(TextContentType::parse(kind.as_str()), Some(kind));
+        }
+    }
+    assert_eq!(
+        page.content_type_for_identity(InstanceId(u64::MAX)).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn field_content_type_reactive_state_transitions_match_swift() {
+    use loom_runtime::{
+        controls::batch::TextContentType,
+        layout::tree::Kind as Element,
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let source = r##"
+state value = ""
+state kind = "username"
+VStack(alignment: .leading, spacing: 4) {
+    TextField("Field", text: $value).contentType(kind)
+}.frame(width: 240, height: 60)
+"##;
+    let bytes = compiled(source);
+    let surface = Surface {
+        viewport: Size {
+            width: 240.,
+            height: 60.,
+        },
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let field_id = page
+        .snapshot()
+        .unwrap()
+        .session
+        .instances()
+        .iter()
+        .find(|inst| inst.kind == Element::TextField as u8)
+        .map(|inst| inst.identity)
+        .unwrap();
+
+    assert_eq!(
+        page.content_type_for_identity(field_id).unwrap(),
+        Some(TextContentType::Username)
+    );
+    for (raw, want) in [
+        ("oneTimeCode", Some(TextContentType::OneTimeCode)),
+        ("Password", None),
+        ("", None),
+        ("password", Some(TextContentType::Password)),
+    ] {
+        page.step(
+            &[Event::Set(SlotId(1), Input::Text(raw))],
+            &[],
+            surface,
+            &mut Room,
+        )
+        .unwrap();
+        assert_eq!(
+            page.content_type_for_identity(field_id).unwrap(),
+            want,
+            "contentType({raw:?})"
+        );
+    }
+}

@@ -14,6 +14,32 @@ use super::{
 };
 use crate::{identity::InstanceId, model::ActionId};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextContentType {
+    Username,
+    Password,
+    OneTimeCode,
+}
+
+impl TextContentType {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "username" => Some(Self::Username),
+            "password" => Some(Self::Password),
+            "oneTimeCode" => Some(Self::OneTimeCode),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Username => "username",
+            Self::Password => "password",
+            Self::OneTimeCode => "oneTimeCode",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Target {
     pub identity: crate::identity::InstanceId,
@@ -62,6 +88,7 @@ pub struct Target {
     pub cursor: Option<u32>,
     pub tooltip: Option<u32>,
     pub allow: Option<u32>,
+    pub content_type: Option<TextContentType>,
     pub drag_threshold: Option<f64>,
     pub yields_to_controls: bool,
     pub is_scroll_control: bool,

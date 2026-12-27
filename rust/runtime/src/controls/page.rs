@@ -1,7 +1,7 @@
 use super::{
     Point,
     actions::{Actions, Tap},
-    batch::{Change, Controls, Scene, Target, TimedInput},
+    batch::{Change, Controls, Scene, Target, TextContentType, TimedInput},
     choice::ChoiceInput,
     hit::{HitEdge, HitNode, HitTree, ProjectivePose},
     keyboard::{FocusNode, FocusOrder},
@@ -318,6 +318,7 @@ fn read_properties(
             278 => node.round_hit = matches!(v,Value::String(s) if values.string(s)? == "circle"),
             284 => target.checks_window = v == Value::Null || values.truth(v)?,
             289 => target.hover_point = values.truth(v)?,
+            291 => target.content_type = TextContentType::parse(&values.text(v)?),
             _ => (),
         }
     }
@@ -1650,6 +1651,19 @@ impl ControlPage {
         edit.allow.push_str(next);
         true
     }
+
+    pub fn content_type_for_identity(
+        &self,
+        id: crate::identity::InstanceId,
+    ) -> Option<TextContentType> {
+        if !self.ready {
+            return None;
+        }
+        self.targets
+            .iter()
+            .find(|t| t.identity == id)
+            .and_then(|t| t.content_type)
+    }
 }
 
 #[cfg(test)]
@@ -2144,5 +2158,20 @@ mod tests {
             &[scroll(21., Motion::Glide(-300.)), input(Input::Detached(0))],
         );
         assert_eq!(controls.settling().count(), 0);
+    }
+
+    #[test]
+    fn text_content_type_parse_and_as_str_match_swift() {
+        for (raw, expected) in [
+            ("username", TextContentType::Username),
+            ("password", TextContentType::Password),
+            ("oneTimeCode", TextContentType::OneTimeCode),
+        ] {
+            assert_eq!(TextContentType::parse(raw), Some(expected));
+            assert_eq!(expected.as_str(), raw);
+        }
+        for invalid in ["", "Password", "USERNAME", "onetimecode", "email", "tel"] {
+            assert_eq!(TextContentType::parse(invalid), None);
+        }
     }
 }
