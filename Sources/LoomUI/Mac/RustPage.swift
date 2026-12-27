@@ -2184,17 +2184,43 @@ final class LoomRustPage: LoomSegmentsWheelTarget {
         guard simpleText, !view.runtime.hasDeferredRust, !view.runtime.hasPendingChanges,
               var reader = answer([.string("text"), .double(point.x), .double(point.y)], geometry: true),
               let node = reader.count(), let x = reader.double(), let y = reader.double() else { return nil }
-        func find(_ e: Element) -> Element? {
-            e.node == node && e.kind == .text ? e : e.children.lazy.compactMap(find).first
-        }
+        func find(_ e: Element) -> Element? { e.node == node && e.kind == .text ? e : e.children.lazy.compactMap(find).first }
         return find(view.runtime.root).map { ($0, CGPoint(x: x, y: y)) }
     }
-
+    func findText(_ state: LoomRenderedTextState, _ budget: inout Int) -> LoomRenderedTextSnapshot {
+        var segments: [LoomRenderedTextSegment] = [], omissions: Set<LoomRenderedTextSnapshot.Omission> = []
+        func result() -> LoomRenderedTextSnapshot { .init(generation: state.generation, segments: segments, omissions: omissions) }
+        guard !view.isHiddenOrHasHiddenAncestor else { return result() }
+        flushPendingSync()
+        guard let page, !isWorking, var reader = observe([.string("findLeaves")]), let missing = reader.byte(), let count = reader.count() else { omissions.insert(.pendingUpdate); return result() }
+        if missing != 0 { omissions.insert(.unrealizedContent) }
+        let text = view.textSystem
+        var targets: [UInt64: Element] = [:]
+        if view.activeTextSearches > 0 { forEachName(where: { $0.kind == .text }) { targets[UInt64(UInt32(bitPattern: $0.node)) << 32 | UInt64($1)] = $0 } }
+        for _ in 0..<count {
+            guard budget >= 0 else { break }
+            guard let node = reader.integer(4), let name = reader.integer(4), let scroll = reader.count(), let length = reader.count(), var bytes = reader.slice(length) else { omissions.insert(.unsupportedContent); break }
+            var style = Style()
+            guard let layer = display.letters(page: page.id, node: UInt32(node), ordinal: UInt32(name)), let leaf = bytes.readLeaf(into: &style) else { continue }
+            let key = text.key(style, font: leaf.font, foreground: leaf.foreground)
+            let box = text.cachedBox(key, width: layer.bounds.width)
+            let facts = FindTextFacts(isLaidOut: box != nil, isSecret: key.secret, isEmpty: box?.string.length == 0, isPlain: key.host == nil)
+            let (omitted, clip) = facts.omission { view.findClip(in: layer, viewport: false) }
+            if let omitted { omissions.insert(omitted) }
+            guard let box, let clip else { continue }
+            let shift = TextLayer.origin(box, bounds: layer.bounds, inset: Insets(), align: style.textAlign)
+            var group = LoomFindGlyphGroup()
+            box.forEachFindGlyph(revealed: false, color: view.theme.color(leaf.foreground, default: "text"), budget: &budget) { if let g = $0.moved(by: shift, visibleIn: clip) { group.append(g) } }
+            let owner = targets[node << 32 | name] ?? places.first { $0.instance == scroll }?.element ?? view.runtime.root
+            segments += state.registry.add(group, of: box.string) { LoomRenderedTextEntry(element: owner, layer: layer, box: box, sourceRange: $0, glyphs: $1, flatGeneration: nil, revealed: false, rust: true) }
+        }
+        if budget < 0 { omissions.insert(.limitExceeded) }
+        return result()
+    }
     func findLayers() -> [ObjectIdentifier: CALayer]? {
         guard Self.isOn, loomRustControls ? loom_find_ready(isLive, view.rustDeferredLayout, simpleText, view.runtime.hasDeferredRust, view.runtime.hasPendingChanges, isWorking)
             : (isLive && view.rustDeferredLayout && simpleText && !view.runtime.hasDeferredRust && !view.runtime.hasPendingChanges && !isWorking) else { return nil }
-        guard let layers = displayedText(), !layers.isEmpty else { return nil }
-        return layers
+        return displayedText().flatMap { $0.isEmpty ? nil : $0 }
     }
 
     func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool? {

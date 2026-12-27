@@ -250,6 +250,56 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         [Input::Text("contains"), Input::Text(name), Input::Bool(pending)] => {
             w.byte(page.snapshot().ok()?.session.may_have_element(name, pending).ok()?.into())?;
         }
+        [Input::Text("findLeaves")] => {
+            use loom_runtime::layout::{style::flag, tree::Kind};
+            let snapshot = page.snapshot().ok()?;
+            let session = snapshot.session;
+            let tree = &snapshot.layout.layout.tree;
+            let instances = session.instances();
+            let mut ancestors = Vec::with_capacity(instances.len());
+            let mut bytes = Vec::new();
+            let mut count = 0u32;
+            let mut missing = false;
+            w.byte(0)?;
+            w.u32(0)?;
+            for (at, item) in instances.iter().enumerate() {
+                let (parent, scroll) = match item.parent {
+                    Some(i) => *ancestors.get(i as usize)?,
+                    None => (true, u32::MAX),
+                };
+                let element = snapshot.layout.element(at)?;
+                let visible = parent && tree.is_live(element) && !tree.style(element).has(flag::HIDDEN)
+                    && !item.properties.slice(session.properties())?.iter().any(|p| {
+                        p.key == 22 && session.values().double(p.value).is_some_and(|opacity| opacity <= 0.)
+                    });
+                let kind = Kind::from_code(item.kind);
+                ancestors.push((visible, if matches!(kind, Some(Kind::Scroll | Kind::HScroll)) { at as u32 } else { scroll }));
+                if !visible {
+                    continue;
+                }
+                if tree.is_lazy(element) && tree.children(element).len() < tree.rows(element).count() {
+                    missing = true;
+                }
+                if kind != Some(Kind::Text) || item.properties.slice(session.properties())?.iter().any(|p| {
+                    p.key == 244 && !matches!(p.value, loom_runtime::model::Value::Null)
+                }) {
+                    continue;
+                }
+                if count >= 65536 {
+                    missing = true;
+                    break;
+                }
+                host::element_into(&snapshot, at as u32, &mut bytes)?;
+                w.u32(item.node.0)?;
+                w.u32(crate::mac_display::name(instances, at))?;
+                w.u32(scroll)?;
+                w.count(bytes.len())?;
+                w.put(&bytes)?;
+                count += 1;
+            }
+            w.0[0] = u8::from(missing);
+            w.0[1..5].copy_from_slice(&count.to_le_bytes());
+        }
         [Input::Text("openingFrames")] => {
             use loom_runtime::layout::tree::bit;
             let snapshot = page.snapshot().ok()?;
@@ -350,5 +400,25 @@ Rect().frame(width: 80, height: 40).onTap { hits += 1 }"#);
     assert_eq!(hit(true, false, Input::Null, false, true).unwrap(), b"iBeam");
     assert_eq!(hit(true, false, Input::Text("iBeam"), true, true).unwrap(), b"iBeam");
     assert_eq!(hit(true, true, Input::Text("iBeam"), false, true).unwrap(), b"pointingHand");
+    assert!(crate::free(id));
+}
+
+#[test]
+fn text_search_reads_visible_instances_with_their_scroll_owner() {
+    let document = super::motion_tests::test_document(r#"ScrollView {
+    VStack {
+        Text("alpha")
+        VStack { Text("invisible") }.opacity(0)
+        Text("omega")
+    }
+}"#);
+    let hex: String = document.iter().map(|byte| format!("{byte:02x}")).collect();
+    let id = host::tests::hosted(&hex, 1);
+    let data = query(id, &[Input::Text("findLeaves")]).unwrap();
+    assert_eq!(u32::from_le_bytes(data[1..5].try_into().unwrap()), 2);
+    assert_ne!(u32::from_le_bytes(data[13..17].try_into().unwrap()), u32::MAX);
+    assert!(data.windows(5).any(|word| word == b"alpha"));
+    assert!(data.windows(5).any(|word| word == b"omega"));
+    assert!(!data.windows(9).any(|word| word == b"invisible"));
     assert!(crate::free(id));
 }

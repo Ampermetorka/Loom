@@ -14,22 +14,18 @@ final class LoomRenderedTextState {
 extension LoomView {
     public func renderedTextSnapshot(maximumGlyphs: Int = 262_144) -> LoomRenderedTextSnapshot {
         precondition(Thread.isMainThread)
-        let state = renderedTextState ?? LoomRenderedTextState()
-        renderedTextState = state; state.invalidate(); state.clearHighlights()
+        let state = renderedTextState ?? LoomRenderedTextState(); renderedTextState = state
+        state.invalidate(); state.clearHighlights()
         var budget = loomRustControls ? loom_find_budget(maximumGlyphs) : min(max(0, maximumGlyphs), 1_048_576)
         guard !hasPendingUpdate else { return LoomRenderedTextSnapshot(generation: state.generation, segments: [], omissions: [.pendingUpdate]) }
         return collectLiveText(state: state, budget: &budget)
     }
-
     public func isCurrent(_ snapshot: LoomRenderedTextSnapshot) -> Bool {
         precondition(Thread.isMainThread)
         return loomRustControls ? loom_find_current(hasPendingUpdate, renderedTextState?.generation == snapshot.generation) : !hasPendingUpdate && renderedTextState?.generation == snapshot.generation
     }
-
     public func clearFindHighlights() { precondition(Thread.isMainThread); renderedTextState?.clearHighlights() }
-
     public func renderedRowsDidChange() { invalidateRenderedText() }
-
     public func spoilersDidChange() { textVisibilityGeneration &+= 1; invalidateRenderedText() }
 
     public func rects(for match: LoomRenderedTextMatch) -> [CGRect] {
@@ -37,7 +33,6 @@ extension LoomView {
         guard let entry = findEntry(match), let viewport = findViewportTransform(for: entry) else { return [] }
         return entry.rects(of: match, in: viewport.clip).compactMap { viewport.toView($0).cut(to: bounds) }
     }
-
     @discardableResult
     public func reveal(_ match: LoomRenderedTextMatch) -> Bool {
         precondition(Thread.isMainThread)
@@ -45,7 +40,6 @@ extension LoomView {
         let shown = reveal(entry.rects(of: match), of: entry.element, scale: findRevealScale) { findScrollConverter(for: entry, in: $0) }
         didRevealFindMatch(); return shown
     }
-
     @discardableResult
     public func setFindHighlights(_ matches: [LoomRenderedTextMatch], selected: LoomRenderedTextMatch? = nil, color: LoomColor, selectedColor: LoomColor) -> Bool {
         precondition(Thread.isMainThread)
@@ -76,7 +70,6 @@ extension LoomView {
         (projection.images, projection.prefetchImages, projection.wallpaperProvider, projection.hostTextContentFilter) = (images, nil, nil, nil)
         return projection
     }
-
     static func collectRenderedText<Context>(
         _ root: Element, state: LoomRenderedTextState, budget: inout Int, hidden: Bool, initial: Context, opacity: (Element) -> CGFloat = { $0.style.opacity }, step: (Element, Context) -> Context,
         read: (Element, Context, inout Int, inout Set<LoomRenderedTextSnapshot.Omission>) -> (string: NSString, glyphs: LoomFindGlyphGroup, makeEntry: (NSRange, LoomFindGlyphGroup) -> LoomRenderedTextEntry)?
@@ -96,18 +89,13 @@ extension LoomView {
         if budget < 0 { omissions.insert(.limitExceeded) }
         return LoomRenderedTextSnapshot(generation: state.generation, segments: segments, omissions: omissions)
     }
-
     static func walkMatchingElements(live: Element, projected: Element, _ body: (Element, Element) -> Void) {
         body(live, projected)
         guard live.children.count == projected.children.count else { return }
-        for (source, target) in zip(live.children, projected.children) where source.node == target.node {
-            walkMatchingElements(live: source, projected: target, body)
-        }
+        for (source, target) in zip(live.children, projected.children) where source.node == target.node { walkMatchingElements(live: source, projected: target, body) }
     }
-
     func dropRenderedText() {
-        guard let state = renderedTextState else { return }
-        state.invalidate()
+        guard let state = renderedTextState else { return }; state.invalidate()
         guard onRenderedTextInvalidated != nil else { return state.clearHighlights() }
         guard state.registry.startNotifying(true) else { return }
         DispatchQueue.main.async { [weak self, weak state] in
@@ -119,7 +107,7 @@ extension LoomView {
 
     func reveal(_ rects: [CGRect], of element: Element?, scale: CGFloat, into content: (Element) -> ((CGRect) -> CGRect)?) -> Bool {
         guard var reveal = FindReveal(rects) else { return false }
-        let scrolls = element?.parent.map { sequence(first: $0, next: \.parent).filter(\.kind.isScroll) } ?? []
+        let scrolls = (loomRustControls && element?.kind.isScroll == true ? element : element?.parent).map { sequence(first: $0, next: \.parent).filter(\.kind.isScroll) } ?? []
         for scroll in scrolls {
             guard let convert = content(scroll) else { return false }
             if scroll.kind == .scroll {

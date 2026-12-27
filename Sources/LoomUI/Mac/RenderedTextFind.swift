@@ -20,13 +20,12 @@ extension LoomRenderedTextState { var overlays: [CAShapeLayer] { highlights.over
 
 extension LoomView {
     typealias FindHighlightTarget = CALayer
-
     func collectLiveText(state: LoomRenderedTextState, budget: inout Int) -> LoomRenderedTextSnapshot {
+        if loomRustControls, let page = rustPage, page.isLive { return page.findText(state, &budget) }
         let laid = rustPage?.findLayers()
         if laid == nil { wakeSwiftLayout() }
         return Self.collectRenderedText(runtime.root, rootLayer: layer, state: state, budget: &budget, hidden: isHiddenOrHasHiddenAncestor, theme: theme, letters: laid ?? (loomRustControls ? rustPage?.displayedText() : nil))
     }
-
     static func collectRenderedText(_ root: Element, rootLayer: CALayer?, state: LoomRenderedTextState, budget: inout Int, hidden: Bool, theme: LoomTheme, letters: [ObjectIdentifier: CALayer]? = nil) -> LoomRenderedTextSnapshot {
         collectRenderedText(root, state: state, budget: &budget, hidden: hidden, initial: (flat: Optional<FlatLayer>.none, offset: CGPoint.zero)) { element, context in
             if letters != nil { return context }
@@ -58,15 +57,11 @@ extension LoomView {
     }
 
     func laidText(of element: Element) -> NSString? { (element.textLayout as? TextBox)?.string }
-
     func buildRow(_ index: Int, of list: Element) -> Element? {
         guard let row = runtime.realize(list, row: index) else { return nil }
-        updateNow()
-        return row
+        updateNow(); return row
     }
-
     func revealsText(of element: Element) -> Bool { rustPage?.isLive != true && (element.renderObject as? TextLayer)?.revealed == true }
-
     func readProjectedRow(_ projected: (runtime: LoomRuntime, row: Element), like live: Element?, width: CGFloat, image: ((String) -> LoomPixelImage?)?,
                           budget: inout Int) -> (LoomRenderedTextSnapshot, LoomRenderedTextState)? {
         let root = projected.runtime.root!, projection = projectionTheme(images: image), textSystem = TextSystem(theme: projection)
@@ -75,8 +70,8 @@ extension LoomView {
         let renderer = Renderer(theme: projection, offscreen: size)
         (renderer.scale, renderer.textSystem, renderer.flattenRows, renderer.flattenDrawnBoxes, renderer.createMargin, renderer.keepMargin) = (self.renderer.scale, textSystem, false, false, 32_768, 32_768)
         renderer.render(root, removed: [], animation: 0)
-        live.map {
-            Self.walkMatchingElements(live: $0, projected: projected.row) { source, target in
+        if let live, rustPage?.isLive != true {
+            Self.walkMatchingElements(live: live, projected: projected.row) { source, target in
                 if let from = source.renderObject as? TextLayer, let to = target.renderObject as? TextLayer, from.revealed, from.keepsReveal(to.box) { to.revealForTextProjection() }
             }
         }
@@ -89,13 +84,11 @@ extension LoomView {
     func didRevealFindMatch() {}
     func findHighlightTarget(for entry: LoomRenderedTextEntry) -> CALayer? { layer == nil ? nil : entry.layer }
     func invalidateRenderedText() { accessibilityGroupContext = nil; dropRenderedText() }
-
     func findViewportTransform(for entry: LoomRenderedTextEntry) -> (clip: CGRect, toView: (CGRect) -> CGRect)? {
         guard let layer = entry.layer, let root = self.layer, let clip = findClip(in: layer, viewport: true) else { return nil }
         let presented = layer.presentation() ?? layer, destination = root.presentation() ?? root
         return (clip, { presented.convert($0, to: destination) })
     }
-
     func findScrollConverter(for entry: LoomRenderedTextEntry, in scroll: Element) -> ((CGRect) -> CGRect)? {
         guard let layer = entry.layer else { return nil }
         if entry.rust, let root = self.layer {
@@ -106,34 +99,29 @@ extension LoomView {
         guard let content = (scroll.renderObject as? ScrollLayer)?.content else { return nil }
         return { layer.convert($0, to: content) }
     }
-
     func findHighlightRects(for entry: LoomRenderedTextEntry, target: CALayer) -> ((LoomRenderedTextMatch) -> [CGRect])? {
-        guard let root = self.layer, let clip = findClip(in: target, viewport: true) else { return nil }
-        let presented = target.presentation() ?? target, destination = root.presentation() ?? root
+        guard let viewport = findViewportTransform(for: entry) else { return nil }
         return { [bounds] match in
-            let rects = entry.rects(of: match, in: clip)
-            return rects.contains(where: { presented.convert($0, to: destination).cut(to: bounds) != nil }) ? rects : []
+            let rects = entry.rects(of: match, in: viewport.clip)
+            return rects.contains { viewport.toView($0).cut(to: bounds) != nil } ? rects : []
         }
     }
-
     func installFindHighlights(_ highlights: FindHighlights<CALayer>, color: CGColor, selectedColor: CGColor, in state: LoomRenderedTextState) {
-        LoomLayerTransaction.begin(animated: false)
-        defer { LoomLayerTransaction.commit() }
+        LoomLayerTransaction.begin(animated: false); defer { LoomLayerTransaction.commit() }
         for (layer, normal, active) in highlights.marks {
             for (rects, fill) in [(normal, color), (active, selectedColor)] where !rects.isEmpty {
-                let path = CGMutablePath()
+                let path = CGMutablePath(), overlay = CAShapeLayer()
                 path.addRects(rects)
-                let overlay = CAShapeLayer()
                 (overlay.actions, overlay.path, overlay.fillColor) = (["path": NSNull(), "fillColor": NSNull(), "position": NSNull(), "bounds": NSNull()], path, fill)
-                layer.addSublayer(overlay)
-                state.highlights.overlays.append(overlay)
+                layer.addSublayer(overlay); state.highlights.overlays.append(overlay)
             }
         }
     }
 
     func validateFindEntry(_ entry: LoomRenderedTextEntry, element: Element) -> Bool {
-        guard let layer = entry.layer, let box = entry.box, element.textLayout as? TextBox === box else { return false }
+        guard let layer = entry.layer else { return false }
         if entry.rust { return rustPage?.isLive == true && findClip(in: layer, viewport: false) != nil }
+        guard let box = entry.box, element.textLayout as? TextBox === box else { return false }
         if let text = layer as? TextLayer {
             guard text.owner === element, text.displayedBox === box, text.revealed == entry.revealed else { return false }
         } else if let flat = layer as? FlatLayer {
@@ -141,9 +129,7 @@ extension LoomView {
         } else { return false }
         return findClip(in: layer, viewport: false) != nil
     }
-
-    private func findClip(in source: CALayer, viewport: Bool) -> CGRect? { Self.findClip(in: source, root: layer, viewport: viewport) }
-
+    func findClip(in source: CALayer, viewport: Bool) -> CGRect? { Self.findClip(in: source, root: layer, viewport: viewport) }
     private static func findClip(in source: CALayer, root: CALayer?, viewport: Bool) -> CGRect? {
         guard let root else { return nil }
         let bounds = (source as? TextLayer).map { $0.bounds.insetBy(dx: -$0.rasterOutset.width, dy: -$0.rasterOutset.height) } ?? source.bounds
