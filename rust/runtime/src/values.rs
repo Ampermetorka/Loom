@@ -193,6 +193,22 @@ pub(crate) struct Arena {
 }
 
 impl Arena {
+    pub(crate) fn has_lazy_rows(&self) -> bool {
+        self.app && !self.chunks.is_empty()
+    }
+
+    pub(crate) fn with_row_items(items: Vec<Value>) -> Self {
+        Self { items, ..Self::default() }
+    }
+
+    pub(crate) fn release_row_items(&mut self) -> Vec<Value> {
+        if self.items.capacity() * size_of::<Value>() > 256 * 1024 {
+            return Vec::new();
+        }
+        self.items.clear();
+        std::mem::take(&mut self.items)
+    }
+
     pub(crate) fn limit(&self) -> usize {
         if self.app {
             APP_ARENA_BYTES

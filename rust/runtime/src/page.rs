@@ -93,6 +93,12 @@ struct Interaction {
     revision: u64,
 }
 
+impl Drop for Page<'_> {
+    fn drop(&mut self) {
+        self.session.release_row_buffers();
+    }
+}
+
 pub struct Page<'doc> {
     interaction: Option<Box<Interaction>>,
     pager_turns: Vec<Turn>,
