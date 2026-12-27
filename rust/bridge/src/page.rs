@@ -1309,6 +1309,32 @@ pub(crate) fn turn_segments(target: SegmentTarget, x: f64, y: f64, shift: bool) 
     guard.as_mut()?.page.turn_segment_wheel(target.identity, x, y, shift).map(|changed| if changed { 2 } else { 1 })
 }
 
+pub(crate) fn swipe_target(id: u64, x: f64, y: f64, row: bool) -> Option<u64> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let page = &mut guard.as_mut()?.page;
+    let index = page.swipe_target(loom_runtime::controls::Point { x, y }, row).ok()?? as usize;
+    let instances = page.snapshot().ok()?.session.instances();
+    let node = instances.get(index)?.node.0;
+    Some((u64::from(node) << 32) | u64::from(crate::mac_display::name(instances, index)))
+}
+
+#[test]
+fn swipe_targets_separate_button_strips_from_view_gestures() {
+    let id = motion_tests::test_page(r##"state n = 0
+VStack(spacing: 0) {
+    Rect().frame(width: 80, height: 40).reveal(leading: [["id": "read", "title": "Read", "color": "#8e8e93"]]) { n += 1 }
+    Rect().frame(width: 80, height: 40).onSwipe { n += direction }
+    Rect().frame(width: 80, height: 40).onSwipe { n += direction }.disabled(true)
+}"##);
+    assert!(swipe_target(id, 210., 640., true).is_some());
+    assert!(swipe_target(id, 210., 640., false).is_none());
+    assert!(swipe_target(id, 210., 680., false).is_some());
+    assert!(swipe_target(id, 210., 680., true).is_none());
+    assert!(swipe_target(id, 210., 720., false).is_none());
+    assert!(crate::free(id));
+}
+
 pub(crate) fn wheel_blocked(id: u64, x: f64, y: f64, paging: bool) -> Option<bool> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;

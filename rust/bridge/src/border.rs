@@ -7337,3 +7337,7 @@ control_calls! {
     fn loom_swipe_button(layout:u64,motion:u64,index:usize,distance:f64) -> scroll::SwipeButtonFrame = Default::default(), scroll::swipe_button(layout,motion,index,distance).unwrap_or_default();
     fn loom_swipe_icon(layout:u64,motion:u64,index:usize,playing:bool) -> bool = false, scroll::swipe_icon(layout,motion,index,playing).unwrap_or(false);
 }
+
+control_calls! {
+    fn loom_swipe_target(page:u64,x:f64,y:f64,row:bool) -> u64 = u64::MAX, crate::page::swipe_target(page,x,y,row).unwrap_or(u64::MAX);
+}

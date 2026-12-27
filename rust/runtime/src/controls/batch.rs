@@ -1780,6 +1780,18 @@ impl Controls {
         false
     }
 
+    pub(crate) fn swipe_hit(&mut self, scene: &Scene<'_>, point: Point, row: bool) -> Option<Hit> {
+        if !row {
+            return self.hit(scene, point, |_, t| t.on_swipe.is_some() && !t.control.disabled);
+        }
+        let root = scene.targets.get(scene.root as usize)?;
+        if !root.has_reveal_rows { return None; }
+        let accepts_drag = root.has_reveal_drags && self.hit(scene, point, |_, t| {
+            t.scroll.is_some_and(|s| s.horizontal && s.furthest > 1.) && !t.scroll_policy.pager
+        }).is_none();
+        scene.reveal_hit(&mut self.walk, point, accepts_drag)
+    }
+
     fn begin_wheel_swipe(
         &mut self,
         scene: &Scene<'_>,
@@ -1796,17 +1808,7 @@ impl Controls {
         {
             return false;
         }
-        let root = &scene.targets[scene.root as usize];
-        let accepts_drag = root.has_reveal_drags
-            && self
-                .hit(scene, point, |_, t| {
-                    t.scroll.is_some_and(|s| s.horizontal && s.furthest > 1.)
-                        && !t.scroll_policy.pager
-                })
-                .is_none();
-        if root.has_reveal_rows
-            && let Some(hit) = scene.reveal_hit(&mut self.walk, point, accepts_drag)
-        {
+        if let Some(hit) = self.swipe_hit(scene, point, true) {
             let t = &scene.targets[hit.instance as usize];
             let turned = if inverted { dx } else { -dx };
             let leading = (turned > 0.) != t.rtl;
@@ -1848,9 +1850,7 @@ impl Controls {
                 self.passed_row = Some(start);
             }
         }
-        let Some(hit) = self.hit(scene, point, |_, t| {
-            t.on_swipe.is_some() && !t.control.disabled
-        }) else {
+        let Some(hit) = self.swipe_hit(scene, point, false) else {
             return false;
         };
         self.view_swipe = Some((hit.instance, dx));

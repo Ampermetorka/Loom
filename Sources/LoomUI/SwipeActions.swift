@@ -581,7 +581,8 @@ final class LoomSwipeSession: LoomRowSwipe<LoomSwipeOption> {
 
 extension LoomView {
     func revealElement(at p: CGPoint) -> Element? {
-        hit(runtime.root, p, { element in
+        if loomRustControls, let page = rustPage, page.isLive { return page.swipeTarget(at: p, row: true) }
+        return hit(runtime.root, p, { element in
             guard let options = element.swipeFields, LoomSwipeOptionLists.isOffered(options), revealEdgeClaims(element, options, at: p) else { return false }
             return !LoomSwipeOptionLists.drags(options) || !overflowingStrip(at: p)
         })?.0
@@ -616,8 +617,7 @@ extension LoomView {
         if case let .record(options) = e.style.reveal, LoomSwipeOptionLists.drags(options) {
             guard e.swipeFields != nil, LoomSwipeOptionLists.allowsDrag(options, direction: direction, rightToLeft: e.rightToLeft) else { return false }
             if let s = revealSession {
-                revealSession = nil
-                closeOther(s, CACurrentMediaTime())
+                revealSession = nil; closeOther(s, CACurrentMediaTime())
             }
             if swipeDrag != nil { finishSwipeDrag(cancelled: true) }
             let session = LoomSwipeDragSession(width: rect(of: e).width) { [weak e] in e }
@@ -625,12 +625,11 @@ extension LoomView {
             session.begin(at: revealSampleClock(), perform: performSwipeDrag)
             return true
         }
-        drawForItself(e)
-        let now = CACurrentMediaTime()
-        let row = e.renderObject as? CALayer
+        let live = loomRustControls && rustPage?.isLive == true
+        if !live { drawForItself(e) }
+        let now = CACurrentMediaTime(), row = live ? attachmentLayer(for: e) : e.renderObject as? CALayer
         if let s = revealSession, s.element !== e || s.row !== row {
-            revealSession = nil
-            closeOther(s, now)
+            revealSession = nil; closeOther(s, now)
         }
         if revealSession == nil, let i = closingReveals.firstIndex(where: { $0.element === e && $0.row === row }) {
             revealSession = closingReveals.remove(at: i)
@@ -643,7 +642,7 @@ extension LoomView {
             }
         }
         if revealSession == nil {
-            guard let row = e.renderObject as? CALayer, row.superlayer != nil, let rec = e.swipeFields else { return false }
+            guard let row, row.superlayer != nil, let rec = e.swipeFields else { return false }
             let lists = LoomSwipeOptionLists(rec)
             let theme = self.theme
             let options = lists.options(direction: direction, rightToLeft: e.rightToLeft, theme: theme)
@@ -654,17 +653,12 @@ extension LoomView {
             revealSession = session
         }
         guard let s = revealSession else { return false }
-        s.completion = nil
-        s.begin()
-        updateReveal(translation: 0)
+        s.completion = nil; s.begin(); updateReveal(translation: 0)
         return true
     }
 
     public func updateReveal(translation: CGFloat, velocity: CGFloat? = nil) {
-        if let d = swipeDrag {
-            d.move(translation, velocity: velocity, at: revealSampleClock(), perform: performSwipeDrag)
-            return
-        }
+        if let d = swipeDrag { d.move(translation, velocity: velocity, at: revealSampleClock(), perform: performSwipeDrag); return }
         guard let s = revealSession, s.motion.state == .dragging else { return }
         let now = CACurrentMediaTime()
         let turned = s.run.drag(to: translation, velocity: velocity, sampledAt: revealSampleClock(), now: now, reduceMotion: LoomMotionPreferences.reduceMotion)
@@ -817,15 +811,10 @@ extension LoomView {
     }
 
     func syncReveal(_ s: LoomSwipeSession) {
-        guard let e = s.element, let row = s.row, e.renderObject as? CALayer === row, row.superlayer != nil else {
-            finishReveal(s)
-            return
-        }
+        guard let e = s.element, let row = s.row, row.superlayer != nil,
+              (loomRustControls && rustPage?.isLive == true ? attachmentLayer(for: e) : e.renderObject as? CALayer) === row else { finishReveal(s); return }
         let nativesChanged = s.syncNativeViews(revealNativeViews(in: e))
-        guard row.bounds.size == s.rowSize else {
-            finishReveal(s)
-            return
-        }
+        guard row.bounds.size == s.rowSize else { finishReveal(s); return }
         guard let record = e.swipeFields else { finishReveal(s); return }
         let lists = LoomSwipeOptionLists(record)
         if s.lists != lists {

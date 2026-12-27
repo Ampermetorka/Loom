@@ -974,6 +974,13 @@ impl<'doc> Page<'doc> {
         Some(changed)
     }
 
+    pub fn swipe_target(&mut self, point: Point, row: bool) -> Result<Option<u32>> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        Ok(state.controls.swipe_hit(&scene, point, row).map(|hit| hit.instance))
+    }
+
     pub fn wheel_blocked(&mut self, point: Point, paging: bool) -> Result<bool> {
         if paging {
             return Ok(false);
