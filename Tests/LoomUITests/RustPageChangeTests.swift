@@ -64,6 +64,20 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testRustScrollDeliversCallbacks() throws {
+        try withRustUI {
+            let (view, _) = try makeHostedView("state y = 0\non liveScroll(phase, offset, id, time) { y = offset }\nScrollView { List { for i in range(200) key i { Text(\"item\").frame(height: 44) } } }", state: [:], size: CGSize(width: 200, height: 120))
+            let scroll = try XCTUnwrap(view.firstScroll())
+            var seen: [CGFloat] = []
+            view.onScroll = { seen.append($0.scrollPosition) }
+            view.addScrollObserver { seen.append($0.scrollPosition) }
+            view.notifyLiveScroll(scroll, started: true)
+            view.scroll(scroll, toOffset: 200, animated: false); flush(view)
+            XCTAssertEqual(seen, [200, 200]); XCTAssertEqual(view.runtime.value(of: "y")?.asInt, 200)
+            XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
+        }
+    }
+
     func testParticlesAndSpoilerDustLeaveSwiftLayoutAsleep() throws {
         try withRustUI {
             let (view, _) = try makeHostedView(Self.fixture("rust-page-particles"), state: [:], size: CGSize(width: 100, height: 100))

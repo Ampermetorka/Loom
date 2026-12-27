@@ -152,8 +152,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     var storedOnScroll: ((Element) -> Void)?
     public var onScroll: ((Element) -> Void)? { get { storedOnScroll } set { var v = newValue; swap(&v, &storedOnScroll) } }
-    var storedUpdatesNativeContentOnScroll: Bool = true
-    public var updatesNativeContentOnScroll: Bool { get { storedUpdatesNativeContentOnScroll } set { storedUpdatesNativeContentOnScroll = newValue } }
+    public var updatesNativeContentOnScroll = true
     var scrollObservers = LoomScrollObserverRegistry(), scrollIndex = LoomScrollIndex()
     private var rowMotion: Double?
 
@@ -1727,7 +1726,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !plugins.allSatisfy({ ($0 as? LoomPageScene)?.usesPageScene == true }) || !interactionProxies.isEmpty { return keepSwiftLayout("pluginOrProxy") }
         if !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { return keepSwiftLayout("flight") }
         if runtime.hasGeometryBindings { return keepSwiftLayout("geometry") }
-        if !scrollObservers.entries.isEmpty || onScroll != nil || handlesLiveScroll { return keepSwiftLayout("scrollObserver") }
         if raisedView != nil || belowView != nil || !renderer.raised.isEmpty || !renderer.lowered.isEmpty || !scrollRaisedViews.isEmpty { return keepSwiftLayout("overlay") }
         if textSelection.element != nil || holdsFocusRing || activeTextSearches != 0 { return keepSwiftLayout("textOrFocus") }
         if !accessibilityElements.isEmpty || hasTooltips || anchoredPopover != nil { return keepSwiftLayout("accessibilityOrPopover") }
@@ -4335,30 +4333,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         get { storedLazyRefill }
         set { storedLazyRefill = newValue }
     }
-    var storedLazyKeep: CGFloat = 4
-    public var lazyKeep: CGFloat {
-        get { storedLazyKeep }
-        set { storedLazyKeep = newValue }
-    }
-    var storedLazyGridKeep: CGFloat = 1.5
-    public var lazyGridKeep: CGFloat {
-        get { storedLazyGridKeep }
-        set { storedLazyGridKeep = newValue }
-    }
-    var storedPrefetchBudget: Int = 6
-    public var prefetchBudget: Int {
-        get { storedPrefetchBudget }
-        set { storedPrefetchBudget = newValue }
-    }
+    public var lazyKeep: CGFloat = 4
+    public var lazyGridKeep: CGFloat = 1.5
+    public var prefetchBudget: Int = 6
     public var prefetchSlice: Double = 0.001
-    var storedCoalescesListScrollUpdates = true
-    public var coalescesListScrollUpdates: Bool {
-        get { storedCoalescesListScrollUpdates }
-        set {
-            storedCoalescesListScrollUpdates = newValue
-            listScrollWindow = nil
-        }
-    }
+    public var coalescesListScrollUpdates = true { didSet { listScrollWindow = nil } }
     public var animatesEnteringListMoves = false
     public var crossfadesListMoves = false
     public var fadesOffscreenListMoves = false
@@ -4647,9 +4626,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         traceGlideShift(s, y - s.scrollPosition, source: heldRows.first != nil ? "held" : "anchor")
         if s.kind == .hscroll { s.scrollOffset.x = y } else { s.settleScroll(at: y) }
         s.touchToRoot()
+        reportScroll(s, now: false)
+    }
+
+    private func reportScroll(_ s: Element, now: Bool = true) {
         guard s.kind == .scroll else { return }
         onScroll?(s)
-        if documentLiveScroll === s { reportLiveScrollStep(s, now: false) }
+        if documentLiveScroll === s { reportLiveScrollStep(s, now: now) }
     }
 
     private func scrollOffsetsBeforeSettle() -> [(Element, CGFloat)] {
@@ -5035,14 +5018,20 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public private(set) var scrollAppliedWithinListWindow = false
 
     func applyScroll(_ e: Element) {
+        applyingScrollDepth += 1
+        scrollAppliedWithinListWindow = false
+        defer { applyingScrollDepth -= 1 }
         if rustPage?.isLive == true, rustOwnsLayout, !isLiveResizing, !runtime.isPreparingLazyRowResource, !retiringLazyRuntime {
             rustDeferredLayout = true
+            let source = runtime
             invalidateRenderedText()
-            rustPage?.sync(.scroll, swift: 0)
+            reportScroll(e)
+            guard source === runtime else { return }
+            rustPage?.sync(.scroll)
+            if !resumingNavigation { notifyScrollObservers(e, runtime: source) }
             return
         }
-        let hostsViews = !natives.isEmpty
-        LoomFrameCommit.frame(bracket: hostsViews, drains: !updating) {
+        LoomFrameCommit.frame(bracket: !natives.isEmpty, drains: !updating) {
             let start = CACurrentMediaTime(), spent = LoomRustTimes.spent
             applyScrollStep(e)
             placeFocusRing()
@@ -5054,9 +5043,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !updating { settleOffscreenRows() }
         invalidateRenderedText()
         let entry = LoomGlideTrace.enabled ? CACurrentMediaTime() : 0
-        applyingScrollDepth += 1
-        defer { applyingScrollDepth -= 1 }
-        scrollAppliedWithinListWindow = false
         if pacesHostedStartsWhileScrolling { hostedPace.note(e.scrollOffset, at: renderer.hostedStartClock()) }
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
         defer { if !LoomFlights.pending.isEmpty { flushFlights() } }
@@ -5065,10 +5051,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let scrollRuntime = requiresMainThreadHostText ? runtime : nil
         if renderer.tracksHostedGlass { renderer.noteHostedGlassScroll(e) }
         if let s = e.renderObject as? ScrollLayer, s.horizontal, s.revealFrom != nil, s.revealTarget != e.scrollOffset.x { s.cancelReveal() }
-        if e.kind == .scroll {
-            onScroll?(e)
-            if documentLiveScroll === e { reportLiveScrollStep(e) }
-        }
+        reportScroll(e)
         if e.kind.isScroll { checkLoadMore(scrolled: e) }
         let publishedGeometry = runtime.publishGeometry(scrolled: e)
         if coalescesListScrollUpdates {
