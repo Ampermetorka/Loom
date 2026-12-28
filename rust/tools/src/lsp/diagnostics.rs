@@ -153,6 +153,7 @@ pub(super) fn check(
             Ok(c) => errors.extend(c.warnings.into_iter().map(|e| (e.strict, e))),
         }
     }
+    doc.local.get_or_init(|| local.map(Rc::new));
     if let Some(e) = manifest_error {
         errors.insert(0, e)
     }

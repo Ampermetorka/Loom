@@ -672,6 +672,64 @@ fn completion_argument_help_and_hover() {
 }
 
 #[test]
+fn local_library_help_follows_watched_files_and_saves_without_reopening_the_page() {
+    let price = r#"{"name":"shop","summary":"Shop.","functions":[{"name":"shop.price","parameters":["item"],"optional":0,"kind":"pure","access":"app","summary":"Price."}]}"#;
+    let page = "import shop\nText(shop.price(1))";
+    let root = Folder::new(&[("main.loom", page), ("main.libraries.json", price)]);
+    let manifest = root.0.join("main.libraries.json");
+    let uri = root.uri("main.loom");
+    let mut c = Client::new();
+    c.open(&uri, page);
+    let hover = at(&uri, 1, 12);
+    let items = at(&uri, 1, 10);
+    let help = at(&uri, 1, 16);
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &hover)),
+        "shop.price(item)"
+    );
+    assert!(c.issues()[&uri].is_empty());
+
+    fs::write(&manifest, price.replace("price", "amount")).unwrap();
+    c.tell(
+        "workspace/didChangeWatchedFiles",
+        &format!(
+            r#"{{"changes":[{{"uri":{},"type":2}}]}}"#,
+            quote(&root.uri("main.libraries.json"))
+        ),
+    );
+    let reply = c.ask("textDocument/completion", &items);
+    let names = reply.field("result").field("items").as_list().unwrap();
+    assert_eq!(names.len(), 1);
+    assert_eq!(names[0].string("label"), Some("amount"));
+    assert_eq!(
+        c.ask("textDocument/hover", &hover).field("result"),
+        &Value::Null
+    );
+    assert_eq!(
+        c.ask("textDocument/signatureHelp", &help).field("result"),
+        &Value::Null
+    );
+    assert!(!c.issues()[&uri].is_empty());
+
+    fs::write(&manifest, price).unwrap();
+    c.tell(
+        "textDocument/didSave",
+        &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, quote(&uri)),
+    );
+    assert!(c.issues()[&uri].is_empty());
+    assert_eq!(
+        hover_signature(&c.ask("textDocument/hover", &hover)),
+        "shop.price(item)"
+    );
+    assert!(
+        c.ask("textDocument/signatureHelp", &help)
+            .field("result")
+            .as_record()
+            .is_some()
+    );
+}
+
+#[test]
 fn broken_libraries_and_too_many_documents_are_reported() {
     let root = Folder::new(&[("main.loom", "Text(\"a\")"), ("main.libraries.json", "{")]);
     let u = root.uri("main.loom");

@@ -120,7 +120,7 @@ pub(super) struct Open {
     version: Option<i64>,
     names: OnceCell<Rc<Names>>,
     symbols: OnceCell<Rc<(Units, Symbols)>>,
-    local: Option<Rc<Local>>,
+    pub(super) local: OnceCell<Option<Rc<Local>>>,
 }
 
 pub(super) struct Local {
@@ -134,7 +134,7 @@ impl Open {
             version,
             names: OnceCell::new(),
             symbols: OnceCell::new(),
-            local: None,
+            local: OnceCell::new(),
         }
     }
     pub(super) fn names(&self) -> &Names {
@@ -294,11 +294,8 @@ impl Server {
             return;
         }
         self.suspended.remove(uri);
-        let mut doc = Open::new(text.into(), version);
-        doc.local = super::navigation::file(uri)
-            .and_then(|file| super::diagnostics::local(&file, &self.environment).ok()?)
-            .map(Rc::new);
-        self.docs.insert(uri.into(), Rc::new(doc));
+        self.docs
+            .insert(uri.into(), Rc::new(Open::new(text.into(), version)));
         self.changed(uri);
     }
     fn changed(&mut self, uri: &str) {
@@ -336,7 +333,8 @@ impl Server {
             method,
             "textDocument/didSave" | "workspace/didChangeWatchedFiles"
         ) {
-            for uri in self.docs.keys() {
+            for (uri, doc) in &mut self.docs {
+                Rc::make_mut(doc).local.take();
                 if !self.dirty.contains(uri) {
                     self.dirty.push_back(uri.clone())
                 }
@@ -558,6 +556,11 @@ impl Server {
         if let Some((_, index)) = self.indexes.iter().find(|(known, _)| is_same(known)) {
             return index.clone();
         }
+        self.indexes.retain(|(known, _)| {
+            known
+                .as_ref()
+                .is_none_or(|entry| Rc::strong_count(entry) > 1)
+        });
         let mut manifests = BTreeMap::new();
         catalog::with(|c| {
             let own = c.manifests.iter().chain(&self.host.manifests);
@@ -583,8 +586,13 @@ impl Server {
 
     fn with_data<T>(&mut self, uri: &str, offset: usize, answer: impl FnOnce(&Data<'_>) -> T) -> T {
         let doc = self.docs[uri].clone();
-        let index = self.index(doc.local.as_ref());
         let file = super::navigation::file(uri);
+        let local = doc.local.get_or_init(|| {
+            file.as_deref()
+                .and_then(|path| super::diagnostics::local(path, &self.environment).ok()?)
+                .map(Rc::new)
+        });
+        let index = self.index(local.as_ref());
         let resolve = |name: &str, from: Option<&str>| {
             super::diagnostics::resolve(
                 file.as_deref(),
@@ -607,8 +615,7 @@ impl Server {
             localized_keys: &|| self.localized_keys(),
             trust: self.environment.trust,
             prelude: self.environment.prelude.as_ref(),
-            libraries: doc
-                .local
+            libraries: local
                 .as_ref()
                 .map_or(&self.environment.libraries, |l| &l.libraries),
             modules: &self.environment.modules,
