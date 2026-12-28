@@ -15,10 +15,8 @@ use std::{
 };
 
 pub fn file(uri: &str) -> Option<PathBuf> {
-    let path = uri
-        .strip_prefix("file://")?
-        .strip_prefix("localhost")
-        .unwrap_or(uri.strip_prefix("file://")?);
+    let tail = after_prefix(uri, "file://")?;
+    let path = after_prefix(tail, "localhost").unwrap_or(tail);
     if !path.starts_with('/') || path.contains(['?', '#']) {
         return None;
     }
@@ -40,6 +38,15 @@ pub fn file(uri: &str) -> Option<PathBuf> {
         &path
     };
     Some(resolved(Path::new(path)))
+}
+
+fn after_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.as_bytes().get(..prefix.len())?;
+    if head.eq_ignore_ascii_case(prefix.as_bytes()) {
+        text.get(prefix.len()..)
+    } else {
+        None
+    }
 }
 
 fn resolved(path: &Path) -> PathBuf {
