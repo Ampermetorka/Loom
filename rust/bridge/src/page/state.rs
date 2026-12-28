@@ -161,7 +161,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let event = super::interaction::control(event)?;
                     let point = match event {
                         Control::ClickPress { point, .. } | Control::Hover { point, .. } => Some(point),
-                        Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::CancelPress => None,
+                        Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::CancelPress | Control::HoverAction { .. } | Control::LeaveLook => None,
                         _ => return None,
                     };
                     if let Some(point) = point {
@@ -173,6 +173,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let window = Point { x: number(wx)?, y: number(wy)? };
                     let allows_focus = match event { Control::ClickPress { point, .. } => !live.page.declines_focus_at(point).ok()?, _ => false };
                     let revision = live.page.snapshot().ok()?.revision;
+                    live.page.set_keeps_hovered(true);
                     let mut inputs = [TimedInput { time: surface.now, event }; 2];
                     let first = match event {
                         Control::ClickPress { point, .. } => Some(Control::PressHandlerBegin { point, replacing: true }),

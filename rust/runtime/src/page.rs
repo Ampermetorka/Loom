@@ -528,10 +528,15 @@ impl<'doc> Page<'doc> {
             return Err(Error::PageFault);
         }
         let before = self.session.revision();
+        let hovers = self.interaction.as_mut().filter(|state| state.controls.keeps_hover());
+        let held = hovers.map(|state| (state.controls.capture(&mut self.session), state));
         let answer = catch_unwind(AssertUnwindSafe(|| run(&mut self.session)));
         if self.session.revision() != before {
             self.host_changed = true;
             self.host_animation_ms = self.host_animation_ms.max(self.session.animation_ms());
+            if let Some((captured, state)) = held {
+                state.controls.rebind(captured, &mut self.session);
+            }
         }
         answer.unwrap_or_else(|_| {
             self.failed = true;
@@ -1449,6 +1454,13 @@ impl<'doc> Page<'doc> {
             .interaction
             .as_ref()
             .and_then(|state| state.view.tooltip_for_identity(identity)))
+    }
+
+    pub fn hover_moves(&mut self, point: Point, slide: Option<(u32, f64)>) -> Result<bool> {
+        self.sync_controls()?;
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let mut scene = interaction.view.scene().ok_or(Error::PageFault)?;
+        Ok(interaction.controls.hears_hover(&scene) && interaction.controls.hover_moves(&mut scene, point, slide))
     }
 
     pub fn set_keeps_hovered(&mut self, on: bool) {

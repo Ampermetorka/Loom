@@ -1281,6 +1281,95 @@ ZStack { PieChart(items, text: "1.2 GB").borderColor(.background).lineWidth(1).c
 }
 
 #[test]
+fn a_row_that_scrolls_away_under_a_resting_pointer_hears_it() {
+    use loom_runtime::controls::{Point, batch::{Input, TimedInput}, actions::Tap};
+    use loom_runtime::page::{Page, Surface};
+    let rows = |action: &str| compiled(&format!(r##"
+state heard = ""
+ScrollView {{ List(spacing: 0) {{ for i in range(40) key i {{
+    Rect().fill("#204060").frame(height: 40).fillWidth(){action}
+}} }} }}.fillWidth().fillHeight().id("list")
+"##));
+    let surface = Surface { viewport: Size { width: 200., height: 300. }, ..Surface::default() };
+    let (rest, nowhere) = (Point { x: 100., y: 100. }, Point { x: 100., y: -50. });
+
+    let bytes = rows("");
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let list = page.scroll_instance(Some("list")).unwrap();
+    assert!(!page.hover_moves(rest, Some((list, 40.))).unwrap());
+
+    let bytes = rows(r#".onHover { heard = heard + (hovering ? "+" : "-") + str(i) }"#);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    page.set_keeps_hovered(true);
+    let send = |page: &mut Page<'_>, point, slide| {
+        let input = TimedInput { time: 0., event: Input::HoverAction { point, slide } };
+        page.step_inputs(&[], &[input], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+    };
+    let heard = |page: &Page<'_>| {
+        let session = page.snapshot().unwrap().session;
+        session.values().text(session.state()[0]).unwrap()
+    };
+    assert!(!page.hover_moves(nowhere, None).unwrap());
+    send(&mut page, Some(rest), None);
+    let list = page.scroll_instance(Some("list")).unwrap();
+    assert!(!page.hover_moves(rest, None).unwrap());
+    assert!(!page.hover_moves(rest, Some((list, 10.))).unwrap());
+    assert!(page.hover_moves(rest, Some((list, 40.))).unwrap());
+    assert!(!page.hover_moves(rest, None).unwrap());
+    send(&mut page, Some(rest), Some((list, 40.)));
+    assert_eq!(heard(&page), "+2-2+3");
+    assert!(!page.hover_moves(rest, Some((list, 40.))).unwrap());
+    send(&mut page, None, None);
+    assert_eq!(heard(&page), "+2-2+3-3");
+}
+
+#[test]
+fn the_color_of_a_row_leaves_before_its_action() {
+    use loom_runtime::controls::{Point, batch::{Change, Input, TimedInput}, actions::Tap};
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled(r##"
+Rect().background("#204060").frame(width: 200, height: 300).hoverColor("#ff0000").onHover { emit("hover", hovering) }
+"##);
+    let surface = Surface { viewport: Size { width: 200., height: 300. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let changes = |page: &mut Page<'_>, event| {
+        page.step_inputs(&[], &[TimedInput { time: 0., event }], surface, &mut Room, |_, _, _| Tap::default()).unwrap().1.to_vec()
+    };
+    let point = Point { x: 100., y: 100. };
+    let entered = changes(&mut page, Input::Hover { point, leave_local: None, content_changed: false });
+    assert!(entered.iter().any(|change| matches!(change, Change::HoverColor(Some(_)))));
+    let left = changes(&mut page, Input::LeaveLook);
+    assert!(matches!(left[..], [Change::HoverColor(None)]), "{left:?}");
+    assert!(changes(&mut page, Input::HoverAction { point: Some(point), slide: None }).is_empty());
+    assert!(!changes(&mut page, Input::HoverAction { point: None, slide: None }).is_empty());
+}
+
+#[test]
+fn a_hovered_row_that_the_host_removes_hears_it() {
+    use loom_runtime::controls::{Point, batch::{Input, TimedInput}, actions::Tap};
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input as Value}, host::Effect};
+    let bytes = compiled(r##"
+state count = 40
+ScrollView { List(spacing: 0) { for i in range(count) key i {
+    Rect().fill("#204060").frame(height: 40).fillWidth().onHover { emit("hover", i, hovering) }
+} } }.fillWidth().fillHeight()
+"##);
+    let surface = Surface { viewport: Size { width: 200., height: 300. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    page.set_keeps_hovered(true);
+    let hover = |page: &mut Page<'_>, y| {
+        let input = TimedInput { time: 0., event: Input::HoverAction { point: Some(Point { x: 100., y }), slide: None } };
+        page.step_inputs(&[], &[input], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+        let session = page.snapshot().unwrap().session;
+        session.effects().iter().filter(|effect| matches!(effect, Effect::Emit { .. })).count()
+    };
+    assert_eq!(hover(&mut page, 220.), 1);
+    page.with_session(|session| session.step(&[Event::Set(SlotId(0), Value::Int(2))]).map(drop)).unwrap();
+    page.step(&[], &[], surface, &mut Room).unwrap();
+    assert_eq!(hover(&mut page, 20.), 2);
+}
+
+#[test]
 fn pie_chart_hover_click_badge_and_particles_match_swift() {
     use loom_compiler::{Options, libraries::Libraries};
     use loom_render::step_fills::{Label, StepFills};

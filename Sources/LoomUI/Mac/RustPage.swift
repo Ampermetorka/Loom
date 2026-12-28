@@ -2593,6 +2593,42 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return (result.focus, result.cursor)
     }
 
+    var hearsHover: Bool { isLive && view.runtime.pageSession is LoomRustSession }
+
+    private func liveSlide() -> (scroll: Value, distance: Double) {
+        let deferred = view.rustDeferredLayout
+        for place in places where place.element?.kind == .scroll {
+            if let distance = place.distance(deferred: deferred), abs(distance) > 0.01 { return (.int(place.instance), Double(distance)) }
+        }
+        return (.null, 0)
+    }
+
+    func hover(at p: CGPoint?, window: CGPoint, scrolled: Bool) {
+        guard !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return }
+        flushPendingSync()
+        var place: [Value] = [.null]
+        if let p {
+            let point = view.projectedPoint(fromView: p), slide = liveSlide()
+            place = [.double(point.x), .double(point.y), slide.scroll, .double(slide.distance)]
+        }
+        if scrolled, !view.runtime.hasPendingChanges {
+            var reader = observe([.string("hoverMoves")] + place)
+            if reader?.byte() == 0 { return }
+        }
+        hover(place, window: window, in: session)
+    }
+
+    func leaveLook(window: CGPoint) {
+        guard !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return }
+        flushPendingSync()
+        hover([], window: window, in: session)
+    }
+
+    private func hover(_ place: [Value], window: CGPoint, in session: LoomRustSession) {
+        guard let result = session.pointer([.int(2)] + place, window: window, flags: 0, time: frameTime), result.changed else { return }
+        surface = nil; view.updateIfPending(); sync(.update)
+    }
+
     func tooltipRegions(in clip: CGRect) -> [LoomTooltipRegion]? {
         guard var reader = answer([.string("tooltips"), .double(clip.minX), .double(clip.minY), .double(clip.width), .double(clip.height), slid.map(Value.int) ?? .null, .double(shown)]),
               let count = reader.count() else { return nil }

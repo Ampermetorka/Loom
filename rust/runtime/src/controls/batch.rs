@@ -308,6 +308,8 @@ pub enum Input<'a> {
         leave_local: Option<Point>,
         content_changed: bool,
     },
+    HoverAction { point: Option<Point>, slide: Option<(u32, f64)> },
+    LeaveLook,
     Finger {
         event: FingerEvent,
         point: Point,
@@ -622,6 +624,22 @@ pub(super) fn pressed(walk: &mut HitWalk, scene: &Scene<'_>, p: Point) -> Option
     });
     let is_free = |hit: &Hit| !scene.targets[hit.instance as usize].control.busy;
     first.filter(is_free).or(control.filter(is_free))
+}
+
+impl Scene<'_> {
+    fn slide(&mut self, by: Option<(u32, f64)>) -> Option<(u32, Point)> {
+        let (scroll, distance) = by?;
+        let offset = self.tree.nodes.get_mut(scroll as usize)?.scroll_offset.as_mut()?;
+        let place = *offset;
+        offset.y += distance;
+        Some((scroll, place))
+    }
+
+    fn put_back(&mut self, place: Option<(u32, Point)>) {
+        if let Some((scroll, place)) = place {
+            self.tree.nodes[scroll as usize].scroll_offset = Some(place);
+        }
+    }
 }
 
 impl Controls {
@@ -1286,6 +1304,25 @@ impl Controls {
                 } => {
                     let relights = content_changed || !is_held || self.presses_view(scene);
                     self.hover(scene, point, leave_local, content_changed, relights, input.time);
+                }
+                Input::HoverAction { point, slide } => {
+                    self.leave_removed();
+                    let place = scene.slide(slide);
+                    let hit = point.and_then(|p| self.hover_targets(scene, p, 1).targets[0]);
+                    self.hover_action(scene, hit.map(|h| Hit { instance: h.instance, point: h.local }), None, point, false);
+                    scene.put_back(place);
+                }
+                Input::LeaveLook => {
+                    if let Some(tips) = &mut self.tips {
+                        tips.aim(None, None, input.time);
+                    }
+                    if self.hover_color.take().is_some() {
+                        self.changes.push(Change::HoverColor(None));
+                    }
+                    if self.hover_content.take().is_some() {
+                        self.changes.push(Change::HoverContent(None));
+                    }
+                    self.scrub_hover(scene, None);
                 }
                 Input::Finger {
                     event,
@@ -2517,15 +2554,9 @@ impl Controls {
         old != (self.hover_color, self.hover_content)
     }
 
-    fn look(&mut self, scene: &Scene<'_>, p: Point, relights: bool, time: f64) -> [Option<Hit>; 7] {
+    fn hover_targets(&mut self, scene: &Scene<'_>, p: Point, questions: u8) -> super::pointer::HoverTargets {
         use super::pointer::{HoverCandidate, HoverTargets};
-        let questions = scene
-            .targets
-            .get(scene.root as usize)
-            .and_then(|t| t.hover_questions)
-            .unwrap_or(u8::MAX);
-        let asks_tips = self.tips.is_some() && self.is_free();
-        let mut targets = HoverTargets::new(if asks_tips { questions } else { questions & !64 });
+        let mut targets = HoverTargets::new(questions);
         if !targets.complete() && !self.holds_bar() {
             self.walk.first(&scene.tree, scene.root, p, |hit| {
                 if let Some(t) = scene.targets.get(hit.instance as usize) {
@@ -2546,6 +2577,40 @@ impl Controls {
             });
         }
         targets.drop_busy();
+        targets
+    }
+
+    pub(crate) fn hears_hover(&self, scene: &Scene<'_>) -> bool {
+        self.hover.is_some()
+            || self.hover_is_removed
+            || scene.targets.get(scene.root as usize).and_then(|t| t.hover_questions).unwrap_or(u8::MAX) & 1 != 0
+    }
+
+    pub(crate) fn hover_moves(&mut self, scene: &mut Scene<'_>, p: Point, slide: Option<(u32, f64)>) -> bool {
+        if self.hover_is_removed {
+            return true;
+        }
+        let place = scene.slide(slide);
+        let next = self.hover_targets(scene, p, 1).targets[0];
+        scene.put_back(place);
+        next.map(|h| h.instance) != self.hover
+            || next.is_some_and(|h| scene.targets[h.instance as usize].hover_point && h.local != self.hover_point)
+    }
+
+    fn leave_removed(&mut self) {
+        if std::mem::take(&mut self.hover_is_removed) {
+            self.changes.push(Change::LeaveHovered);
+        }
+    }
+
+    fn look(&mut self, scene: &Scene<'_>, p: Point, relights: bool, time: f64) -> [Option<Hit>; 7] {
+        let questions = scene
+            .targets
+            .get(scene.root as usize)
+            .and_then(|t| t.hover_questions)
+            .unwrap_or(u8::MAX);
+        let asks_tips = self.tips.is_some() && self.is_free();
+        let targets = self.hover_targets(scene, p, if asks_tips { questions } else { questions & !64 });
         let hits = targets.targets.map(|target| {
             target.map(|h| Hit {
                 instance: h.instance,
@@ -2570,11 +2635,13 @@ impl Controls {
     }
 
     fn hover(&mut self, scene: &Scene<'_>, p: Point, leave: Option<Point>, content: bool, relights: bool, time: f64) {
-        if std::mem::take(&mut self.hover_is_removed) {
-            self.changes.push(Change::LeaveHovered);
-        }
+        self.leave_removed();
         let [hit, _, _, scrubbed, ..] = self.look(scene, p, relights, time);
         self.scrub_hover(scene, scrubbed);
+        self.hover_action(scene, hit, leave, Some(p), content);
+    }
+
+    fn hover_action(&mut self, scene: &Scene<'_>, hit: Option<Hit>, leave: Option<Point>, p: Option<Point>, content: bool) {
         let next = hit.map(|h| h.instance);
         if self.hover == next {
             if let Some(h) = hit
@@ -2585,7 +2652,7 @@ impl Controls {
             }
             return;
         }
-        let leave = leave.or_else(|| self.point_in_left_view(scene, p));
+        let leave = leave.or_else(|| self.point_in_left_view(scene, p?));
         if let Some(old) = self.hover
             && self.emit_hover(scene, old, false, leave)
             && content
@@ -2618,6 +2685,10 @@ impl Controls {
         let [pressed, colored, content] = [self.press_look, self.hover_color, self.hover_content]
             .map(|index| instances.get(index? as usize).map(|instance| instance.identity));
         crate::layout::Pointed { pressed, colored, content }
+    }
+
+    pub(crate) fn keeps_hover(&self) -> bool {
+        self.keeps_hovered && self.hover.is_some()
     }
 
     pub(crate) fn capture(&self, session: &mut crate::session::Session<'_>) -> CapturedInstances {

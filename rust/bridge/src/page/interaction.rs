@@ -135,6 +135,13 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     Some(w.0)
 }
 
+pub(super) fn slide(scroll: Input<'_>, distance: Input<'_>) -> Option<Option<(u32, f64)>> {
+    Some(match scroll {
+        Input::Null => None,
+        _ => Some((integer(scroll)?, scalar(distance)?)),
+    })
+}
+
 pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
     Some(match list(v)? {
         &[Input::Int(0), x, y, clicks] => Control::ClickPress {
@@ -151,6 +158,9 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
             leave_local: optional_point(leave)?,
             content_changed,
         },
+        &[Input::Int(2)] => Control::LeaveLook,
+        &[Input::Int(2), Input::Null] => Control::HoverAction { point: None, slide: None },
+        &[Input::Int(2), x, y, scroll, distance] => Control::HoverAction { point: Some(point(x, y)?), slide: slide(scroll, distance)? },
         &[
             Input::Int(3),
             x,
