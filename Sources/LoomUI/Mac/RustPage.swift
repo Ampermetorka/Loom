@@ -1265,33 +1265,20 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     func rememberTargets(_ record: LoomFlightRecord, in window: LoomHostWindow) {
-        guard isLive, view.window === window, view.runtime.document.hasFlightTargets,
-              var reply = observe([.string("flightKnown"), .string(record.launch.id)]) else { return }
-        while let id = reply.integer(8) { record.pageTargets[ObjectIdentifier(view), default: []].append(.int(Int(truncatingIfNeeded: id))) }
+        if isLive, view.window === window, view.runtime.document.hasFlightTargets, let page = view.runtime.pageSession { record.rememberTargets(in: page) }
     }
 
     private func catchFlights() -> Bool {
         guard let window = view.window, view.runtime.document.hasFlightTargets, let session = view.runtime.pageSession else { return false }
-        func box(_ r: CGRect) -> Value { .list([.double(r.minX), .double(r.minY), .double(r.width), .double(r.height)]) }
-        func local(_ r: CGRect) -> Value { box(view.projectedRect(fromView: view.convert(r, from: nil))) }
         var caught = false
         for record in LoomFlights.pending where record.window === window {
-            let launch = record.launch, points: [Value] = launch.anchors.map { key, point in
-                let local = view.projectedPoint(fromView: view.convert(point, from: nil))
-                return .list([.string(key), .double(local.x), .double(local.y)])
-            }
-            _ = session.accept([.string("flight"), .string(launch.id), .double(LoomTraceClock.uptime()), local(launch.frame),
-                local(launch.snapshotFrame ?? launch.frame), .double(launch.cornerRadius), record.hasSnapshot ? .string(record.ghost) : .null,
-                .list(points), box(view.projectedRect(fromView: view.visibleRect)), .list(record.pageTargets[ObjectIdentifier(view)] ?? [])], reply: { reply in
-                guard let count = reply.count(), count > 0, let overlay = LoomFlights.overlay(in: window) else { return }
-                LoomFlights.take(record)?.removeFromSuperlayer()
-                for _ in 0 ..< count {
-                    guard let id = reply.integer(8), let hold = reply.double() else { return }
-                    LoomFlightLanding(record, in: self.view, overlay: overlay, identity: id, hold: hold)
-                }
-                caught = true
-                LoomFlights.notifyChanged()
-            })
+            let targets = record.deliver(to: session, since: LoomTraceClock.uptime(), visible: view.projectedRect(fromView: view.visibleRect),
+                                         rect: { view.projectedRect(fromView: view.convert($0, from: nil)) }, point: { view.projectedPoint(fromView: view.convert($0, from: nil)) })
+            guard !targets.isEmpty, let overlay = LoomFlights.overlay(in: window) else { continue }
+            LoomFlights.take(record)?.removeFromSuperlayer()
+            for (id, hold) in targets { LoomFlightLanding(record, in: view, overlay: overlay, identity: id, hold: hold) }
+            caught = true
+            LoomFlights.notifyChanged()
         }
         return caught
     }

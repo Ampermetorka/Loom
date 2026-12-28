@@ -756,7 +756,7 @@ extension Screen {
         guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
         held.retireRows()
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
-        guard held.conceal(painter.concealedElements), held.giveHolds() else { return refuse(held.reason ?? "views that the app hides or holds") }
+        guard held.conceal(painter.concealedElements + (painter.flights?.concealed.filter(isShown) ?? [])), held.giveHolds() else { return refuse(held.reason ?? "views that the app hides or holds") }
         painter.pulses.removeSettled(at: time)
         guard held.followHost(painter.pulses) else { return refuse(held.reason ?? "motion of the app") }
         guard held.mark(painter.selection, painter.selectionInk(of:)) else { return refuse(held.reason ?? "marked text") }

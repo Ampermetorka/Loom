@@ -64,6 +64,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard permitsRustDisplay else { return fallback("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return fallback("canvas transform or blend") }
         #if LOOM_NO_SWIFT_ENGINE
+        painter.resetWake()
         guard let page = prepareRustPage(size, scale, time) else { return false }
         #else
         let page: DisplayPage
@@ -107,6 +108,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         fallbackReason = nil
         drawsRustPage = true
+        if frameRoot === self, let flights = painter.flights {
+            painter.time = time
+            flights.paint(on: canvas, in: self)
+            if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
+        }
         rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
         if let hostedPage, hostedPage.sendMediaEvents() { redraw() }
         if let scenes, let hostedPage {
@@ -117,7 +123,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let hostedPage, hostedPage.isMoving { redraw() }
         if let pointer, cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: hostedPage?.isMoving == true) { followCursor(pointer) }
         drawnDue = clock.next
-        if let drawnDue { RenderWindows.current.wake(after: max(0, drawnDue - time)) }
+        if let due = [drawnDue, flights?.next].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - time)) }
         return true
     }
 
@@ -128,6 +134,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         rustPageTime = (time, clock.uptime())
         if let next = takeFocusReveal() { hostedPage?.revealFocus(next) }
         _ = runtime.pageSession?.adoptFrames(runtime)
+        if painter.flights?.update(self) == true {
+            guard updateHostedPage(size, scale: scale, time: time) == nil else { return nil }
+            _ = runtime.pageSession?.adoptFrames(runtime)
+        }
         physicsSimulation?.sync()
         var children: [(String, UInt64)] = []
         if embedded != nil || !inLayers.isEmpty {
@@ -139,11 +149,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                       child.frameRoot !== frameRoot || child.frameNumber != frameNumber,
                       child.permitsRustDisplay else { return }
                 prepare(child, for: item)
-                (child.parent, child.hostElement, child.size) = (self, item, item.frame.size)
-                (child.frameRoot, child.frameNumber) = (frameRoot, frameNumber)
+                (child.parent, child.hostElement) = (self, item)
                 child.layoutOriginAtPaint = window(item).apply(.zero)
                 child.placement = window(item).then(placement)
-                child.arranged?(child.size, scale, time)
+                child.beginFrame(item.frame.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 guard let result = child.prepareRustPage(child.size, scale, time) else { return }
                 nested[name] = child
                 child.drawsRustPage = true
@@ -764,25 +773,27 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.isStage { place(canvas) } else { canvas.clipping(rect, radii, place) }
     }
 
-    func frame(_ size: CGSize, scale: Double, time: Double, on canvas: Canvas, visible: Area, rootScreen: Screen, number: UInt64) {
+    private func beginFrame(_ size: CGSize, scale: Double, time: Double, rootScreen: Screen, number: UInt64) {
         let resumingFrames = frameRoot !== rootScreen || number &- frameNumber > 1
-        frameRoot = rootScreen
-        frameNumber = number
+        (frameRoot, frameNumber) = (rootScreen, number)
         arranged?(size, scale, time)
         if size != self.size || !shown { resized?(size) }
-        if size != self.size {
-            if let menu = painter.menu, menu.frame.maxX > size.width || menu.frame.maxY > size.height { painter.menu = nil }
-        }
-        var canvas = canvas
-        canvas.scale = scale
-        self.size = size
-        shown = true
-        drawing = true
-        defer { drawing = false }
+        if size != self.size, let menu = painter.menu, menu.frame.maxX > size.width || menu.frame.maxY > size.height { painter.menu = nil }
+        (self.size, shown) = (size, true)
         follow(scale: scale)
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
         if !keepsTimers { advanceTimers(to: time) }
         type.spoilers.time = time
+        if rootScreen === self { flights?.step(at: time) }
+        painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
+    }
+
+    func frame(_ size: CGSize, scale: Double, time: Double, on canvas: Canvas, visible: Area, rootScreen: Screen, number: UInt64) {
+        beginFrame(size, scale: scale, time: time, rootScreen: rootScreen, number: number)
+        drawing = true
+        defer { drawing = false }
+        var canvas = canvas
+        canvas.scale = scale
         #if LOOM_PORTABLE && !os(Android)
         if drawsRustPage { checkReorder() }
         if drawRustPage(size, scale: scale, time: time, canvas: canvas) {
@@ -891,8 +902,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if let e = entry.element, fieldIsVisible(e), !e.style.disabled { entry.sync(e) } else { focus(nil) }
         }
         if dressByState(), !themeListeners.isEmpty { root = layout(in: size) }
-        if rootScreen === self { flights?.step(at: time) }
-        painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
         if painter.flights?.update(self) == true {
             root = layout(in: size)
             root = settle() ?? root

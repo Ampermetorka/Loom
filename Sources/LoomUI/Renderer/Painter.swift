@@ -304,6 +304,8 @@ public final class Painter {
         portableFills = PortableFills(document)
     }
 
+    func resetWake() { (wake, paced) = (nil, nil) }
+
     func again(_ seconds: Double) {
         spoil()
         watch?.ask(in: seconds)
