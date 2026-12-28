@@ -2251,7 +2251,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     func cursor(at p: CGPoint, buttons: Bool, hidden: Bool, action: String?, link: Bool, field: Bool, selectable: Bool) -> String? {
-        var reader = answer([.string("cursor"), .double(p.x), .double(p.y), .bool(buttons), .bool(hidden), action.map(Value.string) ?? .null, .bool(link), .bool(field), .bool(selectable)], geometry: true)
+        var reader = answer([.string("cursor"), .double(p.x), .double(p.y), .bool(buttons), .bool(hidden), action.map(Value.string) ?? .null, .bool(link), .bool(field), .bool(selectable)], geometry: true, awake: true)
         return reader?.text()
     }
     func text(at point: CGPoint) -> (element: Element, local: CGPoint)? {

@@ -154,6 +154,7 @@ struct Interaction {
     edit_menus: EditMenus,
     text_action_hover: crate::controls::text_actions::TextActionHover,
     revision: u64,
+    rich_text: Option<(u64, u32, bool)>,
     resting: crate::controls::tooltip::RestingPointer,
     typing: Option<crate::controls::typing::Typing>,
 }
@@ -1255,7 +1256,15 @@ impl<'doc> Page<'doc> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = interaction.view.scene().ok_or(Error::PageFault)?;
-        Ok(scene.pointer_route(&self.session, point, press, platform_reorder))
+        let (session, layout, revision, known) = (&self.session, &self.layout, self.revision, &mut interaction.rich_text);
+        Ok(scene.pointer_route(session, point, press, platform_reorder, |instance| match *known {
+            Some((at, text, is_rich)) if (at, text) == (revision, instance) => is_rich,
+            _ => {
+                let is_rich = access::answers_pointer(session, layout, instance).unwrap_or(true);
+                *known = Some((revision, instance, is_rich));
+                is_rich
+            }
+        }))
     }
 
     pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {

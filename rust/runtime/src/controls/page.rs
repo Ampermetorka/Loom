@@ -41,7 +41,7 @@ impl Scene<'_> {
             || (at + 1..instances.len() as u32).any(|inside| glass(inside, "ancestorPress") && above(inside).any(|outer| outer == at))
     }
 
-    pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_reorder: bool) -> PointerRoute {
+    pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_reorder: bool, mut is_rich: impl FnMut(u32) -> bool) -> PointerRoute {
         let mut walk = super::hit::HitWalk::default();
         if press && self.bar_at(&mut walk, point).is_some() {
             return PointerRoute::Platform;
@@ -87,14 +87,7 @@ impl Scene<'_> {
             if !t.is_text {
                 return false;
             }
-            let rich = |attribute| ["link", "action", "spoiler"].iter().any(|key| {
-                values.lookup(attribute, key).ok().is_some_and(|v| values.truth(v).unwrap_or(false))
-            });
-            t.selectable || props(hit.instance).iter().any(|p| match p.value {
-                Value::Spans(id) if matches!(p.key, 125 | 1) => values.spans(id).map_or(true, |s| s.runs.iter().any(|r| rich(r.attributes))),
-                Value::List(id) if matches!(p.key, 125 | 1) => values.list(id).map_or(true, |s| s.iter().any(|&run| rich(run))),
-                _ => false,
-            })
+            t.selectable || is_rich(hit.instance)
         });
         if platform.is_some() { PointerRoute::Platform } else { route }
     }

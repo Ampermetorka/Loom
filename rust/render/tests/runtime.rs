@@ -6862,6 +6862,38 @@ fn page_pointer_owns_row_feedback() {
 }
 
 #[test]
+fn a_text_with_a_link_leaves_the_pointer_to_the_platform() {
+    use loom_runtime::{controls::Point, model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let surface = Surface { viewport: Size { width: 200., height: 60. }, ..Surface::default() };
+    for (text, belongs) in [
+        (r#"Text("Read [the terms](terms)").markdown()"#, true),
+        (r#"Text("Read [the terms](terms)").markdown("links")"#, true),
+        (r#"Text("اقرأ [الشروط](terms)").markdown()"#, true),
+        (r#"Text(words).markdown()"#, true),
+        (r#"Text(spans: [["text": "terms", "link": "terms"]])"#, true),
+        (r#"Text(spans: ["words", ["text": "terms", "link": "terms"]])"#, true),
+        (r#"Text("Read [the terms](terms)")"#, false),
+        (r#"Text("Read **the terms**").markdown()"#, false),
+        (r#"Text("Read the terms").markdown()"#, false),
+        (r#"Text(spans: [["text": "terms", "color": "accent"]])"#, false),
+    ] {
+        for row in ["VStack", "List"] {
+            let bytes = compiled(&format!(
+                "state words = \"Read [the terms](terms)\"\nstate n = 0\nScrollView {{ {row}(spacing: 0) {{ for i in range(30) key i {{ ZStack {{ {text}.frame(width: 200, height: 60).onLink {{ n += 1 }} }}.onTap {{ n += 2 }} }} }} }}"
+            ));
+            let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+            let _ = page.snapshot().unwrap();
+            for press in [false, true] {
+                assert_eq!(page.needs_platform_pointer(Point { x: 100., y: 30. }, press).unwrap(), belongs, "{row} {text} press={press}");
+            }
+            page.step(&[Event::Set(SlotId(0), Input::Text("Read the terms"))], &[], surface, &mut Room).unwrap();
+            let still_belongs = page.needs_platform_pointer(Point { x: 100., y: 30. }, false).unwrap();
+            assert_eq!(still_belongs, belongs && !text.contains("(words)"), "{row} {text} after a change");
+        }
+    }
+}
+
+#[test]
 fn page_pointer_owns_value_controls() {
     use loom_runtime::{controls::Point, page::{Page, Surface}};
     let surface = Surface { viewport: Size { width: 200., height: 40. }, ..Surface::default() };
