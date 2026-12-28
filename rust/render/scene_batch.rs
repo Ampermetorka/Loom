@@ -2928,18 +2928,16 @@ impl Painter<'_> {
             );
         }
         let mut traced = Outline::default();
-        self.outlines.trace(
-            &trace.verbs,
-            &trace.points,
-            Trim {
-                start,
-                end,
-                dash: &dash[..dash.len().min(32)],
-                phase: stroke.phase,
-                scale: if inner > 0. { 1. / inner } else { 1. },
-            },
-            &mut traced,
-        )?;
+        let trim = Trim {
+            start,
+            end,
+            dash: &dash[..dash.len().min(32)],
+            phase: stroke.phase,
+            scale: if inner > 0. { 1. / inner } else { 1. },
+        };
+        StrokeOutlines::with_cached(|outlines| {
+            outlines.trace(&trace.verbs, &trace.points, trim, &mut traced)
+        })?;
         if traced.verbs.is_empty() {
             return Ok(());
         }
@@ -3201,6 +3199,33 @@ impl Frost {
         };
         loom_backdrop(x, y, w, h, a, b, c, d, look, FADE_LEVELS.as_slice().into())
     }
+}
+
+#[test]
+fn moving_the_trim_reuses_the_measured_scene_outline() {
+    let mut scene = Scene::default();
+    scene.paths.push("M1 1 C1 21 24 21 24 1".into());
+    let input = RuntimeFrame { display: &Default::default(), resources: &() };
+    let mut local = host::Stage::default();
+    host::swap(&mut local);
+    StrokeOutlines::with_cached(|cache| *cache = StrokeOutlines::default());
+    for start in [0.1, 0.2, 0.2] {
+        let stroke = Stroke {
+            width: 2., color: [1.; 4], dash: TableRange::default(), phase: 0.,
+            trim: Some([start, 0.8]), cap: Cap::Round, join: Join::Round,
+        };
+        let step = Step::Path {
+            path: 0, frame: Frame { x: 0., y: 0., width: 25., height: 25. },
+            fits: false, fill: None, even_odd: false, stroke: Some(stroke),
+        };
+        scene.commands.clear();
+        scene.commands.push(drawing::Command { element: 0, instance: 0, step });
+        host::begin(host::rect(0., 0., 32., 32.), 1.);
+        page(&mut Batch::new(DisplayList::default(), false), input, &scene, Affine::IDENTITY, 1.).unwrap();
+        assert_eq!(host::end().items().len(), 1);
+        assert_eq!(StrokeOutlines::with_cached(|cache| cache.count()), 1);
+    }
+    host::swap(&mut local);
 }
 
 #[test]
