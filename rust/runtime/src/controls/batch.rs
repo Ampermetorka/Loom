@@ -1580,7 +1580,11 @@ impl Controls {
                             self.glide = (!phased).then(Default::default);
                         }
                     } else if self.glide.is_some() {
-                        self.glide(scene, point, Point { x: dx, y: dy }, input.time);
+                        if let Some(field) = self.turned_field(scene) {
+                            self.turn_tokens(scene, field, -dy, momentum);
+                        } else {
+                            self.glide(scene, point, Point { x: dx, y: dy }, input.time);
+                        }
                         continue;
                     }
                     if precise {
@@ -2405,8 +2409,12 @@ impl Controls {
             self.wheel_router.reset();
             self.wheel_owner = None;
         }
+        let wanted = s.value + distance;
         if s.move_by(distance) {
             self.move_scroll(scene, field, s);
+            if momentum != Phase::None && wanted == s.value {
+                self.changes.push(Change::Consumed);
+            }
         } else if momentum == Phase::None {
             self.changes.push(Change::Consumed);
         }

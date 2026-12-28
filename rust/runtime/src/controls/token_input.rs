@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 
 const STEPS: u16 = 65;
 pub(crate) const ON_REMOVE: u16 = 167;
-const ON_CHANGE: u16 = 36;
+pub(crate) const ON_CHANGE: u16 = 36;
 const BINDING: u16 = 37;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

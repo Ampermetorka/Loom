@@ -757,6 +757,16 @@ impl<'doc> Page<'doc> {
         Ok(self.layout.take_more_requests())
     }
 
+    pub fn host_token_edit(&mut self, field: crate::identity::InstanceId, text: &str) -> Option<()> {
+        let instance = self.layout.instance_of(self.layout.live(field)?);
+        self.layout.hear_typing(&self.session, &[Event::ActivateWith {
+            instance,
+            property: crate::controls::token_input::ON_CHANGE,
+            arguments: &[crate::session::Input::Text(text)],
+        }]);
+        Some(())
+    }
+
     pub fn take_cleared_tokens(&mut self) -> Vec<(crate::identity::InstanceId, u32)> {
         self.layout.take_cleared_tokens()
     }

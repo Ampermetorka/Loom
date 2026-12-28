@@ -134,6 +134,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard updateHostedPage(size, scale: scale, time: time) == nil else { return nil }
             _ = runtime.pageSession?.adoptFrames(runtime)
         }
+        if document.uses(.steps) {
+            runtime.root.forEachInSubtree { e in if e.kind == .tokenField, e.textLayout is TokenList { type.tokens(e).presented() } }
+        }
         syncEditor()
         if let page = hostedPage { checkSpelling(page) }
         physicsSimulation?.sync()
@@ -291,6 +294,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if momentum != 0, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
         let before = hostedPage?.scrolls
         let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: p, dx: dx, dy: dy, precise: precise, phase: phase, momentum: momentum, velocity: velocity)
+        if answer.moved, document.uses(.steps) { _ = runtime.pageSession?.adoptFrames(runtime) }
         if begins { glideOwner = .page }
         (rustWheelMoves, rustWheelPoint, rustRollPoint) = (true, begins && precise ? p : nil, precise ? nil : p)
         if hostedPage?.usesSwipes == true {
@@ -3408,7 +3412,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if let slot = e.style.binding {
             runtime.set(slot: Int(slot), .string(text))
-            (e.textLayout as? TokenList)?.typed = text
+            if e.kind == .tokenField, let page = runtime.pageSession?.handle {
+                var paths: [ObjectIdentifier: [Value]] = [:]
+                if let path = runtime.pagePath(to: e, &paths) { _ = page.observe([.string("tokenEdit"), .list(path), .string(text)]) }
+            } else { (e.textLayout as? TokenList)?.typed = text }
         }
         if let action = e.style.onChange {
             runtime.perform(action: action, on: e, arguments: [.string(text)], directInput: true)
@@ -3539,9 +3546,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         field.element?.kind == .codeField ? LoomCodeEntry.digits(in: text).map(String.init).joined() : text
     }
 
-    private func token(_ e: Element, at local: CGPoint) -> TokenList.Hit? {
-        e.kind == .tokenField && !e.style.disabled ? type.tokens(e).hit(local, in: e) : nil
-    }
+    private func token(_ e: Element, at local: CGPoint) -> TokenList.Hit? { e.kind == .tokenField && !e.style.disabled ? type.tokens(e).hit(local, in: e) : nil }
 
     private func token(_ node: Access.Node) -> UInt32? {
         node.element.kind == .tokenField ? type.tokens(node.element).tokens.first { $0.part == node.part && $0.title == node.label }?.part : nil
@@ -3719,7 +3724,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func reveal(_ field: Field, always: Bool = true) {
         guard let e = field.element, e.kind != .codeField else { return }
-        if always, e.kind == .tokenField { type.tokens(e).reveal(field.token, in: e) }
+        if always, e.kind == .tokenField, type.tokens(e).overflow(e) > 0 { wakeForReading(); type.tokens(e).reveal(field.token, in: e) }
         let layout = FieldLayout(e, type, field: field, texts: painter.texts)
         guard always || layout.sizes != field.revealed else { return }
         field.revealed = layout.sizes

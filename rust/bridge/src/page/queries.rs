@@ -699,6 +699,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.position_pins(pins).ok()?;
             w.byte(1)?;
         }
+        [Input::Text("tokenEdit"), way, Input::Text(text)] => {
+            let field = row_ways::rows(page, &[way])?.pop()??;
+            page.host_token_edit(field, text)?;
+            w.byte(1)?;
+        }
         [Input::Text("fieldWake"), since] => {
             let now = page.snapshot().ok()?.layout.field_time()?;
             w.floats(&[loom_runtime::controls::field_display::Blink::delay((now - number(since)?).max(0.))])?;
