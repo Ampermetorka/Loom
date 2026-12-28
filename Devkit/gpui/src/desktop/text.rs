@@ -1323,12 +1323,24 @@ impl<'a> Shaper<'a> {
         });
         // Core Text draws the truncation token without the line's underline or strikethrough.
         let bare = Style { underline: false, strike: false, ..base.clone() };
-        let mut dots = self.segment(ELLIPSIS, cut.start, beside.is_rtl(), vec![(ELLIPSIS.len(), bare)]);
+        let tail = pieces(shown, before);
+        let styles = vec![(ELLIPSIS.len(), bare)];
+        let mut dots = if beside.is_ltr() && base.kern == 0. && base.gap == 0.
+            && let Some(next) = tail.first().filter(|s| !s.rtl)
+            && let Some((_, style)) = next.styles.first()
+            && style.font == base.font && style.size == base.size && style.kern == 0.
+            && let Some(letter) = next.text.chars().next().filter(|c| c.is_alphabetic())
+        {
+            let after = &next.text[..letter.len_utf8()];
+            let layout = self.layout_in_word(ELLIPSIS, "", after, &styles);
+            placed(ELLIPSIS, cut.start, false, layout, styles)
+        } else {
+            self.segment(ELLIPSIS, cut.start, beside.is_rtl(), styles)
+        };
         dots.len = 0;
         let mut levels: Vec<Level> = segments.iter().map(|s| level(s.start)).collect();
         segments.push(dots);
         levels.push(beside);
-        let tail = pieces(shown, before);
         levels.extend(tail.iter().map(|s| level(s.start)));
         segments.extend(tail);
         let mut width = 0.;
