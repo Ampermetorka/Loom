@@ -807,7 +807,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         for (key, value) in row.properties where key == .backdrop || key == .corners || key == .cornerRadius || key == .pathData || key == .glassGroup || key == .clip || key == .mask { style.apply(key, value) }
         let descriptor = LoomBackdropStyle(style), layer = drawn[id]?.layer as? LoomLayer ?? LoomLayer()
         layer.bounds.size = frame.size
-        if group { view.renderer.applyGlassGroup(layer, spacing: descriptor.glassGroup); return layer }
+        if group {
+            view.renderer.applyGlassGroup(layer, spacing: descriptor.glassGroup)
+            view.renderer.applyMetalGlassGroup(layer, spacing: descriptor.glassGroup)
+            return layer
+        }
         let corners = LoomCornerRadii(descriptor.corners, fallback: descriptor.cornerRadius)
         layer.cornerRadius = min(corners?.uniform ?? descriptor.cornerRadius, min(frame.width, frame.height) / 2)
         layer.setMaskedCorners(corners?.maskedCorners ?? LoomCornerRadii.all)
@@ -843,7 +847,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     private func currentSurface() -> Surface {
         Surface(size: view.bounds.size, scale: view.themeScale, flags: (view.appliedTheme.isDark ? 1 : 0) | (view.isRightToLeftLayout ? 2 : 0)
-                | (reducesMotion ? 4 : 0) | 16 | (view.renderer.dustFrozen ? 64 : 0),
+                | (reducesMotion ? 4 : 0) | 16 | (view.renderer.dustFrozen ? 64 : 0) | (LoomMetalGlass.usable ? 1024 : 0),
                 resources: (resources &+ view.appliedTheme.identity) & Int.max, top: view.scrollInsets?.top ?? 0, bottom: (view.scrollInsets?.bottom ?? 0) + view.footerInset, hasInsets: view.scrollInsets != nil || view.footerInset > 0)
     }
 
@@ -1190,6 +1194,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func placeHostedLayers() {
+        if !view.renderer.metalGlass.isEmpty {
+            for item in drawn.values { (item.layer as? LoomLayer).map(view.renderer.followPageGlass) }
+        }
         if !sprites.isEmpty || !view.spriteViews.isEmpty { view.syncSprites() }
         if view.renderer.gradientSpaces.hasBindings { view.renderer.gradientSpaces.resample(in: view.renderer.root) }
         guard view.rustDeferredLayout else { return }
@@ -1885,6 +1892,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         guard let layer = old.layer as? LoomLayer else { return }
         if layer.shader != nil { return layer.endShading() }
+        if let group = layer.surface?.metalGlassGroup { view.renderer.recycleMetalGlassGroup(group, from: layer) }
         if let group = layer.surface?.glassGroup { return view.renderer.recycleGlassGroup(group) }
         if old.elements.isEmpty { view.renderer.applyBackdropSurface(layer, LoomBackdropStyle(Style())) } else { view.renderer.unhost(layer) }
     }

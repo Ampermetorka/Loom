@@ -45,6 +45,7 @@ pub struct Surface {
     pub now: f64,
     pub reduces_motion: bool,
     pub reduces_transparency: bool,
+    pub nests_glass: bool,
     pub inactive: bool,
     pub app_active: bool,
     pub fields: FieldHost,
@@ -3610,6 +3611,7 @@ impl<'doc> Page<'doc> {
         self.layout.layout.right_to_left = surface.right_to_left;
         self.layout.row_keep = surface.row_keep;
         self.layout.reduces_transparency = surface.reduces_transparency;
+        self.layout.nests_glass = surface.nests_glass;
         self.layout.fields = surface.fields;
         self.layout.builds_rows_later = true;
         let environment_changed = std::mem::take(&mut self.pending_environment) || environment_changed;

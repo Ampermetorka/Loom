@@ -160,6 +160,7 @@ pub struct Shown {
     pub edge: Tone,
     pub shadow: Option<ShownShadow>,
     pub blur: Option<f64>,
+    pub spacing: Option<f64>,
     pub trim: Option<[f64; 2]>,
     pub line_width: Option<f64>,
     pub phase: Option<f64>,
@@ -396,6 +397,7 @@ pub(crate) struct Motion {
     border: Track<f64>,
     edge: Track<Tone>,
     blur: Track<f64>,
+    spacing: Track<f64>,
     trim: Track<[f64; 2]>,
     shadow: MovingShadow,
     playing: Option<Playing>,
@@ -697,6 +699,7 @@ impl Motion {
             border: Track::new(shown.border),
             edge: Track::new(shown.edge),
             blur: Track::new(traits.blur),
+            spacing: Track::new(traits.spacing),
             trim: Track::new(traits.trim),
             shadow: MovingShadow::new(shown.shadow),
             playing: None,
@@ -749,6 +752,7 @@ impl Motion {
             && self.border.target == model.border
             && (self.edge.target, self.edge.target.color) == (model.edge, model.edge.color)
             && self.blur.target == traits.blur
+            && self.spacing.target == traits.spacing
             && self.trim.target == traits.trim
             && self.shadow.plan == model.shadow
     }
@@ -768,6 +772,7 @@ impl Motion {
             || self.border.runs()
             || self.edge.runs()
             || self.blur.runs()
+            || self.spacing.runs()
             || self.path.as_ref().is_some_and(|path| path.running())
             || self.sides.as_ref().is_some_and(|sides| sides.runs())
             || self.shader.as_ref().is_some_and(|shader| shader.runs())
@@ -787,6 +792,7 @@ impl Motion {
         self.border.move_on(by);
         self.edge.move_on(by);
         self.blur.move_on(by);
+        self.spacing.move_on(by);
         self.trim.move_on(by);
         self.shadow.move_on(by);
         if let Some(path) = &mut self.path {
@@ -844,6 +850,9 @@ impl Motion {
         if self.blur.runs() {
             shown.blur = Some(self.blur.value(now).max(0.0));
         }
+        if self.spacing.runs() {
+            shown.spacing = Some(self.spacing.value(now).max(0.0));
+        }
         shown.shadow = self.shadow.value(now);
         if self.trim.runs() {
             shown.trim = Some(self.trim.value(now));
@@ -869,6 +878,7 @@ impl Motion {
             self.border.target = model.border;
             self.edge.target = model.edge;
             self.blur.target = traits.blur;
+            self.spacing.target = traits.spacing;
             self.trim.target = traits.trim;
             if self.shadow.plan != model.shadow {
                 self.shadow = MovingShadow::new(model.shadow);
@@ -902,6 +912,10 @@ impl Motion {
         let blur = self.blur.aim_after(traits.blur, move_by, keeps, now, tail);
         if self.blur.runs() {
             shown.blur = Some(blur.max(0.0));
+        }
+        let spacing = self.spacing.aim_after(traits.spacing, move_by, keeps, now, tail);
+        if self.spacing.runs() {
+            shown.spacing = Some(spacing.max(0.0));
         }
         shown.shadow = self.shadow.aim(model.shadow, move_by, color_by, keeps, now, tail);
         let trim = self.trim.aim_after(traits.trim, move_by, keeps, now, tail);
@@ -1362,6 +1376,7 @@ pub(crate) struct Traits<'a> {
     pub anchor: [f64; 2],
     pub moves_anchor: bool,
     pub blur: f64,
+    pub spacing: f64,
     pub trim: [f64; 2],
     depth: Option<&'a Depth>,
 }
@@ -1661,6 +1676,7 @@ impl PageLayout {
             anchor: anchor.map_or([0.5; 2], |anchor| anchor.unit(is_right_to_left)),
             moves_anchor: anchor.is_none(),
             blur: effects.map_or(0.0, |effects| effects.blur),
+            spacing: effects.and_then(Effects::glass_group).unwrap_or(0.0),
             trim: line.and_then(|line| line.trim).unwrap_or(WHOLE),
             depth: effects.and_then(Effects::depth),
         }

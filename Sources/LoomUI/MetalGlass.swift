@@ -344,6 +344,7 @@ final class LoomMetalGlassGroup {
         h.combine(c.backgroundColor)
         if !CATransform3DIsIdentity(c.transform) { h.combine(transform: c.transform) }
         if let live = c as? LiveTextLayer { h.combine(live.version) }
+        if c.filters?.isEmpty == false { h.combine(c.value(forKeyPath: "filters.gaussianBlur.inputRadius") as? Double) }
         return c.animationKeys()?.isEmpty == false
     }
 
@@ -2071,12 +2072,18 @@ extension LoomMetalGlassHost {
             cs.metalGlassGroup = group
             moveMetalGlassSpacing(of: group, to: spacing, on: cl)
             (target, owner) = (group, cl)
-            if glass.own.owner != nil {
-                glass.own.unmount()
-                metalGlass.drop(owner: l)
-            }
+        } else if e == nil, let holder = metalGlassHolder(l) {
+            (owner, target) = holder
         } else {
             (target, owner) = (glass.own, l)
+        }
+        seatMetalGlass(glass, on: l, in: target, owner: owner)
+    }
+
+    private func seatMetalGlass(_ glass: LoomMetalGlass, on l: LoomLayer, in target: LoomMetalGlassGroup, owner: CALayer) {
+        if target !== glass.own, glass.own.owner != nil {
+            glass.own.unmount()
+            metalGlass.drop(owner: l)
         }
         if let old = glass.group, old !== target { old.remove(glass) }
         target.add(glass)
@@ -2090,6 +2097,35 @@ extension LoomMetalGlassHost {
         guard group.spacing != spacing else { return }
         group.move(spacing: spacing, on: l, curve: l.animating && !LoomLayerTransaction.actionsDisabled ? l.curve : nil)
         scheduleMetalGlass()
+    }
+
+    private func metalGlassHolder(_ l: CALayer) -> (CALayer, LoomMetalGlassGroup)? {
+        sequence(first: l, next: \.superlayer).dropFirst().lazy.compactMap { layer in
+            (layer as? LoomLayer)?.surface?.metalGlassGroup.map { (layer, $0) }
+        }.first
+    }
+
+    func applyMetalGlassGroup(_ l: LoomLayer, spacing: CGFloat) {
+        guard LoomMetalGlass.usable else {
+            if let group = l.surface?.metalGlassGroup { recycleMetalGlassGroup(group, from: l) }
+            return
+        }
+        let surface = l.surfaceIfNeeded()
+        if surface.metalGlassGroup == nil { surface.metalGlassGroup = LoomMetalGlassGroup(spacing: spacing) }
+    }
+
+    func followPageGlass(_ l: LoomLayer) {
+        if let group = l.surface?.metalGlassGroup, let spacing = l.value(forKey: LoomMetalGlassGroup.spacingKey) as? CGFloat { group.move(spacing: spacing, on: l, curve: nil) }
+        guard let glass = l.surface?.metalGlass else { return }
+        if let radius = l.value(forKey: "loomGlassRadius") as? CGFloat {
+            glass.followsLayerRadius = false
+            if glass.look.radius != radius {
+                glass.look.radius = radius
+                glass.group?.dirty = true
+            }
+        }
+        let (owner, target) = metalGlassHolder(l) ?? (l, glass.own)
+        if glass.group !== target { seatMetalGlass(glass, on: l, in: target, owner: owner) }
     }
 
     func recycleMetalGlass(_ glass: LoomMetalGlass, from l: LoomLayer) {
