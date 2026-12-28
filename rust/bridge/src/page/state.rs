@@ -195,11 +195,13 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     return Some(out.0);
                 }
-                [Input::Text(mode @ ("eval" | "evalShared")), index, args] => {
+                [Input::Text(mode @ ("eval" | "evalShared" | "evalProfile")), index, args] => {
                     let expression = ExprId(integer(index)?);
                     let args = list(args)?;
-                    let state = session.state().to_vec();
-                    return live
+                    let state = if mode == "evalShared" { session.state().to_vec() } else { Vec::new() };
+                    #[cfg(feature = "language-server")]
+                    let probe = (mode == "evalProfile").then(loom_runtime::probe::Probe::start);
+                    let result = live
                         .page
                         .with_session(|s| {
                             s.evaluate(expression, args, |values, value| {
@@ -218,7 +220,22 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                                 Ok(out.value(values, value, 0).map(|()| out.0))
                             })
                         })
-                        .ok()?;
+                        .ok()??;
+                    #[cfg(feature = "language-server")]
+                    if let Some(probe) = probe {
+                        let counts = probe.take();
+                        let mut out = frame::Writer(result);
+                        out.put(&counts.nanos.to_le_bytes())?;
+                        for (i, count) in counts.expressions.into_iter().enumerate().filter(|(_, c)| c.calls != 0) {
+                            out.count(i)?;
+                            out.u32(count.calls.try_into().ok()?)?;
+                            out.u32(count.evaluations.try_into().ok()?)?;
+                            out.put(&count.own_nanos.to_le_bytes())?;
+                            out.put(&count.total_nanos.to_le_bytes())?;
+                        }
+                        return Some(out.0);
+                    }
+                    return Some(result);
                 }
                 [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => {
                     use loom_runtime::controls::{Point, actions::Tap, batch::{Change, Input as Control, TimedInput}, page::PointerRoute};

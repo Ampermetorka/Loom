@@ -1666,6 +1666,10 @@ impl<'a> Session<'a> {
                 })
                 .collect::<Result<Vec<_>>>()?;
             let mut budget = Budget::for_trust(self.trust);
+            if expr.0 as usize >= self.document.program.expressions.len() {
+                return Err(Error::InvalidReference);
+            }
+            let span = crate::probe::evaluation(expr);
             let value = Machine {
                 hosts: &self.hosts,
                 document: &self.document,
@@ -1677,6 +1681,7 @@ impl<'a> Session<'a> {
                 stack: &mut Vec::new(),
             }
             .eval(expr, &locals)?;
+            drop(span);
             budget.check_time()?;
             read(self.values(), value)
         }));

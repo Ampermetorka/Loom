@@ -1205,8 +1205,10 @@ public final class LoomRuntime {
     }
     public internal(set) var exceeded: String? {
         didSet {
+            guard let exceeded, exceeded != oldValue else { return }
+            profiler?.record(LoomRuntimeFault(message: exceeded, frames: []))
             #if DEBUG || LOOM_DIAGNOSTICS
-            if let exceeded, exceeded != oldValue { diagnostics?.record("error", exceeded) }
+            diagnostics?.record("error", exceeded)
             #endif
         }
     }
@@ -1215,8 +1217,6 @@ public final class LoomRuntime {
     private func meterEnter() { meter.enter(at: meter.idle ? LoomTraceClock.uptimeNanoseconds() : 0) }
     private func meterLeave() { meter.leave(at: meter.closing ? LoomTraceClock.uptimeNanoseconds() : 0) }
     private var meterExpired: Bool { meter.running && meter.expired(at: LoomTraceClock.uptimeNanoseconds()) }
-    private var work = 0, nextCheck = 65_536
-    private var frameWorkStart = 0
     public private(set) var lastActionError: String?
     private let spanTextLayout: LoomSpanTextLayout?
     private var hostEnvironment: HostEnvironment? { didSet { hostEnvironment?.imageSizes = imageSizes } }
@@ -1287,9 +1287,7 @@ public final class LoomRuntime {
 
     @_spi(LoomTools) public func developerCall(function index: Int32, arguments: [Value]) -> Value? {
         guard exprs.indices.contains(Int(index)), arguments.count <= Int(UInt8.max) else { return nil }
-        let call = Expr(code: arguments.map(Instr.push) + [.apply(index, UInt8(arguments.count))])
-        var spent = 0
-        return RustExpressions(exprs + [call], slots: document.state.count).evaluate(Int32(exprs.count), slots: slots, locals: [], env: hostEnvironment ?? environment, work: &spent, app: trust == .app)
+        return activePage?.evaluate(index, arguments)
     }
 
     @_spi(LoomTools) public var developerTimers: [(id: String, kind: LoomTimerKind?, key: String?)] {
@@ -1324,8 +1322,7 @@ public final class LoomRuntime {
         stopSources()
         guard generation == sourceGeneration else { return }
         guard sourcesStarted, !pageRefused, !document.sources.isEmpty else { return }
-        if pageSession == nil { startPageSession { LoomRustSession($0) } }
-        guard let pageSession else { return }
+        guard let pageSession = activePage else { return }
         subscriptions = document.sources.map { _ in SourceSubscription() }
         pageSession.control("resume", nil)
         if generation == sourceGeneration { suspendedSourceArguments.removeAll() }
@@ -2371,10 +2368,10 @@ public final class LoomRuntime {
     }
 
     convenience init(document: Document, trust: LoomTrust, sharesStaticStyles: Bool) {
-        self.init(document: document, trust: trust, sharesStaticStyles: sharesStaticStyles, projectsElements: false)
+        self.init(document: document, trust: trust, sharesStaticStyles: sharesStaticStyles, projectsElements: true, openSession: { LoomRustSession($0) })
     }
 
-    package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool = true, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, deferLazy: Bool = false, projectsElements: Bool = false, openSession: ((LoomRuntime) -> LoomRustSession?)? = nil) {
+    package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool = true, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, deferLazy: Bool = false, projectsElements: Bool = false, openSession: (LoomRuntime) -> LoomRustSession?) {
         let prepared = LoomDocumentCache.prepared(document)
         self.maximumElements = min(max(1, maximumElements), LoomRuntimeLimits.elements)
         storedProfiler = profiler
@@ -2423,8 +2420,8 @@ public final class LoomRuntime {
         pending.needsLayout = true
     }
 
-    package func startPageSession(_ open: ((LoomRuntime) -> LoomRustSession?)?) {
-        guard pageSession == nil, permitsPageSession, let session = open?(self) else { return }
+    package func startPageSession(_ open: (LoomRuntime) -> LoomRustSession?) {
+        guard pageSession == nil, permitsPageSession, let session = open(self) else { return }
         (pageSession, swiftSlots) = (session, [])
         if projectsChanges { _ = session.request([.string("projectChanges"), .list([])]) }
     }
@@ -2489,8 +2486,7 @@ public final class LoomRuntime {
     @discardableResult
     public func set(slot: Int, _ value: Value) -> Bool {
         guard !pageRefused, !isPreparingLazyRowResource, document.state.indices.contains(slot) else { return false }
-        if pageSession == nil { startPageSession { LoomRustSession($0) } }
-        guard let pageSession else { return false }
+        guard let pageSession = activePage else { return false }
         var event: [Value] = [.int(0), .int(slot), value]
         if case .record = value, delegate == nil, !usesPlatformNodes, pageSession.owner == nil { event.append(.bool(true)) }
         return pageSession.send(event + (askedCurve?.event ?? [])).contains(slot)
@@ -2541,8 +2537,7 @@ public final class LoomRuntime {
     public func applyListOps(slot: Int, field: String? = nil, _ ops: [LoomListOp]) -> Bool {
         guard !pageRefused, !isPreparingLazyRowResource, document.state.indices.contains(slot), !ops.isEmpty else { return false }
         let target = ListTarget(slot: slot, field: field)
-        if pageSession == nil { startPageSession { LoomRustSession($0) } }
-        guard let pageSession else { return false }
+        guard let pageSession = activePage else { return false }
         var positions = !usesPlatformNodes && pageSession.owner == nil && field == nil && !changedSlots.contains(slot) && boundLists[target]?.isEmpty == false
         let changes = ops.map { op -> Value in
             switch op {
@@ -2855,8 +2850,7 @@ public final class LoomRuntime {
     }
 
     private func dispatchAction(_ action: Int32, on element: Element?, locals: [Value], directInput: Bool = false) {
-        if pageSession == nil { startPageSession { LoomRustSession($0) } }
-        guard let pageSession else { lastActionError = "unable to open page"; return }
+        guard let pageSession = activePage else { lastActionError = "unable to open page"; return }
         var owner = ""
         if let element, document.actions[Int(action)].exclusive {
             let link = element.link
@@ -2876,7 +2870,10 @@ public final class LoomRuntime {
         return element.storedStyle.onChange != action && !element.storedStyle.tapPoint
     }
 
-    private lazy var rustExpressions = RustExpressions(exprs, slots: document.state.count)
+    private var activePage: LoomRustSession? {
+        if pageSession == nil && !pageRefused { startPageSession { LoomRustSession($0) } }
+        return pageSession
+    }
 
     @inline(__always)
     private func eval(_ e: Int32, _ scope: LocalScope) -> Value { scope.withValues { eval(e, $0) } }
@@ -2885,40 +2882,10 @@ public final class LoomRuntime {
     private func eval(_ e: Int32, _ locals: [Value]) -> Value { eval(e, ValueBuffer(locals)) }
 
     private func eval(_ e: Int32, _ locals: ValueBuffer) -> Value {
-        if pageRefused { return .null }
+        guard exprs.indices.contains(Int(e)), let page = activePage else { return .null }
         stats.evaluations += 1
-        if let pageSession { return pageSession.evaluate(e, Array(locals)) }
-        let i = Int(e)
-        guard exprs.indices.contains(i) else { return .null }
-        if trust < .app {
-            if exceeded != nil { return .null }
-            if work - frameWorkStart > LoomRuntimeLimits.frameWork { exceeded = "frame instruction limit" }
-            else if work >= nextCheck {
-                nextCheck = work + 65_536
-                if meterExpired { exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s" }
-            }
-            if let exceeded { recordLimit(exceeded, e, profiler); return .null }
-        }
-        return interpret(i, locals, profiler)
-    }
-
-    private func recordLimit(_ message: String, _ e: Int32, _ profiler: LoomProfiler?) {
-        guard let profiler else { return }
-        profiler.record(LoomRuntimeFault(message: message, frames: profiler.trace(.instructionLimit, frames: [e], arguments: [], document: document, redactor: redactor()).frames))
-    }
-
-    private func interpret(_ i: Int, _ locals: ValueBuffer, _ profiler: LoomProfiler?) -> Value {
-        let probe = profiler?.probe, restricted = trust < .app
-        var spent = 0
-        probe?.beginEvaluation(Int32(i))
-        let value = rustExpressions.evaluate(Int32(i), slots: rustExpressions.state(i, from: slots), locals: Array(locals), env: hostEnvironment ?? environment, work: &spent, app: !restricted)
-        let pending = probe?.endEvaluation()
-        work += spent
-        if spent > (restricted ? VM.stepLimit : LoomRuntimeLimits.appExpressionSteps) { recordLimit("expression instruction limit", Int32(i), profiler) }
-        if let pending, let profiler {
-            profiler.record(profiler.trace(pending.fault, frames: pending.frames, arguments: pending.arguments, document: document, redactor: redactor()))
-        }
-        return value
+        if let profiler { return profiler.probe.evaluate(page, e, Array(locals)) }
+        return page.evaluate(e, Array(locals))
     }
 
     private lazy var callSend: (String, [Value]) -> Void = { [weak self] name, values in
@@ -3070,7 +3037,6 @@ public final class LoomRuntime {
     public func flush() -> UpdateResult {
         guard !isPreparingLazyRowResource else { return UpdateResult() }
         stats.flushes += 1
-        if trust < .app { frameWorkStart = work }
         meterEnter()
         defer { meterLeave() }
         applyChangedSlots()
