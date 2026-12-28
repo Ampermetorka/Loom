@@ -127,8 +127,7 @@ final class LoomRustSession: LoomPageSession {
         guard let session = hosts[host]?.session, let runtime = session.runtime else { return }
         var bytes = [UInt8](repeating: 0, count: length)
         guard LoomRustRead(request, &bytes, length) else { return }
-        var reader = LoomRustReader(bytes)
-        var answer: [UInt8]?
+        var reader = LoomRustReader(bytes), answer: [UInt8]?
         switch kind {
         case 2:
             guard let name = reader.text(), let args = reader.values() else { return }
@@ -142,6 +141,7 @@ final class LoomRustSession: LoomPageSession {
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
         case 12: answer = runtime.environment.map { Array($0.localized(String(decoding: bytes, as: UTF8.self)).utf8) }
+        case 15: answer = reader.text().map { [(runtime.environment?.drawsSymbol($0) ?? LoomSymbolAvailability.isAvailable($0)) ? 1 : 0] }
         case 13: answer = reader.text().flatMap { runtime.imageSizes?($0) ?? runtime.environment?.imageSize($0) }.map(LoomRustPacket.size)
         case 11:
             guard let node = reader.count().flatMap(Int32.init(exactly:)), let id = reader.integer(8), let key = reader.value(), let item = reader.value() else { return }

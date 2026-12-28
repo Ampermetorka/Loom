@@ -327,6 +327,13 @@ impl LibraryHost for Library {
     }
 
     fn builtin(&self, opcode: u8, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()> {
+        if self.lookup && opcode == super::host::SYMBOL_AVAILABLE {
+            let available = match (self.asker, args) {
+                (Some(asker), [Value::String(name)]) => asker.draws_symbol(call.values().string(*name)?),
+                _ => false,
+            };
+            return call.answer(Input::Bool(available));
+        }
         if self.lookup && opcode == super::host::IMAGE_SIZE {
             if let (Some(asker), [Value::String(name)]) = (self.asker, args)
                 && let Some(size) = asker.image_dimensions(call.values().string(*name)?)

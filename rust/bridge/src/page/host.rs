@@ -22,6 +22,7 @@ pub(crate) const TEXT: u32 = 0;
 pub(crate) const PICTURE: u32 = 1;
 pub(crate) const FUNCTION: u32 = 2;
 pub(crate) const BUILTIN: u32 = 3;
+pub(crate) const SYMBOL_AVAILABLE: u8 = 106;
 pub(crate) const IMAGE_SIZE: u8 = 107;
 pub(crate) const REFUSAL: u32 = 4;
 pub(crate) const MEDIA: u32 = 5;
@@ -33,6 +34,7 @@ pub(crate) const BASELINE: u32 = 10;
 pub(crate) const ROW_PREPARE: u32 = 11;
 pub(crate) const TRANSLATION: u32 = 12;
 const IMAGE_DIMENSIONS: u32 = 13;
+const SYMBOL_LOOKUP: u32 = 15;
 pub(super) const LINE_CARETS: u32 = 14;
 
 const SHOWN_LETTERS: u32 = 1 << 31;
@@ -337,6 +339,15 @@ pub(crate) struct Asker {
 impl Asker {
     pub(crate) fn new(host: u64, call: Call) -> Self {
         Self { host, call }
+    }
+
+    pub(super) fn draws_symbol(&self, name: &str) -> bool {
+        if name.is_empty() || name.len() > 128 {
+            return false;
+        }
+        let mut request = Writer(Vec::new());
+        request.string(name).is_some()
+            && self.ask_with(SYMBOL_LOOKUP, &mut request.0, |reply| Some(reply == [1])) == Some(true)
     }
 
     pub(super) fn image_dimensions(&self, name: &str) -> Option<[f64; 2]> {
@@ -1392,6 +1403,22 @@ pub(crate) mod tests {
         let refused = super::super::open_hosted(Some(&document), 2, Some(&w.0), Asker::new(99, streamed_host));
         assert_eq!(refused.state, crate::REFUSED);
         assert!(ANSWERS.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn symbol_lookup_sends_only_a_bounded_name_and_accepts_one_byte() {
+        extern "C" fn symbols(host: u64, kind: u32, request: u64, _: usize) {
+            if kind != SYMBOL_LOOKUP || with_fast_request(request, |bytes| bytes == b"\x04\0\0\0star") != Some(true) {
+                return;
+            }
+            answer(request, Some(match host { 1 => &[1], 2 => &[1, 0], _ => &[0] }));
+        }
+        let host = Asker::new(1, symbols);
+        assert!(host.draws_symbol("star"));
+        assert!(!host.draws_symbol(""));
+        assert!(!host.draws_symbol(&"x".repeat(129)));
+        assert!(!Asker::new(2, symbols).draws_symbol("star"));
+        assert!(!Asker::new(3, symbols).draws_symbol("star"));
     }
 
     #[test]
