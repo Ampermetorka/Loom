@@ -1907,8 +1907,18 @@ final class RustPageChangeTests: XCTestCase {
         let page = try Self.fixture("rust-page-focus")
         let tab = { (forward: Bool) in { (view: LoomView) in view.moveFocus(forward: forward) } }
         let scroll = { (by: CGFloat) in { (view: LoomView) in view.scroll(try XCTUnwrap(self.firstScroll(in: view.runtime.root)), toOffset: by, animated: false) } }
+        func move(_ id: String, _ flags: NSEvent.ModifierFlags = []) -> (LoomView) throws -> Void {
+            { view in
+                try self.key(view, 48, "\t", flags: flags)
+                XCTAssertEqual(view.focused?.style.id, id)
+                XCTAssertEqual(view.rustDeferredLayout, view.rustPage?.isLive == true)
+            }
+        }
         for theme in [LoomTheme.light, .dark] {
             try checkSameAsSwift(page, theme: theme, [
+                ("tab", true, move("b0")), ("next", true, move("b1")), ("shift-tab", true, move("b0", .shift)),
+                ("return", true, { try self.key($0, 36, "\r"); XCTAssertEqual($0.value(of: "taps"), .int(1)) }),
+                ("escape", false, { try self.key($0, 53, "\u{1b}"); XCTAssertNil($0.focused) }),
                 ("first", true, tab(true)),
                 ("second", true, tab(true)),
                 ("first again", true, tab(false)),

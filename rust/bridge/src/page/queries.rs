@@ -73,6 +73,20 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 }
             }
         }
+        [Input::Text("tabStop"), Input::Bool(forward), from] => {
+            let current = match from {
+                Input::Null => None,
+                Input::List([Input::Int(node), Input::Int(name)]) => Some(resolve(page, *node, *name)?),
+                _ => return None,
+            };
+            let target = if let Some(next) = page.tab_stop(current, forward).ok()? {
+                let items = page.snapshot().ok()?.session.instances();
+                u64::from(items.get(next as usize)?.node.0) << 32 | u64::from(crate::mac_display::name(items, next as usize))
+            } else {
+                u64::MAX
+            };
+            w.u64(target)?;
+        }
         [Input::Text("fieldOrder")] => {
             for item in page.snapshot().ok()?.session.instances() {
                 if item.kind == Kind::TextField as u8 || item.kind == Kind::SearchField as u8 {
@@ -177,12 +191,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             write_segments(page, page.named_instance(id)?, &mut w)?;
         }
         [Input::Text("segmentSlots"), Input::Int(node), Input::Int(name)] => {
-            let at = {
-                let items = page.snapshot().ok()?.session.instances();
-                items.iter().enumerate().position(|(i, item)| {
-                    i64::from(item.node.0) == node && i64::from(crate::mac_display::name(items, i)) == name
-                })? as u32
-            };
+            let at = resolve(page, node, name)?;
             write_segments(page, at, &mut w)?;
         }
         [Input::Text("measure"), width] => {
@@ -567,6 +576,13 @@ fn write_hit(page: &mut loom_runtime::page::Page<'_>, hit: loom_runtime::control
     w.count(locals.len())?;
     for &value in locals { w.value(session.values(), value, 0)?; }
     host::append_element(session, at, &mut w.0)
+}
+
+fn resolve(page: &loom_runtime::page::Page<'_>, node: i64, name: i64) -> Option<u32> {
+    let items = page.snapshot().ok()?.session.instances();
+    items.iter().enumerate().position(|(i, item)| {
+        i64::from(item.node.0) == node && i64::from(crate::mac_display::name(items, i)) == name
+    }).map(|at| at as u32)
 }
 
 fn write_segments(page: &mut loom_runtime::page::Page<'_>, at: u32, w: &mut Writer) -> Option<()> {

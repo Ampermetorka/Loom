@@ -949,7 +949,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         setTheme(context.theme, force: true, rebuilds: true)
         guard let e = focused else { return }
         if e === restored { _ = takeFirstResponder(for: e) }
-        if !focusRing.isHidden { drawFocusRing(around: e) }
+        if !focusRing.isHidden { placeFocusRing(show: true) }
     }
 
     func syncShaderLibrary() { renderer.loadShaders(of: runtime.document) { [weak self] in self?.redrawAll() } }
@@ -2640,25 +2640,20 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     @discardableResult
     public func focusField(id: String, selectAll: Bool = false) -> Bool {
-        guard focusInput(id: id) else { return false }
-        if selectAll { _ = window?.firstResponder?.tryToPerform(#selector(NSText.selectAll(_:)), with: nil) }
-        return true
-    }
-
-    private func focusInput(id: String) -> Bool {
         guard !isPassivePreview else { return false }
-        if scheduled { update(force: false) }
+        flushForTextInputLookup()
         guard let e = textInputElement(id: id), !e.style.disabled else { return false }
         if let responder = keyFieldResponder(e) ?? materializedInput(e)?.responder {
-            return window?.makeFirstResponder(responder) ?? false
+            guard window?.makeFirstResponder(responder) == true else { return false }
+        } else {
+            guard let field = textField(for: e), field.isEnabled else { return false }
+            if field.currentEditor() == nil {
+                guard window?.makeFirstResponder(field) == true else { return false }
+                field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+            }
         }
-        if let field = textField(for: e), field.isEnabled {
-            guard field.currentEditor() == nil else { return true }
-            guard window?.makeFirstResponder(field) == true else { return false }
-            field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
-            return true
-        }
-        return false
+        if selectAll { _ = window?.firstResponder?.tryToPerform(#selector(NSText.selectAll(_:)), with: nil) }
+        return true
     }
 
     var skipsTextInputLookup: Bool { isPassivePreview }
@@ -2666,9 +2661,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func directTextInputResponder(for e: Element) -> NSResponder? { keyFieldResponder(e) ?? (nativeInput(for: e) ?? materializedInput(e))?.responder }
     func fallbackTextInputResponder(for e: Element) -> NSResponder? { keyFieldResponder(e) ?? materializedInput(e)?.responder ?? textField(for: e) }
 
-    public var focusedFieldId: String? {
-        focusedFieldElement.flatMap { fieldId($0) }
-    }
+    public var focusedFieldId: String? { focusedFieldElement.flatMap(LoomFocusTraversal.fieldId) }
 
     private var focusedFieldElement: Element? {
         guard let first = window?.firstResponder else { return nil }
@@ -2681,10 +2674,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if let e = renderer.controls[id] { return e }
         }
         return nil
-    }
-
-    func fieldId(_ e: Element) -> String? {
-        LoomFocusTraversal.fieldId(e)
     }
 
     public func paste(_ text: String) -> Bool {
@@ -2923,7 +2912,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func takesFieldKey(_ selector: Selector, _ e: Element, event: NSEvent?) -> Bool {
-        guard routesShortcutKeys, e.style.secretField.isEmpty, let fieldId = fieldId(e),
+        guard routesShortcutKeys, e.style.secretField.isEmpty, let fieldId = LoomFocusTraversal.fieldId(e),
               let name = LoomView.fieldKeyName(selector, event: event) else { return false }
         return handleTaking("fieldKey", [.string(name), .string(fieldId), .bool(false), LoomView.keyModifiers(event?.eventModifiers ?? [])],
                             directInput: event.map { !$0.isARepeat } == true)
@@ -3953,8 +3942,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
            handleTaking("key", [.string(routed), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: routesShortcutKeys && !event.isARepeat) { return }
         if focused == nil, layerScrollMotion.keyDown(event) { return }
         if event.keyCode == 48 {
-            prepareInput()
-            return moveFocus(forward: !event.modifierFlags.contains(.shift))
+            let forward = !event.modifierFlags.contains(.shift)
+            if rustPage?.tab(forward: forward) != true { prepareInput(); moveFocus(forward: forward) }
+            return
         }
         if let e = focused, let name, LoomFocusedControlKey.handle(name, on: e, isBusy: isBusy(e), clear: { focus(nil) }, activate: {
             if e.kind == .toggle { activate(e, flipping: e, directInput: !event.isARepeat) } else { activate(e, directInput: !event.isARepeat) }

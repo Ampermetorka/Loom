@@ -1776,6 +1776,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard let page else { return nil }
         let point = view.projectedPoint(fromView: p)
         let target = swipeRow.map { loom_swipe_target(page.id, point.x, point.y, $0, slide) } ?? loom_wheel_handler(page.id, point.x, point.y, slide)
+        return namedElement(target)
+    }
+    private func namedElement(_ target: UInt64) -> Element? {
         guard target != .max else { return nil }
         var found: Element?
         forEachName(where: { UInt32(bitPattern: $0.node) == UInt32(target >> 32) }) { e, name in
@@ -2373,9 +2376,23 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return (frame, slots)
     }
     func segmentFrames(id: String) -> [CGRect]? { readSegments([.string("segmentSlots"), .string(id)])?.slots }
+    private func address(_ e: Element) -> [Value]? {
+        var found: [Value]?
+        forEachName(where: { $0 === e }) { found = [.int(Int($0.node)), .int(Int($1))] }
+        return found
+    }
+    func tab(forward: Bool) -> Bool {
+        guard view.rustDeferredLayout, !view.runtime.hasDeferredRust else { return false }
+        let from = view.focused.flatMap(address)
+        guard view.focused == nil || from != nil, var reply = answer([.string("tabStop"), .bool(forward), from.map(Value.list) ?? .null], geometry: true),
+              let next = reply.integer(8) else { return false }
+        if next == .max { return true }
+        guard let target = namedElement(next), adoptOpeningFrames() else { return false }
+        view.applyFocus(target, placed: true)
+        return true
+    }
     private func segmentInfo(_ e: Element) -> (frame: CGRect, slots: [CGRect])? {
-        var found: UInt32?; forEachName(where: { $0 === e }) { _, name in found = name }
-        return found.flatMap { readSegments([.string("segmentSlots"), .int(Int(e.node)), .int(Int($0))]) }
+        address(e).flatMap { readSegments([.string("segmentSlots")] + $0) }
     }
     func segmentSlots(_ e: Element, at point: CGPoint) -> (x: CGFloat, slots: [CGRect])? {
         segmentInfo(e).map { (view.projectedPoint(fromView: point).x - $0.frame.minX, $0.slots) }

@@ -2206,6 +2206,15 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    pub fn tab_stop(&mut self, current: Option<u32>, forward: bool) -> Result<Option<u32>> {
+        self.sync_controls()?;
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = interaction.view.scene().ok_or(Error::PageFault)?;
+        Ok(crate::controls::keyboard::FocusOrder::step(
+            scene.focus_order, scene.focus_left_out, current, forward,
+        ))
+    }
+
     pub fn focused_identity(&mut self) -> Option<crate::identity::InstanceId> {
         self.sync_controls().ok()?;
         let focus = self.interaction.as_ref()?.controls.focus?;
