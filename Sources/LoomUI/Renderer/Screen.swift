@@ -129,10 +129,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         rustPageTime = (time, clock.uptime())
         if let next = takeFocusReveal() { hostedPage?.revealFocus(next) }
         _ = runtime.pageSession?.adoptFrames(runtime)
-        if painter.flights?.update(self) == true {
+        let tookFocus = takeWantedFocus()
+        if painter.flights?.update(self) == true || tookFocus {
             guard updateHostedPage(size, scale: scale, time: time) == nil else { return nil }
             _ = runtime.pageSession?.adoptFrames(runtime)
         }
+        syncEditor()
         physicsSimulation?.sync()
         var children: [(String, UInt64)] = []
         if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {
@@ -878,13 +880,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             root = runtime.hasPendingChanges ? layout(in: size) : runtime.root
         }
         root = settle() ?? root
-        if let field = leaving {
-            leaving = nil
-            if painter.field === field {
-                focus(nil)
-                root = layout(in: size)
-            }
-        }
         if takeWantedFocus() { root = layout(in: size) }
         if !wantedShakes.isEmpty {
             let wanted = wantedShakes
@@ -900,15 +895,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let e = selection.element
             if !fieldIsVisible(e) || e?.style.selectable != true || e.map({ type.selectable($0).text }) != selection.text { painter.selection = nil }
         }
-        if let field = painter.field {
-            if field.element.map(Field.opens) == false || !fieldIsVisible(field.element) {
-                focus(nil)
-            } else {
-                let changed = field.sync()
-                reveal(field, always: changed)
-                if changed { onFieldSync?(field, false) }
-            }
-        }
+        syncEditor()
         if let drag = painter.textDrag, !drag.isCurrent(with: painter.field) { cancelTextDrag() }
         if syncSearches() { root = layout(in: size) }
         adjusted = nil
@@ -3106,6 +3093,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return root
     }
 
+    private func syncEditor() {
+        guard let field = painter.field else { return }
+        guard field.element.map(Field.opens) == true, fieldIsVisible(field.element) else { return focus(nil) }
+        let changed = field.sync()
+        reveal(field, always: changed)
+        if changed { onFieldSync?(field, false) }
+    }
+
     private func syncInputs() {
         if let field = painter.field, !field.ownsInput || !fieldIsVisible(field.element) { focus(nil) }
         guard shown else { return }
@@ -3517,12 +3512,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return focus(e, selectAll: selectAll)
     }
 
-    func blurAll() {
-        var top = self
-        while let next = top.parent { top = next }
-        top.leaveRust()
-        top.blur()
-    }
+    func blurAll() { top.leaveRust(); top.blur() }
 
     func focus(_ e: Element, selectAll: Bool) -> Bool {
         if e.kind == .timePicker ? painter.timeEntry?.element !== e : painter.field?.element !== e {
@@ -4111,7 +4101,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func wantFocus(_ id: String, selectAll: Bool) {
         (leaving, leavesRust) = (nil, false)
-        if !asksRust { wakeHostedPage() }
+        if !asksRust, !runtime.hasPendingChanges { wakeHostedPage() }
         if runtime.hasPendingChanges || asksRust || !focusField(id, selectAll: selectAll) { wantedFocus = (id, selectAll) }
         loom_host_redraw()
     }
@@ -4284,11 +4274,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return true
     }
 
-    private func leaveUnseenFocus() {
-        if let e = focused, !LoomFocusTraversal.isVisible(e, in: runtime, forTab: false) { focused = nil }
-    }
+    private func leaveUnseenFocus() { if focused != nil, !fieldIsVisible(focused) { focused = nil } }
 
     private func takeWantedFocus() -> Bool {
+        let previous = leaving
+        leaving = nil
+        if let previous, painter.field === previous {
+            focus(nil)
+            return true
+        }
         guard let wanted = wantedFocus, hasKeyboard() else { return false }
         wantedFocus = nil
         return wanted.id == nil ? focusFirstField() : focusField(wanted.id, selectAll: wanted.selectAll)
@@ -4296,8 +4290,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func followFocus(wake: () -> Void) -> Bool {
         guard focused != nil else { return false }
-        let wants = wantedFocus != nil && hasKeyboard()
-        if wants || unrevealed != nil || runtime.hasPendingChanges { wake() }
+        if wantedFocus != nil && hasKeyboard() || unrevealed != nil || runtime.hasPendingChanges { wake() }
         if takeWantedFocus() { relayout() }
         let reveals = revealFocus()
         if reveals { relayout() }

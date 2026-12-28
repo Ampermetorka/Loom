@@ -301,7 +301,7 @@ final class RustHostedPage {
         return reader?.values()
     }
 
-    private func handles(_ elements: [Element]) -> [(id: Int, index: Int, element: Element)] {
+    func handles(_ elements: [Element]) -> [(id: Int, index: Int, element: Element)] {
         var known: [ObjectIdentifier: [Value]] = [:]
         let paths = elements.compactMap { way(to: $0, &known).map(Value.list) }
         guard !paths.isEmpty, paths.count == elements.count, var reply = observe([.string("rowHandles"), .list(paths)]) else { return [] }
@@ -825,7 +825,7 @@ extension Screen {
         painter.pulses.removeSettled(at: time)
         guard held.followHost(painter.pulses) else { return held.reason ?? "motion of the app" }
         guard held.mark(painter.selection, painter.selectionInk(of:)) else { return held.reason ?? "marked text" }
-        if wantedFocus != nil, hasKeyboard(), !(Self.rustKeys && held.takesKeys) { return "keyboard focus" }
+        if runtime.pageSession == nil, wantedFocus != nil, hasKeyboard(), !(Self.rustKeys && held.takesKeys) { return "keyboard focus" }
         return nil
     }
 

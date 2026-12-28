@@ -1346,7 +1346,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let node = tree.n(element);
                 let list = tree.is_lazy(element);
                 if list && !host { lazy = Some(at as u32); }
-                let scroll = tree.scroll(element).filter(|_| host && matches!(node.kind, Kind::Scroll | Kind::HScroll));
+                let scroll = tree.scroll(element).filter(|_| host && matches!(node.kind, Kind::Scroll | Kind::HScroll | Kind::TokenField));
                 w.u32(item.node.0)?;
                 w.byte(item.kind)?;
                 w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
