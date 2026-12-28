@@ -668,6 +668,53 @@ fn write_edit_and_revert_screen() {
 }
 
 #[test]
+fn screen_history_uses_the_current_user_library_alongside_the_host() {
+    let repo = Repo::new("history-components");
+    let id = r#"{"id":"shop.home"}"#;
+    let path = repo.0.join("overrides/components.loom");
+    let library = r#"component Offer() { PriceTag(label: "Tea") }"#;
+    fs::write(&path, library).unwrap();
+    let first = r#"{"id":"shop.home","source":"state count = 1\nOffer()"}"#;
+    let next = r#"{"id":"shop.home","source":"state count = 1\nText(\"Next\")"}"#;
+    assert_eq!(repo.tool("write_screen", first).integer("version"), Some(1));
+    assert_eq!(repo.tool("write_screen", next).integer("version"), Some(2));
+    assert_eq!(repo.tool("undo", id).integer("version"), Some(1));
+    assert_eq!(
+        written(&repo, "shop.home").as_deref(),
+        Some("state count = 1\nOffer()")
+    );
+    assert_eq!(repo.tool("undo", id).integer("version"), Some(0));
+    fs::remove_file(&path).unwrap();
+    assert!(failure(&repo, "redo", id).contains("unknown view Offer"));
+    assert_eq!(repo.tool("history", id).integer("current"), Some(0));
+    assert_eq!(written(&repo, "shop.home"), None);
+    fs::write(&path, library).unwrap();
+    assert_eq!(repo.tool("redo", id).integer("version"), Some(1));
+    let go = repo.tool("goto", r#"{"id":"shop.home","version":2}"#);
+    assert_eq!(go.integer("version"), Some(2));
+    let go = repo.tool("goto", r#"{"id":"shop.home","version":1}"#);
+    assert_eq!(go.integer("version"), Some(1));
+    assert_eq!(written(&repo, "components").as_deref(), Some(library));
+}
+
+#[test]
+fn restoring_a_user_component_still_requires_bundled_state() {
+    let repo = Repo::new("history-state");
+    let overrides = repo.0.join("overrides");
+    fs::write(
+        overrides.join("components.loom"),
+        r#"component Offer() { Text("Tea") }"#,
+    )
+    .unwrap();
+    fs::write(overrides.join("shop.home.loom"), "Offer()").unwrap();
+    let id = r#"{"id":"shop.home"}"#;
+    assert_eq!(repo.tool("undo", id).integer("version"), Some(0));
+    assert!(failure(&repo, "redo", id).ends_with("missing state: count"));
+    assert_eq!(repo.tool("history", id).integer("current"), Some(0));
+    assert_eq!(written(&repo, "shop.home"), None);
+}
+
+#[test]
 fn history_undo_redo_and_goto() {
     let repo = Repo::new("history");
     for (old, new, request) in [

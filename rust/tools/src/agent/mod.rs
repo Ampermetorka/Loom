@@ -310,6 +310,23 @@ impl Host {
         ast::apply(&source, edits)
     }
 
+    fn user_compiler(&self, id: Option<&str>, lints: bool) -> impl Fn(&str) -> Checked {
+        let combined = self
+            .combined_prelude()
+            .map(|s| Prelude::parse(&s))
+            .transpose();
+        move |text: &str| {
+            let prelude = match &combined {
+                Ok(user) => user.as_ref().or(self.config.env.prelude.as_ref()),
+                Err(error) => {
+                    loom_compiler::parse(text)?;
+                    return Err(error.clone());
+                }
+            };
+            self.compile_source(text, id, Trust::User, prelude, lints)
+        }
+    }
+
     fn check(&self, id: Option<&str>, supplied: Option<&str>, fix: bool) -> Result<Value> {
         let current = id.and_then(|id| self.source(id).ok());
         let source = supplied.or(current.as_deref()).ok_or("missing source")?;
@@ -319,20 +336,7 @@ impl Host {
         let start = std::time::Instant::now();
         let mut out = Record::empty();
         let file = format!("{}.loom", id.unwrap_or("screen"));
-        let combined = self
-            .combined_prelude()
-            .map(|s| Prelude::parse(&s))
-            .transpose();
-        let compile = |text: &str| {
-            let prelude = match &combined {
-                Ok(user) => user.as_ref().or(self.config.env.prelude.as_ref()),
-                Err(error) => {
-                    loom_compiler::parse(text)?;
-                    return Err(error.clone());
-                }
-            };
-            self.compile_source(text, id, Trust::User, prelude, true)
-        };
+        let compile = self.user_compiler(id, true);
         let first = compile(source);
         let (source, checked) = if fix {
             let mut repaired = Vec::new();
