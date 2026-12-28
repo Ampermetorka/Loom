@@ -246,6 +246,15 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let at = resolve(page, node, name)?;
             write_segments(page, at, &mut w)?;
         }
+        [Input::Text("offscreen"), width] => {
+            let width = number(width)?;
+            let snapshot = page.snapshot().ok()?;
+            let was = std::mem::take(&mut live.metrics.missing);
+            let result = super::offscreen::inspect(snapshot.session, &mut live.metrics, width, &mut w);
+            let missing = std::mem::replace(&mut live.metrics.missing, was);
+            if missing { return None; }
+            result?;
+        }
         [Input::Text("measure"), width, ref rest @ ..] if rest.len() <= 1 => {
             let limit = |n: f64| if n < 0. || !n.is_finite() { f64::INFINITY } else { n };
             let proposal = super::Size {
