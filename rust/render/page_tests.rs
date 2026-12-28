@@ -974,6 +974,43 @@ fn a_picture_plays_from_its_first_look_and_rests_after_its_last_frame() {
 }
 
 #[test]
+fn a_hidden_group_asks_for_its_picture_only_when_its_keyframes_reveal_it() {
+    use loom_render::runtime::PageEvent;
+    let _guard = media::tests::exclusive();
+    let hex = concat!(
+        "4c4f4f4d060008000473686f7706696e73696465086475726174696f6e076f706163697479077c66",
+        "6164652f310468696465137374727563747572616c416e696d6174696f6e02020304010700010102",
+        "00020101000100010101000001051700031d0005020a0003140b0003140002000248000800030206",
+        "020300030233000505010013000001010f000126010001020200020a000380010b00038001010304",
+        "01060000000801030000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    for leaves in [false, true] {
+        let mut host = NativeHost::default();
+        let surface = PageSurface { viewport: Size { width: 64., height: 64. }, ..Default::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let mut native = NativePage::default();
+        let mut requests = |now, events: &[PageEvent<'_>]| {
+            let snapshot = page.step(events, &[], PageSurface { now, ..surface }, &mut host).unwrap();
+            let mut names = Vec::new();
+            native.proof_scene_with_slots(&snapshot, |name| {
+                names.push(name.to_owned());
+                Ok(())
+            }).unwrap();
+            names
+        };
+        assert!(requests(0., &[]).is_empty());
+        if leaves {
+            assert!(requests(0., &[PageEvent::Handler("hide", &[])]).is_empty());
+        }
+        assert_eq!(requests(0.25, &[]), ["inside"]);
+        if leaves {
+            assert!(requests(1.25, &[]).is_empty());
+        }
+    }
+}
+
+#[test]
 fn a_picture_that_leaves_stays_under_what_was_above_it() {
     use loom_render::runtime::PageEvent;
     use media::named_pictures::{HostPicture, loom_host_page_media_source};
