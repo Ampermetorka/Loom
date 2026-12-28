@@ -533,6 +533,7 @@ impl Screen<'_> {
                     Some(id) => id.as_str().and_then(|id| self.index(id)),
                     None => (0..self.runtime.instances().len()).find(|&i| {
                         self.viewport.scrollable(i)
+                            && self.viewport.active(i)
                             && !self.ancestors(i).any(|n| self.flag(n, PropKey::Hidden))
                     }),
                 };
