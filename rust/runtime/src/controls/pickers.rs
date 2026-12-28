@@ -112,6 +112,10 @@ impl TimePicker {
         }
     }
 
+    pub fn tabs_out(&self, forward: bool) -> bool {
+        self.focused.is_some_and(|field| field == if forward { self.time.last() } else { 0 })
+    }
+
     pub fn digit(&mut self, digit: u8, busy: bool, enabled: bool) -> Option<(TimeValue, bool)> {
         if !enabled || busy {
             return None;

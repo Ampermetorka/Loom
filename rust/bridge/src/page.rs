@@ -840,10 +840,15 @@ impl TextHost for Measurements {
     }
 
     fn line_size(&mut self, text: &str, size: f32, weight: f32, room: Option<f64>) -> Option<Size> {
-        if weight != 500. || room.is_some() {
+        let weight = match weight {
+            400. => None,
+            500. => Some("medium"),
+            _ => return None,
+        };
+        if room.is_some() {
             return None;
         }
-        self.hosted.as_mut()?.title(text, size, Some("medium"), None)
+        self.hosted.as_mut()?.title(text, size, weight, None)
     }
 
     fn icon_size(&mut self, name: &str) -> Option<Size> {

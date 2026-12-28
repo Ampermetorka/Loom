@@ -476,6 +476,102 @@ final class RustHostedPageTests: XCTestCase {
         }
     }
 
+    func testATimePickerTakesClicksDigitsTabAndEscapeAsInSwift() throws {
+        hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
+        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
+        let source = """
+        state time = ["hours": 9, "minutes": 5, "seconds": 7]
+        state note = ""
+        VStack(spacing: 0, alignment: .leading) {
+            TextField("Note", text: $note).frame(width: 120, height: 30).id("note")
+            TimePicker(time: time).frame(width: 120, height: 30).onChange { emit("time", newValue); time = newValue }.id("time")
+            TimePicker(time: ["hours": 1, "minutes": 2]).frame(width: 120, height: 30).onChange { emit("kept", newValue) }.id("kept")
+            TimePicker(time: time).disabled(true).frame(width: 120, height: 30).id("off")
+        }
+        """
+        let size = CGSize(width: 200, height: 120)
+        func click(_ id: String, _ part: Int? = nil) -> Act {
+            { screen in
+                screen.wakeHostedPage()
+                guard let e = find(screen, id) else { return XCTFail(id) }
+                let frame = part.map { TimeLayout(e, screen.type).fields[$0].frame } ?? CGRect(x: 2, y: 13, width: 4, height: 4)
+                screen.click(screen.window(e).apply(CGPoint(x: frame.midX, y: frame.midY)))
+            }
+        }
+        let type: (String) -> Act = { text in { $0.edit(0, session: 0, range: nil, text: text, selected: nil) } }
+        let key: (String, UInt32) -> Act = { name, modifiers in { $0.key(name, modifiers: modifiers) } }
+        let acts: [(String, Act)] = [
+            ("beside the digits", click("time")), ("nothing is chosen", type("1")), ("minutes", click("time", 1)), ("3", type("3")), ("38", type("8")), ("letter", type("x")),
+            ("seconds", type("4")), ("still", click("time")), ("left", key("left", 0)), ("right", key("right", 0)), ("up", key("up", 0)), ("tab out", key("tab", 0)), ("kept", type("2")),
+            ("kept again", type("3")), ("tab", key("tab", 0)), ("tab back", key("tab", 1)), ("into the time", key("tab", 1)), ("hours", type("2")), ("23", type("9")),
+            ("field", click("note")), ("field text", type("ab")), ("beside again", click("time")), ("still the field", type("c")), ("hours again", click("time", 0)), ("off", click("off", 0)), ("after off", type("7")), ("chosen", click("time", 2)),
+            ("escape", key("escape", 0)), ("gone", type("5")),
+        ]
+        func play(rust: Bool, until end: Int) throws -> ([String], Data) {
+            RustHostedPage.isOn = rust
+            let window = TestRenderWindow(), screen = try open(source, size)
+            var log: [String] = [], heard = ""
+            window.screen = screen
+            screen.emitted = { name, args in
+                heard += " \(name)" + ["hours", "minutes", "seconds"].compactMap { args.first?.fields?[$0]?.asInt }.map { ":\($0)" }.joined()
+                return true
+            }
+            let picture = try captureData(size, frame: { scale in window.perform { screen.frame(size, scale: scale, time: 0) } }, step: { step in
+                XCTAssertEqual(screen.drawsRustPage, rust, "\(step)")
+                guard step < end else { return false }
+                window.perform { acts[step].1(screen) }
+                log.append("\(acts[step].0): \(screen.runtime.value(of: "note")?.text ?? "") \(screen.editing) \(window.field?.isSecret == true)\(heard)")
+                heard = ""
+                return true
+            })
+            return (log, picture)
+        }
+        for end in [1, 3, 5, 9, 12, 14, 17, 19, 21, 23, 25, acts.count] {
+            let swift = try play(rust: false, until: end), rust = try play(rust: true, until: end)
+            XCTAssertEqual(swift.0, rust.0)
+            XCTAssertEqual(swift.1, rust.1, "the picture after \(acts[end - 1].0)")
+        }
+    }
+
+    func testATimePickerThatPutsAnotherOneAboveItselfKeepsItsDigits() throws {
+        hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
+        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
+        let size = CGSize(width: 200, height: 80)
+        func play(rust: Bool) throws -> [String] {
+            RustHostedPage.isOn = rust
+            let window = TestRenderWindow(), screen = try open("""
+            state time = ["hours": 1, "minutes": 5]
+            VStack(spacing: 0, alignment: .leading) {
+                if time.hours > 1 { TimePicker(time: ["hours": 1, "minutes": 2]).frame(width: 120, height: 30).onChange { emit("above", newValue) } }
+                TimePicker(time: time).frame(width: 120, height: 30).onChange { emit("time", newValue); time = newValue }.id("time")
+            }
+            """, size)
+            var heard: [String] = []
+            window.screen = screen
+            screen.emitted = { name, args in
+                heard.append("\(name) \(args.first?.fields?["hours"]?.asInt ?? -1)")
+                return true
+            }
+            let type: (String) -> Act = { text in { $0.edit(0, session: 0, range: nil, text: text, selected: nil) } }
+            let click: Act = { screen in
+                screen.wakeHostedPage()
+                guard let e = find(screen, "time") else { return XCTFail("time") }
+                let frame = TimeLayout(e, screen.type).fields[0].frame
+                screen.click(screen.window(e).apply(CGPoint(x: frame.midX, y: frame.midY)))
+            }
+            let acts = [click, type("2"), type("3")]
+            _ = try captureData(size, frame: { scale in window.perform { screen.frame(size, scale: scale, time: 0) } }, step: { step in
+                XCTAssertEqual(screen.drawsRustPage, rust, "\(step)")
+                guard step < acts.count else { return false }
+                window.perform { acts[step](screen) }
+                return true
+            })
+            return heard
+        }
+        XCTAssertEqual(try play(rust: false), ["time 2", "time 23"])
+        XCTAssertEqual(try play(rust: true), ["time 2", "time 23"])
+    }
+
     func testAPageThatGoesBackToSwiftKeepsThePulledListAndTheScrollBar() throws {
         let back: Act = { $0.scrollActions.glide($0.runtime.root, to: .offset(0)) }
         for rows in ["LazyVStack(spacing: 3)", "VStack(spacing: 3)"] {

@@ -68,10 +68,15 @@ final class RustHostedPage {
         return runtime.document.nodes.allSatisfy { node in
             switch node.kind {
             case .textField: return !node.props.contains { [.onChange, .onTap, .onFocus, .secure, .limit, .allow, .secretField].contains($0.key) }
-            case .searchField, .tokenField, .timePicker, .codeField, .keyEntry: return false
-            default: return true
+            case .timePicker: return runtime.document.slot(named: "$focusedField") == nil
+            case .searchField, .tokenField, .codeField, .keyEntry: return false
+            default: return !node.kind.isScroll || !holdsTime(node, runtime.document.nodes)
             }
         }
+    }
+
+    private static func holdsTime(_ node: Node, _ nodes: [Node]) -> Bool {
+        node.children.contains { nodes.indices.contains(Int($0)) && (nodes[Int($0)].kind == .timePicker || holdsTime(nodes[Int($0)], nodes)) }
     }
 
     private static func opening(_ runtime: LoomRuntime, _ palette: Palette) -> Opening {
@@ -102,6 +107,11 @@ final class RustHostedPage {
         for fade in fades { _ = observe(fade.command) }
         fades = []
         return step(nextSurface, events, [])
+    }
+
+    func follow(_ runtime: LoomRuntime) {
+        runtime.deferFlushForRust()
+        if let surface { _ = step(surface, runtime.takeRustEvents(), []) }
     }
 
     private func step(_ next: Surface, _ events: [Value], _ scrolls: [Value]) -> Bool {
@@ -488,7 +498,7 @@ extension Screen {
         if !pageSwipes.isEmpty || !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
         if !nested.isEmpty { return "child page" }
         if embedded != nil || !inLayers.isEmpty || painter.art != nil, document.nodes.contains(where: { $0.kind == .media }) { return "embedded media" }
-        if painter.menu != nil || painter.field != nil { return "open menu or field" }
+        if painter.menu != nil || painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
         if focused != nil { return "keyboard focus" }
         if !painter.lights.isEmpty { return "lit row" }
         takeUpdates(in: size)

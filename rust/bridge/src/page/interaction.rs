@@ -105,6 +105,10 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
     };
     match question {
         [] => {
+            if live.page.types_time() {
+                w.put(&identity.0.to_le_bytes())?;
+                return Some(w.0);
+            }
             let edit = live.page.field_edit()?;
             let marked = edit.marked().map_or([u32::MAX; 2], |marked| [marked.start as u32, marked.end as u32]);
             w.put(&identity.0.to_le_bytes())?;
@@ -161,6 +165,7 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     flags |= if outcome.stored.is_some() { 4 } else { 0 };
     flags |= if outcome.left { 8 } else { 0 };
     flags |= if outcome.returned { 16 } else { 0 };
+    flags |= if outcome.time.is_some() { 32 } else { 0 };
     w.byte(flags)?;
     if let Some(copied) = &outcome.copied {
         w.count(copied.len())?;
@@ -170,6 +175,12 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
         w.count(*slot as usize)?;
         w.count(typed.len())?;
         w.put(typed.as_bytes())?;
+    }
+    if let Some((place, time)) = outcome.time {
+        w.count(place)?;
+        for part in 0..3 {
+            w.u32(time.field(part).map_or(u32::MAX, |value| value as u32))?;
+        }
     }
     w.count(0)?;
     if prior != live.page.snapshot().ok()?.revision {
@@ -895,6 +906,45 @@ mod tests {
         })
         .unwrap();
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_time_picker_keeps_its_first_digit_when_a_view_comes_above_it() {
+        let source = |handler| {
+            format!(
+                "state time = [\"hours\": 1, \"minutes\": 5]
+                VStack(spacing: 0, alignment: .leading) {{
+                    if time.hours > 1 {{ TimePicker(time: [\"hours\": 1, \"minutes\": 2]).frame(height: 30) }}
+                    TimePicker(time: time).frame(height: 30){handler}
+                }}"
+            )
+        };
+        let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Input::Int);
+        for id in [open(&source(".onChange { time = newValue }")), hosted(&source(".onChange { }"))] {
+            let send = |event: &[Input<'_>]| {
+                let packet = [Input::List(&surface), Input::List(&[]), Input::List(&[Input::Int(0); 3]), Input::List(&[Input::List(event)])];
+                let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+                assert_eq!(answer.state, crate::DONE);
+                let data = find::<Vec<u8>>(answer.id).unwrap().to_vec();
+                assert!(crate::free(answer.id));
+                data
+            };
+            let typed = |text| {
+                let data = send(&[Input::Int(12), Input::Text(text)]);
+                data[5..].as_chunks().0.iter().take(3).map(|n| u32::from_le_bytes(*n)).collect::<Vec<_>>()
+            };
+            send(&[Input::Int(16), Input::Int(0)]);
+            assert_eq!(typed("2"), [0, 2, 5]);
+            let mut packet = frame::Writer(b"LPI1\x06\x04\0\0\0".to_vec());
+            let time = Input::Record(&[("hours", Input::Int(2)), ("minutes", Input::Int(5))]);
+            let set = [Input::List(&[Input::Int(0), Input::Int(0), time])];
+            for part in [Input::List(&surface), Input::List(&[]), Input::List(&set), Input::List(&[])] {
+                library::input(&mut packet, part).unwrap();
+            }
+            assert_eq!(crate::page::step(id, Some(&packet.0), Output::Advance).state, crate::DONE);
+            assert_eq!(typed("3"), [1, 23, 5]);
+            assert!(crate::free(id));
+        }
     }
 
     #[test]

@@ -10,6 +10,7 @@ use super::{
     field_drag::FieldDrag,
     input_keys::{System, editor_command, navigation},
     keyboard::{COMMAND, OPTION, SHIFT},
+    pickers::TimeValue,
 };
 use crate::{identity::InstanceId, model::Frame};
 use std::{borrow::Cow, ops::Range};
@@ -212,6 +213,7 @@ pub struct Outcome {
     pub stored: Option<(u32, String)>,
     pub returned: bool,
     pub left: bool,
+    pub time: Option<(usize, TimeValue)>,
 }
 
 pub struct Typing {

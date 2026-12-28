@@ -18,8 +18,13 @@ extension Screen {
     func publishRustField() {
         guard Self.rustTypist === self else { return }
         guard var answer = askRustField([]) else { return RenderWindows.current.publish(RenderedField(session: 0)) }
+        let typesTime = answer.data.count == 12
         let identity = answer.bytes(8), isSame = identity == Self.rustField.identity
         let session = isSame ? Self.rustField.shown.session : Self.rustField.shown.session - 1
+        if typesTime {
+            Self.rustField = (identity, RenderedField(session: session, isSecret: true))
+            return RenderWindows.current.publish(Self.rustField.shown)
+        }
         var field = RenderedField(session: session, text: answer.string())
         (field.anchor, field.caret) = (UInt32(answer.number()), UInt32(answer.number()))
         let from = UInt32(answer.number()), to = UInt32(answer.number())
@@ -58,6 +63,16 @@ extension Screen {
         Self.rustTypingScreen = self
         Self.pressesRustField = sendRust([[.int(16), .null, .double(Double(p.x)), .double(Double(p.y)), .int(clicks), .bool(modifiers & 1 != 0)]])
         return Self.pressesRustField
+    }
+
+    private var rustTimes: [Element] {
+        var found: [Element] = []
+        func collect(_ e: Element) {
+            if e.kind == .timePicker { found.append(e) }
+            e.children.forEach(collect)
+        }
+        collect(runtime.root)
+        return found
     }
 
     private static func leaveRustField() {
@@ -100,6 +115,12 @@ extension Screen {
         var answer = RustAnswer(data: data, at: 5)
         if flags & 2 != 0 { _ = Self.copyVisible(answer.string()) }
         if flags & 4 != 0 { _ = runtime.set(slot: answer.number(), .string(answer.string())) }
+        if flags & 32 != 0 {
+            wakeHostedPage()
+            let place = answer.number(), time = (0..<3).map { _ in answer.number() }, pickers = rustTimes
+            if pickers.indices.contains(place) { change(pickers[place], LoomTimeValue(hours: time[0], minutes: time[1], seconds: time[2] == Int(UInt32.max) ? nil : time[2]).value) }
+            hostedPage?.follow(runtime)
+        }
         if flags & 8 != 0 { Self.leaveRustField() } else { publishRustField() }
         if flags & 16 != 0 { returned?() }
         return flags & 1 != 0

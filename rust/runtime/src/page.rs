@@ -11,7 +11,6 @@ use crate::{
         edit_menu::{Correction, EditMenu, EditMenus, EditOffer, ShownEditMenu},
         hover::{CursorName, cursor_kind},
         page::ControlPage,
-        pickers::TimeLayout,
     },
     display::{Display, Exits, FoundMark, Grid, Sign},
     document::decode,
@@ -2507,7 +2506,7 @@ impl<'doc> Page<'doc> {
 
     pub fn time_frames(&self, row: u32, host: &mut impl TextHost) -> Result<Vec<Frame>> {
         let Some(node) = self.access.get(row as usize) else { return Ok(Vec::new()) };
-        access::time_frames(&self.session, &self.layout, node, |text| host.line_size(text, TimeLayout::FONT_SIZE, TimeLayout::FONT_WEIGHT, None))
+        access::time_frames(&self.session, &self.layout, node, host)
     }
 
     pub fn mark_found(&mut self, marks: &[FoundMark]) {
@@ -2614,7 +2613,8 @@ impl<'doc> Page<'doc> {
         if let Some(field) = control.filter(|&id| scene.opens_field(instances, id)) {
             return Ok((Some(field), true));
         }
-        if state.view.declines_focus_at(point) {
+        let is_time = control.is_some_and(|id| instances[id as usize].kind == crate::layout::tree::Kind::TimePicker as u8);
+        if is_time || state.view.declines_focus_at(point) {
             return Ok((focus, false));
         }
         let is_free = control.is_none()
@@ -2636,10 +2636,17 @@ impl<'doc> Page<'doc> {
         use crate::controls::{field_display::FieldUpdate, typing::{Outcome, Typed, Typing}};
         self.step(&[], &[], surface, host)?;
         self.sync_controls()?;
-        let (mut committed, mut takes_press) = (None, None);
+        let (mut committed, mut takes_press, mut part) = (None, None, None);
         if let Typed::Focus(place, press) = input {
             let (next, is_under) = self.field_to_focus(place, press)?;
             takes_press = press.map(|_| is_under);
+            if let Some(instance) = next.filter(|&instance| is_under && self.is_time(instance)) {
+                part = press.map_or(Ok(Some(0)), |press| self.time_part(instance, press.point, host))?;
+                if part.is_none() {
+                    let is_idle = self.interaction.as_ref().is_none_or(|state| state.controls.focus.is_none());
+                    return Ok(Outcome { left: is_idle, ..Outcome::default() });
+                }
+            }
             if next != self.interaction.as_ref().and_then(|state| state.controls.focus) {
                 if self.field_edit().is_some_and(|edit| edit.marked().is_some()) {
                     committed = self.type_into(Typed::Unmark, rules, rows, system, surface, host)?.stored;
@@ -2651,6 +2658,12 @@ impl<'doc> Page<'doc> {
                     state.typing = None;
                 }
             }
+        }
+        if let Some(part) = part {
+            return Ok(Outcome { stored: committed, ..self.aim_time(part, surface, host)? });
+        }
+        if let Some(instance) = self.interaction.as_ref().and_then(|state| state.controls.focus).filter(|&instance| self.is_time(instance)) {
+            return self.type_time(instance, input, rules, surface, host);
         }
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let focused = interaction.controls.focus.and_then(|id| {
@@ -2766,6 +2779,8 @@ impl<'doc> Page<'doc> {
                     first: self.layout.first_shown_scroll(),
                 };
             }
+            let stays = matches!(inputs, [TimedInput { event: crate::controls::batch::Input::Traverse { forward }, .. }, ..] if self.layout.tab_in_time(*forward));
+            let inputs = if stays { &[] } else { inputs };
             let before = self.session.revision();
             let bars = interaction.controls.bars;
             let previous_focus = interaction.controls.focus;
@@ -2794,7 +2809,7 @@ impl<'doc> Page<'doc> {
                         changed |= self.layout.point_at(Some([point.x, point.y]));
                     }
                 }
-                let mut redraws = false;
+                let mut redraws = stays;
                 let mut chosen = Vec::new();
                 let mut pie_picks: Vec<(u32, String)> = Vec::new();
                 for &change in changes {
@@ -3246,6 +3261,8 @@ impl<'doc> Page<'doc> {
 
 pub mod hosted;
 pub(crate) mod row_drag;
+
+mod time_input;
 
 #[cfg(test)]
 mod control_table;
