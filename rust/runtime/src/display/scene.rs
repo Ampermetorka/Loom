@@ -406,6 +406,10 @@ impl Scene {
         self.bars.get_mut(id).is_some_and(|bar| bar.preview(fraction))
     }
 
+    pub fn voice_playback(&self, id: InstanceId) -> Option<super::VoicePlayback> {
+        self.voices.get(id)?.playback()
+    }
+
     pub fn checkmark_pose(&self, id: InstanceId) -> Option<[f64; 2]> {
         self.checkmarks.get(&id).filter(|p| p.drawn).map(|p| p.pose)
     }
@@ -4318,11 +4322,12 @@ impl PageLayout {
                     pen.into.voice_serial = pen.into.voice_serial.wrapping_add(1);
                     Box::new(super::voice_blob::Motion::new(pen.into.voice_serial))
                 });
-                let sample = model.show(*voice, frame, self.movers.time.unwrap_or_default(), self.movers.is_calm);
+                let color = self.theme.color(paint.foreground.or(paint.tint), "accent");
+                let sample = model.show(*voice, frame, color, self.movers.time.unwrap_or_default(), self.movers.is_calm);
                 if sample.has_paths() {
                     pen.into.waves_shown.push((pen.into.commands.len() as u32, self.identity(e).0));
                 }
-                return sample.draw(frame, self.theme.color(paint.foreground.or(paint.tint), "accent"), pen);
+                return sample.draw(frame, color, pen);
             }
             if kind == Kind::FireTimer && let Some(timer) = effects.timer().as_deref() {
                 let wall = *pen

@@ -272,6 +272,31 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.floats(&snapshot.display.drawing()?.body_displacement(item.identity)?)?;
             }
         }
+        [Input::Text("voicePlayback"), Input::Text(id)] => {
+            let at = page.named_instance(id)?;
+            let snapshot = page.snapshot().ok()?;
+            let item = snapshot.session.instances().get(at as usize)?;
+            let voice = snapshot.display.drawing()?.voice_playback(item.identity)?;
+            w.count(voice.bands.len())?;
+            for band in voice.bands {
+                w.floats(&band.scale)?;
+                w.floats(&[f64::from(band.fill[3])])?;
+                w.byte(band.circle.into())?;
+                w.byte(band.path.into())?;
+                w.byte(band.changing_level.into())?;
+                if let Some((start, duration)) = band.cycle {
+                    w.byte(1)?;
+                    w.floats(&[start, duration])?;
+                } else {
+                    w.byte(0)?;
+                }
+            }
+            if let Some((start, curve, end)) = voice.spring
+                && let loom_motion::CurveKind::Spring { damping, .. } = curve.kind
+            {
+                w.floats(&[start, damping, end])?;
+            }
+        }
         [Input::Text("pressScale"), Input::Int(node), Input::Int(name)] => {
             let at = resolve(page, node, name)?;
             let layout = page.snapshot().ok()?.layout;
@@ -2467,6 +2492,30 @@ fn drop_registration_tracks_mounted_handlers() {
     for show in [false, true, false] {
         assert_eq!(super::step(id, Some(&motion_tests::packet(Some(show), None)), Output::Advance).state, crate::DONE);
         assert_eq!(query(id, &[Input::Text("takesDrops")]).unwrap(), [u8::from(show)]);
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn voice_playback_reports_the_current_cycle_and_held_scale() {
+    use super::{Output, motion_tests};
+    let id = motion_tests::test_page(r#"
+        state on = false
+        VoiceBlob(level: 0.15, max: 0.3, animated: on).frame(width: 48, height: 48).id("blob")
+    "#);
+    let read = || query(id, &[Input::Text("voicePlayback"), Input::Text("blob")]).unwrap();
+    let value = |bytes: &[u8]| f64::from_le_bytes(bytes[..8].try_into().unwrap());
+    assert_eq!(read()[..4], 3u32.to_le_bytes());
+    for on in [true, false] {
+        assert_eq!(super::step(id, Some(&motion_tests::packet(Some(on), None)), Output::Advance).state, crate::DONE);
+        let bytes = read();
+        assert_eq!(bytes[31], u8::from(on));
+        if on {
+            assert!((value(&bytes[40..]) - 1. / 4.25).abs() < 1e-6);
+        } else {
+            assert_eq!(value(&bytes[bytes.len() - 16..]), 500.);
+            assert!((value(&bytes[bytes.len() - 8..]) - 0.1).abs() < 1e-9);
+        }
     }
     assert!(crate::free(id));
 }
