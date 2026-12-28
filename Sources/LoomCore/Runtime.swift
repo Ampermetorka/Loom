@@ -1123,7 +1123,6 @@ public final class LoomRuntime {
             #if DEBUG || LOOM_DIAGNOSTICS
             if let previous { observeState(slot, slotValue(slot), replacing: previous[slot]) }
             #endif
-            if let main = offMainMain, !main.suppressInvalidation { invalidateOffMainSlot(slot, main) }
             invalidateListState(slot: slot, fields: nil)
             noteChangedSlot(slot)
         }
@@ -1243,7 +1242,6 @@ public final class LoomRuntime {
     private var lastActionID = 0
     private var hostSources: [(([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void)?] = []
     private var subscriptions: [SourceSubscription] = []
-    private var sourceDeps = SlotSet()
     private var sourcesStarted = false
     private var sourceGeneration: UInt64 = 0
 
@@ -1328,22 +1326,11 @@ public final class LoomRuntime {
         let generation = sourceGeneration &+ 1
         stopSources()
         guard generation == sourceGeneration else { return }
-        sourceDeps = SlotSet()
-        guard sourcesStarted, !pageRefused else { return }
+        guard sourcesStarted, !pageRefused, !document.sources.isEmpty else { return }
+        if pageSession == nil { startPageSession { LoomRustSession($0) } }
+        guard let pageSession else { return }
         subscriptions = document.sources.map { _ in SourceSubscription() }
-        if let pageSession, !subscriptions.isEmpty {
-            pageSession.control("resume", nil)
-            if generation == sourceGeneration { suspendedSourceArguments.removeAll() }
-            return
-        }
-        let limit = trust == .app ? document.sources.count : LoomRuntimeLimits.sourceSubscriptions
-        for (i, source) in document.sources.prefix(limit).enumerated() {
-            guard generation == sourceGeneration else { return }
-            for a in source.args where Int(a) < exprs.count { sourceDeps.formUnion(exprs[Int(a)].deps) }
-            let args = source.args.map { eval($0, []) }
-            let previous = suspendedSourceArguments.indices.contains(i) ? suspendedSourceArguments[i] : nil
-            subscribe(i, args: args, previous: previous, generation: generation)
-        }
+        pageSession.control("resume", nil)
         if generation == sourceGeneration { suspendedSourceArguments.removeAll() }
     }
 
@@ -1376,19 +1363,12 @@ public final class LoomRuntime {
             }
         )
         let cancel = subscribe(args, call) { [weak self] value in
-            if request != 0 {
-                let send: () -> Void = { [weak self] in
-                    guard token.live, let self else { return }
-                    self.traceInput?("source", self.document.state[slot].name, [value])
-                    self.pageSession?.send([.int(4), .int(slot), .int(Int(request)), value])
-                }
-                if Thread.isMainThread { send() } else { DispatchQueue.main.async(execute: send) }
-            } else if Thread.isMainThread {
-                guard token.live else { return }
-                self?.deliver(slot, value)
-            } else {
-                self?.publishOffMain(slot: slot, value, notifyChange: true, token: token)
+            let send: () -> Void = { [weak self] in
+                guard token.live, let self else { return }
+                self.traceInput?("source", self.document.state[slot].name, [value])
+                self.pageSession?.send([.int(4), .int(slot), .int(Int(request)), value])
             }
+            if Thread.isMainThread { send() } else { DispatchQueue.main.async(execute: send) }
         }
         if generation == sourceGeneration, subscriptions[i].token === token {
             subscriptions[i].cancel = {
@@ -1402,32 +1382,6 @@ public final class LoomRuntime {
     }
 
     private lazy var runsChange = document.handlers.contains { $0.name == "change" }
-
-    private func deliver(_ slot: Int, _ value: Value) {
-        traceInput?("source", document.state[slot].name, [value])
-        guard set(slot: slot, value) else { return }
-        if runsChange, slot < document.state.count { handle("change", [.string(document.state[slot].name)]) }
-    }
-
-    private func refreshSources(_ changed: SlotSet) -> Bool {
-        let generation = sourceGeneration
-        var restarted = false
-        for (i, source) in document.sources.enumerated() where i < subscriptions.count {
-            guard !subscriptions[i].args.isEmpty else { continue }
-            guard source.args.contains(where: { Int($0) < exprs.count && exprs[Int($0)].deps.intersects(changed) }) else { continue }
-            let args = source.args.map { eval($0, []) }
-            guard generation == sourceGeneration else { return true }
-            let old = subscriptions[i]
-            guard args != old.args else { continue }
-            subscriptions[i].cancel = nil
-            old.token?.live = false
-            old.cancel?()
-            guard generation == sourceGeneration else { return true }
-            subscribe(i, args: args, previous: old.args, generation: generation)
-            restarted = true
-        }
-        return restarted
-    }
 
     private var suspendedSourceArguments: [[Value]] = []
 
@@ -1587,11 +1541,7 @@ public final class LoomRuntime {
     private let nodeReads: LoomNodeReadTable
     private var refinedDeps: [ExprFieldDeps?] = [], hasFlushListOps = false
     private var boundLists: [ListTarget: [ObjectIdentifier: Element]] = [:], forEachBindings: [Int32: (target: ListTarget, itemsValueIndex: Int)?] = [:]
-    private var listKeyExtractors: [ListTarget: ListKeyExtractor] = [:], keyIndices: [ListTarget: ChunkedKeyIndex] = [:]
     private var pendingListOps: [ListTarget: PendingListOpBatch] = [:], flushListOps: [ListTarget: PendingListOpBatch] = [:], listProjections: [ObjectIdentifier: ListProjection] = [:]
-    private static let offMainHubLock = LoomUnfairLock()
-    private var _offMainHub: OffMainHub?
-    private var offMainMain: OffMainMainState?
     public weak var replacement: LoomRuntime? {
         didSet {
             if replacement != nil {
@@ -1622,73 +1572,7 @@ public final class LoomRuntime {
         var token: SourceToken?
     }
 
-    private final class OffMainMainState {
-        var tickets: [Int: UInt64] = [:]
-        var suppressInvalidation = false
-    }
-
-    private final class OffMainSlotState {
-        let lock = LoomUnfairLock()
-        var shadow: Value = .null
-        var synced = false
-        var epoch: UInt64 = 0
-        var inFlight = 0
-        var publisher: SourceToken?
-    }
-
-    private final class OffMainHub {
-        let keyedListSlots: [LoomKeyedListSlot]
-        let targetsBySlot: [Int: [LoomKeyedListSlot]]
-        private let lock = LoomUnfairLock()
-        private var states: [Int: OffMainSlotState] = [:]
-
-        init(document: Document) {
-            let slots = document.keyedListSlots
-            self.keyedListSlots = slots
-            var grouped: [Int: [LoomKeyedListSlot]] = [:]
-            for s in slots { grouped[s.slot, default: []].append(s) }
-            self.targetsBySlot = grouped
-        }
-
-        func state(for slot: Int) -> OffMainSlotState {
-            lock.lock()
-            if let existing = states[slot] {
-                lock.unlock()
-                return existing
-            }
-            let created = OffMainSlotState()
-            states[slot] = created
-            lock.unlock()
-            return created
-        }
-
-        func existingState(for slot: Int) -> OffMainSlotState? {
-            lock.lock()
-            let existing = states[slot]
-            lock.unlock()
-            return existing
-        }
-    }
-
-    private func offMainHub() -> OffMainHub {
-        LoomRuntime.offMainHubLock.lock()
-        if let existing = _offMainHub {
-            LoomRuntime.offMainHubLock.unlock()
-            return existing
-        }
-        LoomRuntime.offMainHubLock.unlock()
-        let created = OffMainHub(document: document)
-        LoomRuntime.offMainHubLock.lock()
-        if let existing = _offMainHub {
-            LoomRuntime.offMainHubLock.unlock()
-            return existing
-        }
-        _offMainHub = created
-        LoomRuntime.offMainHubLock.unlock()
-        return created
-    }
-
-    public var keyedListSlots: [LoomKeyedListSlot] { offMainHub().keyedListSlots }
+    public var keyedListSlots: [LoomKeyedListSlot] { document.keyedListSlots }
     private var markEpoch: UInt32 = 0
     private var boundaries: [LayoutBoundary] = []
     private var boundaryEpoch: UInt32 = 0
@@ -2661,214 +2545,29 @@ public final class LoomRuntime {
 
     public func setKeyedListSnapshot(_ name: String, _ value: Value) {
         guard let slot = document.slot(named: name) else { return }
-        guard pageSession == nil, LoomListOps.enabled, let targets = offMainHub().targetsBySlot[slot] else {
-            set(slot: slot, value)
-            return
-        }
-        switch LoomOffMainListDiffer.diffSlot(old: slots[slot], new: value, targets: targets, exprs: exprs) {
-        case .unchanged: break
-        case .full: set(slot: slot, value)
-        case let .delta(delta):
-            if !delta.fieldPatches.isEmpty { applyRecordFields(slot: slot, patches: delta.fieldPatches) }
-            for (field, ops) in delta.listOps { applyListOps(slot: slot, field: field, ops) }
-        }
+        set(slot: slot, value)
     }
 
     public func publish(_ name: String, _ value: Value) { if let s = document.slot(named: name) { publish(slot: s, value) } }
 
     public func publish(slot: Int, _ value: Value) {
-        if Thread.isMainThread {
-            if let successor, document.state.indices.contains(slot) {
+        guard document.state.indices.contains(slot) else { return }
+        let send: () -> Void = { [self] in
+            if let successor {
                 successor.set(document.state[slot].name, value)
             } else {
                 set(slot: slot, value)
             }
-        } else {
-            publishOffMain(slot: slot, value, notifyChange: false)
         }
-    }
-
-    private func publishOffMain(slot: Int, _ value: Value, notifyChange: Bool, token: SourceToken? = nil) {
-        guard slot >= 0, slot < document.state.count else { return }
-        guard pageSession == nil, LoomListOps.enabled, LoomListOps.offMain, let targets = offMainHub().targetsBySlot[slot], !targets.isEmpty else {
-            DispatchQueue.main.async { [self] in
-                if token?.live == false { return }
-                if let successor {
-                    if !notifyChange { successor.set(document.state[slot].name, value) }
-                    return
-                }
-                if notifyChange { deliver(slot, value) } else { set(slot: slot, value) }
-            }
-            return
-        }
-        let state = offMainHub().state(for: slot)
-        state.lock.lock()
-        let base = state.synced && state.publisher === token ? state.shadow : nil
-        let baseEpoch = state.epoch
-        state.lock.unlock()
-        var delivery = LoomSlotDelivery.full(value)
-        if let base { delivery = LoomOffMainListDiffer.diffSlot(old: base, new: value, targets: targets, exprs: exprs) }
-        state.lock.lock()
-        if state.epoch != baseEpoch || !state.synced || state.publisher !== token { delivery = .full(value) }
-        if case .unchanged = delivery {
-            state.lock.unlock()
-            return
-        }
-        let expected = state.epoch
-        let dropValue = state.shadow
-        state.shadow = value
-        state.synced = true
-        state.publisher = token
-        state.epoch &+= 1
-        if state.epoch == 0 { state.epoch = 1 }
-        let ticket = state.epoch
-        state.inFlight += 1
-        state.lock.unlock()
-        _ = dropValue
-        DispatchQueue.main.async { [self] in
-            applyOffMain(slot: slot, state: state, delivery: delivery, value: value, expected: expected, ticket: ticket, notifyChange: notifyChange, token: token)
-        }
-    }
-
-    private func applyOffMain(slot: Int, state: OffMainSlotState, delivery: LoomSlotDelivery, value: Value, expected: UInt64, ticket: UInt64, notifyChange: Bool, token: SourceToken?) {
-        if token?.live == false || successor != nil {
-            state.lock.lock()
-            state.inFlight -= 1
-            state.lock.unlock()
-            if !notifyChange, let successor { successor.set(document.state[slot].name, value) }
-            return
-        }
-        if notifyChange { traceInput?("source", document.state[slot].name, [value]) }
-        let mainState: OffMainMainState
-        if let existing = offMainMain {
-            mainState = existing
-        } else {
-            let created = OffMainMainState()
-            offMainMain = created
-            mainState = created
-        }
-        var changed = false
-        let prevSuppress = mainState.suppressInvalidation
-        mainState.suppressInvalidation = true
-        switch delivery {
-        case .unchanged:
-            break
-        case let .full(value):
-            changed = set(slot: slot, value)
-            mainState.tickets[slot] = ticket
-            state.lock.lock()
-            state.inFlight -= 1
-            if state.epoch == ticket { state.synced = true }
-            state.lock.unlock()
-        case let .delta(delta):
-            if mainState.tickets[slot] == expected {
-                if !delta.fieldPatches.isEmpty {
-                    if applyRecordFields(slot: slot, patches: delta.fieldPatches) { changed = true }
-                }
-                for (field, ops) in delta.listOps where !ops.isEmpty {
-                    if applyListOps(slot: slot, field: field, ops) { changed = true }
-                }
-                mainState.tickets[slot] = ticket
-                state.lock.lock()
-                state.inFlight -= 1
-                state.lock.unlock()
-            } else {
-                var resync: Value? = nil
-                state.lock.lock()
-                state.inFlight -= 1
-                if state.epoch == ticket {
-                    resync = state.shadow
-                    state.synced = true
-                }
-                state.lock.unlock()
-                if let resync {
-                    changed = set(slot: slot, resync)
-                    mainState.tickets[slot] = ticket
-                }
-            }
-        }
-        mainState.suppressInvalidation = prevSuppress
-        if mainState.tickets[slot] == ticket {
-            var released = slots[slot]
-            state.lock.lock()
-            if state.epoch == ticket { swap(&released, &state.shadow) }
-            state.lock.unlock()
-            _ = released
-        }
-        if changed && notifyChange && runsChange && slot < document.state.count {
-            handle("change", [.string(document.state[slot].name)])
-        }
-    }
-
-    private func invalidateOffMainSlot(_ slot: Int, _ mainState: OffMainMainState) {
-        mainState.tickets[slot] = 0
-        LoomRuntime.offMainHubLock.lock()
-        let hub = _offMainHub
-        LoomRuntime.offMainHubLock.unlock()
-        guard let state = hub?.existingState(for: slot) else { return }
-        var drop: Value = .null
-        state.lock.lock()
-        state.synced = false
-        if state.inFlight == 0 {
-            drop = state.shadow
-            state.shadow = .null
-        }
-        state.lock.unlock()
-        if case let .list(l) = drop, l.count >= LazyEdit.discardMinimum {
-            LazyEdit.discard(l)
-        } else if case let .record(r) = drop {
-            for v in r.values {
-                if case let .list(l) = v, l.count >= LazyEdit.discardMinimum {
-                    LazyEdit.discard(l)
-                }
-            }
-        }
+        if Thread.isMainThread { send() } else { DispatchQueue.main.async(execute: send) }
     }
 
     @discardableResult
     func applyRecordFields(slot: Int, patches: [(field: String, value: Value)]) -> Bool {
         guard document.state.indices.contains(slot), !patches.isEmpty else { return false }
-        if pageSession != nil {
-            guard case var .record(record) = slotValue(slot) else { return false }
-            for patch in patches { record[patch.field] = patch.value }
-            return set(slot: slot, .record(record))
-        }
-        var slotVal = Value.null
-        swap(&slotVal, &slots[slot])
-        guard case var .record(rec) = slotVal else {
-            swap(&slotVal, &slots[slot])
-            return false
-        }
-        #if DEBUG || LOOM_DIAGNOSTICS
-        let previous = diagnostics?.onEntry == nil ? nil : slotVal
-        #endif
-        slotVal = .null
-        var changedKeysList: [String] = []
-        changedKeysList.reserveCapacity(patches.count)
-        for (field, value) in patches {
-            if let existing = rec[field], LazyEdit.same(existing, value) { continue }
-            rec[field] = value
-            changedKeysList.append(field)
-        }
-        #if DEBUG || LOOM_DIAGNOSTICS
-        if !changedKeysList.isEmpty, let previous { observeState(slot, .record(rec), replacing: previous) }
-        #endif
-        slots[slot] = .record(rec)
-        guard !changedKeysList.isEmpty else { return false }
-        if let mainState = offMainMain, !mainState.suppressInvalidation { invalidateOffMainSlot(slot, mainState) }
-        let wasClean = changedSlots.isEmpty
-        if changedSlots.contains(slot) {
-            if var pending = changedFields[slot] {
-                for f in changedKeysList where !pending.contains(f) { pending.append(f) }
-                changedFields[slot] = pending
-            }
-        } else {
-            changedFields[slot] = changedKeysList
-        }
-        invalidateListState(slot: slot, fields: changedKeysList)
-        noteChangedSlot(slot)
-        if wasClean { delegate?.loomRuntimeNeedsFlush(self) }
-        return true
+        guard case var .record(record) = slotValue(slot) else { return false }
+        for patch in patches { record[patch.field] = patch.value }
+        return set(slot: slot, .record(record))
     }
 
     @discardableResult
@@ -2901,7 +2600,6 @@ public final class LoomRuntime {
             remainingStateBytes += slotSizes[slot] - size
             slotSizes[slot] = size
         }
-        if let mainState = offMainMain, !mainState.suppressInvalidation { invalidateOffMainSlot(slot, mainState) }
         let wasClean = changedSlots.isEmpty
         if changedSlots.contains(slot) {
             if let fields, var pending = changedFields[slot] {
@@ -2932,10 +2630,6 @@ public final class LoomRuntime {
                 setBoundListValues(for: t, to: .null)
             }
         }
-        if !keyIndices.isEmpty {
-            let drop = keyIndices.keys.filter { $0.matches(slot: slot, fields: fields) }
-            for t in drop { keyIndices.removeValue(forKey: t) }
-        }
     }
 
     private func setBoundListValues(for target: ListTarget, to value: Value) {
@@ -2957,16 +2651,6 @@ public final class LoomRuntime {
         return found
     }
 
-    private func keyExtractor(for target: ListTarget) -> ListKeyExtractor {
-        if let ex = listKeyExtractors[target] { return ex }
-        let index = boundLists[target]?.values.min(by: { $0.node < $1.node }).map { Int($0.node) } ?? nodes.indices.first {
-            nodes[$0].kind == .forEach && forEachBinding(Int32($0))?.target == target
-        }
-        let result = index.map { ListKeyExtractor.from(node: nodes[$0], exprs: exprs) } ?? .field(LoomFieldSite.make("id"))
-        listKeyExtractors[target] = result
-        return result
-    }
-
     @discardableResult
     public func applyListOps(_ slotName: String, _ ops: [LoomListOp]) -> Bool {
         guard let s = document.slot(named: slotName) else { return false }
@@ -2983,418 +2667,37 @@ public final class LoomRuntime {
     public func applyListOps(slot: Int, field: String? = nil, _ ops: [LoomListOp]) -> Bool {
         guard !pageRefused, !isPreparingLazyRowResource, document.state.indices.contains(slot), !ops.isEmpty else { return false }
         let target = ListTarget(slot: slot, field: field)
-        if let pageSession {
-            var positions = !usesPlatformNodes && pageSession.owner == nil && field == nil && !changedSlots.contains(slot) && boundLists[target]?.isEmpty == false
-            let changes = ops.map { op -> Value in
-                switch op {
-                case let .insert(at, value): return .list([.int(0), .int(at), value])
-                case let .update(key, value, at): positions = false; return .list([.int(1), key, value, at.map(Value.int) ?? .null])
-                case let .patch(key, fields, at): positions = false; return .list([.int(2), key, .record(fields), at.map(Value.int) ?? .null])
-                case let .remove(key, at): return .list([.int(3), key, at.map(Value.int) ?? .null])
-                case let .move(key, to, from): return .list([.int(4), key, .int(to), from.map(Value.int) ?? .null])
-                }
-            }
-            let event: [Value] = [.int(7), .int(slot), field.map(Value.string) ?? .null, .null, .list(changes)]
-            let curve = askedCurve?.event ?? []
-            guard positions else { return pageSession.send(event + curve).contains(slot) }
-            return pageSession.deliver(event + [.bool(true)] + curve) { reader in
-                guard let old = reader.count(), reader.count() == ops.count, self.changedSlots.contains(slot) else { return }
-                var edits: [ResolvedListOp] = [], count = old
-                for op in ops {
-                    guard let index = reader.count() else { return }
-                    switch op {
-                    case let .insert(_, item) where index <= count: edits.append(.insert(at: index, item: item)); count += 1
-                    case .remove where index < count: edits.append(.remove(at: index)); count -= 1
-                    case let .move(key, _, _) where index < count:
-                        guard let to = reader.count(), to < count else { return }
-                        edits.append(.move(from: index, to: to, key: key))
-                    default: return
-                    }
-                }
-                if reader.isAtEnd { self.pendingListOps[target] = PendingListOpBatch(oldCount: old, ops: edits, structural: true, rekeyedLists: []) }
-            }?.contains(slot) == true
-        }
-        let needsFullReconcile = changedSlots.contains(slot) && pendingListOps[target] == nil
-            && (field.flatMap { changedFields[slot]?.contains($0) } ?? true)
-        let extractor = keyExtractor(for: target)
-        if case let .expr(_, _, itemOnly) = extractor, needsFullReconcile || !itemOnly {
-            return applyListOpsWithExpressionKey(slot: slot, field: field, extractor: extractor, ops)
-        }
-        #if DEBUG || LOOM_DIAGNOSTICS
-        let previousSlot = needsFullReconcile && diagnostics != nil ? slots[slot] : .null
-        #endif
-        if !needsFullReconcile { setBoundListValues(for: target, to: .null) }
-        var slotVal = Value.null
-        swap(&slotVal, &slots[slot])
-        var recHolder: LoomRecord?
-        var fieldIdx = -1
-        var list: [Value]
-        if let field {
-            guard case var .record(rec) = slotVal, let index = rec.shape.index(of: field) else {
-                swap(&slotVal, &slots[slot])
-                if !needsFullReconcile, case let .record(r) = slots[slot], let v = r[field] { setBoundListValues(for: target, to: v) }
-                return false
-            }
-            slotVal = .null
-            guard let taken = rec.takeList(at: index) else {
-                slots[slot] = .record(rec)
-                if !needsFullReconcile, let v = rec[field] { setBoundListValues(for: target, to: v) }
-                return false
-            }
-            recHolder = rec
-            fieldIdx = index
-            list = taken
-        } else {
-            guard case let .list(taken) = slotVal else {
-                swap(&slotVal, &slots[slot])
-                if !needsFullReconcile { setBoundListValues(for: target, to: slots[slot]) }
-                return false
-            }
-            slotVal = .null
-            list = taken
-        }
-
-        let oldCount = list.count
-        var keyIndex = keyIndices[target]
-        var originalRows: [Int: Value] = [:]
-        var originalList: [Value]?
-        var contentOnly = false
-        var patchIndex: ListPatchIndex?
-        if needsFullReconcile {
-            var inserts = false, removes = false, moves = false
-            for op in ops {
-                switch op {
-                case .insert: inserts = true
-                case .remove: removes = true
-                case .move: moves = true
-                case .update, .patch: break
-                }
-            }
-            contentOnly = !moves && !inserts && !removes
-            if moves || (inserts && removes) { originalList = list }
-        }
-        func itemKey(_ item: Value, _ index: Int) -> Value { extractor.key(of: item, index: index, eval: { x, locals in self.eval(x, locals) }) }
-        func findIndex(key: Value, hint: Int?) -> Int? {
-            if let h = hint, h >= 0, h < list.count, itemKey(list[h], h) == key { return h }
-            if needsFullReconcile {
-                if ops.count == 1 { return list.indices.first { itemKey(list[$0], $0) == key } }
-                if contentOnly {
-                    if patchIndex == nil { patchIndex = ListPatchIndex(ops: ops, list: list, keyOf: itemKey) }
-                    return patchIndex?.index(of: key) { list.indices.first { itemKey(list[$0], $0) == key } }
-                }
-            }
-            if keyIndex == nil {
-                let built = ChunkedKeyIndex(list, key: itemKey)
-                keyIndex = built
-                if !needsFullReconcile { keyIndices[target] = built }
-            }
-            if let ki = keyIndex, let idx = ki.index(of: key), idx < list.count, itemKey(list[idx], idx) == key {
-                return idx
-            }
-            if keyIndex?.hasDuplicates == true {
-                for idx in 0..<list.count where itemKey(list[idx], idx) == key { return idx }
-            }
-            return nil
-        }
-
-        var resolved: [ResolvedListOp] = []
-        if !needsFullReconcile { resolved.reserveCapacity(ops.count) }
-        var structural = false
-        var rekeyedLists = Set<ObjectIdentifier>()
-        let resourceLists = lazyRowResources.flatMap { resources in
-            boundLists[target]?.filter { resources.bindings[$0.key] != nil }
-        } ?? [:]
-        func checkResourceKey(_ old: Value, _ new: Value, at index: Int) {
-            for (id, list) in resourceLists where !rekeyedLists.contains(id) {
-                let node = nodes[Int(list.node)]
-                guard !rowKeyNeedsEval(node) else { continue }
-                var locals = rowLocals(list, node: node, item: old, index: index)
-                let oldKey = rowKey(node, locals: locals, item: old)
-                locals[locals.count - 2] = new
-                if rowKey(node, locals: locals, item: new) != oldKey { rekeyedLists.insert(id) }
-            }
-        }
-
-        var nextOp = 0
-        while nextOp < ops.count {
-            let op = ops[nextOp]
-            nextOp += 1
+        if pageSession == nil { startPageSession { LoomRustSession($0) } }
+        guard let pageSession else { return false }
+        var positions = !usesPlatformNodes && pageSession.owner == nil && field == nil && !changedSlots.contains(slot) && boundLists[target]?.isEmpty == false
+        let changes = ops.map { op -> Value in
             switch op {
-            case let .insert(at, record):
-                guard list.count < VM.collectionLimit else { continue }
-                let idx = Swift.max(0, Swift.min(list.count, at))
-                if !needsFullReconcile { resolved.append(.insert(at: idx, item: record)) }
-                structural = true
-                keyIndex?.insert(itemKey(record, idx), at: idx)
-                guard nextOp < ops.count, case let .insert(next, _) = ops[nextOp], list.count + 1 < VM.collectionLimit,
-                      ListGap.isWorthMoving(from: idx + 1, to: Swift.max(0, Swift.min(list.count + 1, next)), count: list.count + 1) else {
-                    list.insert(record, at: idx)
-                    continue
-                }
-                var records = [record], indices = [idx], gapStart = idx + 1
-                while nextOp < ops.count, list.count + records.count < VM.collectionLimit,
-                      case let .insert(at, item) = ops[nextOp] {
-                    let next = Swift.max(0, Swift.min(list.count + records.count, at))
-                    guard ListGap.isWorthMoving(from: gapStart, to: next, count: list.count + records.count) else { break }
-                    records.append(item)
-                    indices.append(next)
-                    gapStart = next + 1
-                    if !needsFullReconcile { resolved.append(.insert(at: next, item: item)) }
-                    keyIndex?.insert(itemKey(item, next), at: next)
-                    nextOp += 1
-                }
-                list.insert(records, atEach: indices, placeholder: .null)
-            case let .remove(key, at):
-                guard let idx = findIndex(key: key, hint: at) else { continue }
-                if !needsFullReconcile { resolved.append(.remove(at: idx)) }
-                structural = true
-                keyIndex?.remove(at: idx)
-                var gap = idx..<(idx + 1)
-                while nextOp < ops.count, case let .remove(key, at) = ops[nextOp] {
-                    let remaining = list.count - gap.count
-                    guard let next = at ?? keyIndex?.index(of: key), next >= 0, next < remaining,
-                          ListGap.isWorthMoving(from: gap.lowerBound, to: next, count: remaining) else { break }
-                    let position = next < gap.lowerBound ? next : next + gap.count
-                    guard itemKey(list[position], next) == key else { break }
-                    list.growGap(gap, over: next, placeholder: .null)
-                    gap = next..<(next + gap.count + 1)
-                    if !needsFullReconcile { resolved.append(.remove(at: next)) }
-                    keyIndex?.remove(at: next)
-                    nextOp += 1
-                }
-                list.removeSubrange(gap)
-            case let .move(key, to, from):
-                guard let src = findIndex(key: key, hint: from), list.count > 1 else { continue }
-                let dst = Swift.max(0, Swift.min(list.count - 1, to))
-                guard src != dst else { continue }
-                let moved = list.remove(at: src)
-                list.insert(moved, at: dst)
-                keyIndex?.move(from: src, to: dst)
-                if !needsFullReconcile { resolved.append(.move(from: src, to: dst, key: key)) }
-                structural = true
-            case let .update(key, record, at):
-                guard let idx = findIndex(key: key, hint: at) else { continue }
-                let old = list[idx]
-                if LazyEdit.same(old, record) { continue }
-                var changedKeysList: [String]? = nil
-                if !needsFullReconcile, case let .record(oldRec) = old, case let .record(newRec) = record {
-                    let keys = LoomRuntime.changedKeys(oldRec, newRec)
-                    if keys.isEmpty { continue }
-                    changedKeysList = keys
-                }
-                checkResourceKey(old, record, at: idx)
-                if needsFullReconcile && !structural && originalList == nil && originalRows[idx] == nil {
-                    originalRows[idx] = old
-                }
-                list[idx] = record
-                keyIndex?.replace(at: idx, with: itemKey(record, idx))
-                patchIndex?.replace(old: itemKey(old, idx), new: itemKey(record, idx), at: idx)
-                if !needsFullReconcile { resolved.append(.update(at: idx, item: record, changedFields: changedKeysList)) }
-            case let .patch(key, fields, at):
-                guard !fields.isEmpty, let idx = findIndex(key: key, hint: at) else { continue }
-                let old = list[idx]
-                guard case var .record(rec) = old else { continue }
-                var changedKeysList: [String] = []
-                changedKeysList.reserveCapacity(fields.count)
-                for (k, v) in fields {
-                    if let cur = rec[k], LazyEdit.same(cur, v) { continue }
-                    rec[k] = v
-                    changedKeysList.append(k)
-                }
-                guard !changedKeysList.isEmpty else { continue }
-                let updated = Value.record(rec)
-                checkResourceKey(old, updated, at: idx)
-                if needsFullReconcile && !structural && originalList == nil && originalRows[idx] == nil {
-                    originalRows[idx] = old
-                }
-                list[idx] = updated
-                keyIndex?.replace(at: idx, with: itemKey(updated, idx))
-                patchIndex?.replace(old: itemKey(old, idx), new: itemKey(updated, idx), at: idx)
-                if !needsFullReconcile { resolved.append(.update(at: idx, item: updated, changedFields: changedKeysList)) }
+            case let .insert(at, value): return .list([.int(0), .int(at), value])
+            case let .update(key, value, at): positions = false; return .list([.int(1), key, value, at.map(Value.int) ?? .null])
+            case let .patch(key, fields, at): positions = false; return .list([.int(2), key, .record(fields), at.map(Value.int) ?? .null])
+            case let .remove(key, at): return .list([.int(3), key, at.map(Value.int) ?? .null])
+            case let .move(key, to, from): return .list([.int(4), key, .int(to), from.map(Value.int) ?? .null])
             }
         }
-
-        let applied = !needsFullReconcile ? !resolved.isEmpty : originalList.map { list != $0 } ?? (structural || originalRows.contains { list[$0.key] != $0.value })
-
-        let newListVal = Value.list(list), newSlot: Value
-        if var rec = recHolder { rec.putValue(newListVal, at: fieldIdx); newSlot = .record(rec) } else { newSlot = newListVal }
-        #if DEBUG || LOOM_DIAGNOSTICS
-        if diagnostics != nil, !needsFullReconcile || applied {
-            observeState(slot, newSlot, replacing: previousSlot)
-        }
-        #endif
-        slots[slot] = newSlot
-        if !needsFullReconcile { setBoundListValues(for: target, to: newListVal) }
-
-        guard applied else { return false }
-        if let mainState = offMainMain, !mainState.suppressInvalidation { invalidateOffMainSlot(slot, mainState) }
-
-        if needsFullReconcile {
-            slotNodes[slot] = nil
-            invalidateListState(slot: slot, fields: field.map { [$0] })
-            return true
-        }
-
-        if var existing = pendingListOps.removeValue(forKey: target) {
-            existing.ops.append(contentsOf: resolved)
-            existing.rekeyedLists.formUnion(rekeyedLists)
-            if structural { existing.structural = true }
-            pendingListOps[target] = existing
-        } else {
-            pendingListOps[target] = PendingListOpBatch(oldCount: oldCount, ops: resolved, structural: structural, rekeyedLists: rekeyedLists)
-        }
-
-        let wasClean = changedSlots.isEmpty
-        if let field {
-            if changedSlots.contains(slot) {
-                if var pending = changedFields[slot] {
-                    if !pending.contains(field) { pending.append(field) }
-                    changedFields[slot] = pending
-                }
-            } else {
-                changedFields[slot] = [field]
-            }
-        } else {
-            changedFields[slot] = nil
-        }
-        noteChangedSlot(slot)
-        if wasClean { delegate?.loomRuntimeNeedsFlush(self) }
-        return true
-    }
-
-    private struct ListPatchIndex {
-        private enum Match {
-            case missing
-            case unique(Int)
-            case ambiguous
-        }
-
-        private var matches: [Value: Match] = [:]
-
-        init(ops: [LoomListOp], list: [Value], keyOf: (Value, Int) -> Value) {
-            matches.reserveCapacity(ops.count)
+        let event: [Value] = [.int(7), .int(slot), field.map(Value.string) ?? .null, .null, .list(changes)]
+        let curve = askedCurve?.event ?? []
+        guard positions else { return pageSession.send(event + curve).contains(slot) }
+        return pageSession.deliver(event + [.bool(true)] + curve) { reader in
+            guard let old = reader.count(), reader.count() == ops.count, self.changedSlots.contains(slot) else { return }
+            var edits: [ResolvedListOp] = [], count = old
             for op in ops {
+                guard let index = reader.count() else { return }
                 switch op {
-                case let .update(key, _, _), let .patch(key, _, _): matches[key] = .missing
-                default: break
+                case let .insert(_, item) where index <= count: edits.append(.insert(at: index, item: item)); count += 1
+                case .remove where index < count: edits.append(.remove(at: index)); count -= 1
+                case let .move(key, _, _) where index < count:
+                    guard let to = reader.count(), to < count else { return }
+                    edits.append(.move(from: index, to: to, key: key))
+                default: return
                 }
             }
-            for index in list.indices {
-                let key = keyOf(list[index], index)
-                switch matches[key] {
-                case .missing?: matches[key] = .unique(index)
-                case .unique?: matches[key] = .ambiguous
-                default: break
-                }
-            }
-        }
-
-        func index(of key: Value, scan: () -> Int?) -> Int? {
-            switch matches[key] {
-            case let .unique(index)?: return index
-            case .ambiguous?: return scan()
-            default: return nil
-            }
-        }
-
-        mutating func replace(old: Value, new: Value, at index: Int) {
-            guard old != new else { return }
-            if case .unique? = matches[old] { matches[old] = .missing }
-            switch matches[new] {
-            case .missing?: matches[new] = .unique(index)
-            case .unique?: matches[new] = .ambiguous
-            default: break
-            }
-        }
-    }
-
-    private func applyListOpsWithExpressionKey(slot: Int, field: String?, extractor: ListKeyExtractor, _ ops: [LoomListOp]) -> Bool {
-        var list: [Value]
-        if let field {
-            guard case let .record(rec) = slots[slot], let cur = rec[field]?.asList else { return false }
-            list = cur
-        } else {
-            guard case let .list(cur) = slots[slot] else { return false }
-            list = cur
-        }
-        func itemKey(_ item: Value, _ index: Int) -> Value { extractor.key(of: item, index: index, eval: { x, locals in self.eval(x, locals) }) }
-        var patchIndex: ListPatchIndex?
-        var scanned = 0
-        var considerIndex = trust == .app && !list.isEmpty
-        var remaining = ops.count
-        func indexedKey(_ item: Value, _ index: Int) -> Value {
-            let key = itemKey(item, index)
-            switch key {
-            case .int, .string: return key
-            default: return .null
-            }
-        }
-        func canIndex() -> Bool {
-            guard case let .expr(x, _, _) = extractor, exprs[Int(x)].fast != .none else { return false }
-            return ops.allSatisfy {
-                switch $0 {
-                case .patch(.string, _, _), .patch(.int, _, _), .update(.string, _, _), .update(.int, _, _): return true
-                default: return false
-                }
-            }
-        }
-        func findIndex(key: Value, hint: Int?) -> Int? {
-            if let h = hint, h >= 0, h < list.count, itemKey(list[h], h) == key { return h }
-            if considerIndex, scanned >= 2 * list.count, remaining > 0 {
-                considerIndex = false
-                if canIndex() { patchIndex = ListPatchIndex(ops: ops, list: list, keyOf: indexedKey) }
-            }
-            if let patchIndex {
-                return patchIndex.index(of: key) { list.indices.first { itemKey(list[$0], $0) == key } }
-            }
-            let match = list.indices.first { itemKey(list[$0], $0) == key }
-            scanned += match.map { $0 + 1 } ?? list.count
-            return match
-        }
-        var applied = false
-        for op in ops {
-            remaining -= 1
-            switch op {
-            case let .insert(at, record):
-                guard list.count < VM.collectionLimit else { continue }
-                list.insert(record, at: Swift.max(0, Swift.min(list.count, at)))
-                applied = true
-            case let .remove(key, at):
-                guard let idx = findIndex(key: key, hint: at) else { continue }
-                list.remove(at: idx)
-                applied = true
-            case let .move(key, to, from):
-                guard let src = findIndex(key: key, hint: from), list.count > 1 else { continue }
-                let dst = Swift.max(0, Swift.min(list.count - 1, to))
-                guard src != dst else { continue }
-                list.insert(list.remove(at: src), at: dst)
-                applied = true
-            case let .update(key, record, at):
-                guard let idx = findIndex(key: key, hint: at), !LazyEdit.same(list[idx], record) else { continue }
-                patchIndex?.replace(old: key, new: indexedKey(record, idx), at: idx)
-                list[idx] = record
-                applied = true
-            case let .patch(key, fields, at):
-                guard !fields.isEmpty, let idx = findIndex(key: key, hint: at), case var .record(rec) = list[idx] else { continue }
-                var changed = false
-                for (k, v) in fields {
-                    if let cur = rec[k], LazyEdit.same(cur, v) { continue }
-                    rec[k] = v
-                    changed = true
-                }
-                if changed {
-                    patchIndex?.replace(old: key, new: indexedKey(.record(rec), idx), at: idx)
-                    list[idx] = .record(rec)
-                    applied = true
-                }
-            }
-        }
-        guard applied else { return false }
-        if let field, case var .record(rec) = slots[slot] {
-            rec[field] = .list(list)
-            return set(slot: slot, .record(rec))
-        }
-        return set(slot: slot, .list(list))
+            if reader.isAtEnd { self.pendingListOps[target] = PendingListOpBatch(oldCount: old, ops: edits, structural: true, rekeyedLists: []) }
+        }?.contains(slot) == true
     }
 
     static func changedKeys(_ old: LoomRecord, _ new: LoomRecord) -> [String] {
@@ -3710,8 +3013,8 @@ public final class LoomRuntime {
 
     private func eval(_ e: Int32, _ locals: ValueBuffer) -> Value {
         if pageRefused { return .null }
-        if let pageSession { return pageSession.evaluate(e, Array(locals)) }
         stats.evaluations += 1
+        if let pageSession { return pageSession.evaluate(e, Array(locals)) }
         let i = Int(e)
         guard exprs.indices.contains(i) else { return .null }
         if trust < .app {
@@ -3857,10 +3160,6 @@ public final class LoomRuntime {
     package func takeRustCurve() -> LoomCurve? { defer { rustCurve = nil }; return rustCurve }
 
     package func deferFlushForRust() {
-        if sourcesStarted && !changedSlots.isEmpty && sourceDeps.intersects(changedSlots) {
-            var pass = 0
-            while pass < 8 && refreshSources(changedSlots) { pass += 1 }
-        }
         _ = takeAnimation()
         guard !changedSlots.isEmpty else { return }
         deferredRustSlots.formUnion(changedSlots)
@@ -3881,7 +3180,6 @@ public final class LoomRuntime {
         guard !deferredRustSlots.isEmpty || !deferredLazyLists.isEmpty else { return }
         for target in boundLists.keys where deferredRustSlots.contains(target.slot) {
             setBoundListValues(for: target, to: .null)
-            keyIndices.removeValue(forKey: target)
         }
         for slot in deferredRustSlots.slots {
             slotNodes[slot] = nil
@@ -3897,10 +3195,6 @@ public final class LoomRuntime {
     }
 
     private func applyChangedSlots() {
-        if sourcesStarted && !changedSlots.isEmpty && sourceDeps.intersects(changedSlots) {
-            var pass = 0
-            while pass < 8 && refreshSources(changedSlots) { pass += 1 }
-        }
         if !changedSlots.isEmpty {
             var changed = SlotSet()
             swap(&changed, &changedSlots)
