@@ -63,10 +63,8 @@ final class RustHostedPage {
         if Screen.rustWheel, document.nodes.contains(where: { $0.kind == .slider && $0.props.contains { $0.key == .vertical } }) { return "vertical slider" }
         if document.nodes.contains(where: { $0.kind.isScroll }) {
             if !Screen.rustWheel { return "scrolling" }
-            if runtime.hasBusy || runtime.hasGeometryBindings { return "scrolling with geometry or busy" }
             if document.uses(.pager), document.uses(.reveal, .onSwipe) { return "swipe actions on pages that turn" }
-            let watched: [PropKey] = [.onScroll, .scrollBinding, .onMove]
-            if document.nodes.contains(where: { $0.props.contains { watched.contains($0.key) } }) { return "scroll handler, position or movable rows" }
+            if document.uses(.onScroll, .scrollBinding, .onMove) { return "scroll handler, position or movable rows" }
         }
         for node in document.nodes {
             switch node.kind {

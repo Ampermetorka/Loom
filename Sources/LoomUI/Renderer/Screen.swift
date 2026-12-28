@@ -35,7 +35,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public private(set) var drawsRustPage = false
     static weak var placingRustPage, rustTypingScreen: Screen?
     private(set) var fallbackReason: String?
-    static var rustWheel = ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] == "1"
+    static var rustWheel = ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] != "0"
     private var rustPagePlace: (handle: UInt64, size: CGSize, scale: Double)?
     private var rustWheelMoves = false, rustWheelPoint: CGPoint?, rustRollPoint: CGPoint?, rustTurnedAt = -Double.infinity
     private var rustPageTime: (shown: Double, at: Double)?
@@ -690,7 +690,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         follow(scale: scale)
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
         if !keepsTimers { advanceTimers(to: time) }
-        #if DEBUG && (os(Linux) || os(Windows))
+        #if os(Linux) || os(Windows)
         if drawRustPage(size, scale: scale, time: time, canvas: canvas) { return finishRustPage(at: time) }
         #endif
         painter.embed = embedded == nil && inLayers.isEmpty ? nil : { [weak self, weak rootScreen] name, element, canvas, rect, radii, visible in
@@ -2656,7 +2656,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             wheelPath = WheelPath()
         }
         if top.painter.menu != nil { return true }
-        #if DEBUG && (os(Linux) || os(Windows))
+        #if os(Linux) || os(Windows)
         if let moved = turnRustPage(p, dx: dx, dy: dy, precise: precise) { return moved }
         #endif
         if precise, pullEdge(p, dx: dx, dy: dy) { return false }

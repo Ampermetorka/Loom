@@ -186,6 +186,7 @@ final class RustHostedPageTests: XCTestCase {
         state draft = "a"
         state log = ""
         state wide = false
+        state box = null
         on timed() { withAnimation(0.3) { wide = !wide } }
         \(alone ? "" : #"VStack(spacing: 0) { Text("Last \(log)").frame(width: 300, height: 40)"#)
             ScrollView\(foot.isEmpty ? "" : "(anchor: .bottom)") { \(rows) { for i in rows key i { \(special)\(row)\(special.isEmpty ? "" : " }") } } }.frame(width: 300\(foot.isEmpty ? ", height: \(alone ? 400 : 360)" : ""))
@@ -217,6 +218,7 @@ final class RustHostedPageTests: XCTestCase {
         let rests = Array(repeating: rest, count: 120)
         let acts = joined([wheel(-13), wheel(-400), wheel(-2000), wheel(-37.5), press(260), release(260), wheel(-90), wheel(150), press(300), release(300), press(120), release(120)], rests, [wheel(-700), { $0.key("home", modifiers: 0) }], rests, [wheel(-333), press(200), release(200), wheel(-3, false)], rests, [press(330), release(330), rest])
         for rows in ["LazyVStack(spacing: 3)", "VStack(spacing: 3)"] { try compareScrolling(rows, acts, pictures: [4, 5, 6, 7, 11, 133], held: 200) }
+        try compareScrolling("LazyVStack", [wheel(-21), wheel(-44), rest], pictures: [1], held: 3, foot: "Text(\"Footer\").frame(height: 30).geometry($box)", look: ".busy(wide)")
     }
 
     func testKeysMoveAListThatRustScrolledAndGivesBackAsInSwift() throws {
