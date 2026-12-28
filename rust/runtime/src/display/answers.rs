@@ -7,7 +7,7 @@ use crate::layout::tree::{Kind, NIL};
 use crate::model::Value;
 use crate::session::{EvaluatedProperty, Session};
 use crate::values::Result;
-use loom_motion::{PressFade, PressScale, RippleWave};
+use loom_motion::{ripple_radius, PressFade, PressScale, RippleWave};
 
 const PLAIN_PRESS_OPACITY: f64 = 0.6;
 
@@ -145,9 +145,11 @@ impl Answers {
         {
             return;
         }
-        let dx = center[0].abs().max((size[0] - center[0]).abs());
-        let dy = center[1].abs().max((size[1] - center[1]).abs());
-        let reach = dx.hypot(dy).max(1.0);
+        let reach = ripple_radius(
+            loom_motion::Point { x: center[0], y: center[1] },
+            loom_motion::Rect::new(0.0, 0.0, size[0], size[1]),
+        )
+        .max(1.0);
         self.ripples.push(Ripple {
             element,
             center,

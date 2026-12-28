@@ -3854,10 +3854,10 @@ impl PageLayout {
                 continue;
             }
             let [cx, cy] = ripple.center;
-            let farthest = cx
-                .abs()
-                .max((frame.width - cx).abs())
-                .hypot(cy.abs().max((frame.height - cy).abs()));
+            let farthest = loom_motion::ripple_radius(
+                loom_motion::Point { x: cx, y: cy },
+                loom_motion::Rect::new(0.0, 0.0, frame.width, frame.height),
+            );
             if radius >= farthest - 0.01 {
                 pen.put(Step::Fill { shell, color });
             } else {
