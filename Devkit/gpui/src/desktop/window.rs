@@ -110,6 +110,9 @@ thread_local! {
     static FOLLOWING: Cell<bool> = const { Cell::new(false) };
     static AWAITED: Cell<Option<Instant>> = const { Cell::new(None) };
     static WATCH: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
+    static WAKE_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
+    static LINK_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
+    static TURN_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
     #[cfg(feature = "capture")]
     static CAPTURING: Cell<bool> = const { Cell::new(false) };
     #[cfg(feature = "capture")]
@@ -155,6 +158,9 @@ pub struct Kept {
     following: bool,
     awaited: Option<Instant>,
     watch: Option<Task<()>>,
+    wake_task: Option<Task<()>>,
+    link_task: Option<Task<()>>,
+    turn_task: Option<Task<()>>,
 }
 
 impl Kept {
@@ -202,6 +208,9 @@ pub fn swap(kept: &mut Kept) {
     kept.following = FOLLOWING.replace(kept.following);
     kept.awaited = AWAITED.replace(kept.awaited);
     WATCH.with_borrow_mut(|v| swap(v, &mut kept.watch));
+    WAKE_TASK.with_borrow_mut(|v| swap(v, &mut kept.wake_task));
+    LINK_TASK.with_borrow_mut(|v| swap(v, &mut kept.link_task));
+    TURN_TASK.with_borrow_mut(|v| swap(v, &mut kept.turn_task));
 }
 
 pub fn share(kept: &mut Kept) {
@@ -294,6 +303,7 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Opt
         STAGED_AT.set(time);
         PACED.set(None);
         LINKED.set(None);
+        LINK_TASK.take();
         REFRESH.set(window.refresh_interval(cx).map_or(0., |interval| interval.as_secs_f64()));
         #[cfg(feature = "capture")]
         DUE.set(None);
@@ -511,21 +521,20 @@ fn follow(window: &mut Window, cx: &App) {
 }
 
 fn rest_until(due: f64, window: &mut Window, cx: &mut App) {
-    let wait = due - now();
+    let wait = (due - now()).min(3600.);
     if wait <= REFRESH.get() {
+        LINK_TASK.take();
         return follow(window, cx);
     }
-    window
-        .spawn(cx, async move |cx| {
-            cx.background_executor().timer(Duration::from_secs_f64(wait)).await;
-            let _ = cx.update(|window, cx| {
-                panes::enter(window);
-                if LINKED.get() == Some(due) {
-                    follow(window, cx);
-                }
-            });
-        })
-        .detach();
+    LINK_TASK.set(Some(window.spawn(cx, async move |cx| {
+        cx.background_executor().timer(Duration::from_secs_f64(wait)).await;
+        let _ = cx.update(|window, cx| {
+            panes::enter(window);
+            if LINKED.get() == Some(due) {
+                follow(window, cx);
+            }
+        });
+    })));
 }
 
 #[cfg(feature = "capture")]
@@ -614,31 +623,33 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
 }
 
 fn await_turn(window: &mut Window, cx: &mut App) {
-    let Some(at) = next_turn().filter(|_| next_look().is_none()) else { return };
+    let Some(at) = next_turn().filter(|_| next_look().is_none()) else {
+        TURN_AT.set(None);
+        TURN_TASK.take();
+        return;
+    };
     if TURN_AT.replace(Some(at)) == Some(at) {
         return;
     }
     let delay = Duration::from_secs_f64((at - now()).clamp(0.001, 3600.));
-    window
-        .spawn(cx, async move |cx| {
-            cx.background_executor().timer(delay).await;
-            let _ = cx.update(|window, cx| {
+    TURN_TASK.set(Some(window.spawn(cx, async move |cx| {
+        cx.background_executor().timer(delay).await;
+        let _ = cx.update(|window, cx| {
+            panes::enter(window);
+            if TURN_AT.get() != Some(at) {
+                return;
+            }
+            if next_turn() != Some(at) || next_look().is_some() || !surface::request_redraw() {
+                return TURN_AT.set(None);
+            }
+            await_frame(window, cx);
+            window.on_next_frame(|window, cx| {
                 panes::enter(window);
-                if TURN_AT.get() != Some(at) {
-                    return;
-                }
-                if next_turn() != Some(at) || next_look().is_some() || !surface::request_redraw() {
-                    return TURN_AT.set(None);
-                }
-                await_frame(window, cx);
-                window.on_next_frame(|window, cx| {
-                    panes::enter(window);
-                    TURN_AT.set(None);
-                    turn_scene(window, cx);
-                });
+                TURN_AT.set(None);
+                turn_scene(window, cx);
             });
-        })
-        .detach();
+        });
+    })));
 }
 
 pub fn forget() {
@@ -656,6 +667,9 @@ pub fn forget() {
     FOLLOWING.set(false);
     AWAITED.set(None);
     WATCH.take();
+    WAKE_TASK.take();
+    LINK_TASK.take();
+    TURN_TASK.take();
     #[cfg(feature = "capture")]
     {
         TICK.set(None);
@@ -860,6 +874,9 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     let linked = pending.link.filter(|wait| wait.is_finite()).map(|wait| STAGED_AT.get() + wait - EARLY);
     if pending.link.is_some() {
         LINKED.set(linked);
+        if linked.is_none() {
+            LINK_TASK.take();
+        }
     }
     #[cfg(feature = "capture")]
     if TICK.get().is_some() {
@@ -880,22 +897,21 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     let generation = GENERATION.get() + 1;
     GENERATION.set(generation);
     if delay <= 0.02 {
+        WAKE_TASK.take();
         if surface::request_redraw() {
             request_frame(window, cx);
         }
         return;
     }
-    window
-        .spawn(cx, async move |cx| {
-            cx.background_executor().timer(Duration::from_secs_f64(delay.min(3600.))).await;
-            let _ = cx.update(|window, cx| {
-                panes::enter(window);
-                if GENERATION.get() == generation && surface::request_redraw() {
-                    request_frame(window, cx);
-                }
-            });
-        })
-        .detach();
+    WAKE_TASK.set(Some(window.spawn(cx, async move |cx| {
+        cx.background_executor().timer(Duration::from_secs_f64(delay.min(3600.))).await;
+        let _ = cx.update(|window, cx| {
+            panes::enter(window);
+            if GENERATION.get() == generation && surface::request_redraw() {
+                request_frame(window, cx);
+            }
+        });
+    })));
 }
 
 pub struct Screen {
@@ -3731,6 +3747,33 @@ mod tests {
         assert_eq!(visual.window_title().as_deref(), Some("Settings"));
         visual.update(settle);
         assert_eq!(visual.window_title().as_deref(), Some("Settings"));
+    }
+
+    #[test]
+    fn wake_and_link_timers_are_cancelled_on_replace_and_forget() {
+        let mut cx = TestAppContext::builder().with_text_system(gpui_platform::current_text_system()).build();
+        let handle = cx.open_window(size(px(480.), px(320.)), screen_view);
+        cx.update_window(handle.into(), |_, window, cx| {
+            STAGED_AT.set(now());
+            REFRESH.set(0.);
+            loom_host_wake(10.);
+            loom_host_link(10.);
+            settle(window, cx);
+            assert!(WAKE_TASK.with_borrow(Option::is_some));
+            assert!(LINK_TASK.with_borrow(Option::is_some));
+            loom_host_wake(0.01);
+            settle(window, cx);
+            assert!(WAKE_TASK.with_borrow(Option::is_none));
+            assert!(LINK_TASK.with_borrow(Option::is_some));
+            loom_host_wake(10.);
+            settle(window, cx);
+            assert!(WAKE_TASK.with_borrow(Option::is_some));
+            forget();
+            assert!(WAKE_TASK.with_borrow(Option::is_none));
+            assert!(LINK_TASK.with_borrow(Option::is_none));
+            assert!(TURN_TASK.with_borrow(Option::is_none));
+        })
+        .unwrap();
     }
 
     #[cfg(target_os = "windows")]
