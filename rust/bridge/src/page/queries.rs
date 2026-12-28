@@ -112,6 +112,31 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             });
             w.byte(u8::from(!protected))?;
         }
+        [Input::Text("pictureClip"), Input::Text(name)] => {
+            use loom_runtime::display::{Effect, Op, Step};
+            let s = page.snapshot().ok()?;
+            let scene = s.display.drawing()?;
+            for (index, command) in scene.commands.iter().enumerate() {
+                let Step::Content(Op::Picture { frame, .. }) = command.step else { continue };
+                let Some(item) = s.session.instances().get(command.instance as usize) else { continue };
+                if item.kind != Kind::Image as u8 || loom_runtime::controls::field_capture::protected_ancestor(s.session, command.instance as usize) {
+                    continue;
+                }
+                let props = item.properties.slice(s.session.properties())?;
+                let Some(source) = props.iter().rev().find(|p| p.key == 29) else { continue };
+                if s.session.values().text(source.value).ok()? != name { continue }
+                for group in scene.commands[..index].iter().rev() {
+                    if let Step::Group { effect: Effect::Clip(shell), end } = group.step
+                        && end as usize > index && shell.radii.iter().any(|&radius| radius > 0.)
+                    {
+                        let clip = shell.frame;
+                        w.floats(&[clip.x - frame.x, clip.y - frame.y, clip.width, clip.height])?;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
         [Input::Text("presentedArt")] => {
             let s = page.snapshot().ok()?;
             let paint = loom_render::page_paint::PagePaint::new(s.session);

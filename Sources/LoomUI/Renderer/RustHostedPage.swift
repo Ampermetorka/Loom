@@ -174,6 +174,8 @@ final class RustHostedPage {
         return answer?.double()
     }
 
+    func pictureClip(_ name: String) -> CGRect? { var reply = observe([.string("pictureClip"), .string(name)]); return reply?.rect() }
+
     func tabMarker() -> TabGroup.Marker? {
         guard var r = observe([.string("tabMarker")]), r.byte() != nil, let frame = r.rect(), let radius = r.double(), let pill = r.double(), let plate = r.double(),
               let pickup = r.rect(), let corner = r.double(), let opacity = r.double() else { return nil }

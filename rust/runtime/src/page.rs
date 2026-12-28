@@ -978,7 +978,7 @@ impl<'doc> Page<'doc> {
             };
             self.control(&[report], surface, host, |_, _, _| Tap::default())?;
         }
-        self.time_row(surface, host)
+        if surface.layout_only { Ok(()) } else { self.time_row(surface, host) }
     }
 
     pub fn defer_environment(&mut self, environment: crate::environment::Environment<'doc>) -> Result<()> {

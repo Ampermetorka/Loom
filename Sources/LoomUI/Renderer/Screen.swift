@@ -164,13 +164,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     @discardableResult
     func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> Bool {
-        if rustHoldsTab, let session = runtime.pageSession, let event = events.first, events.count == 1 {
+        if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
+        let tab = rustHoldsTab
+        if tab || rustHoldsRow && reorder?.drag.isActive == true, let session = runtime.pageSession, let event = events.first, events.count == 1 {
             let command: [Value] = [.string("pointer"), .list(event), .double(p.x), .double(p.y), .int(Int(modifiers)), .double(tabEventTime), .bool(LoomView.buttonPointer), .double(dragThreshold), .double(0)]
             guard session.accept(command) != nil else { return false }
             redraw()
-            return hostedPage?.readMotion() == true
+            return hostedPage?.readMotion() == true && tab
         }
-        if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
         guard drawsRustPage, !swipePress, let data = hostedPage?.send(events, at: p, modifiers: modifiers), data.count > 9 else { return false }
         let end = 9 + 5 * (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         guard end < data.count else { return false }
@@ -1109,6 +1110,16 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func hit(_ p: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)? {
         #if LOOM_PORTABLE && !os(Android)
         if !drawing, drawsRustPage, hostedPage?.holdsLists == true || runtime.hasDeferredRust || runtime.root.frame.isEmpty { wakeHostedPage() }
+        if runtime.pageSession != nil, drawsRustPage, document.uses(.onMove), let page = hostedPage?.handle {
+            var hits = hostedPage?.observe([.string("hitRows"), .double(p.x), .double(p.y)])
+            while let identity = hits?.integer(8), let x = hits?.double(), let y = hits?.double() {
+                let place = loom_page_told_place(page, identity)
+                if place != .max, let e = element(Int32(truncatingIfNeeded: place >> 32), UInt32(truncatingIfNeeded: place)), match(e) {
+                    return isBusy(e) ? nil : (e, CGPoint(x: x, y: y))
+                }
+            }
+            return nil
+        }
         #endif
         guard let found = uncoveredHit(p, { e, _ in match(e) }), !isBusy(found.element) else { return nil }
         return found
@@ -1661,10 +1672,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     @discardableResult
     func liftRow(_ reorder: Reorder) -> Bool {
-        guard reorder.lift(at: reorder.slot.origin) else {
-            painter.reorder = nil
-            return false
-        }
+        guard reorder.lift(at: reorder.slot.origin) else { painter.reorder = nil; return false }
         cancelLongPress()
         cancelGlass()
         gestures.drag = nil
@@ -1683,11 +1691,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             guard lifted, liftRow(reorder) else { return }
         }
         guard reorder.drag.phase == .dragging else { return }
-        guard reorder.reconcile(in: self) else {
-            painter.reorder = nil
-            loom_host_redraw()
-            return
-        }
+        guard reorder.reconcile(in: self) else { painter.reorder = nil; return loom_host_redraw() }
         if !rustHoldsRow { autoscroll(reorder, p) }
         reorder.follow(p, at: clock.now)
         reorder.moveHole(under: p, in: self, at: clock.now, given: hole)
@@ -1702,15 +1706,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func dropRow() -> Bool {
         guard let reorder = painter.reorder else { return false }
-        guard reorder.drag.phase == .dragging else {
-            cancelReorder()
-            return false
-        }
+        guard reorder.drag.phase == .dragging else { _ = cancelReorder(); return false }
         let duration = reorder.drop(at: clock.now)
-        guard duration > 0 else {
-            landRow()
-            return true
-        }
+        guard duration > 0 else { landRow(); return true }
         clock.schedule(duration) { [weak self, weak reorder] in
             if let self, let reorder, self.painter.reorder === reorder { self.landRow() }
         }
@@ -1721,7 +1719,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard let reorder = painter.reorder else { return }
         if reorder.drag.hasMoved { reorder.reconcile(in: self) }
         painter.reorder = nil
-        reorder.finish(emit: true)
+        reorder.finish(emit: runtime.pageSession == nil)
         loom_host_redraw()
     }
 
