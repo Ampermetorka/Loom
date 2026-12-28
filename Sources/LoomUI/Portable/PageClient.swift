@@ -90,7 +90,7 @@ public extension LoomView {
         guard let page = rustPage, page.isLive else { return nil }
         return (layoutOnly ? page.frame(of: id) : page.rect(of: id, skipHidden: skipHidden)).map(viewRect(fromProjection:))
         #else
-        return (runtime.pageSession ?? layoutEngine.hostedSession)?.handle?.pageRect(id, skipHidden, layoutOnly)
+        return presentedPage?.pageRect(id, skipHidden, layoutOnly)
         #endif
     }
 
@@ -322,12 +322,7 @@ public protocol LoomListHost: AnyObject {
 
 public extension LoomListHost {
     var scrollElement: Element? { root.firstScroll() }
-    func realizedRowRect(key: Int) -> CGRect? {
-        #if os(macOS) && !LOOM_PORTABLE
-        if root.showsRustRows { return rowLocation(key: key).flatMap { root.rowRect(id: $0.id) } }
-        #endif
-        return realizedRowElement(key: key).map(root.rect(of:))
-    }
+    func realizedRowRect(key: Int) -> CGRect? { rowLocation(key: key).flatMap { root.rowPart(key: .int(key), id: $0.id)?.frame } }
     func realizedRowElement(key: Int, forMotion: Bool = false) -> Element? {
         guard let location = rowLocation(key: key) else { return nil }
         #if os(macOS) && !LOOM_PORTABLE
@@ -404,18 +399,40 @@ public extension LoomView {
         #endif
         return list.map { LoomListLayout(view: self, list: $0, pins: nil) }
     }
-    func renderedRows(presentation: Bool = false) -> [LoomRenderedRow] {
-        #if os(macOS) && !LOOM_PORTABLE
-        if let page = rustPage, page.isLive { return page.renderedRows() }
-        #endif
-        var result: [LoomRenderedRow] = []
-        for list in pageLists {
-            guard let rows = list.lazyRows else { continue }
-            for index in list.renderedRange where rows.indices.contains(index) {
-                guard let row = rows[index], let item = row.kind.isTransparent ? row.layoutChildren.first : row else { continue }
-                result.append(LoomRenderedRow(node: list.node, index: index, key: row.key, rect: presentation ? renderedFrame(item) : absoluteFrame(item)))
-            }
+    internal var presentedPage: LoomBridgeObject? { (runtime.pageSession ?? layoutEngine.hostedSession)?.handle }
+    #if LOOM_PORTABLE
+    internal func projectedPoint(fromView point: CGPoint) -> CGPoint { point }
+    internal func projectedRect(fromView rect: CGRect) -> CGRect { rect }
+    internal func viewRect(fromProjection rect: CGRect) -> CGRect { rect }
+    internal var pageSlide: (Value, Double) { (.null, 0) }
+    #else
+    internal var pageSlide: (Value, Double) { rustPage?.liveSlide() ?? (.null, 0) }
+    #endif
+
+    func rowPart(key: Value, id: String, within scope: String? = nil) -> (frame: CGRect, visible: CGRect)? {
+        let slide = pageSlide
+        guard var reader = presentedPage?.observe([.string("motionRow"), scope.map(Value.string) ?? .null, key, .string(id), slide.0, .double(slide.1)]),
+              reader.integer(8) != nil, let frame = reader.rect(), let visible = reader.rect(), reader.isAtEnd else { return nil }
+        return (viewRect(fromProjection: frame), viewRect(fromProjection: visible))
+    }
+
+    func renderedRows(presentation: Bool = false) -> [LoomRenderedRow] { rows(nil, presentation, []) }
+    func visibleRows(within scope: String? = nil) -> [LoomRenderedRow] {
+        let r = projectedRect(fromView: visibleRect)
+        return rows(scope, true, [.double(r.minX), .double(r.minY), .double(r.width), .double(r.height), .double(scrollerInsets.top)])
+    }
+    func renderedRow(at point: CGPoint, within scope: String? = nil) -> LoomRenderedRow? {
+        let p = projectedPoint(fromView: point)
+        return rows(scope, true, [.double(p.x), .double(p.y)]).first
+    }
+    private func rows(_ scope: String?, _ presentation: Bool, _ filter: [Value]) -> [LoomRenderedRow] {
+        let slide = presentation ? pageSlide : (.null, 0)
+        guard var reader = presentedPage?.observe([.string("renderedRows"), scope.map(Value.string) ?? .null, slide.0, .double(slide.1)] + filter) else { return [] }
+        var rows: [LoomRenderedRow] = []
+        while !reader.isAtEnd {
+            guard let node = reader.count().flatMap(Int32.init(exactly:)), let index = reader.count(), let key = reader.value(), let rect = reader.rect() else { return [] }
+            rows.append(LoomRenderedRow(node: node, index: index, key: key, rect: viewRect(fromProjection: rect)))
         }
-        return result
+        return rows
     }
 }

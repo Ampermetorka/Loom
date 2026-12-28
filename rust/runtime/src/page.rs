@@ -2614,6 +2614,55 @@ impl<'doc> Page<'doc> {
         self.slid_popover_anchor(id, None)
     }
 
+    pub fn hit_row(&mut self, point: Point, slide: Option<Scroll>, root: Option<u32>) -> Result<Option<u32>> {
+        self.after_slide(slide, |_, scene, session| {
+            let mut row = None;
+            crate::controls::hit::HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
+                let mut current = Some(hit.instance);
+                let mut candidate = None;
+                while let Some(at) = current {
+                    let item = &session.instances()[at as usize];
+                    if candidate.is_none() && item.row_key.is_some() && item.row_index.is_some()
+                        && item.parent.is_some_and(|p| session.lazy_rows(session.instances()[p as usize].identity).is_some())
+                    {
+                        candidate = Some(at);
+                    }
+                    if root == Some(at) || root.is_none() && candidate.is_some() {
+                        row = candidate;
+                        return row.is_some();
+                    }
+                    current = item.parent;
+                }
+                false
+            });
+            row
+        })
+    }
+
+    pub fn visible_frame(&mut self, at: u32, slide: Option<Scroll>, top: f64) -> Result<Option<Frame>> {
+        self.sync_controls()?;
+        let size = self.surface.viewport;
+        let viewport = Frame { width: size.width, height: size.height, ..Default::default() };
+        let view = &self.interaction.as_ref().ok_or(Error::PageFault)?.view;
+        let mut visible = view.visible_popover_anchor(at, viewport, slide);
+        let mut current = self.session.instances().get(at as usize).and_then(|item| item.parent);
+        while let (Some(parent), Some(frame)) = (current, visible) {
+            let tree = &self.layout.layout.tree;
+            if let Some(e) = self.layout.element(parent as usize)
+                && let Some(scroll) = tree.scroll(e)
+                && tree.n(e).kind == crate::layout::tree::Kind::Scroll
+            {
+                let Some(mut bounds) = view.slid_frame(parent, slide) else { return Ok(None) };
+                let inset = top.max(scroll.inset_top);
+                bounds.y += inset;
+                bounds.height -= inset + scroll.inset_bottom.max(0.);
+                visible = crate::controls::popover::clipped_anchor(frame, bounds);
+            }
+            current = self.session.instances()[parent as usize].parent;
+        }
+        Ok(visible)
+    }
+
     pub fn slid_popover_anchor(&mut self, id: &str, slide: Option<Scroll>) -> Result<Option<Frame>> {
         self.sync_controls()?;
         let size = self.surface.viewport;

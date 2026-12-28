@@ -2439,7 +2439,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     var hearsHover: Bool { isLive && view.runtime.pageSession != nil }
 
-    private func liveSlide() -> (scroll: Value, distance: Double) {
+    func liveSlide() -> (scroll: Value, distance: Double) {
         let deferred = view.rustDeferredLayout
         for place in places where place.element?.kind == .scroll {
             if let distance = place.distance(deferred: deferred), abs(distance) > 0.01 { return (.int(place.instance), Double(distance)) }
@@ -2508,28 +2508,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return Self.adoptFrame(view.runtime.root, &reader) && reader.isAtEnd
     }
 
-    func adoptRowFrames(_ row: Element) -> Bool {
-        let place = row.frame
-        guard !row.style.id.isEmpty, var reader = answer([.string("rowFrames"), .string(row.style.id)], geometry: true, allowsPending: true, awake: true) else { return false }
-        defer { row.adoptSlot(place, under: row.parent) }
-        return adoptRowFrame([row], &reader)
-    }
-
-    private func adoptRowFrame(_ elements: [Element], _ reader: inout LoomRustReader) -> Bool {
-        var next = elements[...]
-        while !reader.isAtEnd {
-            guard let size = reader.count(), var own = reader.slice(size), let node = own.count(), let kind = own.byte(),
-                  let direction = own.byte(), let choice = own.count(), let frame = own.rect() else { return false }
-            guard let at = next.firstIndex(where: { Int($0.node) == node && $0.kind.rawValue == kind }) else { continue }
-            let element = next[at]; next = next[(at + 1)...]
-            element.adoptRustFrame(frame, direction: direction, choice: choice)
-            element.rendered = true
-            if element.hasExtendedStyle { LoomView.notePose(element, LoomView.localPose(element) != nil) }
-            guard adoptRowFrame(element.children, &own) else { return false }
-        }
-        return true
-    }
-
     func rowTree(_ id: String) -> Element? {
         guard var reply = answer([.string("rowTree"), .string(id)], geometry: true, allowsPending: true, awake: true), let frame = reply.rect() else { return nil }
         var elements: [Element] = []
@@ -2588,15 +2566,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         scrollingToRow = true
         if update { sync(.scroll); flushPendingSync() }
     }
-    func renderedRows() -> [LoomRenderedRow] {
-        guard var reader = answer([.string("renderedRows")], geometry: true, allowsPending: true, awake: true) else { return [] }
-        var rows: [LoomRenderedRow] = []
-        while let node = reader.count(), let index = reader.count(), let key = reader.value(), let rect = reader.rect() {
-            rows.append(LoomRenderedRow(node: Int32(truncatingIfNeeded: node), index: index, key: key, rect: view.viewRect(fromProjection: rect)))
-        }
-        return rows
-    }
-
     func pinRows(_ scroll: Element) -> LoomPinRows? {
         flushPendingSync()
         guard view.rustDeferredLayout, let place = places.first(where: { $0.element === scroll }) else { return nil }

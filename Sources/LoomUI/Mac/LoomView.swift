@@ -1504,18 +1504,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public func rowRect(id: String) -> CGRect? { pageRect(id: id) }
 
-    public func rowElement(id: String, index _: Int) -> Element? {
-        rustPage?.flushPendingSync()
-        return rustPage?.rowTree(id)
-    }
-
-    public func placeRow(_ row: Element) -> Bool {
-        rustPage?.flushPendingSync()
-        guard let page = rustPage, page.adoptRowFrames(row), let place = page.rect(of: row.style.id, skipHidden: false) else { return false }
-        let known = renderer.contentFrameInRoot(row) ?? renderer.layerFrameInRoot(row) ?? drawnFrameInRoot(row)
-        row.adoptSlot(row.frame.offsetBy(dx: place.minX - known.minX, dy: place.minY - known.minY), under: row.parent)
-        return true
-    }
+    public func rowElement(id: String, index _: Int) -> Element? { rustPage?.rowTree(id) }
 
     func traceSwift(_ reason: @autoclosure () -> String, _ caller: StaticString = #function) {
         #if DEBUG
