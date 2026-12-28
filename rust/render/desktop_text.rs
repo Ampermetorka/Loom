@@ -1,6 +1,7 @@
 use super::{Error, TableRange, desktop_highlights::Shape, resources};
 use loom_render::page_text::TextRequest;
 use loom_render::text::{Value, for_each_run};
+use safer_ffi::prelude::*;
 
 pub(super) use loom_render::page_font::weight;
 
@@ -44,7 +45,31 @@ pub(super) fn feature_flags(request: &TextRequest<'_>) -> Result<u32, Error> {
     Ok(crate::desktop::text::batch::feature_set(&tags) << 16)
 }
 
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct PageFont {
+    pub size: f64,
+    pub weight: f64,
+}
+
+type FontSource = extern "C" fn(char_p::Raw) -> PageFont;
+thread_local! { static FONTS: std::cell::Cell<Option<FontSource>> = const { std::cell::Cell::new(None) }; }
+
+#[ffi_export]
+pub fn loom_host_page_font_source(source: Option<FontSource>) {
+    FONTS.set(source);
+}
+
 pub(super) fn style(name: &str) -> Option<(f32, f32)> {
+    if let Some(source) = FONTS.get()
+        && let Ok(key) = char_p::Box::try_from(name.to_owned())
+    {
+        let font = source(key.as_ref().into());
+        if (1.0..=200.0).contains(&font.size) && (1.0..=1000.0).contains(&font.weight) {
+            return Some((font.size as f32, font.weight as f32));
+        }
+    }
     Some(match name {
         "largeTitle" => (26., 700.),
         "title" => (20., 600.),
@@ -430,4 +455,18 @@ pub(super) fn spans<'a>(
         _ => return Err(Error::Resource),
     }
     Ok(result)
+}
+
+#[test]
+fn page_styles_follow_host_metrics_when_supplied() {
+    extern "C" fn resolve(_: char_p::Raw) -> PageFont {
+        PageFont { size: 18., weight: 600. }
+    }
+    let previous = FONTS.replace(Some(resolve));
+    assert_eq!(style("largeTitle"), Some((18., 600.)));
+    assert_eq!(style("custom"), Some((18., 600.)));
+    loom_host_page_font_source(None);
+    assert_eq!(style("largeTitle"), Some((26., 700.)));
+    assert_eq!(style("custom"), None);
+    FONTS.set(previous);
 }

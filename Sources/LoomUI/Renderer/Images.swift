@@ -131,10 +131,12 @@ public final class Images {
 
     public init(icons: URL?, media: URL?) throws {
         #if os(Linux) || os(Windows)
+        loom_host_page_font_source { name in
+            guard let (size, weight) = Screen.rustResourceOwner?.theme.fonts[String(cString: name)] else { return LoomPageFont() }
+            return LoomPageFont(size: Double(size), weight: Palette.weight(weight))
+        }
         loom_host_page_image_source { name, mode, width, height, scale, current in
-            guard let root = Screen.placingRustPage ?? RenderWindows.current.screen else { return LoomPageImage() }
-            let child = loom_host_page_image_child()
-            let screen = child == 0 ? root : root.nested.values.first { $0.hostedPage?.handle == child } ?? root
+            guard let screen = Screen.rustResourceOwner else { return LoomPageImage() }
             return screen.images.pageImage(String(cString: name), mode: String(cString: mode), size: CGSize(width: width, height: height),
                                            scale: scale, current: Ink(rgba: current), painter: screen.painter)
         }
@@ -490,9 +492,7 @@ public final class Images {
         return id
     }
 
-    func kind(_ name: String) -> LoomContentTransition.Picture {
-        name.isEmpty ? .none : lookup(name) != nil || art(name) == nil ? .hosted : .plain
-    }
+    func kind(_ name: String) -> LoomContentTransition.Picture { name.isEmpty ? .none : lookup(name) != nil || art(name) == nil ? .hosted : .plain }
 
     public var held: ((String) -> Bool)?
 
@@ -512,10 +512,7 @@ public final class Images {
         }
     }
 
-    func loading(_ name: String) -> Bool {
-        if held?(name) == true { return true }
-        return bitmap(name).map { probe($0).state == 0 } == true
-    }
+    func loading(_ name: String) -> Bool { held?(name) == true || bitmap(name).map { probe($0).state == 0 } == true }
 
     static func compilePath(_ data: String) -> LoomVector? {
         let clean = data.filter { $0 != "\"" && $0 != "<" && $0 != "&" }

@@ -76,10 +76,16 @@ pub struct NativePage {
 
 fn face(request: &TextRequest<'_>) -> Result<resources::Face<'static>, Error> {
     let font = request.font;
-    let (size, weight) = font
-        .style
-        .and_then(desktop_text::style)
-        .unwrap_or((13., 400.));
+    let weight = font.weight.map(|name| desktop_text::weight(name).unwrap_or(400.));
+    let (size, weight) = match (font.size, weight) {
+        (Some(size), Some(weight)) => (size, weight),
+        (size, weight) => {
+            let base = font.style.and_then(desktop_text::style)
+                .or_else(|| desktop_text::style("body"))
+                .unwrap_or((13., 400.));
+            (size.unwrap_or(f64::from(base.0)), weight.unwrap_or(base.1))
+        }
+    };
     let family = match font.design {
         Some("rounded") if cfg!(target_os = "macos") => ".AppleSystemUIFontRounded",
         Some("rounded") => ".SystemUIFont",
@@ -101,10 +107,8 @@ fn face(request: &TextRequest<'_>) -> Result<resources::Face<'static>, Error> {
     }
     Ok(resources::Face {
         family,
-        size: font.size.unwrap_or(f64::from(size)).clamp(1., 200.) as f32,
-        weight: font
-            .weight
-            .map_or(weight, |w| desktop_text::weight(w).unwrap_or(400.)),
+        size: size.clamp(1., 200.) as f32,
+        weight,
         flags,
         color: packed(request.color, 1.),
     })

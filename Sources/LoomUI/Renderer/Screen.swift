@@ -27,6 +27,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var swiftPointerNeed: (runtime: ObjectIdentifier, needs: Bool)?
     public private(set) var drawsRustPage = false
     static weak var placingRustPage, rustTypingScreen: Screen?
+    static var rustResourceOwner: Screen? {
+        guard let root = placingRustPage ?? RenderWindows.current.screen else { return nil }
+        let child = loom_host_page_image_child()
+        return child == 0 ? root : root.nested.values.first { $0.hostedPage?.handle == child } ?? root
+    }
     private(set) var fallbackReason: String?
     static var rustWheel = ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] != "0"
     private var rustPagePlace: (handle: UInt64, size: CGSize, scale: Double)?
@@ -47,9 +52,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
-        drawsRustPage = false
-        rustPagePlace = nil
-        rustPageTime = nil
+        (drawsRustPage, rustPagePlace, rustPageTime) = (false, nil, nil)
         guard RustHostedPage.isOn else { return false }
         guard !isSecret, !isShielded, !isHeldFromCapture(), !painter.leavesOutProtected,
               secretInputs.isEmpty, type.secrets.isEmpty, !holdsOldSecrets else { return fallback("protected surface") }
