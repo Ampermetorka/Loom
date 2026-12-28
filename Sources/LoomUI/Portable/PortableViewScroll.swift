@@ -60,7 +60,7 @@ final class LoomViewScrolling {
 
 public extension LoomView {
     func animatedScrollOffset(of element: Element) -> CGFloat? {
-        scrolling.index(of: element) != nil || isGliding(element) ? element.scrollOffset.y : nil
+        scrolling.index(of: element) != nil ? element.scrollOffset.y : surface.glideOffset(of: element)
     }
 
     var displayRate: Int? { nil }

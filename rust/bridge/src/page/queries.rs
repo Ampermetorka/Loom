@@ -139,6 +139,14 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
 }
 
 pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason: &mut Reason) -> Option<Vec<u8>> {
+    if let [Input::Text("glideOwner")] = request {
+        let mut w = Writer(Vec::new());
+        if let Some((owner, at)) = live.page.glide_owner() {
+            w.u64(owner.0)?;
+            w.u32(at)?;
+        }
+        return Some(w.0);
+    }
     if let [Input::Text("scope"), args @ ..] = request {
         let snapshot = live.page.snapshot().ok()?;
         let revision = snapshot.revision;

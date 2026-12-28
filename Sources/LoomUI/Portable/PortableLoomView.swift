@@ -76,6 +76,7 @@ public protocol LoomViewSurface: AnyObject {
     var makeSwipeIcon: LoomRevealIconFactory? { get set }
     func finishMotion(of element: Element)
     func isGliding(_ element: Element) -> Bool
+    func glideOffset(of element: Element) -> CGFloat?
     func isScrollTouched(_ element: Element) -> Bool
     func wakeForReading()
     func stopGlide(of element: Element)
@@ -252,6 +253,7 @@ public extension LoomViewSurface {
     var makeSwipeIcon: LoomRevealIconFactory? { get { nil } set {} }
     func finishMotion(of element: Element) {}
     func isGliding(_ element: Element) -> Bool { false }
+    func glideOffset(of element: Element) -> CGFloat? { isGliding(element) ? element.scrollOffset.y : nil }
     func isScrollTouched(_ element: Element) -> Bool { false }
     func wakeForReading() {}
     func stopGlide(of element: Element) {}

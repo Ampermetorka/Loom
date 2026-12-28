@@ -790,6 +790,11 @@ impl<'doc> Page<'doc> {
         Some(self.interaction.as_mut()?.controls.editor_wheel.take()?.offset)
     }
 
+    pub fn glide_owner(&self) -> Option<(crate::identity::InstanceId, u32)> {
+        let id = self.interaction.as_ref()?.controls.glide_owner()?;
+        Some((id, self.layout.mounted_instance(id)?))
+    }
+
     pub fn host_token_edit(&mut self, field: crate::identity::InstanceId, text: &str) -> Option<()> {
         let instance = self.layout.instance_of(self.layout.live(field)?);
         self.layout.hear_typing(&self.session, &[Event::ActivateWith {

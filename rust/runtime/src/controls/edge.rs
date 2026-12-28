@@ -201,9 +201,12 @@ impl Controls {
         true
     }
 
+    pub(crate) fn glide_owner(&self) -> Option<InstanceId> {
+        self.glide?.owner
+    }
+
     pub(super) fn glide(&mut self, scene: &mut Scene<'_>, point: Point, d: Point, now: f64) {
-        let owner = self.glide.and_then(|glide| glide.owner);
-        let Some((id, at)) = owner
+        let Some((id, at)) = self.glide_owner()
             .filter(|_| d.x != 0. || d.y != 0.)
             .and_then(|id| Some((id, scene.targets.iter().position(|t| t.identity == id)?)))
         else {

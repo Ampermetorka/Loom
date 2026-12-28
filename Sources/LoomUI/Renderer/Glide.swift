@@ -109,6 +109,14 @@ extension Screen {
         return lifted || still || !pages.isEmpty
     }
 
+    var glideTarget: (element: Element, offset: CGFloat)? {
+        #if LOOM_PORTABLE && !os(Android)
+        if glideOwner?.kind == .page { return hostedPage?.glideTarget }
+        #endif
+        guard let element = glideOwner?.element else { return nil }
+        return (element, element.scrollOffset.y)
+    }
+
     public func glide(_ p: CGPoint, dx: Double, dy: Double) -> Bool {
         guard dx != 0 || dy != 0 else {
             endGlide()
@@ -120,7 +128,7 @@ extension Screen {
             let started = glideOwner?.time == nil
             glideOwner?.last = p
             glideOwner?.time = clock.now
-            if started, let e = glideOwner?.element { glideStarted(e) }
+            if started, let e = glideTarget?.element { glideStarted(e) }
         } else {
             glideOwner = nil
         }

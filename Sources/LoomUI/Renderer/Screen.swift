@@ -277,8 +277,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.tabs?.sync(self)
     }
 
-    func glidesInRust(_ element: Element) -> Bool { glideOwner?.kind == .page && hostedPage?.turnedList?.element === element }
-
     public func wakeForReading() { wakeHostedPage() }
 
     var rustHoldsTab: Bool { runtime.pageSession != nil && hostedPage?.hasTab == true }
@@ -313,7 +311,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             hostedPage?.followSwipes { wakeHostedPage() }
             if painter.swipes.tracksReveal { claimedWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) }
         }
-        if begins, precise, answer.consumed || answer.moved { wheelPath.holdsRust = true }
+        if begins, precise, answer.consumed || answer.moved {
+            wheelPath.holdsRust = true
+            if let element = glideTarget?.element, element.kind == .scroll { Self.touchedScroll = element }
+        }
         if answer.moved || begins && pointer != p { lookAfterRustScroll(p) }
         if precise, answer.consumed || answer.moved { rustTurnedAt = clock.now }
         if answer.consumed || answer.moved { loom_host_redraw() }
@@ -367,7 +368,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var asksRust: Bool { false }
     func leaveRust() {}
     func wakeHostedPage(byWheel: Bool = false) {}
-    func glidesInRust(_ element: Element) -> Bool { false }
     public func wakeForReading() {}
     private var holdsRustSwipe: Bool { false }
     private func dropRustSwipe() {}
@@ -1576,6 +1576,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func lift(velocity: CGPoint = .zero) -> Bool {
+        Self.touchedScroll = nil
         endScrollGesture(.ended)
         painter.swipes.endWheel()
         let edged = releaseEdge(velocity: velocity)

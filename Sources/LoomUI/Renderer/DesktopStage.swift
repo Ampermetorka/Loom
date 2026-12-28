@@ -363,7 +363,11 @@ extension Screen: LoomViewSurface {
     public var observesLiveScroll: Bool { hostingView?.observesLiveScroll == true }
     public func liveScrolled(_ e: Element, started: Bool) { hostingView?.liveScrolled(e, started: started, gesture: liveScrollIsGesture) }
     public func isScrollTouched(_ element: Element) -> Bool { Self.touchedScroll === element }
-    public func isGliding(_ element: Element) -> Bool { glideOwner.map { $0.element === element && $0.time != nil } ?? false }
+    public func isGliding(_ element: Element) -> Bool { glideOffset(of: element) != nil }
+    public func glideOffset(of element: Element) -> CGFloat? {
+        guard glideOwner?.time != nil, let target = glideTarget, target.element === element else { return nil }
+        return target.offset
+    }
     public func skipNextAppearances() {
         painter.transitions.quiet = true
         #if LOOM_PORTABLE && !os(Android)
@@ -389,7 +393,7 @@ extension Screen: LoomViewSurface {
 
     public func stopGlide(of element: Element) {
         slides[ObjectIdentifier(element)] = nil
-        guard glideOwner?.element === element || glidesInRust(element) else { return }
+        guard glideTarget?.element === element else { return }
         endGlide()
         endLiveScroll()
     }

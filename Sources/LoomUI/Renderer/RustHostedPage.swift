@@ -277,6 +277,23 @@ final class RustHostedPage: ElementBodies {
         }
     }
 
+    private var glideOwner: (id: Int, index: Int)?
+    private var glideLink: (id: Int, link: ElementLink)?
+
+    var glideTarget: (element: Element, offset: CGFloat)? {
+        // A list keeps its identity when rows arrive, but its index in the motion report can change.
+        if glideOwner == nil, var answer = observe([.string("glideOwner")]), let id = answer.integer(8), let index = answer.count() {
+            glideOwner = (Int(truncatingIfNeeded: id), index)
+        }
+        guard let runtime, let owner = glideOwner, let scroll = scrolls.first(where: { $0.instance == owner.index }) else { return nil }
+        if let held = glideLink, held.id == owner.id, let element = held.link.element, LoomLazyAnchor.isAttached(element, in: runtime) {
+            return (element, scroll.offset.y)
+        }
+        guard let element = element(owner.id, scroll.node) else { return nil }
+        glideLink = (owner.id, element.link)
+        return (element, scroll.offset.y)
+    }
+
     private func ask(_ request: [Value]) -> [Value]? {
         var reader = observe(request)
         return reader?.values()
@@ -721,6 +738,7 @@ final class RustHostedPage: ElementBodies {
 
     @discardableResult
     func readMotion(turnedAt time: Double? = nil) -> Bool {
+        glideOwner = nil
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { return false }
         pagerStepped = true
         if let time, let list = zip(scrolls, motion.scrolls).first(where: { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }) { turned = (list.0.instance, time) }
