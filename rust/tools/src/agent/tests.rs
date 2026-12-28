@@ -117,12 +117,25 @@ fn previews_are_routed_to_the_desktop_renderer() {
 }
 
 #[test]
-fn render_is_routed_to_the_desktop_renderer() {
+fn render_returns_a_png_and_tree_from_shot() {
     let repo = Repo::new("render-route");
-    let result = repo.tool("render", r#"{"source":"Text(\"Hello\")"}"#);
-    let error = result.string("error").unwrap();
-    assert!(error.contains("desktop-tools"), "{error}");
-    assert!(!error.contains("unavailable on this host"), "{error}");
+    let result = repo.tool(
+        "render",
+        r##"{"source":"Rect().fill(\"#dc4242\").fillWidth().fillHeight()","width":24,"height":18,"theme":"dark"}"##,
+    );
+    assert_eq!(result.field("ok"), &Value::Bool(true), "{result:?}");
+    let images = result.field("images").as_list().unwrap();
+    assert_eq!(images.len(), 1);
+    assert!(
+        images[0]
+            .string("base64")
+            .unwrap()
+            .starts_with("iVBORw0KGgo")
+    );
+    assert!(result.contains("tree"));
+    assert_eq!(result.integer("width"), Some(48));
+    assert_eq!(result.integer("height"), Some(36));
+    assert_eq!(result.string("theme"), Some("dark"));
 }
 
 #[test]

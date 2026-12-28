@@ -836,8 +836,7 @@ impl Host {
         let cleanup = || {
             let _ = fs::remove_dir_all(&folder);
         };
-        let id = "loom_agent_render";
-        let source_path = folder.join(format!("{id}.loom"));
+        let source_path = folder.join("loom_agent_render.loom");
         let output = folder.join("render.png");
         if let Err(error) = fs::write(&source_path, source) {
             cleanup();
@@ -852,19 +851,17 @@ impl Host {
             }
         }
         if let Err(error) = fs::write(
-            folder.join(format!("{id}.mock.json")),
+            source_path.with_extension("mock.json"),
             crate::protocol::encode(&Value::Record(scenario)),
         ) {
             cleanup();
             return Err(error.to_string());
         }
         let mut command = vec![
-            id.to_owned(),
+            source_path.to_string_lossy().into_owned(),
             output.to_string_lossy().into_owned(),
             "--json".into(),
             "--tree".into(),
-            "--overrides".into(),
-            folder.to_string_lossy().into_owned(),
         ];
         if let Some(root) = &self.config.root {
             command.extend(["--repo".into(), root.to_string_lossy().into_owned()]);
@@ -912,15 +909,12 @@ impl Host {
             result.set("tree", tree);
         }
         result.set("events", Value::list(vec![]));
-        result.set(
-            "skippedActions",
-            Value::list(args.field("actions").as_list().map_or_else(Vec::new, <[Value]>::to_vec)),
-        );
+        result.set("skippedActions", Value::list(vec![]));
         result.set(
             "timings",
             object([(
                 "renderMs",
-                Value::Double((started.elapsed().as_secs_f64() * 1000.).round() / 10.),
+                Value::Double((started.elapsed().as_secs_f64() * 10_000.).round() / 10.),
             )]),
         );
         for key in ["width", "height", "scenario", "theme"] {
@@ -1038,7 +1032,6 @@ impl Host {
             "loom_pending_changes" => self.pending(args),
             "loom_diff" => self.diff(args),
             "loom_contract_test" => self.contract_test(args),
-            "loom_render" => Err("loom_render requires the desktop-tools build of loom-tools".into()),
             "loom_ast" => {
                 let ops = args.field("edits").as_list();
                 if !ops.is_some_and(|l| {
@@ -1076,10 +1069,11 @@ impl Host {
     }
 }
 
-pub fn command_with_preview(
+pub(crate) fn command_with_captures(
     cmd: &str,
     args: &[String],
-    mut render: impl FnMut(&[String]) -> Result<String>,
+    mut previews: impl FnMut(&[String]) -> Result<String>,
+    mut shot: impl FnMut(&[String]) -> Result<String>,
 ) -> Result<(String, bool)> {
     let parsed = Arguments::parse(
         cmd,
@@ -1161,9 +1155,9 @@ pub fn command_with_preview(
             bundled,
         };
         if name == "loom_previews" {
-            host.previews(&args, &mut render)
+            host.previews(&args, &mut previews)
         } else if name == "loom_render" {
-            host.render(&args, &mut render)
+            host.render(&args, &mut shot)
         } else {
             host.dispatch(name, &args)
         }
@@ -1186,6 +1180,14 @@ pub fn command(cmd: &str, args: &[String]) -> Result<(String, bool)> {
     command_with_preview(cmd, args, |_| {
         Err("loom_previews requires the desktop-tools build of loom-tools".into())
     })
+}
+
+pub fn command_with_preview(
+    cmd: &str,
+    args: &[String],
+    previews: impl FnMut(&[String]) -> Result<String>,
+) -> Result<(String, bool)> {
+    command_with_captures(cmd, args, previews, crate::runner::shot::command)
 }
 
 #[cfg(test)]
