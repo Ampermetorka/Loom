@@ -56,10 +56,11 @@ final class RustHostedPage {
         if Screen.rustWheel, document.nodes.contains(where: { $0.kind == .slider && $0.props.contains { $0.key == .vertical } }) { return "vertical slider" }
         if document.nodes.contains(where: { $0.kind.isScroll }) {
             if !Screen.rustWheel { return "scrolling" }
-            if Screen.needsSwiftLayout(document, runtime) { return "scrolling with geometry, busy, change or appearance handlers" }
+            if runtime.hasBusy || runtime.hasGeometryBindings { return "scrolling with geometry or busy" }
             if document.nodes.contains(where: { $0.kind.isScroll && holdsField($0, document.nodes) }) { return "field in a list" }
-            let watched: [PropKey] = [.onScroll, .scrollBinding, .pager, .onMove]
-            if document.nodes.contains(where: { $0.props.contains { watched.contains($0.key) } }) { return "scroll handler, position, pages or movable rows" }
+            if document.uses(.pager), document.uses(.reveal, .onSwipe) { return "swipe actions on pages that turn" }
+            let watched: [PropKey] = [.onScroll, .scrollBinding, .onMove]
+            if document.nodes.contains(where: { $0.props.contains { watched.contains($0.key) } }) { return "scroll handler, position or movable rows" }
         }
         for node in document.nodes {
             switch node.kind {
@@ -230,11 +231,11 @@ final class RustHostedPage {
     }
 
     func wake(_ layout: () -> Void) {
-        wakeScrolls(layout)
+        wakeLists(layout)
         takeSwipes()
     }
 
-    private func wakeScrolls(_ layout: () -> Void) {
+    func wakeLists(_ layout: () -> Void) {
         runtime?.restoreDeferredFlush()
         guard !isAwake, let runtime, !scrolls.isEmpty else {
             isAwake = true
@@ -271,7 +272,9 @@ final class RustHostedPage {
             if pass > 0, !moved { break }
             layout()
         }
-        rowCounts = Dictionary(uniqueKeysWithValues: places(runtime).map { (ObjectIdentifier($0.element), $0.place.count) })
+        let known = places(runtime)
+        for (element, _) in known where element.kind == .hscroll { _ = element.takeRevealAnimation() }
+        rowCounts = Dictionary(uniqueKeysWithValues: known.map { (ObjectIdentifier($0.element), $0.place.count) })
     }
 
     func settle() -> Bool {
@@ -429,6 +432,7 @@ extension Screen {
         if painter.swipes.tracks, hostedPage?.shows(runtime, theme) != true { return "scrolling" }
         if frameRoot?.flights?.isIdle == false, frameRoot === self || document.hasFlightTargets || document.uses(.flightSource) { return "a view flies" }
         if !scrollActions.isIdle || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
+        if !pageSwipes.isEmpty || !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
         if !nested.isEmpty { return "child page" }
         if painter.menu != nil || painter.field != nil { return "open menu or field" }
         if focused != nil { return "keyboard focus" }
@@ -441,13 +445,22 @@ extension Screen {
         }
         session.engine.scale = CGFloat(scale)
         painter.scale = CGFloat(scale)
-        if needsSwiftLayout { runHandlers(in: size, at: time) }
         let held = hostedPage ?? RustHostedPage(clock, painter.swipes)
+        let hear = {
+            if held.holdsLists { held.wakeLists { self.relayout() } }
+            self.runHandlers(in: size, at: time)
+        }
+        if needsSwiftLayout { hear() }
         hostedPage = held
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
         let flags = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | 16 | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0)
         let step = { held.update(runtime, palette: self.theme, type: self.type, trust: self.trust, size: size, scale: scale, time: time, flags: flags, layout: { self.relayout() }) }
+        let places = held.scrolls.map(\.offset)
         guard step() else { return refuse(held.reason ?? "page refused") }
+        if needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {
+            hear()
+            guard step() else { return refuse(held.reason ?? "page refused") }
+        }
         if !painter.swipes.isEmpty || held.isSwiping {
             held.followSwipes { held.wake { relayout() } }
             if held.holdsSwipes { _ = held.settle() }
