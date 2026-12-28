@@ -3378,10 +3378,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
+        let loc = event.locationInWindow, point = convert(loc, from: nil)
         guard kind != 0 && rustPress || rustDeferredLayout && focused == nil && pointerLockState == nil && !runtime.lookHandlers && (rustOnly || !usesNativeParagraphTextInteraction) &&
               (kind == 2 || hitTestDepthContainerID == nil || trust == .app) && (kind != 0 || onSegmentPick == nil) &&
-              (rustOnly || textSelection.element == nil) && reorder == nil && pressed == nil && (kind == 2 || !event.modifierFlags.contains(.control)) else { return nil }
-        let loc = event.locationInWindow, point = convert(loc, from: nil)
+              (rustOnly || textSelection.element == nil) && reorder == nil && pressed == nil && (kind == 2 || !event.modifierFlags.contains(.control)
+                  || rustPage?.pressHit(point).map { $0.1.kind == .segments && $0.1.style.overlapping } == true) else { return nil }
         guard rustPress || plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
         return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp), down: kind == 0 ? event : nil)
     }
@@ -3437,12 +3438,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         let p = convert(event.locationInWindow, from: nil)
         if colorPickerMouseDown(p) || editorMouseDown(event, p) { return }
-        #if LOOM_NO_SWIFT_ENGINE
-        let navigating = rustPage?.hasJumps == true
-        #else
-        let navigating = renderer.scrolls.values.contains { ($0.renderObject as? ScrollLayer)?.activeNavigation != nil }
-        #endif
-        if navigating, let scroll = layerScrollTarget(at: p) { catchNavigation(scroll) }
+        if rustPage?.hasJumps == true, let scroll = layerScrollTarget(at: p) { catchNavigation(scroll) }
         if !pageInput, let onHostPrimaryPointer, onHostPrimaryPointer(event, p) { return }
         pressHostedSubview(at: p)
         windowPointerPress = nil

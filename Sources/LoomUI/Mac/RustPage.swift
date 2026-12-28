@@ -1855,14 +1855,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             if let ink = e.renderObject as? LoomKeyFieldLayer {
                 (ink as? LoomInkedField)?.inkPlace = nil
                 if ink.superlayer === layer {
-                    #if LOOM_NO_SWIFT_ENGINE
                     if let field = ink as? CodeFieldLayer { field.reset(); view.renderer.codeFieldsCount -= 1 }
                     if let field = ink as? KeyEntryLayer { field.reset(); view.renderer.keyEntriesCount -= 1 }
                     if let field = ink as? TimePickerLayer { field.reset(); view.renderer.timePickersCount -= 1 }
                     ink.removeFromSuperlayer(); ink.owner = nil; e.renderObject = nil
-                    #else
-                    view.renderer.detachNode(e)
-                    #endif
                 }
             } else if e.renderObject === layer { e.renderObject = nil }
             fieldLayers[key] = nil; view.controlElements[key] = nil; layer.owner = nil; inputsChanged = true

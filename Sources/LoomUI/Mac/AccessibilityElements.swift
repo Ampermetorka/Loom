@@ -462,7 +462,11 @@ extension LoomView {
                     ax.groupChildren = actions + links.map { LoomAccessibilityElement().adopted(by: self, element, parent: ax, link: $0) }
                 }
                 live[id] = ax.adopted(by: self, element, parent: group ?? area ?? self)
-                if let group { group.groupChildren = (group.groupChildren ?? []) + [child] } else { roots.append(child) }
+                if let group { group.groupChildren = (group.groupChildren ?? []) + [child] }
+                else if element.kind == .segments, element.style.overlapping, let tabs = ax.groupChildren as? [LoomSegmentAccessibilityItem] {
+                    for tab in tabs { tab.setAccessibilityParent(segmentAccessibilityParent ?? area ?? self) }
+                    roots.append(contentsOf: tabs)
+                } else { roots.append(child) }
             }
             nodes.append(ax)
         }
