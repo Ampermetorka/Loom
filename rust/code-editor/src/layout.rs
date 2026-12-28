@@ -269,8 +269,8 @@ impl CodeLayout {
         if unit < 0x1100 {
             return 1;
         }
-        let part = &self.text.units[offset..self.text.next(offset)];
-        if string(part).chars().next().is_some_and(is_wide) { 2 } else { 1 }
+        let first = char::decode_utf16(self.text.units[offset..].iter().copied()).next();
+        if first.is_some_and(|letter| letter.is_ok_and(is_wide)) { 2 } else { 1 }
     }
 
     fn end_of(&self, start: usize, limit: usize) -> usize {

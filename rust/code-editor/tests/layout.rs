@@ -60,3 +60,11 @@ fn a_selection_marks_the_line_break_it_covers() {
     assert_eq!(code.frames(NsRange::new(1, 3), 1, 1, true).len(), 1);
     assert_eq!(code.frames(NsRange::new(1, 1), 0, 1, false), [Rect::new(10.0, 0.0, 10.0, 19.0)]);
 }
+
+#[test]
+fn columns_measure_the_first_scalar_and_advance_a_whole_character() {
+    let source = layout("漢😀e\u{301}\t字", 20.0);
+    for (offset, columns) in [(0, 0), (1, 2), (3, 4), (5, 5), (6, 8), (7, 10)] {
+        assert_eq!(source.x_of(offset, 0), columns as f64 * 10.0);
+    }
+}
