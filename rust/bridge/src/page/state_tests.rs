@@ -1193,6 +1193,72 @@ fn recorded_page(bytes: &[u8], trust: u32, surface: Vec<u8>) -> PointerPage {
     PointerPage(opened.id)
 }
 
+fn pinch_state(id: u64, route: &str, heard: &mut usize) -> String {
+    let handle = crate::find::<super::PageHandle>(id).unwrap();
+    let mut guard = handle.lock().unwrap();
+    let page = &mut guard.as_mut().unwrap().page;
+    let at = page.named_instance("content").unwrap();
+    let frame = page.control_frame(at).unwrap();
+    let view = page.snapshot().unwrap();
+    let values = view.session.values();
+    let (loom_runtime::model::Value::List(log), state) = view.session.state().split_last().unwrap() else {
+        panic!("missing gesture log")
+    };
+    let mut parts = vec![route.to_owned()];
+    parts.extend(state.iter().map(|&v| values.text(v).unwrap()));
+    parts.push(format!("{},{},{},{}", frame.x, frame.y, frame.width, frame.height));
+    let calls = values.list(*log).unwrap();
+    parts.extend(calls[*heard..].iter().map(|&v| values.text(v).unwrap()));
+    *heard = calls.len();
+    parts.join(" ")
+}
+
+#[test]
+fn hosted_pinch_and_rotation_keep_separate_targets_as_in_swift() {
+    let source = include_str!("../../../runtime/tests/fixtures/pinch-rotate.json").replace("\r\n", "\n");
+    let fixture = loom_compiler::json::parse(&source).unwrap();
+    let events = fixture.as_record().unwrap().get("events").unwrap().as_list().unwrap();
+    let mut swift = include_str!("../../../runtime/tests/fixtures/pinch-rotate.txt").lines();
+    assert_eq!(swift.next().unwrap(), format!("crc32 {:08x}", loom_wire_bytes::crc32(source.as_bytes())));
+    let document = loom_wire_bytes::decode_base64(swift.next().unwrap().as_bytes()).unwrap();
+    for name in ["cancelled pinch", "nested targets keep their pinch", "pinch and rotation on different targets"] {
+        let mut steps = events.iter().map(|e| e.as_record().unwrap());
+        let open = steps.find(|e| e.get("about").and_then(|v| v.as_str()) == Some(name)).unwrap();
+        let now = open.get("at").unwrap().as_double().unwrap();
+        let surface = list(&[int(400), int(300), num(now), int(1), int(2), int(0), vec![0], int(0)]);
+        let page = recorded_page(&document, 2, surface);
+        let mut expected = swift.clone().skip_while(|line| *line != name).skip(1);
+        let mut heard = 0;
+        assert_eq!(pinch_state(page.0, "-", &mut heard), expected.next().unwrap(), "{name}");
+        let mut count = 0;
+        for event in steps {
+            let string = |key| event.get(key).unwrap().as_str().unwrap();
+            let number = |key| event.get(key).unwrap().as_double().unwrap();
+            let rotate = match string("kind") {
+                "open" => break,
+                "magnify" => false,
+                "rotate" => true,
+                other => panic!("{other}"),
+            };
+            let phase = match string("phase") {
+                "began" => 1,
+                "changed" => 4,
+                "ended" => 8,
+                "cancelled" => 16,
+                other => panic!("{other}"),
+            };
+            let extra = [vec![1 + u8::from(rotate)], int(phase), num(number("by"))];
+            let reply = page.send_at(16, [number("x"), number("y")], &extra, number("at"));
+            let changed = u32::from_le_bytes(reply[12..16].try_into().unwrap()) as usize;
+            let [0, 0, 0, 0, _, flags, ..] = reply[16 + 4 * changed..] else { panic!("unexpected pointer reply for {name}") };
+            let route = if flags & 4 != 0 { "taken" } else { "passed" };
+            count += 1;
+            assert_eq!(pinch_state(page.0, route, &mut heard), expected.next().unwrap(), "{name}, step {count}");
+        }
+        assert_eq!(count, 6, "{name}");
+    }
+}
+
 #[test]
 fn hosted_drops_keep_empty_text_and_reveal_files_only_on_landing_as_in_swift() {
     let recording = include_str!("../../../runtime/tests/fixtures/drops.txt");
