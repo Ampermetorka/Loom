@@ -449,6 +449,10 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     events.push(TimedInput { time: surface.now, event: Control::RepeatsKey });
                 }
                 events.push(TimedInput { time: surface.now, event });
+                if rows.len() == 1 && let Control::MovePress { point, .. } = event {
+                    let event = Control::Hover { point, leave_local: None, content_changed: false };
+                    events.push(TimedInput { time: surface.now, event });
+                }
             }
             let updates = Measurements::new(*measurements)?;
             let live = guard.as_mut()?;
@@ -1093,15 +1097,27 @@ mod tests {
 
     #[test]
     fn hosted_presses_on_layers_and_fields_match_the_swift_recordings() {
+        let document = include_str!("../../../runtime/tests/fixtures/press-layers.txt");
+        let recording = include_str!("../../../runtime/tests/fixtures/press-layers-swift.txt");
+        replay_presses(document, recording, 72);
+    }
+
+    #[test]
+    fn hosted_drags_across_controls_match_the_swift_recordings() {
+        let document = include_str!("../../../runtime/tests/fixtures/press-held.txt");
+        let recording = include_str!("../../../runtime/tests/fixtures/press-held-swift.txt");
+        replay_presses(document, recording, 54);
+    }
+
+    fn replay_presses(document: &str, recording: &str, expected_steps: usize) {
         use Input::{Bool, Double, Int, List, Null};
 
-        let document = include_str!("../../../runtime/tests/fixtures/press-layers.txt").trim();
-        let recording = include_str!("../../../runtime/tests/fixtures/press-layers-swift.txt");
         let surface = [Int(300), Int(300), Int(0), Int(1), Int(1), Int(0), Null, Int(1)];
         let mut steps = 0;
         for case in recording.strip_prefix("# ").unwrap().split("\n# ") {
             let (name, events) = case.split_once('\n').unwrap();
-            let id = crate::page::host::tests::hosted(document, 0);
+            let id = crate::page::host::tests::hosted(document.trim(), 0);
+            let mut logged = 0;
             let mut looks = [None; 2];
             for line in events.lines() {
                 let (event, expected) = line.split_once(" |").unwrap();
@@ -1111,6 +1127,7 @@ mod tests {
                 let inputs: &[Input<'_>] = match kind {
                     "move" => &[List(&[Int(2), x, y, Null, Bool(false)]), List(&[Int(20), x, y, Bool(true)])],
                     "down" => &[List(&[Int(0), x, y, Int(1)])],
+                    "drag" => &[List(&[Int(6), x, y, Double(3.)])],
                     "up" => &[List(&[Int(1), x, y, Null, Bool(false)])],
                     _ => panic!("{line}"),
                 };
@@ -1134,14 +1151,16 @@ mod tests {
                         s.layout.id(s.session, s.layout.element(at).unwrap())
                     });
                     let log = s.session.values().text(s.session.state()[0]).unwrap();
-                    format!("{log} | {pressed} | {}", if pressed == hovered { "-" } else { &hovered })
+                    let added = &log[logged..];
+                    logged = log.len();
+                    format!("{added} | {pressed} | {}", if pressed == hovered { "-" } else { &hovered })
                 }).unwrap();
                 assert_eq!(actual, expected, "{name}: {event}");
                 steps += 1;
             }
             assert!(crate::free(id));
         }
-        assert_eq!(steps, 72);
+        assert_eq!(steps, expected_steps);
     }
 
     #[test]
