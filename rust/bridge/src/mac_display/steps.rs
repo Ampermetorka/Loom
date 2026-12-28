@@ -1,4 +1,4 @@
-use super::{Node, Snapshot, Style};
+use super::{Node, PathRows, Place, Snapshot, Style, Tree};
 use crate::page::ControlResources;
 use loom_render::{
     list::{Command, Error},
@@ -57,6 +57,89 @@ fn raster_chart(
     })
 }
 
+fn pie_sections<'a>(
+    page: &'a Snapshot<'_, '_>,
+    scene: &'a Scene,
+    cmd: &loom_runtime::display::Command,
+    frame: Frame,
+    identity: u64,
+    labels: &mut ControlResources<'_>,
+    tree: &mut Tree,
+    reserve: &mut impl FnMut(u64, u32) -> Option<(Place, u64)>,
+    parts: &mut Vec<Node>,
+) -> Option<loom_runtime::display::PieLabels<'a>> {
+    let mut rings = Vec::new();
+    let pie = cmd.pie_layers(page.layout, scene, |ring| rings.push(ring))?;
+    let origin = pie.layout.chart_frame();
+    let area = Frame {
+        x: frame.x + origin.x, y: frame.y + origin.y, width: origin.width, height: origin.height,
+    };
+    let node = |kind| {
+        let mut n = Node { identity, instance: cmd.instance, ..Node::default() };
+        n.style.kind = kind;
+        n.style.rect(area);
+        n
+    };
+    let close = [4., 0., 0., 0., 0., 0., 0.];
+    let arc = |radius, from, to| [7., 100., 100., radius, from, to, f64::from(to < from)];
+    for ring in rings {
+        let sector = ring.sector;
+        let outer = arc(sector.radius, sector.start, sector.end);
+        let inner = arc(pie.layout.inner_radius(), sector.end, sector.start);
+        let mut mask = node(21);
+        mask.path = PathRows::Owned(vec![outer, inner, close]);
+        mask.style.flags = 4;
+        mask.style.color = [1.; 4];
+        mask.children = tree.take_children();
+        let mut gradient = node(16);
+        gradient.style.args = [0.5, 0.5, 1., 1., 0., 0.];
+        gradient.stops = tree.take_stops();
+        gradient.stops.extend(ring.stops.map(|(at, [r, g, b, a])| [at, r, g, b, a]));
+        let (place, id) = reserve(identity, 16)?;
+        tree.add(id, gradient, place);
+        mask.children.push(id);
+        if ring.width > 0. {
+            let mut outline = node(20);
+            outline.style.flags = 8 | 16;
+            outline.style.radii = ring.stroke;
+            outline.style.args = [ring.width, 0., 1., 0., 0., 0.];
+            outline.path = PathRows::Owned(vec![[0., 100., 100., 0., 0., 0., 0.], outer, close]);
+            let (place, id) = reserve(identity, 20)?;
+            tree.add(id, outline, place);
+            mask.children.push(id);
+        }
+        if let Some(particle) = pie.particles.iter().find(|p| p.sector.index == sector.index)
+            && let Some(name) = scene.arts.get(particle.art as usize)
+            && let Some(size) = labels.icon(name)
+        {
+            for place in pie_particle_places(particle.sector, [size.width, size.height], pie.drifted) {
+                if place.alpha <= 0. || place.size.iter().any(|v| !v.is_finite() || *v <= 0. || *v > 1e7) {
+                    continue;
+                }
+                let (sin, cos) = place.rotation.sin_cos();
+                let [x, y] = place.position.map(|v| v - 100.);
+                let [width, height] = place.size;
+                let mut node = Node { identity, instance: cmd.instance, resource: page.resources, ..Node::default() };
+                node.style.kind = super::particles::IMAGE;
+                node.style.flags = 2;
+                node.style.args[0] = place.rotation;
+                node.style.color[3] = place.alpha;
+                node.style.rect(Frame {
+                    x: frame.x + origin.x + 100. + x * cos - y * sin - width / 2.,
+                    y: frame.y + origin.y + 100. + x * sin + y * cos - height / 2.,
+                    width, height,
+                });
+                node.name = name.to_string();
+                let (slot, id) = reserve(identity, node.style.kind)?;
+                tree.add(id, node, slot);
+                mask.children.push(id);
+            }
+        }
+        parts.push(mask);
+    }
+    Some(pie)
+}
+
 pub(super) fn chart(
     page: &Snapshot<'_, '_>,
     scene: &Scene,
@@ -67,6 +150,8 @@ pub(super) fn chart(
     scale: f64,
     remaining: &mut usize,
     kind: Kind,
+    tree: &mut Tree,
+    reserve: &mut impl FnMut(u64, u32) -> Option<(Place, u64)>,
 ) -> Option<Vec<Node>> {
     let local = Frame { x: 0., y: 0., ..frame };
     let mut lines = Vec::new();
@@ -93,32 +178,7 @@ pub(super) fn chart(
             Ok(label)
         };
         if kind == Kind::PieChart {
-            let pie = cmd.pie_labels(page.layout, scene)?;
-            let origin = pie.layout.chart_frame();
-            for particle in &pie.particles {
-                let name = scene.arts.get(particle.art as usize)?;
-                let Some(size) = host.borrow_mut().icon(name) else { continue };
-                for place in pie_particle_places(particle.sector, [size.width, size.height], pie.drifted) {
-                    if place.alpha <= 0. || place.size.iter().any(|v| !v.is_finite() || *v <= 0. || *v > 1e7) {
-                        continue;
-                    }
-                    let (sin, cos) = place.rotation.sin_cos();
-                    let [x, y] = place.position.map(|v| v - 100.);
-                    let [width, height] = place.size;
-                    let mut node = Node { identity, instance: cmd.instance, resource: page.resources, ..Node::default() };
-                    node.style.kind = super::particles::IMAGE;
-                    node.style.flags = 2;
-                    node.style.args[0] = place.rotation;
-                    node.style.color[3] = place.alpha;
-                    node.style.rect(Frame {
-                        x: frame.x + origin.x + 100. + x * cos - y * sin - width / 2.,
-                        y: frame.y + origin.y + 100. + x * sin + y * cos - height / 2.,
-                        width, height,
-                    });
-                    node.name = name.to_string();
-                    parts.push(node);
-                }
-            }
+            let pie = pie_sections(page, scene, cmd, frame, identity, &mut host.borrow_mut(), tree, reserve, &mut parts)?;
             Some(StepFills::pie(pie, local, |title, size, limit, rounded| {
                 line(title, size, if rounded { 700. } else { 400. }, limit)
             }).ok()?)
@@ -439,12 +499,11 @@ mod tests {
                 .flatten()
                 .unwrap();
             let nodes = || tree.nodes.iter().map(|(_, n)| n);
-            assert_eq!(nodes().any(|n| n.style.kind == 13), !direct);
-            assert_eq!(nodes().any(|n| n.style.kind == 20 && n.style.flags & 4 != 0), direct);
-            if direct {
-                for label in ["60%", "40%", "1", "2"] {
-                    assert!(nodes().any(|n| n.style.kind == 9 && n.name == label && n.resource_instance != 0), "{label}: {:?}", nodes().filter(|n| n.style.kind == 9).map(|n| &n.name).collect::<Vec<_>>());
-                }
+            assert!(!nodes().any(|n| n.style.kind == 13));
+            assert_eq!(nodes().filter(|n| n.style.kind == 21 && n.style.flags & 4 != 0 && n.path.len() == 3).count(), 2);
+            assert_eq!(nodes().filter(|n| n.style.kind == 20 && n.style.flags & 8 != 0).count(), 2);
+            for label in ["60%", "40%", "1", "2"] {
+                assert!(nodes().any(|n| n.style.kind == 9 && n.name == label && n.resource_instance != 0), "{label}: {:?}", nodes().filter(|n| n.style.kind == 9).map(|n| &n.name).collect::<Vec<_>>());
             }
         }
         crate::free(id);

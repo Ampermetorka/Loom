@@ -847,7 +847,12 @@ pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design:
     let mut w = Writer(std::mem::take(bytes));
     let result = (|| -> Option<()> {
         w.byte(3)?;
-        w.count(2 + usize::from(weight.is_some()) + usize::from(design.is_some()) + 2 * usize::from(color.is_some()))?;
+        let centered = design == Some("rounded") && title.chars().nth(1).is_none();
+        let fields = [
+            Some((0u16, title)), weight.map(|name| (26, name)), design.map(|name| (172, name)),
+            centered.then_some((28, "center")),
+        ];
+        w.count(1 + fields.iter().flatten().count() + 2 * usize::from(color.is_some()))?;
         if let Some(tint) = color {
             w.put(&27u16.to_le_bytes())?;
             w.byte(3)?;
@@ -856,9 +861,7 @@ pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design:
             w.byte(5)?;
             w.string(&format!("#{tint:08x}"))?;
         }
-        for (key, text) in [
-            Some((0u16, title)), weight.map(|name| (26, name)), design.map(|name| (172, name)),
-        ].into_iter().flatten() {
+        for (key, text) in fields.into_iter().flatten() {
             w.put(&key.to_le_bytes())?;
             w.byte(5)?;
             w.string(text)?;

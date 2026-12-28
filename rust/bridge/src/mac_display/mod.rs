@@ -1461,7 +1461,7 @@ impl Presenter {
                     node.resource = s.resources;
                 }
                 Step::Path { .. }
-                    if !self.direct_controls && item.kind == Kind::PieChart as u8
+                    if item.kind == Kind::PieChart as u8
                         && scene.commands[i + 1..groups.last()?.0]
                             .iter()
                             .take_while(|next| next.instance == cmd.instance)
@@ -2594,10 +2594,10 @@ impl Presenter {
                 Step::Control { kind, frame } => {
                     let error = kind == Kind::Chart && cmd.chart(s.session, s.layout).ok().flatten()
                         .is_some_and(|chart| matches!(chart.error_message(), Ok(Some(_))));
-                    let parts = if error || self.direct_controls && matches!(kind, Kind::Chart | Kind::ChartLegend | Kind::PieChart) {
+                    let parts = if error || kind == Kind::PieChart || self.direct_controls && matches!(kind, Kind::Chart | Kind::ChartLegend) {
                         let parts = steps::chart(
                             &s, scene, cmd, snap_frame(frame), node.identity, labels.as_deref_mut()?,
-                            scale, &mut chart_pixels, kind,
+                            scale, &mut chart_pixels, kind, &mut tree, &mut reserve,
                         )?;
                         Some((parts, 1., None))
                     } else {
@@ -3512,6 +3512,23 @@ fn loading_charts_share_a_single_gradient_across_the_legend_and_bars() {
     assert!(mask.children.len() >= 17);
     assert_eq!(mask.style.color, [0.06, 0.12, 0.06, 1.]);
     assert_eq!(mask.style.args, [-1., -0.5, 0., 1., 1.5, 2.]);
+    assert!(crate::free(page));
+}
+
+#[test]
+fn pie_sectors_keep_their_paths_and_center_labels() {
+    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+    let page = hosted_document(&test_document(r##"
+        PieChart([["id": 1, "count": 3, "color": "#3478F6"], ["id": 2, "count": 1, "color": "#e75b5b"]], text: "1.2 GB").borderColor(.background).lineWidth(1).color(.text).tint(.white).frame(width: 300, height: 200)
+    "##), 1);
+    let mut presenter = Presenter::default();
+    let tree = crate::page::with_display(page, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
+        .flatten().unwrap();
+    let nodes = || tree.nodes.iter().map(|(_, n)| n);
+    assert!(!nodes().any(|n| n.style.kind == 13));
+    assert!(nodes().any(|n| n.style.kind == 9 && n.name == "G"));
+    assert_eq!(nodes().filter(|n| n.style.kind == 21 && n.path.len() == 3).count(), 2);
+    assert_eq!(nodes().filter(|n| n.style.kind == 16 && n.stops.len() == 5).count(), 2);
     assert!(crate::free(page));
 }
 
