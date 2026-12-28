@@ -57,6 +57,17 @@ final class RustHostedPage: ElementBodies {
 
     var handle: UInt64? { page?.id }
 
+    func takesDrops() -> Bool {
+        observe([.string("takesDrops")])?.firstFlag == true
+    }
+
+    func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool {
+        guard let session, settle() else { return false }
+        let taken = session.drop(contents, phase: phase, at: point)
+        _ = readMotion()
+        return taken
+    }
+
     init(_ clock: Clock, _ swipes: RowSwipes) {
         (self.clock, self.swipes) = (clock, swipes)
         swipes.forgetRust()

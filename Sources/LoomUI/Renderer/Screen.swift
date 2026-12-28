@@ -31,6 +31,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     weak var rustDragWindow: LoomRenderWindow? {
         didSet { if let oldValue, oldValue !== rustDragWindow { oldValue.perform { oldValue.dragText("") } } }
     }
+    var rustDropPage: RustHostedPage?
+    var rustDropContents: LoomDropContents?
     static var rustResourceOwner: Screen? {
         guard let root = placingRustPage ?? RenderWindows.current.screen else { return nil }
         let child = loom_host_page_image_child()
