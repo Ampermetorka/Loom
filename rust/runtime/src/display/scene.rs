@@ -3954,7 +3954,7 @@ impl PageLayout {
                 return;
             }
             let plain = effects.gradient.is_none() && shader.is_none();
-            if glass.lens && shader.is_none() || baked && plain {
+            if glass.lens && shader.is_none() || (baked || glass.force_blur) && plain {
                 self.surface_fill(kind, paint, Some(effects), shell, moved, pen);
                 filled = true;
             }
