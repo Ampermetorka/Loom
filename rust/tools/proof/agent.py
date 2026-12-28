@@ -24,6 +24,12 @@ def compare(swift,rust):
     for source in ['BadView()', 'VStack {\n    Missing()\n}', 'Text("New")','state title = "Open"\nText(title).id("price")']:
         tool("check",source=source)
         tool("check",id="card",source=source)
+    for screen in ["card","other","new","unknown","../bad"]:
+        tool("check",id=screen)
+    tool("check",source="")
+    tool("check",id="other",source="")
+    tool("check",id="other",source=None)
+    tool("check",id="other",source="",edits=[{"old":"User","new":"Changed"}])
     for edits in [[],[{}],[{"old":"missing"}],[{"old":"title"}],[{"old":"Buy","new":"Sell"}],
                   [{"op":"set","element":"price","parameter":"0","value":"missing"}],
                   [{"op":"removeModifier","element":"no-such-id","modifier":"id"}]]:

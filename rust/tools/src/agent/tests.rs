@@ -193,6 +193,44 @@ fn check_compiler_errors_edits_and_missing_state() {
 }
 
 #[test]
+fn check_uses_the_current_screen_when_source_is_absent() {
+    let repo = Repo::new("check-current");
+    let check = |text: &str| repo.tool("check", text);
+    let home = check(r#"{"id":"shop.home"}"#);
+    assert_eq!(home.field("state"), &list(["count"].into_iter()));
+    assert!(!home.contains("diff"));
+
+    let path = repo.0.join("overrides/shop.empty.loom");
+    let source = "state price = 3\nText(price)\n";
+    fs::write(&path, source).unwrap();
+    let current = check(r#"{"id":"shop.empty"}"#);
+    assert_eq!(current.field("state"), &list(["price"].into_iter()));
+    assert!(!current.contains("diff"));
+    for id in ["shop.gone", "../secret"] {
+        let missing = check(&format!(r#"{{"id":"{id}"}}"#));
+        assert_eq!(missing.string("error"), Some("missing source"));
+    }
+    assert_eq!(fs::read_to_string(path).unwrap(), source);
+}
+
+#[test]
+fn check_prefers_edits_then_even_an_empty_source_over_the_screen() {
+    let repo = Repo::new("check-empty");
+    let empty = repo.tool("check", r#"{"id":"shop.empty","source":""}"#);
+    let errors = empty.field("errors").as_list().unwrap();
+    assert_eq!(errors[0].string("message"), Some("no views"));
+    let edited = repo.tool(
+        "check",
+        r#"{"id":"shop.empty","source":"","edits":[{"old":"Changed","new":"Edited"}]}"#,
+    );
+    assert!(edited.string("diff").unwrap().contains("+Text(\"Edited\")"));
+    assert_eq!(
+        fs::read_to_string(repo.0.join("overrides/shop.empty.loom")).unwrap(),
+        "Text(\"Changed\")\n"
+    );
+}
+
+#[test]
 fn graph_cursor_checks_type_and_range() {
     let repo = Repo::new("graph");
     let graph = |args: &str| repo.tool("graph", args);

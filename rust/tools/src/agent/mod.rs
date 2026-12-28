@@ -224,16 +224,18 @@ impl Host {
         ast::apply(&source, edits)
     }
 
-    fn check(&self, id: Option<&str>, source: &str) -> Result<Value> {
+    fn check(&self, id: Option<&str>, supplied: Option<&str>) -> Result<Value> {
+        let current = id.and_then(|id| self.source(id).ok());
+        let source = supplied.or(current.as_deref()).ok_or("missing source")?;
         if let Some(problem) = id.and_then(|id| self.refusal(id)) {
             return Err(problem);
         }
         let start = std::time::Instant::now();
         let mut out = Record::empty();
-        if let Some(id) = id
-            && let Ok(before) = self.source(id)
+        if let (Some(id), Some(before)) = (id, current.as_deref())
+            && before != source
         {
-            let diff = crate::diff::short(&before, source, &format!("{id}.loom"));
+            let diff = crate::diff::short(before, source, &format!("{id}.loom"));
             if !diff.is_empty() {
                 out.set("diff", Value::string(&diff))
             }
@@ -554,9 +556,9 @@ impl Host {
             }
             "loom_check" => {
                 if args.contains("edits") {
-                    self.check(Some(self.id(args)?), &self.patch(args)?)
+                    self.check(Some(self.id(args)?), Some(&self.patch(args)?))
                 } else {
-                    self.check(args.string("id"), required(args, "source")?)
+                    self.check(args.string("id"), args.string("source"))
                 }
             }
             "loom_graph" => self.graph(args),
