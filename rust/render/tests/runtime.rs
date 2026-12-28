@@ -11155,3 +11155,42 @@ Rect().frame(width: 80, height: 44).cornerRadius(topLeading: 12, topTrailing: 2,
         }
     }
 }
+
+#[test]
+fn a_hovered_view_that_hides_goes_or_moves_away_is_left_under_a_resting_pointer() {
+    use loom_runtime::{controls::{Point, batch::{Input as Control, TimedInput}, actions::Tap}, model::SlotId, session::{Event, Input}};
+    use loom_runtime::page::{Page, Surface};
+    let surface = Surface { viewport: Size { width: 300., height: 200. }, ..Surface::default() };
+    let pad = r##"Rect().fill("#204060").frame(width: 100, height: 100)"##;
+    let hover = r#".onHover { heard = heard + (hovering ? "+" : "-") }"#;
+    let cases = [
+        ("hidden ancestor", format!("VStack {{ {pad}{hover} }}.hidden(gone)")),
+        ("removed", format!("ZStack(alignment: .topLeading) {{ if !gone {{ {pad}{hover} }} }}")),
+        ("moved away", format!("HStack(spacing: 0) {{ Rect().frame(width: gone ? 150 : 0, height: 100); {pad}{hover} }}")),
+    ];
+    let rest = Point { x: 20., y: 20. };
+    for (name, body) in cases {
+        let source = format!("state heard = \"\"\nstate gone = false\nZStack(alignment: .topLeading) {{ {body} }}.fillWidth().fillHeight()");
+        let bytes = compiled(&source);
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        page.set_keeps_hovered(true);
+        let look = |page: &mut Page<'_>| {
+            let input = TimedInput { time: 0., event: Control::Hover { point: rest, leave_local: None, content_changed: true } };
+            page.step_inputs(&[], &[input], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+        };
+        let heard = |page: &Page<'_>| {
+            let session = page.snapshot().unwrap().session;
+            session.values().text(session.state()[0]).unwrap().to_string()
+        };
+        let input = TimedInput { time: 0., event: Control::HoverAction { point: Some(rest), slide: None } };
+        page.step_inputs(&[], &[input], surface, &mut Room, |_, _, _| Tap::default()).unwrap();
+        assert_eq!(heard(&page), "+", "{name}");
+        assert!(!page.hover_moves(rest, None).unwrap(), "{name}");
+        page.step(&[Event::Set(SlotId(1), Input::Bool(true))], &[], surface, &mut Room).unwrap();
+        assert!(page.hover_moves(rest, None).unwrap(), "{name}");
+        look(&mut page);
+        look(&mut page);
+        assert_eq!(heard(&page), "+-", "{name}");
+        assert!(!page.hover_moves(rest, None).unwrap(), "{name}");
+    }
+}
