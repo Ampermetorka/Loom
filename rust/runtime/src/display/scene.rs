@@ -271,6 +271,8 @@ pub struct Scene {
     #[cfg(test)]
     pub(crate) skip_keep: bool,
     #[cfg(test)]
+    visited: Vec<u32>,
+    #[cfg(test)]
     pub(crate) skip_fast_replica: bool,
 }
 
@@ -577,6 +579,8 @@ impl Scene {
         self.guarded_before = self.guarded;
         (self.guarded, self.focused_field_seen, self.overflow, self.depth) = (false, false, false, 0);
         (self.breaks, self.kept) = (0, 0);
+        #[cfg(test)]
+        self.visited.clear();
         self.kept_ranges.clear();
         (self.wake, self.due) = (None, f64::INFINITY);
     }
@@ -1906,6 +1910,8 @@ impl Traversal<'_> {
 
     #[allow(clippy::too_many_arguments)]
     fn compose_body(&mut self, e: u32, kind: Kind, own: Frame, leaf: bool, name: u32, scope: &Scope<'_>, grid: Grid, into: &mut Scene) {
+        #[cfg(test)]
+        into.visited.push(e);
         if let Self::Layout(page) = self && page.tilts.aims() && name != NIL {
             let frame = Frame { x: own.x + scope.origin[0], y: own.y + scope.origin[1], ..own };
             page.tilts.aim(name, frame, scope.transform());
@@ -2308,7 +2314,6 @@ impl Traversal<'_> {
             || self.tabs.shows(e)
             || self.tabs.element() == Some(e)
             || !self.watched.is_empty() && self.swaps_children(e)
-            || !self.poses.is_empty() && self.poses.contains_key(&e)
             || self.matching.named(e)
             || effects.is_some_and(|fx| {
                 fx.strays() || fx.shimmer().is_some() || fx.wallpaper().is_some() || fx.spaced().is_some()
