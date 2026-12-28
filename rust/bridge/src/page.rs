@@ -238,6 +238,10 @@ fn host_rows(value: Input<'_>) -> Option<Vec<HostRows>> {
     let Some(&entry) = list(value)?.get(10) else {
         return Some(Vec::new());
     };
+    projected_rows(entry)
+}
+
+fn projected_rows(entry: Input<'_>) -> Option<Vec<HostRows>> {
     list(entry)?.iter().map(|&entry| match list(entry)? {
         &[node, start, end] => {
             let range = integer(start)?..integer(end)?;

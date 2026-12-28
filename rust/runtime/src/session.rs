@@ -339,6 +339,7 @@ struct FrameState {
     written: Vec<SlotId>,
     moved: moved_rows::MovedRows,
     watches: Vec<changes::Watch>,
+    deferred_changes: Option<Box<changes::Prior>>,
     changed: Option<Vec<u32>>,
     altered: Option<Vec<u32>>,
     rearranged: Option<Rearranged>,
@@ -511,6 +512,7 @@ pub struct Session<'a> {
     compact_at: usize,
     settled: settle::Settled,
     projecting: bool,
+    projects_changes: bool,
     environment_revision: u64,
     slot_revisions: Vec<u64>,
     last_list_edit: Option<patch_rows::ListRevision>,
@@ -1619,6 +1621,7 @@ impl<'a> Session<'a> {
             settled: settle::Settled::new(&frame.arena, imported.0, imported.1),
             compact_at: frame.arena.compaction_threshold(),
             projecting: false,
+            projects_changes: false,
             environment_revision: 1,
             slot_revisions: vec![1; document.slots.len()],
             last_list_edit: None,
@@ -2211,6 +2214,12 @@ impl<'a> Session<'a> {
             };
             next.edit_positions = self.frame.edit_positions.as_ref().map(|_| Vec::new());
             next.records_handlers = self.frame.records_handlers;
+            if self.projects_changes
+                && !self.frame.watches.is_empty()
+                && events.iter().any(|e| matches!(e, Event::Set(..)))
+            {
+                next.deferred_changes = Some(Box::default());
+            }
             let mark = next.arena.mark();
             let imported = next.arena.used_bytes();
             if !reuse {

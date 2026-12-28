@@ -2077,3 +2077,30 @@ fn a_record_write_reports_only_changed_fields_and_falls_back_for_new_keys() {
     assert_eq!(&send(3, "label")[24..], 0u32.to_le_bytes());
     assert!(crate::free(page));
 }
+
+#[test]
+fn projected_host_writes_compare_the_first_and_last_values_once() {
+    let page = motion_tests::test_page(r#"
+        state name = "first"
+        state log = []
+        Rect().onChange(of: name) { log.append([oldValue, newValue]) }
+    "#);
+    let flush = || ask(page, &[text("projectChanges"), list(&[])]).unwrap();
+    let send = |value| ask(page, &[text("send"), int(1), list(&[int(0), int(0), text(value)])]).unwrap();
+    let log = || ask(page, &[text("read"), int(1)]).unwrap();
+    flush();
+    send("second");
+    send("first");
+    flush();
+    assert_eq!(log(), list(&[]));
+    send("middle");
+    send("final");
+    assert_eq!(log(), list(&[]));
+    flush();
+    flush();
+    assert_eq!(log(), list(&[list(&[text("first"), text("final")])]));
+    send("next");
+    flush();
+    assert_eq!(log(), list(&[list(&[text("first"), text("final")]), list(&[text("final"), text("next")])]));
+    assert!(crate::free(page));
+}

@@ -1098,6 +1098,7 @@ public final class LoomRuntime {
     }
     private var isBuildingInitialTree = true
     package var traceInput: ((String, String, [Value]) -> Void)?
+    private let projectsChanges: Bool
     private var swiftSlots: [Value]
     package private(set) var pageSession: LoomRustSession?
     package var rustOnly: Bool { LoomSwiftTrial.rustOnly && pageSession != nil }
@@ -1445,7 +1446,7 @@ public final class LoomRuntime {
         markEpoch = saved
         if !boundaries.isEmpty { handOffBoundaries() }
         refreshing = false
-        if !pending.changed.isEmpty || pending.needsLayout || !valueChanges.isEmpty { delegate?.loomRuntimeNeedsFlush(self) }
+        if !pending.changed.isEmpty || pending.needsLayout { delegate?.loomRuntimeNeedsFlush(self) }
     }
 
     private func resolveHost() {
@@ -1671,7 +1672,6 @@ public final class LoomRuntime {
         let wanted = Set(nodes)
         return wanted.count == resources.bindings.count && lazyForEaches.lazy.filter { wanted.contains($0.node) }.count == wanted.count ? nodes : nil
     }
-    package var leasedRows: Value { .list(lazyForEaches.filter(hasLazyRowResources).map { .list([.int(Int($0.node)), .list($0.children.compactMap { $0.locals.last })]) }) }
     package func preparePageRow(_ id: UInt64, node: Int32, key: Value, item: Value) -> Bool {
         guard let resources = lazyRowResources, !resources.preparing, let list = lazyForEaches.first(where: { $0.node == node }),
               let binding = resources.bindings[ObjectIdentifier(list)] else { return false }
@@ -1980,12 +1980,10 @@ public final class LoomRuntime {
         let scope = rowScope(list, node: node, item: item, index: index, reusing: row.scope)
         row.key = rowKey(node, scope: scope, item: item)
         prepareLazyRowResources(row, list: list, item: item)
-        let earlierValueChanges = valueChanges.count
         Element.withEach(row.children) { child in
             update(child, changed: changed, localsChanged: true)
         }
         if rowHasNestedSelectors(node) { updateNestedSelectors(row, nested: false) }
-        valueChanges.removeSubrange(earlierValueChanges...)
         refreshReboundLazyRow(row, elementCount: elementCount)
     }
 
@@ -2333,6 +2331,7 @@ public final class LoomRuntime {
             switch p.value {
             case let .expr(x):
                 dynamic.append(PropPlan(key: p.key, binding: false, source: x))
+                if p.key == .changeOf { continue }
                 let ex = exprs[Int(x)]
                 usesLocals = usesLocals || ex.usesLocals
                 if p.key != .rowHeight, p.key != .key, let selector = ex.selector, ex.deps.isOnly(selector.slot) {
@@ -2394,6 +2393,7 @@ public final class LoomRuntime {
         self.nodes = document.nodes
         self.nodeReads = LoomNodeReadTable(document)
         let scan = prepared?.scan ?? LoomDocumentScan(document)
+        projectsChanges = projectsElements && scan.hasValueChanges
         (hasPagers, declinesFocus, hasLoadMore) = (scan.hasPagers, scan.declinesFocus, scan.hasLoadMore)
         (hasGeometryBindings, hasBlocksPaging, hasSwallowsScroll) = (scan.hasGeometryBindings, scan.hasBlocksPaging, scan.hasSwallowsScroll)
         (hasDragThresholds, hasBusy, hasBeenBusy) = (scan.hasDragThresholds, scan.hasBusy, scan.hasConstantBusy)
@@ -2426,6 +2426,7 @@ public final class LoomRuntime {
     package func startPageSession(_ open: ((LoomRuntime) -> LoomRustSession?)?) {
         guard pageSession == nil, permitsPageSession, let session = open?(self) else { return }
         (pageSession, swiftSlots) = (session, [])
+        if projectsChanges { _ = session.request([.string("projectChanges"), .list([])]) }
     }
 
     private func resetSlotLimits() {
@@ -2978,46 +2979,6 @@ public final class LoomRuntime {
         perform(action: a, on: element, arguments: [])
     }
 
-    private struct ValueChange {
-        let element: Element
-        let action: Int32
-        let old: Value
-        let new: Value
-    }
-
-    private var valueChanges: [ValueChange] = []
-
-    @inline(never)
-    private func noteValueChange(_ e: Element, dynamicIndex: Int, old: Value, new: Value) {
-        guard pageSession == nil else { return }
-        let plan = propPlan(Int(e.node)).dynamic
-        var rank = 0
-        for d in plan.prefix(dynamicIndex) where d.key == .changeOf { rank += 1 }
-        for p in nodes[Int(e.node)].props where p.key == .onChangeOf {
-            guard case let .action(a) = p.value else { continue }
-            if rank == 0 {
-                valueChanges.append(ValueChange(element: e, action: a, old: old, new: new))
-                return
-            }
-            rank -= 1
-        }
-    }
-
-    @inline(never)
-    private func runValueChanges() {
-        var pass = 0
-        while !valueChanges.isEmpty && pass < 8 {
-            pass += 1
-            var batch: [ValueChange] = []
-            swap(&batch, &valueChanges)
-            for change in batch where isInTree(change.element) {
-                perform(action: change.action, on: change.element, arguments: [change.new, change.old])
-            }
-            applyChangedSlots()
-        }
-        valueChanges.removeAll()
-    }
-
     private func isInTree(_ e: Element) -> Bool {
         var top = e
         while let parent = top.parent { top = parent }
@@ -3025,8 +2986,8 @@ public final class LoomRuntime {
     }
 
     package var awaitsFlush: Bool { trust < .app || pendingAnimation > 0 || hasPendingChanges }
-    public var hasPendingChanges: Bool { !changedSlots.isEmpty || pending.needsLayout || !pending.changed.isEmpty || !valueChanges.isEmpty }
-    package var hasPendingTreeChanges: Bool { pending.needsLayout || !pending.changed.isEmpty || !valueChanges.isEmpty || !retiringLazyRows.isEmpty || !pendingHydrateLazy.isEmpty }
+    public var hasPendingChanges: Bool { !changedSlots.isEmpty || pending.needsLayout || !pending.changed.isEmpty }
+    package var hasPendingTreeChanges: Bool { pending.needsLayout || !pending.changed.isEmpty || !retiringLazyRows.isEmpty || !pendingHydrateLazy.isEmpty }
     package var hasDeferredRust: Bool { usesPlatformNodes || !deferredRustSlots.isEmpty || !deferredLazyLists.isEmpty }
 
     package func takeRustCurve() -> LoomCurve? { defer { rustCurve = nil }; return rustCurve }
@@ -3122,7 +3083,10 @@ public final class LoomRuntime {
                 recomputeUp(e)
             }
         }
-        if !valueChanges.isEmpty { runValueChanges() }
+        if projectsChanges, let pageSession {
+            let rows = lazyForEaches.map { Value.list([.int(Int($0.node)), .list($0.children.compactMap { $0.locals.last })]) }
+            if pageSession.accept([.string("projectChanges"), .list(rows)])?.isEmpty == false { applyChangedSlots() }
+        }
         var result = UpdateResult()
         swap(&result, &pending)
         (result.animation, result.animationCurve) = takeAnimation()
@@ -3938,7 +3902,6 @@ public final class LoomRuntime {
         if incremental {
             if e.values[i] == v { return }
             if pendingAnimation > 0 { willChange?(e) }
-            if key == .changeOf { noteValueChange(e, dynamicIndex: i, old: e.values[i], new: v) }
             if !e.values.isEmpty { e.setValue(i, v) }
             if key == .id, e.kind == .scroll { scrollTargetGeneration &+= 1 }
         }
@@ -4087,7 +4050,7 @@ public final class LoomRuntime {
             let d = plan[k]
             let i = k
             k += 1
-            if forEachExtra && (d.key == .items || d.key == .key || d.key == .rowHeight) { continue }
+            if d.key == .changeOf || forEachExtra && (d.key == .items || d.key == .key || d.key == .rowHeight) { continue }
             let v: Value
             if d.binding {
                 guard changed.contains(Int(d.source)) else { continue }
@@ -4220,7 +4183,7 @@ public final class LoomRuntime {
                 v = c
             case let .expr(x):
                 slot += 1
-                if p.key == .rowHeight { continue }
+                if p.key == .rowHeight || p.key == .changeOf { continue }
                 guard initial || refreshing || (localsChanged && localAffected(x)) || affected(x, changed) else { continue }
                 let ex = exprs[Int(x)]
                 if !initial, localsChanged, let sel = ex.selector, ex.deps.isOnly(sel.slot) { refreshSelectors(e, slot: sel.slot) }
@@ -4235,7 +4198,6 @@ public final class LoomRuntime {
             }
             if case .constant = p.value {} else {
                 if !initial && e.values[slot] == v { continue }
-                if !initial, p.key == .changeOf { noteValueChange(e, dynamicIndex: slot, old: e.values[slot], new: v) }
                 if !e.values.isEmpty { e.setValue(slot, v) }
             }
             applyProp(e, slot, p.key, v, pass: initial ? .mount : .reevaluate, dirty: &dirty, inherited: &inherited, parentChange: &parentChange, census: &censusBefore)
@@ -5329,10 +5291,7 @@ public final class LoomRuntime {
         e.children = children
         for row in updates.rows {
             guard row.parent === e else { continue }
-            let id = ObjectIdentifier(row)
-            let earlierValueChanges = valueChanges.count
             updateRowWithPatch(row, itemSlot: itemSlot, fields: nil, changed: changed)
-            if insertedRows.contains(id) { valueChanges.removeSubrange(earlierValueChanges...) }
         }
         if otherChanged {
             Element.withEach(e.children) { row in
