@@ -669,6 +669,8 @@ final class RustHostedPage {
 
     private func turnsItself(_ pager: Element) -> Bool { pager.isPager && (heldPagers[ObjectIdentifier(pager)] == true || pager.pagerOffset == 0 && pager.revealAnimationFrom.isNaN) }
 
+    func holdPager(_ id: ObjectIdentifier) { heldPagers[id] = nil; isAwake = true }
+
     func syncPagers(_ runtime: LoomRuntime) -> Bool {
         guard pagerStepped || !heldPagers.isEmpty else { return false }
         pagerStepped = false
@@ -836,7 +838,7 @@ extension Screen {
         return (data[4] != 0, data.count > 9 + 5 * looks)
     }
 
-    var rustFlags: Int { (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | (GlassSetting.reducesTransparency ? 32 : 0) | (painter.isFixture ? 256 : 0) }
+    var rustFlags: Int { (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (reducesMotion ? 4 : 0) | (GlassSetting.reducesTransparency ? 32 : 0) | (painter.isFixture ? 256 : 0) }
 
     func wheelRustPage(_ handle: UInt64, _ size: CGSize, scale: Double, at p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int, momentum: Int, velocity: CGPoint = .zero) -> (consumed: Bool, moved: Bool) {
         let line = precise ? 1 : Self.wheelLineHeight
