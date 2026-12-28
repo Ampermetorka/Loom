@@ -1148,9 +1148,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let rescales = window.map { prepareScale((scaleController ?? .shared).metrics(for: $0)) } ?? false
         #if LOOM_NO_SWIFT_ENGINE
         if respaces { discardDrawing(runtime.root) }
-        if rescales || respaces && committed { update(force: true) }
+        if committed && (rescales || respaces) { update(force: true) }
         #else
-        if rescales { update(force: true) }
+        if committed && rescales { update(force: true) }
         if respaces { renderer.respace(runtime.root) }
         #endif
         if rescales { notifyThemeListeners() }
