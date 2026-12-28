@@ -382,7 +382,16 @@ pub(super) const NOWHERE: [f32; 4] = [f32::INFINITY, f32::INFINITY, f32::NEG_INF
 pub(super) const EVERYWHERE: [f32; 4] = [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY];
 
 fn is_dyadic(value: f64) -> bool {
-    value.abs() < 1e9 && (value * 1024.0).trunc() == value * 1024.0
+    let bits = value.to_bits() & !(1 << 63);
+    if bits < (1.0_f64 / 1024.0).to_bits() {
+        return bits == 0;
+    }
+    if bits >= 1e9_f64.to_bits() {
+        return false;
+    }
+    let exponent = (bits >> 52) as u32;
+    let fractional = 1023 + 52 - 10 - exponent;
+    bits.trailing_zeros() >= fractional
 }
 
 fn below(value: f64) -> f32 {
