@@ -82,6 +82,9 @@ impl<'a> Painter<'a> {
     ) -> Result<(), PaintError> {
         let display = self.runtime.display;
         let layer = &display.layers[index];
+        if layer.opacity <= 0. {
+            return Ok(());
+        }
         let ops = display.ops(index);
         let layout = self.runtime.resources.layout();
         let clip = clip.intersect(self.clip_edges(self.moved.bounds(layer.clip), layout.is_some()));
@@ -149,7 +152,7 @@ impl<'a> Painter<'a> {
             let placed = place.map_or(frame, |t| t.bounds(frame));
             clip.intersect(Edges::frame(placed).device(self.scale, true))
         };
-        if !bounds.positive() || layer.opacity <= 0. {
+        if !bounds.positive() {
             return draw(image, layer, Edges::default());
         }
         let mut group = PictureLayer::covering(bounds.points(1.))?;
@@ -205,7 +208,7 @@ impl<'a> Painter<'a> {
             bounds = Edges::frame(moved.bounds(bounds.points(1.)));
         }
         let mut bounds = bounds.device(painter.scale, true);
-        if !bounds.positive() || !clip.positive() || layer.opacity <= 0. {
+        if !bounds.positive() || !clip.positive() {
             return self.layer_ops(image, layer, ops, Edges::default(), moved);
         }
         if holds {

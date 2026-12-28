@@ -188,7 +188,7 @@ fn software_letters_use_the_prepared_page_without_a_window() {
                 let image = result.unwrap_or_else(|e| panic!("{name} at {scale}x: {e:?}"));
                 let pixels = image.bgra().as_chunks::<4>().0;
                 let top = pixels.iter().map(|p| p[3]).max().unwrap();
-                assert_eq!(top == 0, name == "blank", "{name} at {scale}x");
+                assert_eq!(top == 0, matches!(name, "blank" | "hidden"), "{name} at {scale}x");
                 if name == "half" {
                     assert!(top <= 128, "{top} at {scale}x");
                 }
@@ -244,17 +244,21 @@ fn a_shot_needs_no_pictures_and_views_of_the_app_and_a_comparison_refuses_the_pa
 #[test]
 fn a_page_of_particles_has_the_pixels_of_the_window() {
     use loom_render::{runtime::Grid, scene_drawing::SceneDrawing, software::paint_with_pictures};
-    let hex = concat!(
+    let sparks = concat!(
         "4c4f4f4d06000b000962697274685261746506636f6c6f72730d656d697373696f6e52616e676508",
         "6c69666574696d65057363616c650a7363616c6552616e67650876656c6f636974790d76656c6f63",
         "69747952616e67650723666663633030072366663333303001080102030405060708000000000001",
         "19000352000800037806020509050a03d00504000000000000f83f049a9999999999d93f04333333",
         "333333d33f033c03140a0003780b00035000000000070000",
     );
-    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let dust = concat!(
+        "4c4f4f4d060004000872657665616c6564057374796c650773706f696c6572010201020000000000",
+        "011100030a0003500b0003285200080001050300000000070000",
+    );
     let _guard = media::tests::exclusive();
     let size = Size { width: 60., height: 40. };
-    for scale in [1f32, 2.] {
+    for (hex, scale) in [(sparks, 1f32), (sparks, 2.), (dust, 1.), (dust, 2.)] {
+        let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
         let surface = |now| PageSurface { viewport: size, now, grid: Grid { backing: scale.into(), ..Default::default() }, ..Default::default() };
         let mut host = NativeHost::default();
         let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.), &mut host).unwrap();

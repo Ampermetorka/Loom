@@ -140,12 +140,14 @@ struct GlassGroupContext<'a> {
 fn is_drawn(scene: &Scene, layout: Option<&PageLayout>, (element, key): (u32, u16)) -> bool {
     const KEYFRAMES: u16 = 72;
     const MASK: u16 = 79;
+    const PARTICLES: u16 = 82;
     match key {
         KEYFRAMES => layout.is_some_and(|layout| layout.only_drives_control(element)),
         MASK => scene.commands.iter().any(|item| item.element == element && matches!(
             item.step,
             Step::Group { effect: Effect::Mask { kind: MaskKind::Sweep | MaskKind::Shimmer, .. }, .. }
         )),
+        PARTICLES => layout.is_some_and(|layout| layout.draws_particles(element)),
         _ => false,
     }
 }
