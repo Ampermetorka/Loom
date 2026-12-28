@@ -4493,8 +4493,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func isRepeatedPointerMove(_ event: NSEvent) -> Bool {
         let move = (timestamp: event.timestamp, location: event.locationInWindow, number: event.eventNumber, renders: renderer.renders)
         defer { lastPointerMove = move }
-        guard move.timestamp > 0, let last = lastPointerMove else { return false }
-        return last.timestamp == move.timestamp && last.location == move.location && last.number == move.number && last.renders == move.renders
+        return move.timestamp > 0 && lastPointerMove.map { $0 == move } == true
     }
 
     public override func mouseMoved(with event: NSEvent) {
@@ -4530,18 +4529,15 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func followPageHover(_ event: NSEvent, at point: CGPoint, caller: StaticString = #function) -> Bool {
         if rustPage?.hearsHover == true { endSwiftHover() }
-        guard let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor else {
-            if rustDeferredLayout, let page = rustPage, let text = page.text(at: projectedPoint(fromView: point)) {
-                followRustHover(point)
-                let cursor = page.cursor(at: projectedPoint(fromView: point), buttons: Self.buttonPointer, hidden: false, action: nil,
-                                         link: TextSystem.hasMarkup(text.element) && link(at: point) != nil, field: false, selectable: text.element.style.selectable)
-                updateLinkCursor(pointerCursor.map { $0(point) } ?? cursor.flatMap(Self.cursor(named:)))
-                return true
-            }
-            prepareInput(caller); return false
-        }
-        (rustHover, rustHears) = (true, true)
-        updateLinkCursor(pointerCursor.map { $0(point) } ?? Self.cursor(named: name))
+        let host = rustDeferredLayout ? pointerCursor.map { $0(point) } : nil
+        if let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor {
+            (rustHover, rustHears) = (true, true)
+            updateLinkCursor(host ?? Self.cursor(named: name))
+        } else if rustDeferredLayout, let page = rustPage, let text = page.text(at: projectedPoint(fromView: point)) {
+            followRustHover(point)
+            updateLinkCursor(host ?? page.cursor(at: projectedPoint(fromView: point), buttons: Self.buttonPointer, hidden: false, action: nil,
+                                                link: TextSystem.hasMarkup(text.element) && link(at: point) != nil, field: false, selectable: text.element.style.selectable).flatMap(Self.cursor(named:)))
+        } else { prepareInput(caller); return false }
         return true
     }
 

@@ -1029,7 +1029,10 @@ final class RustPageChangeTests: XCTestCase {
                 let frame = try XCTUnwrap(page.frame(ofElement: "row5"))
                 page.renderer.nativeKinds.insert(.toggle)
                 XCTAssertTrue(page.hitsControl(at: CGPoint(x: frame.midX, y: frame.midY)))
+                var cursorRow: Value?
+                page.pointerCursor = { [weak page] point in XCTAssertEqual(page?.runtime.value(of: "over"), .int(-1)); cursorRow = page?.renderedRow(at: point)?.key; return nil }
                 try mouse(page, .mouseMoved, frame.midX, frame.midY)
+                XCTAssertEqual(cursorRow, .int(5))
                 XCTAssertEqual(page.runtime.value(of: "over"), .int(5))
                 XCTAssertEqual(try differing(hover, picture(page)), 0)
                 try mouse(page, .leftMouseDown, frame.midX, frame.midY)
