@@ -5135,15 +5135,15 @@ public final class LoomRuntime {
     }
 
     public func lazyIndex(of key: Value, in fe: Element, hint: Int? = nil) -> Int? {
+        if rustOnly, trust == .app, let page = pageSession as? LoomRustSession {
+            var reply = page.handle?.observe([.string("rowIndex"), .int(Int(fe.node)), key, hint.flatMap(UInt32.init(exactly:)).map { .int(Int($0)) } ?? .null])
+            return reply?.count()
+        }
         guard fe.isLazy, let rows = fe.lazyRows else { return nil }
         if let h = hint, h >= 0, h < rows.count, let r = rows[h], rowKey(of: r) == key { return h }
         for r in fe.children where rowKey(of: r) == key { return r.locals.last?.asInt }
-        let node = nodes[Int(fe.node)]
-        let items = forEachItems(fe, node: node)
-        for (i, item) in items.enumerated() where rows.count > i && rows[i] == nil {
-            if rowKey(node, locals: rowLocals(fe, node: node, item: item, index: i), item: item) == key { return i }
-        }
-        return nil
+        let node = nodes[Int(fe.node)], items = forEachItems(fe, node: node)
+        return items.indices.first { i in i < rows.count && rows[i] == nil && rowKey(node, locals: rowLocals(fe, node: node, item: items[i], index: i), item: items[i]) == key }
     }
 
     public func textExpr(of e: Element) -> Expr? { contentExpr(.text, of: e) }

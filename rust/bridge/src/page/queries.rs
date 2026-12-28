@@ -832,6 +832,11 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.floats(&[target])?;
             }
         }
+        [Input::Text("rowIndex"), node, key, hint] => {
+            let node = integer(node)?;
+            let hint = super::optional_integer(hint)?;
+            w.u32(page.with_session(|s| s.lazy_index(node, key, hint)).ok()??)?;
+        }
         [Input::Text("findScope"), Input::Int(node)] => {
             let snapshot = page.snapshot().ok()?;
             let (_, id, width) = search_list(&snapshot, u32::try_from(node).ok()?)?;
@@ -2091,6 +2096,35 @@ fn search_row(w: &mut Writer, session: &super::Session<'_>, layout: &loom_runtim
     }
     w.0[start..start + 4].copy_from_slice(&count.to_le_bytes());
     Some(())
+}
+
+#[test]
+fn mixed_row_keys_resolve_without_moving_the_list_window() {
+    let id = super::motion_tests::test_page(r#"
+        ScrollView {
+            List {
+                for row in ["service-123", "service-124"] + range(200) key row {
+                    Rect().frame(height: 40)
+                }
+            }
+        }.frame(width: 300, height: 120)
+    "#);
+    let window = || super::with_page_snapshot(id, |s| {
+        let list = s.session.instances().iter().find(|i| s.session.lazy_rows(i.identity).is_some()).unwrap();
+        (Input::Int(list.node.0.into()), s.session.lazy_rows(list.identity).unwrap().1)
+    }).unwrap();
+    let (node, before) = window();
+    assert!(!before.contains(&179));
+    let index = |key, hint| {
+        let bytes = query(id, &[Input::Text("rowIndex"), node, key, hint])?;
+        Some(u32::from_le_bytes(bytes.try_into().unwrap()))
+    };
+    assert_eq!(index(Input::Text("service-124"), Input::Null), Some(1));
+    assert_eq!(index(Input::Int(0), Input::Null), Some(2));
+    assert_eq!(index(Input::Int(177), Input::Int(177)), Some(179));
+    assert_eq!(index(Input::Text("177"), Input::Int(179)), None);
+    assert_eq!(window().1, before);
+    assert!(crate::free(id));
 }
 
 #[test]
