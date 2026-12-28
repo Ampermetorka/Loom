@@ -923,7 +923,7 @@ final class RustPageChangeTests: XCTestCase {
         list.scroll(scroll, toOffset: 440, animated: false)
         flush(list); flush(pins)
         XCTAssertTrue(pins.rustDeferredLayout); XCTAssertEqual(try XCTUnwrap(pins.rustPage?.frame(of: "d1")).minY, 8)
-        let bytes = try XCTUnwrap(LoomRustCompare.Picture([.init(layer: try XCTUnwrap(pins.layer))], scale: 1)?.bytes)
+        let bytes = try LoomUITests.picture(of: XCTUnwrap(pins.layer), pins.bounds, scale: 1, bytesPerRow: Int(size.width) * 4)
         let pixel = (10 * 200 + 100) * 4
         XCTAssertEqual(Array(bytes[pixel..<pixel + 4]), [170, 170, 255, 255]); XCTAssertTrue(pins.rustDeferredLayout)
     }
@@ -3584,7 +3584,7 @@ final class RustPageChangeTests: XCTestCase {
         view.updateNow(); flush(view); XCTAssertEqual(view.rustPage?.isLive, true)
         let scroll = try XCTUnwrap(firstScroll(in: view.runtime.root)), maxY = max(0, scroll.contentSize.height - scroll.frame.height)
         func pixels(_ layer: CALayer) throws -> (red: Int, blue: Int, empty: Int, bytes: Data) {
-            let buf = try XCTUnwrap(LoomRustCompare.Picture([.init(layer: layer)], scale: 1)?.bytes)
+            let buf = try LoomUITests.picture(of: layer, layer.bounds, scale: 1, bytesPerRow: Int(size.width) * 4)
             var red = 0, blue = 0, empty = 0
             for i in stride(from: 0, to: buf.count, by: 4) {
                 let message = buf[i] > 180 && buf[i + 1] < 80 && buf[i + 2] < 80, service = buf[i] < 80 && buf[i + 2] > 180

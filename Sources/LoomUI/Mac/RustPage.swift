@@ -213,7 +213,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private(set) var isLive = false, hasFailed = false, hasBusy = false
     var reducesMotion = LoomAccessibilityDisplay.reduceMotion() { didSet { if reducesMotion != oldValue { surfaceChanged() } } }
     var shownContent: CALayer? { isLive ? root : nil }
-    private var comparison: DispatchWorkItem?, isTicking = false
+    private var isTicking = false
     private weak var adopted: CALayer?
     private var medias: [Int32: [Element]]?, measured: [ObjectIdentifier: Measured] = [:], routesChanged = false
     private var hosted: [Hosted] = [], pinnedLayers: [ObjectIdentifier: CALayer] = [:]
@@ -274,7 +274,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         var returned = false
         for (id, old) in drawn {
             guard let layer = old.layer as? FieldLayer, let e = lentElement(layer) else { continue }
-            if view.rustOnly && view.rustDeferredLayout {
+            if view.rustDeferredLayout {
                 layer.inputFrame = nil
             } else {
                 clear(old); drawn[id] = nil; fieldPlaces.add(layer)
@@ -2078,10 +2078,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     func contextMenu(at point: CGPoint, event: NSEvent, tryText: Bool = true) -> Bool? {
         if view.runtime.hasPendingChanges { view.updateNow() }
-        let p = view.projectedPoint(fromView: point), text = tryText && view.textMenu != nil || !view.rustOnly && view.pointerCensus.contains(.textActions)
-        guard var r = answer([.string(view.rustOnly ? "pageMenu" : "contextMenu"), .double(p.x), .double(p.y), .bool(text)], geometry: true), let kind = r.byte() else { return nil }
+        let p = view.projectedPoint(fromView: point), text = tryText && view.textMenu != nil
+        guard var r = answer([.string("pageMenu"), .double(p.x), .double(p.y), .bool(text)], geometry: true), let kind = r.byte() else { return nil }
         if kind == 0 { return false }
-        if kind == 1, view.rustOnly, text {
+        if kind == 1, text {
             if let hit = self.text(at: p), !hit.element.opensMenu, view.openTextMenu(hit.element, event: event, at: point) { return true }
             return contextMenu(at: point, event: event, tryText: false)
         }
@@ -2243,7 +2243,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     func hasControl(at point: CGPoint, painted: Bool = false) -> Bool? {
-        guard var reader = answer([.string(painted ? "takesClick" : "control"), .double(point.x), .double(point.y)], geometry: true, allowsPending: view.rustOnly) else { return nil }
+        guard var reader = answer([.string(painted ? "takesClick" : "control"), .double(point.x), .double(point.y)], geometry: true, allowsPending: true) else { return nil }
         return reader.byte().map { $0 != 0 }
     }
 
@@ -2644,9 +2644,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         flashArrival(); showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeHostedLayers()
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
-        if runtime.pageSession != nil || view.rustOnly { view.readNativeState(page) }
+        view.readNativeState(page)
         if loomRustControls, view.scrollIndex.live == nil { view.scrollIndex.live = { [weak self] in self?.indexedScroll($0) } }
-        (isLive, hasFailed) = (true, false); view.restRows(true); schedule(); compareLater()
+        (isLive, hasFailed) = (true, false); view.restRows(true); schedule()
         if loomRustControls, runtime.document.hasScrollPaths, !drawn.isEmpty { view.plugin(LoomScrollPaths.self)?.didRender(view) }
     }
 
@@ -2661,29 +2661,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     var snapshotPlanes: (lower: CALayer, main: CALayer, upper: CALayer)? { isLive ? (display.lowerRoot, root, display.upperRoot) : nil }
     func paintBackground(shown: Bool = false) { if shown || isLive { display.backgroundColor = view.content.backgroundColor } }
-
-    private func compareLater() {
-        guard !view.rustOnly, LoomRustCompare.folder != nil, !isTicking || comparison == nil else { return }
-        comparison?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.comparison = nil; self?.compare() }
-        comparison = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
-    }
-
-    private func compare() {
-        guard isLive, view.window != nil else { return }
-        let name = view.runtime.document.rustSignature, shared = adopted?.isHidden == false ? adopted : nil
-        shared?.isHidden = true; placeFields(inRust: false); view.restRows(false)
-        defer { shared?.isHidden = false; view.restRows(true) }
-        var swift = [view.belowView?.content, view.content, view.raisedView?.content].compactMap { $0 }.map { LoomRustCompare.Piece(layer: $0) }
-        var rust = [display.lowerRoot, root, display.upperRoot].map { LoomRustCompare.Piece(layer: $0) }
-        for (index, route) in hosted.enumerated() {
-            for layer in route.host?.shownBySwift ?? [] {
-                swift.append(LoomRustCompare.Piece(layer: layer, origin: CGPoint(x: route.origin.x + layer.frame.minX, y: route.origin.y + layer.frame.minY), opacity: layer.opacityInSwift))
-            }
-            for isForeground in [false, true] { rust.append(LoomRustCompare.Piece(layer: display.root(route: UInt(index), isForeground: isForeground))) }
-        }
-        if let difference = LoomRustCompare.difference(swift, rust, scale: view.themeScale, page: name, between: { self.placeFields(inRust: true) }) { LoomRustFallbacks.noteCompared(name, difference) }
-    }
 
     func sceneCall(_ name: String, _ args: [Value], _ action: Bool) -> Value {
         guard let page else { return .null }
@@ -2807,7 +2784,6 @@ enum LoomRustFallbacks {
         if live.insert(log + name).inserted { write("live", name, "", "") }
     }
     static func note(_ name: String, stage: String, reason: String) { let key = [name, stage, reason].joined(separator: "\t"); refused[key, default: 0] += 1; if refused[key] == 1 { write("fallback", name, stage, reason) } }
-    static func noteCompared(_ name: String, _ difference: String) { write(difference.isEmpty ? "same" : "differs", name, "pixels", difference) }
     fileprivate static func write(_ state: String, _ name: String, _ stage: String, _ reason: String) {
         if let path = LoomSwiftTrial.write(state, name, stage, reason) { writeNames(beside: path) }
     }

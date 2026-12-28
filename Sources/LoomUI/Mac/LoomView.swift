@@ -48,8 +48,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let layoutEngine: LoomHostLayout
     let pipeline: LoomPipeline, renderer: LoomPipelineHost, content = CALayer()
     private(set) var rustPage: LoomRustPage?
-    private var wakingSwiftLayout = false, rustSyncsByRow = false, swiftSleeps = false
-    private var rustDocumentBlocker: String?, rustLayoutHasFields = false, pageKinds: Set<NodeKind> = []
+    private var rustLayoutHasFields = false, pageKinds: Set<NodeKind> = []
     private(set) var rustNativeQuery: [UInt8]?, rustSlotQuery: [UInt8] = []
     var rustNativeBlocker: String?
     var rustDeferredLayout = false { didSet { if rustDeferredLayout, !oldValue, loomRustControls { rustPage?.adoptRustScrolls() } } }
@@ -404,9 +403,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         contextualPaint = paint
         if !rect.isNull, !rect.isEmpty { setNeedsDisplay(rect) }
     }
-    private var contextInkSize = CGSize.zero, contextInkRenderPasses = 0
 
-    public var renderPasses: Int { contextInk == nil ? renderer.renders : contextInkRenderPasses }
+    public var renderPasses: Int { contextInk == nil ? renderer.renders : 0 }
     public var layerDetaches: Int { renderer.detaches }
     public var themeBindingCount: Int {
         renderer.themeBindings.reduce(into: 0) { count, layer in
@@ -1304,15 +1302,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func update(force requestedForce: Bool, animation reorderAnimation: Double? = nil, curve: LoomCurve? = nil, offMainShaping: Bool = false) {
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
-        if swiftSleeps {
-            guard requestedForce || runtime.hasPendingChanges || heldUpdate != nil || reorderAnimation != nil || rowMotion != nil || !scrollRequests.isEmpty || content.frame.size != bounds.size || applyScrollInsets() else { return }
-            (frameSizeUpdateRequiresForce, swiftSleeps) = (true, false)
-        }
         let force = requestedForce || frameSizeUpdateRequiresForce || isRescaling
         frameSizeUpdateRequiresForce = false
         if presentationUpdate != nil { presentationUpdate?.render(force: force); return }
         (listScrollWindow, accessibilityGroupContext, scheduled) = (nil, nil, false)
-        if let contextInk, !rustOnly { return updateContextInk(contextInk, force: force) }
         if !updating, tokens.isStale(in: runtime) { applyTheme(LoomThemeRequest(tokenBase ?? appliedTheme)) }
         if !committed, runtime.pageSession != nil { runtime.publishViewSize(bounds.size) }
         let rustOwns = rustOwnsLayout
@@ -1329,7 +1322,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if changed && rustDeferredLayout { onUpdate?(metrics) }
             return
         }
-        if rustOwns && (rustNativeBlocker == nil || rustOnly) {
+        if rustOwns {
             if rustDeferredLayout || runtime.usesPlatformNodes { runtime.deferFlushForRust() }
         } else if rustDeferredLayout || runtime.hasDeferredRust { runtime.restoreDeferredFlush() }
         rustPage?.forgetMediaSlots(keepingDetached: rustOwns)
@@ -1411,7 +1404,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !interactionHidden.isEmpty { applyInteractionHidden() }
         renderer.slideCurve = nil
         if !plugins.isEmpty { for p in plugins where !presentsPageScenes || (p as? LoomPageScene)?.usesPageScene != true { p.didRender(self) } }
-        if !rowPinFollowers.isEmpty, !wakingSwiftLayout || rustPage?.isLive != true { notePinnedRowsRendered() }
+        if !rowPinFollowers.isEmpty { notePinnedRowsRendered() }
         traceFrame?(self)
         if hasTooltips, !isLiveResizing { syncTooltips() }
         placeFocusRing()
@@ -1446,7 +1439,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if first, scheduled { scheduleFlush() }
         guard finishLazyRowRemovals(removed) else { return }
         anchoredPopover?.refreshAnchor(settled: !contentResized)
-        if !wakingSwiftLayout { updating = wasUpdating }
+        updating = wasUpdating
         syncRustPage(.update, swift: (t3 - t0) * 1000)
         onUpdate?(metrics)
         checkLoadMore()
@@ -1460,8 +1453,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     var hostsPageMedia: Bool { media != nil && childDocuments.isEmpty && !runtime.lazyForEaches.isEmpty }
 
-    private func documentNeedsSwiftLayout() -> String? {
-        if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return "appearance" }
+    private func readPageKinds() {
+        if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return }
         if rustLayoutChecked !== runtime {
             rustLayoutChecked = runtime
             pageKinds = Set(runtime.document.nodes.map(\.kind))
@@ -1471,32 +1464,21 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
             rustSlotQuery = native.isEmpty ? [] : LoomRustPacket(.list([.string("mediaSlots"), .list(native)])).bytes
             readNativeState((runtime.pageSession as? LoomRustSession)?.handle)
-            rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : runtime.document.nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
         }
-        let trial = LoomSwiftTrial.enabled && runtime.pageSession != nil
-        if !trial, runtime.pageSession == nil || runtime.hasLoadMore && runtime.lazyForEaches.isEmpty { return runtime.hasGeometryBindings ? "geometry" : rustDocumentBlocker ?? rustNativeBlocker }
-        return !committed && trial && pluginsRunInRust() ? nil : rustNativeBlocker
     }
 
     private func listens(_ plugin: LoomViewPlugin) -> Bool { plugin.needs.isEmpty && (!plugin.blocksScrollFastPath || plugin is LoomPagePressPlugin) && !(plugin is LoomPageScene) }
-    private func pluginsRunInRust(besides allowed: (LoomViewPlugin) -> Bool = { _ in false }) -> Bool { plugins.allSatisfy { ($0 as? LoomPageScene)?.usesPageScene == true || allowed($0) || listens($0) } }
 
     var rustOwnsLayout: Bool {
-        guard presentsPageScenes, !wakingSwiftLayout else { return false }
-        _ = documentNeedsSwiftLayout()
+        guard presentsPageScenes else { return false }
+        readPageKinds()
         return true
     }
 
     var rustOnly: Bool { true }
     func refuseSwift(_ reason: String, _ caller: StaticString = #function, id: String = "") -> Bool {
-        guard rustOnly else { return false }
         runtime.document.refused(reason, caller, id.isEmpty ? runtime.root?.style.id ?? "" : id)
         return true
-    }
-
-    private func keepSwiftLayout(_ reason: String) -> Bool {
-        if refuseSwift("guard." + reason, "rustOwnsLayout") { return true }
-        traceSwift("guard." + reason, "rustOwnsLayout"); return false
     }
 
     func settleLazyRowsForRustWake() {
@@ -1506,14 +1488,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func withSwiftScrollSync<R>(_ body: () -> R) -> R {
         wakeSwiftLayout()
-        let was = rustSyncsByRow
-        rustSyncsByRow = true
-        defer { rustSyncsByRow = was; rustPage?.flushPendingSync() }
+        defer { rustPage?.flushPendingSync() }
         return body()
     }
 
     func prepareInput(_ caller: StaticString = #function, id: String = "") {
-        guard rustDeferredLayout || swiftSleeps || runtime.hasDeferredRust else { return }
+        guard rustDeferredLayout || runtime.hasDeferredRust else { return }
         if !placesFromPage() { wakeSwiftLayout(caller, id: id) }
     }
 
@@ -1558,10 +1538,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func pressLayer<L: CALayer>(_ e: Element) -> L? {
-        if e.renderObject == nil, rustDeferredLayout || swiftSleeps { wakeSwiftLayout(id: e.style.id) }
+        if e.renderObject == nil, rustDeferredLayout { wakeSwiftLayout(id: e.style.id) }
         return e.renderObject as? L
     }
-    private func rests(_ kind: NodeKind) -> Bool { (rustDeferredLayout || swiftSleeps) && pageKinds.contains(kind) }
+    private func rests(_ kind: NodeKind) -> Bool { rustDeferredLayout && pageKinds.contains(kind) }
 
     func drawForItself(_ element: Element) {
         if rustPage?.isLive != true { syncRustPage(.update) }
@@ -1571,31 +1551,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func restRows(_ on: Bool) {
         if !on { if refuseSwift("draw.rows") { return }; wakeSwiftLayout() }
     }
-    private func updateContextInk(_ ink: LoomContextInk.DisplayList, force: Bool) {
-        let first = !committed
-        let result = flushRuntime()
-        let size = bounds.size
-        let relayout = first || size != contextInkSize || result.needsLayout
-        if relayout || force {
-            layoutPage(size)
-            clearFocusOutsideSelection()
-            contextInkSize = size
-        }
-        if relayout || force || !result.changed.isEmpty || !result.removed.isEmpty {
-            let textSystem = textSystem
-            ink.prepare(root: runtime.root, theme: appliedTheme, font: { textSystem.cachedFont($0) })
-            contextInkRenderPasses += 1
-            needsDisplay = true
-        }
-        committed = true
-        if first, scheduled { scheduleFlush() }
-        metrics.elements = runtime.liveElements
-        metrics.evaluations = runtime.stats.evaluations
-        metrics.measures = layoutEngine.measureCount
-        anchoredPopover?.refreshAnchor()
-        onUpdate?(metrics)
-    }
-
     @discardableResult
     func publishSettlingGeometry() -> Bool { runtime.publishGeometry(feedback: .heldFor(seconds: 0.25, now: ProcessInfo.processInfo.systemUptime)) }
 
@@ -2582,7 +2537,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return hits
     }
 
-    private var usesPageHits: Bool { trust == .app && (rustDeferredLayout || rustOnly && hitTestDepthContainerID != nil) && rustPage?.isLive == true }
+    private var usesPageHits: Bool { trust == .app && (rustDeferredLayout || hitTestDepthContainerID != nil) && rustPage?.isLive == true }
 
     private func collectPointerHits(at point: CGPoint) -> [(Element, CGPoint)] {
         var hits: [(Element, CGPoint)] = []
@@ -2885,7 +2840,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         releasePointerLock()
         let point = convert(event.locationInWindow, from: nil)
         if onHostSecondaryPointer?(event, point) == true { return }
-        if rustDeferredLayout, rustOnly || !usesNativeParagraphTextInteraction, let handled = rustPage?.contextMenu(at: point, event: event) {
+        if rustDeferredLayout, let handled = rustPage?.contextMenu(at: point, event: event) {
             if !handled { super.rightMouseDown(with: event) }
             return
         }
@@ -2916,7 +2871,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func textLink(at point: CGPoint) -> (element: Element, target: String, frame: CGRect)? {
-        if !rustOnly || !rustDeferredLayout { prepareInput() }
+        if !rustDeferredLayout { prepareInput() }
         guard rustDeferredLayout || usesNativeParagraphTextInteraction || pointerCensus.contains(.markupText),
               let (element, box, local) = hitTextBox(at: point, query: "markupTarget", matching: { !$0.style.disabled && TextSystem.hasMarkup($0) }),
               let link = box.linkHit(at: local) else { return nil }
@@ -2935,7 +2890,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func elementCursor(at p: CGPoint) -> NSCursor? { elementCursorName(at: p).flatMap(LoomHostCursor.named) }
 
     public func textAction(at point: CGPoint) -> (id: String, payload: Value, frame: CGRect, cursor: NSCursor)? {
-        if !rustOnly || !rustDeferredLayout { prepareInput() }
+        if !rustDeferredLayout { prepareInput() }
         guard let hit = textActionHit(at: point), let e = hit.element else { return nil }
         let origin = rect(of: e).origin
         return (hit.id, hit.payload, hit.frame.offsetBy(dx: origin.x, dy: origin.y), LoomHostCursor.named(hit.cursor) ?? .pointingHand)
@@ -2976,9 +2931,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
         let loc = event.locationInWindow, point = convert(loc, from: nil)
-        guard kind != 0 && rustPress || rustDeferredLayout && focused == nil && pointerLockState == nil && !runtime.lookHandlers && (rustOnly || !usesNativeParagraphTextInteraction) &&
+        guard kind != 0 && rustPress || rustDeferredLayout && focused == nil && pointerLockState == nil && !runtime.lookHandlers &&
               (kind == 2 || hitTestDepthContainerID == nil || trust == .app) &&
-              (rustOnly || textSelection.element == nil) && reorder == nil && pressed == nil && (kind == 2 || !event.modifierFlags.contains(.control)
+              reorder == nil && pressed == nil && (kind == 2 || !event.modifierFlags.contains(.control)
                   || rustPage?.pressHit(point).map { $0.1.kind == .segments && $0.1.style.overlapping } == true) else { return nil }
         guard rustPress || plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
         return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp), down: kind == 0 ? event : nil)
@@ -3004,13 +2959,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         pluginPress = nil
         let pageInput = rustDeferredLayout
         if pageInput, hostTakesPagePointer(event) { return }
-        if rustOnly, pageInput, usesNativeParagraphTextInteraction, event.modifierFlags.contains(.control) {
+        if pageInput, usesNativeParagraphTextInteraction, event.modifierFlags.contains(.control) {
             pagePress = .cancelled
             if event.clickCount == 1 { rightMouseDown(with: event) }
             return
         }
         let point = convert(event.locationInWindow, from: nil)
-        if rustOnly, rustDeferredLayout, textSelection.hasSelection, event.modifierFlags.isDisjoint(with: [.control, .shift]) {
+        if rustDeferredLayout, textSelection.hasSelection, event.modifierFlags.isDisjoint(with: [.control, .shift]) {
             if preservesTextSelectionOnPress == nil || rustPage?.pressHit(point).map({ preservesSelection(on: $0.1) }) != true { clearTextSelection() }
         }
         if rustDeferredLayout, event.clickCount == 1 {
@@ -3173,7 +3128,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         if rustDeferredLayout, tokenFieldTracking != nil || searchFieldTracking != nil { return }
-        if rustOnly, keyEntryTracking == nil, textSelection.anchorElement == nil, pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)]) != nil { return }
+        if keyEntryTracking == nil, textSelection.anchorElement == nil, pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)]) != nil { return }
         prepareInput()
         if keyEntryMouseDragged(event) { return }
         if let e = colorPickerTracking {
@@ -4093,7 +4048,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private var anchoringPage: LoomRustPage? {
-        !rustDeferredLayout && !wakingSwiftLayout && runtime.pageSession != nil && rustPage?.isLive == true ? rustPage : nil
+        !rustDeferredLayout && runtime.pageSession != nil && rustPage?.isLive == true ? rustPage : nil
     }
 
     func setAnchoredOffset(_ s: Element, _ y: CGFloat) {
@@ -4101,7 +4056,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if s.kind == .hscroll { s.scrollOffset.x = y } else { s.settleScroll(at: y) }
         s.touchToRoot()
         if updating || isApplyingScroll, natives.isEmpty, let page = anchoringPage, page.isScrolling(s), page.deferRowReport(s) { return }
-        if !wakingSwiftLayout || rustPage?.isLive != true { reportScroll(s, now: false) }
+        reportScroll(s, now: false)
     }
 
     func reportScroll(_ s: Element, now: Bool = true) {
@@ -4330,7 +4285,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func moveScroll(_ e: Element, by dy: CGFloat) {
-        if swiftSleeps { wakeSwiftLayout(id: e.style.id) }
         restSwiftScrolls()
         if e.moveScroll(by: dy) { applyScroll(e) }
     }
@@ -4347,7 +4301,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public private(set) var scrollAppliedWithinListWindow = false
 
     private var scrollsRestSwiftLayout: Bool {
-        rustPage?.isLive == true && rustOwnsLayout && (rustOnly || !isLiveResizing) && !runtime.isPreparingLazyRowResource && !retiringLazyRuntime
+        rustPage?.isLive == true && rustOwnsLayout && !runtime.isPreparingLazyRowResource && !retiringLazyRuntime
     }
 
     func restSwiftScrolls() { if loomRustControls, !rustDeferredLayout, scrollsRestSwiftLayout { rustDeferredLayout = true } }
@@ -4449,7 +4403,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func pageTakesClick(at point: CGPoint) -> Bool? { rustPage?.hasControl(at: projectedPoint(fromView: point), painted: true) }
     func hitsControl(at point: CGPoint) -> Bool {
         if rustDeferredLayout, runtime.hasPendingChanges { updateNow() }
-        if rustNativeBlocker == nil || rustOnly, let hit = rustPage?.hasControl(at: projectedPoint(fromView: point)) { return hit }
+        if let hit = rustPage?.hasControl(at: projectedPoint(fromView: point)) { return hit }
         prepareInput(); return hit(runtime.root, point, isInteractive) != nil
     }
 
@@ -4674,7 +4628,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func followPageHover(_ event: NSEvent, at point: CGPoint, caller: StaticString = #function) -> Bool {
         if rustPage?.hearsHover == true { endSwiftHover() }
         guard let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor else {
-            if rustOnly, rustDeferredLayout, let page = rustPage, let text = page.text(at: projectedPoint(fromView: point)) {
+            if rustDeferredLayout, let page = rustPage, let text = page.text(at: projectedPoint(fromView: point)) {
                 followRustHover(point)
                 let cursor = page.cursor(at: projectedPoint(fromView: point), buttons: Self.buttonPointer, hidden: false, action: nil,
                                          link: TextSystem.hasMarkup(text.element) && link(at: point) != nil, field: false, selectable: text.element.style.selectable)
