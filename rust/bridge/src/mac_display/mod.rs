@@ -1068,7 +1068,7 @@ impl Presenter {
             .iter()
             .map(|(range, style)| (range.start as usize, ((range.start + range.count) as usize, style)))
             .collect();
-        let mut chart_pixels = 16usize << 20;
+        let mut raster_pixels = 16usize << 20;
         let mut painted = 0;
         let mut blurred = None;
         let mut last_blur = 0;
@@ -2539,6 +2539,17 @@ impl Presenter {
                                     node.children.push(id);
                                     tree.add(id, path, place);
                                 }
+                            } else if self.direct_controls {
+                                if frame.width <= 0. || frame.height <= 0. {
+                                    continue;
+                                }
+                                let Some(image) = self.vectors.pixels(&s, cmd.element, op, frame, scale, &mut raster_pixels) else {
+                                    self.reason = format!("Cannot rasterize vector at element {}", cmd.element);
+                                    return None;
+                                };
+                                style.kind = 22;
+                                style.args = [f64::from(image.width), f64::from(image.height), 0., 0., frame.width, frame.height];
+                                node.pixels = Some(image);
                             } else {
                                 style.kind = 12;
                                 style.args[0] = picture as f64;
@@ -2583,7 +2594,7 @@ impl Presenter {
                 }
                 Step::Control { kind: Kind::ChartPreview, frame } if self.direct_controls => {
                     let frame = snap_frame(frame);
-                    let Some(image) = steps::chart_preview(&s, cmd, frame, scale, &mut chart_pixels)? else {
+                    let Some(image) = steps::chart_preview(&s, cmd, frame, scale, &mut raster_pixels)? else {
                         continue;
                     };
                     style.kind = 22;
@@ -2597,7 +2608,7 @@ impl Presenter {
                     let parts = if error || kind == Kind::PieChart || self.direct_controls && matches!(kind, Kind::Chart | Kind::ChartLegend) {
                         let parts = steps::chart(
                             &s, scene, cmd, snap_frame(frame), node.identity, labels.as_deref_mut()?,
-                            scale, &mut chart_pixels, kind, &mut tree, &mut reserve,
+                            scale, &mut raster_pixels, kind, &mut tree, &mut reserve,
                         )?;
                         Some((parts, 1., None))
                     } else {
