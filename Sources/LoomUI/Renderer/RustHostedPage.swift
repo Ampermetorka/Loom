@@ -536,6 +536,7 @@ extension Screen {
         if focused != nil, document.uses(.aboveNatives) { return "keyboard focus over raised views" }
         if !painter.lights.isEmpty { return "lit row" }
         if !overlayEffects.isIdle { return "an effect plays" }
+        if painter.holdsRaised, hostRaisesOverViews { return "a view lies under a raised part" }
         takeUpdates(in: size)
         session.engine.scale = CGFloat(scale)
         painter.scale = CGFloat(scale)

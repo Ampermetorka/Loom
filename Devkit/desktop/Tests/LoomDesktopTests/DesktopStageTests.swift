@@ -2897,11 +2897,15 @@ final class DesktopStageTests: LayerWindowTestCase {
     }
     #endif
 
-    private func sampledColors(at points: [(Int, Int)], channels: Int = 4, settled: Bool = false) throws -> [[UInt8]] {
+    private func sampledColors(at points: [(Int, Int)], settled: Bool = false) throws -> [[UInt8]] {
         if settled { settle() } else { draw() }
-        let root = try XCTUnwrap(stage.screen.runtime.root)
-        let image = try XCTUnwrap(stage.screen.picture(of: root, scale: 1))
-        return points.map { x, y in Array(image.pixels[(y * image.bytesPerRow + x * 4)...].prefix(channels)) }
+        let image = try XCTUnwrap(stage.screen.picture(of: XCTUnwrap(stage.screen.runtime.root), scale: 1))
+        return points.map { x, y in Array(image.pixels[(y * image.bytesPerRow + x * 4)...].prefix(4)) }
+    }
+
+    private func windowColors(at points: [(Int, Int)]) throws -> [[UInt8]] {
+        let shot = try XCTUnwrap(TestPNG.decode(paintedData(size) { _ in self.settle() }))
+        return points.map { let ink = shot.rgb($0, $1); return [ink.b, ink.g, ink.r, 255].map(UInt8.init) }
     }
 
     func testRaisedPartsAreDrawnOverAHostedViewThatHasTheCornersOfItsPlace() throws {
@@ -2924,15 +2928,14 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual([content.cornerRadius, content.masksToBounds ? 1 : 0], [20, 1])
         let points = [(1, 1), (40, 10), (40, 40), (40, 75), (1, 78)]
         let paper: [UInt8] = [255, 255, 255, 255], red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255]
-        XCTAssertEqual(try sampledColors(at: points), [paper, red, blue, blue, paper])
-        XCTAssertEqual(try sampledColors(at: points), [paper, red, blue, blue, paper])
+        for _ in 0 ..< 2 { XCTAssertEqual(try windowColors(at: points), [paper, red, blue, blue, paper]) }
         view.runtime.set("title", .bool(false))
         settle()
-        XCTAssertEqual(try sampledColors(at: points), [paper, blue, blue, blue, paper])
+        XCTAssertEqual(try windowColors(at: points), [paper, blue, blue, blue, paper])
         view.runtime.set("corner", .double(0))
         settle()
         XCTAssertEqual(content.cornerRadius, 0)
-        XCTAssertEqual(try sampledColors(at: points), [blue, blue, blue, blue, blue])
+        XCTAssertEqual(try windowColors(at: points), [blue, blue, blue, blue, blue])
     }
 
     func testADocumentIsDrawnOverAViewSunkUnderItAndItsLoweredPartsStayBelow() throws {
@@ -2958,11 +2961,10 @@ final class DesktopStageTests: LayerWindowTestCase {
         view.media = { slot, _ in LoomViewSlot(slot.style.image == "sunk" ? sunk : field) }
         try show(view)
         let points = [(10, 10), (10, 40), (70, 40), (70, 65), (10, 75)]
-        let red: [UInt8] = [0, 0, 255], blue: [UInt8] = [255, 0, 0], yellow: [UInt8] = [0, 255, 255], green: [UInt8] = [0, 255, 0], cyan: [UInt8] = [255, 255, 0]
-        XCTAssertEqual(try sampledColors(at: points, channels: 3), [blue, blue, yellow, green, cyan])
+        let red: [UInt8] = [0, 0, 255, 255], blue: [UInt8] = [255, 0, 0, 255], yellow: [UInt8] = [0, 255, 255, 255], green: [UInt8] = [0, 255, 0, 255], cyan: [UInt8] = [255, 255, 0, 255]
+        XCTAssertEqual(try windowColors(at: points), [blue, blue, yellow, green, cyan])
         sunk.layer?.zPosition = -1
-        func window() throws -> [[UInt8]] { let shot = try XCTUnwrap(TestPNG.decode(paintedData(size) { _ in self.draw() })); return points.map { let ink = shot.rgb($0, $1); return [ink.b, ink.g, ink.r].map(UInt8.init) } }
-        for _ in 0 ..< 2 { XCTAssertEqual(try window(), [red, blue, yellow, green, cyan]) }
+        for _ in 0 ..< 2 { XCTAssertEqual(try windowColors(at: points), [red, blue, yellow, green, cyan]) }
         for y in [Float(10), 40, 65] { press(40, y) }
         XCTAssertEqual(heard, ["header", "history", "field"])
     }
@@ -3275,7 +3277,7 @@ final class DesktopStageTests: LayerWindowTestCase {
 
     private func colors(_ points: [(x: Int, y: Int)], settled: Bool = false) throws -> [String] {
         let names: [[UInt8]: String] = [[0, 0, 255, 255]: "red", [255, 0, 0, 255]: "blue", [0, 255, 0, 255]: "green", [0, 255, 255, 255]: "yellow", [255, 0, 255, 255]: "pink", [255, 255, 255, 255]: "paper"]
-        return try sampledColors(at: points, settled: settled).map { names[$0] ?? "\($0)" }
+        return try (settled ? windowColors(at: points) : sampledColors(at: points)).map { names[$0] ?? "\($0)" }
     }
 
     @discardableResult
