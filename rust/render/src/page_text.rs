@@ -770,7 +770,7 @@ impl PageText {
         self.pictures.clear();
         self.icons.clear();
         self.font_slots.clear();
-        self.slides.begin(s.layout);
+        self.slides.begin(s.session_id, s.layout);
         let mut fonts = Vec::with_capacity(8);
         let session_revision = s.session.revision();
         let reused = if s.session.rearranged().is_some() {

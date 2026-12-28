@@ -5777,6 +5777,35 @@ SearchField(text: $query, placeholder: "Search").frame(width: 200, height: 30)
 }
 
 #[test]
+fn a_search_field_of_a_new_page_does_not_go_on_with_the_slide_of_the_last_one() {
+    use loom_render::{page_text::PageText, search_field::SearchField};
+    use loom_runtime::{controls::batch::{Input as Press, TimedInput}, page::{Page, Snapshot, Surface}};
+    fn icon(text: &mut PageText, view: &Snapshot<'_, '_>) -> f64 {
+        text.prepare_layers(view, |layer, _, request, output| {
+            SearchField::read(view, layer, &request)?.unwrap().paint([40., 16.], 1., &[], output)?;
+            Ok(())
+        })
+        .unwrap();
+        text.icons(&view.display.layers[0]).unwrap().last().unwrap().frame.x
+    }
+    let bytes = compiled("state query = \"\"\nSearchField(text: $query, placeholder: \"Search\").frame(width: 200, height: 30)\n");
+    let surface = Surface { viewport: Size { width: 200., height: 30. }, now: 1., ..Surface::default() };
+    let open = |now| Page::open_bytes(&bytes, Trust::App, &[], &[], Surface { now, ..surface }, &mut Room).unwrap();
+    let mut text = PageText::default();
+    let mut first = open(1.);
+    let rest = icon(&mut text, &first.snapshot().unwrap());
+    let field = first.snapshot().unwrap().session.instances().iter()
+        .position(|i| i.kind == loom_render::Kind::SearchField as u8).map(|at| at as u32);
+    for now in [2., 3.] {
+        let press = [TimedInput { time: now, event: Press::Focus(field) }];
+        let (view, _) = first.step_inputs(&[], &press, Surface { now, ..surface }, &mut Room, |_, _, _| unreachable!()).unwrap();
+        icon(&mut text, &view);
+    }
+    assert_ne!(icon(&mut text, &first.snapshot().unwrap()), rest);
+    assert_eq!(icon(&mut text, &open(4.).snapshot().unwrap()), rest);
+}
+
+#[test]
 fn an_open_search_field_that_loads_turns_a_spinner_in_place_of_the_cross() {
     use loom_render::{drawing::Step, page_text::{PageText, field_clip}, search_field::SearchField};
     use loom_runtime::{
