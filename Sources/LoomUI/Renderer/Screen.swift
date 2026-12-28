@@ -252,6 +252,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public let trust: LoomTrust
     var maximumElements = LoomRuntimeLimits.elements
     public let clock: Clock
+    private(set) lazy var timers = Clock(like: clock, runs: keepsTimers)
+    var bell: (due: Double, source: DispatchSourceTimer)?, isRinging = false
     public let environment: Environment
     public let type: Typesetter
     public let images: Images
@@ -645,6 +647,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func loomRuntimeNeedsFlush(_ runtime: LoomRuntime) {
+        if isRinging, !runtime.awaitsFlush { return }
         needsFlush?()
         if updates.isEmpty { redraw() }
     }
@@ -714,6 +717,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return true
         }
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
+        if !keepsTimers { advanceTimers(to: time) }
         type.spoilers.time = time
         type.sweep()
         session.engine.scale = CGFloat(scale)
@@ -1021,6 +1025,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !shown {
             clock.join(at: time)
             clock.advance(to: time, resumingFrames: true)
+            if !keepsTimers { advanceTimers(to: time) }
         }
         takeUpdates()
         keepElements()

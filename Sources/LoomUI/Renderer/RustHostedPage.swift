@@ -508,6 +508,7 @@ extension Screen {
         if focused != nil { return "keyboard focus" }
         if !painter.lights.isEmpty { return "lit row" }
         clock.advance(to: time, with: clock)
+        if !keepsTimers { advanceTimers(to: time) }
         takeUpdates()
         if publishedSize != size {
             publishedSize = size

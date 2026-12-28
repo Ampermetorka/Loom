@@ -4984,6 +4984,7 @@ public final class LoomRuntime {
         return top === root
     }
 
+    package var awaitsFlush: Bool { trust < .app || pendingAnimation > 0 || rustRefreshes || !changedSlots.isEmpty || !rustSyncing && hasPendingChanges }
     public var hasPendingChanges: Bool { !changedSlots.isEmpty || pending.needsLayout || !pending.changed.isEmpty || !valueChanges.isEmpty }
     package var hasPendingTreeChanges: Bool { pending.needsLayout || !pending.changed.isEmpty || !valueChanges.isEmpty || !retiringLazyRows.isEmpty || !pendingHydrateLazy.isEmpty }
     package var hasDeferredRust: Bool { usesPlatformNodes || !deferredRustSlots.isEmpty || !deferredLazyLists.isEmpty }
