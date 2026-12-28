@@ -156,3 +156,15 @@ fn direction_and_empty_lines() -> Result<(), &'static str> {
     assert_eq!(field.runs().map(|r| r.joins_previous).collect::<Vec<_>>(), [false, true, true, false]);
     Ok(())
 }
+
+#[test]
+fn caret_offsets_across_single_and_double_unit_runs() {
+    let text = format!("{}😀{}", "я".repeat(255), "x".repeat(300));
+    let runs = FieldTextRuns::new(&text, &[0], |_, _| false);
+    for offset in 0..=557 {
+        let expected = if offset == 256 { 255 } else { offset };
+        assert_eq!(runs.offset(runs.position(offset, None)), Some((expected, 0)));
+    }
+    assert_eq!(runs.offset(Position { run: 0, character: usize::MAX }), Some((255, 0)));
+    assert_eq!(runs.offset(runs.position(usize::MAX, None)), Some((557, 0)));
+}
