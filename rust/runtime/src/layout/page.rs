@@ -2413,7 +2413,7 @@ impl PageLayout {
                 let (old, new) = (tree.style_by_id(old_id), tree.style_by_id(new_id));
                 let was_hidden = old.has(flag::HIDDEN);
                 hides = was_hidden != new.has(flag::HIDDEN);
-                if hides && self.movers.updates.records {
+                if hides && (self.movers.updates.records || self.structural_animation > 0.) {
                     self.movers.updates.hidden.push((e, was_hidden));
                 }
                 change = old.parent_change(new, vertical);

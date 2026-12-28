@@ -138,6 +138,24 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 if let Some(marker) = layout.tab_marker() { w.floats(&marker)?; }
             }
         }
+        [Input::Text("presentation"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let snapshot = page.snapshot().ok()?;
+            if loom_runtime::controls::field_capture::protected_ancestor(snapshot.session, at as usize) { return None; }
+            let layout = snapshot.layout;
+            let (shown, flags) = layout.presentation(layout.element(at as usize)?);
+            let f = shown.frame;
+            w.floats(&[f.x, f.y, f.width, f.height, shown.opacity])?;
+            w.floats(&shown.turn.offset)?;
+            w.floats(&shown.fill.color.unwrap_or([0.; 4]))?;
+            for flag in flags { w.byte(flag.into())?; }
+            w.byte(shown.trim.is_some().into())?;
+            w.byte(shown.window.is_some().into())?;
+            if let Some(window) = shown.window { w.floats(&[window.frame.width])?; }
+            if let Some(shadow) = shown.shadow {
+                w.floats(&[shadow.radius, shadow.opacity])?;
+            }
+        }
         [Input::Text("nextWake")] => {
             if let Some(wake) = page.snapshot().ok()?.display.drawing()?.next_wake() {
                 w.floats(&[wake])?;
@@ -645,6 +663,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 way => row_ways::rows(page, &[way])?.pop()?,
             };
             page.hold_for_host(id, number(time)?).ok()?;
+            w.byte(1)?;
+        }
+        [Input::Text("structuralAnimation"), duration] => {
+            page.set_structural_animation(number(duration)?.max(0.));
             w.byte(1)?;
         }
         [Input::Text("skipEntrances")] => {

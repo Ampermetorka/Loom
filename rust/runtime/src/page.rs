@@ -48,6 +48,8 @@ pub struct Surface {
     pub nests_glass: bool,
     pub inactive: bool,
     pub app_active: bool,
+    pub renders_frames: bool,
+    pub layout_only: bool,
     pub fields: FieldHost,
     pub grid: Grid,
     pub dark: bool,
@@ -449,7 +451,7 @@ impl<'doc> Page<'doc> {
             OpenConfig {
                 scene_only: true,
                 exits: Exits::Hosted,
-                native_loops: cfg!(target_vendor = "apple"),
+                native_loops: cfg!(target_vendor = "apple") && !surface.renders_frames,
                 deferred,
                 host_insets,
                 host_rows,
@@ -609,6 +611,10 @@ impl<'doc> Page<'doc> {
             self.failed = true;
             Err(Error::PageFault)
         })
+    }
+
+    pub fn set_structural_animation(&mut self, duration: f64) {
+        self.layout.structural_animation = duration;
     }
 
     pub fn set_native_loops(&mut self) {
@@ -3659,6 +3665,9 @@ impl<'doc> Page<'doc> {
         self.layout.row_keep = surface.row_keep;
         self.layout.reduces_transparency = surface.reduces_transparency;
         self.layout.nests_glass = surface.nests_glass;
+        if surface.renders_frames && self.layout.native_loops {
+            self.layout.set_native_loops(false);
+        }
         self.layout.fields = surface.fields;
         self.layout.builds_rows_later = true;
         let environment_changed = std::mem::take(&mut self.pending_environment) || environment_changed;
@@ -3723,6 +3732,13 @@ impl<'doc> Page<'doc> {
         self.slides.start(&mut self.layout, &mut self.session, host, surface.viewport, moment)?;
         self.layout.follow_rows(&self.session, host, surface.now, surface.reduces_motion)?;
         self.pager_turns.extend(moved.turns);
+        if surface.layout_only && self.layout.movers.lending {
+            if let (Some(state), Some(captured)) = (&mut self.interaction, captured) {
+                state.controls.rebind(captured, &mut self.session);
+            }
+            self.host_changed = true;
+            return Ok(());
+        }
         let pause_loops = match &self.loop_pause {
             LoopPause::FollowWindow => crate::display::PauseLoops::FollowWindow,
             LoopPause::None => crate::display::PauseLoops::None,

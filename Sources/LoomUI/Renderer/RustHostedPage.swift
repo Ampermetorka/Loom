@@ -25,10 +25,7 @@ final class RustHostedPage {
     private var opening: Opening?, colors = Value.null, wallpaper: (mode: LoomWallpaperMode?, phase: Int) = (nil, 0)
     private struct ArtworkSlot {
         let id: UInt32
-        var stamp: UInt32
-        var width: UInt32
-        var height: UInt32
-        var seenAt: UInt
+        var stamp: UInt32, width: UInt32, height: UInt32, seenAt: UInt
     }
     private var artworkSession = loom_image_session(), artworkSlots: [String: ArtworkSlot] = [:], artworkFrame: UInt = 0
     private var sentTextVersion: UInt64?
@@ -192,6 +189,14 @@ final class RustHostedPage {
             result.append((name, Affine(a: a, b: b, c: c, d: d, tx: x, ty: y), size, opacity, projected != 0))
         }
         return result
+    }
+
+    typealias Presentation = (frame: CGRect, opacity: Double, x: Double, y: Double, fill: Ink, covers: Bool, moves: Bool, sides: Bool, path: Bool, trim: Bool, maskWidth: Double?, radius: Double?, shadow: Float?)
+    func presentation(_ id: String) -> Presentation? {
+        guard var data = observe([.string("presentation"), .string(id)]), let frame = data.rect(), let opacity = data.double(),
+              let x = data.double(), let y = data.double(), let r = data.double(), let g = data.double(), let b = data.double(), let a = data.double(),
+              let covers = data.byte(), let moves = data.byte(), let sides = data.byte(), let path = data.byte(), let trim = data.byte(), let mask = data.byte() else { return nil }
+        return (frame, opacity, x, y, Ink(r, g, b, a), covers != 0, moves != 0, sides != 0, path != 0, trim != 0, mask == 0 ? nil : data.double(), data.double(), data.double().map(Float.init))
     }
 
     var nextWake: Double? {
@@ -779,7 +784,7 @@ extension Screen {
         held.revealsFocus = followFocus { held.wake { self.relayout() } }
         if !RustHostedPage.rustOnly, painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
-        let flags = rustFlags | (document.meta["tabGroup"] != nil && !TabGroup.lensEnabled() ? 2048 : 0) | 16 | (painter.glass.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
+        let flags = rustFlags | 4096 | (document.meta["tabGroup"] != nil && !TabGroup.lensEnabled() ? 2048 : 0) | 16 | (painter.glass.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
         let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
         let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)

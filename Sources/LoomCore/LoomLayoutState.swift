@@ -18,8 +18,7 @@ public class LoomLayoutState {
     public final var hasDeferredResize: Bool { !deferredResize.isEmpty }
     public final var rowsResized = false
     public final func pagesToShape(in pager: Element) -> [Element] {
-        guard holdsHiddenPages else { return pager.layoutChildren }
-        return pager.layoutChildren.filter { pager.showsPage($0) }
+        holdsHiddenPages ? pager.layoutChildren.filter { pager.showsPage($0) } : pager.layoutChildren
     }
     public init(measurer: TextMeasurer) { self.measurer = measurer }
 }
@@ -47,8 +46,10 @@ extension LoomLayoutState {
 #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
 extension LoomLayoutState {
     package func placePage(_ runtime: LoomRuntime, in size: CGSize) -> Bool {
-        let surface: [Value] = [.double(size.width), .double(size.height), .double(LoomHostClock.now), .double(interfaceScale), .double(scale), .int(rightToLeft ? 2 : 0), .null, .int(mediaGeneration)]
-        guard let page = runtime.pageSession ?? detachedPage(runtime), page.render(surface, []) else { return false }
+        guard let page = runtime.pageSession ?? detachedPage(runtime) else { return false }
+        let flags = (rightToLeft ? 2 : 0) | (page === hostedSession ? 8192 : 0)
+        guard page.render([.double(size.width), .double(size.height), .double(LoomHostClock.now), .double(interfaceScale), .double(scale), .int(flags), .null, .int(mediaGeneration)], []) else { return false }
+        if page === hostedSession { page.dirty = true }
         measureCount &+= 1
         moveCount &+= 1
         return page.adoptFrames(runtime)
