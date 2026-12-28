@@ -16,7 +16,7 @@ extension Screen {
     #if LOOM_PORTABLE && !os(Android)
     func finishRustPage(at time: Double) {
         answerRustWishes()
-        publishRustField()
+        if LoomSwiftTrial.rustOnly, Self.rustTypist == nil { publish() } else { publishRustField() }
         if parent == nil { (GlassHost.size, GlassHost.scale) = (size, scale) }
         sound?.didRender()
         if hostedPage != nil, parent == nil, let next = describe(at: time) { RenderWindows.current.wake(after: next) }
