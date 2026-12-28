@@ -163,7 +163,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {
             (nestedBefore, nested) = (nested, [:])
             runtime.root.forEachInSubtree { item in
-                guard item.kind == .media else { return }
+                guard item.kind == .media, reach(item).isVisible else { return }
                 let name = Painter.source(item)
                 guard let child = inLayers[name] ?? embedded?(name), nested[name] == nil,
                       child.frameRoot !== frameRoot || child.frameNumber != frameNumber else { return }
