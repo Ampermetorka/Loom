@@ -7,17 +7,14 @@ final class LoomCardFlip {
     private static var key = 0
     private static var hasFlips = false
 
-    private final class Face: LoomActionlessCALayer {
-        override init() {
-            super.init()
-            edgeAntialiasingMask = []
-        }
-        override init(layer: Any) { super.init(layer: layer) }
-        required init?(coder: NSCoder) { fatalError() }
+    private static func makeFace() -> CALayer {
+        let layer = LoomActionlessCALayer()
+        layer.edgeAntialiasingMask = []
+        return layer
     }
 
     private weak var host: CALayer?
-    private let container = Face()
+    private let container = LoomCardFlip.makeFace()
     private var savedFrame: CGRect = .zero
     private var savedIndex: UInt32 = 0
     private weak var savedSuperlayer: CALayer?
@@ -32,9 +29,7 @@ final class LoomCardFlip {
         return objc_getAssociatedObject(layer, &key) as? LoomCardFlip
     }
 
-    static func finish(on layer: CALayer) {
-        running(on: layer)?.finish()
-    }
+    static func finish(on layer: CALayer) { running(on: layer)?.finish() }
 
     func containsHost(in parent: CALayer, frame: CGRect) -> Bool {
         container.superlayer === parent && savedFrame == frame
@@ -51,14 +46,14 @@ final class LoomCardFlip {
         return flip
     }
 
-    private func face(_ bounds: CGRect, radius: CGFloat) -> (Face, Face) {
-        let face = Face()
+    private func face(_ bounds: CGRect, radius: CGFloat) -> (CALayer, CALayer) {
+        let face = LoomCardFlip.makeFace()
         face.frame = bounds
         face.isDoubleSided = false
         face.masksToBounds = true
         face.cornerRadius = radius
         if #available(macOS 10.15, *) { face.cornerCurve = .circular }
-        let shade = Face()
+        let shade = LoomCardFlip.makeFace()
         shade.frame = bounds
         shade.backgroundColor = LoomColorPickerPalette.cardShade
         shade.cornerRadius = radius
@@ -80,7 +75,7 @@ final class LoomCardFlip {
         perspective.m34 = -1.0 / 650.0
         container.sublayerTransform = perspective
         let (outgoing, outgoingShade) = face(bounds, radius: cornerRadius)
-        let image = Face()
+        let image = LoomCardFlip.makeFace()
         image.frame = bounds
         image.contents = snapshot
         image.contentsScale = host.contentsScale
@@ -398,9 +393,7 @@ extension LoomView {
         copyViewportSlides(to: follower)
     }
 
-    public func stopFollowingViewportSlides(_ follower: LoomHost) {
-        viewportFollowers.remove(follower)
-    }
+    public func stopFollowingViewportSlides(_ follower: LoomHost) { viewportFollowers.remove(follower) }
 
     private func copyViewportSlides(to follower: LoomHost) {
         guard let source = layer, let destination = follower.hostLayer else { return }
@@ -423,17 +416,22 @@ extension LoomBlur {
     }
 }
 
-extension Renderer {
+protocol LoomTransitionHost: LoomEffectHost {
+    var pendingSinks: [(LoomLayer, String)] { get set }
+    static func entrance(_ track: LoomEntranceTrack, timing: CAMediaTimingFunction) -> CAAnimation
+}
+
+extension LoomTransitionHost {
     func appearBlur(_ l: LoomLayer, side: LoomTransition.Side, duration: Double, timing: CAMediaTimingFunction) {
-        guard let track = LoomEntranceTrack.enteringBlur(side, duration: duration, limit: limits.blur, own: l.hasFilters ? LoomBlur.radius(l) : 0) else { return }
+        guard let track = LoomEntranceTrack.enteringBlur(side, duration: duration, limit: LoomLimits.of(trust).blur, own: l.hasFilters ? LoomBlur.radius(l) : 0) else { return }
         if !l.hasFilters { LoomBlur.install(l, radius: 0) }
-        LoomBlur.animate(l, Renderer.entrance(track, timing: timing), key: LoomBlur.animationKey)
+        LoomBlur.animate(l, Self.entrance(track, timing: timing), key: LoomBlur.animationKey)
     }
 
     func exitBlur(_ l: LoomLayer, side: LoomTransition.Side, duration: Double, timing: CAMediaTimingFunction) {
-        guard let track = LoomEntranceTrack.leavingBlur(side, duration: duration, limit: limits.blur, shown: l.hasFilters ? LoomBlur.shownRadius(l) : 0) else { return }
+        guard let track = LoomEntranceTrack.leavingBlur(side, duration: duration, limit: LoomLimits.of(trust).blur, shown: l.hasFilters ? LoomBlur.shownRadius(l) : 0) else { return }
         if !l.hasFilters { LoomBlur.install(l, radius: 0) }
-        l.add(Renderer.entrance(track, timing: timing), forKey: LoomBlur.animationKey)
+        l.add(Self.entrance(track, timing: timing), forKey: LoomBlur.animationKey)
     }
 }
 
@@ -470,10 +468,7 @@ public extension LoomCurve {
         for (layer, key, model, from) in values {
             let to = layer.value(forKey: key) as? NSObject
             guard model != to else { continue }
-            guard from != to else {
-                layer.removeAnimation(forKey: key)
-                continue
-            }
+            guard from != to else { layer.removeAnimation(forKey: key); continue }
             layer.add(curve.animation(keyPath: key, from: from, to: to), forKey: key)
         }
     }
@@ -483,7 +478,13 @@ public extension LoomCurve {
     }
 }
 
-extension Renderer {
+protocol LoomPlaybackHost: LoomEffectHost {
+    var mediaOwnerView: LoomHost? { get }
+    var presentations: [ObjectIdentifier: LoomHostedPresentation] { get }
+    func presentationHost(for element: Element) -> LoomPresentationHost?
+}
+
+extension LoomPlaybackHost {
     func rehostMedia(under root: CALayer) {
         let host = mediaOwnerView, view = host?.appKitView
         var stack: [CALayer] = [root]
