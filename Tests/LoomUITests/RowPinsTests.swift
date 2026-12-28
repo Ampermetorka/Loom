@@ -54,8 +54,8 @@ final class RowPinsTests: LoomUITestCase {
 
     private func y(_ id: String, in view: LoomView) throws -> CGFloat {
         let element = try XCTUnwrap(view.element(withId: id))
-        let layer = try XCTUnwrap(element.renderObject as? CALayer)
-        return element.frame.minY + layer.transform.m42
+        XCTAssertNotEqual(element.style.rowPin, .null, id)
+        return try XCTUnwrap(view.rustPage?.frame(of: id), id).minY
     }
 
     private func scroll(_ view: LoomView, _ scroll: Element, to offset: CGFloat) {
@@ -205,9 +205,9 @@ final class RowPinsTests: LoomUITestCase {
         XCTAssertNil(pins.element(withId: "p99"))
         XCTAssertEqual(try y("p51", in: pins), 270)
         XCTAssertEqual(try y("p50", in: pins), 170)
-        var built = 0
-        pins.runtime.root.forEachDescendant { if $0.style.rowPin != .null { built += 1 } }
-        XCTAssertLessThanOrEqual(built, 7)
+        var entries = try XCTUnwrap(pins.rustPage?.observe([.string("pinEntries")]))
+        let built = try XCTUnwrap(entries.count())
+        XCTAssertGreaterThanOrEqual(built, 2); XCTAssertLessThanOrEqual(built, 7)
     }
 
     func testPinsReuseTheRowKeysUntilTheRowsChange() throws {
