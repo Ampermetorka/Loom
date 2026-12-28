@@ -46,6 +46,33 @@ node[0] text children=[] props=["text=expr(0)", "onTap=action(0)"]
 }
 
 #[test]
+fn output_cannot_replace_the_prelude_or_a_library() {
+    let dir = std::env::temp_dir().join(format!("loom-cli-inputs-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("page.loom"), "Greeting()").unwrap();
+    let inputs = [
+        ("base.loom", r#"component Greeting() { Text("Hello") }"#),
+        ("one.json", r#"{"name":"one","summary":"","functions":[]}"#),
+        ("two.json", r#"{"name":"two","summary":"","functions":[]}"#),
+    ];
+    for (name, text) in inputs {
+        fs::write(dir.join(name), text).unwrap();
+    }
+    let run = |output: &str| Command::new(env!("CARGO_BIN_EXE_loomc-source"))
+        .current_dir(&dir)
+        .args(["page.loom", "--prelude", "base.loom", "--library", "one.json", "--library", "two.json", "-o", output])
+        .output()
+        .unwrap();
+    assert!(run("page.loomb").status.success());
+    for (name, text) in inputs {
+        let result = run(&format!("./{name}"));
+        assert_eq!(result.status.code(), Some(2));
+        assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), text);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn swift_module_root_and_bounded_file_errors() {
     let folder = std::env::temp_dir().join(format!("loom-module-test-{}", std::process::id()));
     let root = folder.join("Loom");
