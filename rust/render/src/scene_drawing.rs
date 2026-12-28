@@ -1031,6 +1031,102 @@ impl SceneDrawing {
                     first.unwrap_or_else(|| drawing.quad(Quad::default()))
                 }
                 Step::Control {
+                    kind: kind @ (Kind::PieChart | Kind::ChartLegend | Kind::ChartPreview),
+                    frame,
+                } => {
+                    let mut commands = Vec::new();
+                    if kind == Kind::PieChart
+                        && let Some(layout) = resources.layout()
+                        && let Some(pie) = item.pie_labels(layout, scene)
+                        && !pie.particles.is_empty()
+                    {
+                        let origin = pie.layout.chart_frame();
+                        let moved = |tx, ty| crate::geometry::Affine {
+                            tx,
+                            ty,
+                            ..crate::geometry::Affine::IDENTITY
+                        };
+                        let chart = moved(frame.x + origin.x, frame.y + origin.y);
+                        for particle in pie.particles {
+                            let Some(asset) = resources.particle_art(particle.art) else {
+                                continue;
+                            };
+                            for place in loom_runtime::display::pie_particle_places(
+                                particle.sector,
+                                [asset.size.width, asset.size.height],
+                                pie.drifted,
+                            ) {
+                                if drawing.commands.len() + following.len() + commands.len() + 2
+                                    > MAX_COMMANDS
+                                {
+                                    return Err(Error::Limit);
+                                }
+                                let rect = Frame {
+                                    x: place.position[0] - place.size[0] / 2.,
+                                    y: place.position[1] - place.size[1] / 2.,
+                                    width: place.size[0],
+                                    height: place.size[1],
+                                };
+                                let rotated = place.rotation != 0.;
+                                let target = if rotated {
+                                    rect
+                                } else {
+                                    Frame {
+                                        x: rect.x + frame.x + origin.x,
+                                        y: rect.y + frame.y + origin.y,
+                                        ..rect
+                                    }
+                                };
+                                let picture_index = drawing.pictures.len() as u32;
+                                drawing.pictures.push(Picture {
+                                    handle: asset.handle,
+                                    time: asset.time,
+                                    shape: BoxShape {
+                                        frame: target,
+                                        ..Default::default()
+                                    },
+                                    image: target,
+                                    tint: asset.tint,
+                                    opacity: place.alpha.clamp(0., 1.) as f32,
+                                    grows: asset.grows,
+                                });
+                                if rotated {
+                                    let (sin, cos) = place.rotation.sin_cos();
+                                    let turn = crate::geometry::Affine {
+                                        a: cos,
+                                        b: sin,
+                                        c: -sin,
+                                        d: cos,
+                                        tx: 0.,
+                                        ty: 0.,
+                                    };
+                                    let t = moved(-100., -100.)
+                                        .then(turn)
+                                        .then(moved(100., 100.))
+                                        .then(chart);
+                                    let layer_index = drawing.layers.len() as u32;
+                                    drawing.layers.push(Layer::Transform(t));
+                                    commands.push(Command::Group {
+                                        layer: layer_index,
+                                        children: 1,
+                                    });
+                                }
+                                commands.push(Command::Picture(picture_index));
+                            }
+                        }
+                    }
+                    if let Some(list) = resources.step_fills(item.instance) {
+                        commands.extend(drawing.embed(list)?);
+                    }
+                    if drawing.commands.len() + following.len() + commands.len() > MAX_COMMANDS {
+                        return Err(Error::Limit);
+                    }
+                    let mut commands = commands.into_iter();
+                    let first = commands.next();
+                    following.extend(commands.map(|command| (at, command)));
+                    first.unwrap_or_else(|| drawing.quad(Quad::default()))
+                }
+                Step::Control {
                     kind: Kind::Media,
                     frame,
                 } => drawing.content(item.instance, item.element, frame, viewport, None),

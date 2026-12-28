@@ -255,3 +255,162 @@ fn every_table_of_a_prepared_list_moves_with_its_commands() {
     let glass = DisplayList { commands: &[Command::Glass(0)], ..list };
     assert_eq!(refused(Shown { list: Some(glass), layout: Some(shot.layout) }), Some(Error::Effect));
 }
+
+#[test]
+fn pie_chart_legend_and_preview_render_in_scene_drawing_with_particles_and_dashes() {
+    let source = r##"
+state items = [
+    ["id": 1, "count": 60, "color": "#3478F6", "particle": "star"],
+    ["id": 2, "count": 40, "color": "#FF9500"]
+]
+VStack(spacing: 4) {
+    PieChart(items, text: "1.2 GB").borderColor("#FFFFFF").lineWidth(1).color("#111111").tint("#FFFFFF").frame(width: 240, height: 140)
+    ChartLegend(
+        series: [
+            ["id": "y0", "name": "Views", "color": "#2ea6ff"],
+            ["id": "y1", "name": "Shares", "color": "#ff4455"]
+        ],
+        visible: ["y0", "y1"]
+    ).frame(width: 240, height: 32)
+    ChartPreview(
+        type: .line,
+        series: [["id": "y0", "name": "Views", "color": "#2ea6ff", "values": [10, 25, 15, 30]]],
+        x: [1704067200, 1704153600, 1704240000, 1704326400]
+    ).frame(width: 240, height: 40)
+}.frame(width: 240, height: 220)
+"##;
+    let size = Size { width: 240., height: 220. };
+    let bounds = Frame { x: 0., y: 0., width: 240., height: 220. };
+    let bytes = compiled(source);
+    let page = Page::open_bytes(
+        &bytes,
+        Trust::App,
+        &[],
+        &[],
+        PageSurface { viewport: size, ..PageSurface::default() },
+        &mut Room,
+    )
+    .unwrap();
+    let shot = page.snapshot().unwrap();
+    let scene = shot.display.drawing().unwrap();
+    let mut block = 0u32;
+    let mut line = |text: &str| {
+        block += 1;
+        Ok(Label { block, width: 7. * text.len() as f64, height: 12., ascent: 9. })
+    };
+    let mut steps = Vec::new();
+    for command in &scene.commands {
+        let Step::Control { kind, frame } = command.step else { continue };
+        match kind {
+            Kind::PieChart => {
+                let pie = command.pie_labels(shot.layout, scene).unwrap();
+                let fills = StepFills::pie(pie, frame, |text, _, _, _| line(text)).unwrap();
+                steps.push((command.instance, fills));
+            }
+            Kind::ChartLegend => {
+                let chart = command.chart(shot.session, shot.layout).unwrap().unwrap();
+                let fills = StepFills::chart_legend(
+                    &chart,
+                    &shot,
+                    frame,
+                    |text| Ok(7. * text.len() as f64),
+                    |text, _, _| line(text),
+                )
+                .unwrap()
+                .unwrap();
+                steps.push((command.instance, fills));
+            }
+            Kind::ChartPreview => {
+                let chart = command.chart(shot.session, shot.layout).unwrap().unwrap();
+                let fills = StepFills::step_preview(&chart, &shot, frame).unwrap().unwrap();
+                steps.push((command.instance, fills));
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(steps.len(), 3);
+    struct WithParticles<'a> {
+        inner: Prepared<'a>,
+        particle: ImageAsset,
+    }
+    impl Bindings for WithParticles<'_> {
+        fn layout(&self) -> Option<&PageLayout> {
+            self.inner.layout()
+        }
+        fn step_fills(&self, instance: u32) -> Option<DisplayList<'_>> {
+            self.inner.step_fills(instance)
+        }
+        fn particle_art(&self, _: u32) -> Option<&ImageAsset> {
+            Some(&self.particle)
+        }
+    }
+    let plain_bindings = Prepared {
+        layout: Some(shot.layout),
+        steps: &steps,
+        ..Prepared::default()
+    };
+    let plain_drawing = SceneDrawing::new(scene, bounds, &plain_bindings, shot.display).unwrap();
+    let surface = Surface { width: 240., height: 220., scale: 1., effects: true };
+    let runtime = RuntimeFrame { display: &plain_drawing.content, resources: &plain_bindings };
+    let painted = paint_with_pictures(surface, plain_drawing.list(), runtime, Some(&Ink), &Ink).unwrap();
+    let region_drawn = |y0: usize, y1: usize| {
+        (y0..y1).any(|y| {
+            painted.bgra().as_chunks::<4>().0[y * 240..(y + 1) * 240]
+                .iter()
+                .any(|p| p[3] > 0)
+        })
+    };
+    assert!(region_drawn(0, 140), "PieChart region should paint");
+    assert!(region_drawn(144, 176), "ChartLegend region should paint");
+    assert!(region_drawn(180, 220), "ChartPreview region should paint");
+
+    let with_particles = WithParticles {
+        inner: plain_bindings,
+        particle: ImageAsset {
+            handle: 9,
+            size: Size { width: 8., height: 8. },
+            tint: None,
+            time: 0.,
+            grows: 1.,
+            viewport: None,
+        },
+    };
+    let particle_drawing = SceneDrawing::new(scene, bounds, &with_particles, shot.display).unwrap();
+    assert!(!particle_drawing.list().pictures.is_empty());
+    assert!(particle_drawing.list().pictures.iter().all(|p| p.handle == 9));
+
+    let dashed = DisplayList {
+        commands: &[Command::Path(0)],
+        paths: &[Path {
+            verbs: TableRange { start: 0, count: 2 },
+            coordinates: TableRange { start: 0, count: 4 },
+            transform: Affine::IDENTITY,
+            style: PathStyle::Stroke {
+                width: 2.,
+                cap: 0,
+                join: 0,
+                miter: 4.,
+                dash: TableRange { start: 0, count: 2 },
+            },
+            color: 0xff0000ff,
+            gradient: None,
+        }],
+        verbs: &[0, 1],
+        coordinates: &[4., 10., 36., 10.],
+        dashes: &[4., 4.],
+        ..DisplayList::default()
+    };
+    let shown = Shown { list: Some(dashed), layout: Some(shot.layout) };
+    let mut single = Scene::default();
+    single.commands.push(
+        scene
+            .commands
+            .iter()
+            .copied()
+            .find(|c| matches!(c.step, Step::Control { kind: Kind::ChartPreview, .. }))
+            .unwrap(),
+    );
+    let embedded = SceneDrawing::new(&single, bounds, &shown, shot.display).unwrap();
+    assert_eq!(embedded.list().dashes, &[4., 4.]);
+}
+

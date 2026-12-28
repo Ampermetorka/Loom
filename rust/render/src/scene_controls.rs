@@ -16,9 +16,6 @@ impl SceneDrawing {
         if self.commands.len() + list.commands.len() > MAX_COMMANDS {
             return Err(Error::Limit);
         }
-        if !list.dashes.is_empty() {
-            return Err(Error::Effect);
-        }
         let [quads, text, layers, pictures, shadows, stops] = [
             self.quads.len(),
             self.text.len(),
@@ -28,8 +25,12 @@ impl SceneDrawing {
             self.stops.len(),
         ];
         let paths = &mut self.paths;
-        let [outlines, verbs, coordinates] =
-            [paths.paths.len(), paths.verbs.len(), paths.coordinates.len()];
+        let [outlines, verbs, coordinates, dashes] = [
+            paths.paths.len(),
+            paths.verbs.len(),
+            paths.coordinates.len(),
+            paths.dashes.len(),
+        ];
         let brush = |gradient: Option<Gradient>| {
             gradient.map(|gradient| Gradient {
                 stops: moved(gradient.stops, stops),
@@ -64,11 +65,28 @@ impl SceneDrawing {
         paths.paths.extend(list.paths.iter().map(|&path| Path {
             verbs: moved(path.verbs, verbs),
             coordinates: moved(path.coordinates, coordinates),
+            style: match path.style {
+                crate::list::PathStyle::Stroke {
+                    width,
+                    cap,
+                    join,
+                    miter,
+                    dash,
+                } => crate::list::PathStyle::Stroke {
+                    width,
+                    cap,
+                    join,
+                    miter,
+                    dash: moved(dash, dashes),
+                },
+                other => other,
+            },
             gradient: brush(path.gradient),
             ..path
         }));
         paths.verbs.extend(list.verbs);
         paths.coordinates.extend(list.coordinates);
+        paths.dashes.extend(list.dashes);
         Ok(commands)
     }
 }
