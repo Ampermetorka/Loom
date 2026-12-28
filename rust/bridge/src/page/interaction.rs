@@ -705,6 +705,32 @@ mod tests {
         assert_eq!(replay_wheels(code, cases, WheelTrace::Glides), [(28, 243, 87); 2]);
     }
 
+    fn wheel_scroll_pulled(id: u64) -> bool {
+        let answer = crate::page::motion(id);
+        assert_eq!(answer.state, crate::DONE);
+        let bytes = find::<Vec<u8>>(answer.id).unwrap();
+        assert!(crate::free(answer.id));
+        let mut data = &bytes[9..];
+        let mut pulled = false;
+        let mut scrolls = 0;
+        while !data.is_empty() {
+            let instance = count(&mut data);
+            let _node = count(&mut data);
+            if instance == u32::MAX as usize {
+                assert!(scrolls > 0);
+                data = &data[12..];
+                continue;
+            }
+            let [x, y, width, height, frame_width, frame_height] =
+                std::array::from_fn(|_| f64::from_le_bytes(data.split_off(..8).unwrap().try_into().unwrap()));
+            let beyond = |offset: f64, content: f64, size: f64| offset < 0. || offset > (content - size).max(0.);
+            pulled |= beyond(x, width, frame_width) || beyond(y, height, frame_height);
+            scrolls += 1;
+        }
+        assert_eq!(scrolls, 4);
+        pulled
+    }
+
     enum WheelTrace { Titles, Swipes, Glides }
 
     fn replay_wheels(code: &str, cases: std::str::Lines<'_>, trace: WheelTrace) -> [(usize, usize, usize); 2] {
@@ -713,6 +739,7 @@ mod tests {
 
         let document: Vec<_> = (0..code.len()).step_by(2).map(|i| u8::from_str_radix(&code[i..i + 2], 16).unwrap()).collect();
         let mut counts = [(0, 0, 0); 2];
+        let mut lifts = [(0, 0, 0); 2];
         for line in cases {
             let [rtl, steps, expected] = line.split('|').collect::<Vec<_>>()[..] else { panic!("{line}") };
             let rtl = rtl.parse::<bool>().unwrap();
@@ -730,6 +757,7 @@ mod tests {
                 assert_eq!(frame.state, crate::DONE, "{line}");
             };
             let mut now = 1.;
+            let mut glide_owner = false;
             for (i, (action, expected)) in steps.split(';').zip(expected.split(';')).enumerate() {
                 count.1 += 1;
                 now += 0.016;
@@ -746,18 +774,31 @@ mod tests {
                     bytes
                 };
                 let mut consumed = None;
+                let mut pulled = None;
                 match action.split_whitespace().collect::<Vec<_>>().as_slice() {
-                    ["turn", y, dx, dy] => _ = wheel(y.parse().unwrap(), dx.parse().unwrap(), dy.parse().unwrap(), 0, 0, true),
+                    ["turn", y, dx, dy] => {
+                        wheel(y.parse().unwrap(), dx.parse().unwrap(), dy.parse().unwrap(), 0, 0, true);
+                        glide_owner = true;
+                    }
                     ["lift"] => {
                         let y = if matches!(trace, WheelTrace::Titles) { 15. } else { 0. };
                         wheel(y, 0., 0., 8, 0, true);
+                        if matches!(trace, WheelTrace::Glides) {
+                            pulled = Some(wheel_scroll_pulled(id));
+                        }
                     }
-                    ["cancel"] => _ = wheel(0., 0., 0., 16, 0, true),
+                    ["cancel"] => {
+                        wheel(0., 0., 0., 16, 0, true);
+                        glide_owner = false;
+                    }
                     ["glide", y, dx, dy] => {
                         let reply = wheel(y.parse().unwrap(), dx.parse().unwrap(), dy.parse().unwrap(), 0, 4, true);
                         consumed = Some(reply.strip_prefix(b"LPU1").unwrap()[0]);
                     }
-                    ["notch", y, dy] => _ = wheel(y.parse().unwrap(), 0., dy.parse().unwrap(), 0, 0, false),
+                    ["notch", y, dy] => {
+                        wheel(y.parse().unwrap(), 0., dy.parse().unwrap(), 0, 0, false);
+                        glide_owner = true;
+                    }
                     ["calm"] => flags |= 4,
                     [name @ ("top" | "grow" | "gone")] => advance(now, flags, &[List(&[Int(1), Text(name), List(&[])])]),
                     ["wait", seconds] => {
@@ -775,6 +816,16 @@ mod tests {
                     if let Some(byte) = consumed {
                         assert_eq!(byte, u8::from(marker == "+"), "consumed: rtl {rtl}, {steps}, step {i} ({action})");
                         count.2 += 1;
+                        if byte == 0 { glide_owner = false; }
+                    } else {
+                        let pulled = pulled.unwrap();
+                        let still = glide_owner && flags & 4 != 0;
+                        if still { glide_owner = false; }
+                        assert_eq!(pulled || still, marker == "+", "lift: rtl {rtl}, {steps}, step {i}");
+                        let totals = &mut lifts[usize::from(rtl)];
+                        totals.0 += 1;
+                        totals.1 += usize::from(pulled);
+                        totals.2 += usize::from(still);
                     }
                     offsets
                 } else {
@@ -807,6 +858,9 @@ mod tests {
                 assert_eq!(actual, expected, "rtl {rtl}, {steps}, step {i} ({action})");
             }
             assert!(crate::free(id));
+        }
+        if matches!(trace, WheelTrace::Glides) {
+            assert_eq!(lifts, [(30, 2, 1); 2]);
         }
         counts
     }
