@@ -2459,6 +2459,7 @@ impl Traversal<'_> {
                 && self.entrances.pose(e).is_none() && self.matching.transform(e).is_none()
                 && (self.row_flights.is_empty() || self.row_flight(e).is_none()))
             && !into.exits.dresses(e)
+            && (leaf || transparent || !self.groups_moving_row(e))
         {
             let ink = paint.foreground.or(scope.ink);
             let frame = Frame { x: own.x + scope.origin[0], y: own.y + scope.origin[1], ..own };
@@ -2725,6 +2726,7 @@ impl Traversal<'_> {
                 && (self.row_flights.is_empty() || self.row_flight(e).is_none()))
             && !self.matching.named(e)
             && !into.exits.dresses(e)
+            && (leaf || transparent || !self.groups_moving_row(e))
             && (leaf || !self.effects.has_cuts() && (transparent || !self.groups_depth(e)))
         {
             let frame = Frame { x: own.x + scope.origin[0], y: own.y + scope.origin[1], ..own };
@@ -3291,15 +3293,17 @@ impl Traversal<'_> {
                 native_shadow.as_ref().or_else(|| looped.as_ref().filter(|track| track.has(LoopPart::Shadow)))
             };
             let dresses = pen.into.exits.dresses(e);
+            let groups_row = self.groups_moving_row(e) && !self.layout.tree.children(e).is_empty();
             if paint.opacity != 1.0
                 || blur > 0.0
                 || fade.is_some()
                 || effects.is_some_and(Effects::opens_group)
                 || shadow_track.is_some()
-                || dresses
+                || dresses || groups_row
             {
                 stencil = self.open_effects(&paint, effects, shell, blur, fade, shadow_track, &mut pen);
-                if dresses && !pen.has_look() {
+                if (dresses || groups_row) && !pen.has_look() {
+                    if groups_row { pen.into.turn_origins.push((pen.into.commands.len(), [frame.x, frame.y])); }
                     pen.into.breaks += 1;
                     pen.open(Effect::Opacity(1.0));
                 }

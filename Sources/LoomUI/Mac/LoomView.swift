@@ -3712,7 +3712,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var crossfadesListMoves = false
     public var fadesOffscreenListMoves = false
     var tracksListMoveRows: Bool { crossfadesListMoves || fadesOffscreenListMoves }
-    public var listMoveBackdrop: String?
+    public var listMoveBackdrop: String? { didSet { if listMoveBackdrop != oldValue { configureRowMoves() } } }
+    func configureRowMoves() { _ = runtime.pageSession?.request([.string("rowMoves"), .int(0), listMoveBackdrop.map(Value.string) ?? .null]) }
 
     public var rigidListRows: Bool { get { renderer.rigidListRows } set { renderer.rigidListRows = newValue } }
 
@@ -3866,14 +3867,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 CATransaction.begin(); CATransaction.setCompletionBlock { cover.removeFromSuperlayer() }
                 cover.opacity = 0; cover.add(CABasicAnimation("opacity", from: Float(1), to: Float(0), seconds: motion.duration), forKey: "retire"); CATransaction.commit()
             }
-            if (layer.backgroundColor?.alpha ?? 0) < 1 {
-                let backdrop = CABasicAnimation("backgroundColor", from: color, to: color, seconds: motion.duration)
-                backdrop.beginTime = motion.beginTime
-                layer.add(backdrop, forKey: Self.listMoveBackdropKey)
+            func hold(_ path: String, _ value: Any, _ key: String) {
+                let track = CABasicAnimation(path, from: value, to: value, seconds: motion.duration)
+                track.beginTime = motion.beginTime; layer.add(track, forKey: key)
             }
-            let raise = CABasicAnimation("zPosition", from: layer.zPosition + 1, to: layer.zPosition + 1, seconds: motion.duration)
-            raise.beginTime = motion.beginTime
-            layer.add(raise, forKey: Self.listMoveRaiseKey)
+            if (layer.backgroundColor?.alpha ?? 0) < 1 { hold("backgroundColor", color, Self.listMoveBackdropKey) }
+            hold("zPosition", layer.zPosition + 1, Self.listMoveRaiseKey)
         }
         func liftTop(_ element: Element) {
             if let layer = element.renderObject as? CALayer, layer.superlayer != nil { return lift(layer) }

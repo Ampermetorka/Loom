@@ -75,7 +75,7 @@ final class ListMoveAnimationTests: XCTestCase {
         XCTAssertNil(new.animation(forKey: CALayer.listMoveEntrance))
         XCTAssertEqual([new.animation(forKey: LoomView.listMoveBackdropKey)?.duration, new.animation(forKey: LoomView.listMoveRaiseKey)?.duration, fade.duration], [0.4, 0.4, 0.4])
         XCTAssertEqual([fade.fromValue as? Int, fade.toValue as? Int], [1, 0])
-        XCTAssertEqual(cover.frame, new.bounds)
+        XCTAssertEqual(cover.frame, new.bounds); XCTAssertEqual(cover.bounds.size, CGSize(width: 100, height: 20))
         XCTAssertNotNil(cover.backgroundColor)
     }
 
@@ -133,8 +133,8 @@ final class ListMoveAnimationTests: XCTestCase {
             move(3, to: 1, in: view)
             let moved = try layer(view, 3), other = try layer(view, 1)
             XCTAssertEqual((moved.animation(forKey: LoomView.listMoveRaiseKey) as? CABasicAnimation)?.fromValue as? CGFloat, moved.zPosition + 1)
-            XCTAssertEqual(moved.animation(forKey: LoomView.listMoveRaiseKey)?.duration, 0.4)
-            XCTAssertEqual(moved.animation(forKey: LoomView.listMoveBackdropKey)?.duration, 0.4)
+            XCTAssertEqual([LoomView.listMoveRaiseKey, LoomView.listMoveBackdropKey].map { moved.animation(forKey: $0)?.duration }, [0.4, 0.4])
+            XCTAssertEqual(moved.bounds.size, CGSize(width: 100, height: 20))
             XCTAssertNil(other.animation(forKey: LoomView.listMoveRaiseKey))
         }
         let crossfading = try view { ($0.listMoveBackdrop, $0.crossfadesListMoves) = ("card", true) }

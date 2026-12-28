@@ -2149,7 +2149,12 @@ impl Presenter {
                 Step::Group { effect, end: stop } => {
                     end = Some(stop as usize);
                     if matches!(effect, Effect::Transform(_) | Effect::Opacity(_) | Effect::Blur(_)) {
-                        if let Some(frame) = artwork_frame(scene.commands.get(i + 1..stop as usize)?, cmd.instance) {
+                        if matches!(effect, Effect::Opacity(1.0))
+                            && let Some([x, y]) = scene.known_turn_origin(i)
+                            && let Some(((width, height), _)) = own_sizes
+                        {
+                            style.rect(snap_frame(Frame { x, y, width, height }));
+                        } else if let Some(frame) = artwork_frame(scene.commands.get(i + 1..stop as usize)?, cmd.instance) {
                             style.rect(snap_frame(frame));
                         } else if let Some(((width, height), _)) = own_sizes
                             && matches!(effect, Effect::Transform(_) | Effect::Opacity(_))
