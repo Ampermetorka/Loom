@@ -117,6 +117,7 @@ pub struct Data<'a> {
     pub symbols: &'a Symbols,
     pub index: &'a Index,
     pub hints: &'a Hints,
+    pub localized_keys: &'a dyn Fn() -> &'a [Search],
     pub trust: Trust,
     pub prelude: Option<&'a Prelude>,
     pub libraries: &'a Libraries,
@@ -478,7 +479,7 @@ impl Data<'_> {
         }
         match callee {
             "l10n" | "tr" | "l10nPlural" => {
-                let found = ranked(&self.index.strings, partial, LIMIT, |s: &Search| s);
+                let found = ranked((self.localized_keys)(), partial, LIMIT, |s| s);
                 let items = found.into_iter().map(|search| {
                     let name = &search.name;
                     let call = format!("l10n(\"{name}\")");

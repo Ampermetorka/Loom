@@ -107,7 +107,7 @@ fn capabilities() -> Value {
 use super::{
     completion::{self, Data},
     entries::Library,
-    index::Index,
+    index::{Index, Search},
     names::Names,
     symbols::Symbols,
     units::Units,
@@ -226,6 +226,7 @@ pub struct Server {
     initialized: bool,
     completions: Vec<super::index::Item>,
     indexes: Vec<(Option<Rc<Local>>, Rc<Index>)>,
+    localized_keys: OnceCell<Vec<Search>>,
     shutdown: bool,
     pub exit: Option<u8>,
     docs: BTreeMap<String, Rc<Open>>,
@@ -568,6 +569,14 @@ impl Server {
         index
     }
 
+    fn localized_keys(&self) -> &[Search] {
+        self.localized_keys.get_or_init(|| {
+            let mut keys: Vec<_> = self.host.strings.keys().collect();
+            keys.sort_by(|a, b| loom_strings::order(a, b));
+            keys.into_iter().map(|key| Search::new(key)).collect()
+        })
+    }
+
     fn with_data<T>(&mut self, uri: &str, offset: usize, answer: impl FnOnce(&Data<'_>) -> T) -> T {
         let doc = self.docs[uri].clone();
         let index = self.index(doc.local.as_ref());
@@ -584,6 +593,7 @@ impl Server {
             symbols,
             index: &index,
             hints: &self.host.hints,
+            localized_keys: &|| self.localized_keys(),
             trust: self.environment.trust,
             prelude: self.environment.prelude.as_ref(),
             libraries: doc
