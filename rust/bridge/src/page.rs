@@ -2986,11 +2986,15 @@ pub(crate) mod motion_tests {
     }
 
     pub(crate) fn change(id: u64, time: f64, value: bool) {
+        change_slot(id, time, Input::Bool(value));
+    }
+
+    pub(crate) fn change_slot(id: u64, time: f64, value: Input<'_>) {
         let handle = find::<PageHandle>(id).unwrap();
         let mut guard = handle.lock().unwrap();
         let live = guard.as_mut().unwrap();
         live.surface.now = time;
-        perform(live, live.surface, &[Event::Set(SlotId(0), Input::Bool(value))], &[], Output::Advance).unwrap();
+        perform(live, live.surface, &[Event::Set(SlotId(0), value)], &[], Output::Advance).unwrap();
     }
 
     pub(crate) fn slide(id: u64, time: f64, by: f64) {
