@@ -68,7 +68,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             page = (handle, [])
         }
         if rustWheelMoves {
-            rustWheelMoves = rollRustPage(page.handle, size, scale: scale).consumed
+            rustWheelMoves = inputRustPage(page.handle, size, scale: scale, at: .zero, events: [[.int(10)]]).consumed
             if let rustRollPoint {
                 drawsRustPage = true
                 lookAfterRustScroll(rustRollPoint)
@@ -146,14 +146,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         session.engine.interfaceScale = RenderWindows.current.interfaceScale
         keepElements()
         _ = layout(in: size)
+        if !scrollActions.isIdle, scrollActions.update(self, session: session, time: time) { redraw() }
         _ = settle()
         endStoppedInput(at: time)
     }
 
-    var usesRustWheel: Bool { Self.rustWheel && !runtime.scrollHandlers && RustHostedPage.wheelRefusal(document) == nil }
+    var usesRustWheel: Bool { Self.rustWheel && RustHostedPage.wheelRefusal(document) == nil }
 
     func wakeHostedPage(byWheel: Bool = false) {
-        guard drawsRustPage, let hostedPage, !byWheel || rustPagePlace == nil || !usesRustWheel else { return }
+        guard drawsRustPage, let hostedPage, !byWheel || rustPagePlace == nil || !usesRustWheel || runtime.scrollHandlers else { return }
         if needsSwiftLayout, !hostedPage.holdsLists { hostedPage.takeSwipes() } else { hostedPage.wake { _ = layout(in: size) } }
     }
 
@@ -191,7 +192,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func stopRustWheel() {
-        if rustWheelMoves, let page = rustPagePlace { _ = wheelRolls(page.handle, page.size, scale: page.scale, false) }
+        if rustWheelMoves, let page = rustPagePlace { _ = inputRustPage(page.handle, page.size, scale: page.scale, at: .zero, events: [[.int(9), .bool(false)]]) }
     }
 
     func endRustWheel(_ phase: Int) {
@@ -1786,6 +1787,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         func pressHostedPage() { hostedPointer([[.int(0), .double(Double(p.x)), .double(Double(p.y)), .int(clicks)]], at: p, modifiers: modifiers) }
         if button == 0, !swiped { pressHostedPage() }
         #if os(Linux) || os(Windows)
+        if runtime.hasGeometryBindings, rustWheelPoint != nil, glideOwner?.kind == .page, let list = hostedPage?.turnedList { glideOwner = GlideOwner(list.element, .scroll) }
         if button == 0, pressRustField(p, clicks: clicks, modifiers: modifiers) { return }
         #endif
         wakeHostedPage()
@@ -2639,7 +2641,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if top.painter.menu != nil { return true }
         #if os(Linux) || os(Windows)
-        if let moved = turnRustPage(p, dx: dx, dy: dy, precise: precise) { return moved }
+        if !runtime.scrollHandlers, let moved = turnRustPage(p, dx: dx, dy: dy, precise: precise) { return moved }
         #endif
         if precise, pullEdge(p, dx: dx, dy: dy) { return false }
         if painter.swipes.tracks, swipe(p, dx: dx, dy: dy, precise: precise) { return true }
@@ -2698,6 +2700,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return true
         }
         if receiver != nil, container == nil, wheelPath.owner != nil { return false }
+        #if os(Linux) || os(Windows)
+        if runtime.scrollHandlers, let moved = turnRustPage(p, dx: dx, dy: dy, precise: precise) { return moved }
+        #endif
         if let e = tokens {
             apply(ScrollStep(to: e.clampedScrollOffset(e.scrollOffset.y - CGFloat(dy)), of: e), to: e)
             glideOwner = GlideOwner(e, .scroll)
@@ -2796,6 +2801,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func apply(_ step: ScrollStep, to e: Element, fromAction: Bool = false) {
+        if runtime.hasGeometryBindings { wakeForReading() }
         if !fromAction {
             scrollActions.cancel(e)
             #if LOOM_PORTABLE

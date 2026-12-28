@@ -243,7 +243,7 @@ final class RustHostedPage {
                 if adopted.insert(place.instance).inserted {
                     let old = element.scrollOffset, known = element.kind == .scroll ? place.distance(deferred: false).map { element.scrollPosition - $0 }.flatMap { abs($0 - place.offset.y) > 0.01 ? $0 : nil } : nil
                     if element.overscroll != 0 { element.settleScroll(at: element.clampedScrollOffset(element.scrollPosition)) }
-                    _ = element.adoptRustScroll(content: known == nil ? place.content : element.contentSize, size: place.size, offset: CGPoint(x: place.offset.x, y: known ?? place.offset.y))
+                    _ = element.adoptRustScroll(content: known == nil && !runtime.hasGeometryBindings ? place.content : element.contentSize, size: place.size, offset: CGPoint(x: place.offset.x, y: known ?? place.offset.y))
                     if element.scrollOffset != old {
                         element.touchToRoot()
                         moved = true
@@ -432,7 +432,7 @@ extension Screen {
         if reorder != nil { return "rows are dragged" }
         if painter.swipes.tracks, hostedPage?.shows(runtime, theme) != true { return "scrolling" }
         if frameRoot?.flights?.isIdle == false, frameRoot === self || document.hasFlightTargets || document.uses(.flightSource) { return "a view flies" }
-        if !scrollActions.isIdle || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
+        if !scrollActions.isIdle && !runtime.hasGeometryBindings || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
         if !pageSwipes.isEmpty || !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
         if !nested.isEmpty { return "child page" }
         if embedded != nil || !inLayers.isEmpty || painter.art != nil, document.nodes.contains(where: { $0.kind == .media }) { return "embedded media" }
@@ -443,6 +443,7 @@ extension Screen {
         session.engine.scale = CGFloat(scale)
         painter.scale = CGFloat(scale)
         let held = hostedPage ?? RustHostedPage(clock, painter.swipes)
+        if runtime.hasGeometryBindings, session.awaitsRows { session.buildMoreRows() }
         let hear = {
             if held.holdsLists { held.wakeLists { self.relayout() } }
             self.runHandlers(in: size, at: time)
@@ -496,14 +497,6 @@ extension Screen {
             events.insert([.int(13), .bool(refused.late), .bool(refused.trailing), .bool(refused.leading)], at: 1)
         }
         return inputRustPage(handle, size, scale: scale, at: p, events: events)
-    }
-
-    func wheelRolls(_ handle: UInt64, _ size: CGSize, scale: Double, _ on: Bool) -> (consumed: Bool, moved: Bool) {
-        inputRustPage(handle, size, scale: scale, at: .zero, events: [[.int(9), .bool(on)]])
-    }
-
-    func rollRustPage(_ handle: UInt64, _ size: CGSize, scale: Double) -> (consumed: Bool, moved: Bool) {
-        return inputRustPage(handle, size, scale: scale, at: .zero, events: [[.int(10)]])
     }
 }
 #endif
