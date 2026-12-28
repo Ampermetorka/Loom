@@ -431,25 +431,6 @@ public final class LoomLayoutSession {
     }
 }
 
-public extension Element {
-    var textRuns: LoomParsedSpans {
-        let s = style
-        if s.markdown.isEmpty {
-            switch s.spans {
-            case .null: return LoomParsedSpans(plain: s.rawText)
-            case let .spans(parsed): return parsed
-            default: return LoomParsedSpans(LoomSpans.parse(s.spans))
-            }
-        }
-        if s.spans.isNull && s.markdown == LoomRichMarkdown.mode {
-            return LoomParsedSpans(LoomRichMarkdown.parse(s.rawText))
-        }
-        let spans = s.spans.isNull ? Value.spans(LoomParsedSpans(plain: s.rawText)) : s.spans
-        return LoomParsedSpans(LoomSpans.parse(spans, markdown: s.markdown, boldInk: s.markdownInk,
-                                               linkWeight: s.markdownLink))
-    }
-}
-
 struct RowWindow {
     let rows: Element
     let scroll: Element?

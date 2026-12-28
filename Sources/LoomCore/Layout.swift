@@ -1,31 +1,5 @@
 import LoomGeometry
 
-public protocol TextMeasurer: AnyObject {
-    func measureText(_ element: Element, maxWidth: CGFloat) -> CGSize
-    func textBrokeLines(_ element: Element) -> Bool?
-    func imageSize(_ element: Element) -> CGSize
-    func imagePlaced(_ element: Element)
-    func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize?
-    func mediaSize(_ element: Element, offered: CGSize) -> CGSize?
-    func firstBaseline(_ element: Element) -> CGFloat?
-    func fieldBaseline(_ element: Element, height: CGFloat) -> CGFloat?
-}
-
-public extension TextMeasurer {
-    func textBrokeLines(_ element: Element) -> Bool? { nil }
-    func imagePlaced(_ element: Element) {}
-    func measureControl(_ element: Element, maxWidth: CGFloat) -> CGSize? { nil }
-    func mediaSize(_ element: Element, offered: CGSize) -> CGSize? { measureControl(element, maxWidth: offered.width) }
-    func firstBaseline(_ element: Element) -> CGFloat? { nil }
-    func fieldBaseline(_ element: Element, height: CGFloat) -> CGFloat? { nil }
-}
-
-enum MeasureWidthRange: UInt8 {
-    case exact, narrower, idealRow, idealBox
-
-    var isIdeal: Bool { self == .idealRow || self == .idealBox }
-}
-
 public final class LayoutEngine {
     public let measurer: TextMeasurer
     public private(set) var measureCount = 0
@@ -833,11 +807,6 @@ public final class LayoutEngine {
             child = parent
         }
         return false
-    }
-
-    static func isBaseline(_ v: Value) -> Bool {
-        guard case let .string(t) = v else { return false }
-        return t == "firstBaseline" || t == "baseline" || t == "lastBaseline"
     }
 
     private func measureFit(_ e: Element, _ children: [Element], _ inner: CGSize) -> (Int, CGSize) {
@@ -2538,144 +2507,38 @@ public final class LayoutEngine {
     }
 }
 
-extension Align {
-    init(_ v: Value, axis: Int) {
-        if case let .string(raw) = v, let known = Align.common(raw, axis: axis) {
-            self = known
-            return
-        }
-        let t = v.text.lowercased()
-        if t.isEmpty { self = .start; return }
-        if t == "center" || t == "middle" { self = .center; return }
-        if t == "stretch" || t == "fill" { self = .stretch; return }
-        if axis == 0 {
-            self = t.contains("leading") || t.contains("start") || t.contains("left") ? .start : (t.contains("trailing") || t.contains("end") || t.contains("right") ? .end : .center)
-        } else {
-            self = t.contains("top") ? .start : (t.contains("bottom") ? .end : (t.hasSuffix("leading") || t.hasSuffix("trailing") ? .center : .center))
-        }
-    }
-
-    private static func common(_ raw: String, axis: Int) -> Align? {
-        switch raw {
-        case "": return .start
-        case "center", "middle": return .center
-        case "stretch", "fill": return .stretch
-        case "leading": return axis == 0 ? .start : .center
-        case "trailing": return axis == 0 ? .end : .center
-        case "top": return axis == 0 ? .center : .start
-        case "bottom": return axis == 0 ? .center : .end
-        case "topLeading": return .start
-        case "topTrailing": return axis == 0 ? .end : .start
-        case "bottomLeading": return axis == 0 ? .start : .end
-        case "bottomTrailing": return .end
-        default: return nil
-        }
-    }
-}
-
-final class MeasureMemo {
-    private(set) var count: UInt8 = 0
-    private(set) var recalled = false
-    fileprivate var range1 = MeasureWidthRange.exact
-    fileprivate var range2 = MeasureWidthRange.exact
-    private var roundedTextFloor = Float.nan
-    fileprivate var textWidth = CGFloat.nan
-    fileprivate var proposal1 = CGSize.zero
-    fileprivate var answer1 = CGSize.zero
-    fileprivate var proposal2 = CGSize.zero
-    fileprivate var answer2 = CGSize.zero
-
-    fileprivate var textFloor: CGFloat {
-        get { CGFloat(roundedTextFloor) }
-        set {
-            let rounded = Float(newValue)
-            roundedTextFloor = CGFloat(rounded) < newValue ? rounded.nextUp : rounded
-        }
-    }
-
-    func reset() {
-        count = 0
-        recalled = false
-    }
-
-    static let overflowed: UInt8 = 3
-
+extension MeasureMemo {
     @inline(__always)
     func push(_ p: CGSize, _ a: CGSize, _ range: MeasureWidthRange) {
         if count < 2 || !range2.isIdeal || range1.isIdeal || proposal2.height != p.height {
-            range2 = range1
-            proposal2 = proposal1
-            answer2 = answer1
+            (proposal2, answer2, range2) = (proposal1, answer1, range1)
         }
-        range1 = range
-        proposal1 = p
-        answer1 = a
+        (proposal1, answer1, range1) = (p, a, range)
         recalled = false
         count = count < 2 ? count + 1 : MeasureMemo.overflowed
     }
 
     func recall(_ e: Element, _ p: CGSize, engine: LayoutEngine) -> Bool {
-        let p0 = e.storedProposal, a0 = e.measured
         var widened = false
-        if proposal1 == p || LayoutEngine.answers(e, proposal1, answer1, range1, p, widened: &widened) {
-            guard !engine.isBaselineReachable(e) else { return false }
-            if widened { e.setBit(Element.widenedBit, true) }
-            let oldRange = e.widthRange
-            e.setMeasurement(proposal1, answer1, range1)
-            recalled = true
-            range1 = oldRange
-            proposal1 = p0
-            answer1 = a0
-            return true
+        let first = proposal1 == p || LayoutEngine.answers(e, proposal1, answer1, range1, p, widened: &widened)
+        if !first {
+            guard count > 1 else { return false }
+            widened = false
+            guard proposal2 == p || LayoutEngine.answers(e, proposal2, answer2, range2, p, widened: &widened) else { return false }
         }
-        guard count > 1 else { return false }
-        widened = false
-        guard proposal2 == p || LayoutEngine.answers(e, proposal2, answer2, range2, p, widened: &widened) else { return false }
         guard !engine.isBaselineReachable(e) else { return false }
         if widened { e.setBit(Element.widenedBit, true) }
-        let oldRange = e.widthRange
-        e.setMeasurement(proposal2, answer2, range2)
+        let previous = (e.storedProposal, e.measured, e.widthRange)
+        if first {
+            e.setMeasurement(proposal1, answer1, range1)
+        } else {
+            e.setMeasurement(proposal2, answer2, range2)
+            (proposal2, answer2, range2) = (proposal1, answer1, range1)
+        }
+        (proposal1, answer1, range1) = previous
         recalled = true
-        range2 = range1
-        range1 = oldRange
-        proposal2 = proposal1
-        answer2 = answer1
-        proposal1 = p0
-        answer1 = a0
         return true
     }
-}
-
-struct SavedMeasures {
-    var p0 = CGSize.zero, a0 = CGSize.zero
-    var p1 = CGSize.zero, a1 = CGSize.zero
-    var p2 = CGSize.zero, a2 = CGSize.zero
-    var count: UInt8 = 0
-    var range0 = MeasureWidthRange.exact
-    var range1 = MeasureWidthRange.exact
-    var range2 = MeasureWidthRange.exact
-
-    init?(_ e: Element) {
-        guard e.bit(Element.measuredBit) else { return nil }
-        range0 = e.widthRange
-        p0 = e.storedProposal
-        a0 = e.measured
-        count = 1
-        guard let m = e.measureMemo, m.count > 0 else { return }
-        guard m.count < MeasureMemo.overflowed else { return nil }
-        range1 = m.range1
-        p1 = m.proposal1
-        a1 = m.answer1
-        count = 2
-        guard m.count > 1 else { return }
-        range2 = m.range2
-        p2 = m.proposal2
-        a2 = m.answer2
-        count = 3
-    }
-
-    var asksWiderSecond: Bool { count > 1 && p1.height == p0.height && p1.width > p0.width && p1.width.isFinite }
-    var asksInfiniteWidthSecond: Bool { count > 1 && p1.height == p0.height && !p1.width.isFinite && p0.width.isFinite }
 }
 
 extension Element {
