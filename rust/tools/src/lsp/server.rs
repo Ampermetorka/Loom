@@ -199,6 +199,7 @@ pub struct Host {
     pub prelude: Option<String>,
     pub prelude_docs: String,
     pub prelude_path: Option<std::path::PathBuf>,
+    pub module_paths: BTreeMap<String, std::path::PathBuf>,
     pub manifests: Vec<Value>,
     pub strings: std::collections::HashMap<String, String>,
     pub hints: Hints,
@@ -211,6 +212,7 @@ impl Default for Host {
             prelude: None,
             prelude_docs: String::new(),
             prelude_path: None,
+            module_paths: BTreeMap::new(),
             manifests: Vec::new(),
             strings: Default::default(),
             hints: Hints::default(),
@@ -497,6 +499,8 @@ impl Server {
                             let nav = super::navigation::Navigation::new(
                                 &self.docs,
                                 self.prelude.clone(),
+                                &self.host.module_paths,
+                                &self.environment.modules,
                             );
                             if method == "textDocument/definition" {
                                 nav.definition(uri, offset)
