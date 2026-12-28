@@ -260,3 +260,24 @@ fn software_blur_keeps_the_shader_and_bitmap_limits() {
     assert!(!floats_into(&rows[..8], 1, 2, 5, &mut pixels));
     assert!(!floats_into(&rows, 1, 2, usize::MAX, &mut pixels));
 }
+
+#[test]
+fn opaque_rows_are_clipped_and_transparent_gaps_still_show_the_destination() {
+    use loom_pixels::Run;
+    let mut top = Canvas::new(2, 0, 6, 2).unwrap();
+    let runs = Runs {
+        top: 0,
+        runs: vec![Run { start: 2, end: 8, value: 1.0 }, Run { start: 2, end: 4, value: 1.0 }],
+        ends: vec![1, 2],
+    };
+    top.fill([1.0, 0.0, 0.0, 1.0], &runs);
+    for opacity in [1.0, 0.5] {
+        let mut bottom = Canvas::new(0, 0, 6, 2).unwrap();
+        let all = Runs { top: 0, runs: vec![Run { start: 0, end: 6, value: 1.0 }; 2], ends: vec![1, 2] };
+        bottom.fill([0.0, 0.0, 1.0, 1.0], &all);
+        let mut expected = bottom.clone();
+        expected.fill([opacity, 0.0, 0.0, opacity], &runs);
+        bottom.composite(&top, opacity);
+        assert_eq!(bottom.bytes(), expected.bytes());
+    }
+}

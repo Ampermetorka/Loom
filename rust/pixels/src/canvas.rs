@@ -152,7 +152,12 @@ impl Canvas {
     pub fn composite(&mut self, other: &Self, opacity: f32) {
         self.change(&other.used, |row, first, line| {
             let end = first + line.len() as i64;
-            over_levels(line, first, &[Run { start: first, end, value: opacity }], other.line(row, &(first..end)));
+            let source = other.line(row, &(first..end));
+            if opacity == 1.0 && source.iter().all(|pixel| pixel[3] == 255) {
+                line.copy_from_slice(source);
+            } else {
+                over_levels(line, first, &[Run { start: first, end, value: opacity }], source);
+            }
         });
     }
 
