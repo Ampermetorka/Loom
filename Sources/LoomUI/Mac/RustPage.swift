@@ -1499,7 +1499,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         var shifts: [UInt64: CGFloat] = [:]
         for (id, element) in pagePins {
             if let shift = plugin.shift(for: element) { shifts[id] = shift }
-            pinnedLayers[ObjectIdentifier(element)]?.transform = CATransform3DMakeTranslation(0, shifts[id] ?? 0, 0)
+            pinnedLayers[ObjectIdentifier(element)]?.placePin(shifts[id] ?? 0)
         }
         guard shifts != pinShifts else { return }
         if !view.renderer.playingHosts.isEmpty { view.scheduleInlinePlayback() }
@@ -1596,7 +1596,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         forEachName(where: { $0.style.rowPin != .null }) { element, name in
             let layer = display.pinnedLayer(node: UInt32(bitPattern: element.node), ordinal: name)
             pinnedLayers[ObjectIdentifier(element)] = layer
-            layer?.transform = pins.transform(for: element) ?? CATransform3DIdentity
+            layer?.placePin(pins.shift(for: element) ?? 0)
         }
     }
 

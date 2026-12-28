@@ -620,6 +620,27 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(pins.rustPage?.pinnedLayer(of: date)).frame.minY, 8); XCTAssertTrue(list.rustDeferredLayout); XCTAssertEqual(realizedCount(in: list), 0)
     }
 
+    func testScrollMovesOnlyTheListAndThePhotoStillTravellingWithItsRows() throws {
+        let rows = try LoomCompiler.compile("ScrollView { List(spacing: 0) { for i in range(40) key i { Rect().background(.accent).frame(height: 50) }.rowHeight(50) } }")
+        let list = LoomView(document: rows, frame: CGRect(x: 0, y: 0, width: 360, height: 360), trust: .app, rendersInitially: false), images = FakeImageSource()
+        windows.append(makeWindow(list)); list.updateNow(); flush(list)
+        let pins = LoomView(document: try LoomCompiler.compile(Self.fixture("row-pin-redraw")), frame: list.bounds, images: images, trust: .app, rendersInitially: false)
+        list.addSubview(pins); pins.updateNow(); flush(pins); pins.pinRows(to: list)
+        let scroll = try XCTUnwrap(list.firstScroll()), root = try XCTUnwrap(list.layer)
+        scrollAndFlush(list, scroll, to: 80)
+        let photo = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: try XCTUnwrap(pins.element(withId: "p0"))))
+        let layers = pieces(root), redraws = RedrawCounter(root)
+        var changed = Set<CALayer>()
+        let watches = layers.flatMap { layer in [layer.observe(\.transform) { l, _ in changed.insert(l) }, layer.observe(\.bounds) { l, _ in changed.insert(l) }] }
+        for y in 81...140 {
+            changed.removeAll(); scrollAndFlush(list, scroll, to: CGFloat(y)); redraws.sample(root)
+            XCTAssertEqual(photo.frame, CGRect(x: 12, y: 210 - y, width: 36, height: 36))
+            XCTAssertEqual(changed.count, 2); XCTAssertTrue(changed.contains(photo))
+            XCTAssertEqual(pieces(root), layers); XCTAssertEqual(redraws.count, 0)
+        }
+        withExtendedLifetime(watches) {}
+    }
+
     func testPinnedMediaLayerFling() throws {
         let size = CGSize(width: 200, height: 300)
         let (list, _) = try makeHostedView(##"ScrollView { List(spacing: 0) { for i in range(30) key i { Rect().fill("#202020").frame(height: 50).fillWidth().id("r\(i)") }.rowHeight(50) } }.fillWidth().fillHeight()"##, state: [:], size: size)
