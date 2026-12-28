@@ -279,7 +279,12 @@ pub(crate) struct Hosts<'a> {
 impl<'a> Hosts<'a> {
     pub(crate) fn deadline(&self, start: f64, seconds: f64) -> f64 {
         if self.environment.as_deref().is_some_and(|e| e.millisecond_clock) {
-            (start * 1000.0 + seconds * 1000.0) / 1000.0
+            let milliseconds = |seconds: f64| {
+                let scaled = seconds * 1000.0;
+                let whole = scaled.round();
+                if whole / 1000.0 == seconds { whole } else { scaled }
+            };
+            (milliseconds(start) + milliseconds(seconds)) / 1000.0
         } else {
             start + seconds
         }
