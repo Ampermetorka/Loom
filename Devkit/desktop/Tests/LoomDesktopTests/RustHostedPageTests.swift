@@ -8,22 +8,25 @@ import LoomCompiler
 @testable import LoomCore
 import XCTest
 
-final class RustHostedPageTests: XCTestCase {
-    private let size = CGSize(width: 400, height: 240), listSize = CGSize(width: 300, height: 400)
-
-    private struct Frame: Decodable {
-        let picture: Data, offsets: [Double]?, values: [Data?]?, selection: [String?]?, count: Int?
+struct HostedFrames {
+    struct Frame: Decodable {
+        let picture: Data, offsets: [Double]?, values: [Data?]?, selection: [String?]?, count: Int?, events: [String]?, film: [Data]?
     }
     private static let swiftFrames = Result { () throws -> [String: [Frame]] in
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("CheckScreens/RustHostedPage.json.zst")
-        let bytes = try XCTUnwrap(LoomZstandard.frames(Array(Data(contentsOf: url))[...], expected: 22549588))
+        let bytes = try XCTUnwrap(LoomZstandard.frames(Array(Data(contentsOf: url))[...], expected: 28439224))
         return try JSONDecoder().decode([String: [Frame]].self, from: Data(bytes))
     }
-    private var frameIndex = 0, selection: [String?]?
-    private func recorded() throws -> Frame {
+    private var frameIndex = 0
+    mutating func next(_ name: String) throws -> Frame {
         defer { frameIndex += 1 }
         return try XCTUnwrap(Self.swiftFrames.get()[name]?.dropFirst(frameIndex).first)
     }
+}
+
+final class RustHostedPageTests: XCTestCase {
+    private let size = CGSize(width: 400, height: 240), listSize = CGSize(width: 300, height: 400)
+    private var reference = HostedFrames(), selection: [String?]?
 
     override func setUp() {
         super.setUp()
@@ -43,7 +46,7 @@ final class RustHostedPageTests: XCTestCase {
         var expected = 0
         let shown = try [true, false].map { rust -> Data in
             if !rust && RustHostedPage.rustOnly {
-                let frame = try recorded()
+                let frame = try reference.next(name)
                 XCTAssertEqual(frame.count, expected, message)
                 selection = frame.selection
                 return frame.picture
@@ -373,7 +376,7 @@ final class RustHostedPageTests: XCTestCase {
     private func playLists(_ source: String, _ acts: [Act], _ names: [String], _ state: [String: Value], steps: Int, held least: Int?, rolls: Bool = false, libraries: LoomLibraries = .standard, line: UInt, start: (Screen) throws -> Void = { _ in }) throws -> (rust: Played, swift: Played) {
         func play(rust: Bool) throws -> Played {
             if !rust && RustHostedPage.rustOnly {
-                let frame = try recorded(), offsets = try XCTUnwrap(frame.offsets), values = try XCTUnwrap(frame.values)
+                let frame = try reference.next(name), offsets = try XCTUnwrap(frame.offsets), values = try XCTUnwrap(frame.values)
                 XCTAssertEqual(offsets.count, steps, line: line)
                 XCTAssertEqual(values.count, names.count, line: line)
                 return (frame.picture, offsets, try values.map { data in
