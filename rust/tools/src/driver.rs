@@ -121,7 +121,7 @@ pub fn run_with_captures(
             } else {
                 crate::runner::strings::load_nearby(&file, &mut setup.env)?;
             }
-            crate::runner::drive::serve(
+            crate::runner::drive::serve_at_scale(
                 &file,
                 &setup.env,
                 parsed
@@ -129,6 +129,7 @@ pub fn run_with_captures(
                     .get("--scenario")
                     .copied()
                     .unwrap_or("default"),
+                crate::runner::drive::scale(&parsed)?,
                 io::stdin().lock(),
                 io::stdout().lock(),
             )

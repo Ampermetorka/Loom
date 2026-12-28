@@ -234,6 +234,16 @@ impl Screen<'_> {
         nearest_only: bool,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
+        Self::run_scaled(p, scenario, nearest_only, None, play)
+    }
+
+    pub(super) fn run_scaled<T>(
+        p: &Prepared,
+        scenario: &Scenario,
+        nearest_only: bool,
+        backing: Option<f64>,
+        play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
         match p.fonts {
             Fonts::Fixed => Self::run_with_layout(
                 p,
@@ -241,7 +251,7 @@ impl Screen<'_> {
                 nearest_only,
                 &mut Fallback,
                 Some(Fallback),
-                None,
+                backing,
                 play,
             ),
             Fonts::Host(open) => Self::run_with_layout(
@@ -250,7 +260,7 @@ impl Screen<'_> {
                 nearest_only,
                 &mut *open(scenario),
                 None,
-                None,
+                backing,
                 play,
             ),
         }

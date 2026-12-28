@@ -47,6 +47,71 @@ fn drive_uses_the_nearest_desktop_strings_unless_overridden() {
     assert_eq!(read(false, &["--trust", "untrusted"]), "Modal.OK");
 }
 
+#[test]
+fn both_drivers_place_nested_rows_at_the_requested_scale() {
+    let dir = support::Folder::new();
+    let file = dir.join("rows.loom");
+    fs::write(
+        &file,
+        r#"meta width = 100
+meta height = 40
+HStack(spacing: 0, alignment: .center) {
+    HStack(spacing: 0, alignment: .center) {
+        Text("Hi").frame(width: 20, height: 20).id("label")
+    }.frame(width: 40, height: 29).pixelCenter()
+}.frame(height: 40).pixelCenter().fillWidth()"#,
+    )
+    .unwrap();
+    for desktop in [false, true] {
+        let run = |scale: Option<&str>| {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_loom-tools"));
+            if desktop {
+                cmd.arg(&file).arg("--drive");
+            } else {
+                cmd.arg("drive").arg(&file).args(["--frames", "--json"]);
+            }
+            if let Some(scale) = scale {
+                cmd.args(["--scale", scale]);
+            }
+            cmd.output().unwrap()
+        };
+        for (scale, y) in [
+            (None, 10),
+            (Some("0.5"), 9),
+            (Some("1"), 9),
+            (Some("1.25"), 8),
+            (Some("1.5"), 9),
+            (Some("2"), 10),
+            (Some("4"), 10),
+        ] {
+            let out = run(scale);
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let report = json::parse(std::str::from_utf8(&out.stdout).unwrap()).unwrap();
+            let rows = report.field(if desktop { "rows" } else { "elements" });
+            let label = rows
+                .as_list()
+                .unwrap()
+                .iter()
+                .find(|r| r.string("id") == Some("label"))
+                .unwrap();
+            assert_eq!(
+                label.field("frame").as_list().unwrap()[1],
+                Value::Int(y),
+                "{desktop} {scale:?}"
+            );
+        }
+        for scale in ["0.49", "4.01", "NaN", "inf", "bad"] {
+            let out = run(Some(scale));
+            assert!(!out.status.success());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("--scale"));
+        }
+    }
+}
+
 fn drive(id: &str, source: &str, steps: &str) -> Result<Vec<Value>, String> {
     let file = std::env::temp_dir().join(format!("loom-drive-{id}-{}.loom", std::process::id()));
     fs::write(&file, source).unwrap();
