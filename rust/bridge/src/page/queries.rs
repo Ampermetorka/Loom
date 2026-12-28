@@ -851,7 +851,7 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 open.push((index as u32, w.0.len()));
                 w.u32(0)?;
                 let node = snapshot.layout.element(index).filter(|element| tree.is_live(*element)).map(|element| tree.n(element));
-                write_page_frame(item, node, &mut w)?;
+                write_page_frame(item, node, false, &mut w)?;
             }
             while let Some((_, start)) = open.pop() {
                 close_record(&mut w.0, start)?;
@@ -1004,10 +1004,15 @@ fn direction(node: &loom_runtime::layout::tree::Node) -> u8 {
     u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
 }
 
-fn write_page_frame(item: &loom_runtime::session::Instance, node: Option<&loom_runtime::layout::tree::Node>, w: &mut Writer) -> Option<()> {
+fn write_page_frame(
+    item: &loom_runtime::session::Instance,
+    node: Option<&loom_runtime::layout::tree::Node>,
+    disabled: bool,
+    w: &mut Writer,
+) -> Option<()> {
     w.u32(item.node.0)?;
     w.byte(item.kind)?;
-    w.byte(node.map_or(0, direction))?;
+    w.byte(node.map_or(0, direction) | (u8::from(disabled) << 3))?;
     w.u32(node.map_or(0, |n| u32::from(n.choice)))?;
     let f = node.map(|n| n.frame).unwrap_or_default();
     w.floats(&[f.x, f.y, f.width, f.height])
@@ -1036,7 +1041,11 @@ fn write_lent_target(page: &loom_runtime::page::Page<'_>, at: u32, frame: loom_r
         while let Some(index) = current {
             let item = items.get(index as usize)?;
             let element = snapshot.layout.element(index as usize)?;
-            write_page_frame(item, Some(snapshot.layout.layout.tree.n(element)), w)?;
+            const DISABLED_KEY: u16 = 58;
+            let props = item.properties.slice(session.properties())?;
+            let disabled = props.iter().rev().find(|p| p.key == DISABLED_KEY)
+                .is_some_and(|p| session.values().truth(p.value).unwrap_or(true));
+            write_page_frame(item, Some(snapshot.layout.layout.tree.n(element)), disabled, w)?;
             current = item.parent;
         }
         close_record(&mut w.0, start)?;
@@ -1366,6 +1375,30 @@ ScrollView {
         let names = query(id, &[Input::Text("namedParts"), Input::Text("row")]).unwrap();
         assert!(names.windows(5).any(|part| part == b"badge"));
         assert!(!names.windows(7).any(|part| part == b"private"));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn named_frames_follow_control_and_parent_availability() {
+        use loom_runtime::{model::SlotId, session::Event};
+        let id = test_page(r#"state locked = true
+VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabled(!locked)"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        for dark in [false, true] {
+            for locked in [false, true] {
+                {
+                    let mut guard = handle.lock().unwrap();
+                    let live = guard.as_mut().unwrap();
+                    let surface = super::super::Surface { dark, ..live.surface };
+                    let change = Event::Set(SlotId(0), Input::Bool(locked));
+                    super::super::perform(live, surface, &[change], &[], super::super::Output::Advance).unwrap();
+                }
+                let row = query(id, &[Input::Text("lentRow"), Input::Text("row")]).unwrap();
+                let path = &row[53..];
+                assert_eq!(path[5] & 8 != 0, locked);
+                assert_eq!(path[42 + 5] & 8 != 0, !locked);
+            }
+        }
         assert!(crate::free(id));
     }
 

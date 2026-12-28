@@ -1476,10 +1476,12 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testNamedLookupsStayOnTheDisplayedPage() throws {
-        let source = #"VStack { Rect().frame(width: 60, height: 20).fill(.accent).id("child") }.scale(0.5)"#
-        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 80))
-        for theme in [LoomTheme.light, .dark] {
+        let (view, _) = try makeHostedView(Self.fixture("rust-page-named-control"), state: [:], size: CGSize(width: 200, height: 80))
+        for (theme, locked) in [(LoomTheme.light, false), (.light, true), (.dark, false), (.dark, true)] {
             apply(theme, to: view)
+            set("locked", .bool(locked), in: view)
+            let child = view.rustOnly ? view.element(id: "child") : view.rustPage?.lendRow([.string("child")])
+            XCTAssertEqual(child?.style.disabled, locked)
             XCTAssertEqual(view.pageRect(id: "child"), CGRect(x: 85, y: 35, width: 30, height: 10))
             XCTAssertNotNil(view.attachmentLayer(id: "child"))
             XCTAssertNil(view.visualStyle(ofElement: "absent"))
