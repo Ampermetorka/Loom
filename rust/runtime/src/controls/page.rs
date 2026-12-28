@@ -1337,7 +1337,7 @@ impl ControlPage {
         session: &mut Session<'_>,
         page: &mut PageLayout,
         inputs: &[TimedInput<'_>],
-        tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
+        mut tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
         mut press: impl FnMut(TextSpot, &Session<'_>) -> Option<TextPress>,
     ) -> Result<&'a [Change]> {
         if self.revision != session.revision() {
@@ -1472,7 +1472,30 @@ impl ControlPage {
         }
         let captured = controls.capture(session);
         actions.links = controls.links.opened();
-        actions.dispatch(session, scene.targets, controls.changes(), tap)?;
+        actions.dispatch(
+            session,
+            &self.targets,
+            controls.changes(),
+            |id, local, press| {
+                if local.is_none()
+                    && let Some(window) = self.drawn_frame(id)
+                {
+                    let frame = self.nodes[id as usize].frame;
+                    return Tap {
+                        local: Point {
+                            x: frame.width / 2.,
+                            y: frame.height / 2.,
+                        },
+                        window: Point {
+                            x: window.x + window.width / 2.,
+                            y: window.y + window.height / 2.,
+                        },
+                        modifiers: 0,
+                    };
+                }
+                tap(id, local, press)
+            },
+        )?;
         for choice in actions.chose.drain(..) {
             controls.switch_choices.retain(|old| old.id != choice.id);
             controls.switch_choices.push(choice);
