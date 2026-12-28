@@ -279,6 +279,141 @@ impl SceneDrawing {
                         children: end.checked_sub(at as u32 + 1).ok_or(Error::Group)?,
                     }
                 }
+                Step::Group {
+                    effect:
+                        Effect::Mask {
+                            kind: MaskKind::Image,
+                            bounds,
+                            operand,
+                            ..
+                        },
+                    end,
+                } => {
+                    let loom_runtime::display::MaskOperand::Image {
+                        slice, fallback, ..
+                    } = scene.masks.get(operand as usize).ok_or(Error::Index)?
+                    else {
+                        return Err(Error::Effect);
+                    };
+                    let layer = if let Some(asset) = resources.mask_image(operand) {
+                        let mode = crate::placement::Placement::parse(
+                            slice.as_deref().unwrap_or("fit"),
+                        )
+                        .unwrap_or_default();
+                        let sliced = matches!(mode, crate::placement::Placement::Slice(_))
+                            && asset.size.width > 0.;
+                        let mut stencil = Vec::new();
+                        mode.parts(
+                            asset.size,
+                            bounds,
+                            crate::geometry::Affine::IDENTITY,
+                            1.,
+                            asset.viewport,
+                            |target, image| {
+                                let index = drawing.pictures.len() as u32;
+                                drawing.pictures.push(Picture {
+                                    handle: asset.handle,
+                                    time: asset.time,
+                                    shape: BoxShape {
+                                        frame: if sliced { target } else { bounds },
+                                        ..Default::default()
+                                    },
+                                    image,
+                                    tint: Some(u32::MAX),
+                                    opacity: 1.,
+                                    grows: asset.grows,
+                                });
+                                stencil.push(Command::Picture(index));
+                            },
+                        )?;
+                        extra_stencils.push((at, stencil));
+                        Layer::Mask { bounds, content: 0 }
+                    } else if let Some(shell) = fallback.and_then(|fb| fb.shell(bounds)) {
+                        clip(shell)
+                    } else {
+                        Layer::Opacity(1.)
+                    };
+                    let index = drawing.layers.len() as u32;
+                    drawing.layers.push(layer);
+                    Command::Group {
+                        layer: index,
+                        children: end.checked_sub(at as u32 + 1).ok_or(Error::Group)?,
+                    }
+                }
+                Step::Group {
+                    effect:
+                        Effect::Mask {
+                            kind: MaskKind::Sweep | MaskKind::Shimmer,
+                            bounds,
+                            operand,
+                            ..
+                        },
+                    end,
+                } => {
+                    let entry = scene.masks.get(operand as usize).ok_or(Error::Index)?;
+                    let band = scene
+                        .mask_bands
+                        .iter()
+                        .find(|(group, _)| *group as usize == at)
+                        .map(|(_, band)| *band)
+                        .or_else(|| entry.at(bounds.width, 0.));
+                    let layer = match band {
+                        None => Layer::Opacity(1.),
+                        Some(band) if !(bounds.width > 0. && band.reach > 0.) => {
+                            Layer::Opacity(band.rest.clamp(0., 1.) as f32)
+                        }
+                        Some(band) => {
+                            let mut positions = Vec::with_capacity(5);
+                            positions.push(0.0_f64);
+                            for x in [
+                                band.center - band.reach,
+                                band.center,
+                                band.center + band.reach,
+                            ] {
+                                let t = x / bounds.width;
+                                if t.is_finite() && t > 0. && t < 1. {
+                                    positions.push(t);
+                                }
+                            }
+                            positions.push(1.0_f64);
+                            positions.sort_by(f64::total_cmp);
+                            positions.dedup();
+                            if drawing.stops.len() + positions.len() > 1 << 20 {
+                                return Err(Error::Limit);
+                            }
+                            let range = TableRange {
+                                start: drawing.stops.len() as u32,
+                                count: positions.len() as u32,
+                            };
+                            drawing.stops.extend(positions.into_iter().map(|t| {
+                                let alpha = band.alpha(t * bounds.width).clamp(0., 1.);
+                                ColorStop {
+                                    at: t as f32,
+                                    color: packed([1., 1., 1., alpha], 1.),
+                                }
+                            }));
+                            let stencil = drawing.quad(Quad {
+                                shape: BoxShape {
+                                    frame: bounds,
+                                    ..Default::default()
+                                },
+                                gradient: Some(Gradient {
+                                    angle: 90.,
+                                    stops: range,
+                                }),
+                                ..Default::default()
+                            });
+                            extra_stencils.push((at, vec![stencil]));
+                            Layer::Mask { bounds, content: 0 }
+                        }
+                    };
+                    let index = drawing.layers.len() as u32;
+                    drawing.layers.push(layer);
+                    Command::Group {
+                        layer: index,
+                        children: end.checked_sub(at as u32 + 1).ok_or(Error::Group)?,
+                    }
+                }
                 Step::Group { effect, end } => {
                     let layer = group(effect, at, viewport)?;
                     let index = drawing.layers.len() as u32;
