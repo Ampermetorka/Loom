@@ -2063,11 +2063,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             view.menuEvent = event; defer { view.menuEvent = nil }
             return pointer(15, at: point, window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra: []) != nil
         }
-        guard kind == 2, r.integer(8) != nil, let node = r.count(), let x = r.double(), let y = r.double(), let frame = r.rect(),
+        guard kind == 2, let identity = r.integer(8), let node = r.count(), let x = r.double(), let y = r.double(), let frame = r.rect(),
               let segment = r.integer(8), let target = readTarget(&r, node: node), target.style.onMenu != nil else { return nil }
         target.adoptSlot(frame, under: nil)
         let previous = openingAnchor
-        openingAnchor = target; defer { openingAnchor = previous }
+        openingAnchor = target.kind == .text ? self.text(identity: identity) ?? target : target; defer { openingAnchor = previous }
         return view.openMenu(target, event: event, local: CGPoint(x: x, y: y), segment: Int(truncatingIfNeeded: segment))
     }
 
