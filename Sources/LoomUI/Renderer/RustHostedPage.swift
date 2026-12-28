@@ -468,10 +468,11 @@ final class RustHostedPage {
         return tick()
     }
 
+    private func path(_ element: Element) -> [Value]? { var known: [ObjectIdentifier: [Value]] = [:]; return runtime?.pagePath(to: element, &known) }
+
     func mark(_ selection: TextSelection?, _ ink: (Element) -> Ink) -> Bool {
-        var known: [ObjectIdentifier: [Value]] = [:]
         let next: [Value]? = selection.flatMap { selection in
-            guard !selection.range.isEmpty, let e = selection.element, let way = runtime?.pagePath(to: e, &known) else { return nil }
+            guard !selection.range.isEmpty, let e = selection.element, let way = path(e) else { return nil }
             return [.list(way), .int(selection.range.lowerBound), .int(selection.range.upperBound), .int(Int(ink(e).packed))]
         }
         guard next != marked else { return true }
@@ -482,9 +483,8 @@ final class RustHostedPage {
 
     func ring(_ e: Element?) -> Bool {
         guard !knowsRing || ringed?.element !== e else { return true }
-        var known: [ObjectIdentifier: [Value]] = [:]
-        let way = e.flatMap { self.runtime?.pagePath(to: $0, &known) }
-        guard e == nil || way != nil, var answer = observe([.string("ring"), way.map { .list($0) } ?? .null]), let moved = answer.byte() else { return false }
+        let way = e.flatMap(path).map(Value.list)
+        guard e == nil || way != nil, var answer = observe([.string("ring"), way ?? .null]), let moved = answer.byte() else { return false }
         (ringed, knowsRing) = (e?.link, true)
         return moved == 0 || tick()
     }
@@ -510,7 +510,10 @@ final class RustHostedPage {
 
     func giveDrafts(of screen: Screen) -> Bool {
         var known: [ObjectIdentifier: [Value]] = [:]
-        let new = screen.painter.texts.drafts(in: screen) { runtime?.pagePath(to: $0, &known) }
+        var new = screen.painter.texts.drafts(in: screen) { runtime?.pagePath(to: $0, &known) }
+        if let e = screen.painter.field?.element, e.kind == .codeField, !Field.secret(e), !sequence(first: e, next: \.parent).contains(where: { $0.style.preventsCapture }), let path = runtime?.pagePath(to: e, &known) {
+            new.append(.list([.list(path), .list(screen.painter.digits(e).entry.digits.map { $0.map(Value.int) ?? .null })]))
+        }
         guard new != drafts else { return true }
         drafts = new
         return observe([.string("drafts"), .list(new)]) != nil && tick()
@@ -551,9 +554,8 @@ final class RustHostedPage {
     func skipNextEntrances() { skipsEntrances = true }
 
     func shownOpacity(of e: Element) -> Double? {
-        var known: [ObjectIdentifier: [Value]] = [:]
-        guard let way = runtime?.pagePath(to: e, &known), var answer = observe([.string("shownOpacity"), .list(way), .double(clock.now)]) else { return nil }
-        return answer.double()
+        var answer = path(e).flatMap { observe([.string("shownOpacity"), .list($0), .double(clock.now)]) }
+        return answer?.double()
     }
 
     func hold(_ e: Element?) { holds.append((e?.link, clock.now)) }
@@ -597,8 +599,7 @@ final class RustHostedPage {
     }
 
     func revealFocus(_ element: Element) {
-        var known: [ObjectIdentifier: [Value]] = [:]
-        if let path = runtime?.pagePath(to: element, &known) { _ = send([[.int(19), .list(path)]], at: .zero, modifiers: 0) }
+        if let path = path(element) { _ = send([[.int(19), .list(path)]], at: .zero, modifiers: 0) }
     }
 
     private weak var glassPage: LoomBridgeObject?
@@ -624,8 +625,7 @@ final class RustHostedPage {
     }
 
     func ghost(of row: Element) -> RowGhost? {
-        var known: [ObjectIdentifier: [Value]] = [:]
-        guard let way = runtime?.pagePath(to: row, &known), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
+        guard let way = path(row), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
         recordsRows = true
         return RowGhost(Int(bitPattern: UInt(id)), self)
     }
