@@ -29,6 +29,17 @@ final class AnnouncementTests: ScreenTestCase {
         XCTAssertEqual(announcements.nodes(at: 8, on: screen).nodes.count, 0)
     }
 
+    func testAnnouncementsTrimAndRejectInvalidText() throws {
+        let screen = try screen()
+        var announcements = Announcements()
+        announcements.add("  Message sent \n")
+        announcements.add("   \t\r\n")
+        announcements.add("bad\0text")
+        announcements.add(String(repeating: "a", count: 1025))
+        announcements.add(String(repeating: "a", count: 1024))
+        XCTAssertEqual(announcements.nodes(at: 0, on: screen).nodes.map(\.label), ["Message sent", String(repeating: "a", count: 1024)])
+    }
+
     func testOnlyTheNewestAreKept() throws {
         let screen = try screen()
         var announcements = Announcements()
