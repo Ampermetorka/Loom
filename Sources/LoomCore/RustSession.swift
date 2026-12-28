@@ -123,6 +123,7 @@ package final class LoomRustSession {
     private weak var rule: LoomRule?
     package weak var owner: LoomRustSessionHost?
     package private(set) var handle: LoomBridgeObject?
+    package func setStructuralAnimation(_ seconds: Double) { _ = handle?.observe([.string("structuralAnimation"), .double(seconds)]) }
     private var cancelWake: (() -> Void)?, due = Double.infinity, clock = 0.0
     package var windowClock: (now: () -> Double, media: () -> Double)?
     private var timers: LoomActionTimers?

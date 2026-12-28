@@ -166,15 +166,14 @@ final class HorizontalListTests: XCTestCase {
         let (view, window) = try make(Self.items(20))
         defer { window.close() }
         view.structuralAnimation = 0.2
-        let fe = try XCTUnwrap(view.runtime.lazyForEaches.first)
         guard case var .list(items) = Self.items(20) else { return XCTFail() }
         items.insert(.record(["id": .int(100), "w": .double(60)]), at: 1)
         view.runtime.set("items", .list(items))
         view.updateNow()
-        let moved = try XCTUnwrap(fe.lazyRows?[2]?.children.first?.renderObject as? CALayer)
-        XCTAssertEqual(moved.frame.minX, 128)
-        XCTAssertNotNil(moved.animation(forKey: "position"))
-        let inserted = try XCTUnwrap(fe.lazyRows?[1]?.children.first?.renderObject as? CALayer)
-        XCTAssertNotNil(inserted.animation(forKey: "appear"))
+        let moved = try XCTUnwrap(view.rustPage?.layers(id: "col1").first)
+        XCTAssertEqual(try columns(view).lazyRows?[2]?.children.first?.frame.minX, 128)
+        XCTAssertEqual((moved.animation(forKey: "transform.translation.x") as? CAKeyframeAnimation)?.values?.first as? CGFloat, -64)
+        let inserted = try XCTUnwrap(view.rustPage?.layers(id: "col100").first)
+        XCTAssertEqual((inserted.animation(forKey: "opacity") as? CAKeyframeAnimation)?.values?.first as? CGFloat, 0)
     }
 }

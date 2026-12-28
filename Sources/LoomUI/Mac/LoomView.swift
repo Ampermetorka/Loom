@@ -79,7 +79,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     @_spi(LoomTools) public var onFieldSubmit: ((Element) -> Void)?
     public weak var segmentAccessibilityParent: NSView?
     public var hostedAccessibilityList: LoomHostedAccessibilityList?
-    public var structuralAnimation: Double = 0, suppressesRowMotion = false, keepsLayoutOnResize = false
+    public var structuralAnimation = 0.0 { didSet { if structuralAnimation != oldValue { runtime.pageSession?.setStructuralAnimation(structuralAnimation) } } }
+    public var suppressesRowMotion = false, keepsLayoutOnResize = false
     public var nativesFollowPaintOrder = false, nativeMovesFollowCurve = false
     public var nativeAppearanceSpringPivot: ((Element, NSView) -> CGPoint?)?
     public var dragThreshold: CGFloat = LoomPressTravel.dragThreshold

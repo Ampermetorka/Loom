@@ -840,6 +840,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard let session = runtime.pageSession else { return false }
         session.owner = self
         page = session.handle
+        if view.structuralAnimation > 0 { session.setStructuralAnimation(view.structuralAnimation) }
         return session.render(surfaceValues(current), [], theme: (colors, wallpaper))
     }
 
