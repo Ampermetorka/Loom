@@ -2689,8 +2689,8 @@ impl Traversal<'_> {
                 && self.entrances.pose(e).is_none()
                 && self.matching.arriving_frame(e).is_none()
                 && self.matching.transform(e).is_none()
-                && !self.matching.named(e)
                 && (self.row_flights.is_empty() || self.row_flight(e).is_none()))
+            && !self.matching.named(e)
             && !into.exits.dresses(e)
             && (leaf || !self.effects.has_cuts() && (transparent || !self.groups_depth(e)))
         {

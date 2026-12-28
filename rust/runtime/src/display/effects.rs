@@ -1756,6 +1756,9 @@ impl Effects {
                     || ex.glass.is_some()
                     || ex.backdrop.is_some()
                     || ex.shader.is_some()
+                    || ex.shimmer.is_some()
+                    || ex.wallpaper.is_some()
+                    || ex.spaced.is_some()
             })
     }
 
