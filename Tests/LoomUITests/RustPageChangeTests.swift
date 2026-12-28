@@ -1202,6 +1202,7 @@ final class RustPageChangeTests: XCTestCase {
             let control = LoomViewSlot(child), extra = LoomViewSlot(aux)
             let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 100), media: { e, _ in e.style.image == "history" ? control : e.style.image == "aux" ? extra : nil })
             XCTAssertTrue(child.superview === view && aux.superview === view)
+            XCTAssertEqual(view.accessibilityChildren()?.compactMap { $0 as? LoomView }, [child, aux])
             XCTAssertEqual(aux.frame, CGRect(x: 170, y: 50, width: 15, height: 12))
             XCTAssertEqual(child.frame, CGRect(x: 13, y: 11, width: 90, height: 32))
             if mode { XCTAssertTrue(view.rustDeferredLayout) }
@@ -1212,6 +1213,7 @@ final class RustPageChangeTests: XCTestCase {
             if mode { XCTAssertTrue(view.rustDeferredLayout) }
             view.publish("member", .string("")); view.updateNow(); flush(view)
             XCTAssertNil(child.superview)
+            XCTAssertEqual(view.accessibilityChildren()?.compactMap { $0 as? LoomView }, [])
             XCTAssertTrue(view.natives.isEmpty && aux.superview == nil)
             if mode { XCTAssertTrue(view.rustDeferredLayout) }
             view.publish("member", .string("history")); view.updateNow()

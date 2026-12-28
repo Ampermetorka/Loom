@@ -1696,7 +1696,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             guard let node = reader.integer(4), let ordinal = reader.integer(4),
                   let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
                   let enabled = reader.byte(), let focused = reader.byte(), let linked = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
-            let placed = elements[node << 32 | ordinal]
+            let placed = mediaElements[identity] ?? drawn[identity << 8 | UInt64(LoomMacResource.media.rawValue)]?.elements.first ?? elements[node << 32 | ordinal]
             guard let item = placed ?? inputTarget(node: Int(node), index: index, identity: identity, keeping: spokenItems[identity]) else { return nil }
             let element = item.style.onTextAction == nil ? item : text(identity: identity) ?? item
             if element !== placed { lent[identity] = element }
