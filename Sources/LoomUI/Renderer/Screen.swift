@@ -112,6 +112,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         drawsRustPage = true
         rustPagePlace = hostedPage == nil && page.children.isEmpty ? (page.handle, CGPoint(x: canvas.t.tx, y: canvas.t.ty), size, scale) : nil
         if let hostedPage, hostedPage.isMoving { redraw() }
+        drawnDue = clock.next
+        if let drawnDue { RenderWindows.current.wake(after: max(0, drawnDue - time)) }
         return true
     }
 
@@ -146,8 +148,19 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return needs
     }
 
+    var needsSwiftLayout: Bool { runtime.hasBusy || runtime.hasGeometryBindings || document.uses(.onChangeOf, .onAppear, .onDisappear) }
+
+    func runHandlers(in size: CGSize, at time: Double) {
+        runtime.restoreDeferredFlush()
+        session.engine.interfaceScale = RenderWindows.current.interfaceScale
+        keepElements()
+        _ = layout(in: size)
+        _ = settle()
+        endStoppedInput(at: time)
+    }
+
     private func wakeHostedPage() {
-        guard drawsRustPage, hostedPage != nil else { return }
+        guard drawsRustPage, hostedPage != nil, !needsSwiftLayout else { return }
         runtime.restoreDeferredFlush()
         _ = layout(in: size)
     }
@@ -695,17 +708,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if liveScrollRests { endLiveScroll() } else { followLiveScroll() }
             root = runtime.hasPendingChanges ? layout(in: size) : runtime.root
         }
-        func settle() {
-            for _ in 0..<4 {
-                #if !LOOM_ANDROID_DEMO
-                scenes?.pendingLayout = true
-                #endif
-                let appeared = session.runAppearanceHandlers(), cleared = clearQueries(), measured = runtime.publishGeometry(feedback: .heldUntilSettled)
-                guard appeared || cleared || measured else { break }
-                root = layout(in: size)
-            }
-        }
-        settle()
+        root = settle() ?? root
         if let field = leaving {
             leaving = nil
             if painter.field === field {
@@ -726,18 +729,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if startSlides(at: time) { root = layout(in: size) }
         checkReorder()
         if let e = focused, !LoomFocusTraversal.isVisible(e, in: runtime, forTab: false) { focused = nil }
-        if let e = drag, !fieldIsVisible(e) || (e.style.disabled || isBusy(e)) && (e.kind == .colorPicker || e.kind == .stepSlider || LoomSeekBar.hasKnob(e)) {
-            if e.kind == .colorPicker { ColorPicker.of(e).cancel() }
-            (drag, painter.scrub) = (nil, nil)
-        }
-        followSegmenting()
-        followSteps(dragged: drag, at: time)
-        if let pressed = painter.pressed, pressed.kind == .button || clearing, pressed.style.disabled || isBusy(pressed) {
-            cancelLongPress()
-            painter.pressed = nil
-            buttonPressCancelled = true
-        }
-        if let e = painter.presses.target ?? painter.ripples.target, e.style.disabled || isBusy(e) { endPress() }
+        endStoppedInput(at: time)
         if let selection = painter.selection {
             let e = selection.element
             if !fieldIsVisible(e) || e?.style.selectable != true || e.map({ type.selectable($0).text }) != selection.text { painter.selection = nil }
@@ -768,7 +760,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.flights = rootScreen.flights.flatMap { $0.isIdle ? nil : $0 }
         if painter.flights?.update(self) == true {
             root = layout(in: size)
-            settle()
+            root = settle() ?? root
         }
         painter.tabs?.sync(self)
         if let pins = painter.rowPins {
@@ -2846,6 +2838,34 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return pressedChild.pointerPinchTarget(kind)
         }
         return activePointerTarget { LoomPinchRule.action(kind, on: $0) != nil }
+    }
+
+    private func settle() -> Element? {
+        var root: Element?
+        for _ in 0..<4 {
+            #if !LOOM_ANDROID_DEMO
+            scenes?.pendingLayout = true
+            #endif
+            let appeared = session.runAppearanceHandlers(), cleared = clearQueries(), measured = runtime.publishGeometry(feedback: .heldUntilSettled)
+            guard appeared || cleared || measured else { break }
+            root = layout(in: size)
+        }
+        return root
+    }
+
+    private func endStoppedInput(at time: Double) {
+        if let e = drag, !fieldIsVisible(e) || (e.style.disabled || isBusy(e)) && (e.kind == .colorPicker || e.kind == .stepSlider || LoomSeekBar.hasKnob(e)) {
+            if e.kind == .colorPicker { ColorPicker.of(e).cancel() }
+            (drag, painter.scrub) = (nil, nil)
+        }
+        followSegmenting()
+        followSteps(dragged: drag, at: time)
+        if let pressed = painter.pressed, pressed.kind == .button || clearing, pressed.style.disabled || isBusy(pressed) {
+            cancelLongPress()
+            painter.pressed = nil
+            buttonPressCancelled = true
+        }
+        if let e = painter.presses.target ?? painter.ripples.target, e.style.disabled || isBusy(e) { endPress() }
     }
 
     private func layout(in viewport: CGSize) -> Element {
