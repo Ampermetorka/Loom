@@ -1377,12 +1377,18 @@ impl<'a> Session<'a> {
         )
     }
 
+    #[cfg(test)]
+    pub(crate) fn calls(&mut self) -> &mut crate::vm::Calls {
+        &mut self.calls
+    }
+
     pub fn refresh_environment(&mut self, environment: Environment<'a>) -> Result<()> {
-        self.calls.clear();
+        self.calls = Default::default();
         let keep_rows = self.has_lazy_rows() && environment.forms.is_none();
         let previous = self.hosts.environment.replace(Box::new(environment));
         if let Err(e) = self.run(&[Event::Refresh], &[], keep_rows) {
             self.hosts.environment = previous;
+            self.calls = Default::default();
             return Err(e);
         }
         self.settle();
@@ -2094,12 +2100,10 @@ impl<'a> Session<'a> {
             };
             let mark = next.arena.mark();
             let imported = next.arena.used_bytes();
-            let mut calls = if reuse {
-                std::mem::take(&mut self.calls)
-            } else {
+            if !reuse {
                 self.calls.clear();
-                Default::default()
-            };
+            }
+            let mut calls = std::mem::take(&mut self.calls);
             let rebuilt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let prior = (!reuse).then(|| self.values());
                 match self.rebuild(events, leaving, &mut next, prior, &mut calls, true)? {
