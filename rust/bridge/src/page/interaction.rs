@@ -1470,6 +1470,34 @@ mod tests {
     }
 
     #[test]
+    fn equivalent_control_labels_get_their_headings_and_keep_their_spelling() {
+        for (second, first_label, second_label) in [
+            ("Cafe\u{301}", "First, Café", "Second, Cafe\u{301}"),
+            ("Café", "First, Café", "Second, Café"),
+            ("Cafe", "Café", "Cafe"),
+        ] {
+            let id = hosted(&format!(r#"VStack(spacing: 0) {{
+                Text("First")
+                Toggle(true).accessibility("Café")
+                Text("Second")
+                Toggle(true).accessibility("{second}")
+            }}"#));
+            let rows = told(id, false).unwrap();
+            let spoken = {
+                let handle = find::<PageHandle>(id).unwrap();
+                let mut guard = handle.lock().unwrap();
+                let live = guard.as_mut().unwrap();
+                live.page.spoken_nodes(&live.metrics).unwrap()
+            };
+            assert!(crate::free(id));
+            for (index, label) in [(1, first_label), (3, second_label)] {
+                assert_eq!(rows[index][12], format!("{:?}", Input::Text(label)));
+                assert_eq!(spoken[index].label, label);
+            }
+        }
+    }
+
+    #[test]
     fn told_rows_keep_the_destination_of_a_single_link() {
         let id = hosted(r#"VStack {
             Text("Plain")
