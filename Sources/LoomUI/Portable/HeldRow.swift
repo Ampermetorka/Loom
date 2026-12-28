@@ -34,12 +34,12 @@ public extension LoomView {
         if LoomView.anchorLog { NSLog("loom.anchor hold %@ offset %.1f", position.map { "\($0)" } ?? "release", scrollIndex.first(in: runtime)?.scrollOffset.y ?? -1) }
         #endif
         heldRows.first = position?.row
-        if updateImmediately, position != nil, committed { updateNow() }
+        if updateImmediately, position != nil, committed { forceUpdate() }
     }
     func setScrollPosition(_ position: LoomScrollPosition?, in scroll: Element, updateImmediately: Bool = true) {
         if let rowPage { return rowPage.holdPosition(position, scroll, updateImmediately, false) }
         heldRows.set(position?.row, in: scroll)
-        if updateImmediately, position != nil, committed { updateNow() }
+        if updateImmediately, position != nil, committed { forceUpdate() }
     }
     @discardableResult
     func setScrollPosition(_ position: LoomScrollPosition?, inScrollWithID id: String, updateImmediately: Bool = true) -> Bool {

@@ -467,6 +467,7 @@ final class RustPageChangeTests: XCTestCase {
     func testHeldRustRowSurvivesPrependsAndReleaseBeforeCommit() throws {
         let (view, _) = try makeHostedView(Self.fixture("rust-held-row"), state: [:], size: CGSize(width: 200, height: 120))
         let scroll = try XCTUnwrap(view.firstScroll())
+        view.setScrollPosition(.init(key: .int(24), offset: 12)); XCTAssertEqual(scroll.scrollPosition, 948)
         scrollAndFlush(view, scroll, to: 410)
         view.setScrollPosition(.init(key: .int(10), offset: -10), updateImmediately: false)
         view.set("rows", .list((-2..<100).map(Value.int)))
