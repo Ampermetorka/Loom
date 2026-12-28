@@ -651,6 +651,8 @@ struct Scope<'a> {
     presenting: bool,
     transforms: bool,
     holding_exit: bool,
+    answers: super::answers::AnswerTargets,
+    signs: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1117,7 +1119,7 @@ impl PageLayout {
             self.reaches.resize(self.paints.len(), Reach::UNKNOWN);
             let transforms = !self.poses.is_empty() || !self.watched.is_empty()
                 || self.effects.has_scroll_paths() || self.entrances.moves() || self.matching.has_transforms() || !self.row_flights.is_empty() || self.row_drag.is_some();
-            let scope = Scope { pinned: &[], unshadowed: None, physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.0; 2], shift: None, stage, presenting: stage.is_some(), transforms, holding_exit: false };
+            let scope = Scope { pinned: &[], unshadowed: None, physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.0; 2], shift: None, stage, presenting: stage.is_some(), transforms, holding_exit: false, answers: self.answers.targets(), signs: self.signs.shows() };
             let root = self.root();
             Traversal::Layout(self).compose(root, &scope, grid, into);
             if self.row_drag.is_some() {
@@ -1724,6 +1726,8 @@ impl PageLayout {
             presenting: false,
             transforms: true,
             holding_exit: false,
+            answers: self.answers.targets(),
+            signs: self.signs.shows(),
         };
         Traversal::Displayed(self).compose(root, &scope, grid, &mut drawing);
         drawing.is_complete().then_some((size, drawing))
@@ -1785,6 +1789,8 @@ impl PageLayout {
             presenting: false,
             transforms: true,
             holding_exit: false,
+            answers: self.answers.targets(),
+            signs: self.signs.shows(),
         };
         Traversal::Displayed(self).compose_layer(source, &scope, true, grid, into);
         into.is_complete().then_some(size)
@@ -1810,7 +1816,7 @@ impl PageLayout {
         into.shown = None;
         if self.root() != NIL {
             let clip = Frame { x: 0., y: 0., width: size.width, height: size.height };
-            let scope = Scope { pinned: &[], unshadowed: None, physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.; 2], shift: None, stage: None, presenting: display.presenting, transforms: true, holding_exit: false };
+            let scope = Scope { pinned: &[], unshadowed: None, physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.; 2], shift: None, stage: None, presenting: display.presenting, transforms: true, holding_exit: false, answers: self.answers.targets(), signs: self.signs.shows() };
             Traversal::Displayed(self).compose(self.root(), &scope, grid, into);
         }
         into.is_complete() && display.is_complete()
@@ -2018,8 +2024,9 @@ impl Traversal<'_> {
             && paint.background.is_none() && !has_effects
             && (leaf || !self.effects.has_cuts())
             && !self.movers.covers(e)
-            && self.answers.look(e).is_none()
-            && self.signs.look(e).is_none() && !self.signs.light(e)
+            && (!scope.answers.includes(e) || self.answers.look(e).is_none())
+            && (!scope.signs || self.signs.look(e).is_none())
+            && !self.signs.light(e)
             && !self.tabs.shows(e) && self.tabs.element() != Some(e)
             && (!scope.transforms
                 || (self.poses.is_empty() || !self.poses.contains_key(&e))
@@ -2277,12 +2284,13 @@ impl Traversal<'_> {
                 paint.opacity = face.opacity;
             }
         }
-        let sign = if transparent || is_alone { None } else { self.signs.look(e) };
+        let feedback = !transparent && !is_alone;
+        let sign = if feedback && scope.signs { self.signs.look(e) } else { None };
+        let answer = if feedback && scope.answers.includes(e) { self.answers.look(e) } else { None };
         if let Some(sign) = sign {
             paint.opacity = sign.opacity.unwrap_or(paint.opacity);
             into.wake = Some(into.wake.map_or(sign.wake, |old| old.min(sign.wake)));
         }
-        let answer = if transparent || is_alone { None } else { self.answers.look(e) };
         if let Some(answer) = answer {
             paint.opacity *= answer.dim;
             into.wake = answer.wake.map(|wake| into.wake.map_or(wake, |old| old.min(wake))).or(into.wake);
@@ -2939,6 +2947,8 @@ impl Traversal<'_> {
                 presenting: scope.presenting,
                 transforms: scope.transforms,
                 holding_exit: scope.holding_exit || keep_exit && self.entrances.timer_pending,
+                answers: scope.answers,
+                signs: scope.signs,
             };
             pen.into.depth += 1;
             let group = glass_group.map(|spacing| {
