@@ -12,6 +12,7 @@ final class RustHostedPage {
     struct Surface: Equatable { let size: CGSize, scale: Double, flags: Int, fields: [Value] }
     struct RowRules: Equatable { var fades = false, backdrop: String? }
     private(set) var now = 0.0
+    private(set) var hasRow = false
     private let swipes: RowSwipes
     private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
     private var held: LoomRustSwipe.Held?, swiped: (id: Int, element: Weak)?
@@ -115,6 +116,7 @@ final class RustHostedPage {
     }
 
     func follow(_ runtime: LoomRuntime) {
+        if hasRow { isAwake = false }
         runtime.deferFlushForRust()
         if let surface { _ = step(surface, runtime.takeRustEvents(), []) }
     }
@@ -312,7 +314,8 @@ final class RustHostedPage {
             if requests.isEmpty, !gave { return true }
             gave = false
             if revealsFocus { _ = observe([.string("revealFocus")]) }
-            guard step(surface, [], requests) else { return false }
+            let edits = hasRow && !requests.isEmpty ? runtime.takeRustEvents() : []
+            guard step(surface, edits, edits.isEmpty ? requests : []) else { return false }
         }
         return true
     }
@@ -511,6 +514,7 @@ final class RustHostedPage {
     func readMotion(turnedAt time: Double? = nil) -> Bool {
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { return false }
         if let time, let list = zip(scrolls, motion.scrolls).first(where: { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }) { turned = (list.0.instance, time) }
+        hasRow = motion.flags & 32 != 0
         rowsChanged = rowsChanged || motion.flags & 16 != 0
         if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (hasTurned, listsMoved) = (true, true) }
         (isMoving, isSwiping, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.deadline, motion.scrolls)
@@ -520,6 +524,11 @@ final class RustHostedPage {
 }
 
 extension Screen {
+    var rustRowHole: Int? {
+        guard rustHoldsRow, var row = hostedPage?.observe([.string("rowHole")]) else { return nil }
+        return row.count()
+    }
+
     func updateHostedPage(_ size: CGSize, scale: Double, time: Double) -> String? {
         let runtime = self.runtime, identity = ObjectIdentifier(runtime)
         if let refused = hostedRefusal, refused.runtime == identity { return refused.reason }
@@ -527,7 +536,7 @@ extension Screen {
         if hostedPage == nil, document.uses(.physics), document.uses(.body, .joint, .game) { return refuse("host physics bodies") }
         if painter.isStage { return "stage" }
         if painter.holdsContent { return "a view lies under the page" }
-        if reorder != nil { return "rows are dragged" }
+        if reorder != nil, hostedPage?.hasRow != true || painter.art != nil && document.nodes.contains(where: { $0.kind == .image }) { return "rows are dragged" }
         if painter.swipes.tracks, hostedPage?.shows(runtime, theme) != true { return "scrolling" }
         if frameRoot?.flights?.isIdle == false, frameRoot === self || document.hasFlightTargets || document.uses(.flightSource) { return "a view flies" }
         if !scrollActions.isIdle && !runtime.hasGeometryBindings || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }

@@ -1824,8 +1824,9 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
         let slides = live.page.slide_targets();
         let (moving, due) = live.page.motion_schedule();
         let is_busy = live.page.shows_busy().ok()?;
+        let rows = u8::from(live.page.is_reordering()) << 5;
         let snapshot = live.page.snapshot().ok()?;
-        let mut w = frame::Writer(vec![moving.into()]);
+        let mut w = frame::Writer(vec![rows | u8::from(moving)]);
         w.floats(&[due])?;
         let instances = snapshot.session.instances();
         let revision = snapshot.session.revision();

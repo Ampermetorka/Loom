@@ -230,6 +230,11 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 }
             }
         }
+        [Input::Text("rowHole")] => {
+            if let Some(hole) = page.lifted_row_hole() {
+                w.count(hole)?;
+            }
+        }
         [Input::Text("reordering")] => w.byte(u8::from(page.is_reordering()))?,
         [Input::Text("surface"), Input::Text(name)] => {
             let at = page.named_instance(name)?;

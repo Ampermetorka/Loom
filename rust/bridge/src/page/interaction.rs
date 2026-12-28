@@ -499,7 +499,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     events.push(TimedInput { time: surface.now, event: Control::RepeatsKey });
                 }
                 events.push(TimedInput { time: surface.now, event });
-                if rows.len() == 1 && let Control::MovePress { point, .. } = event {
+                if rows.len() == 1 && let Control::MovePress { point, .. } = event && !guard.as_ref()?.page.is_reordering() {
                     let event = Control::Hover { point, leave_local: None, content_changed: false };
                     events.push(TimedInput { time: surface.now, event });
                 }
@@ -1498,6 +1498,24 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             assert!(crate::free(id));
         }
         assert_eq!(count, 59);
+    }
+
+    #[test]
+    fn a_held_move_over_a_row_keeps_its_drop_position() {
+        use Input::{Int, Text};
+        let id = open(r#"VStack(spacing: 0) {
+            for n in [0, 1, 2] key n { Rect().frame(width: 200, height: 30) }.onMove {}
+        }"#);
+        let read = |key| crate::page::queries::query(id, &[Text(key)]).unwrap();
+        asked(id, &[Int(0), Int(100), Int(15), Int(1)]);
+        assert_eq!(read("reordering"), [1]);
+        asked(id, &[Int(6), Int(100), Int(75), Int(3)]);
+        assert_eq!(read("reordering"), [1]);
+        assert_eq!(read("rowHole"), 2u32.to_le_bytes());
+        asked(id, &[Int(7)]);
+        assert_eq!(read("reordering"), [0]);
+        assert!(read("rowHole").is_empty());
+        assert!(crate::free(id));
     }
 
     #[test]
