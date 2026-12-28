@@ -1,6 +1,6 @@
 import Foundation
 import LoomCore
-#if os(Linux) || os(Windows)
+#if LOOM_PORTABLE && !os(Android)
 import CLoomBridge
 #endif
 
@@ -13,7 +13,7 @@ extension Screen {
                embedded: { self.documents(in: $0).filter { $0.isReadable(readsSensitive) } })
     }
 
-    #if os(Linux) || os(Windows)
+    #if LOOM_PORTABLE && !os(Android)
     func finishRustPage(at time: Double) {
         answerRustWishes()
         publishRustField()

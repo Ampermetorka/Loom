@@ -1,10 +1,10 @@
-#if os(Linux) || os(Windows)
+#if LOOM_PORTABLE && !os(Android)
 import Foundation
 import LoomCore
 import CLoomBridge
 
 extension Screen {
-    static var rustKeys = ProcessInfo.processInfo.environment["TG_RUST_KEYS"] != "0"
+    static var rustKeys = LoomSwiftTrial.rustOnly || ProcessInfo.processInfo.environment["TG_RUST_KEYS"] != "0"
     private static var rustField = (identity: UInt64?.none, shown: RenderedField(session: .max - 1)), typesEntry = false, typesCode = false
     private(set) static var pressesRustField = false
     static var composesInRust: Bool { rustTypist != nil && rustField.shown.marked != nil }

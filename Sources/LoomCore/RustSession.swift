@@ -89,6 +89,7 @@ package final class LoomRustSession {
     private var wake: DispatchWorkItem?, due = Double.infinity
     package var dirty = true, changesFromRender = false
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:], reads: [Int: (revision: Int, value: Value)] = [:], sent: [Int: (revision: Int, rows: [Value])] = [:]
+    static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
     private static let edited = 16 ... 2_048
 
     package static func bindings(_ runtime: LoomRuntime) -> Value {
@@ -124,7 +125,7 @@ package final class LoomRustSession {
         let displayOnly = settings != nil
         Self.lock.withLock { Self.hosts[id] = Host(session: self) }
         let bytes = [UInt8]((displayOnly ? document.withoutBehaviour() : document).encoded())
-        let settings: Value = settings ?? .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
+        let settings = settings ?? Self.initialSurface
         let initial = runtime?.slots.enumerated().map { slot, value -> Value in
             if !drawsPins, case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count), .bool(true)]) }
             return .list([.int(slot), value])

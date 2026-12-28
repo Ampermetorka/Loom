@@ -162,7 +162,11 @@ final class ScrollActions {
     }
 
     private func layOut(_ target: Element, _ session: LoomLayoutSession, _ screen: Screen) {
+        #if LOOM_NO_SWIFT_ENGINE
+        screen.relayout()
+        #else
         session.engine.layOutHiddenPages(around: target) { screen.relayout() }
+        #endif
     }
 
     private func goal(_ scroll: Element) -> CGFloat? {

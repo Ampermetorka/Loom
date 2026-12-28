@@ -1,4 +1,4 @@
-#if os(Linux) || os(Windows)
+#if LOOM_PORTABLE && !os(Android)
 import CLoomBridge
 import CLoomHost
 import Foundation
@@ -167,9 +167,9 @@ final class RustHostedPage {
             return open(runtime, palette, type, nextSurface, namesToSend) && settle(restoring: true) && hang(palette)
         }
         guard page != nil, leaseRows(runtime), settle(nextSurface), hang(palette) else { return false }
-        runtime.deferFlushForRust()
+        if runtime.pageSession == nil { runtime.deferFlushForRust() }
         let events = runtime.takeRustEvents()
-        if namesToSend == nil, events.isEmpty, fades.isEmpty, nextSurface == surface, !isMoving, deadline > time { return true }
+        if namesToSend == nil, events.isEmpty, fades.isEmpty, runtime.pageSession == nil || session?.dirty == false, nextSurface == surface, !isMoving, deadline > time { return true }
         for fade in fades { _ = observe(fade.command) }
         fades = []
         return step(nextSurface, events, [], namesToSend) && hang(palette)
@@ -198,6 +198,7 @@ final class RustHostedPage {
         (surface, hasStepped) = (next, true)
         concealsAgain = true
         pinEntriesRead = nil
+        if let session, runtime?.pageSession === session { return session.render(values(next, names), scrolls) && readMotion() }
         let packet = LoomRustPacket(.list([.list(values(next, names)), .list([]), .list(events), .list(scrolls)])).bytes
         reason = nil
         let answer = page.use { loom_page_advance($0, packet, packet.count) }
@@ -419,10 +420,15 @@ final class RustHostedPage {
         (concealed, holds) = ([], [])
         (landing, skipsEntrances, pulsed) = ([], false, [])
         (marked, ringed, knowsRing) = (nil, nil, true)
+        #if LOOM_NO_SWIFT_ENGINE
+        guard let active = runtime.pageSession, active.theme(colors, .null), active.render(values(surface, names), []) else { return false }
+        session = active
+        #else
         runtime.setRustSync(true)
         var settings = values(surface, names)
         settings[10] = runtime.leasedRows
         session = LoomRustSession(runtime, text: type, settings: .list(settings), colors: colors, drawsPins: true)
+        #endif
         guard page != nil, leaseRows(runtime), !runtime.hasLazyRowResources || step(surface, [], []) else { reason = reason ?? "open refused"; return false }
         if rowRules != RowRules() { sendRowRules() }
         return readMotion()
@@ -463,11 +469,8 @@ final class RustHostedPage {
         let node = Value.int(Int(element.node)), way: [Value]
         if let parent = element.parent {
             guard let before = self.way(to: parent, &known) else { return nil }
-            if let key = runtime.loopKey(of: element) {
-                way = before + [node, .int(-1), key]
-            } else {
-                way = before + [node, .int(parent.children.prefix { $0 !== element }.filter { $0.node == element.node }.count), .null]
-            }
+            if let key = runtime.loopKey(of: element) { way = before + [node, .int(-1), key] }
+            else { way = before + [node, .int(parent.children.prefix { $0 !== element }.filter { $0.node == element.node }.count), .null] }
         } else {
             guard element === runtime.root else { return nil }
             way = [node, .int(0), .null]
@@ -604,6 +607,11 @@ final class RustHostedPage {
         return tick()
     }
 
+    func revealFocus(_ element: Element) {
+        var known: [ObjectIdentifier: [Value]] = [:]
+        if let path = way(to: element, &known) { _ = send([[.int(19), .list(path)]], at: .zero, modifiers: 0) }
+    }
+
     func ghost(of row: Element) -> RowGhost? {
         var known: [ObjectIdentifier: [Value]] = [:]
         guard let way = way(to: row, &known), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
@@ -627,9 +635,7 @@ final class RustHostedPage {
         fades.append((ghost.id, [.string("fadeRow"), .int(ghost.id), .double(Double(place.x)), .double(Double(place.y)), .double(start), .double(duration)]))
     }
 
-    func removeGhosts(_ ids: Set<AnyHashable>) {
-        drop(ids.compactMap { ghosts.removeValue(forKey: $0)?.row })
-    }
+    func removeGhosts(_ ids: Set<AnyHashable>) { drop(ids.compactMap { ghosts.removeValue(forKey: $0)?.row }) }
 
     private func drop(_ rows: [Int]) {
         fades.removeAll { rows.contains($0.row) }
@@ -674,8 +680,9 @@ extension Screen {
 
     func updateHostedPage(_ size: CGSize, scale: Double, time: Double) -> String? {
         let runtime = self.runtime, identity = ObjectIdentifier(runtime)
-        if let refused = hostedRefusal, refused.runtime == identity { return refused.reason }
         func refuse(_ reason: String) -> String { hostedRefusal = (identity, reason); return reason }
+        #if !LOOM_NO_SWIFT_ENGINE
+        if let refused = hostedRefusal, refused.runtime == identity { return refused.reason }
         if hostedPage == nil, document.uses(.physics), document.uses(.body, .joint, .game) { return refuse("host physics bodies") }
         if painter.isStage { return "stage" }
         if painter.holdsContent { return "a view lies under the page" }
@@ -696,6 +703,7 @@ extension Screen {
         if !painter.lights.isEmpty { return "lit row" }
         if !overlayEffects.isIdle { return "an effect plays" }
         if painter.holdsRaised, hostRaisesOverViews { return "a view lies under a raised part" }
+        #endif
         takeUpdates(in: size)
         session.engine.scale = CGFloat(scale)
         painter.scale = CGFloat(scale)
@@ -710,9 +718,9 @@ extension Screen {
         if needsSwiftLayout || (physicsSimulation != nil || holdsInput) && (runtime.hasPendingChanges || runtime.hasDeferredRust) { hear() }
         hostedPage = held
         held.revealsFocus = followFocus { held.wake { self.relayout() } }
-        if painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
+        if !LoomSwiftTrial.rustOnly, painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
-        let flags = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | 16 | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0) | (painter.isFixture ? 256 : 0)
+        let flags = rustFlags | 16 | (!painter.glass.keyWindow() ? 64 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
         let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
         let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
@@ -730,8 +738,10 @@ extension Screen {
         if runtime.hasLoadMore, var more = held.observe([.string("loadMore")]) {
             while let id = more.text() { _ = runtime.handle("loadMore", [.string(id)]) }
         }
+        #if !LOOM_NO_SWIFT_ENGINE
         if probe != nil || runtime.dropTargets || scenes != nil || physicsSimulation != nil, var frames = held.observe([.string("openingFrames")]) { _ = runtime.root.adoptPageFrames(&frames) }
         physicsSimulation?.sync()
+        #endif
         if !painter.swipes.isEmpty || held.isSwiping {
             held.followSwipes { held.wake { relayout() } }
             if held.holdsSwipes { _ = held.settle() }
