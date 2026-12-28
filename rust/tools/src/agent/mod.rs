@@ -869,7 +869,7 @@ impl Host {
         Ok(Value::Record(result))
     }
 
-    fn dispatch(self, name: &str, args: &Value) -> Result<Value> {
+    fn dispatch(mut self, name: &str, args: &Value) -> Result<Value> {
         match name {
             "loom_docs" => self.docs(args),
             "loom_strings" => {
@@ -990,9 +990,11 @@ impl Host {
                 self.write("loom_edit_screen", args)
             }
             "loom_task" => {
-                let file = self.file(args)?;
+                let file = self.file(args)?.to_owned();
                 let id = required(args, "screen")?;
-                task::tool(id, file, &self.config.env, args).map(Value::Record)
+                let error = self.use_screen_components().err();
+                task::tool_with_components(id, &file, &self.config.env, args, error)
+                    .map(Value::Record)
             }
             "loom_budget" | "loom_query" | "loom_tree" | "loom_why" => self.inspect(name, args),
             _ => {

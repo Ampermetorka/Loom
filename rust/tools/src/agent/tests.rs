@@ -976,6 +976,46 @@ fn inspection_tools_check_their_arguments() {
 }
 
 #[test]
+fn task_resolves_user_and_host_components_on_the_current_screen() {
+    let repo = Repo::new("task-components");
+    let overrides = repo.0.join("overrides");
+    let library = "component Offer() { PriceTag(label: \"Tea\") }";
+    fs::write(overrides.join("components.loom"), library).unwrap();
+    let args = r#"{"screen":"shop.empty","goal":"truncation","budget":1}"#;
+    fs::write(overrides.join("shop.empty.loom"), "Offer()").unwrap();
+    let answer = repo.tool("task", args);
+    assert_eq!(answer.string("stop"), Some("satisfied"), "{answer:?}");
+    assert_eq!(answer.field("installed"), &Value::Bool(false));
+    assert_eq!(written(&repo, "shop.empty").as_deref(), Some("Offer()"));
+    fs::remove_file(overrides.join("shop.empty.loom")).unwrap();
+    fs::write(
+        repo.0
+            .join("packages/Shop/Sources/ShopUI/Loom/shop.empty.loom"),
+        "Offer()",
+    )
+    .unwrap();
+    assert_eq!(repo.tool("task", args).string("stop"), Some("satisfied"));
+    assert_eq!(written(&repo, "components").as_deref(), Some(library));
+    assert_eq!(written(&repo, "shop.empty"), None);
+}
+
+#[test]
+fn task_checks_arguments_and_screen_syntax_before_component_errors() {
+    let repo = Repo::new("task-errors");
+    let overrides = repo.0.join("overrides");
+    fs::write(overrides.join("components.loom"), "component Bad() {").unwrap();
+    let invalid = r#"{"screen":"shop.empty","goal":"truncation","budget":1,"variants":[{}]}"#;
+    assert_eq!(
+        failure(&repo, "task", invalid),
+        "Each variant needs structural edits"
+    );
+    let args = r#"{"screen":"shop.empty","goal":"truncation","budget":1}"#;
+    assert!(failure(&repo, "task", args).contains("never closed"));
+    fs::write(overrides.join("shop.empty.loom"), "Text(").unwrap();
+    assert!(failure(&repo, "task", args).starts_with("1:6:"));
+}
+
+#[test]
 fn contract_test_diff_task_and_ast_tools() {
     let repo = Repo::new("part-two");
     let contract = repo.tool("contract_test", r#"{"component":"PriceTag"}"#);
