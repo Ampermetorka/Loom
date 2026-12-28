@@ -2484,8 +2484,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return (item.style, layers.count == 1 ? layers.first : nil)
     }
 
-    func hasControl(at point: CGPoint) -> Bool? {
-        guard var reader = answer([.string("control"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
+    func hasControl(at point: CGPoint, painted: Bool = false) -> Bool? {
+        guard var reader = answer([.string(painted ? "takesClick" : "control"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
         return reader.byte().map { $0 != 0 }
     }
 

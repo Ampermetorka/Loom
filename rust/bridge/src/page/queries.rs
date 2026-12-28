@@ -196,6 +196,9 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.control_hit(point).ok()?.is_some().into())?;
         }
+        [Input::Text("takesClick"), x, y] => {
+            w.byte(page.takes_click(Point { x: number(x)?, y: number(y)? }, false).ok()?.into())?;
+        }
         [Input::Text(kind @ ("tap" | "menu" | "menuText")), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             let hit = match kind {

@@ -1534,6 +1534,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustOwns { runtime.deferLazyForRust = true }
         var result = flushRuntime()
         runtime.deferLazyForRust = wasDeferringLazy
+        if !result.isEmpty { placedForInput = nil }
         if let e = colorPickerTracking ?? stepSliderTracking, e.style.disabled || (runtime.hasBusy && e.isInBusySubtree) {
             (e.renderObject as? ColorPickerLayer)?.cancelTracking()
             (e.renderObject as? StepSliderLayer)?.cancelTracking()
@@ -5378,7 +5379,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return documentTextInput?.acceptsFirstMouse(event) ?? true
     }
 
-    private func hitsControl(at point: CGPoint) -> Bool {
+    func pageTakesClick(at point: CGPoint) -> Bool? { hitTestDepthContainerID == nil ? rustPage?.hasControl(at: projectedPoint(fromView: point), painted: true) : nil }
+
+    func hitsControl(at point: CGPoint) -> Bool {
         if hitTestDepthContainerID == nil, nativeKinds.isDisjoint(with: [.toggle, .segments, .stepSlider]), let hit = rustPage?.hasControl(at: projectedPoint(fromView: point)) { return hit }
         prepareInput()
         return hit(runtime.root, point, isInteractive) != nil

@@ -1363,6 +1363,18 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testAButtonThatComesLaterIsFoundUnderThePointer() throws {
+        let source = "state shown = false\nstate n = 0\nZStack(alignment: .topLeading) {\n Text(\"title\").margin(leading: 90, top: 10)\n if shown { Button { Text(\"<\") }.frame(width: 30, height: 30).pressScale(1.03).id(\"late\").margin(leading: 10, top: 10).transition(\"fade|fade\").onTap { n += 1 } }\n}"
+        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 60))
+        view.backgroundToken = "clear"
+        let point = CGPoint(x: 25, y: 25)
+        XCTAssertFalse(view.takesClick(at: point)); XCTAssertNil(view.interactiveElement(at: point))
+        view.publish("shown", .bool(true)); view.updateNow(); flush(view)
+        XCTAssertTrue(view.takesClick(at: point)); XCTAssertEqual(view.interactiveElement(at: point)?.style.id, "late")
+        view.publish("shown", .bool(false)); view.updateNow(); flush(view)
+        XCTAssertFalse(view.takesClick(at: point)); XCTAssertNil(view.interactiveElement(at: point))
+    }
+
     func testAFlightIsMirroredWhileTheSwiftLayoutStillSleeps() throws {
         let (view, _) = try makeHostedView("Rect().frame(width: 40, height: 20).keyframes(opacity: [1, 0], duration: 0.3).id(\"flight\")", state: [:], size: CGSize(width: 100, height: 60))
         XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout)
