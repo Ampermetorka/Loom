@@ -26,6 +26,7 @@ enum Content {
     Cast,
     Veiled,
     Paced,
+    Steady,
     Other,
     Offbeat,
     Gone,
@@ -335,6 +336,7 @@ extern "C" fn draw(_: f32, _: f32, _: f32, time: f64) {
             ring(10., 10.);
             loom_host_pace(0.1);
         }
+        Content::Steady => loom_host_pace(1. / 60.),
         Content::Other => wheel(10., 10., time, EVERY, &[0x00ff00ff, 0x0000ffff, 0xff0000ff]),
         Content::Offbeat => {
             loom_path_begin();
@@ -637,6 +639,21 @@ fn a_part_is_drawn_again_as_often_as_it_asks() {
         assert_eq!((after.0 - before.0, after.1 - before.1), (0, steps), "every {wait} s");
     }
     WAIT.set(None);
+}
+
+#[test]
+fn only_the_first_of_many_frames_starts_a_task() {
+    let _guard = exclusive();
+    let mut stand = Stand::new(Content::Steady, 1.);
+    let frames = [20, 40, 60, 80].map(|time| {
+        let staged = stand.painted().0;
+        TEST_TIME.set(Some(10. + f64::from(time) / 1000.));
+        stand.cx.platform().window(stand.window).unwrap().simulate_frame_request(RequestFrameOptions { bypass_inactive_throttling: true, ..Default::default() });
+        let has_task = stand.cx.tick();
+        stand.cx.run_until_parked();
+        (stand.painted().0 - staged, has_task)
+    });
+    assert_eq!(frames, [(1, true), (1, false), (1, false), (1, false)]);
 }
 
 #[test]
