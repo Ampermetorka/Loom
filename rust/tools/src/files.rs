@@ -250,6 +250,14 @@ pub fn parse_module(source: &str) -> Option<loom_compiler::syntax::FileAst> {
 }
 
 pub fn screens(root: &Path, exclude_modules: bool) -> std::collections::BTreeMap<String, PathBuf> {
+    matching_screens(root, exclude_modules, None)
+}
+
+pub(crate) fn matching_screens(
+    root: &Path,
+    exclude_modules: bool,
+    id: Option<&str>,
+) -> std::collections::BTreeMap<String, PathBuf> {
     let mut screens = std::collections::BTreeMap::new();
     if let Ok(packages) = fs::read_dir(root.join("packages")) {
         for package in packages.flatten() {
@@ -260,6 +268,7 @@ pub fn screens(root: &Path, exclude_modules: bool) -> std::collections::BTreeMap
                             let path = file.path();
                             if path.extension().is_some_and(|e| e == "loom")
                                 && let Some(stem) = path.file_stem().and_then(|n| n.to_str())
+                                && id.is_none_or(|name| name == stem)
                                 && !stem.ends_with(".test")
                                 && !stem.ends_with(".mock")
                             {
@@ -282,6 +291,31 @@ pub fn screens(root: &Path, exclude_modules: bool) -> std::collections::BTreeMap
     }
     screens
 }
+
+#[test]
+fn checking_one_id_keeps_the_same_module_and_sidecar_rules() {
+    let root = std::env::temp_dir().join(format!("loom-check-id-{}", std::process::id()));
+    let pages = root.join("packages/Chat/Sources/Chat/Loom");
+    fs::create_dir_all(&pages).unwrap();
+    for name in ["chat", "chat.list", "chat.list.test", "chat.list.mock"] {
+        fs::write(pages.join(format!("{name}.loom")), r#"Text("Chat")"#).unwrap();
+    }
+    fs::write(
+        pages.join("row.loom"),
+        "component Row(label) { Text(label) }",
+    )
+    .unwrap();
+    let select = |id| matching_screens(&root, true, Some(id));
+    let selected = select("chat.list");
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected["chat.list"], pages.join("chat.list.loom"));
+    for id in ["row", "chat.list.mock", "chat.list.test", "missing"] {
+        assert!(select(id).is_empty());
+    }
+    assert_eq!(screens(&root, true).len(), 2);
+    fs::remove_dir_all(root).unwrap();
+}
+
 pub fn screen(root: Option<&Path>, raw: &str) -> Option<PathBuf> {
     Path::new(raw)
         .canonicalize()

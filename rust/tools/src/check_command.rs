@@ -86,19 +86,20 @@ fn check(args: &[String], json: bool) -> Result<(bool, String), String> {
     if dry && !fix {
         return Err("--dry-run needs --fix".into());
     }
-    let config = parsed.runtime_environment()?;
-    let env = config.env;
-    let repo = config.root.as_deref();
-    let words = parsed.words;
-    let raw = words.first().copied().unwrap_or(".");
-    if let Some(root) = repo
-        && (words.is_empty() || !Path::new(raw).exists())
-    {
-        return repository(&env, root, words.first().copied(), fix, dry, json);
+    let mut config = parsed.runtime_environment()?;
+    let id = parsed.words.first().copied();
+    if id.is_none_or(|name| !Path::new(name).exists()) {
+        if id.is_some() {
+            config = config.discover_repository()?;
+        }
+        if let Some(root) = config.root.as_deref() {
+            return repository(&config.env, root, id, fix, dry, json);
+        }
     }
+    let raw = id.unwrap_or(".");
     let path =
         check_path(Path::new(raw)).map_err(|_| format!("screen or path not found: {raw}"))?;
-    target(&env, Path::new(raw), &path, fix, dry, json)
+    target(&config.env, Path::new(raw), &path, fix, dry, json)
 }
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -132,7 +133,7 @@ fn repository(
     dry: bool,
     json: bool,
 ) -> Result<(bool, String), String> {
-    let screens = crate::files::screens(root, true);
+    let screens = crate::files::matching_screens(root, true, id);
     if let Some(id) = id {
         let path = screens
             .get(id)
