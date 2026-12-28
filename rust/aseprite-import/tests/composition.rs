@@ -729,3 +729,76 @@ fn linked_prefix_dirty_restore_matches_independent_frames() {
         assert_eq!(actual, want, "frame {i} mismatch");
     }
 }
+
+#[test]
+fn integer_fast_paths_match_scalar_exhaustively() {
+    let mut back = Vec::with_capacity(256 * 256 * 4);
+    let mut front = Vec::with_capacity(256 * 256 * 4);
+    for b in 0..=255u8 {
+        for s in 0..=255u8 {
+            back.extend_from_slice(&[b, 255 - b, b.wrapping_mul(3), 255]);
+            front.extend_from_slice(&[s, 255 - s, s.wrapping_mul(5), if (b ^ s) == 17 { 0 } else { 255 }]);
+        }
+    }
+    for mode in 0..=18u8 {
+        let mut upper = layer(0, false, 255);
+        upper[16] = mode;
+        let bytes = file(
+            256,
+            32,
+            &[
+                layer(0, false, 255),
+                upper,
+                cel(0, 256, false, &back),
+                cel(1, 256, false, &front),
+            ],
+        );
+        let mut got = Vec::new();
+        parse(&bytes)
+            .unwrap()
+            .compose_frames(|_, canvas| got = canvas.to_vec())
+            .unwrap();
+        for (i, (&actual, (bp, fp))) in got
+            .iter()
+            .zip(back.as_chunks::<4>().0.iter().zip(front.as_chunks::<4>().0.iter()))
+            .enumerate()
+        {
+            let want = scalar_over(u16::from(mode), u32::from_be_bytes(*fp), u32::from_be_bytes(*bp), 1.0);
+            assert_eq!(actual, want, "mode {mode} pixel {i}");
+        }
+    }
+
+    let mut back_n = Vec::with_capacity(256 * 256 * 4);
+    let mut front_n = Vec::with_capacity(256 * 256 * 4);
+    for a in 0..=255u8 {
+        for x in 0..=255u8 {
+            let b = x.wrapping_mul(7).wrapping_add(a);
+            let s = x.wrapping_mul(13).wrapping_add(255 - a);
+            back_n.extend_from_slice(&[b, 255 - b, x, 255]);
+            front_n.extend_from_slice(&[s, 255 - s, 255 - x, a]);
+        }
+    }
+    let bytes = file(
+        256,
+        32,
+        &[
+            layer(0, false, 255),
+            layer(0, false, 255),
+            cel(0, 256, false, &back_n),
+            cel(1, 256, false, &front_n),
+        ],
+    );
+    let mut got = Vec::new();
+    parse(&bytes)
+        .unwrap()
+        .compose_frames(|_, canvas| got = canvas.to_vec())
+        .unwrap();
+    for (i, (&actual, (bp, fp))) in got
+        .iter()
+        .zip(back_n.as_chunks::<4>().0.iter().zip(front_n.as_chunks::<4>().0.iter()))
+        .enumerate()
+    {
+        let want = scalar_over(0, u32::from_be_bytes(*fp), u32::from_be_bytes(*bp), 1.0);
+        assert_eq!(actual, want, "normal alpha pixel {i}");
+    }
+}
