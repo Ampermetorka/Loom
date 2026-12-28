@@ -698,7 +698,7 @@ pub(crate) fn element_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut V
     append_rows(page.session, instance, None, moved, turned(page, instance), Rows::Element, bytes)
 }
 
-pub(crate) fn metal_fill(page: &Session<'_>, spec: Value, arguments: &[[f32; 4]]) -> Option<Vec<u8>> {
+pub(crate) fn metal_shader(page: &Session<'_>, spec: Value, arguments: &[[f32; 4]]) -> Option<Vec<u8>> {
     let mut w = Writer(vec![255]);
     w.value(page.values(), spec, 0)?;
     for row in arguments {
