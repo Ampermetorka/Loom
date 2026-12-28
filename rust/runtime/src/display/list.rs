@@ -52,12 +52,17 @@ impl Grid {
         if width <= 0.0 { 0.0 } else { width.max(1.0 / self.density()) }
     }
 
+    pub(super) fn line(self, width: f64) -> f64 {
+        if width <= 0.0 {
+            return width;
+        }
+        let pixels = if width <= 1.0 / self.backing { 1.0 } else { (width * self.density() - 0.501).ceil().max(1.0) };
+        pixels / self.density()
+    }
+
     fn divider(self, mut ink: Frame, vertical: bool) -> Frame {
         let side = if vertical { &mut ink.width } else { &mut ink.height };
-        if *side > 0.0 {
-            let pixels = if *side <= 1.0 / self.backing { 1.0 } else { (*side * self.density() - 0.501).ceil().max(1.0) };
-            *side = pixels / self.density();
-        }
+        *side = self.line(*side);
         ink
     }
 }
