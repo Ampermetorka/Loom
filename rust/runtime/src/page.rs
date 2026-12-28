@@ -1583,6 +1583,10 @@ impl<'doc> Page<'doc> {
         self.interaction.as_ref()?.controls.hold_deadline()
     }
 
+    pub fn forward_glass_presses(&mut self, presses: impl IntoIterator<Item = (InstanceId, [f64; 4])>) {
+        self.layout.forward_glass_presses(presses);
+    }
+
     pub fn glass_press(&mut self, point: Point) -> Result<crate::controls::page::GlassPress> {
         self.press_targets(point).map(|(glass, _)| glass)
     }

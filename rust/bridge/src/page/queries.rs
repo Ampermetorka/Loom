@@ -668,6 +668,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.slide_rows(rows.into_iter().zip(moves).filter_map(|(row, slide)| Some((row?, slide))));
             w.byte(1)?;
         }
+        [Input::Text("glassPresses"), Input::List(presses)] => {
+            let mut ways = Vec::with_capacity(presses.len());
+            let mut poses = Vec::with_capacity(presses.len());
+            for &press in presses {
+                let Input::List(&[way, x, y, right, down]) = press else { return None };
+                let pose = [number(x)?, number(y)?, number(right)?, number(down)?];
+                if !pose.iter().all(|&v| (v as f32).is_finite()) { return None; }
+                ways.push(way);
+                poses.push(pose);
+            }
+            let ids = row_ways::rows(page, &ways)?;
+            page.forward_glass_presses(ids.into_iter().zip(poses).filter_map(|(id, pose)| Some((id?, pose))));
+            w.byte(1)?;
+        }
         [Input::Text("drafts"), Input::List(drafts)] => {
             let pairs = drafts.iter().map(|&draft| match draft {
                 Input::List(&[place, Input::Text(text)]) => Some((place, text)),

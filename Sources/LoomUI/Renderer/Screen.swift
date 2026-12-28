@@ -202,6 +202,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hostedPointer([[.int(2), x, y, .null, .bool(false)]], at: p, modifiers: modifiers)
         followCursor(p)
         guard drawsRustPage, hostedPage != nil, reorder == nil, !hearsSwiftPointer else { return false }
+        releaseOutsideGlass()
         pointer = p
         return true
     }
@@ -249,7 +250,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.tabs?.sync(self)
     }
 
-    var holdsInput: Bool { drag != nil || painter.pressed != nil || painter.texts.holdsSearch }
+    var holdsInput: Bool {
+        drag != nil || painter.pressed != nil || painter.texts.holdsSearch || painter.externalGlassPresses.values.contains(where: \.forwarded)
+    }
 
     var usesRustWheel: Bool { Self.rustWheel && RustHostedPage.wheelRefusal(document) == nil }
 
@@ -816,6 +819,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         defer { drawing = false }
         var canvas = canvas
         canvas.scale = scale
+        if parent == nil { GlassClock.frame(time) }
+        painter.reducesMotion = reducesMotion
         #if LOOM_PORTABLE && !os(Android)
         if drawsRustPage { checkReorder() }
         if RustHostedPage.rustOnly || RustHostedPage.isOn && hostedRefusal?.runtime != ObjectIdentifier(runtime) {
@@ -925,12 +930,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if parent == nil {
             GlassHost.size = size
             GlassHost.scale = scale
-            GlassClock.frame(time)
         }
         painter.time = time
         if session.awaitsRows, [painter.bar.shown, painter.scrolled?.element].contains(where: { $0.map { painter.indicator($0) > 0 && session.awaitsRows(in: $0, size) } == true }) { finishOpening() }
         painter.mediaOffset = clock.mediaOffset
-        painter.reducesMotion = reducesMotion
         painter.tilts.scale = scale
         painter.focusRing = focused == nil ? nil : { [weak self] in self?.focusRing }
         painter.ringed = focused

@@ -4,6 +4,7 @@ import CLoomHost
 import Foundation
 import LoomBridge
 import LoomCore
+import LoomGeometry
 @_spi(LoomDesktop) import LoomUI
 
 final class RustHostedPage {
@@ -602,6 +603,28 @@ final class RustHostedPage {
         if let path = runtime?.pagePath(to: element, &known) { _ = send([[.int(19), .list(path)]], at: .zero, modifiers: 0) }
     }
 
+    private weak var glassPage: LoomBridgeObject?
+    private var forwardedGlass: [ObjectIdentifier: Value] = [:]
+
+    func giveGlassPresses(of screen: Screen) -> Bool {
+        let painter = screen.painter
+        guard !painter.externalGlassPresses.isEmpty || !forwardedGlass.isEmpty else { return true }
+        if painter.prepareExternalGlassPresses(in: screen.runtime.root, forwardedOnly: true) { screen.redraw() }
+        var known: [ObjectIdentifier: [Value]] = [:]
+        // The app can press the pane and a separate icon together. Direct presses and tabs already move in Rust.
+        let poses = painter.externalGlassPresses.compactMapValues { press -> Value? in
+            guard press.forwarded, let element = press.element else { return nil }
+            let pose = painter.shownGlassPress(press)
+            guard !pose.isIdentity, let path = way(to: element, &known) else { return nil }
+            return .list([.list(path), .double(Double(pose.m11)), .double(Double(pose.m22)), .double(Double(pose.m41)), .double(Double(pose.m42))])
+        }
+        guard poses != forwardedGlass || (!poses.isEmpty && glassPage !== page) else { return true }
+        guard observe([.string("glassPresses"), .list(Array(poses.values))]) != nil else { return false }
+        glassPage = page
+        forwardedGlass = poses
+        return tick()
+    }
+
     func ghost(of row: Element) -> RowGhost? {
         var known: [ObjectIdentifier: [Value]] = [:]
         guard let way = runtime?.pagePath(to: row, &known), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
@@ -780,6 +803,7 @@ extension Screen {
         guard held.conceal(painter.concealedElements + (painter.flights?.concealed.filter(isShown) ?? [])), held.giveHolds() else { return held.reason ?? "views that the app hides or holds" }
         painter.pulses.removeSettled(at: time)
         guard held.followHost(painter.pulses) else { return held.reason ?? "motion of the app" }
+        guard held.giveGlassPresses(of: self) else { return held.reason ?? "glass pressed by the app" }
         guard held.mark(painter.selection, painter.selectionInk(of:)) else { return held.reason ?? "marked text" }
         if runtime.pageSession == nil, wantedFocus != nil, hasKeyboard(), !(Self.rustKeys && held.takesKeys) { return "keyboard focus" }
         return nil
