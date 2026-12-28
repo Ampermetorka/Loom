@@ -66,7 +66,7 @@ struct LoomEffectSublayers {
     }
 }
 
-extension Renderer: LoomShaderHost {
+extension Renderer: LoomShaderHost, LoomMaterialHost {
     func applyEffects(_ l: LoomLayer, _ e: Element, _ s: ElementStyle) {
         if !s.hasEffects && !s.hasBoxShape && !s.hardEdges && s.mask == .null && l.carriesNoEffects { return }
         var fx = LoomEffectSublayers(l)
@@ -663,11 +663,6 @@ extension Renderer: LoomShaderHost {
         l.backgroundColor = nil
         l.borderWidth = 0
         l.cornerRadius = 0
-    }
-
-    static func maskImage(_ mask: Value, _ theme: LoomTheme) -> CGImage? {
-        guard case let .record(r) = mask, let name = r["image"]?.text else { return nil }
-        return theme.images?(name)
     }
 
     private func applyMask(_ l: LoomLayer, _ s: ElementStyle) {
