@@ -184,10 +184,14 @@ struct Session {
 
 impl Session {
     fn start(name: &str, input: bool) -> Self {
-        Self::start_with(name, MAIN, input)
+        Self::start_with_root(name, MAIN, input, None)
     }
 
     fn start_with(name: &str, source: &str, input: bool) -> Self {
+        Self::start_with_root(name, source, input, None)
+    }
+
+    fn start_with_root(name: &str, source: &str, input: bool, root: Option<PathBuf>) -> Self {
         let directory = folder(name);
         let main = directory.join("main.loom");
         let page = directory.join("page.loom");
@@ -202,7 +206,7 @@ impl Session {
                 let server = Server::start(socket.to_str().unwrap(), &info, Some("secret".into()), input)
                     .map_err(|e| e.to_string())?;
                 let env = Environment::default();
-                let mut host = Host::new(&server, &stop, &env, None, Record::empty());
+                let mut host = Host::new(&server, &stop, &env, root.as_deref(), Record::empty());
                 host.run(&main, "main", "default")
             })
         };
@@ -357,7 +361,7 @@ fn argument_mistakes_have_the_codes_of_swift() {
     assert_eq!(code("back", "\"window\":2"), ("not_found".into(), "Window 2 not found.".into()));
     assert_eq!(code("step", "\"direction\":\"sideways\"").0, "disabled");
     assert_eq!(code("step", "").0, "disabled");
-    for name in ["record_start", "record_stop", "replay", "mock", "stubs"] {
+    for name in ["record_start", "record_stop", "replay", "stubs"] {
         assert_eq!(code(name, "").0, "unsupported");
     }
     s.ok("scroll", "\"point\":[5,5],\"dy\":-40");
@@ -645,4 +649,153 @@ fn shot_reports_error_codes_and_refuses_blank_text_capture() {
         message.contains("screenshot cannot draw text"),
         "unexpected capture_failed message: {message}"
     );
+}
+
+#[test]
+fn mock_lists_opens_modal_and_page_feeds_data_and_reloads() {
+    let without_root = Session::start("mock-no-root", true);
+    let empty = without_root.ok("mock", "");
+    assert_eq!(empty.field("mockups").as_list().unwrap().len(), 0);
+    assert_eq!(empty.string("folder"), Some(""));
+    assert_eq!(without_root.error("mock", "\"action\":\"open\"").0, "bad_argument");
+    assert_eq!(without_root.error("mock", "\"action\":\"reload\"").0, "bad_argument");
+    assert_eq!(without_root.error("mock", "\"action\":\"bogus\"").0, "bad_argument");
+    assert_eq!(without_root.error("mock", "\"action\":\"open\",\"name\":\"alpha\"").0, "not_found");
+    assert_eq!(without_root.error("mock", "\"action\":\"reload\",\"name\":\"alpha\"").0, "not_found");
+    drop(without_root);
+
+    let root = folder("mock-root");
+    let mockups = root.join("mockups");
+    fs::create_dir_all(&mockups).unwrap();
+    fs::write(
+        mockups.join("alpha.loom"),
+        r#"import mock
+meta width = 280
+meta height = 200
+state title = "Initial"
+VStack(spacing: 4) {
+    Text(title).id("title")
+    Text(mock.state("extra")).id("extra")
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        mockups.join("alpha.json"),
+        r#"{"title":"From JSON","extra":"Extra value"}"#,
+    )
+    .unwrap();
+    fs::write(
+        mockups.join("sheet.loom"),
+        r#"meta width = 240
+meta height = 160
+meta presentation = "modal"
+Text("Modal mockup").id("sheet_text")
+"#,
+    )
+    .unwrap();
+    fs::write(mockups.join("broken.loom"), "VStack {\n").unwrap();
+    fs::write(mockups.join("baddata.loom"), "Text(\"ok\").id(\"ok\")\n").unwrap();
+    fs::write(mockups.join("baddata.json"), "not json").unwrap();
+    fs::write(mockups.join("arrdata.loom"), "Text(\"ok\").id(\"ok\")\n").unwrap();
+    fs::write(mockups.join("arrdata.json"), "[1, 2]").unwrap();
+
+    let s = Session::start_with_root("mock-session", MAIN, true, Some(root.clone()));
+
+    let listed = s.ok("mock", "\"action\":\"list\"");
+    assert_eq!(listed.string("folder"), Some(mockups.to_str().unwrap()));
+    let entries = listed.field("mockups").as_list().unwrap();
+    fn find<'a>(list: &'a [Value], name: &str) -> &'a Value {
+        list.iter().find(|e| e.string("name") == Some(name)).unwrap()
+    }
+    assert_eq!(find(entries, "alpha").field("data"), &Value::Bool(true));
+    assert_eq!(find(entries, "alpha").field("open"), &Value::Bool(false));
+    assert_eq!(find(entries, "sheet").field("data"), &Value::Bool(false));
+    assert_eq!(find(entries, "sheet").field("open"), &Value::Bool(false));
+
+    assert_eq!(s.error("mock", "\"action\":\"open\",\"name\":\"missing\"").0, "not_found");
+    assert_eq!(s.error("mock", "\"action\":\"open\",\"name\":\"broken\"").0, "compile_failed");
+    assert_eq!(s.error("mock", "\"action\":\"open\",\"name\":\"baddata\"").0, "bad_data");
+    assert_eq!(s.error("mock", "\"action\":\"open\",\"name\":\"arrdata\"").0, "bad_data");
+
+    let closed_reload = s.ok("mock", "\"action\":\"reload\",\"name\":\"alpha\"");
+    assert_eq!(closed_reload.string("name"), Some("alpha"));
+    assert_eq!(closed_reload.integer("reloaded"), Some(0));
+
+    let opened_alpha = s.ok("mock", "\"action\":\"open\",\"name\":\"alpha\"");
+    assert_eq!(opened_alpha.string("name"), Some("alpha"));
+    assert_eq!(opened_alpha.string("presentation"), Some("page"));
+    assert!(s.text_shown("From JSON"));
+    assert!(s.text_shown("Extra value"));
+    assert_eq!(s.ok("screens", "").field("navigation").integer("depth"), Some(2));
+    assert_eq!(s.ok("screens", "").field("modals").as_list().unwrap().len(), 0);
+    let listed_open = s.ok("mock", "");
+    assert_eq!(
+        find(listed_open.field("mockups").as_list().unwrap(), "alpha").field("open"),
+        &Value::Bool(true)
+    );
+
+    fs::write(
+        mockups.join("alpha.loom"),
+        r#"import mock
+meta width = 280
+meta height = 200
+state title = "Initial"
+VStack(spacing: 4) {
+    Text("v2 " + title).id("title")
+    Text(mock.state("extra")).id("extra")
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        mockups.join("alpha.json"),
+        r#"{"title":"Reloaded JSON","extra":"Updated extra"}"#,
+    )
+    .unwrap();
+    let reloaded = s.ok("mock", "\"action\":\"reload\",\"name\":\"alpha\"");
+    assert_eq!(reloaded.string("name"), Some("alpha"));
+    assert_eq!(reloaded.integer("reloaded"), Some(1));
+    assert!(s.text_shown("v2 Reloaded JSON"));
+    assert!(s.text_shown("Updated extra"));
+
+    fs::write(mockups.join("alpha.loom"), "VStack {\n").unwrap();
+    assert_eq!(s.error("mock", "\"action\":\"reload\",\"name\":\"alpha\"").0, "compile_failed");
+    assert!(s.text_shown("v2 Reloaded JSON"));
+    fs::write(
+        mockups.join("alpha.loom"),
+        r#"import mock
+meta width = 280
+meta height = 200
+state title = "Initial"
+VStack(spacing: 4) {
+    Text("v2 " + title).id("title")
+    Text(mock.state("extra")).id("extra")
+}
+"#,
+    )
+    .unwrap();
+    fs::write(mockups.join("alpha.json"), "{").unwrap();
+    assert_eq!(s.error("mock", "\"action\":\"reload\",\"name\":\"alpha\"").0, "bad_data");
+    assert!(s.text_shown("v2 Reloaded JSON"));
+
+    let opened_sheet = s.ok("mock", "\"action\":\"open\",\"name\":\"sheet\"");
+    assert_eq!(opened_sheet.string("presentation"), Some("modal"));
+    assert!(s.text_shown("Modal mockup"));
+    assert_eq!(s.ok("screens", "").field("modals").as_list().unwrap().len(), 1);
+    assert_eq!(s.ok("screens", "").field("navigation").integer("depth"), Some(2));
+    s.ok("close", "");
+    assert_eq!(s.ok("screens", "").field("modals").as_list().unwrap().len(), 0);
+
+    let override_page = s.ok("mock", "\"action\":\"open\",\"name\":\"sheet\",\"presentation\":\"page\"");
+    assert_eq!(override_page.string("presentation"), Some("page"));
+    assert_eq!(s.ok("screens", "").field("modals").as_list().unwrap().len(), 0);
+    assert_eq!(s.ok("screens", "").field("navigation").integer("depth"), Some(3));
+    s.ok("back", "");
+    s.ok("back", "");
+    assert_eq!(s.ok("screens", "").field("navigation").integer("depth"), Some(1));
+    assert!(s.text_shown("Count 0"));
+
+    drop(s);
+    let _ = fs::remove_dir_all(&root);
 }
