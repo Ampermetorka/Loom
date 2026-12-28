@@ -585,6 +585,17 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u32(at.unwrap_or(u32::MAX))?;
             }
         }
+        [Input::Text("presentation"), owner, x, y] => {
+            let identity = match owner {
+                Input::Int(key) => key,
+                Input::List(_) => row_ways::rows(page, &[owner])?.pop()??.0 as i64,
+                _ => return None,
+            };
+            let at = instance(page, identity)?;
+            let hit = page.presentation_hit(at, Point { x: number(x)?, y: number(y)? }).ok()??;
+            w.put(&identity.to_le_bytes())?;
+            w.byte(hit.into())?;
+        }
         [Input::Text("foreground"), x, y] => {
             w.byte(page.foreground_hit(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
         }
@@ -1321,9 +1332,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("popoverAnchor"), Input::Text(name), scroll, distance, ref args @ ..] => {
             if name.is_empty() { *reason = Reason::Invalid; return None }
             let snapshot = page.snapshot().ok()?;
-            if snapshot.revision != live.presented { *reason = Reason::Pending; return None }
+            let acting = matches!(args, [Input::Bool(true)]);
+            if live.presented == 0 || snapshot.revision != live.presented && !acting { *reason = Reason::Pending; return None }
             let at = match args {
                 [] | [Input::Null] => unique(&snapshot, name, None, reason)?,
+                [Input::Bool(true)] => {
+                    *reason = Reason::Stale;
+                    let target = snapshot.layout.mounted_instance(page.activated()?)?;
+                    if unique(&snapshot, name, Some(target), reason)? != target { return None }
+                    target
+                }
                 [Input::List([generation, Input::Int(identity)])] => {
                     *reason = Reason::Stale;
                     if integer::<u64>(*generation)? != id { return None }
@@ -2532,6 +2550,26 @@ ScrollView {
         }
         assert!(!allowed("reader", "around"));
         assert!(!allowed("art", "unknown"));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn presentation_uses_the_mounted_occurrence_and_its_local_point() {
+        use Input::{Int, Text};
+        let id = test_page(r#"HStack(spacing: 0) {
+            Rect().fill(.accent).frame(width: 60, height: 60).id("plain")
+            Rect().fill(.accent).frame(width: 60, height: 60).id("raised").aboveNatives()
+        }"#);
+        let key = |name| {
+            let bytes = query(id, &[Text("lentRow"), Text(name)]).unwrap();
+            i64::from_le_bytes(bytes[..8].try_into().unwrap())
+        };
+        let hit = |owner, x| query(id, &[Text("presentation"), Int(owner), Int(x), Int(10)]);
+        let (plain, raised) = (key("plain"), key("raised"));
+        assert_eq!(hit(plain, 10).unwrap()[8], 0);
+        assert_eq!(hit(raised, 10).unwrap()[8], 1);
+        assert_eq!(hit(raised, 70).unwrap()[8], 0);
+        assert_eq!(hit(-1, 10), None);
         assert!(crate::free(id));
     }
 

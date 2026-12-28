@@ -2173,17 +2173,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if changed { CATransaction.flush() }
     }
 
-    func pressHit(_ point: CGPoint) -> (AnyHashable, Element)? {
+    func pressHit(_ point: CGPoint) -> (UInt64, Element)? {
         guard var r = hits("tap", at: point), let hit = readPressHit(&r), !hit.1.style.disabled else { return nil }
         return (hit.0, lentRows[hit.0]?.row ?? hit.1)
     }
 
-    fileprivate func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? {
-        guard let identity = r.integer(8), let node = r.count(), r.double() != nil, r.double() != nil, let frame = r.rect(),
-              let element = view.readTarget(&r, node: node) else { return nil }
-        element.adoptSlot(frame, under: nil)
-        return (identity, element)
-    }
+    fileprivate func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? { view.readPressHit(&r) }
 
     func pressTarget(at point: CGPoint, includingTaps: Bool) -> (style: ElementStyle, layer: CALayer?)? {
         guard let page, var reply = hits(includingTaps ? "hitPressOrTap" : "hitPress", at: point),
@@ -2193,10 +2188,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return (item.style, layers.count == 1 ? layers.first : nil)
     }
 
-    func hasControl(at point: CGPoint, painted: Bool = false) -> Bool? {
-        guard var reader = answer([.string(painted ? "takesClick" : "control"), .double(point.x), .double(point.y)], geometry: true, allowsPending: true) else { return nil }
-        return reader.byte().map { $0 != 0 }
-    }
+    func hasControl(at point: CGPoint) -> Bool? { hits("control", at: point)?.firstFlag }
 
     func cursor(at p: CGPoint, buttons: Bool, hidden: Bool, action: String?, link: Bool, field: Bool, selectable: Bool) -> String? {
         var reader = answer([.string("cursor"), .double(p.x), .double(p.y), .bool(buttons), .bool(hidden), action.map(Value.string) ?? .null, .bool(link), .bool(field), .bool(selectable)], geometry: true, awake: true)
@@ -2320,7 +2312,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         var input: [Value] = kind == 7 ? [.int(kind)] : [.int(kind), .double(point.x), .double(point.y)] + extra
         if kind == 12 { input.append(.bool(visiblePointer == nil || location != nil)) }
         if kind == 0, view.usesWindowPointerForPressTarget != nil || view.requiresTopmostPressTarget != nil, let (id, hit) = pressHit(p) {
-            let target = (id.base as? UInt64).flatMap { lentRows[$0]?.row } ?? hit
+            let target = lentRows[id]?.row ?? hit
             input += [.bool(view.usesWindowPointerForPressTarget?(target) == true), .bool(view.requiresTopmostPressTarget?(target) == true)]
         }
         guard let result = session.pointer(input, window: window, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }

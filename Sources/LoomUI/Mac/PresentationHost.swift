@@ -4,6 +4,7 @@ import LoomNavigation
 @_exported import struct LoomNavigation.LoomSwipeTracker
 
 public final class LoomPresentationHost: NSView {
+    var blocksMisses = false
     public var followsElementFrame = false
     private(set) var loadedForeground: CALayer?
     weak var owner: LoomView?
@@ -213,7 +214,7 @@ extension LoomView {
         set { renderer.presentations = newValue }
     }
 
-    func renders(_ element: Element, in host: LoomPresentationHost) -> Bool { rustDeferredLayout ? rustPage?.presents(host) == true : element.rendered }
+    func renders(_ element: Element, in host: LoomPresentationHost) -> Bool { rustPage?.presents(host) == true }
 
     func showPresentationRoutes() {
         renderer.presentationRoutesChanged = true

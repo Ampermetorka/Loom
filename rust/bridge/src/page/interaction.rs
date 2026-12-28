@@ -450,6 +450,9 @@ pub(crate) fn point_out(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer
 }
 
 pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer {
+    if let Some(command) = data.and_then(|bytes| bytes.strip_prefix(b"LPS1")) {
+        return super::state::request(id, command);
+    }
     super::reply(id, |guard, _| {
         packet(data?, |root| {
             let [settings, measurements, context, inputs, replies @ ..] = list(root)? else {
@@ -2396,6 +2399,87 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(send(4.2, &release), (0, 31));
         assert_eq!(send(5., &press(30., 4, true)), (0, 31));
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn replacing_a_pressed_branch_does_not_transfer_the_release() {
+        use Input::{Bool, Int, Null};
+        use loom_runtime::{model::SlotId, session::Event};
+        let id = open(r#"state live = true
+            if live { Rect().frame(width: 100, height: 50).onTap { emit("chosen") } }
+            else { Rect().frame(width: 100, height: 50).onTap { emit("other") } }"#);
+        let press = [Int(0), Int(100), Int(50), Int(1)];
+        let release = [Int(1), Int(100), Int(50), Null, Bool(false)];
+        asked(id, &press);
+        {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut page = handle.lock().unwrap();
+            let live = page.as_mut().unwrap();
+            live.page.with_session(|s| s.step(&[Event::Set(SlotId(0), Bool(false))])).unwrap();
+            perform(live, live.surface, &[], &[], Output::Advance).unwrap();
+        }
+        asked(id, &release);
+        crate::with_page_snapshot(id, |s| assert!(s.session.effects().is_empty())).unwrap();
+        asked(id, &press);
+        asked(id, &release);
+        crate::with_page_snapshot(id, |s| assert_eq!(s.session.effects().len(), 1)).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_menu_pick_can_only_anchor_its_own_occurrence_during_release() {
+        use Input::{Bool, Int, Null, Text};
+        let id = open(r#"VStack(spacing: 0) {
+            Rect().frame(width: 200, height: 50).onTap { emit("pick", 0) }.id("first")
+            Rect().frame(width: 200, height: 50).onTap { emit("pick", 1) }.id("second")
+        }"#);
+        let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        assert!(super::super::page_presented(id, revision));
+        let anchor = |name, action| super::super::queries::query(id, &[Text("popoverAnchor"), Text(name), Null, Int(0), action]);
+        assert!(anchor("first", Null).is_some());
+        asked(id, &[Int(0), Int(100), Int(75), Int(1)]);
+        asked(id, &[Int(1), Int(100), Int(75), Null, Bool(false)]);
+        assert!(anchor("second", Bool(true)).is_some());
+        assert!(anchor("first", Bool(true)).is_none());
+        asked(id, &[Int(7)]);
+        assert!(anchor("second", Bool(true)).is_none());
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn busy_release_does_not_replay_the_press() {
+        use Input::{Bool, Int, List, Null};
+        let id = open(r#"Rect().frame(width: 200, height: 100).onTap { emit("tap") }"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        asked(id, &[Int(0), Int(30), Int(20), Int(1)]);
+        let release = [Int(1), Int(30), Int(20), Null, Bool(false)];
+        {
+            let _guard = handle.lock().unwrap();
+            let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Int);
+            let data = written(&[List(&surface), List(&[]), List(&[Int(0); 3]), List(&[List(&release)])]);
+            let answer = dispatch(id, Some(&[b"LPI1", &data[..]].concat()));
+            assert_eq!(answer.reason, super::super::Reason::Busy as u32);
+        }
+        asked(id, &release);
+        crate::with_page_snapshot(id, |s| assert_eq!(s.session.effects().len(), 1)).unwrap();
+        asked(id, &release);
+        crate::with_page_snapshot(id, |s| assert!(s.session.effects().is_empty())).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn selectable_text_keeps_the_press_from_its_parent() {
+        use Input::{Bool, Int, Null};
+        for (target, expected) in [("", 0), (r#".onTap { emit("text") }"#, 1)] {
+            let doc = test_document(&format!(r#"HStack {{ Text("Read").selectable(){target} }}
+                .frame(width: 200, height: 100).tapOnPress().onTap {{ emit("row") }}"#));
+            let id = super::super::host::tests::hosted_document(&doc, 1);
+            asked(id, &[Int(0), Int(100), Int(50), Int(1)]);
+            crate::with_page_snapshot(id, |s| assert!(s.session.effects().is_empty())).unwrap();
+            asked(id, &[Int(1), Int(100), Int(50), Null, Bool(false)]);
+            crate::with_page_snapshot(id, |s| assert_eq!(s.session.effects().len(), expected)).unwrap();
+            assert!(crate::free(id));
+        }
     }
 
     #[test]

@@ -246,7 +246,8 @@ package final class LoomRustSession {
         guard let handle else { return nil }
         let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list(command), compact: true).bytes
         failure = nil
-        do { return try LoomRustReader(handle.use { loom_page_advance($0, packet, packet.count) }.bytes()) }
+        let call = command.first?.asString?.hasPrefix("pointer") == true ? loom_page_input : loom_page_advance
+        do { return try LoomRustReader(handle.use { call($0, packet, packet.count) }.bytes()) }
         catch LoomPageFailure.elementLimit { failure = LoomPageFailure.elementLimit; runtime?.exceeded = "more than \(runtime?.maximumElements ?? LoomRuntimeLimits.elements) elements"; return nil }
         catch { failure = error; return nil }
     }

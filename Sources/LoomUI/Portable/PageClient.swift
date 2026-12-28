@@ -259,34 +259,37 @@ public extension LoomView {
         while !r.isAtEnd, let name = r.text() { ids.append(name) }
         return ids
     }
+    internal func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? {
+        guard let identity = r.integer(8), let node = r.count(), r.double() != nil, r.double() != nil, let frame = r.rect(),
+              let element = readTarget(&r, node: node) else { return nil }
+        element.adoptSlot(frame, under: nil)
+        return (identity, element)
+    }
     func pressHit(at point: CGPoint) -> (identity: AnyHashable, target: Element)? {
+        guard let page = presentedPage else { return nil }
         #if os(macOS) && !LOOM_PORTABLE
-        if let page = rustPage, page.isLive { return page.pressHit(point) }
+        guard let hit = rustPage?.pressHit(point) else { return nil }
+        #else
+        guard var r = hitQuery("tap", point), let hit = readPressHit(&r), !hit.1.style.disabled else { return nil }
         #endif
-        return interactiveElement(at: point).map { (ObjectIdentifier($0), $0) }
+        return ([page.id, hit.0], hit.1)
+    }
+    private func hitQuery(_ name: String, _ point: CGPoint) -> LoomRustReader? {
+        #if os(macOS) && !LOOM_PORTABLE
+        return rustPage?.hits(name, at: point)
+        #else
+        return presentedPage?.observe([.string(name), .double(point.x), .double(point.y)])
+        #endif
     }
     func hitID(at point: CGPoint, where matches: (String) -> Bool) -> String? {
-        #if os(macOS) && !LOOM_PORTABLE
-        if let page = rustPage, page.isLive {
-            guard var reply = page.hits("hitIDs", at: point) else { return nil }
-            while let id = reply.text() { if matches(id) { return id } }
-            return nil
-        }
-        #endif
-        return deepestElement(at: point) { !$0.style.id.isEmpty && matches($0.style.id) }?.style.id
+        guard var reply = hitQuery("hitIDs", point) else { return nil }
+        while let id = reply.text() { if matches(id) { return id } }
+        return nil
     }
-    func hitsDrag(at point: CGPoint) -> Bool {
-        #if os(macOS) && !LOOM_PORTABLE
-        if let page = rustPage, page.isLive { return page.hits("hitDrag", at: point)?.firstFlag == true }
-        #endif
-        return deepestElement(at: point) { $0.style.onDrag != nil } != nil
-    }
-    func hitsHorizontalScroll(at point: CGPoint) -> Bool {
-        #if os(macOS) && !LOOM_PORTABLE
-        if let page = rustPage, page.isLive { return page.hits("hitStrip", at: point)?.firstFlag == true }
-        #endif
-        return deepestElement(at: point) { $0.kind == .hscroll && !$0.style.pager && $0.contentSize.width > $0.frame.width + 1 } != nil
-    }
+    internal func hitsControl(at point: CGPoint) -> Bool { hitQuery("control", point)?.firstFlag == true }
+    internal func pageTakesClick(at point: CGPoint) -> Bool { hitQuery("takesClick", point)?.firstFlag == true }
+    func hitsDrag(at point: CGPoint) -> Bool { hitQuery("hitDrag", point)?.firstFlag == true }
+    func hitsHorizontalScroll(at point: CGPoint) -> Bool { hitQuery("hitStrip", point)?.firstFlag == true }
     func pressTarget(at point: CGPoint, includingTaps: Bool = false) -> (style: ElementStyle, layer: LoomPlatformLayer?)? {
         #if os(macOS) && !LOOM_PORTABLE
         if let page = rustPage, page.isLive { return page.pressTarget(at: point, includingTaps: includingTaps) }

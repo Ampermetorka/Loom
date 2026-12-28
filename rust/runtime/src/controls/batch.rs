@@ -656,6 +656,7 @@ impl Target {
 
 pub(super) fn pressed(walk: &mut HitWalk, scene: &Scene<'_>, p: Point) -> Option<Hit> {
     let mut cover = NativeCover::new(scene.tree.nodes.iter().any(|node| node.above_natives));
+    let mut selectable = false;
     let mut control = None;
     let first = walk.first(&scene.tree, scene.root, p, |hit| {
         let Some(t) = scene.targets.get(hit.instance as usize) else {
@@ -664,9 +665,10 @@ pub(super) fn pressed(walk: &mut HitWalk, scene: &Scene<'_>, p: Point) -> Option
         if cover.hides(scene.tree.nodes, scene.targets, hit.instance, |_| true) {
             return false;
         }
-        if control.is_none() && t.takes_press() {
+        if control.is_none() && t.takes_press() && (!selectable || t.keeps_press()) {
             control = Some(hit);
         }
+        selectable |= t.is_text && t.selectable;
         t.takes_press_first
     });
     let is_free = |hit: &Hit| !scene.targets[hit.instance as usize].control.busy;
@@ -3035,8 +3037,10 @@ impl Controls {
         instances.get(self.focus? as usize).map(|instance| instance.identity)
     }
 
-    pub(crate) fn keeps_hover(&self) -> bool {
-        self.keeps_hovered && self.hover.is_some()
+    pub(crate) fn tracks_instances(&self) -> bool {
+        self.press.is_some() || self.press_handler.is_some() || self.drag.is_some()
+            || self.focus.is_some() || self.hover.is_some() || self.hover_color.is_some()
+            || self.hover_content.is_some() || self.pinches.iter().any(|p| p.instance.is_some())
     }
 
     pub(crate) fn capture(&self, session: &mut crate::session::Session<'_>) -> CapturedInstances {

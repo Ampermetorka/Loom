@@ -1035,11 +1035,15 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertEqual(cursorRow, .int(5))
                 XCTAssertEqual(page.runtime.value(of: "over"), .int(5))
                 XCTAssertEqual(try differing(hover, picture(page)), 0)
+                let point = CGPoint(x: frame.midX, y: frame.midY), owner = try XCTUnwrap(page.pressHit(at: point)?.identity)
                 try mouse(page, .leftMouseDown, frame.midX, frame.midY)
                 XCTAssertEqual(page.runtime.value(of: "picked"), .int(5))
+                XCTAssertEqual(page.pressHit(at: point)?.identity, owner)
                 try mouse(page, .leftMouseUp, frame.midX, frame.midY)
                 flush(page)
                 XCTAssertEqual(page.runtime.value(of: "activations"), .int(1)); XCTAssertEqual(page.runtime.value(of: "phases"), .string("downup"))
+                scrollAndFlush(page, try XCTUnwrap(page.firstScroll()), to: 240)
+                XCTAssertNotEqual(page.pressHit(at: point)?.identity, owner)
                 XCTAssertTrue(page.rustDeferredLayout); XCTAssertEqual(realizedCount(in: page), 0)
             }
         }

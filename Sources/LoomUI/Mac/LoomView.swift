@@ -261,7 +261,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var stepSliderTracking: Element?
     private weak var hoveredSegments: SegmentsLayer?
     private(set) weak var hovered: Element?
-    private let hoverHandler = LoomHoverHandler()
     var dropSession: LoomDropSession?, dropRegistered = false
     public weak var hostDrop: LoomHostDropTarget? { didSet { if let types = hostDrop?.dropTypes, !types.isEmpty { registerForDraggedTypes(types) } } }
     var dropShield: LoomDropShieldView?
@@ -2455,15 +2454,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     package func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? {
-        let found: (Element, CGPoint)?
-        if e === runtime.root, pointerHitPoint == p || usesPageHits {
-            found = hits(at: p).first { match($0.0) }
-        } else { found = walk(e, e === runtime.root ? projectedPoint(fromView: p) : p) { x, _ in match(x) } }
-        return runtime.hasBusy && found?.0.isInBusySubtree == true ? nil : found
-    }
-
-    private func walk(_ e: Element, _ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (Element, CGPoint)? {
-        hitTransforms || runtime.root.hitFlags & LoomView.hitPosedBelow != 0 ? walkPosingHit(e, p, true, match) : walkHit(e, p, match)
+        guard e === runtime.root, let found = hits(at: p).first(where: { match($0.0) }),
+              !runtime.hasBusy || !found.0.isInBusySubtree else { return nil }
+        return found
     }
 
     @inline(__always) func ordersHitsByDepth(_ element: Element) -> Bool { trust == .app && element.style.id == hitTestDepthContainerID }
@@ -2495,19 +2488,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return hits
     }
 
-    private var usesPageHits: Bool { (rustDeferredLayout || hitTestDepthContainerID != nil) && rustPage?.isLive == true }
-
     private func collectPointerHits(at point: CGPoint) -> [(Element, CGPoint)] {
+        guard let page = rustPage, page.isLive, var rows = page.hits("hitRows", at: point) else { return [] }
         var hits: [(Element, CGPoint)] = []
-        if usesPageHits, let page = rustPage {
-            _ = placesFromPage()
-            guard var rows = page.hits("hitRows", at: point) else { return [] }
-            while let id = rows.integer(8), let x = rows.double(), let y = rows.double() {
-                if let row = page.lendRow([.int(Int(truncatingIfNeeded: id))]) { hits.append((row, CGPoint(x: x, y: y))) }
-            }
-            return hits
+        while let id = rows.integer(8), let x = rows.double(), let y = rows.double() {
+            if let row = page.lendRow([.int(Int(truncatingIfNeeded: id))]) { hits.append((row, CGPoint(x: x, y: y))) }
         }
-        _ = walk(runtime.root, projectedPoint(fromView: point)) { e, local in hits.append((e, local)); return false }
         return hits
     }
 
@@ -2610,10 +2596,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func updateHover(_ p: CGPoint?, scrolled scroll: Element? = nil) {
         renderer.pointerTransforms?.move(to: p)
         if scroll == nil { followRustHover(p) }
-        var found = hoverTargets(at: p)
-        if runtime.hoverHandlers, rustPage?.hearsHover != true,
-           hoverHandler.update(found.action, cause: scroll == nil ? .move : .content, leavingAt: { old in p.map { hoverLocal(old, $0) } },
-                               perform: { runtime.perform(action: $0, on: $1, arguments: $2) }, searchAgain: { if let scroll { refreshHover(scrolled: scroll) } }) { found = hoverTargets(at: p) }
+        let found = hoverTargets(at: p)
         if runtime.scrubHandlers { updateScrubHover(found.scrub, at: p) }
         let segments = found.segments?.element.renderObject as? SegmentsLayer
         if let old = hoveredSegments, old !== segments { old.hover(at: nil) }
@@ -2639,19 +2622,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             page.leaveLook(window: hoverWindowPoint ?? .zero)
         }
         guard runtime.document.uses(.onHover), p != nil || rustHears else { return }
-        endSwiftHover()
         rustHears = p != nil
         page.hover(at: p, window: hoverWindowPoint ?? .zero, scrolled: scrolled)
-    }
-
-    private func endSwiftHover() {
-        guard hoverHandler.element != nil else { return }
-        hoverHandler.update(nil, cause: .move, leavingAt: { _ in nil }, perform: { runtime.perform(action: $0, on: $1, arguments: $2) }, searchAgain: {})
-    }
-
-    private func hoverLocal(_ e: Element, _ p: CGPoint) -> CGPoint {
-        let frame = absoluteFrame(e)
-        return CGPoint(x: p.x - frame.minX, y: p.y - frame.minY)
     }
 
     private func setPressed(_ e: Element?, _ on: Bool) {
@@ -2893,7 +2865,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
               reorder == nil && pressed == nil && (kind == 2 || !event.modifierFlags.contains(.control)
                   || rustPage?.pressHit(point).map { $0.1.kind == .segments && $0.1.style.overlapping } == true) else { return nil }
         guard rustPress || plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
-        return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp), down: kind == 0 ? event : nil)
+        return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp), down: kind == 0 ? event : nil) ?? (false, "", true, false, false)
     }
 
     private func pressHostedSubview(at point: CGPoint) {
@@ -4303,13 +4275,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return firstMouse?(event) ?? documentTextInput?.acceptsFirstMouse(event) ?? true
     }
 
-    func pageTakesClick(at point: CGPoint) -> Bool? { rustPage?.hasControl(at: projectedPoint(fromView: point), painted: true) }
-    func hitsControl(at point: CGPoint) -> Bool {
-        if rustDeferredLayout, runtime.hasPendingChanges { updateNow() }
-        if let hit = rustPage?.hasControl(at: projectedPoint(fromView: point)) { return hit }
-        prepareInput(); return hit(runtime.root, point, isInteractive) != nil
-    }
-
     public func hasControl(at point: CGPoint) -> Bool {
         guard !isHidden, bounds.contains(point) else { return false }
         if hitsControl(at: point) { return true }
@@ -4528,7 +4493,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func mouseExited(with event: NSEvent) { clearPointerHover() }
 
     private func followPageHover(_ event: NSEvent, at point: CGPoint, caller: StaticString = #function) -> Bool {
-        if rustPage?.hearsHover == true { endSwiftHover() }
         let host = rustDeferredLayout ? pointerCursor.map { $0(point) } : nil
         if let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor {
             (rustHover, rustHears) = (true, true)

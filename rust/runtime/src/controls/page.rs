@@ -1705,6 +1705,15 @@ impl ControlPage {
     }
 
     pub fn foreground_hit(&mut self, point: Point) -> bool {
+        self.foreground_in(0, point, false)
+    }
+
+    pub(crate) fn foreground_in(&mut self, root: u32, mut point: Point, local: bool) -> bool {
+        if local {
+            let Some(node) = self.nodes.get(root as usize) else { return false };
+            point.x += node.frame.x;
+            point.y += node.frame.y;
+        }
         if !self.ready {
             return false;
         }
@@ -1719,7 +1728,7 @@ impl ControlPage {
             content_poses: &[],
         };
         let mut walk = super::hit::HitWalk::default();
-        walk.foreground_hit(&tree, 0, point, |i| tree.nodes[i as usize].above_natives)
+        walk.foreground_hit(&tree, root, point, |i| tree.nodes[i as usize].above_natives)
     }
 
     pub fn foreground_hit_where(

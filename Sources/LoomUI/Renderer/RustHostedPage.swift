@@ -44,7 +44,7 @@ final class RustHostedPage: ElementBodies {
     private weak var runtime: LoomRuntime?
     private(set) var takesKeys = false, reason: String?, isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var listsMoved = false, scrolls: [LoomRustScroll] = [], surface: Surface?
-    private var marked: [Value]?, rowsChanged = false, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
+    private var marked: [Value]?, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
     var holdsLists: Bool { !isAwake && !scrolls.isEmpty }
     var isPulled: Bool { scrolls.contains { $0.isPulled } }
@@ -349,23 +349,8 @@ final class RustHostedPage: ElementBodies {
         return session.request([.string("swipes"), .list(rows.map(\.value))]) != nil
     }
 
-    fileprivate func followRows(_ session: LoomLayoutSession, in size: CGSize) -> Bool {
-        guard holdsLists, surface?.size == size, let runtime, !runtime.awaitsFlush,
-              !runtime.hasBusy, !runtime.hasGeometryBindings, !runtime.document.uses(.onChangeOf, .sound, .audio),
-              runtime.lazyForEaches.count == 1, let list = runtime.lazyForEaches.first else { return false }
-        guard rowsChanged else { return true }
-        let previous = list.children.compactMap { $0.locals.last }
-        guard var changes = observe([.string("rowChanges"), .int(Int(list.node)), .int(list.rowCount), .list(previous)]),
-              let leaving = changes.counts(), let arriving = changes.counts() else { return false }
-        for index in leaving { runtime.unrealize(list, row: index) }
-        for index in arriving where runtime.realize(list, row: index) == nil { return false }
-        rowsChanged = false
-        _ = session.runAppearanceHandlers()
-        return true
-    }
-
-    func wake(includingSwipes: Bool = true, _ layout: () -> Void) {
-        defer { if includingSwipes { takeSwipes() } }
+    func wake(_ layout: () -> Void) {
+        defer { takeSwipes() }
         listsMoved = false
         runtime?.restoreDeferredFlush()
         let needsPlaces = holdsLists
@@ -746,7 +731,6 @@ final class RustHostedPage: ElementBodies {
         if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
         }
-        rowsChanged = rowsChanged || motion.flags & 16 != 0
         clearsTokens = motion.flags & 64 != 0
         if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (hasTurned, listsMoved, concealsAgain) = (true, true, true) }
         (isMoving, isSwiping, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.deadline, motion.scrolls)
@@ -816,12 +800,6 @@ extension Screen {
         let held = hostedPage ?? RustHostedPage(clock, painter.swipes)
         if let stable = held.stableArtworks(painter.artworks) { painter.artworks = stable }
         if runtime.hasGeometryBindings, session.awaitsRows { session.buildMoreRows() }
-        let hear = {
-            if held.followRows(self.session, in: size) { return }
-            if held.holdsLists { held.wake(includingSwipes: false) { self.relayout() } }
-            self.runHandlers(in: size, at: time)
-        }
-        if runtime.pageSession == nil, needsSwiftLayout || (physicsSimulation != nil || holdsInput) && (runtime.hasPendingChanges || runtime.hasDeferredRust) { hear() }
         hostedPage = held
         held.revealsFocus = followFocus { held.wake { self.relayout() } }
         if !RustHostedPage.rustOnly, painter.field != nil || painter.timeEntry != nil { return "open menu or field" }

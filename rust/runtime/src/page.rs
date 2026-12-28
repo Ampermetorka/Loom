@@ -172,6 +172,7 @@ struct Interaction {
     typing_system: Option<crate::controls::input_keys::System>,
     entry: Option<crate::identity::InstanceId>,
     entry_clicks: i64,
+    activation: Option<(u64, InstanceId)>,
 }
 
 fn typing_lines(session: &Session<'_>, props: &[crate::session::EvaluatedProperty]) -> (bool, bool, usize) {
@@ -596,7 +597,7 @@ impl<'doc> Page<'doc> {
             return Err(Error::PageFault);
         }
         let before = self.session.revision();
-        let active = self.interaction.as_mut().filter(|state| state.controls.keeps_hover() || state.controls.focus.is_some());
+        let active = self.interaction.as_mut().filter(|state| state.controls.tracks_instances());
         let held = active.map(|state| (state.controls.capture(&mut self.session), state));
         let answer = catch_unwind(AssertUnwindSafe(|| run(&mut self.session)));
         if self.session.revision() != before {
@@ -1341,6 +1342,7 @@ impl<'doc> Page<'doc> {
                 }
             }
         }
+        if let Some(state) = &mut self.interaction { state.activation = None; }
         self.layout.answers.is_paused = true;
         let stepped = self
             .step_events(events, &[], surface, host)
@@ -1370,7 +1372,9 @@ impl<'doc> Page<'doc> {
             });
         self.layout.answers.is_paused = false;
         stepped?;
-        self.interaction.as_mut().ok_or(Error::PageFault)?.controls.ask_for_hover();
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        if let Some((revision, _)) = &mut state.activation { *revision = self.revision; }
+        state.controls.ask_for_hover();
         let changes = self
             .interaction
             .as_ref()
@@ -1378,6 +1382,11 @@ impl<'doc> Page<'doc> {
             .controls
             .changes();
         Ok((self.snapshot()?, changes))
+    }
+
+    pub fn activated(&self) -> Option<InstanceId> {
+        let (revision, target) = self.interaction.as_ref()?.activation?;
+        (self.revision == revision).then_some(target)
     }
 
     pub fn text_point(&mut self, point: Point, instance: u32) -> Option<Point> {
@@ -2081,6 +2090,14 @@ impl<'doc> Page<'doc> {
             .interaction
             .as_mut()
             .is_some_and(|state| state.view.foreground_hit(point)))
+    }
+
+    pub fn presentation_hit(&mut self, owner: u32, local: Point) -> Result<Option<bool>> {
+        if self.anchor(owner, None)?.is_none() {
+            return Ok(None);
+        }
+        let Some(state) = &mut self.interaction else { return Ok(None) };
+        Ok(Some(state.view.foreground_in(owner, local, true)))
     }
 
     pub fn hides_native(&mut self, instance: u32) -> Result<bool> {
@@ -3434,6 +3451,11 @@ impl<'doc> Page<'doc> {
                 let mut chosen = Vec::new();
                 let mut picked_values: Vec<(u32, String)> = Vec::new();
                 for &change in changes {
+                    if let Change::Activate { instance, .. } = change
+                        && let Some(target) = interaction.view.targets().get(instance as usize)
+                    {
+                        interaction.activation = Some((self.revision, target.identity));
+                    }
                     if let Change::TouchColor { instance, touch } = change
                         && let Some(target) = interaction.view.targets().get(instance as usize)
                         && let Some(element) = self.layout.element(instance as usize)
