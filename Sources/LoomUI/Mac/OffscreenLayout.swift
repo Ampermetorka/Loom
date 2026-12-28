@@ -32,7 +32,7 @@ extension TextSystem {
         var fields = [surface, Value.list([]), .list(slots), .record([:]), .null]
         if size == nil { fields.append(.bool(true)) }
         let config = LoomRustPacket(.list(fields), compact: true).bytes
-        let data = [UInt8](document.withoutBehaviour().encoded())
+        let data = document.memoized("offscreenBytes") { [UInt8](document.withoutBehaviour().encoded()) }
         guard let page = LoomRustHandle(LoomRustOpenPage(data, data.count, UInt32(trust.rawValue), config, config.count, 0, Self.ask)) else { return nil }
         let query = LoomRustPacket(.list(request)).bytes
         return withExtendedLifetime(page) { (try? loom_page_observe(page.id, query, query.count).bytes()).map { LoomRustReader($0) } }
