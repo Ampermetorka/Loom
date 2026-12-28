@@ -563,7 +563,7 @@ impl<'a> Painter<'a> {
         Self::turned_pixels(image, device, &content, clip, 1., false)
     }
 
-    fn turned_pixels(
+    pub(super) fn turned_pixels(
         image: &mut PictureLayer,
         device: Affine,
         content: &PictureLayer,
