@@ -41,26 +41,44 @@ fn currency_digits(code: &str) -> i32 {
 pub(super) struct NumberSeparators {
     pub(super) decimal: &'static str,
     pub(super) grouping: &'static str,
+    min_grouped_digits: i32,
 }
 
 impl NumberSeparators {
     const ENGLISH: Self = Self {
         decimal: ".",
         grouping: ",",
+        min_grouped_digits: 4,
     };
-    const GERMAN: Self = Self {
+    const DOT_GROUPING: Self = Self {
         decimal: ",",
         grouping: ".",
+        min_grouped_digits: 4,
     };
-    const RUSSIAN: Self = Self {
+    const DOT_GROUPING_FROM_FIVE: Self = Self {
+        min_grouped_digits: 5,
+        ..Self::DOT_GROUPING
+    };
+    const NONBREAKING_SPACE_GROUPING: Self = Self {
         decimal: ",",
         grouping: "\u{a0}",
+        min_grouped_digits: 4,
     };
 
     pub(super) fn named(name: &str) -> Option<Self> {
-        match name {
-            "de" | "de_DE" | "de-DE" | "de_DE.UTF-8" | "de_DE.utf8" => Some(Self::GERMAN),
-            name if russian_locale(name) => Some(Self::RUSSIAN),
+        let identifier = name
+            .strip_suffix(".UTF-8")
+            .or_else(|| name.strip_suffix(".utf8"))
+            .unwrap_or(name);
+        match identifier {
+            "de" | "de_DE" | "de-DE" | "nl" | "nl_NL" | "nl-NL" | "pt" | "pt_BR" | "pt-BR" => {
+                Some(Self::DOT_GROUPING)
+            }
+            "es" | "es_ES" | "es-ES" | "it" | "it_IT" | "it-IT" => {
+                Some(Self::DOT_GROUPING_FROM_FIVE)
+            }
+            "uk" | "uk_UA" | "uk-UA" => Some(Self::NONBREAKING_SPACE_GROUPING),
+            _ if russian_locale(name) => Some(Self::NONBREAKING_SPACE_GROUPING),
             _ => English::named(name).map(|_| Self::ENGLISH),
         }
     }
@@ -146,12 +164,17 @@ impl Decimal {
         self.round(most);
         let first = self.digits.iter().take_while(|&&d| d == b'0').count() as i32;
         let whole = (self.point - first).max(1);
+        let grouping = if whole >= separators.min_grouped_digits {
+            separators.grouping
+        } else {
+            ""
+        };
         let mut text = String::from(if self.negative { "-" } else { "" });
         text.push_str(before);
         for left in (0..whole).rev() {
             text.push(self.at(self.point - 1 - left));
             if left > 0 && left % 3 == 0 {
-                text.push_str(separators.grouping);
+                text.push_str(grouping);
             }
         }
         let mut shown = most;
@@ -273,7 +296,7 @@ impl FullDuration {
                             0,
                             "",
                             "",
-                            NumberSeparators::RUSSIAN,
+                            NumberSeparators::NONBREAKING_SPACE_GROUPING,
                         );
                         format!("{number} {}", russian[form])
                     }

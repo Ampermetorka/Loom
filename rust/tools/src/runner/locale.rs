@@ -388,6 +388,44 @@ mod tests {
     }
 
     #[test]
+    fn decimal_grouping_honors_the_selected_locale() {
+        for (locale, grouping, grouped_thousand) in [
+            ("es_ES", ".", "1000"),
+            ("it_IT", ".", "1000"),
+            ("nl_NL", ".", "1.000"),
+            ("pt_BR", ".", "1.000"),
+            ("uk_UA", "\u{a0}", "1\u{a0}000"),
+        ] {
+            let (language, region) = locale.split_once('_').expect(locale);
+            for name in [
+                language.to_owned(),
+                locale.to_owned(),
+                format!("{language}-{region}"),
+                format!("{locale}.UTF-8"),
+                format!("{locale}.utf8"),
+            ] {
+                let separators = NumberSeparators::named(&name).expect(&name);
+                assert_eq!((separators.decimal, separators.grouping), (",", grouping));
+                assert_eq!(
+                    Decimal::from(1_000_i64).write_separated(0, 0, "", "", separators),
+                    grouped_thousand,
+                    "{name}"
+                );
+                assert_eq!(
+                    Decimal::from(-1_000.025).write_separated(0, 3, "", "", separators),
+                    format!("-{grouped_thousand},025"),
+                    "{name}"
+                );
+                assert_eq!(
+                    Decimal::from(9_999.9999).write_separated(0, 3, "", "", separators),
+                    format!("10{grouping}000"),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn short_time_uses_padded_twenty_four_hour_labels_in_russian() {
         let russian = ShortTime::named("ru_RU").unwrap();
         for (hour, minute, expected) in [
