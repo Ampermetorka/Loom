@@ -188,7 +188,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     };
                     let (snapshot, changes) = live.page.step_inputs(&[], inputs, surface, &mut live.metrics,
                         |_, local, _| Tap { local: local.unwrap_or_default(), window, modifiers }).ok()?;
-                    let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing;
+                    let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing
+                        || snapshot.moves_on && !matches!(event, Control::Hover { .. });
                     live.surface = surface;
                     pointer_result = Some((changed, allows_focus, if let Some(at) = point { live.page.cursor_at(at, buttons).ok()?.unwrap_or("").to_owned() } else { String::new() }));
                 }

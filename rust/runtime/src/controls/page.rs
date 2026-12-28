@@ -44,7 +44,7 @@ impl Scene<'_> {
         walk.first(&self.tree, self.root, point, |hit| {
             let t = &self.targets[hit.instance as usize];
             if t.is_picker || t.on_text_action.is_some() || t.is_cursor_field || t.scrub_hover
-                || !matches!(t.control.kind, Kind::Other | Kind::Button)
+                || !matches!(t.control.kind, Kind::Other | Kind::Button | Kind::Toggle | Kind::Slider | Kind::StepSlider | Kind::Segments)
             {
                 return true;
             }
