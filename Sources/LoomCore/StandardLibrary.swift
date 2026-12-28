@@ -1,20 +1,6 @@
 import Foundation
 import LoomWireBytes
 
-extension Builtin {
-    public var requiresEnvironment: Bool {
-        switch self {
-        case .l10n, .l10nPlural, .formatNumber, .formatCurrency, .formatDate, .relativeDate, .formatFileSize, .formatDuration, .symbolAvailable, .imageSize, .keyLabel: return true
-        default: return isFormatBuiltin
-        }
-    }
-
-    var dependsOnlyOnArguments: Bool { !requiresEnvironment && self != .plural && self != .random }
-
-    var requiresVersion7: Bool { rawValue >= Builtin.unique.rawValue }
-    var requiresVersion8: Bool { rawValue >= Builtin.jsonParse.rawValue }
-}
-
 extension VM {
     static func standardCall(_ fn: Builtin, _ args: ValueBuffer, _ env: LoomEnvironment?) -> Value {
         let first = args.first ?? .null

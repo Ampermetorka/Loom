@@ -1,0 +1,49 @@
+import Foundation
+
+package protocol LoomSeedObserver: AnyObject {
+    func seed(_ value: Int)
+}
+
+public protocol LoomEnvironment: AnyObject {
+    var loomLocale: Locale { get }
+    var loomTimeZone: TimeZone { get }
+    func localized(_ key: String) -> String
+    func formatted(_ key: String, _ args: [Value]) -> String?
+    func host(_ index: Int32, _ args: [Value]) -> Value
+    func imageSize(_ name: String) -> CGSize?
+    func drawsSymbol(_ name: String) -> Bool?
+}
+
+public enum LoomEnvironmentDefaults {
+    struct Overrides {
+        let locale: Locale?
+        let timeZone: TimeZone?
+
+        init(_ environment: [String: String] = ProcessInfo.processInfo.environment) {
+            func value(_ name: String) -> String? { environment[name].flatMap { $0.isEmpty ? nil : $0 } }
+            locale = value("LOOM_LOCALE").map(Locale.init(identifier:))
+            timeZone = value("LOOM_TIMEZONE").flatMap(TimeZone.init(identifier:))
+        }
+    }
+
+    static var overrides = Overrides()
+
+    public static var locale: Locale { overrides.locale ?? SystemLocale.dates }
+    static var numberLocale: Locale { overrides.locale ?? SystemLocale.numbers }
+    public static var timeZone: TimeZone { overrides.timeZone ?? .current }
+}
+
+extension LoomEnvironment {
+    public var loomLocale: Locale { LoomEnvironmentDefaults.locale }
+    public var loomTimeZone: TimeZone { LoomEnvironmentDefaults.timeZone }
+    public func formatted(_ key: String, _ args: [Value]) -> String? { nil }
+    public func host(_ index: Int32, _ args: [Value]) -> Value { .null }
+    public func imageSize(_ name: String) -> CGSize? { nil }
+    public func drawsSymbol(_ name: String) -> Bool? { nil }
+}
+
+public final class DefaultEnvironment: LoomEnvironment {
+    public var strings: [String: String]
+    public init(strings: [String: String] = [:]) { self.strings = strings }
+    public func localized(_ key: String) -> String { strings[key] ?? key }
+}
