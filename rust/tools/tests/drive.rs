@@ -718,3 +718,76 @@ VStack {
         &[Value::string("armed")]
     );
 }
+
+#[test]
+fn desktop_drive_opens_the_telegram_prelude_folder() {
+    let dir = support::Folder::new();
+    let prelude = dir.join("prelude.loom");
+    let file = dir.join("screen.loom");
+    let run = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+            .arg(&file)
+            .arg("--drive")
+            .arg("--prelude")
+            .arg(&prelude)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    fs::create_dir(dir.join("modules")).unwrap();
+    fs::create_dir(dir.join("families")).unwrap();
+    fs::write(
+        dir.join("modules/titles.loom"),
+        r#"func title() = "Loaded""#,
+    )
+    .unwrap();
+    fs::write(dir.join("TelegramLibraries.json"), r#"[
+        {"name":"demo","summary":"Demo","functions":[{"name":"open","kind":"action","access":"app","summary":"Open"}]},
+        {"name":"internalOnly","scope":"host","summary":"Host","functions":[{"name":"open","kind":"action","access":"app","summary":"Open"}]}
+    ]"#).unwrap();
+    fs::write(
+        dir.join("contracts.json"),
+        r#"{"contracts":{
+        "Title":{"base":"Base","parameters":["label"],"map":{"label":"text"},"variant":"compact"},
+        "Base":{"component":"RowTitle"}
+    }}"#,
+    )
+    .unwrap();
+    let family = r#"component RowTitle(text, variant) { Text(text).id("label") }"#;
+    fs::write(dir.join("families/rows.loom"), family).unwrap();
+    fs::write(&prelude, "component Fade() { VStack {}.gradient(colors: {{barFadeColors}}, angle: 90, stops: {{barFadeStops}}) }").unwrap();
+    fs::write(
+        &file,
+        r#"import demo
+import titles from "telegram:titles"
+VStack {
+    Fade()
+    Title(label: titles.title()).onTap { demo.open() }
+}"#,
+    )
+    .unwrap();
+    let out = run(&[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Loaded"));
+    fs::write(&prelude, format!("//@family rows\n{family}")).unwrap();
+    fs::write(dir.join("families/rows.loom"), "broken {").unwrap();
+    fs::write(&file, r#"RowTitle(text: "Ready", variant: .compact)"#).unwrap();
+    assert!(run(&[]).status.success());
+    fs::write(
+        &file,
+        r#"import internalOnly
+Text("Demo").onTap { internalOnly.open() }"#,
+    )
+    .unwrap();
+    let hidden = run(&[]);
+    assert!(!hidden.status.success());
+    assert!(String::from_utf8_lossy(&hidden.stderr).contains("unknown library internalOnly"));
+    fs::write(dir.join("TelegramLibraries.json"), "invalid").unwrap();
+    fs::write(&file, r#"Text("Demo")"#).unwrap();
+    assert!(run(&["--trust", "untrusted"]).status.success());
+    assert!(!run(&[]).status.success());
+}
