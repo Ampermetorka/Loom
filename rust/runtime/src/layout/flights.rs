@@ -70,6 +70,27 @@ struct Mover<'a, 's, H> {
 }
 
 impl PageLayout {
+    pub fn held_row_in_view(&self, scroll: u32, slide: f64) -> Option<(InstanceId, usize, f64)> {
+        let (list, origin, rows) = self.pin_rows(scroll)?;
+        let top = position(&self.layout.tree, scroll) + slide - origin;
+        let end = top + self.layout.tree.n(scroll).frame.height;
+        let first = rows.offsets.partition_point(|&y| y < top).saturating_sub(1);
+        let visible = (first..rows.count()).take_while(|&i| rows.offsets[i] < end);
+        let mut shown = visible.filter(|&i| {
+            let height = super::rows::known(rows.heights[i], rows.resolved_estimate());
+            Self::can_pin_row(rows.offsets[i], height, top, false, false)
+        });
+        let mut index = shown.next()?;
+        if slide == 0. && rows.offsets[index] < top
+            && let Some(held) = self.flights.anchors.iter().find(|a| a.scroll == self.identity(scroll))
+            && let Some(next) = shown.next()
+            && held.index == u32::try_from(next).ok()
+        {
+            index = next;
+        }
+        Some((list, index, rows.offsets[index] - top))
+    }
+
     pub(crate) fn hold_row(&mut self, session: &Session<'_>, instance: Option<u32>, key: Option<crate::session::Input<'_>>, offset: f64, once: bool) -> Result<bool> {
         let Some(instance) = instance else {
             self.flights.anchors.clear();

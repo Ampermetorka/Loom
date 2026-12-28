@@ -285,11 +285,9 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         [Input::Text("heldRow"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
-            let (node, index, y) = snapshot.layout.row_in_view(scroll)?;
-            let (id, _, _) = snapshot.layout.pin_rows(scroll)?;
-            if snapshot.session.list_node(id)? != node { return None; }
+            let (id, index, y) = snapshot.layout.held_row_in_view(scroll, number(slide)?)?;
             let index = u32::try_from(index).ok()?;
-            w.floats(&[y - number(slide)?])?;
+            w.floats(&[y])?;
             let end = index.checked_add(1)?;
             page.with_session(|session| session.with_row_keys(id, index..end, |values, keys| {
                 w.value(values, *keys.first()?, 0)
@@ -918,6 +916,11 @@ fn holding_a_key_keeps_the_same_row_in_the_window_across_insertions() {
     };
     let held = || query(id,&[Input::Text("heldRow"),scroll,Input::Double(0.)]).unwrap();
     let first = held();
+    for (slide, key, y) in [(18., 0, -18.), (39.5, 1, 0.5), (48., 1, -8.), (80., 2, 0.)] {
+        let shown = query(id, &[Input::Text("heldRow"), scroll, Input::Double(slide)]).unwrap();
+        assert_eq!(i64::from_le_bytes(shown[9..].try_into().unwrap()), key);
+        assert_eq!(f64::from_le_bytes(shown[..8].try_into().unwrap()), y);
+    }
     query(id,&[Input::Text("holdRow"),scroll,Input::Int(67),Input::Double(8.),Input::Bool(false)]).unwrap();
     show(-5..100, 150.);
     let row = held();
@@ -930,7 +933,12 @@ fn holding_a_key_keeps_the_same_row_in_the_window_across_insertions() {
     let bottom = held();
     assert_eq!(f64::from_le_bytes(bottom[..8].try_into().unwrap()), 0.);
     assert_eq!(i64::from_le_bytes(bottom[9..].try_into().unwrap()), 66);
+    query(id, &[Input::Text("holdRow"), scroll, Input::Int(67), Input::Double(-130.), Input::Bool(false)]).unwrap();
+    show(-12..100, 150.);
     query(id,&[Input::Text("releaseRow"),scroll]).unwrap();
+    let clipped = held();
+    assert_eq!(i64::from_le_bytes(clipped[9..].try_into().unwrap()), 70);
+    assert_eq!(f64::from_le_bytes(clipped[..8].try_into().unwrap()), -10.);
     assert!(crate::free(id));
 }
 
