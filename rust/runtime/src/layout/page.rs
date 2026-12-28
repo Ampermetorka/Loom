@@ -2026,7 +2026,8 @@ impl PageLayout {
             {
                 let (text, _) = content(session.values(), kind, props)?;
                 let curve = next.effects.as_ref().and_then(|fx| fx.motions.as_ref()).and_then(|m| m.moves());
-                self.text_morphs.update(e, text, curve);
+                let color = self.theme.color(next.paint.foreground, "text");
+                self.text_morphs.update(e, text, curve, color);
                 side |= side::TEXT_MORPH;
             } else if side & side::TEXT_MORPH != 0 {
                 self.text_morphs.forget(e);

@@ -12,6 +12,7 @@ use loom_render::{
         Change, Letter, MAX_LETTERS, Morph, Part, Pose, Shown, band_groups, changed_lines, is_same_offset,
     },
     page_text::{Decorations, TextBands, TextFastKey, TextOutput, TextPart, TextRequest},
+    runtime::{Rgba, packed},
     text::Value,
     text_pairs::{Edit, letters, pairs, trimmed},
 };
@@ -139,7 +140,11 @@ fn table(bytes: &Range<usize>) -> TableRange {
 }
 
 impl Run {
-    fn blank(face: Face<'_>, next: &Self) -> Result<Self, Error> {
+    fn blank(face: Face<'_>, next: &Self, color: Option<Rgba>) -> Result<Self, Error> {
+        let face = Face {
+            color: color.map_or(face.color, |color| packed(color, 1.)),
+            ..face
+        };
         Ok(Self {
             value: String::new(),
             block: ShapedText::prepare("", face, &[], &[])?,
@@ -605,7 +610,7 @@ impl Labels {
         };
         let mut last = self.previous.remove(&key);
         if last.is_none() && sample.is_some_and(|sample| sample.was_blank && sample.elapsed == 0.) {
-            let target = Run::blank(face, &target)?;
+            let target = Run::blank(face, &target, sample.blank_color)?;
             last = Some(Label { target, moving: None, fast: None });
         }
         let moving = match (last, sample) {
@@ -631,7 +636,10 @@ impl Labels {
 #[cfg(test)]
 mod tests {
     use super::super::resources::{Face, Row, Span};
-    use super::{Environment, Labels, ShapedText, TableRange, TextBands, TextMorph, TextOutput, TextPart, TextRequest};
+    use super::{
+        Environment, Labels, Run, ShapedText, TableRange, TextBands, TextMorph, TextOutput,
+        TextPart, TextRequest, font,
+    };
     use loom_render::{
         Frame,
         bindings::PageResources,
@@ -639,7 +647,7 @@ mod tests {
         list::{Error, TextLine, Trust},
         page_text::{QuoteBox, TextBackground},
         quote_bar::QuoteBar,
-        runtime::{AccessHost, Page, PageSurface, Size},
+        runtime::{AccessHost, Page, PageSurface, Size, packed},
         text::{FirstLineIndent, LineGrid, TextAnswer, TextHost, TextItem},
     };
 
@@ -685,6 +693,34 @@ mod tests {
             attachment: None,
         };
         ShapedText::prepare(text, face, &[span], &[Row { bytes, cut: None }]).unwrap()
+    }
+
+    fn run(text: &str, color: u32) -> Run {
+        let face = Face {
+            family: ".SystemUIFont",
+            size: 15.,
+            weight: 400.,
+            flags: 0,
+            color,
+        };
+        Run {
+            value: text.into(),
+            block: shaped(text),
+            _titles: Vec::new(),
+            headers: Vec::new(),
+            lines: Vec::new(),
+            bands: TextBands::default(),
+            decorations: Decorations::default(),
+            uncovered: 0.,
+            looks: Vec::new(),
+            face: font(face, 0., 0.),
+            tint: Some(color),
+            splits: true,
+            has_marks: false,
+            frame: Frame::default(),
+            local: Frame::default(),
+            clip: Some(Frame::default()),
+        }
     }
 
     struct Shown {
@@ -843,6 +879,22 @@ mod tests {
         let [old, new] = after.parts[..] else { panic!("two sides") };
         assert_eq!((old.lines.count, new.lines.count), (1, 0));
         assert_eq!([old.clip, new.clip], [before.clip, Some(Frame::default())]);
+    }
+
+    #[test]
+    fn an_empty_source_keeps_its_original_color() {
+        let old = packed([0.1, 0.2, 0.3, 1.], 1.);
+        let new = packed([0.8, 0.7, 0.6, 1.], 1.);
+        let target = run("shown", new);
+        let face = Face {
+            family: ".SystemUIFont",
+            size: 15.,
+            weight: 400.,
+            flags: 0,
+            color: new,
+        };
+        let source = Run::blank(face, &target, Some([0.1, 0.2, 0.3, 1.])).unwrap();
+        assert_eq!(source.tint, Some(old));
     }
 
     #[test]
