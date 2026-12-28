@@ -146,13 +146,6 @@ pub struct Presenter {
 }
 
 impl Presenter {
-    #[cfg(feature = "capture")]
-    fn forget_blurs(&mut self) {
-        super::swap(&mut self.stage);
-        stage(|stage| stage.layers.forget_blurs());
-        super::swap(&mut self.stage);
-    }
-
     pub fn present_page<'a>(
         &mut self,
         window: &mut Window,
