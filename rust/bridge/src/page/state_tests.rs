@@ -501,7 +501,10 @@ impl PointerPage {
     }
 
     fn exercise(&self) {
-        let at = self.center();
+        self.exercise_at(self.center());
+    }
+
+    fn exercise_at(&self, at: [f64; 2]) {
         let away = [at[0] + 20., at[1]];
         let up = [vec![0], vec![1]];
         self.send(0, at, &[int(1)]);
@@ -698,6 +701,41 @@ fn anchored(target: &str) -> PointerPage {
                 .onMenu {{ opened = 1 }}.tapOnPress().onTap {{ opened = 2 }}
         }}.fillWidth().fillHeight().clip()
     "#))
+}
+
+#[test]
+fn page_pointer_charts() {
+    for &target in ANCHOR_ELEMENTS.iter().filter(|s| s.contains("Chart")) {
+        anchored(target).exercise();
+    }
+}
+
+#[test]
+fn page_pointer_scrub_hover() {
+    let page = PointerPage::open(r#"
+        state scrubs = 0
+        state level = 0.4
+        Slider(value: $level).onScrub { scrubs += 1 }.frame(width: 80, height: 30).id("target")
+    "#);
+    page.send(2, page.center(), &[vec![0], vec![1]]);
+    assert_ne!(ask(page.0, &[text("read"), int(0)]).unwrap(), int(0));
+    page.exercise();
+}
+
+#[test]
+fn page_pointer_scroll_bar() {
+    let page = PointerPage::open(r#"ScrollView { Rect().frame(width: 90, height: 500).id("target") }.fillWidth().fillHeight()"#);
+    let start = page.center()[1];
+    page.send(0, [95., 58.], &[int(1)]);
+    page.send(1, [95., 58.], &[vec![0], vec![1]]);
+    assert!(page.center()[1] < start);
+    page.exercise_at([95., 35.]);
+}
+
+#[test]
+fn page_pointer_ripple_and_reorder() {
+    anchored(r##"Rect().ripple("#2481cc")"##).exercise();
+    PointerPage::open(r#"VStack { for n in [1, 2] key n { Rect().frame(width: 80, height: 30) }.onMove {} }"#).exercise_at([50., 25.]);
 }
 
 #[test]

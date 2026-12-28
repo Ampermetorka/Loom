@@ -68,7 +68,7 @@ impl Scene<'_> {
     pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_reorder: bool, platform_ripples: bool, mut text_hit: impl FnMut(super::hit::Hit, bool) -> bool) -> PointerRoute {
         let mut walk = super::hit::HitWalk::default();
         if press && self.bar_at(&mut walk, point).is_some() {
-            return PointerRoute::Platform;
+            return PointerRoute::Page;
         }
         let mut route = PointerRoute::Page;
         let mut text = None;
@@ -82,9 +82,7 @@ impl Scene<'_> {
             {
                 return false;
             }
-            if t.is_picker || t.is_cursor_field || t.scrub_hover
-                || !matches!(t.control.kind, Kind::Other | Kind::Button | Kind::Toggle | Kind::Slider | Kind::StepSlider | Kind::Segments)
-            {
+            if t.is_picker || t.control.kind == Kind::Field {
                 return true;
             }
             if press {
