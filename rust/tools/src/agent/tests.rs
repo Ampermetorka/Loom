@@ -229,6 +229,51 @@ fn reads_overrides_but_preserves_bundled_state_contracts() {
 }
 
 #[test]
+fn text_edits_match_whole_characters_and_keep_untouched_bytes() {
+    let repo = Repo::new("edit-text");
+    let path = repo.0.join("overrides/shop.empty.loom");
+    fs::write(&path, "Text(\"a\u{301} Cafe\u{301} 뒤\")\r\n").unwrap();
+    let args = r#"{"id":"shop.empty","edits":[{"old":"Café","new":"茶"},{"old":"뒤","new":"요"}]}"#;
+    let result = repo.tool("edit_screen", args);
+    assert_eq!(result.integer("version"), Some(2), "{result:?}");
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        "Text(\"a\u{301} 茶 요\")\r\n"
+    );
+    let check = r#"{"id":"shop.empty","edits":[{"old":"á","new":"B"}]}"#;
+    assert!(
+        repo.tool("check", check)
+            .string("diff")
+            .unwrap()
+            .contains("+Text(\"B 茶 요\")")
+    );
+}
+
+#[test]
+fn ambiguous_partial_and_equivalent_edits_leave_history_untouched() {
+    let repo = Repo::new("edit-ambiguous");
+    let path = repo.0.join("overrides/shop.empty.loom");
+    for (text, old, new, error) in [
+        ("Café Cafe\u{301}", "Café", "Tea", "occurs more than once"),
+        ("ééé", "e\u{301}é", "x", "occurs more than once"),
+        ("aaa", "aa", "x", "occurs more than once"),
+        ("a\u{301}", "a", "x", "not in the screen"),
+        ("👩‍💻", "👩", "x", "not in the screen"),
+        ("Café", "Café", "Cafe\u{301}", "the edits change nothing"),
+    ] {
+        let source = format!("Text(\"{text}\")");
+        fs::write(&path, &source).unwrap();
+        let args = format!(r#"{{"id":"shop.empty","edits":[{{"old":"{old}","new":"{new}"}}]}}"#);
+        assert!(
+            failure(&repo, "edit_screen", &args).contains(error),
+            "{text}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        assert!(!path.with_extension("loom.history").exists());
+    }
+}
+
+#[test]
 fn check_compiler_errors_edits_and_missing_state() {
     let repo = Repo::new("check");
     let check = |text: &str| repo.tool("check", text);
