@@ -385,12 +385,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("particles"), index] => {
             let snapshot = page.snapshot().ok()?;
             let (at, item) = snapshot.session.instances().iter().enumerate()
-                .filter(|(_, item)| item.kind == Kind::Particles as u8).nth(integer(index)?)?;
+                .filter(|(at, _)| snapshot.layout.element(*at).is_some_and(|e| snapshot.layout.draws_particles(e))).nth(integer(index)?)?;
             let scene = snapshot.display.drawing()?;
-            let (runs, sources, sparks) = scene.particles(snapshot.layout, snapshot.layout.element(at)?)?;
+            let element = snapshot.layout.element(at)?;
+            let (runs, sources, sparks) = scene.particles(snapshot.layout, element)?;
+            let (additive, textures) = scene.particle_textures(snapshot.layout, element)?;
             w.u64(item.identity.0)?;
             w.count(runs)?;
             w.count(sources)?;
+            w.byte(additive.into())?;
+            w.count(textures.len())?;
+            for (name, side) in textures {
+                w.string(name)?;
+                w.floats(&[side])?;
+            }
             for spark in sparks { w.floats(&spark)?; }
         }
         [Input::Text("needsWallpaper")] => w.byte(page.snapshot().ok()?.layout.needs_theme_wallpaper().into())?,

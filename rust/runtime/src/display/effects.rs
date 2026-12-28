@@ -623,7 +623,7 @@ impl Corners {
     }
 }
 
-fn mixing(name: &str) -> Option<Mixing> {
+pub(super) fn mixing(name: &str) -> Option<Mixing> {
     match name {
         "destinationOut" => return Some(Mixing::DestinationOut),
         "sourceOut" => return Some(Mixing::SourceOut),
@@ -1610,7 +1610,7 @@ impl Effects {
                             extra.emitter = None;
                         }
                         found.missing = prop.key;
-                        if let Some(dust) = super::media_dust::MediaDust::read(&fields, (*limits == MotionLimits::UNTRUSTED).then_some(300.))? {
+                        if let Some(dust) = super::media_dust::MediaDust::read(&fields, (limits.particles < MotionLimits::TRUSTED.particles).then_some(limits.particles as f64))? {
                             found.extra_mut().dust = Some(Box::new(dust));
                         } else if let Some(extra) = found.extra.as_deref_mut() {
                             extra.dust = None;

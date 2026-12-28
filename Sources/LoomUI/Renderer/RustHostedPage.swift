@@ -117,6 +117,7 @@ final class RustHostedPage: ElementBodies {
     func shows(_ runtime: LoomRuntime, _ palette: Palette, _ theme: Int) -> Bool { opening == Self.opening(runtime, palette, theme) }
 
     func update(_ runtime: LoomRuntime, palette: Palette, theme: Int, type: Typesetter, names: (version: UInt64, list: Value)?, size: CGSize, scale: Double, time: Double, flags: Int, insets: (top: CGFloat, bottom: CGFloat)?, pause: Value = .null, layout: () -> Void) -> Bool {
+        let forward = time >= now
         now = time
         let next = Self.opening(runtime, palette, theme)
         let namesToSend = page == nil || next != opening || names?.version != sentTextVersion ? names?.list : nil
@@ -136,7 +137,7 @@ final class RustHostedPage: ElementBodies {
             return open(runtime, palette, nextSurface, namesToSend) && settle(restoring: true) && hang(palette)
         }
         guard page != nil, leaseRows(runtime), settle(nextSurface), hang(palette) else { return false }
-        if namesToSend == nil, fades.isEmpty, session?.dirty == false, nextSurface == surface, !isMoving, deadline > time { return true }
+        if forward, namesToSend == nil, fades.isEmpty, session?.dirty == false, nextSurface == surface, !isMoving, deadline > time { return true }
         for fade in fades { _ = observe(fade.command) }
         fades = []
         return step(nextSurface, [], [], namesToSend) && hang(palette)
@@ -193,17 +194,22 @@ final class RustHostedPage: ElementBodies {
         return .init(frame: frame, pill: pill, plates: [(frame, radius, plate), (pickup, corner, opacity)], moves: isMoving)
     }
 
-    typealias ParticleFrame = (id: UInt64, runs: Int, sources: Int, cells: [Int], sparks: [Spark])
+    typealias ParticleFrame = (id: UInt64, runs: Int, sources: Int, cells: [Int], sparks: [Spark], names: [String], sides: [Double], additive: Bool)
     func particles(_ index: Int = 0) -> ParticleFrame? {
-        guard var reply = observe([.string("particles"), .int(index)]), let id = reply.integer(8), let runs = reply.count(), let sources = reply.count() else { return nil }
-        var cells: [Int] = [], sparks: [Spark] = []
+        guard var reply = observe([.string("particles"), .int(index)]), let id = reply.integer(8), let runs = reply.count(), let sources = reply.count(), let additive = reply.byte(), let count = reply.count() else { return nil }
+        var cells: [Int] = [], sparks: [Spark] = [], names: [String] = [], sides: [Double] = []
+        for _ in 0..<count {
+            guard let name = reply.text(), let side = reply.double() else { return nil }
+            names.append(name)
+            sides.append(side)
+        }
         while !reply.isAtEnd {
             guard let cell = reply.double(), let x = reply.double(), let y = reply.double(), let scale = reply.double(), let turn = reply.double(),
                   let r = reply.double(), let g = reply.double(), let b = reply.double(), let a = reply.double() else { return nil }
             cells.append(Int(cell))
             sparks.append(Spark(x: x, y: y, scale: scale, turn: turn, ink: Ink(r, g, b, a)))
         }
-        return (id, runs, sources, cells, sparks)
+        return (id, runs, sources, cells, sparks, names, sides, additive != 0)
     }
 
     var particleLayer: UInt64? { var answer = observe([.string("particleLayer")]); return answer?.integer(8) }

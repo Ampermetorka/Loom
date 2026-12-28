@@ -1803,23 +1803,32 @@ fn drawing_document(source: &str) -> Vec<u8> {
 
 #[test]
 fn a_page_names_the_particles_that_rust_cannot_draw() {
+    use loom_runtime::display::{Effect, Mixing, Step};
     use loom_runtime::page::{Page, Surface};
     for (particles, lost) in [
         ("birthRate: 30", false),
         ("style: \"spoiler\"", false),
         ("style: \"spoiler\", revealed: true", false),
-        ("birthRate: 30, renderMode: \"additive\"", true),
-        ("birthRate: 30, engine: \"spritekit\"", true),
+        ("birthRate: 30, renderMode: \"additive\"", false),
+        ("birthRate: 30, engine: \"spritekit\"", false),
         ("birthRate: 30, image: \"fire.sks\"", true),
         ("birthRate: 30, image: \"star\", spin: 90", true),
         ("birthRate: 30).mask(\"shimmer\"", false),
-        ("birthRate: 30, renderMode: \"additive\").mask(\"shimmer\"", true),
+        ("birthRate: 30, renderMode: \"additive\").mask(\"shimmer\"", false),
     ] {
         let bytes = drawing_document(&format!("ZStack {{ Rect().frame(width: 40, height: 40).particles({particles}) }}.fillWidth().fillHeight()"));
         let surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
         let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
         let snapshot = page.snapshot().unwrap();
         let scene = snapshot.display.drawing().unwrap();
+        if particles.contains("additive") {
+            assert!(scene.commands.iter().any(|c| matches!(c.step,
+                Step::Group { effect: Effect::Mix(Mixing::Mode { index: 17, linear: false }), .. })));
+        }
+        if particles.contains("spritekit") {
+            assert!(scene.commands.iter().any(|c| matches!(c.step,
+                Step::Fill { shell, .. } if shell.frame.width == 8. && shell.frame.height == 8.)));
+        }
         assert_eq!(scene.missing.iter().any(|&(e, key)| key == 82 && !snapshot.layout.draws_particles(e)), lost, "{particles}");
         assert_eq!(scene.missing.iter().any(|&(_, key)| key == 79), particles.contains("shimmer"), "{particles}");
     }

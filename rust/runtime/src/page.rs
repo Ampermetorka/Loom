@@ -3693,6 +3693,7 @@ impl<'doc> Page<'doc> {
             || prior != self.session.revision()
             || self.display.drawing().is_some_and(|scene| {
                 self.layout.game_queries.is_some() && scene.physics_changed()
+                    || surface.now < self.surface.now && scene.draws_emitters()
                     || scene.next(self.surface.now, false).is_some_and(|due| surface.now >= due)
                     || surface.renders_frames && surface.now > self.surface.now && scene.next_wake().is_some_and(|wake| wake <= crate::display::FRAME)
             })

@@ -347,14 +347,21 @@ impl Scene {
         self.meters.begin(lives);
         self.pickers.begin(lives);
         self.bars.begin_with(lives, super::linear_bar::Motion::keep_playback);
-        self.emissions.begin(|view| lives(view) && page.draws_particles(view.element));
+        self.emissions.begin_with(|view| lives(view) && page.draws_particles(view.element), super::sparks::Emission::unseen);
         self.clocks.begin(|view| lives(view) && page.effects.get(&view.element).is_some_and(|fx| fx.shader().is_some()));
         self.named_clocks.retain(|name, _| self.clocks.iter().any(|clock| clock.shared.as_ref() == Some(name)));
     }
 
+    pub(crate) fn draws_emitters(&self) -> bool { self.emissions.drawn().next().is_some() }
+
     pub fn has_particles(&self, page: &PageLayout, element: u32) -> bool {
         let id = page.view(element).id;
         self.dusts.contains_key(&id) || self.emissions.get(id).is_some()
+    }
+
+    pub fn particle_textures<'a>(&self, page: &'a PageLayout, element: u32) -> Option<(bool, Vec<(&'a str, f64)>)> {
+        let emitter = page.effects.get(&element)?.emitter()?;
+        Some((emitter.additive, emitter.textures()))
     }
 
     pub fn particles(&self, page: &PageLayout, element: u32) -> Option<(usize, usize, Vec<[f64; 9]>)> {
@@ -1328,7 +1335,7 @@ impl PageLayout {
         if self.game_queries.is_some() && into.simulations.lock().is_ok_and(|mut s| std::mem::take(&mut s.changed)) {
             into.shown = None;
         }
-        if !flights && into.shown == shown && !self.tabs.is_stale() && (now < into.due || now == into.drawn) {
+        if !flights && into.shown == shown && !self.tabs.is_stale() && (now == into.drawn || now < into.due && (now > into.drawn || !into.draws_emitters())) {
             let passed = into.drawn - now;
             into.wake = into.wake.map(|wake| wake + passed);
             into.turns_at = into.turns_at.map(|at| at + passed);
@@ -3356,14 +3363,15 @@ impl Traversal<'_> {
             if let Some(effects) = effects {
                 if let Some(emitter) = effects.emitter().filter(|emitter| !self.hosts_emitter(kind, emitter)) {
                     let now = scope.stage().map_or(0., |stage| stage.time);
-                    let runs = scope.stage().is_some_and(|stage| stage.active);
+                    let runs = scope.stage().is_some_and(|stage| stage.active) && (!emitter.is_sprite() || overlaps(frame, clip));
                     let view = self.view(e);
                     let mut emission = pen.into.emissions.take(view).unwrap_or_else(|| super::sparks::Emission::new(Arc::clone(emitter), now, runs));
                     emission.advance(emitter, now, runs);
                     let now = emission.now;
                     let flow = &mut emission.flow;
-                    flow.update(emitter, [frame.width, frame.height], now);
                     let base = self.theme.color(paint.foreground, "white");
+                    flow.update(emitter, [frame.width, frame.height], now, base);
+                    let blend = emitter.additive.then(|| super::effects::mixing("plusL")).flatten();
                     let is_plain = emitter.is_plain();
                     let arts = pen.into.arts.len() as u32;
                     let wake = flow.emit(base, now, |spark| {
@@ -3372,6 +3380,8 @@ impl Traversal<'_> {
                             return false;
                         }
                         let [x, y] = [frame.x + spark.spot[0], frame.y + spark.spot[1]];
+                        let depth = pen.into.open.len();
+                        if let Some(mode) = blend { pen.open(Effect::Mix(mode)); }
                         if is_plain {
                             let size = spark.side * spark.scale;
                             let radius = size / 2.;
@@ -3385,8 +3395,13 @@ impl Traversal<'_> {
                                 }) as u32 + arts
                             });
                             let tint = emitter.is_tinted(spark.cell, base).then_some(spark.color);
+                            if art.is_some() && spark.turn != 0. {
+                                let turn = Affine::moved(-x, -y).then(Affine::turned(spark.turn)).then(Affine::moved(x, y));
+                                pen.open(Effect::Transform(turn));
+                            }
                             pen.put(Step::Spark { art, spot: [x, y], scale: spark.scale, side: spark.side, tint, color: spark.color });
                         }
+                        pen.close(depth);
                         true
                     });
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() && flow.reaches(frame, clip) {
