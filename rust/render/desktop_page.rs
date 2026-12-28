@@ -808,11 +808,14 @@ impl DesktopPages {
         self.last = None;
         let index = match self.pages.iter().position(|p| p.0 == handle) {
             Some(index) => index,
-            None if self.pages.len() < 64 => {
+            None => {
+                if self.pages.len() >= 64 {
+                    self.pages.retain(|page| loom_bridge::is_kept(page.0));
+                    if self.pages.len() >= 64 { return Err(Error::Limit); }
+                }
                 self.pages.push((handle, false, DesktopPage::default()));
                 self.pages.len() - 1
             }
-            None => return Err(Error::Limit),
         };
         self.last = Some(index);
         let (_, used, page) = &mut self.pages[index];
@@ -1325,6 +1328,23 @@ mod tests {
     extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
         ASKED.set(ASKED.get() + 1);
         READY.get()
+    }
+
+    #[test]
+    fn closed_pages_release_capacity_between_window_frames() {
+        let mut cache = DesktopPages::default();
+        let handles = [(); 65].map(|_| loom_bridge::keep(|_| 0, || Some(())).id);
+        for id in &handles[..64] {
+            cache.page(*id).unwrap();
+        }
+        assert!(matches!(cache.page(handles[64]), Err(Error::Limit)));
+        assert!(loom_bridge::loom_bridge_free(handles[0]));
+        cache.page(handles[64]).unwrap();
+        assert_eq!(cache.pages.len(), 64);
+        for id in &handles[1..] {
+            cache.page(*id).unwrap();
+            assert!(loom_bridge::loom_bridge_free(*id));
+        }
     }
 
     #[test]
