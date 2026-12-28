@@ -35,6 +35,18 @@ pub enum GlassPress {
 }
 
 impl Scene<'_> {
+    pub(super) fn declines_focus_at(&self, walk: &mut super::hit::HitWalk, point: Point) -> bool {
+        let hit = walk.first(&self.tree, self.root, point, |hit| {
+            !skips_hit(self.tree.nodes, hit.instance)
+                && self
+                    .targets
+                    .get(hit.instance as usize)
+                    .is_some_and(|t| t.declines_focus || t.is_pointer_control())
+        });
+        hit.and_then(|h| self.targets.get(h.instance as usize))
+            .is_some_and(|t| t.declines_focus)
+    }
+
     pub(crate) fn glass_press(&self, session: &Session<'_>, layout: &PageLayout, point: Point) -> Result<GlassPress> {
         let Some(hit) = super::batch::pressed(&mut super::hit::HitWalk::default(), self, point) else {
             return Ok(GlassPress::Nobody);
@@ -2473,29 +2485,9 @@ impl ControlPage {
         if !self.ready || !self.has_declines_focus {
             return false;
         }
-        let mut walk = super::hit::HitWalk::default();
-        let tree = HitTree {
-            nodes: &mut self.nodes,
-            edges: &self.edges,
-            poses: &self.poses,
-            lazy: &[],
-            offsets: &[],
-            grid_starts: &[],
-            row_edges: &[],
-            content_poses: &[],
-        };
-        let targets = &self.targets;
-        let hit = walk.first(&tree, 0, point, |hit| {
-            if skips_hit(tree.nodes, hit.instance) {
-                return false;
-            }
-            targets
-                .get(hit.instance as usize)
-                .is_some_and(|t| t.declines_focus || t.is_pointer_control())
-        });
-        drop(tree);
-        hit.and_then(|h| self.targets.get(h.instance as usize))
-            .is_some_and(|t| t.declines_focus)
+        self.scene().is_some_and(|scene| {
+            scene.declines_focus_at(&mut super::hit::HitWalk::default(), point)
+        })
     }
 
     fn is_movable_row_instance(&self, instance: u32, depth: usize) -> bool {

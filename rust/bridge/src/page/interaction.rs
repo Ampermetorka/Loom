@@ -850,6 +850,47 @@ mod tests {
     }
 
     #[test]
+    fn a_pointer_press_releases_keyboard_focus_unless_the_view_declines_it() {
+        use Input::{Bool, Int, Null, Text};
+        for (modifier, expected) in [("", "B"), (".takesFocus(false)", "BA")] {
+            let id = open(&format!(
+                r#"
+                state taps = ""
+                HStack(spacing: 0) {{
+                    Rect().frame(width: 100, height: 100).onTap {{ taps = taps + "A" }}
+                    Rect().frame(width: 100, height: 100).onTap {{ taps = taps + "B" }}{modifier}
+                }}
+            "#
+            ));
+            let send = |event: &[Input<'_>]| {
+                let surface = [200, 100, 0, 1, 1, 4, 1, 1].map(Int);
+                let mut packet = b"LPI1".to_vec();
+                packet.extend(written(&[
+                    Input::List(&surface),
+                    Input::List(&[]),
+                    Input::List(&[Int(150), Int(50), Int(0)]),
+                    Input::List(&[Input::List(event)]),
+                ]));
+                let answer = dispatch(id, Some(&packet));
+                assert_eq!(answer.state, crate::DONE);
+                assert!(crate::free(answer.id));
+            };
+            send(&[Int(5), Bool(true)]);
+            send(&[Int(0), Int(150), Int(50), Int(1)]);
+            send(&[Int(1), Int(150), Int(50), Null, Bool(false)]);
+            send(&[Int(4), Text("space")]);
+            crate::with_page_snapshot(id, |s| {
+                assert_eq!(
+                    s.session.values().text(s.session.state()[0]).unwrap(),
+                    expected
+                );
+            })
+            .unwrap();
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn only_scrollable_views_without_an_explicit_role_add_a_bar() {
         let id = open(r#"
             state page = 0
