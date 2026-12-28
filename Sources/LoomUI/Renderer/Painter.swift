@@ -260,7 +260,7 @@ public final class Painter {
     private var isGuarded = false
     let clock: Clock
     let document: Document
-    private let raisingPaths: [Bool]
+    private let raisers: [Bool]
     private let loweredPaths: [Bool]
     private let pinsHeaders: Bool
     private let blendPaths: [Bool]
@@ -287,7 +287,7 @@ public final class Painter {
         scrollPaths = document.uses(.scrollPath) ? ScrollPaths() : nil
         tilts = PointerTilts(document, scrollPaths)
         loweredPaths = document.uses(.belowNatives) ? document.memoized("loweredPaths") { document.paths(to: document.nodes.map { $0.prop(.belowNatives) != nil }) } : []
-        raisingPaths = document.uses(.zIndex) ? document.memoized("raisingPaths") { document.paths(to: document.nodes.map { $0.prop(.zIndex) != nil }) } : []
+        raisers = document.uses(.zIndex) ? document.memoized("raisers") { document.holders(of: document.nodes.map { $0.prop(.zIndex) != nil }) } : []
         pinsHeaders = document.uses(.sticky)
         blendPaths = document.uses(.blend) ? document.memoized("blendPaths") { document.paths(to: document.nodes.map { $0.prop(.blend) != nil }) } : []
         cutHolders = blendPaths.isEmpty ? [] : document.memoized("cutHolders") { document.cutHolders }
@@ -593,7 +593,7 @@ public final class Painter {
 
     private func leadsBelow(_ e: Element) -> Bool { !loweredPaths.isEmpty && loweredPaths[Int(e.node)] && !e.kind.isScroll && !e.isLazy }
 
-    private func raises(_ e: Element) -> Bool { !raisingPaths.isEmpty && raisingPaths[Int(e.node)] && e.raisesChildren }
+    private func raises(_ e: Element) -> Bool { !raisers.isEmpty && raisers[Int(e.node)] && e.raisesChildren }
 
     func showsAll(_ e: Element) -> Bool {
         switch e.kind {
