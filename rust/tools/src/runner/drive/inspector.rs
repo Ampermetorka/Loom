@@ -161,11 +161,11 @@ impl<'a> Host<'a> {
             Command::Scroll => self.scroll(screen, request),
             Command::Fling => self.fling(screen, request),
             Command::Step => self.step(request),
+            Command::Shot => self.shot(screen, request),
             Command::Open => return self.open(incoming),
             Command::RecordStart
             | Command::RecordStop
             | Command::Replay
-            | Command::Shot
             | Command::Mock
             | Command::Stubs => Err(Error::new(
                 "unsupported",
@@ -311,6 +311,36 @@ impl<'a> Host<'a> {
     /// another part), and Swift refuses in the same way before it looks at the arguments.
     fn step(&self, _: &crate::inspector::Request) -> Result<Record, Error> {
         Err(Error::new("disabled", DISABLED_RECORDING))
+    }
+
+    fn shot(
+        &self,
+        screen: &mut Screen<'_>,
+        request: &crate::inspector::Request,
+    ) -> Result<Record, Error> {
+        self.target(request)?;
+        let crop = if let Some(id) = request.string("id") {
+            let i = element(screen, &id).ok_or_else(|| Error::not_found(&format!("Element {id}")))?;
+            Some(screen.viewport.bounds(i).0)
+        } else if let Some(axid) = request.string("axid") {
+            return Err(Error::not_found(&format!("View {axid}")));
+        } else {
+            None
+        };
+        let (w, h, png) =
+            crate::runner::shot::capture_screen(screen, 1.0, crop).map_err(|error| match error {
+                crate::runner::shot::CaptureError::EmptyArea => Error::not_found("A visible area"),
+                crate::runner::shot::CaptureError::Failed(message) => {
+                    Error::new("capture_failed", message)
+                }
+            })?;
+        let b64 = crate::overrides::record::base64(&png);
+        Ok(payload([
+            ("png", Value::string(&b64)),
+            ("width", Value::Int(w as i64)),
+            ("height", Value::Int(h as i64)),
+            ("scale", Value::Double(1.)),
+        ]))
     }
 
     fn tree(

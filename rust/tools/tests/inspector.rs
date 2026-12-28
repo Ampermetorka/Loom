@@ -357,7 +357,7 @@ fn argument_mistakes_have_the_codes_of_swift() {
     assert_eq!(code("back", "\"window\":2"), ("not_found".into(), "Window 2 not found.".into()));
     assert_eq!(code("step", "\"direction\":\"sideways\"").0, "disabled");
     assert_eq!(code("step", "").0, "disabled");
-    for name in ["shot", "record_start", "record_stop", "replay", "mock", "stubs"] {
+    for name in ["record_start", "record_stop", "replay", "mock", "stubs"] {
         assert_eq!(code(name, "").0, "unsupported");
     }
     s.ok("scroll", "\"point\":[5,5],\"dy\":-40");
@@ -539,4 +539,110 @@ VStack(spacing: 4) {
     assert_eq!(by_id("secret").field("secure"), &Value::Bool(true));
     assert_eq!(by_id("secret").string("text"), Some("<redacted>"));
     assert_eq!(by_id("echo").string("text"), Some("<redacted>"));
+}
+
+fn decode_base64(input: &str) -> Vec<u8> {
+    fn val(byte: u8) -> u8 {
+        match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => panic!("invalid base64 byte: {byte}"),
+        }
+    }
+    let bytes = input.as_bytes();
+    assert_eq!(bytes.len() % 4, 0, "base64 length must be multiple of 4");
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for chunk in bytes.chunks_exact(4) {
+        let b0 = val(chunk[0]);
+        let b1 = val(chunk[1]);
+        out.push((b0 << 2) | (b1 >> 4));
+        if chunk[2] != b'=' {
+            let b2 = val(chunk[2]);
+            out.push((b1 << 4) | (b2 >> 2));
+            if chunk[3] != b'=' {
+                let b3 = val(chunk[3]);
+                out.push((b2 << 6) | b3);
+            }
+        }
+    }
+    out
+}
+
+fn png_ihdr(bytes: &[u8]) -> (u32, u32) {
+    assert!(bytes.len() >= 33, "png too short");
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&bytes[12..16], b"IHDR");
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    (width, height)
+}
+
+fn png_first_pixel(bytes: &[u8], width: u32, height: u32) -> [u8; 4] {
+    let chunk_size = u32::from_be_bytes(bytes[33..37].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[37..41], b"IDAT");
+    let row_size = 1 + 4 * width as usize;
+    let rgba =
+        loom_wire_bytes::inflate_zlib(&bytes[41..41 + chunk_size], row_size * height as usize)
+            .unwrap();
+    assert_eq!(rgba[0], 0);
+    rgba[1..5].try_into().unwrap()
+}
+
+#[test]
+fn shot_captures_full_window_and_cropped_element() {
+    let source = r##"meta width = 120
+meta height = 80
+VStack(spacing: 0) {
+    Rect().fill("#dc4242").width(120).height(30).id("top")
+    Scroll {
+        VStack(spacing: 0) {
+            Rect().fill("#266ac4").width(80).height(40).id("blue")
+            Rect().fill("#2ea043").width(80).height(40).id("green")
+        }
+    }.id("scroller").frame(width: 120, height: 50)
+}
+"##;
+    let s = Session::start_with("shot-paintable", source, true);
+
+    let full = s.ok("shot", "");
+    assert_eq!(full.integer("width"), Some(120));
+    assert_eq!(full.integer("height"), Some(80));
+    assert_eq!(full.field("scale").as_double(), Some(1.));
+    let full_png = decode_base64(full.string("png").unwrap());
+    assert_eq!(png_ihdr(&full_png), (120, 80));
+    assert_eq!(png_first_pixel(&full_png, 120, 80), [220, 66, 66, 255]);
+
+    let cropped = s.ok("shot", "\"id\":\"blue\"");
+    assert_eq!(cropped.integer("width"), Some(80));
+    assert_eq!(cropped.integer("height"), Some(40));
+    assert_eq!(cropped.field("scale").as_double(), Some(1.));
+    let cropped_png = decode_base64(cropped.string("png").unwrap());
+    assert_eq!(png_ihdr(&cropped_png), (80, 40));
+    assert_eq!(png_first_pixel(&cropped_png, 80, 40), [38, 106, 196, 255]);
+}
+
+#[test]
+fn shot_reports_error_codes_and_refuses_blank_text_capture() {
+    let s = Session::start("shot-errors", true);
+    assert_eq!(
+        s.error("shot", "\"id\":\"absent\""),
+        ("not_found".into(), "Element absent not found.".into())
+    );
+    assert_eq!(
+        s.error("shot", "\"axid\":\"native\""),
+        ("not_found".into(), "View native not found.".into())
+    );
+    assert_eq!(
+        s.error("shot", "\"window\":9"),
+        ("not_found".into(), "Window 9 not found.".into())
+    );
+    let (code, message) = s.error("shot", "");
+    assert_eq!(code, "capture_failed");
+    assert!(
+        message.contains("screenshot cannot draw text"),
+        "unexpected capture_failed message: {message}"
+    );
 }
