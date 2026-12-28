@@ -1083,6 +1083,53 @@ fn a_hidden_group_asks_for_its_picture_only_when_its_keyframes_reveal_it() {
 }
 
 #[test]
+fn a_picture_fades_out_inside_a_stretched_stack() {
+    use loom_render::runtime::PageEvent;
+    use media::named_pictures::{HostPicture, loom_host_page_image_source};
+
+    thread_local! { static PICTURE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+        HostPicture { id: PICTURE.get(), width: 16., height: 12., ..Default::default() }
+    }
+    let hex = concat!(
+        "4c4f4f4d040006000573686f776e07233030303066660770686f746f3a320e7c666164652f312f6c696e65617204686964650001",
+        "01020002010100010001010100000105110003110005020a0003400b000338000400041d0005030a0003200b0003183300050400",
+        "13000001010f00012601000102020002920004000000000000f43f930003020200030401050000000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let red = resources::DecodedPicture::rgba(4, 3, &[255, 0, 0, 255].repeat(12)).unwrap();
+    PICTURE.set(red.handle().unwrap());
+    for scale in [1., 2.] {
+        let mut capture = Capture::open(40., 28., scale).unwrap();
+        let mut host = NativeHost::default();
+        let mut native = NativePage::default();
+        let mut surface = PageSurface { viewport: Size { width: 40., height: 28. }, ..Default::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let mut colors = |now, events: &[PageEvent<'_>]| {
+            surface.now = now;
+            let snapshot = page.step(events, &[], surface, &mut host).unwrap();
+            let scene = native.proof_scene_with_slots(&snapshot, |_| Ok(())).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            let frame = capture.expose().unwrap();
+            [8., 11., 20., 28., 31.].map(|x| frame.get_pixel((x * scale) as u32, (14. * scale) as u32).0)
+        };
+        loom_host_page_image_source(Some(supply));
+        let before = colors(1., &[]);
+        let start = colors(2., &[PageEvent::Handler("hide", &[])]);
+        let middle = colors(2.5, &[]);
+        let end = colors(3.1, &[]);
+        loom_host_page_image_source(None);
+        let (blue, red) = ([0, 0, 255, 255], [255, 0, 0, 255]);
+        assert_eq!(before, [blue, red, red, red, blue]);
+        assert_eq!(start, before);
+        assert_eq!(middle, [blue, middle[2], middle[2], middle[2], blue]);
+        assert!(middle[2][0] > 0 && middle[2][2] > 0);
+        assert_eq!(end, [blue; 5]);
+    }
+}
+
+#[test]
 fn a_picture_that_leaves_stays_under_what_was_above_it() {
     use loom_render::runtime::PageEvent;
     use media::named_pictures::{HostPicture, loom_host_page_media_source};
