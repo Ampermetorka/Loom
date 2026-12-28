@@ -340,8 +340,8 @@ pub(super) fn keep_scene_subtree(
     if seen.mask_first < seen.mask_end {
         into.masks.extend(last.masks[seen.mask_first as usize..seen.mask_end as usize].iter().cloned());
     }
-    if into.commands.capacity() - into.commands.len() < cmd_count && into.commands.len() >= 256 {
-        into.commands.reserve_exact(cmd_count.max(into.commands.len() / 4));
+    if into.commands.capacity() - into.commands.len() < cmd_count && into.commands.capacity() >= 256 {
+        into.commands.reserve_exact(cmd_count.max(into.commands.capacity() / 4));
     }
     into.commands.extend_from_slice(&last.commands[seen.cmd_first as usize..seen.cmd_end as usize]);
     let moves = dx != 0.0 || dy != 0.0;

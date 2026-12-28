@@ -1059,7 +1059,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                     Self.textAnswers.setObject(entry, forKey: NSNumber(value: entry.key.hashValue), cost: image.rasterByteCount)
                 }
             }
-            let store = entry != nil || plan.size.width * plan.size.height <= 8192 || !TextLayer.storable(box)
+            let store = entry != nil || plan.size.width * plan.size.height <= 2048 || !TextLayer.storable(box)
             if let job = TextRasterizer.shared.deferDirect(plan, box: box, color: color, scale: scale, store: store) { return LoomMacPaintDeferred(job, scale, gravity) }
             let image = TextRasterizer.raster(plan, box: box, color: color, scale: scale)
             if store, let image { TextRasterizer.shared.store(plan.key, image, box: box) }
