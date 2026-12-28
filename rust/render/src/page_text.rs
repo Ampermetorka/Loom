@@ -686,6 +686,8 @@ pub struct ShownLetters<'a> {
 
 #[derive(Default)]
 pub struct PageText {
+    fresh: Vec<u32>,
+    keeps: bool,
     revision: Option<Revision>,
     letters: Vec<Letters>,
     backgrounds: Vec<TextBackground>,
@@ -780,12 +782,15 @@ impl PageText {
             &mut TextOutput<'_>,
         ) -> Result<(), Error>,
     ) -> Result<bool, Error> {
+        self.keeps = false;
         let stamp = Revision::from(s);
         if self.revision == Some(stamp) {
             return Ok(false);
         }
         self.revision = None;
         self.entries.clear();
+        self.keeps = !kept.is_empty();
+        self.fresh.clear();
         self.letters.clear();
         self.quotes.clear();
         self.backgrounds.clear();
@@ -874,6 +879,7 @@ impl PageText {
                     });
                     return Ok(());
                 }
+                self.fresh.push(command);
             }
             if s.layout.element(layer.instance as usize) != Some(layer.element) {
                 return Err(Error::Index);
@@ -1285,6 +1291,10 @@ impl PageText {
             return Err(Error::Index);
         }
         Ok(())
+    }
+
+    pub(crate) fn keeps(&self, commands: &std::ops::Range<u32>) -> bool {
+        self.keeps && self.fresh.get(self.fresh.partition_point(|&at| at < commands.start)).is_none_or(|&at| at >= commands.end)
     }
 
     pub fn letters(&self, instance: u32, copy: u8) -> Result<ShownLetters<'_>, Error> {

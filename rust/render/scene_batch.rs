@@ -105,6 +105,9 @@ struct Look {
 
 #[path = "desktop_lens.rs"]
 mod desktop_lens;
+#[path = "kept_walk.rs"]
+mod kept_walk;
+pub(super) use kept_walk::{KeptWalk, Rows, note};
 #[path = "scroll_edge.rs"]
 mod scroll_edge;
 pub(super) use scroll_edge::Bending;
@@ -684,6 +687,10 @@ impl Painter<'_> {
             let scene = self.scene;
             if batch.marks.depth > 0 {
                 batch.marks.note(at);
+            }
+            if at >= batch.next_row && let Some(end) = self.kept_row(batch, canvas, at, range_end)? {
+                at = end;
+                continue;
             }
             let command = scene.commands.get(at).ok_or(Error::Index)?;
             if batch.hosted_depth == 0 && !self.departing.is_empty() {
