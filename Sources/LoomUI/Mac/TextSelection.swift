@@ -286,11 +286,11 @@ extension LoomView {
     }
 
     private func horizontalViewport(of e: Element) -> CGRect? {
-        var viewport: CGRect?
-        var ancestor = e.parent
+        var viewport: CGRect?, ancestor = e.parent
         while let x = ancestor {
             ancestor = x.parent
-            guard x.kind == .hscroll, !x.style.pager, let rect = renderer.layerFrameInRoot(x) else { continue }
+            guard x.kind == .hscroll, !x.style.pager else { continue }
+            guard let rect = rustPage?.isLive == true ? rustPage?.shownFrame(of: x).map(viewRect(fromProjection:)) : renderer.layerFrameInRoot(x) else { continue }
             viewport = viewport.map { $0.intersection(rect) } ?? rect
         }
         return viewport
