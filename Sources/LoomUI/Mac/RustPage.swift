@@ -245,8 +245,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func presents(_ host: LoomPresentationHost) -> Bool { isLive && hosted.contains { $0.host === host } }
     func mediaHost(_ id: ObjectIdentifier) -> LoomPresentationHost? { mediaHosts[id]?.host }
     func nativeSlot(_ e: Element) -> Element? {
-        guard !mediaElements.isEmpty else { return nil }
-        if let key = lentIdentity(e) { return mediaElements[key] }
+        guard !mediaElements.isEmpty || !fieldLayers.isEmpty else { return nil }
+        if let key = lentIdentity(e) { return mediaSlot(key) }
         return mediaElements.values.first { $0.node == e.node && $0.kind == e.kind && $0.locals.elementsEqual(e.locals) }
     }
     func inputFrame(_ e: Element, in space: CALayer? = nil) -> CGRect? {
@@ -284,10 +284,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard !mediaElements.isEmpty || !fieldLayers.isEmpty else { return }
         let target = element.style.id.isEmpty ? address(element).map(Value.list) : .string(element.style.id)
         guard let target, var reply = observe([.string("mediaInside"), target]) else { return }
-        while let key = reply.integer(8) {
-            let id = key << 8 | UInt64(LoomMacResource.media.rawValue)
-            if let slot = mediaElements[key] ?? (drawn[id]?.layer as? FieldLayer)?.owner { visit(slot) }
-        }
+        while let key = reply.integer(8) { if let slot = mediaSlot(key) { visit(slot) } }
+    }
+    private func mediaSlot(_ key: UInt64) -> Element? {
+        mediaElements[key] ?? (drawn[key << 8 | UInt64(LoomMacResource.media.rawValue)]?.layer as? FieldLayer)?.owner
     }
     func mediaLayers(in element: Element, outside layers: [CALayer]) -> [CALayer] {
         var result: [CALayer] = []
