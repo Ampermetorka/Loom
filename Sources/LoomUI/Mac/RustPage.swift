@@ -916,7 +916,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 former = kept
                 if mediaScrolls[ObjectIdentifier(kept)] == nil { borrowedSlots.append((kept, kept.lendSlot())) }
             }
-            let e = Element.hostedField(former, node: Int32(index), props: view.runtime.document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: .media)
+            let e = Element.hostedTarget(former, node: Int32(index), props: view.runtime.document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: .media)
             e.adoptSlot(frame, under: chain.first); next[id] = e; scrolls[ObjectIdentifier(e)] = own[...]; order[ObjectIdentifier(e)] = rank
             if moves != 0 { riders.append(e) }
             if pin != 0 { pins[ObjectIdentifier(e)] = pin }
@@ -1175,7 +1175,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             var style = Style()
             guard let leaf = reader.readLeaf(into: &style) else { return nil }
             let previous = layer.owner ?? view.renderer.controls.values.first { $0.kind == node.kind && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !ownsField(ObjectIdentifier($0)) }
-            return host(Element.hostedField(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
+            return host(Element.hostedTarget(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
         }
         if let cached { return cached }
         if kind == .media {
@@ -1315,8 +1315,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
         simpleTaps = runtime.document.nodes.allSatisfy(Self.supportsTap)
         defer { simpleText = loomRustControls ? page.map { loom_find_simple($0.id) } == true : runtime.document.nodes.allSatisfy(Self.supportsText) }
-        spokenItems.removeAll()
-        spokenScroll = nil
+        spokenItems.removeAll(); spokenScroll = nil
         scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
         var colors: [String: Value] = [:]
         for (name, color) in theme.colors { colors[name] = LoomTheme.srgbComponents(color).map { .list($0.map { .double(min(1, max(0, $0))) }) } }
@@ -1479,7 +1478,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 guard case let node = view.runtime.document.nodes[Int(s.node)], node.kind.isScroll, let bytes = LoomRustHandle.bytes(LoomRustElement(page.id, UInt32(s.instance))) else { continue }
                 var reader = LoomRustReader(bytes), style = Style()
                 guard let leaf = reader.readLeaf(into: &style), leaf.kind == node.kind else { continue }
-                let strip = Element.hostedField(pageStrips[s.node], node: s.node, props: node.props, locals: [], style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind)
+                let strip = Element.hostedTarget(pageStrips[s.node], node: s.node, props: node.props, locals: [], style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind)
                 (pageStrips[s.node], known[s.node]) = (strip, [strip])
             }
         }
@@ -2003,19 +2002,46 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return window.convertToScreen(view.convert(r, to: nil))
     }
 
+    private var spokenScroll: LoomAccessibilityElement?
+    func scrollArea() -> LoomAccessibilityElement? {
+        let root: Element = view.runtime.root
+        guard root.isScrollArea, root.style.accessibilityRole.isEmpty, !view.runtime.lazyForEaches.isEmpty else { return nil }
+        let area = spokenScroll ?? LoomAccessibilityElement()
+        area.scrollArea = true; spokenScroll = area
+        return area.adopted(by: view, root, parent: view)
+    }
+
+    private var spokenItems: [UInt64: Element] = [:]
+    func ownsSpoken(_ item: LoomSpokenItem, target: Element) -> Bool { ownsSpoken(item) && spokenItems[item.identity] === target }
+    private func inputTarget(node: Int, index: Int, identity: UInt64, keeping previous: Element?) -> Element? {
+        var style = Style()
+        guard view.runtime.document.nodes.indices.contains(node),
+              var reply = observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: identity))]),
+              let locals = reply.values(), let leaf = reply.readLeaf(into: &style, keepsRounding: true) else { return nil }
+        let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil }
+        return Element.hostedTarget(old, node: Int32(node), props: view.runtime.document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
+    }
+
     typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem, [(String, Bool)])
     func spokenRows(at point: CGPoint?) -> (rows: [SpokenRow], hit: Int)? {
         flushPendingSync()
         guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan)).bytes() else { return nil }
-        var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], rows: [SpokenRow] = []
+        var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], lent: [UInt64: Element] = [:], rows: [SpokenRow] = []
         guard let count = reader.count(), let hit = reader.count() else { return nil }
         forEachName(where: { _ in true }) { element, name in
             elements[UInt64(UInt32(bitPattern: element.node)) << 32 | UInt64(name)] = element
         }
         for _ in 0..<count {
-            guard let node = reader.integer(4), let ordinal = reader.integer(4), let element = elements[node << 32 | ordinal],
+            guard let node = reader.integer(4), let ordinal = reader.integer(4),
                   let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
                   let enabled = reader.byte(), let focused = reader.byte(), let linked = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
+            let element: Element
+            if let placed = elements[node << 32 | ordinal] { element = placed }
+            else {
+                guard let item = inputTarget(node: Int(node), index: index, identity: identity, keeping: spokenItems[identity]) else { return nil }
+                lent[identity] = item
+                element = item
+            }
             let value: LoomAccessibilityValue?
             switch type {
             case 0: value = nil
@@ -2032,7 +2058,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             }
             rows.append((element, parent, info, .init(page: page.id, identity: identity, instance: UInt32(index), focused: focused != 0, linked: linked != 0), tabs))
         }
-        return reader.isAtEnd ? (rows, hit) : nil
+        guard reader.isAtEnd else { return nil }
+        spokenItems = lent
+        return (rows, hit)
     }
 
     func displayedText() -> [ObjectIdentifier: CALayer]? {
@@ -2455,39 +2483,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     func hasControl(at point: CGPoint) -> Bool? {
         guard var reader = answer([.string("control"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
         return reader.byte().map { $0 != 0 }
-    }
-
-    private var spokenItems: [UInt64: LoomRustSpokenItem] = [:]
-    private var spokenScroll: LoomAccessibilityElement?
-
-    func spokenList() -> [Any]? {
-        guard isLive, view.rustDeferredLayout, simpleTaps, view.runtime.root.kind == .scroll, view.runtime.root.style.accessibilityRole.isEmpty,
-              view.runtime.lazyForEaches.count == 1, places.count == 1, view.accessibilityRowProxyPolicy == nil,
-              let rows = visibleRows(in: view.runtime.root), !rows.range.isEmpty,
-              var reader = answer([.string("read")], geometry: true) else { return nil }
-        let scroll = view.runtime.root.isScrollArea ? spokenScroll ?? LoomAccessibilityElement() : nil
-        var items: [LoomRustSpokenItem] = [], kept: [UInt64: LoomRustSpokenItem] = [:]
-        items.reserveCapacity(rows.range.count)
-        while !reader.isAtEnd {
-            guard let identity = reader.integer(8), let role = reader.byte(), let enabled = reader.byte(),
-                  let label = reader.text(), let help = reader.text(), let frame = reader.rect() else { return nil }
-            guard frame.intersects(view.bounds) else { continue }
-            let item = spokenItems[identity] ?? LoomRustSpokenItem()
-            (item.view, item.identity, item.frame) = (view, identity, frame)
-            item.setAccessibilityParent(scroll ?? view as AnyObject)
-            item.setAccessibilityRole(role == 1 ? .button : .staticText)
-            item.setAccessibilityLabel(label)
-            item.setAccessibilityHelp(help.isEmpty ? nil : help)
-            item.setAccessibilityEnabled(enabled != 0)
-            kept[identity] = item
-            items.append(item)
-        }
-        guard !items.isEmpty else { return nil }
-        for (id, old) in spokenItems where kept[id] == nil { old.view = nil }
-        (spokenItems, spokenScroll) = (kept, scroll)
-        guard let scroll else { return items }
-        scroll.scrollArea = true; scroll.groupChildren = items
-        return [scroll.adopted(by: view, view.runtime.root, parent: view)]
     }
 
     private static func supportsText(_ node: Node) -> Bool {

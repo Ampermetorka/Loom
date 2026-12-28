@@ -255,26 +255,13 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             w.u32(item.node.0)?;
             w.floats(&[hit.point.x, hit.point.y])?;
         }
-        [Input::Text("read")] => {
-            use loom_runtime::access::Role;
-            for node in page.read_accessibility().ok()? {
-                if node.parent.is_some() || node.number.is_some() || node.value.is_some() || node.on.is_some() {
-                    return None;
-                }
-                let role = match node.role {
-                    Role::Button => 1,
-                    Role::StaticText => 2,
-                    _ => return None,
-                };
-                let item = page.snapshot().ok()?.session.instances().get(node.instance as usize)?;
-                w.put(&item.identity.0.to_le_bytes())?;
-                w.byte(role)?;
-                w.byte(node.enabled.into())?;
-                w.string(&node.label)?;
-                w.string(&node.help)?;
-                let f = page.control_frame(node.instance).ok()?;
-                w.floats(&[f.x, f.y, f.width, f.height])?;
+        [Input::Text("inputTarget"), Input::Int(index), Input::Int(identity)] => {
+            let at = u32::try_from(index).ok()?;
+            let session = page.snapshot().ok()?.session;
+            if session.instances().get(at as usize)?.identity.0 != identity as u64 {
+                return None;
             }
+            write_target(session, at, &mut w)?;
         }
         [Input::Text("tooltips"), x, y, width, height, scroll, distance] => {
             let clip = loom_runtime::model::Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
@@ -622,7 +609,6 @@ fn write_hit(page: &mut loom_runtime::page::Page<'_>, hit: loom_runtime::control
     let frame = page.control_frame(at).ok()?;
     let session = page.snapshot().ok()?.session;
     let item = session.instances().get(at as usize)?;
-    let locals = session.instance_locals(at)?;
     w.put(&item.identity.0.to_le_bytes())?;
     w.u32(item.node.0)?;
     w.floats(&[hit.point.x, hit.point.y, frame.x, frame.y, frame.width, frame.height])?;
@@ -632,6 +618,11 @@ fn write_hit(page: &mut loom_runtime::page::Page<'_>, hit: loom_runtime::control
         } else { -1 };
         w.put(&segment.to_le_bytes())?;
     }
+    write_target(session, at, w)
+}
+
+fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut Writer) -> Option<()> {
+    let locals = session.instance_locals(at)?;
     w.count(locals.len())?;
     for &value in locals { w.value(session.values(), value, 0)?; }
     host::append_element(session, at, &mut w.0)

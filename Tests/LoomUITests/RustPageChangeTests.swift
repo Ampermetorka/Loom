@@ -1307,22 +1307,30 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testReadingVisibleRowsDoesNotHydrateTheSwiftList() throws {
-        try comparePages(Self.fixture("rust-page-keyed-buttons"), state: ["rows": Self.rows]) { reference, page in
-            func spoken(_ view: LoomView) throws -> [NSAccessibilityElement] {
-                let area = try XCTUnwrap(view.accessibilityChildren()?.first as? NSAccessibilityElement)
-                XCTAssertEqual(area.accessibilityRole(), .scrollArea)
-                return try XCTUnwrap(area.accessibilityChildren() as? [NSAccessibilityElement]).filter { !$0.accessibilityFrame().isEmpty }
+        let source = try Self.fixture("rust-page-keyed-buttons")
+        for body in [source, source.replacingOccurrences(of: ".onTap", with: #".tooltip(item.body).hoverColor(.accent).accessibilityAction(["Choose"]) { picked = item.id + 10 }.onTap"#)] {
+            try comparePages(body, state: ["rows": Self.rows]) { reference, page in
+                func spoken(_ view: LoomView) throws -> [NSAccessibilityElement] {
+                    let area = try XCTUnwrap(view.accessibilityChildren()?.first as? NSAccessibilityElement)
+                    XCTAssertEqual(area.accessibilityRole(), .scrollArea)
+                    return try XCTUnwrap(area.accessibilityChildren() as? [NSAccessibilityElement]).filter { !$0.accessibilityFrame().isEmpty }
+                }
+                let measures = page.layoutMeasures
+                let expected = try spoken(reference), actual = try spoken(page)
+                XCTAssertFalse(expected.isEmpty)
+                XCTAssertEqual(actual.map { $0.accessibilityLabel() }, expected.map { $0.accessibilityLabel() })
+                XCTAssertEqual(actual.map { $0.accessibilityRole() }, expected.map { $0.accessibilityRole() })
+                XCTAssertEqual(actual.map { $0.accessibilityFrame().size }, expected.map { $0.accessibilityFrame().size })
+                let first = try XCTUnwrap(actual.first), frame = first.accessibilityFrame()
+                let item = page.accessibilityHitTest(CGPoint(x: frame.midX, y: frame.midY)) as? NSAccessibilityElement
+                XCTAssertTrue(first === item); XCTAssertEqual(page.layoutMeasures, measures)
+                if body != source {
+                    let action = try XCTUnwrap(first.accessibilityCustomActions()?.first)
+                    XCTAssertEqual(action.handler?(), true); XCTAssertEqual(page.value(of: "picked"), .int(10))
+                }
+                XCTAssertTrue(first.accessibilityPerformPress())
+                XCTAssertEqual(page.runtime.value(of: "picked"), .int(0))
             }
-            let expected = try spoken(reference), actual = try spoken(page)
-            XCTAssertFalse(expected.isEmpty)
-            XCTAssertEqual(actual.map { $0.accessibilityLabel() }, expected.map { $0.accessibilityLabel() })
-            XCTAssertEqual(actual.map { $0.accessibilityRole() }, expected.map { $0.accessibilityRole() })
-            XCTAssertEqual(actual.map { $0.accessibilityFrame().size }, expected.map { $0.accessibilityFrame().size })
-            let first = try XCTUnwrap(actual.first), frame = first.accessibilityFrame()
-            let item = page.accessibilityHitTest(CGPoint(x: frame.midX, y: frame.midY)) as? NSAccessibilityElement
-            XCTAssertTrue(first === item)
-            XCTAssertTrue(first.accessibilityPerformPress())
-            XCTAssertEqual(page.runtime.value(of: "picked"), .int(0))
         }
     }
 
