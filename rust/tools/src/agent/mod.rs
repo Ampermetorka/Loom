@@ -1,3 +1,4 @@
+mod editing;
 pub mod task;
 
 use crate::{
@@ -173,9 +174,9 @@ impl Host {
     }
 
     fn source(&self, id: &str) -> Result<String> {
-        self.changes
-            .get(id)
-            .and_then(|p| read(p))
+        let changed = files::valid_id(id).then(|| self.overrides.join(format!("{id}.loom")));
+        changed
+            .and_then(|p| read(&p))
             .or_else(|| self.bundled.get(id).and_then(|p| read(p)))
             .ok_or_else(|| format!("no screen {id}"))
     }
@@ -224,6 +225,9 @@ impl Host {
     }
 
     fn check(&self, id: Option<&str>, source: &str) -> Result<Value> {
+        if let Some(problem) = id.and_then(|id| self.refusal(id)) {
+            return Err(problem);
+        }
         let start = std::time::Instant::now();
         let mut out = Record::empty();
         if let Some(id) = id
@@ -236,6 +240,7 @@ impl Host {
         }
         match self.compile(source, id, Trust::User) {
             Ok(doc) => {
+                out.set("findings", Value::list(vec![]));
                 out.set(
                     "compileMs",
                     Value::Double((start.elapsed().as_secs_f64() * 10000.).round() / 10.),
@@ -377,32 +382,63 @@ impl Host {
         Ok(rows.as_list().unwrap_or_default().to_vec())
     }
 
+    /// The file that holds a version of a screen: the bundled file for version 0, else a scratch copy of the
+    /// version's source, which `done` removes again.
+    fn version_file(&self, id: &str, args: &Value, key: &str) -> Result<(PathBuf, bool)> {
+        if !args.contains(key) {
+            return Err(format!("Missing {key}"));
+        }
+        let number = count(args, key, 0)?;
+        if number == 0
+            && let Some(path) = self.bundled.get(id)
+        {
+            return Ok((path.clone(), false));
+        }
+        let history = self.store().history(id).map_err(|e| e.to_string())?;
+        let version = history.version(number).ok_or("No such version")?;
+        let folder = std::env::temp_dir().join(format!(
+            "loom-diff-{}-{}-{key}",
+            std::process::id(),
+            id
+        ));
+        fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let file = folder.join(format!("{id}.loom"));
+        fs::write(&file, &version.source).map_err(|e| e.to_string())?;
+        Ok((file, true))
+    }
+
+    fn done(file: &(PathBuf, bool)) {
+        if file.1 {
+            let _ = fs::remove_file(&file.0);
+            if let Some(folder) = file.0.parent() {
+                let _ = fs::remove_dir(folder);
+            }
+        }
+    }
+
     fn diff(&self, args: &Value) -> Result<Value> {
         let id = self.id(args)?;
-        let version = |key: &str| -> Result<Option<PathBuf>> {
-            let Some(n) = Self::number(args, key)? else {
-                return Ok(None);
-            };
-            // Only version 0, the bundled screen, exists: this host keeps no history.
-            match (n == 0.).then(|| self.bundled.get(id)).flatten() {
-                Some(path) => Ok(Some(path.clone())),
-                None => Err("No such version".into()),
+        let before = self.version_file(id, args, "version")?;
+        let after = if args.contains("to") {
+            self.version_file(id, args, "to")
+        } else {
+            let current = self.overrides.join(format!("{id}.loom"));
+            match self.bundled.get(id) {
+                _ if read(&current).is_some() => Ok((current, false)),
+                Some(path) => Ok((path.clone(), false)),
+                None => Err("No current source".to_owned()),
             }
-        };
-        let before = version("version")?.ok_or("Missing version")?;
-        let after = match version("to")? {
-            Some(path) => path,
-            None => self
-                .changes
-                .get(id)
-                .or_else(|| self.bundled.get(id))
-                .cloned()
-                .ok_or("No current source")?,
         };
         let points = Self::number(args, "points")?.unwrap_or(0.);
         let color = Self::number(args, "color")?.unwrap_or(0.) as i64;
         let width = Some(400.);
-        let (a, b) = (self.rows(&before, width)?, self.rows(&after, width)?);
+        let rows = after.and_then(|after| {
+            let found = self.rows(&before.0, width).and_then(|a| Ok((a, self.rows(&after.0, width)?)));
+            Self::done(&after);
+            found
+        });
+        Self::done(&before);
+        let (a, b) = rows?;
         Ok(object([(
             "changes",
             crate::elements::compare(&a, &b, points, color, 80),
@@ -524,18 +560,26 @@ impl Host {
                 }
             }
             "loom_graph" => self.graph(args),
+            "loom_write_screen" | "loom_edit_screen" => self.write(name, args),
+            "loom_revert_screen" => self.revert(args),
+            "loom_history" => self.history(args),
+            "loom_undo" | "loom_redo" | "loom_goto" => self.step(name, args),
+            "loom_version" => Ok(self.version()),
+            "loom_pending_changes" => self.pending(args),
             "loom_diff" => self.diff(args),
             "loom_contract_test" => self.contract_test(args),
             "loom_ast" => {
                 let ops = args.field("edits").as_list();
-                if !ops.is_some_and(|l| l.iter().all(|e| e.string("op").is_some())) {
+                if !ops.is_some_and(|l| {
+                    l.iter().all(|e| {
+                        e.string("op").is_some()
+                            && e.as_record()
+                                .is_some_and(|r| r.values().iter().all(|v| v.as_str().is_some()))
+                    })
+                }) {
                     return Err("Expected structural operations".into());
                 }
-                let mut report = self.check(Some(self.id(args)?), &self.patch(args)?)?;
-                if let Value::Record(fields) = &mut report {
-                    fields.set("installed", Value::Bool(false))
-                }
-                Ok(report)
+                self.write("loom_edit_screen", args)
             }
             "loom_task" => {
                 let file = self.file(args)?;
@@ -543,8 +587,6 @@ impl Host {
                 task::tool(id, file, &self.config.env, args).map(Value::Record)
             }
             "loom_budget" | "loom_query" | "loom_tree" | "loom_why" => self.inspect(name, args),
-            "loom_version" => Ok(object([("tracked", Value::Bool(false))])),
-            "loom_pending_changes" => Ok(object([("changes", Value::list(vec![]))])),
             _ => {
                 let tools = specs();
                 let names = tools
