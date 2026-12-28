@@ -2007,12 +2007,9 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert!(crate::free(id));
     }
 
-    #[test]
-    fn tab_in_a_list_returns_the_swift_field_and_selection_to_the_window() {
-        use Input::{Bool, Double, Int, List, Null, Text};
-
+    fn field_list() -> u64 {
         install_field_host();
-        let id = test_page(r#"
+        test_page(r#"
             state items = map(range(0, 60), row => ["id": row])
             state short = false
             ScrollView {
@@ -2029,65 +2026,113 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                     }
                 }
             }.fillWidth().fillHeight()
-        "#);
-        let send = |events: &[Input<'_>]| {
-            let surface = [320, 240, 0, 1, 1, 8, 1, 1].map(Int);
-            let packet = [List(&surface), List(&[]), List(&[Int(0); 3]), List(events)];
-            let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
-            if answer.state == crate::REFUSED {
-                return None;
-            }
-            assert_eq!(answer.state, crate::DONE, "{events:?}");
-            let data = find::<Vec<u8>>(answer.id).unwrap();
-            assert!(crate::free(answer.id));
-            Some(data)
-        };
-        let check = |name: &str, word: &str, selection| {
-            let field = send(&[List(&[Int(17)])]).unwrap();
-            let mut data = field.strip_prefix(b"LPU1").unwrap();
-            let identity = u64::from_le_bytes(*data.split_off(..8).unwrap().first_chunk().unwrap());
-            crate::with_page_snapshot(id, |s| {
-                let (at, active) = s.layout.focused_field().unwrap();
-                assert_eq!(active.identity.0, identity, "{name}");
-                let element = s.layout.element(at as usize).unwrap();
-                assert_eq!(s.layout.id(s.session, element), name);
-                let frame = s.layout.shifted_frame(element);
-                assert!(frame.y >= 0. && frame.y + frame.height <= 240., "{name} {frame:?}");
-            }).unwrap();
-            assert_eq!(text(&mut data), word, "{name}");
-            let [secret, anchor, caret] = [(); 3].map(|_| count(&mut data));
-            assert_eq!(secret, 0);
-            assert_eq!(anchor..caret, selection, "{name}");
-        };
+        "#)
+    }
+
+    fn field_list_input(id: u64, x: f64, y: f64, events: &[Input<'_>]) -> Option<std::sync::Arc<Vec<u8>>> {
+        use Input::{Double, Int, List, Null};
+
+        let surface = [Int(320), Int(240), Int(0), Int(1), Int(1), Int(8), Null, Int(1)];
+        let packet = [List(&surface), List(&[]), List(&[Double(x), Double(y), Int(0)]), List(events)];
+        let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+        if answer.state == crate::REFUSED {
+            return None;
+        }
+        assert_eq!(answer.state, crate::DONE, "{events:?}");
+        let data = find::<Vec<u8>>(answer.id).unwrap();
+        assert!(crate::free(answer.id));
+        Some(data)
+    }
+
+    fn click_row(id: u64, y: f64) {
+        use Input::{Bool, Double, Int, List, Null};
+
+        let (x, row_y) = (Double(180.), Double(y));
+        field_list_input(id, 180., y, &[List(&[Int(0), x, row_y, Int(1)])]).unwrap();
+        field_list_input(id, 0., 0., &[List(&[Int(16), Null, x, row_y, Int(1), Bool(false)])]).unwrap();
+        field_list_input(id, 180., y, &[List(&[Int(1), x, row_y, Null, Bool(true)])]).unwrap();
+    }
+
+    fn type_in_row(id: u64, letters: &str) {
+        use Input::{Int, List, Text};
+
+        for letter in loom_strings::characters(letters) {
+            assert_eq!(field_list_input(id, 0., 0., &[List(&[Int(12), Text(letter)])]).unwrap()[4] & 1, 1);
+        }
+    }
+
+    fn check_row(id: u64, name: &str, word: &str, selection: std::ops::Range<usize>) {
+        use Input::{Int, List};
+
+        let field = field_list_input(id, 0., 0., &[List(&[Int(17)])]).unwrap();
+        let mut data = field.strip_prefix(b"LPU1").unwrap();
+        let identity = u64::from_le_bytes(*data.split_off(..8).unwrap().first_chunk().unwrap());
+        crate::with_page_snapshot(id, |s| {
+            let (at, active) = s.layout.focused_field().unwrap();
+            assert_eq!(active.identity.0, identity, "{name}");
+            let element = s.layout.element(at as usize).unwrap();
+            assert_eq!(s.layout.id(s.session, element), name);
+            let frame = s.layout.shifted_frame(element);
+            assert!(frame.y >= 0. && frame.y + frame.height <= 240., "{name} {frame:?}");
+        }).unwrap();
+        assert_eq!(text(&mut data), word, "{name}");
+        let [secret, anchor, caret] = [(); 3].map(|_| count(&mut data));
+        assert_eq!(secret, 0);
+        assert_eq!(anchor..caret, selection, "{name}");
+    }
+
+    #[test]
+    fn clicks_after_scrolling_reach_the_same_fields_as_in_swift() {
+        use Input::{Bool, Double, Int, List, Null};
+
+        let id = field_list();
+        let p = Double(100.);
+        for (dy, y, name, word) in [(-410., 50., "f11", "ab"), (-1000., 110., "f38", "cd"), (1410., 60., "f1", "e")] {
+            let wheel = [Int(3), p, p, Double(0.), Double(dy), Int(0), Int(0), Bool(true), Int(0), Bool(false)];
+            let reply = field_list_input(id, 100., 100., &[List(&[Int(9), Bool(false), Bool(false)]), List(&wheel)]).unwrap();
+            let mut changes = &reply[5..];
+            let looks = count(&mut changes);
+            assert!(changes.len() > 5 * looks, "the list did not move by {dy}");
+            field_list_input(id, 100., 100., &[List(&[Int(2), p, p, Null, Bool(true)]), List(&[Int(20), p, p, Bool(false)])]).unwrap();
+            click_row(id, y);
+            check_row(id, name, "", 0..0);
+            type_in_row(id, word);
+            let end = word.encode_utf16().count();
+            check_row(id, name, word, end..end);
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn tab_in_a_list_returns_the_swift_field_and_selection_to_the_window() {
+        use Input::{Bool, Int, List};
+
+        let id = field_list();
         let tab = |forward| {
-            send(&[List(&[Int(5), Bool(forward)]), List(&[Int(19)])]).unwrap();
-            send(&[List(&[Int(15)])]).unwrap();
+            field_list_input(id, 0., 0., &[List(&[Int(5), Bool(forward)]), List(&[Int(19)])]).unwrap();
+            field_list_input(id, 0., 0., &[List(&[Int(15)])]).unwrap();
         };
-        let type_letter = |letter| assert_eq!(send(&[List(&[Int(12), Text(letter)])]).unwrap()[4] & 1, 1);
-        let (x, y) = (Double(180.), Double(20.));
-        send(&[List(&[Int(0), x, y, Int(1)])]).unwrap();
-        send(&[List(&[Int(16), Null, x, y, Int(1), Bool(false)])]).unwrap();
-        send(&[List(&[Int(1), x, y, Null, Bool(false)])]).unwrap();
-        type_letter("a");
-        check("f0", "a", 1..1);
+        click_row(id, 20.);
+        type_in_row(id, "a");
+        check_row(id, "f0", "a", 1..1);
         tab(false);
-        check("f59", "", 0..0);
-        type_letter("b");
-        check("f59", "b", 1..1);
+        check_row(id, "f59", "", 0..0);
+        type_in_row(id, "b");
+        check_row(id, "f59", "b", 1..1);
         tab(true);
-        check("f0", "a", 0..1);
-        type_letter("c");
-        check("f0", "c", 1..1);
+        check_row(id, "f0", "a", 0..1);
+        type_in_row(id, "c");
+        check_row(id, "f0", "c", 1..1);
         for name in ["f1", "f2", "f3", "", "", "f4", "f5", "f6"] {
             tab(true);
             if name.is_empty() {
-                assert!(send(&[List(&[Int(17)])]).is_none());
+                assert!(field_list_input(id, 0., 0., &[List(&[Int(17)])]).is_none());
             } else {
-                check(name, "", 0..0);
+                check_row(id, name, "", 0..0);
             }
         }
-        type_letter("d");
-        check("f6", "d", 1..1);
+        type_in_row(id, "d");
+        check_row(id, "f6", "d", 1..1);
         assert!(crate::free(id));
     }
 
