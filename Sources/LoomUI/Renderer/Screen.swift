@@ -76,21 +76,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let grid = RenderWindows.current.grid(density: scale)
             if staticPage?.0 != size || staticPage?.1 != grid || staticPage?.2 != look {
                 let shown = staticPage?.0 == size && staticPage?.1 == grid ? staticPage?.3 : nil
-                var packet: [UInt8] = [76, 80, 73, 49, 6, shown == nil ? 5 : 3, 0, 0, 0, 6, 8, 0, 0, 0]
-                for n in [Double(size.width), Double(size.height), time, Double(grid.factor), Double(grid.backing)] { packet += Self.rustNumber(n) }
-                packet += Self.rustNumber(look[0]) + [0] + Self.rustNumber(0)
-                for _ in 0..<(shown == nil ? 3 : 1) { packet += [6, 0, 0, 0, 0] }
-                packet += [7] + Self.rustBytes(UInt64(theme.colors.count)).prefix(4)
-                for (name, ink) in theme.colors {
-                    packet += Self.rustBytes(UInt64(name.utf8.count)).prefix(4) + Array(name.utf8) + [6, 4, 0, 0, 0]
-                    for n in [ink.r, ink.g, ink.b, ink.a] { packet += Self.rustNumber(min(1, max(0, n))) }
-                }
+                let surface: [Value] = [.double(Double(size.width)), .double(Double(size.height)), .double(time), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(look[0]), .null, .int(0)]
+                let colors = Value.record(theme.colors.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) })
+                let packet = LoomRustPacket(.list([.list(surface)] + Array(repeating: .list([]), count: shown == nil ? 3 : 1) + [colors])).bytes
                 let bytes = shown == nil ? Array(document.encoded()) : []
                 let fresh = shown == nil ? (try? LoomBridgeObject(loom_page_open(bytes, bytes.count, UInt32(trust.rawValue), packet, packet.count))) : nil
                 staticPage = (size, grid, look, shown.flatMap { (try? loom_page_refresh_environment($0.id, packet, packet.count).bytes()) == nil ? nil : $0 } ?? fresh)
             }
             guard let owner = staticPage?.3 else { return fallback("runtime requires host measurements or refused document") }
-            let tick = [76, 80, 73, 48] + Self.rustBytes(time.bitPattern)
+            let tick = [76, 80, 73, 48] + LoomRustPacket(.double(time)).bytes.suffix(8)
             guard loom_page_advance(owner.id, tick, tick.count).state == LOOM_BRIDGE_DONE else { return fallback("page refused its time") }
             rustPageTime = (time, clock.uptime())
             page = (owner.id, [])
@@ -159,7 +153,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         endStoppedInput(at: time)
     }
 
-    private func wakeHostedPage() {
+    func wakeHostedPage() {
         guard drawsRustPage, hostedPage != nil, !needsSwiftLayout else { return }
         runtime.restoreDeferredFlush()
         _ = layout(in: size)
@@ -637,7 +631,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         drawing = true
         defer { drawing = false }
         #if DEBUG && (os(Linux) || os(Windows))
-        if drawRustPage(size, scale: scale, time: time, canvas: canvas) { return publishRustField() }
+        if drawRustPage(size, scale: scale, time: time, canvas: canvas) { return finishRustPage(at: time) }
         #endif
         follow(scale: scale)
         painter.embed = embedded == nil && inLayers.isEmpty ? nil : { [weak self, weak rootScreen] name, element, canvas, rect, radii, visible in
@@ -4048,9 +4042,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let current = focused ?? painter.field?.element ?? painter.timeEntry?.element ?? spoken, shown = placement.bounds(CGRect(origin: .zero, size: size))
         let mark = isEmbedded ? hostMark(in: area?.intersection(shown) ?? shown) : nil
         if isAccessibilityHidden, let mark { return [mark] }
-        var nodes = Access(screen: self, type: type, field: painter.field, timeEntry: painter.timeEntry, focus: current, texts: painter.texts, readsSensitive: readsSensitive,
-                           hidesText: sequence(first: self, next: \.parent).contains(where: \.isSecret), leavesOut: { [painter, hostLeavesOut] in painter.isHosted($0) || hostLeavesOut($0) }, place: { self.stableLayer($0).then(self.placement) },
-                           embedded: { self.documents(in: $0).filter { !($0.isOutsideAccess && !$0.hidesHostedViews || $0.isWithheld(readsSensitive)) } }).nodes(runtime.root, in: area?.intersection(shown) ?? shown)
+        var nodes = rustNodes(current, readsSensitive: readsSensitive, in: area?.intersection(shown) ?? shown) ?? access(current, readsSensitive: readsSensitive).nodes(runtime.root, in: area?.intersection(shown) ?? shown)
         if let takesAccess = accessHitTest() {
             for index in nodes.indices where nodes[index].screen === self && !nodes[index].frame.isEmpty && !takesAccess(CGPoint(x: nodes[index].frame.midX, y: nodes[index].frame.midY)) { nodes[index].frame = .zero }
         }

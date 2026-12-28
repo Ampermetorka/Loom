@@ -130,6 +130,21 @@ impl Snapshot<'_, '_> {
     }
 }
 
+struct ToldView<'a> {
+    view: &'a ControlPage,
+    area: crate::model::Frame,
+}
+
+impl access::ToldPlaces for ToldView<'_> {
+    fn frame(&self, instance: u32, part: Option<crate::model::Frame>) -> Option<(crate::model::Frame, Option<crate::model::Frame>)> {
+        self.view.told_frame(instance, part, self.area)
+    }
+
+    fn is_interactive(&self, instance: u32) -> bool {
+        self.view.answers(instance)
+    }
+}
+
 #[derive(Default)]
 struct Interaction {
     controls: Controls,
@@ -702,6 +717,38 @@ impl<'doc> Page<'doc> {
 
     pub fn spoken_nodes(&mut self, host: &impl AccessHost) -> Result<Vec<AccessNode>> {
         self.access_rows(host, false)
+    }
+
+    pub fn told(&mut self, host: &impl AccessHost, area: crate::model::Frame) -> Result<Option<Vec<access::Told>>> {
+        self.sync_controls()?;
+        let nodes = self.access_rows(host, true)?;
+        let Some(state) = &self.interaction else { return Ok(None) };
+        let places = ToldView { view: &state.view, area };
+        access::Teller { session: &self.session, layout: &self.layout, scene: self.display.drawing(), places }.tell(&nodes)
+    }
+
+    pub fn follow_told(&mut self, identity: u64, part: Option<u32>, name: Option<u32>, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
+        self.sync_controls()?;
+        let nodes = self.access_rows(host, true)?;
+        let is_told = |node: &AccessNode| self.session.instances()[node.instance as usize].identity.0 == identity;
+        let Some(row) = nodes.iter().position(is_told) else { return Ok(false) };
+        let action = match (part, name) {
+            (Some(part), _) if self.layout.has_segment(nodes[row].element, part as usize) => AccessAction::Reveal(Some(part)),
+            (None, Some(name)) => {
+                let offered = access::offered_actions(&self.session, &self.layout, nodes[row].instance)?.into_iter().nth(name as usize);
+                match offered.map(|offered| offered.action) {
+                    Some(action @ (AccessAction::Chart(_) | AccessAction::MoveBack | AccessAction::MoveForward)) => action,
+                    _ => return Ok(false),
+                }
+            }
+            _ => return Ok(false),
+        };
+        let kept = std::mem::replace(&mut self.access, nodes);
+        let follows = self.accessibility_action(self.revision, row as u32, action, Tap::default(), host);
+        if !matches!(follows, Ok(true)) {
+            self.access = kept;
+        }
+        follows
     }
 
     fn access_rows(&mut self, host: &impl AccessHost, drawn_controls: bool) -> Result<Vec<AccessNode>> {

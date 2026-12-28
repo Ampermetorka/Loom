@@ -10,6 +10,7 @@ mod segments;
 mod speech;
 mod time_fields;
 mod tokens;
+mod told;
 
 pub(crate) use actions::{holds, is_movable, list_and_row, moving, perform, turn, waits};
 pub use actions::{OfferedAction, offered_actions, visit_actions};
@@ -25,13 +26,15 @@ pub use speech::{Announcements, BusySpeech, BusyWord, Speech};
 pub(crate) use time_fields::{change_time, time_frames};
 pub use time_fields::{TimeField, TimeFields, time_fields};
 pub(crate) use tokens::answers_press;
+pub(crate) use told::{Teller, ToldPlaces};
+pub use told::{Told, ToldRole};
 pub use tokens::{Token, TokenFrames, Tokens, tokens};
 
 use crate::controls::{charts::ToldChart, page::scroll_position, scroll::ScrollPosition};
 use crate::layout::page::PageLayout;
 use crate::layout::style::flag;
 use crate::layout::tree::{Kind, NIL};
-use crate::model::Value;
+use crate::model::{Trust, Value};
 use crate::session::{EvaluatedProperty, Session};
 use crate::values::{Error, Result, Values};
 use content::Content;
@@ -309,7 +312,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         for property in self.properties(e)? {
             match (property.key, property.action.is_some()) {
                 (key::ON_TAP, true) => found.tap = true,
-                (key::ON_PRESS, true) => found.press = true,
+                (key::ON_PRESS, true) => found.press = self.session.trust() == Trust::App,
                 (key::ON_ADJUST, true) => found.adjust = true,
                 (key::ROLE, false) => role = property.value,
                 (key::LABEL, false) => found.has_label = true,
@@ -351,7 +354,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         let checkmark = kind == Kind::Image && self.checks(e)?;
         Ok(match Role::infer(kind, traits.adjust, traits.tap, traits.press, labelled, checkmark) {
             Reading::Role(role) => Some(role),
-            Reading::Silent => None,
+            Reading::Silent => (self.drawn_controls && kind == Kind::Image && traits.tap).then_some(Role::Button),
             Reading::Text => {
                 if self.host.offers_text_actions(self.page.instance_of(e)) {
                     return Ok(Some(Role::Group));
@@ -366,7 +369,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                         return Ok(Some(Role::Button));
                     }
                 }
-                if traits.press {
+                if traits.press || self.drawn_controls && traits.tap {
                     return Ok(Some(Role::Button));
                 }
                 let (text, links) = self.styled(e)?;
@@ -578,7 +581,9 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
         let values = self.session.values();
         let is_named = Role::named(name).is_some();
         let mut content = Content::default();
-        self.gather(e, &mut content)?;
+        if !self.drawn_controls || !Role::exposes_children(name) {
+            self.gather(e, &mut content)?;
+        }
         let (label, mut details) = content.named(std::mem::take(&mut view.label));
         while details.last().is_some_and(|last| last.chars().all(content::is_chevron)) {
             details.pop();

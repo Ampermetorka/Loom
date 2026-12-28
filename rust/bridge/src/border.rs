@@ -2424,6 +2424,21 @@ extern "C" fn loom_page_accessibility(id: u64) -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_page_told(id: u64, sensitive: bool, x: f64, y: f64, width: f64, height: f64) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::page::told(id, sensitive, loom_runtime::model::Frame { x, y, width, height }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_told_place(id: u64, identity: u64) -> u64 {
+    guard(u64::MAX, || crate::page::told_place(id, identity).unwrap_or(u64::MAX))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_page_follow_told(id: u64, identity: u64, named: bool, index: u32) -> bool {
+    guard(false, || crate::page::follow_told(id, identity, (!named).then_some(index), named.then_some(index)).unwrap_or(false))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_page_speech(id: u64, frame: u32, time: f64, covered: bool) -> LoomBridgeAnswer {
     guard(FAILED_ANSWER, || crate::page::speech(id, frame, time, covered))
 }

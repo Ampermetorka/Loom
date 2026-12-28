@@ -2154,12 +2154,8 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
         let handle=find::<PageHandle>(id)?;
         let mut guard=handle.try_lock().ok()?;
         let live=guard.as_mut()?;
-        struct SpokenHost(bool);
-        impl AccessHost for SpokenHost {
-            fn reads_sensitive(&self)->bool{self.0}
-        }
         live.page.snapshot().ok()?;
-        let nodes=live.page.spoken_nodes(&SpokenHost(sensitive)).ok()?;
+        let nodes=live.page.spoken_nodes(&Spoken(sensitive)).ok()?;
         let mut hit = u32::MAX;
         let mut local = None;
         if x.is_finite() && y.is_finite() {
@@ -2247,6 +2243,40 @@ pub(crate) fn accessibility(id: u64) -> LoomBridgeAnswer {
         live.page.ensure_display().ok()?;
         frame::accessibility(live.page.snapshot().ok()?)
     })
+}
+
+struct Spoken(bool);
+
+impl AccessHost for Spoken {
+    fn reads_sensitive(&self) -> bool {
+        self.0
+    }
+}
+
+pub(crate) fn told(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame) -> LoomBridgeAnswer {
+    bytes(|| {
+        let handle = find::<PageHandle>(id)?;
+        let mut guard = handle.try_lock().ok()?;
+        let page = &mut guard.as_mut()?.page;
+        page.ensure_display().ok()?;
+        let rows = page.told(&Spoken(reads_sensitive), area).ok()??;
+        frame::told(&rows, page.snapshot().ok()?.session.instances())
+    })
+}
+
+pub(crate) fn follow_told(id: u64, identity: u64, part: Option<u32>, name: Option<u32>) -> Option<bool> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let live = guard.as_mut()?;
+    live.page.follow_told(identity, part, name, &mut live.metrics).ok()
+}
+
+pub(crate) fn told_place(id: u64, identity: u64) -> Option<u64> {
+    with_page_snapshot(id, |s| {
+        let instances = s.session.instances();
+        let index = instances.iter().position(|instance| instance.identity.0 == identity)?;
+        Some(u64::from(instances[index].node.0) << 32 | u64::from(crate::mac_display::name(instances, index)))
+    })?
 }
 
 pub(crate) fn speech(id: u64, frame: u32, time: f64, is_covered: bool) -> LoomBridgeAnswer {
