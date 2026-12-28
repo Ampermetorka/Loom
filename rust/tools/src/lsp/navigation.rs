@@ -69,13 +69,7 @@ pub fn uri(path: &Path) -> String {
     #[cfg(not(unix))]
     let raw = raw.replace('\\', "/");
     let path = raw.strip_prefix("//?/").unwrap_or(&raw);
-    let linked = path.strip_prefix("/private").filter(|path| {
-        cfg!(target_os = "macos")
-            && ["/tmp/", "/var/", "/etc/"]
-                .iter()
-                .any(|s| path.starts_with(s))
-    });
-    let path = linked.unwrap_or(path);
+    let path = files::shown_path(path);
     if !path.starts_with('/') {
         out.push('/')
     }

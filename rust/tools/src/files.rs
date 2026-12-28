@@ -2,8 +2,50 @@ use loom_compiler::ModuleSource;
 use std::{
     fs,
     io::Read,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
+
+pub(crate) fn shown_path(path: &str) -> &str {
+    let short = path.strip_prefix("/private").filter(|path| {
+        cfg!(target_os = "macos")
+            && ["/var", "/tmp", "/etc"]
+                .iter()
+                .any(|folder| Path::new(path).starts_with(folder))
+    });
+    short.unwrap_or(path)
+}
+
+#[test]
+fn path_aliases_match_whole_directory_names() {
+    for path in ["/tmp", "/var/folders/a", "/etc/example"] {
+        let full = format!("/private{path}");
+        let expected = if cfg!(target_os = "macos") {
+            path
+        } else {
+            &full
+        };
+        assert_eq!(shown_path(&full), expected);
+    }
+    for path in [
+        "/private/tmpfile",
+        "/private/variants",
+        "/other/private/tmp",
+    ] {
+        assert_eq!(shown_path(path), path);
+    }
+}
+
+pub(crate) fn absolute(path: &Path) -> std::io::Result<PathBuf> {
+    let mut parts = PathBuf::new();
+    for part in std::path::absolute(path)?.components() {
+        if part == Component::ParentDir {
+            parts.pop();
+        } else {
+            parts.push(part)
+        }
+    }
+    Ok(parts)
+}
 
 fn posix(error: std::io::Error) -> String {
     if cfg!(unix)
