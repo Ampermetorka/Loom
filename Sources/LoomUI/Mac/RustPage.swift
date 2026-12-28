@@ -28,14 +28,14 @@ package protocol LoomPageAudio: LoomPageScene {
 }
 
 extension LoomRustReader {
-    mutating func readLeaf(into style: inout Style, keepsRounding: Bool = false) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
+    mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
         guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }
         for _ in 0 ..< own {
             guard let code = integer(2) else { return nil }
             guard let key = PropKey(rawValue: UInt16(code)), kind == .searchField || !Element.isBoxKey(key) || (keepsRounding && key == .cornerRadius) || (kind == .radialProgress && key == .background) else {
                 guard skipValue() else { return nil }; continue
             }
-            guard let v = value() else { return nil }
+            guard let v = key == .spans && kept != nil ? spans(kept!) : value() else { return nil }
             if key == .binding { style.apply(.value, v); if kind == .text || kind == .textField || kind.isFieldInput { style.apply(.text, v) } }
             else if key != .svg { style.apply(key, v) }
         }
@@ -563,7 +563,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     fileprivate func answer(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
         var request = request
         switch kind {
-        case 0, 1, 10: return view.textSystem.measurement(kind, request)
+        case 0, 1, 10: return view.textSystem.measurement(kind, request, keeping: keptSpans)
         case 14:
             var style = Style()
             guard let leaf = request.readLeaf(into: &style), style.rawText.utf16.count <= 128 else { return nil }
@@ -634,6 +634,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         default: return nil
         }
     }
+
+    private let keptSpans = LoomRustSpans()
 
     private func directLeaf(_ kind: LoomMacResource, _ s: borrowing Style, _ font: FontSpec, _ foreground: ColorRef?, _ size: CGSize) -> Any? {
         let scale = view.renderer.scale, theme = view.renderer.theme
@@ -810,7 +812,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             return layer
         }
         var fast = reader, style = Style()
-        if kind == .text || kind == .picture, let leaf = fast.readLeaf(into: &style) {
+        if kind == .text || kind == .picture, let leaf = fast.readLeaf(into: &style, keeping: keptSpans) {
             if let paint = directLeaf(kind, style, leaf.font, leaf.foreground, frame.size) {
                 if !drawn.isEmpty, let old = drawn.removeValue(forKey: id) { clear(old) }
                 return paint

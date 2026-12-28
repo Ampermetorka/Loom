@@ -1325,6 +1325,7 @@ public final class TextSystem: TextMeasurer {
         private var older: [LoomCoreTextBackend.Label: Entry] = [:]
         private var recentUnits = 0
         private var long: Entry?
+        var streamed: (key: TextKey, rich: LoomRichText, label: LoomCoreTextBackend.Label, theme: Int, scale: CGFloat)?
         private var prepared: [TextKey: Prepared] = [:]
         private var preparedUnits = 0
         private(set) var misses = 0
@@ -1525,6 +1526,16 @@ public final class TextSystem: TextMeasurer {
                 boxes.last { $0.wrapped && $0.paletteIdentity == palette && $0.inkColors == nil && $0.quotes.isEmpty && $0.images.isEmpty })
     }
 
+    private func grownLabel(_ k: TextKey, theme: LoomTheme) -> LoomCoreTextBackend.GrownLabel? {
+        lock.lock()
+        let old = typesetters.streamed
+        lock.unlock()
+        guard let old, old.theme == theme.identity, old.scale == scale, case let .list(was) = old.key.spans, case let .list(items) = k.spans, max(was.count, items.count) <= LoomSpans.maxSpans else { return nil }
+        var like = old.key
+        (like.text, like.spans) = (k.text, k.spans)
+        return like == k ? LoomCoreTextBackend.GrownLabel(items, after: was, old.rich, old.label) { TextSystem.spanText($0, markdown: k.markdown, boldInk: k.boldInk, linkWeight: k.linkWeight) } : nil
+    }
+
     private func prepareLabel(_ k: TextKey, theme: LoomTheme,
                               base: (LoomFont, LoomCoreTextBackend.Style, CGFloat, CGFloat),
                               attrs: LoomCoreTextBackend.Style, usesNativeFont: Bool,
@@ -1546,9 +1557,15 @@ public final class TextSystem: TextMeasurer {
         if case let .spans(parsed) = k.spans, parsed.isPlain, k.markdown.isEmpty {
             string = attrs.label(parsed.string)
         } else if !k.spans.isNull || k.markdown == LoomRichMarkdown.mode {
-            let rich = !k.spans.isNull ? TextSystem.spanText(k.spans, markdown: k.markdown, boldInk: k.boldInk, linkWeight: k.linkWeight) : LoomRichMarkdown.parse(k.text)
-            let built = LoomCoreTextBackend.richLabel(rich, k, attrs, base.0, theme: theme, scale: scale)
+            let grown = grownLabel(k, theme: theme)
+            let rich = grown?.rich ?? (!k.spans.isNull ? TextSystem.spanText(k.spans, markdown: k.markdown, boldInk: k.boldInk, linkWeight: k.linkWeight) : LoomRichMarkdown.parse(k.text))
+            let built = LoomCoreTextBackend.richLabel(rich, k, attrs, base.0, theme: theme, scale: scale, after: grown)
             string = built.label
+            if string.length > 1_024, !k.strike, !k.secret, case .list = k.spans, rich.images.isEmpty {
+                lock.lock()
+                typesetters.streamed = (k, rich, string, theme.identity, scale)
+                lock.unlock()
+            }
             parsedLinks = rich.links
             parsedSpoilers = rich.spoilers
             parsedEmojis = rich.emojis
