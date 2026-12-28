@@ -309,8 +309,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var editedKeyFields: [LoomLayer] = []
     weak var keyEntryTracking: KeyEntryLayer?, tokenFieldTracking: LoomTokenizedView?, searchFieldTracking: LoomSearchField?
     var tokenFieldControls = 0, searchFieldControls = 0
-    private var stepSliderTracking: Element?, chartPreviewTracking: Element?, chartScrubTracking: (element: Element, travel: LoomPressTravel)?, chartLegendPressed: ChartLegendPress?
-    private weak var hoveredNativeChart: Element?, hoveredSegments: SegmentsLayer?
+    private var stepSliderTracking: Element?
+    private weak var hoveredSegments: SegmentsLayer?
     private(set) weak var hovered: Element?
     private let hoverHandler = LoomHoverHandler()
     var dropSession: LoomDropSession?, dropRegistered = false
@@ -318,10 +318,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var dropShield: LoomDropShieldView?
     var scheduleScrollCompletion: (Double, @escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
 
+    #if !LOOM_NO_SWIFT_ENGINE
+    private var chartPreviewTracking: Element?, chartScrubTracking: (element: Element, travel: LoomPressTravel)?, chartLegendPressed: ChartLegendPress?
+    private weak var hoveredNativeChart: Element?
     private func chartLegend(of e: Element, at windowPoint: CGPoint) -> ChartLegendPress.Place? {
         guard let layer = e.renderObject as? ChartLegendLayer, layer.owner === e else { return nil }
         return (layer, layer.convert(convert(windowPoint, from: nil), from: content))
     }
+    #endif
 
     private final class WindowPointerPress {
         weak var window: NSWindow?
@@ -3577,6 +3581,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if l.press(at: l.convert(p, from: content)) { stepSliderTracking = e }
             return
         }
+        #if !LOOM_NO_SWIFT_ENGINE
         if e.kind == .chartPreview, let l: ChartPreviewLayer = pressLayer(e) {
             chartPreviewTracking = e
             if let next = l.beginDrag(at: l.convert(p, from: content), clickCount: event.clickCount) { applyChartRange(e, next) }
@@ -3596,6 +3601,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
             return
         }
+        #endif
         pressed = e
         windowPointerPress = WindowPointerPress(window: window, press: LoomPointerPress(on: e, from: event.locationInWindow, checksWindowHit: checksWindowPointer(e)))
         setPressed(e, true)
@@ -3683,6 +3689,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if let l = e.renderObject as? StepSliderLayer { l.drag(to: l.convert(p, from: content)) }
             return
         }
+        #if !LOOM_NO_SWIFT_ENGINE
         if let e = chartPreviewTracking {
             if let l = e.renderObject as? ChartPreviewLayer, let next = l.continueDrag(to: l.convert(p, from: content)) { applyChartRange(e, next, dragging: true) }
             return
@@ -3692,9 +3699,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if let l = tracking.element.renderObject as? ChartLayer { l.hover(at: l.convert(p, from: content)) }
             return
         }
-        if let legend = chartLegendPressed {
-            return legend.move(to: event.locationInWindow)
-        }
+        if let legend = chartLegendPressed { return legend.move(to: event.locationInWindow) }
+        #endif
         if dragToggle(to: p) { return }
         if gestureMouseDragged(p, time: event.timestamp) {
             dropToggle()
@@ -3751,6 +3757,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
             return
         }
+        #if !LOOM_NO_SWIFT_ENGINE
         if let e = chartPreviewTracking {
             chartPreviewTracking = nil
             (e.renderObject as? ChartPreviewLayer)?.endDrag()
@@ -3765,6 +3772,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             chartLegendPressed = nil
             return legend.release(at: event.locationInWindow)
         }
+        #endif
         let heldSlider = dragging, heldLayer = sliderScrubLayer, grabbed = knobGrab != nil
         (knobGrab, dragging, sliderTrack, sliderScrubLayer) = (nil, nil, nil, nil)
         switch scrubState.finish(element: heldSlider, isBusy: isBusy, isAttached: isAttached, sameRow: { self.lazyRowKey(above: $0) == $1 }) {
@@ -5646,6 +5654,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         onHostPointerMove?(nil)
     }
 
+    #if !LOOM_NO_SWIFT_ENGINE
     func applyChartRange(_ e: Element, _ range: ClosedRange<Double>, dragging: Bool = false) {
         ChartCard(around: e).choose(range, in: e, on: e.renderObject as? ChartPreviewLayer, dragging: dragging, runtime: runtime)
     }
@@ -5653,21 +5662,26 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func applyChartVisible(_ e: Element, _ ids: [String]) {
         ChartCard(around: e).choose(ids, in: e, runtime: runtime)
     }
+    #endif
 
     private func updateChartHover(_ p: CGPoint?) {
         hoveredChart = ChartHoverTarget.follow(p, from: hoveredChart, hasCharts: renderer.pieCharts.count > 0 || rests(.pieChart),
                                                hit: { hit(runtime.root, $0) { $0.kind == .pieChart } },
                                                hover: { (pressLayer($0) as PieChartLayer?)?.hover($1) })
+        #if !LOOM_NO_SWIFT_ENGINE
         hoveredNativeChart = ChartHoverTarget.follow(p, from: hoveredNativeChart, hasCharts: renderer.charts.count > 0 || rests(.chart),
                                                      hit: { hit(runtime.root, $0) { $0.kind == .chart } },
                                                      hover: { (pressLayer($0) as ChartLayer?)?.hover(at: $1) })
         if renderer.chartPreviews.count > 0 || rests(.chartPreview), let p, let (e, local) = hit(runtime.root, p, { $0.kind == .chartPreview }), let l: ChartPreviewLayer = pressLayer(e), let cursor = l.cursor(at: local) {
             LoomView.cursor(named: cursor)?.set()
         }
+        #endif
     }
 }
 
+#if !LOOM_NO_SWIFT_ENGINE
 extension ChartLegendLayer: ChartLegendPressTarget {}
+#endif
 
 extension LoomControlTimeline {
     static var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }

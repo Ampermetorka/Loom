@@ -195,31 +195,11 @@ final class Renderer {
     var navigating = false
     private(set) var rowShifts: [ObjectIdentifier: CGFloat] = [:]
 
-    func rowShift(_ id: ObjectIdentifier) -> CGFloat? {
-        let shifts = rowShifts
-        return shifts[id]
-    }
+    func rowShift(_ id: ObjectIdentifier) -> CGFloat? { rowShifts[id] }
+    func addRowShift(_ id: ObjectIdentifier, _ d: CGFloat) { rowShifts[id, default: 0] += d }
+    func setRowShift(_ id: ObjectIdentifier, _ d: CGFloat) { rowShifts[id] = d }
+    func clearRowShifts() { rowShifts.removeAll(keepingCapacity: true) }
 
-    func addRowShift(_ id: ObjectIdentifier, _ d: CGFloat) {
-        var shifts: [ObjectIdentifier: CGFloat] = [:]
-        swap(&shifts, &rowShifts)
-        shifts[id, default: 0] += d
-        swap(&shifts, &rowShifts)
-    }
-
-    func setRowShift(_ id: ObjectIdentifier, _ d: CGFloat) {
-        var shifts: [ObjectIdentifier: CGFloat] = [:]
-        swap(&shifts, &rowShifts)
-        shifts[id] = d
-        swap(&shifts, &rowShifts)
-    }
-
-    func clearRowShifts() {
-        var shifts: [ObjectIdentifier: CGFloat] = [:]
-        swap(&shifts, &rowShifts)
-        shifts.removeAll(keepingCapacity: true)
-        swap(&shifts, &rowShifts)
-    }
     var compensateShifts = false
     var holdsRowPlacement = false
     var quietAppears = false
@@ -455,6 +435,7 @@ final class Renderer {
         }
     }
     private(set) lazy var pieCharts = NSHashTable<PieChartLayer>.weakObjects()
+    #if !LOOM_NO_SWIFT_ENGINE
     lazy var charts = NSHashTable<ChartLayer>.weakObjects()
     lazy var chartPreviews = NSHashTable<ChartPreviewLayer>.weakObjects()
     private weak var recentChartData: ChartDataCache?
@@ -463,6 +444,7 @@ final class Renderer {
         defer { recentChartData = cache }
         return cache.resolve(style, sharing: recentChartData)
     }
+    #endif
     private(set) lazy var glassWaves = NSHashTable<GlassWaveLayer>.weakObjects()
     private(set) lazy var fireTimers = NSHashTable<FireTimerLayer>.weakObjects()
     var fireTimersVisible = false {
@@ -561,9 +543,11 @@ final class Renderer {
         case .glassWave: return GlassWaveLayer.self
         case .fireTimer: return FireTimerLayer.self
         case .pieChart: return PieChartLayer.self
+        #if !LOOM_NO_SWIFT_ENGINE
         case .chart: return ChartLayer.self
         case .chartPreview: return ChartPreviewLayer.self
         case .chartLegend: return ChartLegendLayer.self
+        #endif
         case .scroll, .hscroll: return ScrollLayer.self
         case .segments: return SegmentsLayer.self
         case .colorPicker: return ColorPickerLayer.self
@@ -584,10 +568,7 @@ final class Renderer {
 
     func noteWalkedControl(_ id: ObjectIdentifier) {
         followHub.tracksStamps = true
-        var walked = Set<ObjectIdentifier>()
-        swap(&walked, &walkedControls)
-        walked.insert(id)
-        swap(&walked, &walkedControls)
+        walkedControls.insert(id)
     }
 
     func setSprite(_ id: ObjectIdentifier, _ e: Element?) {
@@ -597,24 +578,9 @@ final class Renderer {
         swap(&all, &sprites)
     }
 
-    func pinOffset(_ id: ObjectIdentifier) -> CGFloat? {
-        let offsets = pinOffsets
-        return offsets[id]
-    }
-
-    func setPinOffset(_ id: ObjectIdentifier, _ y: CGFloat) {
-        var offsets: [ObjectIdentifier: CGFloat] = [:]
-        swap(&offsets, &pinOffsets)
-        offsets[id] = y
-        swap(&offsets, &pinOffsets)
-    }
-
-    func clearPinOffsets() {
-        var offsets: [ObjectIdentifier: CGFloat] = [:]
-        swap(&offsets, &pinOffsets)
-        offsets.removeAll(keepingCapacity: true)
-        swap(&offsets, &pinOffsets)
-    }
+    func pinOffset(_ id: ObjectIdentifier) -> CGFloat? { pinOffsets[id] }
+    func setPinOffset(_ id: ObjectIdentifier, _ y: CGFloat) { pinOffsets[id] = y }
+    func clearPinOffsets() { pinOffsets.removeAll(keepingCapacity: true) }
 
     func setScroll(_ id: ObjectIdentifier, _ e: Element?) {
         var all: [ObjectIdentifier: Element] = [:]
@@ -663,11 +629,13 @@ final class Renderer {
             let pie = l as! PieChartLayer
             pieCharts.add(pie)
             pie.particlesFrozen = dustFrozen
+        #if !LOOM_NO_SWIFT_ENGINE
         case ObjectIdentifier(ChartLayer.self):
             let chart = l as! ChartLayer
             chart.frameDriver = frameDriver
             charts.add(chart)
         case ObjectIdentifier(ChartPreviewLayer.self): chartPreviews.add(l as! ChartPreviewLayer)
+        #endif
         case ObjectIdentifier(FireTimerLayer.self): adopt(l as! FireTimerLayer)
         case ObjectIdentifier(GlassWaveLayer.self): (l as? GlassWaveLayer).map(adopt)
         default: break
@@ -700,6 +668,7 @@ final class Renderer {
         case ObjectIdentifier(GlassWaveLayer.self): l = GlassWaveLayer()
         case ObjectIdentifier(FireTimerLayer.self): l = FireTimerLayer()
         case ObjectIdentifier(PieChartLayer.self): l = PieChartLayer()
+        #if !LOOM_NO_SWIFT_ENGINE
         case ObjectIdentifier(ChartLayer.self):
             let chart = ChartLayer()
             chart.chartRenderer = self
@@ -709,6 +678,7 @@ final class Renderer {
             preview.chartRenderer = self
             l = preview
         case ObjectIdentifier(ChartLegendLayer.self): l = ChartLegendLayer()
+        #endif
         case ObjectIdentifier(ScrollLayer.self):
             let scroll = ScrollLayer()
             scroll.scrollerInsets = scrollerInsets
@@ -759,22 +729,14 @@ final class Renderer {
             l.revealFlash = nil
         }
         l.owner = nil
+        #if !LOOM_NO_SWIFT_ENGINE
         switch kind {
-        case .chart:
-            if let chart = l as? ChartLayer {
-                charts.remove(chart)
-                chart.reset()
-            }
-        case .chartPreview:
-            if let preview = l as? ChartPreviewLayer {
-                chartPreviews.remove(preview)
-                preview.reset()
-            }
-        case .chartLegend:
-            (l as? ChartLegendLayer)?.reset()
-        default:
-            break
+        case .chart: if let chart = l as? ChartLayer { charts.remove(chart); chart.reset() }
+        case .chartPreview: if let preview = l as? ChartPreviewLayer { chartPreviews.remove(preview); preview.reset() }
+        case .chartLegend: (l as? ChartLegendLayer)?.reset()
+        default: break
         }
+        #endif
         if l.hasKeyframes, l.mask is LoomRevealMask { l.mask = nil }
         if l.sampledTrack != nil { sampled.cancel(l) }
         if l.hasKeyframes { l.keyframes = nil }
@@ -3721,9 +3683,11 @@ final class Renderer {
             repaintDrawnBox(l, s)
             recolorRenders &+= 1
         }
+        #if !LOOM_NO_SWIFT_ENGINE
         if steps.contains(.chartRange) {
             if e.kind == .chart { (l as? ChartLayer)?.updateRange(s.chartRange) } else { (l as? ChartPreviewLayer)?.updateRange(s.chartRange) }
         }
+        #endif
         if repaint.route == .full {
             paint(e, l)
             return
