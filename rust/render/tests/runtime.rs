@@ -11536,6 +11536,70 @@ VStack(spacing: 0) {
 }
 
 #[test]
+fn a_zoomed_pie_strip_is_told_and_stepped_by_its_pages() {
+    use loom_runtime::{
+        access::{Role, offered_actions},
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        page::{AccessAction, Page, Surface},
+    };
+    let series = r##"[
+            ["id": "a", "name": "Alpha", "color": "#2ea6ff", "values": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]],
+            ["id": "b", "name": "Beta", "color": "#ff4455", "values": [90, 80, 70, 60, 50, 40, 30, 20, 10, 0]]
+        ]"##;
+    let days = "[1704067200, 1704153600, 1704240000, 1704326400, 1704412800, 1704499200, 1704585600, 1704672000, 1704758400, 1704844800]";
+    let source = format!(
+        r##"
+VStack(spacing: 0) {{
+    Chart(type: .percent, series: {series}, x: {days}, options: ["zoomToPie": true]).frame(width: 240, height: 180)
+    ChartPreview(type: .percent, series: {series}, x: {days}, options: ["zoomToPie": true]).frame(width: 240, height: 48)
+}}.frame(width: 240, height: 228)
+"##
+    );
+    let base = Surface { viewport: Size { width: 240., height: 228. }, accessibility: true, ..Surface::default() };
+    let bytes = compiled(&source);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
+    let strip = |page: &Page| {
+        let shown = page.snapshot().unwrap();
+        let row = shown.access.iter().position(|node| node.role == Role::Slider).unwrap();
+        let offered = offered_actions(shown.session, shown.layout, shown.access[row].instance).unwrap();
+        let names: Vec<_> = offered.into_iter().map(|offered| offered.name).collect();
+        (shown.revision, row as u32, names, shown.access[row].value.clone().unwrap_or_default())
+    };
+    let step = |page: &mut Page, index| {
+        let (revision, row, ..) = strip(page);
+        page.accessibility_action(revision, row, AccessAction::Chart(index), Tap::default(), &mut Room).unwrap()
+    };
+    assert_eq!(strip(&page).2, ["Shorter Period", "Longer Period", "Reset Range"]);
+
+    let day = Point { x: 120., y: 90. };
+    let open = [
+        TimedInput { time: 0.1, event: Input::ClickPress { point: day, clicks: 1 } },
+        TimedInput { time: 0.1, event: Input::Release { point: day, window_local: Some(day), cancelled: false } },
+    ];
+    page.step_inputs(&[], &open, Surface { now: 0.1, ..base }, &mut Room, |_, _, _| Tap::default()).unwrap();
+    let (_, _, names, first) = strip(&page);
+    assert_eq!(names, ["Previous", "Next"]);
+    assert_ne!(first, "0%–100%");
+
+    let mut told = vec![first.clone()];
+    while step(&mut page, 1) {
+        told.push(strip(&page).3);
+        assert!(told.len() <= 7);
+    }
+    assert_eq!(told.last().unwrap(), "86%–100%");
+    assert!(told.windows(2).all(|pair| pair[0] != pair[1]));
+    assert!(!step(&mut page, 2));
+    for _ in 1..told.len() {
+        assert!(step(&mut page, 0));
+    }
+    assert_eq!(strip(&page).3, first);
+}
+
+#[test]
 fn keyframe_start_angle_animates_conic_gradient_without_missing_operands() {
     use loom_render::scene_drawing::SceneDrawing;
     use loom_runtime::{

@@ -65,6 +65,11 @@ pub(crate) fn size(
     Some(Size { width, height: above + rows })
 }
 
+pub(crate) enum ChartStep {
+    Change(Change),
+    Page([f64; 2]),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PieZoom {
     pub window: std::ops::Range<usize>,
@@ -424,6 +429,9 @@ impl PageLayout {
         let Some(element) = self.element(instance as usize) else { return Ok(commands) };
         if !crate::access::can_adjust(session, instance)? { return Ok(commands); }
         match self.layout.tree.n(element).kind {
+            Element::ChartPreview if self.charts.pie_zoom(element).is_some() => {
+                commands.extend(["Previous", "Next"].map(|word| crate::access::word(session, word)));
+            }
             Element::ChartPreview => commands.extend(["Shorter Period", "Longer Period", "Reset Range"].map(String::from)),
             Element::ChartLegend => commands = self.chart_source(session, element)?.0.names()?,
             _ => (),
@@ -437,8 +445,8 @@ impl PageLayout {
         use crate::access::SpokenChartChange;
         let change = self.chart_step(session, instance, index)?;
         Ok(match change {
-            Some(Change::ChartRange { range, .. }) => Some(SpokenChartChange::Range(range)),
-            Some(Change::ChartSeries { .. }) => {
+            Some(ChartStep::Page(range) | ChartStep::Change(Change::ChartRange { range, .. })) => Some(SpokenChartChange::Range(range)),
+            Some(ChartStep::Change(Change::ChartSeries { .. })) => {
                 let ids = self.element(instance as usize).and_then(|element| self.charts.picked(element));
                 ids.map(|ids| SpokenChartChange::Series(ids.to_vec()))
             }
@@ -446,10 +454,23 @@ impl PageLayout {
         })
     }
 
-    pub(crate) fn chart_step(&mut self, session: &Session<'_>, instance: u32, index: usize) -> Result<Option<Change>> {
+    pub(crate) fn chart_step(&mut self, session: &Session<'_>, instance: u32, index: usize) -> Result<Option<ChartStep>> {
         let element = self.element(instance as usize).ok_or(Error::InvalidReference)?;
         let mut changes = Vec::new();
         match self.layout.tree.n(element).kind {
+            Element::ChartPreview if let Some(zoom) = self.charts.pie_zoom(element) => {
+                let (count, shown) = (zoom.window.len(), zoom.range);
+                let page = PieZoom::paged_index((shown.lower + shown.upper) * 0.5, count);
+                let next = match index {
+                    0 => page.checked_sub(1),
+                    1 => Some(page + 1),
+                    _ => None,
+                };
+                let next = next.map(|page| PieZoom::paged_range(page, count)).filter(|&next| next != shown);
+                let Some(next) = next else { return Ok(None) };
+                let _ = self.choose_range(session, instance, next, &mut changes)?;
+                return Ok(Some(ChartStep::Page([next.lower, next.upper])));
+            }
             Element::ChartPreview => {
                 let (source, _) = self.chart_source(session, element)?;
                 let minimum = source.settings()?.minimum;
@@ -462,13 +483,16 @@ impl PageLayout {
             }
             _ => (),
         }
-        Ok(changes.pop())
+        Ok(changes.pop().map(ChartStep::Change))
     }
 
     pub(crate) fn told_chart(&self, session: &Session<'_>, element: u32) -> Result<ToldChart> {
         let (source, _) = self.chart_source(session, element)?;
         Ok(match self.layout.tree.n(element).kind {
-            Element::ChartPreview => ToldChart::Range(source.shown_range(source.settings()?.minimum)?),
+            Element::ChartPreview => ToldChart::Range(match self.charts.pie_zoom(element) {
+                Some(zoom) => zoom.range,
+                None => source.shown_range(source.settings()?.minimum)?,
+            }),
             Element::ChartLegend => {
                 let ids = source.ids()?;
                 let mask = source.visibility(&ids.iter().map(String::as_str).collect::<Vec<_>>())?;

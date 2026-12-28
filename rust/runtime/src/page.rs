@@ -1501,14 +1501,14 @@ impl<'doc> Page<'doc> {
                 }
             }
             if let AccessAction::Chart(index) = action {
-                change = if access::can_adjust(&self.session, instance)? {
-                    self.layout.chart_step(&self.session, instance, index as usize)?
-                } else {
-                    None
-                };
-                if change.is_none() {
+                if !access::can_adjust(&self.session, instance)? {
                     return Ok(false);
                 }
+                change = match self.layout.chart_step(&self.session, instance, index as usize)? {
+                    Some(crate::controls::charts::ChartStep::Change(change)) => Some(change),
+                    Some(crate::controls::charts::ChartStep::Page(_)) => None,
+                    None => return Ok(false),
+                };
             }
             let slider = match action {
                 AccessAction::SetSlider(value) => state.actions.slider_value(&self.session, instance, target.control.kind, value)?,
