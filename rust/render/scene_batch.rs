@@ -547,9 +547,14 @@ fn clipped(
     host::loom_clip_push(x, y, w, h);
     layer::loom_round_begin();
     let before = batch.sources.len();
+    let arrivals = batch.arrivals.len();
     let result = body(batch);
     super::exit_groups::preserve(&mut batch.sources[before..]);
-    layer::loom_round_end(x, y, w, h, a, b, c, d, shape.smooth);
+    if let Some(round) = layer::finish_round(host::rect(x, y, w, h), host::corners(a, b, c, d), shape.smooth) {
+        for (_, _, child) in &mut batch.arrivals[arrivals..] {
+            std::rc::Rc::make_mut(child).rounds.push(round);
+        }
+    }
     host::loom_clip_pop();
     if let Some(clips) = saved {
         batch.clips = clips;
@@ -1169,7 +1174,7 @@ impl Painter<'_> {
                 self.posed(batch, at..end, opaque, &look)?;
                 let last = super::stage(|s| s.frame.items.len());
                 if start < last && let Some(record) = super::swap_groups::copied(start..last) {
-                    let child = super::exit_groups::Arrival { motion: motion.clone(), record, alpha: outer.alpha };
+                    let child = super::exit_groups::Arrival { motion: motion.clone(), record, alpha: outer.alpha, rounds: Vec::new() };
                     batch.arrivals.push((first, start, std::rc::Rc::new(child)));
                 }
                 super::swap_groups::rewind(start);

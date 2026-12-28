@@ -2931,6 +2931,40 @@ fn a_view_leaves_with_the_shadow_and_the_effect_of_its_container() {
 }
 
 #[test]
+fn a_path_that_fades_in_as_its_parent_leaves_keeps_the_rounded_clip() {
+    use loom_render::runtime::PageEvent;
+    let _guard = media::tests::exclusive();
+    let hex = concat!(
+        "4c4f4f4d050007000473686f7705626c61636b08666164652f302e34077c666164652f3103616464",
+        "0464726f70000101010003010100010002010001020100000101000002071100030a0003280b0003",
+        "2812000502001d0003700003000a0003280b000328000200013300050301010200050a0003280b00",
+        "0328130003142a000233000504010213000001030f000126010001040200020a0003280b00032802",
+        "0005060205000006000100070001000000a0410000a04100000000000000000000a0410000a04105",
+        "0004000101040600000000000000000000a04100000000000000000000a041000000000001000000",
+        "00803f0000040001ffffffff0000803f00",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let mut capture = Capture::open(20., 20., 1.).unwrap();
+    let surface = PageSurface { viewport: Size { width: 20., height: 20. }, ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let mut show = |now, events: &[PageEvent<'_>]| {
+        let snapshot = page.step(events, &[], PageSurface { now, ..surface }, &mut host).unwrap();
+        let scene = native.proof_scene_with_slots(&snapshot, |_| Ok(())).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let picture = capture.expose().unwrap();
+        [0, 5].map(|at| picture.get_pixel(at, at).0[0])
+    };
+    assert_eq!(show(0., &[]), [0, 0]);
+    assert_eq!(show(0., &[PageEvent::Handler("add", &[])]), [0, 0]);
+    assert_eq!(show(0., &[PageEvent::Handler("drop", &[])]), [0, 0]);
+    let [corner, inside] = show(0.2, &[]);
+    assert!(inside > 0);
+    assert_eq!(corner, 0);
+}
+
+#[test]
 fn a_view_leaves_under_the_mask_of_its_container() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 

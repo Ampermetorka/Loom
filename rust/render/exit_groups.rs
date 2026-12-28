@@ -147,14 +147,18 @@ impl Wave {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Arrival {
+    pub rounds: Vec<super::layer::Round>,
     pub motion: loom_render::motion::element_transition::Moving,
     pub record: Rc<Recorded>,
     pub alpha: f64,
 }
 
 impl Arrival {
-    fn replay(&self, frame: &mut Recorded, time: f64, opacity: f64, scale: f64, by: [f64; 2]) -> Result<(), Error> {
+    fn replay(&self, s: &mut super::Stage, time: f64, opacity: f64, scale: f64, by: [f64; 2]) -> Result<(), Error> {
+        let frame = &mut s.frame;
+        let start = frame.items.len();
         use crate::desktop::group::Group;
         let alpha = self.motion.pose(time).opacity * self.alpha * opacity;
         if alpha <= 0.001 {
@@ -172,6 +176,11 @@ impl Arrival {
             }
             stretch(&mut shape, scale, place);
             frame.items.push(Item { shape, clip: stretched(&item.clip, scale, place), curve: item.curve });
+        }
+        for mut round in self.rounds.iter().copied() {
+            round.clip = stretched(&round.clip, scale, place);
+            round.radii *= scale as f32;
+            round.apply(s, start);
         }
         Ok(())
     }
@@ -1160,7 +1169,7 @@ impl Groups {
                         for at in remaining.by_ref() {
                             let local = if swept.is_some() { (span.start + at).min(span.end - 1) } else { at };
                             while let Some((_, child)) = arrivals.next_if(|(at, _)| *at == local) {
-                                child.replay(&mut s.frame, sample.time, opacity, scale, by)?;
+                                child.replay(s, sample.time, opacity, scale, by)?;
                             }
                             let Some(item) = items.get(at) else { break };
                             let index = source.items.start + local;
