@@ -208,7 +208,7 @@ final class RustPageChangeTests: XCTestCase {
         }
         step(12, wait: 0.2)
         let redraws = RedrawCounter(root), draws = LoomShaders.drawCount
-        for i in 1...60 { step(12 + CGFloat(i % 8) / 2); redraws.sample(root) }
+        for i in 1...60 { step(12 + CGFloat(min(i, 60 - i)) / 2); redraws.sample(root) }
         XCTAssertEqual(redraws.count, 0)
         XCTAssertEqual(LoomShaders.drawCount, draws)
         set("tint", .string("#d08020"), in: view)

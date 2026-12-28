@@ -314,12 +314,13 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
 
 fn snapped(frame: Frame, scale: f64) -> Frame {
     let mut placed = Grid { backing: scale, factor: 1. }.snapped(frame);
-    if frame.x < 0. && frame.width > 0. && placed.width != frame.width && (frame.width * scale).fract() == 0. {
-        placed.x += placed.width - frame.width;
+    let leading = |v: f64| (v * scale + 0.5).floor() / scale;
+    if frame.x < 0. && frame.width > 0. && (frame.width * scale).fract() == 0. {
+        placed.x = leading(frame.x);
         placed.width = frame.width;
     }
-    if frame.y < 0. && frame.height > 0. && placed.height != frame.height && (frame.height * scale).fract() == 0. {
-        placed.y += placed.height - frame.height;
+    if frame.y < 0. && frame.height > 0. && (frame.height * scale).fract() == 0. {
+        placed.y = leading(frame.y);
         placed.height = frame.height;
     }
     placed
@@ -3114,6 +3115,8 @@ fn scrolling_a_whole_pixel_picture_across_zero_keeps_its_size() {
             let frame = Frame { x: -offset, y: -offset, width: 60., height: 21. };
             let placed = snapped(frame, scale);
             assert_eq!([placed.width, placed.height], [60., 21.]);
+            let avatar = snapped(Frame { width: 50., height: 50., ..frame }, scale);
+            assert_eq!(placed.y, avatar.y);
             assert_eq!(placed.x + placed.width, ((60. - offset) * scale).round() / scale);
             if offset < 21. {
                 assert_eq!(placed.y + placed.height, ((21. - offset) * scale).round() / scale);
