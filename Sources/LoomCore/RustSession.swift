@@ -174,9 +174,13 @@ package final class LoomRustSession {
         } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
         let mode: [Value] = measurementEnvironment != nil ? [.bool(true), .string("rawInputs")] : drawsPins ? [.string("drawsPins"), .bool(document.actions.contains { Self.animates($0.ops) })] : LoomSwiftTrial.rustOnly || runtime == nil ? [.bool(!displayOnly), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
         let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), colors, backdrop] + mode), compact: true)
-        handle = try? LoomBridgeObject(loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask))
+        let opened = loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask)
         chunks = []; chunkShapes = []
-        guard handle != nil else { return nil }
+        do { handle = try LoomBridgeObject(opened) }
+        catch LoomPageFailure.frameLimit { runtime?.exceeded = "frame instruction limit"; return nil }
+        catch LoomPageFailure.elementLimit { runtime?.exceeded = "more than \(LoomRuntimeLimits.elements) elements"; return nil }
+        catch LoomPageFailure.timeLimit { runtime?.exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s"; return nil }
+        catch { return nil }
         if let runtime, runtime.defaultAwaitTimeout != LoomRuntimeLimits.defaultAwaitTimeout, !setAwaitTimeout(runtime.defaultAwaitTimeout) { return nil }
         if !displayOnly, runtime != nil || rule != nil { _ = send([.int(2), .int(0)]) }
     }

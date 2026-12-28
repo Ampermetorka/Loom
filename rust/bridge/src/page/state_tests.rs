@@ -564,6 +564,26 @@ fn a_press_on_a_spacer_row_draws_and_releases_the_wave_without_a_native_layer() 
 }
 
 #[test]
+fn a_long_grapheme_count_is_available_but_still_charged_to_the_restricted_frame() {
+    extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
+    let value = "e\u{301}".repeat(300_000);
+    let config = commands(&[list(&[list(&[int(0), text(&value)])]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let start = |body| {
+        let doc = motion_tests::test_document(&format!("state s = \"\"\n{body}"));
+        open_hosted(Some(&doc), 0, Some(&config), host::Asker::new(0, noop))
+    };
+    let once = start("state n = 0\nRect()\non read() { n = s.count }");
+    assert_eq!(once.state, crate::DONE);
+    ask(once.id, &[text("send"), int(1), list(&[int(1), text("read"), list(&[])])]).unwrap();
+    assert_eq!(ask(once.id, &[text("read"), int(1)]).unwrap(), int(300_000));
+    assert!(crate::free(once.id));
+    let many = start("VStack { for i in range(2000) { Rect().height(s.count) } }");
+    assert_eq!(many.state, crate::REFUSED);
+    assert_eq!(many.reason, 9);
+    assert_eq!(many.id, 0);
+}
+
+#[test]
 fn a_list_change_reports_applied_positions_not_key_hints_or_a_second_copy_of_the_rows() {
     for source in [
         "state rows = [20, 30, 40]\nList { for r in rows key r { Rect().frame(width: 5, height: 5) } }",

@@ -83,6 +83,9 @@ enum Reason {
     Unavailable = 6,
     Pending = 7,
     TimerLimit = 8,
+    FrameLimit = 9,
+    TimeLimit = 10,
+    ElementLimit = 11,
 }
 
 impl Reason {
@@ -1259,7 +1262,8 @@ pub(crate) fn open_hosted(
         asker.refuse(reason);
         None
     };
-    keep(
+    let mut reason = None;
+    let answer = keep(
         |_| 0,
         || {
             let (Some(document), Some(access), Some(config)) = (document, trust(access), config)
@@ -1413,6 +1417,15 @@ pub(crate) fn open_hosted(
             });
             match opened {
                 None => refuse("the opening packet is malformed".into()),
+                Some(Err(loom_runtime::session::OpenError::Runtime(loom_runtime::values::Error::Limit(limit)))) => {
+                    reason = Some(match limit {
+                        "frame work" | "instruction limit" => Reason::FrameLimit,
+                        "evaluation time" => Reason::TimeLimit,
+                        "element count" => Reason::ElementLimit,
+                        _ => Reason::Unavailable,
+                    });
+                    refuse(limit.into())
+                }
                 Some(Err(error)) => refuse(format!("{error:?}")),
                 Some(Ok(live)) if live.metrics.missing => {
                     refuse("a text or a picture was not measured".into())
@@ -1420,7 +1433,8 @@ pub(crate) fn open_hosted(
                 Some(Ok(live)) => Some(Mutex::new(Some(live))),
             }
         },
-    )
+    );
+    reason.map_or(answer, Reason::refused)
 }
 
 pub(crate) struct ControlResources<'a> {
