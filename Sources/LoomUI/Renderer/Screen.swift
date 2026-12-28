@@ -214,7 +214,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loom_host_redraw()
     }
     #else
-    private func wakeHostedPage(byWheel: Bool = false) {}
+    func wakeHostedPage(byWheel: Bool = false) {}
     func glidesInRust(_ element: Element) -> Bool { false }
     public func wakeForReading() {}
     private var holdsRustSwipe: Bool { false }
