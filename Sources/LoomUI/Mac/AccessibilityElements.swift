@@ -390,7 +390,7 @@ extension LoomView {
         return window.convertToScreen(convert(local, to: nil))
     }
 
-    public override func accessibilityChildren() -> [Any]? { hostAccessibilityChildren?(defaultAccessibilityChildren) ?? defaultAccessibilityChildren() }
+    public override func accessibilityChildren() -> [Any]? { if let hostAccessibilityChildren { return hostAccessibilityChildren(defaultAccessibilityChildren) }; return defaultAccessibilityChildren() }
     private func defaultAccessibilityChildren() -> [Any]? {
         if usesAppKitAccessibility || documentTextInput != nil { return super.accessibilityChildren() }
         if let list = activeHostedAccessibilityList { return list.rows() + NSAccessibility.unignoredChildren(from: list.supplementaryViews()) }
@@ -400,7 +400,7 @@ extension LoomView {
     public override func accessibilityRows() -> [Any]? { activeHostedAccessibilityList.map { $0.rows().compactMap { $0 as? NSAccessibilityRow } } ?? super.accessibilityRows() }
     public override func accessibilityVisibleRows() -> [Any]? { activeHostedAccessibilityList == nil ? super.accessibilityVisibleRows() : accessibilityRows() }
     public override func accessibilitySelectedRows() -> [Any]? { activeHostedAccessibilityList == nil ? super.accessibilitySelectedRows() : [] }
-    public override func accessibilityParent() -> Any? { hostAccessibilityParent?(defaultAccessibilityParent) ?? defaultAccessibilityParent() }
+    public override func accessibilityParent() -> Any? { if let hostAccessibilityParent { return hostAccessibilityParent(defaultAccessibilityParent) }; return defaultAccessibilityParent() }
     private func defaultAccessibilityParent() -> Any? {
         if documentTextInput != nil { return window != nil ? superview.flatMap { NSAccessibility.unignoredAncestor(of: $0) } : nil }
         return hostedListHidesAccessibilityParent ? nil : super.accessibilityParent()
@@ -532,9 +532,9 @@ extension LoomView {
     }
 
     public override func accessibilityHitTest(_ point: NSPoint) -> Any? {
-        hostAccessibilityHitTest?(point, { defaultAccessibilityHitTest(point) }) ?? defaultAccessibilityHitTest(point)
+        if let hostAccessibilityHitTest { return hostAccessibilityHitTest(point) { defaultAccessibilityHitTest(point) } }
+        return defaultAccessibilityHitTest(point)
     }
-
     private func defaultAccessibilityHitTest(_ point: NSPoint) -> Any? {
         if usesAppKitAccessibility || documentTextInput != nil { return super.accessibilityHitTest(point) }
         guard let window else { return self }
