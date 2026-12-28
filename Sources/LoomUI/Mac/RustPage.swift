@@ -1091,7 +1091,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
         guard kind == .picture, s.isPlainLeaf else { return nil }
         let img = s.leafImage
-        guard img.checkmark.isEmpty, !s.image.hasPrefix(LoomFlights.ghostPrefix) else { return nil }
+        if !img.checkmark.isEmpty {
+            let base = ImageLayer.checkboxImage(s.image, s, font, foreground, size: size, theme: theme, scale: scale)
+            let mark = ImageLayer.checkboxImage(img.checkmark, s, font, foreground, size: size, theme: theme, scale: base.1)
+            return LoomMacPaintPair(base.0, base.1, mark.0, mark.1)
+        }
+        guard !s.image.hasPrefix(LoomFlights.ghostPrefix) else { return nil }
         let mode = img.mode, clips = ImageLayer.clips(mode) || s.clip
         if let source = view.renderer.images, source.handles(s.image) {
             guard size.width > 0, size.height > 0, !source.appliesTransforms(s.image), source.hasReadyImage(s.image, size: size, scale: scale, options: LoomImageOptions()) else { return nil }
@@ -1120,17 +1125,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return renderer
     }
 
-    private func resizePicture(_ old: Drawn, id: UInt64, size: CGSize) -> CALayer? {
-        guard let element = old.elements.first, element.renderObject is ImageLayer, old.layer.superlayer != nil, old.renderer.images === view.renderer.images,
-              !view.nativeKinds.contains(.image) else { return nil }
-        element.place(size)
-        element.touched = true
-        element.dirty = [.layout, .paint]
-        old.renderer.render(element, removed: [], animation: 0, rootFrame: CGRect(origin: .zero, size: size))
-        drawn[id] = Drawn(request: old.request, size: size, theme: old.theme, scale: old.scale, elements: old.elements, renderer: old.renderer, layer: old.layer)
-        return old.layer
-    }
-
     private func resource(_ kind: LoomMacResource, _ identity: UInt64, _ instance: UInt32, _ frame: CGRect) -> Any? {
         guard let page else { return nil }
         let answer = LoomRustElementInto(page.id, instance, &elementBytes, elementBytes.count)
@@ -1139,10 +1133,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if answer.id != 0 && owned == nil { return nil }
         let raw = owned ?? elementBytes, id = identity << 8 | UInt64(kind.rawValue), theme = view.renderer.theme.identity
         var reader = LoomRustReader(raw, count: count)
-        let old = drawn[id], cached = old.flatMap { previous in
-            previous.size == frame.size && previous.theme == theme && previous.scale == view.renderer.scale &&
-                previous.request.count == count && previous.request.elementsEqual(raw[..<count]) ? previous.layer : nil
-        }
+        let old = drawn[id], matches = old.map {
+            $0.theme == theme && $0.scale == view.renderer.scale && $0.request.elementsEqual(raw[..<count])
+        } ?? false
+        let cached = matches && old?.size == frame.size ? old?.layer : nil
         func host(_ e: Element, _ layer: FieldLayer) -> FieldLayer {
             if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = layer }
             else if e.renderObject == nil { e.renderObject = layer }
@@ -1197,8 +1191,15 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 return paint
             }
         }
-        if kind == .picture, let old, old.theme == theme, old.scale == view.renderer.scale, old.request.count == count, old.request.elementsEqual(raw[..<count]),
-           let layer = resizePicture(old, id: id, size: frame.size) { return layer }
+        if kind == .picture, matches, let old, let element = old.elements.first, element.renderObject is ImageLayer,
+           old.layer.superlayer != nil, old.renderer.images === view.renderer.images, !view.nativeKinds.contains(.image) {
+            element.place(frame.size)
+            element.touched = true
+            element.dirty = [.layout, .paint]
+            old.renderer.render(element, removed: [], animation: 0, rootFrame: CGRect(origin: .zero, size: frame.size))
+            drawn[id] = Drawn(request: old.request, size: frame.size, theme: theme, scale: old.scale, elements: old.elements, renderer: old.renderer, layer: old.layer)
+            return old.layer
+        }
         guard let rows = reader.rows() else { return nil }
         let bytes = owned ?? Array(raw[0 ..< count])
         if kind == .glass || kind == .glassGroup { return surface(id, rows, bytes, frame, theme, group: kind == .glassGroup) }

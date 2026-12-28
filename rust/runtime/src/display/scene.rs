@@ -3983,7 +3983,7 @@ impl PageLayout {
                 let color = pen.into.pickers.of(self.view(e)).show(text);
                 return super::color_picker::draw(color, frame, pen);
             }
-            if kind == Kind::Image && let Some(on) = effects.checkmark {
+            if kind == Kind::Image && !pen.into.native_loops && let Some(on) = effects.checkmark {
                 let mark = pen.into.checkmarks.entry(self.identity(e)).or_default();
                 if mark.update(on, self.movers.loops()) { pen.again(FRAME); }
             }

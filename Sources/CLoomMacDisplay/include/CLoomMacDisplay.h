@@ -13,6 +13,7 @@ typedef NS_ENUM(uint32_t, LoomMacResource) {
 };
 
 id LoomMacPaintImage(CGImageRef _Nullable image, CGFloat scale, CALayerContentsGravity gravity, BOOL clips, CGRect center, BOOL antialiased);
+id LoomMacPaintPair(CGImageRef _Nullable image, CGFloat scale, CGImageRef _Nullable overlay, CGFloat overlayScale);
 id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gravity);
 typedef id _Nullable (^LoomMacLayerPaint)(CALayer *layer, id _Nullable kept);
 id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, LoomMacLayerPaint paint);

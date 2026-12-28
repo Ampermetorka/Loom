@@ -2369,6 +2369,15 @@ impl Presenter {
                                 node.name = slot.source.into_owned();
                             } else {
                                 style.kind = 10;
+                                let values = s.session.values();
+                                if loom_render::page_paint::checkmark_name(values, props).is_some() {
+                                    style.flags |= 128;
+                                    if values.double(last(30)).unwrap_or_default() != 0. {
+                                        style.flags |= 256;
+                                    }
+                                    node.operands = tree.take_operands();
+                                    node.operands.extend([0.2, 0.2, 5., 900., 88., loom_motion::PRESS_DURATION]);
+                                }
                                 if let Some((_, opacity)) = fill_opacity.take().filter(|(index, _)| *index == i) {
                                     style.flags |= 64;
                                     style.args[0] = opacity;

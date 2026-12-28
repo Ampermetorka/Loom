@@ -788,6 +788,8 @@ static BOOL beganFrame;
 @interface LoomMacImagePaint : NSObject {
 @public
     CGImageRef _image;
+    id _overlay;
+    CGFloat _overlayScale;
     NSInteger _job;
     LoomMacLayerPaint _paint;
     CGFloat _scale;
@@ -817,6 +819,8 @@ static void recyclePaint(const void *key, const void *value, void *context) {
     if ([obj isKindOfClass:LoomMacImagePaint.class]) {
         LoomMacImagePaint *p = obj;
         if (p->_image) { CGImageRelease(p->_image); p->_image = NULL; }
+        p->_overlay = nil;
+        p->_overlayScale = 0;
         p->_gravity = nil;
         p->_paint = nil;
         p->_job = -1;
@@ -835,6 +839,58 @@ id LoomMacPaintImage(CGImageRef image, CGFloat scale, CALayerContentsGravity gra
     p->_center = center;
     p->_antialiased = antialiased;
     return p;
+}
+
+id LoomMacPaintPair(CGImageRef image, CGFloat scale, CGImageRef overlay, CGFloat overlayScale) {
+    LoomMacImagePaint *p = LoomMacPaintImage(image, scale, kCAGravityCenter, NO, CGRectMake(0, 0, 1, 1), NO);
+    p->_overlay = (__bridge id)overlay;
+    p->_overlayScale = overlayScale;
+    return p;
+}
+
+static void updateCheckmark(CALayer *layer, LoomMacImagePaint *paint, BOOL selected, const double *motion) {
+    CALayer *mark = layer.sublayers.firstObject;
+    BOOL added = !mark;
+    if (added) {
+        mark = CALayer.layer;
+        mark.contentsGravity = kCAGravityCenter;
+        [layer addSublayer:mark];
+    }
+    mark.contents = paint->_overlay;
+    mark.contentsScale = paint->_overlayScale;
+    mark.bounds = layer.bounds;
+    mark.position = CGPointMake(CGRectGetMidX(layer.bounds), CGRectGetMidY(layer.bounds));
+    CGFloat scale = mark.contentsScale;
+    CGImageRef image = (__bridge CGImageRef)mark.contents;
+    CGFloat x = (image ? CGImageGetWidth(image) : mark.bounds.size.width * scale) / 2.;
+    CGFloat y = (image ? CGImageGetHeight(image) : mark.bounds.size.height * scale) / 2.;
+    CATransform3D target = CATransform3DIdentity;
+    if (!selected) {
+        target = CATransform3DMakeScale(motion[0], motion[0], 1);
+        target.m41 = (floor(x) - x) * (1 - motion[0]) / scale;
+        target.m42 = (floor(y) - y) * (1 - motion[0]) / scale;
+    }
+    if (!added && mark.opacity != (float)selected) {
+        CALayer *from = mark.animationKeys.count ? mark.presentationLayer ?: mark : mark;
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        fade.fromValue = @(from.opacity);
+        fade.toValue = @(selected);
+        fade.duration = motion[1];
+        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+        CASpringAnimation *spring = [CASpringAnimation animationWithKeyPath:@"transform"];
+        spring.fromValue = [NSValue valueWithCATransform3D:from.transform];
+        spring.toValue = [NSValue valueWithCATransform3D:target];
+        spring.mass = motion[2];
+        spring.stiffness = motion[3];
+        spring.damping = motion[4];
+        spring.duration = spring.settlingDuration;
+        spring.speed = spring.duration / motion[5];
+        spring.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        [mark addAnimation:fade forKey:@"opacity"];
+        [mark addAnimation:spring forKey:@"transform"];
+    }
+    mark.opacity = selected;
+    mark.transform = target;
 }
 
 id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gravity) {
@@ -2166,7 +2222,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 LoomMacImagePaint *p = prepared;
                 CAEdgeAntialiasingMask edges = (p->_antialiased || s->radii[0] > 0) ? kAllEdges : 0;
                 if (dl) {
-                    if (dl->_dirty & LoomDirtySublayers) {
+                    BOOL pair = p->_overlayScale > 0 && (s->flags & 128) && length == 6 * sizeof(double);
+                    if ((dl->_dirty & LoomDirtySublayers) && (!pair || !dl->_kept)) {
                         dl.sublayers = nil;
                         dl->_dirty &= ~LoomDirtySublayers;
                     }
@@ -2183,7 +2240,13 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     }
                     dlSetClips(dl, p->_clips || s->radii[0] > 0);
                     if (!CGRectEqualToRect(dl->_mCenter, p->_center)) { dl->_mCenter = p->_center; dl.contentsCenter = p->_center; }
-                    dl->_kept = p->_paint ? p->_paint(dl, dl->_kept) : nil;
+                    if (pair) {
+                        updateCheckmark(dl, p, (s->flags & 256) != 0, (const double *)bytes);
+                        dl.contents = (__bridge id)p->_image;
+                        dl->_kept = dl.sublayers.firstObject;
+                    } else {
+                        dl->_kept = p->_paint ? p->_paint(dl, dl->_kept) : nil;
+                    }
                     if (dl->_kept) {
                         dl->_dirty |= LoomDirtySublayers;
                     } else if (p->_job >= 0) {

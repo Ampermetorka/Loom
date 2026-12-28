@@ -122,3 +122,26 @@ fn spinner_plays_in_the_compositor_without_another_page_frame() {
     assert_eq!(present(id.id, page, 2., 0, accept), Some(0));
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+#[test]
+fn a_checkbox_sends_the_two_images_and_the_target_to_the_compositor() {
+    let document = motion_tests::test_document(
+        r#"state shown = true
+        Image("off").checkmark("on").selected(shown).frame(width: 24, height: 24)"#,
+    );
+    let hex = document.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let page = motion_tests::hosted(crate::page::host::tests::hosted(&hex, 1));
+    let id = open();
+    for selected in [true, false, true] {
+        assert_eq!(step(page, Some(&motion_tests::packet(Some(selected), None)), Output::Advance).state, crate::DONE);
+        assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
+        let handle = crate::find::<Mutex<Presenter>>(id.id).unwrap();
+        let state = handle.lock().unwrap();
+        let check = &state.previous.nodes.iter().find(|(_, n)| n.style.kind == 10).unwrap().1;
+        assert_eq!(check.name, "off");
+        assert_ne!(check.style.flags & 128, 0);
+        assert_eq!(check.style.flags & 256 != 0, selected);
+        assert!(!moves_on(page));
+    }
+    assert!(crate::free(id.id) && crate::free(page));
+}
