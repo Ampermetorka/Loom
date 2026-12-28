@@ -404,6 +404,23 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testABottomSpacerSlidesTheDrawnRowsWithoutWakingSwift() throws {
+        let (view, _) = try makeHostedView(Self.fixture("rust-bottom-spacer"), state: [:], size: CGSize(width: 300, height: 400))
+        let scroll = try XCTUnwrap(view.firstScroll()), motion = LoomRowMotion(policy: .init(document: view.runtime.document))
+        LoomLayerTransaction.begin(animated: false)
+        defer { LoomLayerTransaction.commit() }
+        motion.begin(view: view, rows: { [:] })
+        view.setScrollPosition(.init(key: .int(35), offset: 30), updateImmediately: false)
+        XCTAssertTrue(view.runtime.applyListOps("rows", [.update(key: .int(40), record: LoomTableRow.spacer(height: 120, key: 40), at: 40)]))
+        view.updateNow()
+        view.setScrollPosition(nil)
+        motion.end(.init(slides: true), view: view, rows: { [:] })
+        let last = view.scrollContentLayers(of: scroll).max { $0.frame.maxY < $1.frame.maxY }
+        let slide = last?.animation(forKey: LoomRowMotion.positionKey) as? CABasicAnimation
+        XCTAssertEqual((slide?.fromValue as? NSValue)?.pointValue.y, 70)
+        XCTAssertEqual(realizedCount(in: view), 0)
+    }
+
     func testHeldRustRowSurvivesPrependsAndReleaseBeforeCommit() throws {
         let (view, _) = try makeHostedView(Self.fixture("rust-held-row"), state: [:], size: CGSize(width: 200, height: 120))
         let scroll = try XCTUnwrap(view.firstScroll())
@@ -730,8 +747,7 @@ final class RustPageChangeTests: XCTestCase {
         var hover: NSBitmapImageRep?
         try comparePages(source) { reference, page in
             try inTurn(reference, page) { view in
-                view.scroll(try XCTUnwrap(view.firstScroll()), toOffset: 200, animated: false)
-                flush(view)
+                scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 200)
                 let frame = try XCTUnwrap(view.frame(ofElement: "row5"))
                 try mouse(view, .mouseMoved, frame.midX, frame.midY)
                 XCTAssertEqual(view.runtime.value(of: "over"), .int(5))
@@ -1541,11 +1557,10 @@ final class RustPageChangeTests: XCTestCase {
             ("beside a sidebar", "HStack { VStack { Text(\"side\") }.frame(width: 80)\n\(list).fillWidth().fillHeight() }.fillWidth().fillHeight()", 250),
             ("in a sheet", "ZStack { Rect().fill(\"#eeeeee\").fillWidth().fillHeight()\nVStack { Text(\"sheet\")\n\(list).fillWidth().frame(height: 260) }.frame(width: 300).background(\"#ffffff\") }.fillWidth().fillHeight()", 210)
         ]
-        func scroll(in element: Element) -> Element? { element.kind == .scroll ? element : element.children.lazy.compactMap(scroll).first }
         for page in pages {
             try inBothDisplays("state rows = []\nstate n = 0\nstate h = 0\n" + page.body, state: ["rows": rows], size: CGSize(width: 420, height: 400)) { view, isRust in
                 let name = "\(page.name), rust \(isRust)"
-                func offset() throws -> CGFloat { try XCTUnwrap(scroll(in: view.runtime.root), name).scrollPosition }
+                func offset() throws -> CGFloat { try XCTUnwrap(firstScroll(in: view.runtime.root), name).scrollPosition }
                 try scrollByHand(view, -50, times: 10, at: CGPoint(x: page.x, y: 200))
                 XCTAssertEqual(try offset(), 500, accuracy: 1, name)
                 let row = view.rustPage?.firstVisibleRow()
@@ -2232,19 +2247,15 @@ final class RustPageChangeTests: XCTestCase {
         let steps = grown + [changed, Array(changed.prefix(140)), [words("short")], long]
         func shown(rust: Bool) throws -> [[CGImage]] {
             TextRasterizer.shared.purge()
-            let (view, window) = try makeHostedView(answerPage, state: ["answer": .list(steps[0])], size: CGSize(width: 320, height: 400))
-            defer { window.close() }
+            let (view, _) = try makeHostedView(answerPage, state: ["answer": .list(steps[0])], size: CGSize(width: 320, height: 400))
             return try steps.enumerated().map { n, step in
                 if n > 0 { view.runtime.set("answer", .list(step)); view.updateNow(); flush(view) }
                 XCTAssertEqual(view.rustPage?.isLive ?? false, rust, "step \(n)")
                 return try lastText(view)
             }
         }
-        var ours: [[CGImage]] = []
-        try withRustUI { ours = try shown(rust: true) }
-        let wasOn = LoomRustPage.isOn
-        LoomRustPage.isOn = false; defer { LoomRustPage.isOn = wasOn }
-        let swift = try shown(rust: false)
+        let ours = try withRustUI { try shown(rust: true) }
+        let swift = try withRustUI(false) { try shown(rust: false) }
         for n in steps.indices { XCTAssertTrue(try whole(ours[n]) == whole(swift[n]), "step \(n)") }
         for n in 2 ..< grown.count {
             let drawn = ours[n].filter { new in !ours[n - 1].contains { $0 === new } }
