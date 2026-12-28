@@ -409,6 +409,16 @@ impl Field {
                 }
             }
             (None, Some([hx, hy, hz])) => {
+                let mut any_inside = false;
+                for k in 0..len {
+                    let dx = px[k] - atx;
+                    let dy = py[k] - aty;
+                    let dz = pz[k] - atz;
+                    any_inside |= (dx.abs() <= hx) & (dy.abs() <= hy) & (dz.abs() <= hz);
+                }
+                if !any_inside {
+                    return;
+                }
                 for k in 0..len {
                     let dx = px[k] - atx;
                     let dy = py[k] - aty;
@@ -440,6 +450,16 @@ impl Field {
                 }
             }
             (Some([ux, uy, uz]), Some([hx, hy, hz])) => {
+                let mut any_inside = false;
+                for k in 0..len {
+                    let dx = px[k] - atx;
+                    let dy = py[k] - aty;
+                    let dz = pz[k] - atz;
+                    any_inside |= (dx.abs() <= hx) & (dy.abs() <= hy) & (dz.abs() <= hz);
+                }
+                if !any_inside {
+                    return;
+                }
                 for k in 0..len {
                     let dx = px[k] - atx;
                     let dy = py[k] - aty;
