@@ -1439,7 +1439,7 @@ impl Presenter {
                 Step::Path { frame, .. }
                 | Step::Content(Op::Picture { frame, .. })
                 | Step::Fill { shell: Shell { frame, .. }, .. }
-                    if item.kind == Kind::RadialProgress as u8 && !s.layout.draws_static_meter(cmd.element) =>
+                    if item.kind == Kind::RadialProgress as u8 && s.layout.meter_needs_host(cmd.element) =>
                 {
                     if !native_controls.insert(cmd.element) {
                         continue;
@@ -3473,6 +3473,28 @@ fn an_outside_shimmer_has_one_square_band_and_a_separate_corner_path() {
     let corners = nodes().find(|n| n.style.kind == 20).unwrap();
     assert_eq!(corners.style.flags & 6, 6);
     assert_eq!(corners.style.color, [1., 0., 0., 1.]);
+    assert!(crate::free(page));
+}
+
+#[test]
+fn animated_media_meters_draw_their_own_progress_without_a_host_control() {
+    use crate::page::{Output, host::tests::hosted_document, motion_tests, step};
+
+    let page = motion_tests::hosted(hosted_document(&motion_tests::test_document(r#"
+        VStack {
+            RadialProgress("remote", progress: 0).frame(width: 40, height: 40)
+            RadialProgress("fetching", progress: 0.6, lineWidth: 4, force: true)
+                .color(.accent).frame(width: 40, height: 40)
+        }
+    "#), 1));
+    assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+    let mut presenter = Presenter::default();
+    let tree = crate::page::with_display(page, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
+        .flatten().unwrap();
+    let nodes = || tree.nodes.iter().map(|(_, n)| n);
+    assert!(!nodes().any(|n| n.style.kind == 13));
+    assert!(nodes().any(|n| n.instance == 1 && n.style.kind == VECTOR_BITMAP && n.path.len() > 0));
+    assert!(nodes().any(|n| n.instance == 2 && n.style.kind == VECTOR_BITMAP && n.style.args[0] == 4.));
     assert!(crate::free(page));
 }
 

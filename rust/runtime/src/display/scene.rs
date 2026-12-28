@@ -1353,8 +1353,8 @@ impl PageLayout {
         self.native_loops && kind == Kind::Particles && self.limits == super::MotionLimits::TRUSTED && emitter.loops_image()
     }
 
-    pub fn draws_static_meter(&self, element: u32) -> bool {
-        self.effects.get(&element).and_then(|fx| fx.radial()).is_some_and(|meter| meter.draws_static_paths())
+    pub fn meter_needs_host(&self, element: u32) -> bool {
+        self.effects.get(&element).and_then(|fx| fx.radial()).is_some_and(|meter| meter.uses_host_mask())
     }
 
     pub fn draws_particles(&self, element: u32) -> bool {
