@@ -13,6 +13,14 @@ pub struct Coverage {
     pub bounds: [i32; 4],
 }
 
+pub fn has_segment_size(titles: &SegmentTitles) -> bool {
+    titles
+        .glass
+        .as_deref()
+        .and_then(SegmentSize::from_name)
+        .is_some()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn segment_program(
     titles: &SegmentTitles,

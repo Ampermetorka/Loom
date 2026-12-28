@@ -902,6 +902,7 @@ impl Painter<'_> {
             card,
             |batch, offset, alpha, size| {
                 self.swap = index + 1;
+                let joined = self.joined.clone();
                 let canvas = Canvas {
                     t: if size == 1. {
                         moved(offset[0], offset[1]).then(canvas.t)
@@ -914,7 +915,9 @@ impl Painter<'_> {
                     alpha: canvas.alpha * alpha,
                     ..canvas
                 };
-                self.walk(batch, at..end, canvas)
+                let drawn = self.walk(batch, at..end, canvas);
+                self.joined = joined;
+                drawn
             },
         );
         self.swap = outer;
@@ -1316,11 +1319,16 @@ impl Painter<'_> {
                 ..canvas
             };
             let before = batch.sources.len();
+            let joined = self.joined.clone();
+            let (batch_joined, lenses) = (batch.joined.len(), batch.lenses.len());
             self.dressed(batch, look.own, range.clone(), inner)?;
             super::exit_groups::preserve(&mut batch.sources[before..]);
             if layer::loom_fade_end(canvas.alpha as f32) {
                 return Ok(());
             }
+            self.joined = joined;
+            batch.joined.truncate(batch_joined);
+            batch.lenses.truncate(lenses);
             batch.sources.truncate(before);
             #[cfg(feature = "capture")]
             {

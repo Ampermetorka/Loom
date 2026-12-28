@@ -1,8 +1,23 @@
 use super::{Batch, Canvas, Frame, GlassStyle, Kind, Painter, Step, scaled, stage};
 use crate::desktop::{glass, window};
-use loom_render::scene_lens::{Coverage, segment_program};
+use loom_render::scene_lens::{Coverage, has_segment_size, segment_program};
 
 impl Painter<'_> {
+    pub(super) fn is_glass_segment(&self, at: usize, element: u32, alpha: f64) -> Option<bool> {
+        if alpha <= 0.999 {
+            return Some(false);
+        }
+        let is_segments = self.scene.commands.get(at).is_some_and(|next| {
+            next.element == element
+                && matches!(next.step, Step::Control { kind: Kind::Segments, .. })
+        });
+        if !is_segments {
+            return Some(false);
+        }
+        let layout = self.layout?;
+        Some(layout.segment_titles(element).is_some_and(|(titles, _)| has_segment_size(titles)))
+    }
+
     pub(super) fn glass_tabs(
         &self,
         batch: &Batch<'_>,
