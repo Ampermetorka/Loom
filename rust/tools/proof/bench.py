@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -40,10 +41,10 @@ def problems(swift, rust):
 
 
 def documents(root):
-    listed = subprocess.run(["git", "ls-files", "*.loom"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
+    listed = subprocess.run(["git", "ls-files", "-z", "--", "*.loom"], cwd=root, capture_output=True, check=True).stdout
     groups = {}
-    for name in listed:
-        if not name.endswith((".test.loom", ".mock.loom")):
+    for name in os.fsdecode(listed).split("\0"):
+        if name and not name.endswith((".test.loom", ".mock.loom")):
             groups.setdefault(str(Path(name).parent), []).append(str(root / name))
     for files in groups.values():
         for start in range(0, len(files), 8):
