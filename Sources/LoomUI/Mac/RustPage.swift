@@ -789,11 +789,31 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             return layer
         }
         var fast = reader, style = Style()
-        if kind == .text || kind == .picture, let leaf = fast.readLeaf(into: &style), let paint = directLeaf(kind, style, leaf.font, leaf.foreground, frame.size) {
-            if !drawn.isEmpty, let old = drawn.removeValue(forKey: id) { clear(old) }
-            return paint
+        if kind == .text || kind == .picture, let leaf = fast.readLeaf(into: &style) {
+            if let paint = directLeaf(kind, style, leaf.font, leaf.foreground, frame.size) {
+                if !drawn.isEmpty, let old = drawn.removeValue(forKey: id) { clear(old) }
+                return paint
+            }
+            if kind == .picture, leaf.kind == .image, style.isPlainLeaf, !view.nativeKinds.contains(.image),
+               !style.image.hasPrefix(LoomFlights.ghostPrefix), let source = view.renderer.images, source.handles(style.image) {
+                let renderer = view.renderer
+                let held = matches && old?.renderer === renderer && old?.layer.superlayer != nil ? old?.elements.first : nil
+                let kept = (held?.renderObject as? ImageLayer).flatMap { $0.source === source && $0.superlayer === old?.layer ? $0 : nil }
+                if kept == nil, let old { clear(old) }
+                let e = kept?.owner ?? Element.hostedLeaf(kind: .image, style: style, font: leaf.font, foreground: leaf.foreground, size: frame.size)
+                let image = kept ?? ImageLayer(), layer = kept?.superlayer ?? CALayer()
+                if kept == nil {
+                    image.owner = e; e.renderObject = image; image.source = source; image.imageRenderer = renderer
+                    image.contentsScale = renderer.scale
+                    layer.addSublayer(image)
+                } else { e.place(frame.size) }
+                image.frame = CGRect(origin: .zero, size: frame.size)
+                renderer.postponingImages { image.configure(e, theme: renderer.theme) }
+                drawn[id] = Drawn(request: (matches ? old?.request : owned) ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: renderer.scale, elements: [e], renderer: renderer, layer: layer)
+                return layer
+            }
         }
-        if kind == .picture, matches, let old, let element = old.elements.first, element.renderObject is ImageLayer,
+        if kind == .picture, matches, let old, old.renderer.isPiece, let element = old.elements.first, element.renderObject is ImageLayer,
            old.layer.superlayer != nil, old.renderer.images === view.renderer.images, !view.nativeKinds.contains(.image) {
             element.place(frame.size)
             element.touched = true
@@ -1799,12 +1819,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         func holdsGlass(_ layer: CALayer) -> Bool {
             layer is LoomGlassLayer || (layer.sublayers?.contains(where: holdsGlass) ?? false)
         }
-        guard let element = old.elements.first, holdsGlass(old.layer),
-              let empty = Element.detached([LoomElementRow(kind: .zstack, properties: [])], vectors: [], contentOnly: true)?.element else { return }
-        old.renderer.render(empty, removed: [element], animation: 0, rootFrame: .zero)
+        guard let element = old.elements.first, holdsGlass(old.layer) else { return }
+        LoomLayerTransaction.still { old.renderer.detach(element) }
     }
 
     private func clear(_ old: Drawn) {
+        if let image = old.elements.first?.renderObject as? ImageLayer, !old.renderer.isPiece { image.endRequest(); image.postponed = nil; return }
         if let layer = old.layer as? FieldLayer, let e = layer.owner, layer.hosted == nil {
             let key = ObjectIdentifier(e)
             if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = nil }

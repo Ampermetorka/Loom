@@ -3059,9 +3059,12 @@ final class RustPageChangeTests: XCTestCase {
         let images = FakeImageSource(), source = "state name = \"peer:1\"\nstate side = 40\nZStack(alignment: .topLeading) { ZStack { Image(name).fillWidth().fillHeight() }.frame(width: side, height: side) }.fillWidth().fillHeight()"
         images.synchronous = false
         func picture(in layer: CALayer) -> ImageLayer? { layer.isHidden || layer.opacity == 0 ? nil : layer as? ImageLayer ?? layer.sublayers?.lazy.compactMap(picture).first }
-        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 200), images: images)
-        XCTAssertEqual(view.rustPage?.isLive, true)
-        try body(view, images) { try XCTUnwrap(picture(in: try XCTUnwrap(view.layer))) }
+        try withTrialLog { url in
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 200), images: images)
+            XCTAssertEqual(view.rustPage?.isLive, true)
+            try body(view, images) { try XCTUnwrap(picture(in: try XCTUnwrap(view.layer))) }
+            XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("\tdraw.piece.image"))
+        }
     }
 
     private func set(_ name: String, _ value: Value, in view: LoomView) { view.runtime.set(name, value); view.updateNow(); flush(view) }

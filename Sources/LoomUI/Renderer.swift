@@ -3,13 +3,6 @@ import LoomCore
 import LoomCoreAnimation
 import LoomCoreAnimationCA
 
-extension ImageLayer: LoomPostponableImage {
-    var showsPicture: Bool { contents != nil }
-    var shrinks: Bool { picture.shrinks }
-}
-
-extension LoomLayer: LoomThemeBoundLayer {}
-
 final class Renderer {
     var isPiece = false; weak var pieceDriver: LoomFrameDriver?; var frameDriver: LoomFrameDriver? { pieceDriver ?? hostView as? LoomFrameDriver }
     var theme: LoomTheme {
@@ -252,9 +245,7 @@ final class Renderer {
     var scrolls: [ObjectIdentifier: Element] = [:]
     var prefersSharedTextRasters = false
     weak var images: LoomImageSource? {
-        didSet {
-            if images !== oldValue { imageHandoff.removeAll() }
-        }
+        didSet { if images !== oldValue { imageHandoff.removeAll() } }
     }
 
     private(set) var imageHandoff = LoomImageHandoff<Any>()
@@ -296,9 +287,7 @@ final class Renderer {
 
     var distantImagesResize: Bool { postponedImages.resizes(at: imageResizeClock()) }
 
-    func postpone(_ image: ImageLayer) {
-        postponedImages.add(image)
-    }
+    func postpone(_ image: ImageLayer) { postponedImages.add(image) }
 
     private var imageCourse: (scroll: ScrollLayer, path: LoomScrollCourse, now: TimeInterval)? {
         guard let motion = (hostView as? LoomView)?.layerScroll, let (e, path) = motion.course, let scroll = e.renderObject as? ScrollLayer else { return nil }
@@ -313,6 +302,14 @@ final class Renderer {
     func noteShown(imageNamed name: String) {
         if shownImages.count >= Self.shownImageLimit { shownImages.removeAll(keepingCapacity: true) }
         shownImages.insert(name)
+    }
+
+    func postponingImages(_ changes: () -> Void) {
+        if postponesImages { return changes() }
+        postponesImages = true
+        changes()
+        postponesImages = false
+        loadPostponedImages()
     }
 
     func loadPostponedImages() {
@@ -1622,12 +1619,11 @@ final class Renderer {
         if full { presentationRoutesChanged = false }
         cachedRootPresentation = nil
         cachedHostInRoot = nil
-        postponesImages = true
-        walk(element, host: host, offset: offset, forced: false, visible: nil)
-        cachedRootPresentation = nil
-        cachedHostInRoot = nil
-        postponesImages = false
-        loadPostponedImages()
+        postponingImages {
+            walk(element, host: host, offset: offset, forced: false, visible: nil)
+            cachedRootPresentation = nil
+            cachedHostInRoot = nil
+        }
         if full, !pendingSinks.isEmpty { sinkRetiringLayers() }
         FlatRasterizer.shared.endSync()
         TextRasterizer.shared.endSync()
@@ -3820,18 +3816,9 @@ extension Renderer {
     private static let viewportFlightSignatureKey = "loom.viewport.flight.sig"
     private static let unitRect = CGRect(x: 0, y: 0, width: 1, height: 1)
 
-    static func viewportRect(_ mode: String) -> CGRect? {
-        guard mode.hasPrefix("viewport") else { return nil }
-        let fields = mode.dropFirst("viewport".count).split(whereSeparator: { $0.isWhitespace || $0 == "," })
-        guard fields.count == 4 else { return nil }
-        let values = fields.compactMap { Double($0) }.map { CGFloat($0) }
-        guard values.count == 4, values.allSatisfy({ $0.isFinite }), values[2] > 0, values[3] > 0 else { return nil }
-        return CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
-    }
-
     func noteViewportImage(_ e: Element, _ l: LoomLayer) {
         let id = ObjectIdentifier(l)
-        if let rect = Renderer.viewportRect(e.style.contentMode) {
+        if let rect = LoomImagePlacement.viewportRect(e.style.contentMode) {
             var all: [ObjectIdentifier: ViewportImage] = [:]
             swap(&all, &viewportImages)
             all[id] = ViewportImage(element: e, layer: l, rect: rect)

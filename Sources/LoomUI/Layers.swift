@@ -197,7 +197,7 @@ extension CALayer: LoomPausableLayer {
 
 extension LoomLayer: LoomPauseMarkedLayer {}
 
-class LoomLayer: LoomMotionLayer {
+class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     private final var ownerLink: ElementLink?
     final var owner: Element? {
         get { ownerLink?.element }
@@ -2525,7 +2525,9 @@ final class LiveTextLayer: LoomMotionLayer {
     }
 }
 
-final class ImageLayer: LoomLayer {
+final class ImageLayer: LoomLayer, LoomPostponableImage {
+    var showsPicture: Bool { contents != nil }
+    var shrinks: Bool { picture.shrinks }
     static let placeholderName = "loom.imagePlaceholder"
     static let fullCenter = CGRect(x: 0, y: 0, width: 1, height: 1)
     private static let iconFadeKey = "loomIconFadeIn"
@@ -2537,9 +2539,7 @@ final class ImageLayer: LoomLayer {
         set { picture.postponed = newValue }
     }
 
-    func updateViewportPriority(_ visible: Bool) -> Bool {
-        request?.setViewportPriority(visible) == true
-    }
+    func updateViewportPriority(_ visible: Bool) -> Bool { request?.setViewportPriority(visible) == true }
 
     var isReady: Bool {
         guard let key = postponed?.key, let source else { return false }
@@ -2552,8 +2552,7 @@ final class ImageLayer: LoomLayer {
 
     struct RenderKey: Hashable {
         let name: String
-        let width: CGFloat
-        let height: CGFloat
+        let width, height: CGFloat
         let color: UInt64
         let scale: CGFloat
         let weight: String?
@@ -2563,12 +2562,8 @@ final class ImageLayer: LoomLayer {
         var mode: String?
         var tint: UInt64?
         var symbolSize: CGFloat = 0
-        var symbolRaster = false
-        var symbolFallback = false
-        var hidesMissingSymbol = false
-        var gray = false
-        var original = false
-        var greyTint = false
+        var symbolRaster = false, symbolFallback = false, hidesMissingSymbol = false
+        var gray = false, original = false, greyTint = false
         var icons = 0
     }
 
@@ -2754,10 +2749,7 @@ final class ImageLayer: LoomLayer {
         reset(keepContents: change.keepsPicture)
         picture.start(change)
         sourceTint = tint
-        guard size.width > 0, size.height > 0 else {
-            contents = nil
-            return
-        }
+        guard size.width > 0, size.height > 0 else { contents = nil; return }
         let handedOff = imageRenderer?.handedOffImage(for: k, source: source)
         if let previous = handedOff {
             if let fade = picture.takeOver() { crossfade(fade) }
@@ -2826,13 +2818,8 @@ final class ImageLayer: LoomLayer {
             if let renderer = imageRenderer, renderer.imagesReleased { (renderer.hostView as? LoomView)?.rearmImageRelease() }
             if let fade { crossfade(fade) }
         }
-        if animating {
-            LoomLayerTransaction.begin(animated: false)
-            contents = image
-            LoomLayerTransaction.commit()
-        } else {
-            contents = image
-        }
+        if animating { LoomLayerTransaction.still { contents = image } }
+        else { contents = image }
         if LoomShaders.live > 0 { LoomShaders.contentsChanged() }
         LoomNativeSnapshotState.contentsChanged()
         LoomPanelContents.contentsChanged()
