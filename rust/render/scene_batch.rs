@@ -1760,6 +1760,7 @@ impl Painter<'_> {
             return self.walk(batch, last..end, canvas);
         }
         match effect {
+            Effect::Capture(_) => return Err(Error::Effect),
             Effect::Composite(frame) => {
                 let (area, layer) = (canvas.t.bounds(frame), batch.marks.here());
                 let is_radial = self.layout.is_some_and(|layout| layout.layout.tree.n(command.element).kind == Kind::RadialProgress);

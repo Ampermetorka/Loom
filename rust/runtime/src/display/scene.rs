@@ -140,6 +140,7 @@ pub enum Effect {
     Replicate { copies: super::Replicas, frame: Frame },
     Replica { transform: Affine, opacity: f64 },
     Composite(Frame),
+    Capture(Frame),
     Mix(Mixing),
     Opacity(f64),
     Blur(f64),
@@ -1798,7 +1799,8 @@ impl PageLayout {
 
     pub fn native_display_scene<'a>(&self, display: &'a super::Display, into: &'a mut Scene) -> Option<&'a Scene> {
         if let Some(scene) = display.drawing()
-            && (scene.guarded || !scene.is_complete() || !scene.missing.iter().any(|&(e, key)| key == key::BACKDROP && self.displaces_backdrop(e)))
+            && !scene.guarded
+            && (!scene.is_complete() || !scene.missing.iter().any(|&(e, key)| key == key::BACKDROP && self.displaces_backdrop(e)))
         {
             return Some(scene);
         }
@@ -2403,9 +2405,6 @@ impl Traversal<'_> {
         } else {
             None
         };
-        if into.native_loops && effects.is_some_and(|fx| fx.guarded) {
-            return;
-        }
         let impure = matches!(
             kind,
             Kind::Scroll | Kind::HScroll | Kind::Scene3D | Kind::Spinner | Kind::PieChart
@@ -2729,6 +2728,12 @@ impl Traversal<'_> {
             _ => frame,
         };
         let wide = widened_clip(room, spread);
+        if effects.is_some_and(|fx| fx.guarded) {
+            pen.into.guarded = true;
+            if pen.into.native_loops {
+                pen.open(Effect::Capture(frame));
+            }
+        }
         let reached = if spread > 0. { touches_margin(room, clip, spread) } else { overlaps(room, clip) };
         let seen = !transparent && !empty(wide)
             && (reached || scope.presenting && self.layout.tree.ink_in_range(e, wide, clip));
@@ -2758,7 +2763,6 @@ impl Traversal<'_> {
                 }
             }
             if let Some(effects) = effects {
-                pen.into.guarded |= effects.guarded;
                 if let Some(emitter) = effects.emitter().filter(|emitter| !self.hosts_emitter(kind, emitter)) {
                     let now = scope.stage.map_or(0., |stage| stage.time);
                     let runs = scope.stage.is_some_and(|stage| stage.active);

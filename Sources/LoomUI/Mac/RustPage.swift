@@ -106,6 +106,7 @@ extension LoomRustSession {
 
 private extension LoomMacDisplay {
     func bindPageLayers() -> () -> Void {
+        protectLayer = LoomCaptureMask.protect
         detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
         bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
         blurLayer = { radius, scale, rect, flags, contentsScale in
