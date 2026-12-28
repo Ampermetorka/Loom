@@ -291,6 +291,19 @@ def canonical(dump):
     return "\n".join(lines)
 
 
+def complete_dump(text, dump):
+    fields = "order notes compiles snaps prelude libraries paths mocks sources open strings".split()
+    lines = iter(dump.split("\n"))
+    commands = (line[5:] for line in text.splitlines() if line.startswith("DUMP "))
+    for step, command in enumerate(commands, 1):
+        if next(lines, None) != f"step {step} {command}":
+            return False
+        for field in fields:
+            if not next(lines, "").startswith(f" {field} "):
+                return False
+    return list(lines) == [""]
+
+
 def execute(index):
     text = script(args.steps)
     work = out / "scripts" / str(index)
@@ -299,13 +312,17 @@ def execute(index):
     work.mkdir(parents=True)
     (work / "script.txt").write_text(text)
     answers = {}
+    succeeded = True
     for name, program in (("swift", swift_registry), ("rust", rust_registry)):
         root = work / f"root-{name}"
         root.mkdir()
         done = subprocess.run([program, work / "script.txt", root], capture_output=True, text=True, timeout=600)
-        answers[name] = canonical(done.stdout + done.stderr[-2000:] * (done.returncode != 0))
+        if done.returncode:
+            succeeded = False
+            (work / f"{name}.err").write_text(f"exit {done.returncode}\n{done.stderr[-2000:]}")
+        answers[name] = canonical(done.stdout)
         (work / f"{name}.txt").write_text(answers[name])
-    return index, answers["swift"] == answers["rust"] and answers["swift"].count("step ") > 0
+    return index, succeeded and answers["swift"] == answers["rust"] and complete_dump(text, answers["swift"])
 
 
 if not args.built:
