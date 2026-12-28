@@ -51,6 +51,7 @@ pub struct FieldRows<'a> {
 #[derive(Clone, Copy)]
 pub struct TypingHost {
     pub clusters: fn(&str) -> Vec<usize>,
+    pub words: fn(&str) -> Vec<usize>,
     pub rows: fn(FieldRows) -> Rows,
     pub spot: fn(&PageLayout, Point, bool) -> Option<usize>,
     pub room: fn(&PageLayout) -> Option<FieldRoom>,
@@ -174,7 +175,7 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
         _ => None,
     };
     let host = TYPING.get();
-    let rules = Segmented(host.map_or(character_ends, |host| host.clusters));
+    let rules = Segmented { clusters: host.map_or(character_ends, |host| host.clusters), words: host.map_or(|_| vec![], |host| host.words) };
     let selected = press.is_some_and(|p| p.clicks == 1 && !p.extends) && live.page.field_edit().is_some_and(|edit| !edit.selection().is_empty() && edit.marked().is_none());
     let rows = host
         .filter(|_| selected || matches!(input, Typed::Key { .. }))
@@ -1515,6 +1516,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         const AREA: Frame = Frame { x: 10., y: 10., width: 100., height: 28. };
         set_typing_host(TypingHost {
             clusters: character_ends,
+            words: |_| vec![],
             rows: |_| Rows::default(),
             spot: |_, point, _| Some((point.x / 10.) as usize),
             room: |layout| {
