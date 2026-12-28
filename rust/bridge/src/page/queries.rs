@@ -391,6 +391,16 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.value(session.values(), spec, 0)?;
             }
         }
+        [Input::Text("turnScrollBar"), Input::Int(id), target, now] => {
+            use loom_runtime::page::AccessAction;
+            let action = match target {
+                Input::Text("increment") => AccessAction::Increment,
+                Input::Text("decrement") => AccessAction::Decrement,
+                value => AccessAction::ScrollTo(number(value).filter(|v| v.is_finite())?),
+            };
+            if !page.turn_told(id as u64, action, number(now)?, &mut live.metrics).ok()? { return None }
+            w.byte(1)?;
+        }
         [Input::Text("positionPins"), Input::List(entries)] => {
             let pins = entries.iter().map(|&entry| {
                 let Input::List(&[Input::Int(id), shift]) = entry else { return None };

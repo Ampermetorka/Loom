@@ -508,6 +508,10 @@ final class RustHostedPage {
         return reply?.byte().flatMap(LoomFingerReach.init(rawValue:))
     }
 
+    func turnScrollBar(_ id: UInt64, to target: Value) -> Bool {
+        settle() && observe([.string("turnScrollBar"), .int(Int(truncatingIfNeeded: id)), target, .double(now)]) != nil && readMotion(turnedAt: now)
+    }
+
     fileprivate func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
 
     @discardableResult

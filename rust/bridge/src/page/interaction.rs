@@ -1248,6 +1248,10 @@ mod tests {
             end.push(1);
             assert!(bytes.ends_with(&end), "{:?}", &bytes[bytes.len() - end.len()..]);
             assert!(crate::free(answer.id));
+            let rows = told(id, false).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0][11], format!("{:?}", Input::List(&[Input::Double(percent), Input::Double(0.), Input::Double(100.)])));
+            assert_eq!(rows[0][16..], ["44", "Bool(true)"]);
             crate::with_page_snapshot(id, |s| {
                 assert_eq!(s.access.len(), 1);
                 let position = s.access[0].scroll_bar(s.layout).unwrap();
@@ -1382,11 +1386,51 @@ mod tests {
             assert_eq!([false, true].map(|reads| told(id, reads).unwrap().len()), [plain, sensitive], "{source}");
             assert!(crate::free(id));
         }
-        for source in ["state name = \"\"\nTextField(\"Name\", text: $name)", "ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight()"] {
+        for source in ["state name = \"\"\nTextField(\"Name\", text: $name)", "state name = \"\"\nScrollView { TextField(\"Name\", text: $name).frame(height: 1000) }.fillWidth().fillHeight()"] {
             let id = hosted(source);
             assert_eq!(told(id, false), None, "{source}");
             assert!(crate::free(id));
         }
+    }
+
+    #[test]
+    fn a_named_action_still_finds_the_button_beside_its_scroll_bar() {
+        let id = hosted(r#"state rows = ["One", "Two"]
+            VStack(spacing: 0) {
+                for row in rows key row {
+                    ScrollView { Rect().frame(width: 100, height: 600) }.frame(width: 100, height: 50)
+                        .onTap { emit("open", row) }.accessibilityLabel(row)
+                }.onMove { rows = ["Two", "One"] }
+            }"#);
+        let rows = told(id, false).unwrap();
+        let bar = rows.iter().find(|row| row[2] == "Int(20)").unwrap_or_else(|| panic!("{rows:?}"));
+        assert!(rows.iter().any(|row| row[0] == bar[0] && row[1] != bar[1]), "{rows:?}");
+        let identity = bar[0].strip_prefix("Int(").unwrap().strip_suffix(')').unwrap().parse::<i64>().unwrap() as u64;
+        assert_eq!(crate::page::follow_told(id, identity, None, Some(0)), Some(true));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_hosted_scroll_area_has_its_own_reader_part_and_page_step() {
+        let id = hosted("ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight()");
+        let rows = told(id, false).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0][1..3], ["Int(4294967295)", "Int(20)"]);
+        assert_eq!(rows[0][16..], ["87.69", "Bool(false)"]);
+        let identity = crate::with_page_snapshot(id, |s| s.session.instances()[0].identity.0 as i64).unwrap();
+        assert_eq!(rows[0][0], format!("Int({identity})"));
+        let turn = |target| crate::page::queries::query(id, &[Input::Text("turnScrollBar"), Input::Int(identity), target, Input::Double(10.)]);
+        assert!(turn(Input::Text("increment")).is_some());
+        assert_eq!(crate::with_page_snapshot(id, |s| s.seconds), Some(10.));
+        assert!(turn(Input::Double(50.)).is_some());
+        assert!(turn(Input::Double(f64::NAN)).is_none());
+        assert!(crate::page::queries::query(id, &[Input::Text("turnScrollBar"), Input::Int(-1), Input::Text("decrement"), Input::Double(11.)]).is_none());
+        assert!(crate::free(id));
+
+        let id = hosted("ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight().disabled(true)");
+        let identity = crate::with_page_snapshot(id, |s| s.session.instances()[0].identity.0 as i64).unwrap();
+        assert!(crate::page::queries::query(id, &[Input::Text("turnScrollBar"), Input::Int(identity), Input::Text("increment"), Input::Double(11.)]).is_none());
+        assert!(crate::free(id));
     }
 
     #[test]
