@@ -2548,6 +2548,7 @@ impl<'doc> Page<'doc> {
         let mut outcome = typing
             .apply(rules, rows, system, input)
             .map_err(|_| Error::InvalidReference)?;
+        typing.keep_side();
         outcome.stored = committed;
         if outcome.left {
             self.move_focus(None, surface, host)?;
