@@ -940,7 +940,7 @@ impl Painter<'_> {
                     matches!(command.step, Step::Content(Op::Vector { .. }) | Step::Fill { .. } | Step::Path { .. })
                 })
             {
-                let start = super::stage(|s| s.frame.items.len());
+                let (start, marks) = (super::stage(|s| s.frame.items.len()), batch.marks.count());
                 let opaque = Canvas { alpha: 1., ..canvas };
                 look.fades = true;
                 self.posed(batch, at..end, opaque, &look)?;
@@ -950,6 +950,7 @@ impl Painter<'_> {
                     batch.arrivals.push((first, start, std::rc::Rc::new(child)));
                 }
                 super::swap_groups::rewind(start);
+                batch.marks.truncate(marks);
             }
             return Ok(());
         }
@@ -1412,6 +1413,7 @@ impl Painter<'_> {
                 let bend = self.layout
                     .filter(|layout| self.blurs == 0 && layout.bends_bottom(command.element))
                     .and_then(|_| ScrollBend::new(canvas.t, shape(shell), &batch.clips[..batch.depth], stage(|s| f64::from(s.scale))));
+                let cut = super::exit_groups::open(batch, canvas.t, shell);
                 clipped(batch, Canvas { mixing: mixes, ..canvas }, shape(shell), |batch| {
                     let outer = batch.scroll_snap;
                     let mut canvas = Canvas { shifted: false, ..canvas };
@@ -1435,6 +1437,7 @@ impl Painter<'_> {
                     batch.scroll_snap = outer;
                     result
                 })?;
+                super::exit_groups::close(batch, cut);
             }
             Effect::Shadow {
                 offset: [dx, dy],
