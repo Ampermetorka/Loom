@@ -2256,7 +2256,7 @@ impl<'doc> Page<'doc> {
         self.step(&[], &[], surface, host)?;
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
-        if let crate::controls::typing::Typed::Focus(place) = input {
+        if let crate::controls::typing::Typed::Focus(place, _) = input {
             let found = place.and_then(|place| {
                 let targets = interaction.view.targets().iter().enumerate();
                 let mut fields = targets.filter(|(_, t)| t.control.kind == crate::controls::widgets::Kind::Field);
@@ -2269,7 +2269,7 @@ impl<'doc> Page<'doc> {
             (target.control.kind == crate::controls::widgets::Kind::Field && !target.control.disabled).then_some(id)
         });
         let Some(instance) = focused else {
-            if matches!(input, crate::controls::typing::Typed::Focus(_)) {
+            if matches!(input, crate::controls::typing::Typed::Focus(_, _)) {
                 self.present_with_field(surface, host, false, None, None)?;
             }
             return Ok(Default::default());
@@ -2295,6 +2295,9 @@ impl<'doc> Page<'doc> {
             }
             slot => slot.insert(Typing::new(identity, &text, lines > 1, 0, system)),
         };
+        if let crate::controls::typing::Typed::Caret(offset) = input {
+            typing.place_caret(offset);
+        }
         let mut outcome = typing
             .apply(rules, rows, system, input)
             .map_err(|_| Error::InvalidReference)?;

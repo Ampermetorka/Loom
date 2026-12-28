@@ -12,7 +12,7 @@ use loom_render::{
         field_geometry::{FieldBytes, FieldLayout, Line, Placement, ShapedField},
         field_speech::FieldSpeech,
     },
-    runtime::{Align, Bindings, DisplayLayer, Op, PageLayout, Rgba, Size, SpokenField},
+    runtime::{Align, Bindings, DisplayLayer, Op, PageLayout, Point, Rgba, Size, SpokenField},
     search_icon::IconMark,
 };
 use icu_segmenter::GraphemeClusterSegmenter;
@@ -58,6 +58,10 @@ fn laid_rows(identity: InstanceId) -> Rows {
             .collect();
         Rows { rows, visible_height: *visible }
     })
+}
+
+fn laid_spot(identity: InstanceId, point: Point) -> Option<usize> {
+    laid_rows(identity).caret_at(point)
 }
 
 fn lay(shown: &str, prefix: usize, typed: &str, row: TextLine, bytes: Range<usize>) -> (Range<usize>, Vec<Letter>) {
@@ -258,7 +262,7 @@ pub(super) fn paint(
     let rows = typed_rows(layout, layer, rows);
     let lines = typed_lines(rows, area);
     if let (Some(active), Some(first)) = (active, rows.first()) {
-        loom_bridge::set_typing_host(TypingHost { clusters, rows: laid_rows });
+        loom_bridge::set_typing_host(TypingHost { clusters, rows: laid_rows, spot: laid_spot });
         let typed = active.edit.text();
         let mut shown = active.prefix.clone();
         shown.push_str(typed);

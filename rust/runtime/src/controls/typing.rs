@@ -68,6 +68,19 @@ impl Rows {
     fn upstream(&self, row: usize, unit: usize) -> bool {
         row + 1 < self.rows.len() && self.rows[row].units.end == unit
     }
+
+    pub fn caret_at(&self, point: Point) -> Option<usize> {
+        let row = self.rows.iter().min_by(|a, b| {
+            let a = (a.y + a.height / 2. - point.y).abs();
+            let b = (b.y + b.height / 2. - point.y).abs();
+            a.total_cmp(&b)
+        })?;
+        row.places
+            .places()
+            .iter()
+            .min_by(|a, b| (a.x - point.x).abs().total_cmp(&(b.x - point.x).abs()))
+            .map(|place| place.unit)
+    }
 }
 
 impl TextGeometry for Rows {
@@ -156,7 +169,8 @@ pub enum Typed<'a> {
         end: usize,
     },
     Unmark,
-    Focus(Option<usize>),
+    Focus(Option<usize>, Option<Point>),
+    Caret(usize),
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -197,6 +211,11 @@ impl Typing {
         }
     }
 
+    pub fn place_caret(&mut self, offset: usize) {
+        self.editor.edit.select(offset, offset);
+        self.editing.reset_selection();
+    }
+
     pub fn apply(
         &mut self,
         rules: &impl Characters,
@@ -228,7 +247,7 @@ impl Typing {
                 self.editing.reset_selection();
             }
             Typed::Unmark => self.editor.edit.unmark(rules)?,
-            Typed::Focus(_) => {}
+            Typed::Focus(_, _) | Typed::Caret(_) => {}
             Typed::Key {
                 code,
                 letter,
@@ -279,5 +298,29 @@ impl Typing {
             }
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Point, Row, Rows};
+    use crate::controls::caret_places::{CaretPlaces, Letter};
+    use std::ops::Range;
+
+    #[test]
+    fn caret_at_uses_the_nearest_prepared_place() {
+        let letters = [Letter { start: 0, end: 1, leading: 0., trailing: 10., rtl: false }];
+        let rows = Rows {
+            rows: vec![Row {
+                units: Range { start: 0, end: 1 },
+                y: 0.,
+                height: 20.,
+                right_to_left: false,
+                places: CaretPlaces::new(&letters, false, false),
+            }],
+            visible_height: 20.,
+        };
+        assert_eq!(rows.caret_at(Point { x: 1., y: 10. }), Some(0));
+        assert_eq!(rows.caret_at(Point { x: 9., y: 10. }), Some(1));
     }
 }

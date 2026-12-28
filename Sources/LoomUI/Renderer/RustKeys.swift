@@ -32,11 +32,15 @@ extension Screen {
         }
         gather(runtime.root)
         Self.rustTypingScreen = self
-        focusRustField(fields.firstIndex { $0 === field })
+        focusRustField(fields.firstIndex { $0 === field }, at: p)
         return true
     }
 
-    private func focusRustField(_ place: Int?) { sendRust([[.int(16), .int(place ?? -1)]]) }
+    private func focusRustField(_ place: Int?, at point: CGPoint? = nil) {
+        var event: [Value] = [.int(16), .int(place ?? -1)]
+        if let point { event += [.double(Double(point.x)), .double(Double(point.y))] }
+        sendRust([event])
+    }
 
     func rustKey(_ name: String, modifiers: UInt32) {
         if name == "tab" { return sendRust([[.int(5), .bool(modifiers & 1 == 0)]]) }

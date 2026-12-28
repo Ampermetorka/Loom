@@ -44,6 +44,7 @@ fn optional_point(v: Input<'_>) -> Option<Option<Point>> {
 pub struct TypingHost {
     pub clusters: fn(&str) -> Vec<usize>,
     pub rows: fn(InstanceId) -> Rows,
+    pub spot: fn(InstanceId, Point) -> Option<usize>,
 }
 
 static TYPING: OnceLock<TypingHost> = OnceLock::new();
@@ -74,13 +75,18 @@ fn typed(v: Input<'_>) -> Option<Typed<'_>> {
             end: integer(end)?,
         },
         &[Input::Int(15)] => Typed::Unmark,
-        &[Input::Int(16), place] => Typed::Focus(integer(place)),
+        &[Input::Int(16), place] => Typed::Focus(integer(place), None),
+        &[Input::Int(16), place, x, y] => Typed::Focus(integer(place), Some(point(x, y)?)),
         _ => return None,
     })
 }
 
 fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> Option<Vec<u8>> {
     let system = if cfg!(windows) { System::Windows } else { System::Linux };
+    let focus_point = match input {
+        Typed::Focus(_, point) => point,
+        _ => None,
+    };
     let host = TYPING.get();
     let rules = Segmented(host.map_or(scalar_ends, |host| host.clusters));
     let rows = host
@@ -94,6 +100,15 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
         .ok()?;
     if live.metrics.missing {
         return None;
+    }
+    if let Some(point) = focus_point
+        && let Some(identity) = live.page.focused_identity()
+        && let Some(offset) = host.and_then(|host| (host.spot)(identity, point))
+    {
+        let empty = Rows::default();
+        live.page
+            .type_into(Typed::Caret(offset), &rules, &empty, system, surface, &mut live.metrics)
+            .ok()?;
     }
     live.surface = surface;
     let mut w = frame::Writer(b"LPU1".to_vec());
@@ -389,6 +404,13 @@ mod tests {
     use loom_runtime::model::Frame;
     use crate::page::{Output, accessibility, motion_tests::test_page, perform};
     use loom_runtime::access::Role;
+
+    #[test]
+    fn focus_input_can_carry_a_click_point() {
+        let input = [Input::Int(16), Input::Int(2), Input::Double(12.), Input::Double(8.)];
+        let value = Input::List(&input);
+        assert!(matches!(typed(value), Some(Typed::Focus(Some(2), Some(Point { x, y }))) if x == 12. && y == 8.));
+    }
 
     fn open(source: &str) -> u64 {
         let id = test_page(source);
