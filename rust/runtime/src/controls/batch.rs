@@ -1752,6 +1752,17 @@ impl Controls {
                     }
                 }
                 Input::Key(key) => {
+                    if key == "escape"
+                        && self
+                            .press
+                            .as_ref()
+                            .is_some_and(|press| matches!(&press.tracking, Tracking::Switch(..)))
+                    {
+                        self.cancel_tracking(scene);
+                        self.press = None;
+                        self.changes.push(Change::Consumed);
+                        continue;
+                    }
                     let focused = self.focus.and_then(|at| Some((at, *scene.targets.get(at as usize)?)));
                     match focused {
                         None => self.scroll_by_key(scene, key),
