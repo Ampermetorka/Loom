@@ -230,9 +230,6 @@ class LoomLayer: LoomMotionLayer, LoomThemeBoundLayer {
     }
     final private(set) var hasKeyframes = false
     final var keyframes: LoomKeyframes? { didSet { hasKeyframes = keyframes != nil } }
-    #if !LOOM_NO_SWIFT_ENGINE
-    final var sampledTrack: LoomSampledTrack?
-    #endif
     final var inactivePauseMark: UInt32 = 0
     weak var revealFlash: CALayer?
     var rasterSpace = LoomRasterSpace.sRGB
@@ -1963,27 +1960,6 @@ final class TextLayer: LoomLayer {
     var textTrackLayer: CALayer? { textTrackOnSelf || sampledContents ? self : textTrack }
 
     private(set) var sampledContents = false
-
-    #if !LOOM_NO_SWIFT_ENGINE
-    func beginSampledText() {
-        dropLive()
-        dropBands()
-        sampledContents = true
-        contentsGravity = .center
-        textTrackPending = false
-        textTrackSignature = (color, bounds.size, contentsScale, box?.serial ?? 0)
-    }
-
-    func endSampledText() {
-        guard sampledContents else { return }
-        sampledContents = false
-        textTrackSignature = nil
-        gravityMode = .max
-        renderedKey = nil
-        contents = nil
-        refresh()
-    }
-    #endif
 
     struct TrackFrames {
         struct Signature: Equatable {

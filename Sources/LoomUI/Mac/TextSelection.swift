@@ -83,15 +83,6 @@ extension LoomView {
     }
 
     private func showTextSelection(replacing previous: Element?) {
-        #if !LOOM_NO_SWIFT_ENGINE
-        if rustPage?.isLive != true {
-            renderer.selectionHolder = textSelection.element
-            LoomLayerTransaction.begin(animated: false)
-            defer { LoomLayerTransaction.commit() }
-            if let previous, previous !== textSelection.element { (previous.renderObject as? TextLayer)?.selection = nil }
-            if let e = textSelection.element { (e.renderObject as? TextLayer)?.selection = (textSelection.range, selectionColor(for: e)) }
-        }
-        #endif
         rustPage?.showSelection()
     }
 

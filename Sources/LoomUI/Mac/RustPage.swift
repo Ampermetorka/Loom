@@ -624,7 +624,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
     }
 
-
     private func resource(_ kind: LoomMacResource, _ identity: UInt64, _ instance: UInt32, _ frame: CGRect, _ revealed: Bool) -> Any? {
         guard let page else { return nil }
         let answer = LoomRustElementInto(page.id, instance, &elementBytes, elementBytes.count)
@@ -2828,7 +2827,6 @@ private extension LoomPipeline {
     }
 }
 
-#if LOOM_NO_SWIFT_ENGINE
 final class LoomRustLayerPage {
     private unowned let host: LoomLayerHost
     private var frames: LoomFrameLink?, deadline = Double.infinity
@@ -2915,4 +2913,3 @@ final class LoomRustLayerPage {
         return nil
     }
 }
-#endif
