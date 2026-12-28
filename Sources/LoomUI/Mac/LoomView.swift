@@ -3417,17 +3417,24 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String)? {
         guard kind != 0 && rustPress || rustDeferredLayout && focused == nil && pointerLockState == nil && !runtime.lookHandlers && !usesNativeParagraphTextInteraction &&
-              (kind == 2 || hitTestDepthContainerID == nil) && hostedSubviewPressRegions.isEmpty && onHostPrimaryPointer == nil && (kind != 0 || onSegmentPick == nil) &&
+              (kind == 2 || hitTestDepthContainerID == nil) && onHostPrimaryPointer == nil && (kind != 0 || onSegmentPick == nil) &&
               textSelection.element == nil && reorder == nil && pressed == nil && !event.modifierFlags.contains(.control) else { return nil }
         let loc = event.locationInWindow, point = convert(loc, from: nil)
         guard plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || !$0.wantsPress(self, at: point)) }) else { return nil }
         return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp))
     }
 
+    private func pressHostedSubview(at point: CGPoint) {
+        guard !hostedSubviewPressRegions.isEmpty else { return }
+        let press = hostedSubviewPress ?? LoomHostedSubviewPress()
+        hostedSubviewPress = press
+        press.begin(at: point, in: self)
+    }
+
     public override func mouseDown(with event: NSEvent) {
         dropLongPress()
         if event.clickCount == 1 || !usesTableRowPointerActivation, let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)]) {
-            rustPress = true; if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
+            rustPress = true; pressHostedSubview(at: convert(event.locationInWindow, from: nil)); if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
             return
         }
         prepareInput()
@@ -3444,11 +3451,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         #endif
         if navigating, let scroll = layerScrollTarget(at: p) { catchNavigation(scroll) }
         if let onHostPrimaryPointer, onHostPrimaryPointer(event, p) { return }
-        if !hostedSubviewPressRegions.isEmpty {
-            let press = hostedSubviewPress ?? LoomHostedSubviewPress()
-            hostedSubviewPress = press
-            press.begin(at: p, in: self)
-        }
+        pressHostedSubview(at: p)
         windowPointerPress = nil
         if onKeyboardFocus != nil, window?.firstResponder !== self { window?.makeFirstResponder(self) }
         releasePress()
@@ -3599,6 +3602,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func mouseDragged(with event: NSEvent) {
         if rustPress {
             pointer = convert(event.locationInWindow, from: nil)
+            hostedSubviewPress?.move(to: pointer, in: self)
             if pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)]) != nil { return }
         }
         prepareInput()
@@ -3677,6 +3681,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustPress {
             dropLongPress()
             rustPress = false
+            hostedSubviewPress?.end(in: self)
             if event.clickCount == 2 { _ = pagePointer(8, event: event, extra: [.int(2)]) }
             if pagePointer(1, event: event, extra: [.null, .bool(false)]) != nil { return }
         }
