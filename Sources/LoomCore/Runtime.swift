@@ -6418,7 +6418,7 @@ public final class LoomRuntime {
             }
             for instruction in exprs[Int(x)].code {
                 switch instruction {
-                case let .local(local), let .localField(local, _), let .localIndex(local, _):
+                case let .local(local):
                     if local <= LoomRuntime.lastLocal { template.reads.insert(Int(local)) }
                 case let .each(_, body, _):
                     scan(body, depth: depth + 1)
