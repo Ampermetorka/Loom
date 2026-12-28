@@ -397,7 +397,7 @@ final class RustHostedPage {
     func ring(_ e: Element?) -> Bool {
         guard !knowsRing || ringed?.element !== e else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        let way = e.flatMap { way(to: $0, &known) }
+        let way = e.flatMap { self.way(to: $0, &known) }
         guard e == nil || way != nil, var answer = observe([.string("ring"), way.map { .list($0) } ?? .null]), let moved = answer.byte() else { return false }
         (ringed, knowsRing) = (e?.link, true)
         return moved == 0 || tick()
