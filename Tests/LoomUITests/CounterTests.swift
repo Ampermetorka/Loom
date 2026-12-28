@@ -138,6 +138,7 @@ final class CounterTests: LoomUITestCase {
         let deadline = Date().addingTimeInterval(timeout)
         while !done() && Date() < deadline {
             autoreleasepool {
+                CATransaction.begin(); CATransaction.commit(); CATransaction.flush()
                 _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.005))
             }
         }
