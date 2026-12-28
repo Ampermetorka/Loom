@@ -366,17 +366,21 @@ final class LoomRustSession: LoomPageSession {
 }
 
 private final class ArrivingPicture {
-    let name: String, size: CGSize; private var request: LoomImageRequest?, isWanted = true
-    init(_ name: String, _ size: CGSize, _ scale: CGFloat, from source: LoomImageSource, on layer: CALayer, shade: @escaping (CGImage) -> CGImage?) {
-        (self.name, self.size) = (name, size)
-        request = source.loadImage(name, size: size, scale: scale) { [weak self, weak layer] image, animated in
-            guard self?.isWanted == true, let layer else { return }
-            LoomLayerTransaction.still { layer.contents = image.flatMap(shade) }
+    let key: LoomSourceImageKey, request = LoomImageRequestSlot<CGImage?>()
+    private(set) weak var source: LoomImageSource?, shown: CGImage?
+    init(_ key: LoomSourceImageKey, from source: LoomImageSource, on layer: CALayer, showing previous: CGImage?, shade: @escaping (CGImage) -> CGImage?) {
+        (self.key, self.source) = (key, source)
+        request.load({ update in
+            LoomImageLoad.withLoading(nil, showing: previous) { source.loadImage(key.name, size: CGSize(width: key.width, height: key.height), scale: key.scale, update: update) }
+        }) { [weak self, weak layer, weak previous] image, animated in
+            guard let self, let layer else { return }
+            let next = image === previous ? image : image.flatMap(shade)
+            LoomLayerTransaction.still { layer.contents = next; self.shown = next }
             if animated { let fade = CABasicAnimation(keyPath: "contents"); fade.duration = LoomSourceImageState<CGImage>.arrivalFade; layer.add(fade, forKey: "contents") }
         }
+        if shown == nil { layer.contents = nil }
     }
-    func cancel() { if isWanted { isWanted = false; request?.cancel() } }
-    deinit { cancel() }
+    deinit { request.cancel() }
 }
 
 final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
@@ -805,8 +809,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             if page == nil || !source.hasReadyImage(name, size: size, scale: scale, options: LoomImageOptions()) {
                 guard page == nil || (LoomSwiftTrial.enabled && s.width != nil && s.height != nil) else { return nil }
                 return LoomMacPaintGrown(scale, ImageLayer.ordinaryGravity(mode), clips) { layer, kept in
-                    if let old = kept as? ArrivingPicture { if old.name == name, old.size == size { return old }; old.cancel() }
-                    return ArrivingPicture(name, size, scale, from: source, on: layer, shade: shade)
+                    let old = kept as? ArrivingPicture, key = LoomSourceImageKey(name: name, width: size.width, height: size.height, scale: scale, options: nil, tint: tint.map(ImageLayer.colorKey), gray: linear, greyTint: grey)
+                    if old?.source === source, old?.key == key { return old }
+                    old?.request.cancel()
+                    let compatible = old?.source === source && old?.key.gray == linear && old?.key.greyTint == grey && old?.key.tint == key.tint
+                    return ArrivingPicture(key, from: source, on: layer, showing: compatible ? old?.shown : nil, shade: shade)
                 }
             }
             var image: CGImage?
