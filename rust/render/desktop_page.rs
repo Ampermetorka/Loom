@@ -923,6 +923,9 @@ impl DesktopPage {
             }
         }
         self.pending = None;
+        for page in std::iter::once(handle).chain(self.children.iter().map(|child| child.1)) {
+            loom_bridge::page_shown(page, crate::desktop::window::staged_at());
+        }
         loom_bridge::with_painted_page(handle, |snapshot| {
             let stamp = (surface, Revision::from(&snapshot));
             let active = snapshot
@@ -952,7 +955,7 @@ impl DesktopPage {
                             }) == Some(true))
                 })
             {
-                self.pending = self.presenter.scene.clone();
+                self.pending = self.presenter.scene.as_ref().map(Scene::now);
                 return Ok(());
             }
             self.last = None;
@@ -1080,7 +1083,7 @@ impl DesktopPage {
     pub(super) fn put(&self, scene: &Scene, bounds: gpui::Bounds<gpui::Pixels>, Placing { x, y, opacity, background, .. }: Placing) -> Result<bool, Error> {
         let background = super::faded(background, opacity);
         let by = gpui::point(gpui::px(x), gpui::px(y));
-        let (zooms, is_seen) = super::stage(|stage| {
+        let (zooms, is_seen, wait) = super::stage(|stage| {
             if !stage.is_painting || stage.blend.is_some() {
                 return Err(Error::Effect);
             }
@@ -1153,8 +1156,11 @@ impl DesktopPage {
             }
             stage.frame.specks += specks;
             stage.frame.page_text.push(self.presenter.blocks.clone());
-            Ok((zooms, !shown.is_empty()))
+            Ok((zooms, !shown.is_empty(), stage.put_cycles(scene)))
         })?;
+        if let Some(wait) = wait {
+            crate::desktop::window::loom_host_wake(wait);
+        }
         if zooms {
             super::super::loom_host_redraw();
         }
@@ -1171,7 +1177,7 @@ impl DesktopPage {
         let shown = children.filter(|(slot, _)| self.active_children & (1 << slot) != 0);
         std::iter::once(handle)
             .chain(shown.map(|(_, child)| child.1))
-            .map(|page| loom_bridge::page_wait(page, time).unwrap_or(0.))
+            .map(|page| loom_bridge::page_wait(page, time, self.presenter.turns).unwrap_or(0.))
             .fold(f64::INFINITY, f64::min)
     }
 

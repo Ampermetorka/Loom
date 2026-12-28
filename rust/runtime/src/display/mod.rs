@@ -116,6 +116,7 @@ pub(crate) use tab_group::Tabs;
 mod toggle;
 mod infinite;
 mod spinner;
+pub use spinner::Fin;
 mod outline;
 pub use outline::{Outline, PathSource};
 mod sparks;
