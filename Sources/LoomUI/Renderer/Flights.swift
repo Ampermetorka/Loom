@@ -90,7 +90,7 @@ public final class Flights {
     func isPending(_ id: String) -> Bool { registry.isPending(id, in: self) }
     func isLanding(_ id: String) -> Bool { registry.isLanding(id, in: self) }
 
-    func launch(_ launch: LoomFlightLaunch, picture: FlightPicture?, conceals source: Element?, known extra: [LoomFlightWeakElement] = [], from screen: Screen) {
+    func launch(_ launch: LoomFlightLaunch, picture: FlightPicture?, capture: Element? = nil, conceals source: Element?, known extra: [LoomFlightWeakElement] = [], from screen: Screen) {
         cancel(launch.id, animated: false, at: screen.clock.now)
         let documents = screen.top.documents.filter { $0.document.hasFlightTargets }
         let legacy = documents.filter { $0.runtime.pageSession == nil }
@@ -100,6 +100,12 @@ public final class Flights {
         for page in documents.compactMap({ $0.runtime.pageSession }) { record.rememberTargets(in: page) }
         launch.conceals?.isHidden = true
         if launch.parks, let picture { parked.append(Parked(record, picture)) }
+        if picture == nil, let capture, screen.top.drawing {
+            record.capture = { [weak screen, weak capture] in
+                guard let screen, let capture, screen.isInWindow, screen.isShown(capture) else { return nil }
+                return FlightPicture.taken(of: capture, in: screen)
+            }
+        }
         deadlines[record.serial] = screen.clock.now + launch.wait
         notifyChanged()
         RenderWindows.holding(screen.top).perform { loom_host_redraw() }
@@ -129,7 +135,7 @@ public final class Flights {
 
     private func take(_ record: LoomFlightRecord, dropping time: Double? = nil) {
         registry.take(record)
-        deadlines[record.serial] = nil
+        (deadlines[record.serial], record.capture) = (nil, nil)
         if let time { parked.first { $0.serial == record.serial }?.dropped = time } else { parked.removeAll { $0.serial == record.serial } }
     }
 
@@ -170,8 +176,7 @@ public final class Flights {
             guard let page = screen.runtime.pageSession else { return false }
             spots = record.deliver(to: page, since: screen.clock.mediaOffset + screen.clock.advanced, visible: screen.restingRect, rect: back.bounds, point: back.apply).compactMap { id, _ in
                 var route = page.handle?.observe([.string("flightRoute"), .int(Int(truncatingIfNeeded: id))])
-                guard let node = route?.count(), let name = route?.count(), let frame = route?.rect(),
-                      let element = screen.element(Int32(node), UInt32(name)) else { return nil }
+                guard let node = route?.count(), let name = route?.count(), let frame = route?.rect(), let element = screen.element(Int32(node), UInt32(name)) else { return nil }
                 return .init(element: element, frame: frame)
             }
             #else
@@ -247,13 +252,15 @@ public final class Flights {
 
     func picture(named name: String) -> HostPicture? { (registry.record(named: name)?.picture as? FlightPicture).map { HostPicture(id: $0.id) } }
 
-    func holdsBack(_ e: Element) -> Bool {
-        registry.holdsConcealed(e) || lifting !== e && registry.landings.contains { $0.element === e }
-    }
+    func holdsBack(_ e: Element) -> Bool { registry.holdsConcealed(e) || lifting !== e && registry.landings.contains { $0.element === e } }
 
     func paint(on canvas: Canvas, in window: Screen) {
         guard !isIdle else { return }
         let painter = window.painter, time = painter.time
+        for record in registry.pending where record.capture != nil {
+            (record.picture, record.capture) = (record.capture?(), nil)
+            if record.launch.parks, let picture = record.picture as? FlightPicture { parked.append(Parked(record, picture)) }
+        }
         parked.removeAll { parked in parked.dropped.map { time - $0 >= parked.drop.span } == true }
         for parked in parked { paint(parked, on: canvas, at: time) }
         if parked.contains(where: { $0.dropped != nil }) || posters.contains(where: { $0.faded != nil }) { painter.again(1.0 / 60) }
@@ -365,9 +372,7 @@ extension Screen {
     }
 
     func isFlightPending(_ id: String) -> Bool { top.flights?.isPending(id) == true }
-
     func isFlightLanding(_ id: String) -> Bool { top.flights?.isLanding(id) == true }
-
     func cancelFlight(_ id: String, animated: Bool) { top.flights?.cancel(id, animated: animated, at: clock.now) }
 
     @discardableResult
@@ -380,7 +385,7 @@ extension Screen {
         let launch = LoomFlightLaunch(id: id, frame: placement.bounds(local), cornerRadius: source.style.cornerRadius, snapshotFrame: snapshotFrame.map(placement.bounds),
                                       anchors: anchors.mapValues(placement.apply), parks: parks, timeout: timeout, drop: drop)
         guard launch.isVisible else { return false }
-        top.openFlights().launch(launch, picture: .taken(of: source, in: self), conceals: conceals ? source : nil, from: self)
+        top.openFlights().launch(launch, picture: .taken(of: source, in: self), capture: source, conceals: conceals ? source : nil, from: self)
         return true
     }
 
