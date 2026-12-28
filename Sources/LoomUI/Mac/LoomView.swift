@@ -5129,6 +5129,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if !scrollMotionStep { rustPage?.flushPendingSync() }
             applyingScrollDepth -= 1
         }
+        if pacesHostedStartsWhileScrolling { hostedPace.note(e.kind == .hscroll ? CGPoint(x: e.scrollPosition, y: 0) : CGPoint(x: 0, y: e.scrollPosition), at: renderer.hostedStartClock()) }
         #if !LOOM_NO_SWIFT_ENGINE
         if !scrollsRestSwiftLayout {
             LoomFrameCommit.frame(bracket: !natives.isEmpty, drains: !updating) {
@@ -5157,7 +5158,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !updating { settleOffscreenRows() }
         invalidateRenderedText()
         let entry = LoomGlideTrace.enabled ? CACurrentMediaTime() : 0
-        if pacesHostedStartsWhileScrolling { hostedPace.note(e.kind == .hscroll ? CGPoint(x: e.scrollPosition, y: 0) : CGPoint(x: 0, y: e.scrollPosition), at: renderer.hostedStartClock()) }
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
         defer { if !LoomFlights.pending.isEmpty { flushFlights() } }
         var updatedPostponed = false

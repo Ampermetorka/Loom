@@ -38,6 +38,11 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             w.byte(if field { 2 } else { state })?;
         }
         [Input::Text("mediaSlots")] => super::media_slots::write(page, &mut w)?,
+        [Input::Text("visiblePlayback"), Input::List(players), x, y, width, height, Input::Int(owner), distance] => {
+            let viewport = loom_motion::Rect::new(number(x)?, number(y)?, number(width)?, number(height)?);
+            let slide = super::Slide { instance: u32::try_from(owner).ok()?, distance: number(distance)? };
+            super::media_slots::visible_playback(page, players, viewport, slide.scroll(), &mut w)?;
+        }
         [Input::Text("mediaInside"), target] => {
             let at = match target {
                 Input::Text(name) => page.named_instance(name)?,
@@ -1070,6 +1075,27 @@ ScrollView {
         let layer = named("inside");
         let address = layer[8..].chunks_exact(4).map(|v| Input::Int(i64::from(u32::from_le_bytes(v.try_into().unwrap())))).collect::<Vec<_>>();
         assert_eq!(query(id, &[Input::Text("mediaInside"), Input::List(&address)]).unwrap(), slots("row"));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn playback_follows_the_containing_row_not_the_media_or_another_row() {
+        let id = test_page(r#"VStack(spacing: 0) {
+            ZStack { Media("one").frame(width: 10, height: 10).id("a") }.frame(height: 40).id("row")
+            ZStack { Media("two").frame(width: 10, height: 10).id("b") }.frame(height: 40).id("row")
+        }"#);
+        let key = |name| {
+            let bytes = query(id, &[Input::Text("namedLayer"), Input::Text(name)]).unwrap();
+            i64::from_le_bytes(bytes[..8].try_into().unwrap())
+        };
+        let (a, b) = (key("a"), key("b"));
+        let keys = [Input::List(&[Input::Int(a), Input::Text("row")]), Input::List(&[Input::Int(b), Input::Text("row")])];
+        let frame = query(id, &[Input::Text("rect"), Input::Text("a"), Input::Bool(true)]).unwrap();
+        let top = f64::from_le_bytes(frame[8..16].try_into().unwrap()) - 15.;
+        let visible = |y| query(id, &[Input::Text("visiblePlayback"), Input::List(&keys), Input::Int(0), Input::Double(y), Input::Int(1000), Input::Int(1), Input::Int(0), Input::Int(0)]).unwrap();
+        assert_eq!(visible(top + 39.), a.to_le_bytes());
+        assert_eq!(visible(top + 40.), b.to_le_bytes());
+        assert!(visible(top + 80.).is_empty());
         assert!(crate::free(id));
     }
 

@@ -1321,9 +1321,21 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         looseFields.add(field); return nil
     }
 
+    func visiblePlayback(in rect: CGRect) -> Set<ObjectIdentifier>? {
+        guard isLive else { return nil }
+        let players: [Value] = drawn.compactMap { key, item in
+            guard let name = (item.layer as? LoomLayer)?.hosted?.playbackVisibleAncestorID, isShown(item.layer) else { return nil }
+            return .list([.int(Int(key >> 8)), .string(name)])
+        }
+        var visible = Set<ObjectIdentifier>()
+        guard !players.isEmpty, !rect.isEmpty, var answer = observe([.string("visiblePlayback"), .list(players), .double(rect.minX), .double(rect.minY), .double(rect.width), .double(rect.height), .int(Int(slide.instance)), .double(slide.distance)]) else { return visible }
+        while let key = answer.integer(8), let slot = drawn[key << 8 | UInt64(LoomMacResource.media.rawValue)] { visible.insert(ObjectIdentifier(slot.layer)) }
+        return visible
+    }
+
     func isShown(_ layer: CALayer) -> Bool {
         var top = layer, own: CALayer = root
-        while let next = top.superlayer { top = next }
+        while let next = top.superlayer { if top === display.upperRoot, next === view.raisedView?.content.superlayer { return true }; top = next }
         while let next = own.superlayer { own = next }
         return top === own || top.delegate is LoomPresentationHost
     }
@@ -2682,7 +2694,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         flashArrival(); showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeHostedLayers()
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
-        if runtime.pageSession != nil { view.readNativeState(page) }
+        if runtime.pageSession != nil || view.rustOnly { view.readNativeState(page) }
         if loomRustControls, view.scrollIndex.live == nil { view.scrollIndex.live = { [weak self] in self?.indexedScroll($0) } }
         (isLive, hasFailed) = (true, false); view.restRows(true); schedule(); compareLater()
         if loomRustControls, runtime.document.hasScrollPaths, !drawn.isEmpty { view.plugin(LoomScrollPaths.self)?.didRender(view) }
