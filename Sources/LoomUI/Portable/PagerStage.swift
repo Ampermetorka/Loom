@@ -160,7 +160,7 @@ extension PagerStage {
         } else {
             firePage(e, position: CGFloat(selected), animated: true)
         }
-        let rest = LayoutEngine.pagerRest(e, page: e.selectedPage, width: width)
+        let rest = e.pagerRest(page: e.selectedPage, width: width)
         if rest == from {
             e.revealAnimationFrom = .nan
             pagerSettled(e)
