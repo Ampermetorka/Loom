@@ -1770,7 +1770,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { return keepSwiftLayout("flight") }
         if !scrollRaisedViews.isEmpty || runtime.pageSession == nil && (raisedView != nil || belowView != nil || !renderer.raised.isEmpty || !renderer.lowered.isEmpty) { return keepSwiftLayout("overlay") }
         if holdsFocusRing || activeTextSearches != 0 || textSelection.element.map({ rustPage?.ownsText($0) != true }) == true { return keepSwiftLayout("textOrFocus") }
-        if accessibilityElements.values.contains(where: { $0.rustInfo == nil }) || anchoredPopover != nil { return keepSwiftLayout("accessibilityOrPopover") }
+        if accessibilityElements.values.contains(where: { $0.rustInfo == nil }) || anchoredPopover != nil && !loomRustControls { return keepSwiftLayout("accessibilityOrPopover") }
         if animatesEnteringListMoves || tracksListMoveRows && (runtime.pageSession == nil || rustPage?.needsSwiftMoves == true) { return keepSwiftLayout("listMoves") }
         if runtime.dropTargets, runtime.pageSession == nil { return keepSwiftLayout("drop") }
         if !heldRows.isEmpty { return keepSwiftLayout("heldRows") }

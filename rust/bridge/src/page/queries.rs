@@ -405,6 +405,11 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }
             write_target(session, at, &mut w)?;
         }
+        [Input::Text("popoverAnchor"), Input::Text(id), scroll, distance] => {
+            let slide = super::interaction::slide(scroll, distance)?.map(|(instance, distance)| loom_runtime::page::Scroll { instance, distance });
+            let f = page.slid_popover_anchor(id, slide).ok()??;
+            w.floats(&[f.x, f.y, f.width, f.height])?;
+        }
         [Input::Text("hoverMoves"), x, y, scroll, distance] => {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.hover_moves(point, super::interaction::slide(scroll, distance)?).ok()?.into())?;
@@ -902,6 +907,24 @@ VStack(spacing: 0) {
 mod tests {
     use super::*;
     use crate::page::motion_tests::test_page;
+
+    #[test]
+    fn popover_anchor_follows_the_visible_slice_during_scroll() {
+        let id = test_page(r#"ScrollView {
+            VStack(spacing: 0) {
+                Rect().frame(width: 20, height: 20).id("target")
+                Rect().frame(width: 20, height: 240)
+            }
+        }.frame(width: 100, height: 80).id("list")"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let list = handle.lock().unwrap().as_ref().unwrap().page.named_instance("list").unwrap();
+        let anchor = |distance| query(id, &[Input::Text("popoverAnchor"), Input::Text("target"), Input::Int(list as i64), Input::Double(distance)])
+            .map(|rect| f64::from_le_bytes(rect[24..].try_into().unwrap()));
+        assert_eq!(anchor(0.), Some(20.));
+        assert_eq!(anchor(10.), Some(10.));
+        assert_eq!(anchor(25.), None);
+        assert!(crate::free(id));
+    }
 
     #[test]
     fn glass_press_stops_at_the_nearest_pane_or_the_first_transparent_branch() {

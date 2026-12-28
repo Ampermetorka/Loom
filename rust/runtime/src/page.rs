@@ -2235,15 +2235,19 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn popover_anchor(&mut self, id: &str) -> Result<Option<crate::model::Frame>> {
-        let mut named = Vec::new();
+        self.slid_popover_anchor(id, None)
+    }
+
+    pub fn slid_popover_anchor(&mut self, id: &str, slide: Option<Scroll>) -> Result<Option<Frame>> {
+        self.sync_controls()?;
+        let size = self.surface.viewport;
+        let viewport = Frame { width: size.width, height: size.height, ..Default::default() };
+        let view = &self.interaction.as_ref().ok_or(Error::PageFault)?.view;
         for (instance, item) in self.session.instances().iter().enumerate() {
             let properties = item.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
-            if crate::controls::links::is_named(self.session.values(), properties, id)? {
-                named.push(instance as u32);
-            }
-        }
-        for instance in named {
-            if let Some(anchor) = self.anchor(instance, None)? {
+            if crate::controls::links::is_named(self.session.values(), properties, id)?
+                && let Some(anchor) = view.visible_popover_anchor(instance as u32, viewport, slide)
+            {
                 return Ok(Some(anchor));
             }
         }

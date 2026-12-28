@@ -2069,6 +2069,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             if deferred, needsSwiftPins { view.wakeSwiftLayout() }
             if pinsChanged { pinsChanged = false; view.plugin(LoomRowPins.self)?.place() }
             if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }
+            if deferred { view.anchoredPopover?.refreshAnchor(settled: !contentResized) }
             if let page, let physics = view.plugins.first(where: { $0 is LoomPage2D }) as? LoomPage2D, physics.usesPageScene,
                !physics.pagePhysicsEvents.isEmpty, case let .list(notes) = sceneCall("p2d.events", physics.pagePhysicsEvents, false) {
                 for note in notes where self.page === page {
@@ -2526,7 +2527,15 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return (hit.hovered < 0 ? nil : hit.hovered, hit.highlighted < 0 ? nil : hit.highlighted)
     }
     func popoverAnchor(_ id: String) -> CGRect? {
+        if surface?.size != view.bounds.size { flushPendingSync() }
         guard let page else { return nil }
+        let slide = liveSlide()
+        if slide.distance != 0 {
+            var reader = observe([.string("popoverAnchor"), .string(id), slide.scroll, .double(slide.distance)])
+            guard let anchor = reader?.rect() else { return nil }
+            let clipped = view.viewRect(fromProjection: anchor).intersection(view.visibleRect)
+            return clipped.isEmpty ? nil : clipped
+        }
         let r = loom_popover_anchor(page.id, Array(id.utf8), id.utf8.count, .init(view.projectedRect(fromView: view.visibleRect)))
         return r.width == 0 ? nil : view.viewRect(fromProjection: CGRect(x: r.x, y: r.y, width: r.width, height: r.height))
     }

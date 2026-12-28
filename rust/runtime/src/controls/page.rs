@@ -1885,7 +1885,7 @@ impl ControlPage {
             .is_some_and(|target| target.control.interactive())
     }
 
-    pub fn popover_anchor(&self, instance: u32, inside: Option<Frame>, viewport: Frame) -> Option<Frame> {
+    pub(crate) fn visible_popover_anchor(&self, instance: u32, viewport: Frame, slide: Option<crate::page::Scroll>) -> Option<Frame> {
         let mut child = instance;
         while let Some(parent) = self.nodes.get(child as usize)?.parent {
             if !self.focus.get(parent as usize)?.children.slice(&self.logical)?.contains(&child) {
@@ -1896,7 +1896,11 @@ impl ControlPage {
         if !self.is_visible_instance(instance) {
             return None;
         }
-        let anchor = super::popover::visible_anchor(&self.nodes, instance, viewport, |id| self.drawn_frame(id).unwrap_or_default())?;
+        super::popover::visible_anchor(&self.nodes, instance, viewport, |id| self.slid_frame(id, slide).unwrap_or_default())
+    }
+
+    pub fn popover_anchor(&self, instance: u32, inside: Option<Frame>, viewport: Frame) -> Option<Frame> {
+        let anchor = self.visible_popover_anchor(instance, viewport, None)?;
         match inside {
             Some(inside) => {
                 let frame = self.nodes[instance as usize].frame;
