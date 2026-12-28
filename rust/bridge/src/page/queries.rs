@@ -978,9 +978,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.u32(crate::mac_display::name(items, at))?;
         }
         [Input::Text("flightKnown"), Input::Text(name)] => super::flights::known(&page.snapshot().ok()?, name, &mut w)?,
-        [Input::Text("flightSource"), Input::Text(name)] => super::flights::source(&page.snapshot().ok()?, name, &mut w)?,
-        [Input::Text("flightCovers"), Input::List(ids)] => super::flights::covers(&page.snapshot().ok()?, ids, &mut w)?,
-        [Input::Text("flightRoute"), Input::Int(id)] => super::flights::route(&page.snapshot().ok()?, id as u64, &mut w)?,
+        [Input::Text("flightSource"), Input::Text(name)] |
+        [Input::Text("flightSource"), Input::Text(name), Input::Text("mount")] => super::flights::source(&page.snapshot().ok()?, name, request.len() == 3, &mut w)?,
+        [Input::Text("flightCovers"), Input::List(ids)] |
+        [Input::Text("flightCovers"), Input::List(ids), Input::Text("mount")] => super::flights::covers(&page.snapshot().ok()?, ids, request.len() == 3, &mut w)?,
+        [Input::Text("flightRoute"), Input::Int(id)] |
+        [Input::Text("flightRoute"), Input::Int(id), Input::Text("mount")] => super::flights::route(&page.snapshot().ok()?, id as u64, request.len() == 3, &mut w)?,
         [Input::Text("pinEntries")] => {
             let session = page.snapshot().ok()?.session;
             let pins = session.instances().iter().enumerate().filter_map(|(at, instance)| {
