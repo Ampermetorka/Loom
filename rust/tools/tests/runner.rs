@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
-use loom_tools::{check::Environment, runner};
-use std::fs;
+use loom_tools::{check::Environment, json, protocol::Fields, runner};
+use std::{fs, process::Command};
 
 #[test]
 fn runner_isolates_cases_and_preserves_failed_command_locations() {
@@ -51,6 +51,60 @@ test "query" { expect(!element("absent").exists) }
             .summary(),
         "1 passed, 0 failed"
     );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cli_test_filter_matches_case_and_canonical_equivalence() {
+    let dir = std::env::temp_dir().join(format!("loom-test-filter-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("receipts.loom");
+    let fixture = dir.join("receipts.test.loom");
+    fs::write(&page, r#"Text("Receipts")"#).unwrap();
+    let names = [
+        "Café receipt",
+        "Straße receipt",
+        "Oﬃce receipt",
+        "Zu\u{308}rich receipt",
+    ];
+    let source: String = names
+        .iter()
+        .map(|name| format!("test \"{name}\" {{ expect(true) }}\n"))
+        .collect();
+    fs::write(&fixture, source).unwrap();
+
+    for (filter, wanted) in [
+        ("RECEIPT", &names[..]),
+        ("", &names[..]),
+        ("CAFÉ", &names[0..1]),
+        ("CAFE\u{301}", &names[0..1]),
+        ("STRASSE", &names[1..2]),
+        ("OFFICE", &names[2..3]),
+        ("ZÜRICH", &names[3..4]),
+        ("CAFE", &names[..0]),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+            .arg("test")
+            .arg(&fixture)
+            .args(["--filter", filter, "--json"])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            output.status.success(),
+            !wanted.is_empty(),
+            "{filter:?}: {stdout}"
+        );
+        let report = json::parse(&stdout).unwrap();
+        let selected: Vec<_> = report
+            .field("tests")
+            .as_list()
+            .unwrap_or_default()
+            .iter()
+            .map(|test| test.string("name").unwrap())
+            .collect();
+        assert_eq!(selected, wanted, "{filter:?}");
+    }
     fs::remove_dir_all(dir).unwrap();
 }
 
