@@ -165,6 +165,53 @@ impl Output {
         let resource = |path: &str| String::from_utf8(ask(2, path.as_bytes().to_owned())?).ok();
         let id = text("id");
         match text("operation").ok_or_else(input)? {
+            "parse" => {
+                crate::parse(source)?;
+                return Ok(());
+            }
+            "restore" | "edit" => {
+                let result = if let Some(edit) = request.get("edit") {
+                    if edit.as_record().and_then(|r| r.get("op")).and_then(Value::as_str).is_none() {
+                        return Err(input());
+                    }
+                    crate::edit::apply(source, std::slice::from_ref(edit))
+                } else {
+                    crate::edit::restore(
+                        source,
+                        text("element").ok_or_else(input)?,
+                        text("property"),
+                        text("prior").ok_or_else(input)?,
+                    )
+                }
+                .map_err(|error| {
+                    let mut parts = error.splitn(3, ':');
+                    if let (Some(line), Some(column), Some(message)) = (
+                        parts.next().and_then(|v| v.parse().ok()),
+                        parts.next().and_then(|v| v.parse().ok()),
+                        parts.next(),
+                    ) {
+                        return CompileError::new(message.trim_start(), line, column);
+                    }
+                    CompileError::new(error, 1, 1)
+                })?;
+                self.fields.push(("text", Value::string(&result)));
+                return Ok(());
+            }
+            "implementation" | "layout" => {
+                let definition = text("definition").ok_or_else(input)?;
+                let implementation = if text("operation") == Some("layout") {
+                    crate::skin::layout(source, definition)?
+                } else {
+                    crate::skin::implementation(source, definition, text("base").ok_or_else(input)?)?
+                };
+                self.fields.push(("text", Value::string(&implementation)));
+                return Ok(());
+            }
+            "bindings" => {
+                let names = crate::skin::bindings(source)?;
+                self.fields.push(("bindings", list(names, |name| Value::string(&name))));
+                return Ok(());
+            }
             "index" => {
                 let mut strings = Vec::new();
                 let mut imports = Vec::new();
@@ -231,20 +278,20 @@ impl Output {
         };
         let mut map = SourceMap::new();
         let mut families = Vec::new();
-        let mut compiled = codegen::compile(
+        let capture = if flag("prune") {
+            Capture::Families(&mut families)
+        } else {
+            Capture::Service(&mut map, &mut families, &mut self.spent)
+        };
+        let compiled = codegen::compile(
             source,
             &options,
             flag("checks"),
             theme.as_ref(),
             flag("resources").then_some(&resource),
             None,
-            Capture::Service(&mut map, &mut families, &mut self.spent),
+            capture,
         )?;
-        if flag("prune") {
-            compiled.document.remove_unused_expressions();
-            compiled.symbols = None;
-            map.clear();
-        }
         self.document =
             compiled.document.encoded().map_err(|_| CompileError::new("cannot encode the compiled document", 1, 1))?;
         self.fields.push(("symbols", symbols(&compiled)));
@@ -324,6 +371,23 @@ mod tests {
                 .unwrap()
                 .contains("denied")
         );
+    }
+
+    #[test]
+    fn screen_build_keeps_exact_module_index_and_discards_debug_data() {
+        let (out, bytes) =
+            run(r#"{"operation":"compile","trust":"app","source":"Text(1)","prune":true}"#, &|_, _| None);
+        assert!(!bytes.is_empty());
+        assert!(matches!(out.get("symbols"), Some(Value::Null)));
+        assert!(out.get("map").unwrap().as_list().unwrap().is_empty());
+        let (out, _) = run(
+            r#"{"operation":"index","source":"import host\nText(l10nPlural(\"items\", 1))\nText(host.tr(\"skip\"))"}"#,
+            &|_, _| None,
+        );
+        let keys = out.get("strings").unwrap().as_list().unwrap();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].as_record().unwrap().get("key").unwrap().as_str(), Some("items_other"));
+        assert_eq!(out.get("imports").unwrap().as_list().unwrap()[0].as_str(), Some("host"));
     }
 
     #[test]

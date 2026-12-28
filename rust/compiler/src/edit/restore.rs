@@ -3,7 +3,7 @@
 //! earlier version of the screen, put back into the current source.
 
 use super::{Kind, Node, Result, Tree};
-use loom_compiler::SyntaxScan;
+use crate::SyntaxScan;
 use std::ops::Range;
 
 fn problem(message: &str) -> String {

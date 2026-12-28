@@ -42,6 +42,8 @@ pub mod libraries;
 mod parser;
 pub mod screen_build;
 pub mod service;
+mod skin;
+pub mod edit;
 pub mod source_index;
 pub mod shader;
 pub mod syntax;
