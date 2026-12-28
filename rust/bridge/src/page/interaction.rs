@@ -987,6 +987,76 @@ mod tests {
         assert!(crate::free(id));
     }
 
+    #[test]
+    fn hosted_field_follows_security_changes_before_the_next_key() {
+        install_field_host();
+        let id = open(r#"state pin = ""
+            TextField("Password", text: $pin).secure(pin != "")"#);
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Text("x"));
+        let handle = find::<PageHandle>(id).unwrap();
+        {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            assert!(field(live, &[]).unwrap()[12..20] == [0, 0, 0, 0, 1, 0, 0, 0]);
+            assert!(live.page.typing().unwrap().synced.text.is_empty());
+            assert!(live.page.field_edit().unwrap().text() == "•");
+        }
+        type_field(id, Typed::Key { code: 51, letter: None, flags: 0 });
+        {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            assert_eq!(field(live, &[]).unwrap()[12..20], [0; 8]);
+        }
+        assert!(crate::free(id));
+    }
+
+    fn update_first_slot(id: u64, value: Input<'_>) {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let event = loom_runtime::session::Event::Set(loom_runtime::model::SlotId(0), value);
+        perform(live, live.surface, &[event], &[], Output::Advance).unwrap();
+    }
+
+    #[test]
+    fn hosted_field_cannot_undo_a_password_deletion_after_revealing_the_field() {
+        use loom_runtime::controls::keyboard::COMMAND;
+        install_field_host();
+        let id = open(r#"state hidden = true
+            state pin = ""
+            TextField("Password", text: $pin).secure(hidden)"#);
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Text("abc"));
+        type_field(id, Typed::Select([0, 3]));
+        type_field(id, Typed::Key { code: 51, letter: None, flags: 0 });
+        update_first_slot(id, Input::Bool(false));
+        type_field(id, Typed::Key { code: 6, letter: Some("z"), flags: COMMAND });
+        let handle = find::<PageHandle>(id).unwrap();
+        {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            assert!(field(live, &[]).unwrap()[12..20] == [0; 8]);
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn hosted_field_types_after_the_dots_of_an_external_password() {
+        let id = open(r#"state pin = ""
+            TextField("Password", text: $pin).secure(pin != "")"#);
+        type_field(id, Typed::Focus(Some(0), None));
+        update_first_slot(id, Input::Text("a😀"));
+        crate::with_page_snapshot(id, |s| {
+            assert_eq!(s.layout.active_field(0).unwrap().edit.selection(), 2..2);
+        }).unwrap();
+        type_field(id, Typed::Text("x"));
+        crate::with_page_snapshot(id, |s| {
+            assert!(s.session.values().text(s.session.state()[0]).unwrap() == "a😀x");
+        }).unwrap();
+        assert!(crate::free(id));
+    }
+
     fn password() -> u64 {
         install_field_host();
         let id = open(r#"state pin = ""
