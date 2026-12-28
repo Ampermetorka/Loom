@@ -12,7 +12,7 @@ pub(in crate::desktop) use below::{Look, Place, Texels};
 pub(super) use flat::{cut_corners, flatten};
 pub use glyphs::with_glyphs;
 use still::EDGE_CELLS;
-use super::{Contours, Group as Layer, Fill, PathStyleKey, Shape, Step, Stop, as_painted, corners, hidden, layer, loom_glass_supported, media, rect, stage};
+use super::{Contours, Group as Layer, Fill, PathStyleKey, Shape, Step, Stop, as_painted, corners, hidden, layer, loom_glass_supported, media, rect, replay::Pictures, stage};
 use crate::desktop::{
     blend::{self, Blend, Tint},
     blur::{self, blur, blur_last},
@@ -323,6 +323,10 @@ impl Layers {
 
     pub(super) fn forget_glyphs(&mut self) {
         self.glyphs.clear();
+    }
+
+    pub(super) fn keep(&mut self, pictures: &Pictures) {
+        self.held.values_mut().for_each(|held| held.painted |= pictures.contains(&held.image.id));
     }
 
     pub(super) fn sweep(&mut self, mut retire: impl FnMut(Arc<RenderImage>)) {

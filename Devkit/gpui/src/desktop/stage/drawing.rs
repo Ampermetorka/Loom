@@ -1,4 +1,4 @@
-use super::{KeyHasher, Shape, Stop, corners, media, rect, soft, stage};
+use super::{KeyHasher, Shape, Stop, corners, media, rect, replay::Pictures, soft, stage};
 use crate::desktop::image_cache;
 use gpui::RenderImage;
 use safer_ffi::prelude::*;
@@ -242,6 +242,15 @@ impl Drawings {
         let image = image_cache::premultiplied(u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?, pixels)?;
         held.retired.extend(held.faded.replace((opacity, image.clone())).map(|(_, old)| old));
         Some(image)
+    }
+
+    pub(super) fn keep(&mut self, pictures: &Pictures) {
+        for held in self.held.values_mut() {
+            held.painted |= pictures.contains(&held.whole.id);
+            if held.faded.as_ref().is_some_and(|(_, faded)| pictures.contains(&faded.id)) {
+                (held.painted, held.faded_age) = (true, 0);
+            }
+        }
     }
 
     pub(super) fn sweep(&mut self, mut retire: impl FnMut(Arc<RenderImage>)) {

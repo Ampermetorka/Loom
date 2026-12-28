@@ -494,9 +494,7 @@ pub fn reset() {
 pub fn sweep(cx: &mut gpui::App, window: &mut Window) {
     stage(|s| {
         let mut retired = take(&mut s.lingering);
-        s.conics.sweep(|data| retired.push(data));
-        s.drawings.sweep(|data| retired.push(data));
-        s.layers.sweep(|data| retired.push(data));
+        s.sweep_pictures(|data| retired.push(data));
         text::sweep(|data| retired.push(data));
         for data in retired {
             if Arc::strong_count(&data) > 1 {

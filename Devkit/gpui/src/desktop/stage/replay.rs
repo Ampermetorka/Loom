@@ -1,14 +1,17 @@
-use super::{Fill, Frame, Group, Item, Pattern, Shape, Stage, stage};
+use super::{Fill, Frame, Group, Item, KeyHasher, Pattern, Shape, Stage, stage};
 use crate::desktop::{media::Draw, window::loom_host_redraw};
-use gpui::{Bounds, Pixels, Point, point, px};
+use gpui::{Bounds, ImageId, Pixels, Point, RenderImage, point, px};
 use safer_ffi::prelude::*;
-use std::{rc::Rc, sync::Arc};
+use std::{collections::HashSet, hash::BuildHasherDefault, rc::Rc, sync::Arc};
+
+pub(super) type Pictures = HashSet<ImageId, BuildHasherDefault<KeyHasher>>;
 
 #[derive(Default)]
 pub(super) struct Replay {
     number: u32,
     pub(super) last: Option<Rc<Frame>>,
     open: Option<Open>,
+    pictures: Pictures,
 }
 
 struct Open {
@@ -158,11 +161,27 @@ impl Stage {
                         *outline = cached.shown(Some(&clip));
                     }
                 }
+                Shape::Image(draw) => {
+                    self.replay.pictures.insert(draw.data.id);
+                }
                 _ => {}
             }
             self.frame.items.push(Item { clip, shape, curve: item.curve });
         }
         Some(LoomStretch { start: from as u32, end: self.frame.items.len() as u32, whole: true, cut: false })
+    }
+
+    pub(super) fn sweep_pictures(&mut self, mut free: impl FnMut(Arc<RenderImage>)) {
+        let repeated = &mut self.replay.pictures;
+        if !repeated.is_empty() {
+            self.conics.keep(repeated);
+            self.drawings.keep(repeated);
+            self.layers.keep(repeated);
+            repeated.clear();
+        }
+        self.conics.sweep(&mut free);
+        self.drawings.sweep(&mut free);
+        self.layers.sweep(free);
     }
 }
 
@@ -215,8 +234,8 @@ pub fn loom_replay(number: u32, start: u32, end: u32, dx: f32, dy: f32) -> LoomS
 mod tests {
     use super::*;
     use crate::desktop::stage::{
-        LoomSpeck, Scene, begin, conic::{LoomConic, loom_conic}, end, layer::{loom_fade_begin, loom_fade_end, loom_round_begin, loom_round_end}, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_group_begin,
-        loom_group_end, loom_group_next, loom_path_begin, loom_path_close, loom_path_fill, loom_path_line, loom_path_move, loom_quad, loom_specks, loom_text_paint, rect, reset,
+        LoomSpeck, Scene, begin, conic::{LoomConic, loom_conic}, drawing::{loom_drawing_begin, loom_drawing_end, loom_drawing_paint}, end, layer::{loom_fade_begin, loom_fade_end, loom_round_begin, loom_round_end}, loom_clip_pop, loom_clip_push, loom_gradient, loom_gradient_stop, loom_group_begin,
+        loom_group_end, loom_group_next, loom_path_begin, loom_path_close, loom_path_fill, loom_path_line, loom_path_move, loom_quad, loom_specks, loom_text_paint, rect, reset, soft::{loom_shade_begin, loom_shade_end},
     };
     use crate::desktop::{glass::set_window_effects, media::tests::exclusive, text};
 
@@ -343,6 +362,67 @@ mod tests {
         let painted = frame(|| row(30.));
         assert_eq!(places(&replayed), places(&painted));
         assert_eq!(places(&replayed).len(), 3);
+        reset();
+    }
+
+    fn pictures() {
+        loom_gradient(0.);
+        loom_gradient_stop(0., 0xffffffff);
+        loom_gradient_stop(1., 0x1060c0ff);
+        assert!(loom_conic(10., 10., 40., 30., LoomConic::default()));
+        for opacity in [1., 0.5] {
+            let paint = || loom_drawing_paint(7, 60., 10., 8., 8., 60., 10., 8., 8., 0., 0., 0., 0., opacity);
+            if !paint() {
+                assert!(loom_drawing_begin(8, 8) && loom_drawing_end(7, 0) && paint());
+            }
+        }
+        loom_shade_begin();
+        loom_quad(100., 10., 40., 40., 0., 0., 0., 0., 0xff0000ff, 0., 0);
+        assert!(loom_shade_end(0., 5., 2., 0x000000ff));
+    }
+
+    fn swept() -> usize {
+        let mut freed = 0;
+        stage(|s| s.sweep_pictures(|_| freed += 1));
+        freed
+    }
+
+    fn repeat_pictures(times: usize) -> Scene {
+        reset();
+        let (mut row, mut number) = (LoomStretch::default(), 0);
+        let first = frame(|| {
+            row = recorded(pictures);
+            number = loom_replay_number();
+        });
+        assert_eq!(first.items().iter().filter(|item| matches!(item.shape, Shape::Image(_))).count(), 4);
+        assert_eq!(swept(), 0);
+        for _ in 0..times {
+            let again = frame(|| {
+                row = loom_replay(number, row.start, row.end, 0., 0.);
+                number = loom_replay_number();
+            });
+            assert!(row.whole && again == first);
+            assert_eq!(swept(), 0);
+        }
+        first
+    }
+
+    #[test]
+    fn a_repeated_row_shows_the_same_pictures_when_it_is_painted_again() {
+        let _guard = exclusive();
+        let first = repeat_pictures(5);
+        assert!(frame(pictures) == first);
+        assert_eq!(swept(), 0);
+        reset();
+    }
+
+    #[test]
+    fn a_repeated_row_that_left_frees_its_pictures() {
+        let _guard = exclusive();
+        repeat_pictures(5);
+        frame(|| {});
+        assert_eq!(swept(), 4);
+        assert!(stage(|s| s.replay.pictures.is_empty()));
         reset();
     }
 
