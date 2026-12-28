@@ -1136,6 +1136,8 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertEqual(page.rowRect(id: "m\(index)"), reference.rect(of: rows[0]), "row \(index) at \(offset), awake \(wakes)")
                 XCTAssertEqual(list.realizedRowRect(key: index), reference.rect(of: rows[0]))
                 XCTAssertEqual(try XCTUnwrap(list.realizedRowElement(key: index)).style.id, rows[0].style.id)
+                let reply = try XCTUnwrap(list.realizedRowPart(key: index) { $0.style.id == "reply-\(index)" })
+                XCTAssertEqual(page.rect(of: reply), reference.rect(of: try XCTUnwrap(rows[0].descendant(id: reply.style.id))))
                 XCTAssertFalse(page.runtime.hasPendingChanges)
             }
         }
