@@ -40,6 +40,8 @@ impl Held {
     fn send(&mut self, input: Typed<'_>) {
         let Screen { page, surface, .. } = &mut self.screen;
         let outcome = page.type_into(input, &Text, &self.rows, self.system, *surface, &mut Host).unwrap();
+        let shown = page.snapshot().unwrap().layout.focused_field().map(|(_, field)| field.identity);
+        assert_eq!(shown, page.focused_identity(), "the caret stands in another field");
         if let Some((slot, text)) = outcome.stored {
             assert_eq!(self.screen.text(loom_runtime::model::SlotId(slot)), text);
         }
@@ -164,6 +166,7 @@ recorded! {
     composition "typing-composition" Windows Linux;
     focus "typing-focus" Windows Linux;
     page "typing-page" Windows Linux;
+    rows_around_the_field "typing-rows" Windows Linux;
     keys_of_windows "typing-keys-windows" Windows;
     keys_of_linux "typing-keys-linux" Linux;
 }

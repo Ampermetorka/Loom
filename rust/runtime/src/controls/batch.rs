@@ -2814,6 +2814,11 @@ impl CapturedInstances {
         let [pressed, colored, content, ..] = self.ids;
         crate::layout::Pointed { pressed, colored, content }
     }
+
+    pub fn focus(&self, instances: &[crate::session::Instance]) -> Option<u32> {
+        let focus = self.ids[3]?;
+        instances.iter().position(|instance| instance.identity == focus).map(|index| index as u32)
+    }
 }
 
 impl Controls {

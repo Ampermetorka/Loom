@@ -2568,6 +2568,7 @@ impl<'doc> Page<'doc> {
         let saved = typing.synced.unsaved(rules, &typing.editor, false).map_err(|_| Error::InvalidReference)?;
         let saved = saved.map(str::to_owned);
         let edit = typing.editor.edit.clone();
+        let captured = interaction.controls.capture(&mut self.session);
         if let Some(typed) = saved.as_deref() {
             let value = [crate::session::Input::Text(typed)];
             let mut events = Vec::new();
@@ -2584,16 +2585,13 @@ impl<'doc> Page<'doc> {
             if !events.is_empty() {
                 self.session.step_with_more(&mut self.layout, &events)?;
             }
-            if let Some(element) = self.layout.element(instance as usize) {
+            if let Some(element) = self.layout.live(identity) {
                 self.layout.layout.tree.invalidate_from(element);
             }
         }
-        let captured = self
-            .interaction
-            .as_ref()
-            .map(|state| state.controls.capture_instances(self.session.instances()));
         let update = FieldUpdate { identity, edit: &edit, key_window: !surface.inactive };
-        self.present_with_field(surface, host, false, Some(update), captured)?;
+        self.present_with_field(surface, host, false, Some(update), Some(captured))?;
+        self.leave_unseen_focus(host)?;
         Ok(outcome)
     }
 
@@ -3019,13 +3017,13 @@ impl<'doc> Page<'doc> {
             ..crate::display::Stage::at(surface.now)
         };
         if let Some(state) = &mut self.interaction {
-            let pointed = match &captured {
-                Some(captured) => captured.pointed(),
-                None => state.controls.pointed(self.session.instances()),
+            let (pointed, focus) = match &captured {
+                Some(captured) => (captured.pointed(), captured.focus(self.session.instances())),
+                None => (state.controls.pointed(self.session.instances()), state.controls.focus),
             };
             self.layout.point(&self.session, pointed)?;
             let in_front = state.typing.as_ref().map(|_| !surface.inactive);
-            self.layout.focus_outline_at(&self.session, state.controls.focus, &mut state.view, surface.now, field, in_front)?;
+            self.layout.focus_outline_at(&self.session, focus, &mut state.view, surface.now, field, in_front)?;
             self.layout.follow_held_token(&self.session)?;
         }
         self.layout.follow_misspelled(&self.session)?;
