@@ -30,6 +30,7 @@ struct Slide {
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Scrolled {
+    pub inside: bool,
     pub moved: bool,
     pub carry: [f64; 2],
     pub slide: [f64; 2],
@@ -128,7 +129,7 @@ impl PageLayout {
         let updates = &mut self.movers.updates;
         updates.offsets.push((e, offset));
         let last = updates.last_offsets.iter().find(|last| last.0 == e);
-        updates.scrolled = Scrolled { moved: last.is_some_and(|last| last.1 != offset), ..Scrolled::default() };
+        updates.scrolled = Scrolled { inside: true, moved: last.is_some_and(|last| last.1 != offset), ..Scrolled::default() };
         if updates.shifts.is_empty() && updates.slides.is_empty() {
             return false;
         }

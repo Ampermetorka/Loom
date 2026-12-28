@@ -1724,7 +1724,8 @@ impl PageLayout {
         if let Some(playing) = &mut motion.playing {
             if movers.hands_loops && motions.scrub.is_none() && motion.settling.is_none() {
                 let has_line = traits.is_path && is_plain(kind) && !matches!(effects.mask(), Some(super::MaskOperand::Path { .. }));
-                motion.looped = super::Loop::of(playing, shown.turn, has_line, traits.is_mirrored, lag, looped, played, movers.begins_loops).filter(|_| !traits.flips);
+                let begins = movers.begins_loops || movers.updates.scrolled.inside;
+                motion.looped = super::Loop::of(playing, shown.turn, has_line, traits.is_mirrored, lag, looped, played, begins).filter(|_| !traits.flips);
                 keeps_shown = motion.looped.is_some();
                 if motion.trim.runs() && has_line && lag == 0. && tail == 0. && effects.glass().is_none()
                     && motion.looped.as_ref().is_some_and(|track| !track.has(super::LoopPart::Line))

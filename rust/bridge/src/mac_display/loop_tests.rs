@@ -83,6 +83,47 @@ fn a_moving_page_opens_lays_out_and_draws_on_a_64k_stack() {
 }
 
 #[test]
+fn a_new_list_row_hands_its_loop_to_the_compositor_while_scrolling() {
+    use loom_runtime::layout::tree::Kind;
+    let page = motion_tests::hosted(motion_tests::test_page(r##"
+        ScrollView {
+            List {
+                for i in range(40) key i {
+                    ZStack {
+                        Rect().fill("#dddddd").frame(width: 96, height: 80)
+                        if i == 4 {
+                            Circle().fill("#3388cc").frame(width: 6, height: 6)
+                                .keyframes(y: [0, -4, 0], duration: 0.8, repeat: true)
+                        }
+                    }
+                }.rowHeight(80)
+            }
+        }.fillHeight()
+    "##));
+    let scroll = crate::with_page_snapshot(page, |s| s.session.instances().iter().position(|one| one.kind == Kind::Scroll as u8)).flatten().unwrap() as u32;
+    let id = open().id;
+    let mut packet = motion_tests::packet(None, Some(scroll));
+    let end = packet.len() - 8;
+    let mut wakes = 0;
+    let mut loops = Vec::new();
+    for offset in 1_i64..=48 {
+        packet[end..].copy_from_slice(&offset.to_le_bytes());
+        assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
+        assert!(present(id, page, 2., 0, accept).is_some());
+        wakes += usize::from(moves_on(page));
+        let shown = playing(id);
+        if loops.last() != Some(&shown) {
+            loops.push(shown);
+        }
+    }
+    assert!(crate::free(id) && crate::free(page));
+    assert_eq!(wakes, 0);
+    assert_eq!(loops.len(), 1);
+    assert_eq!(loops[0].len(), 1);
+    assert_eq!(loops[0][0].1[0][6], f64::INFINITY);
+}
+
+#[test]
 fn endless_keyframes_are_sent_once_and_the_page_rests() {
     let page = motion_tests::hosted(motion_tests::page(TWO));
     let id = open();
