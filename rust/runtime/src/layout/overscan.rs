@@ -181,6 +181,11 @@ impl PageLayout {
         (height > 0. && top < window.length && top + height > 0.).then_some((top, super::window::position(&self.layout.tree, window.scroll?), self.frame_in_page(window.scroll?)))
     }
 
+    pub fn row_entry_edge(&self, list: u32, index: usize) -> Option<f64> {
+        let (top, height, length, _) = self.row_on_screen(list, index)?;
+        Some(top.max(-height).min(length))
+    }
+
     pub(crate) fn row_on_screen(&self, list: u32, index: usize) -> Option<(f64, f64, f64, u32)> {
         let window = self.window(list, Size::default()).filter(|window| !window.across)?;
         let table = self.layout.tree.rows(list);

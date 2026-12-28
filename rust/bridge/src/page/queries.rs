@@ -1181,11 +1181,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.mark_found(&marks);
             w.byte(1)?;
         }
-        [Input::Text("captureMoves"), slot, field, Input::List(keys)] => {
-            live.moves.capture(page, slot, field, keys, &mut w)?;
+        [Input::Text("captureMoves"), slot, field, Input::List(keys), Input::Bool(enters)] => {
+            live.moves.capture(page, slot, field, keys, enters, &mut w)?;
         }
-        [Input::Text("presentMoves"), Input::Bool(throughout)] => {
-            live.moves.present(page, throughout, &mut w)?;
+        [Input::Text("presentMoves"), Input::Bool(throughout), Input::Bool(offscreen)] => {
+            live.moves.present(page, throughout, offscreen, &mut w)?;
         }
         [Input::Text("fieldAt"), Input::Int(kind), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };

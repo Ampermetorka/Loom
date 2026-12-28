@@ -1555,13 +1555,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private var capturedMoves = false
 
     func captureMoves(_ event: [Value]) {
-        guard isLive, view.rustDeferredLayout, view.tracksListMoveRows, view.structuralAnimation > 0, event.count == 5, case let .list(ops) = event[4], let page else { return }
+        guard isLive, view.rustDeferredLayout, view.tracksListMoveRows || view.listMoveBackdrop != nil || view.animatesEnteringListMoves, view.structuralAnimation > 0, event.count == 5, case let .list(ops) = event[4], let page else { return }
         let keys = ops.compactMap { op -> Value? in
             if case let .list(fields) = op, fields.count >= 2, fields[0] == .int(4) { fields[1] } else { nil }
         }
         guard !keys.isEmpty else { return }
         if shown != 0 { surface = nil; sync(.scroll) }
-        guard var reply = observe([.string("captureMoves"), event[1], event[2], .list(keys)]) else { return }
+        guard var reply = observe([.string("captureMoves"), event[1], event[2], .list(keys), .bool(view.animatesEnteringListMoves && !view.tracksListMoveRows)]) else { return }
         while let index = reply.count(), let id = reply.integer(8) {
             if moveLayers[id] == nil { moveLayers[id] = display.layers(page: page.id, node: .max, ordinal: UInt32(index)) }
         }
@@ -1572,7 +1572,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard capturedMoves, let page else { return {} }
         capturedMoves = false
         defer { moveLayers.removeAll(keepingCapacity: true) }
-        guard var reply = observe([.string("presentMoves"), .bool(view.crossfadesListMoves)]) else { return {} }
+        guard var reply = observe([.string("presentMoves"), .bool(view.crossfadesListMoves), .bool(view.fadesOffscreenListMoves)]) else { return {} }
         let duration = view.structuralAnimation
         guard duration > 0 else { return {} }
         let curve = LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0)
