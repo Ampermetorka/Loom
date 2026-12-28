@@ -2325,6 +2325,30 @@ fn perform(
     }
 }
 
+pub(crate) fn fill(arguments: u64, input: &[u8]) -> LoomBridgeAnswer {
+    bytes(|| {
+        let count = usize::try_from(arguments).ok()?;
+        if count > loom_runtime::values::COLLECTION_LIMIT || input.len() > loom_runtime::values::STATE_BYTES { return None; }
+        let mut strings = input.split(|byte| *byte == u8::MAX);
+        let format = str::from_utf8(strings.next()?).ok()?;
+        let values = strings.take(count + 1)
+            .map(|value| str::from_utf8(value).map(str::to_owned))
+            .collect::<Result<Vec<_>, _>>().ok()?;
+        if values.len() != count { return None; }
+        loom_runtime::format::fill(format, &values).map(String::into_bytes)
+    })
+}
+
+#[test]
+fn page_fill_keeps_empty_fields_and_embedded_nuls() {
+    let answer = fill(2, b"%2$@/{0}\xff\xffa\0b");
+    assert_eq!(find::<Vec<u8>>(answer.id).unwrap().as_slice(), b"a\0b/");
+    assert!(crate::free(answer.id));
+    assert_eq!(fill(1, b"%d"), crate::REFUSED_ANSWER);
+    assert_eq!(fill(1, b"%d\xff\x80"), crate::REFUSED_ANSWER);
+    assert_eq!(fill(0, &vec![b'x'; loom_runtime::values::STRING_BYTES + 1]), crate::REFUSED_ANSWER);
+}
+
 pub(crate) fn compile_plan(name_length: u64, input: &[u8]) -> LoomBridgeAnswer {
     use loom_compiler::{Options, libraries::Libraries};
     bytes(|| {

@@ -3,6 +3,12 @@ import LoomBridge
 import Foundation
 
 public enum LoomText {
+    public static func fill(_ format: String, _ values: [String]) -> String? {
+        var input = Array(format.utf8)
+        for value in values { input.append(0xff); input.append(contentsOf: value.utf8) }
+        return try? String(decoding: loom_page_fill(UInt64(values.count), input, input.count).bytes(), as: UTF8.self)
+    }
+
     public static func isValidEmail(_ email: String) -> Bool {
         if let url = URL(string: email), url.host != nil || url.scheme != nil { return false }
         return email.range(of: #"\A[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,64}\z"#, options: .regularExpression) != nil

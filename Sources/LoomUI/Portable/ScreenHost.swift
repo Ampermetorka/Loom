@@ -546,7 +546,7 @@ public extension LoomScreenHost {
     internal func backLabel(_ text: (String) -> String) -> String {
         guard let stack = navigationController?.stack, let index = stack.firstIndex(of: self), let previous = stack[..<index].last,
               let title = NavigationBarPlan.backTitle((previous.isLoaded() ? previous.barTitle : nil) ?? previous.defaultBarTitle, identity: previous.className),
-              let label = VM.fill(text("VoiceOver.Common.BackTo"), [title]) else { return text("VoiceOver.Common.Back") }
+              let label = LoomText.fill(text("VoiceOver.Common.BackTo"), [title]) else { return text("VoiceOver.Common.Back") }
         return label
     }
 }

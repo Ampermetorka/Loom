@@ -333,6 +333,7 @@ crate::border! {
 }
 
 crate::border! {
+    answer loom_page_fill = crate::page::fill;
     answer loom_page_compile_plan = crate::page::compile_plan;
     answer loom_markdown_template = crate::markdown::template;
     answer loom_markdown_insert = crate::markdown::insert;
