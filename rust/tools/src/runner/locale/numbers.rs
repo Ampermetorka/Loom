@@ -48,16 +48,20 @@ impl NumberSeparators {
         decimal: ".",
         grouping: ",",
     };
+    const GERMAN: Self = Self {
+        decimal: ",",
+        grouping: ".",
+    };
     const RUSSIAN: Self = Self {
         decimal: ",",
         grouping: "\u{a0}",
     };
 
     pub(super) fn named(name: &str) -> Option<Self> {
-        if russian_locale(name) {
-            Some(Self::RUSSIAN)
-        } else {
-            English::named(name).map(|_| Self::ENGLISH)
+        match name {
+            "de" | "de_DE" | "de-DE" | "de_DE.UTF-8" | "de_DE.utf8" => Some(Self::GERMAN),
+            name if russian_locale(name) => Some(Self::RUSSIAN),
+            _ => English::named(name).map(|_| Self::ENGLISH),
         }
     }
 }

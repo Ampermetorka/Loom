@@ -369,6 +369,25 @@ mod tests {
     }
 
     #[test]
+    fn german_number_separators_match_swift() {
+        for locale in ["de", "de_DE", "de-DE", "de_DE.UTF-8", "de_DE.utf8"] {
+            let separators = NumberSeparators::named(locale).expect(locale);
+            assert_eq!((separators.decimal, separators.grouping), (",", "."));
+            assert_eq!(
+                Decimal::from(99_999_i64).write_separated(0, 0, "", "", separators),
+                "99.999",
+                "{locale}"
+            );
+            assert_eq!(
+                Decimal::from(1_234_567.5).write_separated(0, 3, "", "", separators),
+                "1.234.567,5",
+                "{locale}"
+            );
+        }
+        assert!(NumberSeparators::named("de_CH").is_none());
+    }
+
+    #[test]
     fn short_time_uses_padded_twenty_four_hour_labels_in_russian() {
         let russian = ShortTime::named("ru_RU").unwrap();
         for (hour, minute, expected) in [
