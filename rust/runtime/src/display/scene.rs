@@ -2776,6 +2776,9 @@ impl Traversal<'_> {
                 pen.open(Effect::Clip(Shell { frame: region, radii: [window.radius; 4], smooth: window.smooth.unwrap_or(shell.smooth) && window.radius > 0. }));
             }
         } else if let Some(reveal) = shown.and_then(|shown| shown.reveal) {
+            if let Some(track) = looped.as_ref().filter(|track| track.reveal_timing().is_some()) {
+                pen.play(track.clone(), [0.; 2]);
+            }
             pen.into.reveals.push((pen.instance, reveal));
             pen.open(Effect::TextReveal { frame, reveal });
         }

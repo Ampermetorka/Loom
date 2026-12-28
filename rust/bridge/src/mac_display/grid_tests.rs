@@ -432,3 +432,30 @@ fn a_progress_fill_survives_a_buffered_range_disappearing() {
     drop(state);
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+#[test]
+fn text_reveal_keeps_its_glyphs_and_hands_both_directions_to_the_layer_clock() {
+    for (from, to) in [(2, 11), (11, 0)] {
+        let source = format!(
+            r#"state shown = false
+            VStack {{ Text("hello world").keyframes(reveal: [{from}, {to}], duration: 0.5).id("text") }}"#
+        );
+        let document = motion_tests::test_document(&source);
+        let page = crate::page::host::tests::hosted_document(&document, 1);
+        let id = open();
+        assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+        assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
+        let state = crate::find::<Mutex<Presenter>>(id.id).unwrap();
+        {
+            let locked = state.lock().unwrap();
+            let nodes = &locked.previous.nodes;
+            let text = &nodes.iter().find(|(_, node)| node.style.kind == 9).unwrap().1;
+            assert_eq!(text.name, "hello world");
+            assert_ne!(text.style.flags & (1 << 14), 0);
+            assert_eq!(text.style.args[2..5], [-1., f64::from(from), f64::from(to)]);
+            assert_eq!(text.style.radii[2], 0.5);
+        }
+        drop(state);
+        assert!(crate::free(id.id) && crate::free(page));
+    }
+}

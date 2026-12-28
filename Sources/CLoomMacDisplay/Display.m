@@ -965,6 +965,8 @@ static BOOL beganFrame;
     CGFloat _overlayScale;
     NSInteger _job;
     LoomMacLayerPaint _paint;
+    CAShapeLayer *_reveal;
+    LoomMacRevealPaths _paths;
     id (^_mount)(CALayer *, id, uint32_t);
     CGFloat _scale;
     CALayerContentsGravity _gravity;
@@ -998,6 +1000,8 @@ static void recyclePaint(const void *key, const void *value, void *context) {
         p->_gravity = nil;
         p->_paint = nil;
         p->_mount = nil;
+        p->_reveal = nil;
+        p->_paths = nil;
         p->_job = -1;
         if (!paintPool) paintPool = [NSMutableArray arrayWithCapacity:64];
         if (paintPool.count < 256) [paintPool addObject:p];
@@ -1196,6 +1200,44 @@ id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gra
     p->_center = CGRectMake(0, 0, 1, 1);
     p->_antialiased = YES;
     return p;
+}
+
+id LoomMacRevealText(id ink, CAShapeLayer *mask, LoomMacRevealPaths paths) {
+    LoomMacImagePaint *p = ink;
+    p->_reveal = mask;
+    p->_paths = paths;
+    return ink;
+}
+
+static void revealText(LoomMacDisplay *display, LoomDisplayLayer *layer, LoomMacImagePaint *paint, const LayerStyle *s) {
+    dlClearMask(layer);
+    CAShapeLayer *mask = paint->_reveal;
+    if (!mask) return;
+    NSInteger from = s->args[3], to = s->args[4], step = MAX(1, -s->args[2]);
+    NSMutableArray<NSNumber *> *counts = [NSMutableArray array];
+    for (NSInteger at = from; at != to && counts.count < 512; at += from < to ? step : -step) {
+        if (from < to ? at > to : at < to) break;
+        [counts addObject:@(at)];
+    }
+    [counts addObject:@(to)];
+    NSArray *paths = paint->_paths(counts);
+    if (!paths.count) return;
+    mask.frame = layer.bounds;
+    mask.path = (__bridge CGPathRef)paths.lastObject;
+    layer.mask = mask;
+    layer->_dirty |= LoomDirtyMask;
+    if (paths.count < 2 || s->radii[2] <= 0) return;
+    CAKeyframeAnimation *play = [CAKeyframeAnimation animationWithKeyPath:@"path"];
+    play.values = paths;
+    play.calculationMode = kCAAnimationDiscrete;
+    play.beginTime = [layer convertTime:CACurrentMediaTime() + (s->radii[1] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
+    play.duration = s->radii[2];
+    play.autoreverses = (s->flags & (1 << 15)) != 0;
+    play.repeatCount = s->radii[3];
+    play.fillMode = kCAFillModeBoth;
+    play.removedOnCompletion = NO;
+    [mask addAnimation:play forKey:@"loom.kf.reveal"];
+    if (display.loopChanged) display.loopChanged(mask, YES);
 }
 
 id LoomMacTextMedia(id ink, CGSize measured, BOOL smooth, LoomMacInlineBinding mount) {
@@ -1862,13 +1904,13 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             uint32_t resource = s->kind == displacementGroup ? LoomMacResourceGlass : s->kind == shaderGroup ? LoomMacResourceShader : s->kind;
             if (!mask && resource != LoomMacResourceShader && resource != LoomMacResourceGlass && resource != LoomMacResourceGlassGroup && (resource < LoomMacResourceText || resource > LoomMacResourceControl)) return true;
             id prepared;
-            if (resource == LoomMacResourceText && s->args[3] > 0) {
+            if (resource == LoomMacResourceText && !(s->flags & (1 << 14)) && s->args[3] > 0) {
                 prepared = smoothedLine([[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding], frame.size, s);
             } else if (s->kind == shaderGroup && (s->flags & 2) && display.blurLayer) {
                 prepared = display.blurLayer(CGSizeMake(s->args[0], s->args[1]), CGSizeMake(s->args[2], s->args[3]),
                     CGRectMake(s->color[0], s->color[1], s->color[2], s->color[3]), (uint32_t)s->args[4], s->args[5]);
             } else {
-                prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame,resource == LoomMacResourceText ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 14) : 0) : nil;
+                prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame,resource == LoomMacResourceText ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 30) : 0) : nil;
             }
             CALayer *content = [prepared isKindOfClass:CALayer.class] ? prepared : nil;
             NSString *name = nil;
@@ -2836,6 +2878,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                         } else dl->_kept = p->_paint ? p->_paint(dl, dl->_kept) : nil;
                         if (p->_mount) dl->_inlineMedia = p->_mount(dl, dl->_inlineMedia, s->flags & 3);
                     }
+                    if (s->kind == LoomMacResourceText && (p->_reveal || dl.mask)) revealText(display, dl, p, s);
                     if (dl->_kept || dl->_inlineMedia) dl->_dirty |= LoomDirtySublayers;
                     if (!dl->_kept) {
                         if (p->_job >= 0) {
@@ -2885,8 +2928,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 text.foregroundColor = srgb(s->color);
                 text.string = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
                 text.alignmentMode = s->flags == 2 ? kCAAlignmentRight : s->flags == 1 ? kCAAlignmentCenter : kCAAlignmentLeft;
-                text.wrapped = !s->args[2];
-                if (s->args[2]) text.truncationMode = kCATruncationEnd;
+                text.wrapped = s->args[2] <= 0;
+                if (s->args[2] > 0) text.truncationMode = kCATruncationEnd;
                 content = text;
             }
             if (s->kind == shaderGroup || s->kind == displacementGroup || s->kind == LoomMacResourceGlassGroup) {

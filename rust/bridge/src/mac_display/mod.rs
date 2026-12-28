@@ -1112,6 +1112,7 @@ impl Presenter {
         let initial = self.stamp.is_none_or(|stamp| stamp.0 != s.session_id);
         let track_underlays = if initial { self.keys.sides } else { !self.previous.underlays.is_empty() };
         let mut first_child = std::mem::take(&mut self.first_child);
+        let mut text_reveal = None;
         let mut clip_fill = None;
         let mut clip_opacity: Option<(usize, f64)> = None;
         let mut fill_opacity: Option<(usize, f64)> = None;
@@ -2452,7 +2453,12 @@ impl Presenter {
                             shimmer_done.clear();
                         }
                         Effect::Viewport(_) => return Some(()),
-                        Effect::Shader { .. } | Effect::TextReveal { .. } => return None,
+                        Effect::TextReveal { reveal, .. } => {
+                            let timing = scene.loop_at(i).and_then(|(track, _)| track.reveal_timing());
+                            text_reveal = Some((cmd.instance, reveal, timing));
+                            return Some(());
+                        }
+                        Effect::Shader { .. } => return None,
                         Effect::Mix(mode) => {
                             style.kind = 27;
                             (style.flags, node.name) = mixed(mode, item.properties.slice(s.session.properties())?, s.session.values())?;
@@ -2550,6 +2556,19 @@ impl Presenter {
                                 node.resource = s.layout.theme.generation();
                             }
                             apply_uniform_span(style, spans, values, &s.layout.theme);
+                            if let Some((_, reveal, timing)) = text_reveal.filter(|(id, ..)| *id == cmd.instance) {
+                                let count = node.name.encode_utf16().count();
+                                style.flags |= 1 << 14;
+                                if let Some([start, duration, reverse, repeats]) = timing {
+                                    let (from, to, step) = reveal.steps(count);
+                                    style.args[2..5].copy_from_slice(&[-(step as f64), from as f64, to as f64]);
+                                    style.radii[1..].copy_from_slice(&[start, duration, repeats]);
+                                    style.flags |= u32::from(reverse != 0.) << 15;
+                                } else {
+                                    let shown = reveal.count(count) as f64;
+                                    style.args[2..5].copy_from_slice(&[-1., shown, shown]);
+                                }
+                            }
                             let rolls = last(173) != Value::Null;
                             let roll = if rolls { s.layout.text_roll(cmd.element) } else { None };
                             let counter = !rolls && last(131) != Value::Null && values.truth(last(131)).ok()?;
