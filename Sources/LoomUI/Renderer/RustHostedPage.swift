@@ -110,15 +110,15 @@ final class RustHostedPage {
         node.children.contains { nodes.indices.contains(Int($0)) && ([.timePicker, .keyEntry, .codeField].contains(nodes[Int($0)].kind) || holdsPicker(nodes[Int($0)], nodes)) }
     }
 
-    private static func opening(_ runtime: LoomRuntime, _ palette: Palette) -> Opening {
-        Opening(runtime: ObjectIdentifier(runtime), theme: palette.identity, isDark: palette.isDark, locale: runtime.environment?.localized("Language.Name") ?? "", trust: runtime.trust)
+    private static func opening(_ runtime: LoomRuntime, _ palette: Palette, _ theme: Int) -> Opening {
+        Opening(runtime: ObjectIdentifier(runtime), theme: theme, isDark: palette.isDark, locale: runtime.environment?.localized("Language.Name") ?? "", trust: runtime.trust)
     }
 
-    func shows(_ runtime: LoomRuntime, _ palette: Palette) -> Bool { opening == Self.opening(runtime, palette) }
+    func shows(_ runtime: LoomRuntime, _ palette: Palette, _ theme: Int) -> Bool { opening == Self.opening(runtime, palette, theme) }
 
-    func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, names: (version: UInt64, list: Value)?, size: CGSize, scale: Double, time: Double, flags: Int, insets: (top: CGFloat, bottom: CGFloat)?, pause: Value = .null, layout: () -> Void) -> Bool {
+    func update(_ runtime: LoomRuntime, palette: Palette, theme: Int, type: Typesetter, names: (version: UInt64, list: Value)?, size: CGSize, scale: Double, time: Double, flags: Int, insets: (top: CGFloat, bottom: CGFloat)?, pause: Value = .null, layout: () -> Void) -> Bool {
         now = time
-        let next = Self.opening(runtime, palette)
+        let next = Self.opening(runtime, palette, theme)
         let namesToSend = page == nil || next != opening || names?.version != sentTextVersion ? names?.list : nil
         sentTextVersion = names?.version
         let fields = Value.list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)])
@@ -751,7 +751,7 @@ extension Screen {
         if painter.isStage { return "stage" }
         if painter.holdsContent { return "a view lies under the page" }
         if reorder != nil, hostedPage?.hasRow != true || painter.art != nil && document.nodes.contains(where: { $0.kind == .image }) { return "rows are dragged" }
-        if painter.swipes.tracks, hostedPage?.shows(runtime, theme) != true { return "scrolling" }
+        if painter.swipes.tracks, hostedPage?.shows(runtime, theme, themeIdentity) != true { return "scrolling" }
         if frameRoot?.flights?.isIdle == false, frameRoot === self || document.hasFlightTargets || document.uses(.flightSource) { return "a view flies" }
         if !scrollActions.isIdle && !runtime.hasGeometryBindings || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
         if !pageSwipes.isEmpty || !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
@@ -791,7 +791,7 @@ extension Screen {
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
         let flags = rustFlags | 4096 | (document.meta["tabGroup"] != nil && !TabGroup.lensEnabled() ? 2048 : 0) | 16 | (painter.glass.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
         let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
-        let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
+        let step = { held.update(runtime, palette: self.theme, theme: self.themeIdentity, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
         guard step() else { return held.reason ?? "page refused" }
         session.engine.hostedSession = held.session

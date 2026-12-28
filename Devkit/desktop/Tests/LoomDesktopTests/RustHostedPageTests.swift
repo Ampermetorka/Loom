@@ -115,6 +115,40 @@ final class RustHostedPageTests: XCTestCase {
         }
     }
 
+    func testAThemeThatChangesReachesTheOpenRustPageOnce() throws {
+        let source = "VStack { Text(\"Words\").font(\"body\").foreground(\"accent\") }.fillWidth().fillHeight().background(\"card\")"
+        let night = try Palette(file: nil, name: "Night"), serif = FontSpec(LoomFontFamily.serif.font(13, weight: .regular))
+        let changes: [(String, (inout Palette) -> Void)] = [
+            ("one color", { $0.adopt(["accent": Ink(1, 0, 0)], fonts: $0.fonts) }),
+            ("one size", { $0.adopt([:], fonts: $0.fonts.merging(["body": (24, "regular")]) { $1 }) }),
+            ("family", { $0.write(in: "serif", nativeFonts: [:]) { _, _, _ in serif } }),
+            ("font of the app", { $0.write(in: "", nativeFonts: ["body": FontSpec(.systemFont(ofSize: 24))]) { _, _, _ in nil } }),
+            ("another palette", { $0 = night }),
+        ]
+        func shot(_ screen: Screen) throws -> (picture: Data, page: UInt64) {
+            let picture = try pictureData(screen, steps: [.wait(1)])
+            return (picture, try XCTUnwrap(screen.hostedPage?.handle))
+        }
+        for (name, change) in changes {
+            for inPlace in [false, true] where !inPlace || ["one color", "another palette"].contains(name) {
+                let screen = try open(source, size), message = "\(name), \(inPlace ? "in place" : "by wear")"
+                screen.theme.adopt([:], fonts: screen.theme.fonts)
+                screen.wear(screen.theme)
+                let before = try shot(screen)
+                var next = screen.theme
+                change(&next)
+                if inPlace { change(&screen.theme) } else { screen.wear(next) }
+                let after = try shot(screen), later = try shot(screen)
+                let fresh = try open(source, size)
+                fresh.wear(next)
+                XCTAssertNotEqual(after.picture, before.picture, message)
+                XCTAssertEqual(after.picture, try shot(fresh).picture, message)
+                XCTAssertEqual(later.picture, after.picture, message)
+                XCTAssertEqual(later.page, after.page, message)
+            }
+        }
+    }
+
     func testAFieldWithPaddingIsAsTallAsInSwift() throws {
         for options in [".padding(leading: 30)", ".padding(h: 16)", ".padding(leading: 4, trailing: 30)"] {
             let fields = [120, 128, 140, 200].map { "TextField(\"Note\", text: $note).lineLimit(4)\(options).background(\"#C0D8F0\").frame(width: \($0))" }
