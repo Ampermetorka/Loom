@@ -25,7 +25,7 @@ use super::{
 use loom_render::{
     Kind,
     drawing::{
-        self, BackdropFilter, Cap, Cover, Effect, GlassStyle, GradientShape, Join, MaskKind, MaskOperand,
+        self, BackdropFilter, Cap, Cover, Effect, GlassStyle, GradientShape, Join, MaskBand, MaskKind, MaskOperand,
         Mixing, Replicas, Scene, Shell, Step, Stroke, effect_reach,
     },
 };
@@ -45,6 +45,53 @@ use loom_render::{
 const BLACK: Rgba = [0., 0., 0., 1.];
 const SOFT_LIGHT: u32 = 8;
 const SWEEP_STEPS: i32 = 12;
+
+pub(super) struct Sweep {
+    pub record: std::rc::Rc<host::Frame>,
+    pub clips: Vec<gpui::Bounds<gpui::Pixels>>,
+    pub first: Option<std::mem::Discriminant<host::Shape>>,
+    operand: MaskOperand,
+    width: f64,
+    area: Frame,
+    is_wide: bool,
+    by: f64,
+    from: f64,
+}
+
+impl Sweep {
+    pub(super) fn band(&self, time: f64) -> Option<MaskBand> {
+        self.operand.at(self.width, time)
+    }
+
+    pub(super) fn strips(&self, band: Option<MaskBand>, size: f64, [x, y]: [f64; 2]) -> Vec<(Frame, f64)> {
+        let Some(band) = band else { return Vec::new() };
+        let (scale, whole) = stage(|s| (f64::from(s.scale).max(1.), s.clips.first().map_or(0., |c| f64::from(c.right()))));
+        let Frame { x: left, y: top, width, height } = self.area;
+        let mut area = Edges::frame(Frame { x: left * size + x, y: top * size + y, width: width * size, height: height * size });
+        if self.is_wide {
+            area.left = area.left.min(0.);
+            area.right = area.right.max(whole);
+        }
+        if !area.positive() {
+            return Vec::new();
+        }
+        let (by, from) = (self.by * size, self.from * size + x);
+        let mut edges = vec![area.left];
+        for step in 0..=2 * SWEEP_STEPS {
+            let at = band.center + band.reach * (f64::from(step) / f64::from(SWEEP_STEPS) - 1.);
+            let edge = ((at * by + from) * scale).round() / scale;
+            if edge > edges[edges.len() - 1] && edge < area.right {
+                edges.push(edge);
+            }
+        }
+        edges.push(area.right);
+        edges.windows(2).map(|pair| {
+            let [left, right] = [pair[0], pair[1]];
+            (Edges { left, right, ..area }.points(1.), band.alpha(((left + right) / 2. - from) / by))
+        }).collect()
+    }
+}
+
 const FADE_LEVELS: [f32; 32] = [
     1.,
     0.9939991,
@@ -2226,43 +2273,44 @@ impl Painter<'_> {
         let (Some(band), true) = (band, canvas.t.straight()) else {
             return self.opened(batch, owner, body, canvas);
         };
-        let scale = stage(|s| f64::from(s.scale)).max(1.);
-        let mut area = Edges::frame(canvas.t.bounds(bounds));
-        if kind == MaskKind::Sweep {
-            let whole = stage(|s| s.clips.first().map_or(0., |c| f64::from(c.right())));
-            area.left = area.left.min(0.);
-            area.right = area.right.max(whole);
-        }
-        if !area.positive() {
+        let mut sweep = Sweep {
+            operand: operand.clone(),
+            width: bounds.width,
+            area: canvas.t.bounds(bounds),
+            is_wide: kind == MaskKind::Sweep,
+            by: canvas.t.a,
+            from: canvas.t.tx + bounds.x * canvas.t.a,
+            record: Default::default(),
+            clips: Vec::new(),
+            first: None,
+        };
+        let strips = sweep.strips(Some(band), 1., [0.; 2]);
+        if strips.is_empty() {
             return Ok(());
         }
-        let (by, from) = (canvas.t.a, canvas.t.tx + bounds.x * canvas.t.a);
-        let mut edges = vec![area.left];
-        for step in 0..=2 * SWEEP_STEPS {
-            let at = band.center + band.reach * (f64::from(step) / f64::from(SWEEP_STEPS) - 1.);
-            let edge = ((at * by + from) * scale).round() / scale;
-            if edge > edges[edges.len() - 1] && edge < area.right {
-                edges.push(edge);
-            }
+        let count = || stage(|s| s.frame.items.len());
+        let scene = self.scene;
+        let sources = &scene.exits.sources;
+        let leaves = batch.hosted_depth == 0 && sources.iter().any(|source| source.start < body.start && body.end <= source.end);
+        let mut record = None;
+        if leaves || sources.iter().any(|source| body.contains(&source.start)) {
+            let (departing, joined) = (self.departing.clone(), self.joined.clone());
+            super::exit_groups::keep(batch, |batch| {
+                let start = count();
+                self.opened(batch, owner, body.clone(), canvas)?;
+                let repeats = |item: &host::Item| !matches!(item.shape, host::Shape::Glass(_) | host::Shape::Backdrop(_) | host::Shape::Group(..));
+                record = super::swap_groups::copied(start..count()).filter(|record| leaves && record.items.iter().all(repeats));
+                Ok(())
+            })?;
+            (self.departing, self.joined) = (departing, joined);
         }
-        edges.push(area.right);
-        if self.scene.exits.sources.iter().any(|source| body.contains(&source.start)) {
-            let departing = self.departing.clone();
-            super::exit_groups::keep(batch, |batch| self.opened(batch, owner, body.clone(), canvas))?;
-            self.departing = departing;
-        }
+        let (start, swept) = (count(), batch.sweeps.len());
         let (kept, had_edge) = (batch.sources.len(), std::mem::replace(&mut batch.has_edge, true));
-        for pair in edges.windows(2) {
-            let [left, right] = [pair[0], pair[1]];
-            let strip = Edges {
-                left,
-                right,
-                ..area
-            };
-            let [x, y, w, h] = placement(strip.points(1.));
+        for (strip, share) in strips {
+            let [x, y, w, h] = placement(strip);
             host::loom_clip_push(x, y, w, h);
             let inner = Canvas {
-                alpha: canvas.alpha * band.alpha(((left + right) / 2. - from) / by),
+                alpha: canvas.alpha * share,
                 ..canvas
             };
             let result = self.opened(batch, owner, body.clone(), inner);
@@ -2271,6 +2319,15 @@ impl Painter<'_> {
             result?;
         }
         batch.has_edge = had_edge;
+        batch.sweeps.truncate(swept);
+        if let Some(record) = record && start < count() {
+            (sweep.clips, sweep.first) = stage(|s| {
+                let shown = &s.frame.items[start..];
+                (shown.iter().map(|item| item.clip).collect(), Some(std::mem::discriminant(&shown[0].shape)))
+            });
+            sweep.record = record;
+            batch.sweeps.push((start, std::rc::Rc::new(sweep)));
+        }
         Ok(())
     }
 
