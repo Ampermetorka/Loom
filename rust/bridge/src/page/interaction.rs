@@ -1805,10 +1805,34 @@ mod tests {
             assert_eq!([false, true].map(|reads| told(id, reads).unwrap().len()), [plain, sensitive], "{source}");
             assert!(crate::free(id));
         }
-        for source in ["state name = \"\"\nTextField(\"Name\", text: $name)", "state name = \"\"\nScrollView { TextField(\"Name\", text: $name).frame(height: 1000) }.fillWidth().fillHeight()"] {
+        for source in [
+            r#"Text("Action").onTextAction { }.fillWidth().fillHeight()"#,
+            r#"ScrollView { Text("Action").onTextAction { }.frame(height: 1000) }.fillWidth().fillHeight()"#,
+        ] {
             let id = hosted(source);
             assert_eq!(told(id, false), None, "{source}");
             assert!(crate::free(id));
+        }
+    }
+
+    #[test]
+    fn hosted_fields_tell_their_name_with_and_without_a_scroll_bar() {
+        for (source, scrolls) in [
+            ("state name = \"\"\nTextField(\"Name\", text: $name)", false),
+            ("state name = \"\"\nScrollView { TextField(\"Name\", text: $name).frame(height: 1000) }.fillWidth().fillHeight()", true),
+        ] {
+            let id = hosted(source);
+            let rows = told(id, false).unwrap();
+            assert!(crate::free(id));
+            assert_eq!(rows.len(), if scrolls { 2 } else { 1 }, "{source}");
+            if scrolls {
+                assert_eq!(rows[0][1..3], ["Int(4294967295)", "Int(20)"]);
+                assert_eq!(rows[0][16..], ["87.69", "Bool(false)"]);
+            }
+            let field = rows.last().unwrap();
+            assert_eq!(field[1..3], ["Int(0)", "Int(10)"], "{source}");
+            assert_eq!(field[7..11], ["0", "0", if scrolls { "40" } else { "200" }, "100"], "{source}");
+            assert_eq!(field[12..15], [r#"Text("Name")"#, r#"Text("")"#, r#"Text("")"#], "{source}");
         }
     }
 
