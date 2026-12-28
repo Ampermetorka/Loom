@@ -207,6 +207,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private let root = Root(), display: LoomMacDisplay, finishShaders: () -> Void
     private var page: LoomRustHandle?, opening: Opening?, surface: Surface?, resources = 1
     var reason: String?
+    private var cleanup: Timer? { didSet { oldValue?.invalidate() } }
     private var deadline = Double.infinity, isMoving = false, stopFrames: (() -> Void)?, commitObserver: CFRunLoopObserver?, observing = false
     private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), isWorking = false, waiting: (reason: LoomRustTimes.Reason, swift: Double)?
     private var scrollBranches: [Bool] = [], places: [LoomRustPlace] = [], slid: Int?, shown: CGFloat = 0
@@ -444,7 +445,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if !loomRustControls { root.show = { [weak self] in self?.flushPendingSync() } }
     }
 
-    deinit { if let commitObserver { CFRunLoopObserverInvalidate(commitObserver) }; stopFrames?() }
+    deinit { if let commitObserver { CFRunLoopObserverInvalidate(commitObserver) }; cleanup?.invalidate(); stopFrames?() }
 
     fileprivate var textSystem: TextSystem { view.textSystem }
     func prepareTail(spans: [Value]) { textSystem.prepareTail(spans: spans) }
@@ -968,6 +969,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private func readMotion() -> [LoomRustScroll]? {
         guard let motion = page?.motion else { return nil }
         (isMoving, hasBusy, scrollingToRow, deadline) = (motion.flags & 1 != 0, motion.flags & 2 != 0, motion.flags & 4 != 0, motion.deadline)
+        cleanup = motion.flags & 128 != 0 && clock == nil ? cleanupTimer(deadline) { [weak self] in self?.tick() } : nil
         return motion.scrolls
     }
 
@@ -1788,8 +1790,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             return
         }
         let origin = TextLayer.origin(box, bounds: CGRect(origin: .zero, size: letters.bounds.size), inset: Insets(), align: element.style.textAlign)
-        LoomLayerTransaction.begin(animated: false)
-        defer { LoomLayerTransaction.commit() }
+        LoomLayerTransaction.begin(animated: false); defer { LoomLayerTransaction.commit() }
         let content = letters.sublayers?.first { $0 !== selectionMark }, plane = content == nil ? parent : letters
         selectionMark.position = content == nil ? CGPoint(x: letters.position.x + origin.x, y: letters.position.y + origin.y) : origin
         selectionMark.contentsScale = view.themeScale
@@ -1846,7 +1847,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         root.removeFromSuperlayer(); display.lowerRoot.removeFromSuperlayer(); display.upperRoot.removeFromSuperlayer()
         LoomLayerTransaction.still { hosted.indices.forEach(detachRoute); paintSwift(opacity: 1) }; hosted = []
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
-        stopFrames?(); stopFrames = nil
+        cleanup = nil; stopFrames?(); stopFrames = nil
         drawn.values.forEach(clear); drawn.removeAll()
         if !view.spriteViews.isEmpty { view.syncSprites() }
         returnHostedLayers()
@@ -2727,26 +2728,20 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if phase >= 4 {
             guard let args = reader.values() else { return nil }
             if !name.isEmpty { _ = view.handle(name, args) }
-            resources += 1
-            sync(.update)
-            return args
+            resources += 1; sync(.update); return args
         }
         guard let x = reader.double(), let y = reader.double(), let z = reader.double() else { return nil }
         return [.string(name), .double(x), .double(y), .double(z)]
     }
 
-    private var fixedScene = false
+    private var fixedScene = false, sceneTick = 0.0, pendingImages: Set<String> = []
     var sceneTime: Double { page.map { LoomRustSceneClock($0.id, false) } ?? 0 }
-    private var sceneTick = 0.0
     private var pageAudio: LoomPageAudio? { view.plugins.first(where: { $0 is LoomPageAudio }) as? LoomPageAudio }
-    private var pendingImages: Set<String> = []
     static func refreshSceneImages(_ names: Set<String>) {
         for page in LoomRustSession.pages where !page.pendingImages.isDisjoint(with: names) {
-            page.pendingImages.subtract(names)
-            page.display.sceneChanged?()
+            page.pendingImages.subtract(names); page.display.sceneChanged?()
         }
     }
-
     private func schedule() {
         if view.runtime.document.uses(.scene3d, .physics), let page {
             let active = view.plugins.contains(where: { ($0 as? LoomPage3D)?.usesPageScene == true || ($0 as? LoomPage2D)?.usesPageScene == true })
@@ -2758,13 +2753,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if let page, let audio = pageAudio, audio.usesPageScene,
            let bytes = LoomRustHandle.bytes(LoomRustAudio(page.id, 2)), !bytes.isEmpty,
            let packet = bytes.first == 255 ? LoomRustHandle.bytes(LoomRustAudio(page.id, audio.pageAudioAllowed ? 1 : 0)) : bytes, !packet.isEmpty {
-            var reader = LoomRustReader(packet)
-            audio.receiveAudio(&reader)
+            var reader = LoomRustReader(packet); audio.receiveAudio(&reader)
         }
-        if isMoving || deadline.isFinite, stopFrames == nil { stopFrames = view.loomFrames(maxFps: 60) { [weak self] _ in self?.tick() } }
-        else if !(isMoving || deadline.isFinite), let stop = stopFrames { stopFrames = nil; stop() }
+        let frames = isMoving || deadline.isFinite && cleanup == nil
+        if frames, stopFrames == nil { stopFrames = view.loomFrames(maxFps: 60) { [weak self] _ in self?.tick() } }
+        else if !frames, let stop = stopFrames { stopFrames = nil; stop() }
     }
-
     private func tick() {
         let now = frameTime
         guard isMoving || deadline <= now else { return }
@@ -2778,6 +2772,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         sync(.motion)
     }
+}
+
+private func cleanupTimer(_ deadline: Double, _ fire: @escaping () -> Void) -> Timer {
+    let timer = Timer(fire: Date(timeIntervalSince1970: deadline), interval: 0, repeats: false) { _ in fire() }
+    RunLoop.main.add(timer, forMode: .common); return timer
 }
 
 private struct Hosted { weak var host: LoomPresentationHost?; let origin: CGPoint }
@@ -2853,6 +2852,7 @@ private extension LoomPipeline {
 
 final class LoomRustLayerPage {
     private unowned let host: LoomLayerHost
+    private var cleanup: Timer? { didSet { oldValue?.invalidate() } }
     private var frames: LoomFrameLink?, deadline = Double.infinity
     private let root = LoomPlaneLayer.make(), display: LoomMacDisplay, finishShaders: () -> Void
     private var resources = 0, session: LoomRustSession?, parts: [UInt64: (LoomLayer, Element?)] = [:]
@@ -2866,7 +2866,7 @@ final class LoomRustLayerPage {
         host.content.addSublayer(display.lowerRoot); host.content.addSublayer(root)
     }
 
-    func reset() { session = nil; frames = nil; resources += 1 }
+    func reset() { session = nil; frames = nil; cleanup = nil; resources += 1 }
 
     func present(_ size: CGSize, layout: Bool) -> Bool {
         let runtime = host.runtime, text = host.textSystem, scale = text.scale
@@ -2880,21 +2880,21 @@ final class LoomRustLayerPage {
         if layout {
             guard var frames = page.observe([.string("openingFrames")]), LoomRustPage.adoptFrame(runtime.root, &frames), frames.isAtEnd else { return fail("openingFrames") }
         }
-        LoomLayerTransaction.begin(animated: false)
-        defer { LoomLayerTransaction.commit() }
+        LoomLayerTransaction.begin(animated: false); defer { LoomLayerTransaction.commit() }
         let upper = host.pipeline.renderer.raisedHost?() ?? host.content
         if display.upperRoot.superlayer !== upper { upper.addSublayer(display.upperRoot) }
         for plane in [host.content, display.lowerRoot, root, display.upperRoot] { plane.frame = CGRect(origin: .zero, size: size); plane.contentsScale = scale }
         if display.present(page: page.id, scale: scale) == .fallback { return fail(display.fallbackReason ?? "display") }
         finishShaders()
-        deadline = page.motion.map { $0.flags & 1 == 0 ? $0.deadline : 0 } ?? .infinity
-        if !deadline.isFinite { frames = nil }
-        else if frames == nil {
-            frames = LoomScreenFrames.shared.link { [weak self] _ in
-                guard let self, self.deadline <= Date().timeIntervalSince1970, !self.host.hasPendingUpdate else { return }
-                _ = self.present(self.host.size, layout: false)
-            }
+        let motion = page.motion
+        deadline = motion.map { $0.flags & 1 == 0 ? $0.deadline : 0 } ?? .infinity
+        let draw = { [weak self] in
+            guard let self, self.deadline <= Date().timeIntervalSince1970, !self.host.hasPendingUpdate else { return }
+            _ = self.present(self.host.size, layout: false)
         }
+        cleanup = (motion?.flags ?? 0) & 128 != 0 ? cleanupTimer(deadline, draw) : nil
+        if !deadline.isFinite || cleanup != nil { frames = nil }
+        else if frames == nil { frames = LoomScreenFrames.shared.link { _ in draw() } }
         for (id, part) in parts where part.0.superlayer == nil {
             if part.1 == nil { part.0.endShading() } else { host.pipeline.renderer.unhost(part.0) }
             parts[id] = nil

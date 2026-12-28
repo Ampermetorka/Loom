@@ -1936,6 +1936,7 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
                 w.floats(&[place])?;
             }
         }
+        w.0[0] |= u8::from(!moving && snapshot.display.drawing().and_then(|s| s.cleanup) == Some(due)) << 7;
         w.0[0] |= u8::from(is_busy) << 1 | u8::from(snapshot.layout.is_moving()) << 2 | u8::from(snapshot.layout.has_swiped_rows()) << 3;
         w.0[0] |= u8::from(!snapshot.layout.cleared_tokens().is_empty()) << 6;
         w.0[0] |= u8::from(live.scrolls.row_generation != snapshot.layout.row_generation) << 4;
@@ -2951,6 +2952,22 @@ pub(crate) mod motion_tests {
         let answer = super::open(Some(&bytes), 2, Some(&packet(None, None)));
         assert_eq!(answer.state, crate::DONE);
         answer.id
+    }
+
+    pub(crate) fn touch(id: u64, time: f64, down: bool) {
+        use loom_runtime::controls::{Point, actions::Tap, batch::{Input, TimedInput}};
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        live.surface.now = time;
+        let point = Point { x: 210., y: 680. };
+        let event = if down { Input::Press { point } } else { Input::Release { point, window_local: None, cancelled: false } };
+        live.page.step_inputs(&[], &[TimedInput { time, event }], live.surface, &mut live.metrics, |_, _, _| Tap::default()).unwrap();
+        perform(live, live.surface, &[], &[], Output::Advance).unwrap();
+    }
+
+    pub(crate) fn schedule(id: u64) -> (bool, f64) {
+        find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().page.motion_schedule()
     }
 
     pub(crate) fn show_with_image(id: u64, name: &str, size: Size) {

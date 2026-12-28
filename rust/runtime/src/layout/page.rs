@@ -1291,6 +1291,7 @@ impl PageLayout {
 
     pub fn set_native_loops(&mut self, native: bool) {
         self.native_loops = native;
+        self.answers.native = native;
     }
 
     pub fn set_host_insets(&mut self, insets: Option<[f64; 2]>) -> bool {

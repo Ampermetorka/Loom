@@ -272,6 +272,7 @@ pub struct Scene {
     reduced_transparency: bool,
     glass_tints: super::GlassTints,
     pub wake: Option<f64>,
+    pub cleanup: Option<f64>,
     turns_at: Option<f64>,
     fins: Vec<super::spinner::Fins>,
     arcs: Vec<(usize, super::Endless)>,
@@ -355,6 +356,7 @@ impl Scene {
 
     pub(crate) fn next(&self, shown_at: f64, turns: bool) -> Option<f64> {
         if turns { self.wake } else { self.next_wake() }.map(|wake| shown_at + if wake > FRAME { wake } else { wake.min(FRAME - EARLY) })
+            .into_iter().chain(self.cleanup).reduce(f64::min)
     }
 
     pub fn hosted_glass_group(&self, session: &crate::session::Session<'_>, at: usize, glass: &super::GlassStyle) -> Option<usize> {
@@ -658,6 +660,7 @@ impl Scene {
         self.turn_origins.clear();
         self.bends = false;
         self.loops.clear();
+        self.cleanup = None;
         self.fins.clear();
         self.arcs.clear();
         self.commands.clear();
@@ -838,6 +841,10 @@ impl Pen<'_> {
     }
 
     pub(super) fn play(&mut self, movement: super::Loop, pivot: [f64; 2]) {
+        if let Some(end) = movement.cleanup() {
+            self.into.cleanup = Some(self.into.cleanup.map_or(end, |old| old.min(end)));
+            self.into.breaks += 1;
+        }
         self.into.loops.push((self.into.commands.len(), movement, pivot));
     }
 
@@ -1287,7 +1294,7 @@ impl PageLayout {
         if into.last.commands.capacity() / 4 > into.commands.len().max(256) {
             into.last = keep::WrittenScene::default();
         }
-        into.due = into.next_wake().map_or(f64::INFINITY, |wake| if wake > FRAME { now + wake } else { now });
+        into.due = into.next_wake().map_or(f64::INFINITY, |wake| if wake > FRAME { now + wake } else { now }).min(into.cleanup.unwrap_or(f64::INFINITY));
         (into.drawn, into.composed) = (now, now);
         true
     }
@@ -2781,6 +2788,9 @@ impl Traversal<'_> {
             pen.into.turn_origins.push((pen.into.commands.len(), [frame.x, frame.y]));
             pen.open(Effect::Transform(pose));
         }
+        if answer.is_some() && pen.native_cycle() {
+            self.answers.play(e, self.pivot(e, frame), frame.width.max(frame.height), &mut pen);
+        }
         let own_anchor = if face.is_some() { [frame.x + frame.width / 2., frame.y + frame.height / 2.] } else { anchor };
         let own_matrix = own_matrix.map(|matrix| (matrix, own_anchor));
         for (matrix, anchor) in own_matrix.into_iter().chain(leaning.iter().filter(|m| !is_flat_matrix(m)).map(|m| (m, anchor))) {
@@ -4056,6 +4066,31 @@ impl PageLayout {
         Some((group, kind))
     }
 
+    fn play_ripple(&self, ripple: &super::answers::Ripple, shell: Shell, time: f64, pen: &mut Pen<'_>) {
+        use super::finite::Tracks;
+        let above = pen.level();
+        let [x, y] = ripple.center;
+        let (x, y) = (x + shell.frame.x, y + shell.frame.y);
+        let wave = ripple.wave;
+        let r = wave.reach;
+        pen.open(Effect::Clip(shell));
+        if let Some(end) = wave.end {
+            let mut fade = Tracks::default();
+            fade.scalar(0, end, loom_motion::RIPPLE_FADE, 1., |t| wave.opacity(end + t));
+            pen.play(fade.play(LoopPart::Fade), [0.; 2]);
+            pen.open(Effect::Opacity(0.));
+        }
+        if time < wave.start + loom_motion::RIPPLE_GROWTH {
+            let mut grow = Tracks::default();
+            grow.scalar(1, wave.start, loom_motion::RIPPLE_GROWTH, r, |t| wave.radius(wave.start + t) / r);
+            pen.play(grow.play(LoopPart::Turn), [x, y]);
+            pen.open(Effect::Transform(Affine::scaled(1., 1.)));
+        }
+        let frame = Frame { x: x - r, y: y - r, width: r * 2., height: r * 2. };
+        pen.put(Step::Fill { shell: Shell { frame, radii: [r; 4], smooth: false }, color: self.theme.rgba(ripple.ink) });
+        pen.close(above);
+    }
+
     fn draw_ripples(&self, e: u32, kind: Kind, mut shell: Shell, pen: &mut Pen<'_>) {
         let frame = shell.frame;
         if !(frame.width > 0.0 && frame.height > 0.0) {
@@ -4076,6 +4111,10 @@ impl PageLayout {
         }
         let time = self.answers.now();
         for ripple in self.answers.ripples(e) {
+            if pen.native_cycle() {
+                self.play_ripple(ripple, shell, time, pen);
+                continue;
+            }
             let radius = ripple.wave.radius(time);
             let opacity = ripple.wave.opacity(time);
             if !(radius > 0.0 && opacity > 0.0) {

@@ -552,3 +552,76 @@ fn a_turning_mask_can_grow_its_stroke_without_advancing_the_page() {
     assert!((from - 0.5).abs() < 0.001 && to == 0.27);
     assert!(crate::free(display) && crate::free(page));
 }
+
+fn resting(page: u64, end: f64) {
+    assert!(!moves_on(page));
+    let (moving, due) = motion_tests::schedule(page);
+    assert!(!moving && (due == end || (due - end).abs() < 1e-6), "moving={moving} due={due} expected {end}");
+}
+
+fn press_case(style: &str, path: f64, duration: f64, release: f64, expected: impl Fn(f64) -> f64) {
+    let source = format!(r##"Rect().background("#ff0000").fillWidth().fillHeight().{style}.onTap {{ }}"##);
+    let page = motion_tests::hosted(motion_tests::test_page(&source));
+    let display = open().id;
+    present(display, page, 2., 0, accept).unwrap();
+    motion_tests::touch(page, 10., true);
+    resting(page, 10. + duration);
+    assert_eq!(present(display, page, 2., 0, accept), Some(1));
+    let active = playing(display);
+    assert_eq!(active.len(), 1, "{style} {active:?}");
+    let rows = &active[0].1;
+    assert_eq!(rows[0][1], path);
+    for pair in rows[1..].windows(2) {
+        let t = (pair[0][1] + pair[1][1]) * duration / 2.;
+        assert!(((pair[0][2] + pair[1][2]) / 2. - expected(t)).abs() * 1360. < 0.1);
+    }
+    let half = 10. + duration / 2.;
+    later(page, half);
+    assert_eq!(present(display, page, 2., 0, accept), Some(0));
+    assert_eq!(active, playing(display));
+    motion_tests::touch(page, half, false);
+    resting(page, half + release);
+    assert_eq!(present(display, page, 2., 0, accept), Some(1));
+    let returning = playing(display);
+    assert_eq!(returning.len(), 1);
+    assert!((returning[0].1[1][2] - expected(duration / 2.)).abs() < 1e-7);
+    later(page, half + release + 0.01);
+    resting(page, f64::INFINITY);
+    present(display, page, 2., 0, accept).unwrap();
+    assert!(playing(display).is_empty());
+    assert!(crate::free(display) && crate::free(page));
+}
+
+#[test]
+fn a_press_spring_reverses_on_its_own_curve_without_frames() {
+    let change = loom_motion::PressScale { from: 1., to: 0.9 };
+    press_case("pressScale(0.9)", 1., 0.3, 0.3, |t| change.value(t));
+}
+
+#[test]
+fn a_press_dim_reverses_on_its_own_curve_without_frames() {
+    let fade = loom_motion::PressFade { from: 1., to: 0.6, start: 0. };
+    press_case("pressOpacity(0.6)", 0., 0.05, 0.2, |t| fade.opacity(t, false));
+}
+
+#[test]
+fn a_press_wave_is_handed_over_once_and_asks_for_no_frames() {
+    let page = motion_tests::hosted(motion_tests::test_page(r##"Rect().background("#00ff00").fillWidth().fillHeight().ripple("#0000ff").onTap { }"##));
+    let display = open().id;
+    motion_tests::touch(page, 10., true);
+    resting(page, 10.65);
+    present(display, page, 2., 0, accept).unwrap();
+    let growing = playing(display);
+    assert_eq!(growing.len(), 1);
+    later(page, 10.3);
+    assert_eq!(present(display, page, 2., 0, accept), Some(0));
+    motion_tests::touch(page, 10.3, false);
+    resting(page, 10.5);
+    present(display, page, 2., 0, accept).unwrap();
+    assert_eq!(playing(display).len(), 2);
+    later(page, 10.51);
+    resting(page, f64::INFINITY);
+    present(display, page, 2., 0, accept).unwrap();
+    assert!(playing(display).is_empty());
+    assert!(crate::free(display) && crate::free(page));
+}
