@@ -1,5 +1,6 @@
 mod counters;
 mod steps;
+mod wave;
 #[cfg(test)]
 mod card_tests;
 #[cfg(test)]
@@ -2565,6 +2566,13 @@ impl Presenter {
                     style.radii = timing;
                     style.args[..5].copy_from_slice(&arc);
                     style.args[5] = scale;
+                }
+                Step::Control { kind: Kind::GlassWave, frame } if self.direct_controls => {
+                    let sample = scene.wave(cmd.instance)?;
+                    let frame = snap_frame(frame);
+                    style.kind = 4;
+                    style.rect(frame);
+                    node.children = wave::layers(sample, frame, node.identity, node.instance, &mut tree, &mut reserve)?;
                 }
                 Step::Control { kind: Kind::ChartPreview, frame } if self.direct_controls => {
                     let frame = snap_frame(frame);
