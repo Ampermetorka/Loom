@@ -50,7 +50,7 @@ impl Scene<'_> {
             }
             if press {
                 if t.on_drag.is_some() || t.checks_window
-                    || t.on_magnify.is_some() || t.on_rotate.is_some() || t.glass_radius.is_some()
+                    || t.on_magnify.is_some() || t.on_rotate.is_some()
                 {
                     return true;
                 }

@@ -6629,6 +6629,16 @@ fn a_press_that_scales_dims_or_colours_stays_with_the_page() {
     };
     let glass = r#"["material": "glass", "interactive": true]"#;
     let touched = r#"["material": "glass", "interactive": true, "ancestorPress": true]"#;
+    for press in ["", ".onTap { }"] {
+        let bytes = compiled(&format!(
+            "ZStack {{ Rect().frame(width: 20, height: 20).backdrop({glass}){press} }}.frame(width: 100, height: 100).onHover {{ }}"
+        ));
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.snapshot().unwrap();
+        let point = Point { x: 50., y: 50. };
+        assert_eq!(page.needs_platform_pointer(point, true).unwrap(), !press.is_empty());
+        assert!(!page.needs_platform_pointer(point, false).unwrap());
+    }
     for (inside, style, belongs) in [
         (String::new(), String::new(), false),
         (String::new(), ".pressOpacity(0.3)".into(), false),
