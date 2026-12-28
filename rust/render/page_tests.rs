@@ -3146,6 +3146,55 @@ fn a_path_that_fades_in_as_its_parent_leaves_keeps_the_rounded_clip() {
 }
 
 #[test]
+fn a_leaving_mask_covers_the_part_scrolled_into_view() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d06000c000573686f776e07233230633034300866696c6c52756c650470617468076576656e4f64641d4d302030483430",
+        "56343048305a4d3132202d344833325631344831325a07233230343063300a746f704c656164696e670723663066306630046869",
+        "6465137374727563747572616c416e696d6174696f6e02020304010b00010102000201010001000101010000010b0500020a0003",
+        "780b00035000110004110005020a0003500b0003504f00080005050506000200020a0003500b0003500101110003110005070a00",
+        "03180b00031400020003020005080a0003500b00035002020313000001040f000126010001050500020a0003780b0003a0010000",
+        "000101000300030006070c0003ec00010a0003780b0003780108000002010003001100050901090a010a0000000801049a999999",
+        "9999d93f00",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    for scale in [1., 2.] {
+        let mut surface = PageSurface { viewport: Size { width: 60., height: 60. }, ..Default::default() };
+        surface.grid.backing = f64::from(scale);
+        let mut host = NativeHost::default();
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let scroll = {
+            let snapshot = page.snapshot().unwrap();
+            (0..snapshot.session.instances().len()).find(|&i| {
+                snapshot.layout.element(i).is_some_and(|e| snapshot.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll)
+            }).unwrap() as u32
+        };
+        let mut native = NativePage::default();
+        let mut capture = Capture::open(60., 60., scale).unwrap();
+        for (now, hide, distance) in [(0., false, 0.), (0., true, 0.), (0.2, false, 0.), (0.2, false, 10.)] {
+            surface.now = now;
+            let events = hide.then(|| PageEvent::Set(SlotId(0), StateInput::Bool(false)));
+            let snapshot = page.step(events.as_slice(), &[Scroll { instance: scroll, distance }], surface, &mut host).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        }
+        let frame = capture.expose().unwrap();
+        for (x, y, pixel) in frame.enumerate_pixels() {
+            let (u, v) = (x / scale as u32, y / scale as u32);
+            let expected = match (u, v) {
+                (10..22, 30..40) => [136, 152, 216, 255],
+                (22..42, 30..44) => [240, 240, 240, 255],
+                (10..50, 30..) => [136, 216, 152, 255],
+                _ => [240, 240, 240, 255],
+            };
+            assert_eq!(pixel.0, expected, "{scale}x at ({x}, {y})");
+        }
+    }
+}
+
+#[test]
 fn a_view_leaves_under_the_mask_of_its_container() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
