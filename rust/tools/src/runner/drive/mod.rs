@@ -55,11 +55,25 @@ impl From<InspectionError> for String {
     }
 }
 
+pub(crate) fn scale(args: &Arguments<'_>) -> Result<Option<f64>, String> {
+    let Some(value) = args.values.get("--scale") else {
+        return Ok(None);
+    };
+    let scale = parse_double(value)
+        .filter(|s| s.is_finite())
+        .ok_or("--scale needs 1 numbers")?;
+    if !(0.5..=4.).contains(&scale) {
+        return Err("--scale must be 0.5...4".into());
+    }
+    Ok(Some(scale))
+}
+
 fn open<T>(
     file: &Path,
     env: &Environment,
     case: &str,
     mut setup: Record,
+    scale: Option<f64>,
     run: impl FnOnce(&mut Screen<'_>, &Scenario) -> Result<T, String>,
 ) -> Result<T, String> {
     with_prepared(file, env, |prepared, scenarios| {
@@ -76,7 +90,7 @@ fn open<T>(
         setup.remove("motion");
         scenario.apply(&setup)?;
         scenario.validate(&prepared.compiled, prepared.registry)?;
-        Screen::run(prepared, &scenario, |screen| {
+        Screen::run_scaled(prepared, &scenario, false, scale, |screen| {
             for action in &scenario.actions {
                 screen.action(action)?
             }
@@ -692,13 +706,24 @@ pub fn serve(
     file: &Path,
     env: &Environment,
     case: &str,
+    input: impl BufRead,
+    output: impl Write,
+) -> Result<(), String> {
+    serve_at_scale(file, env, case, None, input, output)
+}
+
+pub(crate) fn serve_at_scale(
+    file: &Path,
+    env: &Environment,
+    case: &str,
+    scale: Option<f64>,
     mut input: impl BufRead,
     mut output: impl Write,
 ) -> Result<(), String> {
     let setup = read(&mut input)?
         .and_then(|s| s.as_record().cloned())
         .unwrap_or_else(Record::empty);
-    open(file, env, case, setup, |screen, scenario| {
+    open(file, env, case, setup, scale, |screen, scenario| {
         let missing = missing(screen, scenario);
         let mut previous = state(screen)?;
         let mut calls = screen.calls.len();
