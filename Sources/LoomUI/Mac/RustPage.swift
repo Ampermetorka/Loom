@@ -21,6 +21,7 @@ final class LoomRustHandle {
         return LoomRustAdvance(id, packet.bytes, packet.bytes.count).state == 0
     }
 
+    var motion: (flags: UInt8, deadline: Double, scrolls: [LoomRustScroll])? { Self.bytes(LoomRustMotion(id)).flatMap(LoomRustScroll.read) }
     func nativeState(_ query: [UInt8]) -> UInt8 { (try? loom_page_observe(id, query, query.count).bytes())?.first ?? 1 }
 
     static func bytes(_ answer: LoomRustAnswer) -> [UInt8]? {
@@ -96,7 +97,7 @@ final class LoomRustSession: LoomPageSession {
     private static var hosts: [UInt64: Host] = [:], next: UInt64 = 0
     static var pages: [LoomRustPage] { hosts.values.compactMap { $0.session?.owner } }
     private let id: UInt64
-    private weak var runtime: LoomRuntime?, text: TextSystem?
+    private weak var runtime: LoomRuntime?, text: LoomRustMeasurer?
     weak var owner: LoomRustPage?
     private(set) var handle: LoomRustHandle?
     private var wake: DispatchWorkItem?, due = Double.infinity
@@ -116,7 +117,7 @@ final class LoomRustSession: LoomPageSession {
         })
     }
 
-    init?(_ runtime: LoomRuntime, owner: LoomRustPage? = nil, text: TextSystem? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null) {
+    init?(_ runtime: LoomRuntime, owner: LoomRustPage? = nil, text: LoomRustMeasurer? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null) {
         id = Self.next + 1; Self.next = id
         self.runtime = runtime; self.owner = owner; self.text = text
         let displayOnly = settings != nil
@@ -187,7 +188,7 @@ final class LoomRustSession: LoomPageSession {
                 _ = LoomRustReply(request, session.chunks, n)
                 return
             }
-        default: answer = session.owner?.answer(kind, reader) ?? session.text?.measurement(kind, reader)
+        default: answer = session.owner?.answer(kind, reader) ?? session.text?.measurement(kind, reader, keeping: nil)
         }
         if let answer { _ = LoomRustReply(request, answer, answer.count) }
     }
@@ -1129,7 +1130,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         scrollingToRow = true; return true
     }
     private func readMotion() -> [LoomRustScroll]? {
-        guard let page, let motion = LoomRustHandle.bytes(LoomRustMotion(page.id)).flatMap(LoomRustScroll.read) else { return nil }
+        guard let motion = page?.motion else { return nil }
         (isMoving, hasBusy, scrollingToRow, deadline) = (motion.flags & 1 != 0, motion.flags & 2 != 0, motion.flags & 4 != 0, motion.deadline)
         return motion.scrolls
     }
