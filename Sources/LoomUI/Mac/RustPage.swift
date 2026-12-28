@@ -538,9 +538,8 @@ final class LoomRustSession: LoomPageSession {
             if case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count), .bool(true)]) }
             return .list([.int(slot), value])
         }
-        var fields = [settings, Value.list(bindings), .list(initial), colors, backdrop]
-        if owner == nil { fields.append(.bool(true)) }
-        let config = LoomRustPacket(.list(fields), compact: true)
+        let mode: [Value] = owner != nil ? [] : LoomSwiftTrial.rustOnly ? [.bool(true), .string("translations")] : [.bool(true)]
+        let config = LoomRustPacket(.list([settings, .list(bindings), .list(initial), colors, backdrop] + mode), compact: true)
         handle = LoomRustHandle(LoomRustOpenPage(document, document.count, UInt32(runtime.trust.rawValue), config.bytes, config.bytes.count, id, Self.ask))
         chunks = []; chunkShapes = []
         if handle == nil { return nil }
@@ -569,6 +568,7 @@ final class LoomRustSession: LoomPageSession {
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
             return
+        case 12: answer = runtime.environment.map { Array($0.localized(String(decoding: bytes, as: UTF8.self)).utf8) }
         case 11:
             guard let node = reader.count().flatMap(Int32.init(exactly:)), let id = reader.integer(8), let key = reader.value(), let item = reader.value() else { return }
             answer = [runtime.preparePageRow(id, node: node, key: key, item: item) ? 1 : 0]

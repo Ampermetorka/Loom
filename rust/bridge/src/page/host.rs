@@ -31,6 +31,7 @@ pub(crate) const TEXT_BATCH: u32 = 8;
 pub(crate) const SLOT_SNAPSHOT: u32 = 9;
 pub(crate) const BASELINE: u32 = 10;
 pub(crate) const ROW_PREPARE: u32 = 11;
+pub(crate) const TRANSLATION: u32 = 12;
 
 const SHOWN_LETTERS: u32 = 1 << 31;
 const COPY_SHIFT: u32 = 24;

@@ -1113,9 +1113,10 @@ pub(crate) fn open_hosted(
                 let &[settings, bindings, slots, colors, backdrop, ref mode @ ..] = list(root)? else {
                     return None;
                 };
-                let deferred = match mode {
-                    [] => false,
-                    [Input::Bool(true)] => true,
+                let (deferred, lookup) = match mode {
+                    [] => (false, false),
+                    [Input::Bool(true)] => (true, false),
+                    [Input::Bool(true), Input::Text("translations")] => (true, true),
                     _ => return None,
                 };
                 let edges = insets(settings)?;
@@ -1156,7 +1157,7 @@ pub(crate) fn open_hosted(
                     })
                     .collect::<Option<Vec<(&str, [f64; 4])>>>()?;
                 let (backdrop, phase) = wallpaper(backdrop)?;
-                let library = std::sync::Arc::new(library::Library::hosted(asker));
+                let library = std::sync::Arc::new(library::Library::hosted(asker, lookup));
                 let mut metrics = Measurements {
                     hosted: Some(Hosted {
                         asker,
