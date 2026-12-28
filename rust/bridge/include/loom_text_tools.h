@@ -9,7 +9,7 @@ bool loom_text_has_complete_link_tail(const uint16_t *_Nonnull text, size_t leng
 
 typedef struct { int64_t index; double x, advance; } LoomPieceGlyph;
 typedef struct { size_t start, end; double left, right; } LoomPieceSpan;
-size_t loom_text_piece(const LoomPieceGlyph *_Nonnull glyphs, size_t count, int64_t start, int64_t end, bool slabs, bool token, double edge, LoomPieceSpan *_Nonnull spans);
+size_t loom_text_piece_spans(const LoomPieceGlyph *_Nonnull glyphs, size_t count, int64_t start, int64_t end, bool slabs, bool token, double edge, LoomPieceSpan *_Nonnull spans);
 typedef struct { double x, y, width, height; } LoomPieceClip;
 LoomPieceClip loom_text_piece_clip(double left, double right, double edge, double origin, double scale, double offset, double inverse, bool underline, double y, double height);
 

@@ -1443,7 +1443,7 @@ impl Number for text_tools::LoomPieceGlyph {}
 impl Number for text_tools::LoomPieceSpan {}
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_text_piece(
+extern "C" fn loom_text_piece_spans(
     glyphs: *const text_tools::LoomPieceGlyph,
     count: usize,
     start: i64,
@@ -1453,12 +1453,14 @@ extern "C" fn loom_text_piece(
     edge: f64,
     spans: *mut text_tools::LoomPieceSpan,
 ) -> usize {
-    let mut used = 0;
-    let state = fill(glyphs, count, spans, count, |glyphs, spans| {
-        used = text_tools::piece(glyphs, start..end, slabs, token, edge, spans);
-        true
-    });
-    if state == DONE { used } else { 0 }
+    guard(0, || {
+        let mut used = 0;
+        let state = fill(glyphs, count, spans, count, |glyphs, spans| {
+            used = text_tools::piece(glyphs, start..end, slabs, token, edge, spans);
+            true
+        });
+        if state == DONE { used } else { 0 }
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -1466,7 +1468,9 @@ extern "C" fn loom_text_piece_clip(
     left: f64, right: f64, edge: f64, origin: f64, scale: f64, offset: f64,
     inverse: f64, underline: bool, y: f64, height: f64,
 ) -> text_tools::LoomPieceClip {
-    text_tools::piece_clip(left, right, edge, origin, scale, offset, inverse, underline, y, height)
+    guard(text_tools::LoomPieceClip::default(), || {
+        text_tools::piece_clip(left, right, edge, origin, scale, offset, inverse, underline, y, height)
+    })
 }
 
 #[unsafe(no_mangle)]
