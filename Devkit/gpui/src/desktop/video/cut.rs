@@ -98,6 +98,7 @@ struct Movie {
     duration: i64,
     colors: [u32; 4],
     is_sideways: bool,
+    is_vp: bool,
 }
 
 static CUTS: LazyLock<Mutex<HashMap<u32, Cut>>> = LazyLock::new(Mutex::default);
@@ -197,6 +198,7 @@ fn movie(path: &str) -> Result<Movie> {
             tags.into_iter().find(|tag| *tag > 0).unwrap_or(if is_small { small } else { large }.cast_unsigned())
         }),
         is_sideways: matches!(orientation, VideoOrientation::Rotate90 | VideoOrientation::Rotate270),
+        is_vp: video.Subtype()?.to_string_lossy().starts_with("VP"),
     };
     if movie.width > 0. && movie.height > 0. && movie.duration > 0 { Ok(movie) } else { Err(E_FAIL.into()) }
 }
@@ -261,6 +263,11 @@ fn rgba(nv12: &[u8], (width, height): (usize, usize), step: usize, colors: [u32;
 fn film(movie: &Movie, source: &str, (start, end): (i64, i64), profile: &MediaEncodingProfile) -> Result<Vec<u8>> {
     let film: IRandomAccessStream = InMemoryRandomAccessStream::new()?.cast()?;
     let transcoder = transcoder(start, end.min(movie.duration))?;
+    if movie.is_vp {
+        let [out_width, out_height] = [movie.width, movie.height].map(|side| (side as u32).next_multiple_of(2));
+        let whole = LoomVideoView { left: 0., top: 0., width: movie.width, height: movie.height, turns: 0, mirrored: false, out_width, out_height };
+        show(&transcoder, movie, whole)?;
+    }
     ready(&transcoder, source, &film, profile)?.TranscodeAsync()?.join()?;
     let size = u32::try_from(film.Size()?).map_err(|_| E_FAIL)?;
     let reader = DataReader::CreateDataReader(&film.GetInputStreamAt(0)?)?;
@@ -281,6 +288,7 @@ fn shot(movie: &Movie, source: &str, time: i64, step: usize) -> Result<Pixmap> {
     movie.color(&video.Properties()?)?;
     let profile = MediaEncodingProfile::new()?;
     profile.SetContainer(&container)?;
+    profile.SetAudio(None)?;
     profile.SetVideo(&video)?;
     let start = movie.frame_start(time.min(movie.duration - SHOTS[0]).max(0));
     for length in SHOTS {
@@ -317,6 +325,11 @@ fn transcoder(start: i64, end: i64) -> Result<MediaTranscoder> {
     Ok(transcoder)
 }
 
+fn show(transcoder: &MediaTranscoder, movie: &Movie, view: LoomVideoView) -> Result<()> {
+    let effect = view.effect(movie)?;
+    transcoder.AddVideoEffectWithSettings(&effect.ActivatableClassId()?, true, &effect.Properties()?)
+}
+
 fn ready(transcoder: &MediaTranscoder, source: &str, output: &IRandomAccessStream, profile: &MediaEncodingProfile) -> Result<PrepareTranscodeResult> {
     let source = FileRandomAccessStream::OpenAsync(&HSTRING::from(source), FileAccessMode::Read)?.join()?;
     let prepared = transcoder.PrepareStreamTranscodeAsync(&source, output, profile)?.join()?;
@@ -325,8 +338,7 @@ fn ready(transcoder: &MediaTranscoder, source: &str, output: &IRandomAccessStrea
 
 fn prepare(movie: &Movie, source: &str, output: &IRandomAccessStream, format: LoomVideoFormat, view: LoomVideoView, range: LoomVideoRange) -> Result<PrepareTranscodeResult> {
     let transcoder = transcoder(range.start, range.end)?;
-    let effect = view.effect(movie)?;
-    transcoder.AddVideoEffectWithSettings(&effect.ActivatableClassId()?, true, &effect.Properties()?)?;
+    show(&transcoder, movie, view)?;
     let (width, height) = movie.asked(format.width, format.height);
     let profile = profile(LoomVideoFormat { width, height, ..format })?;
     movie.color(&profile.Video()?.Properties()?)?;
