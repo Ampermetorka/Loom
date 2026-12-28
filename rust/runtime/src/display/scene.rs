@@ -2377,13 +2377,13 @@ impl Traversal<'_> {
             })
             && (!page.only_wraps(e, kind) || kind == Kind::Group && into.has_saved_row(page, e))
         {
-            let &Reach { sides, still, .. } = page.reached(e, 0);
-            let [left, top, right, bottom] = if roams { still } else { sides }.map(f64::from);
+            let &Reach { sides, drawn, still, .. } = page.reached(e, 0);
+            let [sides, drawn] = if roams { [still; 2] } else { [sides, drawn] }.map(|sides| sides.map(f64::from));
             let content = if kind.transparent() { scope.origin } else { [scope.origin[0] + own.x, scope.origin[1] + own.y] };
             let vx = scope.clip.x - scope.origin[0];
             let vy = scope.clip.y - scope.origin[1];
             let view = [vx, vy, vx + scope.clip.width, vy + scope.clip.height];
-            let place = [Place::of([left, right], [view[0], view[2]]), Place::of([top, bottom], [view[1], view[3]])];
+            let place = [0, 1].map(|at| Place::of([sides, drawn].map(|sides| [sides[at], sides[at + 2]]), [view[at], view[at + 2]]));
             if into.keeps && let Some(index) = keep::keep_scene_subtree(page, e, scope, scope.grid().density(), content, view, place, into) {
                 page.reaches[e as usize].scene_seen = index;
                 return;

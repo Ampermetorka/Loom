@@ -2622,7 +2622,7 @@ fn rows_that_only_move_keep_their_symbol() {
     let _guard = media::tests::exclusive();
     let bytes = kept_rows_page();
     let mut rows = KeptRows::open(&bytes, 0);
-    assert_eq!(rows.scroll(0.).1, 5);
+    assert_eq!(rows.scroll(0.).1, 7);
     let first = rows.scroll(5.).0;
     for distance in [5., 5., -5., -5.] {
         let (shown, asked) = rows.scroll(distance);
@@ -3091,7 +3091,7 @@ fn a_kept_row_can_leave_and_come_back_without_a_leak() {
         let mut rows = KeptRows::open(&bytes, shade);
         let mut round = || {
             let shown = [5., 240., 5., -5., -240., -5.].map(|distance| rows.scroll(distance).0.len());
-            assert!(shown.iter().all(|&shown| shown >= looks) && live_host_images() <= 6);
+            assert!(shown.iter().all(|&shown| shown >= looks) && live_host_images() <= 7);
             (shown, media::count())
         };
         round();

@@ -444,6 +444,7 @@ pub(super) fn framed(reach: [f32; 4]) -> Frame {
 #[derive(Clone, Copy)]
 pub(crate) struct Reach {
     pub(super) sides: [f32; 4],
+    pub(super) drawn: [f32; 4],
     pub(super) still: [f32; 4],
     pub(super) nap: u32,
     seen: u32,
@@ -456,6 +457,7 @@ pub(crate) struct Reach {
 impl Reach {
     pub(crate) const UNKNOWN: Self = Self {
         sides: NOWHERE,
+        drawn: NOWHERE,
         still: EVERYWHERE,
         nap: NIL,
         seen: NIL,
@@ -791,11 +793,12 @@ impl PageLayout {
         if leaf && !scope.keeps && !node.has(bit::REACHED) {
             return self.write_element(e, scope, grid, into);
         }
-        let reach = self.reached(e, 0).sides;
-        let ([left, top, right, bottom], [x, y, across, down]) = (reach.map(f64::from), scope.view);
+        let &Reach { sides, drawn, .. } = self.reached(e, 0);
+        let ([left, top, right, bottom], [x, y, across, down]) = (sides.map(f64::from), scope.view);
         if right < x || bottom < y || left > across || top > down {
             return;
         }
+        let [left, top, right, bottom] = drawn.map(f64::from);
         let inside = [left >= x && right <= across, top >= y && bottom <= down];
         if leaf
             || inside == [false; 2]
@@ -1305,7 +1308,7 @@ impl PageLayout {
         let node = self.layout.tree.n(e);
         let (kind, frame, count) = (node.kind, node.frame, node.kids.len());
         if depth >= MAX_DEPTH {
-            self.reaches[e as usize] = Reach { sides: EVERYWHERE, ..Reach::UNKNOWN };
+            self.reaches[e as usize] = Reach { sides: EVERYWHERE, drawn: EVERYWHERE, ..Reach::UNKNOWN };
             return;
         }
         let hidden = self.layout.tree.style(e).has(flag::HIDDEN);
@@ -1329,6 +1332,7 @@ impl PageLayout {
             let margin = crate::layout::slides::ink_margin(kind, frame);
             margin.map_or(around(frame), |margin| widened(around(frame), margin))
         };
+        let mut drawn = if matches!(kind, Kind::Image | Kind::Media) && sides != NOWHERE && !empty(frame) { around(frame) } else { sides };
         let (mut roams, mut ordered) = (false, false);
         let mut still = if hidden || transparent { NOWHERE } else { joined(sides, around(frame)) };
         let mut far = false;
@@ -1341,9 +1345,10 @@ impl PageLayout {
             let by = if transparent { [0.0; 2] } else { [frame.x, frame.y] };
             for at in 0..count {
                 let child = self.layout.tree.children(e)[at];
-                let Reach { sides: inner, still: rest, .. } = *self.reached(child, depth + 1);
+                let Reach { sides: inner, drawn: seen, still: rest, .. } = *self.reached(child, depth + 1);
                 roams |= self.layout.tree.n(child).has(bit::ROAMS);
                 sides = joined(sides, moved(inner, by));
+                drawn = joined(drawn, moved(seen, by));
                 far |= rest == EVERYWHERE;
                 if inner != NOWHERE && rest != EVERYWHERE {
                     still = joined(still, moved(rest, by));
@@ -1359,10 +1364,12 @@ impl PageLayout {
         roams |= !hidden && (self.movers.covers(e) || effects.is_some_and(|effects| effects.roams()));
         if !roams && !transparent && sides != NOWHERE {
             if let Some(effects) = effects {
-                sides = widened(sides, effects.spread());
+                let spread = effects.spread();
+                (sides, drawn) = (widened(sides, spread), widened(drawn, spread));
             }
             if !self.poses.is_empty() && let Some(pose) = self.posed(e, frame) {
-                sides = joined(sides, around(pose.bounds(framed(sides))));
+                let posed = |sides| joined(sides, around(pose.bounds(framed(sides))));
+                (sides, drawn) = (posed(sides), posed(drawn));
             }
         }
         let still = match (roams, far) {
@@ -1375,7 +1382,7 @@ impl PageLayout {
         node.bits = node.bits & !bit::ROAMS | bit::REACHED | if roams { bit::ROAMS } else { 0 };
         let only_moved = std::mem::take(&mut node.only_moved) && !self.movers.motions.contains_key(&e);
         let scene_seen = if only_moved { self.reaches[e as usize].scene_seen } else { NIL };
-        self.reaches[e as usize] = Reach { sides, still, layered, ordered, stirs: None, seen: NIL, scene_seen, nap: NIL };
+        self.reaches[e as usize] = Reach { sides, drawn, still, layered, ordered, stirs: None, seen: NIL, scene_seen, nap: NIL };
     }
 
     pub(crate) fn holds(&self, e: u32, chosen: u32) -> bool {
