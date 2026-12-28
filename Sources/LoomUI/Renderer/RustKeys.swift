@@ -13,7 +13,7 @@ extension Screen {
 
     func publishRustField() {
         guard Self.rustTypist === self else { rustDragWindow = nil; return }
-        guard case (var answer, let size)? = askRustField([], checkingDrag: rustDragWindow != nil) else { rustDragWindow = nil; Self.rustField.identity = nil; return RenderWindows.current.publish(RenderedField(session: 0)) }
+        guard case (var answer, let size)? = askRustField([], checkingDrag: rustDragWindow != nil) else { rustDragWindow = nil; return Self.leaveRustField() }
         if rustDragWindow != nil, answer.byte() != 1 { rustDragWindow = nil }
         guard let identity = answer.integer(8) else { return }
         (Self.typesEntry, Self.typesCode) = (size == 44, size == 48)

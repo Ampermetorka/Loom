@@ -1492,6 +1492,29 @@ mod tests {
     }
 
     #[test]
+    fn told_controls_keep_their_fields_and_their_neighbor() {
+        let id = hosted(r#"VStack(spacing: 0) {
+            TimePicker(time: ["hours": 9, "minutes": 5, "seconds": 7]).accessibilityLabel("Alarm").frame(width: 120, height: 30)
+            CodeField(count: 3).accessibilityLabel("Entry").frame(width: 180, height: 36)
+            Text("Next")
+        }"#);
+        let rows = told(id, false).unwrap();
+        assert!(crate::free(id));
+        let labels = ["Alarm", "Hours", "Minutes", "Seconds", "Entry", "Digit 1 of 3", "Digit 2 of 3", "Digit 3 of 3", "Next"];
+        assert_eq!(rows.len(), labels.len());
+        for (index, (row, label)) in rows.iter().zip(labels).enumerate() {
+            assert_eq!(row[12], format!("{:?}", Input::Text(label)));
+            if index < 8 {
+                assert_eq!(row[0], rows[index / 4 * 4][0]);
+                assert_eq!(row[1], format!("{:?}", Input::Int((index % 4) as i64)));
+            }
+        }
+        for (row, value) in rows.iter().zip(["09:05:07", "9", "5", "7"]) {
+            assert_eq!(row[13], format!("{:?}", Input::Text(value)));
+        }
+    }
+
+    #[test]
     fn equivalent_control_labels_get_their_headings_and_keep_their_spelling() {
         for (second, first_label, second_label) in [
             ("Cafe\u{301}", "First, Café", "Second, Cafe\u{301}"),

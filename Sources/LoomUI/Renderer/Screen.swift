@@ -52,7 +52,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func drawRustPage(_ size: CGSize, scale: Double, time: Double, canvas: Canvas) -> Bool {
         (drawsRustPage, rustPagePlace, rustPageTime) = (false, nil, nil)
         #if LOOM_NO_SWIFT_ENGINE
-        if needsInputLayout { relayout() }
+        if needsInputLayout { takeUpdates(in: size); relayout() }
         #endif
         guard permitsRustDisplay else { return decline("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
@@ -153,7 +153,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 child.beginFrame(inner.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 defer { child.drawing = false }
                 (child.drawsRustPage, child.rustPagePlace, child.rustPageTime) = (false, nil, nil)
-                if child.needsInputLayout { child.relayout() }
+                if child.needsInputLayout { child.takeUpdates(in: child.size); child.relayout() }
                 guard child.permitsRustDisplay, let result = child.prepareRustPage(child.size, scale, time) else { return }
                 nested[name] = child
                 child.drawsRustPage = true
@@ -1474,9 +1474,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let target = child(p)
         if button == 0 { pressedChild = target } else { secondaryChild = target }
         if button == 0, painter.bar.target(at: p, in: self) != nil || hostKeepsFocus(at: p) { return true }
-        let childKeepsFocus = target.map { child in
-            child.preparePress(at: child.local(p), button: button)
-        } ?? false
+        let childKeepsFocus = target.map { $0.preparePress(at: $0.local(p), button: button) } ?? false
         if target == nil, !hostTakesFocus, (hit(p) { Field.takes($0) }?.element ?? inputNear(p)) == nil { return true }
         guard button == 0, runtime.declinesFocus, let (e, _) = hit(p, { e in
             e.style.declinesFocus || e.isPointerControl(isInteractive: Self.interactive)
@@ -1920,7 +1918,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if LOOM_PORTABLE && !os(Android)
         if runtime.hasGeometryBindings, rustWheelPoint != nil, glideOwner?.kind == .page, let list = hostedPage?.turnedList { glideOwner = GlideOwner(list.element, .scroll) }
         if button == 0, rustHoldsTab { return dismissTooltips() }
-        if button == 0, pressRustField(p, clicks: clicks, modifiers: modifiers) { return focus(nil) }
+        if button == 0, keepingFocus != true, pressRustField(p, clicks: clicks, modifiers: modifiers) { return focus(nil) }
         #endif
         wakeHostedPage()
         cancelTextDrag()
@@ -3319,10 +3317,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return true
     }
 
-    func fieldIsVisible(_ e: Element?) -> Bool {
-        guard let e else { return false }
-        return LoomFocusTraversal.isVisible(e, in: runtime, forTab: false)
-    }
+    func fieldIsVisible(_ e: Element?) -> Bool { e.map { LoomFocusTraversal.isVisible($0, in: runtime, forTab: false) } ?? false }
 
     func forEachVisibleField(pickers: Bool = false, _ body: (Element) -> Void) {
         runtime.root.forEachInSubtree { e in
@@ -3330,7 +3325,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
     }
 
-    private static let tabKinds = Field.kinds.union([.timePicker])
+    static let tabKinds = Field.kinds.union([.timePicker])
 
     var hasMultipleFields: Bool {
         if tabStops(keeping: nil, fieldsOnly: true).count > 1 { return true }
@@ -3489,10 +3484,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func text(_ key: String) -> String { pendingFieldText[key] ?? textKey(key).map { painter.texts[$0] } ?? "" }
 
     func setText(_ key: String, _ text: String, caret: Int? = nil) {
-        guard let target = textKey(key) else {
-            pendingFieldText[key] = text
-            return
-        }
+        guard let target = textKey(key) else { pendingFieldText[key] = text; return }
         pendingFieldText[key] = nil
         setText(target, text, caret: caret)
     }

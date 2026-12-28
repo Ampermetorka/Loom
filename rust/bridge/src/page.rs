@@ -2656,8 +2656,8 @@ pub(crate) fn told(id: u64, reads_sensitive: bool, area: loom_runtime::model::Fr
         let live = guard.as_mut()?;
         let page = &mut live.page;
         page.ensure_display().ok()?;
-        let host = Spoken(reads_sensitive, live.metrics.hosted.as_ref().map(|host| &host.asker));
-        let rows = page.told(&host, area).ok()??;
+        let asker = live.metrics.hosted.as_ref().map(|host| host.asker);
+        let rows = page.told(&Spoken(reads_sensitive, asker.as_ref()), area, &mut live.metrics).ok()??;
         frame::told(&rows, page.snapshot().ok()?.session.instances())
     })
 }

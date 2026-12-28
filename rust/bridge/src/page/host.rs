@@ -1046,11 +1046,11 @@ pub(crate) mod tests {
             let page = &mut guard.as_mut().unwrap().page;
             page.ensure_display().unwrap();
             let area = Frame { x: 0., y: 0., width: 320., height: 480. };
-            let rows = page.told(&Links, area).unwrap().unwrap();
+            let rows = page.told(&Links, area, &mut crate::page::Measurements::default()).unwrap().unwrap();
             assert_eq!(rows.len(), if trust == 2 { 4 } else { 2 });
             if trust == 2 {
                 let clip = Frame { x: rows[1].frame.x, width: 20., ..area };
-                let clipped = page.told(&Links, clip).unwrap().unwrap();
+                let clipped = page.told(&Links, clip, &mut crate::page::Measurements::default()).unwrap().unwrap();
                 assert_eq!((clipped[1].role, clipped[1].part, clipped[1].link.as_deref()), (ToldRole::Link, 1, Some("first")));
                 assert_eq!((clipped[2].part, clipped[2].link.as_deref()), (2, Some("second")));
                 assert_eq!((clipped[1].frame.width, clipped[2].frame.width), (8., 4.));
