@@ -2867,6 +2867,9 @@ impl Painter<'_> {
         }
         if self.frame.has_hosted_content(instance) {
             let layer = self.layer(element, instance, frame);
+            if kind == Kind::Media && let Some(shape) = self.frame.resources.hosted_clip(&layer)? {
+                return clipped(batch, canvas, shape, |batch| self.draw(batch, &layer, &[], canvas));
+            }
             return self.draw(batch, &layer, &[], canvas);
         }
         #[cfg(feature = "capture")]

@@ -882,7 +882,17 @@ impl SceneDrawing {
                                 .binary_search_by_key(&item.instance, |p| p.0)
                                 .is_ok()) =>
                 {
-                    drawing.content(item.instance, item.element, frame, None)
+                    let content = drawing.content(item.instance, item.element, frame, None);
+                    if kind == Kind::Media
+                        && let Some(shape) = resources.hosted_clip(drawing.content.layers.last().ok_or(Error::Index)?)?
+                    {
+                        let layer = drawing.layers.len() as u32;
+                        drawing.layers.push(Layer::RoundedClip(shape));
+                        following.push((at, content));
+                        Command::Group { layer, children: 1 }
+                    } else {
+                        content
+                    }
                 }
                 Step::Pixels { shell, picture, frame } => {
                     let source = scene.pixels.get(picture as usize).ok_or(Error::Index)?;

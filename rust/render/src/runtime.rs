@@ -94,6 +94,14 @@ pub trait Bindings {
         &[]
     }
 
+    fn hosted_clip(&self, layer: &DisplayLayer) -> Result<Option<BoxShape>, Error> {
+        if self.layout().is_none() || self.hosted_pages().binary_search_by_key(&layer.instance, |h| h.instance).is_err() {
+            return Ok(None);
+        }
+        let (radii, smooth) = self.corners(layer)?;
+        Ok((radii != [0.; 4]).then_some(BoxShape { frame: layer.frame, radii, smooth }))
+    }
+
     fn media_source(&self, _layer: &DisplayLayer) -> Option<String> {
         None
     }
