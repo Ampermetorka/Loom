@@ -7,7 +7,7 @@ import LoomCore
 import LoomGeometry
 @_spi(LoomDesktop) import LoomUI
 
-final class RustHostedPage {
+final class RustHostedPage: ElementBodies {
     static let rustOnly = LoomSwiftTrial.rustOnly
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI_PAGES"] != "0"
     private struct Opening: Equatable { let runtime: ObjectIdentifier, theme: Int, isDark: Bool, locale: String, trust: LoomTrust }
@@ -553,6 +553,26 @@ final class RustHostedPage {
     func land(_ e: Element) { landing.append(e.link) }
 
     func skipNextEntrances() { skipsEntrances = true }
+
+    func placement(of element: Element) -> BodyPlacement? {
+        guard !element.style.body.isNull, let way = path(element), var r = observe([.string("bodyPose"), .list(way)]),
+              let x = r.double(), let y = r.double(), let cos = r.double(), let sin = r.double() else { return nil }
+        return BodyPlacement(shift: CGPoint(x: x, y: y), cos: cos, sin: sin)
+    }
+    func hides(_ element: Element) -> Bool {
+        !element.style.body.isNull && path(element).flatMap { observe([.string("bodyHidden"), .list($0)]) }?.firstFlag == true
+    }
+    func chains(in container: Element) -> [BodyChain] { [] }
+    func softBodies(in container: Element) -> [SoftBody] { [] }
+    func softBody(of element: Element) -> SoftBody? { nil }
+    func camera(of container: Element) -> Affine? { nil }
+
+    func physicsPointer(_ phase: Int, _ p: CGPoint) -> Bool {
+        guard var r = observe([.string("physicsPointer"), .int(phase), .double(p.x), .double(p.y)]), let event = r.text(), let args = r.values() else { return false }
+        if !event.isEmpty { _ = runtime?.handle(event, args) }
+        isMoving = true
+        return true
+    }
 
     func shownOpacity(of e: Element) -> Double? {
         var answer = path(e).flatMap { observe([.string("shownOpacity"), .list($0), .double(clock.now)]) }

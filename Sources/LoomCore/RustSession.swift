@@ -406,6 +406,10 @@ package final class LoomRustSession {
                 let outer = self.directInput
                 self.directInput = tag >= 128
                 defer { self.directInput = outer }
+                if kind == 2, name.hasPrefix("p2d."), let runtime = self.runtime, !self.dirty {
+                    self.dirty = true
+                    runtime.delegate?.loomRuntimeNeedsFlush(runtime)
+                }
                 if kind == 3 { self.rule?.onEmit?(name, args) }
                 self.runtime?.pageEffect(kind, name, args, slot: slot, request: request, branch: branch)
             }

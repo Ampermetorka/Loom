@@ -957,10 +957,15 @@ impl ControlPage {
     }
 
     pub fn sync(&mut self, session: &Session<'_>, page: &mut PageLayout) -> Result<()> {
+        self.sync_drawn(session, page, None)
+    }
+
+    pub(crate) fn sync_drawn(&mut self, session: &Session<'_>, page: &mut PageLayout, scene: Option<&crate::display::Scene>) -> Result<()> {
+        let physics = scene.filter(|s| s.physics_worlds().is_some());
         self.restore_projected();
         page.follow_page();
         self.unpin();
-        if (self.keeps(session, page) || self.is_untouched(session, page))
+        if physics.is_none() && (self.keeps(session, page) || self.is_untouched(session, page))
             && self.follow_scrolls(&page.layout.tree)
         {
             self.follow_paths(page);
@@ -1133,8 +1138,16 @@ impl ControlPage {
                 target.control.busy |= parent.control.busy;
                 target.mirrored_coordinates = parent.mirrored_coordinates;
             }
-            let pose = page.pose(e);
+            let mut pose = page.pose(e);
             let effects = (!node.transparent).then(|| page.effects.get(&e)).flatten();
+            if effects.is_some_and(|fx| fx.has_body()) && let Some(scene) = physics {
+                if let Some([x, y, cos, sin]) = scene.body_pose(item.identity) {
+                    pose.offset = [x, y];
+                    pose.rotation = sin.atan2(cos).to_degrees();
+                } else if scene.broken_body(item.identity) {
+                    node.hidden = true;
+                }
+            }
             let own_matrix = effects.and_then(|fx| fx.matrix().map(|m| **m));
             let look = effects
                 .and_then(|fx| fx.tilt().map(std::sync::Arc::as_ref))

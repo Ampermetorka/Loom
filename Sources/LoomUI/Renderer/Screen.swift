@@ -139,7 +139,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         syncEditor()
         if let page = hostedPage { checkSpelling(page) }
-        physicsSimulation?.sync()
+        if document.uses(.physics) { painter.bodies = hostedPage }
         var children: [(String, UInt64)] = []
         if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {
             (nestedBefore, nested) = (nested, [:])
@@ -237,7 +237,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var hearsSwiftPointer: Bool {
         if !nested.isEmpty || hoveredChild != nil { return true }
         if let cached = swiftPointerNeed, cached.runtime == ObjectIdentifier(runtime) { return cached.needs }
-        let needs = document.uses(.scene3d) && runtime.hasHandler("hover3d") || document.nodes.contains { node in
+        let needs = document.uses(.physics) || document.uses(.scene3d) && runtime.hasHandler("hover3d") || document.nodes.contains { node in
             [.chartPreview, .chartLegend, .slider, .segments].contains(node.kind) ||
                 node.props.contains { [.tooltip, .onTextAction, .selectable].contains($0.key) }
         }
@@ -1633,7 +1633,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return loom_host_redraw()
         }
         if held, painter.tabs?.drag(to: p, timestamp: tabEventTime) == true { return loom_host_redraw() }
-        if dragBody(to: p, held: held) { return loom_host_redraw() }
+        if bodyPointer(held ? .drag : .up, p) { return loom_host_redraw() }
         if held { legendPress?.move(to: p) }
         if !held { cancelGlass() }
         if held, dragGlass(p) { return loom_host_redraw() }
@@ -1892,7 +1892,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #if LOOM_PORTABLE
         cancelExternalGlassPresses()
         #endif
-        cancelBody()
+        bodyPointer(.cancel, .zero)
         painter.pressed = nil
         painter.swipes.open?.pressed = nil
         buttonPressCancelled = true
@@ -2024,7 +2024,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         if reachesBody(at: p) {
             if !drawsRustPage { pressBegin(at: p) }
-            if pressBody(at: p) { return loom_host_redraw() }
+            if bodyPointer(.down, p) { return loom_host_redraw() }
         }
         let control = pressTarget(p, Self.takesPressFirst)
         if runtime.pageSession == nil, control == nil, painter.tabs?.press(at: p, timestamp: tabEventTime) == true {
@@ -2248,7 +2248,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
         }
         if button == 0, painter.tabs?.release(at: p) == true { return loom_host_redraw() }
-        if button == 0, releaseBody(at: p) {
+        if button == 0, bodyPointer(.up, p) {
             hover(p)
             return loom_host_redraw()
         }

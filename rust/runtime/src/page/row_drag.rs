@@ -318,7 +318,7 @@ impl Page<'_> {
 
     fn content_map(&mut self, element: u32) -> Result<Option<Affine>> {
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
-        state.view.sync(&self.session, &mut self.layout)?;
+        state.view.sync_drawn(&self.session, &mut self.layout, self.display.drawing())?;
         let scene = state.view.scene().ok_or(Error::PageFault)?;
         let instance = self.layout.instance_of(element);
         let offset = self.layout.layout.tree.offset(element);
@@ -536,7 +536,7 @@ impl Page<'_> {
         let container = self.place(drag).map(|place| place.container);
         let Some(scroll) = container.and_then(|container| self.row_scroll(drag, container)) else { return Ok(()) };
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
-        state.view.sync(&self.session, &mut self.layout)?;
+        state.view.sync_drawn(&self.session, &mut self.layout, self.display.drawing())?;
         let Some(frame) = state.view.drawn_frame(self.layout.instance_of(scroll)) else { return Ok(()) };
         let past = drag.row.drag.autoscroll(point, frame);
         if past != 0. && self.layout.scroll_by(scroll, past) {

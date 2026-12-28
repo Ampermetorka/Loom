@@ -944,6 +944,27 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.skip_next_entrances();
             w.byte(1)?;
         }
+        [Input::Text("bodyHidden"), way] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            w.byte(page.snapshot().ok()?.display.drawing()?.broken_body(id).into())?;
+        }
+        [Input::Text("bodyPose"), way] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            w.floats(&page.snapshot().ok()?.display.drawing()?.body_pose(id)?)?;
+        }
+        [Input::Text("physicsStats")] => {
+            let (worlds, bodies, steps, updates, held, active) = page.snapshot().ok()?.display.drawing()?.physics_stats()?;
+            w.count(worlds)?;
+            w.count(bodies)?;
+            w.u64(steps as u64)?;
+            w.u64(updates)?;
+            w.byte(held.into())?;
+            w.byte(active.into())?;
+        }
+        [Input::Text("physicsPointer"), phase, x, y] => {
+            let (event, id, fields) = page.physics_pointer(integer(phase)?, [number(x)?, number(y)?])?;
+            super::write_physics_event(&mut w, event, &id, fields)?;
+        }
         [Input::Text("shownOpacity"), way, time] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.put(&page.shown_opacity(id, number(time)?)?.to_le_bytes())?;

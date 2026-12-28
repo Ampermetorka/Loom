@@ -1774,6 +1774,13 @@ impl<'a> Session<'a> {
         })
     }
 
+    pub(crate) fn physics_sources(&self) -> impl Iterator<Item = (SlotId, u64, &str, &[Value])> {
+        self.document.sources.iter().zip(&self.frame.subscriptions).filter_map(|(source, sub)| {
+            let name = self.document.constants.string(self.document.functions[source.call.function as usize])?;
+            matches!(name, "p2d.position" | "p2d.angle" | "p2d.positions").then_some((source.slot, sub.generation, name, sub.args.as_slice()))
+        })
+    }
+
     pub fn advance_physics(&mut self, drawing: Option<&crate::display::Scene>, now: f64) -> Result<()> {
         match drawing.and_then(|scene| scene.physics_worlds()) {
             Some(worlds) => self.project(|session| crate::display::advance_physics(&worlds, session, now)),

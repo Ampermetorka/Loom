@@ -1315,6 +1315,9 @@ impl PageLayout {
         let rules = stage.map(|stage| ([stage.reduces_motion, stage.is_tracking, stage.active, stage.rests], stage.pause_loops));
         let shown = Some((stamp, viewport, grid, rules));
         let now = stage.map_or(f64::NEG_INFINITY, |stage| stage.time);
+        if self.game_queries.is_some() && into.simulations.lock().is_ok_and(|mut s| std::mem::take(&mut s.changed)) {
+            into.shown = None;
+        }
         if !flights && into.shown == shown && !self.tabs.is_stale() && (now < into.due || now == into.drawn) {
             let passed = into.drawn - now;
             into.wake = into.wake.map(|wake| wake + passed);
@@ -2894,6 +2897,13 @@ impl Traversal<'_> {
         };
         let fractional = !transparent && self.is_fractional(e);
         let named_match = !transparent && self.matching.named(e);
+        if let Some((world, _)) = scope.physics()
+            && let Some(body) = effects.and_then(|fx| fx.body())
+            && into.simulations.lock().is_ok_and(|mut sims| sims.skips(world, self.identity(e), body))
+        {
+            self.leave_shader(e);
+            return;
+        }
         let impure = matches!(
             kind,
             Kind::Scroll | Kind::HScroll | Kind::Scene3D | Kind::Spinner | Kind::PieChart
@@ -3498,7 +3508,8 @@ impl Traversal<'_> {
                     pen.into.game.begin(id, content);
                     if let Ok(mut sims) = pen.into.simulations.lock() {
                         sims.heard = self.physics_heard;
-                        sims.begin(id, content, cfg.clone(), self.physics_trust, stage.time);
+                        sims.begin(id, content, cfg.focused(self.physics_focused), self.physics_trust, stage.time);
+                        sims.follow_scroll(id, &self.layout.tree, self.layout.tree.n(e).parent);
                         sims.name_container(id, self.layout.tree.n(e).name);
                     }
                 }
@@ -4362,7 +4373,7 @@ impl PageLayout {
         }
         let mut holes = Vec::new();
         if !dust.stationary {
-            self.cover(e, &mut holes);
+            self.cover(e, pen.into, &mut holes);
         }
         let start = pen.into.specks.len() as u32;
         let Scene { specks, dust_clock, .. } = &mut *pen.into;
@@ -4372,14 +4383,14 @@ impl PageLayout {
         pen.dusts();
     }
 
-    fn cover(&self, parent: u32, holes: &mut Vec<Shell>) {
+    fn cover(&self, parent: u32, scene: &Scene, holes: &mut Vec<Shell>) {
         for &child in self.layout.tree.children(parent) {
             let node = self.layout.tree.n(child);
             if self.layout.tree.style(child).has(flag::HIDDEN) {
                 continue;
             }
             if node.kind.transparent() {
-                self.cover(child, holes);
+                self.cover(child, scene, holes);
                 continue;
             }
             let shown = self.movers.shown(child);
@@ -4389,9 +4400,17 @@ impl PageLayout {
                 continue;
             }
             let frame = shown.map_or_else(|| self.layer(child, node.frame), |shown| shown.frame);
-            let pose = match shown.map(|shown| shown.turn) {
-                Some(turn) => self.on_path(child, frame, (turn != Turn::STILL).then(|| self.turned(child, turn, frame))),
-                None => self.posed(child, frame),
+            let body = effects.is_some_and(|fx| fx.has_body()).then(|| self.identity(child));
+            if body.is_some_and(|key| scene.broken_body(key)) { continue; }
+            let pose = match body.and_then(|key| scene.body_pose(key)) {
+                Some([x, y, cos, sin]) => {
+                    let turn = Turn { offset: [x, y], angle: sin.atan2(cos).to_degrees(), ..self.turn(child) };
+                    Some(self.turned(child, turn, frame))
+                }
+                None => match shown.map(|shown| shown.turn) {
+                    Some(turn) => self.on_path(child, frame, (turn != Turn::STILL).then(|| self.turned(child, turn, frame))),
+                    None => self.posed(child, frame),
+                },
             };
             let corners = self.shell_radii(child, node.kind, paint, effects, shown.map(Shown::corners), frame);
             let shell = Shell::new(node.kind, frame, corners);

@@ -2182,6 +2182,22 @@ pub fn with_painted_page<T>(
     Some(work(page.snapshot().ok()?))
 }
 
+fn write_physics_event(out: &mut frame::Writer, name: &str, label: &str, fields: [f64; 4]) -> Option<()> {
+    out.string(name)?;
+    let named = matches!(name, "drag" | "drop");
+    let n = match name { "tap" | "drag" => 2, "drop" => 4, _ => 0 };
+    out.count(n + usize::from(named))?;
+    if named {
+        out.byte(5)?;
+        out.string(label)?;
+    }
+    for &field in &fields[..n] {
+        out.byte(4)?;
+        out.floats(&[field])?;
+    }
+    Some(())
+}
+
 pub(crate) fn scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAnswer {
     bytes(|| {
         if phase >= 4 {
@@ -2192,18 +2208,7 @@ pub(crate) fn scene_pointer(id: u64, phase: u32, x: f64, y: f64) -> LoomBridgeAn
                 })
             })??;
             let mut out = frame::Writer(Vec::new());
-            out.string(name)?;
-            let named = matches!(name, "drag" | "drop");
-            let n = match name { "tap" | "drag" => 2, "drop" => 4, _ => 0 };
-            out.count(n + usize::from(named))?;
-            if named {
-                out.byte(5)?;
-                out.string(&label)?;
-            }
-            for &field in &fields[..n] {
-                out.byte(4)?;
-                out.floats(&[field])?;
-            }
+            write_physics_event(&mut out, name, &label, fields)?;
             return Some(out.0);
         }
         let (name, point) = with_page_snapshot(id, |s| s.session.scene_pointer([x, y], phase))??;

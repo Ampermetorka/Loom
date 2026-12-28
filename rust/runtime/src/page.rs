@@ -625,6 +625,18 @@ impl<'doc> Page<'doc> {
         self.layout.set_native_loops(true);
     }
 
+    pub fn physics_pointer(&mut self, phase: u32, point: [f64; 2]) -> Option<(&'static str, String, [f64; 4])> {
+        let mut flags = phase;
+        if self.session.has_handler("tap") { flags |= 8; }
+        if self.session.has_handler("drag") || self.session.has_handler("drop") { flags |= 16; }
+        let event = self.display.drawing()?.physics_pointer(flags, point, |key| {
+            let at = self.layout.mounted_instance(key)?;
+            Some(self.layout.element_origin(self.layout.element(at as usize)?))
+        })?;
+        self.host_changed = true;
+        Some(event)
+    }
+
     pub fn set_scene_only(&mut self, on: bool) {
         self.display.scene_only = on;
     }
@@ -1134,7 +1146,7 @@ impl<'doc> Page<'doc> {
             };
             let state = self.interaction.get_or_insert_with(Box::default);
             if state.revision != self.revision {
-                state.view.sync(&self.session, &mut self.layout)?;
+                state.view.sync_drawn(&self.session, &mut self.layout, self.display.drawing())?;
                 state.revision = self.revision;
             }
             let scene = state.view.scene().ok_or(Error::InvalidReference)?;
@@ -1267,7 +1279,7 @@ impl<'doc> Page<'doc> {
         if self.layout.awaits_rows() {
             self.layout.open_rows(f64::INFINITY);
             self.session.project(|session| session.show(&mut self.layout, host, self.surface.viewport))?;
-            state.view.sync(&self.session, &mut self.layout)?;
+            state.view.sync_drawn(&self.session, &mut self.layout, self.display.drawing())?;
         }
         let instance = self.session.instances().iter().position(|node| node.identity == identity).ok_or(Error::InvalidReference)?;
         for (scroll, distance) in state.view.reveal_steps(instance as u32, frame) {
@@ -2933,7 +2945,7 @@ impl<'doc> Page<'doc> {
     fn sync_controls(&mut self) -> Result<()> {
         let interaction = self.interaction.get_or_insert_with(Box::default);
         if interaction.revision != self.revision || !self.layout.tilts.is_empty() {
-            interaction.view.sync(&self.session, &mut self.layout)?;
+            interaction.view.sync_drawn(&self.session, &mut self.layout, self.display.drawing())?;
             interaction.revision = self.revision;
         }
         interaction.view.project_motion(&self.layout);
@@ -3607,7 +3619,8 @@ impl<'doc> Page<'doc> {
             || scene_frame
             || prior != self.session.revision()
             || self.display.drawing().is_some_and(|scene| {
-                scene.next(self.surface.now, false).is_some_and(|due| surface.now >= due)
+                self.layout.game_queries.is_some() && scene.physics_changed()
+                    || scene.next(self.surface.now, false).is_some_and(|due| surface.now >= due)
                     || surface.renders_frames && surface.now > self.surface.now && scene.next_wake().is_some_and(|wake| wake <= crate::display::FRAME)
             })
             || self.slides.moving() && self.surface.now != surface.now
@@ -3723,6 +3736,7 @@ impl<'doc> Page<'doc> {
             self.layout.set_native_loops(false);
             self.layout.presented_rolls(&[]);
         }
+        self.layout.physics_focused = !surface.inactive;
         self.layout.fields = surface.fields;
         self.layout.builds_rows_later = true;
         let environment_changed = std::mem::take(&mut self.pending_environment) || environment_changed;
