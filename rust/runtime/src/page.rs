@@ -238,6 +238,7 @@ struct OpenConfig {
     host_rows: Vec<HostRows>,
     wallpaper: Option<(crate::display::HostWallpaper, i64)>,
     draws_pins: bool,
+    host_animates: bool,
 }
 
 fn settle_switches(choices: &mut Vec<crate::controls::widgets::ToggleChoice>, session: &Session<'_>) {
@@ -402,7 +403,7 @@ impl<'doc> Page<'doc> {
     ) -> std::result::Result<Self, OpenError> {
         Self::prepare_hosted(
             bytes, trust, initial, streamed, bindings, environment, surface, host_insets, host_rows, wallpaper,
-            false, false, host,
+            false, false, false, host,
         )
     }
 
@@ -420,6 +421,7 @@ impl<'doc> Page<'doc> {
         wallpaper: (crate::display::HostWallpaper, i64),
         deferred: bool,
         draws_pins: bool,
+        host_animates: bool,
         host: &mut (impl TextHost + AccessHost),
     ) -> std::result::Result<Self, OpenError> {
         Self::open_owned_configured(
@@ -439,6 +441,7 @@ impl<'doc> Page<'doc> {
                 host_rows,
                 wallpaper: Some(wallpaper),
                 draws_pins,
+                host_animates,
             },
             host,
         )
@@ -517,6 +520,7 @@ impl<'doc> Page<'doc> {
         }
         layout.layout.holds_hidden_pages = matches!(config.exits, Exits::Hosted) && facts.holds_hidden_pages;
         layout.limits.draws_pins = config.draws_pins;
+        layout.host_animates = config.host_animates;
         if config.native_loops {
             layout.set_native_loops(true);
         }

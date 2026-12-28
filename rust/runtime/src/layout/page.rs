@@ -393,6 +393,7 @@ pub struct PageLayout {
     pub(crate) pinned: Vec<(u32, Vec<super::window::PinnedRow>)>,
     pub structural_animation: f64,
     pub(crate) animates: bool,
+    pub(crate) host_animates: bool,
     pub(crate) load_more: super::load_more::LoadMore,
     pub(crate) sprite_notes: Vec<crate::display::SpriteNote>,
     pub(crate) page_offset: Option<f64>,
@@ -571,6 +572,7 @@ impl Default for PageLayout {
             pinned: Vec::new(),
             structural_animation: 0.0,
             animates: false,
+            host_animates: false,
             load_more: Default::default(),
             sprite_notes: Vec::new(),
             page_offset: None,
@@ -1631,7 +1633,7 @@ impl PageLayout {
                 self.structural_animation = duration;
             }
             self.pictures = doc.vectors().len();
-            self.animates = facts.animates;
+            self.animates = facts.animates || self.host_animates;
         }
         let instances = session.instances();
         let all = self.dirty.all;

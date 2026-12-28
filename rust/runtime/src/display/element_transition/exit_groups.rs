@@ -515,6 +515,9 @@ impl PageLayout {
                 return found && !swaps;
             }
             found |= matches!(kind, Kind::Conditional | Kind::ForEach);
+            if !found && self.entrances.has_style(at) {
+                return false;
+            }
             at = tree.n(at).parent;
         }
         found

@@ -44,6 +44,13 @@ package final class LoomRustSession: LoomPageSession {
         })
     }
 
+    private static func animates(_ ops: [ActionOp]) -> Bool {
+        ops.contains { op in
+            if case .animate = op { return true }
+            return op.blocks.contains(where: animates)
+        }
+    }
+
     package init?(_ runtime: LoomRuntime, owner: LoomRustSessionHost? = nil, text: TextMeasurer? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null, drawsPins: Bool = false) {
         id = Self.lock.withLock { Self.next += 1; return Self.next }
         self.runtime = runtime; self.owner = owner; self.text = text
@@ -55,7 +62,7 @@ package final class LoomRustSession: LoomPageSession {
             if !drawsPins, case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count), .bool(true)]) }
             return .list([.int(slot), value])
         }
-        let mode: [Value] = drawsPins ? [.string("drawsPins")] : LoomSwiftTrial.rustOnly ? [.bool(!displayOnly), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
+        let mode: [Value] = drawsPins ? [.string("drawsPins"), .bool(runtime.document.actions.contains { Self.animates($0.ops) })] : LoomSwiftTrial.rustOnly ? [.bool(!displayOnly), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
         let config = LoomRustPacket(.list([settings, Self.bindings(runtime), .list(initial), colors, backdrop] + mode), compact: true)
         handle = try? LoomBridgeObject(loom_page_open_hosted(document, document.count, UInt32(runtime.trust.rawValue), config.bytes, config.bytes.count, id, Self.ask))
         chunks = []; chunkShapes = []
