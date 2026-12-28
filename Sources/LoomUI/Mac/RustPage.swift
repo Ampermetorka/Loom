@@ -597,12 +597,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private func resource(_ kind: LoomMacResource, _ identity: UInt64, _ instance: UInt32, _ frame: CGRect, _ revealed: Bool) -> Any? {
         guard let page else { return nil }
         let answer = LoomRustElementInto(page.id, instance, &elementBytes, elementBytes.count)
-        guard answer.state == 0 else { return nil }
+        guard answer.state == 0, let raw = answer.id == 0 ? elementBytes : LoomRustHandle.bytes(answer) else { return nil }
         let count = answer.length, id = identity << 8 | UInt64(kind.rawValue), theme = view.appliedTheme.identity
-        guard let raw = answer.id == 0 ? elementBytes : LoomRustHandle.bytes(answer) else { return nil }
         var reader = LoomRustReader(raw, count: count)
-        let old = drawn[id], matches = old.map { $0.theme == theme && $0.scale == view.themeScale && $0.request.elementsEqual(raw[..<count]) } ?? false
-        let cached = matches && old?.size == frame.size ? old?.layer : nil
+        let old = drawn[id], sameRequest = old?.theme == theme && old?.request.elementsEqual(raw[..<count]) == true
+        let matches = sameRequest && old?.scale == view.themeScale, cached = matches && old?.size == frame.size ? old?.layer : nil
         func request() -> [UInt8] { answer.id == 0 ? Array(raw[..<count]) : raw }
         func keep(_ layer: CALayer, _ elements: [Element]) -> CALayer {
             drawn[id] = Drawn(request: (matches ? old?.request : nil) ?? request(), size: frame.size, theme: theme, scale: view.themeScale, elements: elements, layer: layer)
@@ -661,23 +660,23 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             wave.visible = view.renderer.fireTimersVisible; wave.configure(element, theme: view.appliedTheme); return keep(wave, [element])
         }
         if kind == .control, raw.first == NodeKind.particles.rawValue, let element = leaf.hostedLeaf(size: frame.size) {
-            let layer = old?.layer as? LoomLayer ?? LoomLayer()
-            let sprite = view.effectBudget == nil && LoomParticles.usesSpriteKit(element)
-            layer.bounds.size = frame.size
-            layer.owner = element; element.renderObject = layer
+            let layer = old?.layer as? LoomLayer ?? LoomLayer(), sprite = view.effectBudget == nil && LoomParticles.usesSpriteKit(element)
+            layer.bounds.size = frame.size; layer.owner = element; element.renderObject = layer
             sprites[ObjectIdentifier(layer)] = sprite ? element : nil
             view.renderer.applyEmitter(layer, element, hosted: !sprite)
             return keep(layer, [element])
         }
         if kind == .media {
-            guard let element = reader.hostedLeaf(size: frame.size), element.kind == .media else { return nil }
+            guard var element = reader.hostedLeaf(size: frame.size), element.kind == .media else { return nil }
             let native = view.rustDeferredLayout && view.hostsPageMedia && !element.style.image.hasPrefix("layer:")
-            if native, let old, let field = old.layer as? FieldLayer, field.hosted == nil, old.size == frame.size, old.theme == theme, old.request.elementsEqual(raw[..<count]) { return field }
             guard native || view.hostedLayers != nil else { return CALayer() }
-            if let old, let field = old.layer as? FieldLayer, field.hosted == nil { clear(old) }
+            if let old, let field = old.layer as? FieldLayer, field.hosted == nil {
+                if native, sameRequest, old.size == frame.size { return field }
+                if native, let current = field.owner { current.take(element); current.place(frame.size); element = current }
+                clear(old)
+            }
             let layer = old?.layer as? LoomLayer ?? (native ? FieldLayer() : LoomLayer()), renderer = view.renderer
-            layer.owner = element; layer.bounds.size = frame.size
-            renderer.hostMedia(element, layer)
+            layer.owner = element; layer.bounds.size = frame.size; renderer.hostMedia(element, layer)
             if let host = layer.hosted?.layer {
                 if host.superlayer !== layer { layer.insertSublayer(host, at: 0) }
                 let corners = LoomCornerRadii(element.style.corners, fallback: element.style.cornerRadius)
