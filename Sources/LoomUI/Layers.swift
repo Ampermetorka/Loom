@@ -1591,12 +1591,8 @@ final class TextLayer: LoomLayer {
     private var cachedInk: CGRect?
 
     private func boxInk(_ box: TextBox) -> CGRect? {
-        let id = box.serial
-        if cachedInkBox == id { return cachedInk }
-        let r = box.planInk()
-        cachedInkBox = id
-        cachedInk = r
-        return r
+        if cachedInkBox != box.serial { cachedInk = box.planInk(); cachedInkBox = box.serial }
+        return cachedInk
     }
 
     private var live: LiveTextLayer?, spareLive: LiveTextLayer?
@@ -1700,11 +1696,8 @@ final class TextLayer: LoomLayer {
         return (snapped.isNull || snapped.isEmpty ? full : snapped, at)
     }
 
-    private func liveSpec(_ box: TextBox) -> (frame: CGRect, offset: CGPoint, key: LiveTextLayer.Key) {
-        let (frame, at) = TextLayer.liveFrame(box, bounds: bounds, inset: inset, align: align, ink: .some(boxInk(box)))
-        let offset = CGPoint(x: at.x - frame.minX, y: at.y - frame.minY)
-        let key = LiveTextLayer.Key(box: box.serial, ink: box.inkVersion, color: color, size: frame.size, scale: contentsScale, offset: offset, space: rasterSpace)
-        return (frame, offset, key)
+    private func liveSpec(_ box: TextBox) -> (frame: CGRect, key: LiveTextLayer.Key) {
+        LiveTextLayer.spec(box, bounds: bounds, inset: inset, align: align, color: color, scale: contentsScale, space: rasterSpace, ink: .some(boxInk(box)))
     }
 
     private func usesLiveBacking(_ box: TextBox) -> Bool {
@@ -1713,48 +1706,20 @@ final class TextLayer: LoomLayer {
     }
 
     private func showLive(_ box: TextBox, below overlay: CALayer? = nil) {
-        let l: LiveTextLayer
-        if let current = live {
-            l = current
-        } else {
-            l = spareLive ?? LiveTextLayer()
-            spareLive = nil
-            if let overlay {
-                insertSublayer(l, below: overlay)
-            } else {
-                addSublayer(l)
-            }
-            live = l
+        let l = live ?? spareLive ?? LiveTextLayer()
+        if live == nil {
+            if let overlay { insertSublayer(l, below: overlay) } else { addSublayer(l) }
+            live = l; spareLive = nil
         }
-        dropGPUIText()
-        dropBands()
+        dropGPUIText(); dropBands()
         if contents != nil { contents = nil }
         if l.contentsScale != contentsScale { l.contentsScale = contentsScale }
         l.updateSelection(rasterSelection, box: box, bounds: bounds, inset: inset, align: align)
         if l.box === box, l.boundsSize == bounds.size, l.inset == inset, l.align == align,
            let k = l.key, k.ink == box.inkVersion, k.scale == contentsScale,
-           (k.color === color || k.color == color), (k.space === rasterSpace || k.space == rasterSpace) {
-            return
-        }
-        let spec = liveSpec(box)
-        l.boundsSize = bounds.size
-        l.inset = inset
-        l.align = align
-        if l.frame != spec.frame { l.frame = spec.frame }
-        guard spec.key != l.key || l.box !== box else { return }
-        l.key = spec.key
-        l.box = box
-        l.color = color
-        l.offset = spec.offset
-        l.version &+= 1
-        renderer?.didDrawLiveText()
-        l.prepareContents(space: rasterSpace)
-        setDisplayedBox(box)
-    }
-
-    func speculation() -> (size: CGSize, scale: CGFloat, space: CGColorSpace)? {
-        guard let box, glyphs == nil, live == nil, contents != nil || shownContents == nil, shader == nil, selection == nil, box.spoilers.isEmpty, box.emojis.isEmpty, !holdsEmoji, dust.isEmpty, bounds.width > 0, bounds.height > 0 else { return nil }
-        return (bounds.size, contentsScale, rasterSpace)
+           (k.color === color || k.color == color), (k.space === rasterSpace || k.space == rasterSpace) { return }
+        l.boundsSize = bounds.size; l.inset = inset; l.align = align
+        if l.install(box, liveSpec(box)) { renderer?.didDrawLiveText(); setDisplayedBox(box) }
     }
 
     override func render(in context: CGContext) {
@@ -2646,6 +2611,21 @@ final class LiveTextLayer: LoomMotionLayer {
             paint(ctx)
             return ctx.makeImage()
         }
+    }
+
+    static func spec(_ box: TextBox, bounds: CGRect, inset: Insets, align: Align, color: CGColor, scale: CGFloat, space: CGColorSpace, ink: CGRect?? = nil) -> (frame: CGRect, key: Key) {
+        let (frame, at) = TextLayer.liveFrame(box, bounds: bounds, inset: inset, align: align, ink: ink)
+        let offset = CGPoint(x: at.x - frame.minX, y: at.y - frame.minY)
+        return (frame, Key(box: box.serial, ink: box.inkVersion, color: color, size: frame.size, scale: scale, offset: offset, space: space))
+    }
+
+    func install(_ text: TextBox, _ spec: (frame: CGRect, key: Key)) -> Bool {
+        if frame != spec.frame { frame = spec.frame }
+        guard key != spec.key || box !== text else { return false }
+        key = spec.key; box = text; color = spec.key.color; offset = spec.key.offset
+        version &+= 1
+        prepareContents(space: spec.key.space)
+        return true
     }
 
     func prepareContents(space: CGColorSpace) {

@@ -165,7 +165,7 @@ impl Run {
             .iter().rev().find(|p| p.key == 134 && p.action.is_none()).is_some_and(|p| page.session.values().truth(p.value) == Ok(true));
         for (g, segment) in self.glyphs.iter().zip(&self.segments) {
             let mut glyph = style.clone();
-            glyph.flags = if animate && segment.numeric {
+            glyph.flags = super::ANIMATED_TEXT | if animate && segment.numeric {
                 DIGIT | if self.decreasing != reversed { DECREASING } else { 0 }
             } else { 0 };
             glyph.args[2] = 1.;

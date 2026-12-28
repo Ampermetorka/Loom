@@ -595,6 +595,8 @@ fn uniform_radius(radii: [f64; 4]) -> Option<f64> {
     Some(value)
 }
 
+const ANIMATED_TEXT: u32 = 1 << 11;
+const TEXT_EDITS: u32 = 12;
 const LIFT_ROOT: u64 = u64::MAX - 130;
 const LOWER_ROOT: u64 = u64::MAX;
 const UPPER_ROOT: u64 = u64::MAX - 1;
@@ -2501,6 +2503,7 @@ impl Presenter {
                             let rolls = last(173) != Value::Null;
                             let roll = if rolls { s.layout.text_roll(cmd.element) } else { None };
                             let counter = !rolls && last(131) != Value::Null && values.truth(last(131)).ok()?;
+                            if counter || rolls || shown_letters.is_some() { style.flags |= ANIMATED_TEXT; }
                             if (counter || roll.is_some())
                                 && shown_letters.is_none() && spans == Value::Null
                                 && [244, 265, 272].into_iter().all(|key| last(key) == Value::Null)
@@ -3216,11 +3219,15 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
     state.moves.clear();
     state.orders.clear();
     state.slides.clear();
-    for (idx, ((id, n), place)) in next.nodes.iter().zip(&next.places).enumerate() {
+    for (idx, ((id, n), place)) in next.nodes.iter_mut().zip(&next.places).enumerate() {
         let before = place.1.map(|at| {
             state.gone[at] = false;
             &old[at].1
         });
+        if n.style.kind == 9 && n.style.flags & ANIMATED_TEXT == 0 && let Some(prior) = before.filter(|o| o.style.kind == 9) {
+            let edits = (prior.style.flags >> TEXT_EDITS) & 3;
+            n.style.flags |= (edits + u32::from(n.name != prior.name)).min(2) << TEXT_EDITS;
+        }
         if is_root(*id) {
             if slid(*id) || before.map_or([0.; 2], |o| o.style.inner) != n.style.inner {
                 state.slides.push(idx);

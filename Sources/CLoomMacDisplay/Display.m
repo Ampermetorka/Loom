@@ -206,7 +206,7 @@ enum {
     float _mOpacity;
     double _mRadius;
     CACornerMask _mCorners;
-    BOOL _mSmooth;
+    BOOL _mSmooth, _changesText;
     BOOL _mClips;
     CAEdgeAntialiasingMask _mEdges;
     double _mBorderWidth;
@@ -1326,6 +1326,7 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
         }
         playLoops(display, dl, &dl->_loops, NULL, 0);
         detachInline(display, dl);
+        dl->_changesText = NO;
         if (display.removalDuration > 0 && dl->_poolKind == 3 && dl.contents && dl.superlayer) {
             CALayer *root = display->_root;
             CGRect frame = [dl.superlayer convertRect:dl.frame toLayer:root];
@@ -1733,7 +1734,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 prepared = display.blurLayer(CGSizeMake(s->args[0], s->args[1]), CGSizeMake(s->args[2], s->args[3]),
                     CGRectMake(s->color[0], s->color[1], s->color[2], s->color[3]), (uint32_t)s->args[4], s->args[5]);
             } else {
-                prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame,resource == LoomMacResourceText && (s->flags & 256)) : nil;
+                prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame,resource == LoomMacResourceText ? ((s->flags >> 8) & 1) | ((s->flags >> 10) & 14) : 0) : nil;
             }
             CALayer *content = [prepared isKindOfClass:CALayer.class] ? prepared : nil;
             NSString *name = nil;
@@ -2637,6 +2638,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 if (dl) dlSetOpacity(dl, opacity);
                 else layer.opacity = opacity;
             }
+            if (dl && s->kind == LoomMacResourceText) dl->_changesText = (s->flags & 8192) != 0;
             id prepared = getObj(display->_prepared, identifier);
             if ([prepared isKindOfClass:LoomMacImagePaint.class]) {
                 LoomMacImagePaint *p = prepared;
