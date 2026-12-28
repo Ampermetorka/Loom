@@ -559,12 +559,22 @@ struct Turn<'a, 'd> {
     target: Option<crate::identity::InstanceId>,
     prior: Option<Values<'a>>,
     before: Option<kept_rows::Before<'a>>,
-    patched: Option<patched_reads::PatchedRow<'a>>,
+    patched: Option<(&'a patched_reads::RowFieldReads, &'a mut patched_reads::PatchedRow)>,
     doc: &'a Document<'d>,
     hosts: &'a Hosts<'d>,
     trust: Trust,
     state: &'a mut FrameState,
     budget: Budget,
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_EVALS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_test_evals() -> usize {
+    TEST_EVALS.with(|c| c.replace(0))
 }
 
 impl<'a> Turn<'a, '_> {
@@ -611,6 +621,8 @@ impl<'a> Turn<'a, '_> {
             _ => locals,
         };
         let _probe = crate::probe::evaluation(expr);
+        #[cfg(test)]
+        TEST_EVALS.with(|c| c.set(c.get() + 1));
         if let Some(plan) = self.doc.program.expr_plan(expr)
             && let Some(value) = crate::vm::try_eval::<false>(
                 self.doc,
@@ -650,6 +662,8 @@ impl<'a> Turn<'a, '_> {
         held: &mut [Value; 4],
     ) -> Result<usize> {
         let _probe = crate::probe::evaluation(expr);
+        #[cfg(test)]
+        TEST_EVALS.with(|c| c.set(c.get() + 1));
         let mut machine = Machine {
             hosts: self.hosts,
             document: self.doc,
@@ -984,20 +998,24 @@ impl<'a> Turn<'a, '_> {
         old_inst: Option<usize>,
         depth: usize,
     ) -> Result<()> {
-        let saved_patched_masks = self.patched.as_mut().map(|patched| {
-            let masks = (patched.alias_mask, patched.changed_locals);
-            if node.kind == 28 && (node.locals as usize) < saved_scope_len {
-                let keep = patched_reads::low_bits(node.locals as usize);
-                patched.alias_mask &= keep;
-                patched.changed_locals &= keep;
-            }
-            masks
-        });
-        let start = self.state.properties.len() as u32;
         let props = node
             .properties
             .slice(&self.doc.tree.properties)
             .ok_or(Error::InvalidReference)?;
+        let saved_patched = if node.kind == 28 {
+            self.patched.as_mut().map(|(_, patched)| {
+                let saved = patched.save_scope(node.locals as usize, props.len());
+                if (node.locals as usize) < saved_scope_len {
+                    let keep = patched_reads::low_bits(node.locals as usize);
+                    patched.whole_dirty &= keep;
+                    patched.field_dirty &= keep;
+                }
+                saved
+            })
+        } else {
+            None
+        };
+        let start = self.state.properties.len() as u32;
         let mut condition = Value::Null;
         let mut items = Value::Null;
         let mut callbacks = props.iter().filter_map(|p| match p.value {
@@ -1010,6 +1028,7 @@ impl<'a> Turn<'a, '_> {
             let mut action = None;
             let mut binding = None;
             let mut kept_by_patch = false;
+            let doc_prop = node.properties.start as usize + at;
             let value = match prop.value {
                 PropertyValue::Expression(_) if node.kind == 16 && prop.key == 40 => Value::Null,
                 PropertyValue::Constant(v) => v,
@@ -1019,17 +1038,28 @@ impl<'a> Turn<'a, '_> {
                         .and_then(|old| self.keep_property(old, at, locals));
                     match kept {
                         Some(value) => value,
-                        None => match self.keep_patched_property(
-                            old_inst,
-                            node.properties.start as usize + at,
-                            at,
-                        ) {
-                            Some(value) => {
-                                kept_by_patch = true;
-                                value
+                        None if self.patched.is_some() => {
+                            match self.keep_patched_property(old_inst, doc_prop, at) {
+                                Some(value) => {
+                                    kept_by_patch = true;
+                                    value
+                                }
+                                None => {
+                                    let src = self
+                                        .patched
+                                        .as_ref()
+                                        .map_or(u8::MAX, |(r, _)| r.props[doc_prop].alias_of);
+                                    if src != u8::MAX
+                                        && let Some(&value) = locals.get(src as usize)
+                                    {
+                                        value
+                                    } else {
+                                        self.eval(expr, locals)?
+                                    }
+                                }
                             }
-                            None => self.eval(expr, locals)?,
-                        },
+                        }
+                        None => self.eval(expr, locals)?,
                     }
                 }
                 PropertyValue::Binding(slot) => {
@@ -1049,42 +1079,15 @@ impl<'a> Turn<'a, '_> {
             if node.kind == 28 {
                 locals.push(value);
                 if self.patched.is_some() {
-                    let dst = node.locals as usize + at;
-                    if dst < 64 {
-                        let bit = 1u64 << dst;
-                        let is_alias = !kept_by_patch
-                            && matches!(prop.value, PropertyValue::Expression(_))
-                            && self.patched.as_ref().is_some_and(|patched| {
-                                let src = patched.reads.props[node.properties.start as usize + at].alias_of;
-                                src != u8::MAX && patched.alias_mask & (1u64 << src) != 0
-                            });
-                        if kept_by_patch {
-                            let patched = self.patched.as_mut().unwrap();
-                            patched.alias_mask &= !bit;
-                            patched.changed_locals &= !bit;
-                        } else if is_alias {
-                            let patched = self.patched.as_mut().unwrap();
-                            patched.alias_mask |= bit;
-                            patched.changed_locals &= !bit;
-                        } else {
-                            let same = old_inst.is_some_and(|oi| {
-                                let old_val = self.state.properties
-                                    [self.state.instances[oi].properties.start as usize + at]
-                                    .value;
-                                let mut rem = crate::values::STRING_BYTES;
-                                value == old_val
-                                    || changes::identical(self.values(), old_val, value, &mut rem)
-                                        == Some(true)
-                            });
-                            let patched = self.patched.as_mut().unwrap();
-                            patched.alias_mask &= !bit;
-                            if same {
-                                patched.changed_locals &= !bit;
-                            } else {
-                                patched.changed_locals |= bit;
-                            }
-                        }
-                    }
+                    self.update_patched_let_local(
+                        node.locals as usize + at,
+                        doc_prop,
+                        at,
+                        prop.value,
+                        kept_by_patch,
+                        old_inst,
+                        value,
+                    )?;
                 }
             }
             if prop.key == 38 {
@@ -1127,25 +1130,87 @@ impl<'a> Turn<'a, '_> {
             .children
             .slice(&self.doc.tree.children)
             .ok_or(Error::InvalidReference)?;
-        match node.kind {
-            15 => self.build_branch(id, node, condition, locals, depth)?,
-            16 => {
-                let saved_patched = self.patched.take();
-                let res = self.build_rows(id, node, items, locals, depth);
-                self.patched = saved_patched;
-                res?;
-            }
+        let res = match node.kind {
+            15 => self.build_branch(id, node, condition, locals, depth),
+            16 => self.build_rows(id, node, items, locals, depth),
             _ => {
+                let mut r = Ok(());
                 for &child in children {
-                    self.build(child, Some(id), locals, depth + 1)?;
+                    if let Err(err) = self.build(child, Some(id), locals, depth + 1) {
+                        r = Err(err);
+                        break;
+                    }
+                }
+                r
+            }
+        };
+        if let (Some((_, patched)), Some(saved)) = (self.patched.as_mut(), saved_patched) {
+            patched.restore_scope(saved);
+        }
+        res
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn update_patched_let_local(
+        &mut self,
+        dst: usize,
+        doc_prop: usize,
+        at: usize,
+        prop_value: PropertyValue,
+        kept_by_patch: bool,
+        old_inst: Option<usize>,
+        value: Value,
+    ) -> Result<()> {
+        if dst >= 64 {
+            self.patched.as_mut().unwrap().1.overflow_dirty = true;
+            return Ok(());
+        }
+        let reads = self.patched.as_ref().unwrap().0;
+        let alias_src = if !kept_by_patch && matches!(prop_value, PropertyValue::Expression(_)) {
+            reads.props[doc_prop].alias_of
+        } else {
+            u8::MAX
+        };
+        if kept_by_patch {
+            self.patched.as_mut().unwrap().1.set_clean(dst);
+        } else if alias_src != u8::MAX {
+            self.patched.as_mut().unwrap().1.copy_alias(dst, alias_src as usize);
+        } else if let Some(oi) = old_inst {
+            let old_val = self.state.properties
+                [self.state.instances[oi].properties.start as usize + at]
+                .value;
+            if value == old_val {
+                self.patched.as_mut().unwrap().1.set_clean(dst);
+            } else if matches!((old_val, value), (Value::Record(_), Value::Record(_))) {
+                let values = Values {
+                    constants: &self.doc.constants,
+                    arena: &self.state.arena,
+                };
+                let (reads, patched) = self.patched.as_mut().unwrap();
+                match patched_reads::diff_record_fields_into(
+                    reads,
+                    values,
+                    old_val,
+                    value,
+                    patched,
+                )? {
+                    Some((false, _, _)) => patched.set_clean(dst),
+                    Some((true, ws, wl)) => patched.set_field(dst, (ws, wl)),
+                    None => patched.set_whole(dst),
+                }
+            } else {
+                let mut rem = crate::values::STRING_BYTES;
+                let same = changes::identical(self.values(), old_val, value, &mut rem) == Some(true);
+                let patched = &mut self.patched.as_mut().unwrap().1;
+                if same {
+                    patched.set_clean(dst);
+                } else {
+                    patched.set_whole(dst);
                 }
             }
-        }
-        if let (Some(patched), Some((alias_mask, changed_locals))) =
-            (self.patched.as_mut(), saved_patched_masks)
-        {
-            patched.alias_mask = alias_mask;
-            patched.changed_locals = changed_locals;
+        } else {
+            self.patched.as_mut().unwrap().1.set_whole(dst);
         }
         Ok(())
     }

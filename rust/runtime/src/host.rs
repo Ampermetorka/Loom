@@ -360,6 +360,31 @@ impl<'a> Hosts<'a> {
         })
     }
 
+    pub(crate) fn is_standard_pure_math(&self, doc: &Document<'_>, fn_idx: u32) -> bool {
+        let Some(range) = self.functions.get(fn_idx as usize) else {
+            return false;
+        };
+        let entries = &self.overloads[range.clone()];
+        let standard_pure = entries.iter().any(|f| f.kind == Kind::Pure && f.standard)
+            && !entries.iter().any(|f| f.kind == Kind::Pure && !f.standard);
+        if !standard_pure {
+            return false;
+        }
+        doc.functions
+            .get(fn_idx as usize)
+            .and_then(|&id| doc.constants.string(id))
+            .is_some_and(|name| {
+                matches!(
+                    name,
+                    "motion.ease"
+                        | "motion.springRemaining"
+                        | "motion.springImpulse"
+                        | "motion.springSettle"
+                        | "motion.springSamples"
+                )
+            })
+    }
+
     pub(crate) fn for_search(&self, doc: &Document<'a>, env: crate::environment::Environment<'a>) -> Result<Self> {
         let mut isolated = Self::resolve(doc, &[])?;
         for (at, entries) in self.functions.iter().enumerate() {

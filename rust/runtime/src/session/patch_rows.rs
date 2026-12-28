@@ -1970,89 +1970,108 @@ impl Session<'_> {
 
             let row_reads = self.document.row_reads();
             let written_slot_bit = patched_reads::slot_bit(slot);
+            let motion_overridden = row_reads
+                .motion_math_fns
+                .iter()
+                .any(|&f| !self.hosts.is_standard_pure_math(&self.document, f));
             let item_local = node.locals;
 
             let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut turn = Turn {
-                    ids,
-                    windows: inner_windows,
-                    budget: build_budget,
-                    animation_ms: 0,
-                    action_steps: 0,
-                    handler_depth: 0,
-                    exclusive: None,
-                    prior: None,
-                    target: None,
-                    before: None,
-                    patched: None,
-                    doc: &self.document,
-                    hosts: &self.hosts,
-                    trust: self.trust,
-                    state: &mut self.frame,
+                let mut patched_buf = patched_reads::PatchedRow::new(
+                    0,
+                    0,
+                    written_slot_bit,
+                    motion_overridden,
+                    std::mem::take(&mut kept_new),
+                );
+                let (next_id, recycled, res) = {
+                    let mut patched_slot = Some(&mut patched_buf);
+                    let mut turn = Turn {
+                        ids,
+                        windows: inner_windows,
+                        budget: build_budget,
+                        animation_ms: 0,
+                        action_steps: 0,
+                        handler_depth: 0,
+                        exclusive: None,
+                        prior: None,
+                        target: None,
+                        before: None,
+                        patched: None,
+                        doc: &self.document,
+                        hosts: &self.hosts,
+                        trust: self.trust,
+                        state: &mut self.frame,
+                    };
+                    let res = (|| -> Result<()> {
+                        for &t_idx in &patched_indices {
+                            let start = turn.state.instances.len() as u32;
+                            let row_meta = &tracked[t_idx];
+                            let before_item = turn.state.instances[row_meta.old_start as usize]
+                                .locals
+                                .slice(&turn.state.locals)
+                                .and_then(|s| s.get(item_local as usize).copied());
+                            let after_item = if let Value::List(new_range) = new_list {
+                                turn.values()
+                                    .list(new_range)
+                                    .ok()
+                                    .and_then(|s| s.get(row_meta.cur_idx).copied())
+                            } else {
+                                None
+                            };
+                            let ord_shifted = row_meta.cur_idx != row_meta.old_idx;
+                            let can_patch = item_local < 64 && (!ord_shifted || item_local < 63);
+                            if can_patch
+                                && let (Some(before_item), Some(after_item)) =
+                                    (before_item, after_item)
+                                && let Some(buf) = patched_slot.as_deref_mut()
+                            {
+                                buf.reset(
+                                    row_meta.old_start,
+                                    row_meta.old_end,
+                                    written_slot_bit,
+                                );
+                                if let Some((any_diff, ws, wl)) =
+                                    patched_reads::diff_record_fields_into(
+                                        row_reads,
+                                        turn.values(),
+                                        before_item,
+                                        after_item,
+                                        buf,
+                                    )?
+                                {
+                                    if any_diff {
+                                        buf.set_field(item_local as usize, (ws, wl));
+                                    }
+                                    if ord_shifted {
+                                        buf.set_whole(item_local as usize + 1);
+                                    }
+                                    turn.patched = patched_slot.take().map(|b| (row_reads, b));
+                                }
+                            }
+                            let row_res = turn.add_rows(
+                                list_instance,
+                                node,
+                                new_list,
+                                &mut scope,
+                                depth,
+                                std::iter::once(row_meta.cur_idx as u32),
+                            );
+                            if let Some((_, buf)) = turn.patched.take() {
+                                patched_slot = Some(buf);
+                            }
+                            row_res?;
+                            new_ranges.push(start..turn.state.instances.len() as u32);
+                        }
+                        turn.budget.check_time()?;
+                        Ok(())
+                    })();
+                    turn.budget.swap_calls_with(&mut self.calls);
+                    let next_id = turn.ids.next();
+                    let recycled = turn.ids.recycle();
+                    (next_id, recycled, res)
                 };
-                let res = (|| -> Result<()> {
-                    for &t_idx in &patched_indices {
-                        let start = turn.state.instances.len() as u32;
-                        let row_meta = &tracked[t_idx];
-                        let before_item = turn.state.instances[row_meta.old_start as usize]
-                            .locals
-                            .slice(&turn.state.locals)
-                            .and_then(|s| s.get(item_local as usize).copied());
-                        let after_item = if let Value::List(new_range) = new_list {
-                            turn.values()
-                                .list(new_range)
-                                .ok()
-                                .and_then(|s| s.get(row_meta.cur_idx).copied())
-                        } else {
-                            None
-                        };
-                        let ord_shifted = row_meta.cur_idx != row_meta.old_idx;
-                        let can_patch = item_local < 64 && (!ord_shifted || item_local < 63);
-                        if can_patch
-                            && let (Some(before_item), Some(after_item)) = (before_item, after_item)
-                            && let Some(changed_fields) = patched_reads::diff_record_fields(
-                                turn.values(),
-                                before_item,
-                                after_item,
-                                row_reads,
-                            )?
-                        {
-                            turn.patched = Some(patched_reads::PatchedRow {
-                                reads: row_reads,
-                                old_start: row_meta.old_start,
-                                old_end: row_meta.old_end,
-                                written_slot_bit,
-                                alias_mask: 1u64 << item_local,
-                                changed_locals: if ord_shifted {
-                                    1u64 << (item_local + 1)
-                                } else {
-                                    0
-                                },
-                                changed_fields,
-                                after_item,
-                                kept_new: std::mem::take(&mut kept_new),
-                            });
-                        }
-                        let row_res = turn.add_rows(
-                            list_instance,
-                            node,
-                            new_list,
-                            &mut scope,
-                            depth,
-                            std::iter::once(row_meta.cur_idx as u32),
-                        );
-                        if let Some(p) = turn.patched.take() {
-                            kept_new = p.kept_new;
-                        }
-                        row_res?;
-                        new_ranges.push(start..turn.state.instances.len() as u32);
-                    }
-                    turn.budget.check_time()?;
-                    Ok(())
-                })();
-                turn.budget.swap_calls_with(&mut self.calls);
-                let next_id = turn.ids.next();
-                let recycled = turn.ids.recycle();
+                kept_new = patched_buf.kept_new;
                 res.map(|()| (next_id, recycled))
             }))
             .unwrap_or(Err(Error::PageFault));
