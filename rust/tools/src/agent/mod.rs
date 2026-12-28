@@ -53,6 +53,7 @@ fn specs() -> Vec<Value> {
                             | "loom_diff"
                             | "loom_task"
                             | "loom_previews"
+                            | "loom_render"
                             | "loom_query"
                             | "loom_tree"
                             | "loom_why"
@@ -736,6 +737,138 @@ impl Host {
         Ok(result)
     }
 
+    fn render(
+        &self,
+        args: &Value,
+        render: &mut impl FnMut(&[String]) -> Result<String>,
+    ) -> Result<Value> {
+        let source = match (args.string("source"), args.string("id")) {
+            (Some(_), Some(_)) => return Err("pass source or id, not both".into()),
+            (Some(source), None) if !source.trim().is_empty() => source.to_owned(),
+            (None, Some(_)) => self.source(self.id(args)?)?,
+            _ => return Err("loom_render needs source or id".into()),
+        };
+        let source = if args.contains("edits") {
+            ast::apply(
+                &source,
+                args.field("edits")
+                    .as_list()
+                    .filter(|items| !items.is_empty() && items.iter().all(|v| v.as_record().is_some()))
+                    .ok_or("edits is a list of {\"old\": text, \"new\": text}")?,
+            )?
+        } else {
+            source
+        };
+        let width = Self::number(args, "width")?.unwrap_or(400.).round() as i64;
+        let height = Self::number(args, "height")?.unwrap_or(700.).round() as i64;
+        if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+            return Err("width and height must be between 1 and 4096".into());
+        }
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let folder = std::env::temp_dir().join(format!(
+            "loom-agent-render-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&folder).map_err(|error| error.to_string())?;
+        let cleanup = || {
+            let _ = fs::remove_dir_all(&folder);
+        };
+        let id = "loom_agent_render";
+        let source_path = folder.join(format!("{id}.loom"));
+        let output = folder.join("render.png");
+        if let Err(error) = fs::write(&source_path, source) {
+            cleanup();
+            return Err(error.to_string());
+        }
+        let mut scenario = Record::empty();
+        scenario.set("width", Value::Int(width));
+        scenario.set("height", Value::Int(height));
+        for key in ["state", "actions", "theme"] {
+            if args.contains(key) {
+                scenario.set(key, args.field(key).clone());
+            }
+        }
+        if let Err(error) = fs::write(
+            folder.join(format!("{id}.mock.json")),
+            crate::protocol::encode(&Value::Record(scenario)),
+        ) {
+            cleanup();
+            return Err(error.to_string());
+        }
+        let mut command = vec![
+            id.to_owned(),
+            output.to_string_lossy().into_owned(),
+            "--json".into(),
+            "--tree".into(),
+            "--overrides".into(),
+            folder.to_string_lossy().into_owned(),
+        ];
+        if let Some(root) = &self.config.root {
+            command.extend(["--repo".into(), root.to_string_lossy().into_owned()]);
+        }
+        if let Some(profile) = self.config.profile_inputs.first().and_then(|path| path.parent()) {
+            command.extend(["--profile".into(), profile.to_string_lossy().into_owned()]);
+        }
+        let started = std::time::Instant::now();
+        let text = match render(&command) {
+            Ok(text) => text,
+            Err(error) => {
+                cleanup();
+                return Err(error);
+            }
+        };
+        let parsed = json::parse(&text).ok_or_else(|| {
+            cleanup();
+            "render returned invalid JSON".to_owned()
+        })?;
+        let png = parsed.field("png").as_str().map(PathBuf::from).ok_or_else(|| {
+            cleanup();
+            "render returned no PNG".to_owned()
+        })?;
+        let bytes = match fs::read(&png) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                cleanup();
+                return Err(error.to_string());
+            }
+        };
+        if bytes.len() > 8 << 20 {
+            cleanup();
+            return Err("Reduce the render size".into());
+        }
+        let tree = fs::read_to_string(output.with_added_extension("json"))
+            .ok()
+            .and_then(|text| json::parse(&text));
+        cleanup();
+        let mut result = Record::empty();
+        result.set(
+            "images",
+            Value::list(vec![object([("base64", Value::string(&base64(&bytes)))])]),
+        );
+        if let Some(tree) = tree {
+            result.set("tree", tree);
+        }
+        result.set("events", Value::list(vec![]));
+        result.set(
+            "skippedActions",
+            Value::list(args.field("actions").as_list().map_or_else(Vec::new, <[Value]>::to_vec)),
+        );
+        result.set(
+            "timings",
+            object([(
+                "renderMs",
+                Value::Double((started.elapsed().as_secs_f64() * 1000.).round() / 10.),
+            )]),
+        );
+        for key in ["width", "height", "scenario", "theme"] {
+            if parsed.contains(key) {
+                result.set(key, parsed.field(key).clone());
+            }
+        }
+        Ok(Value::Record(result))
+    }
+
     fn dispatch(self, name: &str, args: &Value) -> Result<Value> {
         match name {
             "loom_docs" => self.docs(args),
@@ -842,6 +975,7 @@ impl Host {
             "loom_pending_changes" => self.pending(args),
             "loom_diff" => self.diff(args),
             "loom_contract_test" => self.contract_test(args),
+            "loom_render" => Err("loom_render requires the desktop-tools build of loom-tools".into()),
             "loom_ast" => {
                 let ops = args.field("edits").as_list();
                 if !ops.is_some_and(|l| {
@@ -963,6 +1097,8 @@ pub fn command_with_preview(
         };
         if name == "loom_previews" {
             host.previews(&args, &mut render)
+        } else if name == "loom_render" {
+            host.render(&args, &mut render)
         } else {
             host.dispatch(name, &args)
         }

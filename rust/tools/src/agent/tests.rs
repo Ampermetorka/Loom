@@ -101,6 +101,7 @@ fn portable_tools_publish_requirements() {
         get("loom_previews").field("input_schema").field("required"),
         &list(["variants"].into_iter())
     );
+    assert!(tools.iter().any(|tool| tool.string("name") == Some("loom_render")));
 }
 
 #[test]
@@ -113,6 +114,25 @@ fn previews_are_routed_to_the_desktop_renderer() {
     let error = result.string("error").unwrap();
     assert!(error.contains("desktop-tools"), "{error}");
     assert!(!error.contains("unavailable on this host"), "{error}");
+}
+
+#[test]
+fn render_is_routed_to_the_desktop_renderer() {
+    let repo = Repo::new("render-route");
+    let result = repo.tool("render", r#"{"source":"Text(\"Hello\")"}"#);
+    let error = result.string("error").unwrap();
+    assert!(error.contains("desktop-tools"), "{error}");
+    assert!(!error.contains("unavailable on this host"), "{error}");
+}
+
+#[test]
+fn render_rejects_missing_or_ambiguous_source() {
+    let repo = Repo::new("render-errors");
+    assert_eq!(repo.tool("render", "{}").string("error"), Some("loom_render needs source or id"));
+    assert_eq!(
+        repo.tool("render", r#"{"id":"shop.home","source":"Text(\"Hello\")"}"#).string("error"),
+        Some("pass source or id, not both")
+    );
 }
 
 #[test]
