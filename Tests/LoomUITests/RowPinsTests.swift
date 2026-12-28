@@ -386,7 +386,7 @@ final class RowPinsTests: LoomUITestCase {
         let (list, pins, scroll) = try pair(Self.fixture("row-pin-leader-switch"))
         self.scroll(list, scroll, to: 440)
         XCTAssertEqual(try y("topic", in: pins), 28)
-        let layer = try XCTUnwrap(pins.element(withId: "topic")?.renderObject as? CALayer)
+        let layer = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: XCTUnwrap(pins.element(withId: "topic"))))
         XCTAssertNil(layer.animationKeys())
         self.scroll(list, scroll, to: 460)
         XCTAssertEqual(try y("topic", in: pins), 60)

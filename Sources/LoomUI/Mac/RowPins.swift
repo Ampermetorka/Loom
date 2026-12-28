@@ -86,15 +86,15 @@ final class LoomRowPins: LoomViewPlugin {
         if rowsChanged { state.rowCache.reset() }
         guard heldOrigin == nil, let view, let source = view.rowPinSource, let scroll = source.firstScroll(), let rows = rows(scroll, in: source) else { view?.rustPage?.positionPins(self); return }
         if scrolling { rowSlide = nil }
-        let offset = scroll.scrollPosition
+        let offset = scroll.scrollPosition, live = source.rustPage?.isLive == true
         if !announcing, state.updateWindow(rows: rows, at: offset, viewport: scroll.frame.height, in: view.runtime) != nil {
             announcing = true; view.updateNow(); announcing = false
         }
         var result: (moved: Bool, changes: [LoomRowPinHeldChange]) = (false, [])
-        let live = source.rustPage?.isLive == true
         let glide = (live ? nil : source.glidePath(of: scroll)) ?? Self.flightPath(of: scroll, page: live && loomRustControls ? source.rustPage : nil)
+        let allowHop = view.window != nil && !reducesMotion && glide == nil && !source.isGliding(scroll) && offset == scroll.clampedScrollOffset(offset)
         LoomLayerTransaction.still {
-            result = state.place(scroll: scroll, rows: rows, scale: view.content.contentsScale, heldAlong: [offset] + (glide?.offsets ?? []).map { offset + $0 }, awayAt: offset, allowHop: !live && view.window != nil && !reducesMotion, keepDeparting: rowSlide != nil) { plan, step in
+            result = state.place(scroll: scroll, rows: rows, scale: view.content.contentsScale, heldAlong: [offset] + (glide?.offsets ?? []).map { offset + $0 }, awayAt: offset, allowHop: allowHop, keepDeparting: rowSlide != nil) { plan, step in
                 if step.moved && (!live || step.element.renderObject != nil || step.shift == 0 || !LoomView.isPosed(step.element)) { view.refreshTransform(step.element) }
                 apply(step, in: view, direct: live && glide == nil, scrolling: scrolling, glide: glide) { path in
                     plan.glide(step.item, times: path.times, offsets: path.offsets, from: offset)
