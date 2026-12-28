@@ -1085,6 +1085,13 @@ public final class Painter {
         drawMoving(e, look, canvas, visible, raised: raised, mayRest: !isUndisturbed)
     }
 
+    private static func sweeps(_ t: Affine, _ bounds: CGRect, _ anchor: CGPoint, _ visible: Area, within margin: Double) -> Bool {
+        let w = bounds.width * anchor.x, h = bounds.height * anchor.y
+        let center = t.apply(CGPoint(x: w, y: h))
+        let radius = hypot(max(abs(w), abs(bounds.width - w)), max(abs(h), abs(bounds.height - h))).native * (t.a * t.a + t.b * t.b + t.c * t.c + t.d * t.d).squareRoot()
+        return Affine().area(CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)).touches(visible, within: margin)
+    }
+
     private func drawMoving(_ e: Element, _ look: Look, _ canvas: Canvas, _ visible: Area, raised: Bool, mayRest: Bool) {
         if look.holdsBody, isUnseen(e) { return }
         if !raised, !isPresenting, !presented.isEmpty, isPresented(e) { return }
@@ -1179,7 +1186,7 @@ public final class Painter {
         }
         let blur = blur(of: e, look, shown)
         if (look.clips || leaf) && look.path == nil && !area.touches(visible, within: 60 + 3 * blur * c.t.magnitude) && (bend == nil || !c.reaches(visible.wider(60 + 3 * blur * c.t.magnitude), bounds, bend)) {
-            culled = true
+            culled = animations.canSleepWhenCulled(e) || bend == nil && !look.hasMatrix && shown?.turn.matrix == nil && tilt?.matrix == nil && path == nil && bodies?.placement(of: e) == nil && !Self.sweeps(c.t, bounds, shown?.turn.anchor ?? e.style.transformAnchor, visible, within: 60 + 3 * blur * c.t.magnitude)
             return cull()
         }
         let wasGuarded = isGuarded
@@ -1630,7 +1637,7 @@ public final class Painter {
         animations.play(e, rest, opacity: shown.look.opacity)
         if shown.running, !animations.stands(e), !animations.isPaused(e) {
             let wake = max(1.0 / 60, animations.pause(of: e) ?? 0)
-            if deferringWake, animations.canSleepWhenCulled(e) { return (shown.look, wake) }
+            if deferringWake, animations.canSleepWhenCulled(e) || animations.turnsInPlace(e) { return (shown.look, wake) }
             again(wake)
         }
         return (shown.look, nil)
