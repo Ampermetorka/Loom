@@ -133,6 +133,26 @@ impl RoundMask {
         mask
     }
 
+    pub fn segments(&self) -> Option<&Segments> {
+        self.tracks.iter().flatten().next().map(|(_, segments)| segments)
+    }
+
+    pub fn can_play(&self) -> bool {
+        let Some(keys) = self.segments() else { return false };
+        if !keys.covers_all() || keys.keys().windows(2).any(|w| w[0] >= w[1]) || self.tracks.iter().flatten().any(|(_, segments)| segments != keys)
+            || self.is_inverted && (self.smooth != Some(false) || keys.keys().len() > 256)
+        {
+            return false;
+        }
+        let [width, height, radius, ..] = &self.tracks;
+        let Some((radii, _)) = radius else { return !self.is_inverted };
+        let (Some((w, _)), Some((h, _))) = (width, height) else { return false };
+        radii.iter().enumerate().all(|(i, &r)| {
+            2. * r <= w[i].min(h[i]) && (!self.is_inverted || r > 0.)
+                && keys.curve(i).is_none_or(|[_, a, _, b]| (0.0..=1.).contains(&a) && (0.0..=1.).contains(&b))
+        })
+    }
+
     pub fn sample(&self, progress: Option<f64>, size: [f64; 2]) -> Window {
         let [width, height, radius, x, y] = std::array::from_fn(|at| {
             let (values, segments) = self.tracks[at].as_ref()?;
@@ -182,22 +202,11 @@ impl RectMask {
     }
 
     pub fn can_play(&self) -> bool {
-        self.segments.covers_all() && self.frames.iter().flatten().all(|v| v.abs() <= FARTHEST)
+        self.segments.covers_all() && self.segments.keys().windows(2).all(|w| w[0] < w[1]) && self.frames.iter().flatten().all(|v| v.abs() <= FARTHEST)
     }
 
-    pub fn rows(&self, timing: [f64; 4]) -> Vec<[f64; 7]> {
-        let [start, duration, reverses, repeats] = timing;
-        let [x, y, w, h] = self.frames[self.frames.len() - 1];
-        let mut rows = Vec::with_capacity(2 + 4 * self.frames.len());
-        for path in [20., 21.] {
-            rows.push([7., path, self.frames.len() as f64, start, duration, reverses, repeats]);
-            for (i, &[left, top, width, height]) in self.frames.iter().enumerate() {
-                let [a, b, c, d] = self.segments.curve(i).unwrap_or([0., 0., 1., 1.]);
-                rows.push([8., self.segments.keys()[i], 1., a, b, c, d]);
-                rows.push([0., left - x, top - y, width - w, height - h, 0., 0.]);
-            }
-        }
-        rows
+    pub fn segments(&self) -> &Segments {
+        &self.segments
     }
 
     pub fn sample(&self, progress: Option<f64>) -> Option<Window> {

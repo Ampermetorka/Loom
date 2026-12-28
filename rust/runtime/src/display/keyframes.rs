@@ -189,7 +189,7 @@ pub struct Keyframes {
     matrices: Option<Box<Matrices>>,
     pub(super) path: Option<Box<super::motion::path_motion::PathTrack>>,
     pub(super) rect_mask: Option<Box<super::rect_mask::RectMask>>,
-    round_mask: Option<Box<super::rect_mask::RoundMask>>,
+    pub(super) round_mask: Option<Box<super::rect_mask::RoundMask>>,
     reveal: Option<Box<[f64; 2]>>,
     restart: u64,
     settle: f64,
@@ -267,8 +267,12 @@ impl Keyframes {
         self.letters = None;
     }
 
+    pub(super) fn masks(&self) -> bool {
+        self.rect_mask.is_some() || self.round_mask.is_some()
+    }
+
     pub(super) fn is_only_numbers(&self) -> bool {
-        self.simple_tracks && self.rect_mask.is_none() && self.path.is_none() && self.reveal.is_none() && !self.shades() && !self.shades_angle()
+        self.simple_tracks && !self.masks() && self.path.is_none() && self.reveal.is_none() && !self.shades() && !self.shades_angle()
     }
 
     pub(super) fn is_constant(&self) -> bool {
@@ -551,8 +555,9 @@ impl Keyframes {
         {
             letters.copy(values, copies, fall.as_ref(), y.values.len(), &y.segments, theme);
         }
-        let plain = matrices.is_none() && round_mask.is_none() && colors.is_empty() && !is_partial && !drives_control
-            && rect_mask.as_ref().is_none_or(|mask| mask.can_play() && reveal.is_none());
+        let plain = matrices.is_none() && colors.is_empty() && !is_partial && !drives_control
+            && rect_mask.as_ref().is_none_or(|mask| mask.can_play() && reveal.is_none())
+            && round_mask.as_ref().is_none_or(|mask| mask.can_play() && reveal.is_none() && rect_mask.is_none());
         Some(Self {
             simple_tracks: plain && letters.is_none() && timeline.is_none() && !is_sampled,
             follows: is_sampled && options.repeat_count == 0.0 && !options.autoreverse,

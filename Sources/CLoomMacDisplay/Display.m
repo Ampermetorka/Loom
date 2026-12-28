@@ -2761,7 +2761,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 shape.lineJoin = join == 1 ? kCALineJoinRound : join == 2 ? kCALineJoinBevel : kCALineJoinMiter;
             }
             if (s->kind == 20) playLoops(display,shape,&((LoomDisplayShapeLayer *)shape)->_loops,bytes,length);
-            else if (dl) playLoops(display,shape,&dl->_loops,bytes,length);
+            else if (dl) playTimedLoops(display,shape,&dl->_loops,bytes,length,0,(s->flags & 8) ? NULL : s->args + 4);
             break;
         }
         case 34: {

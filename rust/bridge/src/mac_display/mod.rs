@@ -197,22 +197,32 @@ impl Tree {
 
 impl Node {
     fn loop_rows(&self, track: &Loop, part: LoopPart) -> Vec<[f64; 7]> {
-        let mut rows = track.rows(part);
-        if part == LoopPart::Mask {
-            let s = &self.style;
-            let mut at = 0;
-            while at < rows.len() {
-                let path = rows[at][1];
-                if path != 20. && path != 21. { break; }
-                let offset = if path == 20. { s.inner } else { s.shift };
-                let count = rows[at][2] as usize;
-                for row in rows[at + 1..][..2 * count].chunks_exact_mut(2) {
-                    row[1][1] += s.frame[0] + offset[0];
-                    row[1][2] += s.frame[1] + offset[1];
-                    row[1][3] += s.frame[2];
-                    row[1][4] += s.frame[3];
+        if part != LoopPart::Mask { return track.rows(part); }
+        let s = &self.style;
+        let [x, y, width, height] = s.frame;
+        let Some(([start, duration, reverses, repeats], segments, windows)) = track.mask_frames([width, height]) else { return Vec::new() };
+        let mut rows = Vec::new();
+        let Some(last) = windows.last() else { return rows };
+        let paths: &[u8] = if last.is_inverted { &[14] } else if windows.iter().any(|w| w.radius != last.radius) { &[20, 21, 18] } else { &[20, 21] };
+        for &path in paths {
+            rows.push([7., path.into(), windows.len() as f64, start, duration, reverses, repeats]);
+            for (i, window) in windows.iter().enumerate() {
+                let [a, b, c, d] = segments.curve(i).unwrap_or([0., 0., 1., 1.]);
+                let time = segments.keys()[i];
+                if path == 14 {
+                    let shape = cutout([width, height], window.frame, window.radius);
+                    rows.push([8., time, shape.len() as f64, a, b, c, d]);
+                    rows.extend(shape);
+                } else if path == 18 {
+                    rows.push([8., time, window.radius, a, b, c, d]);
+                } else {
+                    let [dx, dy] = if path == 20 { s.inner } else { s.shift };
+                    let frame = window.frame;
+                    let left = x + dx + frame.x - last.frame.x;
+                    let top = y + dy + frame.y - last.frame.y;
+                    rows.push([8., time, 1., a, b, c, d]);
+                    rows.push([0., left, top, frame.width, frame.height, 0., 0.]);
                 }
-                at += 1 + 2 * count;
             }
         }
         rows
@@ -519,6 +529,26 @@ fn build_mac_rows(verbs: &[u8], points: &[[f64; 2]], whole: bool) -> Option<Vec<
         rows.push(row);
     }
     Some(rows)
+}
+
+fn cutout([w, h]: [f64; 2], Frame { x, y, width, height }: Frame, r: f64) -> [[f64; 7]; 15] {
+    let far = w + h + width + height + x.abs() + y.abs();
+    let (right, bottom) = (x + width, y + height);
+    let k = r * (1. - 4. / 3. * (std::f64::consts::SQRT_2 - 1.));
+    let start = |x, y| [0., x, y, 0., 0., 0., 0.];
+    let line = |x, y| [1., x, y, 0., 0., 0., 0.];
+    let close = [4., 0., 0., 0., 0., 0., 0.];
+    [
+        start(-far, -far), line(2. * far, -far), line(2. * far, 2. * far), line(-far, 2. * far), close,
+        start(x + r, y), line(right - r, y),
+        [3., right - k, y, right, y + k, right, y + r],
+        line(right, bottom - r),
+        [3., right, bottom - k, right - k, bottom, right - r, bottom],
+        line(x + r, bottom),
+        [3., x + k, bottom, x, bottom - k, x, bottom - r],
+        line(x, y + r),
+        [3., x, y + k, x + k, y, x + r, y], close,
+    ]
 }
 
 fn mac_path_rows(data: Outline<'_>) -> Option<PathRows> {
@@ -2461,7 +2491,13 @@ impl Presenter {
                                 }
                                 node.path = mac_path_rows(Outline::Text(data))?;
                                 if let Some((line, _)) = scene.loop_at(i) {
-                                    node.looped = Some(Box::new((line.clone(), LoopPart::Line)));
+                                    let part = if line.has(LoopPart::Mask) && *even_odd && *stroke == 0. {
+                                        if let Some(start) = line.media_start() {
+                                            style.args[4..].copy_from_slice(&[1., start]);
+                                        }
+                                        LoopPart::Mask
+                                    } else { LoopPart::Line };
+                                    node.looped = Some(Box::new((line.clone(), part)));
                                 }
                                 if !outline.is_empty() {
                                     style.flags |= (*cap as u32) << 4 | (*join as u32) << 6;

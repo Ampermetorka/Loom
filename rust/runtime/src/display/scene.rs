@@ -2963,6 +2963,10 @@ impl Traversal<'_> {
             effects
         };
         if let Some(window) = shown.and_then(|shown| shown.window) {
+            let animated = looped.as_ref().filter(|track| track.has(LoopPart::Mask));
+            if let Some(track) = animated {
+                pen.play(track.clone(), [0.; 2]);
+            }
             if window.is_inverted {
                 let operand = pen.into.masks.len() as u32;
                 pen.into.masks.push(MaskOperand::Path {
@@ -2978,14 +2982,10 @@ impl Traversal<'_> {
             } else {
                 let mask = window.frame;
                 let region = Frame { x: frame.x + mask.x, y: frame.y + mask.y, ..mask };
-                let animated = looped.as_ref().filter(|track| track.has(LoopPart::Mask));
                 let open = window.radius == 0. && region.x <= clip.x && region.y <= clip.y
                     && region.x + region.width >= clip.x + clip.width && region.y + region.height >= clip.y + clip.height;
-                if let Some(track) = animated {
-                    pen.play(track.clone(), [0.; 2]);
-                }
                 if animated.is_some() || !open || !pen.native_cycle() {
-                    pen.open(Effect::Clip(Shell { frame: region, radii: [window.radius; 4], smooth: window.smooth.unwrap_or(shell.smooth) && window.radius > 0. }));
+                    pen.open(Effect::Clip(Shell { frame: region, radii: [window.radius; 4], smooth: window.smooth.unwrap_or(shell.smooth) && (animated.is_some() || window.radius > 0.) }));
                 }
             }
         } else if let Some(reveal) = shown.and_then(|shown| shown.reveal) {

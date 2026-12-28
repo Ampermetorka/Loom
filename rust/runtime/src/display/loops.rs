@@ -69,7 +69,7 @@ impl Loop {
     pub(super) fn cleanup(&self) -> Option<f64> {
         match &*self.movement {
             Movement::Finite(_, tracks) => Some(tracks.end + self.lag),
-            Movement::Keys { playing, .. } if playing.ends() && playing.source.rect_mask.is_some() => Some(playing.end() + self.lag),
+            Movement::Keys { playing, .. } if playing.ends() && playing.source.masks() => Some(playing.end() + self.lag),
             _ => None,
         }
     }
@@ -130,7 +130,7 @@ impl Loop {
     pub fn has(&self, part: LoopPart) -> bool {
         match &*self.movement {
             Movement::Finite(own, _) => part == *own,
-            Movement::Keys { playing, .. } => part == LoopPart::Mask && playing.source.rect_mask.is_some()
+            Movement::Keys { playing, .. } => part == LoopPart::Mask && playing.source.masks()
                 || part == LoopPart::Line && playing.source.path.is_some()
                 || playing.has(|channel| part.code(channel).is_some()),
         }
@@ -153,6 +153,18 @@ impl Loop {
         Some((head, &path.frames, &path.segments))
     }
 
+    pub fn mask_frames(&self, size: [f64; 2]) -> Option<([f64; 4], &loom_motion::Segments, Vec<super::rect_mask::Window>)> {
+        let playing = self.keys()?;
+        let mut timing = playing.timing();
+        timing[0] += self.lag;
+        let segments = match &playing.source.round_mask {
+            Some(mask) => mask.segments()?,
+            None => playing.source.rect_mask.as_ref()?.segments(),
+        };
+        let windows = segments.keys().iter().map(|&key| playing.window(Some(key), size)).collect::<Option<_>>()?;
+        Some((timing, segments, windows))
+    }
+
     pub fn rows(&self, part: LoopPart) -> Vec<[f64; 7]> {
         let (playing, mirrored) = match &*self.movement {
             Movement::Finite(own, tracks) if *own == part => {
@@ -165,11 +177,6 @@ impl Loop {
             Movement::Finite(..) => return Vec::new(),
             Movement::Keys { playing, is_mirrored } => (playing, *is_mirrored),
         };
-        if part == LoopPart::Mask && let Some(mask) = &playing.source.rect_mask {
-            let mut timing = playing.timing();
-            timing[0] += self.lag;
-            return mask.rows(timing);
-        }
         let mut rows = Vec::new();
         for (channel, values, segments) in playing.source.tracks() {
             let Some(code) = part.code(channel) else { continue };
