@@ -271,6 +271,15 @@ pub(super) fn slide(scroll: Input<'_>, distance: Input<'_>) -> Option<Option<(u3
     })
 }
 
+pub(super) fn press_handler(event: Control<'_>) -> Option<Control<'static>> {
+    match event {
+        Control::ClickPress { point, .. } => Some(Control::PressHandlerBegin { point, replacing: true }),
+        Control::Release { point, .. } => Some(Control::PressHandlerEnd { point: Some(point) }),
+        Control::CancelPress => Some(Control::PressHandlerEnd { point: None }),
+        _ => None,
+    }
+}
+
 pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
     Some(match list(v)? {
         &[Input::Int(0), x, y, clicks] => Control::ClickPress {
@@ -442,6 +451,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     continue;
                 }
                 let event = control(row)?;
+                if let Some(event) = press_handler(event) {
+                    events.push(TimedInput { time: surface.now, event });
+                }
                 if matches!(event, Control::ClickPress { .. } | Control::Key(_)) && modifiers & SHIFT != 0 {
                     events.push(TimedInput { time: surface.now, event: Control::HoldShift });
                 }
@@ -1109,6 +1121,32 @@ mod tests {
         replay_presses(document, recording, 54);
     }
 
+    #[test]
+    fn hosted_single_presses_in_and_beside_fields_match_the_swift_recordings() {
+        let document = include_str!("../../../runtime/tests/fixtures/press-fields.txt");
+        let recording = include_str!("../../../runtime/tests/fixtures/press-fields-swift.txt");
+        let singles = recording
+            .split("\n# ")
+            .filter(|case| !case.contains("\nwait "))
+            .map(|case| case.split("\nagain ").next().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n# ");
+        replay_presses(document, &singles, 53);
+    }
+
+    #[test]
+    fn cancelling_or_replacing_a_row_press_ends_its_handler_once() {
+        let document = include_str!("../../../runtime/tests/fixtures/press-fields.txt");
+        let events = "# cancel and replace
+down 200 10 | press(true,200,10) | text | -
+cancel 0 0 | press(false,200,10) | - | -
+cancel 0 0 | | - | -
+down 200 10 | press(true,200,10) | text | -
+down 210 10 | press(false,200,10) press(true,210,10) | text | -
+up 210 10 | press(false,210,10) tap(210,10) | - | -";
+        replay_presses(document, events, 6);
+    }
+
     fn replay_presses(document: &str, recording: &str, expected_steps: usize) {
         use Input::{Bool, Double, Int, List, Null};
 
@@ -1127,6 +1165,7 @@ mod tests {
                 let inputs: &[Input<'_>] = match kind {
                     "move" => &[List(&[Int(2), x, y, Null, Bool(false)]), List(&[Int(20), x, y, Bool(true)])],
                     "down" => &[List(&[Int(0), x, y, Int(1)])],
+                    "cancel" => &[List(&[Int(7)])],
                     "drag" => &[List(&[Int(6), x, y, Double(3.)])],
                     "up" => &[List(&[Int(1), x, y, Null, Bool(false)])],
                     _ => panic!("{line}"),
