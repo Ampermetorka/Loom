@@ -49,6 +49,7 @@ fn clip(shell: Shell) -> Layer {
 fn group(effect: Effect, start: usize, viewport: Frame) -> Result<Layer, Error> {
     Ok(match effect {
         Effect::Clip(shell) => clip(shell),
+        Effect::Viewport(_) => Layer::Opacity(1.),
         Effect::Composite(bounds) => Layer::Composite(bounds),
         Effect::Opacity(alpha) => Layer::Opacity(alpha as f32),
         Effect::Blur(radius) => Layer::Blur(radius as f32),

@@ -3264,6 +3264,37 @@ fn a_single_shimmer_color_falls_back_to_a_still_gradient() {
 }
 
 #[test]
+fn scroll_views_with_shadows_or_paths_allow_their_children_to_overflow() {
+    use loom_render::{list::Surface, scene_drawing::SceneDrawing};
+    use loom_runtime::display::{Grid, Scene, Stage};
+    let size = Size { width: 80., height: 80. };
+    let frame = Frame { width: 80., height: 80., ..Frame::default() };
+    let surface = Surface { width: 80., height: 80., scale: 1., effects: true };
+    for (axis, x, y) in [("", 40, 15), ("(.horizontal)", 15, 40)] {
+        for effect in ["", ".shadow(8)", r#".pathData("M0 0H40V40H0Z")"#] {
+            let source = format!(r##"
+ZStack {{
+    ScrollView{axis} {{
+        Rect().frame(width: 80, height: 80).background("#ff0000")
+    }}.frame(width: 40, height: 40){effect}
+}}.frame(width: 80, height: 80)
+"##);
+            let bytes = compiled(&source);
+            let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+            let mut page = PageLayout::default();
+            page.show(&mut session, &mut Lines, size).unwrap();
+            page.scroll_by(1, 10.);
+            let mut scene = Scene::default();
+            page.scene_at(Stage::at(1.), size, Grid::default(), &mut scene);
+            let drawing = SceneDrawing::new(&scene, frame, &(), &Display::default()).unwrap();
+            let image = loom_render::software::paint(surface, drawing.list(), &drawing.content).unwrap();
+            let at = (y * 80 + x) * 4;
+            assert_eq!(image.bgra()[at..at + 4] == [0, 0, 255, 255], !effect.is_empty(), "{axis} {effect}");
+        }
+    }
+}
+
+#[test]
 fn a_spinner_wakes_the_page_only_when_the_display_does_not_turn_it() {
     use loom_runtime::page::{Page, Surface};
     let bytes = compiled("VStack { Spinner().frame(width: 20, height: 20) Text(\"A\") }");

@@ -126,6 +126,7 @@ pub enum Effect {
     Shader { shell: Shell, shader: u32 },
     Shadow { offset: [f64; 2], radius: f64, color: Rgba },
     Clip(Shell),
+    Viewport(Shell),
     Mask { kind: MaskKind, bounds: Frame, stencil: u32, operand: u32 },
     TextReveal { frame: Frame, reveal: super::TextReveal },
 }
@@ -159,6 +160,7 @@ pub enum Step {
 impl Step {
     pub(super) fn is_layer(&self) -> bool {
         match self {
+            Self::Group { effect: Effect::Viewport(_), .. } => false,
             Self::Group { effect: Effect::Clip(shell), .. } => shell.radii != [0.; 4],
             Self::Group { effect: Effect::Transform(t), .. } => t.b != 0. || t.c != 0. || t.a != t.d || t.a <= 0.,
             Self::Group { .. } => true,
@@ -2828,6 +2830,9 @@ impl Traversal<'_> {
             self.move_panels(e, scope, pen.into.depth + 1, &mut pen.into.wake);
         }
         if kind != Kind::Scene3D && !leaf && !empty(next) {
+            if !clips && matches!(kind, Kind::Scroll | Kind::HScroll) {
+                pen.open(Effect::Viewport(shell));
+            }
             let effects = if has_effects {
                 owned_effects.as_deref().or_else(|| self.effects.get(&e).map(Arc::as_ref))
             } else {
@@ -3653,7 +3658,7 @@ impl PageLayout {
         let is_glass = effects.is_some_and(|fx| fx.glass().is_some_and(|g| g.lens || g.baked));
         let scrolls = matches!(kind, Kind::Scroll | Kind::HScroll);
         let clips = (self.paints[e as usize].clips || kind == Kind::InfiniteProgress) && !is_glass;
-        scrolls || clips && effects.is_none_or(|effects| effects.path().is_none() && effects.plain_shadow == 0.0)
+        (scrolls || clips) && effects.is_none_or(|effects| effects.path().is_none() && effects.plain_shadow == 0.0)
     }
 
     fn put_dust(&self, e: u32, dust: super::media_dust::MediaDust, frame: Frame, clip: Frame, stage: Option<Stage>, pen: &mut Pen<'_>) {

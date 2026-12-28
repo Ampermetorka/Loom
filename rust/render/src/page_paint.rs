@@ -317,7 +317,7 @@ impl<'a> PagePaint<'a> {
                             stack.push((end as usize, transform, opacity));
                             opacity *= by;
                         }
-                        crate::drawing::Effect::Clip(_)
+                        crate::drawing::Effect::Clip(_) | crate::drawing::Effect::Viewport(_)
                             if layout
                                 .layout
                                 .tree

@@ -639,7 +639,7 @@ fn can_wait(step: Step) -> bool {
         step,
         Step::Shadow { .. } | Step::Fill { .. } | Step::Shade { .. } | Step::Border { .. } | Step::Path { .. }
             | Step::Pixels { .. } | Step::Content(_) | Step::Letters { .. }
-            | Step::Group { effect: Effect::Transform(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Clip(_) | Effect::Mask { .. } | Effect::TextReveal { .. }, .. }
+            | Step::Group { effect: Effect::Transform(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Clip(_) | Effect::Viewport(_) | Effect::Mask { .. } | Effect::TextReveal { .. }, .. }
     )
 }
 
@@ -1752,7 +1752,7 @@ impl Painter<'_> {
                     }
                 }
             }
-            Effect::Clip(shell) => {
+            Effect::Clip(shell) | Effect::Viewport(shell) => {
                 let frame = shell.frame;
                 let canvas = if !canvas.shifted {
                     self.anchored(command.element, [frame.x, frame.y], canvas)
@@ -1771,8 +1771,7 @@ impl Painter<'_> {
                 let bend = self.layout
                     .filter(|layout| self.blurs == 0 && layout.bends_bottom(command.element))
                     .and_then(|_| ScrollBend::new(canvas.t, shape(shell), &batch.clips[..batch.depth], stage(|s| f64::from(s.scale))));
-                let cut = super::exit_groups::open(batch, canvas.t, shell);
-                clipped(batch, Canvas { mixing: mixes, ..canvas }, shape(shell), |batch| {
+                let mut descend = |batch: &mut Batch<'_>| {
                     let (outer, viewport) = (batch.scroll_snap, batch.viewport);
                     let mut canvas = Canvas { shifted: false, ..canvas };
                     if let Some(layout) = self.layout
@@ -1795,8 +1794,14 @@ impl Painter<'_> {
                     };
                     (batch.scroll_snap, batch.viewport) = (outer, viewport);
                     result
-                })?;
-                super::exit_groups::close(batch, cut);
+                };
+                if matches!(effect, Effect::Viewport(_)) {
+                    descend(batch)?;
+                } else {
+                    let cut = super::exit_groups::open(batch, canvas.t, shell);
+                    clipped(batch, Canvas { mixing: mixes, ..canvas }, shape(shell), descend)?;
+                    super::exit_groups::close(batch, cut);
+                }
             }
             Effect::Shadow {
                 offset: [dx, dy],
