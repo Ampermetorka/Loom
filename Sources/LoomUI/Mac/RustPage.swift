@@ -538,7 +538,7 @@ final class LoomRustSession: LoomPageSession {
             if case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count), .bool(true)]) }
             return .list([.int(slot), value])
         }
-        let mode: [Value] = owner != nil ? [] : LoomSwiftTrial.rustOnly ? [.bool(true), .string("translations")] : [.bool(true)]
+        let mode: [Value] = owner != nil ? [] : LoomSwiftTrial.rustOnly ? [.bool(true), .string("rawInputs")] : [.bool(true)]
         let config = LoomRustPacket(.list([settings, .list(bindings), .list(initial), colors, backdrop] + mode), compact: true)
         handle = LoomRustHandle(LoomRustOpenPage(document, document.count, UInt32(runtime.trust.rawValue), config.bytes, config.bytes.count, id, Self.ask))
         chunks = []; chunkShapes = []
@@ -554,7 +554,7 @@ final class LoomRustSession: LoomPageSession {
         var bytes = [UInt8](repeating: 0, count: length)
         guard LoomRustRead(request, &bytes, length) else { return }
         var reader = LoomRustReader(bytes)
-        let answer: [UInt8]?
+        var answer: [UInt8]?
         switch kind {
         case 2:
             guard let name = reader.text(), let args = reader.values() else { return }
@@ -567,8 +567,8 @@ final class LoomRustSession: LoomPageSession {
         case 4:
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
-            return
         case 12: answer = runtime.environment.map { Array($0.localized(String(decoding: bytes, as: UTF8.self)).utf8) }
+        case 13: answer = reader.text().flatMap { runtime.imageSizes?($0) ?? runtime.environment?.imageSize($0) }.map(LoomRustPacket.size)
         case 11:
             guard let node = reader.count().flatMap(Int32.init(exactly:)), let id = reader.integer(8), let key = reader.value(), let item = reader.value() else { return }
             answer = [runtime.preparePageRow(id, node: node, key: key, item: item) ? 1 : 0]

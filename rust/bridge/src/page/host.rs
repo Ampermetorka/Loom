@@ -32,6 +32,7 @@ pub(crate) const SLOT_SNAPSHOT: u32 = 9;
 pub(crate) const BASELINE: u32 = 10;
 pub(crate) const ROW_PREPARE: u32 = 11;
 pub(crate) const TRANSLATION: u32 = 12;
+const IMAGE_DIMENSIONS: u32 = 13;
 
 const SHOWN_LETTERS: u32 = 1 << 31;
 pub(super) const CONTROL_RESOURCE: u32 = 1 << 30;
@@ -335,6 +336,15 @@ pub(crate) struct Asker {
 impl Asker {
     pub(crate) fn new(host: u64, call: Call) -> Self {
         Self { host, call }
+    }
+
+    pub(super) fn image_dimensions(&self, name: &str) -> Option<[f64; 2]> {
+        if name.is_empty() {
+            return None;
+        }
+        let mut request = Writer(Vec::new());
+        request.string(name)?;
+        self.ask_with(IMAGE_DIMENSIONS, &mut request.0, super::input::size)
     }
 
     pub(crate) fn ask_with<R>(
@@ -1324,6 +1334,28 @@ pub(crate) mod tests {
         let refused = super::super::open_hosted(Some(&document), 2, Some(&w.0), Asker::new(99, streamed_host));
         assert_eq!(refused.state, crate::REFUSED);
         assert!(ANSWERS.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn raw_icon_metrics_take_a_name_and_validate_both_dimensions() {
+        extern "C" fn metrics(host: u64, kind: u32, request: u64, _: usize) {
+            if kind != IMAGE_DIMENSIONS
+                || with_fast_request(request, |bytes| bytes == b"\x04\0\0\0star") != Some(true)
+            {
+                return;
+            }
+            let mut w = Writer(b"LPI1\x06\x02\0\0\0".to_vec());
+            for side in [18.5, if host == 1 { 24.0 } else { -1.0 }] {
+                w.byte(4).unwrap();
+                w.floats(&[side]).unwrap();
+            }
+            answer(request, Some(&w.0));
+        }
+        let host = Asker::new(1, metrics);
+        assert_eq!(host.image_dimensions("star"), Some([18.5, 24.0]));
+        assert_eq!(host.image_dimensions(""), None);
+        assert_eq!(host.image_dimensions("unknown"), None);
+        assert_eq!(Asker::new(2, metrics).image_dimensions("star"), None);
     }
 
     #[test]

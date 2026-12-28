@@ -266,6 +266,7 @@ fn bytes_hash(line_limit: i64, bytes: &[u8]) -> u64 {
 
 struct Hosted {
     asker: host::Asker,
+    raw_inputs: bool,
     resources: u64,
     bytes: usize,
     texts: Map<Box<[u8]>, TextCache>,
@@ -595,11 +596,15 @@ impl Hosted {
     }
 
     fn icon(&mut self, name: &str) -> Option<Size> {
-        let mut request = frame::Writer(vec![host::IMAGE_SIZE]);
-        request.count(1)?;
-        request.byte(5)?;
-        request.string(name)?;
-        let [width, height] = self.asker.ask_with(host::BUILTIN, &mut request.0, input::size)?;
+        let [width, height] = if self.raw_inputs {
+            self.asker.image_dimensions(name)?
+        } else {
+            let mut request = frame::Writer(vec![host::IMAGE_SIZE]);
+            request.count(1)?;
+            request.byte(5)?;
+            request.string(name)?;
+            self.asker.ask_with(host::BUILTIN, &mut request.0, input::size)?
+        };
         Some(Size { width, height }).filter(|s| s.width > 0. && s.height > 0.)
     }
 
@@ -1118,7 +1123,7 @@ pub(crate) fn open_hosted(
                 let (deferred, lookup) = match mode {
                     [] => (false, false),
                     [Input::Bool(true)] => (true, false),
-                    [Input::Bool(true), Input::Text("translations")] => (true, true),
+                    [Input::Bool(true), Input::Text("rawInputs" | "translations")] => (true, true),
                     _ => return None,
                 };
                 let edges = insets(settings)?;
@@ -1163,6 +1168,7 @@ pub(crate) fn open_hosted(
                 let mut metrics = Measurements {
                     hosted: Some(Hosted {
                         asker,
+                        raw_inputs: lookup,
                         resources: surface.resources,
                         bytes: 0,
                         texts: Map::default(),

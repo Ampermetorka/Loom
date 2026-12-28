@@ -327,6 +327,17 @@ impl LibraryHost for Library {
     }
 
     fn builtin(&self, opcode: u8, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()> {
+        if self.lookup && opcode == super::host::IMAGE_SIZE {
+            if let (Some(asker), [Value::String(name)]) = (self.asker, args)
+                && let Some(size) = asker.image_dimensions(call.values().string(*name)?)
+            {
+                let sides = size.map(|n| {
+                    if n.fract() == 0.0 { Input::Int(n as i64) } else { Input::Double(n) }
+                });
+                return call.answer(Input::List(&sides));
+            }
+            return call.answer(Input::Null);
+        }
         self.ask(BUILTIN, |w| w.byte(opcode), args, call)
     }
 }
