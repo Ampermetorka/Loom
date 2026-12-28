@@ -954,6 +954,45 @@ fn version_and_pending_changes_without_a_running_build() {
 }
 
 #[test]
+fn pending_changes_keep_the_last_character_whole_in_both_reports() {
+    use crate::overrides::{Folder, State, Versioning};
+    let repo = Repo::new("pending-text");
+    let mut folder = Folder::new(repo.0.join("overrides"), None, false);
+    folder.versioning = Some(Versioning::new("flavour", "1", "abi"));
+    let prefix = "x".repeat(64 * 1024 - 1);
+    let source = format!("{prefix}e\u{301}!");
+    folder
+        .write_override("shop.empty", &source, "", None, State::Pending)
+        .unwrap();
+    let mut record = folder.record("shop.empty").unwrap();
+    let args = [
+        "loom_pending_changes".into(),
+        "--repo".into(),
+        repo.0.display().to_string(),
+        "--overrides".into(),
+        repo.0.join("overrides").display().to_string(),
+    ];
+    for (field, last) in [("previousSource", "e\u{301}"), ("diff", "👩‍💻")] {
+        if field == "diff" {
+            record.diff = format!("{prefix}{last}!");
+            folder.write_record(&record).unwrap();
+        }
+        let (output, ok) = command("tool", &args).unwrap();
+        assert!(ok);
+        let list = json::read(
+            output.as_bytes(),
+            json::NODE_LIMIT,
+            json::DEPTH_LIMIT,
+            false,
+        )
+        .unwrap();
+        let entry = &list.field("changes").as_list().unwrap()[0];
+        let text = entry.string(field).unwrap();
+        assert_eq!(text.strip_prefix(&prefix), Some(last));
+    }
+}
+
+#[test]
 fn pending_changes_list_records_that_wait_and_move_on() {
     use crate::overrides::{Folder, State, Versioning};
     let repo = Repo::new("records");
