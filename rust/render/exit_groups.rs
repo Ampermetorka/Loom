@@ -7,6 +7,7 @@ use super::{
 use loom_render::{drawing, geometry::Affine, motion::element_transition::Pose, turns::even};
 use std::{ops::Range, rc::Rc};
 
+#[derive(Clone)]
 pub(super) struct Lens {
     pub style: drawing::GlassStyle,
     pub tint: Option<drawing::Rgba>,
@@ -18,29 +19,103 @@ pub(super) struct Lens {
     pub active: bool,
     pub alpha: f64,
     pub path: Option<std::sync::Arc<str>>,
+    pub union: Option<Rc<Union>>,
 }
+
+pub(super) struct Union {
+    pub start: usize,
+    pub spacing: f64,
+    pub panes: Vec<Pane>,
+}
+
+pub(super) struct Pane {
+    pub commands: Range<usize>,
+    pub frame: Frame,
+    pub radius: f64,
+    pub path: Option<std::sync::Arc<str>>,
+}
+
+impl Union {
+    fn leaves_with(&self, source: &drawing::ExitSource) -> bool {
+        let is_whole = |range: &Range<usize>| {
+            let is_held = range.contains(&self.start);
+            self.panes.iter().all(|pane| (range.start < pane.commands.end && pane.commands.start < range.end) == is_held)
+        };
+        let mut ranges = source.scales.iter().map(|(range, _)| range)
+            .chain(source.fades.iter().map(|(range, _)| range))
+            .chain(source.colors.iter().map(|(range, _)| range))
+            .chain(source.matched.iter().map(|(range, _)| range));
+        source.start <= self.start
+            && self.panes.iter().all(|pane| pane.commands.end <= source.end)
+            && ranges.all(|range| is_whole(range))
+    }
+
+    fn slides(&self, scene: &drawing::Scene, source: &drawing::ExitSource) -> Vec<Option<Slide>> {
+        let motion = &scene.exits.slides;
+        let slide = |pane: &Pane| {
+            let part = pane.commands.clone().find_map(|at| motion.find(source.slides.clone(), at))?;
+            Some(Slide { motion: motion.clone(), part, since: scene.exits.time, grows: false })
+        };
+        self.panes.iter().map(slide).collect()
+    }
+}
+
+struct Kept {
+    at: usize,
+    lens: Rc<Lens>,
+    slides: Vec<Option<Slide>>,
+}
+
+fn lenses(batch: &Batch<'_>, base: usize, scene: &drawing::Scene, source: &drawing::ExitSource, items: Range<usize>) -> Vec<Kept> {
+    let leaves = |lens: &Lens| lens.union.as_ref().is_none_or(|union| union.leaves_with(source));
+    stage(|s| {
+        let shown = s.frame.items.get(items.clone()).unwrap_or_default();
+        items.clone().zip(shown).filter_map(|(at, item)| {
+            let Shape::Glass(glass) = &item.shape else { return None };
+            let (_, lens) = batch.lenses[base..].iter().find(|(effect, lens)| Rc::ptr_eq(effect, &glass.effect) && leaves(lens))?;
+            let slides = lens.union.as_ref().map_or_else(Vec::new, |union| union.slides(scene, source));
+            Some(Kept { at, lens: lens.clone(), slides })
+        }).collect()
+    })
+}
+
+fn joined<'a>(all: impl IntoIterator<Item = &'a Joined>, source: &drawing::ExitSource) -> Vec<Rc<Lens>> {
+    let leaves_alone = |(at, _, union): &&Joined| {
+        (source.start..source.end).contains(at) && !union.as_ref().is_some_and(|union| union.leaves_with(source))
+    };
+    all.into_iter().filter(leaves_alone).map(|(_, lens, _)| lens.clone()).collect()
+}
+
+pub(super) type Joined = (usize, Rc<Lens>, Option<Rc<Union>>);
 
 impl Lens {
     pub(super) fn program(&self, factor: f64) -> Option<Vec<u8>> {
-        self.program_at(factor, 1., [0.; 2])
+        self.program_at(factor, 1., |_| [0.; 2])
     }
 
-    fn program_at(&self, factor: f64, scale: f64, by: [f64; 2]) -> Option<Vec<u8>> {
+    fn program_at(&self, factor: f64, scale: f64, by: impl Fn(usize) -> [f64; 2]) -> Option<Vec<u8>> {
         let zoom = self.zoom * scale;
         let zoom = if (zoom - 1.).abs() < 1e-6 { 1. } else { zoom };
         if !zoom.is_finite() || zoom <= 1e-3 {
             return None;
         }
-        let frame = Frame {
-            x: (self.frame.x * self.zoom * scale + by[0]) / zoom,
-            y: (self.frame.y * self.zoom * scale + by[1]) / zoom,
-            width: self.frame.width,
-            height: self.frame.height,
+        let place = |frame: Frame, [x, y]: [f64; 2]| Frame {
+            x: (frame.x * self.zoom * scale + x) / zoom,
+            y: (frame.y * self.zoom * scale + y) / zoom,
+            ..frame
         };
+        if let Some(union) = self.union.as_ref().filter(|union| union.panes.len() > 1) {
+            let panels: Vec<_> = union.panes.iter().enumerate()
+                .map(|(index, pane)| loom_render::scene_lens::Panel { frame: place(pane.frame, by(index)), radius: pane.radius, path: pane.path.as_deref() })
+                .collect();
+            return loom_render::scene_lens::group_program(
+                self.style, self.tint, &panels, union.spacing, self.viewport, self.scale, zoom, self.active, self.alpha * factor,
+            );
+        }
         loom_render::scene_lens::program_with_path(
             self.style,
             self.tint,
-            frame,
+            place(self.frame, by(0)),
             self.radius,
             self.viewport,
             self.scale,
@@ -210,7 +285,7 @@ pub(super) struct Source {
     waves: Vec<(usize, Wave)>,
     arrivals: Vec<(usize, Rc<Arrival>)>,
     scroll_snap: [f64; 2],
-    lenses: Vec<(usize, Rc<Lens>)>,
+    lenses: Vec<Kept>,
     joined: Vec<Rc<Lens>>,
     alpha: f64,
     id: u64,
@@ -260,8 +335,8 @@ impl Source {
         for (part, _) in &mut self.sweeps {
             *part = span(part);
         }
-        for (at, _) in &mut self.lenses {
-            *at = shift(*at);
+        for kept in &mut self.lenses {
+            kept.at = shift(kept.at);
         }
         for (at, _) in &mut self.waves {
             *at = shift(*at);
@@ -429,7 +504,7 @@ pub(super) fn walk(
     for source in sources() {
         let Range { start, end } = items(&(source.start..source.end))?;
         let held = boundary(source.start)?.1.end..boundary(source.end)?.1.start;
-        let joined: Vec<_> = batch.joined.iter().filter(|(at, _)| (source.start..source.end).contains(at)).map(|(_, lens)| lens.clone()).collect();
+        let joined = joined(&batch.joined, source);
         let arrivals: Vec<_> = batch.arrivals.iter()
             .filter(|(at, slot, _)| (source.start..source.end).contains(at) && (start..=end).contains(slot))
             .map(|(_, slot, child)| (*slot - start, child.clone()))
@@ -457,7 +532,7 @@ pub(super) fn walk(
         }
         let slides = if source.slides.is_empty() { Vec::new() } else { slides(batch, [0; 2], scene, source, start..end) };
         let cuts = moving_cuts(batch, [0; 2], scene, source, start..end);
-        batch.sources.push(captured(batch, source.id, start..end, base, held, alpha, Marked { joined, arrivals, scales, fades, colors, matched, slides, cuts, entered: source.entered }));
+        batch.sources.push(captured(batch, scene, source, start..end, base, held, alpha, Marked { joined, arrivals, scales, fades, colors, matched, slides, cuts, entered: source.entered }));
     }
     for source in sources().filter(|source| source.is_unseen) {
         hold_unseen(batch, scene, source, alpha, &mut draw)?;
@@ -488,6 +563,9 @@ fn hold_unseen(
     let sweeps = sweeps(batch, items.clone(), &arrivals);
     let wholes = wholes(batch, first_whole..batch.wholes.len(), &sweeps, items.clone());
     batch.wholes.truncate(first_whole);
+    let (held_lenses, held_joined) = (self::lenses(batch, lenses, scene, source, items.clone()), self::joined(&batch.joined[joined..], source));
+    batch.lenses.truncate(lenses);
+    batch.joined.truncate(joined);
     batch.sources.push(Source {
         wholes,
         waves: batch.waves.split_off(waves),
@@ -496,8 +574,8 @@ fn hold_unseen(
         media: batch.exit_media.split_off(&start).into_iter().map(|(at, hosted)| (at - start, hosted)).collect(),
         drops: batch.exit_drops.split_off(&start).into_iter().map(|(at, drop)| (at - start, drop)).collect(),
         shadow_alphas: batch.exit_shadows.split_off(&start).into_iter().map(|(at, alpha)| (at - start, alpha)).collect(),
-        lenses: batch.lenses.split_off(lenses),
-        joined: batch.joined.split_off(joined).into_iter().map(|(_, lens)| lens).collect(),
+        lenses: held_lenses,
+        joined: held_joined,
         space: batch.exit_space,
         page_alpha: batch.pose.alpha,
         alpha,
@@ -619,7 +697,7 @@ struct Marked {
     entered: Option<Pose>,
 }
 
-fn captured(batch: &Batch<'_>, id: u64, items: Range<usize>, base: usize, held: Range<usize>, alpha: f64, marked: Marked) -> Source {
+fn captured(batch: &Batch<'_>, scene: &drawing::Scene, source: &drawing::ExitSource, items: Range<usize>, base: usize, held: Range<usize>, alpha: f64, marked: Marked) -> Source {
     let Range { start, end } = items;
     let Marked { joined, arrivals, scales, fades, colors, matched, slides, cuts, entered } = marked;
     let is_drawn = |(at, wave): &&(usize, Wave)| {
@@ -632,10 +710,10 @@ fn captured(batch: &Batch<'_>, id: u64, items: Range<usize>, base: usize, held: 
         space: batch.exit_space,
         page_alpha: batch.pose.alpha,
         scroll_snap: batch.scroll_snap,
-        lenses: batch.lenses[base..].iter().filter(|(at, _)| (start..end).contains(at)).cloned().collect(),
+        lenses: lenses(batch, base, scene, source, start..end),
         joined,
         alpha,
-        id,
+        id: source.id,
         stops: batch.stops.iter().filter(|(at, ..)| (start..end).contains(at)).map(|&(_, area, reach)| (area, reach)).collect(),
         items: start..end,
         arrivals,
@@ -680,7 +758,7 @@ pub(super) fn keep_settled(
         if start < end {
             let nested: Vec<_> = batch.arrivals[arrivals..].iter().map(|(_, slot, child)| (*slot - start, child.clone())).collect();
             let marked = |source| Marked { arrivals: nested.clone(), slides: slides(batch, marks, scene, source, start..end), cuts: moving_cuts(batch, marks, scene, source, start..end), ..Marked::default() };
-            let mut kept: Vec<_> = leaving.iter().map(|source| captured(batch, source.id, start..end, base, wholes..batch.wholes.len(), alpha, marked(source))).collect();
+            let mut kept: Vec<_> = leaving.iter().map(|source| captured(batch, scene, source, start..end, base, wholes..batch.wholes.len(), alpha, marked(source))).collect();
             preserve(&mut kept);
             batch.sources.truncate(before);
             batch.sources.extend(kept.into_iter().filter(|kept| kept.saved.is_some()));
@@ -928,7 +1006,7 @@ impl Groups {
                 let y = near(turn.ty, 0.) + (batch.scroll_snap[1] - size * dy);
                 let blur = pose.blur_radius > 0.;
                 let transformed = !is_even || x != 0. || y != 0. || size != 1.;
-                let lens = |index: usize| source.lenses.iter().find(|(at, _)| *at == index).map(|(_, lens)| lens);
+                let lens = |index: usize| source.lenses.iter().find(|kept| kept.at == index);
                 let frosted = items.iter().any(|i| matches!(i.shape, Shape::Backdrop(_)));
                 let masks = mask_parts(items);
                 let direct = size == 1. || frosted || items.iter().any(|i| matches!(i.shape, Shape::Blend(..) | Shape::Pattern(_)));
@@ -983,10 +1061,10 @@ impl Groups {
                 let scales = transformed
                     && is_even
                     && !reaches_corner
-                    && source.items.clone().zip(items).all(|(index, i)| match i.shape {
+                    && items.iter().all(|i| match i.shape {
                     Shape::Quad(..) | Shape::Shadow(..) | Shape::Text(..) | Shape::Image(_) | Shape::Path(..) => true,
                     Shape::Group(group, _) => !matches!(group, crate::desktop::group::Group::Blur(_)),
-                    Shape::Glass(_) => lens(index).is_some(),
+                    Shape::Glass(_) => true,
                     ref shape => direct && shifts(shape),
                 });
                 let transformed = reaches_corner || (transformed && !scales);
@@ -1128,15 +1206,17 @@ impl Groups {
                                 image.image = placed_image(image.image, placement(geometry.delta));
                             }
                             if let Shape::Glass(ref mut glass) = shape {
-                                if !source.joined.is_empty() && lens(index).is_none() {
-                                    continue;
-                                }
+                                let Some(kept) = lens(index) else { continue };
                                 let factor = opacity * fade;
-                                if factor != 1. || scales || slid.is_some() {
-                                    let slid = slid.unwrap_or_default().by;
-                                    let by = [by[0] + slid[0] * scale, by[1] + slid[1] * scale];
-                                    let lens = lens(index).ok_or(Error::Effect)?;
-                                    let Some(bytes) = lens.program_at(factor, scale, by) else {
+                                if factor != 1. || scales || slid.is_some() || kept.slides.iter().any(Option::is_some) {
+                                    let shift = |pane: usize| {
+                                        let slid = match kept.slides.get(pane) {
+                                            Some(slide) => slide.as_ref().map(|slide| slide.at(sample.time, from.a)),
+                                            None => slid,
+                                        }.unwrap_or_default().by;
+                                        [by[0] + slid[0] * scale, by[1] + slid[1] * scale]
+                                    };
+                                    let Some(bytes) = kept.lens.program_at(factor, scale, shift) else {
                                         continue;
                                     };
                                     *glass = crate::desktop::glass::Glass::with_content(&bytes)
@@ -1199,7 +1279,7 @@ impl Groups {
                 };
                 let mut replay = |opacity: f64| {
                     for lens in &source.joined {
-                        if let Some(bytes) = lens.program_at(opacity, scale, by) {
+                        if let Some(bytes) = lens.program_at(opacity, scale, |_| by) {
                             crate::desktop::glass::loom_glass(bytes.as_slice().into());
                         }
                     }

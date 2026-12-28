@@ -882,33 +882,57 @@ fn a_glass_that_clips_itself_is_not_merged_with_its_group() {
     assert_eq!(lenses(page.step(&[cut], &[], surface, &mut host).unwrap()), 2);
 }
 
-#[test]
-fn a_glass_that_left_the_window_is_not_drawn() {
+fn lenses_drawn(hex: &str, [width, height]: [f64; 2], steps: &[(bool, f64)]) -> Vec<usize> {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
-    let hex = concat!(
-        "4c4f4f4d060008000573686f776e086d6174657269616c0672616469757305676c61737308696e66696e69747929736c696465",
-        "426f74746f6d2f312f6c696e6561727c736c696465426f74746f6d2f312f6c696e6561720a746f704c656164696e6701020203",
-        "0001010200010101000006050000001100030a0003500b000328570008000504031400000004010003000d0005050f00050533",
-        "00050602000113000001020f00012601000103020003020005070d0005050f0005050104050000070000",
-    );
     let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
     let _guard = media::tests::exclusive();
     let mut host = NativeHost::default();
-    let mut surface = PageSurface { viewport: Size { width: 96., height: 96. }, ..Default::default() };
+    let mut surface = PageSurface { viewport: Size { width, height }, ..Default::default() };
     let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
-    let screen = Surface { width: 96., height: 96., scale: 1., effects: true };
+    let screen = Surface { width: width as f32, height: height as f32, scale: 1., effects: true };
     let resources = PageResources::default();
     let mut presenter = Presenter::default();
-    let mut lenses = |is_shown, now| {
+    steps.iter().map(|&(is_shown, now)| {
         surface.now = now;
         let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_shown))], &[], surface, &mut host).unwrap();
         let scene = resources.scene(&snapshot, Prepared::default());
         presenter.update(screen, scene.revision(), scene.frame()).unwrap();
         let items = presenter.scene.as_ref().unwrap().items();
         items.iter().filter(|item| matches!(item.shape, Shape::Glass(_))).count()
-    };
-    assert_eq!([(true, 1.), (false, 2.), (false, 2.1), (false, 2.9)].map(|(is_shown, now)| lenses(is_shown, now)), [1, 1, 1, 0]);
+    }).collect()
+}
+
+#[test]
+fn a_glass_that_left_the_window_is_not_drawn() {
+    let hex = concat!(
+        "4c4f4f4d060008000573686f776e086d6174657269616c0672616469757305676c61737308696e66696e69747929736c696465",
+        "426f74746f6d2f312f6c696e6561727c736c696465426f74746f6d2f312f6c696e6561720a746f704c656164696e6701020203",
+        "0001010200010101000006050000001100030a0003500b000328570008000504031400000004010003000d0005050f00050533",
+        "00050602000113000001020f00012601000103020003020005070d0005050f0005050104050000070000",
+    );
+    assert_eq!(lenses_drawn(hex, [96.; 2], &[(true, 1.), (false, 2.), (false, 2.1), (false, 2.9)]), [1, 1, 1, 0]);
+}
+
+#[test]
+fn glass_panels_that_flow_together_leave_as_one() {
+    let plain = concat!(
+        "4c4f4f4d060007000573686f776e086d6174657269616c0672616469757305676c6173730e7c666164652f312f6c696e656172",
+        "02676f0102020300010102000201010002010005000101000001060200030a0003580b00038001570008000504032c00020003",
+        "0a0003580b00038001570008000504032c000100030100030cc70003303300050502000113000001020f000126010001030200",
+        "020a000380040b000380020104050106000000070000",
+    );
+    let in_a_round_card = concat!(
+        "4c4f4f4d060008000573686f776e086d6174657269616c0672616469757305676c61737307233333363639390e7c666164652f",
+        "312f6c696e65617202676f0102020300010102000201010002010005000101000001070200030a00037a0b0003800157000800",
+        "0504032c000200030a00037a0b00038001570008000504032c000100020100030cc70003300200010200060a000380020b0003",
+        "800111000505130003282a000233000506010213000001030f000126010001040200020a000380040b00038002010506010700",
+        "0000070000",
+    );
+    let steps = [(true, 1.), (false, 2.), (false, 2.1), (false, 2.9), (false, 3.1)];
+    for hex in [plain, in_a_round_card] {
+        assert_eq!(lenses_drawn(hex, [256., 128.], &steps), [1, 1, 1, 1, 0]);
+    }
 }
 
 #[test]

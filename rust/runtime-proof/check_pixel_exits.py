@@ -339,6 +339,17 @@ ZStack(alignment: .topLeading) {
     ):
         round_card = f'ZStack {{ if visible {{ {body}.transition("|{leaves}").animation(0.4) }} }}.frame(width: 110, height: 60).background("#003399").cornerRadius(20).clip()'
         replay_exit(swift, native, f"round corner: {name}", stack(f"{round_card}\n{hint}.offset(y: 37)"))
+    glass = lambda width, tint="": f'ZStack {{}}.frame(width: {width}, height: 36).glass(radius: 18{tint})'
+    pair = f"HStack(spacing: 6) {{ {glass(44)} {glass(44)} }}.glassGroup(spacing: 24)"
+    for name, body, leaves in (
+        ("a pair fades", pair, "fade/0.4"),
+        ("a pair shrinks", pair, "shrink"),
+        ("a pair with a tint slides away", pair.replace("18)", '18, tint: "#33cc66", tintAlpha: 0.7)', 1), "slideLeft/0.4"),
+        ("a pair in a round card", f'ZStack {{ {pair.replace("44", "62")} }}.frame(width: 130, height: 36).background("#336699").cornerRadius(18).clip()', "fade/0.4"),
+        ("a pair with a label that fades sooner", pair.replace(") ZStack", f') if visible {{ {hint}.transition("|fade/0.15") }} ZStack'), "fade/0.4"),
+    ):
+        text = 'Text("Background 0123").font(size: 18).color("#ff8800")'
+        replay_exit(swift, native, f"joined glass: {name}", stack(f'{text}\nif visible {{ {body}.transition("|{leaves}").animation(0.4) }}\n{hint}.offset(y: 37)'))
 
 
 def stack(body):
