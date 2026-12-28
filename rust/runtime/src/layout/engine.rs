@@ -1388,7 +1388,9 @@ impl<M: Measurer> Pass<'_, M> {
                 self.host.image(&self.l.tree, e)
             }
             Kind::Media => {
-                if s.height.is_nan()
+                let fills = inner.height.is_finite() && (s.max_height == INF || s.grow > 0.0 && self.host_kind(e) == Some(Kind::VStack));
+                let fits = inner.width.is_finite() && s.max_width == INF && s.aspect > 0.0;
+                if s.height.is_nan() && !fills && !fits
                     && let Some(m) = self.host.media(&self.l.tree, e, inner)
                 {
                     return m;

@@ -1608,6 +1608,13 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    pub fn measure_hosted<H: TextHost>(&mut self, host: &mut H, proposal: Size, resources: u64, scale: f64) -> Result<Size> {
+        if self.layout.root() != crate::layout::tree::NIL && (resources != self.surface.resources || scale != self.surface.grid.backing) {
+            self.layout.layout.tree.invalidate_subtree(self.layout.root());
+        }
+        self.measure_root(host, proposal)
+    }
+
     pub fn measure_root<H: TextHost>(&mut self, host: &mut H, proposal: Size) -> Result<Size> {
         self.layout.measure_root(&self.session, host, proposal)
     }

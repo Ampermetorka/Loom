@@ -37,7 +37,7 @@ extension LoomLayoutState {
         return LoomRustSession(runtime.document, runtime.trust, runtime.libraries, measurementEnvironment: size == nil ? runtime.environment ?? DefaultEnvironment() : nil, runtime: runtime, text: measurer, settings: surface)
     }
     package func proposedSize(_ runtime: LoomRuntime, _ limit: CGSize) -> CGSize {
-        (runtime.pageSession ?? hostedSession ?? detachedPage(runtime))?.measure(limit, text: measurer) ?? .zero
+        (runtime.pageSession ?? hostedSession ?? detachedPage(runtime))?.measure(limit, text: measurer, resources: runtime.layoutRevision, scale: Double(scale)) ?? .zero
     }
     #if LOOM_NO_SWIFT_ENGINE
     public func measurePage(_ runtime: LoomRuntime, _ limit: CGSize) -> CGSize { proposedSize(runtime, limit) }

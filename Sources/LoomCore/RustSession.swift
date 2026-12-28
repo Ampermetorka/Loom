@@ -139,10 +139,10 @@ package final class LoomRustSession {
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = []
     package static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
 
-    package func measure(_ limit: CGSize, text: TextMeasurer) -> CGSize? {
+    package func measure(_ limit: CGSize, text: TextMeasurer, resources: Int, scale: Double) -> CGSize? {
         guard thread == ObjectIdentifier(Thread.current) else { return nil }
         if self.text == nil, owner == nil { self.text = text }
-        guard var reply = handle?.observe([.string("measure"), .double(limit.width.isFinite ? Double(limit.width) : -1), .double(limit.height.isFinite ? Double(limit.height) : -1)]),
+        guard var reply = handle?.observe([.string("measure"), .double(limit.width.isFinite ? Double(limit.width) : -1), .double(limit.height.isFinite ? Double(limit.height) : -1), .int(resources), .double(scale)]),
               let size = reply.size(), reply.isAtEnd else { return nil }
         return size
     }

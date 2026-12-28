@@ -1202,7 +1202,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if missing { return None; }
             result?;
         }
-        [Input::Text("measure"), width, ref rest @ ..] if rest.len() <= 1 => {
+        [Input::Text("measure"), width, ref rest @ ..] if matches!(rest.len(), 0 | 1 | 3) => {
             let limit = |n: f64| if n < 0. || !n.is_finite() { f64::INFINITY } else { n };
             let proposal = super::Size {
                 width: limit(number(width)?),
@@ -1211,8 +1211,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     None => f64::INFINITY,
                 },
             };
+            let host = match rest {
+                [_, resources, scale] => Some((integer(*resources)?, number(*scale)?)),
+                _ => None,
+            };
             let was = std::mem::take(&mut live.metrics.missing);
-            let result = page.measure_root(&mut live.metrics, proposal);
+            let result = match host {
+                Some((resources, scale)) => page.measure_hosted(&mut live.metrics, proposal, resources, scale),
+                None => page.measure_root(&mut live.metrics, proposal),
+            };
             let missing = std::mem::replace(&mut live.metrics.missing, was);
             let size = result.ok()?;
             if missing || !size.width.is_finite() || !size.height.is_finite() { return None; }
