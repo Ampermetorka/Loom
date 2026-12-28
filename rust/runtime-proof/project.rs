@@ -1126,12 +1126,9 @@ impl Report {
                         consumed,
                         capture.is_some(),
                         |s, viewport| {
-                            let resized = viewport.is_some_and(|(w, h)| {
-                                let next = Size { width: window(w), height: window(h) };
-                                let changed = next != size;
-                                size = next;
-                                changed
-                            });
+                            if let Some((w, h)) = viewport {
+                                size = Size { width: window(w), height: window(h) };
+                            }
                             host.collect_from(s, &reader, collected)?;
                             if at == 0 && *rtl {
                                 let doc = s.document();
@@ -1159,11 +1156,7 @@ impl Report {
                             }
                             for pass in 0..16 {
                                 let prior = s.effects().len();
-                                if capture.is_some() || resized {
-                                    s.show(&mut page, measure, size)
-                                } else {
-                                    s.arrange(&mut page, measure, size)
-                                }
+                                s.show(&mut page, measure, size)
                                 .map_err(|e| format!("layout: {e:?}"))?;
                                 host.collect_from(s, &reader, prior)?;
                                 if host.pending.first().is_some_and(|(due, _)| *due <= host.now) {
