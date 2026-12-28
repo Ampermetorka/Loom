@@ -919,8 +919,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return focusedInputElement.map { LoomShakeMotion.isDescendant($0, of: row) } == true
         }
         renderer.raisedHost = { [weak self] in self?.raisedLayerHost().content }
-        renderer.loweredHost = { [weak self] in self?.raisedLayerHost(below: true).content }
-        renderer.scrollRaisedHost = { [weak self] in self?.scrollRaisedLayerHost($0) }
         self.media = media
         adoptNatives(native)
         wantsLayer = true
