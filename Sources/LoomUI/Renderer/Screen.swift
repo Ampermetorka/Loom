@@ -3506,7 +3506,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         refresh(field)
     }
 
-    private func clearQueries() -> Bool {
+    func clearQueries() -> Bool {
         let grown = type.grown
         guard !grown.isEmpty else { return false }
         type.grown = []
