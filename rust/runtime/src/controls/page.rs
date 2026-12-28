@@ -66,7 +66,7 @@ impl Scene<'_> {
         Ok((glass, opening))
     }
 
-    pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_controls: bool, platform_ripples: bool, mut text_hit: impl FnMut(super::hit::Hit, bool) -> bool) -> PointerRoute {
+    pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_controls: bool, platform_ripples: bool, platform_text: bool, mut text_hit: impl FnMut(super::hit::Hit, bool) -> bool) -> PointerRoute {
         let mut walk = super::hit::HitWalk::default();
         if press && self.bar_at(&mut walk, point).is_some() {
             return PointerRoute::Page;
@@ -113,9 +113,14 @@ impl Scene<'_> {
             return if route == PointerRoute::Editor { route } else { PointerRoute::Platform };
         }
         if let Some((hit, t)) = text
-            && t.is_text && !t.control.busy && text_hit(hit, t.selectable || t.on_text_action.is_some())
+            && t.is_text && !t.control.busy
         {
-            return PointerRoute::Page;
+            if text_hit(hit, t.selectable || t.on_text_action.is_some()) {
+                return PointerRoute::Page;
+            }
+            if platform_text {
+                return PointerRoute::Platform;
+            }
         }
         route
     }

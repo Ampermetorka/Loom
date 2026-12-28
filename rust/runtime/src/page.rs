@@ -1369,25 +1369,35 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn pointer_route_with_reorder(&mut self, point: Point, press: bool, platform_reorder: bool) -> Result<crate::controls::page::PointerRoute> {
-        self.pointer_route_with_covers(point, press, platform_reorder, |_, _| false)
+        self.pointer_route_with_text(point, press, platform_reorder, true, true, |_, _| false)
     }
 
     pub fn pointer_route_with_covers(
         &mut self, point: Point, press: bool, platform_reorder: bool,
-        covered: impl FnMut(&crate::layout::page::TextSpot, &Session<'_>) -> bool,
+        mut covered: impl FnMut(&crate::layout::page::TextSpot, &Session<'_>) -> bool,
     ) -> Result<crate::controls::page::PointerRoute> {
-        self.pointer_route_with_platform(point, press, platform_reorder, true, covered)
+        self.pointer_route_with_text(point, press, platform_reorder, false, true, move |spot, session| {
+            !press || !covered(spot, session)
+        })
     }
 
     pub fn pointer_route_with_platform(
         &mut self, point: Point, press: bool, platform_controls: bool, platform_ripples: bool,
+        text_hit: impl FnMut(&crate::layout::page::TextSpot, &Session<'_>) -> bool,
+    ) -> Result<crate::controls::page::PointerRoute> {
+        self.pointer_route_with_text(point, press, platform_controls, false, platform_ripples, text_hit)
+    }
+
+    fn pointer_route_with_text(
+        &mut self, point: Point, press: bool, platform_controls: bool, platform_text: bool,
+        platform_ripples: bool,
         mut text_hit: impl FnMut(&crate::layout::page::TextSpot, &Session<'_>) -> bool,
     ) -> Result<crate::controls::page::PointerRoute> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = interaction.view.scene().ok_or(Error::PageFault)?;
         let (session, layout, revision, known) = (&self.session, &self.layout, self.revision, &mut interaction.rich_text);
-        Ok(scene.pointer_route(session, point, press, platform_controls, platform_ripples, |hit, selectable| {
+        Ok(scene.pointer_route(session, point, press, platform_controls, platform_ripples, platform_text, |hit, selectable| {
             let instance = hit.instance;
             let interactive = selectable || match *known {
                 Some((at, text, is_rich)) if (at, text) == (revision, instance) => is_rich,
@@ -1397,8 +1407,13 @@ impl<'doc> Page<'doc> {
                     is_rich
                 }
             };
-            interactive && layout.text_spot(session, instance, hit.point).ok().flatten()
-                .is_some_and(|spot| text_hit(&spot, session))
+            layout.text_spot(session, instance, hit.point).ok().flatten().is_some_and(|spot| {
+                if platform_text {
+                    !access::answers_pointer(session, layout, instance).unwrap_or(true)
+                } else {
+                    interactive && text_hit(&spot, session)
+                }
+            })
         }))
     }
 
