@@ -37,6 +37,7 @@ final class RustHostedPage {
     var revealsFocus = false
     private var landing: [ElementLink] = [], skipsEntrances = false, pulsed: [(row: ElementLink, start: Double)] = []
     private var concealed: [ElementLink] = [], concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
+    private var heldPagers: [ObjectIdentifier: Bool] = [:], pagerStepped = false
     private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
     final class RowGhost {
         fileprivate let id: Int
@@ -380,7 +381,7 @@ final class RustHostedPage {
                     let old = element.scrollOffset, known = element.kind == .scroll ? place.distance(deferred: false).map { element.scrollPosition - $0 }.flatMap { abs($0 - place.offset.y) > 0.01 ? $0 : nil } : nil
                     (runtime.delegate as? Screen)?.hostingView?.preservePendingScroll(element)
                     if element.overscroll != 0 { element.settleScroll(at: element.clampedScrollOffset(element.scrollPosition)) }
-                    _ = element.adoptRustScroll(content: known == nil && !runtime.hasGeometryBindings ? place.content : element.contentSize, size: place.size, offset: CGPoint(x: place.offset.x, y: known ?? place.offset.y))
+                    _ = element.adoptRustScroll(content: known == nil && !runtime.hasGeometryBindings ? place.content : element.contentSize, size: place.size, offset: CGPoint(x: element.isPager && heldPagers[ObjectIdentifier(element)] == true ? element.scrollOffset.x : place.offset.x, y: known ?? place.offset.y))
                     if element.scrollOffset != old {
                         element.touchToRoot()
                         moved = true
@@ -414,7 +415,7 @@ final class RustHostedPage {
         defer { (isAwake, rowCounts, revealsFocus) = (false, [:], false) }
         for _ in 0 ..< 4 {
             guard let surface = next ?? surface, let runtime, gave || !scrolls.isEmpty else { return true }
-            let requests = !isAwake ? [] : places(runtime).compactMap { element, place in rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
+            let requests = !isAwake ? [] : places(runtime).compactMap { element, place in !turnsItself(element) && rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
             if requests.isEmpty, !gave { return true }
             gave = false
             if revealsFocus || restoring { _ = observe([.string("revealFocus")]) }
@@ -442,6 +443,7 @@ final class RustHostedPage {
         (colors, wallpaper) = (.record(palette.colors.merging(glass) { $1 }.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
         (concealed, holds) = ([], [])
         (landing, skipsEntrances, pulsed) = ([], false, [])
+        (heldPagers, pagerStepped) = ([:], true)
         (marked, ringed, knowsRing) = (nil, nil, true)
         #if LOOM_NO_SWIFT_ENGINE
         guard let active = runtime.pageSession, active.theme(colors, .null), active.render(values(surface, names), []) else { return false }
@@ -681,9 +683,33 @@ final class RustHostedPage {
 
     fileprivate func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
 
+    private func turnsItself(_ pager: Element) -> Bool { pager.isPager && (heldPagers[ObjectIdentifier(pager)] == true || pager.pagerOffset == 0 && pager.revealAnimationFrom.isNaN) }
+
+    func syncPagers(_ runtime: LoomRuntime) -> Bool {
+        guard pagerStepped || !heldPagers.isEmpty else { return false }
+        pagerStepped = false
+        var moved = false
+        for (pager, place) in places(runtime) where pager.isPager {
+            let id = ObjectIdentifier(pager)
+            guard pager.pagerKeep >= 0 || pager.pagerOffset != 0 || !pager.revealAnimationFrom.isNaN || place.offset.x != pager.scrollOffset.x || heldPagers[id] != nil else { continue }
+            let before = (pager.scrollOffset.x, pager.pagerKeep)
+            if var layout = observe([.string("pagerLayout"), .int(place.instance)]), layout.count() != nil, layout.byte() != nil, layout.count() == pager.pageCount, let selected = layout.count(), let kept = layout.count() {
+                pager.adoptPager(selected: selected - 1, keeping: kept - 1)
+            }
+            var slide = observe([.string("slidePosition"), .int(place.instance)])
+            let x = slide?.double().map { CGFloat($0) }
+            let next = pager.clampedScrollOffset(x ?? place.offset.x)
+            (pager.scrollOffset.x, pager.pagerOffset, pager.revealAnimationFrom) = (next, pager.pagerOffset(showing: next), .nan)
+            heldPagers[id] = x != nil ? true : pager.pagerKeep >= 0 ? false : nil
+            moved = moved || before != (next, pager.pagerKeep)
+        }
+        return moved
+    }
+
     @discardableResult
     func readMotion(turnedAt time: Double? = nil) -> Bool {
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { return false }
+        pagerStepped = true
         if let time, let list = zip(scrolls, motion.scrolls).first(where: { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }) { turned = (list.0.instance, time) }
         hasRow = motion.flags & 32 != 0
         rowsChanged = rowsChanged || motion.flags & 16 != 0

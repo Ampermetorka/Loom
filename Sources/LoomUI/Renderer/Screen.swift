@@ -111,9 +111,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             scenes.sync()
             scenes.finish(moving: hostedPage.isMoving)
         }
-        if let hostedPage, hostedPage.isMoving { redraw() }
+        let synced = runtime.hasPagers && pageSwipes.isEmpty && hostedPage?.syncPagers(runtime) == true
+        if synced { hostingView?.advanceScrolling() }
+        if hostedPage?.isMoving == true || synced { redraw() }
         if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
-        if nested.isEmpty, let pointer, cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: hostedPage?.isMoving == true) { followCursor(pointer) }
+        if nested.isEmpty, let pointer, cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: hostedPage?.isMoving == true || synced) { followCursor(pointer) }
         drawnDue = clock.next
         if let due = [drawnDue, flights?.next].compactMap({ $0 }).min() { RenderWindows.current.wake(after: max(0, due - time)) }
         return true
@@ -474,6 +476,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var userScrolled: () -> Void = {}
     var pageSwipes: [ObjectIdentifier: PageSwipe] = [:]
     var slides: [ObjectIdentifier: Slide] = [:]
+    var steppedPagers = false
     var elasticEdge: ElasticEdge?
     var landed = false
     static weak var touchedScroll: Element?
@@ -848,7 +851,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             laidOutGlass = glass
         }
         if parent == nil { GlassSetting.report() }
-        stepSlides(at: time)
+        stepSlides(at: time, pagers: steppedPagers ? false : nil)
+        steppedPagers = false
         stepEdge()
         if session.awaitsRows { session.buildMoreRows() }
         var root = layout(in: size)

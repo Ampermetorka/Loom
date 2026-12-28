@@ -1163,23 +1163,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
     }
 
-    private static func undrawnContainers(_ moved: [Element]) -> [Element]? {
-        let undrawn = moved.allSatisfy { e in
-            e.renderObject == nil && (e.kind.isTransparent || e.kind == .zstack || e.kind == .vstack || e.kind == .hstack)
-        }
-        return undrawn ? moved : nil
-    }
-
-    private func settleMotionMarks(_ changed: [Element]) {
-        for e in changed {
-            var p = e.parent
-            while let x = p, x.touched {
-                x.touched = false
-                p = x.parent
-            }
-        }
-    }
-
     private func invalidateLayout(_ e: Element) { LoomPipeline.touchSubtree(e) }
 
     private func invalidateTrustDependentText() -> Bool {
@@ -1242,7 +1225,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private(set) var committed = false
     private static var shapingQueue: DispatchQueue { LoomPipeline.shapingQueue }
     public var hasPendingUpdate: Bool { scheduled || shapingInFlight || heldUpdate != nil || runtime.hasPendingChanges || runtime.hasPendingLazyRowRemovals }
-    private func completeHeldUpdate() { if heldUpdate != nil || (committed && runtime.hasPendingChanges) { update(force: false) } }
 
     private struct RasterGuess {
         let key: TextKey, width: CGFloat, color: CGColor, size: CGSize, padW: CGFloat?, padH: CGFloat?, scale: CGFloat, inset: Insets, align: Align, space: CGColorSpace
@@ -3537,7 +3519,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let colors: [PropValue]?
         let inherited: ColorRef
         let conditions: [(condition: PropValue, expected: Bool)]
-        var drawsAhead: Bool { widths.count == 1 && colors != nil && (isSpans || !key.markdown.isEmpty) }
 
         private func value(_ p: PropValue, _ slots: [Value], _ locals: [Value], _ env: LoomEnvironment?, _ program: [Expr]) -> Value? {
             switch p {
@@ -3588,7 +3569,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var ranges: [ObjectIdentifier: WarmRangeKey] = [:]
         var inputs: [ObjectIdentifier: (row: ObjectIdentifier, version: Int, color: ColorRef?)] = [:]
         var templates: [ObjectIdentifier: [WarmTemplate]] = [:]
-        var drawn: [ObjectIdentifier: (glide: TimeInterval, rows: Range<Int>)] = [:]
 
         func viewportsAhead(_ id: ObjectIdentifier) -> Int { templates[id]?.contains { $0.isSpans } == true ? 3 : 4 }
     }
@@ -3704,58 +3684,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
             text.warm(keys, generation: generation)
             text.warmWrapped(wrapped, generation: generation)
-        }
-    }
-
-    private func drawTextsAhead(_ fe: Element, from near: CGFloat, to next: CGFloat, viewport: CGFloat, glide: TimeInterval) {
-        let id = ObjectIdentifier(fe), offsets = fe.rowOffsets
-        let far = min(max(next, near - viewport), near + viewport), edge = far > near ? viewport : 0
-        guard far != near, offsets.count == fe.rowCount, let templates = warm.templates[id]?.filter(\.drawsAhead) else { return }
-        let rows = fe.row(before: min(near, far) + edge)..<LoomRowSearch.first(atOrAfter: max(near, far) + edge, in: offsets)
-        let drawn = warm.drawn[id].flatMap { $0.glide == glide ? $0.rows : nil } ?? 0..<0
-        let ranges = LoomDrawnRows.subtract(rows, drawn)
-        guard !ranges.isEmpty else { return }
-        var places: [Int32: TextRasterizer.Place] = [:]
-        for row in fe.children where places.count < templates.count {
-            row.forEachDescendant { e in
-                guard templates.contains(where: { $0.node == e.node }), let place = TextRasterizer.Place(e) else { return }
-                places[e.node] = place
-            }
-        }
-        guard !places.isEmpty else { return }
-        warm.drawn[id] = (glide, rows)
-        var texts: [(place: TextRasterizer.Place, box: TextBox)] = []
-        for row in ranges.joined() {
-            fe.lazyRows?[row]?.forEachDescendant { e in
-                guard var place = places[e.node], let box = e.textLayout as? TextBox else { return }
-                place.color = theme.color(e.effectiveForeground, default: "text")
-                texts.append((place, box))
-            }
-        }
-        TextRasterizer.shared.drawAhead(texts)
-        let sources = ranges.compactMap { runtime.rowTextSources(fe, range: $0) }.filter { !$0.rows.isEmpty }
-        guard !sources.isEmpty else { return }
-        let env = runtime.environment, program = runtime.document.exprs, text = textSystem, generation = text.currentGeneration, palette = text.theme.identity
-        warmQueue.async { [weak self] in
-            var keys: [(place: TextRasterizer.Place, key: TextKey, width: CGFloat, ink: ColorRef)] = []
-            for (slots, rows) in sources {
-                for locals in rows {
-                    var met: [PropValue: Bool] = [:]
-                    for t in templates {
-                        guard let place = places[t.node], t.applies(slots, locals, env, program, met: &met), let key = t.text(slots, locals, env, program) else { continue }
-                        keys.append((place, key.hashingContentOnce(), t.widths[0], t.ink(slots, locals, env, program)))
-                    }
-                }
-            }
-            DispatchQueue.main.async {
-                guard self?.layerScrollMotion.glide.plan?.anchorTime == glide, text.theme.identity == palette else { return }
-                TextRasterizer.shared.drawAhead(keys.compactMap { place, key, width, ink in
-                    guard let box = text.cached(key, width: width, generation: generation) else { return nil }
-                    var place = place
-                    place.color = text.theme.color(ink, default: "text")
-                    return (place, box)
-                })
-            }
         }
     }
 
@@ -4109,7 +4037,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             w.ranges = w.ranges.filter { live.contains($0.key) }
             w.inputs = w.inputs.filter { live.contains($0.key) }
             w.templates = w.templates.filter { live.contains($0.key) }
-            w.drawn = w.drawn.filter { live.contains($0.key) }
             swap(&w, &warm)
         }
         for fe in lists {

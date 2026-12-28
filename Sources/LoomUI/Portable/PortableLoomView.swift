@@ -1300,8 +1300,8 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         for element in mounted {
             guard let control = slots.control(of: element), let view = nativeView(for: element) else { continue }
             let inStrips = slots.clipsToScrollViewport(element), isOwn = view.superview === self
-            let followed = follows && isOwn ? LoomFollowedKeyframes(of: element, in: keyframeStarts, at: now, moves: control.followsAncestorMotion, fades: control.followsAncestorOpacity, poses: LoomStillPoses.self,
-                                                           clips: { $0.kind == .scroll || HostedClipPlan.clip(of: $0, viewports: inStrips) != nil }) : nil
+            let followed = follows && isOwn && !onDetachedPage(element) ? LoomFollowedKeyframes(of: element, in: keyframeStarts, at: now, moves: control.followsAncestorMotion, fades: control.followsAncestorOpacity, poses: LoomStillPoses.self,
+                                                           clips: { $0.kind == .scroll || $0.isPager || HostedClipPlan.clip(of: $0, viewports: inStrips) != nil }) : nil
             if let followed, let layer = view.layer { followed.play(on: layer) } else { view.stopFollowing() }
         }
     }
@@ -1377,10 +1377,15 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         for view in subviews { view.layoutSubtreeIfNeeded() }
     }
 
+    private func onDetachedPage(_ element: Element) -> Bool {
+        runtime.hasPagers && sequence(first: element, next: \.layoutParent).contains { e in e.layoutParent.map { $0.isPager && !$0.pageAttached(e) } == true }
+    }
+
     public var slotsLag: Bool {
         guard committed, slots != nil || hostedLayers != nil else { return false }
-        return followedPageOffset != pageOffset || mountedHierarchy != hierarchy || mounted.contains { slots?.isPlaced($0, at: slotPlace(of: $0)) == false }
-            || mountedLayers.contains { $0.isCurrent && $0.posed != posedLayer(of: $0.element) }
+        return followedPageOffset != pageOffset || mountedHierarchy != hierarchy
+            || mounted.contains { slots?.isPlaced($0, at: slotPlace(of: $0)) == false || onDetachedPage($0) && slots?.host(of: $0)?.hostView?.viewport?.isNull != true }
+            || mountedLayers.contains { $0.isCurrent && ($0.posed != posedLayer(of: $0.element) || onDetachedPage($0.element) && $0.view.viewport?.isNull != true) }
     }
 
     func followScrolling() {
@@ -1416,6 +1421,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         guard let host = slots?.host(of: element)?.hostView else { return }
         let frame = place(of: element), clips = hostedClips(of: element, at: frame, roundsItself: true, inStrips: slots?.clipsToScrollViewport(element) == true)
         host.viewport = clips.viewport
+        if onDetachedPage(element) { host.stopFollowing() }
         host.roundedClips = clips.rounded.filter { $0.radius(filling: frame) == nil }
         round(host, clips.rounded.compactMap { $0.radius(filling: frame) }.max() ?? 0)
     }
@@ -1434,13 +1440,17 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             rounded.append(clip)
         }
         if element.kind == .media, roundsItself || element.style.clip { round(by: element, frame) }
+        var page = element
         for ancestor in hostedPath(of: element).dropFirst() {
             if ancestor.kind == .scroll { slid = .zero }
+            if ancestor.isPager, !ancestor.pageAttached(page) { return (.null, []) }
             let clip = HostedClipPlan.clip(of: ancestor, viewports: inStrips)
-            guard ancestor.kind == .scroll || clip != nil else { continue }
-            let bounds = place(of: ancestor).offsetBy(dx: slid.x, dy: slid.y)
-            viewport = viewport?.intersection(bounds) ?? bounds
-            if clip == .bounds { round(by: ancestor, bounds) }
+            if ancestor.kind == .scroll || ancestor.isPager || clip != nil {
+                let bounds = place(of: ancestor).offsetBy(dx: slid.x, dy: slid.y)
+                viewport = viewport?.intersection(bounds) ?? bounds
+                if clip == .bounds { round(by: ancestor, bounds) }
+            }
+            if !ancestor.kind.isTransparent { page = ancestor }
         }
         return (viewport, rounded)
     }
