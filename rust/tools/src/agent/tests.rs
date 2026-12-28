@@ -1612,6 +1612,74 @@ fn task_satisfied_does_not_install() {
 }
 
 #[test]
+fn docs_reference_uses_default_vocabulary_without_themes_json() {
+    let repo = Repo::new("reference-default-vocab");
+    let text = repo.tool("docs", r#"{"topic":"reference"}"#);
+    let body = text.string("text").unwrap();
+    let expected = crate::docs::lookup_with_components(
+        "reference",
+        true,
+        &fs::read_to_string(repo.0.join("prelude.loom")).unwrap(),
+        String::new,
+    )
+    .unwrap();
+    assert_eq!(body, expected.as_ref());
+    assert!(!body.contains("## Images"));
+}
+
+#[test]
+fn docs_reference_loads_theme_vocabulary_from_overrides_and_profile() {
+    let repo = Repo::new("reference-theme-vocab");
+    fs::write(
+        repo.0.join("profile.json"),
+        r#"{"name":"Shop","docs":{"checkout":"checkout.md"},"prelude":"prelude.loom","libraries":["shop.json"],"contracts":"contracts.json","tooling":{"themeDirectory":"host-theme"}}"#,
+    )
+    .unwrap();
+
+    let host_theme = repo.0.join("host-theme");
+    fs::create_dir_all(host_theme.join("images")).unwrap();
+    fs::write(
+        host_theme.join("themes.json"),
+        r##"{"order":["Brand","Alt"],"Brand":{"colors":{"brand":"#112233ff","accent":"#224466ff","systemBlue":"#007affff"},"fonts":{"headline":[16,"semibold"],"body":[13,"regular"]},"isDark":false},"Alt":{"colors":{"unused":"#000000ff"},"isDark":true}}"##,
+    )
+    .unwrap();
+    fs::write(host_theme.join("images/logo.png"), b"png").unwrap();
+    fs::write(host_theme.join("images/arrow.png"), b"png").unwrap();
+    fs::write(host_theme.join("images/ignore.txt"), b"txt").unwrap();
+
+    let from_profile = repo.tool("docs", r#"{"topic":"reference"}"#);
+    let profile_text = from_profile.string("text").unwrap();
+    assert!(profile_text.ends_with(
+        "## Theme colour tokens\n\naccent, brand, systemBlue, systemOrange, systemTeal, systemYellow\n\n## Font styles\n\nbody, headline\n\n## Images\n\narrow, logo\n\nAny other name is drawn as an SF Symbol.\n\n"
+    ), "{profile_text}");
+
+    let override_theme = repo.0.join("overrides/theme");
+    fs::create_dir_all(override_theme.join("images")).unwrap();
+    fs::write(
+        override_theme.join("themes.json"),
+        r##"{"order":["Custom"],"Custom":{"colors":{"surface":"#ffffff"},"isDark":false}}"##,
+    )
+    .unwrap();
+    fs::write(override_theme.join("images/badge.png"), b"png").unwrap();
+
+    let from_override = repo.tool("docs", r#"{"topic":"reference"}"#);
+    let override_text = from_override.string("text").unwrap();
+    assert!(override_text.ends_with(
+        "## Theme colour tokens\n\nsurface, systemBlue, systemOrange, systemTeal, systemYellow\n\n## Font styles\n\nbody, callout, caption, footnote, headline, largeTitle, subheadline, title, title2\n\n## Images\n\nbadge\n\nAny other name is drawn as an SF Symbol.\n\n"
+    ), "{override_text}");
+
+    fs::write(override_theme.join("themes.json"), b"not json").unwrap();
+    let malformed = repo.tool("docs", r#"{"topic":"reference"}"#);
+    let malformed_text = malformed.string("text").unwrap();
+    assert!(malformed_text.contains(
+        "## Theme colour tokens\n\naccent, accentText, background, black, blue, card, clear, gray, green, groupedBackground, indigo, muted, orange, overlay, pink, purple, red, secondary, separator, surface, systemBlue, systemOrange, systemTeal, systemYellow, teal, text, track, white, yellow\n\n"
+    ), "{malformed_text}");
+    assert!(malformed_text.contains(
+        "## Images\n\nbadge\n\nAny other name is drawn as an SF Symbol.\n\n"
+    ), "{malformed_text}");
+}
+
+#[test]
 fn task_installs_winning_fix_on_utf8_bom_screen() {
     let repo = Repo::new("task-install-utf8-bom");
     let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
