@@ -3431,7 +3431,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
               hitTestDepthContainerID == nil, hostedSubviewPressRegions.isEmpty, onHostPrimaryPointer == nil, kind != 0 || onSegmentPick == nil,
               textSelection.element == nil, reorder == nil, pressed == nil, !event.modifierFlags.contains(.control) else { return nil }
         let loc = event.locationInWindow, point = convert(loc, from: nil)
-        guard plugins.allSatisfy({ $0 is LoomRowPins || listens($0) && (kind != 0 || !$0.wantsPress(self, at: point)) }) else { return nil }
+        guard plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || !$0.wantsPress(self, at: point)) }) else { return nil }
         return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp))
     }
 
