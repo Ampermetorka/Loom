@@ -44,8 +44,13 @@ final class RustHeldSwipesTests: XCTestCase {
         let images: [Data], cases: [String: [Frame]], wheels: [[Double]], icons: [[String]]
     }
     private static let swift = Result {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("CheckScreens/RustHeldSwipes.json.zst")
-        let bytes = try XCTUnwrap(LoomZstandard.frames(Array(Data(contentsOf: file))[...], expected: 3151432))
+        #if os(Windows)
+        let (name, size) = ("RustHeldSwipes.windows", 2924254)
+        #else
+        let (name, size) = ("RustHeldSwipes", 3151432)
+        #endif
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("CheckScreens/\(name).json.zst")
+        let bytes = try XCTUnwrap(LoomZstandard.frames(Array(Data(contentsOf: file))[...], expected: size))
         return try JSONDecoder().decode(Recording.self, from: Data(bytes))
     }
     private var reference = 0

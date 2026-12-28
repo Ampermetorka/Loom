@@ -259,10 +259,12 @@ final class FoundTextTests: DesktopTextTestCase {
     func testMarksFollowTheRowsInRustAsInSwift() throws {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("CheckScreens/FoundText.json.zst")
-        let bytes = try XCTUnwrap(LoomZstandard.frames(Array(Data(contentsOf: file))[...], expected: 76825))
+        let bytes = try XCTUnwrap(LoomZstandard.frames(Array(Data(contentsOf: file))[...], expected: 115207))
         let images = try JSONDecoder().decode([String: [String: Data]].self, from: Data(bytes))
         #if os(macOS)
         let swift = images["mac"]
+        #elseif os(Windows)
+        let swift = images["windows"]
         #else
         let swift = images["desktop"]
         #endif
