@@ -292,8 +292,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let begins = phase == 0 && momentum == 0
         if begins, refusesWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) == true { return true }
         if momentum != 0, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
-        let before = hostedPage?.scrolls
+        let before = hostedPage?.scrolls, field = painter.field
+        var paths: [ObjectIdentifier: [Value]] = [:]
+        if let field, let e = field.element, Field.multiline(e), let path = runtime.pagePath(to: e, &paths) {
+            _ = hostedPage?.observe([.string("editorWheel"), .list(path), .double(field.scroll), .double(FieldLayout(e, type, field: field, texts: painter.texts).overflow)])
+        }
         let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: p, dx: dx, dy: dy, precise: precise, phase: phase, momentum: momentum, velocity: velocity)
+        if let field, var reply = hostedPage?.observe([.string("editorWheel")]), let offset = reply.double() { field.scroll = offset }
         if answer.moved, document.uses(.steps) { _ = runtime.pageSession?.adoptFrames(runtime) }
         if begins { glideOwner = .page }
         (rustWheelMoves, rustWheelPoint, rustRollPoint) = (true, begins && precise ? p : nil, precise ? nil : p)

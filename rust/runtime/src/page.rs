@@ -757,6 +757,19 @@ impl<'doc> Page<'doc> {
         Ok(self.layout.take_more_requests())
     }
 
+    pub fn set_editor_wheel(&mut self, id: crate::identity::InstanceId, offset: f64, limit: f64) -> Option<()> {
+        self.sync_controls().ok()?;
+        let at = self.layout.instance_of(self.layout.live(id)?);
+        self.interaction.as_mut()?.controls.editor_wheel = Some(crate::controls::chain::Target::new(
+            id, at, crate::controls::wheel::Axis::Vertical, offset.clamp(0., limit.max(0.)), limit,
+        ));
+        Some(())
+    }
+
+    pub fn take_editor_wheel(&mut self) -> Option<f64> {
+        Some(self.interaction.as_mut()?.controls.editor_wheel.take()?.offset)
+    }
+
     pub fn host_token_edit(&mut self, field: crate::identity::InstanceId, text: &str) -> Option<()> {
         let instance = self.layout.instance_of(self.layout.live(field)?);
         self.layout.hear_typing(&self.session, &[Event::ActivateWith {

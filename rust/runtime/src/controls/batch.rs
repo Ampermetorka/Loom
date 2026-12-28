@@ -601,6 +601,7 @@ pub struct Controls {
     wheel_chain: Vec<super::chain::Target>,
     wheel_owner: Option<u32>,
     wheel_field: Option<crate::identity::InstanceId>,
+    pub(crate) editor_wheel: Option<super::chain::Target>,
     rolls_wheel: bool,
     wheel_in_child: bool,
     pub(super) lift_speed: Point,
@@ -2614,6 +2615,12 @@ impl Controls {
                 .map(|h| h.instance)
         });
         self.wheel_chain.clear();
+        if self.wheel_owner.is_none() && let Some(editor) = self.editor_wheel
+            && self.hit(scene, point, |_, t| t.scroll.is_some() || t.is_cursor_field)
+                .is_some_and(|hit| hit.instance == editor.instance && scene.targets[hit.instance as usize].identity == editor.id)
+        {
+            self.wheel_chain.push(editor);
+        }
         while let Some(id) = target {
             let t = &scene.targets[id as usize];
             if let Some(s) = t.scroll
@@ -2648,6 +2655,11 @@ impl Controls {
         let mut turned = None;
         let mut moved = None;
         let (axis, left) = router.route(&chain, pixels, precise, time, |step| {
+            if let Some(editor) = &mut self.editor_wheel && step.instance == editor.instance {
+                editor.offset = step.offset;
+                self.changes.push(Change::Consumed);
+                return;
+            }
             let mut place = (step.instance, step.offset);
             let target = &scene.targets[step.instance as usize];
             if rolls && target.scroll.is_some_and(|s| !s.horizontal) {
@@ -2669,6 +2681,7 @@ impl Controls {
             self.wheel_owner = chain
                 .iter()
                 .find(|t| t.axis == axis && t.limit > 0.)
+                .filter(|t| self.editor_wheel.is_none_or(|editor| editor.id != t.id))
                 .map(|t| t.instance);
         }
         if let Some((instance, offset)) = turned {

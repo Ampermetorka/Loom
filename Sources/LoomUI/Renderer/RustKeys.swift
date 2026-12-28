@@ -99,7 +99,8 @@ extension Screen {
 
     var rustCodeInput: (element: Element, field: RenderedField)? { Self.typesCode ? rustFieldElement.map { ($0, Self.rustField.shown) } : nil }
 
-    private var rustFieldElement: Element? {
+    var editorSession: UInt32? { rustFieldElement == nil ? painter.field?.session : Self.rustField.shown.session }
+    var rustFieldElement: Element? {
         guard Self.rustTypist === self, let identity = Self.rustField.identity, let page = hostedPage?.handle else { return nil }
         let place = loom_page_told_place(page, identity)
         return place == .max ? nil : element(Int32(truncatingIfNeeded: place >> 32), UInt32(truncatingIfNeeded: place))

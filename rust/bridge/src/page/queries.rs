@@ -699,6 +699,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.position_pins(pins).ok()?;
             w.byte(1)?;
         }
+        [Input::Text("editorWheel"), way, offset, limit] => {
+            let field = row_ways::rows(page, &[way])?.pop()??;
+            page.set_editor_wheel(field, number(offset)?, number(limit)?)?;
+            w.byte(1)?;
+        }
+        [Input::Text("editorWheel")] => w.floats(&[page.take_editor_wheel()?])?,
         [Input::Text("tokenEdit"), way, Input::Text(text)] => {
             let field = row_ways::rows(page, &[way])?.pop()??;
             page.host_token_edit(field, text)?;
