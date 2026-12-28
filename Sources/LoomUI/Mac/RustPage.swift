@@ -1950,15 +1950,19 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
 
     private var spokenSurface: LoomSpokenSurface { .init(bounds: .init(view.visibleRect), shown: shown, slide: slid.map(UInt32.init) ?? .max) }
     func ownsSpoken(_ item: LoomSpokenItem) -> Bool { isLive && item.page == page?.id }
-    func spokenBounds(_ item: LoomSpokenItem, clipped: Bool) -> CGRect {
-        guard ownsSpoken(item), let window = view.window else { return .zero }
+    func spokenRect(_ item: LoomSpokenItem, clipped: Bool) -> CGRect? {
+        guard ownsSpoken(item) else { return nil }
         let r = loom_access_bounds(item, spokenSurface, clipped)
-        guard r.width > 0 && r.height > 0 else { return .zero }
-        return window.convertToScreen(view.convert(CGRect(x: r.x, y: r.y, width: r.width, height: r.height), to: nil))
+        return r.width > 0 && r.height > 0 ? CGRect(x: r.x, y: r.y, width: r.width, height: r.height) : nil
+    }
+    func spokenBounds(_ item: LoomSpokenItem, clipped: Bool) -> CGRect {
+        guard let window = view.window, let r = spokenRect(item, clipped: clipped) else { return .zero }
+        return window.convertToScreen(view.convert(r, to: nil))
     }
 
     typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem, [(String, Bool)])
     func spokenRows(at point: CGPoint?) -> (rows: [SpokenRow], hit: Int)? {
+        flushPendingSync()
         guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan)).bytes() else { return nil }
         var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], rows: [SpokenRow] = []
         guard let count = reader.count(), let hit = reader.count() else { return nil }
@@ -2337,10 +2341,17 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return (frame, slots)
     }
     func segmentFrames(id: String) -> [CGRect]? { readSegments([.string("segmentSlots"), .string(id)])?.slots }
-    func segmentSlots(_ e: Element, at point: CGPoint) -> (x: CGFloat, slots: [CGRect])? {
+    private func segmentInfo(_ e: Element) -> (frame: CGRect, slots: [CGRect])? {
         var found: UInt32?; forEachName(where: { $0 === e }) { _, name in found = name }
-        guard let found, let info = readSegments([.string("segmentSlots"), .int(Int(e.node)), .int(Int(found))]) else { return nil }
-        return (view.projectedPoint(fromView: point).x - info.frame.minX, info.slots)
+        return found.flatMap { readSegments([.string("segmentSlots"), .int(Int(e.node)), .int(Int($0))]) }
+    }
+    func segmentSlots(_ e: Element, at point: CGPoint) -> (x: CGFloat, slots: [CGRect])? {
+        segmentInfo(e).map { (view.projectedPoint(fromView: point).x - $0.frame.minX, $0.slots) }
+    }
+    func segmentCenter(_ e: Element, index: Int) -> (point: CGPoint, local: CGPoint)? {
+        guard let info = segmentInfo(e), info.slots.indices.contains(index) else { return nil }
+        let slot = info.slots[index], frame = view.viewRect(fromProjection: slot.offsetBy(dx: info.frame.minX, dy: info.frame.minY))
+        return (CGPoint(x: frame.midX, y: frame.midY), CGPoint(x: slot.midX, y: slot.midY))
     }
     func naturalSize(maxWidth: CGFloat) -> CGSize? {
         var reply = answer([.string("measure"), .double(maxWidth.isFinite ? maxWidth : -1)], geometry: true, allowsPending: changesFromRender)

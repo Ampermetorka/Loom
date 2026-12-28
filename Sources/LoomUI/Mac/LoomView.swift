@@ -1774,7 +1774,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { return keepSwiftLayout("flight") }
         if !scrollRaisedViews.isEmpty || runtime.pageSession == nil && (raisedView != nil || belowView != nil || !renderer.raised.isEmpty || !renderer.lowered.isEmpty) { return keepSwiftLayout("overlay") }
         if textSelection.element != nil || holdsFocusRing || activeTextSearches != 0 { return keepSwiftLayout("textOrFocus") }
-        if !accessibilityElements.isEmpty || anchoredPopover != nil { return keepSwiftLayout("accessibilityOrPopover") }
+        if accessibilityElements.values.contains(where: { $0.rustInfo == nil }) || anchoredPopover != nil { return keepSwiftLayout("accessibilityOrPopover") }
         if animatesEnteringListMoves || tracksListMoveRows && (runtime.pageSession == nil || rustPage?.needsSwiftMoves == true) { return keepSwiftLayout("listMoves") }
         if runtime.dropTargets, runtime.pageSession == nil { return keepSwiftLayout("drop") }
         if !keyframeMirrors.isEmpty || !heldRows.isEmpty { return keepSwiftLayout("mirrorsOrPins") }
@@ -3288,20 +3288,21 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func frameInRoot(_ e: Element) -> CGRect { e.layoutFrameInRoot }
 
-    func openMenuForAccessibility(_ e: Element) -> Bool {
+    func openMenuForAccessibility(_ e: Element, frame: CGRect? = nil) -> Bool {
         guard let initialTarget = e.menuOwner, window != nil else { return false }
         let target: Element
         if wantsAccessibilityRowProxy(e) {
             guard prepareAccessibilityRowAction(e), let liveTarget = e.menuOwner else { return false }
             target = liveTarget
         } else { target = initialTarget }
-        let rect = rect(of: target); return openMenu(target, at: CGPoint(x: rect.midX, y: rect.midY))
+        let rect = frame ?? rect(of: target)
+        return openMenu(target, at: CGPoint(x: rect.midX, y: rect.midY), local: frame.flatMap { target === e ? CGPoint(x: $0.width / 2, y: $0.height / 2) : nil })
     }
 
-    func openMenu(_ e: Element, at point: CGPoint) -> Bool {
+    func openMenu(_ e: Element, at point: CGPoint, local: CGPoint? = nil, segment: Int = -1) -> Bool {
         guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return false }
-        return openMenu(e, event: event)
+        return openMenu(e, event: event, local: local, segment: segment)
     }
 
     public override func rightMouseDown(with event: NSEvent) {
@@ -3829,7 +3830,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func pickSegment(_ e: Element, _ index: Int, changed: Bool) {
         activeElement = e
-        if !(loomRustControls && rustPage?.isLive == true), e.style.overlapping, let layer = e.renderObject as? SegmentsLayer {
+        if rustPage?.isLive != true, e.style.overlapping, let layer = e.renderObject as? SegmentsLayer {
             let options = LoomSegmentOption.read(e.style.steps)
             if options.indices.contains(index) { layer.markAccessibilitySelection(options[index].id) }
         }

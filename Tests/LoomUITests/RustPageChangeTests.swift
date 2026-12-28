@@ -2800,5 +2800,55 @@ final class RustPageChangeTests: XCTestCase {
             XCTAssertTrue(pager.rustDeferredLayout)
         }
     }
+
+    func testAccessibilityHitTestSegmentFramesAndMenusStayOnTheRustPage() throws {
+        let trial = LoomSwiftTrial.enabled; LoomSwiftTrial.enabled = true; defer { LoomSwiftTrial.enabled = trial }
+        try withRustUI {
+            let src = """
+            state selected = 0
+            state picked = -2
+            state mx = -1.0
+            state hide = false
+            ScrollView {
+                VStack(spacing: 8, alignment: .leading) {
+                    Button("Open") {}.frame(width: 120, height: 32).onMenu { picked = -1; mx = x }
+                    HStack(spacing: 0) {
+                        Segments(titles: [["id": "a", "title": "One"], ["id": "b", "title": "Two"]], selected: selected, overlapping: true)
+                            .onChange { selected = newValue }.onMenu { picked = segment }.hidden(hide)
+                    }.accessibility("Filter", role: "tabGroup")
+                }
+            }
+            """
+            let view = LoomView(document: try LoomCompiler.compile(src), theme: .light, frame: CGRect(x: 0, y: 0, width: 320, height: 140), trust: .app)
+            let window = makeWindow(view); window.orderFrontRegardless(); view.updateNow(); flush(view); defer { window.close() }
+            XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout)
+            let roots = try XCTUnwrap(view.accessibilityChildren() as? [LoomAccessibilityElement])
+            let button = try XCTUnwrap(roots.first { $0.accessibilityRole() == .button })
+            let group = try XCTUnwrap(roots.first { $0.accessibilityRole() == .tabGroup })
+            let items = try XCTUnwrap(group.accessibilityChildren()).compactMap { $0 as? LoomSegmentAccessibilityItem }
+            XCTAssertEqual(items.map { $0.accessibilityLabel() ?? "" }, ["One", "Two"])
+            let second = try XCTUnwrap(group.accessibilityChildren()).compactMap { $0 as? LoomSegmentAccessibilityItem }
+            XCTAssertTrue(zip(items, second).allSatisfy { $0 === $1 })
+            let buttonFrame = button.accessibilityFrame(), tabFrame = items[1].accessibilityFrame()
+            XCTAssertFalse(buttonFrame.isEmpty); XCTAssertFalse(tabFrame.isEmpty)
+            XCTAssertTrue(view.accessibilityHitTest(CGPoint(x: buttonFrame.midX, y: buttonFrame.midY)) as AnyObject? === button)
+            XCTAssertTrue(view.accessibilityHitTest(CGPoint(x: tabFrame.midX, y: tabFrame.midY)) as AnyObject? === items[1])
+            XCTAssertTrue(button.accessibilityPerformShowMenu())
+            view.updateNow(); flush(view)
+            XCTAssertEqual(view.runtime.value(of: "picked"), .int(-1))
+            XCTAssertGreaterThan(view.runtime.value(of: "mx")?.asDouble ?? -1, 0)
+            XCTAssertTrue(items[1].accessibilityPerformShowMenu())
+            view.updateNow(); flush(view)
+            XCTAssertEqual(view.runtime.value(of: "picked"), .int(1))
+            let segments = try XCTUnwrap(items[0].element)
+            XCTAssertTrue(view.openSegmentMenu(segments, index: 0))
+            view.updateNow(); flush(view)
+            XCTAssertEqual(view.runtime.value(of: "picked"), .int(0))
+            XCTAssertTrue(view.hasOwnParts(segments)); XCTAssertNil(view.shownControl(segments))
+            view.runtime.set("hide", .bool(true)); view.updateNow(); flush(view)
+            XCTAssertEqual(group.accessibilityChildren()?.count, 0)
+            XCTAssertTrue(view.rustDeferredLayout)
+        }
+    }
 }
 #endif
