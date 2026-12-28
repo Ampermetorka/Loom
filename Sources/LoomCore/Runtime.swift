@@ -1529,6 +1529,7 @@ public final class LoomRuntime {
     private var localPatchMemoLocal = -1, localPatchMemoFields: [String] = [], localPatchMemoGeneration: UInt32 = 0, localPatchMemoActive: UInt32 = 0, localPatchMemoDisabled = false, localPatchMemoResults: [UInt16] = []
     private var localReadSummaries: [LocalReadSummary?] = []
     private lazy var argumentReads = LoomArgumentReads(exprs)
+    private lazy var expressionReads = LocalReadSummaries(exprs)
     private let nodeReads: LoomNodeReadTable
     private var refinedDeps: [ExprFieldDeps?] = [], hasFlushListOps = false
     private var boundLists: [ListTarget: [ObjectIdentifier: Element]] = [:], forEachBindings: [Int32: (target: ListTarget, itemsValueIndex: Int)?] = [:]
@@ -2882,8 +2883,9 @@ public final class LoomRuntime {
     private func eval(_ e: Int32, _ locals: ValueBuffer) -> Value {
         guard exprs.indices.contains(Int(e)), let page = activePage else { return .null }
         stats.evaluations += 1
-        if let profiler { return profiler.probe.evaluate(page, e, Array(locals)) }
-        return page.evaluate(e, Array(locals))
+        let read = expressionReads.picked(Int(e), from: Array(locals))
+        if let profiler { return profiler.probe.evaluate(page, e, read) }
+        return page.evaluate(e, read)
     }
 
     private lazy var callSend: (String, [Value]) -> Void = { [weak self] name, values in

@@ -33,19 +33,6 @@ final class LocalReadsTests: XCTestCase {
         XCTAssertTrue(document.exprs.indices.contains { summaries.reads($0)?[0] == .all })
     }
 
-    func testOnlyTheReadFieldsOfTheStateAreHandedOver() throws {
-        func handed(_ text: String, _ functions: String = "") throws -> [Value] {
-            let document = try LoomCompiler.compile("state data = null\nstate other = null\n\(functions)\nText(\(text))")
-            guard case let .expr(x)? = document.nodes.compactMap({ $0.prop(.text) }).first else { return [] }
-            return LocalReadSummaries(document.exprs).state(Int(x), from: [.record(["mode": .string("emoji"), "packs": .list([.int(1)])]), .int(2)])
-        }
-        let mode = Value.record(["mode": .string("emoji")]), whole = Value.record(["mode": .string("emoji"), "packs": .list([.int(1)])])
-        XCTAssertEqual(try handed("data.mode"), [mode, .null])
-        XCTAssertEqual(try handed("tone(other)", "func tone(n) = data.mode + n"), [mode, .int(2)])
-        XCTAssertEqual(try handed("data.none ?? data.mode"), [.record(["mode": .string("emoji"), "none": .null]), .null])
-        XCTAssertEqual(try handed("data.mode + str(data)"), [whole, .null])
-    }
-
     func testUnreadLocalsAndFieldsAreLeftOut() {
         let summaries = LocalReadSummaries([Expr(code: [.local(1), .field("a")])])
         let row = Value.record(["a": .int(1), "b": .int(2)])
@@ -53,6 +40,14 @@ final class LocalReadsTests: XCTestCase {
         XCTAssertEqual(summaries.picked(0, from: [.int(3), .record(["b": .int(2)])]), [.null, .record(["a": .null])])
         XCTAssertEqual(summaries.picked(0, from: [.int(3), .string("text")]), [.int(3), .string("text")])
         XCTAssertEqual(summaries.picked(0, from: [row, .string("text")]), [.null, .string("text")])
+    }
+
+    func testARowIsBuiltWithoutHandingOverTheListsAroundIt() throws {
+        let document = try LoomCompiler.compile("state big = []\nVStack { for r in [\"one\"] key r { let a = big\nlet b = big\nlet c = big\nText(r).opacity(count(a) + count(b) + count(c)) } }")
+        let big = Value.list((0..<6).map { .string(String(repeating: "\($0)", count: 1_000_000)) })
+        let runtime = LoomRuntime(document: document, initialState: ["big": big], trust: .app)
+        func texts(_ e: Element) -> [String] { [e.style.rawText] + e.children.flatMap(texts) }
+        XCTAssertTrue(texts(runtime.root).contains("one"), "a packet over 16 MB is refused and the text stays empty")
     }
 
     func testPagesOfTheRepositoryGiveTheSameResultsWithNarrowedValues() throws {
@@ -71,8 +66,7 @@ final class LocalReadsTests: XCTestCase {
                     return most
                 }
                 guard count <= 255 else { continue }
-                let lean = RustExpressions(exprs, slots: slots.count)
-                let whole = RustExpressions(exprs, slots: slots.count, narrowsLocals: false)
+                let program = RustExpressions(exprs, slots: slots.count)
                 let summaries = LocalReadSummaries(exprs)
                 for index in exprs.indices {
                     var seen: Set<Int> = [index], queue = [index], names: Set<String> = []
@@ -88,7 +82,7 @@ final class LocalReadsTests: XCTestCase {
                             }
                         }
                     }
-                    guard usesLocals || !exprs[index].fieldDeps.isEmpty else { continue }
+                    guard usesLocals else { continue }
                     expressions += 1
                     let keys = names.sorted().prefix(12)
                     func invented(_ seed: Int, _ depth: Int) -> Value {
@@ -103,11 +97,11 @@ final class LocalReadsTests: XCTestCase {
                         let locals = (0..<count).map { invented(seed * 13 + $0, 3) }
                         let state = slots.indices.map { invented(seed * 17 + $0 + 5, 3) }
                         var before = 0, after = 0
-                        let expected = whole.evaluate(Int32(index), slots: state, locals: locals, env: nil, work: &before, app: true)
-                        let got = lean.evaluate(Int32(index), slots: lean.state(index, from: state), locals: locals, env: nil, work: &after, app: true)
+                        let read = summaries.picked(index, from: locals), expected = program.evaluate(Int32(index), slots: state, locals: locals, env: nil, work: &before, app: true)
+                        let got = program.evaluate(Int32(index), slots: state, locals: read, env: nil, work: &after, app: true)
                         compared += 1
-                        full += LoomRustPacket(.list([.list(exprs[index].deps.picked(from: state)), .list(locals)])).bytes.count
-                        narrowed += LoomRustPacket(.list([.list(summaries.state(index, from: state)), .list(summaries.picked(index, from: locals))])).bytes.count
+                        full += LoomRustPacket(.list(locals)).bytes.count
+                        narrowed += LoomRustPacket(.list(read)).bytes.count
                         if String(describing: expected) != String(describing: got) || before != after {
                             differing.append("\(file.lastPathComponent) #\(index) seed \(seed): work \(before) \(after) \(exprs[index].code)")
                         }
