@@ -1,4 +1,3 @@
-mod border;
 mod counters;
 mod steps;
 #[cfg(test)]
@@ -20,6 +19,7 @@ mod slide_tests;
 mod particles;
 pub(crate) mod panels;
 pub(crate) mod files;
+pub(crate) mod fits;
 mod leaving;
 mod places;
 mod slide;
@@ -262,11 +262,11 @@ impl Drop for Presenter {
     }
 }
 
-fn open() -> LoomBridgeAnswer {
+pub(crate) fn open() -> LoomBridgeAnswer {
     open_with_controls(false)
 }
 
-fn open_with_controls(direct_controls: bool) -> LoomBridgeAnswer {
+pub(crate) fn open_with_controls(direct_controls: bool) -> LoomBridgeAnswer {
     let mut presenter = Presenter::default();
     presenter.direct_controls = direct_controls;
     if let Ok(Some(buffers)) = SCENE_BUFFERS.try_with(std::cell::Cell::take) {
@@ -3007,7 +3007,7 @@ pub(crate) fn hold(handle: u64, identity: u64, holds: bool) -> Option<u64> {
     nodes.find(|(_, node)| node.style.kind == HELD && node.identity == identity).map(|(id, _)| *id)
 }
 
-fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option<u32> {
+pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option<u32> {
     if !scale.is_finite() || scale <= 0. {
         return None;
     }

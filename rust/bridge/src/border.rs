@@ -1,5 +1,6 @@
 #![allow(unsafe_code)]
 
+use crate::mac_display::fits::{self, BitmapInfo, Placement};
 use crate::mixer::{self, LoomMixerPlacement, LoomMixerPoint};
 use crate::terrain_particles as scene;
 use crate::{
@@ -2266,6 +2267,31 @@ extern "C" fn loom_ca_scene_asset(id: u64, width: usize, height: usize, input: *
         data.is_some_and(|data| crate::mac_display::files::deliver(id, width, height, data)
             || crate::mac_display::panels::deliver(id, width, height, data))
     }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_ca_open() -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, crate::mac_display::open)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_ca_open_direct() -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::mac_display::open_with_controls(true))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_ca_present(handle: u64, page: u64, scale: f64, context: usize, sink: Option<crate::mac_display::Sink>) -> u32 {
+    guard(FAILED, || sink.and_then(|sink| crate::mac_display::present(handle, page, scale, context, sink)).unwrap_or(FAILED))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_ca_bitmap_info(handle: u64, page: u64, element: u32, width: usize, height: usize) -> BitmapInfo {
+    guard(BitmapInfo::default(), || fits::bitmap_info(handle, page, element, [width, height]).unwrap_or_default())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_ca_path_fit(x: f64, y: f64, width: f64, height: f64, w: f64, h: f64) -> Placement {
+    guard(Placement::default(), || fits::path_fit([x, y, width, height], [w, h]))
 }
 
 #[unsafe(no_mangle)]
