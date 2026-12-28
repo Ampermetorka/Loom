@@ -2906,6 +2906,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func twist(_ p: CGPoint, by degrees: Double, _ phase: Pinch) { route(.rotate, p, by: degrees, phase) }
 
     private func route(_ kind: LoomEventKind, _ p: CGPoint, by amount: Double, _ phase: Pinch) {
+        wakeHostedPage()
         var route = pinches[kind] ?? PinchRoute()
         if phase == .began {
             route.child = pointerPinchTarget(kind) == nil ? child(p) : pressedChild
