@@ -29,6 +29,7 @@ pub struct Instance {
 pub struct SceneEffect {
     pub name: std::sync::Arc<str>,
     pub program: u32,
+    pub words: std::sync::Arc<[u32]>,
     pub reaches: bool,
 }
 

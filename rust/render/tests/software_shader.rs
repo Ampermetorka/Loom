@@ -61,7 +61,12 @@ VStack {{ {view} }}.frame(width: 80, height: 40)"##
 
 fn painted(page: &Snapshot<'_, '_>, scenes: &ScenePictures, scale: f32) -> Result<PictureLayer, Error> {
     let handles: Vec<_> = scenes.images().iter().map(|image| (image.instance, HANDLE)).collect();
-    let bindings = Prepared { scene_pictures: &handles, ..Prepared::default() };
+    let effects = scenes.scene_effects();
+    let bindings = Prepared {
+        scene_pictures: &handles,
+        effects: &effects,
+        ..Prepared::default()
+    };
     let scene = PageScene::new(page, bindings);
     let runtime = scene.frame();
     let bounds = Frame { width: SIZE.width, height: SIZE.height, ..Frame::default() };
@@ -131,5 +136,78 @@ fn builtin_shader_fills_and_blur_passes_render_at_both_scales() {
 
         let unknown = render_bytes("nobody", &compiled(r##"MetalView("nobody").frame(width: 60, height: 30)"##));
         assert!(unknown.bgra().iter().all(|&b| b == 0), "unknown shader empty at {scale}x");
+    }
+}
+
+#[test]
+fn custom_document_shader_effects_render_at_both_scales() {
+    let compile_doc = |body: &str| {
+        let source = format!(
+            r##"
+shader swap """
+LOOM_COLOR_EFFECT(swap) {{
+    return half4(color.b, color.g, color.r, color.a) * half(u.args[0].x);
+}}
+"""
+shader shift """
+LOOM_LAYER_EFFECT(shift) {{
+    return layer.sample(position - float2(u.args[0].x, 0));
+}}
+"""
+shader mirror """
+LOOM_DISTORTION_EFFECT(mirror) {{
+    return float2(u.size.x - position.x, position.y);
+}}
+"""
+VStack {{ {body} }}.frame(width: 80, height: 40)
+"##
+        );
+        let options = Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        };
+        loom_compiler::compile(&source, &options).unwrap().document.encoded().unwrap()
+    };
+
+    for scale in [1f32, 2.] {
+        let surface = PageSurface {
+            viewport: SIZE,
+            grid: Grid { backing: scale.into(), ..Grid::default() },
+            ..PageSurface::default()
+        };
+        let render = |body: &str| {
+            let bytes = compile_doc(body);
+            let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+            let shot = page.snapshot().unwrap();
+            let mut scenes = ScenePictures::default();
+            scenes.prepare_frame(&shot, scale.into(), true).unwrap();
+            painted(&shot, &scenes, scale).unwrap()
+        };
+        let stride = SIZE.width as usize * scale as usize;
+        let px = |img: &PictureLayer, x: usize, y: usize| {
+            img.bgra().as_chunks::<4>().0[(y * scale as usize) * stride + (x * scale as usize)]
+        };
+
+        let swapped = render(r##"Rect().background("#ff0000").frame(width: 40, height: 20).colorEffect("swap", 1.0)"##);
+        assert_eq!(px(&swapped, 40, 20), [255, 0, 0, 255], "swap red -> blue at {scale}x");
+
+        let dimmed = render(r##"Rect().background("#ff0000").frame(width: 40, height: 20).colorEffect("swap", 0.5)"##);
+        assert_eq!(px(&dimmed, 40, 20), [128, 0, 0, 128], "swap dimmed at {scale}x");
+
+        let blurred = render(r##"Rect().background("#ff0000").frame(width: 40, height: 20).colorEffect("swap", 1.0, passes: [["blur": 4]])"##);
+        assert_ne!(swapped.bgra(), blurred.bgra(), "custom colorEffect + blur pass at {scale}x");
+
+        let halves = r##"HStack(spacing: 0) { Rect().background("#ff0000").frame(width: 20, height: 20) Rect().background("#00ff00").frame(width: 20, height: 20) }.frame(width: 40, height: 20)"##;
+        let shifted = render(&format!(r##"{halves}.layerEffect("shift", 10.0)"##));
+        assert_eq!(px(&shifted, 45, 20), [0, 0, 255, 255], "shift moves red into right half at {scale}x");
+
+        let mirrored = render(&format!(r##"{halves}.distortionEffect("mirror")"##));
+        assert_eq!(px(&mirrored, 25, 20), [0, 255, 0, 255], "mirror puts green on left at {scale}x");
+        assert_eq!(px(&mirrored, 55, 20), [0, 0, 255, 255], "mirror puts red on right at {scale}x");
     }
 }

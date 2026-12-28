@@ -73,7 +73,7 @@ pub fn mix<const N: usize>(from: [f32; N], to: [f32; N], amount: f32) -> [f32; N
 }
 
 #[inline(always)]
-fn round_channel(value: f32) -> u8 {
+pub fn round_channel(value: f32) -> u8 {
     (value + 0.5_f32.next_down()) as u8
 }
 

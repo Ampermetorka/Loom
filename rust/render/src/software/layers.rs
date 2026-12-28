@@ -587,23 +587,61 @@ impl<'a> Painter<'a> {
             (bounds.x * self.scale - whole.left) as f32,
             (bounds.y * self.scale - whole.top) as f32,
         ];
-        let shade = crate::shade::BuiltinShade {
-            kind: effect.kind,
-            time: effect.time,
-            size: [bounds.width as f32, bounds.height as f32],
-            arguments: effect.arguments,
-            starts,
-            columns: effect.columns as usize,
-            passes,
-        };
-        let Some(mut shaded) = shade.draw(&crate::shade::Content {
+        let content = crate::shade::Content {
             pixels: &rgba,
             columns: width,
             rows: height,
             origin,
             density: [self.scale as f32; 2],
-        }) else {
-            return Err(Error::Geometry.into());
+        };
+        let size = [bounds.width as f32, bounds.height as f32];
+        let mut shaded = match effect.kind {
+            crate::list::ShaderKind::Builtin(kind) => {
+                let shade = crate::shade::BuiltinShade {
+                    kind,
+                    time: effect.time,
+                    size,
+                    arguments: effect.arguments,
+                    starts,
+                    columns: effect.columns as usize,
+                    passes,
+                };
+                let Some(shaded) = shade.draw(&content) else {
+                    return Err(Error::Geometry.into());
+                };
+                shaded
+            }
+            crate::list::ShaderKind::Program { words, .. } => {
+                let words = words
+                    .slice(self.list.shader_words)
+                    .ok_or(Error::Index)?;
+                let Some(program) = crate::shader_code::Program::new(words) else {
+                    return self.draw(image, children, clip);
+                };
+                let Some(shaded) = crate::shader_code::draw_effect(
+                    &program,
+                    size,
+                    effect.time,
+                    effect.arguments,
+                    &content,
+                    [None, None],
+                ) else {
+                    return self.draw(image, children, clip);
+                };
+                let parsed = crate::passes::read(passes);
+                if parsed.is_empty() {
+                    shaded
+                } else {
+                    crate::passes::draw(
+                        shaded.as_chunks().0,
+                        width,
+                        origin,
+                        [self.scale as f32; 2],
+                        size,
+                        &parsed,
+                    )
+                }
+            }
         };
         for pixel in shaded.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);

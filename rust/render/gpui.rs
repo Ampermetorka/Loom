@@ -1233,6 +1233,22 @@ impl<'a> Batch<'a> {
                 let effect = self.list.shaders[shader as usize];
                 let starts = effect.starts.slice(self.list.shader_floats).ok_or(Error::Index)?;
                 let passes = effect.passes.slice(self.list.shader_floats).ok_or(Error::Index)?;
+                let (code, temporary) = match effect.kind {
+                    loom_render::list::ShaderKind::Builtin(kind) => (kind.code(), 0),
+                    loom_render::list::ShaderKind::Program { id, words } => {
+                        let (program, temporary) = if id > 0 {
+                            (id, 0)
+                        } else {
+                            let words = words.slice(self.list.shader_words).ok_or(Error::Index)?;
+                            let opened = crate::desktop::shader_fill::loom_program_open(words.into());
+                            (opened, opened)
+                        };
+                        if program == 0 {
+                            return draw(self, children, opacity);
+                        }
+                        ((1u32 << 16) + program, temporary)
+                    }
+                };
                 soft::loom_effect_begin(
                     bounds.x as f32,
                     bounds.y as f32,
@@ -1248,7 +1264,7 @@ impl<'a> Batch<'a> {
                     soft::loom_effect_pass(pass[0], pass[1], pass[2] as u32, pass[3], pass[4], pass[5], pass[6]);
                 }
                 let _ = soft::loom_effect_end(
-                    effect.kind.code(),
+                    code,
                     effect.time,
                     bounds.x as f32,
                     bounds.y as f32,
@@ -1259,6 +1275,9 @@ impl<'a> Batch<'a> {
                     starts.into(),
                     effect.columns,
                 );
+                if temporary > 0 {
+                    crate::desktop::shader_fill::loom_program_close(temporary);
+                }
                 result
             }
             Layer::FillBlur { shape, passes } => {

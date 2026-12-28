@@ -170,9 +170,15 @@ pub enum Layer {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShaderKind {
+    Builtin(crate::shade::Builtin),
+    Program { id: u32, words: TableRange },
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ShaderEffect {
-    pub kind: crate::shade::Builtin,
+    pub kind: ShaderKind,
     pub time: f32,
     pub reach: f32,
     pub arguments: crate::shade::Arguments,
@@ -226,6 +232,7 @@ pub struct DisplayList<'a> {
     pub programs: &'a [u8],
     pub shaders: &'a [ShaderEffect],
     pub shader_floats: &'a [f32],
+    pub shader_words: &'a [u32],
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -379,6 +386,9 @@ impl DisplayList<'_> {
                             let effect = self.shaders.get(shader as usize).ok_or(Error::Index)?;
                             effect.starts.slice(self.shader_floats).ok_or(Error::Index)?;
                             effect.passes.slice(self.shader_floats).ok_or(Error::Index)?;
+                            if let ShaderKind::Program { words, .. } = effect.kind {
+                                words.slice(self.shader_words).ok_or(Error::Index)?;
+                            }
                             frame_ok(bounds) && effect.reach.is_finite() && effect.reach >= 0.0
                         }
                         Layer::FillBlur { shape, passes } => {

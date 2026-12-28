@@ -27,6 +27,7 @@ pub struct SceneDrawing {
     stops: Vec<ColorStop>,
     shaders: Vec<ShaderEffect>,
     shader_floats: Vec<f32>,
+    shader_words: Vec<u32>,
 }
 
 fn shape(shell: Shell) -> BoxShape {
@@ -488,21 +489,46 @@ impl SceneDrawing {
                     end,
                 } => {
                     let program = scene.shaders.get(shader as usize).ok_or(Error::Index)?;
-                    let Some(kind) = crate::shade::Builtin::from_name(&program.name) else {
-                        return Err(Error::Effect);
+                    let custom = resources.effect(&program.name);
+                    let builtin = if custom.is_none() {
+                        crate::shade::Builtin::from_name(&program.name)
+                    } else {
+                        None
                     };
+                    if custom.is_none() && builtin.is_none() {
+                        return Err(Error::Effect);
+                    }
                     let bounds = shell.frame;
                     let layer = if bounds.width <= 0.
                         || bounds.height <= 0.
-                        || (kind == crate::shade::Builtin::Grayscale
+                        || matches!(builtin, Some(crate::shade::Builtin::Grayscale))
                             && program.blurs.is_empty()
-                            && program.arguments[0][0] <= 0.)
-                        || (kind == crate::shade::Builtin::Identity && program.blurs.is_empty())
+                            && program.arguments[0][0] <= 0.
+                        || matches!(builtin, Some(crate::shade::Builtin::Identity))
+                            && program.blurs.is_empty()
                     {
                         Layer::Opacity(1.)
                     } else {
+                        let (kind, reach_name) = if let Some(custom) = custom {
+                            let words_start = drawing.shader_words.len() as u32;
+                            drawing.shader_words.extend_from_slice(&custom.words);
+                            let words = TableRange {
+                                start: words_start,
+                                count: custom.words.len() as u32,
+                            };
+                            (
+                                ShaderKind::Program {
+                                    id: custom.program,
+                                    words,
+                                },
+                                if custom.reaches { "" } else { "identity" },
+                            )
+                        } else {
+                            let kind = builtin.unwrap();
+                            (ShaderKind::Builtin(kind), kind.name())
+                        };
                         let reach = loom_runtime::display::effect_reach(
-                            kind.name(),
+                            reach_name,
                             &program.arguments,
                             &program.blurs,
                             [bounds.width, bounds.height],
@@ -1450,6 +1476,7 @@ impl SceneDrawing {
             stops: &self.stops,
             shaders: &self.shaders,
             shader_floats: &self.shader_floats,
+            shader_words: &self.shader_words,
             ..Default::default()
         }
     }
