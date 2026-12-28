@@ -856,3 +856,93 @@ Text("Demo").onTap { internalOnly.open() }"#,
     assert!(run(&["--trust", "untrusted"]).status.success());
     assert!(!run(&[]).status.success());
 }
+
+#[test]
+fn desktop_drive_uses_the_selected_palette_for_sources_and_contrast() {
+    let dir = support::Folder::new();
+    let file = dir.join("screen.loom");
+    let themes = dir.join("colors.JSON");
+    fs::write(
+        &file,
+        r#"import theme
+state colors = [] from theme.components([.accent, .link])
+VStack { Text(str(colors)).color(.text).id("label") }.background(.background)"#,
+    )
+    .unwrap();
+    fs::write(
+        file.with_extension("mock.json"),
+        r#"{"scenarios":{"night":{"theme":"dark"},"scripted":{"libraries":{"theme.components":{"value":[0,1,0,1]}}}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        &themes,
+        r##"{
+            "order":["Night","Day"],
+            "Day":{"colors":{"accent":"#ff0000"},"fonts":{},"isDark":false},
+            "Night":{"colors":{"accent":"#00ff0080","link":"#0000ff","background":"#ffffff","text":"#eeeeee"},"fonts":{"body":[16,"regular"]},"isDark":true},
+            "Broken":{"colors":{"link":"#xyz"},"fonts":{},"isDark":false}
+        }"##,
+    )
+    .unwrap();
+    let run = |case: &str, theme: &str| {
+        Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+            .arg(&file)
+            .args(["--drive", "--scenario", case, "--theme", theme])
+            .output()
+            .unwrap()
+    };
+    let report = |case: &str, theme: &str| {
+        let out = run(case, theme);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        json::parse(std::str::from_utf8(&out.stdout).unwrap()).unwrap()
+    };
+    let label = |page: &Value| {
+        page.field("rows").as_list().unwrap()[1]
+            .field("text")
+            .text()
+    };
+    let path = themes.to_str().unwrap();
+    let day = report("default", path);
+    assert_eq!(label(&day), "[[1, 0, 0, 1], [1, 0, 0, 1]]");
+    assert!(day.field("findings").as_list().unwrap().is_empty());
+    let night = report("night", path);
+    assert_eq!(
+        label(&night),
+        "[[0, 1, 0, 0.5019607843137255], [0, 0, 1, 1]]"
+    );
+    let findings = night.field("findings").as_list().unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].string("rule"), Some("contrast"));
+    assert_eq!(findings[0].string("detail"), Some("1.16 below 4.5"));
+    assert_eq!(label(&report("night", &format!("{path}:Day"))), label(&day));
+    assert_eq!(
+        label(&report("default", &format!("{path}:Night"))),
+        label(&night)
+    );
+    assert_eq!(label(&report("scripted", path)), "[0, 1, 0, 1]");
+    assert_eq!(
+        label(&report("default", "Night")),
+        label(&report("default", "dark"))
+    );
+    assert_ne!(
+        label(&report("default", "Night")),
+        label(&report("default", "Day"))
+    );
+    for (name, reason) in [
+        ("Missing", "available: Broken, Day, Night"),
+        ("Broken", "bad color #xyz for link"),
+    ] {
+        let out = run("default", &format!("{path}:{name}"));
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains(reason));
+    }
+    fs::write(&themes, "{").unwrap();
+    assert!(!run("default", path).status.success());
+    fs::remove_file(&themes).unwrap();
+    assert!(!run("default", path).status.success());
+}

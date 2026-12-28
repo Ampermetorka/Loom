@@ -4,6 +4,7 @@ pub mod inspector;
 mod query;
 mod record;
 mod report;
+mod theme;
 mod tree;
 pub(super) mod validation;
 use super::{
@@ -74,6 +75,7 @@ fn open<T>(
     case: &str,
     mut setup: Record,
     scale: Option<f64>,
+    theme: Option<&str>,
     run: impl FnOnce(&mut Screen<'_>, &Scenario) -> Result<T, String>,
 ) -> Result<T, String> {
     with_prepared(file, env, |prepared, scenarios| {
@@ -90,7 +92,11 @@ fn open<T>(
         setup.remove("motion");
         scenario.apply(&setup)?;
         scenario.validate(&prepared.compiled, prepared.registry)?;
-        Screen::run_scaled(prepared, &scenario, false, scale, |screen| {
+        let palette = theme
+            .map(|value| theme::load(value, &mut scenario))
+            .transpose()?;
+        let surface = super::screen::Surface { scale, palette };
+        Screen::run_on(prepared, &scenario, false, surface, |screen| {
             for action in &scenario.actions {
                 screen.action(action)?
             }
@@ -709,21 +715,22 @@ pub fn serve(
     input: impl BufRead,
     output: impl Write,
 ) -> Result<(), String> {
-    serve_at_scale(file, env, case, None, input, output)
+    serve_desktop(file, env, case, None, None, input, output)
 }
 
-pub(crate) fn serve_at_scale(
+pub(crate) fn serve_desktop(
     file: &Path,
     env: &Environment,
     case: &str,
     scale: Option<f64>,
+    theme: Option<&str>,
     mut input: impl BufRead,
     mut output: impl Write,
 ) -> Result<(), String> {
     let setup = read(&mut input)?
         .and_then(|s| s.as_record().cloned())
         .unwrap_or_else(Record::empty);
-    open(file, env, case, setup, scale, |screen, scenario| {
+    open(file, env, case, setup, scale, theme, |screen, scenario| {
         let missing = missing(screen, scenario);
         let mut previous = state(screen)?;
         let mut calls = screen.calls.len();

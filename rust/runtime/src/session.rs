@@ -1755,7 +1755,7 @@ impl<'a> Session<'a> {
         result.unwrap_or(Err(Error::PageFault))
     }
 
-    pub(crate) fn theme(&self, dark: bool) -> crate::display::Theme {
+    pub fn theme(&self, dark: bool) -> crate::display::Theme {
         let theme = crate::display::Theme::standard(dark);
         match &self.hosts.environment {
             Some(env) => theme.with_palette(&env.palette),

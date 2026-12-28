@@ -195,6 +195,7 @@ impl<'a> Viewport<'a> {
         scenario: &Scenario,
         host: &'a mut dyn LayoutHost,
         backing: Option<f64>,
+        theme: loom_runtime::display::Theme,
     ) -> Self {
         let dim = |key: &str, value: Option<f64>, default: f64| {
             value
@@ -216,8 +217,7 @@ impl<'a> Viewport<'a> {
             page.layout.scale = backing;
         }
         page.layout.right_to_left = scenario.direction.as_deref() == Some("rtl");
-        page.theme =
-            loom_runtime::display::Theme::standard(scenario.theme.as_deref() == Some("dark"));
+        page.theme = theme;
         Self {
             page,
             size,
