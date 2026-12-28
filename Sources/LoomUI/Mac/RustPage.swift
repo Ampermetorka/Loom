@@ -1997,9 +1997,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         placeFields(inRust: false)
         pageAudio?.endPageAudio()
         moveLayers.removeAll(); capturedMoves = false; needsSwiftMoves = false
-        displaySession = nil; page = nil; isLive = false; view.scrollIndex.live = nil; view.runtime.setRustSync(false); hosted.indices.forEach(detachRoute); hosted = []
+        displaySession = nil; page = nil; isLive = false; view.scrollIndex.live = nil; view.runtime.setRustSync(false)
         root.removeFromSuperlayer(); display.lowerRoot.removeFromSuperlayer(); display.upperRoot.removeFromSuperlayer()
-        paintSwift(opacity: 1)
+        LoomLayerTransaction.still { hosted.indices.forEach(detachRoute); paintSwift(opacity: 1) }; hosted = []
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
         stopFrames?(); stopFrames = nil
         drawn.values.forEach(clear); drawn.removeAll()
