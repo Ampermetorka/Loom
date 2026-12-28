@@ -113,3 +113,20 @@ fn a_flipped_blur_and_a_scaled_picture_keep_their_local_transforms() {
         assert_eq!(layers(y), initial);
     }
 }
+
+#[test]
+fn a_divider_tracks_the_same_pixel_as_its_row() {
+    for top in [1., 1.2, 1.25, 10.8] {
+        let source = format!(r##"
+            state shown = false
+            ZStack(alignment: .topLeading) {{
+                Rect().fill("#ff0000").frame(width: 50, height: 50).margin(top: {top})
+                Divider().color("#00ff00").margin(leading: 70, top: {top} + 69, trailing: 1)
+            }}.frame(width: 380, height: 160)
+        "##);
+        shown(&source, |nodes| {
+            let y = |color| nodes.iter().find(|(_, n)| n.style.color == color).unwrap().1.style.frame[1];
+            assert_eq!(y([0., 1., 0., 1.]) - y([1., 0., 0., 1.]), 69.);
+        });
+    }
+}

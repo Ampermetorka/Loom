@@ -2495,7 +2495,8 @@ impl Presenter {
                             ellipse,
                         } => {
                             style.kind = 1;
-                            style.rect(frame);
+                            let Frame { x, y, .. } = content_frame(frame);
+                            style.rect(Frame { x, y, ..frame });
                             style.color = color;
                             style.radii = [if ellipse {
                                 0.5 * frame.width.min(frame.height)
