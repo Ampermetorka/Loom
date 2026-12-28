@@ -1529,6 +1529,9 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn wheel_hit(&mut self, point: Option<Point>, horizontal: bool, bounce: bool, slide: Option<Scroll>) -> Result<Option<u32>> {
+        let Some(point) = point else {
+            return Ok(crate::controls::page::ControlPage::keyboard_scroll(&mut self.layout, horizontal));
+        };
         let can_bypass = self
             .interaction
             .as_ref()
@@ -1551,9 +1554,6 @@ impl<'doc> Page<'doc> {
                 let policy = &target.scroll_policy;
                 target.scroll.is_some_and(|s| s.horizontal == horizontal && !(horizontal && policy.pager)
                     && if elastic { policy.elastic_start || policy.elastic_end } else { s.furthest > 0. })
-            };
-            let Some(point) = point else {
-                return scene.tree.nodes.iter().enumerate().position(|(i,n)| !n.hidden && matches(i,false)).map(|i| i as u32);
             };
             let mut walk = crate::controls::hit::HitWalk::default();
             for elastic in [false, true] {

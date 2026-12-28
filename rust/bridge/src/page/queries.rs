@@ -1288,6 +1288,25 @@ ScrollView {
     }
 
     #[test]
+    fn keyboard_scroll_follows_the_selected_page_even_when_the_other_list_is_measured() {
+        let id = test_page(r#"state p = 1
+Pager(selection: $p) {
+    ScrollView { Rect().frame(height: 2000) }.id("first")
+    ZStack { ScrollView { Rect().frame(height: 2000) }.id("second") }
+}"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        {
+            let mut guard = handle.lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            let selected = page.named_instance("second");
+            assert!(selected.is_some());
+            assert_eq!(page.wheel_hit(None, false, false, None).unwrap(), selected);
+            assert_eq!(page.wheel_hit(None, true, false, None).unwrap(), None);
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn hosted_pager_defers_the_neighbour_until_the_first_drag_step() {
         let doc = super::super::motion_tests::test_document(r#"state selected = 0
 Pager(selection: $selected) {
