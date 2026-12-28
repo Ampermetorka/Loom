@@ -356,7 +356,17 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.set_host_rows(host_rows(settings)?);
                     live.page.set_loop_pause(loop_pause(settings)?);
                     let events = events.as_ref().map_or(&[][..], |events| &events[..]);
-                    let surface = surface(settings)?;
+                    let mut surface = surface(settings)?;
+                    let size = &mut surface.viewport;
+                    if size.width == f64::INFINITY || size.height == f64::INFINITY {
+                        let measured = live.page.measure_root(&mut live.metrics, *size).ok()?;
+                        if size.width == f64::INFINITY {
+                            size.width = measured.width;
+                        }
+                        if size.height == f64::INFINITY {
+                            size.height = measured.height;
+                        }
+                    }
                     perform(live, surface, events, &scrolls, Output::Advance)?;
                     let shown = live.page.snapshot().ok()?;
                     if shown.layout.asks_for_more() && shown.session.effects().is_empty() {

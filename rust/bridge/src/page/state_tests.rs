@@ -71,6 +71,34 @@ impl Reads {
 }
 
 #[test]
+fn render_measures_only_unbounded_proposal_axes() {
+    let page = motion_tests::test_page("Rect().frame(width: 30, height: 20)");
+    let handle = crate::find::<super::PageHandle>(page).unwrap();
+    for (width, height, expected) in [
+        (80., 60., (80., 60.)),
+        (80., f64::INFINITY, (80., 20.)),
+        (f64::INFINITY, 60., (30., 60.)),
+        (f64::INFINITY, f64::INFINITY, (30., 20.)),
+    ] {
+        let surface = list(&[num(width), num(height), int(1), int(1), int(1), int(0), int(0), int(0)]);
+        ask(page, &[text("render"), surface, list(&[])]).unwrap();
+        let viewport = handle.lock().unwrap().as_ref().unwrap().surface.viewport;
+        assert_eq!((viewport.width, viewport.height), expected);
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
+fn unbounded_proposals_still_reject_invalid_dimensions() {
+    for invalid in [f64::NAN, f64::NEG_INFINITY, -1., 1e7 + 1.] {
+        let page = motion_tests::test_page("Rect().frame(width: 30, height: 20)");
+        let surface = list(&[num(invalid), num(f64::INFINITY), int(1), int(1), int(1), int(0), int(0), int(0)]);
+        assert!(ask(page, &[text("render"), surface, list(&[])]).is_none());
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
 fn a_value_is_copied_again_only_when_it_changed() {
     let page = motion_tests::test_page(PAGE);
     let mut reads = Reads { page, known: [0; 2] };
