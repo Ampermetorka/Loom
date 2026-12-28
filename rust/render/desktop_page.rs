@@ -236,7 +236,8 @@ impl NativePage {
                 .or_else(|| style.foreground.shown().filter(|_| tinted))
                 .map(|ink| packed(snapshot.layout.theme.rgba(ink), 1.))
                 .or_else(|| image.template.then_some(current))
-                .or_else(|| image.has_tint.then_some(image.fallback_tint));
+                .or_else(|| image.has_tint.then_some(image.fallback_tint))
+                .filter(|_| !image.is_inked());
             placement
                 .parts(
                     Size {

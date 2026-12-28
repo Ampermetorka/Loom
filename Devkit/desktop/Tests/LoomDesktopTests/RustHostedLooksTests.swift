@@ -137,5 +137,41 @@ final class RustHostedLooksTests: XCTestCase {
         XCTAssertGreaterThan(Set(swift).count, 4)
         XCTAssertEqual(swift, try pictures(rust: true))
     }
+
+    func testIconsWithAPlateOrTurnedLookAsInSwift() throws {
+        let folder = try temporaryFolder()
+        let svg = ##"<svg width="18" height="12" viewBox="0 0 18 12"><path d="M0 0H18V4H6V12H0Z" fill="currentColor"/><rect x="12" y="8" width="6" height="4" fill="#00aa44"/></svg>"##
+        try Data(svg.utf8).write(to: folder.appendingPathComponent("mark.svg"))
+        let looks = [
+            "square": ##""plate": "square:#3478f6:3:24""##, "round": ##""plate": "round:accent:2:24", "tint": "#ffffff""##, "circle": ##""plate": "circle:#ff9500:1:24", "tint": "#00000080""##,
+            "both": ##""plate": "square:#ffffff:3:24", "tint": "#ff0000", "mirror": true, "flip": true"##, "flipped": ##""flip": true"##, "mirrored": ##""mirror": true, "tint": "#ff0000""##,
+        ]
+        try Data("{\(looks.map { ##""\##($0)": {"file": "mark.svg", \##($1)}"## }.joined(separator: ", "))}".utf8).write(to: folder.appendingPathComponent("icons.json"))
+        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
+        func picture(_ body: String, rust: Bool, scale: Double) throws -> Data {
+            RustHostedPage.isOn = rust
+            let screen = try Screen(document: LoomCompiler.compile("ZStack { \(body) }.frame(width: 80, height: 60)"), title: "", size: CGSize(width: 80, height: 60), state: [:], images: Images(icons: folder, media: nil))
+            return try film(screen, CGSize(width: 80, height: 60), scale, steps: 1) { _ in XCTAssertEqual(screen.drawsRustPage, rust) }
+        }
+        func pixels(_ picture: Data, _ scale: Double) throws -> [UInt8] {
+            try capturedPixels(picture, byteCount: Int(80 * scale) * Int(60 * scale) * 4) { read in _ = try paintedData(CGSize(width: 10, height: 10)) { _ in read() } }
+        }
+        for scale in [1.0, 2] {
+            let empty = try picture("Rect().frame(width: 0, height: 0)", rust: false, scale: scale)
+            for name in looks.keys.sorted() {
+                for side in ["flipped", "mirrored"].contains(name) ? [0, 36] : [0, 36, 48] {
+                    let body = "Image(\"\(name)\")" + (side == 0 ? "" : ".frame(width: \(side), height: \(side))")
+                    let swift = try picture(body, rust: false, scale: scale), rust = try picture(body, rust: true, scale: scale)
+                    XCTAssertNotEqual(rust, empty, "\(body) is empty")
+                    if ["round", "circle"].contains(name) {
+                        let (a, b) = try (pixels(swift, scale), pixels(rust, scale))
+                        XCTAssertLessThanOrEqual(zip(a, b).map { abs(Int($0) - Int($1)) }.max() ?? 255, 32, "\(body), scale \(scale)")
+                    } else {
+                        XCTAssertEqual(rust, swift, "\(body), scale \(scale)")
+                    }
+                }
+            }
+        }
+    }
 }
 #endif
