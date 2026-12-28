@@ -1745,9 +1745,16 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testTheHostHearsTheNewHeightOfAListThatRustLaidOut() throws {
-        let (view, _) = try makeHostedView("state rows = []\nScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 30) } } }", state: [:], size: CGSize(width: 200, height: 60))
+        let (view, _) = try makeHostedView("state rows = []\nScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 30) } } }.id(\"list\")", state: [:], size: CGSize(width: 200, height: 60))
         var heights: [CGFloat] = []; view.onUpdate = { [unowned view] _ in heights.append(view.firstScroll()?.contentSize.height ?? -1) }
         for count in [4, 9] { view.publish("rows", .list((0 ..< count).map(Value.int))); view.updateNow(); flush(view); view.rustPage?.flushPendingSync(); XCTAssertEqual(heights.last, CGFloat(count * 30)) }
+        for (count, theme) in [(18, LoomTheme.light), (6, .dark)] {
+            apply(theme, to: view)
+            view.publish("rows", .list((0 ..< count).map(Value.int))); view.update(force: false)
+            view.rustPage?.sync(.motion); flush(view)
+            XCTAssertEqual(heights.last, CGFloat(count * 30))
+            XCTAssertTrue(view.element(id: "list") === view.firstScroll())
+        }
     }
 
     func testAHostedViewFollowsAJumpOfItsPage() throws {

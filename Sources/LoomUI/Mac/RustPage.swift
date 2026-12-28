@@ -2023,15 +2023,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
 
     func sync(_ reason: LoomRustTimes.Reason, swift: Double = 0) {
         guard !isWorking, Thread.isMainThread else { return }
-        if isLive, reason != .open, reason != .theme, root.superlayer != nil, view.window != nil {
-            if waiting == nil { showAfterCommit() }
-            waiting = (reason, swift + (waiting?.swift ?? 0))
-            if !loomRustControls { root.setNeedsLayout() }
-        } else if isLive, reason == .update || reason == .motion || reason == .surface, view.window == nil {
-            waiting = (reason, swift + (waiting?.swift ?? 0))
-        } else {
-            show(reason, swift: swift)
-        }
+        let attached = view.window != nil
+        guard isLive, reason != .open, reason != .theme, attached ? root.superlayer != nil : reason != .scroll else { return show(reason, swift: swift) }
+        if attached, waiting == nil { showAfterCommit() }
+        waiting = (reason, swift + (waiting?.swift ?? 0))
+        if attached, !loomRustControls { root.setNeedsLayout() }
     }
 
     func showRoutesAgain() {
@@ -2042,11 +2038,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         if hasLanded, !isWorking, Thread.isMainThread, view.window != nil { show(.update, swift: 0) } else { sync(.update) }
     }
 
-    func enterWindow() {
-        guard let waiting else { return }
-        self.waiting = nil
-        sync(waiting.reason, swift: waiting.swift)
-    }
+    func enterWindow() { if let waiting { self.waiting = nil; sync(waiting.reason, swift: waiting.swift) } }
 
     private func showAfterCommit() {
         let observer = commitObserver ?? CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity([.beforeWaiting, .exit]).rawValue, true, loomRustControls ? 1_999_950 : 2_000_001) { [weak self] _, _ in self?.flushPendingSync() }
@@ -2097,7 +2089,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             }
             if isLive, view.pendingReveal != nil { view.schedulePendingReveal() }
             if isLive { view.syncReveal() }
-            if contentResized { contentResized = false; if isLive, view.rustDeferredLayout, reason == .update { view.onUpdate?(view.metrics) } }
+            if contentResized { contentResized = false; if isLive, view.rustDeferredLayout, reason != .open { view.onUpdate?(view.metrics) } }
         }
         let opened = page != nil, start = CACurrentMediaTime()
         LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); if self.isLive { self.scrollBars.show(afterStep: self.hasStepped); self.hasStepped = false }; TextRasterizer.shared.endSync() }
@@ -2178,7 +2170,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     }
 
     private func renumber(_ scrolls: [LoomRustScroll]) -> Bool {
-        guard scrolls.count == places.count, zip(scrolls, places).allSatisfy({ $0.node == $1.element?.node }) else { return places.isEmpty && scrolls.isEmpty }
+        guard scrolls.count == places.count, zip(scrolls, places).allSatisfy({ $0.node == $1.element?.node && $0.content == $1.content && $0.size == $1.size }) else { return false }
         let index = slid.flatMap { slid in places.firstIndex { $0.instance == slid } }
         for (at, scroll) in scrolls.enumerated() { places[at].instance = scroll.instance }
         if let index { slid = places[index].instance }
