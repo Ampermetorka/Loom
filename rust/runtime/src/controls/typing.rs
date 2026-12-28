@@ -860,6 +860,39 @@ mod tests {
     }
 
     #[test]
+    fn collapsing_a_vertical_selection_moves_from_the_column_of_its_near_edge() {
+        let rows = Rows {
+            rows: vec![row(0..6, 0.), row(7..8, 16.), row(9..15, 32.)],
+            ..Rows::default()
+        };
+        for system in [System::Linux, System::Windows] {
+            for (start, toward, away, far, expected) in
+                [(5, 125, 126, 14, 1), (14, 126, 125, 5, 10)]
+            {
+                let mut field = Typing::new(InstanceId(1), "abcdef\nx\nabcdef", true, 0, system);
+                let key = |code, flags| Typed::Key {
+                    code,
+                    letter: None,
+                    flags,
+                };
+                let mut apply = |input| {
+                    field.apply(&AsciiCharacters, &rows, system, input).unwrap();
+                    field.editor.edit.caret()
+                };
+                apply(Typed::Caret {
+                    offset: start,
+                    clicks: 1,
+                });
+                assert_eq!(apply(key(toward, 0)), 8);
+                assert_eq!(apply(key(toward, super::SHIFT)), far);
+                assert_eq!(apply(key(away, 0)), expected);
+                apply(Typed::Text("!"));
+                assert_eq!(field.editor.edit.text().find('!'), Some(expected));
+            }
+        }
+    }
+
+    #[test]
     fn the_place_of_text_is_its_line_inside_the_field() {
         let area = Frame { x: 5., y: 4., width: 30., height: 26. };
         let rows = Rows { rows: vec![row(0..5, 0.), row(6..8, 16.)], area };
