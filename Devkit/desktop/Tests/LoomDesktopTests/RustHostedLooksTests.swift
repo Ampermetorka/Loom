@@ -116,26 +116,34 @@ final class RustHostedLooksTests: XCTestCase {
         """
         let size = CGSize(width: 200, height: 110), document = try LoomCompiler.compile(source)
         hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
-        func pictures(rust: Bool) throws -> [Data] {
+        func pictures(rust: Bool, moves: String, end: @escaping (Screen) -> Void) throws -> [Data] {
             RustHostedPage.isOn = rust
-            return try [2, 8, 20, 22, 26, 34, 60].map { steps in
+            return try ([2, 8, 20, 22, 26] + Array(30...50) + [60]).map { steps in
                 let screen = try Screen(document: document, title: "", size: size, state: [:])
+                var wasHeld = false
                 let picture = try film(screen, size, 1, steps: steps) { step in
-                    XCTAssertFalse(screen.drawsRustPage)
+                    if step > 0 { XCTAssertEqual(screen.drawsRustPage, rust && !wasHeld && (step == 1 || step > 20), "\(step)") }
                     switch step {
                     case 1: screen.down(CGPoint(x: 50, y: 15), button: 0, clicks: 1, modifiers: 0)
                     case 2...16: screen.move(CGPoint(x: 50, y: 15 + Double(step - 1) * 3.5), held: true)
-                    case 20: screen.up(CGPoint(x: 50, y: 67.5), button: 0, clicks: 1, modifiers: 0)
+                    case 20: end(screen)
                     default: break
                     }
+                    wasHeld = screen.reorder != nil
                 }
-                if steps == 60 { XCTAssertEqual(screen.runtime.value(of: "log"), .string("0>2 ")) }
+                if steps == 60 {
+                    XCTAssertEqual(screen.runtime.value(of: "log"), .string(moves))
+                    XCTAssertNil(screen.reorder)
+                }
                 return picture
             }
         }
-        let swift = try pictures(rust: false)
-        XCTAssertGreaterThan(Set(swift).count, 4)
-        XCTAssertEqual(swift, try pictures(rust: true))
+        let ends: [(String, (Screen) -> Void)] = [("0>2 ", { $0.up(CGPoint(x: 50, y: 67.5), button: 0, clicks: 1, modifiers: 0) }), ("", { $0.key("escape", modifiers: 0) }), ("", { $0.cancelReorder() })]
+        for (moves, end) in ends {
+            let swift = try pictures(rust: false, moves: moves, end: end)
+            XCTAssertGreaterThan(Set(swift).count, moves.isEmpty ? 2 : 4)
+            XCTAssertEqual(swift, try pictures(rust: true, moves: moves, end: end))
+        }
     }
 
     func testIconsWithAPlateOrTurnedLookAsInSwift() throws {

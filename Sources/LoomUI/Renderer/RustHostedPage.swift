@@ -49,7 +49,6 @@ final class RustHostedPage {
             default: break
             }
             if node.props.contains(where: { $0.key == .physics }) { return "game or 3D scene" }
-            if node.props.contains(where: { $0.key == .onMove }) { return "rows are dragged" }
         }
         return nil
     }
@@ -240,6 +239,7 @@ extension Screen {
         }
         if hostedPage == nil, let reason = RustHostedPage.refusal(document, runtime) { return refuse(reason) }
         if painter.isStage { return "stage" }
+        if reorder != nil { return "rows are dragged" }
         if !nested.isEmpty { return "child page" }
         if painter.menu != nil || painter.field != nil { return "open menu or field" }
         if focused != nil { return "keyboard focus" }
