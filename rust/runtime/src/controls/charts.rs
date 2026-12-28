@@ -104,6 +104,7 @@ impl PieZoom {
 
 struct Chosen {
     kind: ChartKind,
+    ids: Vec<String>,
     data: ChartData,
     looks: [String; 3],
     range: RangeSelection,
@@ -129,6 +130,7 @@ impl Chosen {
         range.configure(source.bound_range(settings.minimum)?, settings.zoomed, true);
         Ok(Self {
             kind: source.kind,
+            ids: source.ids()?,
             data: source.data(SAMPLES)?,
             looks: looks(source, values)?,
             range,
@@ -140,7 +142,8 @@ impl Chosen {
 
     fn follow(&mut self, source: &ChartSource<'_>, values: Values<'_>) -> Result<bool> {
         let (data, looks, settings) = (source.data(SAMPLES)?, looks(source, values)?, source.settings()?);
-        let same_series = data.series().iter().map(|s| s.name()).eq(self.data.series().iter().map(|s| s.name()));
+        let ids = source.ids()?;
+        let same_series = ids == self.ids;
         let changed = source.kind != self.kind
             || !same_series
             || data.x() != self.data.x()
@@ -155,7 +158,7 @@ impl Chosen {
             }
             self.shows = self.picked.is_some() && source.visible == Value::Null;
         }
-        (self.kind, self.data, self.looks) = (source.kind, data, looks);
+        (self.kind, self.ids, self.data, self.looks) = (source.kind, ids, data, looks);
         Ok(self.picked.is_some() || self.range.keeps_choice() || self.pie_zoom.is_some())
     }
 }
