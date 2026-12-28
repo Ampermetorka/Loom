@@ -237,6 +237,27 @@ fn hover_describes_the_name_under_the_pointer() {
 }
 
 #[test]
+fn argument_help_keeps_the_spelling_of_equivalent_local_names() {
+    let mut client = Client::new(Host::default());
+    for (name, usage) in [("café", "cafe\u{301}"), ("cafe\u{301}", "café")] {
+        let function = format!("func {name}(n) = n * 2\nText(str({usage}(‸1)))");
+        assert_eq!(client.help(&function), format!("func {name}(n) #0"));
+        let component = format!("component T{name}(n) {{ Text(n) }}\nT{usage}(‸n: 1)");
+        assert_eq!(client.help(&component), format!("T{name}(n) #0"));
+    }
+    assert_eq!(client.help("func café(n) = n * 2\nText(str(cafe(‸1)))"), "");
+}
+
+#[test]
+fn argument_help_matches_equivalent_labels_out_of_order() {
+    let mut client = Client::new(Host::default());
+    for (name, usage) in [("café", "cafe\u{301}"), ("cafe\u{301}", "café")] {
+        let source = format!("component Tile(a, {name}) {{ Text(a) }}\nTile({usage}: ‸2, a: 1)");
+        assert_eq!(client.help(&source), format!("Tile(a, {name}) #1"));
+    }
+}
+
+#[test]
 fn argument_help_knows_libraries_modules_and_physics() {
     let mut client = Client::new(Host::default());
     for (source, expected) in [
