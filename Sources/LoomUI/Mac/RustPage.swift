@@ -1827,7 +1827,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private var emptyRows = Set<UInt64>()
     #endif
     private func show(_ reason: LoomRustTimes.Reason, swift: Double) {
-        guard !isWorking, !view.bounds.isEmpty else { return }
+        guard !isWorking, !view.bounds.isEmpty || reason == .input else { return }
         waiting = nil
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
         isWorking = true
@@ -2630,7 +2630,7 @@ extension NodeKind {
 }
 
 enum LoomRustTimes {
-    enum Reason: String { case open, update, theme, scroll, motion, surface }
+    enum Reason: String { case open, update, theme, scroll, motion, surface, input }
     static var spent = 0.0
     private static let path = ProcessInfo.processInfo.environment["TG_RUST_UI_TIMES"], writer = DispatchQueue(label: "loom.rust.times", qos: .utility)
     private static var lines: [(Document, Reason, Double, Double)] = []

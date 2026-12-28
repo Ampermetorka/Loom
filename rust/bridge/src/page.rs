@@ -2798,6 +2798,10 @@ pub(crate) mod motion_tests {
     }
 
     pub(crate) fn packet(shown: Option<bool>, scroll: Option<u32>) -> Vec<u8> {
+        viewport_packet(420, 1360, shown, scroll)
+    }
+
+    fn viewport_packet(width: i64, height: i64, shown: Option<bool>, scroll: Option<u32>) -> Vec<u8> {
         let mut bytes = b"LPI1".to_vec();
         let list = |out: &mut Vec<u8>, count: u32| {
             out.push(6);
@@ -2809,7 +2813,7 @@ pub(crate) mod motion_tests {
         };
         list(&mut bytes, 4);
         list(&mut bytes, 8);
-        for n in [420, 1360, 0, 1, 2, 0, 1, 1] {
+        for n in [width, height, 0, 1, 2, 0, 1, 1] {
             int(&mut bytes, n);
         }
         list(&mut bytes, 0);
@@ -2876,6 +2880,29 @@ pub(crate) mod motion_tests {
         let handle = find::<PageHandle>(id).unwrap();
         handle.lock().unwrap().as_mut().unwrap().page.set_native_loops();
         id
+    }
+
+    #[test]
+    fn a_hosted_field_can_take_focus_before_the_panel_gets_its_size() {
+        use loom_runtime::display::Step;
+        let id = hosted(test_page(r#"state name = ""
+            VStack {
+                TextField("First", text: $name).id("first").frame(height: 30)
+                VStack { TextField("Hidden", text: $name) }.hidden(true)
+            }"#));
+        let fields = |width, height| {
+            let packet = viewport_packet(width, height, None, None);
+            assert_eq!(step(id, Some(&packet), Output::Host).state, crate::DONE);
+            crate::with_page_snapshot(id, |s| {
+                s.display.drawing().unwrap().commands.iter().filter_map(|cmd| {
+                    matches!(cmd.step, Step::Control { kind: loom_runtime::layout::tree::Kind::TextField, .. }).then_some(cmd.instance)
+                }).collect::<Vec<_>>()
+            }).unwrap()
+        };
+        let first = fields(0, 0);
+        assert_eq!(first.len(), 1);
+        assert_eq!(fields(300, 200), first);
+        assert!(crate::free(id));
     }
 
     #[test]

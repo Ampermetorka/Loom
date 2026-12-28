@@ -2672,13 +2672,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func nativeInput(for e: Element) -> LoomNativeTextInput? { natives[ObjectIdentifier(e)] as? LoomNativeTextInput }
 
-    private func textInputElement(id: String) -> Element? { element(id: id).flatMap(LoomInputLookup.input) }
-
     @discardableResult
     public func focusField(id: String, selectAll: Bool = false) -> Bool {
         guard !isPassivePreview else { return false }
         flushForTextInputLookup()
-        guard let e = textInputElement(id: id), !e.style.disabled else { return false }
+        if bounds.isEmpty, window != nil, rustPage?.isLive == false { rustPage?.sync(.input) }
+        guard let e = element(id: id).flatMap(LoomInputLookup.input), !e.style.disabled else { return false }
         if let responder = keyFieldResponder(e) ?? materializedInput(e)?.responder {
             guard window?.makeFirstResponder(responder) == true else { return false }
         } else {
