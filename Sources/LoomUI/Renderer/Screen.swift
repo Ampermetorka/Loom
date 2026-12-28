@@ -1840,7 +1840,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if button == 0, !swiped { pressHostedPage() }
         #if os(Linux) || os(Windows)
         if runtime.hasGeometryBindings, rustWheelPoint != nil, glideOwner?.kind == .page, let list = hostedPage?.turnedList { glideOwner = GlideOwner(list.element, .scroll) }
-        if button == 0, pressRustField(p, clicks: clicks, modifiers: modifiers) { return }
+        if button == 0, pressRustField(p, clicks: clicks, modifiers: modifiers) { return focus(nil) }
         #endif
         wakeHostedPage()
         cancelTextDrag()
