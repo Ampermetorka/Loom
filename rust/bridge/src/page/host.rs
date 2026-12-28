@@ -843,11 +843,11 @@ pub(super) fn segment_panel(session: &Session<'_>, instance: u32) -> Option<Vec<
     Some(w.0)
 }
 
-pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, color: Option<u32>, bytes: &mut Vec<u8>) -> Option<()> {
+pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, design: Option<&str>, color: Option<u32>, bytes: &mut Vec<u8>) -> Option<()> {
     let mut w = Writer(std::mem::take(bytes));
     let result = (|| -> Option<()> {
         w.byte(3)?;
-        w.count(2 + usize::from(weight.is_some()) + 2 * usize::from(color.is_some()))?;
+        w.count(2 + usize::from(weight.is_some()) + usize::from(design.is_some()) + 2 * usize::from(color.is_some()))?;
         if let Some(tint) = color {
             w.put(&27u16.to_le_bytes())?;
             w.byte(3)?;
@@ -856,7 +856,9 @@ pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, color: 
             w.byte(5)?;
             w.string(&format!("#{tint:08x}"))?;
         }
-        for (key, text) in [Some((0u16, title)), weight.map(|name| (26, name))].into_iter().flatten() {
+        for (key, text) in [
+            Some((0u16, title)), weight.map(|name| (26, name)), design.map(|name| (172, name)),
+        ].into_iter().flatten() {
             w.put(&key.to_le_bytes())?;
             w.byte(5)?;
             w.string(text)?;

@@ -1461,7 +1461,7 @@ impl Presenter {
                     node.resource = s.resources;
                 }
                 Step::Path { .. }
-                    if item.kind == Kind::PieChart as u8
+                    if !self.direct_controls && item.kind == Kind::PieChart as u8
                         && scene.commands[i + 1..groups.last()?.0]
                             .iter()
                             .take_while(|next| next.instance == cmd.instance)
@@ -2594,10 +2594,10 @@ impl Presenter {
                 Step::Control { kind, frame } => {
                     let error = kind == Kind::Chart && cmd.chart(s.session, s.layout).ok().flatten()
                         .is_some_and(|chart| matches!(chart.error_message(), Ok(Some(_))));
-                    let parts = if error || self.direct_controls && matches!(kind, Kind::Chart | Kind::ChartLegend) {
+                    let parts = if error || self.direct_controls && matches!(kind, Kind::Chart | Kind::ChartLegend | Kind::PieChart) {
                         let parts = steps::chart(
-                            &s, cmd, snap_frame(frame), node.identity, labels.as_deref_mut()?, scale,
-                            &mut chart_pixels, kind == Kind::ChartLegend,
+                            &s, scene, cmd, snap_frame(frame), node.identity, labels.as_deref_mut()?,
+                            scale, &mut chart_pixels, kind,
                         )?;
                         Some((parts, 1., None))
                     } else {

@@ -2394,12 +2394,19 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             if (!art.superlayer) [layer addSublayer:art];
             art.hidden = YES;
             if (name && display.maskImage) display.maskImage(name, ^(CGImageRef image) {
-                CGFloat w = CGImageGetWidth(image) * s->args[0], h = CGImageGetHeight(image) * s->args[0];
-                if (!(w > 0 && h > 0 && w <= 1e7 && h <= 1e7)) return;
+                if (s->flags & 2) {
+                    art.bounds = (CGRect){CGPointZero, bounds.size};
+                    art.position = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+                    art.affineTransform = CGAffineTransformMakeRotation(s->args[0]);
+                } else {
+                    CGFloat w = CGImageGetWidth(image) * s->args[0], h = CGImageGetHeight(image) * s->args[0];
+                    if (!(w > 0 && h > 0 && w <= 1e7 && h <= 1e7)) return;
+                    art.affineTransform = CGAffineTransformIdentity;
+                    art.frame = CGRectMake((bounds.size.width-w)/2, (bounds.size.height-h)/2, w, h);
+                }
                 art.hidden = NO;
-                art.frame = CGRectMake((bounds.size.width-w)/2, (bounds.size.height-h)/2, w, h);
                 art.opacity = s->color[3];
-                if (s->flags) {
+                if (s->flags & 1) {
                     double rgb[4] = {s->color[0], s->color[1], s->color[2], 1.};
                     art.backgroundColor = srgb(rgb);
                     art.contents = nil;
