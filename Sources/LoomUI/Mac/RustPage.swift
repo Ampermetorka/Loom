@@ -244,6 +244,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil || mediaScrolls[key] != nil }
     func inputField(id: String) -> Element? { openingFrame(id) != nil ? openingAnchor : fieldLayers.values.lazy.compactMap(\.owner).first { $0.style.id == id && NodeKind.pageEditors.contains($0.kind) } }
     func isPinned(_ key: ObjectIdentifier, by pin: Element) -> Bool { mediaPins[key].map { pagePins[$0] === pin } == true }
+    func presents(_ host: LoomPresentationHost) -> Bool { isLive && hosted.contains { $0.host === host } }
     func mediaHost(_ id: ObjectIdentifier) -> LoomPresentationHost? { mediaHosts[id]?.host }
     func inputFrame(_ e: Element, in space: CALayer? = nil) -> CGRect? {
         guard let scrolls = mediaScrolls[ObjectIdentifier(e)] else { return inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }
@@ -1503,8 +1504,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     private func forEachName(where isWanted: (Element) -> Bool, _ body: (Element, UInt32) -> Void) {
         let wanted = Set(elements(isWanted).keys)
-        guard !wanted.isEmpty else { return }
-        Self.forEachName(view.runtime.root, nodes: wanted, where: isWanted, body)
+        if !wanted.isEmpty { Self.forEachName(view.runtime.root, nodes: wanted, where: isWanted, body) }
     }
 
     fileprivate static func forEachName(_ root: Element, nodes: Set<Int32>? = nil, where isWanted: (Element) -> Bool, _ body: (Element, UInt32) -> Void) {
