@@ -4291,7 +4291,7 @@ public final class LoomRuntime {
         var spent = 0
         #if LOOM_NO_SWIFT_ENGINE
         probe?.beginEvaluation(Int32(i))
-        let value = rustExpressions.evaluate(Int32(i), slots: slots, locals: Array(locals), env: hostEnvironment ?? environment, work: &spent, app: !restricted)
+        let value = rustExpressions.evaluate(Int32(i), slots: exprs[i].deps.isEmpty ? [] : slots, locals: Array(locals), env: hostEnvironment ?? environment, work: &spent, app: !restricted)
         let pending = probe?.endEvaluation()
         work += spent
         if !(restricted && running), spent > (restricted ? VM.stepLimit : LoomRuntimeLimits.appExpressionSteps) { recordLimit("expression instruction limit", Int32(i), profiler) }
