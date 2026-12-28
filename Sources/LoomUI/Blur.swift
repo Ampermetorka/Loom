@@ -24,7 +24,7 @@ extension LoomBlur {
     }
 }
 
-extension Renderer {
+extension LoomSurfaceHost {
     func applyBlur(_ l: LoomLayer, _ s: ElementStyle) {
         let target = LoomBlurUpdatePlan.clampedRadius(requested: s.blur, limit: limits.blur)
         guard LoomBlurUpdatePlan.shouldUpdate(target: target, hasFilters: l.hasFilters) else { return }

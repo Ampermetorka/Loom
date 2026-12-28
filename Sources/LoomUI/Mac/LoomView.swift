@@ -46,7 +46,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public let textSystem: TextSystem
     private let startsWithColdTextCache: Bool
     public let layoutEngine: LoomHostLayout
-    let pipeline: LoomPipeline, renderer: Renderer, content = CALayer()
+    let pipeline: LoomPipeline, renderer: LoomPipelineHost, content = CALayer()
     private(set) var rustPage: LoomRustPage?
     private var wakingSwiftLayout = false, rustSyncsByRow = false, swiftSleeps = false
     private var rustDocumentBlocker: String?, rustLayoutHasFields = false, pageKinds: Set<NodeKind> = []
@@ -580,7 +580,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public var spatialAudioSources: [LoomSpatialAudioSource] { plugins.compactMap { $0 as? LoomSpatialAudioSource } }
 
-    private func discardDrawing(_ root: Element) {
+    func discardDrawing(_ root: Element) {
         #if LOOM_NO_SWIFT_ENGINE
         rustPage?.stop(); rustPage = nil
         #else
@@ -622,6 +622,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var lastLiveNatives = Set<ObjectIdentifier>(), nativeAppearSuppressed = false
     var eventPassed = false
     private var reusableMedia: [String: [LoomNativeControl]] = [:], nativeOrder: [ObjectIdentifier: Int]?
+    var hostedSprites: [ObjectIdentifier: Element] {
+        #if !LOOM_NO_SWIFT_ENGINE
+        if !rustDeferredLayout && !renderer.sprites.isEmpty { return renderer.sprites }
+        #endif
+        return rustPage?.sprites ?? [:]
+    }
     var spriteViews: [ObjectIdentifier: LoomSpriteView] = [:]
     public var childDocuments: [String: LoomChildDocument] = [:] { didSet { childDocumentsChanged(from: oldValue) } }
 
@@ -1040,7 +1046,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         pendingReveal?.finishPlacement()
         guard textSystem.requiresMainThreadHostText else { return }
         let teardown = { [runtime, renderer] in
-            if runtime.endLazyRowResources(detach: { renderer.detach($0) }) { runtime.delegate = nil; runtime.stopSources() }
+            let ended = runtime.endLazyRowResources { row in
+                #if !LOOM_NO_SWIFT_ENGINE
+                renderer.detach(row)
+                #endif
+            }
+            if ended { runtime.delegate = nil; runtime.stopSources() }
         }
         if Thread.isMainThread { teardown() } else { DispatchQueue.main.async(execute: teardown) }
     }
@@ -1752,7 +1763,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustSyncsByRow { return keepSwiftLayout("rows") }
         if let reason = documentNeedsSwiftLayout() { return keepSwiftLayout(reason) }
         if runtime.hasLazyRowResources, runtime.pageSession == nil || runtime.pageResourceLists == nil { return keepSwiftLayout("lazyResources") }
-        if natives.keys.contains { rustPage?.ownsField($0) != true && !(rustMediaSlots && controlElements[$0]?.kind == .media) } || fields.keys.contains { rustPage?.ownsField($0) != true } || !LoomSwiftTrial.enabled && !mediaContainers.isEmpty || !spriteViews.isEmpty || !renderer.sprites.isEmpty { return keepSwiftLayout("hosted") }
+        if natives.keys.contains { rustPage?.ownsField($0) != true && !(rustMediaSlots && controlElements[$0]?.kind == .media) } || fields.keys.contains { rustPage?.ownsField($0) != true } || !LoomSwiftTrial.enabled && !mediaContainers.isEmpty || !renderer.sprites.isEmpty { return keepSwiftLayout("hosted") }
         if !renderer.presentations.isEmpty || !presentationRoutes.isEmpty { return keepSwiftLayout("presentation") }
         if reorder != nil || revealSession?.isHeld == false || closingReveals.contains(where: { !$0.isHeld }) || pendingReveal != nil || minimalRevealAlignment != nil { return keepSwiftLayout("revealOrReorder") }
         if !pluginsRunInRust(besides: { $0 is LoomRowPins && self.runtime.pageSession != nil && self.rustPage?.needsSwiftPins != true }) || !interactionProxies.isEmpty { return keepSwiftLayout("pluginOrProxy") }
@@ -3083,10 +3094,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let color = renderer.stateBackground(e, pressed: on, hovered: hovered === e)
         rustPage?.fill(e, with: (on || hovered === e) && color != appliedTheme.colorOrNil(e.style.background) ? color : nil, duration: animated ? e.style.animation : 0)
         guard let l = e.renderObject as? CALayer else { return }
+        #if !LOOM_NO_SWIFT_ENGINE
         if e.style.hasBoxShape, let l = l as? LoomLayer {
             renderer.fillBox(l, e, with: color, curve: animated && e.style.animation > 0 ? LoomCurve(kind: .timing("easeOut"), duration: e.style.animation, delay: 0) : nil)
             return
         }
+        #endif
         guard l.backgroundColor != color else { return }
         let curve = animated ? LoomCurve(kind: .timing("easeOut"), duration: e.style.animation, delay: 0) : nil
         LoomCurve.update(l, properties: [.backgroundColor], curve: curve) { l.backgroundColor = color }
@@ -4328,8 +4341,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         set { renderer.prefersSharedTextRasters = newValue }
     }
     public func preferLayerBackedListRendering() {
+        #if !LOOM_NO_SWIFT_ENGINE
         renderer.flattenRows = false
         renderer.flattenDrawnBoxes = false
+        #endif
         renderer.prefersSharedTextRasters = false
     }
     var storedLazyViewportPadding: CGFloat = 0.25
@@ -4613,7 +4628,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 .filter { $0.keyPath == "position" }.max { $0.duration < $1.duration }
         }
         func lift(_ layer: CALayer) {
+            #if LOOM_NO_SWIFT_ENGINE
+            guard let motion = slide(of: layer) else { return }
+            #else
             guard let motion = renderer.coverListMove(layer, with: color) ?? slide(of: layer) else { return }
+            #endif
             if (layer.backgroundColor?.alpha ?? 0) < 1 {
                 let backdrop = CABasicAnimation("backgroundColor", from: color, to: color, seconds: motion.duration)
                 backdrop.beginTime = motion.beginTime
@@ -5426,7 +5445,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             plugin(LoomTabGroupPlugin.self)?.cancelSelection(animated: false)
             clearTextSelection(); updateLinkCursor(nil); updateTextActionHover(nil)
             anchoredPopover?.close(.noneDelayed(0))
+            #if !LOOM_NO_SWIFT_ENGINE
             DispatchQueue.main.async { [weak self] in if let self, window == nil { renderer.finishRetirements() } }
+            #endif
         } else if liveResize.isLeftOver(inLiveResize: inLiveResize, visibleResizeOnly: layoutEngine.visibleResizeOnly) {
             endLiveResizeState(relayout: true)
         }

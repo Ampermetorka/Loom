@@ -109,10 +109,14 @@ enum LoomElementCapture {
 
     struct BackingLayers {
         private let layers: [CALayer]
+        private let pageCount: Int?
+        var onPage: Bool { pageCount != nil }
         private let key = "loom.elementBacking." + UUID().uuidString
 
         init(_ parts: some Sequence<LoomHostLayer>, of element: Element, in view: LoomView, withHosted: Bool) {
-            var layers = view.captureLayers(of: element) ?? parts.compactMap { $0.appKitLayer }
+            let page = view.captureLayers(of: element)
+            pageCount = page?.count
+            var layers = page ?? parts.compactMap { $0.appKitLayer }
             if withHosted {
                 let hosted = LoomRowMotion.nativeLayers(in: element, view: view, rowLayers: layers)
                 layers.append(contentsOf: hosted)
@@ -120,6 +124,16 @@ enum LoomElementCapture {
                    !hosted.contains(where: { $0 === own }) { layers.append(own) }
             }
             self.layers = layers
+        }
+
+        func isAttached(_ element: Element, in view: LoomView) -> Bool {
+            guard let count = pageCount, count > 0, let root = view.layer, let current = view.captureLayers(of: element) else { return false }
+            return layers.prefix(count).elementsEqual(current, by: ===) && current.allSatisfy { $0.isDescendant(of: root) }
+        }
+
+        func picture(_ element: Element, in view: LoomView, frame: CGRect, scale: CGFloat) -> LoomPixelImage? {
+            guard let root = view.layer, isAttached(element, in: view) else { return nil }
+            return LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: root, scale: scale)
         }
 
         func displayed(in frame: CGRect, view: LoomView) -> (frame: CGRect, image: LoomPixelImage)? {

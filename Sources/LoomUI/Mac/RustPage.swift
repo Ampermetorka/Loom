@@ -439,6 +439,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         init(element: Element) { self.element = element }
     }
     private var fills: [ObjectIdentifier: Fill] = [:], ripples: [Fill] = []
+    private(set) var sprites: [ObjectIdentifier: Element] = [:]
     private var fieldLayers: [ObjectIdentifier: FieldLayer] = [:]
     var inputsChanged = false, simpleText = false
     func firstInput() -> Element? {
@@ -796,7 +797,18 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             return layer
         }
         func host(_ e: Element, _ layer: FieldLayer) -> CALayer {
-            if (e.kind == .codeField || e.kind == .timePicker) && e.renderObject == nil { layer.addSublayer(view.renderer.attachLayer(e)) }
+            if (e.kind == .codeField || e.kind == .timePicker) && e.renderObject == nil {
+                #if LOOM_NO_SWIFT_ENGINE
+                let ink: LoomKeyFieldLayer
+                if e.kind == .codeField { ink = CodeFieldLayer(); view.renderer.codeFieldsCount += 1 }
+                else { ink = TimePickerLayer(); view.renderer.timePickersCount += 1 }
+                ink.view = view; ink.owner = e; ink.rasterSpace = view.renderSpace; ink.followHub = view.renderer.followHub
+                e.renderObject = ink
+                layer.addSublayer(ink)
+                #else
+                layer.addSublayer(view.renderer.attachLayer(e))
+                #endif
+            }
             if let ink = e.renderObject as? LoomInkedField, ink !== layer {
                 if ink.inkPlace !== layer { ink.inkPlace = layer }
                 if ink.superlayer === layer { ink.frame = layer.bounds; ink.contentsScale = view.themeScale; ink.configure(e, theme: view.appliedTheme) }
@@ -836,10 +848,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             wave.visible = view.renderer.fireTimersVisible; wave.configure(element, theme: view.appliedTheme)
             return keep(wave, [element])
         }
-        if kind == .control, raw.first == NodeKind.particles.rawValue, let element = leaf.hostedLeaf(size: frame.size), !LoomParticles.usesSpriteKit(element) {
+        if kind == .control, raw.first == NodeKind.particles.rawValue, let element = leaf.hostedLeaf(size: frame.size) {
             let layer = old?.layer as? LoomLayer ?? LoomLayer()
+            let sprite = view.effectBudget == nil && LoomParticles.usesSpriteKit(element)
             layer.bounds.size = frame.size
-            view.renderer.applyEmitter(layer, element, hosted: true)
+            layer.owner = element; element.renderObject = layer
+            sprites[ObjectIdentifier(layer)] = sprite ? element : nil
+            view.renderer.applyEmitter(layer, element, hosted: !sprite)
             return keep(layer, [element])
         }
         if kind == .media {
@@ -1277,6 +1292,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     private func placeHostedLayers() {
+        if !sprites.isEmpty || !view.spriteViews.isEmpty { view.syncSprites() }
         if view.renderer.gradientSpaces.hasBindings { view.renderer.gradientSpaces.resample(in: view.renderer.root) }
         guard view.rustDeferredLayout else { return }
         for (key, layer) in fieldLayers {
@@ -1842,6 +1858,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if observing, let commitObserver { observing = false; CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitObserver, .commonModes) }
         stopFrames?(); stopFrames = nil
         drawn.values.forEach(clear); drawn.removeAll()
+        if !view.spriteViews.isEmpty { view.syncSprites() }
         returnHostedLayers()
         (view.runtime.pageSession as? LoomRustSession)?.stopPageRows()
         showSelection()
@@ -1862,12 +1879,21 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if old.piece != nil { return releaseGlass(old) }
         #endif
         if let wave = old.layer as? GlassWaveLayer { return wave.reset() }
+        if old.elements.first?.kind == .particles { sprites[ObjectIdentifier(old.layer)] = nil }
         if let image = old.elements.first?.renderObject as? ImageLayer { image.endRequest(); image.postponed = nil; return }
         if let layer = old.layer as? FieldLayer, let e = layer.owner, layer.hosted == nil {
             let key = ObjectIdentifier(e)
             if let ink = e.renderObject as? LoomInkedField, ink !== layer {
                 ink.inkPlace = nil
-                if ink.superlayer === layer { view.renderer.detachNode(e) }
+                if ink.superlayer === layer {
+                    #if LOOM_NO_SWIFT_ENGINE
+                    if let field = ink as? CodeFieldLayer { field.reset(); view.renderer.codeFieldsCount -= 1 }
+                    if let field = ink as? TimePickerLayer { field.reset(); view.renderer.timePickersCount -= 1 }
+                    ink.removeFromSuperlayer(); ink.owner = nil; e.renderObject = nil
+                    #else
+                    view.renderer.detachNode(e)
+                    #endif
+                }
             } else if e.renderObject === layer { e.renderObject = nil }
             fieldLayers[key] = nil; view.controlElements[key] = nil; layer.owner = nil; inputsChanged = true
             return
