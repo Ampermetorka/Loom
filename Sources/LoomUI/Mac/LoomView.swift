@@ -2116,7 +2116,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 if turnsWithCube || cubeFollowers.contains(id) { followCube(control, e, id: id) }
                 continue
             }
-            if control is LoomSceneProjectedControl { projectIntoScene(control, frame: frame, in: container?.content) }
+            if let projected = control as? LoomSceneProjectedControl {
+                let slot = raisedParent == nil && (mediaFollowsScroll || hostedViewsFollowScroll) ? rustPage?.inputLayer(e) : nil
+                projectIntoScene(projected, frame: slot == nil ? frame : frame.offsetBy(dx: -rect.minX, dy: -rect.minY), in: slot ?? container?.content)
+            }
             let motion = runtime.hasTransitions && e.kind == .media && (container == nil || control.followsAncestorOpacity) ? LoomNativeMotion.owner(e) : nil
             let moveMotion = container == nil && !holdsStill ? motion : nil
             if let motion, motion.exit != nil {
