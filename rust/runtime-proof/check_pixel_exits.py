@@ -222,6 +222,10 @@ ZStack {
     matched_panel = timed_panel.replace("height: 68)", 'height: 68).matchedGeometry("back")')
     replay_exit(swift, native, "a timed panel in a matching document awaits its slot", matched_panel, expire, slots=("emptySlot",))
     replay_exit(swift, native, "a timer removes an unsupported slot in a panel", timed_panel, expire, slots=("emptySlot",))
+    reveal_panel = [{"handle": {"name": "show", "args": []}}, {"advance": 50}, {"advance": 150}, {"advance": 300}]
+    for name, panel in (("normal", timed_panel), ("matching", matched_panel)):
+        shared = panel.replace("if visible {", 'Media("emptySlot").frame(width: 8, height: 8)\n    if visible {')
+        replay_exit(swift, native, f"a visible slot shares a name with one entering a {name} panel", shared, reveal_panel, slots=("emptySlot",))
     with patch.dict("os.environ", LOOM_PROOF_BENCH_PICTURES="1"):
         replay_exit(swift, native, "timer removes a panel before the next media frame",
                     timed_panel.replace("emptySlot", "sticker:3"), expire)

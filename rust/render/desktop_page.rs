@@ -226,7 +226,7 @@ impl NativePage {
             use crate::desktop::media::named_pictures::PictureState;
             if image.state() != PictureState::Ready && image.placeholder().is_none() {
                 remember(None)?;
-                if !hidden {
+                if !hidden && !media.held {
                     missing(&slot.source)?;
                 }
                 continue;
