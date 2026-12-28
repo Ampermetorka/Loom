@@ -51,6 +51,11 @@ impl Scene<'_> {
         let props = |id: u32| instances[id as usize].properties.slice(session.properties()).unwrap_or_default();
         let platform = walk.first(&self.tree, self.root, point, |hit| {
             let t = &self.targets[hit.instance as usize];
+            if !press && t.is_cursor_field && t.on_text_action.is_none() && !t.scrub_hover
+                && instances[hit.instance as usize].kind != Element::KeyEntry as u8
+            {
+                return false;
+            }
             if t.is_picker || t.on_text_action.is_some() || t.is_cursor_field || t.scrub_hover
                 || !matches!(t.control.kind, Kind::Other | Kind::Button | Kind::Toggle | Kind::Slider | Kind::StepSlider | Kind::Segments)
             {

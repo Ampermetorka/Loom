@@ -758,6 +758,44 @@ mod tests {
     use crate::page::motion_tests::test_page;
 
     #[test]
+    fn native_editor_hover_keeps_the_page_cursor_and_platform_press() {
+        use loom_runtime::controls::page::PointerRoute;
+        let id = test_page(r#"state q = ""
+SearchField("Search", text: $q).fillWidth().fillHeight()"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        {
+            let mut guard = handle.lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            let inside = Point { x: 10., y: 10. };
+            assert!(page.pointer_route(inside, false).unwrap() == PointerRoute::Page);
+            assert_eq!(page.cursor_at(inside, true).unwrap(), Some("iBeam"));
+            assert!(page.pointer_route(inside, true).unwrap() == PointerRoute::Platform);
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn page_hover_follows_depth_order_and_source_order_on_ties() {
+        use loom_runtime::controls::page::PointerRoute;
+        for (z, expected) in [(1, "pointingHand"), (0, "resizeLeftRight")] {
+            let id = test_page(&format!(r#"meta hitTestDepthContainer = "root"
+ZStack {{
+    Rect().fillWidth().fillHeight().cursor("pointingHand").zIndex({z})
+    Rect().fillWidth().fillHeight().cursor("resizeLeftRight")
+}}.fillWidth().fillHeight().id("root")"#));
+            let handle = find::<PageHandle>(id).unwrap();
+            {
+                let mut guard = handle.lock().unwrap();
+                let page = &mut guard.as_mut().unwrap().page;
+                let inside = Point { x: 10., y: 10. };
+                assert!(page.pointer_route(inside, false).unwrap() == PointerRoute::Page);
+                assert_eq!(page.cursor_at(inside, true).unwrap(), Some(expected));
+            }
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn token_time_and_code_fields_share_the_hosted_editor_order_and_locals() {
         let id = test_page(r#"state q = ""
 VStack {

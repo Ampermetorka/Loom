@@ -3465,7 +3465,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String)? {
         guard kind != 0 && rustPress || rustDeferredLayout && focused == nil && pointerLockState == nil && !runtime.lookHandlers && !usesNativeParagraphTextInteraction &&
-              hitTestDepthContainerID == nil && hostedSubviewPressRegions.isEmpty && onHostPrimaryPointer == nil && (kind != 0 || onSegmentPick == nil) &&
+              (kind == 2 || hitTestDepthContainerID == nil) && hostedSubviewPressRegions.isEmpty && onHostPrimaryPointer == nil && (kind != 0 || onSegmentPick == nil) &&
               textSelection.element == nil && reorder == nil && pressed == nil && !event.modifierFlags.contains(.control) else { return nil }
         let loc = event.locationInWindow, point = convert(loc, from: nil)
         guard plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || !$0.wantsPress(self, at: point)) }) else { return nil }

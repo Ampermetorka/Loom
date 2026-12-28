@@ -1285,10 +1285,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     func place(of field: Element) -> CALayer? {
-        if let place = view.rustDeferredLayout ? inputLayer(field) : placedFields.object(forKey: field), isShown(place) { return place }
+        if view.rustDeferredLayout, let anchor = inputLayer(field) { return anchor }
+        if let place = placedFields.object(forKey: field), isShown(place) { return place }
         guard isLive else { return nil }
-        looseFields.add(field)
-        return nil
+        looseFields.add(field); return nil
     }
 
     func isShown(_ layer: CALayer) -> Bool {
