@@ -608,17 +608,53 @@ fn square_boxes_stand_on_the_pixels_of_the_window() {
         "000400000000000015400a0003d0010b0003c00102000503010001000008000200",
     );
     for (page, corners) in [(snapped, 0), (scene, 0), (loose, 4)] {
-        for scale in [1., 1.25, 1.5, 1.75, 2.] {
-            beside_the_window(page, scale, |window, painter| {
-                let (mut drawn, mut other) = (0, 0);
-                for (&[r, g, b, _], &[blue, green, red, _]) in window.iter().zip(painter) {
-                    drawn += usize::from(r.max(g).max(b) > 0);
-                    let far = r.abs_diff(red).max(g.abs_diff(green)).max(b.abs_diff(blue));
-                    other += usize::from(far > 1);
-                }
-                assert!(drawn > 150 && other <= corners, "{scale}: drawn {drawn}, other {other}");
-            });
-        }
+        has_the_pixels_of_the_window(page, corners);
+    }
+}
+
+fn has_the_pixels_of_the_window(page: &str, spare: usize) {
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
+        beside_the_window(page, scale, |window, painter| {
+            let (mut drawn, mut other) = (0, 0);
+            for (&[r, g, b, _], &[blue, green, red, _]) in window.iter().zip(painter) {
+                drawn += usize::from(r.max(g).max(b) > 0);
+                let far = r.abs_diff(red).max(g.abs_diff(green)).max(b.abs_diff(blue));
+                other += usize::from(far > 1);
+            }
+            assert!(drawn > 150 && other <= spare, "{scale}: drawn {drawn}, other {other}");
+        });
+    }
+}
+
+#[test]
+fn moved_and_scaled_groups_have_the_pixels_of_the_window() {
+    let moved = concat!(
+        "4c4f4f4d04000c00046f70656e0857696e646d696c6c072366666666666607233430613066660661",
+        "206c696e65072366663630343007233230333034300723343066663830076c656164696e6705736d",
+        "616c6c0a746f704c656164696e67000101020000000a030003000005021900031a12000503001100",
+        "04110005040a00033c0b000310130003060003000400000505190003161200050611000507001200",
+        "03110005080a0003120b000312000100010100030402020300000402000509010003042c00043333",
+        "3333333315402d00046666666666661240030001040300030000050a1900031a1200050300110006",
+        "110005060a0003140b00031413000304140005031500030200010004010003042e00049a99999999",
+        "99e93f2c00030c2d0003740206070200030200050b0a0003d0010b0003c0010205080900000700",
+    );
+    let nested = concat!(
+        "4c4f4f4d04000f00046f70656e072334306130666607236666666666660723383034306666072366",
+        "66343038300468616c660723666636303430036d69780673637265656e076c656164696e6702696e",
+        "036e657207233430666638300a746f704c656164696e670001010200000012110005110005020a00",
+        "033c0b000310140005031500030200110003110005040a0003520b000326000200030a00032a0b00",
+        "03122a00020101110003110005050a0003520b000326000200040a00032a0b000312130003082a00",
+        "02010303000300000506190003161200050300110003110005070a0003120b000312000100020100",
+        "0304160004000000000000e03f02050603000300000508190003161200050300110004110005040a",
+        "0003260b000312130003040001000201000304560005090208090000050200050a010003042e0004",
+        "9a9999999999f13f2c00049a999999999922402d00046666666666661a4005000204070a03000300",
+        "00050b1900031a12000503000300030000050c190003121200050d000600010a00031c0000000301",
+        "0003022c00049a9999999999d93f2d0004cdccccccccccf43f020d0e010004010003042e0004cdcc",
+        "ccccccccf43f2c00049a99999999194e402d00043333333333b33440020c0f0200030200050e0a00",
+        "03d0010b0003c001020b101100000700",
+    );
+    for page in [moved, nested] {
+        has_the_pixels_of_the_window(page, 0);
     }
 }
 

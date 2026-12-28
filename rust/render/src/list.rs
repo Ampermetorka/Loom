@@ -154,6 +154,7 @@ pub enum Layer {
     },
     Opacity(f32),
     Transform(Affine),
+    Place(Affine),
     Project(crate::turns::Projection),
     Blur(f32),
     ContentShadow {
@@ -397,7 +398,7 @@ impl DisplayList<'_> {
                         Layer::Composite(frame) | Layer::Clip(frame) => frame_ok(frame),
                         Layer::RoundedClip(shape) => shape_ok(shape),
                         Layer::Opacity(value) => opacity_ok(value),
-                        Layer::Transform(t) => t.is_finite(),
+                        Layer::Transform(t) | Layer::Place(t) => t.is_finite(),
                         Layer::Project(p) => p.is_finite(),
                         Layer::Blend { mode, .. } => (1..=19).contains(&mode),
                         Layer::ContentShadow { offset, sigma, .. } => {

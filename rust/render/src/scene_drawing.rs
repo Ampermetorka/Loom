@@ -57,14 +57,10 @@ fn group(effect: Effect, start: usize, viewport: Frame) -> Result<Layer, Error> 
         Effect::Composite(bounds) => Layer::Composite(bounds),
         Effect::Opacity(alpha) => Layer::Opacity(alpha as f32),
         Effect::Blur(radius) => Layer::Blur(radius as f32),
-        Effect::Transform(t) => Layer::Transform(crate::geometry::Affine {
-            a: t.a,
-            b: t.b,
-            c: t.c,
-            d: t.d,
-            tx: t.tx,
-            ty: t.ty,
-        }),
+        Effect::Transform(t) => {
+            let t = crate::geometry::Affine { a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty };
+            if crate::turns::even(t) { Layer::Place(t) } else { Layer::Transform(t) }
+        }
         Effect::Shadow {
             offset,
             radius,
@@ -1762,7 +1758,7 @@ impl SceneDrawing {
             let Command::Group { layer, children } = cmd else {
                 continue;
             };
-            let Layer::Transform(t) = self.layers[layer as usize] else {
+            let (Layer::Transform(t) | Layer::Place(t)) = self.layers[layer as usize] else {
                 continue;
             };
             if t == Affine::IDENTITY || !t.straight() {
@@ -1772,7 +1768,7 @@ impl SceneDrawing {
             if !group.iter().all(|&child| match child {
                 Command::Pixels(_) => true,
                 Command::Group { layer, .. } => {
-                    matches!(self.layers[layer as usize], Layer::Transform(t) if t == Affine::IDENTITY)
+                    matches!(self.layers[layer as usize], Layer::Transform(t) | Layer::Place(t) if t == Affine::IDENTITY)
                 }
                 _ => false,
             }) {

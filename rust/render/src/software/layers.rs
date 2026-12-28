@@ -68,7 +68,7 @@ fn op_bounds(ops: &[Op]) -> Edges {
 impl<'a> Painter<'a> {
     pub(super) fn own_pose(&self, layer: &DisplayLayer) -> Pose {
         let runtime = self.runtime;
-        if self.transformed && runtime.display.surface().is_none() {
+        if self.placed && runtime.display.surface().is_none() {
             return Pose::default();
         }
         runtime.resources.layout().map_or_else(Pose::default, |layout| layer_pose(layout, layer))
@@ -84,7 +84,7 @@ impl<'a> Painter<'a> {
         let layer = &display.layers[index];
         let ops = display.ops(index);
         let layout = self.runtime.resources.layout();
-        let clip = clip.intersect(self.clip_edges(layer.clip, layout.is_some()));
+        let clip = clip.intersect(self.clip_edges(self.moved.bounds(layer.clip), layout.is_some()));
         let page = self.runtime.hosted(layer.instance);
         let bitmap = if page.is_none() {
             self.runtime.hosted_picture(layer.instance)
@@ -101,9 +101,9 @@ impl<'a> Painter<'a> {
             }
         }
         let pose = self.own_pose(layer);
-        let placed = pose != Pose::default();
+        let placed = pose != Pose::default() || self.moved != Affine::IDENTITY;
         let place = if placed {
-            Some(transform(layer.frame, pose)?)
+            Some(transform(layer.frame, pose)?.then(self.moved))
         } else {
             None
         };
@@ -292,12 +292,7 @@ impl<'a> Painter<'a> {
                     )?;
                     continue;
                 }
-                quad.shape.frame = bounds;
-                if quad.shape.radii != [0.; 4] || quad.border > 0. {
-                    let scale = t.magnitude();
-                    quad.shape.radii = quad.shape.radii.map(|r| (f64::from(r) * scale) as f32);
-                    quad.border = (f64::from(quad.border) * scale) as f32;
-                }
+                quad = quad.transformed(t);
                 if !quad.shape.valid() || !quad.border.is_finite() {
                     return Err(Error::Geometry.into());
                 }
@@ -482,6 +477,7 @@ impl<'a> Painter<'a> {
                 effects: self.effects,
                 rounded_clip: self.rounded_clip,
                 transformed: self.transformed,
+                placed: self.placed,
                 moved: Affine::IDENTITY,
                 projected: self.projected,
                 depth: self.depth + 1,

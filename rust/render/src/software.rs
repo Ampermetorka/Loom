@@ -126,6 +126,7 @@ fn render(
         effects: surface.effects,
         rounded_clip: false,
         transformed: false,
+        placed: false,
         moved: Affine::IDENTITY,
         projected: false,
         depth: 0,
@@ -155,6 +156,7 @@ struct Painter<'a> {
     effects: bool,
     rounded_clip: bool,
     transformed: bool,
+    placed: bool,
     moved: Affine,
     projected: bool,
     depth: usize,
@@ -178,6 +180,7 @@ impl<'a> Painter<'a> {
             effects: self.effects,
             rounded_clip: self.rounded_clip,
             transformed: self.transformed,
+            placed: self.placed,
             moved: Affine::IDENTITY,
             projected: self.projected,
             depth: self.depth,
@@ -201,6 +204,7 @@ impl<'a> Painter<'a> {
             effects: self.effects,
             rounded_clip: self.rounded_clip,
             transformed: self.transformed,
+            placed: self.placed,
             moved: self.moved,
             projected: self.projected,
             depth: self.depth,
@@ -223,7 +227,7 @@ impl<'a> Painter<'a> {
             }
             match command {
                 Command::Quad(i) => {
-                    let mut quad = self.list.quads[i as usize];
+                    let mut quad = self.list.quads[i as usize].transformed(self.moved);
                     if !self.transformed && self.list.whole.quads.get(i as usize) == Some(&true) {
                         quad = quad.on_pixels(self.scale);
                     }
@@ -239,14 +243,20 @@ impl<'a> Painter<'a> {
                         self.display_layer(image, i as usize, clip)?;
                     }
                 }
-                Command::Text(i) => self.line(image, self.list.text[i as usize], clip)?,
-                Command::Picture(i) => self.picture(image, self.list.pictures[i as usize], clip)?,
+                Command::Text(i) => {
+                    self.line(image, self.list.text[i as usize].transformed(self.moved)?, clip)?;
+                }
+                Command::Picture(i) => {
+                    self.picture(image, self.list.pictures[i as usize].transformed(self.moved), clip)?;
+                }
                 Command::Pixels(i) => self.pixels(image, &self.list.pixels[i as usize], clip)?,
                 Command::ShaderFill(i) => {
                     self.shader_fill(image, self.list.shader_fills[i as usize], clip)?
                 }
                 Command::GradientPicture(i) => {
-                    self.gradient_picture(image, self.list.gradients[i as usize], clip)?
+                    let mut picture = self.list.gradients[i as usize];
+                    picture.shape = picture.shape.transformed(self.moved);
+                    self.gradient_picture(image, picture, clip)?
                 }
                 Command::Path(i) => self.path(image, i as usize, clip)?,
                 Command::Glass(i) => self.glass(image, self.list.glass[i as usize], clip)?,
@@ -264,7 +274,9 @@ impl<'a> Painter<'a> {
                         self.glass(image, plate, clip)?;
                     }
                 }
-                Command::Shadow(i) => self.box_shadow(image, self.list.shadows[i as usize], clip)?,
+                Command::Shadow(i) => {
+                    self.box_shadow(image, self.list.shadows[i as usize].transformed(self.moved), clip)?;
+                }
             }
         }
         Ok(())
@@ -278,9 +290,13 @@ impl<'a> Painter<'a> {
         clip: Edges,
     ) -> Result<(), PaintError> {
         let effect = self.shades.and_then(|shades| shades.effects.get(&layer));
-        let (bounds, mask, opacity) = match self.list.layers[layer as usize] {
+        let whole = self.list.whole.layers.get(layer as usize) == Some(&true);
+        let mut layer = self.list.layers[layer as usize];
+        if self.moved != Affine::IDENTITY {
+            layer = layer.transformed(self.moved);
+        }
+        let (bounds, mask, opacity) = match layer {
             Layer::Clip(frame) => {
-                let whole = self.list.whole.layers.get(layer as usize) == Some(&true);
                 let part = clip.intersect(self.clip_edges(frame, whole));
                 if integral(part) {
                     return self.draw(image, children, part);
@@ -301,17 +317,23 @@ impl<'a> Painter<'a> {
                 None,
                 1.,
             ),
-            Layer::Transform(t) if t == Affine::IDENTITY => return self.draw(image, children, clip),
-            Layer::Transform(t) => {
+            Layer::Transform(t) | Layer::Place(t)
+                if t == Affine::IDENTITY || matches!(layer, Layer::Place(_)) && self.moves_apart(children) =>
+            {
+                return Self { placed: true, moved: t, ..*self }.draw(image, children, clip);
+            }
+            Layer::Transform(t) | Layer::Place(t) => {
                 if let Some((&Command::Group { layer, children: count }, inner)) = children.split_first()
                     && inner.len() == count as usize
-                    && let Layer::Transform(first) = self.list.layers[layer as usize]
+                    && let Layer::Transform(first) | Layer::Place(first) = self.list.layers[layer as usize]
                     && first.then(t) == Affine::IDENTITY
                 {
-                    return self.draw(image, inner, clip);
+                    return Self { placed: true, moved: Affine::IDENTITY, ..*self }.draw(image, inner, clip);
                 }
                 return Self {
                     transformed: true,
+                    placed: true,
+                    moved: Affine::IDENTITY,
                     flat_frost: self.flat_frost || !t.straight() || t.inverse().is_none(),
                     ..*self
                 }
@@ -320,6 +342,7 @@ impl<'a> Painter<'a> {
             Layer::Project(projection) => {
                 return Self {
                     transformed: true,
+                    placed: true,
                     projected: true,
                     flat_frost: true,
                     ..*self
@@ -409,6 +432,35 @@ impl<'a> Painter<'a> {
     fn clip_edges(&self, frame: Frame, whole: bool) -> Edges {
         let edges = Edges::frame(frame).device(self.scale, !self.rounded_clip);
         if whole && !self.transformed { edges.outward() } else { edges }
+    }
+
+    fn moves_apart(&self, children: &[Command]) -> bool {
+        self.shades.is_none()
+            && children.iter().all(|&command| match command {
+                Command::Layers(range) => (range.start..range.start + range.count).all(|i| {
+                    let layers = &self.runtime.display.layers;
+                    layers.get(i as usize).is_some_and(|layer| !self.runtime.has_hosted_content(layer.instance))
+                }),
+                Command::Group { layer, .. } => !matches!(
+                    self.list.layers[layer as usize],
+                    Layer::Project(_)
+                        | Layer::Strips { .. }
+                        | Layer::AlphaFilter { .. }
+                        | Layer::Shader { .. }
+                        | Layer::FillBlur { .. }
+                ),
+                Command::Quad(_)
+                | Command::Text(_)
+                | Command::Picture(_)
+                | Command::GradientPicture(_)
+                | Command::Path(_)
+                | Command::Shadow(_) => true,
+                Command::Pixels(_)
+                | Command::Glass(_)
+                | Command::Backdrop(_)
+                | Command::SegmentPlate(_)
+                | Command::ShaderFill(_) => false,
+            })
     }
 
     fn shape(&self, shape: BoxShape) -> Result<RoundedRect, PaintError> {

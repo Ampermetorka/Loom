@@ -1223,8 +1223,8 @@ impl<'a> Batch<'a> {
                 super::loom_clip_pop();
                 Ok(())
             }
-            Layer::Transform(t) if self.direct_translation(t, children, opacity) => self.exact(t, children, opacity),
-            Layer::Transform(t) => {
+            Layer::Transform(t) | Layer::Place(t) if self.direct_translation(t, children, opacity) => self.exact(t, children, opacity),
+            Layer::Transform(t) | Layer::Place(t) => {
                 if !soft::loom_turn_begin() {
                     return Err(Error::Effect);
                 }
