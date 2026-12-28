@@ -1237,10 +1237,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             *reason = Reason::Absent;
             w.u32(page.with_session(|s| s.lazy_index_in(list, key, hint)).ok()??)?;
         }
-        [Input::Text("keyboardRow"), key @ Input::Text(name), inset, direction, previous] => {
+        [Input::Text("keyboardRow"), scope, key @ Input::Text(name), inset, direction, previous] => {
             let snapshot = page.snapshot().ok()?;
             if snapshot.revision != live.presented { *reason = Reason::Pending; return None }
-            let scroll = page.scroll_instance(None)?;
+            let scroll = row_scope(&snapshot, id, scope, reason)??;
             let row = row_part(&snapshot, Some(scroll), key, name, reason)?;
             let previous = match previous {
                 Input::Null => None,
@@ -2709,19 +2709,25 @@ fn scoped_rows_follow_the_presented_list_and_refuse_recycled_handles() {
 #[test]
 fn keyboard_row_uses_the_key_and_preserves_the_previous_height() {
     let id = super::motion_tests::test_page(r#"
-        ZStack { ScrollView {
-            List(spacing: 0) { for k in ["a", "b", "c", "d"] key k {
+        HStack {
+            ScrollView { List(spacing: 0) { for k in ["a", "b", "c", "d"] key k {
+                Rect().frame(width: 100, height: 70).id(k)
+            } } }.frame(width: 100, height: 100).id("other")
+            ScrollView { List(spacing: 0) { for k in ["a", "b", "c", "d"] key k {
                 Rect().frame(width: 100, height: 80).id(k)
-            } }
-        }.frame(width: 100, height: 100) }
+            } } }.frame(width: 100, height: 100).id("chats")
+        }
     "#);
     let (rev, node, identity) = super::with_page_snapshot(id, |s| {
         let root = &s.session.instances()[0];
         (s.revision, root.node.0, root.identity.0)
     }).unwrap();
     assert!(super::page_presented(id, rev));
-    let offset = |key, direction| query(id, &[Input::Text("keyboardRow"), Input::Text(key), Input::Int(7), direction, Input::Text("a")]);
+    let reveal = |scope, key, direction| query(id, &[Input::Text("keyboardRow"), Input::Text(scope), Input::Text(key), Input::Int(7), direction, Input::Text("a")]);
+    let offset = |key, direction| reveal("chats", key, direction);
     let y = |bytes: Vec<u8>| f64::from_le_bytes(bytes.try_into().unwrap());
+    assert_eq!(y(reveal("other", "b", Input::Null).unwrap()), 40.);
+    assert!(reveal("absent", "b", Input::Null).is_none());
     assert_eq!(y(offset("a", Input::Null).unwrap()), -7.);
     assert_eq!(y(offset("b", Input::Null).unwrap()), 60.);
     assert_eq!(y(offset("b", Input::Int(1)).unwrap()), -7.);

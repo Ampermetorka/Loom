@@ -438,9 +438,9 @@ public extension LoomView {
         return (viewRect(fromProjection: frame), viewRect(fromProjection: visible))
     }
 
-    func revealRow(_ key: String, topInset: CGFloat, direction: Int? = nil, previous: String? = nil) {
-        guard var reader = presentedPage?.observe([.string("keyboardRow"), .string(key), .double(topInset), direction.map(Value.int) ?? .null, previous.map(Value.string) ?? .null]),
-              let y = reader.double(), reader.isAtEnd, let owner = firstScroll() else { return }
+    func revealRow(_ key: String, within scope: String, topInset: CGFloat, direction: Int? = nil, previous: String? = nil) {
+        guard var reader = presentedPage?.observe([.string("keyboardRow"), .string(scope), .string(key), .double(topInset), direction.map(Value.int) ?? .null, previous.map(Value.string) ?? .null]),
+              let y = reader.double(), reader.isAtEnd, let owner = scrollElement(id: scope) else { return }
         scroll(owner, toOffset: y, animated: false)
     }
 
