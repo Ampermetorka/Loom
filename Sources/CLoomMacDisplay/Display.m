@@ -1525,6 +1525,7 @@ static void finishPooledLayers(LoomMacDisplay *display) {
 - (NSString *)fallbackReason { return _fallbackReason; }
 - (CALayer *)lowerRoot { return _lowerRoot; }
 - (CALayer *)upperRoot { return _upperRoot; }
+- (BOOL)hasUpperContent { return [[[_upperRoot valueForKey:@"loomContent"] sublayers] count] != 0; }
 
 - (CALayer *)rootOfRoute:(NSUInteger)index isForeground:(BOOL)isForeground {
     uint64_t ident = UINT64_MAX-2-2*(uint64_t)index-(isForeground ? 1 : 0);

@@ -1201,7 +1201,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     func isStatic(_ e: Element) -> Bool { places.isEmpty || view.rustNativeBlocker == nil || !sequence(first: e, next: { $0.parent }).contains { $0.kind.isScroll } }
-    var hasUpperPlane: Bool { display.upperRoot.sublayers?.isEmpty == false }
+    var hasUpperPlane: Bool { display.hasUpperContent }
     func hitsForeground(_ point: CGPoint) -> Bool? {
         guard view.rustDeferredLayout, var reply = answer([.string("foreground"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
         return reply.byte().map { $0 != 0 }
