@@ -1486,8 +1486,9 @@ public final class Painter {
             }
         }
         if !leaf, e.kind != .scene3D {
+            var finishGroup: (() -> Void)?
             if look.groups, glass.enabled {
-                if look.clips { c.clipping(bounds, radii) { group(e, $0) } } else { group(e, c) }
+                if look.clips { c.clipping(bounds, radii) { finishGroup = group(e, $0) } } else { finishGroup = group(e, c) }
             }
             let scrolls = e.kind.isScroll
             if e.isPager, e.pagerOffset == 0 { e.pagerKeep = -1 }
@@ -1497,6 +1498,7 @@ public final class Painter {
             }
             if look.clips, !scrolls, !holdsRaised, !holdsContent, c.isBetween, !usesBlend || !blendPaths[Int(e.node)] {
                 inside(c, visible, bounds, clip: radii) { drawChildren(e, look, $0, bounds, radii, $1.shared($0.t.area(bounds))) }
+                finishGroup?()
                 if let border = plainBorder { c.fill(bounds, radii, nil, border: border.width, borderInk: border.ink) } else { finishSurface?() }
                 return
             }
@@ -1554,11 +1556,13 @@ public final class Painter {
                 } else {
                     descend(c, visible)
                 }
+                finishGroup?()
                 if let border = plainBorder { c.fill(bounds, radii, nil, border: border.width, borderInk: border.ink) } else { finishSurface?() }
                 if scrolls { scroller(e, c) }
                 return
             }
             drawChildren(e, look, c.descended, bounds, radii, visible)
+            finishGroup?()
         }
         if let border = plainBorder { c.fill(bounds, radii, nil, border: border.width, borderInk: border.ink) } else { finishSurface?() }
     }
