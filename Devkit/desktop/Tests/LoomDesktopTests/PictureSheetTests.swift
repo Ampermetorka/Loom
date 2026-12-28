@@ -12,9 +12,22 @@ final class PictureSheetTests: XCTestCase {
     }
 
     func testPictureBytesAreBlueGreenRedAlphaOfEveryTexel() {
-        for count in [0, 1, 2, 3, 5, 31, 640, 4_097] {
-            let texels = (0 ..< count).map { SIMD4<UInt8>(UInt8($0 % 251), UInt8($0 % 241), UInt8($0 % 239), UInt8($0 % 256)) }
-            XCTAssertEqual(PictureSheet.bgra(texels), texels.flatMap { [$0.z, $0.y, $0.x, $0.w] }, "\(count) texels")
+        for count: Int in [0, 1, 2, 3, 5, 31, 640, 4_097] {
+            var texels: [SIMD4<UInt8>] = []
+            var expected: [UInt8] = []
+            for index: Int in 0 ..< count {
+                let red: UInt8 = UInt8(index % 251)
+                let green: UInt8 = UInt8(index % 241)
+                let blue: UInt8 = UInt8(index % 239)
+                let alpha: UInt8 = UInt8(index % 256)
+                texels.append(SIMD4<UInt8>(red, green, blue, alpha))
+                expected.append(blue)
+                expected.append(green)
+                expected.append(red)
+                expected.append(alpha)
+            }
+            let bytes: [UInt8] = PictureSheet.bgra(texels)
+            XCTAssertEqual(bytes, expected, "\(count) texels")
         }
     }
 
