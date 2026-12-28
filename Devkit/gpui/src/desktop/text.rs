@@ -9,6 +9,7 @@ use icu_properties::{
 };
 use icu_segmenter::{GraphemeClusterSegmenter, LineSegmenter};
 use kept_lines::KeptLines;
+pub(super) use kept_lines::ShownLines;
 use safer_ffi::prelude::*;
 use std::{
     borrow::Cow,
@@ -2193,13 +2194,29 @@ pub(super) struct Letters {
 }
 
 impl Letters {
-    pub(super) fn that_repeat() -> Self {
-        Self { kept: Some(KeptLines::default()), ..Self::default() }
+    pub(super) fn after(last: Rc<ShownLines>) -> Self {
+        Self { kept: Some(KeptLines::after(last)), ..Self::default() }
+    }
+
+    pub(super) fn shown<'a>(all: impl Iterator<Item = &'a RefCell<Self>>) -> Option<Rc<ShownLines>> {
+        let mut lines: Option<ShownLines> = None;
+        for letters in all {
+            if let Some(kept) = &letters.borrow().kept {
+                lines.get_or_insert_default().add(kept);
+            }
+        }
+        lines.map(Rc::new)
     }
 
     pub(super) fn begin_frame(&mut self) {
         if let Some(kept) = &mut self.kept {
             kept.begin_frame();
+        }
+    }
+
+    pub(super) fn end_frame(&mut self) {
+        if let Some(kept) = &mut self.kept {
+            kept.end_frame();
         }
     }
 
