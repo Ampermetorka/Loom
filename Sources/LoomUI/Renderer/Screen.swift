@@ -1785,10 +1785,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let swiped = button == 0 && holdsRustSwipe
         func pressHostedPage() { hostedPointer([[.int(0), .double(Double(p.x)), .double(Double(p.y)), .int(clicks)]], at: p, modifiers: modifiers) }
         if button == 0, !swiped { pressHostedPage() }
-        wakeHostedPage()
         #if os(Linux) || os(Windows)
         if button == 0, pressRustField(p, clicks: clicks, modifiers: modifiers) { return }
         #endif
+        wakeHostedPage()
         cancelTextDrag()
         if button == 0 { pressedLink = nil }
         dismissTooltips()
