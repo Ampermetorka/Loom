@@ -1370,6 +1370,11 @@ impl Presenter {
             let mut gradient_clip = None;
             let mut shape_fill = None;
             let mut end = None;
+            let chart_sweep = match cmd.step {
+                Step::Shade { shell, .. } if item.kind == Kind::Chart as u8 =>
+                    own_sizes.and_then(|(size, _)| s.layout.chart_sweep(cmd.element, shell.frame, size)),
+                _ => None,
+            };
             match cmd.step {
                 Step::Letters { .. } | Step::RowLabel { .. } => continue,
                 Step::Control { kind: Kind::Particles, .. } if s.layout.draws_particles(cmd.element) => continue,
@@ -1464,28 +1469,30 @@ impl Presenter {
                 {
                     continue;
                 }
-                Step::Shade { shell, .. } if !self.direct_controls && item.kind == Kind::Chart as u8 => {
-                    if !native_controls.insert(cmd.element) {
-                        continue;
+                Step::Shade { .. } if chart_sweep.is_some() => {
+                    let sweep = chart_sweep?;
+                    let channel = sweep.channel;
+                    style.kind = 33;
+                    style.flags = 3;
+                    style.rect(snap_frame(sweep.frame));
+                    style.radii = [0., 0.5, 1., sweep.duration];
+                    style.color = [sweep.base, sweep.shine, sweep.base, 1.];
+                    style.args = [-1., -0.5, 0., 1., 1.5, 2.];
+                    node.children = tree.take_children();
+                    for part in &scene.commands[i..] {
+                        let Step::Shade { shell, .. } = part.step else { break };
+                        if part.instance != cmd.instance { break; }
+                        let mut fill = Style {
+                            kind: 28,
+                            color: [channel, channel, channel, 1.],
+                            ..Style::default()
+                        };
+                        fill.shell(shell);
+                        let (place, id) = reserve(node.identity, fill.kind)?;
+                        tree.add(id, Node { style: fill, identity: node.identity, instance: cmd.instance, ..Node::default() }, place);
+                        node.children.push(id);
                     }
-                    let Some(((ow, oh), _)) = own_sizes else {
-                        continue;
-                    };
-                    let control_frame = Frame {
-                        x: shell.frame.x - ((ow - 140.) * 0.5).floor(),
-                        y: shell.frame.y - 14.,
-                        width: ow,
-                        height: oh,
-                    };
-                    let place = if !moves
-                        && !s.layout.layout.tree.style(cmd.element).has(loom_runtime::layout::style::flag::FRACTIONAL)
-                    {
-                        snapped(control_frame, scale)
-                    } else {
-                        control_frame
-                    };
-                    style.control(place, item.kind);
-                    node.resource = s.resources;
+                    painted = painted.max(i + node.children.len());
                 }
                 Step::Fill { shell, .. }
                     if item.kind == Kind::ColorPicker as u8
@@ -2585,7 +2592,9 @@ impl Presenter {
                     node.pixels = Some(std::sync::Arc::new(image));
                 }
                 Step::Control { kind, frame } => {
-                    let parts = if self.direct_controls && matches!(kind, Kind::Chart | Kind::ChartLegend) {
+                    let error = kind == Kind::Chart && cmd.chart(s.session, s.layout).ok().flatten()
+                        .is_some_and(|chart| matches!(chart.error_message(), Ok(Some(_))));
+                    let parts = if error || self.direct_controls && matches!(kind, Kind::Chart | Kind::ChartLegend) {
                         let parts = steps::chart(
                             &s, cmd, snap_frame(frame), node.identity, labels.as_deref_mut()?, scale,
                             &mut chart_pixels, kind == Kind::ChartLegend,
@@ -3484,6 +3493,25 @@ fn static_meters_keep_their_disc_glyph_and_partial_arc_as_paths() {
     assert!(nodes().any(|n| n.instance == 1 && n.style.kind == VECTOR_BITMAP && n.style.flags & 4 != 0));
     assert!(nodes().any(|n| n.instance == 1 && n.style.kind == VECTOR_BITMAP && n.style.flags & 8 != 0 && n.path.len() > 0));
     assert!(nodes().any(|n| n.instance == 2 && n.style.kind == VECTOR_BITMAP && n.style.args[0] == 4. && n.style.args[5] == 2.));
+    assert!(crate::free(page));
+}
+
+#[test]
+fn loading_charts_share_a_single_gradient_across_the_legend_and_bars() {
+    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+    let page = hosted_document(&test_document(r#"
+        Chart(type: .line, series: [], x: [], loading: true, skeletonSeries: 3)
+            .fillWidth().frame(height: 338)
+    "#), 1);
+    let mut presenter = Presenter::default();
+    let tree = crate::page::with_display(page, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
+        .flatten().unwrap();
+    let nodes = || tree.nodes.iter().map(|(_, n)| n);
+    assert!(!nodes().any(|n| n.style.kind == 13));
+    let mask = nodes().find(|n| n.style.kind == 33).unwrap();
+    assert!(mask.children.len() >= 17);
+    assert_eq!(mask.style.color, [0.06, 0.12, 0.06, 1.]);
+    assert_eq!(mask.style.args, [-1., -0.5, 0., 1., 1.5, 2.]);
     assert!(crate::free(page));
 }
 

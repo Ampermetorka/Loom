@@ -67,6 +67,7 @@ pub(super) fn chart(
 ) -> Option<Vec<Node>> {
     let source = cmd.chart(page.session, page.layout).ok()??;
     let local = Frame { x: 0., y: 0., ..frame };
+    let error = if legend { None } else { source.error_message().ok()? };
     let mut lines = Vec::new();
     let drawing = {
         let host = std::cell::RefCell::new(&mut *labels);
@@ -91,7 +92,7 @@ pub(super) fn chart(
             StepFills::chart_legend(&source, page, local, |text| {
                 host.borrow_mut().measure(text, 14., Some("medium")).map(|s| s.width.ceil()).ok_or(Error::Index)
             }, line).ok()?
-        } else if let Some(message) = source.error_message().ok()? {
+        } else if let Some(message) = error {
             let color = loom_render::runtime::packed(page.layout.theme.token("secondary"), 1.);
             Some(StepFills::chart_error(local, line(message, 13., 400.).ok()?, color))
         } else {
@@ -116,7 +117,20 @@ pub(super) fn chart(
                         width: width.ceil().min(frame.width),
                         height: *height,
                     };
-                    place_label(&mut node, labels, i, title, *size, *weight, line.tint?, rect, scale)?;
+                    if error.is_some() {
+                        node.style.kind = 9;
+                        node.style.rect(Frame {
+                            x: rect.x - 0.5,
+                            y: rect.y - 0.5,
+                            width: (width + 2.).ceil().min((frame.width - 32.).max(0.)),
+                            height: (height + 2.).ceil(),
+                        });
+                        node.style.color = rgba(line.tint?);
+                        node.style.args = [f64::from(*size), 0., 1., 0.5, 2., scale];
+                        node.name = title.to_owned();
+                    } else {
+                        place_label(&mut node, labels, i, title, *size, *weight, line.tint?, rect, scale)?;
+                    }
                     text.push(node);
                 }
                 Command::Group { layer, children } => {
@@ -395,6 +409,23 @@ mod tests {
             assert!(nodes().any(|n| n.style.kind == 9 && !matches!(n.name.as_str(), "✓ Alpha" | "✓ Beta")), "{kind}");
             crate::free(id);
         }
+    }
+
+    #[test]
+    fn chart_error_is_a_smoothed_line_without_a_host_control() {
+        let document = test_document(r#"Chart(type: .line, series: [], x: [], error: "Try again").frame(width: 180, height: 120)"#);
+        let id = hosted_document(&document, 4);
+        for direct_controls in [false, true] {
+            let mut presenter = Presenter::default();
+            presenter.direct_controls = direct_controls;
+            let tree = crate::page::with_display(id, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
+                .flatten().unwrap();
+            assert!(!tree.nodes.iter().any(|(_, n)| n.style.kind == 13));
+            let label = &tree.nodes.iter().find(|(_, n)| n.style.kind == 9).unwrap().1;
+            assert_eq!(label.name, "Try again");
+            assert_eq!(label.style.args, [13., 0., 1., 0.5, 2., 2.]);
+        }
+        crate::free(id);
     }
 
     #[test]
