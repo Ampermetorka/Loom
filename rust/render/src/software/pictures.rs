@@ -113,6 +113,14 @@ impl Painter<'_> {
             } else {
                 let side = picture_image.width.max(picture_image.height) as f32 * self.scale as f32;
                 pixels.with_reduction(side, |pixels| {
+                    let [left, top, right, bottom] = place;
+                    let [width, height] = pixels.size().map(|side| side as f32);
+                    let place = if right - left == width && bottom - top == height {
+                        let [x, y] = [left, top].map(|edge| (edge - 0.5).ceil());
+                        [x, y, x + width, y + height]
+                    } else {
+                        place
+                    };
                     layer
                         .ink()
                         .canvas_mut()
