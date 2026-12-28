@@ -1,7 +1,7 @@
 use super::frame::Writer;
 use loom_runtime::{
     controls::step_slider::StepSlider,
-    hashing::{Map, WordHasher},
+    hashing::WordHasher,
     layout::tree::Kind,
     model::Value,
     page::Snapshot,
@@ -148,14 +148,14 @@ fn hash_value(values: Values<'_>, value: Value, depth: usize, h: &mut WordHasher
 fn inherited_hash(
     page: &Session<'_>,
     start: Option<u32>,
-    cache: &mut Map<u32, Option<(u64, u16)>>,
+    cache: &mut Inherited,
     trail: &mut Vec<u32>,
 ) -> Option<u64> {
     trail.clear();
     let mut next = start;
     let (mut base, mut depth) = (0u64, 0u16);
     while let Some(at) = next {
-        if let Some(&known) = cache.get(&at) {
+        if let Some(known) = cache.get(at) {
             let (hash, known_depth) = known?;
             if usize::from(known_depth) + trail.len() > 511 {
                 return None;
@@ -183,7 +183,7 @@ fn inherited_hash(
                 count += 1;
                 h.write_u16(p.key);
                 if hash_value(page.values(), p.value, 0, &mut h).is_none() {
-                    cache.insert(at, None);
+                    cache.set(at, None);
                     return None;
                 }
             }
@@ -193,9 +193,35 @@ fn inherited_hash(
             h.write_u64(base);
             base = h.finish().max(1);
         }
-        cache.insert(at, Some((base, depth)));
+        cache.set(at, Some((base, depth)));
     }
     Some(base)
+}
+
+#[derive(Default)]
+struct Inherited {
+    round: u32,
+    known: Vec<(u32, Option<(u64, u16)>)>,
+}
+
+impl Inherited {
+    fn begin(&mut self, count: usize) {
+        self.round = self.round.wrapping_add(1);
+        if self.round == 0 {
+            (self.known, self.round) = (Vec::new(), 1);
+        }
+        self.known.resize(count, (0, None));
+    }
+
+    fn get(&self, at: u32) -> Option<Option<(u64, u16)>> {
+        self.known.get(at as usize).filter(|known| known.0 == self.round).map(|known| known.1)
+    }
+
+    fn set(&mut self, at: u32, look: Option<(u64, u16)>) {
+        if let Some(known) = self.known.get_mut(at as usize) {
+            *known = (self.round, look);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -209,7 +235,7 @@ struct Known {
 pub(crate) struct Looks {
     session: u64,
     known: Vec<Known>,
-    inherited: Map<u32, Option<(u64, u16)>>,
+    inherited: Inherited,
     trail: Vec<u32>,
 }
 
@@ -218,7 +244,7 @@ impl Looks {
         if std::mem::replace(&mut self.session, page.session_id) != page.session_id {
             self.known.clear();
         }
-        self.inherited.clear();
+        self.inherited.begin(page.session.instances().len());
     }
 
     pub(crate) fn of(&mut self, page: &Snapshot<'_, '_>, element: u32, instance: u32) -> u64 {

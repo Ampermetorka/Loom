@@ -203,7 +203,7 @@ struct Presenter {
     counters: counters::Cache,
     reason: String,
     spare: Tree,
-    counts: Map<(u64, u32), u32>,
+    counts: tree::Ordinals,
     routes: Vec<u64>,
     held: Vec<u64>,
     first_child: Map<(usize, u32), (usize, u64)>,
@@ -1030,15 +1030,13 @@ impl Presenter {
         let mut groups = std::mem::take(&mut self.groups);
         groups.clear();
         groups.push((scene.commands.len(), 0usize, 0usize));
-        self.counts.clear();
+        self.counts.begin();
         let mut near = tree.nodes.len();
         let mut all = std::mem::take(&mut self.by_place);
         self.looks.begin(&s);
         let mut copies = Copies::default();
         let mut reserve = |identity: u64, kind: u32| -> Option<(Place, u64)> {
-            let ordinal = self.counts.entry((identity, kind)).or_insert(0);
-            let key = (identity, kind, *ordinal);
-            *ordinal += 1;
+            let key = (identity, kind, self.counts.next(identity, kind));
             let before = self.previous.find(key, near, &mut all);
             let id = if let Some(at) = before {
                 near = at + 1;
@@ -1180,7 +1178,8 @@ impl Presenter {
                 ..Node::default()
             };
             let elem_node = s.layout.layout.tree.nodes.get(cmd.element as usize);
-            let snap_own = !s.layout.moves(cmd.element)
+            let moves = s.layout.moves(cmd.element);
+            let snap_own = !moves
                 && elem_node.is_some_and(|n| {
                     !s.layout
                         .layout
@@ -1244,13 +1243,14 @@ impl Presenter {
                     .find(|p| p.action.is_none() && p.key == key)
                     .map_or(Value::Null, |p| p.value)
             };
-            let [mut corners_prop, mut radius_prop, mut shadow_prop, mut shimmer_prop] = [Value::Null; 4];
+            let [mut corners_prop, mut radius_prop, mut shadow_prop, mut shimmer_prop, mut snap_prop] = [Value::Null; 5];
             for prop in props.iter().filter(|p| p.action.is_none()) {
                 match prop.key {
                     19 => radius_prop = prop.value,
                     23 => shadow_prop = prop.value,
                     75 => shimmer_prop = prop.value,
                     109 => corners_prop = prop.value,
+                    loom_runtime::layout::style::key::PIXEL_SNAP => snap_prop = prop.value,
                     _ => {}
                 }
             }
@@ -1444,7 +1444,7 @@ impl Presenter {
                         width: ow,
                         height: oh,
                     });
-                    let place = if !s.layout.moves(cmd.element)
+                    let place = if !moves
                         && !s.layout.layout.tree.style(cmd.element).has(loom_runtime::layout::style::flag::FRACTIONAL)
                     {
                         snapped(control_frame, scale)
@@ -1476,7 +1476,7 @@ impl Presenter {
                         width: ow,
                         height: oh,
                     };
-                    let place = if !s.layout.moves(cmd.element)
+                    let place = if !moves
                         && !s.layout.layout.tree.style(cmd.element).has(loom_runtime::layout::style::flag::FRACTIONAL)
                     {
                         snapped(control_frame, scale)
@@ -1507,7 +1507,7 @@ impl Presenter {
                         width: ow,
                         height: oh,
                     };
-                    let place = if !s.layout.moves(cmd.element)
+                    let place = if !moves
                         && !s.layout.layout.tree.style(cmd.element).has(loom_runtime::layout::style::flag::FRACTIONAL)
                     {
                         snapped(control_frame, scale)
@@ -2367,8 +2367,7 @@ impl Presenter {
                             .map(|p| p.value)
                             .unwrap_or(Value::Null)
                     };
-                    let snap = !s.layout.moves(cmd.element)
-                        && last(loom_runtime::layout::style::key::PIXEL_SNAP) != Value::Bool(false);
+                    let snap = !moves && snap_prop != Value::Bool(false);
                     let content_frame = |frame| if snap { snapped(frame, scale) } else { frame };
                     match op {
                         Op::Text {
@@ -2612,7 +2611,7 @@ impl Presenter {
                                 width: (frame.width - pad.horizontal()).max(0.),
                                 height: frame.height,
                             };
-                            if !s.layout.moves(cmd.element)
+                            if !moves
                                 && !style_node.has(loom_runtime::layout::style::flag::FRACTIONAL)
                             {
                                 snapped(placed, scale)
