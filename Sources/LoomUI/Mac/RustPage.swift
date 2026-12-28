@@ -2365,6 +2365,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         guard let result = session.pointer(input, window: window, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
+        if result.flags & 64 != 0, let pick = view.onSegmentPick {
+            var reply = result.glass
+            if let key = reply.integer(8), let index = reply.count(), let element = lendRow([.int(Int(truncatingIfNeeded: key))]) {
+                requestSegment(key, index)
+                view.activeElement = element
+                pick(element, index)
+            }
+        }
         if kind == 0 {
             visiblePointer = result.flags & 16 == 0 ? nil : { [weak view, weak window = view.window, origin = view.window?.frame.origin] in
                 window?.frame.origin == origin ? view?.windowPointerHit(nil, in: window, at: $0)?.local : nil
@@ -2377,6 +2385,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             if monitorsPinches || view.gestures.pinchMonitor != nil { view.updatePinchRouting() }
         }
         return (result.flags & 1 != 0, result.cursor, result.flags & 4 != 0, result.flags & 8 != 0, result.flags & 32 != 0)
+    }
+
+    func requestSegment(_ key: UInt64, _ index: Int) {
+        _ = observe([.string("requestSegment"), .int(Int(truncatingIfNeeded: key)), .int(index)])
     }
 
     private func glassPull(_ reply: inout LoomRustReader, at start: CGPoint) -> LoomGlassPull? {

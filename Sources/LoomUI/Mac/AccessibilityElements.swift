@@ -36,7 +36,12 @@ final class LoomSegmentAccessibilityItem: NSAccessibilityElement {
     }
     override func accessibilityPerformPress() -> Bool {
         guard let view, let element, let index else { return false }
-        if let tab { guard tab.press else { return false }; view.pickSegment(element, index, changed: !tab.selected); return true }
+        if let tab, let rust {
+            guard tab.press else { return false }
+            view.rustPage?.requestSegment(rust.item.identity, index)
+            view.pickSegment(element, index, changed: !tab.selected)
+            return true
+        }
         guard isAccessibilityEnabled(), !view.isBusy(element), let layer = element.renderObject as? SegmentsLayer else { return false }
         view.pickSegment(element, index, changed: index != layer.selectedIndex); return true
     }

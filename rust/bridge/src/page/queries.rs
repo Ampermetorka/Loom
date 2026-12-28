@@ -539,6 +539,9 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 }
             }
         }
+        [Input::Text("requestSegment"), Input::Int(id), index] => {
+            page.request_segment(instance(page, id)?, integer(index)?)?;
+        }
         [Input::Text("segmentInteraction"), Input::Text(id)] => {
             let at = page.named_instance(id)? as usize;
             let snapshot = page.snapshot().ok()?;

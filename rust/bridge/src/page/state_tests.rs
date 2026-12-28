@@ -1257,3 +1257,23 @@ fn table_rows_check_the_live_press_policy_on_release() {
         }
     }
 }
+
+#[test]
+fn overlapping_tabs_send_a_pick_after_release_and_wait_for_the_page() {
+    use loom_runtime::session::Input;
+    let page = PointerPage::open(r#"Segments(titles: ["First", "Second"], selected: 0, overlapping: true).id("target")"#);
+    let surface = list(&[320, 80, 1, 1, 1, 0, 0, 0].map(int));
+    ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+    let query = |args: &[Input<'_>]| super::queries::query(page.0, args).unwrap();
+    let slots = query(&[Input::Text("segmentSlots"), Input::Text("target")]);
+    let value = |at: usize| f64::from_le_bytes(slots[at..at+8].try_into().unwrap());
+    let at = [value(0) + value(68) + value(84) / 2., value(8) + value(24) / 2.];
+    page.send(0, at, &[int(1)]);
+    let response = page.send(1, at, &[vec![0], vec![1]]);
+    let pick = &response[response.len() - 12..];
+    let id = i64::from_le_bytes(pick[..8].try_into().unwrap());
+    assert_eq!(pick[8..], 1u32.to_le_bytes());
+    query(&[Input::Text("requestSegment"), Input::Int(id), Input::Int(1)]);
+    let selection = query(&[Input::Text("segmentSelection"), Input::Text("target")]);
+    assert_eq!(&selection[..4], &1u32.to_le_bytes());
+}

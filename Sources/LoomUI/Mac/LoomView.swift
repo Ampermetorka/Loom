@@ -285,7 +285,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         return layer.convert(convert(point, from: nil), from: content)
     }
-    private var knobGrab: CGPoint?, sliderPending: (id: ObjectIdentifier, fraction: Double)?, segmentsTracking: Element?, colorPickerTracking: Element?
+    private var knobGrab: CGPoint?, sliderPending: (id: ObjectIdentifier, fraction: Double)?, colorPickerTracking: Element?
     var editedKeyFields: [LoomLayer] = []
     weak var keyEntryTracking: KeyEntryLayer?, tokenFieldTracking: LoomTokenizedView?, searchFieldTracking: LoomSearchField?
     var tokenFieldControls = 0, searchFieldControls = 0
@@ -3383,7 +3383,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool, editor: Bool)? {
         let loc = event.locationInWindow, point = convert(loc, from: nil)
         guard kind != 0 && rustPress || rustDeferredLayout && focused == nil && pointerLockState == nil && !runtime.lookHandlers && (rustOnly || !usesNativeParagraphTextInteraction) &&
-              (kind == 2 || hitTestDepthContainerID == nil || trust == .app) && (kind != 0 || onSegmentPick == nil) &&
+              (kind == 2 || hitTestDepthContainerID == nil || trust == .app) &&
               (rustOnly || textSelection.element == nil) && reorder == nil && pressed == nil && (kind == 2 || !event.modifierFlags.contains(.control)
                   || rustPage?.pressHit(point).map { $0.1.kind == .segments && $0.1.style.overlapping } == true) else { return nil }
         guard rustPress || plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
@@ -3523,11 +3523,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             slide(e, local)
             return
         }
-        if e.kind == .segments, let l: SegmentsLayer = pressLayer(e) {
-            segmentsTracking = e
-            l.press(at: l.convert(p, from: content))
-            return
-        }
         if e.kind == .stepSlider, let l: StepSliderLayer = pressLayer(e) {
             if l.press(at: l.convert(p, from: content)) { stepSliderTracking = e }
             return
@@ -3642,10 +3637,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             slide(e, sliderPoint(event.locationInWindow, in: l))
             return
         }
-        if let e = segmentsTracking {
-            if let l = e.renderObject as? SegmentsLayer { l.drag(to: l.convert(p, from: content)) }
-            return
-        }
         if let e = stepSliderTracking {
             if let l = e.renderObject as? StepSliderLayer { l.drag(to: l.convert(p, from: content)) }
             return
@@ -3709,13 +3700,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         pressEnd(at: p)
         if layerScroll?.scrollerMouseUp(at: p) == true { return }
         endGlassPress(animated: true)
-        if let e = segmentsTracking {
-            segmentsTracking = nil
-            guard let l = e.renderObject as? SegmentsLayer else { return }
-            if isBusy(e) { l.cancelTracking() }
-            else if let pick = l.release(at: l.convert(p, from: content)) { pickSegment(e, pick.index, changed: pick.changed) }
-            return
-        }
         if let e = stepSliderTracking {
             stepSliderTracking = nil
             (e.renderObject as? StepSliderLayer)?.release { [weak self, weak e] index in
@@ -3869,21 +3853,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func pickSegment(_ e: Element, _ index: Int, changed: Bool) {
         activeElement = e
-        if rustPage?.isLive != true, e.style.overlapping, let layer = e.renderObject as? SegmentsLayer {
-            let options = LoomSegmentOption.read(e.style.steps)
-            if options.indices.contains(index) { layer.markAccessibilitySelection(options[index].id) }
-        }
         if changed, e.style.binding != nil || e.style.onChange != nil || e.style.onTap == nil { nativeChanged(e, .int(index)) }
         if let a = e.style.onTap { runtime.perform(action: a, on: e, arguments: [.int(index)]) }
         onSegmentPick?(e, index)
     }
 
-    public func segmentFrames(id: String) -> [CGRect] {
-        if let frames = rustPage?.segmentFrames(id: id) { return frames }
-        guard let e = element(id: id), e.kind == .segments else { return [] }
-        if e.style.overlapping, let box = e.textLayout as? SegmentsBox { return box.overlappingFrames }
-        return (pressLayer(e) as SegmentsLayer?)?.slotFrames ?? []
-    }
+    public func segmentFrames(id: String) -> [CGRect] { rustPage?.segmentFrames(id: id) ?? [] }
 
     private func startScrub(_ e: Element) {
         guard let action = scrubState.start(e, rowKey: lazyRowKey(above: e)) else { return }

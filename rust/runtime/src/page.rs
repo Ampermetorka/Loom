@@ -1549,6 +1549,14 @@ impl<'doc> Page<'doc> {
         Ok(self.display.drawing().and_then(|scene| scene.strip_limit(id)).map(|limit| (id.0, limit)))
     }
 
+    pub fn request_segment(&mut self, instance: u32, index: usize) -> Option<()> {
+        let element = self.layout.element(instance as usize)?;
+        let (titles, _) = self.layout.segment_titles(element)?;
+        if !titles.overlapping || titles.disabled { return None }
+        let key = (*titles.keys.get(index)?)?;
+        self.display.drawing_mut()?.request_segment(self.layout.identity(element), key)
+    }
+
     pub fn turn_segment_wheel(&mut self, id: u64, x: f64, y: f64, shift: bool) -> Option<bool> {
         if !x.is_finite() || !y.is_finite() { return None; }
         let changed = self.display.drawing_mut()?.turn_strip(crate::identity::InstanceId(id), x, y, shift)?;
