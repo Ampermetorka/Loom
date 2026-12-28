@@ -3,6 +3,8 @@ mod desktop_highlights;
 #[path = "desktop_measure.rs"]
 mod desktop_measure;
 pub use desktop_measure::DesktopMeasurer;
+#[path = "desktop_queries.rs"]
+mod desktop_queries;
 #[path = "desktop_quotes.rs"]
 mod desktop_quotes;
 #[path = "desktop_counter.rs"]
@@ -72,7 +74,7 @@ pub struct NativePage {
     prepared: Option<(u64, u64, desktop_text_cache::Environment)>,
 }
 
-fn face<'a>(request: &TextRequest<'a>) -> Result<resources::Face<'a>, Error> {
+fn face(request: &TextRequest<'_>) -> Result<resources::Face<'static>, Error> {
     let font = request.font;
     let (size, weight) = font
         .style

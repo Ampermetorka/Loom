@@ -287,6 +287,9 @@ pub trait TextHost {
     fn shown_text(&mut self, _: TextSpot, _: &Session<'_>) -> Option<ShownText> {
         None
     }
+    fn text_queries(&self) -> Option<crate::host::TextQueries> {
+        None
+    }
     fn field_prompt(&mut self, _item: TextItem<'_>, _width: f64, _: &Session<'_>, _: &[EvaluatedProperty]) -> Option<TextAnswer> {
         None
     }
@@ -872,10 +875,33 @@ pub(crate) fn fingerprint_str(value: &str) -> u64 {
     hasher.finish()
 }
 
-pub(crate) fn plain_text(values: Values<'_>, value: Value) -> Result<String> {
+pub fn plain_text(values: Values<'_>, value: Value) -> Result<String> {
     let mut out = String::new();
     plain_text_into(values, value, &mut out)?;
     Ok(out)
+}
+
+pub fn span_text<'a>(values: Values<'a>, item: Value) -> Result<std::borrow::Cow<'a, str>> {
+    let text = match item {
+        Value::Record(id) => {
+            let (keys, fields) = values.record(id)?;
+            let mut found = Value::Null;
+            for (&key, &field) in keys.iter().zip(fields) {
+                if values.string(key)? == "text" {
+                    found = field;
+                }
+            }
+            found
+        }
+        other => other,
+    };
+    if let Value::String(id) = text
+        && let part = values.string(id)?
+        && part.len() <= crate::values::STRING_BYTES
+    {
+        return Ok(part.into());
+    }
+    values.text(text).map(Into::into)
 }
 
 fn plain_text_into(values: Values<'_>, value: Value, out: &mut String) -> Result<()> {
@@ -888,27 +914,7 @@ fn plain_text_into(values: Values<'_>, value: Value, out: &mut String) -> Result
         _ => return Ok(()),
     };
     for &item in items.iter().take(MAX_SPANS) {
-        let text = match item {
-            Value::Record(id) => {
-                let (keys, fields) = values.record(id)?;
-                let mut found = Value::Null;
-                for (&key, &field) in keys.iter().zip(fields) {
-                    if values.string(key)? == "text" {
-                        found = field;
-                    }
-                }
-                found
-            }
-            other => other,
-        };
-        if let Value::String(id) = text
-            && let part = values.string(id)?
-            && part.len() <= crate::values::STRING_BYTES
-        {
-            out.push_str(part);
-        } else {
-            out.push_str(&values.text(text)?);
-        }
+        out.push_str(&span_text(values, item)?);
         if out.len() > crate::values::STRING_BYTES {
             return Err(Error::Limit("span text"));
         }

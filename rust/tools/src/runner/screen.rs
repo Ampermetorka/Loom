@@ -265,6 +265,7 @@ impl Screen<'_> {
                     .iter()
                     .filter_map(|(f, i)| Some((f.name.as_ref(), inputs[(*i)?]))),
                 letters,
+                host.text_queries(),
             );
             let bindings = functions
                 .iter()

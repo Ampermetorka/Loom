@@ -67,6 +67,18 @@ pub(super) enum Cut {
     Balance,
 }
 
+impl Cut {
+    pub(super) fn named(name: &str) -> Self {
+        match name {
+            "middle" => Self::Middle,
+            "head" | "start" => Self::Start,
+            "clip" => Self::Clip,
+            "balance" => Self::Balance,
+            _ => Self::End,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Cluster {
     advance: f64,
@@ -574,17 +586,17 @@ pub(super) struct Laid<'a> {
     pub rows: Vec<Row>,
     pub grid: loom_render::text::LineGrid,
     indent: loom_render::text::FirstLineIndent,
-    font: Face<'a>,
+    pub font: Face<'a>,
     end: u32,
     fixed: Option<f64>,
-    spans: Vec<Span<'a>>,
+    pub spans: Vec<Span<'a>>,
     marks: Vec<loom_render::inline::Mark>,
     emoji: Vec<(loom_render::inline::Mark, loom_render::page_paint::ImageRequest<'static>)>,
     highlights: Vec<super::desktop_highlights::Highlight>,
     spoilers: Vec<TableRange>,
     pictured: Vec<TableRange>,
     links: Vec<super::desktop_highlights::Link<'a>>,
-    quotes: Option<super::desktop_quotes::Layout<'a>>,
+    pub quotes: Option<super::desktop_quotes::Layout<'a>>,
     counts: bool,
     cut_width: Option<f64>,
     narrowest: f64,
@@ -886,13 +898,7 @@ pub(super) fn lay<'a>(
             216 => indent = n.unwrap_or(0.),
             139 => {
                 if let Value::String(id) = p.value {
-                    cut = match request.values.string(id).map_err(|_| Error::Index)? {
-                        "middle" => Cut::Middle,
-                        "head" | "start" => Cut::Start,
-                        "clip" => Cut::Clip,
-                        "balance" => Cut::Balance,
-                        _ => Cut::End,
-                    }
+                    cut = Cut::named(request.values.string(id).map_err(|_| Error::Index)?);
                 }
             }
             _ => {}
@@ -1004,8 +1010,20 @@ pub(super) fn plain<'a>(
 ) -> Result<Laid<'a>, Error> {
     let bytes = TableRange { start: 0, count: text.len().try_into().map_err(|_| Error::Limit)? };
     let spans = vec![Span { bytes, face, gap: 0., kern: 0., attachment: None }];
+    faces(cache, text, spans, face, width, limit, Cut::End)
+}
+
+pub(super) fn faces<'a>(
+    cache: &mut Paragraphs,
+    text: &str,
+    spans: Vec<Span<'a>>,
+    face: Face<'a>,
+    width: f64,
+    limit: usize,
+    cut: Cut,
+) -> Result<Laid<'a>, Error> {
     let (rows, _, cut_width, narrowest, end) =
-        rows(cache, text, &spans, face, width, Inset::First(0.), limit, Cut::End)?;
+        rows(cache, text, &spans, face, width, Inset::First(0.), limit, cut)?;
     let metrics = face.metrics()?;
     let height = (f64::from(metrics.ascent) + f64::from(metrics.descent)).floor();
     Ok(Laid {

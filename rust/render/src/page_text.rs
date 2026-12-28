@@ -129,10 +129,10 @@ pub fn requested<T>(
     requested_with_font(session, instance, properties, font, text, spans, place, visit)
 }
 
-fn smooth_fonts(session: &Session<'_>, properties: &[EvaluatedProperty]) -> Result<bool, Error> {
+fn smooth_fonts(values: Values<'_>, properties: &[EvaluatedProperty]) -> Result<bool, Error> {
     let smooth = properties.iter().rev()
         .find(|p| p.key == 145 && p.action.is_none())
-        .map(|p| session.values().truth(p.value));
+        .map(|p| values.truth(p.value));
     Ok(smooth.transpose().map_err(|_| Error::Index)?.unwrap_or(false))
 }
 
@@ -147,18 +147,44 @@ pub fn requested_with_font<T>(
     visit: impl FnOnce(TextRequest<'_>) -> T,
 ) -> Result<T, Error> {
     let item = session.instances().get(instance as usize).ok_or(Error::Index)?;
+    let owner = (item.kind, item.identity, instance);
+    owned(owner, session.values(), properties, font, text, spans, place, visit)
+}
+
+pub fn requested_alone<T>(
+    values: Values<'_>,
+    properties: &[EvaluatedProperty],
+    font: crate::page_font::PageFont<'_>,
+    text: String,
+    spans: Value,
+    place: TextPlace,
+    visit: impl FnOnce(TextRequest<'_>) -> T,
+) -> Result<T, Error> {
+    let owner = (crate::Kind::Text as u8, InstanceId(0), 0);
+    owned(owner, values, properties, font, text, spans, place, visit)
+}
+
+fn owned<T>(
+    (kind, identity, instance): (u8, InstanceId, u32),
+    values: Values<'_>,
+    properties: &[EvaluatedProperty],
+    font: crate::page_font::PageFont<'_>,
+    text: String,
+    spans: Value,
+    place: TextPlace,
+    visit: impl FnOnce(TextRequest<'_>) -> T,
+) -> Result<T, Error> {
     let style = properties
         .iter()
         .rev()
         .find(|p| p.key == 67 && p.action.is_none())
         .map_or(Value::Null, |p| p.value);
-    let smooth_fonts = smooth_fonts(session, properties)?;
-    session
-        .values()
+    let smooth_fonts = smooth_fonts(values, properties)?;
+    values
         .with_markdown_runs(style, text, spans, |text, spans, span_values| {
             visit(TextRequest {
-                kind: item.kind,
-                identity: item.identity,
+                kind,
+                identity,
                 instance,
                 text,
                 spans,
@@ -166,7 +192,7 @@ pub fn requested_with_font<T>(
                 font,
                 smooth_fonts,
                 span_values,
-                values: session.values(),
+                values,
                 inner: place.inner,
                 color: place.color,
                 suffix: place.suffix,
@@ -1157,7 +1183,7 @@ impl PageText {
                         spans: Value::Null,
                         properties,
                         font: crate::page_font::PageFont::read(s.session, instance)?,
-                        smooth_fonts: smooth_fonts(s.session, properties)?,
+                        smooth_fonts: smooth_fonts(s.session.values(), properties)?,
                         span_values: s.session.values(),
                         values: s.session.values(),
                         inner: Frame {

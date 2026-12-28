@@ -6,7 +6,7 @@ use loom_render::{
     runtime::{Align, Size, Theme},
     text::{
         AccessHost, EvaluatedProperty, ImageItem, InstanceId, Session, ShownText, TextAnswer, TextHost,
-        TextItem, TextLink, TextPress, TextSpot, Value, Values,
+        TextItem, TextLink, TextPress, TextQueries, TextSpot, Value, Values,
     },
 };
 use std::collections::HashMap;
@@ -132,7 +132,7 @@ impl DesktopMeasurer {
     }
 }
 
-fn place(width: f64) -> TextPlace {
+pub(super) fn place(width: f64) -> TextPlace {
     TextPlace {
         inner: Frame {
             width,
@@ -201,6 +201,10 @@ impl DesktopMeasurer {
 }
 
 impl TextHost for DesktopMeasurer {
+    fn text_queries(&self) -> Option<TextQueries> {
+        Some(super::desktop_queries::answer)
+    }
+
     fn marker_width(&mut self, size: f32) -> Option<f64> {
         self.label_width("A", size, 400.)
     }

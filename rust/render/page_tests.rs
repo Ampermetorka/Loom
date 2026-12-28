@@ -209,13 +209,17 @@ fn software_letters_use_the_prepared_page_without_a_window() {
     .unwrap();
 }
 
-#[test]
-fn a_text_is_measured_in_its_own_font_without_its_line_limit() {
+fn greeting() -> Vec<u8> {
     let hex = concat!(
         "4c4f4f4d040003000b48656c6c6f207468657265057469746c6500000000000403000200",
         "0005011b0003020000000118000502010003000100000501000000000201020300000700",
     );
-    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+}
+
+#[test]
+fn a_text_is_measured_in_its_own_font_without_its_line_limit() {
+    let bytes = greeting();
     with_glyphs(|_| {
         let mut host = DesktopMeasurer::new(1.);
         let surface = PageSurface { viewport: Size { width: 400., height: 100. }, ..Default::default() };
@@ -232,6 +236,48 @@ fn a_text_is_measured_in_its_own_font_without_its_line_limit() {
         };
         assert_eq!(measured(1e6), (plain, 1));
         assert_eq!(measured(plain - 1.).1, 2);
+    });
+}
+
+#[test]
+fn a_page_measures_text_itself_with_the_letters_of_its_layout() {
+    use loom_render::text::{TextFacts, TextQuery, Value};
+    let bytes = greeting();
+    with_glyphs(|_| {
+        let mut host = DesktopMeasurer::new(1.);
+        let surface = PageSurface { viewport: Size { width: 400., height: 100. }, ..Default::default() };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let (layout, values) = (snapshot.layout, snapshot.session.values());
+        let nodes = (0..snapshot.session.instances().len()).filter_map(|i| Some(layout.layout.tree.n(layout.element(i)?)));
+        let plain = nodes.filter(|node| node.kind == loom_render::Kind::Text).map(|node| node.frame).last().unwrap();
+        let mut texts = snapshot.session.properties().iter().map(|p| p.value);
+        let text = texts.find(|&value| matches!(value, Value::String(id) if values.string(id) == Ok("Hello there"))).unwrap();
+        let ask = |name, font, max_width, line_limit| {
+            let query = TextQuery { name, text, font, max_width, line_limit, values };
+            host.text_queries().unwrap()(&query).unwrap()
+        };
+        let size = |font, width, limit| match ask("text.size", font, width, limit) {
+            TextFacts::Size(size, lines) => (size, lines),
+            _ => panic!(),
+        };
+        let ([width, height], 1) = size(Value::Null, f64::INFINITY, 0) else { panic!() };
+        assert_eq!((width.ceil(), height), (plain.width, plain.height));
+        assert!(size(Value::Int(20), f64::INFINITY, 0).0[0] > width);
+        let ([narrower, both], 2) = size(Value::Null, width - 1., 0) else { panic!() };
+        assert!(narrower < width - 1. && both == 2. * height);
+        assert_eq!(size(Value::Null, width - 1., 1).1, 1);
+        let TextFacts::Rows(rows) = ask("text.lines", Value::Null, width - 1., 0) else { panic!() };
+        assert_eq!(rows.iter().map(|row| row.text.as_str()).collect::<Vec<_>>(), ["Hello ", "there"]);
+        assert!(rows.iter().all(|row| row.ink.is_some_and(|[_, y, ink, _]| y < 0. && ink < row.width)));
+        let TextFacts::Clusters(clusters) = ask("text.clusters", Value::Null, f64::INFINITY, 0) else { panic!() };
+        assert_eq!(clusters.iter().map(|c| c.text.as_str()).collect::<String>(), "Hello there");
+        assert!(clusters.windows(2).all(|pair| pair[0].edges[1] == pair[1].edges[0]));
+        assert_eq!(clusters.last().unwrap().edges[1], width);
+        let TextFacts::Clusters(clusters) = ask("text.clusters", Value::Null, width - 1., 1) else { panic!() };
+        let last = clusters.last().unwrap();
+        assert_eq!((last.text.as_str(), last.index), ("…", None));
+        assert!(last.edges[1] < width);
     });
 }
 
