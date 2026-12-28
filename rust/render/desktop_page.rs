@@ -447,6 +447,7 @@ impl NativePage {
             let stands_in = self.pictures.stands_in.take();
             *self = Self {
                 empty_secret_host,
+                scenes: self.scenes.restarted(),
                 ..Self::default()
             };
             self.pictures.stands_in = stands_in;
