@@ -657,7 +657,7 @@ Set `LOOM_DIALOG_SMOKE=1` to run `FileDialogTests` against real dialogs. They op
 
 ## Windows media keys
 
-LoomDesktop installs the system media transport controls as `Platform.current.mediaControls`. The media panel shows the published track, and media keys, panel buttons and seeking arrive on the main thread. The Rust host opens the controls on its own thread with the first track, so that track appears a moment later. The cover comes from `WindowsMediaControls` as a PNG with sides of up to 512 pixels. A track without a cover, or with one that can't be read, is shown without it. If Windows can't open the controls, the panel stays empty until the next start.
+LoomDesktop installs the system media transport controls as `Platform.current.mediaControls`. The media panel shows the published track, and media keys, panel buttons and seeking arrive on the main thread. The Rust host opens the controls on its own thread with the first track, so that track appears a moment later. That thread then answers the messages to the window that Windows makes for the controls, so signing out or shutting down doesn't wait for it. The cover comes from `WindowsMediaControls` as a PNG with sides of up to 512 pixels. A track without a cover, or with one that can't be read, is shown without it. If Windows can't open the controls, the panel stays empty until the next start.
 
 `cargo test --manifest-path ../gpui/Cargo.toml --features capture --locked transport -- --ignored` reads the panel back from Windows and presses its buttons. `LOOM_MEDIA_SMOKE=1` lets `MediaControlsTests` press real media keys, so stop other players first.
 
