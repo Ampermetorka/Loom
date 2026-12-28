@@ -142,7 +142,7 @@ pub struct Target {
 }
 
 impl Target {
-    pub(super) fn takes_press(&self) -> bool {
+    pub(crate) fn takes_press(&self) -> bool {
         match self.control.kind {
             Kind::Field => !self.is_shut_field,
             _ => self.is_picker || self.control.interactive(),

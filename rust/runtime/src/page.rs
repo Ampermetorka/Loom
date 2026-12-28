@@ -1155,6 +1155,34 @@ impl<'doc> Page<'doc> {
         Ok(hit.map(|h| self.session.instances()[h.instance as usize].identity.0))
     }
 
+    pub fn text_drop_at(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
+        use crate::{controls::field_label::{SECRET_FIELD, SECURE}, layout::tree::Kind, model::Value};
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        let mut walk = crate::controls::hit::HitWalk::default();
+        let found = walk.first(&scene.tree, scene.root, point, |hit| scene.targets[hit.instance as usize].takes_press());
+        let Some(hit) = found else { return Ok(None) };
+        let (node, values) = (self.session.instances()[hit.instance as usize], self.session.values());
+        let target = &scene.targets[hit.instance as usize];
+        let is_field = matches!(Kind::from_code(node.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField));
+        let is_open = !target.declines_focus || self.layout.active_field(hit.instance).is_some();
+        if !is_field || !is_open || target.control.disabled {
+            return Ok(None);
+        }
+        for property in node.properties.slice(self.session.properties()).unwrap_or_default() {
+            let is_secret = match property.key {
+                SECURE => values.truth(property.value)?,
+                SECRET_FIELD => property.value != Value::Null && !values.text(property.value)?.is_empty(),
+                _ => false,
+            };
+            if is_secret {
+                return Ok(None);
+            }
+        }
+        Ok(Some(hit))
+    }
+
     pub fn segment_wheel_at(&mut self, point: Point) -> Result<Option<(u64, f64)>> {
         use crate::layout::tree::Kind;
         if !self.session.document().facts().has_segments {
