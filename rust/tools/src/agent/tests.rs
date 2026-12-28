@@ -16,7 +16,8 @@ impl Repo {
             "Text(\"Changed\")\n",
         )
         .unwrap();
-        fs::write(root.join("profile.json"),r#"{"name":"Shop","docs":{"checkout":"checkout.md"},"prelude":"prelude.loom","libraries":["shop.json"]}"#).unwrap();
+        fs::write(root.join("profile.json"),r#"{"name":"Shop","docs":{"checkout":"checkout.md"},"prelude":"prelude.loom","libraries":["shop.json"],"contracts":"contracts.json"}"#).unwrap();
+        fs::write(root.join("contracts.json"),r#"{"version":1,"contracts":{"PriceTag":{"component":"PriceTag","family":"shop","parameters":["label"],"summary":"Price","sample":"label: \"Tea\"","version":1}}}"#).unwrap();
         fs::write(
             root.join("prelude.loom"),
             "let pageInset = 16\ncomponent PriceTag(label) { Text(label) }\n",
@@ -346,4 +347,45 @@ fn inspection_tools_check_their_arguments() {
         assert_eq!(answer.field("ok"), &Value::Bool(false), "{name} {args}");
         assert!(answer.string("error").unwrap().starts_with(error), "{name} {args}");
     }
+}
+
+#[test]
+fn contract_test_diff_task_and_ast_tools() {
+    let repo = Repo::new("part-two");
+    let contract = repo.tool("contract_test", r#"{"component":"PriceTag"}"#);
+    assert_eq!(contract.field("passed"), &Value::Bool(true), "{contract:?}");
+    assert!(contract.contains("frames") && contract.contains("fired"));
+    for (args, error) in [
+        (r#"{"component":"Nope"}"#, "Unknown component"),
+        (r#"{"component":"PriceTag","skin":"x"}"#, "Unknown skin"),
+        ("{}", "missing component"),
+    ] {
+        let answer = repo.tool("contract_test", args);
+        assert_eq!(answer.string("error"), Some(error));
+    }
+    let diff = repo.tool("diff", r#"{"id":"shop.empty","version":0}"#);
+    assert!(!diff.field("changes").as_list().unwrap().is_empty());
+    let same = repo.tool("diff", r#"{"id":"shop.home","version":0}"#);
+    assert!(same.field("changes").as_list().unwrap().is_empty());
+    let missing = repo.tool("diff", r#"{"id":"shop.empty","version":3}"#);
+    assert_eq!(missing.string("error"), Some("No such version"));
+    let task = repo.tool(
+        "task",
+        r#"{"screen":"shop.empty","goal":"truncation","budget":1}"#,
+    );
+    assert_eq!(task.string("stop"), Some("satisfied"));
+    let task = repo.tool(
+        "task",
+        r#"{"screen":"shop.empty","goal":"truncation","budget":0}"#,
+    );
+    assert!(task.string("error").unwrap().starts_with("Use 1"));
+    let bad = repo.tool(
+        "ast",
+        r#"{"id":"shop.home","edits":[{"old":"a","new":"b"}]}"#,
+    );
+    assert_eq!(bad.string("error"), Some("Expected structural operations"));
+    let edit = r#"{"id":"shop.home","edits":[{"op":"addModifier","element":"title","value":"padding(3)"}]}"#;
+    let good = repo.tool("ast", edit);
+    assert_eq!(good.field("installed"), &Value::Bool(false));
+    assert!(good.string("diff").unwrap().contains("padding(3)"));
 }

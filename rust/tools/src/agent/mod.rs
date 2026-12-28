@@ -7,7 +7,7 @@ use crate::{
     export::pretty,
     files, find, json,
     protocol::{Fields, object},
-    runner::{ast, budget, drive, graph},
+    runner::{ast, budget, contracts::test as contract_test, drive, graph},
 };
 use loom_compiler::{CompileError, Document, Options, Trust};
 use std::{
@@ -44,7 +44,11 @@ fn specs() -> Vec<Value> {
                             | "loom_redo"
                             | "loom_goto"
                             | "loom_read_components"
+                            | "loom_ast"
                             | "loom_budget"
+                            | "loom_contract_test"
+                            | "loom_diff"
+                            | "loom_task"
                             | "loom_query"
                             | "loom_tree"
                             | "loom_why"
@@ -357,6 +361,73 @@ impl Host {
         Ok(object([("elements", drive::tree_tool(file, env, query, width)?)]))
     }
 
+    fn number(args: &Value, key: &str) -> Result<Option<f64>> {
+        match args.field(key) {
+            Value::Null if !args.contains(key) => Ok(None),
+            Value::Int(n) if (0..=1_000_000).contains(n) => Ok(Some(*n as f64)),
+            Value::Double(n) if (0. ..=1_000_000.).contains(n) => Ok(Some(*n)),
+            _ => Err(format!("{key} must be a non-negative number")),
+        }
+    }
+
+    /// The elements of a screen file, as `loom_tree` lists them for a comparison.
+    fn rows(&self, file: &Path, width: Option<f64>) -> Result<Vec<Value>> {
+        let query = drive::Query::new(None, None, 64000);
+        let rows = drive::tree_tool(file, &self.config.env, query, width)?;
+        Ok(rows.as_list().unwrap_or_default().to_vec())
+    }
+
+    fn diff(&self, args: &Value) -> Result<Value> {
+        let id = self.id(args)?;
+        let version = |key: &str| -> Result<Option<PathBuf>> {
+            let Some(n) = Self::number(args, key)? else {
+                return Ok(None);
+            };
+            // Only version 0, the bundled screen, exists: this host keeps no history.
+            match (n == 0.).then(|| self.bundled.get(id)).flatten() {
+                Some(path) => Ok(Some(path.clone())),
+                None => Err("No such version".into()),
+            }
+        };
+        let before = version("version")?.ok_or("Missing version")?;
+        let after = match version("to")? {
+            Some(path) => path,
+            None => self
+                .changes
+                .get(id)
+                .or_else(|| self.bundled.get(id))
+                .cloned()
+                .ok_or("No current source")?,
+        };
+        let points = Self::number(args, "points")?.unwrap_or(0.);
+        let color = Self::number(args, "color")?.unwrap_or(0.) as i64;
+        let width = Some(400.);
+        let (a, b) = (self.rows(&before, width)?, self.rows(&after, width)?);
+        Ok(object([(
+            "changes",
+            crate::elements::compare(&a, &b, points, color, 80),
+        )]))
+    }
+
+    fn contract_test(&self, args: &Value) -> Result<Value> {
+        let name = required(args, "component")?;
+        let profile = self.config.profile.as_ref();
+        let contract = profile
+            .and_then(|p| p.contracts.get(name))
+            .ok_or("Unknown component")?;
+        if args.string("skin").is_some_and(|skin| skin != "builtin") {
+            return Err("Unknown skin".into());
+        }
+        let active = self.config.prelude.as_ref().map_or("", |(_, s)| s.as_str());
+        let reference = profile.and_then(|p| p.reference_prelude.as_deref());
+        contract_test(
+            contract,
+            self.config.env.prelude.as_ref(),
+            reference,
+            active,
+        )
+    }
+
     fn dispatch(&self, name: &str, args: &Value) -> Result<Value> {
         match name {
             "loom_docs" => self.docs(args),
@@ -453,6 +524,24 @@ impl Host {
                 }
             }
             "loom_graph" => self.graph(args),
+            "loom_diff" => self.diff(args),
+            "loom_contract_test" => self.contract_test(args),
+            "loom_ast" => {
+                let ops = args.field("edits").as_list();
+                if !ops.is_some_and(|l| l.iter().all(|e| e.string("op").is_some())) {
+                    return Err("Expected structural operations".into());
+                }
+                let mut report = self.check(Some(self.id(args)?), &self.patch(args)?)?;
+                if let Value::Record(fields) = &mut report {
+                    fields.set("installed", Value::Bool(false))
+                }
+                Ok(report)
+            }
+            "loom_task" => {
+                let file = self.file(args)?;
+                let id = required(args, "screen")?;
+                task::tool(id, file, &self.config.env, args).map(Value::Record)
+            }
             "loom_budget" | "loom_query" | "loom_tree" | "loom_why" => self.inspect(name, args),
             "loom_version" => Ok(object([("tracked", Value::Bool(false))])),
             "loom_pending_changes" => Ok(object([("changes", Value::list(vec![]))])),

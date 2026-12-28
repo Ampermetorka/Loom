@@ -36,6 +36,30 @@ screens = sorted(item["id"] for item in json.loads(listed.stdout)["screens"])
 if args.limit:
     screens = screens[: args.limit]
 
+# a changed copy of some screens as overrides, so that loom_diff has two versions to compare
+changed = []
+for id in screens[::7]:
+    text = (folder / f"{id}.loom").read_text(errors="replace")
+    new = re.sub(r"\.padding\((\d+)\)", lambda m: f".padding({int(m.group(1)) + 9})", text, count=1)
+    if new == text:
+        new = re.sub(r'Text\("([^"\\]+)"', lambda m: f'Text("{m.group(1)} and some longer words"', text, count=1)
+    if new != text:
+        (overrides / f"{id}.loom").write_text(new)
+        changed.append(id)
+
+def element_edits(id):
+    """Structural edits on the first elements of the screen that have an id of their own."""
+    shown = subprocess.run([args.rust, "tool", "loom_tree", json.dumps({"screen": id}), "--repo", str(root), "--overrides", str(overrides)], capture_output=True)
+    try:
+        found = [r["id"] for r in json.loads(shown.stdout)["elements"] if r.get("id") and not r["id"].startswith(("@", "vstack@", "text@"))]
+    except (ValueError, KeyError):
+        return []
+    edits = []
+    for element in found[:2]:
+        edits += [{"op": "addModifier", "element": element, "value": "padding(3)"}, {"op": "wrap", "element": element, "container": "HStack"}]
+    return edits
+
+
 CALLS = []
 for id in screens:
     CALLS += [
@@ -52,7 +76,19 @@ for id in screens:
         ("loom_query", {"screen": id, "selector": "kind=button", "tokens": 400}),
         ("loom_budget", {"screen": id}),
     ]
+for id in screens:
+    CALLS += [
+        ("loom_diff", {"id": id, "version": 0}),
+        ("loom_diff", {"id": id, "version": 0, "to": 0}),
+        ("loom_diff", {"id": id, "version": 0, "points": 2, "color": 3}),
+        *[("loom_ast", {"id": id, "edits": [edit]}) for edit in element_edits(id)],
+        ("loom_task", {"screen": id, "goal": "truncation", "budget": 2}),
+        ("loom_task", {"screen": id, "goal": "overflow", "budget": 1, "tokens": 500}),
+    ]
 CALLS += [
+    ("loom_diff", {"id": screens[0], "version": 5}),
+    ("loom_ast", {"id": screens[0], "edits": [{"old": "a", "new": "b"}]}),
+    ("loom_task", {"screen": screens[0], "goal": "truncation", "budget": 0}),
     ("loom_tree", {}),
     ("loom_tree", {"screen": "nope"}),
     ("loom_query", {"screen": screens[0]}),
@@ -60,13 +96,47 @@ CALLS += [
 ]
 
 
+def rows(id, folder_args):
+    out, err, code = run(["tree", id, "--tokens", "64000", "--width", "400", "--json"], folder_args)
+    return json.loads(out)["elements"] if code == 0 else None
+
+
+def diff_reference(call):
+    """loomc diff of the two trees: version 0 is the bundled file, the current version the override."""
+    id = call["id"]
+    if call.get("version") != 0 or call.get("to", 0) != 0 and "to" in call:
+        return None
+    before = rows(id, [])
+    if before is None:
+        return None
+    after = before
+    if "to" not in call and id in changed:
+        # the override lives outside the repo: tree takes it by path
+        after = json.loads(run(["tree", str(overrides / f"{id}.loom"), "--tokens", "64000", "--width", "400", "--json"])[0] or "null")
+        after = after and after["elements"]
+        if after is None:
+            return None
+    pair = []
+    for n, value in enumerate((before, after)):
+        path = out / f"rows{n}.json"
+        path.write_text(json.dumps(value))
+        pair.append(str(path))
+    flags = []
+    for key, flag in (("points", "--points"), ("color", "--color")):
+        if key in call:
+            flags += [flag, str(call[key])]
+    answer, err, code = run(["diff", *pair, *flags, "--json"])
+    return answer, err, code
+
+
 def command(name, call):
     """The equivalent `loomc` command line, and a function that turns its answer into the tool answer."""
+    screen = str(overrides / f"{call['screen']}.loom") if call.get("screen") in changed else call.get("screen")
     if name == "loom_budget":
-        return ["budget", call["screen"]]
+        return ["budget", screen]
     if name == "loom_query":
-        return ["query", call["screen"], call["selector"]] + (["--tokens", str(call["tokens"])] if "tokens" in call else [])
-    line = ["tree", call["screen"]]
+        return ["query", screen, call["selector"]] + (["--tokens", str(call["tokens"])] if "tokens" in call else [])
+    line = ["tree", screen]
     for key in ("element", "question", "tokens"):
         if key in call:
             line += [f"--{key}", str(call[key])]
@@ -83,6 +153,26 @@ def tool(name, call):
 
 
 def reference(name, call):
+    if name == "loom_diff":
+        got = diff_reference(call)
+        if got is None:
+            return None
+        value = json.loads(got[0])
+        return json.dumps({"changes": value["changes"], "ok": True}), got[1], 0
+    if name == "loom_ast":
+        out_, err, code = run(["ast", str(overrides / f"{call['id']}.loom") if call["id"] in changed else call["id"], json.dumps(call["edits"]), "--json"])
+        value = json.loads(out_)
+        if code == 0:
+            # the tool answers the check report of the edit, whose diff is the command's diff
+            return json.dumps({"diff": value["diff"], "ok": True}), err, 0
+        return json.dumps({"error": value.get("error"), "ok": False}), err, 1
+    if name == "loom_task":
+        goal = call["goal"]
+        line = ["task", str(overrides / f"{call['screen']}.loom") if call["screen"] in changed else call["screen"], goal, str(call["budget"]), "--json"] + (["--tokens", str(call["tokens"])] if "tokens" in call else [])
+        out_, err, code = run(line)
+        value = json.loads(out_)
+        value["ok"] = "error" not in value
+        return json.dumps(value), err, 0 if value["ok"] else 1
     if "screen" not in call or call["screen"] not in screens or (name == "loom_query" and "selector" not in call) or (name == "loom_why" and not {"element", "question"} <= call.keys()):
         # argument errors are the tool's own: the commands have no such words
         return None
@@ -119,6 +209,9 @@ differ = []
 checked = 0
 for name, call in CALLS:
     a = tool(name, call)
+    if name == "loom_ast" and a[2] == 0 and "diff" in json.loads(a[0]):
+        # the tool answers the check report of the edit: its diff is compared with the command's, the rest of the report is the tool's own
+        a = (json.dumps({"diff": json.loads(a[0])["diff"], "ok": True}), a[1], 0)
     b = reference(name, call)
     if b is None:
         # argument errors: only that the tool refuses with a one-line error and exit status 1
