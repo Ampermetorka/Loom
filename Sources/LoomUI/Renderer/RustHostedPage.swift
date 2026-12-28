@@ -503,6 +503,15 @@ final class RustHostedPage: ElementBodies {
 
     func side(of toggle: Element, turnedTo side: Bool?) -> Bool? { var answer = path(toggle).flatMap { observe([.string("switchSide"), .list($0), side.map(Value.bool) ?? .null]) }; return answer?.byte().map { $0 == 1 } }
 
+    func movingParts(_ parts: [Element]) -> Set<ObjectIdentifier> {
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let asked = parts.compactMap { part in runtime?.pagePath(to: part, &known).map { (ObjectIdentifier(part), Value.list($0)) } }
+        guard !asked.isEmpty, var reply = observe([.string("movingParts"), .list(asked.map { $0.1 })]) else { return [] }
+        var moving = Set<ObjectIdentifier>()
+        for (id, _) in asked where reply.byte() == 1 { moving.insert(id) }
+        return moving
+    }
+
     func slide(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String, at start: Double) {
         let offset = offset.map { Value.list([.double(Double($0.x)), .double(Double($0.y))]) } ?? .null
         slides.append((row.link, [offset, .int(fades ? 1 : 0), height.map { .double(Double($0)) } ?? .null, .double(start), .double(duration), .string(curve)]))

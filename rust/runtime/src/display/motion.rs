@@ -1654,6 +1654,11 @@ impl Movers {
         self.motions.iter().filter(move |(_, motion)| glides(motion)).map(|(&e, _)| e)
     }
 
+    pub fn displaces(&self, e: u32) -> bool {
+        // The host can finish its row change after layout, before the first frame starts the tracks.
+        self.lending && (self.updates.left.contains_key(&e) || self.moves(e))
+    }
+
     pub fn moves(&self, e: u32) -> bool {
         self.motions
             .get(&e)

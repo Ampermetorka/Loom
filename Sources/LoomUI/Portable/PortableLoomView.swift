@@ -93,6 +93,7 @@ public protocol LoomViewSurface: AnyObject {
     func rowShift(of element: Element) -> CGPoint
     func drawsLayer(of element: Element) -> Bool
     func movesItself(_ element: Element) -> Bool
+    func movingParts(_ parts: [Element]) -> Set<ObjectIdentifier>
     func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String)
     func ghost(of row: Element) -> AnyObject?
     func fade(_ ghost: AnyObject, as id: AnyHashable, in frame: CGRect, duration: Double)
@@ -269,6 +270,7 @@ public extension LoomViewSurface {
     func rowShift(of element: Element) -> CGPoint { .zero }
     func drawsLayer(of element: Element) -> Bool { false }
     func movesItself(_ element: Element) -> Bool { false }
+    func movingParts(_ parts: [Element]) -> Set<ObjectIdentifier> { Set(parts.filter(movesItself).map(ObjectIdentifier.init)) }
     func moveRow(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String) {}
     func ghost(of row: Element) -> AnyObject? { nil }
     func fade(_ ghost: AnyObject, as id: AnyHashable, in frame: CGRect, duration: Double) {}

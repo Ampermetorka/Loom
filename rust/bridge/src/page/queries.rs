@@ -150,6 +150,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         return Some(w.0);
     }
+    if let [Input::Text("movingParts"), Input::List(ways)] = request {
+        let mut w = Writer(Vec::with_capacity(ways.len()));
+        for part in row_ways::rows(&live.page, ways)? {
+            w.byte(part.is_some_and(|id| live.page.moves_itself(id)).into())?;
+        }
+        return Some(w.0);
+    }
     if let [Input::Text("scope"), args @ ..] = request {
         let snapshot = live.page.snapshot().ok()?;
         let revision = snapshot.revision;

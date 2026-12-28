@@ -1676,6 +1676,11 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    pub fn moves_itself(&mut self, id: InstanceId) -> bool {
+        self.layout.ensure_by_identity();
+        self.layout.live(id).is_some_and(|e| self.layout.movers.displaces(e))
+    }
+
     pub fn slide_rows(&mut self, slides: impl IntoIterator<Item = (crate::identity::InstanceId, crate::display::RowSlide)>) {
         if self.layout.slide_rows(slides) {
             self.show_rows_again();
