@@ -1039,7 +1039,7 @@ fn write_lent_target(page: &loom_runtime::page::Page<'_>, at: u32, frame: loom_r
     write_target(session, at, w)
 }
 
-fn instance(page: &loom_runtime::page::Page<'_>, identity: i64) -> Option<u32> {
+pub(super) fn instance(page: &loom_runtime::page::Page<'_>, identity: i64) -> Option<u32> {
     page.snapshot().ok()?.session.instances().iter().position(|item| item.identity.0 == identity as u64).map(|at| at as u32)
 }
 

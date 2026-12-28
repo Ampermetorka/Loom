@@ -398,6 +398,18 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     pointed = point(x, y).map(|at| (at, buttons));
                     continue;
                 }
+                if let Some(&[Input::Int(19), way]) = list(row) {
+                    if rows.len() != 1 {
+                        return None;
+                    }
+                    let page = &mut guard.as_mut()?.page;
+                    let id = super::row_ways::rows(page, &[way])?.pop()??;
+                    let at = super::queries::instance(page, id.0 as i64)?;
+                    for (instance, distance) in page.tab_reveal(at).ok()? {
+                        events.push(TimedInput { time: surface.now, event: Control::ScrollBy { instance, distance } });
+                    }
+                    continue;
+                }
                 let event = control(row)?;
                 if matches!(event, Control::ClickPress { .. } | Control::Key(_)) && modifiers & SHIFT != 0 {
                     events.push(TimedInput { time: surface.now, event: Control::HoldShift });
@@ -1131,6 +1143,39 @@ mod tests {
         assert_eq!(press(65., 1), focus(1, true));
         assert_eq!(send(&[Input::Int(12), Input::Text("7")]), "");
         assert_eq!(press(25., 1), focus(1, false));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn host_focus_reveals_the_addressed_control_inside_the_insets() {
+        use Input::{Int, List, Null};
+        let id = open(r#"ScrollView { VStack(spacing: 0) {
+            Rect().frame(height: 120)
+            Rect().frame(height: 20).focusable()
+            Rect().frame(height: 180)
+        } }.contentInsets(bottom: 10).fillWidth().fillHeight()"#);
+        let way = crate::with_page_snapshot(id, |s| {
+            let items = s.session.instances();
+            let mut step = Some(3);
+            let mut path = Vec::new();
+            while let Some(i) = step {
+                let item = &items[i as usize];
+                path.push([Int(item.node.0 as i64), Int(0), Null]);
+                step = item.parent;
+            }
+            path.into_iter().rev().flatten().collect::<Vec<_>>()
+        }).unwrap();
+        let send = |path: &[Input<'_>]| {
+            let surface = [200, 100, 0, 1, 1, 4, 1, 1].map(Int);
+            let mut packet = b"LPI1".to_vec();
+            packet.extend(written(&[List(&surface), List(&[]), List(&[Int(0); 3]), List(&[List(&[Int(19), List(path)])])]));
+            let answer = dispatch(id, Some(&packet));
+            assert_eq!(answer.state, crate::DONE);
+            assert!(crate::free(answer.id));
+            crate::with_page_snapshot(id, |s| s.layout.layout.offset(s.layout.root()).y).unwrap()
+        };
+        assert_eq!(send(&way), 58.);
+        assert_eq!(send(&way), 58.);
         assert!(crate::free(id));
     }
 
