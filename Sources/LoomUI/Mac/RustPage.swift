@@ -2458,14 +2458,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         flushPendingSync()
         guard view.rustDeferredLayout, let place = places.first(where: { $0.element === scroll }) else { return nil }
         if let pinTable, pinTable.scroll == place.instance { return pinTable.rows }
-        guard var reader = answer([.string("pinRows"), .int(place.instance)]), let origin = reader.double(), let count = reader.count() else { return nil }
-        var offsets: [CGFloat] = [], heights: [CGFloat] = [], indices: [Value: Int] = [:]
-        for _ in 0..<count {
-            guard let offset = reader.double(), let height = reader.double() else { return nil }
-            offsets.append(offset); heights.append(height)
-        }
-        for index in 0..<count { guard let key = reader.value() else { return nil }; if indices[key] == nil { indices[key] = index } }
-        let rows = LoomPinRows(offsets: offsets, heights: heights, origin: origin, indices: indices)
+        guard let rows = LoomPinRows(answer([.string("pinRows"), .int(place.instance)])) else { return nil }
         pinTable = (place.instance, rows)
         return rows
     }

@@ -68,10 +68,18 @@ public struct LoomPinRows: Equatable {
     private let indices: [Value: Int]
 
     public init(offsets: [CGFloat], heights: [CGFloat], origin: CGFloat, indices: [Value: Int]) {
-        self.offsets = offsets
-        self.heights = heights
-        self.origin = origin
-        self.indices = indices
+        (self.offsets, self.heights, self.origin, self.indices) = (offsets, heights, origin, indices)
+    }
+
+    package init?(_ reply: LoomRustReader?) {
+        guard var reader = reply, let origin = reader.double(), let count = reader.count() else { return nil }
+        var offsets: [CGFloat] = [], heights: [CGFloat] = [], indices: [Value: Int] = [:]
+        for _ in 0..<count {
+            guard let offset = reader.double(), let height = reader.double() else { return nil }
+            offsets.append(offset); heights.append(height)
+        }
+        for index in 0..<count { guard let key = reader.value() else { return nil }; if indices[key] == nil { indices[key] = index } }
+        self.init(offsets: offsets, heights: heights, origin: origin, indices: indices)
     }
 
     public func index(of key: Value) -> Int? {
@@ -165,9 +173,7 @@ public struct LoomRowPinScrollState {
     private var seen: LoomRowPinScrollView?
     public private(set) var moving = false
 
-    public mutating func reset() {
-        seen = nil
-    }
+    public mutating func reset() { seen = nil }
 
     public mutating func moved(to now: LoomRowPinScrollView, handler: Bool) -> LoomRowPinScrollChange? {
         let old = seen
@@ -180,9 +186,8 @@ public struct LoomRowPinScrollState {
     }
 
     public mutating func rested() -> Bool {
-        guard moving else { return false }
-        moving = false
-        return true
+        defer { moving = false }
+        return moving
     }
 }
 
@@ -190,9 +195,7 @@ public struct LoomRowPinRowCache {
     private var keys: (list: ObjectIdentifier, generation: Int, count: Int, rows: LoomRuntime.RowKeyIndices)?
     private var stale = false
 
-    public mutating func reset() {
-        stale = true
-    }
+    public mutating func reset() { stale = true }
 
     public mutating func rows(of scroll: Element, in runtime: LoomRuntime) -> LoomPinRows? {
         for list in runtime.lazyForEaches {

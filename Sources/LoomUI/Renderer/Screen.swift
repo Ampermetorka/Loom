@@ -57,7 +57,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard permitsRustDisplay else { return decline("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return decline("canvas transform or blend") }
         #if LOOM_NO_SWIFT_ENGINE
-        painter.resetWake()
         guard let page = prepareRustPage(size, scale, time) else { return false }
         #else
         let page: DisplayPage
@@ -124,6 +123,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     #if LOOM_NO_SWIFT_ENGINE
     private func prepareRustPage(_ size: CGSize, _ scale: Double, _ time: Double) -> DisplayPage? {
+        painter.resetWake()
         if let reason = updateHostedPage(size, scale: scale, time: time) { _ = decline(reason); return nil }
         guard let handle = hostedPage?.handle else { return nil }
         rustPageTime = (time, clock.uptime())
@@ -164,6 +164,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 children.append((name, result.handle))
             }
         }
+        if parent == nil && pinsLag { painter.again(0) }
+        if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
         let moving = hostedPage?.isMoving == true
         finishPointer(at: time, places: (runtime.changeCount, 0, nil, moving), drawsAgainSoon: moving)
         return (handle, children)

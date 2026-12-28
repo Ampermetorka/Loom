@@ -32,6 +32,7 @@ final class RustHostedPage {
     private var landing: [ElementLink] = [], skipsEntrances = false, pulsed: [(row: ElementLink, start: Double)] = []
     private var concealed: [ElementLink] = [], concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
     private var heldPagers: [ObjectIdentifier: Bool] = [:], pagerStepped = false
+    private var pinTable: (scroll: Int, rows: LoomPinRows)?
     private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
     final class RowGhost {
         fileprivate let id: Int
@@ -222,7 +223,7 @@ final class RustHostedPage {
         }
         (surface, hasStepped) = (next, true)
         concealsAgain = true
-        pinEntriesRead = nil
+        (pinTable, pinEntriesRead) = (nil, nil)
         guard events.allSatisfy({ $0.asList.flatMap { session.deliver($0) } != nil }) else { return false }
         return session.render(values(next, names), scrolls, theme: theme) && readMotion()
     }
@@ -251,7 +252,7 @@ final class RustHostedPage {
         knowsRing = ringed == nil
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))]
         let packet = LoomRustPacket(.list([.list(values(surface)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
-        pinEntriesRead = nil
+        (pinTable, pinEntriesRead) = (nil, nil)
         guard let data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes() else { return nil }
         _ = readMotion()
         return data
@@ -420,7 +421,7 @@ final class RustHostedPage {
     private func open(_ runtime: LoomRuntime, _ palette: Palette, _ surface: Surface, _ names: Value?) -> Bool {
         session?.stopPageRows()
         (session, reason, self.surface, takesKeys) = (nil, nil, surface, Self.takesKeys(runtime))
-        (pins, pinShifts, pinEntriesRead) = ([:], [:], nil)
+        (pins, pinShifts, pinEntriesRead, pinTable) = ([:], [:], nil, nil)
         (slides, ghosts, fades, recordsRows, hasTurned, drafts, found, uncovered) = ([], [:], [], false, false, [], [], [:])
         (usesSwipes, isSwiping, held, swiped, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil, nil)
         let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }
@@ -439,6 +440,13 @@ final class RustHostedPage {
     private func sendRowRules() {
         _ = session?.request([.string("rowMoves"), .int(rowRules.fades ? 1 : 0), rowRules.backdrop.map { .string($0) } ?? .null])
         if rowRules.fades { _ = tick() }
+    }
+
+    func pinRows(_ instance: Int) -> LoomPinRows? {
+        if let pinTable, pinTable.scroll == instance { return pinTable.rows }
+        guard let rows = LoomPinRows(observe([.string("pinRows"), .int(instance)])) else { return nil }
+        pinTable = (instance, rows)
+        return rows
     }
 
     func pinEntries() -> [LoomRowPinEntry]? {

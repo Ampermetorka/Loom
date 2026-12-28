@@ -1707,6 +1707,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let f = page.control_frame(at).ok()?;
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
+        [Input::Text("drawnFrame"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let f = page.scroll_frame(at, None).ok()??;
+            w.floats(&[f.x, f.y, f.width, f.height])?;
+        }
         [Input::Text("rect"), Input::Int(key), ref tail @ ..] => {
             let at = match tail {
                 [] => instance(page, key)?,
