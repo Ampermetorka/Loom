@@ -1150,8 +1150,21 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     }
 
     @_spi(LoomDesktop) public func inHitShape(_ element: Element, _ point: CGPoint) -> Bool {
-        let shape = element.kind == .media ? mountedLayer(element).flatMap { $0.isCurrent ? $0.hosted as? LoomHostedHitShape : nil } : nil
+        guard element.kind == .media, !mountedLayers.isEmpty else { return element.inHitShape(point) }
+        var path: [ObjectIdentifier: [Value]] = [:], layer = mountedLayer(element)
+        if layer == nil, let way = runtime.pagePath(to: element, &path), var reply = presentedPage?.observe([.string("rowHandles"), .list([.list(way)])]),
+           let id = reply.integer(8), let target = pageSlots.mounts[id] { layer = mountedLayer(target.element) }
+        let shape = layer.flatMap { $0.isCurrent ? $0.hosted as? LoomHostedHitShape : nil }
         return element.inHitShape(point, hosted: shape?.takesPointer(at: point))
+    }
+
+    package func missedLayers(at point: CGPoint) -> [Value] {
+        guard !mountedLayers.isEmpty else { return [] }
+        return pageSlots.mounts.compactMap { id, slot in
+            guard let layer = mountedLayer(slot.element), layer.isCurrent, let shape = layer.hosted as? LoomHostedHitShape,
+                  !shape.takesPointer(at: layer.view.convert(point, from: self)) else { return nil }
+            return .int(Int(truncatingIfNeeded: id))
+        }
     }
 
     @discardableResult
@@ -1175,11 +1188,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     func regain(_ element: Element) { released[ObjectIdentifier(element)] = nil }
 
     package func mountMedia() {
-        guard committed, surface.session.lastUpdate > 0, slots != nil || hostedLayers != nil else { return }
+        guard committed, surface.session.lastUpdate > 0, slots != nil || hostedLayers != nil, let page = presentedPage else { return }
         mountedHierarchy = hierarchy
-        let kinds = nativeKinds.union([.media])
-        guard let page = presentedPage else { return }
-        let requested = kinds.map { Value.int(Int($0.rawValue)) }
+        let requested = nativeKinds.union([.media]).map { Value.int(Int($0.rawValue)) }
         let change = pageSlots.update(page, requested, runtime.document, controls: true, follows: { [slots] in slots?.control(of: $0)?.followsAncestorOpacity == true }, remove: { _ in })
         pendingChildViews.bind(pageSlots)
         var live = change == nil ? [] : pageSlots.elements

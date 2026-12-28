@@ -148,9 +148,6 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
         w.put(&identity.0.to_le_bytes())?;
         return Some(w.0);
     }
-    if question.is_empty() && live.page.field_edit().is_none() {
-        return Some(w.0);
-    }
     let host = TYPING.get()?;
     let rows = (host.rows)(FieldRows { layout: live.page.snapshot().ok()?.layout, other: None });
     let frame = |units, upstream| {
@@ -508,7 +505,19 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 return answer;
             }
             let mut events = Vec::with_capacity(rows.len() + 2);
+            let mut missed = Vec::new();
+            let mut press = None;
+            if let [Input::List(row @ [Input::Int(0), .., Input::List(ids)])] = rows {
+                press = Some(Input::List(row.split_last()?.1));
+                for &id in *ids {
+                    let Input::Int(id) = id else { return None };
+                    missed.push(id as u64);
+                }
+                missed.sort_unstable();
+                events.push(TimedInput { time: surface.now, event: Control::MissedLayers(&missed) });
+            }
             for &row in rows {
+                let row = press.unwrap_or(row);
                 if let Some(&[Input::Int(26), target]) = list(row) {
                     if rows.len() != 1 { return None }
                     let page = &mut guard.as_mut()?.page;

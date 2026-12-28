@@ -257,6 +257,7 @@ pub enum Input<'a> {
     Press {
         point: Point,
     },
+    MissedLayers(&'a [u64]),
     ClickPress {
         point: Point,
         clicks: u32,
@@ -862,6 +863,7 @@ impl Controls {
         self.pending_field = None;
         self.bar_time = events.first().map_or(self.bar_time, |input| input.time);
         self.follow_steps(scene, events);
+        let mut missed = Vec::new();
         let mut is_held = false;
         for (position, input) in events.iter().enumerate() {
             is_held |= matches!(input.event, Input::MovePress { .. });
@@ -1383,6 +1385,17 @@ impl Controls {
                     }
                     if ended {
                         self.drag = None;
+                    }
+                }
+                Input::MissedLayers(ids) => {
+                    for (i, target) in scene.targets.iter().enumerate() {
+                        if ids.binary_search(&target.identity.0).is_ok()
+                            && let Some(node) = scene.tree.nodes.get_mut(i)
+                            && !node.hidden
+                        {
+                            missed.push(i);
+                            node.hidden = true;
+                        }
                     }
                 }
                 Input::PressHandlerBegin { point, replacing } => {
@@ -1936,6 +1949,7 @@ impl Controls {
                 }
             }
         }
+        for i in missed { scene.tree.nodes[i].hidden = false; }
         self.follow_bar(scene, Input::ReportSteps);
         &self.changes
     }

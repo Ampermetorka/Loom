@@ -201,7 +201,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             redraw()
             return hostedPage?.readMotion() == true && tab
         }
-        guard drawsRustPage, !swipePress, let data = hostedPage?.send(events, at: p, modifiers: modifiers), data.count > 9 else { return false }
+        guard drawsRustPage, !swipePress else { return false }
+        var routed = events
+        if events.first?.first == .int(0), let missed = hostingView?.missedLayers(at: p), !missed.isEmpty { routed[0].append(.list(missed)) }
+        guard let data = hostedPage?.send(routed, at: p, modifiers: modifiers), data.count > 9 else { return false }
         let end = 9 + 5 * (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         guard end < data.count else { return false }
         if end > 9 { awaitsFrame = true }
@@ -2228,7 +2231,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func up(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32) {
         if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0 {
-            let tap = pressedChild == nil && painter.menu == nil && !buttonPressCancelled && !clearing && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
+            let tap = pressedChild == nil && gestures.drag?.active != true && painter.menu == nil && !buttonPressCancelled && !clearing && pointerPress?.isHeld != true && pressedLink == nil && pressedTextAction == nil && pressedSpoiler == nil && (!selectingText || painter.selection?.element === painter.pressed) && !selectionGrew
             let tab = rustHoldsTab, picks = tap || tab || (rustHoldsRow && reorder?.drag.isActive == true) || painter.tabs?.isHeld == true || drag?.kind == .stepSlider || painter.pressed?.kind == .segments || picksChart
             if hostedPointer(!rustHoldsRow && reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(Double(p.x)), .double(Double(p.y)), .null, .bool(!picks)]], at: p, modifiers: modifiers) || tab { return }
         }
@@ -4542,7 +4545,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             ?? LoomFocusTraversal.firstScroll(in: runtime.root, isVisible: { !painter.look($0).hidden })
     }
 
-    private func page(_ name: String, back: Bool, repeats: Bool) {
+    func page(_ name: String, back: Bool, repeats: Bool) {
         let glides = !repeats && name != "up" && name != "down"
         #if LOOM_PORTABLE && !os(Android)
         if drawsRustPage, let hostedPage {
