@@ -31,7 +31,7 @@ pub(crate) use told::{Teller, ToldPlaces, label_controls};
 pub use told::{Told, ToldRole};
 pub use tokens::{Token, TokenFrames, Tokens, tokens};
 
-use crate::controls::{charts::ToldChart, page::scroll_position, scroll::ScrollPosition, widgets::ToggleChoice};
+use crate::controls::{charts::ToldChart, page::scroll_position, scroll::ScrollPosition, batch::Controls};
 use crate::layout::page::PageLayout;
 use crate::layout::style::flag;
 use crate::layout::tree::{Kind, NIL};
@@ -166,7 +166,7 @@ struct Reader<'a, 'd, H> {
     session: &'a Session<'d>,
     host: &'a H,
     focus: Option<u32>,
-    switches: &'a [ToggleChoice],
+    controls: Option<&'a Controls>,
     drawn_controls: bool,
     around_focus: Vec<u32>,
     nodes: Vec<AccessNode>,
@@ -313,7 +313,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
 
     fn is_on(&self, e: u32) -> Result<bool> {
         let id = self.session.instances()[self.page.instance_of(e) as usize].identity;
-        match self.switches.iter().find(|choice| choice.id == id) {
+        match self.controls.and_then(|c| c.switch_choices.iter().find(|choice| choice.id == id)) {
             Some(choice) => Ok(choice.side),
             None => Ok(self.number(e)? != 0.0),
         }
@@ -593,14 +593,16 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
             let only = label(only)?;
             view.label = format!("{only} \u{2013} {only}");
         }
+        let id = self.session.instances()[self.page.instance_of(e) as usize].identity;
+        let value = match self.controls.and_then(|c| c.step_thumb(id)) {
+            Some(thumb) => thumb.target(),
+            None => self.number(e)?,
+        };
+        let index = crate::controls::step_slider::StepSlider::index(value, options.len());
+        if self.drawn_controls { view.number = Some(index as f64) }
         view.value = match given {
             Some(given) => Some(given),
-            None => {
-                let value = self.number(e)?;
-                let last = options.len().saturating_sub(1) as f64;
-                let index = if value.is_finite() { value.round().clamp(0.0, last) as usize } else { 0 };
-                options.get(index).map(label).transpose()?
-            }
+            None => options.get(index).map(label).transpose()?,
         };
         Ok(())
     }
@@ -875,7 +877,7 @@ impl PageLayout {
         host: &impl AccessHost,
         focus: Option<u32>,
     ) -> Result<Vec<AccessNode>> {
-        self.access_rows(session, host, focus, &[], false)
+        self.access_rows(session, host, focus, None, false)
     }
 
     pub(crate) fn access_rows(
@@ -883,7 +885,7 @@ impl PageLayout {
         session: &Session<'_>,
         host: &impl AccessHost,
         focus: Option<u32>,
-        switches: &[ToggleChoice],
+        controls: Option<&Controls>,
         drawn_controls: bool,
     ) -> Result<Vec<AccessNode>> {
         let root = self.root();
@@ -893,7 +895,7 @@ impl PageLayout {
             session,
             host,
             focus,
-            switches,
+            controls,
             drawn_controls,
             around_focus: Vec::new(),
             nodes: Vec::new(),

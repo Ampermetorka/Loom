@@ -4497,10 +4497,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func step(_ e: Element, by direction: Int) {
-        if e.kind == .stepSlider { return chooseStep(Double(shownStep(e) + direction), in: e) }
-        if e.kind == .slider, let next = LoomSliderStep.value(from: currentValue(e.style), by: direction, style: e.style) {
-            change(e, .double(next))
+        #if LOOM_PORTABLE && !os(Android)
+        if e.kind == .stepSlider, drawsRustPage {
+            guard let page = hostedPage, let id = page.handles([e]).first?.id,
+                  var answer = page.observe([.string("adjustStep"), .int(id), .int(direction)]), let index = answer.count() else { return }
+            return change(e, .int(index))
         }
+        #endif
+        if e.kind == .stepSlider { return chooseStep(Double(shownStep(e) + direction), in: e) }
+        if e.kind == .slider, let next = LoomSliderStep.value(from: currentValue(e.style), by: direction, style: e.style) { change(e, .double(next)) }
     }
 
     private func step(_ e: Element, to value: Double) {

@@ -1993,8 +1993,16 @@ impl Controls {
         !self.steps.is_empty() || self.edge.is_some() || self.holds_bar()
     }
 
+    pub(crate) fn step_thumb(&self, id: InstanceId) -> Option<&super::step_slider::StepSlider> {
+        self.steps.thumb(id)
+    }
+
+    pub(crate) fn step_wake(&self, time: f64) -> Option<f64> {
+        self.steps.wake(time)
+    }
+
     pub fn steps_move(&self, time: f64) -> bool {
-        self.edge.is_some() || self.steps.moving(time)
+        self.edge.is_some() || self.step_wake(time).is_some_and(|wait| wait <= crate::display::FRAME)
     }
 
     pub fn thumbs(&mut self, time: f64) -> Vec<(InstanceId, ThumbLook)> {
@@ -2013,7 +2021,7 @@ impl Controls {
         matches!(press.tracking, Tracking::Titles(_)).then_some(press.instance)
     }
 
-    fn follow_steps(&mut self, scene: &Scene<'_>, events: &[TimedInput<'_>]) {
+    pub(crate) fn follow_steps(&mut self, scene: &Scene<'_>, events: &[TimedInput<'_>]) {
         if let Some(event) = events.first() {
             let effects = self.effects();
             self.steps.follow(event.time, effects, |id, pressed| {

@@ -825,6 +825,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.value(session.values(), spec, 0)?;
             }
         }
+        [Input::Text("adjustStep"), Input::Int(id), Input::Int(direction @ (-1 | 1))] => {
+            w.count(page.adjust_step(id as u64, direction as i32)?)?;
+        }
+        [Input::Text("stepThumb"), Input::Int(id), now] => {
+            let now = number(now).filter(|time| time.is_finite())?;
+            if let Some((position, wake)) = page.step_thumb(id as u64, now) {
+                w.floats(&[position])?;
+                if let Some(wake) = wake { w.floats(&[wake])? }
+            }
+        }
         [Input::Text("turnScrollBar"), Input::Int(id), target, now] => {
             use loom_runtime::page::AccessAction;
             let action = match target {

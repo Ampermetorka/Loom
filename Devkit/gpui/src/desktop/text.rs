@@ -534,7 +534,11 @@ fn shared() -> Arc<dyn PlatformTextSystem> {
 
 #[ffi_export]
 pub fn loom_ink_begin() -> bool {
-    if system().is_some() {
+    ensure_system()
+}
+
+pub(super) fn ensure_system() -> bool {
+    if STATE.with_borrow(|s| s.system.is_some()) {
         return false;
     }
     let platform = shared();

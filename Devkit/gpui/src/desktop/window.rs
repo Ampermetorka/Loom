@@ -372,6 +372,7 @@ fn show_rust_page(
     handle: u64,
     draw: impl FnOnce(&mut stage::runtime_render::DesktopPages) -> Result<bool, stage::runtime_render::Error>,
 ) -> bool {
+    text::ensure_system();
     let shown = RUST_PAGE.with_borrow_mut(|page| {
         let is_seen = draw(page).map_err(|error| page.failed(handle, error)).ok()?;
         Some((page.is_guarded(), page.plays(), if is_seen { page.wait(handle, STAGED_AT.get()) } else { f64::INFINITY }))

@@ -859,6 +859,30 @@ impl<'doc> Page<'doc> {
         }
     }
 
+    pub fn adjust_step(&mut self, identity: u64, direction: i32) -> Option<usize> {
+        use crate::controls::widgets::Kind::StepSlider;
+        self.sync_controls().ok()?;
+        let state = self.interaction.as_mut()?;
+        let id = InstanceId(identity);
+        let instance = state.view.targets().iter().position(|target| {
+            target.identity == id && target.control.kind == StepSlider && !target.control.disabled && !target.control.busy
+        })? as u32;
+        match state.controls.adjust(instance, id, direction)? {
+            Change::Pick { index, .. } => Some(index),
+            Change::Adjust { .. } => match state.actions.adjustment(&self.session, instance, StepSlider, direction).ok()?? {
+                Input::Int(index) => usize::try_from(index).ok(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    pub fn step_thumb(&self, identity: u64, time: f64) -> Option<(f64, Option<f64>)> {
+        let controls = &self.interaction.as_ref()?.controls;
+        let thumb = controls.step_thumb(crate::identity::InstanceId(identity))?;
+        Some((thumb.position(time), controls.step_wake(time)))
+    }
+
     pub fn schedule_without(&self, turns: bool) -> (bool, f64) {
         let wake = self.display.drawing().and_then(|s| if turns { s.wake } else { s.next_wake() });
         let immediate = self.layout.charts.waits()
@@ -883,6 +907,7 @@ impl<'doc> Page<'doc> {
             self.display.drawing().and_then(|s| s.next(self.surface.now, turns)),
             self.tips().and_then(|tips| tips.next_due()),
             self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
+            self.interaction.as_ref().and_then(|i| i.controls.step_wake(self.surface.now)).map(|wait| self.surface.now + wait),
             self.interaction.as_ref().and_then(|i| i.typing.as_ref()?.drag.scrolls_at()),
         ]
         .into_iter()
@@ -973,8 +998,7 @@ impl<'doc> Page<'doc> {
     fn access_rows(&mut self, host: &impl AccessHost, drawn_controls: bool) -> Result<Vec<AccessNode>> {
         let controls = self.interaction.as_ref().map(|state| &state.controls);
         let focus = controls.and_then(|controls| controls.focus);
-        let switches = controls.map_or(&[][..], |controls| &controls.switch_choices);
-        let mut nodes = self.layout.access_rows(&self.session, host, focus, switches, drawn_controls)?;
+        let mut nodes = self.layout.access_rows(&self.session, host, focus, controls, drawn_controls)?;
         self.layout.mark_focus(&mut nodes, focus, host.spoken());
         Ok(nodes)
     }
@@ -3677,6 +3701,12 @@ impl<'doc> Page<'doc> {
                     .controls
                     .capture(&mut self.session);
                 self.present_with_field(surface, host, false, field, Some(captured))?;
+                if matches!(inputs, [TimedInput { event: Input::ReportSteps, .. }]) {
+                    self.sync_controls()?;
+                    let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+                    state.controls.follow_steps(&state.view.scene().ok_or(Error::PageFault)?, inputs);
+                    self.display.show_thumbs(state.controls.thumbs(surface.now));
+                }
             }
             Ok(())
         }))

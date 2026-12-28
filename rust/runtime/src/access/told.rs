@@ -200,10 +200,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
     fn range(&self, node: &AccessNode, kind: Kind) -> Result<Option<[f64; 3]>> {
         if kind == Kind::StepSlider {
             let last_step = items(self.session.values(), self.value(node.instance, key::STEPS)?)?.len().saturating_sub(1) as f64;
-            let props = properties(self.session, node.instance)?;
-            let held = props.iter().rev().find(|p| matches!(p.key, key::VALUE | key::BINDING) && p.action.is_none());
-            let value = held.and_then(|p| self.session.values().double(p.value)).filter(|value| value.is_finite());
-            return Ok(Some([value.unwrap_or(0.).round().clamp(0., last_step), 0., last_step]));
+            return Ok(Some([node.number.unwrap_or(0.), 0., last_step]));
         }
         let Some(number) = node.number else { return Ok(None) };
         let ends = if kind == Kind::Slider { [self.number(node.instance, MIN_VALUE)?, self.number(node.instance, MAX_VALUE)?] } else { [None; 2] };
