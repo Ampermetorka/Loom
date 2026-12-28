@@ -2030,7 +2030,7 @@ impl<'a> Session<'a> {
 
     pub fn activate_sources(&mut self) -> Result<()> {
         if self.live_sources {
-            return Ok(());
+            return self.step(&[]);
         }
         self.live_sources = true;
         if let Err(error) = self.step(&[Event::Refresh]) {

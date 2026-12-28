@@ -1773,6 +1773,64 @@ fn scope_tracks_the_presented_revision_and_names_within_an_occurrence() {
 }
 
 #[test]
+fn restarting_sources_does_not_repeat_an_await_or_edit_a_replacement() {
+    extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(r#"
+        import time
+        state rows = []
+        state tick = 0 from time.now(10)
+        on load() { after(1) { rows.append(4) }; await time.sleep(5); rows.append(9) }
+        Rect()
+    "#);
+    let bindings = list(&[
+        list(&[text("time.now"), int(2), int(0), int(0), int(2)]),
+        list(&[text("time.sleep"), int(3), int(0), int(1), int(1)]),
+    ]);
+    let config = [b"LPI1".to_vec(), list(&[
+        list(&[100, 80, 0, 1, 1, 0, 0, 0].map(int)), bindings, list(&[list(&[int(1), int(0)])]),
+        vec![7, 0, 0, 0, 0], vec![0], vec![2],
+    ])].concat();
+    let open = || {
+        let answer = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, noop));
+        assert_eq!(answer.state, crate::DONE);
+        answer.id
+    };
+    let page = open();
+    let send = |id, now, event| {
+        let packet = [b"LPS1LPI1".to_vec(), list(&[text("send"), int(now), event])].concat();
+        step(id, Some(&packet), Output::Advance)
+    };
+    let activate = || {
+        let result = ask(page, &[text("resume")]).unwrap();
+        assert_eq!(&result[16..21], &[1, 0, 0, 0, 4]);
+        u64::from_le_bytes(result[25..33].try_into().unwrap()) as usize
+    };
+    let first = activate();
+    let start = list(&[int(1), text("load"), list(&[])]);
+    let waiting = read(send(page, 1, start.clone())).unwrap();
+    assert_eq!(&waiting[16..21], &[1, 0, 0, 0, 0]);
+    assert_eq!(ask(page, &[text("resume")]).unwrap().len(), 20);
+    ask(page, &[text("suspend")]).unwrap();
+    let second = activate();
+    assert!(second > first);
+    let update = |generation| send(page, 2, list(&[int(4), int(1), int(generation), int(7)]));
+    assert_eq!(update(first).reason, super::Reason::Stale as u32);
+    assert!(read(update(second)).is_some());
+    assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), list(&[int(4)]));
+    assert_eq!(ask(page, &[text("read"), int(1)]).unwrap(), int(7));
+    ask(page, &[text("cancelAwaits")]).unwrap();
+    let finish = |request| list(&[int(5), int(request), int(0), vec![2], vec![0]]);
+    assert_eq!(send(page, 3, finish(1)).reason, super::Reason::Stale as u32);
+    assert!(read(send(page, 3, start)).is_some());
+    assert!(ask(page, &[text("awaiting"), int(2), int(0)]).is_some());
+    assert!(crate::free(page));
+    let replacement = open();
+    assert_eq!(send(page, 4, finish(2)).reason, super::Reason::Stale as u32);
+    assert_eq!(ask(replacement, &[text("read"), int(0)]).unwrap(), list(&[]));
+    assert!(crate::free(replacement));
+}
+
+#[test]
 fn cancellation_does_not_cancel_the_next_exclusive_call_or_accept_a_late_reply() {
     let page = motion_tests::test_page(r#"
         import time
