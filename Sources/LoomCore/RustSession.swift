@@ -106,6 +106,7 @@ package final class LoomRustSession {
     package static var owners: [LoomRustSessionHost] { lock.withLock { hosts.values.compactMap { $0.session?.owner } } }
     private let id: UInt64
     fileprivate weak var runtime: LoomRuntime?
+    private(set) var directInput = false
     private var awaitingReply = false
     private weak var text: TextMeasurer?
     private var projection: (environment: LoomEnvironment, text: TextMeasurer?)?
@@ -362,14 +363,26 @@ package final class LoomRustSession {
         }
     }
 
+    package func acceptInput(_ bytes: inout [UInt8], events: [[Value]]) -> Bool {
+        var tail = LoomRustReader(bytes, start: bytes.count - 4)
+        guard let end = tail.count(), end >= 4, end <= bytes.count - 4 else { return false }
+        defer { bytes.removeLast(bytes.count - end) }
+        if end == bytes.count - 4 { return true }
+        var result = LoomRustReader(bytes, start: end, count: bytes.count - 4)
+        return deliver(&result, nil, [.string("input"), .list(events.first ?? [])], nil) != nil
+    }
+
     func deliver(_ reader: inout LoomRustReader, _ previous: [Value]?, _ command: [Value], _ reply: ((inout LoomRustReader) -> Void)?) -> [Int]? {
         failure = LoomPageFailure.invalid
         let slots = runtime?.document.state.count ?? rule?.document.state.count ?? 0
         guard let ms = reader.count(), let deadline = reader.double(), deadline > -.infinity, let changed = reader.counts(),
               (changed.last ?? -1) < slots, zip(changed, changed.dropFirst()).allSatisfy(<), let effects = reader.count() else { return nil }
         var actions: [() -> Void] = []
+        var activated = false
         for _ in 0 ..< effects {
-            guard let kind = reader.byte(), kind <= 8 else { return nil }
+            guard let tag = reader.byte(), tag <= 8 || tag == 128 || tag == 130 || tag == 131 else { return nil }
+            let kind = tag & 127
+            activated = activated || tag >= 128
             if kind == 5 || kind == 6 {
                 guard let id = reader.integer(8), id <= Int.max, let timers else { return nil }
                 if kind == 6 { actions.append { timers.cancel(id) }; continue }
@@ -390,6 +403,9 @@ package final class LoomRustSession {
             guard let name = reader.text(), let args = reader.values() else { return nil }
             actions.append { [request, branch, slot] in
                 if kind == 0, self.request([.string("awaiting"), .int(Int(request)), .int(branch)]) == nil { return }
+                let outer = self.directInput
+                self.directInput = tag >= 128
+                defer { self.directInput = outer }
                 if kind == 3 { self.rule?.onEmit?(name, args) }
                 self.runtime?.pageEffect(kind, name, args, slot: slot, request: request, branch: branch)
             }
@@ -402,7 +418,7 @@ package final class LoomRustSession {
         }
         guard reply != nil || reader.isAtEnd else { return nil }
         failure = nil
-        if command.first?.asString?.hasPrefix("pointer") == true, let runtime, runtime.isHandlingDirectInput, !changed.isEmpty || !actions.isEmpty { runtime.countUserAction() }
+        if command.first != .string("send"), activated || !changed.isEmpty && command.dropFirst().first?.asList?.first?.asInt.map({ $0 == 0 || $0 == 1 }) == true { runtime?.countUserAction() }
         if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
         schedule(deadline)
         runtime?.pageChanged(changed, fields: fields, animation: Double(ms) / 1000, previous: previous)

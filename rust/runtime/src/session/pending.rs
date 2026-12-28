@@ -309,6 +309,7 @@ impl Turn<'_, '_> {
             #[cfg(feature = "probe")]
             let clock_order = self.next_clock_order()?;
             self.state.effects.push(Effect::Await {
+                direct: false,
                 request: id,
                 branch: i as u8,
                 function,

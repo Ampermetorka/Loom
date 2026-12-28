@@ -570,7 +570,7 @@ impl Screen<'_> {
         for effect in self.runtime.effects().iter().skip(known) {
             let order = effect.clock_order();
             let (function, args, target) = match effect {
-                Effect::Emit { name, args } => {
+                Effect::Emit { name, args, .. } => {
                     let name = values.string(*name).map_err(reason)?;
                     let args = args
                         .iter()

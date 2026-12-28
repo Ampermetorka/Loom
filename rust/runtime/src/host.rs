@@ -508,6 +508,7 @@ impl<'a> Hosts<'a> {
 pub enum Effect {
     Timer { id: u64, schedule: Option<(u8, f64)> },
     Await {
+        direct: bool,
         request: u64,
         branch: u8,
         function: u32,
@@ -521,6 +522,7 @@ pub enum Effect {
         branch: u8,
     },
     Action {
+        direct: bool,
         function: u32,
         args: Vec<Value>,
         #[cfg(feature = "probe")]
@@ -529,6 +531,7 @@ pub enum Effect {
     ActionStopped(&'static str),
     Handled { name: StringId, args: Vec<Value> },
     Emit {
+        direct: bool,
         name: StringId,
         args: Vec<Value>,
     },
@@ -598,6 +601,7 @@ impl Effect {
         };
         Ok(match *self {
             Self::Await {
+                direct,
                 request,
                 branch,
                 function,
@@ -606,6 +610,7 @@ impl Effect {
                 #[cfg(feature = "probe")]
                 clock_order,
             } => Self::Await {
+                direct,
                 request,
                 branch,
                 function,
@@ -617,11 +622,13 @@ impl Effect {
             Self::Timer { id, schedule } => Self::Timer { id, schedule },
             Self::CancelAwait { request, branch } => Self::CancelAwait { request, branch },
             Self::Action {
+                direct,
                 function,
                 ref args,
                 #[cfg(feature = "probe")]
                 clock_order,
             } => Self::Action {
+                direct,
                 function,
                 args: copy(args)?,
                 #[cfg(feature = "probe")]
@@ -629,7 +636,8 @@ impl Effect {
             },
             Self::ActionStopped(limit) => Self::ActionStopped(limit),
             Self::Handled { name, ref args } => Self::Handled { name, args: copy(args)? },
-            Self::Emit { name, ref args } => Self::Emit {
+            Self::Emit { name, ref args, direct } => Self::Emit {
+                direct,
                 name,
                 args: copy(args)?,
             },

@@ -1866,6 +1866,28 @@ fn cancellation_does_not_cancel_the_next_exclusive_call_or_accept_a_late_reply()
 }
 
 #[test]
+fn direct_input_excludes_coincident_timers_resumes_and_programmatic_actions() {
+    let page = motion_tests::test_page(r#"
+        import time
+        on load() { emit("key"); await time.sleep(1); emit("done") }
+        on plan() { after(1) { emit("timer") } }
+        Rect()
+    "#);
+    let sleep = list(&[text("time.sleep"), int(3), int(0), int(1), int(1)]);
+    ask(page, &[text("bindings"), list(&[sleep])]).unwrap();
+    let send = |at, event: &[Vec<u8>]| ask(page, &[text("send"), int(at), list(event)]).unwrap();
+    let emit = |tag, name| [vec![tag], text(name)[1..].to_vec(), list(&[])[1..].to_vec()].concat();
+    send(1, &[int(1), text("plan"), list(&[])]);
+    let user = send(2, &[int(9), int(0), list(&[]), text(""), vec![2]]);
+    assert!(user[20..].starts_with(&[emit(3, "timer"), emit(131, "key"), vec![128]].concat()));
+    let resume = send(2, &[int(5), int(1), int(0), vec![2], vec![0]]);
+    assert_eq!(resume[20..], emit(3, "done"));
+    let automatic = send(2, &[int(9), int(0), list(&[]), text("")]);
+    assert!(automatic[20..].starts_with(&[emit(3, "key"), vec![0]].concat()));
+    assert!(crate::free(page));
+}
+
+#[test]
 fn exclusive_owners_and_recorded_events_survive_a_resumption() {
     let page = motion_tests::test_page(r#"
         import time

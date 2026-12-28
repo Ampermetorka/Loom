@@ -2821,16 +2821,9 @@ public final class LoomRuntime {
         return true
     }
 
-    public private(set) var isHandlingDirectInput = false
+    public var isHandlingDirectInput: Bool { pageSession?.directInput == true }
     public private(set) var userActions: UInt64 = 0
     public private(set) var userActionUptime: Double = 0
-
-    package func handlingInput<T>(_ direct: Bool, _ body: () -> T) -> T {
-        let previous = isHandlingDirectInput
-        isHandlingDirectInput = direct
-        defer { isHandlingDirectInput = previous }
-        return body()
-    }
 
     func countUserAction() {
         userActions &+= 1
@@ -2851,16 +2844,16 @@ public final class LoomRuntime {
         #endif
         traceInput?("input", String(action), [.string(element?.style.id ?? "")] + arguments)
         if directInput { countUserAction() }
-        handlingInput(directInput) { performNow(action: action, on: element, arguments: arguments) }
+        performNow(action: action, on: element, arguments: arguments, directInput: directInput)
     }
 
-    private func performNow(action: Int32, on element: Element?, arguments: [Value]) {
+    private func performNow(action: Int32, on element: Element?, arguments: [Value], directInput: Bool = false) {
         var locals = element.map { Array($0.scope) } ?? []
         if !dropsArguments(action, on: element) { locals += arguments }
-        dispatchAction(action, on: element, locals: locals)
+        dispatchAction(action, on: element, locals: locals, directInput: directInput)
     }
 
-    private func dispatchAction(_ action: Int32, on element: Element?, locals: [Value]) {
+    private func dispatchAction(_ action: Int32, on element: Element?, locals: [Value], directInput: Bool = false) {
         if pageSession == nil { startPageSession { LoomRustSession($0) } }
         guard let pageSession else { lastActionError = "unable to open page"; return }
         var owner = ""
@@ -2873,7 +2866,7 @@ public final class LoomRuntime {
             owner = String(link.actionID ?? 0)
         }
         lastActionError = nil
-        pageSession.send([.int(9), .int(Int(action)), .list(locals), .string(owner)] + (askedCurve?.event ?? []))
+        pageSession.send([.int(9), .int(Int(action)), .list(locals), .string(owner)] + (directInput ? [.bool(true)] : []) + (askedCurve?.event ?? []))
         if let error = pageSession.actionError { lastActionError = error }
     }
 

@@ -238,6 +238,7 @@ pub(super) fn effects(w: &mut Writer, session: &loom_runtime::session::Session<'
     let mut count = session.effects().len();
     w.count(count)?;
     for effect in session.effects() {
+        let input = if hosted && matches!(effect, Effect::Action { direct: true, .. } | Effect::Await { direct: true, .. } | Effect::Emit { direct: true, .. }) { 128 } else { 0 };
         match effect {
             Effect::Timer { id, schedule } => {
                 w.byte(if schedule.is_some() { 5 } else { 6 })?;
@@ -255,7 +256,7 @@ pub(super) fn effects(w: &mut Writer, session: &loom_runtime::session::Session<'
                 deadline,
                 ..
             } => {
-                w.byte(0)?;
+                w.byte(input)?;
                 w.u64(*request)?;
                 w.byte(*branch)?;
                 w.floats(&[*deadline])?;
@@ -273,7 +274,7 @@ pub(super) fn effects(w: &mut Writer, session: &loom_runtime::session::Session<'
                     count -= 1;
                     continue;
                 }
-                w.byte(2)?;
+                w.byte(2 | input)?;
                 w.string(function)?;
                 w.args(values, args)?;
             }
@@ -282,8 +283,8 @@ pub(super) fn effects(w: &mut Writer, session: &loom_runtime::session::Session<'
                 w.string(limit)?;
                 w.count(0)?;
             }
-            Effect::Emit { name, args } | Effect::Handled { name, args } => {
-                w.byte(if matches!(effect, Effect::Handled { .. }) { 7 } else { 3 })?;
+            Effect::Emit { name, args, .. } | Effect::Handled { name, args } => {
+                w.byte(if matches!(effect, Effect::Handled { .. }) { 7 } else { 3 | input })?;
                 w.string(values.string(*name).ok()?)?;
                 w.args(values, args)?;
             }

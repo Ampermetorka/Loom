@@ -1582,10 +1582,14 @@ impl ControlPage {
         }
         let captured = controls.capture(session);
         actions.links = controls.links.opened();
-        actions.dispatch(
+        use super::batch::Input;
+        let direct = inputs.iter().any(|i| matches!(i.event, Input::ClickPress { .. } | Input::Release { cancelled: false, .. } | Input::Key(_)))
+            && !inputs.iter().any(|i| matches!(i.event, Input::RepeatsKey));
+        actions.dispatch_input(
             session,
             &self.targets,
             controls.changes(),
+            direct,
             |id, local, press| {
                 if local.is_none()
                     && let Some(window) = self.drawn_frame(id)

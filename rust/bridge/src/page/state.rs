@@ -62,7 +62,7 @@ fn changed(out: &mut frame::Writer, session: &Session<'_>, slot: SlotId, known: 
     shared(out, values, value)
 }
 
-fn outcome(session: &Session<'_>, before: u64, mut out: frame::Writer) -> Option<Vec<u8>> {
+pub(super) fn outcome(session: &Session<'_>, before: u64, mut out: frame::Writer) -> Option<Vec<u8>> {
     out.u32(session.animation_ms())?;
     out.floats(&[session.next_deadline().unwrap_or(f64::INFINITY)])?;
     let start = out.0.len();
@@ -555,6 +555,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         return None;
                     }
                     let command = match *list(input)? {
+                        [Input::Int(9), action, args, Input::Text(name), Input::Bool(true)] => {
+                            Event::UserAction(ActionId(integer(action)?), list(args)?, name)
+                        }
                         [Input::Int(9), action, args, Input::Text(name)] => {
                             Event::ActionFor(ActionId(integer(action)?), list(args)?, name)
                         }
@@ -574,7 +577,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         *reason = Reason::Stale;
                         return None;
                     }
-                    let action = matches!(command, Event::Action(..) | Event::ActionFor(..));
+                    let action = matches!(command, Event::Action(..) | Event::ActionFor(..) | Event::UserAction(..));
                     let written = match *list(input)? {
                         [Input::Int(12), slot, known, ..] => Some((SlotId(integer(slot)?), optional_integer(known)?)),
                         _ => None,

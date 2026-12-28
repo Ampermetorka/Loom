@@ -284,6 +284,8 @@ pub enum Event<'a> {
         value: Input<'a>,
     },
     Action(ActionId, &'a [Input<'a>]),
+    UserAction(ActionId, &'a [Input<'a>], &'a str),
+    UserActivation { instance: u32, property: u16, arguments: &'a [Input<'a>] },
     ActionFor(ActionId, &'a [Input<'a>], &'a str),
     Handler(&'a str, &'a [Input<'a>]),
     SourceHandler {
@@ -1316,6 +1318,7 @@ impl<'a> Turn<'a, '_> {
                     let clock_order = self.next_clock_order()?;
                     self.state.animation_ms = self.state.animation_ms.max(self.animation_ms);
                     self.state.effects.push(Effect::Action {
+                        direct: false,
                         function: call.function,
                         args,
                         #[cfg(feature = "probe")]
@@ -1342,7 +1345,7 @@ impl<'a> Turn<'a, '_> {
                     } else {
                         self.journal(Moment::Emitted { name: label, arguments: &args });
                         self.state.animation_ms = self.state.animation_ms.max(self.animation_ms);
-                        self.state.effects.push(Effect::Emit { name, args });
+                        self.state.effects.push(Effect::Emit { name, args, direct: false });
                     }
                 }
                 ActionOp::Toggle(id) => {
@@ -2418,6 +2421,7 @@ impl<'a> Session<'a> {
         for event in events {
             turn.budget.charge(1)?;
             turn.target = None;
+            let start = turn.state.effects.len();
             match *event {
                 Event::Rows(id, ref range) | Event::RowsWith(id, ref range, _) => {
                     let list = self.frame.lists.get(&id).ok_or(Error::InvalidReference)?;
@@ -2533,7 +2537,7 @@ impl<'a> Session<'a> {
                     }
                     turn.assign(slot, value)?;
                 }
-                Event::Action(action, arguments) | Event::ActionFor(action, arguments, _) => {
+                Event::Action(action, arguments) | Event::ActionFor(action, arguments, _) | Event::UserAction(action, arguments, _) => {
                     if arguments.len() > 255 {
                         return Err(Error::Limit("action locals"));
                     }
@@ -2541,7 +2545,7 @@ impl<'a> Session<'a> {
                         .iter()
                         .map(|v| v.value(&self.document.constants, &mut turn.state.arena))
                         .collect::<Result<Vec<_>>>()?;
-                    let owner = if let Event::ActionFor(_, _, owner) = *event { Some(owner) } else { None };
+                    let owner = if let Event::ActionFor(_, _, owner) | Event::UserAction(_, _, owner) = *event { Some(owner) } else { None };
                     match turn.action_for(action, &mut locals, 0, owner) {
                         Err(Error::Limit(limit @ ("timer limit" | "state memory limit"))) if owner.is_some() => {
                             turn.state.effects.push(Effect::ActionStopped(limit));
@@ -2581,7 +2585,8 @@ impl<'a> Session<'a> {
                     crate::journal::performed(turn.values(), h.action.0, Value::Null, &locals);
                     turn.action(h.action, &mut locals, 0)?;
                 }
-                Event::Activate { instance, property }
+                Event::UserActivation { instance, property, .. }
+                | Event::Activate { instance, property }
                 | Event::ActivateWith {
                     instance, property, ..
                 } => {
@@ -2616,7 +2621,7 @@ impl<'a> Session<'a> {
                         .rev()
                         .find(|p| p.key == 48)
                         .map_or(Value::Null, |p| p.value);
-                    if let Event::ActivateWith { arguments, .. } = event {
+                    if let Event::ActivateWith { arguments, .. } | Event::UserActivation { arguments, .. } = event {
                         let plain_tap = property == 35
                             && !props.iter().any(|p| {
                                 (p.key == 36 && p.action == Some(action))
@@ -2636,6 +2641,14 @@ impl<'a> Session<'a> {
                     }
                     crate::journal::performed(turn.values(), action.0, element, &locals[given..]);
                     turn.action(action, &mut locals, 0)?;
+                }
+            }
+            if matches!(event, Event::UserAction(..) | Event::UserActivation { .. }) {
+                for effect in &mut turn.state.effects[start..] {
+                    match effect {
+                        Effect::Action { direct, .. } | Effect::Await { direct, .. } | Effect::Emit { direct, .. } => *direct = true,
+                        _ => {}
+                    }
                 }
             }
         }

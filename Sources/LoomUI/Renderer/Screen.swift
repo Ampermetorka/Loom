@@ -218,10 +218,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func hoverAfterRustChange() {
-        guard drawsRustPage, hearsSwiftPointer, hoverHandler.element != nil, hoveredChild == nil, let p = pointer, hoverChecked != runtime.changeCount else { return }
+        guard drawsRustPage, runtime.hoverHandlers, hoveredChild == nil, let p = pointer, hoverChecked != runtime.changeCount else { return }
         hoverChecked = runtime.changeCount
-        wakeHostedPage()
-        hoverAfterScroll(p)
+        lookAfterRustScroll(p)
     }
 
     func lookAfterRustScroll(_ p: CGPoint) {
@@ -240,7 +239,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let cached = swiftPointerNeed, cached.runtime == ObjectIdentifier(runtime) { return cached.needs }
         let needs = document.uses(.scene3d) && runtime.hasHandler("hover3d") || document.nodes.contains { node in
             [.chartPreview, .chartLegend, .slider, .segments].contains(node.kind) ||
-                node.props.contains { [.onHover, .tooltip, .onTextAction, .selectable].contains($0.key) }
+                node.props.contains { [.tooltip, .onTextAction, .selectable].contains($0.key) }
         }
         swiftPointerNeed = (ObjectIdentifier(runtime), needs)
         return needs
@@ -1427,7 +1426,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             #if !LOOM_ANDROID_DEMO
             if scenes?.hover(p) == true { acted = true }
             #endif
-            if hoverHandler.update(found.action, cause: cause, leavingAt: { old in
+            if !drawsRustPage, hoverHandler.update(found.action, cause: cause, leavingAt: { old in
                 guard let point = p ?? leavingAt, LoomLazyAnchor.isAttached(old, in: runtime) else { return nil }
                 return inside(point, of: old)
             }, perform: { runtime.perform(action: $0, on: $1, arguments: $2) }, searchAgain: { if point != nil { hover(point) } }) { acted = true }
@@ -1978,7 +1977,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         func startPress(onText: Bool = false) {
             resign(toText: onText)
-            pressBegin(at: p, replacing: false)
+            if !drawsRustPage { pressBegin(at: p, replacing: false) }
         }
         if button == 0 { _ = closeSwipes(except: pressedChild) }
         let target = button == 0 ? pressedChild : secondaryChild
@@ -2024,7 +2023,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         #endif
         if reachesBody(at: p) {
-            pressBegin(at: p)
+            if !drawsRustPage { pressBegin(at: p) }
             if pressBody(at: p) { return loom_host_redraw() }
         }
         let control = pressTarget(p, Self.takesPressFirst)
@@ -2032,7 +2031,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             pressBegin(at: p, replacing: false)
             return loom_host_redraw()
         }
-        if clicks > 1, document.meta["tableRowPointerActivation"]?.isTruthy == true, pressTarget(p, Self.outranksText) == nil { return pressBegin(at: p, replacing: false) }
+        if clicks > 1, document.meta["tableRowPointerActivation"]?.isTruthy == true, pressTarget(p, Self.outranksText) == nil { if !drawsRustPage { pressBegin(at: p, replacing: false) }; return }
         pressedSpoiler = control == nil ? spoiler(at: p) : nil
         if pressedSpoiler != nil {
             painter.selection = nil
@@ -2050,7 +2049,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard let (e, local) = control ?? pressTarget(p, Self.interactive) else {
             if !keep, !selectingText, pressedLink == nil, let field = inputNear(p) {
                 if painter.field?.element !== field, !isRustTyping { focus(field) }
-                return pressBegin(at: p, replacing: false)
+                if !drawsRustPage { pressBegin(at: p, replacing: false) }; return
             }
             startPress(onText: selectingText)
             return
@@ -2473,10 +2472,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return loom_host_redraw()
         }
         hostActivation?(e)
-        guard runtime.writeToggle(e, to: side ?? (currentValue(s) == 0), directInput: true) else { return }
+        guard runtime.writeToggle(e, to: side ?? (currentValue(s) == 0), directInput: modifiers & 32 == 0) else { return }
         guard let action = s.onTap else { return }
         let arguments: [Value] = s.tapPoint ? [.double(Double(local.x)), .double(Double(local.y)), .double(Double(p.x)), .double(Double(p.y)), Self.modifiers(modifiers)] : []
-        runtime.perform(action: action, on: e, arguments: arguments, directInput: true)
+        runtime.perform(action: action, on: e, arguments: arguments, directInput: modifiers & 32 == 0)
     }
 
     private func legendTarget(_ e: Element) -> ChartLegendTarget {
@@ -4062,11 +4061,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func handles(_ name: String) -> Bool { (routesKeys || name != "key") && document.handlers.contains { $0.name == name } }
 
-    public func offers(_ name: String, _ arguments: [Value]) -> Bool {
+    public func offers(_ name: String, _ arguments: [Value]) -> Bool { offers(name, arguments, directInput: false) }
+
+    private func offers(_ name: String, _ arguments: [Value], directInput: Bool) -> Bool {
         let outer = passed
         defer { passed = outer }
         passed = false
-        return runtime.handle(name, arguments) && !passed
+        return runtime.handle(name, arguments, directInput: directInput) && !passed
     }
 
     private func documentID(_ e: Element, _ handler: String) -> String? {
@@ -4075,8 +4076,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func offersKey(_ name: String, in field: Element?, send: Bool = false, modifiers: UInt32) -> Bool {
         if let id = field.flatMap({ documentID($0, "fieldKey") }),
-           offers("fieldKey", [.string(name), .string(id), .bool(send), Self.modifiers(modifiers)]) { return true }
-        return handles("key") && offers("key", [.string(name), Self.modifiers(modifiers), .bool(modifiers & 32 != 0)])
+           offers("fieldKey", [.string(name), .string(id), .bool(send), Self.modifiers(modifiers)], directInput: modifiers & 32 == 0) { return true }
+        return handles("key") && offers("key", [.string(name), Self.modifiers(modifiers), .bool(modifiers & 32 != 0)], directInput: modifiers & 32 == 0)
     }
 
     private func documentTakes(_ name: String, typedInto e: Element, modifiers: UInt32, window: (() -> Bool)?) -> Bool? {
@@ -4146,14 +4147,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             key(name, modifiers: modifiers)
             return true
         }
-        if name == "escape" ? endsOwnStep() : operate(name) { return true }
+        if name == "escape" ? endsOwnStep() : operate(name, modifiers: modifiers) { return true }
         if let child = keyboardChild, child.takes(name, modifiers: modifiers) { return true }
         guard let name = name == "tab" && document.functions.contains("ui.pass") ? name : Self.documented[name] else { return false }
         hideTooltips()
         loom_host_redraw()
         passed = false
         if let taken = playKey(name, modifiers: modifiers) { return taken }
-        return routesKeys && runtime.handle("key", [.string(name), Self.modifiers(modifiers), .bool(modifiers & 32 != 0)]) && !passed
+        return routesKeys && runtime.handle("key", [.string(name), Self.modifiers(modifiers), .bool(modifiers & 32 != 0)], directInput: modifiers & 32 == 0) && !passed
     }
 
     public func key(_ name: String, modifiers: UInt32, window: (() -> Bool)? = nil) {
@@ -4191,7 +4192,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
         }
         if name == "tab", painter.field?.element?.kind != .codeField { return tab(back: extending) }
-        if operate(name) { return }
+        if operate(name, modifiers: modifiers) { return }
         guard let field = painter.field, let e = field.element else { return page(name, back: extending, repeats: modifiers & 32 != 0) }
         if KeyEntry.holds(e) { return entryKey(name, e, modifiers: modifiers) }
         takeBoundText(field)

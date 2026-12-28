@@ -17,8 +17,7 @@ final class RustHostedPage {
     private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
     private let swipes: RowSwipes
     private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
-    private var held: LoomRustSwipe.Held?, swiped: (id: Int, element: Weak)?
-    private struct Weak { weak var element: Element? }
+    private var held: LoomRustSwipe.Held?
     var rowRules = RowRules() { didSet { if rowRules != oldValue { sendRowRules() } } }
 
     private let clock: Clock
@@ -250,10 +249,11 @@ final class RustHostedPage {
     func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> [UInt8]? {
         guard settle(), let page, let surface else { return nil }
         knowsRing = ringed == nil
-        let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))]
+        let report = events.first?.first?.asInt.map { (0...7).contains($0) || $0 == 19 } == true
+        let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))] + (report ? [.bool(true)] : [])
         let packet = LoomRustPacket(.list([.list(values(surface)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         (pinTable, pinEntriesRead) = (nil, nil)
-        guard let data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes() else { return nil }
+        guard var data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes(), !report || session?.acceptInput(&data, events: events) == true else { return nil }
         _ = readMotion()
         return data
     }
@@ -293,7 +293,6 @@ final class RustHostedPage {
     private func element(_ id: Int, _ node: Int32) -> Element? {
         let matches = handles(runtime?.elements { $0.node == node }[node] ?? []).filter { $0.id == id }
         guard matches.count == 1 else { return nil }
-        swiped = (id, Weak(element: matches[0].element))
         return matches[0].element
     }
 
@@ -316,10 +315,6 @@ final class RustHostedPage {
         if read.rows.allSatisfy(swipes.holds) {
             swipes.take(read.rows, held: held, root: nil) { _, _ in nil }
         } else { wake() }
-        for call in read.calls where runtime?.pageSession == nil {
-            if swiped?.id != call.id || swiped?.element.element?.parent == nil { wake() }
-            if let e = element(call.id, call.node) { swipes.answer(call, on: e) }
-        }
     }
 
     func endSwipes() {
@@ -423,7 +418,7 @@ final class RustHostedPage {
         (session, reason, self.surface, takesKeys) = (nil, nil, surface, Self.takesKeys(runtime))
         (pins, pinShifts, pinEntriesRead, pinTable) = ([:], [:], nil, nil)
         (slides, ghosts, fades, recordsRows, hasTurned, drafts, found, uncovered) = ([], [:], [], false, false, [], [], [:])
-        (usesSwipes, isSwiping, held, swiped, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil, nil)
+        (usesSwipes, isSwiping, held, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }
         (colors, wallpaper) = (.record(palette.colors.merging(glass) { $1 }.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
         (concealed, holds) = ([], [])
@@ -792,14 +787,9 @@ extension Screen {
         let flags = rustFlags | 4096 | (document.meta["tabGroup"] != nil && !TabGroup.lensEnabled() ? 2048 : 0) | 16 | (painter.glass.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
         let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
         let step = { held.update(runtime, palette: self.theme, theme: self.themeIdentity, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
-        let places = held.scrolls.map(\.offset)
         guard step() else { return held.reason ?? "page refused" }
         session.engine.hostedSession = held.session
         held.retireArtworkSlots()
-        if runtime.pageSession == nil, needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {
-            hear()
-            guard step() else { return held.reason ?? "page refused" }
-        }
         if held.clearsTokens {
             held.wake { relayout() }
             type.grown += held.takeCalls("cleared").map { ($0.0, true, $0.0.scrollOffset.y) }

@@ -2420,7 +2420,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             onFieldSubmit?(e)
             refreshingEditor(id, e, control, textView) {
                 runtime.perform(action: a, on: e, arguments: [.string((control as? NSTextField)?.stringValue ?? "")],
-                                directInput: routesShortcutKeys && event.map { !$0.isARepeat } == true)
+                                directInput: event.map { !$0.isARepeat } == true)
             }
         }
         return true
@@ -3416,7 +3416,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if plugins.contains(where: { $0.keyDown(self, event: event) }) { return }
         let name = LoomView.keyName(event)
         if routesKeys, let routed = name ?? (routesShortcutKeys ? LoomView.shortcutKeyName(event) : nil), !focusTakesKey(routed),
-           handleTaking("key", [.string(routed), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: routesShortcutKeys && !event.isARepeat) { return }
+           handleTaking("key", [.string(routed), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: (routesShortcutKeys || routed == "return" || routed == "space") && !event.isARepeat) { return }
         if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); rustPage?.refreshTabTarget() }
         if focused == nil, layerScrollMotion.keyDown(event) { return }
         if event.keyCode == 48 {

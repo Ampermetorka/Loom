@@ -169,13 +169,6 @@ extension Screen {
             return offerRustSelection(unless: before)
         }
         sendRust([[.int(4), .string(name), .bool(modifiers & 32 != 0)]], modifiers: flags)
-        for (e, does) in hostedPage?.takeCalls("keys") ?? [] where runtime.pageSession == nil {
-            switch does {
-            case let .bool(up): step(e, by: up ? 1 : -1)
-            case let .int(index): e.kind == .stepSlider ? chooseStep(Double(index), in: e) : pick(e, index)
-            default: press(e, flipping: e.kind == .toggle ? e : nil)
-            }
-        }
     }
 
     func rustEdit(_ kind: UInt32, session: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) {

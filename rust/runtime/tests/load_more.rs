@@ -40,7 +40,7 @@ impl List<'_> {
         let shown = self.page.step(events, scrolls, self.surface, &mut Host).unwrap();
         let values = shown.session.values();
         let asked = shown.session.effects().iter().map(|effect| match effect {
-            Effect::Emit { name, args } => {
+            Effect::Emit { name, args, .. } => {
                 assert_eq!(values.string(*name).unwrap(), "asked");
                 let Value::Int(size) = args[1] else { panic!() };
                 (values.text(args[0]).unwrap().to_owned(), size)

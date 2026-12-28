@@ -455,8 +455,10 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let [settings, measurements, context, inputs, replies @ ..] = list(root)? else {
                 return None;
             };
-            let &[wx, wy, mods] = list(*context)? else {
-                return None;
+            let (wx, wy, mods, report) = match *list(*context)? {
+                [wx, wy, mods] => (wx, wy, mods, false),
+                [wx, wy, mods, Input::Bool(true)] => (wx, wy, mods, true),
+                _ => return None,
             };
             let window = point(wx, wy)?;
             let modifiers = integer(mods)?;
@@ -521,6 +523,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let updates = Measurements::new(*measurements)?;
             let live = guard.as_mut()?;
             let prior = live.page.revision().ok()?;
+            let before = live.page.snapshot().ok()?.session.revision();
             let reset = surface.resources != live.surface.resources;
             let total = live.metrics.size_with(&updates, reset)?;
             live.library.replace(library::Replies::read(replies)?)?;
@@ -597,6 +600,13 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             } else if changed {
                 live.page.ensure_display().ok()?;
                 w.put(&frame::encode(live.page.snapshot().ok()?)?)?;
+            }
+            if report {
+                let end = w.0.len();
+                if changed {
+                    w = frame::Writer(super::state::outcome(live.page.snapshot().ok()?.session, before, w)?);
+                }
+                w.count(end)?;
             }
             Some(w.0)
         })
@@ -2381,6 +2391,40 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         assert_eq!(send(4.1, &pull(50.)), (0, 31));
         assert_eq!(send(4.2, &release), (0, 31));
         assert_eq!(send(5., &press(30., 4, true)), (0, 31));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn direct_input_is_scoped_to_the_activation() {
+        use Input::{Bool, Int, Null, Text};
+        let id = open(r#"
+            Rect().frame(width: 200, height: 100)
+                .onHover { emit("hover") }
+                .onTap { emit("tap") }
+        "#);
+        let check = |event: &[Input<'_>], expected: Option<(&str, u8)>| {
+            asked(id, event);
+            crate::with_page_snapshot(id, |snap| {
+                let mut w = frame::Writer(Vec::new());
+                frame::effects(&mut w, snap.session, true).unwrap();
+                let mut bytes = w.0.as_slice();
+                assert_eq!(count(&mut bytes), usize::from(expected.is_some()), "{event:?}");
+                if let Some((name, tag)) = expected {
+                    assert_eq!(bytes.split_off_first(), Some(&tag), "{event:?}");
+                    assert_eq!(text(&mut bytes), name);
+                    assert_eq!(count(&mut bytes), 0);
+                }
+                assert!(bytes.is_empty());
+            }).unwrap();
+        };
+        check(&[Int(2), Int(10), Int(10), Null, Bool(false)], Some(("hover", 3)));
+        check(&[Int(0), Int(10), Int(10), Int(1)], None);
+        check(&[Int(1), Int(10), Int(10), Null, Bool(false)], Some(("tap", 131)));
+        check(&[Int(5), Bool(true)], None);
+        for key in ["return", "space"] {
+            check(&[Int(4), Text(key), Bool(false)], Some(("tap", 131)));
+            check(&[Int(4), Text(key), Bool(true)], Some(("tap", 3)));
+        }
         assert!(crate::free(id));
     }
 
