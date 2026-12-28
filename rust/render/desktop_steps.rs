@@ -2,13 +2,18 @@ use super::{
     Error, Snapshot, TableRange, desktop_rows,
     resources::{Face, Paragraphs, Row, ShapedText, Span},
 };
-use loom_render::step_fills::{Label, StepFills};
+use loom_render::{
+    drawing::BadgeSpan,
+    runtime::Theme,
+    step_fills::{Label, StepFills},
+};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StepFont {
+#[derive(Clone, Copy)]
+enum StepFont<'a> {
     System,
     Rounded,
     Monospaced,
+    Badge(&'a [BadgeSpan], &'a Theme),
 }
 
 pub(super) fn lines<'a>(
@@ -22,13 +27,14 @@ pub(super) fn lines<'a>(
 fn styled_lines<'a>(
     blocks: &'a mut Vec<ShapedText>,
     paragraphs: &'a mut Paragraphs,
-) -> impl FnMut(&str, f32, f32, Option<f64>, StepFont) -> Result<Label, Error> + 'a {
-    move |text: &str, size, weight, width: Option<f64>, font: StepFont| -> Result<Label, Error> {
+) -> impl FnMut(&str, f32, f32, Option<f64>, StepFont<'_>) -> Result<Label, Error> + 'a {
+    let mut runs = Vec::new();
+    move |text: &str, size, weight, width: Option<f64>, font: StepFont<'_>| -> Result<Label, Error> {
         let face = Face {
             family: match font {
                 StepFont::Rounded if cfg!(target_os = "macos") => ".AppleSystemUIFontRounded",
                 StepFont::Monospaced => super::desktop_text::monospaced(),
-                StepFont::System | StepFont::Rounded => ".SystemUIFont",
+                StepFont::System | StepFont::Rounded | StepFont::Badge(..) => ".SystemUIFont",
             },
             size,
             weight,
@@ -50,11 +56,29 @@ fn styled_lines<'a>(
             kern: 0.,
             attachment: None,
         };
+        let spans = if let StepFont::Badge(parts, theme) = font {
+            runs.clear();
+            runs.extend(parts.iter().map(|part| Span {
+                bytes: part.bytes,
+                kern: part.kern,
+                face: Face {
+                    flags: part.flags,
+                    size: part.size.map_or(face.size, |n| n as f32),
+                    weight: part.weight.as_deref().and_then(super::desktop_text::weight).unwrap_or(face.weight),
+                    color: super::packed(theme.color(part.ink, "text"), 1.),
+                    ..face
+                },
+                ..span
+            }));
+            runs.as_slice()
+        } else {
+            std::slice::from_ref(&span)
+        };
         let row = if let Some(width) = width.filter(|w| w.is_finite()) {
             let (rows, ..) = desktop_rows::rows(
                 paragraphs,
                 text,
-                &[span],
+                spans,
                 face,
                 width,
                 desktop_rows::Inset::First(0.),
@@ -65,11 +89,11 @@ fn styled_lines<'a>(
         } else {
             row
         };
-        let block = ShapedText::prepare(text, face, &[span], &[row])?;
+        let block = ShapedText::prepare(text, face, spans, &[row])?;
         let line = block.measured_line(0, false)?;
         let height = (f64::from(metrics.ascent) + f64::from(metrics.descent)).floor();
         let grid = loom_render::text::LineGrid::new(height, (height * 0.12).floor(), 0.);
-        let rounded = font == StepFont::Rounded;
+        let rounded = matches!(font, StepFont::Rounded);
         let label = Label {
             block: block.handle(),
             width: width.map_or(
@@ -80,7 +104,9 @@ fn styled_lines<'a>(
                 },
                 |limit| line.width.min(limit).ceil(),
             ),
-            height: if rounded || width.is_none() {
+            height: if matches!(font, StepFont::Badge(..)) {
+                grid.advance() + (grid.advance() * 0.12).floor()
+            } else if rounded || width.is_none() {
                 grid.advance()
             } else {
                 height
@@ -123,8 +149,14 @@ pub(super) fn prepare(
         if let loom_render::drawing::Step::Control { frame, .. } = command.step
             && let Some(pie) = command.pie_labels(snapshot.layout, scene)
         {
-            let drawing = StepFills::pie(pie, frame, |text, size, limit, rounded| {
-                let (weight, font) = if rounded { (700., StepFont::Rounded) } else { (400., StepFont::System) };
+            let drawing = StepFills::styled_pie(pie, frame, |text, size, limit, rounded, spans| {
+                let (weight, font) = if rounded {
+                    (700., StepFont::Rounded)
+                } else if spans.is_empty() {
+                    (400., StepFont::System)
+                } else {
+                    (400., StepFont::Badge(spans, &snapshot.layout.theme))
+                };
                 line(text, size, weight, limit, font)
             })?;
             steps.push((command.instance, drawing));
