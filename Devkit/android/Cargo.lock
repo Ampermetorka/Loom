@@ -1869,6 +1869,7 @@ dependencies = [
  "loom-asset-values",
  "loom-audio-mixer",
  "loom-charts",
+ "loom-code-editor",
  "loom-compiler",
  "loom-game",
  "loom-glass",
@@ -1898,6 +1899,15 @@ dependencies = [
 [[package]]
 name = "loom-charts"
 version = "0.1.0"
+
+[[package]]
+name = "loom-code-editor"
+version = "0.1.0"
+dependencies = [
+ "loom-compiler",
+ "loom-strings",
+ "loom-text-tools",
+]
 
 [[package]]
 name = "loom-compiler"

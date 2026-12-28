@@ -2,7 +2,7 @@ import Foundation
 import LoomCore
 
 public struct LoomToken: Equatable {
-    public enum Kind: Equatable {
+    public enum Kind: UInt32 {
         case keyword, view, identifier, number, string, symbol, comment, enumCase, binding, interpolation
     }
     public let kind: Kind

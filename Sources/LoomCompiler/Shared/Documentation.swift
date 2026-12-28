@@ -8,11 +8,8 @@ public struct LoomParameterDoc: Equatable {
     public let summary: String?
 
     public init(name: String, type: String? = nil, defaultValue: String? = nil, optional: Bool = false, summary: String? = nil) {
-        self.name = name
-        self.type = type
-        self.defaultValue = defaultValue
-        self.optional = optional
-        self.summary = summary
+        (self.name, self.type, self.defaultValue) = (name, type, defaultValue)
+        (self.optional, self.summary) = (optional, summary)
     }
 
     public var displayLabel: String {
@@ -34,24 +31,8 @@ public enum LoomDocSource: Equatable {
 
 public struct LoomDocEntry: Equatable {
     public enum Kind: String, Equatable, CaseIterable {
-        case pure
-        case action
-        case source
-        case async
-        case view
-        case component
-        case modifier
-        case stdlib
-        case timer
-        case library
-        case state
-        case field
-        case enumCase
-        case type
-        case keyword
-        case token
-        case string
-        case value
+        case pure, action, source, async, view, component, modifier, stdlib, timer
+        case library, state, field, enumCase, type, keyword, token, string, value
 
         public var badgeText: String { self == .enumCase ? "enum" : rawValue }
     }
@@ -75,41 +56,31 @@ public struct LoomDocEntry: Equatable {
         self.kind = kind
         self.signature = signature
         self.parameters = parameters
-        self.returnType = returnType
-        self.returnShape = returnShape
-        self.access = access
-        self.permission = permission
+        (self.returnType, self.returnShape) = (returnType, returnShape)
+        (self.access, self.permission) = (access, permission)
         self.summary = summary
         self.detail = detail ?? summary
-        self.example = example
-        self.insertTemplate = insertTemplate
+        (self.example, self.insertTemplate) = (example, insertTemplate)
         self.sourceLocation = sourceLocation
     }
 
     public var trustDisplay: String? {
-        if let permission, !permission.isEmpty {
-            if let access, access != .public {
-                return "\(permission) · \(access.name)"
-            }
-            return permission
-        }
-        return access?.name
+        guard let permission, !permission.isEmpty else { return access?.name }
+        guard let access, access != .public else { return permission }
+        return "\(permission) · \(access.name)"
     }
 
     public var formattedDocumentation: String {
-        var lines: [String] = []
-        lines.append(signature)
+        var lines = [signature]
         var meta: [String] = [kind.badgeText]
         if let trustDisplay { meta.append(trustDisplay) }
         if !category.isEmpty { meta.append(category) }
         lines.append(meta.joined(separator: " · "))
         if !detail.isEmpty {
-            lines.append("")
-            lines.append(detail)
+            lines += ["", detail]
         }
         if !parameters.isEmpty {
-            lines.append("")
-            lines.append("Parameters:")
+            lines += ["", "Parameters:"]
             for p in parameters {
                 var row = "• \(p.displayLabel)"
                 if let ps = p.summary, !ps.isEmpty { row += " — \(ps)" }
@@ -117,18 +88,15 @@ public struct LoomDocEntry: Equatable {
             }
         }
         if let returnType, !returnType.isEmpty {
-            lines.append("")
-            lines.append("Returns: \(returnType)")
+            lines += ["", "Returns: \(returnType)"]
             if let returnShape, !returnShape.isEmpty {
                 lines.append("Shape: \(returnShape)")
             }
         } else if let returnShape, !returnShape.isEmpty {
-            lines.append("")
-            lines.append("Shape: \(returnShape)")
+            lines += ["", "Shape: \(returnShape)"]
         }
         if let example, !example.isEmpty {
-            lines.append("")
-            lines.append("Example:")
+            lines += ["", "Example:"]
             lines.append(example)
         }
         return lines.joined(separator: "\n")

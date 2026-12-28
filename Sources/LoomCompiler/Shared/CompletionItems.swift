@@ -44,13 +44,7 @@ public struct LoomCompletionItem: Equatable {
 }
 
 public enum LoomBrowserFilter: String, Equatable, CaseIterable {
-    case all
-    case libraries
-    case prelude
-    case stdlib
-    case views
-    case modifiers
-    case timers
+    case all, libraries, prelude, stdlib, views, modifiers, timers
 }
 
 public struct LoomBrowserSection: Equatable {
