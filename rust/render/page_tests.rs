@@ -4819,6 +4819,29 @@ fn an_invisible_fractional_border_stays_flat() {
 }
 
 #[test]
+fn a_tilted_stack_blends_the_child_fill_but_not_its_border() {
+    let bytes = kept_page(concat!(
+        "4c4f4f4d06000a000723333339396666072366663838303003726564086d756c7469706c7904617869730b706572737065637469",
+        "76650576616c756501790a6261636b67726f756e640103050607000000000004110003110005010a0003780b0003500011000611",
+        "0005020a00033c0b000328140005031500030456000504000200014e000800050803e80703500200010200030a0003f0010b0003",
+        "b401110005090102030000070000",
+    ));
+    let _guard = media::tests::exclusive();
+    for scale in [1u32, 2] {
+        let mut capture = Capture::open(120., 90., scale as f32).unwrap();
+        let mut surface = PageSurface { viewport: Size { width: 120., height: 90. }, dark: true, ..Default::default() };
+        surface.grid.backing = scale as f64;
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut NativeHost::default()).unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&page.snapshot().unwrap()).unwrap();
+        let picture = capture.render_checkpoint(&mut CaptureHistory::default(), scene.revision(), scene.frame()).unwrap().unwrap();
+        let pixel = |x: u32| picture.get_pixel(x * scale, 45 * scale).0;
+        assert_eq!(pixel(49), [255, 69, 58, 255], "border at {scale}x");
+        assert_eq!(pixel(60), [51, 79, 0, 255], "fill at {scale}x");
+    }
+}
+
+#[test]
 fn a_box_blends_its_fill_but_keeps_the_color_of_its_border() {
     let bytes = kept_page(concat!(
         "4c4f4f4d04000600072333333939666607236666383830300723666630303030086d756c7469706c790a6261636b67726f756e64",

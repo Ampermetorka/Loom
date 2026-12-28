@@ -1357,7 +1357,7 @@ impl Painter<'_> {
                     && !look.fades
                     && look.blur == 0.
                     && look.deep.is_none()
-                    && even(canvas.t)
+                    && canvas.t.straight()
                     && !canvas.shifted
                 {
                     let previous = std::mem::replace(&mut batch.blend, host::Blend::new(index, linear));
