@@ -1429,7 +1429,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     #endif
     public func updateNow() {
-        update(force: !committed)
+        update(force: !committed || heldRows.needsPlacement)
         if loomRustControls || rustDeferredLayout && rustLayoutHasFields { rustPage?.flushPendingSync() }
     }
     func forceUpdate() { update(force: true) }

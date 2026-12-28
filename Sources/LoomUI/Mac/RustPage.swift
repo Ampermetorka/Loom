@@ -2395,8 +2395,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     func holdPosition(_ position: LoomView.LoomScrollPosition?, _ scroll: Element?, _ update: Bool, _ once: Bool) {
         let instance = scroll.flatMap { e in places.first { $0.element === e }?.instance }; guard scroll == nil || instance != nil else { return }
         guard let position, let instance else { _ = observe([.string("releaseRow"), .int(instance ?? -1)]); return }
-        guard observe([.string("holdRow"), .int(instance), position.key, .double(position.offset), .bool(once)]) != nil, update else { return }
-        scrollingToRow = true; sync(.scroll); flushPendingSync()
+        guard observe([.string("holdRow"), .int(instance), position.key, .double(position.offset), .bool(once)]) != nil else { return }
+        scrollingToRow = true
+        if update { sync(.scroll); flushPendingSync() }
     }
     func renderedRows() -> [LoomRenderedRow] {
         guard var reader = answer([.string("renderedRows")], geometry: true, allowsPending: true, awake: true) else { return [] }
