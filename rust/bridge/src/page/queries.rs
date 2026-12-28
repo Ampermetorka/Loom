@@ -469,6 +469,28 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.floats(&[f.x, f.y, f.width, f.height])?;
             }
         }
+        [Input::Text("rowFrames"), Input::Text(name)] => {
+            use loom_runtime::layout::tree::bit;
+            let at = page.named_instance(name)?;
+            let snapshot = page.snapshot().ok()?;
+            let tree = &snapshot.layout.layout.tree;
+            for (index, item) in snapshot.session.instances().iter().enumerate().skip(at as usize) {
+                if index as u32 != at && item.parent.is_none_or(|parent| parent < at) {
+                    break;
+                }
+                let element = snapshot.layout.element(index)?;
+                if !tree.is_live(element) {
+                    return None;
+                }
+                let node = tree.n(element);
+                w.u32(item.node.0)?;
+                w.byte(item.kind)?;
+                w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1)?;
+                w.u32(u32::from(node.choice))?;
+                let f = node.frame;
+                w.floats(&[f.x, f.y, f.width, f.height])?;
+            }
+        }
         [Input::Text("frame"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let f = page.control_frame(at).ok()?;

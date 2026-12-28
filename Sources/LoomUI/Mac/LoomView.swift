@@ -1805,6 +1805,25 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         wakeSwiftLayout(caller)
     }
 
+    public var showsRustRows: Bool { rustDeferredLayout && rustPage?.isLive == true }
+
+    public func rowElement(id: String, index: Int) -> Element? {
+        guard let list = runtime.lazyForEaches.first else { return nil }
+        if list.lazyRows?.isEmpty != false { wakeSwiftLayout() }
+        guard let rows = list.lazyRows, rows.indices.contains(index),
+              let row = (rows[index] ?? runtime.realize(list, row: index))?.leadingChild(id: id) else { return nil }
+        placeRow(row)
+        return row
+    }
+
+    public func placeRow(_ row: Element) {
+        guard rustDeferredLayout || swiftSleeps else { return }
+        rustPage?.flushPendingSync()
+        guard let page = rustPage, page.adoptRowFrames(row), let place = page.frame(of: row.style.id) else { return wakeSwiftLayout() }
+        let known = renderer.contentFrameInRoot(row) ?? renderer.layerFrameInRoot(row) ?? drawnFrameInRoot(row)
+        row.adoptSlot(row.frame.offsetBy(dx: place.minX - known.minX, dy: place.minY - known.minY), under: row.parent)
+    }
+
     func traceSwift(_ reason: @autoclosure () -> String, _ caller: StaticString = #function) {
         #if DEBUG
         if LoomSwiftTrial.enabled, presentsPageScenes { _ = LoomSwiftTrial.write("wake", runtime.document.pageID, String(describing: caller), reason()) }
