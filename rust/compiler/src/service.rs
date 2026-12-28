@@ -1,4 +1,5 @@
 mod editor;
+mod fixtures;
 use crate::{
     CompileError, Compiled, DocumentFunction, ModuleSource, Options, Prelude, Record, SourceMap, SourceSite,
     ThemeVocabulary, Trust, Value,
@@ -167,6 +168,17 @@ impl Output {
         let id = text("id");
         match text("operation").ok_or_else(input)? {
             op @ ("exports" | "endpoint" | "syntax" | "lex") => return self.editor(source, request, op),
+            op @ ("fixtures" | "expression" | "failure" | "evaluate" | "constant") => {
+                return self.fixture(source, request, op, ask);
+            }
+            "shader" => {
+                let name = text("name").ok_or_else(input)?;
+                let program = crate::shader::compile(source, name)
+                    .map_err(|e| CompileError::new(e.message, e.loc.line, e.loc.column))?;
+                let value = crate::shader::program_value(&program).map_err(|e| CompileError::new(e, 1, 1))?;
+                self.document = encode(&value);
+                return Ok(());
+            }
             "parse" => {
                 crate::parse(source)?;
                 return Ok(());
