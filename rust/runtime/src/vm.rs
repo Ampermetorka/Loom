@@ -891,7 +891,22 @@ impl Machine<'_, '_> {
         } else {
             Vec::new()
         };
-        let mut best = None;
+        let mut best = Null;
+        let mut improves = |values: Values<'_>, key: Value| -> Result<bool> {
+            if matches!(key, Null) {
+                return Ok(false);
+            }
+            let order = if op == 9 {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            };
+            if matches!(best, Null) || values.compare(key, best)? == Some(order) {
+                best = key;
+                return Ok(true);
+            }
+            Ok(false)
+        };
         if count > 0 {
             let List(range) = source else {
                 return Err(Error::InvalidReference);
@@ -1000,15 +1015,7 @@ impl Machine<'_, '_> {
                             }
                         }
                         9 | 10 => {
-                            let order = if op == 9 {
-                                std::cmp::Ordering::Less
-                            } else {
-                                std::cmp::Ordering::Greater
-                            };
-                            if best.is_none()
-                                || v.compare(result, best.unwrap_or(Null))? == Some(order)
-                            {
-                                best = Some(result);
+                            if improves(v, result)? {
                                 acc = item;
                             }
                         }
@@ -1075,15 +1082,7 @@ impl Machine<'_, '_> {
                             }
                         }
                         9 | 10 => {
-                            let order = if op == 9 {
-                                std::cmp::Ordering::Less
-                            } else {
-                                std::cmp::Ordering::Greater
-                            };
-                            if best.is_none()
-                                || v.compare(result, best.unwrap_or(Null))? == Some(order)
-                            {
-                                best = Some(result);
+                            if improves(v, result)? {
                                 acc = item;
                             }
                         }
