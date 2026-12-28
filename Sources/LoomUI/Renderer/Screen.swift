@@ -1801,6 +1801,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func down(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32, keepingFocus: Bool? = nil) {
+        if drawsRustPage { painter.scrollPaths?.follow(self) }
         let swiped = button == 0 && holdsRustSwipe
         func pressHostedPage() { hostedPointer([[.int(0), .double(Double(p.x)), .double(Double(p.y)), .int(clicks)]], at: p, modifiers: modifiers) }
         if button == 0, !swiped { pressHostedPage() }
@@ -2059,6 +2060,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public var reducesMotion: Bool { probe.map { !$0.moves } ?? (runtime.value(of: "env.reduceMotion")?.isTruthy == true || LoomStandardLibrary.reduceMotion) }
 
     public func up(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32) {
+        if drawsRustPage { painter.scrollPaths?.follow(self) }
         if button == 0 { hostedPointer(reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(Double(p.x)), .double(Double(p.y)), .null, .bool(true)]], at: p, modifiers: modifiers) }
         wakeHostedPage()
         #if os(Linux) || os(Windows)

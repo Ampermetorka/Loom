@@ -58,7 +58,6 @@ final class RustHostedPage {
     static func refusal(_ document: Document, _ runtime: LoomRuntime) -> String? {
         if runtime.hasHandler("loadMore") { return "loadMore" }
         if runtime.dropTargets { return "drop target" }
-        if document.uses(.scrollPath) { return "scroll path" }
         if Screen.rustWheel, !loomRustControls, document.uses(.reveal, .onSwipe) { return "swipe actions" }
         if Screen.rustWheel, document.nodes.contains(where: { $0.kind == .slider && $0.props.contains { $0.key == .vertical } }) { return "vertical slider" }
         if document.nodes.contains(where: { $0.kind.isScroll }) {
@@ -484,6 +483,7 @@ final class RustHostedPage {
 extension Screen {
     func updateHostedPage(_ size: CGSize, scale: Double, time: Double) -> String? {
         let runtime = self.runtime, identity = ObjectIdentifier(runtime)
+        if document.uses(.scrollPath), scrollPathPage() !== self { return "scroll path of another page" }
         if let refused = hostedRefusal, refused.runtime == identity { return refused.reason }
         func refuse(_ reason: String) -> String { hostedRefusal = (identity, reason); return reason }
         if hostedPage == nil, let reason = RustHostedPage.refusal(document, runtime) { return refuse(reason) }
