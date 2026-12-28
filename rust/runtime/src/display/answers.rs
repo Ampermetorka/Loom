@@ -260,6 +260,10 @@ fn is_busy(session: &Session<'_>, instance: u32) -> Result<bool> {
 }
 
 impl PageLayout {
+    pub fn press_scale(&self, element: u32) -> Option<(PressScale, f64)> {
+        self.answers.scales.iter().find(|s| s.element == element).map(|s| (s.change, s.start))
+    }
+
     fn ancestor_pressed(&self, session: &Session<'_>, e: u32) -> Result<Option<u32>> {
         for &child in self.layout.tree.children(e) {
             let at = self.instance_of(child);

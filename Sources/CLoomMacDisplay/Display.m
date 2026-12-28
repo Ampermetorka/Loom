@@ -2481,6 +2481,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             layer.affineTransform = CGAffineTransformMake(s->args[0],s->args[1],s->args[2],s->args[3],s->args[4],s->args[5]);
             if (dl) {
                 dl->_dirty |= LoomDirtyTransform;
+                dlSetEdges(dl, s->flags & 4 ? 0 : kAllEdges);
                 dlSetOpacity(dl, s->flags & 64 ? (float)s->color[3] : 1.0f);
             } else {
                 layer.opacity = s->flags & 64 ? s->color[3] : 1;

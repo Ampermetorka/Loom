@@ -2229,6 +2229,9 @@ impl Presenter {
                         }
                         Effect::Transform(t) => {
                             style.kind = 6;
+                            if s.layout.press_scale(cmd.element).is_some() {
+                                style.flags |= 4;
+                            }
                             let [dx, dy] = pivot_shift(i);
                             let t = Affine::moved(-dx, -dy).then(t).then(Affine::moved(dx, dy));
                             style.args = [t.a, t.b, t.c, t.d, t.tx, t.ty];
