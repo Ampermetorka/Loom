@@ -63,9 +63,18 @@ pub struct Measured {
 
 impl<'a> Page<'a> {
     pub fn new(compiled: Compiled, file: &str, env: &'a Environment) -> Result<Self, String> {
+        Self::new_with_libraries(compiled, file, env, &env.libraries)
+    }
+
+    pub fn new_with_libraries(
+        compiled: Compiled,
+        file: &str,
+        env: &'a Environment,
+        libraries: &'a loom_compiler::libraries::Libraries,
+    ) -> Result<Self, String> {
         let sites = sites(&compiled, |module| module.unwrap_or(file).to_owned());
         let functions = compiled.document_functions;
-        let mut prepared = prepare(compiled.document, &env.libraries, env, functions)?;
+        let mut prepared = prepare(compiled.document, libraries, env, functions)?;
         prepared.sites = sites;
         Ok(Self { prepared })
     }

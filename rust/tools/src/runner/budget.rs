@@ -1,4 +1,4 @@
-use super::{Fonts, compiled_with, preview::Page};
+use super::{Fonts, preview::Page};
 use crate::{
     Record, Value, arguments::Arguments, budget::Budget, files, protocol::printed,
     scenario::Scenarios,
@@ -44,11 +44,11 @@ pub fn measure(
     let scenarios = Scenarios::load(file)?;
     let scenario = scenarios.resolve(case)?;
     let source = fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let page = compiled_with(file, &source, env, &env.libraries, false)?;
+    let (page, libraries) = super::compiled(file, &source, env, false)?;
     let kind = page.document.meta.get("presentation");
     let kind = kind.and_then(Value::as_str).unwrap_or("screen").to_owned();
     let budget = Budget::load(&file.with_extension("budget.json"), &kind)?;
-    let measured = Page::new(page, "", env)?.measure(scenario, &budget)?;
+    let measured = Page::new_with_libraries(page, "", env, &libraries)?.measure(scenario, &budget)?;
     let passed = measured.over.is_empty();
     let over = measured.over.iter().map(|text| Value::string(text));
     let switch = if scenario.update.is_empty() {
