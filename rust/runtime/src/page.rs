@@ -719,7 +719,7 @@ impl<'doc> Page<'doc> {
             (host.range.end <= count && (range != host.range || retained != host.retained))
                 .then(|| Event::RowsWith(item.identity, host.range.clone(), &host.retained))
         }).collect::<Vec<_>>();
-        self.session.step(&windows)?;
+        self.session.project(|session| session.step(&windows))?;
         if self.layout.element(0).is_none() {
             self.layout.learn(&mut self.session)?;
             self.layout.sync(&self.session)?;
