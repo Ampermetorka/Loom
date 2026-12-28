@@ -1628,3 +1628,35 @@ fn cancellation_does_not_cancel_the_next_exclusive_call_or_accept_a_late_reply()
     assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), list(&[int(4), int(9)]));
     assert!(crate::free(page));
 }
+
+#[test]
+fn a_host_clock_fires_only_the_live_timer_and_keeps_the_actions_in_rust() {
+    let page = motion_tests::test_page(r#"
+        state n = 0
+        on go() {
+            let old = every(1) { n += 99 }
+            old.cancel()
+            let add = 2
+            after(1) { n += add; after(1) { n += add } }
+        }
+        Rect()
+    "#);
+    let start = || ask(page, &[text("send"), int(1), list(&[int(1), text("go"), list(&[])]), vec![2]]).unwrap();
+    let fire = |timer| ask(page, &[text("tick"), int(timer)]);
+    let value = || ask(page, &[text("read"), int(0)]).unwrap();
+    let scheduled = start();
+    assert_eq!(scheduled[4..12], f64::INFINITY.to_le_bytes());
+    assert_eq!(&scheduled[16..20], &3u32.to_le_bytes());
+    assert!(fire(1).is_none());
+    assert_eq!(value(), int(0));
+    assert!(fire(2).is_some());
+    assert!(fire(2).is_none());
+    assert_eq!(value(), int(2));
+    assert!(fire(3).is_some());
+    assert_eq!(value(), int(4));
+    start();
+    ask(page, &[text("cancel")]).unwrap();
+    assert!(fire(5).is_none());
+    assert_eq!(value(), int(4));
+    assert!(crate::free(page));
+}

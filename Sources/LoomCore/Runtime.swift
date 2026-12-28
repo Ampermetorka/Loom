@@ -3731,7 +3731,11 @@ public final class LoomRuntime {
     }
 
     private func dispatchAction(_ action: Int32, on element: Element?, locals: [Value]) {
-        if let pageSession { pageSession.send([.int(9), .int(Int(action)), .list(locals)] + (askedCurve?.event ?? [])); return }
+        if let pageSession {
+            pageSession.send([.int(9), .int(Int(action)), .list(locals)] + (askedCurve?.event ?? []))
+            lastActionError = pageSession.timerLimit ? "timer limit" : nil
+            return
+        }
         let act = document.actions[Int(action)]
         if act.isAsync { performAsync(action: action, on: element, initialLocals: locals) }
         else { runTurn(act.ops, locals: locals) }

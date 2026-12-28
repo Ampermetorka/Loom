@@ -80,6 +80,7 @@ enum Reason {
     Invalid = 5,
     Unavailable = 6,
     Pending = 7,
+    TimerLimit = 8,
 }
 
 impl Reason {

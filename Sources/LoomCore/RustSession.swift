@@ -122,6 +122,9 @@ package final class LoomRustSession {
     package weak var owner: LoomRustSessionHost?
     package private(set) var handle: LoomBridgeObject?
     private var cancelWake: (() -> Void)?, due = Double.infinity, clock = 0.0
+    package var windowClock = false
+    private var timers: LoomActionTimers?
+    var timerLimit: Bool { failure as? LoomPageFailure == .timerLimit }
     package var dirty = true, changesFromRender = false
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = []
     static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
@@ -260,7 +263,10 @@ package final class LoomRustSession {
     }
     fileprivate func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         clock = max(clock, ProcessInfo.processInfo.systemUptime)
-        return accept([.string("send"), .double(clock), .list(event)], reply: reply)
+        if timers == nil, !windowClock, owner == nil, let runtime, runtime.actionTimerClock != nil || LoomActionTimers.scheduleFactory != nil {
+            timers = LoomActionTimers(clock: runtime.actionTimerClock)
+        }
+        return accept([.string("send"), .double(clock), .list(event), .bool(timers != nil)], reply: reply)
     }
     package static func common(_ old: [Value], _ new: [Value]) -> (head: Int, tail: Int) {
         let most = min(old.count, new.count), head = (0 ..< most).first { old[$0] != new[$0] } ?? most
@@ -269,7 +275,8 @@ package final class LoomRustSession {
         return (head, tail ?? rest)
     }
     package func control(_ name: String, _ id: UInt64?) {
-        if name == "bindings", let runtime { _ = request([.string(name), Self.bindings(runtime.document, runtime.trust, runtime.libraries)]) }
+        if name == "cancel" { _ = request([.string(name)]); timers?.cancelAll() }
+        else if name == "bindings", let runtime { _ = request([.string(name), Self.bindings(runtime.document, runtime.trust, runtime.libraries)]) }
         else if name == "resume" { _ = accept([.string(name)]) }
         else { _ = request([.string(name)] + (id.map { [.int(Int($0))] } ?? [])) }
     }
@@ -322,15 +329,17 @@ package final class LoomRustSession {
 
     fileprivate func schedule(_ deadline: Double) {
         guard deadline != due else { return }
-        cancelWake?()
+        let cancel = cancelWake
         (due, cancelWake) = (deadline, nil)
+        cancel?()
         guard deadline.isFinite else { return }
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.due == deadline else { return }
-            (self.clock, self.due) = (deadline, .infinity)
+            self.clock = deadline
+            self.schedule(.infinity)
             self.send([.int(2), .int(0)])
         }
-        if let runtime, let cancel = runtime.actionTimerClock?(.after, max(0, deadline - clock), item.perform) {
+        if timers == nil, let runtime, let cancel = runtime.actionTimerClock?(.after, max(0, deadline - clock), item.perform) {
             cancelWake = cancel
             runtime.delegate?.loomRuntimeWillScheduleActions(runtime)
         } else {
@@ -340,7 +349,6 @@ package final class LoomRustSession {
     }
 
     private func deliver(_ reader: inout LoomRustReader, _ previous: [Value]?, _ command: [Value], _ reply: ((inout LoomRustReader) -> Void)?) -> [Int]? {
-        let runtime = runtime
         guard let ms = reader.count(), let deadline = reader.double(), let changed = reader.counts() else { return nil }
         if !changed.isEmpty { dirty = true; changesFromRender = command.first == .string("render") }
         schedule(deadline)
@@ -348,6 +356,13 @@ package final class LoomRustSession {
         guard let effects = reader.count() else { return nil }
         for _ in 0 ..< effects {
             guard let kind = reader.byte() else { return nil }
+            if kind == 5 || kind == 6 {
+                guard let id = reader.integer(8), let timers else { return nil }
+                if kind == 6 { timers.cancel(.string(String(id))); continue }
+                guard let type = reader.byte().flatMap(LoomTimerKind.init(rawValue:)), let seconds = reader.double(), seconds.isFinite, (0...3600).contains(seconds) else { return nil }
+                timers.host(id, type, seconds) { [weak self] in _ = self?.accept([.string("tick"), .int(Int(id))]) }
+                continue
+            }
             var request: UInt64 = 0, branch = 0, slot = 0
             if kind <= 1 {
                 guard let token = reader.integer(8), let index = reader.byte() else { return nil }
