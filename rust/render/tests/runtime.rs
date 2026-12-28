@@ -11665,3 +11665,37 @@ ZStack(alignment: .topLeading) {
         assert_eq!(paths.frame(at, frame), frame);
     }
 }
+
+#[test]
+fn an_endless_arc_is_drawn_from_its_clock_and_the_page_can_rest_without_it() {
+    use loom_runtime::{display::Endless, page::{Page, Surface}};
+    let bytes = compiled("VStack { InfiniteProgress(nil, lineWidth: 2).frame(width: 20, height: 20) Text(\"A\") }");
+    let surface = |now, inactive| Surface { viewport: Size { width: 100., height: 100. }, now, inactive, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(1., false), &mut Room).unwrap();
+    let arc = |page: &Page<'_>| -> Option<(Option<Endless>, Vec<[f64; 2]>)> {
+        let view = page.snapshot().unwrap();
+        let scene = view.display.drawing().unwrap();
+        let points = scene.outline(0)?.with_prefix(|_, points, _| points.to_vec())?;
+        Some(((0..scene.commands.len()).find_map(|at| scene.arc_at(at)), points))
+    };
+    assert_eq!((arc(&page), page.schedule_without(true).1.is_finite()), (None, true));
+    let mut first = None;
+    for (now, inactive) in [(1.1, false), (1.15, false), (1.3, false), (7., false), (7.01, true), (30.3, true), (30.31, false), (37., false)] {
+        page.step(&[], &[], surface(now, inactive), &mut Room).unwrap();
+        let (mark, shown) = arc(&page).unwrap();
+        assert_eq!((mark.is_none(), page.schedule_without(true)), (inactive, (false, f64::INFINITY)));
+        let (is_moving, due) = page.motion_schedule();
+        assert!(!is_moving && if inactive { due.is_infinite() } else { due > now && due <= now + 0.017 }, "{now} {due}");
+        let far = |known: &[[f64; 2]]| known.len() != shown.len() || known.as_flattened().iter().zip(shown.as_flattened()).any(|(a, b)| (a - b).abs() > 1e-9);
+        let Some(mark) = mark else { continue };
+        assert!(!far(&mark.path(now).unwrap().points), "at {now}");
+        if now < 7.01 {
+            let first = *first.get_or_insert(mark);
+            assert!(!far(&first.path(now).unwrap().points), "by the first clock at {now}");
+        }
+    }
+    page.set_native_loops();
+    page.set_host_insets(Some([1., 0.])).unwrap();
+    page.step(&[], &[], surface(38., false), &mut Room).unwrap();
+    assert!(arc(&page).unwrap().0.is_none());
+}

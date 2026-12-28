@@ -1906,7 +1906,7 @@ fn a_loop_outside_the_window_is_drawn_but_requests_no_frames_until_it_comes_into
             let now = time * (at + 1) as f64 / heights.len() as f64;
             page.scene_at(Stage::at(now), Size { width: 420., height }, Grid::default(), &mut scene);
         }
-        (scene.commands.len(), scene.wake, format!("{:?}", scene.commands))
+        (scene.commands.len(), scene.next_wake(), format!("{:?}", scene.commands))
     };
     for below in [405., 455.] {
         let (commands, wake, _) = draw(&[400.], below, 0.);

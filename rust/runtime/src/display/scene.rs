@@ -274,6 +274,7 @@ pub struct Scene {
     pub wake: Option<f64>,
     turns_at: Option<f64>,
     fins: Vec<super::spinner::Fins>,
+    arcs: Vec<(usize, super::Endless)>,
     composed: f64,
     pub(crate) clock: f64,
     pub(super) native_loops: bool,
@@ -584,11 +585,17 @@ impl Scene {
         self.fins[..after].last()?.at(command, self.composed + self.clock)
     }
 
+    pub fn arc_at(&self, command: usize) -> Option<super::Endless> {
+        let index = self.arcs.binary_search_by_key(&command, |known| known.0).ok()?;
+        Some(self.arcs[index].1.after(self.composed + self.clock))
+    }
+
     fn repeat_loops(&mut self, first: usize, copies: super::Replicas, [cx, cy]: [f64; 2], mut place: Affine, step: Affine) {
         let end = self.commands.len();
         let loops = self.loops.partition_point(|known| known.0 < first)..self.loops.len();
         let origins = self.turn_origins.partition_point(|known| known.0 < first)..self.turn_origins.len();
         let fins = self.fins.partition_point(|fins| (fins.first as usize) < first)..self.fins.len();
+        let arcs = self.arcs.partition_point(|known| known.0 < first)..self.arcs.len();
         for copy in 1..copies.count {
             let opacity = copies.opacity(copy);
             if first == end || opacity <= 0. {
@@ -616,6 +623,10 @@ impl Scene {
             for at in fins.clone() {
                 self.fins.push(self.fins[at].after(shift as u32));
             }
+            for at in arcs.clone() {
+                let (command, arc) = self.arcs[at];
+                self.arcs.push((command + shift, arc));
+            }
             for at in origins.clone() {
                 let (command, origin) = self.turn_origins[at];
                 self.turn_origins.push((command + shift, origin));
@@ -634,6 +645,7 @@ impl Scene {
         self.bends = false;
         self.loops.clear();
         self.fins.clear();
+        self.arcs.clear();
         self.commands.clear();
         self.lifted = None;
         self.pure = 0..0;
@@ -785,9 +797,20 @@ impl Pen<'_> {
 
     pub(super) fn turn(&mut self, fins: super::spinner::Fins, seconds: f64) {
         if !self.unseen && !self.into.native_loops {
-            self.into.turns_at = Some(self.into.turns_at.map_or(seconds, |at| at.min(seconds)));
+            self.turn_in(seconds);
             self.into.fins.push(fins);
         }
+    }
+
+    pub(super) fn arc(&mut self, arc: super::Endless, seconds: f64) {
+        if !self.unseen {
+            self.turn_in(seconds);
+            self.into.arcs.push((self.into.commands.len(), arc));
+        }
+    }
+
+    fn turn_in(&mut self, seconds: f64) {
+        self.into.turns_at = Some(self.into.turns_at.map_or(seconds, |at| at.min(seconds)));
     }
 
     fn dusts(&mut self) {

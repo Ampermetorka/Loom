@@ -116,6 +116,7 @@ pub use thumb_lens::{SwitchLook, ThumbGlass, ThumbLook};
 pub(crate) use tab_group::Tabs;
 mod toggle;
 mod infinite;
+pub use infinite::Endless;
 mod spinner;
 pub use spinner::Fin;
 mod outline;

@@ -1107,7 +1107,8 @@ impl DesktopPage {
                     curve: gpui::CornerCurve::Circular,
                 });
             }
-            for item in scene.items() {
+            let mut arcs = scene.arcs().iter().peekable();
+            for (at, item) in scene.items().iter().enumerate() {
                 let clip = (item.clip + by).intersect(&outer);
                 let shape = match &item.shape {
                     super::Shape::Specks(items) => Some(super::Shape::Specks(
@@ -1120,9 +1121,10 @@ impl DesktopPage {
                             })
                             .collect(),
                     )),
-                    super::Shape::Path(path, fill) => {
-                        stage.placed_path(path, fill, by, scene.stops())
-                    }
+                    super::Shape::Path(path, fill) => match arcs.next_if(|arc| arc.item == at) {
+                        Some(arc) => stage.arc_or_clear(arc, path, by),
+                        None => stage.placed_path(path, fill, by, scene.stops()),
+                    },
                     shape => super::super::replay::set_down(shape, by, &outer, stage.scale, |at, len| {
                         let next = stage.frame.stops.len() as u32;
                         stage.frame.stops.extend_from_slice(
@@ -1150,6 +1152,7 @@ impl DesktopPage {
             }
             stage.frame.specks += specks;
             stage.frame.page_text.push(self.presenter.blocks.clone());
+            stage.put_arcs(scene, by);
             Ok((zooms, !shown.is_empty(), stage.put_cycles(scene)))
         })?;
         if let Some(wait) = wait {

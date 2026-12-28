@@ -2647,10 +2647,14 @@ impl Painter<'_> {
                     every: fin.every,
                     colors: fin.colors.map(|color| packed(color, canvas.alpha)),
                 }));
+                batch.arc.set(scene.arc_at(at).map(|arc| (arc, offset)));
                 let result = with_path(data, offset, frame, fits, |place, verbs, points| {
                     self.path(batch, canvas, place, fill, even_odd, stroke, verbs, points)
                 });
                 batch.turn.take();
+                if batch.arc.take().is_some() {
+                    batch.is_refused.set(true);
+                }
                 let Some(result) = result else {
                     return Ok(());
                 };
