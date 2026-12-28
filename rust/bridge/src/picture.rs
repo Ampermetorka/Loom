@@ -59,6 +59,9 @@ pub(crate) fn quote_slice(
         ty: -y * height as f64 / tall,
         ..Affine::IDENTITY
     };
+    if !transform.is_finite() {
+        return None;
+    }
     let color = |rgba: u32| rgba.to_be_bytes().map(|v| f64::from(v) / 255.);
     let ink = |[r, g, b, a]: [f64; 4]| [b * a, g * a, r * a, a].map(|v| v as f32);
     let frame = Frame { width: points[0], height: points[1], ..Default::default() };
@@ -305,6 +308,32 @@ mod tests {
             let full = render(100., 0., 100);
             let strip = render(25000., 18. * 600. + 20., 32);
             assert_eq!(&full[20 * scale * row * 4..52 * scale * row * 4], strip);
+        }
+    }
+
+    #[test]
+    fn quote_slice_clips_the_header_and_stripes_without_changing_their_alignment() {
+        for scale in [1, 2] {
+            let render = |w: usize, h: usize, view| super::quote_slice(
+                w * scale, h * scale, [32., 96.], 3., 3., 13., 0x11447740, 0x006622ff,
+                0x0000ffff, 0xff0000ff, 0x00ff00ff, view,
+            );
+            let full = render(32, 96, [0., 0., 32., 96.]).unwrap();
+            for (x, y) in [(0, 0), (1, 9), (2, 64), (16, 64)] {
+                let slice = render(16, 32, [x as f64, y as f64, 16., 32.]).unwrap();
+                for row in 0..32 * scale {
+                    let start = ((y * scale + row) * 32 + x) * scale * 4;
+                    let width = 16 * scale * 4;
+                    assert_eq!(&full[start..start + width], &slice[row * width..(row + 1) * width]);
+                }
+            }
+            for view in [
+                [-1., 0., 16., 32.], [0., 65., 16., 32.],
+                [0., 0., f64::NAN, 32.], [0., 0., 16., 0.],
+                [0., f64::INFINITY, 16., 32.], [0., 0., f64::MIN_POSITIVE, 32.],
+            ] {
+                assert!(render(16, 32, view).is_none());
+            }
         }
     }
 
