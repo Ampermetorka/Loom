@@ -21,3 +21,15 @@ fn a_letter_with_a_skin_tone_keeps_its_own_style() {
         assert!(!has_emoji_style(text), "{text}");
     }
 }
+
+#[test]
+fn every_scalar_has_the_flags_of_the_recorded_ranges() {
+    let mut flags = vec![0u8; char::MAX as usize + 1];
+    for line in include_str!("../unicode/emoji-properties.tsv").lines() {
+        let fields: Vec<usize> = line.split_whitespace().map(|field| field.parse().unwrap()).collect();
+        flags[fields[0]..=fields[1]].fill(fields[2] as u8);
+    }
+    for letter in char::MIN..=char::MAX {
+        assert_eq!(loom_strings::emoji_properties(letter), flags[letter as usize], "{letter:?}");
+    }
+}

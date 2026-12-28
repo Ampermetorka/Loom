@@ -4,21 +4,25 @@ const EMOJI: u8 = 1;
 const EMOJI_PRESENTATION: u8 = 2;
 
 pub fn emoji_properties(letter: char) -> u8 {
-    static RANGES: LazyLock<Vec<(u32, u32, u8)>> = LazyLock::new(|| {
-        include_str!("../unicode/emoji-properties.tsv")
-            .lines()
-            .map(|row| {
-                let mut fields = row.split_whitespace();
-                let start = fields.next().unwrap().parse().unwrap();
-                let end = fields.next().unwrap().parse().unwrap();
-                let flags = fields.next().unwrap().parse().unwrap();
-                (start, end, flags)
-            })
-            .collect()
+    static PAGES: LazyLock<Vec<Option<Box<[u8; 256]>>>> = LazyLock::new(|| {
+        let mut pages = Vec::new();
+        for row in include_str!("../unicode/emoji-properties.tsv").lines() {
+            let mut fields = row.split_whitespace();
+            let start: usize = fields.next().unwrap().parse().unwrap();
+            let end: usize = fields.next().unwrap().parse().unwrap();
+            let flags = fields.next().unwrap().parse().unwrap();
+            if pages.len() <= end / 256 {
+                pages.resize_with(end / 256 + 1, || None);
+            }
+            for scalar in start..=end {
+                let page = pages[scalar / 256].get_or_insert_with(|| Box::new([0; 256]));
+                page[scalar % 256] = flags;
+            }
+        }
+        pages
     });
-    let scalar = u32::from(letter);
-    let at = RANGES.partition_point(|&(_, end, _)| end < scalar);
-    RANGES.get(at).filter(|&&(start, _, _)| start <= scalar).map_or(0, |&(_, _, flags)| flags)
+    let scalar = letter as usize;
+    PAGES.get(scalar / 256).and_then(Option::as_ref).map_or(0, |page| page[scalar % 256])
 }
 
 pub fn has_emoji_style(character: &str) -> bool {
