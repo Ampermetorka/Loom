@@ -11,6 +11,17 @@ from replay import prepare
 
 
 def check(swift, native):
+    replay_exit(swift, native, "a group leaving on the first frame of a child scale", '''state shown = false
+on show() { shown = true }
+on hide() { shown = false }
+ZStack {
+    Rect().fill("#242424").frame(width: 120, height: 60)
+    if shown {
+        ZStack {
+            Circle().frame(width: 44, height: 44).color("#63da6e").keyframes(scale: [0.4, 1], duration: 1, curve: "linear")
+        }.frame(width: 50, height: 50).transition("|fade/0.3/linear")
+    }
+}.frame(width: 160, height: 80)''', [{"handle": {"name": "show", "args": []}}])
     timed_fade = '''state shown = false
 on show() {
     withAnimation(0.2) { shown = true }

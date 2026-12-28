@@ -2190,7 +2190,6 @@ impl PageLayout {
         let moving = motion.runs_besides_trim();
         let runs = moving || motion.trim.runs();
         let mut wake = runs.then_some(FRAME);
-        self.movers.runs += usize::from(wake.is_some() || motion.playing.is_some());
         if moving {
             self.movers.fades |= motion.opacity.runs();
             if motion.glides() {
@@ -2429,6 +2428,7 @@ impl PageLayout {
                 motion.shown = None;
             }
         }
+        self.movers.runs += usize::from(runs || motion.playing.is_some());
         let rest_now = self.movers.time.unwrap_or(f64::NEG_INFINITY);
         let rests = !motion.lent
             && !motion.unseen

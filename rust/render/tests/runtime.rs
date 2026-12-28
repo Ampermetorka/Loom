@@ -8547,6 +8547,22 @@ ZStack {
 }
 
 #[test]
+fn a_new_scale_is_kept_if_its_parent_leaves_after_the_first_frame() {
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled(r##"
+ZStack {
+    Circle().frame(width: 20, height: 20).color("#63da6e").keyframes(scale: [0.5, 1], duration: 1, curve: "linear")
+}.frame(width: 50, height: 50).transition("|fade/1/linear")
+"##);
+    let surface = Surface { viewport: Size { width: 50., height: 50. }, now: 1., ..Surface::default() };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let snap = page.snapshot().unwrap();
+    let sources = &snap.display.drawing().unwrap().exits.sources;
+    let scales: Vec<_> = sources.iter().flat_map(|source| &source.scales).map(|(_, scale)| scale.sample(1.5)).collect();
+    assert_eq!(scales, [Some((1.5, [25., 25.]))]);
+}
+
+#[test]
 fn a_part_that_scales_or_turns_goes_on_around_its_own_point_while_its_view_leaves() {
     use loom_runtime::{
         display::{Affine, Step},
