@@ -1734,7 +1734,7 @@ impl PageLayout {
         let known = self.movers.motions.contains_key(&e);
         let left = if known { None } else { self.movers.updates.left.get(&e).copied() };
         let is_new = !known && left.is_none();
-        let (limits, native) = (self.limits, self.native_loops);
+        let limits = self.limits;
         let blur_limit = limits.blur;
         let fx_opt = self.effects.get(&e).map(Arc::as_ref);
         let effects = fx_opt.unwrap_or(Effects::empty());
@@ -1930,7 +1930,7 @@ impl PageLayout {
         if let Some(playing) = &mut motion.playing {
             if movers.hands_loops && motions.scrub.is_none() && motion.settling.is_none() {
                 let has_line = traits.is_path && is_plain(kind) && !matches!(effects.mask(), Some(super::MaskOperand::Path { .. }));
-                let begins = movers.begins_loops || movers.updates.scrolled.inside;
+                let begins = movers.begins_loops || movers.updates.scrolled.inside || playing.source.shades() || playing.source.shades_angle();
                 motion.looped = super::Loop::of(playing, shown.turn, has_line, traits.is_mirrored, lag, looped, played, begins).filter(|_| !traits.flips);
                 keeps_shown = motion.looped.is_some();
                 if motion.trim.runs() && has_line && lag == 0. && tail == 0. && effects.glass().is_none()
@@ -1975,7 +1975,7 @@ impl PageLayout {
             {
                 motion.mask_progress = progress;
             }
-            motion.shade_progress = progress.filter(|_| !native && effects.gradient.is_some() && playing.source.shades());
+            motion.shade_progress = progress.filter(|_| effects.gradient.is_some() && playing.source.shades());
             motion.angle_progress = progress.filter(|_| traits.has_conic && playing.source.shades_angle());
             if let Some(keyed) = progress.and_then(|u| playing.matrix(u)) {
                 let own = motion.matrix.as_ref().map_or(effects.matrix().map(Arc::as_ref), |own| own.as_deref());

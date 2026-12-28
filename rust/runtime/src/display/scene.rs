@@ -1746,8 +1746,23 @@ impl PageLayout {
         Some(self.effects.get(&element)?.spaced()?.binding())
     }
 
-    pub fn gradient_paint(&self, element: u32) -> Option<(&Shades, &super::Theme)> {
-        Some((self.effects.get(&element)?.gradient.as_ref()?, &self.theme))
+    pub fn gradient_paint(&self, element: u32, stops: &mut Vec<[f64; 5]>) -> Option<(Shape, Vec<[f64; 7]>)> {
+        let shades = self.effects.get(&element)?.gradient.as_ref()?;
+        let mut keyed = Vec::new();
+        if self.movers.keyed_stops(element, shades, &self.theme, &mut keyed).is_some() {
+            stops.extend(keyed.into_iter().map(|(at, [r, g, b, a])| [at, r, g, b, a]));
+        } else {
+            stops.extend(shades.stops.iter().map(|&(at, ink)| {
+                let [r, g, b, a] = self.theme.color(ink, "clear");
+                [at, r, g, b, a]
+            }));
+        }
+        let shape = match shades.shape {
+            Shape::Conic { center, angle } => Shape::Conic { center, angle: self.movers.keyed_angle(element).unwrap_or(angle) },
+            shape => shape,
+        };
+        let rows = self.movers.looped(element).map_or_else(Vec::new, |motion| motion.gradient_rows(shades, &self.theme));
+        Some((shape, rows))
     }
 
     pub fn moves(&self, element: u32) -> bool {

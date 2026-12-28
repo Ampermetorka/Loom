@@ -62,6 +62,7 @@ impl Loop {
             has_line && LoopPart::Line.code(channel).is_some()
                 || LoopPart::Fade.code(channel).is_some()
                 || LoopPart::Turn.code(channel).is_some()
+                || channel == Channel::StartAngle
         };
         let [across, down] = turn.scale;
         let turns = turn.angle != 0.0 || has(&[Channel::Rotation]);
@@ -85,6 +86,10 @@ impl Loop {
 
     pub fn has(&self, part: LoopPart) -> bool {
         self.movement.playing.has(|channel| part.code(channel).is_some())
+    }
+
+    pub(super) fn gradient_rows(&self, shades: &super::Shades, theme: &super::Theme) -> Vec<[f64; 7]> {
+        self.movement.playing.gradient_rows(self.lag, shades, theme)
     }
 
     pub fn rows(&self, part: LoopPart) -> Vec<[f64; 7]> {

@@ -309,7 +309,11 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
         rows.extend(looped.0.rows(looped.1));
         rows
     });
-    let (bytes, length) = if let Some(rows) = &looped {
+    let gradient;
+    let (bytes, length) = if event == 2 && !node.stops.is_empty() && node.path.len() > 0 {
+        gradient = [node.stops.as_flattened(), node.path.as_slice().as_flattened()].concat();
+        (gradient.as_ptr().cast(), gradient.len() * size_of::<f64>())
+    } else if let Some(rows) = &looped {
         (rows.as_ptr().cast(), rows.len() * size_of::<[f64; 7]>())
     } else if let Some(rgb) = node.rgba.as_deref().filter(|_| event == 2) {
         (rgb.as_ptr(), rgb.len())
@@ -1012,55 +1016,12 @@ impl Presenter {
         let (size, grid) = s.display.surface()?;
         let scene = s.layout.native_display_scene(s.display, &mut self.scene)?;
         let mut masked = Set::default();
-        let mut gradient_tracks = Set::default();
-        if !scene.missing.is_empty() {
-            const KEYFRAMES: u16 = 72;
-            const MASK: u16 = 79;
-            const PARTICLES: u16 = 82;
-            const SHADER: u16 = 135;
-            let native: Set<_> = scene
-                .commands
-                .iter()
-                .filter_map(|cmd| match cmd.step {
-                    Step::Shade { .. } => {
-                        let item = s.session.instances().get(cmd.instance as usize)?;
-                        if item.kind != Kind::Rect as u8 {
-                            return None;
-                        }
-                        let props = item.properties.slice(s.session.properties())?;
-                        let prop = props.iter().rev().find(|p| p.action.is_none() && p.key == KEYFRAMES)?;
-                        let Value::Record(record) = prop.value else { return None };
-                        let values = s.session.values();
-                        let (keys, fields) = values.record(record).ok()?;
-                        keys.iter().zip(fields).any(|(&key, field)| {
-                            matches!(values.string(key), Ok("gradientColors" | "gradientStops"))
-                                && matches!(field, Value::List(range) if range.count >= 2)
-                        }).then_some((cmd.element, KEYFRAMES))
-                    }
-                    Step::Control { kind: Kind::Particles, .. } => Some((cmd.element, PARTICLES)),
-                    Step::Shader { .. } => Some((cmd.element, SHADER)),
-                    Step::Group {
-                        effect: Effect::Mask { kind: MaskKind::Sweep | MaskKind::Shimmer, .. },
-                        ..
-                    } => Some((cmd.element, MASK)),
-                    _ => None,
-                })
-                .collect();
-            for &(element, key) in &scene.missing {
-                if key == PARTICLES && s.layout.draws_particles(element) {
-                    continue;
-                }
-                if key == KEYFRAMES && s.layout.only_drives_control(element) {
-                    continue;
-                }
-                if !native.contains(&(element, key)) {
-                    if key == MASK {
-                        masked.insert(element);
-                    }
-                    continue;
-                }
-                if key == KEYFRAMES {
-                    gradient_tracks.insert(element);
+        const MASK: u16 = 79;
+        if scene.missing.iter().any(|&(_, key)| key == MASK) {
+            masked.extend(scene.missing.iter().filter_map(|&(element, key)| (key == MASK).then_some(element)));
+            for cmd in &scene.commands {
+                if matches!(cmd.step, Step::Group { effect: Effect::Mask { kind: MaskKind::Sweep | MaskKind::Shimmer, .. }, .. }) {
+                    masked.remove(&cmd.element);
                 }
             }
         }
@@ -1689,10 +1650,6 @@ impl Presenter {
                         end = own.end;
                     }
                 }
-                Step::Shade { shell, .. } if gradient_tracks.contains(&cmd.element) => {
-                    style.control(snap_frame(shell.frame), item.kind);
-                    node.resource = s.resources;
-                }
                 Step::Shade { shell, gradient } => {
                     let shell = snap_shell(shell);
                     use loom_runtime::display::{GradientShape, Shape};
@@ -1701,13 +1658,13 @@ impl Presenter {
                     let binding = if source.stops.count == 0 { s.layout.gradient_space(cmd.element) } else { None };
                     let shape = if binding.is_some() {
                         Shape::Axial { start: [0.5, 0.], end: [0.5, 1.] }
-                    } else if let Some((paint, theme)) = s.layout.gradient_paint(cmd.element) {
-                        stops.extend(paint.stops.iter().map(|&(position, ink)| {
-                            let [r, g, b, a] = theme.color(ink, "clear");
-                            [position, r, g, b, a]
-                        }));
+                    } else if let Some((shape, rows)) = s.layout.gradient_paint(cmd.element, &mut stops) {
+                        if !rows.is_empty() {
+                            style.args[5] = stops.len() as f64;
+                            node.path = PathRows::Owned(rows);
+                        }
                         node.stops = stops;
-                        paint.shape
+                        shape
                     } else {
                         stops.extend(
                             source

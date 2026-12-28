@@ -283,3 +283,27 @@ VStack {
     }
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+#[test]
+fn conic_keyframes_keep_the_gradient_and_send_the_full_turn_to_the_host() {
+    shown(r##"
+        state shown = false
+        ZStack {
+            Rect().frame(width: 40, height: 40).gradient(type: "conic", colors: ["#ff0000", "#0000ff"])
+                .keyframes(gradientColors: [["#ff0000", "#0000ff"], ["#00ff00", "#ff0000"]], gradientStops: [[0, 1], [0.1, 0.9]], startAngle: [0, 6.283185307179586], duration: 9, repeat: true)
+        }
+    "##, |nodes| {
+        let (_, gradient) = nodes.iter().find(|(_, node)| node.style.kind == 17).unwrap();
+        assert_eq!(gradient.stops.len(), 2);
+        let rows = gradient.path.as_slice();
+        assert_eq!(rows[0][1..3], [9., 2.]);
+        assert_eq!(rows[0][4..], [9., 0., f64::INFINITY]);
+        assert_eq!(rows[5][1..5], [0., 1., 0., 1.]);
+        assert_eq!(rows[7][1..3], [10., 2.]);
+        assert_eq!(rows[13][0], 0.9);
+        assert_eq!(rows[14][1..3], [11., 25.]);
+        assert!((rows[21][2] - 0.5).abs() < 1e-9);
+        assert_eq!(rows[21][3], 1.);
+        assert_eq!(rows[39][1], 1.);
+    });
+}
