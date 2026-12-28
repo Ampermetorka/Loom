@@ -2757,6 +2757,47 @@ impl<'doc> Page<'doc> {
         spot(&self.layout, point, typing.drag.unit.is_some())
     }
 
+    pub fn drop_field(
+        &mut self,
+        point: Point,
+        flags: u32,
+        rules: &impl crate::controls::characters::Characters,
+        system: crate::controls::input_keys::System,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+        spot: impl FnOnce(&PageLayout, Option<(InstanceId, &str)>) -> Option<usize>,
+    ) -> Result<Option<usize>> {
+        use crate::{controls::typing::Typing, layout::tree::Kind};
+        let Some(hit) = self.text_drop_at(point)? else { return Ok(None) };
+        let Some((source, _)) = self.layout.focused_field() else { return Ok(None) };
+        if source == hit.instance { return Ok(spot(&self.layout, None)) }
+        let nodes = self.session.instances();
+        let node = &nodes[hit.instance as usize];
+        if node.kind != Kind::TextField as u8 || nodes[source as usize].kind != Kind::TextField as u8 {
+            return Ok(None);
+        }
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let Some(field) = state.typing.as_mut().filter(|field| field.identity == nodes[source as usize].identity) else { return Ok(None) };
+        let Some(mut drag) = field.take_drag().filter(|drag| drag.is_active()) else { return Ok(None) };
+        let text = self.layout.content(&self.session, hit.instance)?.0;
+        let offset = if text.is_empty() {
+            0
+        } else {
+            let Some(offset) = spot(&self.layout, Some((node.identity, &text))) else { return Ok(None) };
+            offset
+        };
+        let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
+        let (multiline, secure, limit) = typing_lines(&self.session, props);
+        let mut target = Typing::field(node.identity, &text, multiline, limit, system, secure);
+        state.view.sync_field_allow(node.identity, &mut target.editor.edit);
+        if target.land(&mut drag, rules, point, offset, flags).map_err(|_| Error::InvalidReference)? {
+            self.move_focus(Some(hit.instance), surface, host)?;
+            self.sync_controls()?;
+            self.interaction.as_mut().ok_or(Error::PageFault)?.typing = Some(target);
+        }
+        Ok(None)
+    }
+
     pub fn field_edit(&self) -> Option<&crate::controls::field::TextEdit> {
         let state = self.interaction.as_ref()?;
         let focused = state.controls.focused(self.session.instances())?;

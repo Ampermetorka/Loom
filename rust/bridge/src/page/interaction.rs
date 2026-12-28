@@ -43,10 +43,15 @@ fn optional_point(v: Input<'_>) -> Option<Option<Point>> {
     }
 }
 
+pub struct FieldRows<'a> {
+    pub layout: &'a PageLayout,
+    pub other: Option<(loom_runtime::identity::InstanceId, &'a str)>,
+}
+
 #[derive(Clone, Copy)]
 pub struct TypingHost {
     pub clusters: fn(&str) -> Vec<usize>,
-    pub rows: fn(&PageLayout) -> Rows,
+    pub rows: fn(FieldRows) -> Rows,
     pub spot: fn(&PageLayout, Point, bool) -> Option<usize>,
     pub room: fn(&PageLayout) -> Option<FieldRoom>,
 }
@@ -125,7 +130,7 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
         return Some(w.0);
     }
     let host = TYPING.get()?;
-    let rows = (host.rows)(live.page.snapshot().ok()?.layout);
+    let rows = (host.rows)(FieldRows { layout: live.page.snapshot().ok()?.layout, other: None });
     let frame = |units, upstream| {
         let Frame { x, y, width, height } = rows.frame(units, upstream);
         [x, y, width, height]
@@ -168,11 +173,23 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     let rows = host
         .filter(|_| selected || matches!(input, Typed::Key { .. }))
         .zip(live.page.snapshot().ok())
-        .map(|(host, snap)| (host.rows)(snap.layout))
+        .map(|(host, snap)| (host.rows)(FieldRows { layout: snap.layout, other: None }))
         .unwrap_or_default();
     let focused = live.page.focused_identity();
     let snap = live.page.snapshot().ok()?;
     let (prior, room) = (snap.revision, press.and(host).and_then(|host| (host.room)(snap.layout)));
+    let input = if let Typed::Drop { point, flags, .. } = input {
+        let offset = live.page.drop_field(point, flags, &rules, system, surface, &mut live.metrics, |layout, other| {
+            let host = host?;
+            match other {
+                None => (host.spot)(layout, point, false),
+                Some(_) => (host.rows)(FieldRows { layout, other }).caret_at(point),
+            }
+        }).ok()?;
+        Typed::Drop { point, offset, flags }
+    } else {
+        input
+    };
     let outcome = live
         .page
         .type_into(input, &rules, &rows, system, surface, &mut live.metrics)
@@ -261,13 +278,8 @@ fn follow_press(live: &mut super::LivePage, event: &Control<'_>, surface: Surfac
             }
         }
         Control::Release { point, .. } if live.page.typing().is_some_and(|field| field.holds_text()) => {
-            let offset = live.page.text_drop_at(point).ok().flatten().and_then(|hit| {
-                let layout = live.page.snapshot().ok()?.layout;
-                if layout.focused_field()?.0 != hit.instance { return None }
-                (TYPING.get()?.spot)(layout, point, false)
-            });
             let flags = ((modifiers & 4) << 17) | ((modifiers & 16) << 16);
-            return type_into(live, Typed::Drop { point, offset, flags }, surface);
+            return type_into(live, Typed::Drop { point, offset: None, flags }, surface);
         }
         Control::Release { .. } | Control::CancelPress => {
             if let Some(typing) = live.page.typing() {
@@ -1504,6 +1516,50 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 Some(FieldRoom { view, asked: Some(view), placement })
             },
         });
+    }
+
+    #[test]
+    fn dragging_a_word_to_another_field_copies_it_and_transfers_focus() {
+        use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, keyboard::COMMAND, typing::Row};
+        let id = open(r#"
+            state first = "alpha beta"
+            state second = ""
+            VStack(spacing: 0) {
+                TextField("First", text: $first).frame(width: 200, height: 50)
+                TextField("Second", text: $second).limit(3).frame(width: 200, height: 50)
+            }
+        "#);
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Select([0, 5]));
+        {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let area = Frame { x: 0., y: 0., width: 200., height: 50. };
+            let letters = [Letter { start: 0, end: 5, leading: 0., trailing: 50., rtl: false }];
+            let row = Row { units: 0..5, y: 0., height: 50., right_to_left: false, places: CaretPlaces::new(&letters, false, false) };
+            let press = Press { point: Point { x: 10., y: 25. }, clicks: 1, extends: false };
+            let field = live.page.typing().unwrap();
+            assert!(field.hold_selection(press, 1, &Rows { rows: vec![row], area }));
+            let point = Point { x: 10., y: 75. };
+            assert!(field.lift_text(point));
+            let release = Control::Release { point, window_local: None, cancelled: true };
+            follow_press(live, &release, live.surface, 0).unwrap();
+        }
+        let check = |text: &str| {
+            crate::with_page_snapshot(id, |s| {
+                let values = s.session.values();
+                assert_eq!(values.text(s.session.state()[0]).unwrap(), "alpha beta");
+                assert_eq!(values.text(s.session.state()[1]).unwrap(), text);
+                let edit = &s.layout.focused_field().unwrap().1.edit;
+                assert_eq!(edit.text(), text);
+                assert_eq!(edit.selection(), 0..text.len());
+            }).unwrap();
+        };
+        check("alp");
+        type_field(id, Typed::Key { code: 6, letter: Some("z"), flags: COMMAND });
+        check("");
+        assert!(crate::free(id));
     }
 
     #[test]

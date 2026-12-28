@@ -54,15 +54,24 @@ impl Laid {
         });
     }
 
+    fn find<T>(layout: &PageLayout, field: InstanceId, read: impl FnOnce(&Self) -> Option<T>) -> Option<T> {
+        LAID.with_borrow(|fields| {
+            let laid = fields.iter().find(|laid| (laid.page, laid.field) == (layout.serial(), field))?;
+            read(laid)
+        })
+    }
+
     fn focused<T>(layout: &PageLayout, read: impl FnOnce(&Self, &str, usize) -> Option<T>) -> Option<T> {
         let (_, active) = layout.focused_field()?;
-        LAID.with_borrow(|fields| {
-            let laid = fields.iter().find(|laid| (laid.page, laid.field) == (layout.serial(), active.identity))?;
-            match &laid.typed {
-                Some((shown, prefix)) => read(laid, shown, *prefix),
-                None => read(laid, &(active.prefix.clone() + active.edit.text()), active.prefix.len()),
-            }
+        Self::find(layout, active.identity, |laid| match &laid.typed {
+            Some((shown, prefix)) => read(laid, shown, *prefix),
+            None => read(laid, &(active.prefix.clone() + active.edit.text()), active.prefix.len()),
         })
+    }
+
+    fn all_rows(&self, shown: &str, prefix: usize) -> Rows {
+        let rows = (0..self.rows.len()).map(|row| self.row(row, shown, prefix).0).collect();
+        Rows { rows, area: self.area }
     }
 
     fn top(&self, row: usize) -> f64 {
@@ -85,11 +94,7 @@ impl Laid {
 }
 
 pub(in crate::desktop) fn laid_rows(layout: &PageLayout) -> Rows {
-    Laid::focused(layout, |laid, shown, prefix| {
-        let rows = (0..laid.rows.len()).map(|row| laid.row(row, shown, prefix).0).collect();
-        Some(Rows { rows, area: laid.area })
-    })
-    .unwrap_or_default()
+    Laid::focused(layout, |laid, shown, prefix| Some(laid.all_rows(shown, prefix))).unwrap_or_default()
 }
 
 pub(in crate::desktop) fn laid_spot(layout: &PageLayout, point: Point, word: bool) -> Option<usize> {
@@ -309,7 +314,15 @@ pub(super) fn paint(
 ) -> Option<Vec<Op>> {
     let active = layout.active_field(layer.instance);
     let rows = typed_rows(layout, layer, rows);
-    loom_bridge::set_typing_host(TypingHost { clusters, rows: laid_rows, spot: laid_spot, room: laid_room });
+    loom_bridge::set_typing_host(TypingHost {
+        clusters,
+        rows: |request| {
+            let Some((field, text)) = request.other else { return laid_rows(request.layout) };
+            Laid::find(request.layout, field, |laid| Some(laid.all_rows(text, 0))).unwrap_or_default()
+        },
+        spot: laid_spot,
+        room: laid_room,
+    });
     let typed = active.map(|active| (active.prefix.clone() + active.edit.text(), active.prefix.len()));
     let field = layout.identity(layer.element);
     let room = ROOM.get().filter(|(shown, _)| active.is_some() && *shown == field).map(|(_, room)| room);
