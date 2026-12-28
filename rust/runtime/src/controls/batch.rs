@@ -344,6 +344,14 @@ pub enum Input<'a> {
     },
     /// Whether the window lets a list stretch past its end (`LoomView.scrollElasticity`).
     HostBounces(bool),
+    /// Whether the host ends a scroll that no lift ends once the wheel has been quiet (`Screen.endsScrollAtRest`).
+    HostRests(bool),
+    /// A pull that a host above this page left unclaimed, to stretch the list under `point`.
+    StretchEdge {
+        point: Point,
+        delta: f64,
+        vertical: bool,
+    },
     DropSwipe,
     SwipeRules {
         late: bool,
@@ -597,6 +605,7 @@ pub struct Controls {
     wheel_in_child: bool,
     pub(super) lift_speed: Point,
     pub(super) host_stops_bounce: bool,
+    pub(super) host_rests: bool,
     late_swipe: bool,
     refused_swipes: [bool; 2],
     drops_swipe: bool,
@@ -1726,6 +1735,12 @@ impl Controls {
                     if !bounces {
                         self.drop_edge(scene);
                     }
+                }
+                Input::HostRests(rests) => self.host_rests = rests,
+                Input::StretchEdge { point, delta, vertical } => {
+                    use super::wheel::Axis;
+                    let along = if vertical { Axis::Vertical } else { Axis::Horizontal };
+                    self.stretch_edge(scene, point, delta, along, None, input.time);
                 }
                 Input::WheelRules { rolls, embedded } => {
                     self.rolls_wheel = rolls;

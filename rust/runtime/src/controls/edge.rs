@@ -125,7 +125,9 @@ impl Controls {
             {
                 self.release_edge(scene, now);
             }
-            Input::CancelScroll => self.release_edge(scene, now),
+            Input::CancelScroll => {
+                self.release_edge(scene, now);
+            }
             Input::Wheel {
                 point,
                 dx,
@@ -147,7 +149,14 @@ impl Controls {
                 if !matches!(phase, Phase::Ended | Phase::Cancelled) {
                     return taken;
                 }
-                self.release_edge(scene, now);
+                // Fingers that lift from a held edge take the lift, however little the pull shows.
+                if self.release_edge(scene, now)
+                    && phase == Phase::Ended
+                    && (dx, dy) == (0., 0.)
+                    && !self.changes.contains(&Change::Consumed)
+                {
+                    self.changes.push(Change::Consumed);
+                }
                 if taken && let Input::Wheel { dx, dy, .. } = &mut input.event {
                     (*dx, *dy) = (0., 0.);
                 }
@@ -345,7 +354,12 @@ impl Controls {
         else {
             return;
         };
-        edge.until = now + LONGEST_HOLD;
+        edge.until = now
+            + if self.host_rests {
+                Router::TIMEOUT
+            } else {
+                LONGEST_HOLD
+            };
         let offset = edge.stretch.pull(s.value, delta, track, scene.scale);
         self.place_edge(scene, s, offset);
     }
@@ -360,11 +374,12 @@ impl Controls {
         }
     }
 
-    pub(super) fn release_edge(&mut self, scene: &mut Scene<'_>, now: f64) {
+    /// Whether a held edge let go: the lift is then taken, even where the pull is too small to show.
+    pub(super) fn release_edge(&mut self, scene: &mut Scene<'_>, now: f64) -> bool {
         // The fingers that lift tell how fast they were moving, once.
         let lifted = std::mem::take(&mut self.lift_speed);
         let Some(edge) = self.edge.as_mut().filter(|edge| edge.is_held()) else {
-            return;
+            return false;
         };
         if self.reduces_motion {
             self.drop_edge(scene);
@@ -372,6 +387,7 @@ impl Controls {
             let speed = if s.horizontal { lifted.x } else { lifted.y };
             edge.stretch.settle(s.value, speed, track, scene.scale, now);
         }
+        true
     }
 
     fn step_edge(&mut self, scene: &mut Scene<'_>, now: f64) {

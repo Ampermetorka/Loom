@@ -69,7 +69,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         rustPageTime = (time, clock.uptime())
         if rustWheelMoves {
-            rustWheelMoves = inputRustPage(page.handle, size, scale: scale, at: .zero, events: [[.int(23), .bool(hostBounces)], [.int(10)]]).consumed
+            rustWheelMoves = inputRustPage(page.handle, size, scale: scale, at: .zero, events: [[.int(23), .bool(hostBounces)], [.int(24), .bool(Self.endsScrollAtRest)], [.int(10)]]).consumed
             if let rustRollPoint {
                 drawsRustPage = true
                 lookAfterRustScroll(rustRollPoint)
@@ -297,6 +297,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return !before.elementsEqual(hostedPage.scrolls) { $0.instance == $1.instance && $0.offset == $1.offset }
     }
 
+    /// A wheel that nothing above this embedded page took is pulled as a stretch in the list that Rust draws.
+    func stretchRustPage(_ p: CGPoint, by delta: Double, vertical: Bool) -> Bool {
+        guard drawsRustPage, usesRustWheel, let page = rustPagePlace, hostedPage?.settle() != false else { return false }
+        _ = inputRustPage(page.handle, page.size, scale: page.scale, at: p, events: [[.int(23), .bool(hostBounces)], [.int(24), .bool(Self.endsScrollAtRest)], [.int(25), .double(Double(p.x)), .double(Double(p.y)), .double(delta), .bool(vertical)]])
+        (rustWheelMoves, rustWheelPoint) = (true, p)
+        loom_host_redraw()
+        return true
+    }
+
     private func turnsSwiftPage(dx: Double, dy: Double) -> Bool {
         guard hostedPage != nil, runtime.hasPagers, clock.now - rustTurnedAt > scrollRouter.gestureTimeout else { return false }
         return abs(dx) > abs(dy) || scrollRouter.isLocked(at: clock.now)
@@ -310,8 +319,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func endRustWheel(_ phase: Int, velocity: CGPoint = .zero) -> Bool {
         var springs = false
         if let p = rustWheelPoint {
-            _ = turnRustPage(p, dx: 0, dy: 0, precise: true, phase: phase, velocity: velocity)
-            springs = hostedPage?.isPulled == true
+            let lets = turnRustPage(p, dx: 0, dy: 0, precise: true, phase: phase, velocity: velocity) == true
+            springs = lets || hostedPage?.isPulled == true
         }
         (rustWheelPoint, rustTurnedAt) = (nil, -.infinity)
         wheelPath.holdsRust = false
@@ -343,6 +352,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func lookAfterRustScroll(_ p: CGPoint) {}
     func stopRustWheel() {}
     @discardableResult func endRustWheel(_ phase: Int, velocity: CGPoint = .zero) -> Bool { false }
+    func stretchRustPage(_ p: CGPoint, by delta: Double, vertical: Bool) -> Bool { false }
     #endif
     public let origin: AnyObject?
     #if !LOOM_ANDROID_DEMO
