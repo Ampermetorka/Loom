@@ -2563,6 +2563,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         ([view.content, view.belowView?.content, view.raisedView?.content] + view.scrollRaisedViews.values.map(\.content)).forEach { $0?.opacity = opacity }
     }
 
+    var snapshotPlanes: (lower: CALayer, main: CALayer, upper: CALayer)? { isLive ? (display.lowerRoot, root, display.upperRoot) : nil }
     func paintBackground(shown: Bool = false) { if shown || isLive { display.backgroundColor = view.content.backgroundColor } }
 
     private func compareLater() {
