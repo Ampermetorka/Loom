@@ -1,6 +1,10 @@
 use super::{Output, list, record};
-use crate::{CompileError, Lexer, Parser, Record, SyntaxScan, Token, TokenKind, Value, syntax::Stmt};
+use crate::{CompileError, Parser, Record, SyntaxScan, Token, TokenKind, Value, syntax::Stmt};
 use std::collections::BTreeSet;
+
+fn position(l: &crate::syntax::Location) -> Value {
+    Value::list(vec![Value::Int(l.line.into()), Value::Int(l.column.into()), Value::Int(l.offset as i64)])
+}
 
 fn token(t: &Token) -> Value {
     let (kind, data) = match &t.kind {
@@ -10,9 +14,6 @@ fn token(t: &Token) -> Value {
         TokenKind::String(s) => ("string", Value::string(s)),
         TokenKind::Symbol(s) => ("symbol", Value::string(s)),
         TokenKind::Eof => ("end", Value::Null),
-    };
-    let position = |l: &crate::syntax::Location| {
-        Value::list(vec![Value::Int(l.line.into()), Value::Int(l.column.into()), Value::Int(l.offset as i64)])
     };
     record([
         ("kind", kind.into()),
@@ -76,7 +77,7 @@ fn endpoint(source: &str, request: &Record) -> Result<(i64, bool), CompileError>
 
 fn exports(source: &str) -> Result<Value, CompileError> {
     let file = crate::parse(source)?;
-    if !crate::codegen::is_module(&file) || !file.requirements.is_empty() {
+    if !crate::codegen::is_module(&file) {
         return Err(CompileError::new("expected a module", 1, 1));
     }
     let parameter = |name: &str, ty: Option<&crate::syntax::LoomType>, optional: bool| {
@@ -124,14 +125,18 @@ impl Output {
             self.fields.push(("timer", timer.into()));
             return Ok(());
         }
-        let scan = SyntaxScan::new(source, matches!(request.get("points"), Some(Value::Bool(true))));
-        let strict;
-        let tokens = if op == "lex" {
-            strict = Lexer::new(source, 0, 1).tokens_before_error();
-            &strict
+        let points = matches!(request.get("points"), Some(Value::Bool(true)));
+        let scan = if op == "lex" {
+            let (scan, spanning, failure) = SyntaxScan::strict(source, points);
+            if let Some(failure) = failure {
+                self.fields.push(("lexFailure", super::diagnostic(&failure)));
+            }
+            self.fields.push(("spanning", list(&spanning, position)));
+            scan
         } else {
-            &scan.tokens
+            SyntaxScan::new(source, points)
         };
+        let tokens = &scan.tokens;
         self.fields.push(("tokens", list(tokens, token)));
         self.fields.push(("result", scan.is_closed.into()));
         let mut index = 0;
@@ -154,6 +159,14 @@ impl Output {
 #[cfg(test)]
 mod tests {
     use super::super::tests::run;
+
+    #[test]
+    fn lexer_keeps_the_partial_stream_and_failure() {
+        let (reply, _) = run(r#"{"operation":"lex","source":"name /* ⚡ */ &"}"#, &|_, _| None);
+        assert_eq!(reply.get("tokens").unwrap().as_list().unwrap().len(), 1);
+        assert!(reply.get("lexFailure").is_some());
+        assert_eq!(reply.get("comments").unwrap().as_list().unwrap().len(), 1);
+    }
 
     #[test]
     fn editor_recovers_and_preserves_positions() {
