@@ -1382,10 +1382,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     @discardableResult
     func closeSwipe() -> Bool {
-        let inRust = drawsRustPage && painter.swipes.tracks
+        let tracking = painter.swipes.tracks
         takeSwipedRow()
         let closed = painter.swipes.close()
-        if inRust { dropRustSwipe() }
+        if tracking { dropRustSwipe() }
         return closed
     }
 
