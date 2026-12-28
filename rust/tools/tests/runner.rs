@@ -151,6 +151,42 @@ fn cli_test_filter_matches_case_and_canonical_equivalence() {
 }
 
 #[test]
+fn expectations_match_equivalent_text_without_coercing_arguments() {
+    let dir = std::env::temp_dir().join(format!("loom-expect-text-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("chat.loom");
+    fs::write(
+        &path,
+        r#"import text
+state rtl = false
+on send(message) {
+    rtl = text.rightToLeft(message)
+    emit("envoyé", message, ["body": [message]], 42)
+}
+Text(str(rtl))
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "sent" {
+    handle("send", args: ["café"])
+    expectCall("text.rightToLeft", args: ["café"])
+    expectCall("text.rightToLeft", args: ["cafe"], count: 0)
+    expectEvent("envoyé", args: ["café", ["body": ["café"]], 42])
+    expectEvent("envoyé", args: ["Café", ["body": ["café"]], 42], count: 0)
+    expectEvent("envoyé", args: ["café", ["body": ["café"]], 42.0], count: 0)
+    expectEvent("envoyé", args: ["café"], count: 0)
+}
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "1 passed, 0 failed", "{}", report.json());
+}
+
+#[test]
 fn cli_expect_call_counts_native_and_mocked_pure_functions() {
     let dir = std::env::temp_dir().join(format!("loom-expect-call-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
