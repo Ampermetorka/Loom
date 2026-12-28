@@ -10424,6 +10424,37 @@ Chart(
 }
 
 #[test]
+fn chart_legend_shortens_a_title_only_between_whole_characters() {
+    use loom_render::step_fills::{Label, StepFills};
+    use loom_runtime::page::{Page, Surface};
+    let bytes = compiled(r#"
+ChartLegend(series: [
+    ["id": "a", "name": "A🇺🇦BC"],
+    ["id": "b", "name": "B👍🏽CD"],
+    ["id": "c", "name": "Cat"]
+], visible: ["a"]).frame(width: 96, height: 120)
+"#);
+    let viewport = Size { width: 96., height: 120. };
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], Surface { viewport, ..Surface::default() }, &mut Room).unwrap();
+    let snap = page.snapshot().unwrap();
+    let drawing = snap.display.drawing().unwrap();
+    let source = drawing.commands.iter().find_map(|c| c.chart(snap.session, snap.layout).unwrap()).unwrap();
+    let width = |s: &str| s.chars().count() as f64 * 8.;
+    let mut titles = Vec::new();
+    StepFills::chart_legend(
+        &source,
+        &snap,
+        Frame { x: 0., y: 0., width: viewport.width, height: viewport.height },
+        |s| Ok(width(s)),
+        |s, _, _| {
+            titles.push(s.to_owned());
+            Ok(Label { block: 1, width: width(s), height: 14., ascent: 11. })
+        },
+    ).unwrap();
+    assert_eq!(titles, ["✓ A…", "B…", "Cat"]);
+}
+
+#[test]
 fn chart_legend_shakes_last_visible_chip_and_settles_back_to_zero() {
     use loom_render::step_fills::{Label, StepFills};
     use loom_runtime::{
