@@ -30,10 +30,10 @@ extension Screen {
 
     private func rustNode(_ row: [Value], _ owner: RustHostedPage, _ page: UInt64) -> Access.Node? {
         let whole = row.map { UInt64(bitPattern: Int64($0.asInt ?? 0)) }, numbers = row.map { $0.asDouble ?? 0 }, texts = row.map { $0.asString ?? "" }, flags = row.map { if case let .bool(on) = $0 { on } else { Bool?.none } }
-        guard row.count == 16, let role = Access.Role(rawValue: UInt32(whole[2])), let range = row[11].asList?.compactMap(\.asDouble), let names = row[15].asList?.compactMap(\.asString) else { return nil }
+        guard (16...17).contains(row.count), let role = Access.Role(rawValue: UInt32(whole[2])), let range = row[11].asList?.compactMap(\.asDouble), let names = row[15].asList?.compactMap(\.asString) else { return nil }
         var node = Access.Node(element: runtime.root, screen: self, part: UInt32(whole[1]), role: role, frame: placement.bounds(CGRect(x: numbers[7], y: numbers[8], width: numbers[9], height: numbers[10])),
                                label: texts[12], value: texts[13], help: texts[14], enabled: flags[4] == true, on: flags[5], selected: flags[6], range: range.count == 3 ? (range[0], range[1], range[2]) : nil,
-                               allowed: .init(rawValue: UInt32(whole[3])), actions: .init(hostedNames: names), owner: owner, hostedID: 1 << 61 | (page & 0xffff) << 40 | whole[0])
+                               allowed: .init(rawValue: UInt32(whole[3])), actions: .init(hostedNames: names), link: row.count == 17 ? row[16].asString : nil, owner: owner, hostedID: 1 << 61 | (page & 0xffff) << 40 | whole[0])
         node.act = { [weak self, part = node.part] action, value in
             guard let self, hostedPage?.handle == page else { return }
             let place = loom_page_told_place(page, whole[0])

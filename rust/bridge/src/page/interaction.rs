@@ -701,6 +701,20 @@ mod tests {
     }
 
     #[test]
+    fn told_rows_keep_the_destination_of_a_single_link() {
+        let id = hosted(r#"VStack {
+            Text("Plain")
+            Text("[Terms](https://example.com/terms)").markdown()
+        }"#);
+        let rows = told(id, false).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].len(), 16);
+        assert_eq!(rows[1].len(), 17);
+        assert_eq!(rows[1][16], format!("{:?}", Input::Text("https://example.com/terms")));
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn told_rows_hold_the_drawn_frames_and_follow_what_the_reader_does() {
         let frame = |row: &[String]| row[7..11].join(" ");
         let id = open("ZStack { Toggle(true).onChange { }.padding(5).rotation(30) }.rotation(30)");

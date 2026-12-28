@@ -318,7 +318,7 @@ pub(super) fn told(rows: &[loom_runtime::access::Told], instances: &[loom_runtim
     w.count(rows.len())?;
     for row in rows {
         w.byte(6)?;
-        w.count(16)?;
+        w.count(16 + usize::from(row.link.is_some()))?;
         let identity = instances.get(row.instance as usize)?.identity.0 as i64;
         for number in [identity, row.part.into(), row.role as i64, row.allowed.0.into()] {
             w.byte(3)?;
@@ -341,6 +341,10 @@ pub(super) fn told(rows: &[loom_runtime::access::Told], instances: &[loom_runtim
         for name in &row.actions {
             w.byte(5)?;
             w.string(name)?;
+        }
+        if let Some(link) = &row.link {
+            w.byte(5)?;
+            w.string(link)?;
         }
     }
     Some(w.0)
