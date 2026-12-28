@@ -237,6 +237,10 @@ impl Moving {
         Some([start, self.end()])
     }
 
+    pub fn has_constant_offset(&self) -> bool {
+        self.shifts.is_empty() && self.held.x.is_finite() && self.held.y.is_finite()
+    }
+
     pub fn travels(&self) -> bool {
         self.scale.is_some() || self.blur.is_some() || !self.shifts.is_empty() || self.held != Point::default()
     }
