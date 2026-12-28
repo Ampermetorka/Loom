@@ -19,6 +19,8 @@ use std::{
 pub(crate) type Call = extern "C" fn(u64, u32, u64, usize);
 
 pub(crate) const TEXT: u32 = 0;
+pub(super) const TEXT_SIZE: u32 = 22;
+pub(super) const PROJECTED_LEAF: u32 = 23;
 pub(crate) const PICTURE: u32 = 1;
 pub(crate) const FUNCTION: u32 = 2;
 pub(crate) const BUILTIN: u32 = 3;

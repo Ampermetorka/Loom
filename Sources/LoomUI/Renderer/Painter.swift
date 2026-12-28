@@ -46,7 +46,6 @@ public final class Painter {
     let tilts: PointerTilts
     var bodies: ElementBodies? { didSet { tilts.bodies = bodies } }
     let cubes: Cubes
-    let headers: LoomHeaderPins
     let transitions: Transitions
     public var palette: Palette { type.palette }
     public var scale: CGFloat = 1
@@ -295,7 +294,6 @@ public final class Painter {
         cutHolders = blendPaths.isEmpty ? [] : document.memoized("cutHolders") { document.cutHolders }
         usesMask = document.uses(.mask)
         repeats = document.uses(.replicate)
-        headers = LoomHeaderPins(document)
         transitions = Transitions(document, scrollPaths)
         portableFills = PortableFills(document)
     }
@@ -648,7 +646,7 @@ public final class Painter {
         switch e.kind {
         case .fits, .hscroll: return false
         case .forEach, .conditional, .group, .bind: return e.layoutParentKind != .fits && pin(around: e) == nil
-        default: return !headers.mayPin(in: e)
+        default: return !e.hasPinnedHeaders
         }
     }
 
@@ -941,7 +939,7 @@ public final class Painter {
     }
 
     private func drawOnce(_ e: Element, _ canvas: Canvas, _ visible: Area) {
-        if skipsContainers, !raises(e), headers.mayPin(in: e) || showsAll(e) && !(pinsHeaders && e.kind.isTransparent), !mayHoldCut(e), !lights.lie(in: e) {
+        if skipsContainers, !raises(e), e.hasPinnedHeaders || showsAll(e) && !(pinsHeaders && e.kind.isTransparent), !mayHoldCut(e), !lights.lie(in: e) {
             listed += 1
             let isListed = isListing, pinned = pins(in: e)
             let moved = Set(pinned.flatMap(\.views).flatMap { $0.kind.isTransparent ? $0.layoutChildren : [$0] }.map(ObjectIdentifier.init))

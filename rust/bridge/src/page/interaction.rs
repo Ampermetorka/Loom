@@ -2937,7 +2937,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             )
         };
         let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Input::Int);
-        let through_session = hosted(&source(".onChange { }"));
+        let through_session = hosted(&source(".onChange { time = newValue }"));
         for id in [open(&source(".onChange { time = newValue }")), hosted(&source(".onChange { }")), through_session] {
             let send = |event: &[Input<'_>]| {
                 let packet = [Input::List(&surface), Input::List(&[]), Input::List(&[Input::Int(0); 3]), Input::List(&[Input::List(event)])];

@@ -108,7 +108,9 @@ package final class LoomRustSession {
     fileprivate weak var runtime: LoomRuntime?
     private(set) var directInput = false
     private var awaitingReply = false
-    private weak var text: TextMeasurer?
+    weak var text: TextMeasurer?
+    var measuring: [Element]?
+    var measuringLeaf = false
     private var projection: (environment: LoomEnvironment, text: TextMeasurer?)?
     package func searchRow(_ list: Element, _ index: Int, width: CGFloat?, limit: Int, environment: LoomEnvironment, text: TextMeasurer?, leaves: Bool = false) -> LoomRustReader? {
         guard projection == nil else { return nil }
@@ -213,6 +215,39 @@ package final class LoomRustSession {
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
         case 12: answer = environment.map { Array($0.localized(String(decoding: bytes, as: UTF8.self)).utf8) }
+        case 23:
+            guard let runtime, let measurer = session.text, !(measurer is LoomRustMeasurer),
+                  let index = reader.count(), let node = reader.count(), let row = reader.count(), let operation = reader.byte(),
+                  let frame = reader.rect(), let width = reader.double(), reader.isAtEnd else { return }
+            if session.measuring == nil {
+                var all: [Element] = []
+                runtime.root.forEachInSubtree { all.append($0) }
+                session.measuring = all
+            }
+            guard let all = session.measuring, all.indices.contains(index), Int(all[index].node) == node else { return }
+            let element = all[index]
+            if row != Int(UInt32.max) {
+                guard let item = sequence(first: element, next: { $0.parent }).first(where: { $0.parent?.kind == .forEach }),
+                      item.locals.last?.asInt == row else { return }
+            }
+            if element.frame != frame {
+                element.touchToRoot()
+                element.dirty.insert(.moved)
+            }
+            element.frame = frame
+            session.measuringLeaf = true
+            defer { session.measuringLeaf = false }
+            if operation == 0 {
+                var out = LoomRustPacket.size(measurer.measureText(element, maxWidth: width))
+                out[5] = 3
+                out.append(measurer.textBrokeLines(element).map { $0 ? 2 : 1 } ?? 0)
+                answer = out
+            } else if operation == 1 {
+                answer = LoomRustPacket.size(measurer.imageSize(element))
+            } else {
+                measurer.imagePlaced(element)
+                answer = LoomRustPacket.size(.zero)
+            }
         case 21:
             guard let key = reader.text(), let args = reader.values(), reader.isAtEnd else { return }
             answer = environment?.formatted(key, args).map { Array($0.utf8) }
@@ -273,6 +308,7 @@ package final class LoomRustSession {
     package func read(_ slot: Int) -> Value { value([.string("read"), .int(slot)]) }
     package func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { value([.string("eval"), .int(Int(expression)), .list(locals)]) }
     @discardableResult package func send(_ event: [Value]) -> [Int] {
+        if event.first == .int(10) { dirty = true }
         if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         return deliver(event) ?? []
     }

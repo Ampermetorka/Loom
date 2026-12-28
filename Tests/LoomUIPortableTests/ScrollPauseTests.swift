@@ -6,7 +6,7 @@ import XCTest
 final class ScrollPauseTests: XCTestCase {
     private final class Page {
         let runtime: LoomRuntime
-        private let engine = LayoutEngine(measurer: FixedTextMeasurer())
+        private let engine = LoomHostLayout(measurer: FixedTextMeasurer())
         var scroll: Element { runtime.root }
 
         init(_ kind: String = "", content: Int = 300) throws {
@@ -19,7 +19,7 @@ final class ScrollPauseTests: XCTestCase {
 
         func layout() {
             _ = runtime.flush()
-            engine.layout(runtime.root, in: CGSize(width: 100, height: 100))
+            engine.placePage(runtime, in: CGSize(width: 100, height: 100))
         }
 
         func resize(_ length: Int) {

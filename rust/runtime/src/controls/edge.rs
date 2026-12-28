@@ -230,6 +230,10 @@ impl Controls {
         }
     }
 
+    pub(crate) fn holds_edge(&self, instance: u32) -> bool {
+        self.edge.as_ref().is_some_and(|edge| edge.instance == instance)
+    }
+
     pub(crate) fn stop_glide(&mut self) {
         if let Some(glide) = &mut self.glide {
             *glide = Glide::default();

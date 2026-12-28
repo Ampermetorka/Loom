@@ -147,6 +147,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let mut flights = frame::Writer(Vec::new());
             let mut prefix = frame::Writer(Vec::new());
             let mut revision_result = None;
+            let mut placement = None;
             let mut positions = None;
             let mut record = None;
             match *request {
@@ -411,6 +412,46 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let mut w = frame::Writer(Vec::new());
                     super::queries::write_row_tree(snapshot.session, snapshot.layout, 0, &mut w)?;
                     return Some(w.0);
+                }
+                [Input::Text("place"), settings, Input::List(options), Input::List(previous), Input::List(kept), Input::Bool(later), step, margin] => {
+                    let &[Input::Bool(holds_hidden_pages), Input::Bool(resize), Input::Bool(reflow), resize_margin, least, per_view, Input::Bool(fractional), Input::List(hints)] = options else { return None };
+                    let heights = hints.iter().map(|&entry| {
+                        let &[node, Input::List(values)] = list(entry)? else { return None };
+                        let heights = values.iter().map(|&value| number(value).filter(|n| n.is_finite())).collect::<Option<_>>()?;
+                        Some((integer(node)?, heights))
+                    }).collect::<Option<_>>()?;
+                    let options = loom_runtime::page::HostPlacement {
+                        heights,
+                        holds_hidden_pages, resize, reflow, fractional,
+                        margin: number(resize_margin).filter(|n| n.is_finite() && *n >= 0.)?,
+                        least_pass_limit: integer(least)?,
+                        measures_per_view: integer::<usize>(per_view)?.min(64),
+                    };
+                    let margin = match margin { Input::Null => None, _ => Some(number(margin).filter(|m| m.is_finite() && *m >= 0.)?) };
+                    let step = integer::<u8>(step).filter(|&s| s <= 2)?;
+                    let kept = kept.iter().map(|&entry| {
+                        let &[Input::Int(id), index] = list(entry)? else { return None };
+                        Some((id as u64, integer(index)?))
+                    }).collect::<Option<Vec<_>>>()?;
+                    let previous = previous.iter().map(|&row| {
+                        let &[node, id, x, y, shown, keep, offset, reveal, Input::Bool(elastic), Input::Bool(stuck)] = list(row)? else { return None };
+                        let values = [number(x)?, number(y)?, number(shown)?, number(keep)?, number(offset)?, number(reveal)?];
+                        if !values[..5].iter().all(|v| v.is_finite()) || values[5].is_infinite() { return None }
+                        let id = match id { Input::Int(id) => Some(id as u64), Input::Null => None, _ => return None };
+                        Some((integer(node)?, id, values, elastic, stuck))
+                    }).collect::<Option<Vec<_>>>()?;
+                    live.page.set_host_insets(insets(settings)?).ok()?;
+                    live.page.set_host_rows(host_rows(settings)?);
+                    let layout = &live.page.snapshot().ok()?.layout.layout;
+                    let before = [layout.measure_count, layout.place_count, layout.arrange_count, layout.move_count, layout.list_walks];
+                    live.page.place_host_frames(&mut live.metrics, surface(settings)?, options, &previous, kept, (later, step, margin)).ok()?;
+                    let layout = &live.page.snapshot().ok()?.layout.layout;
+                    let after = [layout.measure_count, layout.place_count, layout.arrange_count, layout.move_count, layout.list_walks];
+                    let flags = u8::from(live.page.snapshot().ok()?.layout.awaits_rows())
+                        | (u8::from(layout.has_deferred_resize()) << 1)
+                        | (u8::from(layout.rows_resized) << 2);
+                    placement = Some((before, after, flags));
+                    if live.metrics.missing { return None; }
                 }
                 [Input::Text("render"), settings, moved, ref args @ ..] => {
                     let (appearance, motion) = match args {
@@ -694,6 +735,12 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             reply.extend(flights.0);
             reply.extend(drop_result.map(u8::from));
             reply.extend(revision_result.into_iter().flat_map(u64::to_le_bytes));
+            if let Some((before, after, flags)) = placement {
+                for (start, end) in before.into_iter().zip(after) {
+                    reply.extend(u32::try_from(end.checked_sub(start)?).ok()?.to_le_bytes());
+                }
+                reply.push(flags);
+            }
             if let Some((changed, flags, cursor, hold, glass, picked)) = pointer_result {
                 let mut writer = frame::Writer(reply);
                 writer.byte(changed.into())?;

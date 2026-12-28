@@ -10,7 +10,7 @@ final class TextFindPathTests: XCTestCase {
 
     private struct Page {
         let runtime: LoomRuntime
-        private let engine = LayoutEngine(measurer: FixedTextMeasurer())
+        private let engine = LoomHostLayout(measurer: FixedTextMeasurer())
 
         init(_ source: String) throws {
             runtime = LoomRuntime(document: try LoomCompiler.compile(source), trust: .app)
@@ -19,7 +19,7 @@ final class TextFindPathTests: XCTestCase {
 
         func layout() {
             _ = runtime.flush()
-            engine.layout(runtime.root, in: CGSize(width: 200, height: 200))
+            _ = engine.placePage(runtime, in: CGSize(width: 200, height: 200), realizedRowsOnly: true)
         }
 
         func list(in kind: NodeKind) throws -> Element {

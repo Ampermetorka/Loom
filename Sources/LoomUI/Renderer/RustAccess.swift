@@ -24,6 +24,7 @@ extension Screen {
 
     func rustNodes(_: Element?, readsSensitive: Bool, in area: CGRect) -> [Access.Node]? {
         guard drawsRustPage, let owner = hostedPage, let page = owner.handle else { return nil }
+        if owner.holdsLists, !runtime.root.rendered { wakeForReading() }
         guard reorder == nil, let inside = placement.inverse?.bounds(area),
               let bytes = try? loom_page_told(page, readsSensitive, Double(inside.minX), Double(inside.minY), Double(inside.width), Double(inside.height)).bytes() else { return [] }
         var reader = LoomRustReader(bytes, start: 5), nodes: [Access.Node] = [], inputs: [Element] = []

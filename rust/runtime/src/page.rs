@@ -60,6 +60,17 @@ pub struct Surface {
     pub rests: bool,
 }
 
+pub struct HostPlacement {
+    pub heights: Vec<(u32, Vec<f64>)>,
+    pub holds_hidden_pages: bool,
+    pub resize: bool,
+    pub reflow: bool,
+    pub margin: f64,
+    pub least_pass_limit: usize,
+    pub measures_per_view: usize,
+    pub fractional: bool,
+}
+
 impl Surface {
     fn validate(self) -> Result<()> {
         let density = self.grid.factor * self.grid.backing;
@@ -213,6 +224,7 @@ pub struct Page<'doc> {
     revision: u64,
     failed: bool,
     retries: bool,
+    reports_edits: bool,
     host_changed: bool,
     pending_environment: bool,
     host_animation: Option<loom_motion::Curve>,
@@ -573,6 +585,7 @@ impl<'doc> Page<'doc> {
             revision: 0,
             failed: false,
             retries: false,
+            reports_edits: config.exits == Exits::Hosted,
             host_changed: config.deferred,
             pending_environment: false,
             host_animation: None,
@@ -672,6 +685,107 @@ impl<'doc> Page<'doc> {
             return Err(Error::Limit("display layers"));
         }
         Ok(())
+    }
+
+    fn follow_added_tokens(&mut self, host: &mut impl TextHost, viewport: Size) -> Result<()> {
+        self.session.project(|session| {
+            for _ in 0..4 {
+                if !self.layout.follow_added_tokens(session, host)? {
+                    break;
+                }
+                session.arrange(&mut self.layout, host, viewport)?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn place_host_frames<H: TextHost>(&mut self, host: &mut H, surface: Surface, options: HostPlacement, previous: &[(u32, Option<u64>, [f64; 6], bool, bool)], kept: Vec<(u64, u32)>, opening: (bool, u8, Option<f64>)) -> Result<()> {
+        self.validate_render(surface, &[], None)?;
+        self.layout.host_heights = options.heights;
+        let windows = self.session.instances().iter().filter_map(|item| {
+            let (count, range) = self.session.lazy_rows(item.identity)?;
+            let host = self.layout.host_rows.iter().find(|rows| rows.node == item.node.0)?;
+            let retained = self.session.retained_rows(item.identity).unwrap_or_default();
+            (host.range.end <= count && (range != host.range || retained != host.retained))
+                .then(|| Event::RowsWith(item.identity, host.range.clone(), &host.retained))
+        }).collect::<Vec<_>>();
+        self.session.step(&windows)?;
+        if self.layout.element(0).is_none() {
+            self.layout.learn(&mut self.session)?;
+            self.layout.sync(&self.session)?;
+        }
+        let layout = &mut self.layout.layout;
+        layout.holds_hidden_pages = options.holds_hidden_pages;
+        layout.visible_resize_only = options.resize;
+        layout.visible_reflow_only = options.reflow;
+        layout.resize_margin = options.margin;
+        layout.least_pass_limit = options.least_pass_limit;
+        layout.measures_per_view = options.measures_per_view;
+        layout.fractional_frames = options.fractional;
+        layout.rows_resized = false;
+        self.layout.row_keep = surface.row_keep;
+        self.layout.layout.scale = surface.grid.factor * surface.grid.backing;
+        self.layout.layout.interface_scale = surface.grid.factor;
+        self.layout.layout.right_to_left = surface.right_to_left;
+        let mut size = surface.viewport;
+        let unbounded = size.width.is_infinite() || size.height.is_infinite();
+        self.layout.ensure_by_identity();
+        let mut seen = std::collections::HashSet::new();
+        for &(node, id, [x, y, shown, keep, offset, reveal], elastic, stuck) in previous {
+            let e = match id {
+                Some(id) => self.layout.live(InstanceId(id)),
+                None => self.session.instances().iter()
+                    .filter(|item| item.node.0 == node && matches!(item.kind, 12 | 30))
+                    .filter_map(|item| self.layout.live(item.identity))
+                    .find(|&e| seen.insert(e)),
+            };
+            let Some(e) = e else { continue };
+            if self.interaction.as_ref().is_some_and(|state| state.controls.holds_edge(self.layout.instance_of(e))) {
+                continue;
+            }
+            let tree = &mut self.layout.layout.tree;
+            let pager = tree.is_pager(e);
+            let approaching_bottom = stuck && tree.anchors_bottom(e) && y >= 0. && y < tree.max_offset(e);
+            let state = tree.own_scroll(e);
+            if pager && unbounded { state.measures_pages = true; }
+            let same = state.elastic == elastic && state.sticks_to_bottom == stuck;
+            state.elastic = elastic;
+            state.sticks_to_bottom = stuck;
+            if same && state.offset.x == x && state.offset.y == y && (!pager ||
+                (state.pager_shown == shown as i32 && state.pager_keep == keep as i32 && state.pager_offset == offset
+                    && state.reveal_from.to_bits() == reveal.to_bits() && state.pager_shift == 0.)) { continue }
+            state.offset.x = x;
+            state.offset.y = y;
+            if pager {
+                state.pager_shown = shown as i32;
+                state.pager_keep = keep as i32;
+                state.pager_offset = offset;
+                state.reveal_from = reveal;
+                state.pager_shift = 0.;
+            }
+            if !approaching_bottom {
+                tree.invalidate_from(e);
+            }
+        }
+        if unbounded {
+            let measured = self.measure_host(host, size)?;
+            if size.width.is_infinite() { size.width = measured.width }
+            if size.height.is_infinite() { size.height = measured.height }
+        }
+        self.surface.viewport = size;
+        self.layout.host_kept = kept;
+        self.layout.set_host_margin(opening.2);
+        self.layout.builds_rows_later = opening.0;
+        if opening.1 == 2 || !opening.0 && self.layout.awaits_rows() {
+            self.layout.open_rows(f64::INFINITY);
+        } else if opening.1 == 1 {
+            self.layout.build_more_rows();
+        }
+        self.layout.frames_only = true;
+        let result = self.session.show(&mut self.layout, host, size).and_then(|_| self.follow_added_tokens(host, size));
+        self.layout.host_kept.clear();
+        self.layout.frames_only = false;
+        result
     }
 
     fn validate_scrolls(&self, scrolls: &[Scroll]) -> Result<()> {
@@ -1684,6 +1798,62 @@ impl<'doc> Page<'doc> {
         }
         self.last_hosted_measure = Some(stamp);
         self.measure_root(host, proposal)
+    }
+
+    pub fn finish_host_resize(&mut self) -> bool {
+        if !self.layout.layout.take_deferred_resize() { return false; }
+        self.layout.invalidate_layout();
+        true
+    }
+
+    pub fn invalidate_text_measurements(&mut self, instances: &[u32]) {
+        for &instance in instances {
+            if let Some(e) = self.layout.element(instance as usize) && self.layout.layout.tree.n(e).kind == Kind::Text {
+                self.layout.layout.tree.invalidate(e);
+            }
+        }
+        self.layout.invalidate_layout();
+        self.host_changed = true;
+    }
+
+    pub fn measure_host<H: TextHost>(&mut self, host: &mut H, proposal: Size) -> Result<Size> {
+        self.prepare_host_rows()?;
+        self.host_element(host, None, proposal, None, false).map(|v| v.0)
+    }
+
+    pub fn capture_host_grid(&mut self, id: InstanceId, offset: f64) {
+        self.layout.ensure_by_identity();
+        let Some(list) = self.layout.live(id) else { return };
+        let layout = &mut self.layout.layout;
+        if !layout.tree.is_lazy(list) || layout.tree.rows(list).cells.is_none() { return; }
+        let Some(grid) = layout.tree.host(list) else { return };
+        let Some((scroll, _, _)) = layout.content_top(grid) else { return };
+        layout.tree.own_scroll(scroll).offset.y = offset;
+        layout.capture_grid_anchor(list, true);
+    }
+
+    pub fn invalidate_host_layout(&mut self) {
+        if let Some(root) = self.layout.element(0) {
+            self.layout.layout.tree.invalidate_subtree(root);
+            self.layout.invalidate_layout();
+        }
+    }
+
+    pub fn prepare_host_rows(&mut self) -> Result<()> {
+        let first: Vec<_> = self.session.instances().iter().filter_map(|item| {
+            let (count, window) = self.session.lazy_rows(item.identity)?;
+            (count > 0 && window.is_empty() && self.session.retained_rows(item.identity).is_none_or(|r| r.is_empty()))
+                .then_some(Event::RowsWith(item.identity, 0..1, &[]))
+        }).collect();
+        if !first.is_empty() { self.session.step(&first)?; }
+        self.layout.learn(&mut self.session)
+    }
+
+    pub fn host_element<H: TextHost>(&mut self, host: &mut H, id: Option<InstanceId>, proposal: Size, origin: Option<crate::controls::Point>, stale: bool) -> Result<(Size, crate::model::Frame, Size, u8)> {
+        self.layout.frames_only = true;
+        let result = self.layout.host_element(&self.session, host, id, proposal, origin, stale);
+        self.layout.frames_only = false;
+        result
     }
 
     pub fn measure_root<H: TextHost>(&mut self, host: &mut H, proposal: Size) -> Result<Size> {
@@ -3913,15 +4083,7 @@ impl<'doc> Page<'doc> {
         self.layout.build_more_rows();
         self.session
             .show(&mut self.layout, host, surface.viewport)?;
-        self.session.project(|session| {
-            for _ in 0..4 {
-                if !self.layout.follow_added_tokens(session, host)? {
-                    break;
-                }
-                session.arrange(&mut self.layout, host, surface.viewport)?;
-            }
-            Ok(())
-        })?;
+        self.follow_added_tokens(host, surface.viewport)?;
         self.layout.follow_token_rooms(&self.session, self.resources, host)?;
         self.layout.place_held_rows(&mut self.session, host, surface.viewport)?;
         self.session.dispatch_scrolls(&mut self.layout)?;

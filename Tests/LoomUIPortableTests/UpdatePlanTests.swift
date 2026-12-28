@@ -10,7 +10,7 @@ final class UpdatePlanTests: XCTestCase {
     private func update(_ source: String, _ name: String, _ value: Value) throws -> UpdateResult {
         runtime = LoomRuntime(document: try LoomCompiler.compile(source))
         _ = runtime.flush()
-        LayoutEngine(measurer: FixedTextMeasurer(text: CGSize(width: 40, height: 16))).layout(runtime.root, in: CGSize(width: 200, height: 200))
+        LoomHostLayout(measurer: FixedTextMeasurer(text: CGSize(width: 40, height: 16))).placePage(runtime, in: CGSize(width: 200, height: 200))
         settle(runtime.root)
         runtime.set(name, value)
         return runtime.flush()

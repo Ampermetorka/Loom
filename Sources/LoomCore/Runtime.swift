@@ -40,26 +40,26 @@ final class ScrollState {
 
     var insetTop: CGFloat = 0, insetBottom: CGFloat = 0
     var contentSize: CGSize = CGSize.zero
-    #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
+    var pageInstance: UInt64?
+    var pinsHeaders = false
     var pageHeader: (index: Int, dy: CGFloat)?
-    #endif
+    weak var headerPage: LoomRustSession?
+    weak var headerScroll: Element?
+    var headerOffset: CGFloat = 0
     var renderedRange: Range<Int> = 0..<0, createdRange: Range<Int> = 0..<0
     var createdLo: CGFloat = 0, createdHi: CGFloat = -1
     var scrollOffset: CGPoint = CGPoint.zero
     var lazyRows: [Element?]? = nil
     var isRegisteredLazyList = false
     var realizedLo: Int = .max, realizedHi: Int = -1, realizedKnown = false
-    var rowsPlaced = false, hasFullGridOffsets = false
     var placedOrigin = CGPoint.zero, placedWidth: CGFloat = 0, placedProposal = CGSize.zero
     var placeFrom = Int.max, placeThrough = -1
-    var rowOffsets: [CGFloat] = [] { didSet { hasFullGridOffsets = false } }
-    var rowHeights: [CGFloat] = [] { didSet { hasFullGridOffsets = false } }
+    var rowOffsets: [CGFloat] = []
+    var rowHeights: [CGFloat] = []
     var estimatedRowHeight: CGFloat = 0
-    var openedAhead: CGFloat? { didSet { if openedAhead == nil { plannedRows = nil } } }
-    var plannedRows: (rows: Range<Int>, count: Int)?
     var estimatedHeaderHeight: CGFloat = 0
     var offsetsValid: Bool = false, offsetsPlaced: Bool = false
-    var totalHeight: CGFloat = 0 { didSet { hasFullGridOffsets = false } }
+    var totalHeight: CGFloat = 0
     var listBase: CGFloat = 0
     var choice: Int = 0
     var displayOrder: [Int]?, displayOrderKeys: [Value]?
@@ -69,8 +69,8 @@ final class ScrollState {
     var reflowFrom: Int = .max, reflowThrough: Int = -1
     var stickyRows: [Int]? = nil
     var stickyNodes: [Int32] = []
-    var sectionRows: [Int]? = nil { didSet { hasFullGridOffsets = false } }
-    var grid: GridGeometry?, gridAnchor: GridAnchor?
+    var sectionRows: [Int]? = nil
+    var grid: GridGeometry?
     var fixedStickyRows: [Int] = []
     var pinnedRow: Element?, pinnedOffset: CGFloat = 0
     var boundaries: [LayoutBoundary] = [], heldLayouts: [Element] = []
@@ -95,15 +95,17 @@ final class ScrollState {
         revealRowLookup = nil
         (insetTop, insetBottom, contentSize) = (0, 0, CGSize.zero)
         renderedRange = 0..<0
-        #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
+        pageInstance = nil
+        pinsHeaders = false
         pageHeader = nil
-        #endif
+        headerPage = nil
+        headerScroll = nil
         invalidateCreatedRange()
         scrollOffset = CGPoint.zero
-        (realizedKnown, rowsPlaced, hasFullGridOffsets) = (false, false, false)
+        realizedKnown = false
         (placedOrigin, placedWidth, placedProposal) = (CGPoint.zero, 0, CGSize.zero)
         (placeFrom, placeThrough) = (Int.max, -1)
-        (rowOffsets, estimatedRowHeight, openedAhead) = ([], 0, nil)
+        (rowOffsets, estimatedRowHeight) = ([], 0)
         (offsetsValid, offsetsPlaced) = (false, false)
         (totalHeight, listBase, choice) = (0, 0, 0)
         (displayOrder, displayOrderKeys) = (nil, nil)
@@ -111,7 +113,7 @@ final class ScrollState {
         (pagerOffset, pagerShown, pagerKeep, pagerShift) = (0, -1, -1, 0)
         (insertedSpan, reflowFrom, reflowThrough) = (nil, Int.max, -1)
         (stickyRows, sectionRows, fixedStickyRows) = (nil, nil, [])
-        (grid, gridAnchor) = (nil, nil)
+        grid = nil
         (pinnedRow, pinnedOffset) = (nil, 0)
         (boundaries, heldLayouts) = ([], [])
         (measuresPages, sticksToBottom, contentLead) = (false, true, 0)
@@ -247,9 +249,20 @@ public final class Element {
         return s
     }
     public var contentSize: CGSize { get { scroll?.contentSize ?? CGSize.zero } set { scrollState.contentSize = newValue } }
-    #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
-    var headerPin: (index: Int, dy: CGFloat)? { get { scroll?.pageHeader } set { scrollState.pageHeader = newValue } }
-    #endif
+    var scrollInstance: UInt64? { get { scroll?.pageInstance } set { scrollState.pageInstance = newValue } }
+    var headerPin: (index: Int, dy: CGFloat)? {
+        get {
+            if let state = scroll, let page = state.headerPage, let id = state.pageInstance,
+               let offset = state.headerScroll?.scrollOffset.y, state.headerOffset != offset,
+               var reply = page.handle?.observe([.string("headerAt"), .int(Int(truncatingIfNeeded: id)), .double(offset)]),
+               let index = reply.count(), let dy = reply.double(), reply.isAtEnd {
+                state.headerOffset = offset
+                state.pageHeader = index < rowCount ? (index, CGFloat(dy)) : nil
+            }
+            return scroll?.pageHeader
+        }
+        set { scrollState.pageHeader = newValue }
+    }
     public var renderedRange: Range<Int> { get { scroll?.renderedRange ?? 0..<0 } set { scrollState.renderedRange = newValue } }
     public var createdRange: Range<Int> { get { scroll?.createdRange ?? 0..<0 } set { scrollState.createdRange = newValue } }
     public var createdSpan: ClosedRange<CGFloat>? {
@@ -275,14 +288,12 @@ public final class Element {
             defer {
                 swap(&rows, &s.lazyRows)
                 s.realizedKnown = false
-                s.rowsPlaced = false
             }
             yield &rows
         }
         set {
             scrollState.lazyRows = newValue
             scrollState.realizedKnown = false
-            scrollState.rowsPlaced = false
         }
     }
 
@@ -355,13 +366,11 @@ public final class Element {
             swap(&values, &s.rowOffsets)
             defer {
                 swap(&values, &s.rowOffsets)
-                s.rowsPlaced = false
             }
             yield &values
         }
         set {
             scrollState.rowOffsets = newValue
-            scrollState.rowsPlaced = false
         }
     }
     public var rowHeightList: [CGFloat] { scroll?.rowHeights ?? [] }
@@ -373,13 +382,11 @@ public final class Element {
             swap(&values, &s.rowHeights)
             defer {
                 swap(&values, &s.rowHeights)
-                s.rowsPlaced = false
             }
             yield &values
         }
         set {
             scrollState.replaceRowHeights(newValue)
-            scrollState.rowsPlaced = false
         }
     }
     var lazyState: ScrollState { scrollState }
@@ -679,7 +686,13 @@ public final class Element {
     public var backgroundPaint: Bool { storedPaintKinds == Element.backgroundPaint }
     public var textPaint: Bool { storedPaintKinds == Element.textPaint }
     static let revisedBit: UInt8 = 0x80
-    var storedPaintKinds: UInt8 { get { storedPaintFlags & ~Element.revisedBit } set { storedPaintFlags = storedPaintFlags & Element.revisedBit | newValue } }
+    static let invalidatedBit: UInt8 = 0x40
+    static let paintMask = ~(revisedBit | invalidatedBit)
+    var storedPaintKinds: UInt8 { get { storedPaintFlags & Element.paintMask } set { storedPaintFlags = storedPaintFlags & ~Element.paintMask | newValue } }
+    var subtreeInvalidated: Bool {
+        get { storedPaintFlags & Element.invalidatedBit != 0 }
+        set { storedPaintFlags = newValue ? storedPaintFlags | Element.invalidatedBit : storedPaintFlags & ~Element.invalidatedBit }
+    }
     public private(set) var isRevised: Bool {
         get { storedPaintFlags & Element.revisedBit != 0 }
         set { storedPaintFlags = newValue ? storedPaintFlags | Element.revisedBit : storedPaintFlags & ~Element.revisedBit }
@@ -746,6 +759,7 @@ public final class Element {
     public var rowCount: Int { lazyRows?.count ?? 0 }
 
     public func invalidateSubtreeLayout() {
+        if parent == nil { subtreeInvalidated = true }
         needsLayout = true
         subtreeNeedsLayout = true
         measuredFor = nil
@@ -1113,7 +1127,7 @@ public final class LoomRuntime {
         return nil
     }
     package func pageChanged(_ changed: [Int], fields: [String]?, animation: Double, previous: [Value]?) {
-        animateNextFlush(animation)
+        if animation != (pendingAnimation * 1000).rounded() / 1000 { animateNextFlush(animation) }
         guard !changed.isEmpty else { return }
         let clean = changedSlots.isEmpty
         for slot in changed {
@@ -1421,14 +1435,16 @@ public final class LoomRuntime {
     }
 
     func invalidate(where isOutdated: (Element) -> Bool) {
-        func visit(_ e: Element) {
-            if isOutdated(e) {
-                e.textLayout = nil
-                mark(e, [.paint, .layout])
+        var index = 0, stale: [Value] = []
+        root.forEachInSubtree { element in
+            if isOutdated(element) {
+                if element.kind == .text { stale.append(.int(index)) }
+                element.textLayout = nil
+                mark(element, [.paint, .layout])
             }
-            e.children.forEach(visit)
+            if element.kind == .text { index += 1 }
         }
-        visit(root)
+        if !stale.isEmpty { _ = pageSession?.handle?.observe([.string("staleText"), .list(stale)]) }
     }
 
     public func refreshEnvironment() {
@@ -3706,6 +3722,8 @@ public final class LoomRuntime {
         let node = nodes[Int(e.node)]
         let count = itemCount(of: structuralValue(e, node, .items))
         guard from >= 0, to >= 0, from < count, to < count else { return false }
+        if let id = e.lazyState.pageInstance, let page = pageSession,
+           page.handle?.observe([.string("moveDisplayRow"), .int(Int(truncatingIfNeeded: id)), .int(from), .int(to)]) == nil { return false }
         var order = e.displayOrder ?? Array(0..<count)
         order.insert(order.remove(at: from), at: to)
         e.displayOrder = order.elementsEqual(0..<count) ? nil : order
@@ -3866,8 +3884,6 @@ public final class LoomRuntime {
         let initial = pass == .mount
         let incremental = pass == .incremental
         if incremental {
-            if e.values[i] == v { return }
-            if pendingAnimation > 0 { willChange?(e) }
             if !e.values.isEmpty { e.setValue(i, v) }
             if key == .id, e.kind == .scroll { scrollTargetGeneration &+= 1 }
         }
@@ -4011,6 +4027,7 @@ public final class LoomRuntime {
         var paint: UInt8 = 0
         var inherited = false
         var parentChange = ParentLayoutChange.none
+        var announced = false
         var k = 0
         while k < plan.count {
             let d = plan[k]
@@ -4033,6 +4050,8 @@ public final class LoomRuntime {
                 }
                 v = eval(x, e.locals)
             }
+            if e.values[i] == v { continue }
+            if pendingAnimation > 0, !announced { willChange?(e); announced = true }
             var step = Dirty(rawValue: 0)
             applyProp(e, i, d.key, v, pass: .incremental, dirty: &step, inherited: &inherited, parentChange: &parentChange, census: &censusBefore)
             if step.contains(.paint) { paint |= d.key == .shader ? Element.shaderPaint : d.key == .background ? Element.backgroundPaint : d.key == .text && e.kind == .text ? Element.textPaint : Element.otherPaint }
@@ -4552,7 +4571,7 @@ public final class LoomRuntime {
         if let batch, applied < batch.ops.count {
             updateProps(e, changed: changed, localsChanged: localsChanged)
             let node = nodes[Int(e.node)]
-            if e.isLazyGrid { e.captureGridAnchor(editing: true) }
+            if e.isLazyGrid { rememberGridOffset(e) }
             let handled = e.isLazy
                 ? !deferLazyForRust && applied == 0 && applyLazyOps(e, node: node, batch: batch, changed: changed, localsChanged: localsChanged)
                 : applied == 0 && applyEagerOps(e, node: node, batch: batch, changed: changed, localsChanged: localsChanged)
@@ -4625,7 +4644,7 @@ public final class LoomRuntime {
                 return
             }
         case .forEach where itemsChanged:
-            if e.isLazyGrid { e.captureGridAnchor(editing: true) }
+            if e.isLazyGrid { rememberGridOffset(e) }
             let node = nodes[Int(e.node)]
             let ordered = e.displayOrder == nil
             resetDisplayOrder(e, node: node)
@@ -4638,7 +4657,7 @@ public final class LoomRuntime {
             if let old = previousItems, old.count >= LazyEdit.discardMinimum { LazyEdit.discard(old) }
             return
         case .forEach where own && rowKeysChanged(e, changed: changed, localsChanged: localsChanged):
-            if e.isLazyGrid { e.captureGridAnchor(editing: true) }
+            if e.isLazyGrid { rememberGridOffset(e) }
             let node = nodes[Int(e.node)]
             resetDisplayOrder(e, node: node)
             let savedLocal = localPatchLocal
@@ -6072,6 +6091,12 @@ public final class LoomRuntime {
         updateSticky(e, from: first, structural: true) { setStickyRows(rows, on: e) }
     }
 
+    private func rememberGridOffset(_ list: Element) {
+        guard let id = list.lazyState.pageInstance,
+              let scroll = sequence(first: list, next: { $0.layoutParent }).first(where: { $0.kind.isScroll }) else { return }
+        _ = pageSession?.handle?.observe([.string("gridEdit"), .int(Int(truncatingIfNeeded: id)), .double(scroll.scrollOffset.y)])
+    }
+
     private func reconcileLazyEdit(_ e: Element, node: Node, items: [Value], previous: [Value], changed: SlotSet, localsChanged: Bool, precomputed: LazyEdit? = nil) -> Bool {
         let m = previous.count, n = items.count
         guard m > 0, n > 0, e.rowCount == m, e.rowHeights.count == m, e.rowOffsets.count == m, e.offsetsValid else { return false }
@@ -6152,7 +6177,6 @@ public final class LoomRuntime {
             locals[indexSlot] = .int(j)
             updateMatchedRow(row, of: e.node, template: &template, locals: locals, outer: &outerChanges, changed: changed)
         }
-        let placed = e.lazyState.rowsPlaced
         var replacedLo = Int.max, replacedHi = -1
         if delta == 0, let current = e.lazyRows {
             for j in p..<newEnd where middleRows[j - p] !== current[j] {
@@ -6160,11 +6184,13 @@ public final class LoomRuntime {
                 replacedHi = max(replacedHi, j)
             }
         }
+        if delta == 0, replacedHi < replacedLo, !hasHeightHint(e), !stickyTemplate(e.node, node).hasHeaders,
+           !inserted, middleCount == newEnd - p {
+            return true
+        }
         e.lazyRows?.replaceSubrange(p..<oldEnd, with: middleRows)
         e.rowHeights.replaceSubrange(p..<oldEnd, with: middleHeights)
-        if delta == 0 {
-            e.lazyState.rowsPlaced = placed
-        } else {
+        if delta != 0 {
             e.rowOffsets.replaceSubrange(p..<oldEnd, with: repeatElement(CGFloat(0), count: newEnd - p))
         }
         if newEnd > p || oldEnd > p {
@@ -6201,7 +6227,7 @@ public final class LoomRuntime {
                 if hasHeightHint(e) { edit.forEachAlignedChange(previous, items, updateHeight) }
             }
         }
-        e.children = children
+        if delta != 0 || replacedHi >= replacedLo { e.children = children }
         if inserted {
             let lower = max(p, oldFirst == 0 ? 0 : firstMatched)
             let upper = min(newEnd - 1, oldLast == m - 1 ? Int.max : lastMatched)

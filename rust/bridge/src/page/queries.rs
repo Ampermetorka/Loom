@@ -627,6 +627,24 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let source = layout.texture_source(reader, name)?;
             w.byte(u8::from(source != element(name)? || !layout.layout.tree.is_live(source)))?;
         }
+        [Input::Text("headerAt"), Input::Int(id), offset] => {
+            let at = instance(page, id)?;
+            let snapshot = page.snapshot().ok()?;
+            let rows = snapshot.layout.element(at as usize)?;
+            let offset = number(offset).filter(|n| n.is_finite())?;
+            let (index, dy) = snapshot.layout.header_at(rows, snapshot.viewport, offset).unwrap_or((u32::MAX, 0.));
+            w.u32(index)?;
+            w.floats(&[dy])?;
+        }
+        [Input::Text("gridEdit"), Input::Int(id), offset] => {
+            page.capture_host_grid(loom_runtime::identity::InstanceId(id as u64), number(offset).filter(|n| n.is_finite())?);
+        }
+        [Input::Text("moveDisplayRow"), Input::Int(id), from, to] => {
+            let at = instance(page, id)?;
+            let (from, to) = (integer(from)?, integer(to)?);
+            page.with_session(|session| session.move_display_row(at, from, to)).ok()?;
+            w.byte(1)?;
+        }
         [Input::Text("rowOrder"), Input::Int(node), Input::Int(name)] => {
             let at = resolve(page, node, name)?;
             let session = page.snapshot().ok()?.session;
@@ -1256,7 +1274,25 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             if missing { return None; }
             result?;
         }
-        [Input::Text("measure"), width, ref rest @ ..] if matches!(rest.len(), 0 | 1 | 3) => {
+        [Input::Text("invalidateLayout")] => page.invalidate_host_layout(),
+        [Input::Text("hostElement"), way, width, height, Input::Bool(stale), ref origin @ ..] => {
+            page.prepare_host_rows().ok()?;
+            let identity = row_ways::rows(page, &[way])?.pop()??;
+            let limit = |n: f64| if n < 0. { f64::INFINITY } else { n };
+            let proposal = super::Size { width: limit(number(width)?), height: limit(number(height)?) };
+            let origin = match origin {
+                [] => None,
+                &[x, y] => Some(Point { x: number(x).filter(|x| x.is_finite())?, y: number(y).filter(|y| y.is_finite())? }),
+                _ => return None,
+            };
+            let before = page.snapshot().ok()?.layout.layout.measure_count;
+            let (size, frame, measured, range) = page.host_element(&mut live.metrics, Some(identity), proposal, origin, stale).ok()?;
+            let layout = page.snapshot().ok()?.layout;
+            w.floats(&[size.width, size.height, frame.x, frame.y, frame.width, frame.height, measured.width, measured.height])?;
+            w.count(layout.layout.measure_count.checked_sub(before)?)?;
+            w.byte(range)?;
+        }
+        [Input::Text(mode @ ("measure" | "measureHost")), width, ref rest @ ..] if matches!(rest.len(), 0 | 1) || mode == "measure" && rest.len() == 3 => {
             let limit = |n: f64| if n < 0. || !n.is_finite() { f64::INFINITY } else { n };
             let proposal = super::Size {
                 width: limit(number(width)?),
@@ -1270,14 +1306,21 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 _ => None,
             };
             let was = std::mem::take(&mut live.metrics.missing);
+            let before = page.snapshot().ok()?.layout.layout.measure_count;
             let result = match host {
                 Some((resources, scale)) => page.measure_hosted(&mut live.metrics, proposal, resources, scale),
+                None if mode == "measureHost" => page.measure_host(&mut live.metrics, proposal),
                 None => page.measure_root(&mut live.metrics, proposal),
             };
             let missing = std::mem::replace(&mut live.metrics.missing, was);
             let size = result.ok()?;
             if missing || !size.width.is_finite() || !size.height.is_finite() { return None; }
             w.floats(&[size.width, size.height])?;
+            if mode == "measureHost" {
+                let layout = page.snapshot().ok()?.layout;
+                w.count(layout.layout.measure_count.checked_sub(before)?)?;
+                w.byte(layout.layout.tree.n(layout.root()).range as u8)?;
+            }
         }
         [Input::Text("cursor"), x, y, Input::Bool(buttons), Input::Bool(hidden), action,
             Input::Bool(link), Input::Bool(field), Input::Bool(selectable)] => {
@@ -1808,11 +1851,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&[f.x, f.y, f.width, f.height, node.proposal.width, node.proposal.height])?;
             }
         }
-        [Input::Text(mode @ ("openingFrames" | "hostFrames"))] => {
+        [Input::Text(mode @ ("openingFrames" | "hostFrames" | "placedFrames"))] => {
             use loom_runtime::layout::tree::bit;
             let snapshot = page.snapshot().ok()?;
             let tree = &snapshot.layout.layout.tree;
-            let host = mode == "hostFrames";
+            let placement = mode == "placedFrames";
+            let host = placement || mode == "hostFrames";
             let mut rows = std::collections::HashMap::<u32, Vec<u32>>::new();
             let instances = snapshot.session.instances();
             if host {
@@ -1845,18 +1889,54 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 let scroll = tree.scroll(element).filter(|_| host && matches!(node.kind, Kind::Scroll | Kind::HScroll | Kind::TokenField));
                 w.u32(item.node.0)?;
                 w.byte(item.kind)?;
+                let measured = placement && node.has(bit::MEASURED);
+                let pager = placement && tree.is_pager(element);
+                let table = (placement && list).then(|| tree.rows(element)).filter(|r| {
+                    r.offsets.len() == r.elements.len() && r.heights.len() == r.elements.len()
+                });
                 w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
                     | u8::from(scroll.is_some()) << 2 | u8::from(host && list) << 3
-                    | u8::from(scroll.is_some_and(|s| s.sticks_to_bottom)) << 4)?;
+                    | u8::from(measured) << 4 | u8::from(pager) << 5 | u8::from(table.is_some()) << 6
+                    | u8::from(placement && tree.sticks_to_bottom(element)) << 7)?;
                 w.u32(u32::from(node.choice))?;
                 let f = node.frame;
                 w.floats(&[f.x, f.y, f.width, f.height])?;
                 if let Some(s) = scroll {
                     w.floats(&[s.content.width, s.content.height, s.offset.x, s.offset.y, s.lead])?;
+                    if placement { w.u64(item.identity.0)?; }
+                }
+                if measured {
+                    w.floats(&[node.proposal.width, node.proposal.height, node.answer.width, node.answer.height])?;
+                    w.byte(node.range as u8)?;
+                }
+                if placement && node.kind == Kind::Text {
+                    let width = if node.text_width == -1. { tree.memo(element)?.text_width } else { f64::from(node.text_width) };
+                    w.floats(&[width])?;
+                }
+                if pager {
+                    let s = scroll?;
+                    w.u32(s.pager_shown as u32)?;
+                    w.u32(s.pager_keep as u32)?;
+                    w.floats(&[s.pager_offset, s.reveal_from, s.pager_shift])?;
+                    w.byte(s.measures_pages.into())?;
+                }
+                if let Some(r) = table {
+                    w.count(r.cells.map_or(0, |g| g.columns))?;
+                    if let Some(g) = r.cells {
+                        w.floats(&[g.width, g.spacing, g.row_spacing, g.total, g.height])?;
+                    }
+                    w.floats(&[r.base, r.total, r.estimate, r.header_estimate])?;
+                    w.count(r.heights.len())?;
+                    w.floats(&r.offsets)?;
+                    w.floats(&r.heights)?;
                 }
                 if host && list {
                     let (visible, pin) = snapshot.layout.row_window(element, snapshot.viewport);
                     let (index, dy) = pin.unwrap_or((u32::MAX, 0.));
+                    if placement {
+                        w.u64(item.identity.0)?;
+                        w.byte(snapshot.layout.has_headers(element).into())?;
+                    }
                     w.u32(visible.start)?;
                     w.u32(visible.end)?;
                     w.u32(index)?;
@@ -1938,9 +2018,31 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let at = page.named_instance(name)?;
             let frame = page.inspected_frame(at).ok()?;
             let snapshot = page.snapshot().ok()?;
-            let session = snapshot.session;
             w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
-            write_row_tree(session, snapshot.layout, at, &mut w)?;
+            write_row_tree(snapshot.session, snapshot.layout, at, &mut w)?;
+        }
+        [Input::Text("awaitsRows"), Input::Int(id)] => {
+            w.byte(page.snapshot().ok()?.layout.awaits_rows_in(loom_runtime::identity::InstanceId(id as u64)).into())?;
+        }
+        [Input::Text("finishResize")] => w.byte(page.finish_host_resize().into())?,
+        [Input::Text("staleText"), Input::List(ordinals)] => {
+            let snapshot = page.snapshot().ok()?;
+            let mut wanted = ordinals.iter().map(|&v| integer::<usize>(v)).peekable();
+            let mut instances = Vec::new();
+            let mut keys = std::collections::HashSet::new();
+            for (ordinal, (at, _)) in snapshot.session.instances().iter().enumerate()
+                .filter(|(_, item)| Kind::from_code(item.kind) == Some(Kind::Text)).enumerate() {
+                if wanted.peek() != Some(&Some(ordinal)) { continue; }
+                wanted.next();
+                instances.push(at as u32);
+                let mut key = Vec::new();
+                host::append_text_measure(snapshot.session, at as u32, &mut key)?;
+                keys.insert(key);
+            }
+            if wanted.next().is_some() { return None; }
+            let metrics = live.metrics.hosted.as_mut()?;
+            metrics.texts.retain(|key, _| !key.get(8..).is_some_and(|v| keys.contains(v)));
+            page.invalidate_text_measurements(&instances);
         }
         [Input::Text("motionRow"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
@@ -3110,8 +3212,8 @@ impl super::TextHost for RowMeasure<'_> {
 
     fn page_text_uses_session(&self) -> bool { true }
 
-    fn page_text(&mut self, item: super::TextItem<'_>, width: f64, session: &super::Session<'_>, _: &[super::EvaluatedProperty], _: loom_runtime::model::Value) -> super::TextAnswer {
-        self.0.text(&item, width, session).unwrap_or_else(|| self.text(item, width))
+    fn page_text(&mut self, item: super::TextItem<'_>, width: f64, session: &super::Session<'_>, _: &[super::EvaluatedProperty], _: loom_runtime::model::Value, line_breaks: Option<bool>) -> super::TextAnswer {
+        self.0.text(&item, width, session, line_breaks).unwrap_or_else(|| self.text(item, width))
     }
 }
 

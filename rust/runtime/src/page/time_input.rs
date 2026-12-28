@@ -88,6 +88,11 @@ impl Page<'_> {
             Typed::Text(text) | Typed::Paste(text) => {
                 let typed = entry.type_text(text, busy, true, rules).map_err(|_| Error::InvalidReference)?;
                 if let Some(time) = typed {
+                    outcome.handled = true;
+                    outcome.reports.push((place, Report::Time(time)));
+                    if self.reports_edits {
+                        return Ok(outcome);
+                    }
                     let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
                     let captured = state.controls.capture(&mut self.session);
                     let identity = self.session.instances()[instance as usize].identity;
@@ -99,8 +104,6 @@ impl Page<'_> {
                         self.present_with_field(surface, host, false, None, Some(captured))?;
                         self.leave_unseen_focus(host)?;
                     }
-                    outcome.handled = true;
-                    outcome.reports.push((place, Report::Time(time)));
                 }
             }
             _ => {}

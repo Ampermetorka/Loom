@@ -37,9 +37,9 @@ final class ListOpsRowHeightRefreshTests: XCTestCase {
             }
             """, trust: .app)
         let list = try XCTUnwrap(runtime.lazyForEaches.first)
-        let engine = LayoutEngine(measurer: ZeroMeasurer())
+        let engine = LoomHostLayout(measurer: ZeroMeasurer())
         let size = CGSize(width: 320, height: 72)
-        engine.layout(runtime.root, in: size)
+        engine.placePage(runtime, in: size, realizedRowsOnly: true)
         XCTAssertTrue(list.offsetsValid)
         XCTAssertEqual(list.rowHeights, [41, 42, 43])
         XCTAssertTrue(try XCTUnwrap(list.lazyRows).allSatisfy { $0 == nil })
@@ -47,7 +47,7 @@ final class ListOpsRowHeightRefreshTests: XCTestCase {
         runtime.set("compact", .bool(true))
         XCTAssertTrue(runtime.applyListOps("rows", ops))
         _ = runtime.flush()
-        engine.layout(runtime.root, in: size)
+        engine.placePage(runtime, in: size, realizedRowsOnly: true)
 
         XCTAssertEqual(runtime.rowKeys(list), expectedKeys.map(Value.int))
         XCTAssertEqual(list.rowHeights, expectedHeights)

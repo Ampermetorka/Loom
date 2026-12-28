@@ -187,7 +187,7 @@ final class RevealSearchTests: XCTestCase {
             var state: [String: Value] = ["sections": .list((0..<count).map { record($0, 2) })]
             func runtime(_ trust: LoomTrust) -> LoomRuntime {
                 let runtime = LoomRuntime(document: document, initialState: state, trust: trust)
-                LayoutEngine(measurer: FixedMeasurer()).layout(runtime.root, in: CGSize(width: 200, height: 30))
+                LoomHostLayout(measurer: FixedMeasurer()).placePage(runtime, in: CGSize(width: 200, height: 30))
                 return runtime
             }
             func everyID() -> [String] {

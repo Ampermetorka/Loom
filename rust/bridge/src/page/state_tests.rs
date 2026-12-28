@@ -2104,3 +2104,19 @@ fn projected_host_writes_compare_the_first_and_last_values_once() {
     assert_eq!(log(), list(&[list(&[text("first"), text("final")]), list(&[text("final"), text("next")])]));
     assert!(crate::free(page));
 }
+
+#[test]
+fn placing_host_frames_does_not_repeat_the_previous_action() {
+    let page = motion_tests::test_page(r#"Rect()
+on press() { emit("sent") }"#);
+    let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+    let emitted = |reply: Vec<u8>| reply.windows(4).filter(|value| *value == b"sent").count();
+    for _ in 0..2 {
+        let action = list(&[int(1), text("press"), list(&[])]);
+        assert_eq!(emitted(ask(page, &[text("send"), int(1), action]).unwrap()), 1);
+        let options = list(&[vec![1], vec![1], vec![1], int(250), int(16384), int(64), vec![1], list(&[])]);
+        let place = [text("place"), surface.clone(), options, list(&[]), list(&[]), vec![1], int(0), vec![0]];
+        assert_eq!(emitted(ask(page, &place).unwrap()), 0);
+    }
+    assert!(crate::free(page));
+}

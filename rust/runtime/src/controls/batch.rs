@@ -617,6 +617,8 @@ pub struct Controls {
     wheel_lifted: bool,
     pub(super) wheel_pulled: bool,
     wheel_phased: bool,
+    host_wheel: bool,
+    handler_glide: Option<Point>,
     pub(super) glide: Option<super::edge::Glide>,
     view_swipe: Option<(u32, f64)>,
     row_swipe: Option<super::reveal::Gesture>,
@@ -872,7 +874,10 @@ impl Controls {
             }
             let rolls = matches!(input.event, Input::Wheel { .. });
             self.links.follow(&input.event);
-            if matches!(input.event, Input::Press { .. } | Input::ClickPress { .. } | Input::CancelScroll) {
+            if matches!(input.event, Input::CancelScroll)
+                || matches!(input.event, Input::Press { .. } | Input::ClickPress { .. })
+                    && (self.wheel_lifted || self.wheel_owner.is_none())
+            {
                 self.stop_glide();
             }
             self.bar_time = input.time;
@@ -1630,7 +1635,32 @@ impl Controls {
                         continue;
                     }
                     let mut route = std::mem::take(&mut self.scroll);
-                    let outcome = route.route(phase, momentum, || {
+                    let (target, resolved, owner, _) = route.bindings();
+                    let implicit = self.host_wheel && precise && phase == Phase::None && momentum == Phase::None;
+                    if momentum == Phase::None && let Some(last) = self.handler_glide.take()
+                        && let ScrollOutcome::Deliver { instance, phase, momentum } = route.route(Phase::None, Phase::Ended, || None)
+                        && let Some(action) = scene.targets.get(instance as usize).and_then(|t| t.on_scroll)
+                        && let Some(local) = self.walk.local_point(&scene.tree, scene.root, instance, last)
+                    {
+                        self.changes.push(Change::Wheel {
+                            instance, action, delta: Point::default(), local, phase, momentum,
+                            time: input.time, precise: true, modifiers, inverted,
+                        });
+                    }
+                    if implicit && resolved && target.is_none() && self.wheel_handler(scene, point).is_some()
+                        && self.hit(scene, point, |_, t| t.scroll.is_some()).is_none()
+                    {
+                        self.scroll = route;
+                        continue;
+                    }
+                    let handler_phase = if !implicit { phase } else if resolved { Phase::Changed } else { Phase::Began };
+                    let handler_momentum = if self.host_wheel && owner.is_some() && momentum == Phase::Changed {
+                        if self.handler_glide.replace(point).is_some() { momentum } else { Phase::Began }
+                    } else {
+                        self.handler_glide = None;
+                        momentum
+                    };
+                    let outcome = route.route(handler_phase, handler_momentum, || {
                         if field.is_some() { None } else { self.wheel_handler(scene, point) }
                     });
                     self.scroll = route;
@@ -1708,6 +1738,7 @@ impl Controls {
                                 && let Some(action) = t.on_scroll
                             {
                                 self.glide = None;
+                                if self.host_wheel { self.changes.push(Change::Consumed); }
                                 let Some(mut local) =
                                     self.walk
                                         .local_point(&scene.tree, scene.root, instance, point)
@@ -1755,7 +1786,10 @@ impl Controls {
                         self.drop_edge(scene);
                     }
                 }
-                Input::HostRests(rests) => self.host_rests = rests,
+                Input::HostRests(rests) => {
+                    self.host_wheel = true;
+                    self.host_rests = rests;
+                }
                 Input::StretchEdge { point, delta, vertical } => {
                     use super::wheel::Axis;
                     let along = if vertical { Axis::Vertical } else { Axis::Horizontal };

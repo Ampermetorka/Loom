@@ -41,12 +41,12 @@ final class ListOpsCoreTests: XCTestCase {
         let runtime = LoomRuntime(document: document, initialState: ["rows": .list(rows)])
         let list = try XCTUnwrap(runtime.lazyForEaches.first)
         for index in rows.indices { runtime.realize(list, row: index) }
-        let engine = LayoutEngine(measurer: FixedMeasurer())
-        engine.layout(runtime.root, in: CGSize(width: 320, height: 480))
+        let engine = LoomHostLayout(measurer: FixedMeasurer())
+        engine.placePage(runtime, in: CGSize(width: 320, height: 480))
         rows[1] = ["id": "row1", "read": true]
         runtime.set("rows", .list(rows))
         _ = runtime.flush()
-        engine.layout(runtime.root, in: CGSize(width: 320, height: 480))
+        engine.placePage(runtime, in: CGSize(width: 320, height: 480))
         XCTAssertEqual(list.rowHeights, [30, 30, 30, 30, 30, 30])
         XCTAssertEqual(list.lazyRows?.compactMap { $0?.children.first?.frame.minY }, [0, 30, 60, 90, 120, 150])
     }
@@ -55,9 +55,9 @@ final class ListOpsCoreTests: XCTestCase {
         let document = try LoomCompiler.compile("state rows = range(200)\nList { for row in rows key row { Text(str(row)).frame(height: 20) } }")
         let runtime = LoomRuntime(document: document, trust: .app)
         let list = try XCTUnwrap(runtime.lazyForEaches.first)
-        let engine = LayoutEngine(measurer: FixedMeasurer()), size = CGSize(width: 300, height: 400), reserved = 4_000
+        let engine = LoomHostLayout(measurer: FixedMeasurer()), size = CGSize(width: 300, height: 400), reserved = 4_000
         for index in 0..<20 { runtime.realize(list, row: index) }
-        engine.layout(runtime.root, in: size)
+        engine.placePage(runtime, in: size)
         list.lazyRows?.reserveCapacity(reserved)
         list.rowHeights.reserveCapacity(reserved)
         list.rowOffsets.reserveCapacity(reserved)
@@ -78,7 +78,7 @@ final class ListOpsCoreTests: XCTestCase {
             XCTAssertTrue(runtime.applyListOps("rows", edit), name)
             _ = runtime.flush()
             assertInPlace(name)
-            engine.layout(runtime.root, in: size)
+            engine.placePage(runtime, in: size)
             assertInPlace("\(name), after the layout")
             XCTAssertEqual(list.lazyRows?.count, runtime.value(of: "rows")?.asList?.count, name)
         }
@@ -585,7 +585,7 @@ final class ListOpsCoreTests: XCTestCase {
             }
         }
         """, state: ["rows": .list(ids.map(heightRow))], trust: .app)
-        LayoutEngine(measurer: FixedMeasurer()).layout(runtime.root, in: CGSize(width: 320, height: 480))
+        LoomHostLayout(measurer: FixedMeasurer()).placePage(runtime, in: CGSize(width: 320, height: 480))
         return (runtime, try XCTUnwrap(runtime.lazyForEaches.first))
     }
 
@@ -632,7 +632,7 @@ final class ListOpsCoreTests: XCTestCase {
             XCTAssertTrue(runtime.applyListOps("rows", ops))
             _ = runtime.flush()
             XCTAssertTrue(list.offsetsValid, "seed \(seed)")
-            LayoutEngine(measurer: FixedMeasurer()).layout(runtime.root, in: CGSize(width: 320, height: 480))
+            LoomHostLayout(measurer: FixedMeasurer()).placePage(runtime, in: CGSize(width: 320, height: 480))
             XCTAssertEqual(runtime.value(of: "rows"), .list(rows.map { heightRow($0.id) }), "seed \(seed)")
             let heights = rows.map { CGFloat(20 + $0.id % 7) }
             XCTAssertEqual(list.rowHeights, heights, "seed \(seed)")

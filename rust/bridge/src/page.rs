@@ -477,8 +477,8 @@ impl Hosted {
         }
     }
 
-    fn text(&mut self, item: &TextItem<'_>, width: f64, session: &Session<'_>) -> Option<TextAnswer> {
-        let floored = floored_text_width(width);
+    fn text(&mut self, item: &TextItem<'_>, width: f64, session: &Session<'_>, line_breaks: Option<bool>) -> Option<TextAnswer> {
+        let floored = if line_breaks.is_some() { width } else { floored_text_width(width) };
         let key_width = if width.is_finite() { floored } else { f64::INFINITY };
         self.reset_scratch();
         self.scratch.extend_from_slice(&key_width.to_le_bytes());
@@ -521,7 +521,7 @@ impl Hosted {
                 reusable: false,
             });
         }
-        let ([w, h], broke) = self.text_sizes()?;
+        let ([w, h], broke) = if line_breaks != Some(false) { self.text_sizes()? } else { self.asker.ask_with(host::TEXT_SIZE, &mut self.scratch, input::text_size)? };
         let answer = TextAnswer {
             size: Size { width: w, height: h },
             reusable: true,
@@ -933,6 +933,24 @@ impl Measurements {
 }
 
 impl TextHost for Measurements {
+    fn projected_leaf(&mut self, session: &Session<'_>, instance: u32, frame: loom_runtime::model::Frame, width: Option<f64>, placed: bool) -> Option<Size> {
+        let host = self.hosted.as_mut()?;
+        let item = session.instances().get(instance as usize)?;
+        host.reset_scratch();
+        host.scratch.extend_from_slice(&instance.to_le_bytes());
+        host.scratch.extend_from_slice(&item.node.0.to_le_bytes());
+        let row = std::iter::successors(Some(item), |item| session.instances().get(item.parent? as usize))
+            .find_map(|item| item.row_index);
+        host.scratch.extend_from_slice(&row.unwrap_or(u32::MAX).to_le_bytes());
+        host.scratch.push(if width.is_some() { 0 } else if placed { 2 } else { 1 });
+        for value in [frame.x, frame.y, frame.width, frame.height, width.unwrap_or_default()] {
+            host.scratch.extend_from_slice(&value.to_le_bytes());
+        }
+        let ([w, h], broke) = host.asker.ask_with(host::PROJECTED_LEAF, &mut host.scratch, input::text_size)?;
+        if width.is_some() { host.last_broke = Some((item.identity, broke)); }
+        Some(Size { width: w, height: h })
+    }
+
     fn pointer_action(&self) -> Option<&loom_runtime::controls::text_actions::TextActionHit> {
         self.pointer_hit.as_ref()?.action()
     }
@@ -1054,8 +1072,8 @@ impl TextHost for Measurements {
             .and_then(|(_, broke)| broke)
     }
 
-    fn page_text(&mut self, item: TextItem<'_>, width: f64, session: &Session<'_>, props: &[EvaluatedProperty], _: loom_runtime::model::Value) -> TextAnswer {
-        if let Some(answer) = self.hosted.as_mut().and_then(|h| h.text(&item, width, session)) {
+    fn page_text(&mut self, item: TextItem<'_>, width: f64, session: &Session<'_>, props: &[EvaluatedProperty], _: loom_runtime::model::Value, line_breaks: Option<bool>) -> TextAnswer {
+        if let Some(answer) = self.hosted.as_mut().and_then(|h| h.text(&item, width, session, line_breaks)) {
             return answer;
         }
         self.styled_text(item, width, session.values(), props)

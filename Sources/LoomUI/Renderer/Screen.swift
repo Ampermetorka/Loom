@@ -1122,6 +1122,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         session.engine.scale = CGFloat(scale)
         session.engine.interfaceScale = RenderWindows.current.interfaceScale
         let viewport = CGSize(width: room.width, height: shown ? size.height : room.height)
+        wakeHostedPage()
         let root = layout(in: viewport)
         let (list, changed) = session.insetTopLists(by: inset) { window($0).apply(.zero).y < 1 }
         fittedList = list
@@ -3308,6 +3309,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func layoutChanges() {
+        if drawsRustPage, runtime.hasPendingChanges { wakeHostedPage() }
         guard runtime.hasPendingChanges else { return }
         keepElements()
         _ = layout(in: size)
@@ -4542,20 +4544,21 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func page(_ name: String, back: Bool, repeats: Bool) {
-        guard let e = scrollForKeys(), let step = LoomFocusedControlKey.scrollStep(for: name, back: back, page: e.pageDistance, includesArrows: true) else { return }
         let glides = !repeats && name != "up" && name != "down"
-        #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
-        guard let hostedPage else { return }
-        let move = { [weak hostedPage] in _ = hostedPage?.send([[.int(4), .string(name), .bool(repeats)]], at: .zero, modifiers: back ? 1 : 0) }
-        if glides { clock.schedule(0, move) } else { move(); _ = runtime.pageSession?.adoptFrames(runtime) }
-        #else
+        #if LOOM_PORTABLE && !os(Android)
+        if drawsRustPage, let hostedPage {
+            let move = { [weak hostedPage] in _ = hostedPage?.send([[.int(4), .string(name), .bool(repeats)]], at: .zero, modifiers: back ? 1 : 0) }
+            if glides { clock.schedule(0, move) } else { move(); _ = runtime.pageSession?.adoptFrames(runtime) }
+            return
+        }
+        #endif
+        guard let e = scrollForKeys(), let step = LoomFocusedControlKey.scrollStep(for: name, back: back, page: e.pageDistance, includesArrows: true) else { return }
         let end = min(max(0, (scrollActions.destination(of: e) ?? e.scrollOffset.y) + step), e.maxScrollOffset)
         if glides {
             painter.scrolled = (e, clock.now)
             return scrollActions.glide(e, to: name == "home" ? .anchor("top", offset: 0) : name == "end" ? .anchor("bottom", offset: 0) : .offset(end))
         }
         apply(ScrollStep(to: end, of: e), to: e)
-        #endif
     }
 }
 

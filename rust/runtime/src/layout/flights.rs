@@ -520,7 +520,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
         page.show_published(self.session, self.host, self.viewport)
     }
 
-    fn lay_out_around(&mut self, page: &mut PageLayout, target: InstanceId) -> Result<()> {
+    fn lay_out_around(&mut self, page: &mut PageLayout, target: InstanceId, publish: bool) -> Result<()> {
         let mut pagers = Vec::new();
         let mut node = page.live(target).unwrap_or(NIL);
         while node != NIL {
@@ -539,7 +539,11 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 page.layout.tree.invalidate_from(e);
             }
         }
-        let result = self.lay_out(page);
+        let result = if publish {
+            self.lay_out(page)
+        } else {
+            page.show_rows(self.session, self.host, self.viewport)
+        };
         for pager in &pagers {
             if let Some(e) = page.live(*pager) {
                 page.layout.tree.own_scroll(e).measures_pages = false;
@@ -594,9 +598,10 @@ impl<H: TextHost> Mover<'_, '_, H> {
         request: &ScrollRequest,
         target: InstanceId,
         scroll: InstanceId,
+        publish: bool,
     ) -> Result<()> {
         page.flights.kept.push(target);
-        self.lay_out_around(page, target)?;
+        self.lay_out_around(page, target, publish)?;
         for _ in 0..SETTLING_ROUNDS {
             let (Some(e), Some(s)) = (page.live(target), page.live(scroll)) else { break };
             let Some(end) = page.revised(request, e, s) else { break };
@@ -604,7 +609,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 break;
             }
             self.put(page, s, end);
-            self.lay_out_around(page, target)?;
+            self.lay_out_around(page, target, publish)?;
         }
         Ok(())
     }
@@ -642,7 +647,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
             let target = page.identity(e);
             if page.layout.tree.hidden_page(e).is_some() {
                 page.flights.kept.push(target);
-                self.lay_out_around(page, target)?;
+                self.lay_out_around(page, target, true)?;
             }
             let Some(e) = page.live(target) else { continue };
             let goal = self.goal(page, e)?;
@@ -679,7 +684,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
             let mut delayed = false;
             if !animates || up {
                 self.put(page, to.scroll, end);
-                self.settle(page, &request, target, scroll)?;
+                self.settle(page, &request, target, scroll, !animates)?;
                 self.stick(page, scroll, to.sticks_to_bottom);
                 let Some(s) = page.live(scroll).filter(|_| animates) else {
                     light(page, 0.);
@@ -689,6 +694,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
                 end = position(tree, s);
                 if NavigationPlan::is_settled(current, end) {
                     light(page, 0.);
+                    self.lay_out(page)?;
                     continue;
                 }
                 let plan = NavigationPlan::new(Jump {
@@ -758,7 +764,7 @@ impl<H: TextHost> Mover<'_, '_, H> {
             self.stick(page, motion.scroll, motion.sticks_to_bottom);
             motion.flight.shown = position(&page.layout.tree, scroll);
             if ends {
-                self.settle(page, &motion.request, motion.target, motion.scroll)?;
+                self.settle(page, &motion.request, motion.target, motion.scroll, true)?;
             } else {
                 page.flights.moving.push(motion);
                 moves_on = true;
