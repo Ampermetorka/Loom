@@ -219,6 +219,7 @@ pub struct Page<'doc> {
     looks_ahead: bool,
     loop_pause: LoopPause,
     media: Option<MediaTime>,
+    last_hosted_measure: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -551,6 +552,7 @@ impl<'doc> Page<'doc> {
         }
         let mut page = Self {
             media: reads_media.then(MediaTime::default),
+            last_hosted_measure: None,
             interaction: None,
             pager_turns: Vec::new(),
             follows_pointer: false,
@@ -1614,9 +1616,14 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn measure_hosted<H: TextHost>(&mut self, host: &mut H, proposal: Size, resources: u64, scale: f64) -> Result<Size> {
-        if self.layout.root() != crate::layout::tree::NIL && (resources != self.surface.resources || scale != self.surface.grid.backing) {
+        let stamp = (resources, scale.to_bits());
+        if self.layout.root() != crate::layout::tree::NIL
+            && (resources != self.surface.resources || scale != self.surface.grid.backing)
+            && self.last_hosted_measure != Some(stamp)
+        {
             self.layout.layout.tree.invalidate_subtree(self.layout.root());
         }
+        self.last_hosted_measure = Some(stamp);
         self.measure_root(host, proposal)
     }
 
@@ -3934,6 +3941,7 @@ impl<'doc> Page<'doc> {
             self.access.clear();
         }
         self.surface = surface;
+        self.last_hosted_measure = Some((surface.resources, surface.grid.backing.to_bits()));
         self.revision = self
             .revision
             .checked_add(1)
