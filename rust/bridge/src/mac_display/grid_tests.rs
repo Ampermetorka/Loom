@@ -130,3 +130,26 @@ fn a_divider_tracks_the_same_pixel_as_its_row() {
         });
     }
 }
+
+#[test]
+fn a_partially_visible_row_keeps_its_bottom_divider() {
+    let source = r##"
+        state shown = false
+        ScrollView {
+            List(spacing: 0) {
+                for i in range(80) key i {
+                    ZStack(alignment: .topLeading) {
+                        Rect().fill("#ff0000").frame(width: 50, height: 50)
+                        Divider().color("#00ff00").margin(leading: 70, top: 69, trailing: 1)
+                    }.frame(height: 70).fillWidth()
+                }
+            }
+        }.fillWidth().fillHeight()
+    "##;
+    shown(source, |nodes| {
+        let ys = nodes.iter().filter(|(_, n)| n.style.color == [0., 1., 0., 1.])
+            .map(|(_, n)| n.style.frame[1]).collect::<Vec<_>>();
+        let expected = (0..1360).step_by(70).map(|y| f64::from(y + 69)).collect::<Vec<_>>();
+        assert_eq!(ys, expected);
+    });
+}

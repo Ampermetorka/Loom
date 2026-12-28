@@ -3485,7 +3485,17 @@ impl Traversal<'_> {
     }
 
     fn show_children(&mut self, e: u32, scope: &Scope<'_>, grid: Grid, into: &mut Scene) {
-        let sticks = scope.presenting && self.layout.tree.is_lazy(e) && self.has_headers(e);
+        let rows = scope.presenting && self.layout.tree.is_lazy(e);
+        let full;
+        let scope = if rows && self.layout.tree.host_kind(e) == Some(Kind::List)
+            && let Some(clip) = self.layout.tree.rows(e).covering_rows(scope.clip, scope.origin[1])
+        {
+            full = Scope { clip, ..*scope };
+            &full
+        } else {
+            scope
+        };
+        let sticks = rows && self.has_headers(e);
         let pin = if sticks {
             self.pinned_views(e)
         } else {
