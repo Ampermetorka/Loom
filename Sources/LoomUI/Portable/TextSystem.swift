@@ -1436,13 +1436,7 @@ public final class TextSystem: TextMeasurer {
     private func shapeNativeSingleLine(_ k: TextKey, width: CGFloat, theme: LoomTheme,
                                        base: (LoomFont, LoomCoreTextBackend.Style, CGFloat, CGFloat),
                                        attrs: LoomCoreTextBackend.Style, sourceLine: LoomShapedLine?) -> TextBox {
-        let original: LoomShapedLine
-        if let sourceLine {
-            original = sourceLine
-        } else {
-            let attributed = attrs.label(k.text)
-            original = attributed.breaker.rest(at: 0)
-        }
+        let original = sourceLine ?? attrs.label(k.text).breaker.rest(at: 0)
         let (line, truncated, truncationSource) = TextSystem.truncate(original, maxWidth: width, truncation: LoomCoreTextBackend.truncation(k.truncation)) {
             truncationToken(font: base.0, attributes: attrs)
         }
@@ -1475,25 +1469,18 @@ public final class TextSystem: TextMeasurer {
         let grid = Self.grid(k, base)
         let lineWidth = LoomTypesetter.lineWidth(line)
         let size = CGSize(width: ceil(min(width, lineWidth)), height: grid.advance)
-        var x: CGFloat = 0
-        if k.align != .start || k.naturalAlignment {
-            if !k.naturalAlignment || line.containsRightToLeft {
-                let free = size.width - lineWidth
-                x += k.align == .center ? free / 2 : free
-            }
-        }
+        let free = size.width - lineWidth, isAside = k.naturalAlignment ? line.containsRightToLeft : k.align != .start
+        let x = !isAside ? 0 : k.align == .center ? free / 2 : free
         let box = TextBox(key: k, width: width, lines: [line], origins: [CGPoint(x: x, y: grid.baseline(0))], size: size, usesNativeFont: usesNativeFont)
         box.links = natural.links
         box.spoilers = natural.spoilers
         box.emojis = natural.emojis
-        box.images = natural.images
         box.imageScale = natural.imageScale
         box.backgrounds = natural.backgrounds
         box.inks = natural.inks
         box.backgroundInks = natural.backgroundInks
         box.imageNames = natural.imageNames
         box.hasStrike = natural.hasStrike
-        box.legacyStrikes = natural.legacyStrikes
         box.hiddenBackground = natural.hiddenBackground
         box.paletteIdentity = theme.identity
         box.string = natural.string

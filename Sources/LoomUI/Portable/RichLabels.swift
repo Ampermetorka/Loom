@@ -65,11 +65,8 @@ extension LoomCoreTextBackend {
     }
 
     static func richLabel(_ rich: LoomRichText, _ k: TextKey, _ style: Style, _ baseFont: LoomFont, theme: LoomTheme, scale: CGFloat, after grown: GrownLabel? = nil) -> (label: Label, backgrounds: [LoomSpanBackground<LoomColor>], backgroundInks: [ColorRef], inks: [TextInk], hiddenBackground: Bool, hasStrike: Bool, usedInks: [Int]?) {
-        var backgrounds: [LoomSpanBackground<LoomColor>] = []
-        var backgroundInks: [ColorRef] = []
-        var inks: [TextInk] = []
-        var hiddenBackground = false
-        var hasStrike = false
+        var backgrounds: [LoomSpanBackground<LoomColor>] = [], backgroundInks: [ColorRef] = [], inks: [TextInk] = []
+        var hiddenBackground = false, hasStrike = false
         let colored = isColored(rich)
         let emojiAttrs = rich.runs.contains { $0.emoji != nil } ? style.hidden : nil
         var base = style
@@ -77,23 +74,18 @@ extension LoomCoreTextBackend {
         let text = grown.map { NSMutableAttributedString(attributedString: $0.label.storage) } ?? base.text(rich.string)
         if let grown { text.replaceCharacters(in: NSRange(location: grown.length, length: text.length - grown.length), with: base.text(grown.tail)) }
         text.beginEditing()
-        var lastEnd = 0
-        var allDisjoint = true
-        var overwrittenLength = 0
-        var usedMask: UInt64 = 0
-        var usedExtra: Set<Int>?
-        var fontCache: [FontSpec: LoomFont] = [:]
-        var italicCache: [ObjectIdentifier: LoomFont] = [:]
-        var colorCache: [ColorRef: (LoomColor, Int)] = [:]
-        var cachedLink: (LoomColor, Int)?
-        var bgCache: [ColorRef: LoomColor?] = [:]
+        var lastEnd = 0, allDisjoint = true, overwrittenLength = 0, used: [Bool] = []
+        var fonts: [FontSpec: LoomFont] = [:], slanted: [ObjectIdentifier: LoomFont] = [:]
+        var paints: [[ColorRef: (LoomColor, Int)]] = [[:], [:]], fills: [ColorRef: LoomColor?] = [:]
+        func known<Key: Hashable, Found>(_ cache: inout [Key: Found], _ key: Key, _ make: () -> Found) -> Found {
+            if let found = cache[key] { return found }
+            let made = make()
+            cache.updateValue(made, forKey: key)
+            return made
+        }
         func noteUsed(_ index: Int) {
-            if index < 64 {
-                usedMask |= 1 &<< index
-            } else {
-                if usedExtra == nil { usedExtra = [] }
-                usedExtra?.insert(index)
-            }
+            while used.count <= index { used.append(false) }
+            used[index] = true
         }
         for (index, run) in rich.runs.enumerated() where NSMaxRange(run.range) <= text.length {
             let out = index < grown?.runs ?? 0 ? nil : text
@@ -105,29 +97,12 @@ extension LoomCoreTextBackend {
                 font = styled
             } else if run.weight != nil || run.mono || run.size != nil || run.code {
                 let spec = k.font.applying(run) { $0.size ?? baseFont.pointSize }
-                if let cached = fontCache[spec] {
-                    font = cached
-                } else {
-                    let resolved = theme.font(spec)
-                    fontCache[spec] = resolved
-                    font = resolved
-                }
+                font = known(&fonts, spec) { theme.font(spec) }
             }
-            if let name = run.fontName, let named = LoomFont.named(name, size: font.pointSize) {
-                font = named
-            }
-            if run.style == nil || font === baseFont, run.rounded, #available(macOS 10.15, *), let r = font.loomRounded(size: font.pointSize) {
-                font = r
-            }
+            if let name = run.fontName, let named = LoomFont.named(name, size: font.pointSize) { font = named }
+            if run.style == nil || font === baseFont, run.rounded, #available(macOS 10.15, *), let r = font.loomRounded(size: font.pointSize) { font = r }
             if run.style == nil || font === baseFont, run.italic {
-                let id = ObjectIdentifier(font)
-                if let cached = italicCache[id] {
-                    font = cached
-                } else {
-                    let slanted = font.italicized()
-                    italicCache[id] = slanted
-                    font = slanted
-                }
+                font = known(&slanted, ObjectIdentifier(font)) { font.italicized() }
             }
             if font !== baseFont { out?.addAttribute(.font, value: font, range: run.range) }
             if let kern = run.kern { out?.addAttribute(.kern, value: Double(kern), range: run.range) }
@@ -147,34 +122,13 @@ extension LoomCoreTextBackend {
                     out?.addAttribute(LoomCoreTextBackend.colorKey, value: LoomColor.clear, range: run.range)
                     out?.removeAttribute(LoomCoreTextBackend.inkKey, range: run.range)
                 }
-            } else if let c = run.color {
-                let resolved: (LoomColor, Int)
-                if let cached = colorCache[c] {
-                    resolved = cached
-                } else {
-                    let fresh = (theme.color(c, default: "text"), TextSystem.ink(c, "text", &inks))
-                    colorCache[c] = fresh
-                    resolved = fresh
-                }
-                out?.paint(resolved.0, ink: resolved.1, run.range)
+            } else if run.color != nil || run.link != nil {
+                let ink = run.color ?? k.linkInk ?? .token("link"), spare = run.color == nil ? "accent" : "text"
+                let paint = known(&paints[run.color == nil ? 1 : 0], ink) { (theme.color(ink, default: spare), TextSystem.ink(ink, spare, &inks)) }
+                out?.paint(paint.0, ink: paint.1, run.range)
                 if run.length > 0 {
                     overwrittenLength += run.length
-                    noteUsed(resolved.1)
-                }
-            } else if run.link != nil {
-                let resolved: (LoomColor, Int)
-                if let cachedLink {
-                    resolved = cachedLink
-                } else {
-                    let linkInk = k.linkInk ?? .token("link")
-                    let fresh = (theme.color(linkInk, default: "accent"), TextSystem.ink(linkInk, "accent", &inks))
-                    cachedLink = fresh
-                    resolved = fresh
-                }
-                out?.paint(resolved.0, ink: resolved.1, run.range)
-                if run.length > 0 {
-                    overwrittenLength += run.length
-                    noteUsed(resolved.1)
+                    noteUsed(paint.1)
                 }
             }
             if run.strike {
@@ -183,15 +137,7 @@ extension LoomCoreTextBackend {
             }
             if run.underline { out?.addAttribute(LoomCoreTextBackend.underlineKey, value: true, range: run.range) }
             if let bg = run.background {
-                let resolved: LoomColor?
-                if let cached = bgCache[bg] {
-                    resolved = cached
-                } else {
-                    let fresh = theme.colorOrNil(bg)
-                    bgCache.updateValue(fresh, forKey: bg)
-                    resolved = fresh
-                }
-                guard let color = resolved, color.alpha > 0 else {
+                guard let color = known(&fills, bg, { theme.colorOrNil(bg) }), color.alpha > 0 else {
                     if !bg.isLiteral { hiddenBackground = true }
                     continue
                 }
@@ -211,26 +157,8 @@ extension LoomCoreTextBackend {
         }
         if k.strike { text.useNativeColors() }
         text.endEditing()
-        let usedInks: [Int]?
-        if !colored {
-            usedInks = []
-        } else if allDisjoint {
-            if overwrittenLength < text.length { noteUsed(0) }
-            var list: [Int] = []
-            list.reserveCapacity(inks.count)
-            var bits = usedMask
-            while bits != 0 {
-                let index = bits.trailingZeroBitCount
-                if index < inks.count { list.append(index) }
-                bits &= bits &- 1
-            }
-            if let usedExtra {
-                list.append(contentsOf: usedExtra.filter { $0 < inks.count }.sorted())
-            }
-            usedInks = list
-        } else {
-            usedInks = nil
-        }
+        if colored, allDisjoint, overwrittenLength < text.length { noteUsed(0) }
+        let usedInks: [Int]? = !colored ? [] : allDisjoint ? used.indices.filter { used[$0] && $0 < inks.count } : nil
         return (Label(storage: text), backgrounds, backgroundInks, inks, hiddenBackground, hasStrike, usedInks)
     }
 }
