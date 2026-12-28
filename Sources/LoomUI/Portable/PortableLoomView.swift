@@ -316,7 +316,6 @@ final class LoomPlainSurface: LoomViewSurface {
     init(_ request: LoomViewSurfaceRequest) {
         session = LoomLayoutSession(document: request.document, state: request.state, measurer: measurer, environment: request.environment,
                                     libraries: request.context.libraries, trust: request.trust, maximumElements: request.context.maximumElements, visibleRowsOnly: request.context.virtualizesLists)
-        session.engine.presentsPlacement = true
         wear(request.context.theme)
     }
 
@@ -683,7 +682,9 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
                                 gradientSpaces: LoomSurfaceGradientSpaces) -> LoomViewSurface {
         let request = LoomViewSurfaceRequest(document: document, context: context, state: state, trust: trust, environment: environment,
                                              gradientSpaces: gradientSpaces)
-        return makeSurface.flatMap { $0(request) } ?? LoomPlainSurface(request)
+        let surface = makeSurface.flatMap { $0(request) } ?? LoomPlainSurface(request)
+        surface.session.engine.presentsPlacement = true
+        return surface
     }
 
     let themeListeners = LoomThemeListeners()
