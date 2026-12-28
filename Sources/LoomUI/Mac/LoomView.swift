@@ -71,7 +71,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     var plugins: [LoomViewPlugin] = []
     weak var rowPinSource: LoomView?
     var rowPinObserver: Int?, rowPinFollowers: [LoomRowPinFollower] = [], composer: LoomTransformComposer?, hitTransforms = false
-    weak var hoveredChart: Element?
     public var onEmit: ((String, [Value]) -> Void)?
     public var suspendsPointerTransforms = false { didSet { if suspendsPointerTransforms != oldValue { renderer.pointerTransforms?.setSuspended(suspendsPointerTransforms) } } }
     public var freezesPointerTransforms = false { didSet { if freezesPointerTransforms != oldValue { renderer.pointerTransforms?.setFrozen(freezesPointerTransforms) } } }
@@ -318,6 +317,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     #if !LOOM_NO_SWIFT_ENGINE
     private var chartPreviewTracking: Element?, chartScrubTracking: (element: Element, travel: LoomPressTravel)?, chartLegendPressed: ChartLegendPress?
+    weak var hoveredChart: Element?
     private weak var hoveredNativeChart: Element?
     private func chartLegend(of e: Element, at windowPoint: CGPoint) -> ChartLegendPress.Place? {
         guard let layer = e.renderObject as? ChartLegendLayer, layer.owner === e else { return nil }
@@ -3853,10 +3853,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let local = point else { return }
         activationEvent = event
         defer { activationEvent = nil }
+        #if !LOOM_NO_SWIFT_ENGINE
         if e.kind == .pieChart {
             if let id = (e.renderObject as? PieChartLayer)?.click(at: local), let a = e.style.onChange { runtime.perform(action: a, on: e, arguments: [.string(id)]) }
             return
         }
+        #endif
         if let t = clickedToggle, e === t || t.isDescendant(of: e) {
             activate(e, flipping: t, directInput: true, at: local)
             return
@@ -5583,7 +5585,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 updateLinkCursor(resolvedCursor(at: p))
                 updateTextActionHover(p)
                 updateHover(p)
+                #if !LOOM_NO_SWIFT_ENGINE
                 updateChartHover(p)
+                #endif
             }
         }
         if rustPage?.hasScrolls == true || !renderer.scrolls.isEmpty { layerScrollMotion.hover(at: p) }
@@ -5596,7 +5600,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let p = convert(event.locationInWindow, from: nil)
         if !(tracksPointerDuringDrag && LoomView.primaryButtonDown()), !followPageHover(event, at: p) {
             updateHover(p)
+            #if !LOOM_NO_SWIFT_ENGINE
             updateChartHover(p)
+            #endif
         }
         onHostPointerMove?(p)
     }
@@ -5616,7 +5622,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         updateLinkCursor(nil)
         updateTextActionHover(nil)
         updateHover(nil)
+        #if !LOOM_NO_SWIFT_ENGINE
         updateChartHover(nil)
+        #endif
         layerScroll?.hover(at: nil)
         for plugin in plugins { plugin.mouseMoved(self, at: nil) }
         onHostPointerMove?(nil)
@@ -5632,19 +5640,19 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     #endif
 
+    #if !LOOM_NO_SWIFT_ENGINE
     private func updateChartHover(_ p: CGPoint?) {
         hoveredChart = ChartHoverTarget.follow(p, from: hoveredChart, hasCharts: renderer.pieCharts.count > 0 || rests(.pieChart),
                                                hit: { hit(runtime.root, $0) { $0.kind == .pieChart } },
                                                hover: { (pressLayer($0) as PieChartLayer?)?.hover($1) })
-        #if !LOOM_NO_SWIFT_ENGINE
         hoveredNativeChart = ChartHoverTarget.follow(p, from: hoveredNativeChart, hasCharts: renderer.charts.count > 0 || rests(.chart),
                                                      hit: { hit(runtime.root, $0) { $0.kind == .chart } },
                                                      hover: { (pressLayer($0) as ChartLayer?)?.hover(at: $1) })
         if renderer.chartPreviews.count > 0 || rests(.chartPreview), let p, let (e, local) = hit(runtime.root, p, { $0.kind == .chartPreview }), let l: ChartPreviewLayer = pressLayer(e), let cursor = l.cursor(at: local) {
             LoomView.cursor(named: cursor)?.set()
         }
-        #endif
     }
+    #endif
 }
 
 #if !LOOM_NO_SWIFT_ENGINE

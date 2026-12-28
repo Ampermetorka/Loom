@@ -436,8 +436,8 @@ final class Renderer {
             media.updatePlayback(visible: backgroundPlayback ? nil : visible) { layer.convert($0, to: root) }
         }
     }
-    private(set) lazy var pieCharts = NSHashTable<PieChartLayer>.weakObjects()
     #if !LOOM_NO_SWIFT_ENGINE
+    private(set) lazy var pieCharts = NSHashTable<PieChartLayer>.weakObjects()
     lazy var charts = NSHashTable<ChartLayer>.weakObjects()
     lazy var chartPreviews = NSHashTable<ChartPreviewLayer>.weakObjects()
     private weak var recentChartData: ChartDataCache?
@@ -476,7 +476,9 @@ final class Renderer {
             guard dustFrozen != oldValue else { return }
             (hostView as? LoomView)?.rustPage?.surfaceChanged()
             for t in spoilerLayers.allObjects { t.dustFrozen = dustFrozen }
+            #if !LOOM_NO_SWIFT_ENGINE
             for p in pieCharts.allObjects { p.particlesFrozen = dustFrozen }
+            #endif
             for d in mediaDust?.allObjects ?? [] { d.windowFrozen = dustFrozen }
             for emitter in particleEmitters?.allObjects ?? [] { SpoilerDust.freeze(emitter, dustFrozen) }
         }
@@ -544,8 +546,8 @@ final class Renderer {
         case .voiceBlob: return VoiceBlobLayer.self
         case .glassWave: return GlassWaveLayer.self
         case .fireTimer: return FireTimerLayer.self
-        case .pieChart: return PieChartLayer.self
         #if !LOOM_NO_SWIFT_ENGINE
+        case .pieChart: return PieChartLayer.self
         case .chart: return ChartLayer.self
         case .chartPreview: return ChartPreviewLayer.self
         case .chartLegend: return ChartLegendLayer.self
@@ -627,11 +629,11 @@ final class Renderer {
             l = newLayer(id)
         }
         switch id {
+        #if !LOOM_NO_SWIFT_ENGINE
         case ObjectIdentifier(PieChartLayer.self):
             let pie = l as! PieChartLayer
             pieCharts.add(pie)
             pie.particlesFrozen = dustFrozen
-        #if !LOOM_NO_SWIFT_ENGINE
         case ObjectIdentifier(ChartLayer.self):
             let chart = l as! ChartLayer
             chart.frameDriver = frameDriver
@@ -669,8 +671,8 @@ final class Renderer {
         case ObjectIdentifier(VoiceBlobLayer.self): l = VoiceBlobLayer()
         case ObjectIdentifier(GlassWaveLayer.self): l = GlassWaveLayer()
         case ObjectIdentifier(FireTimerLayer.self): l = FireTimerLayer()
-        case ObjectIdentifier(PieChartLayer.self): l = PieChartLayer()
         #if !LOOM_NO_SWIFT_ENGINE
+        case ObjectIdentifier(PieChartLayer.self): l = PieChartLayer()
         case ObjectIdentifier(ChartLayer.self):
             let chart = ChartLayer()
             chart.chartRenderer = self
@@ -712,7 +714,9 @@ final class Renderer {
         l.themeBits = []
         if pausedLayers.count > 0 { unpause(within: l) }
         if !viewportImages.isEmpty, takeViewportImage(ObjectIdentifier(l)) != nil { Renderer.resetViewport(l) }
+        #if !LOOM_NO_SWIFT_ENGINE
         if LoomLayerRedirects.isClass(l, PieChartLayer.self), let p = l as? PieChartLayer { pieCharts.remove(p) }
+        #endif
         let kind = l.owner?.kind
         if let gap = reorderGap, gap.superlayer === l { gap.removeFromSuperlayer() }
         l.removeFromSuperlayer()
@@ -841,7 +845,9 @@ final class Renderer {
             case let f as FireTimerLayer:
                 f.reset()
                 fireTimers.remove(f)
+            #if !LOOM_NO_SWIFT_ENGINE
             case let r as PieChartLayer: r.reset()
+            #endif
             case let f as FieldLayer: f.clearPreview()
             default: break
             }

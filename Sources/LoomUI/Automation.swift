@@ -6,19 +6,17 @@ extension CALayer: InspectionOutlineLayer {}
 extension LoomView {
     @_spi(LoomTools) public static func withSoftwareSnapshot<T>(_ body: () throws -> T) rethrows -> T {
         #if !LOOM_NO_SWIFT_ENGINE
-        let samples = LoomSampledKeyframes.enabled
-        LoomSampledKeyframes.enabled = false
-        defer { LoomSampledKeyframes.enabled = samples }
+        let playback = (LoomSampledKeyframes.enabled, PieChartLayer.reduceMotion)
+        (LoomSampledKeyframes.enabled, PieChartLayer.reduceMotion) = (false, { true })
+        defer { (LoomSampledKeyframes.enabled, PieChartLayer.reduceMotion) = playback }
         #endif
         let glass = (LoomGlassTemplates.available, LoomGlassTemplates.cache, LoomMetalGlass.stills)
-        let segmentsLens = LoomSegmentsLens.enabled, pieReduceMotion = PieChartLayer.reduceMotion
+        let segmentsLens = LoomSegmentsLens.enabled
         (LoomGlassTemplates.available, LoomGlassTemplates.cache, LoomMetalGlass.stills) = (false, [:], true)
         LoomSegmentsLens.enabled = { false }
-        PieChartLayer.reduceMotion = { true }
         defer {
             (LoomGlassTemplates.available, LoomGlassTemplates.cache, LoomMetalGlass.stills) = glass
             LoomSegmentsLens.enabled = segmentsLens
-            PieChartLayer.reduceMotion = pieReduceMotion
         }
         return try body()
     }
