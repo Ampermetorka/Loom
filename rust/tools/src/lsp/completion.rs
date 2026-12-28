@@ -1,6 +1,8 @@
 use super::{
     entries::{Entry, Kind, Parameter},
-    index::{Index, IndexedLibrary, Item, LIMIT, Pool, Search, cancel, pool, rank, ranked},
+    index::{
+        Index, Indexed, IndexedLibrary, Item, LIMIT, Pool, Search, cancel, pool, rank, ranked,
+    },
     physics,
     server::Hints,
     symbols::{Scope, Symbols, is_comparison},
@@ -10,7 +12,7 @@ use loom_compiler::{
     Builtin, EachOp, Options, Prelude, Token, TokenKind, Trust, TypeCompletion,
     libraries::Libraries,
 };
-use loom_strings::equal;
+use loom_strings::{canonical, equal};
 use std::{collections::BTreeMap, ops::Range, rc::Rc};
 
 const COLOR_CALLS: &[&str] = &[
@@ -345,9 +347,19 @@ fn is_builtin(name: &str) -> bool {
     Builtin::named(name).is_some() || EachOp::named(name).is_some()
 }
 
-fn unique(pool: &mut Pool) {
-    let mut seen = std::collections::HashSet::new();
-    pool.retain(|i| seen.insert(i.item.label.clone()))
+fn unique_items(pool: &mut Pool, partial: &str) -> Vec<Item> {
+    let mut seen = std::collections::HashSet::with_capacity(pool.len());
+    pool.retain_mut(|candidate| {
+        let name = canonical(&candidate.item.label).into_owned();
+        if name != candidate.item.label {
+            *candidate = Rc::new(Indexed {
+                item: candidate.item.clone(),
+                search: Search::new(&name),
+            });
+        }
+        seen.insert(name)
+    });
+    rank(pool, &canonical(partial))
 }
 
 impl Data<'_> {
@@ -1002,8 +1014,7 @@ impl Data<'_> {
         }
         let mut found = pool(items);
         found.extend(self.index.methods.iter().cloned());
-        unique(&mut found);
-        rank(&found, partial)
+        unique_items(&mut found, partial)
     }
 
     fn bare_completions(&self, from: usize, partial: &str, scope: Scope) -> Vec<Item> {
@@ -1065,8 +1076,7 @@ impl Data<'_> {
             found.extend(pool(values))
         }
         found.extend(index.functions.iter().cloned());
-        unique(&mut found);
-        rank(&found, partial)
+        unique_items(&mut found, partial)
     }
 
     fn slots(&self) -> Vec<Item> {
