@@ -1268,7 +1268,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard committed, duration.isFinite, duration > 0 else { return updateNow() }
         rowMotion = duration
         let curve = LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0)
-        if let session = runtime.pageSession as? LoomRustSession { session.moveRows(duration) }
+        if let session = runtime.pageSession { session.moveRows(duration) }
         else { runtime.animateNextFlush(duration, curve: curve) }
         performQuietAppears { update(force: false, animation: duration, curve: nil) }
         rowMotion = nil
@@ -1457,7 +1457,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let native: [Value] = pageKinds.subtracting(NodeKind.pageEditors).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
             rustSlotQuery = native.isEmpty ? [] : LoomRustPacket(.list([.string("mediaSlots"), .list(native)])).bytes
-            readNativeState((runtime.pageSession as? LoomRustSession)?.handle)
+            readNativeState(runtime.pageSession?.handle)
         }
     }
 

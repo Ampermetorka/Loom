@@ -1115,16 +1115,6 @@ package struct LoomPlatformNodes {
     package init(nodes: [Node], drops: Bool) { self.nodes = nodes; self.drops = drops }
 }
 
-package protocol LoomPageSession: AnyObject {
-    func platformNodes(pins: Bool) -> LoomPlatformNodes?
-    func read(_ slot: Int) -> Value
-    func listCount(_ slot: Int) -> Int?
-    func snapshot() -> [Value]
-    func evaluate(_ expression: Int32, _ locals: [Value]) -> Value
-    @discardableResult func send(_ event: [Value]) -> [Int]
-    func control(_ name: String, _ id: UInt64?)
-}
-
 public final class LoomRuntime {
     public let document: Document
     #if DEBUG || LOOM_DIAGNOSTICS
@@ -1155,7 +1145,7 @@ public final class LoomRuntime {
     private var isBuildingInitialTree = true
     package var traceInput: ((String, String, [Value]) -> Void)?
     private var swiftSlots: [Value]
-    package private(set) var pageSession: LoomPageSession?
+    package private(set) var pageSession: LoomRustSession?
     package var rustOnly: Bool { LoomSwiftTrial.rustOnly && pageSession != nil }
     public private(set) var slots: [Value] {
         get { pageSession?.snapshot() ?? swiftSlots }
@@ -2649,7 +2639,7 @@ public final class LoomRuntime {
         self.init(document: document, trust: trust, sharesStaticStyles: sharesStaticStyles, projectionBatch: nil)
     }
 
-    package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool = true, projectionBatch: TextProjectionBatch? = nil, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, deferLazy: Bool = false, openSession: ((LoomRuntime) -> LoomPageSession?)? = nil) {
+    package init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, sharesStaticStyles: Bool = true, projectionBatch: TextProjectionBatch? = nil, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil, deferLazy: Bool = false, openSession: ((LoomRuntime) -> LoomRustSession?)? = nil) {
         let prepared = projectionBatch == nil ? LoomDocumentCache.prepared(document) : nil
         self.maximumElements = min(max(1, maximumElements), LoomRuntimeLimits.elements)
         storedProfiler = profiler
@@ -2691,7 +2681,7 @@ public final class LoomRuntime {
         pending.needsLayout = true
     }
 
-    package func startPageSession(_ open: ((LoomRuntime) -> LoomPageSession?)?) {
+    package func startPageSession(_ open: ((LoomRuntime) -> LoomRustSession?)?) {
         guard pageSession == nil, trust == .app || maximumElements == LoomRuntimeLimits.elements && exceeded == nil, let session = open?(self) else { return }
         pageSession = session
         swiftSlots = []
@@ -5115,7 +5105,7 @@ public final class LoomRuntime {
     }
 
     public func lazyIndex(of key: Value, in fe: Element, hint: Int? = nil) -> Int? {
-        if rustOnly, trust == .app, let page = pageSession as? LoomRustSession {
+        if rustOnly, trust == .app, let page = pageSession {
             var reply = page.handle?.observe([.string("rowIndex"), .int(Int(fe.node)), key, hint.flatMap(UInt32.init(exactly:)).map { .int(Int($0)) } ?? .null])
             return reply?.count()
         }

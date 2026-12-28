@@ -74,7 +74,7 @@ public enum LoomHeadlessPage {
     }
 }
 
-package final class LoomRustSession: LoomPageSession {
+package final class LoomRustSession {
     private struct Host { weak var session: LoomRustSession? }
     private static var hosts: [UInt64: Host] = [:], next: UInt64 = 0
     private static let lock = NSRecursiveLock()
@@ -233,7 +233,7 @@ package final class LoomRustSession: LoomPageSession {
     package func listCount(_ slot: Int) -> Int? { shared([.string("listCount"), .int(slot)]).asInt }
     package func read(_ slot: Int) -> Value { Thread.isMainThread ? changed(slot ..< slot + 1)[0] : shared([.string(snapshots.isEmpty ? "read" : "readShared"), .int(slot)]) }
     package func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { shared([.string("evalShared"), .int(Int(expression)), .list(locals)]) }
-    package func send(_ event: [Value]) -> [Int] {
+    @discardableResult package func send(_ event: [Value]) -> [Int] {
         if event.first == .int(7) { owner?.captureMoves(event) }
         if event.first == .int(0), let slot = event[1].asInt, case let .list(rows) = event[2], Self.edited.contains(rows.count) { return set(slot, rows, event[3...]) }
         return deliver(event) ?? []
