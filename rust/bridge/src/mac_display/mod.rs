@@ -2019,6 +2019,33 @@ impl Presenter {
                         style.args[1] = a;
                     }
                 }
+                Step::Shadow { shell, color, offset, radius }
+                    if item.kind == Kind::Slider as u8
+                        && color[..3] == [0.; 3]
+                        && shell.frame.width == shell.frame.height
+                        && shell.radii.iter().all(|r| *r == shell.frame.width / 2.)
+                        && (slider_vertical || !s.session.values().double(prop_value(202)).is_some_and(|v| v > 0.))
+                        && let Some(next) = scene.commands.get(i + 1)
+                        && next.instance == cmd.instance
+                        && let Step::Fill { shell: fill, color: ink } = next.step
+                        && fill == shell =>
+                {
+                    style.kind = 30;
+                    style.shell(shell);
+                    style.color = ink;
+                    style.args[..4].copy_from_slice(&[offset[0], offset[1], radius, color[3]]);
+                    absorbed.insert(i + 1);
+                    if slider_vertical
+                        && let Some(ring) = scene.commands.get(i + 2)
+                        && ring.instance == cmd.instance
+                        && let Step::Border { shell: edge, stroke } = ring.step
+                        && edge == shell && stroke.dash.count == 0 && stroke.trim.is_none()
+                    {
+                        style.args[4] = metrics.stroke(stroke.width);
+                        style.radii = stroke.color;
+                        absorbed.insert(i + 2);
+                    }
+                }
                 Step::Shadow {
                     shell,
                     color,

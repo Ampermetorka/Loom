@@ -2083,11 +2083,20 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case 30:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
             layer.backgroundColor = srgb(s->color);
-            layer.cornerRadius = s->radii[0];
-            layer.shadowColor = NSColor.blackColor.CGColor;
             layer.shadowOffset = CGSizeMake(s->args[0],s->args[1]);
             layer.shadowRadius = s->args[2];
-            layer.shadowOpacity = s->args[3];
+            layer.borderWidth = s->args[4];
+            if (s->args[4] > 0) {
+                layer.borderColor = srgb(s->radii);
+                layer.cornerRadius = bounds.size.width / 2;
+                layer.shadowColor = srgb((double[]){0, 0, 0, s->args[3]});
+                layer.shadowOpacity = 1;
+            } else {
+                layer.borderColor = NULL;
+                layer.cornerRadius = s->radii[0];
+                layer.shadowColor = NSColor.blackColor.CGColor;
+                layer.shadowOpacity = s->args[3];
+            }
             break;
         case 35:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;

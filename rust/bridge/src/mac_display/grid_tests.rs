@@ -368,3 +368,25 @@ fn square_hard_edges_only_disable_antialiasing_on_the_marked_fill() {
         },
     );
 }
+
+#[test]
+fn a_slider_moves_one_thumb_with_its_shadow_and_ring() {
+    for vertical in [true, false] {
+        let source = format!(
+            r##"state shown = false
+            ZStack {{ Slider(0.8, vertical: {vertical}).tint("#0000ff").background("#00ff00").foreground("#ffffff").borderColor("#ff0000").padding(h: 6, v: 11).frame(width: 30, height: 100) }}"##
+        );
+        shown(&source, |nodes| {
+            let thumb = &nodes.iter().find(|(_, n)| n.style.kind == 30).unwrap().1;
+            assert!(thumb.children.is_empty());
+            assert_eq!(thumb.style.color, [1.; 4]);
+            if vertical {
+                assert_eq!(thumb.style.frame[2..], [18., 18.]);
+                assert_eq!(thumb.style.args[..5], [0., 2., 5., 0.3, 2.]);
+                assert_eq!(thumb.style.radii, [1., 0., 0., 1.]);
+            } else {
+                assert_eq!(thumb.style.args[..5], [0., 1., 2., 0.25, 0.]);
+            }
+        });
+    }
+}
