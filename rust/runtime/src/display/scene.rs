@@ -211,6 +211,7 @@ pub struct Command {
 
 #[derive(Default)]
 pub struct Scene {
+    pub session_id: u64,
     pub exits: super::ExitGroups,
     pub(super) swaps: super::Swaps,
     pub commands: Vec<Command>,

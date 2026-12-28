@@ -79,9 +79,7 @@ public final class Flights {
     private weak var lifting: Element?
 
     var isIdle: Bool { registry.isEmpty && parked.isEmpty && posters.isEmpty }
-
     var next: Double? { isIdle ? nil : [deadlines.values.min(), registry.landings.map(\.end).min(), posters.compactMap(\.end).min(), nextPoll].compactMap { $0 }.min() }
-
     var concealed: [Element] { registry.pending.compactMap(\.concealedElement) + registry.landings.compactMap(\.record.concealedElement) }
     func airborne(in screen: Screen) -> [Element] { registry.landings.compactMap { $0.screen === screen ? $0.element : nil } }
     var held: [FlightPicture] { registry.pending.compactMap { $0.picture as? FlightPicture } }
@@ -99,6 +97,7 @@ public final class Flights {
         let record = registry.launch(launch, picture: picture, in: self, known: known, concealedElement: source)
         for page in documents.compactMap({ $0.runtime.pageSession }) { record.rememberTargets(in: page) }
         launch.conceals?.isHidden = true
+        if source != nil && !screen.top.drawing { _ = screen.hostedPage?.conceal(in: screen, flights: self, onLaunch: true) }
         if launch.parks, let picture { parked.append(Parked(record, picture)) }
         if picture == nil, let capture, screen.top.drawing {
             record.capture = { [weak screen, weak capture] in

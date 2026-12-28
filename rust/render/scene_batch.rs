@@ -174,7 +174,10 @@ pub(super) fn airborne(batch: &mut Batch<'_>, frame: RuntimeFrame<'_>, t: Affine
         posed(batch, [0.; 2], t, batch.pose.alpha, |batch, place, alpha| {
             let (mut painter, mut canvas) = Painter::new(frame, scene, place, alpha)?;
             canvas.flat = batch.pose.flat;
-            painter.walk(batch, scene.body() - scene.airborne..scene.body(), canvas)
+            let outer = std::mem::replace(&mut batch.exit_space, place);
+            let result = super::exit_groups::walk(batch, scene, scene.body() - scene.airborne..scene.body(), canvas.alpha, |batch, range| painter.walk(batch, range, canvas));
+            batch.exit_space = outer;
+            result
         })?;
     }
     if batch.hosted_depth == 0 && !batch.airborne.is_empty() {

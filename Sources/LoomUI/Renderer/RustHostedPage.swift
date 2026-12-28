@@ -610,8 +610,7 @@ final class RustHostedPage: ElementBodies {
     func giveHolds() -> Bool {
         guard !holds.isEmpty else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        let asked = holds
-        holds = []
+        let asked = holds; holds = []
         for hold in asked {
             let way = hold.element?.element.flatMap { self.runtime?.pagePath(to: $0, &known) }
             guard observe([.string("hold"), way.map { .list($0) } ?? .null, .double(hold.at)]) != nil else { return false }
@@ -619,14 +618,16 @@ final class RustHostedPage: ElementBodies {
         return tick()
     }
 
-    func conceal(_ elements: [Element], lifting: [Element], in screen: Screen) -> Bool {
+    func conceal(in screen: Screen, flights: Flights?, onLaunch: Bool = false) -> Bool {
+        let elements = screen.painter.concealedElements + (flights?.concealed.filter(screen.isShown) ?? []), lifting = flights?.airborne(in: screen) ?? []
         var known: [ObjectIdentifier: [Value]] = [:]
         func path(_ e: Element) -> Value? { runtime?.pagePath(to: e, &known).map(Value.list) }
-        let covers = screen.painter.flights?.covers(screen, path: path) ?? [], slide = lifting.isEmpty ? CGPoint.zero : screen.totalSlide
+        let covers = flights?.covers(screen, path: path) ?? [], slide = lifting.isEmpty ? CGPoint.zero : screen.totalSlide
         let flying = !lifting.isEmpty || !covers.isEmpty
         guard flying || hasAirborne || concealsAgain && !elements.isEmpty || !concealed.elementsEqual(elements, by: { $0.element === $1 }) else { return true }
         guard var answer = observe([.string("conceal"), .list(elements.compactMap(path)), .list(lifting.compactMap(path)), .double(slide.x), .double(slide.y), .list(covers)]), let changes = answer.byte() else { return false }
         (concealed, hasAirborne, concealsAgain) = (elements.map(\.link), flying, false)
+        if onLaunch && changes != 0 { session?.dirty = true; return true }
         return changes == 0 || tick()
     }
 
@@ -861,7 +862,7 @@ extension Screen {
         guard held.uncover(type.spoilers) else { return held.reason ?? "uncovered text" }
         held.retireRows()
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return held.reason ?? "pinned views" }
-        guard held.conceal(painter.concealedElements + (painter.flights?.concealed.filter(isShown) ?? []), lifting: painter.flights?.airborne(in: self) ?? [], in: self), held.giveHolds() else { return held.reason ?? "views that the app hides or holds" }
+        guard held.conceal(in: self, flights: painter.flights), held.giveHolds() else { return held.reason ?? "views that the app hides or holds" }
         painter.pulses.removeSettled(at: time)
         guard held.followHost(painter.pulses) else { return held.reason ?? "motion of the app" }
         guard held.giveGlassPresses(of: self) else { return held.reason ?? "glass pressed by the app" }

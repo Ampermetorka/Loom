@@ -681,6 +681,7 @@ impl<'doc> Page<'doc> {
         if changed && !self.display.skip_field_labels {
             self.display.append_field_labels(&self.layout, &self.session)?;
         }
+        if let Some(scene) = self.display.drawing_mut() { scene.session_id = self.session_id; }
         if !self.display.is_complete() {
             return Err(Error::Limit("display layers"));
         }
@@ -4181,6 +4182,7 @@ impl<'doc> Page<'doc> {
         {
             self.display.append_field_labels(&self.layout, &self.session)?;
         }
+        if let Some(scene) = self.display.drawing_mut() { scene.session_id = self.session_id; }
         if !self.display.is_complete() {
             return Err(Error::Limit("display layers"));
         }

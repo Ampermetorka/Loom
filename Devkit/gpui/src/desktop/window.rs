@@ -311,9 +311,11 @@ fn stage_frame(bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Opt
         stages::note(window, cx);
         access::begin(window, time);
         frame::begin(window);
-        #[cfg(feature = "desktop")]
-        RUST_PAGE.with_borrow_mut(|page| page.frame());
-        hooks(|hooks| (hooks.frame)(w, h, window.scale_factor(), time));
+        hooks(|hooks| {
+            #[cfg(feature = "desktop")]
+            RUST_PAGE.with_borrow_mut(|page| page.frame());
+            (hooks.frame)(w, h, window.scale_factor(), time);
+        });
         media::read_asked();
         stage::sweep(cx, window);
     }

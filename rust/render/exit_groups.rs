@@ -499,6 +499,7 @@ impl VectorFill {
 }
 
 pub(super) struct Source {
+    session: u64,
     space: Affine,
     effects: Effects,
     page_alpha: f64,
@@ -726,13 +727,18 @@ pub(super) fn walk(
     mut draw: impl FnMut(&mut Batch<'_>, Range<usize>) -> Result<(), Error>,
 ) -> Result<(), Error> {
     let ghosts = batch.previous;
-    if batch.hosted_depth != 0
-        || (scene.exits.sources.is_empty()
-            && ghosts.is_none_or(|_| scene.exits.samples.is_empty()))
-    {
+    if scene.exits.sources.is_empty() && ghosts.is_none_or(|_| scene.exits.samples.is_empty()) {
         return draw(batch, scope);
     }
-    let sources = || scene.exits.sources.iter().filter(|source| source.scope == scope.start);
+    let lift = scene.body() - scene.airborne;
+    let raised = scene.airborne > 0 && scope == (lift..scene.body());
+    let sources = || scene.exits.sources.iter().filter(|source| {
+        if raised {
+            source.scope == 0 && source.start >= lift
+        } else {
+            source.scope == scope.start && (scope.start != 0 || source.start < lift)
+        }
+    });
     let mut cuts = vec![scope.start, scope.end];
     for source in sources() {
         if source.start < scope.start || source.start >= source.end || source.end > scope.end {
@@ -759,7 +765,7 @@ pub(super) fn walk(
             cuts.extend([range.start, range.end]);
         }
     }
-    if ghosts.is_some() {
+    if !raised && ghosts.is_some() {
         let places = scene.exits.samples.iter().filter(|sample| sample.scope == Some(scope.start));
         cuts.extend(places.filter_map(|sample| sample.before).filter(|at| scope.contains(at)));
     }
@@ -771,7 +777,7 @@ pub(super) fn walk(
     let mut boundaries = Vec::with_capacity(cuts.len());
     for (index, &cut) in cuts.iter().enumerate() {
         let (before, held) = (stage(|s| s.frame.items.len()), batch.wholes.len());
-        let after = if let Some(ghosts) = ghosts.filter(|_| !scene.exits.samples.is_empty()) {
+        let after = if let Some(ghosts) = ghosts.filter(|_| !raised && !scene.exits.samples.is_empty()) {
             ghosts.draw(scene, batch, Some(cut), Some(alpha), |sample| sample.scope == Some(scope.start))?;
             stage(|s| s.frame.items.len())
         } else {
@@ -796,7 +802,7 @@ pub(super) fn walk(
             .filter(|(at, slot, _)| (source.start..source.end).contains(at) && (start..=end).contains(slot))
             .map(|(_, slot, child)| (*slot - start, child.clone()))
             .collect();
-        if end < start || end == start && joined.is_empty() && arrivals.is_empty() || source.is_unseen || batch.sources.iter().any(|kept| kept.id == source.id) {
+        if end < start || end == start && joined.is_empty() && arrivals.is_empty() || source.is_unseen || batch.sources.iter().any(|kept| kept.session == scene.session_id && kept.id == source.id) {
             continue;
         }
         let mut scales = Vec::new();
@@ -858,6 +864,7 @@ fn hold_unseen(
     batch.lenses.truncate(lenses);
     batch.joined.truncate(joined);
     batch.sources.push(Source {
+        session: scene.session_id,
         wholes,
         exact,
         waves: batch.waves.split_off(waves),
@@ -993,8 +1000,7 @@ pub(super) fn note_fade(
     let before = scene.exits.fades.partition_point(|(range, _)| range.start < body.start);
     let Some((range, track)) = before.checked_sub(1).and_then(|last| scene.exits.fades.get(last)) else { return };
     let items = start..stage(|s| s.frame.items.len());
-    if batch.hosted_depth > 0
-        || !batch.marks.follows_layers
+    if !batch.marks.follows_layers
         || items.is_empty()
         || range.end != body.end
         || scene.commands[range.start].element != own
@@ -1098,6 +1104,7 @@ fn captured(batch: &Batch<'_>, scene: &drawing::Scene, source: &drawing::ExitSou
     };
     let sweeps = sweeps(batch, start..end, &arrivals);
     Source {
+        session: scene.session_id,
         exact: exacts(batch, held.clone()),
         wholes: wholes(batch, held, &sweeps, start..end),
         waves: batch.waves.iter().filter(is_drawn).copied().collect(),
@@ -1258,7 +1265,7 @@ pub(super) fn join(sources: &mut Vec<Source>, first: usize, second: usize) {
     preserve(&mut sources[second..]);
     let below: Vec<_> = sources.drain(first..second).collect();
     for part in below.into_iter().filter(|part| part.saved.is_some()) {
-        match sources[first..].iter_mut().find(|source| source.id == part.id) {
+        match sources[first..].iter_mut().find(|source| source.session == part.session && source.id == part.id) {
             Some(source) => source.join(part),
             None => sources.push(part),
         }
@@ -1275,7 +1282,7 @@ pub(super) fn clipped(
 ) -> Result<(), Error> {
     if !scene.exits.samples.is_empty()
         && scene.exits.opens(body.start)
-        && let Some(groups) = batch.previous.filter(|_| batch.hosted_depth == 0)
+        && let Some(groups) = batch.previous
     {
         walk(batch, scene, body, alpha, draw)?;
         let (start, hosted): (_, Vec<u64>) = (stage(|s| s.frame.items.len()), scene.exits.samples.iter().filter(|sample| sample.host == Some(element)).map(|sample| sample.id).collect());
@@ -1300,11 +1307,24 @@ impl Groups {
     }
 
     pub(super) fn commit(&mut self, input: Input<'_>, next: &Scene, sources: Vec<Source>) {
-        if let Input::Runtime(frame) = input
-            && let Some(scene) = frame.display.drawing()
-        {
-            self.previous
-                .retain(|(src, _)| scene.exits.samples.iter().any(|s| s.id == src.id));
+        if let Input::Runtime(frame) = input {
+            if frame.resources.hosted_pages().is_empty() {
+                self.previous.retain(|(src, _)| frame.display.drawing().is_some_and(|scene| {
+                    scene.session_id == src.session && scene.exits.samples.iter().any(|s| s.id == src.id)
+                }));
+            } else if !self.previous.is_empty() {
+                fn collect(frame: RuntimeFrame<'_>, active: &mut std::collections::HashSet<(u64, u64)>, depth: usize) {
+                    if let Some(scene) = frame.display.drawing() {
+                        active.extend(scene.exits.samples.iter().map(|s| (scene.session_id, s.id)));
+                    }
+                    if depth < super::MAX_GROUP_DEPTH {
+                        for child in frame.resources.hosted_pages() { collect(child.page, active, depth + 1); }
+                    }
+                }
+                let mut active = std::collections::HashSet::new();
+                collect(frame, &mut active, 0);
+                self.previous.retain(|(src, _)| active.contains(&(src.session, src.id)));
+            }
             self.previous.extend(sources.into_iter().filter_map(|mut src| {
                 let frame = src.saved.take().or_else(|| next.frame.clone())?;
                 Some((src, frame))
@@ -1338,7 +1358,7 @@ impl Groups {
         runtime_batch::front(frame, scene, batch)
     }
 
-    fn draw(
+    pub(super) fn draw(
         &self,
         scene: &drawing::Scene,
         batch: &mut Batch<'_>,
@@ -1369,7 +1389,7 @@ impl Groups {
             if let Some(bending) = &mut batch.bending {
                 let (rect, [across, down]) = (sample.frame, sample.anchor);
                 let place = |from: Affine, pose: Pose| placed(from, pose, [rect.x + rect.width * across, rect.y + rect.height * down], space);
-                let sources = || self.previous.iter().map(|(source, _)| source).filter(|source| source.id == sample.id);
+                let sources = || self.previous.iter().map(|(source, _)| source).filter(|source| source.session == scene.session_id && source.id == sample.id);
                 let blur = sample.pose.blur_radius;
                 if blur > 0. && bending.stop(place(Affine::IDENTITY, sample.pose).bounds(rect), 3. * blur * space.magnitude())
                     || sources().flat_map(|source| source.stops.iter().map(|&(area, reach)| (place(source.space, posed(source)), area, reach)))
@@ -1381,7 +1401,7 @@ impl Groups {
             for (source, record) in self
                 .previous
                 .iter()
-                .filter(|(source, _)| source.id == sample.id)
+                .filter(|(source, _)| source.session == scene.session_id && source.id == sample.id)
             {
                 let pose = posed(source);
                 let Some(items) = record.items.get(source.items.clone()) else {
@@ -3055,6 +3075,7 @@ mod tests {
         loom_quad(10., 10., 20., 20., 0., 0., 0., 0., 0xff0000ff, 0., 0);
         let t = loom_render::geometry::Affine::IDENTITY;
         let mut sources = vec![Source {
+            session: 0,
             wholes: Vec::new(),
             exact: Vec::new(),
             waves: vec![(1, Wave { id: 5, layer: 0, offset: [0.; 2], t, key: 9 })],
@@ -3099,6 +3120,7 @@ mod tests {
 
     fn replay_source(scroll_snap: [f64; 2]) -> Source {
         let source = Source {
+            session: 0,
             wholes: Vec::new(),
             exact: Vec::new(),
             waves: Vec::new(),
@@ -3345,6 +3367,7 @@ mod tests {
         let recorded = host::end().frame.clone().unwrap();
         let own = BoxShape { frame, radii: [0.; 4], smooth: false };
         let source = Source {
+            session: 0,
             id: 42,
             effects: Effects::Plain,
             stops: Vec::new(),
@@ -3572,6 +3595,7 @@ mod tests {
         let recorded = host::end().frame.clone().unwrap();
         let pic_frame = Frame { x: 0., y: 0., width: 24., height: 24. };
         let mut source = Source {
+            session: 0,
             wholes: Vec::new(),
             exact: Vec::new(),
             waves: Vec::new(),
