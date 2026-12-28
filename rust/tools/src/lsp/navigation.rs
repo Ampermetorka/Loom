@@ -15,8 +15,11 @@ use std::{
 };
 
 pub fn file(uri: &str) -> Option<PathBuf> {
-    let tail = after_prefix(uri, "file://")?;
-    let path = after_prefix(tail, "localhost").unwrap_or(tail);
+    let tail = after_prefix(uri, "file:")?;
+    let path = match tail.strip_prefix("//") {
+        Some(local) => after_prefix(local, "localhost").unwrap_or(local),
+        None => tail,
+    };
     if !path.starts_with('/') || path.contains(['?', '#']) {
         return None;
     }
