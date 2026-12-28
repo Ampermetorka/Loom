@@ -67,7 +67,15 @@ impl Language {
     pub(super) fn template(self, text: &str) -> Result<String> {
         match self {
             Self::English(english) => template(text, english),
-            Self::Other(names) => names.template(&Fields::read(text, false)?, text.contains('L')),
+            Self::Other(names)
+                if text.contains('Y') && matches!(names.code, "fr" | "ko" | "sv" | "zh" | "en") =>
+            {
+                refused()
+            }
+            Self::Other(names) => names.template(
+                &Fields::read(text, names.prefers_half_day())?,
+                text.contains('L'),
+            ),
         }
     }
 
@@ -85,9 +93,21 @@ impl Names {
             .or_else(|| name.strip_suffix(".utf8"))
             .unwrap_or(name);
         let (code, region) = name.split_once(['_', '-']).unwrap_or((name, ""));
-        LANGUAGES
-            .iter()
-            .find(|names| names.code == code && (region == names.region || name == code))
+        let script = |tag| code == "zh" && region.eq_ignore_ascii_case(tag);
+        let region = if script("Hans") || script("Hans_CN") || script("Hans-CN") {
+            "CN"
+        } else if script("Hans_raw") || script("Hans-raw") {
+            "Hans-raw"
+        } else {
+            region
+        };
+        LANGUAGES.iter().find(|names| {
+            names.code == code && (region == names.region || name == code && code != "en")
+        })
+    }
+
+    fn prefers_half_day(&self) -> bool {
+        matches!((self.code, self.region), ("ko", "KR") | ("en", "CA"))
     }
 
     fn style(&self, name: &str) -> Option<String> {
@@ -99,14 +119,20 @@ impl Names {
             "full" => self.weekday_dates[2][1],
             _ => "",
         };
+        let clock = if self.prefers_half_day() {
+            self.half[1]
+        } else {
+            self.clock
+        };
         let clock = match time {
-            "m" => self.clock.to_owned(),
-            "s" => format!("{}:ss", self.clock),
+            "m" => clock.to_owned(),
+            "s" => clock.replace("mm", "mm:ss"),
             _ => String::new(),
         };
         let between = match (date, time) {
             ("", _) | (_, "") => "",
-            ("long" | "full", _) => self.between[1],
+            ("long" | "full", _) => self.between[2],
+            ("medium", _) => self.between[1],
             _ => self.between[0],
         };
         Some(format!("{day}{between}{clock}"))
@@ -128,6 +154,7 @@ impl Names {
             (None, false, None, false) => return Ok(String::new()),
             (None, false, Some(month), false) => self.months[month],
             _ if alone || fields.month == 1 && fields.day == 2 => return refused(),
+            (Some(weekday), false, None, false) if self.code == "fr" => ["EEE", "EEEE"][weekday],
             (Some(weekday), false, None, false) => ["ccc", "cccc"][weekday],
             (None, true, None, false) => self.year,
             (None, false, None, true) => self.day,
@@ -153,8 +180,17 @@ impl Names {
         let time = match (fields.hour > 0, fields.minute > 0, fields.second > 0) {
             _ if fields.marker > 0 => return refused(),
             (true, false, true) => return refused(),
+            (true, false, false) if fields.half && fields.hour == 3 => {
+                self.half[0].replace('a', "aaaa")
+            }
             (true, false, false) if fields.half => self.half[0].to_owned(),
             (true, false, false) => self.hour.to_owned(),
+            (true, true, true) if self.code == "ko" && !fields.half => {
+                match (fields.hour, fields.minute, fields.second) {
+                    (1, 1, _) | (1, _, 1) | (_, 1, 1) => "H시 m분 s초".to_owned(),
+                    _ => "HH:mm:ss".to_owned(),
+                }
+            }
             (true, true, second) => {
                 let clock = if fields.half {
                     self.half[1]
@@ -170,7 +206,8 @@ impl Names {
             _ if fields.weekday > 0 && (fields.year, fields.month, fields.day) == (0, 0, 0) => {
                 return refused();
             }
-            (_, 4) => self.between[1],
+            (_, 4) => self.between[2],
+            (_, 3) => self.between[1],
             _ => self.between[0],
         };
         Ok(format!("{date}{between}{time}"))
@@ -190,7 +227,17 @@ impl Names {
             ('M' | 'L', 4) => month(words.months),
             ('E', 1..=3) | ('e' | 'c', 3) => weekday(words.short_days),
             ('E' | 'e' | 'c', 4) => weekday(words.days),
-            ('a', 1..=3) => Some(self.markers[usize::from(moment.second >= 43_200)]),
+            ('a', 1..=4) if width < 4 || self.prefers_half_day() => {
+                Some(self.markers[usize::from(moment.second >= 43_200)])
+            }
+            ('B', 1) if self.code == "zh" => Some(match moment.second / 3600 {
+                0..=4 => "凌晨",
+                5..=7 => "早上",
+                8..=11 => "上午",
+                12 => "中午",
+                13..=18 => "下午",
+                _ => "晚上",
+            }),
             ('G' | 'a' | 'E', _) | ('M' | 'L' | 'e' | 'c' | 'Q' | 'q', 3..) => return refused(),
             _ => None,
         })
@@ -641,8 +688,51 @@ mod tests {
     use super::{Language, Moment, Zone};
 
     #[test]
+    fn region_and_script_fallbacks_do_not_change_unrelated_locales() {
+        for name in [
+            "fr_CA",
+            "zh-Hant",
+            "zh-Hans-TW",
+            "zh-hans-experimental",
+            "sv_FI",
+            "ko_KP",
+            "en_AU",
+            "en.UTF-8",
+        ] {
+            assert!(Language::named(name).is_none(), "{name}");
+        }
+        for name in ["fr", "zh_Hans_CN", "ko-KR", "sv_SE.utf8", "en-CA"] {
+            assert!(
+                Language::named(name).unwrap().template("YYYY").is_err(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn chinese_periods_change_at_the_local_hour() {
+        let language = Language::named("zh_CN").unwrap();
+        for (hour, before, after) in [
+            (0, "晚上", "凌晨"),
+            (5, "凌晨", "早上"),
+            (8, "早上", "上午"),
+            (12, "上午", "中午"),
+            (13, "中午", "下午"),
+            (19, "下午", "晚上"),
+        ] {
+            for (second, expected) in [(hour * 3600 - 1, before), (hour * 3600, after)] {
+                let moment = Moment::new(second as f64, &Zone::Fixed(0)).unwrap();
+                assert_eq!(moment.pattern("B", language).unwrap(), expected);
+            }
+        }
+    }
+
+    #[test]
     fn dates_in_the_languages_of_telegram_are_those_of_foundation() {
-        for line in include_str!("../../../proof/dates.txt").lines() {
+        for line in include_str!("../../../proof/dates.txt")
+            .lines()
+            .chain(include_str!("../../../proof/dates-macos.txt").lines())
+        {
             let mut parts = line.split('\t');
             let mut next = || parts.next().unwrap();
             let language = Language::named(next()).unwrap();

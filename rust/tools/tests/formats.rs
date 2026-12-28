@@ -121,6 +121,33 @@ VStack {
 }
 
 #[test]
+fn date_templates_follow_the_requested_script_region_and_clock() {
+    let dir = folder("date-regions");
+    let test = r#"test "calendar" {
+    expect(datePattern("yMd", "en") == "M/d/y")
+    expect(datePattern("yMd", "en_CA") == "y-MM-dd")
+    expect(datePattern("yMd", "zh-hans") == "y/M/d")
+    expect(datePattern("yMd", "zh-hans-raw") == "M/d/y")
+    expect(formatDatePattern(0, datePattern("dMMMMyyyy", "zh-hans"), "zh-hans-raw", "UTC", "current") == "1970年1月1日")
+    expect(formatDatePattern(0, "e", "zh-hans-raw", "UTC", "current") == "4")
+    expect(formatDate(1699963200, "medium", "fr", "UTC") == "14 nov. 2023")
+}
+test "clock" {
+    expect(datePattern("Hm", "ko_KR") == "HH:mm")
+    expect(datePattern("Hms", "ko_KR") == "H시 m분 s초")
+    expect(datePattern("HHmmss", "ko_KR") == "HH:mm:ss")
+    expect(datePattern("jj", "ko_KR") == "aaaa h시")
+    expect(datePattern("jjm", "ko_KR") == "a h:mm")
+    expect(shortTime(9, 5, "zh_CN") == "09:05")
+    expect(shortTime(13, 5, "ko_KR") == "오후 1:05")
+    expect(shortTime(13, 5, "en_CA") == "1:05 PM")
+}"#;
+    let output = shown(&dir, "Text(\"date\")", test, &[]);
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(output.trim(), "2 passed, 0 failed");
+}
+
+#[test]
 fn a_language_without_rules_is_refused_and_a_script_still_answers() {
     let folder = folder("refused-formats");
     let settings = [("LOOM_LOCALE", "de_CH"), ("LOOM_TIMEZONE", "UTC")];

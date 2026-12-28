@@ -8,7 +8,7 @@ let styles: [(String, DateFormatter.Style, DateFormatter.Style)] = [
 let days = ["y", "yyyy", "M", "LLLL", "d", "dd", "E", "EEEE", "yM", "yMMM", "yyyyMMMM", "Md", "MMMd", "MMMMdd", "yMd", "yyMMMd", "yMMMMd"]
 let weekdays = ["Ed", "EMd", "EMMMd", "EEEEMMMMd", "EyMd", "EEEEyMMMd", "EyMMMMd"]
 let times = ["j", "jm", "jms", "h", "hm", "hms", "ms", "m", "MMMMdjm", "MMMdjm", "yMdjms", "EEEEMMMMdhm"]
-for name in ["de_DE", "es_ES", "hu_HU", "it_IT", "ja_JP", "nl_NL", "pt_BR", "ru_RU", "uk_UA"] {
+for name in CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : ["de_DE", "es_ES", "hu_HU", "it_IT", "ja_JP", "nl_NL", "pt_BR", "ru_RU", "uk_UA"] {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: name)
     formatter.timeZone = zone
