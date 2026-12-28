@@ -136,7 +136,7 @@ fn smooth_fonts(session: &Session<'_>, properties: &[EvaluatedProperty]) -> Resu
     Ok(smooth.transpose().map_err(|_| Error::Index)?.unwrap_or(false))
 }
 
-fn requested_with_font<T>(
+pub fn requested_with_font<T>(
     session: &Session<'_>,
     instance: u32,
     properties: &[EvaluatedProperty],

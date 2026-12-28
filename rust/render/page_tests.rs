@@ -210,6 +210,32 @@ fn software_letters_use_the_prepared_page_without_a_window() {
 }
 
 #[test]
+fn a_text_is_measured_in_its_own_font_without_its_line_limit() {
+    let hex = concat!(
+        "4c4f4f4d040003000b48656c6c6f207468657265057469746c6500000000000403000200",
+        "0005011b0003020000000118000502010003000100000501000000000201020300000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    with_glyphs(|_| {
+        let mut host = DesktopMeasurer::new(1.);
+        let surface = PageSurface { viewport: Size { width: 400., height: 100. }, ..Default::default() };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let layout = snapshot.layout;
+        let nodes = (0..snapshot.session.instances().len()).filter_map(|i| Some((i as u32, layout.layout.tree.n(layout.element(i)?))));
+        let texts: Vec<_> = nodes.filter(|(_, node)| node.kind == loom_render::Kind::Text).map(|(i, node)| (i, node.frame.width)).collect();
+        let [(inside, large), (_, plain)] = texts[..] else { panic!("{texts:?}") };
+        assert!(large > plain, "{texts:?}");
+        let mut measured = |width| {
+            let item = TextItem { text: "Hello there", line_limit: 1, instance: inside };
+            host.text_lines(item, width, snapshot.session).unwrap()
+        };
+        assert_eq!(measured(1e6), (plain, 1));
+        assert_eq!(measured(plain - 1.).1, 2);
+    });
+}
+
+#[test]
 fn measured_page_text_reaches_the_window_and_its_retained_scene() {
     let _guard = media::tests::exclusive();
     let mut capture = Capture::open(320., 160., 1.).unwrap();

@@ -27,13 +27,14 @@ use crate::{
     scenario::Scenarios,
 };
 use loom_compiler::{Document, Options, libraries::Libraries};
-use loom_runtime::environment::Translations;
+use loom_runtime::environment::{Translations, asks_letters};
 use screen::Screen;
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::Arc,
 };
+pub use viewport::{Fonts, LayoutHost};
 
 type Functions = std::collections::BTreeMap<String, loom_compiler::DocumentFunction>;
 
@@ -134,6 +135,7 @@ struct Prepared<'a> {
     bytes: Vec<u8>,
     registry: &'a Libraries,
     trust: loom_compiler::Trust,
+    fonts: Fonts,
     journal: Option<std::rc::Rc<run::Log>>,
     simulate_mocks: bool,
 }
@@ -392,6 +394,13 @@ impl<'a> Runner<'a> {
         registry: &'r Libraries,
         functions: Functions,
     ) -> Result<Prepared<'r>, String> {
+        let fonts = match self.env.fonts {
+            Fonts::Host(_) if doc.functions.iter().any(|name| asks_letters(name)) => {
+                eprintln!("this page measures text itself, so its letters are 7×16 pt");
+                Fonts::Fixed
+            }
+            fonts => fonts,
+        };
         Ok(Prepared {
             sites: vec![],
             translations: self.translations.clone(),
@@ -400,6 +409,7 @@ impl<'a> Runner<'a> {
             functions,
             registry,
             trust: self.env.trust,
+            fonts,
             journal: None,
             simulate_mocks: false,
         })

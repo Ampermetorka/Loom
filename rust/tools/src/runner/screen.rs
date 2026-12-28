@@ -5,7 +5,7 @@ use super::{
     mocks::Mocks,
     run::Log,
     values::{export, reason, with_inputs},
-    viewport::{Fallback, LayoutHost, Viewport},
+    viewport::{Fallback, Fonts, LayoutHost, Viewport},
 };
 use crate::{
     Value,
@@ -158,15 +158,26 @@ impl Screen<'_> {
         nearest_only: bool,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
-        Self::run_with_layout(
-            p,
-            scenario,
-            nearest_only,
-            &mut Fallback,
-            Some(Fallback),
-            None,
-            play,
-        )
+        match p.fonts {
+            Fonts::Fixed => Self::run_with_layout(
+                p,
+                scenario,
+                nearest_only,
+                &mut Fallback,
+                Some(Fallback),
+                None,
+                play,
+            ),
+            Fonts::Host(open) => Self::run_with_layout(
+                p,
+                scenario,
+                nearest_only,
+                &mut *open(scenario),
+                None,
+                None,
+                play,
+            ),
+        }
     }
 
     pub(super) fn run_measured<T>(
