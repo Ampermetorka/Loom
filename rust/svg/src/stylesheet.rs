@@ -836,6 +836,13 @@ fn identifier(source: &[u8], i: &mut usize) -> Option<String> {
     if source.get(*i).is_none_or(u8::is_ascii_digit) {
         return None;
     }
+    if source.get(*i) == Some(&b'-')
+        && !source.get(*i + 1).is_some_and(|&b| {
+            b.is_ascii_alphabetic() || matches!(b, b'_' | b'-') || b >= 0x80
+        })
+    {
+        return None;
+    }
     while source.get(*i).is_some_and(|&b| is_name_byte(b)) {
         *i += 1;
     }
@@ -904,7 +911,7 @@ fn compound(prelude: &str, source: &[u8], i: &mut usize) -> Option<Compound> {
             }
             b':' => {
                 *i += 1;
-                if identifier(source, i)? != "root" {
+                if !identifier(source, i)?.eq_ignore_ascii_case("root") {
                     return None;
                 }
                 out.root += 1;
@@ -948,7 +955,9 @@ fn attribute(prelude: &str, source: &[u8], i: &mut usize) -> Option<(String, Opt
             value = text::drop_ends(value);
         }
         _ => {
-            if !is_name(value) {
+            let mut at = 0;
+            identifier(value.as_bytes(), &mut at)?;
+            if at != value.len() {
                 return None;
             }
         }
@@ -1020,5 +1029,24 @@ mod tests {
         let compiled = crate::compile(svg, &crate::Limits::APP).unwrap();
         let node = compiled.vector.nodes.into_iter().find(|n| !n.group).unwrap();
         assert_eq!(node.fill, crate::vector::Paint::Color(0xff00_00ff));
+    }
+
+    #[test]
+    fn root_pseudo_class_is_ascii_case_insensitive() {
+        let svg = "<svg viewBox='0 0 10 10'><style>:ROOT rect{fill:red}</style><rect width='4' height='4'/></svg>";
+        let compiled = crate::compile(svg, &crate::Limits::APP).unwrap();
+        let node = compiled.vector.nodes.into_iter().find(|n| !n.group).unwrap();
+        assert_eq!(node.fill, crate::vector::Paint::Color(0xff00_00ff));
+    }
+
+    #[test]
+    fn invalid_identifier_and_unquoted_numeric_attribute_are_rejected() {
+        let dash = "<svg viewBox='0 0 10 10'><style>.-1{fill:red}</style><rect width='4' height='4' class='-1'/></svg>";
+        let node = crate::compile(dash, &crate::Limits::APP).unwrap().vector.nodes.into_iter().find(|n| !n.group).unwrap();
+        assert_eq!(node.fill, crate::vector::Paint::Color(0x0000_00ff));
+
+        let num = "<svg viewBox='0 0 10 10'><style>[width=4]{fill:red}</style><rect width='4' height='4'/></svg>";
+        let node = crate::compile(num, &crate::Limits::APP).unwrap().vector.nodes.into_iter().find(|n| !n.group).unwrap();
+        assert_eq!(node.fill, crate::vector::Paint::Color(0x0000_00ff));
     }
 }
