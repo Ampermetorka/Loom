@@ -324,6 +324,15 @@ fn fixed(name: &str) -> Option<Option<i64>> {
     Some((minutes < 60 && seconds < 54_000).then_some(sign * seconds))
 }
 
+fn unlisted_posix_fixed_offset(setting: &str) -> bool {
+    let mut offset = setting;
+    setting != "GMT0"
+        && name(&mut offset).is_some()
+        && offset
+            .parse::<i8>()
+            .is_ok_and(|hours| (-24..=24).contains(&hours))
+}
+
 fn system_zone_name(name: &str) -> &str {
     match name {
         "ADT" | "AST" => "America/Halifax",
@@ -441,7 +450,9 @@ impl Zone {
                 match Self::named(&name) {
                     Ok(Some(zone)) => return Ok(zone),
                     Ok(None) => {}
-                    Err(Error::Unsupported(_)) if variable == "TZFILE" => {}
+                    Err(Error::Unsupported(_))
+                        if variable == "TZFILE"
+                            || (variable == "TZ" && unlisted_posix_fixed_offset(&name)) => {}
                     Err(error) => return Err(error),
                 }
             }
@@ -612,6 +623,16 @@ mod tests {
             ("GMT-09:30", "GMT-09:30"),
         ] {
             assert_eq!(system_zone_name(setting), zone);
+        }
+    }
+
+    #[test]
+    fn unlisted_posix_offsets_are_distinct_from_named_zones() {
+        for setting in ["UTC0", "UTC00", "GMT02", "CET-1", "ABC+5", "ABC24"] {
+            assert!(unlisted_posix_fixed_offset(setting), "{setting}");
+        }
+        for setting in ["GMT0", "EST5EDT", "Asia/Tokyo", "UTC", "ABC25", "AB0"] {
+            assert!(!unlisted_posix_fixed_offset(setting), "{setting}");
         }
     }
 
