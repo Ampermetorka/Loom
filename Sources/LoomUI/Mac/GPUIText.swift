@@ -1,15 +1,12 @@
 #if (DEBUG || LOOM_BENCH) && os(macOS)
+import CLoomBridge
 import LoomCore
 
 final class GPUIGlyph {
     let resource = GPUIMirrorResources.makeHandle()
-    let width: Int
-    let height: Int
-    let left: Int
-    let top: Int
+    let width: Int, height: Int, left: Int, top: Int
     let pixels: [UInt8]
-    let colored: Bool
-    let reusable: Bool
+    let colored: Bool, reusable: Bool
     fileprivate var countedBy: UInt64 = 0
 
     private init?(width wide: Int, height tall: Int, left: Int, top: Int, colorSpace: CGColorSpace?, step: Int = 4, reusable: Bool, draw: (CGContext) -> Void) {
@@ -23,34 +20,14 @@ final class GPUIGlyph {
             image = converted
         }
         guard let drawn = image.dataProvider?.data as Data? else { return nil }
-        let bytes = [UInt8](drawn)
-        guard bytes.count >= wide * tall * step else { return nil }
-        var minX = wide, maxX = -1, minY = tall, maxY = -1
-        for y in 0 ..< tall {
-            let inked = { (x: Int) in bytes[(y * wide + x + 1) * step - 1] != 0 }
-            guard let first = (0 ..< wide).first(where: inked), let last = (0 ..< wide).last(where: inked) else { continue }
-            minX = min(minX, first)
-            maxX = max(maxX, last)
-            minY = min(minY, y)
-            maxY = y
-        }
-        guard maxX >= 0 else { return nil }
-        (minX, minY, maxX, maxY) = (max(0, minX - 1), max(0, minY - 1), min(wide - 1, maxX + 1), min(tall - 1, maxY + 1))
-        width = maxX - minX + 1
-        height = maxY - minY + 1
-        self.left = left + minX
-        self.top = top + minY
+        var bytes = [UInt8](drawn)
+        let crop = loom_text_mask(&bytes, bytes.count, wide, tall, step, colorSpace != nil)
+        guard crop.bytes > 0 else { return nil }
+        (width, height) = (crop.width, crop.height)
+        (self.left, self.top) = (left + crop.left, top + crop.top)
         colored = colorSpace != nil
         self.reusable = reusable && width * height <= GPUIText.spareMask
-        var pixels: [UInt8] = []
-        pixels.reserveCapacity(colored ? width * height * 4 : (width * height + 3) & ~3)
-        for y in minY ... maxY {
-            if colored || step == 1 {
-                pixels.append(contentsOf: bytes[(y * wide + minX) * step ..< (y * wide + maxX + 1) * step])
-            } else {
-                for x in minX ... maxX { pixels.append(bytes[(y * wide + x) * step + 3]) }
-            }
-        }
+        var pixels = Array(bytes.prefix(crop.bytes))
         while pixels.count % 4 != 0 { pixels.append(0) }
         self.pixels = pixels
     }
@@ -83,12 +60,7 @@ final class GPUIGlyph {
     }
 
     func touches(_ other: GPUIGlyph, dx: Int, dy: Int) -> Bool {
-        let minX = max(1, dx + 1), maxX = min(width, dx + other.width) - 1, minY = max(1, dy + 1), maxY = min(height, dy + other.height) - 1
-        guard minX < maxX, minY < maxY else { return false }
-        for y in minY ..< maxY {
-            for x in minX ..< maxX where pixels[y * width + x] != 0 && other.pixels[(y - dy) * other.width + x - dx] != 0 { return true }
-        }
-        return false
+        loom_text_masks_touch(pixels, pixels.count, width, height, other.pixels, other.pixels.count, other.width, other.height, dx, dy)
     }
 
     convenience init?(marking rect: CGRect, at offset: CGPoint, in canvas: CGSize, scale: CGFloat, space: CGColorSpace, draw: (CGContext) -> Void) {
@@ -149,10 +121,7 @@ struct GPUIFigureKey: Hashable {
         let key = GPUIFigureKey(rects: placed, radius: radius, scale: scale, visible: window.contains(area) ? nil : area.intersection(window))
         let known = masks[key], made = known ?? GPUIGlyph(key), size = 512 + (made?.pixels.count ?? 0)
         if known == nil, size <= limit / 4 {
-            if bytes + size > limit {
-                masks.removeAll()
-                bytes = 0
-            }
+            if bytes + size > limit { purge() }
             bytes += size
             masks[key] = .some(made)
         }
@@ -187,43 +156,25 @@ final class GPUIGlyphFace {
     }
 
     private init(_ font: GPUIRasterFont, scale: CGFloat, ink: CGColor?, colorSpace: CGColorSpace?) {
-        self.font = font
-        self.scale = scale
+        (self.font, self.scale, self.colorSpace) = (font, scale, colorSpace)
         self.ink = ink ?? CGColor.loomSRGB(red: 1, green: 1, blue: 1, alpha: 1)
         smooth = ink != nil
-        self.colorSpace = colorSpace
-        let size = font.size * scale
-        steps = min(5, (100 / 3 / max(1, size)).rounded(.down) + 1)
+        steps = min(5, (100 / 3 / max(1, font.size * scale)).rounded(.down) + 1)
     }
 
     static func face(_ font: GPUIRasterFont, scale: CGFloat, color: UInt32, smooth: Bool, space: CGColorSpace) -> GPUIGlyphFace {
         let key = Key(font: font.identity, scale: scale, ink: smooth ? color | 0xFF : 0, colorSpace: font.hasColorGlyphs ? space : nil)
         if let face = faces[key] { return face }
         let face = GPUIGlyphFace(font, scale: scale, ink: smooth ? GPUIColor.unpacked(key.ink) : nil, colorSpace: key.colorSpace)
-        if drawn > limit {
-            faces.removeAll()
-            drawn = 0
-        }
+        if drawn > limit { purge() }
         faces[key] = face
         return face
     }
 
     func spot(_ glyph: CGGlyph, x: CGFloat, y: CGFloat, height: Int, color: UInt32) -> GPUIText.Spot? {
-        guard !colored else {
-            let up = ((CGFloat(height) - y) * Self.rows).rounded() / Self.rows
-            let row = up.rounded(.down)
-            let key = UInt32(glyph) | UInt32((up - row) * Self.rows) << 16
-            guard let known = glyphs[key] ?? make(glyph, key: key, rise: up - row) else { return nil }
-            let box = font.bounds(of: glyph)
-            let column = Int((x + box.minX * scale + 0.5).rounded(.down))
-            return GPUIText.Spot(glyph: known, x: column + known.left, y: height - Int(row) + known.top, color: color)
-        }
-        let step = Int(((x + Self.bias) * steps).rounded(.down)), count = Int(steps)
-        let phase = ((step % count) + count) % count
-        let key = UInt32(glyph) << 3 | UInt32(phase)
-        guard let known = glyphs[key] ?? make(glyph, key: key, fraction: (CGFloat(phase) + 0.5) / steps) else { return nil }
-        let baseline = height - Int((CGFloat(height) - y + Self.bias).rounded(.down))
-        return GPUIText.Spot(glyph: known, x: (step - phase) / count + known.left, y: baseline + known.top, color: color)
+        let p = loom_text_position(glyph, x, y, CGFloat(height), UInt32(steps), colored ? font.bounds(of: glyph).minX * scale : .nan)
+        guard let known = glyphs[p.key] ?? make(glyph, key: p.key, fraction: p.fraction, rise: p.rise) else { return nil }
+        return GPUIText.Spot(glyph: known, x: p.x + known.left, y: p.y + known.top, color: color)
     }
 
     private static let bias: CGFloat = 1 / 1024

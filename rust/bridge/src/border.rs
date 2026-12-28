@@ -1440,6 +1440,35 @@ extern "C" fn loom_charts_pie_lives(lives: *mut Life, count: usize) -> u32 {
     fill(no_input(), 0, lives, count, |_, lives| charts::pie_lives(lives))
 }
 
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_mask(
+    data: *mut u8, length: usize, width: usize, height: usize, stride: usize, colored: bool,
+) -> loom_render::text::glyph_mask::Crop {
+    guard(Default::default(), || {
+        lend_written(data, length, |bytes| {
+            bytes.and_then(|b| loom_render::text::glyph_mask::pack(b, width, height, stride, colored)).unwrap_or_default()
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_masks_touch(
+    first: *const u8, count: usize, width: usize, height: usize,
+    second: *const u8, length: usize, other_width: usize, other_height: usize,
+    dx: isize, dy: isize,
+) -> bool {
+    guard(false, || {
+        lend(first, count, |a| lend(second, length, |b| {
+            a.zip(b).is_some_and(|(a, b)| loom_render::text::glyph_mask::touches(a, [width, height], b, [other_width, other_height], [dx, dy]))
+        }))
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_position(glyph: u16, x: f64, y: f64, height: f64, steps: u32, color_offset: f64) -> loom_render::text::glyph_mask::Position {
+    loom_render::text::glyph_mask::position(glyph, x, y, height, steps, color_offset)
+}
+
 impl Number for text_tools::LoomPieceGlyph {}
 impl Number for text_tools::LoomPieceSpan {}
 

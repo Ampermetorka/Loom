@@ -1,3 +1,5 @@
+pub mod glyph_mask;
+
 use crate::{
     TableRange,
     list::{Error, TextLine},
