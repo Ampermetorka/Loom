@@ -45,7 +45,6 @@ use loom_render::{
 
 const BLACK: Rgba = [0., 0., 0., 1.];
 const SOFT_LIGHT: u32 = 8;
-const SWEEP_STEPS: i32 = 12;
 
 pub(super) struct Sweep {
     pub record: std::rc::Rc<host::Frame>,
@@ -73,23 +72,7 @@ impl Sweep {
             area.left = area.left.min(0.);
             area.right = area.right.max(whole);
         }
-        if !area.positive() {
-            return Vec::new();
-        }
-        let (by, from) = (self.by * size, self.from * size + x);
-        let mut edges = vec![area.left];
-        for step in 0..=2 * SWEEP_STEPS {
-            let at = band.center + band.reach * (f64::from(step) / f64::from(SWEEP_STEPS) - 1.);
-            let edge = ((at * by + from) * scale).round() / scale;
-            if edge > edges[edges.len() - 1] && edge < area.right {
-                edges.push(edge);
-            }
-        }
-        edges.push(area.right);
-        edges.windows(2).map(|pair| {
-            let [left, right] = [pair[0], pair[1]];
-            (Edges { left, right, ..area }.points(1.), band.alpha(((left + right) / 2. - from) / by))
-        }).collect()
+        loom_render::mask_strips::cut(band, area, scale, [self.by * size, self.from * size + x])
     }
 }
 

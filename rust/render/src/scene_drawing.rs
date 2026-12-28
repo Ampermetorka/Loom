@@ -1,6 +1,6 @@
 use crate::list::*;
 use crate::runtime::{Display, DisplayLayer, Op, PageLayout, RuntimeFrame, packed};
-use crate::{Frame, TableRange};
+use crate::{Frame, TableRange, geometry::Edges, mask_strips};
 use loom_runtime::display::{
     BackdropFilter, Cover, Effect, GradientShape, MaskKind, Mixing, Scene, Shell, Step,
 };
@@ -136,6 +136,14 @@ struct GlassGroupContext<'a> {
     active: bool,
 }
 
+fn is_drawn(scene: &Scene, (element, key): (u32, u16)) -> bool {
+    const MASK: u16 = 79;
+    key == MASK && scene.commands.iter().any(|item| item.element == element && matches!(
+        item.step,
+        Step::Group { effect: Effect::Mask { kind: MaskKind::Sweep | MaskKind::Shimmer, .. }, .. }
+    ))
+}
+
 impl SceneDrawing {
     pub fn new(
         scene: &Scene,
@@ -146,7 +154,7 @@ impl SceneDrawing {
         if !scene.is_complete() || scene.commands.len() > MAX_COMMANDS {
             return Err(Error::Limit);
         }
-        if scene.guarded || !scene.missing.is_empty() {
+        if scene.guarded || scene.missing.iter().any(|&lost| !is_drawn(scene, lost)) {
             return Err(Error::Effect);
         }
         let fields = super::scene_content::FieldLabels::read(scene, display)?;
@@ -167,6 +175,7 @@ impl SceneDrawing {
         let mut drawing = Self::default();
         let mut preceding = Vec::new();
         let mut following = Vec::new();
+        let mask_scale = display.surface().map_or(1., |(_, grid)| grid.backing.max(1.));
         let mut extra_stencils: Vec<(usize, Vec<Command>)> = Vec::new();
         let mut anchors = super::scene_strokes::PathAnchors::default();
         let group_anchors = has_groups.then(|| {
@@ -562,7 +571,7 @@ impl SceneDrawing {
                 Step::Group {
                     effect:
                         Effect::Mask {
-                            kind: MaskKind::Sweep | MaskKind::Shimmer,
+                            kind: kind @ (MaskKind::Sweep | MaskKind::Shimmer),
                             bounds,
                             operand,
                             ..
@@ -576,55 +585,30 @@ impl SceneDrawing {
                         .find(|(group, _)| *group as usize == at)
                         .map(|(_, band)| *band)
                         .or_else(|| entry.at(bounds.width, 0.));
-                    let layer = match band {
-                        None => Layer::Opacity(1.),
-                        Some(band) if !(bounds.width > 0. && band.reach > 0.) => {
-                            Layer::Opacity(band.rest.clamp(0., 1.) as f32)
+                    let layer = if let Some(band) = band {
+                        let mut area = Edges::frame(bounds);
+                        if kind == MaskKind::Sweep {
+                            area.left = area.left.min(viewport.x);
+                            area.right = area.right.max(viewport.x + viewport.width);
                         }
-                        Some(band) => {
-                            let mut positions = Vec::with_capacity(5);
-                            positions.push(0.0_f64);
-                            for x in [
-                                band.center - band.reach,
-                                band.center,
-                                band.center + band.reach,
-                            ] {
-                                let t = x / bounds.width;
-                                if t.is_finite() && t > 0. && t < 1. {
-                                    positions.push(t);
-                                }
-                            }
-                            positions.push(1.0_f64);
-                            positions.sort_by(f64::total_cmp);
-                            positions.dedup();
-                            if drawing.stops.len() + positions.len() > 1 << 20 {
-                                return Err(Error::Limit);
-                            }
-                            let range = TableRange {
-                                start: drawing.stops.len() as u32,
-                                count: positions.len() as u32,
-                            };
-                            drawing.stops.extend(positions.into_iter().map(|t| {
-                                let alpha = band.alpha(t * bounds.width).clamp(0., 1.);
-                                ColorStop {
-                                    at: t as f32,
-                                    color: packed([1., 1., 1., alpha], 1.),
-                                }
-                            }));
-                            let stencil = drawing.quad(Quad {
-                                shape: BoxShape {
-                                    frame: bounds,
+                        let stencil: Vec<_> = mask_strips::cut(band, area, mask_scale, [1., bounds.x])
+                            .into_iter()
+                            .map(|(frame, alpha)| {
+                                drawing.quad(Quad {
+                                    shape: BoxShape { frame, ..Default::default() },
+                                    color: packed([1., 1., 1., alpha.clamp(0., 1.)], 1.),
                                     ..Default::default()
-                                },
-                                gradient: Some(Gradient {
-                                    angle: 90.,
-                                    stops: range,
-                                }),
-                                ..Default::default()
-                            });
-                            extra_stencils.push((at, vec![stencil]));
-                            Layer::Mask { bounds, content: 0 }
+                                })
+                            })
+                            .collect();
+                        if stencil.is_empty() {
+                            Layer::Opacity(0.)
+                        } else {
+                            extra_stencils.push((at, stencil));
+                            Layer::Strips { content: 0 }
                         }
+                    } else {
+                        Layer::Opacity(1.)
                     };
                     let index = drawing.layers.len() as u32;
                     drawing.layers.push(layer);

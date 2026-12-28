@@ -1117,6 +1117,19 @@ impl<'a> Batch<'a> {
                 }
                 Ok(())
             }
+            Layer::Strips { content } => {
+                let (body, strips) = children.split_at(content as usize);
+                for &strip in strips {
+                    let Command::Quad(strip) = strip else { return Err(Error::Group) };
+                    let Quad { shape, color, .. } = self.list.quads[strip as usize];
+                    let [x, y, w, h] = placement(shape.frame);
+                    super::loom_clip_push(x, y, w, h);
+                    let drawn = draw(self, body, opacity * f64::from(color & 255) / 255.);
+                    super::loom_clip_pop();
+                    drawn?;
+                }
+                Ok(())
+            }
             Layer::CrossFade { before, progress } => {
                 let (old, new) = children.split_at(before as usize);
                 swap_groups::dissolved(self, progress, opacity, |batch, leaving, opacity| {

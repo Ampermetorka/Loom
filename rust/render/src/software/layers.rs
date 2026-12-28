@@ -449,6 +449,7 @@ impl<'a> Painter<'a> {
                 pictures: self.pictures,
                 shades: self.shades,
                 scale: self.scale,
+                fade: self.fade,
                 effects: self.effects,
                 rounded_clip: self.rounded_clip,
                 transformed: self.transformed,
@@ -682,9 +683,47 @@ impl<'a> Painter<'a> {
         } else {
             self.isolated(image, body)?
         };
-        let (mask, _) = self.isolated(if self.shades.is_some() { &shown } else { image }, stencil)?;
+        let (mask, _) = Self { fade: 1., ..*self }.isolated(if self.shades.is_some() { &shown } else { image }, stencil)?;
         shown.keep_alpha(&mask)?;
         self.lay(image, shown, whole, clip)
+    }
+
+    pub(super) fn strips(
+        &self,
+        image: &mut PictureLayer,
+        content: u32,
+        children: &[Command],
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        let (body, strips) = children.split_at((content as usize).min(children.len()));
+        for &strip in strips {
+            let Command::Quad(strip) = strip else { return Err(Error::Group.into()) };
+            let Quad { shape, color, .. } = self.list.quads[strip as usize];
+            let fade = self.fade * (color & 255) as f32 / 255.;
+            let part = clip.intersect(Edges::frame(shape.frame).device(self.scale, true));
+            if fade > 0. && part.positive() {
+                Self { fade, ..*self }.draw(image, body, part)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn faded(&self, image: &mut PictureLayer, leaf: Command, clip: Edges) -> Result<(), PaintError> {
+        let edges = |area: &Area| Edges {
+            left: area.columns.start as f64,
+            top: area.rows.start as f64,
+            right: area.columns.end as f64,
+            bottom: area.rows.end as f64,
+        };
+        let part = clip.intersect(edges(image.area()));
+        if !part.positive() {
+            return Ok(());
+        }
+        let mut own = PictureLayer::covering(part.points(1.))?;
+        let behind = super::Behind { layer: &*image, place: Affine::IDENTITY, parent: self.behind };
+        Painter { fade: 1., ..self.under(&behind) }.draw(&mut own, &[leaf], part)?;
+        image.composite(&own, self.fade)?;
+        Ok(())
     }
 
     /// `Layer::CrossFade`: the children before `before` are the old picture,

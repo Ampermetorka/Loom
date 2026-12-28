@@ -313,7 +313,7 @@ impl ScenePaths {
                     return Err(Error::Group);
                 };
                 *children = count as u32;
-                if let Layer::Mask { content, .. } = &mut layers[*layer as usize] {
+                if let Layer::Mask { content, .. } | Layer::Strips { content } = &mut layers[*layer as usize] {
                     let split = match group.split {
                         Some(i) if i != at => *offsets.get(i).ok_or(Error::Group)?,
                         _ => after_body,
