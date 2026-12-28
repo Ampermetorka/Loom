@@ -26,16 +26,17 @@ private enum RevealRowLookup {
 final class ScrollState {
     fileprivate var revealRowLookup: RevealRowLookup?
 
-    func setRowHeight(_ i: Int, _ h: CGFloat) {
-        var list: [CGFloat] = []
-        swap(&list, &rowHeights)
-        list[i] = h
-        swap(&list, &rowHeights)
-    }
-
-    func replaceRowHeights(_ heights: [CGFloat]) {
-        var list = heights
-        swap(&list, &rowHeights)
+    func adoptRows(_ count: Int, positions: inout LoomRustReader, heights: inout LoomRustReader) -> Bool {
+        rowOffsets.removeAll(keepingCapacity: true)
+        rowHeights.removeAll(keepingCapacity: true)
+        rowOffsets.reserveCapacity(count)
+        rowHeights.reserveCapacity(count)
+        for _ in 0..<count {
+            guard let position = positions.double(), let height = heights.double() else { return false }
+            rowOffsets.append(CGFloat(position))
+            rowHeights.append(CGFloat(height))
+        }
+        return true
     }
 
     var insetTop: CGFloat = 0, insetBottom: CGFloat = 0
@@ -346,34 +347,14 @@ public final class Element {
     }
     public var rowOffsets: [CGFloat] {
         get { scroll?.rowOffsets ?? [] }
-        _modify {
-            let s = scrollState
-            var values: [CGFloat] = []
-            swap(&values, &s.rowOffsets)
-            defer {
-                swap(&values, &s.rowOffsets)
-            }
-            yield &values
-        }
-        set {
-            scrollState.rowOffsets = newValue
-        }
+        _modify { yield &scrollState.rowOffsets }
+        set { scrollState.rowOffsets = newValue }
     }
     public var rowHeightList: [CGFloat] { scroll?.rowHeights ?? [] }
     var rowHeights: [CGFloat] {
         get { scroll?.rowHeights ?? [] }
-        _modify {
-            let s = scrollState
-            var values: [CGFloat] = []
-            swap(&values, &s.rowHeights)
-            defer {
-                swap(&values, &s.rowHeights)
-            }
-            yield &values
-        }
-        set {
-            scrollState.replaceRowHeights(newValue)
-        }
+        _modify { yield &scrollState.rowHeights }
+        set { scrollState.rowHeights = newValue }
     }
     var lazyState: ScrollState { scrollState }
     var estimatedRowHeight: CGFloat { get { scroll?.estimatedRowHeight ?? 0 } set { scrollState.estimatedRowHeight = newValue } }
@@ -6048,7 +6029,7 @@ public final class LoomRuntime {
                 guard hasHeightHint(e), state.lazyRows?[j] == nil else { return }
                 let height = hintedHeight(e, items[j])
                 guard height.bitPattern != state.rowHeights[j].bitPattern else { return }
-                state.setRowHeight(j, height)
+                state.rowHeights[j] = height
                 state.reflowFrom = min(state.reflowFrom, j)
                 state.reflowThrough = max(state.reflowThrough, j)
             }

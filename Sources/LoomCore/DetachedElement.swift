@@ -162,9 +162,7 @@ extension Element {
             guard let base = reader.double(), let total = reader.double(), let estimate = reader.double(), let header = reader.double(),
                   let count = reader.count(), var positions = reader.slice(8 * count), var heights = reader.slice(8 * count) else { return false }
             if isLazy {
-                guard count == rowCount else { return false }
-                rowOffsets = (0..<count).compactMap { _ in positions.double().map { CGFloat($0) } }
-                rowHeights = (0..<count).compactMap { _ in heights.double().map { CGFloat($0) } }
+                guard count == rowCount, lazyState.adoptRows(count, positions: &positions, heights: &heights) else { return false }
                 (lazyState.listBase, totalHeight, estimatedRowHeight, estimatedHeaderHeight) = (base, total, estimate, header)
                 offsetsValid = true
             }
