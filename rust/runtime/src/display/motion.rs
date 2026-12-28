@@ -371,7 +371,11 @@ use moving_sides::MovingSides;
 pub use moving_sides::SlidSides;
 pub(super) use moving_sides::Sides;
 
+#[path = "implicit.rs"]
+mod implicit;
+
 pub(crate) struct Motion {
+    playback: Option<Box<implicit::Playback>>,
     keyed_path: Option<Arc<str>>,
     mask_progress: Option<f64>,
     shade_progress: Option<f64>,
@@ -673,6 +677,7 @@ impl Motion {
     pub fn new(shown: &Shown, traits: &Traits<'_>) -> Self {
         let Frame { x, y, width, height } = shown.frame;
         Self {
+            playback: None,
             keyed_path: None,
             mask_progress: None,
             shade_progress: None,
@@ -998,6 +1003,8 @@ impl Paces {
 
 #[derive(Default)]
 pub(crate) struct Movers {
+    pub(crate) projected_elements: Vec<u32>,
+    pub(crate) read_time: f64,
     pub motions: Map<u32, Box<Motion>>,
     spare: Vec<Box<Motion>>,
     pub paint: u32,
@@ -1244,7 +1251,11 @@ impl Movers {
     }
 
     pub fn shown(&self, e: u32) -> Option<Shown> {
-        self.motions.get(&e).filter(|motion| motion.paint == self.paint)?.shown
+        self.projected(e).or_else(|| self.motions.get(&e).filter(|motion| motion.paint == self.paint)?.shown)
+    }
+
+    pub(super) fn playback(&self, e: u32) -> Option<&implicit::Playback> {
+        self.motions.get(&e).filter(|motion| motion.paint == self.paint)?.playback.as_deref()
     }
 
     pub(super) fn looped(&self, e: u32) -> Option<&super::Loop> {
@@ -1699,6 +1710,7 @@ impl PageLayout {
             self.movers.drop(e);
             self.layout.tree.forget_reach(e);
         } else if self.movers.lag == 0.0 && let Some(motion) = self.movers.motions.get_mut(&e) {
+            motion.playback = None;
             motion.shown = moving.map(|(shown, _)| shown);
         }
         moving
@@ -2040,6 +2052,7 @@ impl PageLayout {
     }
 
     pub(crate) fn begin_motion(&mut self, size: [f64; 2]) {
+        self.movers.projected_elements.clear();
         self.movers.begin(size, &self.effects, &mut self.layout.tree);
     }
 }

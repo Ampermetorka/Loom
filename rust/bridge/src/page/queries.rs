@@ -90,6 +90,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         return Some(out.0);
     }
     let page = &mut live.page;
+    if let Some(end) = page.motion_end()
+        && let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        && (live.surface.now..=end).contains(&time.as_secs_f64())
+    {
+        page.sample_motion(time.as_secs_f64());
+    }
     let mut w = Writer(Vec::new());
     match *request {
         [Input::Text("revision")] => w.u64(page.snapshot().ok()?.revision)?,

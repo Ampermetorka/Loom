@@ -393,8 +393,6 @@ impl Scene {
         const RASTERIZE: u16 = 113;
         const HOVER_COLOR: u16 = 115;
         const PAGER: u16 = 192;
-        const ABOVE_NATIVES: u16 = 201;
-        const BELOW_NATIVES: u16 = 237;
         const ROW_PIN: u16 = 292;
         if self.glass_groups.is_empty() || glass.baked || glass.clip { return None; }
         let end = self.glass_groups.partition_point(|(range, _)| range.start as usize <= at);
@@ -418,7 +416,7 @@ impl Scene {
                     key::BODY | key::CUBE | ROW_PIN | key::SCROLL_PATH => true,
                     paint::BORDER_WIDTH | key::SHADOW | paint::ROTATION | key::BLUR => session.values().double(p.value) != Some(0.),
                     paint::OPACITY | paint::SCALE | paint::SCALE_X | paint::SCALE_Y => session.values().double(p.value) != Some(1.),
-                    paint::CLIP | key::MASK_CONTENT | ABOVE_NATIVES | BELOW_NATIVES | PAGER => session.values().truth(p.value).ok()?,
+                    paint::CLIP | key::MASK_CONTENT | paint::ABOVE_NATIVES | paint::BELOW_NATIVES | PAGER => session.values().truth(p.value).ok()?,
                     key::BACKDROP => {
                         let fields = super::effects::Fields { values: session.values(), record: p.value };
                         let on = |key| fields.find(key).ok().flatten().and_then(|v| fields.values.truth(v).ok()).unwrap_or(false);
@@ -1475,6 +1473,17 @@ impl PageLayout {
         let moving = self.moving(e, kind, &model, &stage);
         self.movers.visit(e, is_free && moving.as_ref().is_none_or(|(shown, _)| shown.window.is_none()));
         let (shown, again) = moving?;
+        if self.native_loops && is_free && again.is_some() && self.single_plane(e, 0) && self.movers.lag == 0. && self.movers.tail == 0.
+            && scope.physics.is_none() && scope.cube.is_none() && !self.movers.clocks.above(&self.layout.tree, e)
+            && self.effects.get(&e).is_none_or(|fx| fx.tilt().is_none() && fx.scroll_path().is_none() && fx.matrix().is_none())
+        {
+            let bare = is_plain(kind) && self.is_bare_fill(e) && !self.paints[e as usize].clips;
+            if self.movers.motions.get_mut(&e).is_some_and(|motion| motion.hand_over(kind, bare, &model)) {
+                self.movers.projected_elements.push(e);
+                self.movers.read_time = stage.time;
+                return Some(model);
+            }
+        }
         if let Some(again) = again
             && wake.is_none_or(|old| again < old)
             && !(self.quiet_repeat(e, kind, own, scope)
@@ -1483,6 +1492,12 @@ impl PageLayout {
             *wake = Some(again);
         }
         Some(shown)
+    }
+
+    fn single_plane(&self, e: u32, depth: usize) -> bool {
+        depth < 128 && self.layout.tree.children(e).iter().all(|&child| {
+            !self.paints[child as usize].separate_plane && self.single_plane(child, depth + 1)
+        })
     }
 
     fn stands_free(&self, e: u32, own: Frame, scope: &Scope) -> bool {
@@ -2489,7 +2504,12 @@ impl Traversal<'_> {
         }
         let looped = if shown.is_some() && !is_alone { self.movers.looped(e).cloned() } else { None };
         let loops = |part| looped.as_ref().is_some_and(|known| known.has(part));
-        let (turns, fades) = (loops(LoopPart::Turn), loops(LoopPart::Fade));
+        let native = shown.as_ref().filter(|_| !is_alone).and_then(|_| self.movers.playback(e));
+        let slide = native.and_then(|p| p.slide.clone());
+        let native_turn = native.and_then(|p| p.turn.clone());
+        let native_fade = native.and_then(|p| p.fade.clone());
+        let native_fill = native.and_then(|p| p.fill.clone());
+        let (turns, fades) = (loops(LoopPart::Turn) || native_turn.is_some(), loops(LoopPart::Fade) || native_fade.is_some());
         let keeps_opacity = paint.opacity <= UNSEEN && self.keeps_opacity_layer(e, kind);
         let unseen = paint.opacity <= UNSEEN && !fades && !keeps_opacity || side == Some(None);
         let transforms = scope.transforms && !is_alone;
@@ -2678,6 +2698,11 @@ impl Traversal<'_> {
             pen.into.exits.unseen.push(pen.into.commands.len());
             pen.open(Effect::Opacity(0.));
         }
+        if let Some(slide) = slide {
+            clip = all_source();
+            pen.play(slide, [0.; 2]);
+            pen.open(Effect::Transform(Affine::scaled(1., 1.)));
+        }
         let swap = self.open_swap(e, scope, frame, &mut pen);
         let row_flight = if transforms && !self.row_flights.is_empty() {
             self.row_flight(e)
@@ -2812,7 +2837,7 @@ impl Traversal<'_> {
                 None if scope.stage.is_some() || matches!(self, Self::Displayed(_)) => is_flat = true,
                 None => return,
             }
-            if let Some(known) = looped.as_ref().filter(|_| turns) {
+            if let Some(known) = native_turn.as_ref().or_else(|| looped.as_ref().filter(|_| turns)) {
                 clip = all_source();
                 pen.play(known.clone(), self.pivot(e, frame));
             }
@@ -2888,10 +2913,10 @@ impl Traversal<'_> {
         }
         let mut stencil = None;
         let shown_blur = shown.as_ref().and_then(|s| s.blur).filter(|_| !is_alone);
-        if !transparent && (effects.is_some() || shown_blur.is_some() || paint.opacity != 1.0 || entrance.is_some() || pen.into.exits.dresses(e)) {
+        if !transparent && (effects.is_some() || shown_blur.is_some() || paint.opacity != 1.0 || fades || entrance.is_some() || pen.into.exits.dresses(e)) {
             let base = shown_blur.unwrap_or_else(|| effects.map_or(0., |fx| fx.blur));
             let blur = entrance.map_or(base, |p| p.blur(base, self.limits.blur));
-            let fade = looped.as_ref().filter(|_| fades);
+            let fade = native_fade.as_ref().or_else(|| looped.as_ref().filter(|_| fades));
             stencil = self.open_effects(&paint, effects, shell, blur, fade, &mut pen);
             if pen.into.exits.dresses(e) && !pen.has_look() {
                 pen.into.breaks += 1;
@@ -2964,7 +2989,12 @@ impl Traversal<'_> {
                 }
             }
             if !bare {
-                self.surface(kind, &paint, effects, shell, moved.map(|r| r.values[0]), shown.map(|shown| shown.fill.color), shown.map(|shown| shown.edge.color), &mut pen);
+                if let Some(fill) = native_fill {
+                    pen.play(fill, [0.; 2]);
+                    pen.put(Step::Fill { shell, color: shown.and_then(|s| s.fill.color).unwrap_or([0.; 4]) });
+                } else {
+                    self.surface(kind, &paint, effects, shell, moved.map(|r| r.values[0]), shown.map(|shown| shown.fill.color), shown.map(|shown| shown.edge.color), &mut pen);
+                }
                 if answer.is_some() {
                     self.draw_ripples(e, kind, shell, &mut pen);
                 }

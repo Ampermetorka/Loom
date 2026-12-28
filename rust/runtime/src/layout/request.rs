@@ -137,10 +137,10 @@ impl PageLayout {
     pub(crate) fn frame_after(&self, e: u32, slide: Option<crate::page::Scroll>) -> Frame {
         let tree = &self.layout.tree;
         let slid = slide.and_then(|slide| Some((self.element(slide.instance as usize)?, slide.distance)));
-        let mut rect = tree.n(e).frame;
+        let mut rect = self.projected_frame(e);
         let mut host = tree.host(e);
         while let Some(h) = host {
-            let (frame, offset) = (tree.n(h).frame, tree.offset(h));
+            let (frame, offset) = (self.projected_frame(h), tree.offset(h));
             rect.x += frame.x - offset.x;
             rect.y += frame.y - offset.y - slid.map_or(0., |(e, distance)| if e == h { distance } else { 0. });
             host = tree.host(h);

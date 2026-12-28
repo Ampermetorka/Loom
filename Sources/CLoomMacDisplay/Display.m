@@ -1383,6 +1383,7 @@ static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, NSString *path, cons
     NSMutableArray *times = [NSMutableArray arrayWithCapacity:count];
     NSMutableArray *curves = [NSMutableArray arrayWithCapacity:count];
     BOOL point = look[1] == 11;
+    BOOL color = look[1] == 17, size = look[1] == 19;
     BOOL shape = look[1] == 14 || look[1] == 15;
     size_t at = 1;
     for (size_t i = 0; i < count; ++i) {
@@ -1399,13 +1400,17 @@ static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, NSString *path, cons
                 [stops addObject:look[1] == 9 ? (__bridge id)srgb(stop + 1) : @(stop[0])];
             }
             [values addObject:stops];
+        } else if (color) {
+            [values addObject:(__bridge id)srgb(row + 2)];
+        } else if (size) {
+            [values addObject:[NSValue valueWithSize:NSMakeSize(row[2], row[3])]];
         } else if (point) {
             [values addObject:[NSValue valueWithPoint:NSMakePoint(row[2], row[3])]];
         } else {
             [values addObject:@(row[2])];
         }
         at += 1 + extra;
-        if (!point && i + 1 < count) [curves addObject:[CAMediaTimingFunction functionWithControlPoints:row[3] :row[4] :row[5] :row[6]]];
+        if (!point && !color && !size && i + 1 < count) [curves addObject:[CAMediaTimingFunction functionWithControlPoints:row[3] :row[4] :row[5] :row[6]]];
     }
     play = [CAKeyframeAnimation animationWithKeyPath:path];
     play.values = values;
@@ -1430,9 +1435,10 @@ static void playTimedLoops(LoomMacDisplay *display, CALayer *layer, NSData *__st
     if (total && [*known isEqualToData:[NSData dataWithBytesNoCopy:(void *)rows length:total * sizeof(*rows) freeWhenDone:NO]]) return;
     static NSString *const paths[] = {@"opacity",@"transform.scale",@"transform.scale.x",@"transform.scale.y",@"transform.rotation.z",
                                       @"transform.translation.x",@"transform.translation.y",@"strokeStart",@"strokeEnd",
-                                      @"colors",@"locations",@"endPoint",@"lineWidth",@"lineDashPhase",@"path",@"path",@"shadowOpacity"};
+                                      @"colors",@"locations",@"endPoint",@"lineWidth",@"lineDashPhase",@"path",@"path",@"shadowOpacity",@"backgroundColor",@"cornerRadius",@"bounds.size"};
     static NSString *const tracks[] = {@"loom.kf.gradientColors", @"loom.kf.gradientStops", @"loom.kf.startAngle",
-                                       @"loom.kf.lineWidth", @"loom.kf.lineDashPhase", @"loom.kf.path", @"loom.kf.path", @"loom.kf.shadowOpacity"};
+                                       @"loom.kf.lineWidth", @"loom.kf.lineDashPhase", @"loom.kf.path", @"loom.kf.path", @"loom.kf.shadowOpacity",
+                                       @"loom.fill.color", @"loom.fill.radius", @"loom.fill.size"};
     if (*known && display.loopChanged) display.loopChanged(layer, NO);
     if (*known) for (size_t i = 0; i < sizeof(paths) / sizeof(*paths); ++i) [layer removeAnimationForKey:i < 9 ? paths[i] : tracks[i - 9]];
     *known = total ? [NSData dataWithBytes:rows length:total * sizeof(*rows)] : nil;
@@ -2234,6 +2240,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             [display->_pinned setObject:layer forKey:@((uint64_t)s->args[0] << 32 | (uint64_t)s->args[1])];
             break;
         case 28: case 31: {
+            if (dl && s->kind == 28) playLoops(display, dl, &dl->_loops, bytes, length);
             CAEdgeAntialiasingMask edges = s->flags & 2 ? 0 : kAllEdges;
             float opacity = (s->flags & 64) ? (float)s->args[s->kind == 31 ? 1 : 0] : 1.0f;
             if (dl) {

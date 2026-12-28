@@ -151,6 +151,7 @@ fn kind(element: Element) -> Kind {
 pub struct ControlPage {
     host_pins: std::collections::HashMap<crate::identity::InstanceId, f64>,
     host_pin_edges: Vec<(crate::identity::InstanceId, u32, u32)>,
+    projected: Vec<(usize, Frame, Option<u32>)>,
     nodes: Vec<HitNode>,
     poses: Vec<ProjectivePose>,
     revision: u64,
@@ -664,6 +665,7 @@ pub(crate) fn moves_content(page: &PageLayout, e: u32) -> bool {
     tree.is_pager(e)
         || kind == Element::Fits
         || tree.is_lazy(e) && page.has_pinned_views(e)
+        || page.movers.projected(e).is_some()
         || page.pose(e) != crate::display::Pose::default()
         || page.resting_cube_side(e).is_some()
         || !kind.transparent()
@@ -910,7 +912,33 @@ impl ControlPage {
         Ok(Some(None))
     }
 
+    fn restore_projected(&mut self) {
+        for (index, frame, pose) in self.projected.drain(..).rev() {
+            self.nodes[index].frame = frame;
+            self.nodes[index].pose = pose;
+            self.poses.pop();
+        }
+    }
+
+    pub(crate) fn project_motion(&mut self, page: &PageLayout) {
+        self.restore_projected();
+        for &e in &page.movers.projected_elements {
+            let Some(shown) = page.movers.projected(e) else { continue };
+            let index = page.instance_of(e) as usize;
+            let Some(node) = self.nodes.get_mut(index) else { continue };
+            self.projected.push((index, node.frame, node.pose));
+            node.frame = page.projected_frame(e);
+            let [x, y] = page.pivot(e, shown.frame);
+            let turn = shown.turn;
+            let [sx, sy] = turn.scale;
+            node.pose = Some(self.poses.len() as u32);
+            let pose = crate::display::Pose { offset: turn.offset, rotation: turn.angle, scale: [1., sx, sy], flips: false };
+            self.poses.push(super::pose::matrix(pose, Point { x, y }));
+        }
+    }
+
     pub fn sync(&mut self, session: &Session<'_>, page: &mut PageLayout) -> Result<()> {
+        self.restore_projected();
         page.follow_page();
         self.unpin();
         if (self.keeps(session, page) || self.is_untouched(session, page))

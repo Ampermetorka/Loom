@@ -167,7 +167,7 @@ pub(super) fn cube_side(matrix: Option<Matrix>, frame: Frame) -> ProjectivePose 
     }
 }
 
-fn matrix(pose: Pose, center: Point) -> ProjectivePose {
+pub(super) fn matrix(pose: Pose, center: Point) -> ProjectivePose {
     let angle = pose.rotation * std::f64::consts::PI / 180.;
     let x = pose.scale[0] * pose.scale[1];
     let y = pose.scale[0] * pose.scale[2];

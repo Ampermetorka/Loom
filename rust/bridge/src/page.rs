@@ -2982,6 +2982,22 @@ pub(crate) mod motion_tests {
         id
     }
 
+    pub(crate) fn change(id: u64, time: f64, value: bool) {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        live.surface.now = time;
+        perform(live, live.surface, &[Event::Set(SlotId(0), Input::Bool(value))], &[], Output::Advance).unwrap();
+    }
+
+    pub(crate) fn rect(id: u64, name: &str) -> loom_runtime::model::Frame {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let page = &mut guard.as_mut().unwrap().page;
+        let index = page.named_instance(name).unwrap();
+        page.inspected_frame(index).unwrap()
+    }
+
     pub(crate) fn show_with_image(id: u64, name: &str, size: Size) {
         let handle = find::<PageHandle>(id).unwrap();
         let mut guard = handle.lock().unwrap();

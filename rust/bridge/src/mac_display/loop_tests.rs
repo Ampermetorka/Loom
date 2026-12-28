@@ -625,3 +625,93 @@ fn a_press_wave_is_handed_over_once_and_asks_for_no_frames() {
     assert!(playing(display).is_empty());
     assert!(crate::free(display) && crate::free(page));
 }
+
+fn tracks(display: u64) -> Vec<Vec<[f64; 7]>> {
+    let mut out = vec![];
+    for (_, rows) in playing(display) {
+        let mut rows = rows.as_slice();
+        while !rows.is_empty() {
+            let (track, rest) = rows.split_at(rows[0][2] as usize + 1);
+            out.push(track.to_vec());
+            rows = rest;
+        }
+    }
+    out.sort_by_key(|track| track[0][1] as u32);
+    out
+}
+
+fn sample(rows: &[[f64; 7]], t: f64, field: usize) -> f64 {
+    let pair = rows[1..].windows(2).find(|pair| pair[1][1] >= t).unwrap();
+    let u = (t - pair[0][1]) / (pair[1][1] - pair[0][1]);
+    pair[0][field] * (1. - u) + pair[1][field] * u
+}
+
+#[test]
+fn implicit_motion_sends_final_models_and_retargets_from_the_sampled_frame() {
+    for curve in ["linear", "easeInOut", "spring"] {
+        let page = motion_tests::hosted(motion_tests::test_page(&format!(r##"
+            state large = false
+            ZStack {{
+                Rect().frame(width: large ? 160 : 80, height: large ? 70 : 40)
+                    .background(large ? "#00ff00" : "#ff0000").cornerRadius(large ? 15 : 3)
+                    .offset(x: large ? 60 : 0, y: large ? 8 : 0)
+                    .scale(large ? 1.2 : 1).rotation(large ? 30 : 0).opacity(large ? 0.5 : 1)
+                    .animation(duration: 0.4, curve: "{curve}").id("box")
+            }}.fillWidth().fillHeight()
+        "##)));
+        let display = open().id;
+        present(display, page, 2., 0, accept).unwrap();
+        motion_tests::change(page, 10., true);
+        resting(page, 10.4);
+        present(display, page, 2., 0, accept).unwrap();
+        let sent = tracks(display);
+        let paths: Vec<_> = sent.iter().map(|rows| rows[0][1] as u8).collect();
+        for code in [0, 1, 4, 5, 6, 17, 18, 19] {
+            assert!(paths.contains(&code), "{curve} missing {code}, got {paths:?}");
+        }
+        let state = crate::find::<Mutex<Presenter>>(display).unwrap();
+        {
+            let state = state.lock().unwrap();
+            let fill = &state.previous.nodes.iter().find(|(_, n)| n.style.kind == 28).unwrap().1.style;
+            assert_eq!(&fill.frame[2..], &[160., 70.]);
+            assert_eq!(fill.radii[0], 15.);
+            assert_eq!(fill.color, [0., 1., 0., 1.]);
+        }
+        let mut expected = loom_motion::Curve::named(curve, 0.4, 0.);
+        if curve == "spring" {
+            expected = loom_motion::Curve::spring(0.5, 0., 0.);
+            if let loom_motion::CurveKind::Spring { spring_duration, .. } = &mut expected.kind {
+                *spring_duration = expected.duration;
+            }
+            expected.duration = 0.4;
+        }
+        let width = sent.iter().find(|rows| rows[0][1] == 19.).unwrap();
+        for i in 0..1001 {
+            let t = i as f64 / 1000.;
+            let value = 80. + 80. * expected.progress(0.4 * t);
+            assert!((sample(width, t, 2) - value).abs() < 0.1, "{curve} at {t}");
+        }
+        later(page, 10.2);
+        assert_eq!(present(display, page, 2., 0, accept), Some(0));
+        assert_eq!(sent, tracks(display));
+        let frame = motion_tests::rect(page, "box");
+        let p = expected.progress(0.2);
+        let angle = (30. * p).to_radians();
+        let span = (1. + 0.2 * p) * ((80. + 80. * p) * angle.cos() + (40. + 30. * p) * angle.sin());
+        assert!((frame.width - span).abs() < 0.01, "{curve}: {frame:?} vs {span}");
+        motion_tests::change(page, 10.2, false);
+        resting(page, 10.6);
+        present(display, page, 2., 0, accept).unwrap();
+        let reversed = tracks(display);
+        for path in [0., 1., 4., 17., 18., 19.] {
+            let old = sent.iter().find(|rows| rows[0][1] == path).unwrap();
+            let new = reversed.iter().find(|rows| rows[0][1] == path).unwrap();
+            assert!((sample(old, 0.5, 2) - new[1][2]).abs() < 0.001);
+        }
+        later(page, 10.61);
+        resting(page, f64::INFINITY);
+        present(display, page, 2., 0, accept).unwrap();
+        assert!(playing(display).is_empty());
+        assert!(crate::free(display) && crate::free(page));
+    }
+}

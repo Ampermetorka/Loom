@@ -1876,6 +1876,16 @@ impl Presenter {
                         [4., 0., 0., 0., 0., 0., 0.],
                     ]);
                 }
+                Step::Fill { shell, color } if scene.loop_at(i).is_some_and(|(track, _)| track.has(LoopPart::Fill)) => {
+                    style.kind = 28;
+                    style.shell(shell);
+                    style.color = color;
+                    node.looped = Some(Box::new((scene.loop_at(i)?.0.clone(), LoopPart::Fill)));
+                    if let Some((_, a)) = fill_opacity.take().filter(|(index, _)| *index == i) {
+                        style.flags |= 64;
+                        style.args[0] = a;
+                    }
+                }
                 Step::Fill { shell, color } => {
                     if item.kind == Kind::CodeField as u8
                         && color == s.layout.theme.token("surface")

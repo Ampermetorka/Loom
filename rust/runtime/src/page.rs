@@ -2847,12 +2847,21 @@ impl<'doc> Page<'doc> {
         Ok(self.layout.token_frames(&self.session, node.instance))
     }
 
+    pub fn motion_end(&self) -> Option<f64> {
+        self.display.drawing()?.cleanup
+    }
+
+    pub fn sample_motion(&mut self, now: f64) {
+        self.layout.movers.read_time = now;
+    }
+
     fn sync_controls(&mut self) -> Result<()> {
         let interaction = self.interaction.get_or_insert_with(Box::default);
         if interaction.revision != self.revision || !self.layout.tilts.is_empty() {
             interaction.view.sync(&self.session, &mut self.layout)?;
             interaction.revision = self.revision;
         }
+        interaction.view.project_motion(&self.layout);
         Ok(())
     }
 
@@ -3469,6 +3478,7 @@ impl<'doc> Page<'doc> {
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<()> {
         surface.validate()?;
+        self.sample_motion(surface.now);
         self.follow_tooltip(surface.now)?;
         if let Some(state) = &mut self.interaction {
             if surface.viewport != self.surface.viewport {
