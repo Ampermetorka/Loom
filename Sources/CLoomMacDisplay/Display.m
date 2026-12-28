@@ -1481,6 +1481,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         panel.resourceContent = display.resourceContent;
         panel.resourceLayer = display.resourceLayer;
         panel.shaderSource = display.shaderSource;
+        panel.blurLayer = display.blurLayer;
         panel.bindDeferredPaint = display.bindDeferredPaint;
         display->_panel = panel;
         return true;
@@ -1573,7 +1574,13 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             BOOL mask = s->kind == 18;
             uint32_t resource = s->kind == displacementGroup ? LoomMacResourceGlass : s->kind == shaderGroup ? LoomMacResourceShader : s->kind;
             if (!mask && resource != LoomMacResourceShader && resource != LoomMacResourceGlass && resource != LoomMacResourceGlassGroup && (resource < LoomMacResourceText || resource > LoomMacResourceControl)) return true;
-            id prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame) : nil;
+            id prepared;
+            if (s->kind == shaderGroup && (s->flags & 2) && display.blurLayer) {
+                prepared = display.blurLayer(CGSizeMake(s->args[0], s->args[1]), CGSizeMake(s->args[2], s->args[3]),
+                    CGRectMake(s->color[0], s->color[1], s->color[2], s->color[3]), (uint32_t)s->args[4], s->args[5]);
+            } else {
+                prepared = !mask && display.resourceContent ? display.resourceContent(resource,identity,instance,frame) : nil;
+            }
             CALayer *content = [prepared isKindOfClass:CALayer.class] ? prepared : nil;
             NSString *name = nil;
             if (!prepared) {

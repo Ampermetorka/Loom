@@ -854,7 +854,7 @@ final class LoomShaderState {
         if passUsers == 0 { LoomPassTexturePool.shared.drain() }
     }
 
-    private func setPasses(_ new: [LoomShaderPass], curve: LoomCurve?) {
+    func setPasses(_ new: [LoomShaderPass], curve: LoomCurve?) {
         guard new != passes else { return }
         if let curve, draws > 0, LoomShaderPass.sameShape(new, passes) {
             passTween.begin(from: shownPasses, curve: curve)
@@ -1683,26 +1683,18 @@ extension Renderer {
 
     func applyShader(_ l: LoomLayer, _ e: Element, _ style: ElementStyle) {
         let v = style.shader
-        guard v != .null else {
-            if l.shader != nil { l.endShading() }
-            return
-        }
+        guard v != .null else { return l.endShading() }
         let spec = LoomShaderSpec(v), name = spec.name, trusted = trust == .app
         let library = trusted || portableShaders.contains(name) ? shaderLibrary : nil
         let hasTextures = spec.textures != .null
         let textures = hasTextures ? LoomShaderTextureSpec.list(spec.textures) : nil
-        if hasTextures && (!trusted || textures == nil) {
-            l.endShading()
-            return
-        }
+        if hasTextures && (!trusted || textures == nil) { return l.endShading() }
         let software = LoomShaders.softwarePasses && LoomSoftwarePasses.accepts(v, name: name)
         guard !(l is ScrollLayer), !nativeKinds.contains(e.kind),
               trusted || LoomShaderCode.curated.contains(name) || portableShaders.contains(name),
               software || LoomShaders.isAvailable && !LoomShaders.shared.tripped.contains("\(library ?? 0):\(name)")
-                && (spec.instances != .null ? LoomShaders.shared.instancePipeline(name, library: library, place: spec.place) : LoomShaders.shared.pipeline(name, library: library)) != nil else {
-            if l.shader != nil { l.endShading() }
-            return
-        }
+                && (spec.instances != .null ? LoomShaders.shared.instancePipeline(name, library: library, place: spec.place) : LoomShaders.shared.pipeline(name, library: library)) != nil
+        else { return l.endShading() }
         let s = l.beginShading()
         if s.software != software {
             s.software = software
@@ -1713,11 +1705,8 @@ extension Renderer {
         if let clock = (hostView as? LoomView)?.frameClock, clock.manual { s.useManualTime(clock) }
         #endif
         s.library = library
-        if let textures, s.inputs?.specs != textures {
-            s.inputs = LoomShaderTextures(textures, renderer: self, state: s, replacing: s.inputs)
-            s.invalidateInputs()
-        } else if !hasTextures, s.inputs != nil {
-            s.inputs = nil
+        if s.inputs?.specs != textures {
+            s.inputs = textures.map { LoomShaderTextures($0, renderer: self, state: s, replacing: s.inputs) }
             s.invalidateInputs()
         }
         s.budget = trusted ? 0.008 : 0.002

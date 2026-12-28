@@ -573,6 +573,7 @@ const LOWER_ROOT: u64 = u64::MAX;
 const UPPER_ROOT: u64 = u64::MAX - 1;
 const ROOTS: [u64; 3] = [0, LOWER_ROOT, UPPER_ROOT];
 const MOST_ROUTES: usize = 64;
+const LAYER_BLUR: u32 = 2;
 const PINNED: u32 = 43;
 const DISPLACEMENT: u32 = 44;
 const GLASS_GROUP: u32 = 46;
@@ -1968,10 +1969,20 @@ impl Presenter {
                     };
                     style.shell(snap_shell(shell));
                     style.args[5] = scale;
-                    node.resource = s.resources;
-                    node.name = program.name.to_string();
-                    node.operands.push(f64::from(program.seconds));
-                    node.operands.extend(program.arguments.iter().flatten().copied().map(f64::from));
+                    if style.kind == 41 && program.name.as_ref() == "identity"
+                        && let [blur] = program.blurs.as_slice()
+                    {
+                        style.flags |= LAYER_BLUR;
+                        style.args[..2].copy_from_slice(&blur.radius.map(f64::from));
+                        style.args[2..4].copy_from_slice(&blur.scale.map(f64::from));
+                        style.args[4] = f64::from(blur.flags);
+                        style.color = blur.within.map(f64::from);
+                    } else {
+                        node.resource = s.resources;
+                        node.name = program.name.to_string();
+                        node.operands.push(f64::from(program.seconds));
+                        node.operands.extend(program.arguments.iter().flatten().copied().map(f64::from));
+                    }
                 }
                 Step::Group { effect, end: stop } => {
                     end = Some(stop as usize);

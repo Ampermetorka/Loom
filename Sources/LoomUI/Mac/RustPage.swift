@@ -541,7 +541,17 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             else if LoomImageNames.isWatched(name) { self?.pendingImages.insert(name) }
         }
         display.wallpaperImage = { [weak view] _, use in if case let .pattern(image, _, _, _, _)? = view?.renderer.theme.currentWallpaper.mode { use(image) } }
-        display.shaderSource = { ($0.sublayers?.first as? LoomLayer)?.shader?.source }
+        display.blurLayer = { radius, scale, rect, flags, contentsScale in
+            let layer = LoomLayer(), within = rect.isEmpty ? nil : SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
+            layer.contentsScale = contentsScale
+            let shader = layer.beginShading()
+            shader.name = "identity"; shader.software = LoomShaders.softwarePasses
+            let pass = LoomShaderPass(name: nil, radius: Float(radius.width), radiusY: Float(radius.height), args: [],
+                                      scale: Float(scale.width), scaleY: Float(scale.height), extendsEdges: flags & 1 != 0, within: within, linearLight: flags & 2 != 0)
+            shader.setPasses([pass], curve: nil)
+            return layer
+        }
+        display.shaderSource = { ($0 as? LoomLayer ?? $0.sublayers?.first as? LoomLayer)?.shader?.source }
         display.resourceContent = { [weak self] kind, identity, instance, frame in self?.resource(kind, identity, instance, frame) }
         display.detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
         display.bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
