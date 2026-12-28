@@ -1043,15 +1043,7 @@ pub struct Knob {
 impl Knob {
     pub fn frame(self, expanded: bool, scale: f64) -> ControlRect {
         let bar = Scroller::from(self.bar);
-        let rounded = |value: f64| {
-            if scale.is_nan() {
-                value
-            } else {
-                (value * scale).round() / scale
-            }
-        };
-        let height = rounded(bar.length(self.offset));
-        let y = rounded(bar.position(self.offset, height));
+        let (y, height) = bar.knob(self.offset, scale);
         let width = value_or(
             if expanded { self.hover } else { self.normal },
             self.style.width(expanded),

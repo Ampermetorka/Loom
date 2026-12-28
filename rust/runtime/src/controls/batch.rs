@@ -2271,8 +2271,7 @@ impl Controls {
         let Some((instance, y, mut s, bar)) = scene.bar_at(&mut self.walk, point) else {
             return false;
         };
-        let length = bar.length(s.value);
-        let knob = bar.position(s.value, length);
+        let (knob, length) = bar.knob(s.value, scene.scale);
         let grab = match Scroller::press(y, knob, length, std::mem::take(&mut self.holds_shift), s.page_length) {
             ScrollerPress::Holds { grab, moves } => {
                 if moves {
@@ -2334,8 +2333,9 @@ impl Controls {
             let (id, point) = (*instance, *pointer);
             let local = self.walk.local_point(&scene.tree, scene.root, id, point);
             if let Some(((mut s, bar), p)) = scene.scroller(id).zip(local) {
-                let offset = bar.offset(p.y, grab, bar.length(s.value));
-                if (offset - s.value).abs() > 0.01 {
+                let (knob, length) = bar.knob(s.value, scene.scale);
+                let offset = bar.offset(p.y, grab, length);
+                if (knob + grab * length - p.y).abs() > 1e-6 && (offset - s.value).abs() > 0.01 {
                     s.settle(offset);
                     self.move_scroll(scene, id, s);
                 }

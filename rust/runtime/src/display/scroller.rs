@@ -89,10 +89,10 @@ impl PageLayout {
             (true, false) => Scroller::TOKENS_WIDTH,
             (true, true) => Scroller::TOKENS_HOVER_WIDTH,
         };
-        let height = bar.length(position.value);
+        let (y, height) = bar.knob(position.value, self.layout.scale);
         let knob = Frame {
             x: frame.x + frame.width - Scroller::INSET - width,
-            y: frame.y + bar.position(position.value, height),
+            y: frame.y + y,
             width,
             height,
         };
