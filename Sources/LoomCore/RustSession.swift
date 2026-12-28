@@ -262,19 +262,22 @@ package final class LoomRustSession: LoomPageSession {
         _ = request([.string("leaseLists"), .list([])])
         _ = request([.string("retireRows"), .list([])])
         runtime.releasePageRows()
-        if runtime.hasPendingLazyRowRemovals { _ = owner?.finishPageRows() }
+        finishPageRows(runtime)
     }
+    private func finishPageRows(_ runtime: LoomRuntime) { if runtime.hasPendingLazyRowRemovals, owner?.finishPageRows() == nil { runtime.finishLazyRowRemovals([]) } }
     package func retirePageRows() {
         guard let runtime, runtime.hasLazyRowResources, var reply = request([.string("retireRows"), .list(leasedLists.map { .int(Int($0)) })]) else { return }
         while let id = reply.integer(8) { runtime.releasePageRow(id) }
-        if runtime.hasPendingLazyRowRemovals { _ = owner?.finishPageRows() }
+        finishPageRows(runtime)
+    }
+    package func leasePageRows(_ nodes: [Int32]) -> Bool {
+        guard nodes != leasedLists else { return true }
+        guard request([.string("leaseLists"), .list(nodes.map { .int(Int($0)) })]) != nil else { return false }
+        leasedLists = nodes
+        return true
     }
     package func render(_ settings: [Value], _ scrolls: [Value]) -> Bool {
-        let nodes = owner?.leasedLists ?? []
-        if nodes != leasedLists {
-            guard request([.string("leaseLists"), .list(nodes.map { .int(Int($0)) })]) != nil else { return false }
-            leasedLists = nodes
-        }
+        guard leasePageRows(owner?.leasedLists ?? []) else { return false }
         dirty = false
         var command: [Value] = [.string("render"), .list(settings), .list(scrolls)]
         if let rowMotion { command.append(.double(rowMotion)); self.rowMotion = nil }

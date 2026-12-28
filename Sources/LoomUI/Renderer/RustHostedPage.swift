@@ -54,7 +54,7 @@ final class RustHostedPage {
         swipes.forgetRust()
     }
 
-    deinit { runtime?.setRustSync(false) }
+    deinit { session?.stopPageRows(); runtime?.setRustSync(false) }
 
     static func wheelRefusal(_ document: Document) -> String? {
         if !loomRustControls, document.uses(.reveal, .onSwipe) { return "swipe actions" }
@@ -102,7 +102,7 @@ final class RustHostedPage {
             self.runtime = runtime
             return open(runtime, palette, type, nextSurface, namesToSend) && settle() && hang(palette)
         }
-        guard page != nil, settle(nextSurface), hang(palette) else { return false }
+        guard page != nil, leaseRows(runtime), settle(nextSurface), hang(palette) else { return false }
         runtime.deferFlushForRust()
         let events = runtime.takeRustEvents()
         if namesToSend == nil, events.isEmpty, fades.isEmpty, nextSurface == surface, !isMoving, deadline > time { return true }
@@ -331,7 +331,11 @@ final class RustHostedPage {
         return [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(s.flags), .null, .int(1)] + s.fields + (names.map { [$0] } ?? [])
     }
 
+    private func leaseRows(_ runtime: LoomRuntime) -> Bool { session?.leasePageRows(runtime.pageResourceLists ?? []) == true }
+    func retireRows() { session?.retirePageRows() }
+
     private func open(_ runtime: LoomRuntime, _ palette: Palette, _ type: Typesetter, _ surface: Surface, _ names: Value?) -> Bool {
+        session?.stopPageRows()
         (session, reason, self.surface, takesKeys) = (nil, nil, surface, Self.takesKeys(runtime))
         (pins, pinShifts, pinEntriesRead) = ([:], [:], nil)
         (slides, ghosts, fades, recordsRows, hasTurned, drafts, found, uncovered) = ([], [:], [], false, false, [], [], [:])
@@ -341,8 +345,10 @@ final class RustHostedPage {
         (landing, skipsEntrances, pulsed) = ([], false, [])
         (marked, ringed, knowsRing) = (nil, nil, true)
         runtime.setRustSync(true)
-        session = LoomRustSession(runtime, text: type, settings: .list(values(surface, names)), colors: colors, drawsPins: true)
-        guard page != nil else { reason = reason ?? "open refused"; return false }
+        var settings = values(surface, names)
+        settings[10] = runtime.leasedRows
+        session = LoomRustSession(runtime, text: type, settings: .list(settings), colors: colors, drawsPins: true)
+        guard page != nil, leaseRows(runtime), !runtime.hasLazyRowResources || step(surface, [], []) else { reason = reason ?? "open refused"; return false }
         if rowRules != RowRules() { sendRowRules() }
         return readMotion()
     }
@@ -580,6 +586,7 @@ extension Screen {
         if !scrollActions.isIdle && !runtime.hasGeometryBindings || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
         if !pageSwipes.isEmpty || !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
         if !nested.isEmpty { return "child page" }
+        if runtime.pageResourceLists == nil { return "prepared rows" }
         if embedded != nil || !inLayers.isEmpty || painter.art != nil, document.nodes.contains(where: { $0.kind == .media }) { return "embedded media" }
         painter.artworks = [:]
         for case let (element?, parts) in painter.layers.values {
@@ -630,6 +637,7 @@ extension Screen {
         guard held.ring(focused) else { return "keyboard focus" }
         guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self) else { return refuse(held.reason ?? "moved rows") }
         guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
+        held.retireRows()
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
         painter.pulses.removeSettled(at: time)
         guard held.followHost(painter.pulses) else { return refuse(held.reason ?? "motion of the app") }
