@@ -1117,7 +1117,6 @@ impl Presenter {
         let mut fill_opacity: Option<(usize, f64)> = None;
         let mut absorbed = Set::default();
         let mut toggle_shadow: Option<(usize, [f64; 6])> = None;
-        let mut toggle_track: Option<(u32, f64, f64)> = None;
         let mut dust_budget = particles::PIXEL_BUDGET;
         let mut shimmer_done = Set::default();
         let mut native_controls = Set::default();
@@ -1775,64 +1774,34 @@ impl Presenter {
                     ];
                     node.pixels = Some(image.clone());
                 }
-                Step::Fill { mut shell, mut color } if item.kind == Kind::Toggle as u8
+                Step::Fill { mut shell, color } if item.kind == Kind::Toggle as u8
                     && shell.radii.iter().all(|&radius| radius == shell.radii[0]) =>
                 {
-                    let values = s.session.values();
-                    let on = props
-                        .iter()
-                        .rev()
-                        .find(|p| p.action.is_none() && matches!(p.key, 30 | 37))
-                        .is_some_and(|p| match p.value {
-                            Value::Bool(b) => b,
-                            v => values.double(v).is_some_and(|n| !n.is_nan() && n != 0.),
-                        });
-                    let disabled = values.truth(prop_value(58)).unwrap_or(false);
+                    let (on, pressed, animated, offset) = scene.switch_pose(item.identity).unwrap_or_default();
+                    let state = u32::from(on) | u32::from(pressed) << 1 | u32::from(animated) << 2;
                     if let Some((_, mut shadow)) = toggle_shadow.take().filter(|(index, _)| *index == i) {
-                        if let Some((_, track_x, unit)) = toggle_track.take().filter(|(inst, ..)| *inst == cmd.instance) {
-                            shell.frame.x = track_x + (2. + 14. * f64::from(on)) * unit;
-                        }
                         if color[3] > 0. {
                             shadow[3] = (shadow[3] / color[3]).min(1.);
                         }
+                        shell.frame.x -= offset;
+                        shadow[5] = offset;
                         style.args = shadow;
+                        style.flags = 16 | state;
                     } else if scene.commands.get(i + 1).is_some_and(|next| {
                         next.instance == cmd.instance && matches!(next.step, Step::Shadow { .. })
                     }) {
-                        toggle_track = Some((cmd.instance, shell.frame.x, shell.frame.width / 44.));
-                        let theme = &s.layout.theme;
-                        let resolve = |key: u16, fallback: &str| {
-                            match prop_value(key) {
-                                Value::String(id) => values
-                                    .string(id)
-                                    .ok()
-                                    .filter(|name| !name.is_empty())
-                                    .and_then(|name| theme.resolve_color(name)),
-                                _ => None,
-                            }
-                            .unwrap_or_else(|| theme.token(fallback))
-                        };
-                        color = if disabled {
-                            resolve(155, "disabledTrack")
-                        } else if on {
-                            let c = resolve(50, "accent");
-                            let high = c[0].max(c[1]).max(c[2]);
-                            let low = c[0].min(c[1]).min(c[2]);
-                            if 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.8
-                                && high > 0.
-                                && (high - low) / high < 0.1
-                            {
-                                [138. / 255., 138. / 255., 138. / 255., c[3]]
-                            } else {
-                                c
-                            }
-                        } else {
-                            resolve(154, "track")
-                        };
+                        style.flags = 8 | state;
                     }
                     style.kind = 30;
-                    style.shell(shell);
+                    style.rect(shell.frame);
                     style.color = color;
+                    style.radii = shell.radii;
+                    if style.flags != 0 {
+                        use loom_runtime::controls::widgets::ToggleDrag;
+                        let frequency = std::f64::consts::TAU / ToggleDrag::RESPONSE;
+                        style.radii[1..].copy_from_slice(&[frequency * frequency, 2. * ToggleDrag::DAMPING * frequency, ToggleDrag::SETTLING]);
+                        style.args[4] = ToggleDrag::LIFT;
+                    }
                 }
                 Step::Fill { shell, color }
                     if slider_line

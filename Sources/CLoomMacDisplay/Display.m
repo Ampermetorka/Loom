@@ -209,6 +209,7 @@ enum {
     double _mRadius;
     CACornerMask _mCorners;
     BOOL _mSmooth, _changesText;
+    uint8_t _switchState;
     BOOL _mClips;
     CAEdgeAntialiasingMask _mEdges;
     double _mBorderWidth;
@@ -1064,6 +1065,68 @@ id LoomMacPaintPair(CGImageRef image, CGFloat scale, CGImageRef overlay, CGFloat
     p->_overlay = (__bridge id)overlay;
     p->_overlayScale = overlayScale;
     return p;
+}
+
+static void moveSwitch(LoomDisplayLayer *layer, CGRect frame, const LayerStyle *s) {
+    uint8_t old = layer->_switchState, state = s->flags;
+    layer->_switchState = state;
+    BOOL thumb = (state & 16) != 0;
+    CGFloat offset = s->args[5];
+    CGPoint to = frame.origin;
+    CGFloat radius = s->radii[0];
+    CGRect bounds = (CGRect){CGPointZero, frame.size};
+    BOOL animate = (state & 4) && (old & state & 24);
+    BOOL lift = thumb && ((state ^ old) & 2);
+    CALayer *from = layer.presentationLayer ?: layer;
+    CGFloat pullFrom = from.transform.m41;
+    if (thumb) layer.transform = CATransform3DMakeTranslation(offset, 0, 0);
+    if (!animate) {
+        [layer removeAnimationForKey:@"switchPosition"];
+        [layer removeAnimationForKey:@"switchTrack"];
+        [layer removeAnimationForKey:@"switchThumb"];
+        return;
+    }
+    if ((state ^ old) & 1) {
+        CASpringAnimation *spring = [CASpringAnimation animationWithKeyPath:thumb ? @"position" : @"backgroundColor"];
+        spring.mass = 1;
+        spring.stiffness = s->radii[1];
+        spring.damping = s->radii[2];
+        spring.duration = s->radii[3];
+        if (thumb) {
+            CGPoint prior = CGPointMake(from.position.x + (from.bounds.size.width - frame.size.width) / 2, to.y);
+            spring.fromValue = [NSValue valueWithPoint:prior];
+            spring.toValue = [NSValue valueWithPoint:to];
+            [layer addAnimation:spring forKey:@"switchPosition"];
+        } else {
+            spring.fromValue = (__bridge id)from.backgroundColor;
+            spring.toValue = (__bridge id)srgb(s->color);
+            [layer addAnimation:spring forKey:@"switchTrack"];
+        }
+    }
+    if (lift) {
+        CABasicAnimation *position = [CABasicAnimation animationWithKeyPath:@"position"];
+        position.additive = YES;
+        position.fromValue = [NSValue valueWithPoint:CGPointMake((frame.size.width - from.bounds.size.width) / 2, (frame.size.height - from.bounds.size.height) / 2)];
+        position.toValue = [NSValue valueWithPoint:CGPointZero];
+        CABasicAnimation *size = [CABasicAnimation animationWithKeyPath:@"bounds"];
+        size.fromValue = [NSValue valueWithRect:from.bounds];
+        size.toValue = [NSValue valueWithRect:bounds];
+        CABasicAnimation *corner = [CABasicAnimation animationWithKeyPath:@"cornerRadius"];
+        corner.fromValue = @(from.cornerRadius);
+        corner.toValue = @(radius);
+        CABasicAnimation *pull = [CABasicAnimation animationWithKeyPath:@"transform.translation.x"];
+        pull.additive = YES;
+        pull.fromValue = @(pullFrom - offset);
+        pull.toValue = @0;
+        CAAnimationGroup *group = [CAAnimationGroup animation];
+        group.animations = @[position, size, corner, pull];
+        group.duration = s->args[4];
+        for (CAAnimation *part in group.animations) {
+            part.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+            part.duration = group.duration;
+        }
+        [layer addAnimation:group forKey:@"switchThumb"];
+    }
 }
 
 static void releasePaint(LoomDisplayLayer *dl) {
@@ -1999,6 +2062,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         dl = (LoomDisplayLayer *)layer;
     }
     if (dl) {
+        if (s->kind == 30 && (s->flags & 24)) moveSwitch(dl, frame, s);
         dlSetBoundsPos(dl, bounds, frame.origin);
     } else {
         layer.bounds = bounds;
@@ -2108,8 +2172,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             layer.backgroundColor = srgb(s->color);
             layer.shadowOffset = CGSizeMake(s->args[0],s->args[1]);
             layer.shadowRadius = s->args[2];
-            layer.borderWidth = s->args[4];
-            if (s->args[4] > 0) {
+            layer.borderWidth = (s->flags & 24) ? 0 : s->args[4];
+            if (layer.borderWidth > 0) {
                 layer.borderColor = srgb(s->radii);
                 layer.cornerRadius = bounds.size.width / 2;
                 layer.shadowColor = srgb((double[]){0, 0, 0, s->args[3]});

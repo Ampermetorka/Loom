@@ -428,6 +428,18 @@ impl Scene {
         self.voices.get(id)?.playback()
     }
 
+    pub(crate) fn cancel_switch(&mut self) {
+        if let Some((id, _)) = self.held_switch
+            && let Some(position) = self.toggle_positions.get_mut(&id)
+        {
+            position.cancelled = true;
+        }
+    }
+
+    pub fn switch_pose(&self, id: InstanceId) -> Option<(bool, bool, bool, f64)> {
+        self.toggle_positions.get(&id)?.native
+    }
+
     pub fn checkmark_pose(&self, id: InstanceId) -> Option<[f64; 2]> {
         self.checkmarks.get(&id).filter(|p| p.drawn).map(|p| p.pose)
     }
@@ -884,11 +896,20 @@ impl Pen<'_> {
         let preview = held.and_then(|held| held.1);
         let chosen = self.into.chosen_switches.iter().find(|chosen| chosen.0 == id);
         let on = preview.map(|preview| preview.0).or_else(|| chosen.map(|chosen| chosen.1)).unwrap_or(value);
+        let native = self.native_cycle();
         let position = self.into.toggle_positions.entry(id).or_insert_with(|| super::toggle::Position::new(on));
-        let (place, moving) = position.update(on, now);
         let offset = preview.map_or(0.0, |preview| preview.1);
-        let (lift, offset, pulled) = position.hold(held.is_some() && !disabled, offset, now);
-        let (glass, raising) = position.glass(held.is_some() && !disabled, unit, lens_time);
+        let pressed = held.is_some() && !disabled;
+        let (glass, raising) = position.glass(pressed, unit, lens_time);
+        let cancelled = std::mem::take(&mut position.cancelled);
+        position.native = native.then_some((on, pressed, now.is_some() && !cancelled, offset));
+        if native {
+            position.drawn = true;
+            if raising { self.again(FRAME); }
+            return super::toggle::Shown { place: f64::from(on), lift: f64::from(pressed), offset, glass };
+        }
+        let (place, moving) = position.update(on, now);
+        let (lift, offset, pulled) = position.hold(pressed, offset, now);
         if moving || pulled || raising { self.again(FRAME); }
         super::toggle::Shown { place, lift, offset, glass }
     }
