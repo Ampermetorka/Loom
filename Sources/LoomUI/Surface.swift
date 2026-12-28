@@ -3,7 +3,8 @@ import LoomCore
 import LoomCoreAnimationCA
 import LoomGeometry
 
-extension Renderer: LoomTextLayerHost, LoomImageLayerHost, LoomTransitionHost, LoomPlaybackHost {
+extension Renderer: LoomTextLayerHost, LoomImageLayerHost, LoomTransitionHost, LoomPlaybackHost, LoomPointerLayerHost, LoomRowLayerHost {
+    func detachRestingRow(_ row: Element) { detach(row) }
     func didDrawLiveText() { counters.liveTextDrawn &+= 1 }
     var limits: LoomLimits { LoomLimits.of(trust) }
 
