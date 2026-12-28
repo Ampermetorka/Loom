@@ -355,9 +355,8 @@ extern "C" fn loom_compiler_run(call: Option<crate::page::host::Call>) -> LoomBr
     }))
 }
 
-#[cfg(feature = "language-server")]
 crate::border! {
-    fill loom_language_server_run = crate::language_server::run;
+    fill loom_cli_run = crate::language_server::run;
 }
 
 #[unsafe(no_mangle)]
