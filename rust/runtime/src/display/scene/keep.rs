@@ -202,6 +202,19 @@ impl Scene {
         }
     }
 
+    fn is_pure_from(&mut self, first: usize) -> bool {
+        let end = self.commands.len();
+        let known = if self.pure.start >= first && self.pure.end <= end { self.pure.clone() } else { first..first };
+        let is_pure = self.commands[first..known.start].iter().chain(&self.commands[known.end..]).all(|c| is_pure_step(&c.step));
+        debug_assert_eq!(is_pure, self.commands[first..].iter().all(|c| is_pure_step(&c.step)));
+        self.pure = match (is_pure, self.pure.end == first && self.pure.start < first) {
+            (false, _) => 0..0,
+            (true, true) => self.pure.start..end,
+            (true, false) => first..end,
+        };
+        is_pure
+    }
+
     pub(super) fn finish_mark(
         &mut self,
         movers: &Movers,
@@ -240,7 +253,7 @@ impl Scene {
             && self.swaps.table[mark.swaps..].iter().all(|swap| swap.motion.is_none() && !swap.live)
             && self.guarded == mark.guarded
             && self.focused_field_seen == mark.focused_field_seen
-            && self.commands[mark.cmd_first as usize..].iter().all(|c| is_pure_step(&c.step));
+            && self.is_pure_from(mark.cmd_first as usize);
         if !clean {
             self.breaks += 1;
             return None;
@@ -284,6 +297,7 @@ impl Scene {
     /// Takes back the commands from `at` on, with every record that reaches into them.
     pub(super) fn cut_commands(&mut self, at: u32) {
         self.commands.truncate(at as usize);
+        self.pure = 0..0;
         while self.seen.pop_if(|seen| seen.cmd_end > at).is_some() {}
         while self.exits.unseen.pop_if(|start| *start >= at as usize).is_some() {}
         while self.loops.pop_if(|known| known.0 >= at as usize).is_some() {}

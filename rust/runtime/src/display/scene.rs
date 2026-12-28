@@ -246,6 +246,7 @@ pub struct Scene {
     glass_tints: super::GlassTints,
     pub wake: Option<f64>,
     pub(super) native_loops: bool,
+    pure: std::ops::Range<usize>,
     due: f64,
     drawn: f64,
     still_since: f64,
@@ -537,6 +538,7 @@ impl Scene {
         self.bends = false;
         self.loops.clear();
         self.commands.clear();
+        self.pure = 0..0;
         self.entering_media.clear();
         self.exits.unseen.clear();
         self.front = 0;

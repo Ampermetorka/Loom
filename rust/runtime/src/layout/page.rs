@@ -149,6 +149,7 @@ pub(super) struct Bound {
     pub(super) content: u64,
     font: u64,
     pub(super) side: u16,
+    described: u32,
     new_for_drawing: bool,
     dynamic_layer: bool,
 }
@@ -1728,6 +1729,7 @@ impl PageLayout {
             content: 0,
             font: 0,
             side: 0,
+            described: 0,
             new_for_drawing: self.entrances.observes(),
             dynamic_layer: false,
         };
@@ -1890,9 +1892,14 @@ impl PageLayout {
         }
     }
 
+    pub fn described(&self, e: u32) -> Option<(u64, u32)> {
+        self.bound.get(e as usize).map(|bound| (bound.identity.0, bound.described))
+    }
+
     pub(super) fn refresh(&mut self, session: &Session<'_>, index: usize) -> Result<()> {
         let e = self.elements[index];
         let instance = &session.instances()[index];
+        self.bound[e as usize].described = session.revision() as u32;
         let props = instance
             .properties
             .slice(session.properties())

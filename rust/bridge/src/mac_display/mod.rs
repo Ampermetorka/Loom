@@ -210,8 +210,7 @@ struct Presenter {
     by_place: Map<tree::Key, usize>,
     by_id: Map<u64, usize>,
     inside: Map<u64, bool>,
-    inherited_look: Map<u32, Option<(u64, u16)>>,
-    look_trail: Vec<u32>,
+    looks: crate::page::host::Looks,
     groups: Vec<(usize, usize, usize)>,
     gone: Vec<bool>,
     changes: Vec<usize>,
@@ -1034,8 +1033,7 @@ impl Presenter {
         self.counts.clear();
         let mut near = tree.nodes.len();
         let mut all = std::mem::take(&mut self.by_place);
-        let mut inherited_look = std::mem::take(&mut self.inherited_look);
-        let mut look_trail = std::mem::take(&mut self.look_trail);
+        self.looks.begin(&s);
         let mut copies = Copies::default();
         let mut reserve = |identity: u64, kind: u32| -> Option<(Place, u64)> {
             let ordinal = self.counts.entry((identity, kind)).or_insert(0);
@@ -1246,11 +1244,20 @@ impl Presenter {
                     .find(|p| p.action.is_none() && p.key == key)
                     .map_or(Value::Null, |p| p.value)
             };
-            let corners_prop = prop_value(109);
+            let [mut corners_prop, mut radius_prop, mut shadow_prop, mut shimmer_prop] = [Value::Null; 4];
+            for prop in props.iter().filter(|p| p.action.is_none()) {
+                match prop.key {
+                    19 => radius_prop = prop.value,
+                    23 => shadow_prop = prop.value,
+                    75 => shimmer_prop = prop.value,
+                    109 => corners_prop = prop.value,
+                    _ => {}
+                }
+            }
             let corner_radius_prop = s
                 .session
                 .values()
-                .double(prop_value(19))
+                .double(radius_prop)
                 .filter(|r| r.is_finite() && *r > 0.);
             let corner_curve = || -> Option<&str> {
                 let Value::Record(record) = corners_prop else { return None };
@@ -1302,7 +1309,7 @@ impl Presenter {
             let has_shadow = s
                 .session
                 .values()
-                .double(prop_value(23))
+                .double(shadow_prop)
                 .is_some_and(|v| v.is_finite() && v > 0.);
             let box_edges = || -> Option<(bool, bool)> {
                 let props = item.properties.slice(s.session.properties())?;
@@ -1332,7 +1339,7 @@ impl Presenter {
                     absorbed.insert(edge);
                 }
             };
-            let shimmer_band = read_shimmer_band(prop_value(75), s.session.values(), &s.layout.theme);
+            let shimmer_band = read_shimmer_band(shimmer_prop, s.session.values(), &s.layout.theme);
             let slider_vertical = item.kind == Kind::Slider as u8
                 && s.session.values().truth(prop_value(188)).unwrap_or(false);
             let slider_line = item.kind == Kind::Slider as u8
@@ -2433,7 +2440,7 @@ impl Presenter {
                                     Value::String(_) => text(132).to_owned(),
                                     _ => node.name.clone(),
                                 };
-                                let look = crate::page::host::element_look(&s, cmd.instance, &mut inherited_look, &mut look_trail);
+                                let look = self.looks.of(&s, cmd.element, cmd.instance);
                                 if let Some(run) = self.counters.get(&s, resources, cmd.instance, &node.name, &count, look, scale)
                                     && run.fits(style)
                                 {
@@ -2741,20 +2748,13 @@ impl Presenter {
                 }
                 (style.frame[0], style.frame[1]) = (x, y);
             }
-            if !style
-                .frame
-                .iter()
-                .chain(&style.args)
-                .chain(&style.radii)
-                .chain(&style.color)
-                .chain(&node.operands)
-                .all(|v| v.is_finite())
-            {
+            let is_finite = |values: &[f64]| !values.iter().fold(false, |bad, v| bad | !v.is_finite());
+            if !(is_finite(&style.frame) && is_finite(&style.args) && is_finite(&style.radii) && is_finite(&style.color) && is_finite(&node.operands)) {
                 return None;
             }
             if matches!(style.kind, 9..=13 | 29 | 40 | 41 | DISPLACEMENT) {
                 style.args[5] = scale;
-                node.look = crate::page::host::element_look(&s, cmd.instance, &mut inherited_look, &mut look_trail);
+                node.look = self.looks.of(&s, cmd.element, cmd.instance);
             }
             let blend = match cmd.step {
                 Step::Group { effect: Effect::Transform(_) | Effect::Project { .. }, end: stop } => scene.commands[i + 1..]
@@ -2907,10 +2907,6 @@ impl Presenter {
         self.first_child = first_child;
         recycle(&mut all);
         self.by_place = all;
-        recycle(&mut inherited_look);
-        self.inherited_look = inherited_look;
-        recycle_vec(&mut look_trail, 512);
-        self.look_trail = look_trail;
         recycle_vec(&mut groups, 512);
         self.groups = groups;
         Some(tree)

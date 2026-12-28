@@ -810,6 +810,12 @@ impl Tree {
         max(0.0, self.content(e).height - self.n(e).frame.height)
     }
 
+    pub(super) fn scroll_count(&self) -> usize {
+        let Slab { items, free } = &self.scrolls;
+        let live = items.iter().filter(|state| state.rows == NIL).count();
+        live - free.iter().filter(|&&at| items[at as usize].rows == NIL).count()
+    }
+
     pub fn anchors_bottom(&self, e: u32) -> bool {
         self.n(e).kind == Kind::Scroll && self.style(e).has(flag::ANCHOR_BOTTOM)
     }
