@@ -20,7 +20,7 @@ use crate::identity::InstanceId;
 use crate::access::TextLink;
 use crate::model::{Frame, Value};
 use crate::session::{Edit, EvaluatedProperty, HostRows, Instance, Kept, RowFacts, RowInputs, Session};
-use std::collections::hash_map::Entry;
+use std::collections::{HashMap, hash_map::Entry};
 use crate::values::{Error, Result, Values};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -386,6 +386,7 @@ pub struct PageLayout {
     pub(crate) load_more: super::load_more::LoadMore,
     pub(crate) sprite_notes: Vec<crate::display::SpriteNote>,
     pub(crate) page_offset: Option<f64>,
+    pub(crate) pin_shifts: HashMap<InstanceId, f64>,
     pub(crate) game_queries: Option<crate::host::GameLink>,
     pub(crate) physics_heard: crate::display::PhysicsHeard,
     pub(crate) physics_trust: crate::model::Trust,
@@ -558,6 +559,7 @@ impl Default for PageLayout {
             load_more: Default::default(),
             sprite_notes: Vec::new(),
             page_offset: None,
+            pin_shifts: HashMap::new(),
             game_queries: None,
             physics_heard: Default::default(),
             physics_trust: crate::model::Trust::Untrusted,
@@ -1571,7 +1573,7 @@ impl PageLayout {
         self.game_queries = session.game_queries();
         self.physics_trust = session.trust();
         self.physics_heard = session.heard();
-        self.limits = MotionLimits::of(session.trust());
+        self.limits = MotionLimits { draws_pins: self.limits.draws_pins, ..MotionLimits::of(session.trust()) };
         self.note(session);
         if self.revision == session.revision() {
             return Ok(());

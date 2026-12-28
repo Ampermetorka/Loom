@@ -1076,7 +1076,7 @@ impl ControlPage {
                 let slot = self.poses.len() as u32;
                 node.pose = Some(slot);
                 self.paths.push(Ridden { slot, element: e, own });
-                self.poses.push(super::pose::on_path(page.path_shift(e), n.frame, own));
+                self.poses.push(super::pose::on_path(page.scroll_shift(e), n.frame, own));
             }
             if let Some(face) = page.resting_cube_side(e) {
                 node.pose = Some(self.poses.len() as u32);
@@ -1307,7 +1307,7 @@ impl ControlPage {
     fn follow_paths(&mut self, page: &PageLayout) {
         for path in &self.paths {
             let frame = page.layout.tree.n(path.element).frame;
-            self.poses[path.slot as usize] = super::pose::on_path(page.path_shift(path.element), frame, path.own);
+            self.poses[path.slot as usize] = super::pose::on_path(page.scroll_shift(path.element), frame, path.own);
         }
     }
 
