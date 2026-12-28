@@ -720,7 +720,11 @@ impl<'doc> Page<'doc> {
             (host.range.end <= count && (range != host.range || retained != host.retained))
                 .then(|| Event::RowsWith(item.identity, host.range.clone(), &host.retained))
         }).collect::<Vec<_>>();
-        self.session.project(|session| session.step(&windows))?;
+        let animation = self.session.animation();
+        self.session.step(&windows)?;
+        if let Some(curve) = animation {
+            self.session.keep_animation(curve);
+        }
         if self.layout.element(0).is_none() {
             self.layout.learn(&mut self.session)?;
             self.layout.sync(&self.session)?;

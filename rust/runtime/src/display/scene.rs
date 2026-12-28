@@ -1547,7 +1547,7 @@ impl PageLayout {
     }
 
     #[inline(always)]
-    fn shows_back(&self, e: u32, effects: &Effects) -> bool {
+    pub(crate) fn shows_back(&self, e: u32, effects: &Effects) -> bool {
         effects.one_sided && self.movers.matrix(e, Some(effects)).is_some_and(|matrix| matrix.faces_away())
     }
 

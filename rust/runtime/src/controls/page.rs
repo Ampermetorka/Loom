@@ -1164,7 +1164,7 @@ impl ControlPage {
                     page.tilts
                         .look(e, tilt, [n.frame.width, n.frame.height], page.layout.scale.max(1.), unit)
                 });
-            if look.as_ref().is_some_and(|look| !look.is_visible) {
+            if look.as_ref().is_some_and(|look| !look.is_visible) || effects.is_some_and(|fx| page.shows_back(e, fx)) {
                 node.hidden = true;
             }
             let leaning = look.and_then(|look| look.matrix);
