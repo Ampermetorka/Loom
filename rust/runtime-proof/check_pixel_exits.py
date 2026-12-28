@@ -409,6 +409,11 @@ ZStack(alignment: .topLeading) {
         ("a text by an offset", f'VStack(spacing: 2) {{ Text("Ab12").font(size: 15).color("#ffffff"){down}\n{hint} }}'),
         ("a part by an offset with a spring", f'VStack(spacing: 2) {{ {box}.offset(x: step > 0 ? 9 : -5, y: step > 0 ? 14 : 0).animation(spring: 0.5)\n{hint} }}'),
         ("a round corner", f'{box}.cornerRadius(step > 0 ? 12 : 0).animation(0.5)'),
+        ("a view by a scale", f'{box}.scale(step > 0 ? 0.6 : 1).animation(0.5)'),
+        ("a part by a scale", f'VStack(spacing: 2) {{ {box}.anchor(.topLeading).scale(step > 0 ? 0.6 : 1).animation(0.5)\n{hint} }}'),
+        ("a text by a scale", f'VStack(spacing: 2) {{ Text("Ab12").font(size: 15).color("#ffffff").scale(step > 0 ? 0.6 : 1).animation(0.5)\n{hint} }}'),
+        ("a part by a turn", f'VStack(spacing: 2) {{ {box}.rotation(step > 0 ? 40 : 0).animation(0.5)\n{hint} }}'),
+        ("a part by a scale on two axes", f'VStack(spacing: 2) {{ {box}.scale(x: step > 0 ? 0.5 : 1.2, y: step > 0 ? 1.3 : 0.8).animation(0.5)\n{hint} }}'),
         ("a part by its opacity", f'VStack(spacing: 2) {{ {box}{dims}\n{hint} }}'),
         ("a part of a round card by its opacity", f'ZStack {{ {box}{dims} }}.frame(width: 90, height: 40).background("#336699").cornerRadius(14).clip()'),
     ):

@@ -8547,6 +8547,55 @@ ZStack {
 }
 
 #[test]
+fn a_part_that_scales_or_turns_goes_on_around_its_own_point_while_its_view_leaves() {
+    use loom_runtime::{
+        display::{Affine, Step},
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let around = |x: f64, y: f64, t: Affine| Affine::moved(-x, -y).then(t).then(Affine::moved(x, y));
+    let (smaller, turned) = (Affine::scaled(0.8, 0.8), Affine::turned(40f64.to_radians()));
+    for (change, look, expected) in [
+        (".scale(moved ? 0.5 : 1.5)", "", around(50., 30., smaller)),
+        (".scale(moved ? 0.5 : 1.5).anchor(.topLeading)", "", around(45., 25., smaller)),
+        (".scale(moved ? 0.5 : 1.5).offset(x: 10)", "", around(60., 30., smaller)),
+        (".scale(moved ? 0.5 : 1.5)", ".offset(y: 10)", around(50., 40., smaller)),
+        (".scale(moved ? 0.5 : 1.5)", ".rotation(90)", around(50., 30., smaller)),
+        (".rotation(moved ? 160 : 0)", "", around(50., 30., turned)),
+        (".rotation(moved ? 160 : 0)", ".scale(0.5)", around(50., 30., turned)),
+        (".scale(moved ? 0.5 : 1.5).offset(x: moved ? 40 : 0)", "", around(60., 30., smaller).then(Affine::moved(10., 0.))),
+    ] {
+        let bytes = compiled(&r##"
+state moved = false
+ZStack {
+    if !moved || moved {
+        ZStack {
+            ZStack {
+                Rect().fill("#0000ff").frame(width: 10, height: 10)CHANGE.animation(duration: 1, curve: "linear")
+            }.frame(width: 20, height: 20)LOOK
+        }.frame(width: 100, height: 60).transition("fade|fade")
+    }
+}.frame(width: 100, height: 60)
+"##.replace("CHANGE", change).replace("LOOK", look));
+        let mut surface = Surface { viewport: Size { width: 100., height: 60. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        surface.now = 1.;
+        page.step(&[Event::Set(SlotId(0), Input::Bool(true))], &[], surface, &mut Room).unwrap();
+        surface.now = 1.25;
+        let moving = page.step(&[], &[], surface, &mut Room).unwrap();
+        let scene = moving.display.drawing().unwrap();
+        let slides = &scene.exits.slides;
+        let is_box = |at: usize| matches!(scene.commands[at].step, Step::Fill { color, .. } if color[2] == 1.);
+        let (part, _) = slides.places(scene.exits.sources[0].slides.clone()).find(|(_, at)| is_box(*at)).unwrap();
+        let slid = slides.at(part, scene.exits.time, 1.5);
+        let whole = Affine::moved(slid.by[0], slid.by[1]).then(slid.turn.unwrap());
+        let sides = |t: Affine| [t.a, t.b, t.c, t.d, t.tx, t.ty];
+        assert!(sides(whole).iter().zip(sides(expected)).all(|(side, goal)| (side - goal).abs() < 1e-6), "{change} {look}: {whole:?} {expected:?}");
+    }
+}
+
+#[test]
 fn the_sides_of_a_border_keep_their_width_while_a_leaving_element_changes_its_size() {
     use loom_runtime::{
         display::Step,

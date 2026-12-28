@@ -1274,7 +1274,7 @@ impl ExitGroups {
                     Some((at..end, ExitOpacity::eased(track, now).filter(|_| leaves)?))
                 }));
             }
-            self.follow(page, commands, changed);
+            self.follow(page, commands, turns, changed);
         }
         if !self.samples.is_empty() {
             self.places.sort_by_key(|place| place.start);
@@ -1313,7 +1313,7 @@ impl ExitGroups {
         self.rebuild_leaving_hosts();
     }
 
-    fn follow(&mut self, page: &PageLayout, commands: &[Command], changed: bool) {
+    fn follow(&mut self, page: &PageLayout, commands: &[Command], origins: &[(usize, [f64; 2])], changed: bool) {
         let movers = &page.movers;
         let was = std::mem::replace(&mut self.known, [movers.runs, commands.len()]);
         let turned = was != self.known || changed || movers.is_turned || !movers.glides || self.slides.is_turned();
@@ -1334,7 +1334,7 @@ impl ExitGroups {
         self.memory.stir(page);
         for source in &mut self.sources {
             source.slides = if movers.glides && self.memory.is_stirred(source.element) {
-                slides.capture(page, commands, source.start..source.end, source.element, source.is_carried())
+                slides.capture(page, commands, origins, source.start..source.end, source.element, source.is_carried())
             } else {
                 0..0
             };
