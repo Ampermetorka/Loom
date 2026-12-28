@@ -1301,7 +1301,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         let known = lentRows[identity], row: Element
         if known == nil || known?.parent != nil, let own = namedElement(node << 32 | ordinal) { row = own }
         else {
-            guard let lent = readTarget(&reply, node: Int(node), keeping: known) else { return nil }
+            guard let lent = readTarget(&reply, node: Int(node), keeping: known, inspecting: name.first?.asString != nil) else { return nil }
             lent.adoptRustFrame(frame, direction: direction, choice: 0)
             lent.rendered = true; row = lent
         }
