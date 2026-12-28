@@ -3049,25 +3049,17 @@ public final class LoomRuntime {
         self.nodes = document.nodes
         self.nodeReads = LoomNodeReadTable(document)
         let scan = projectionBatch?.scan ?? prepared?.scan ?? LoomDocumentScan(document)
-        self.hasPagers = scan.hasPagers
-        self.declinesFocus = scan.declinesFocus
-        self.hasLoadMore = scan.hasLoadMore
-        self.hasGeometryBindings = scan.hasGeometryBindings
-        self.hasBlocksPaging = scan.hasBlocksPaging
-        self.hasSwallowsScroll = scan.hasSwallowsScroll
-        self.hasDragThresholds = scan.hasDragThresholds
-        self.hasBusy = scan.hasBusy
-        self.hasBeenBusy = scan.hasConstantBusy
-        self.hasTransitions = scan.hasTransitions
-        self.hasOpacity = scan.hasOpacity
-        self.hasAdjustables = scan.hasAdjustables
+        (hasPagers, declinesFocus, hasLoadMore) = (scan.hasPagers, scan.declinesFocus, scan.hasLoadMore)
+        (hasGeometryBindings, hasBlocksPaging, hasSwallowsScroll) = (scan.hasGeometryBindings, scan.hasBlocksPaging, scan.hasSwallowsScroll)
+        (hasDragThresholds, hasBusy, hasBeenBusy) = (scan.hasDragThresholds, scan.hasBusy, scan.hasConstantBusy)
+        (hasTransitions, hasOpacity, hasAdjustables) = (scan.hasTransitions, scan.hasOpacity, scan.hasAdjustables)
         self.environment = environment
         self.imageSizes = imageSizes
         self.spanTextLayout = spanTextLayout
         self.swiftSlots = projectionBatch?.slots ?? document.state.map { initialState[$0.name] ?? $0.initial }
         if trust < .app { resetSlotLimits(reusing: projectionBatch) }
         resolveHost()
-        if trust == .app || self.maximumElements == LoomRuntimeLimits.elements && exceeded == nil, let session = openSession?(self) { pageSession = session; swiftSlots = [] }
+        startPageSession(openSession)
         deferLazyForRust = deferLazy
         meterEnter()
         if lazy, !hasGeometryBindings, let plan = pageSession?.platformNodes(pins: document.hasRowPins) { adoptPlatformNodes(plan) }
@@ -3078,6 +3070,12 @@ public final class LoomRuntime {
         var fresh = UpdateResult()
         swap(&fresh, &pending)
         pending.needsLayout = true
+    }
+
+    package func startPageSession(_ open: ((LoomRuntime) -> LoomPageSession?)?) {
+        guard pageSession == nil, trust == .app || maximumElements == LoomRuntimeLimits.elements && exceeded == nil, let session = open?(self) else { return }
+        pageSession = session
+        swiftSlots = []
     }
 
     private func resetSlotLimits(reusing batch: TextProjectionBatch? = nil) {

@@ -121,7 +121,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     public var trust: LoomTrust {
         didSet {
+            let reopen = oldValue != trust && runtime.pageSession != nil
             runtime.trust = trust
+            if reopen { runtime.startPageSession(LoomRustSession.start) }
             renderer.trust = trust
             textSystem.hostTextTrust = trust
             updateWindowInputMonitor()
@@ -138,7 +140,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 check(runtime.root); runtime.root.forEachDescendant(check)
             }
             if detach { discardDrawing(runtime.root) }
-            if detach || (textChanged && committed) { update(force: true) }
+            if detach || (textChanged || reopen) && committed { update(force: true) }
         }
     }
     public var effectBudget: LoomEffectBudget? {
