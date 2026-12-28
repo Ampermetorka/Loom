@@ -3244,6 +3244,12 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         }
         for &idx in &state.changes {
             let (id, n) = &next.nodes[idx];
+            if n.style.kind == 9 && !renewed
+                && let Some(before) = next.places[idx].1
+                && let Some(roll) = counters::transition(&old[before].1, n)
+            {
+                send_style(sink, ctx, 11, *id, &roll);
+            }
             if n.pixels.is_some() && next.places[idx].1.is_some_and(|at| old[at].1.pixels == n.pixels) {
                 send_style(sink, ctx, 2, *id, &n.style);
             } else {

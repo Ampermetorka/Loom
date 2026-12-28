@@ -1281,6 +1281,39 @@ static void roundedMask(LoomMacDisplay *display, CALayer *layer, CGRect bounds, 
     layer.mask = mask;
 }
 
+static void changeDigit(CALayer *layer, const LayerStyle *s) {
+    if (!layer.superlayer || !layer.contents) return;
+    CALayer *old = CALayer.layer;
+    old.anchorPoint = layer.anchorPoint;
+    old.bounds = layer.bounds;
+    old.position = layer.position;
+    old.contentsScale = layer.contentsScale;
+    old.contentsGravity = layer.contentsGravity;
+    old.contents = layer.contents;
+    [layer.superlayer insertSublayer:old below:layer];
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{ [old removeFromSuperlayer]; }];
+    for (int i=0;i<2;i++) {
+        CGFloat scale = s->args[2], offset = (i ? 1 : -1) * s->args[1] * layer.bounds.size.height;
+        CATransform3D pose = CATransform3DMakeScale(scale,scale,1);
+        pose.m41 = layer.bounds.size.width * (1-scale) * 0.5;
+        pose.m42 = layer.bounds.size.height * (1-scale) * 0.5 + offset;
+        CABasicAnimation *move = [CABasicAnimation animationWithKeyPath:@"transform"];
+        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        move.fromValue = [NSValue valueWithCATransform3D:i ? pose : CATransform3DIdentity];
+        move.toValue = [NSValue valueWithCATransform3D:i ? CATransform3DIdentity : pose];
+        fade.fromValue = i ? @(s->args[3]) : @1;
+        fade.toValue = i ? @1 : @(s->args[3]);
+        CAAnimationGroup *roll = CAAnimationGroup.animation;
+        move.duration = fade.duration = roll.duration = s->args[0];
+        roll.timingFunction = [CAMediaTimingFunction functionWithControlPoints:s->color[0] :s->color[1] :s->color[2] :s->color[3]];
+        roll.animations = @[move,fade];
+        [(i ? layer : old) addAnimation:roll forKey:i ? @"enter" : @"retire"];
+    }
+    old.opacity = 0;
+    [CATransaction commit];
+}
+
 static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if (!layer) return;
     if ([layer isKindOfClass:LoomDisplayLayer.class]) {
@@ -1805,6 +1838,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 CFDictionaryRemoveAllValues(display->_prepared);
             }
             if (display->_preparedSources && CFDictionaryGetCount(display->_preparedSources)) CFDictionaryRemoveAllValues(display->_preparedSources);
+            return true;
+        case 11:
+            changeDigit(getLayer(display->_layers, identifier),s);
             return true;
         case 10: {
             NSMutableArray *found = [NSMutableArray arrayWithCapacity:count];
