@@ -167,7 +167,8 @@ fn play(name: &str, system: System) {
     let compared = |line: &str| {
         let key = line.split(' ').next().unwrap_or_default();
         let is_list = name == "typing-list";
-        key.starts_with("reads.") && !(is_list && line.ends_with("\"\"")) || is_list && key == "focus" || ["text", "selection", "marked", "undo", "redo"].contains(&key)
+        key.starts_with("reads.") && !(is_list && line.ends_with("\"\""))
+            || ["focus", "text", "selection", "marked", "undo", "redo"].contains(&key)
     };
     let result = replay_only(name, compared, |event| {
         if event.kind == "open" {
