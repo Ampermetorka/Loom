@@ -11130,6 +11130,56 @@ Rect()
 }
 
 #[test]
+fn the_mask_of_a_word_opens_with_its_box_after_the_first_paint() {
+    use loom_runtime::{display::{Op, Step}, page::{Page, Surface}, session::Event};
+    struct Word;
+    impl loom_runtime::access::AccessHost for Word {}
+    impl TextHost for Word {
+        fn text(&mut self, _: TextItem<'_>, width: f64) -> TextAnswer {
+            TextAnswer { size: Size { width: width.min(80.), height: 16. }, reusable: false }
+        }
+
+        fn image(&mut self, _: &str) -> Size {
+            Size::default()
+        }
+    }
+    let bytes = compiled(r##"
+state open = false
+on toggle() { withAnimation(0.3) { open = !open } }
+ZStack(align: .topLeading) {
+    HStack(spacing: 0) {
+        Text("Row of words").mask { Rect().fill("#000000") }
+    }.frame(width: open ? 120 : 0)
+}.frame(width: 160, height: 32, align: .topLeading)
+"##);
+    let mut surface = Surface { viewport: Size { width: 160., height: 32. }, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Word).unwrap();
+    let _ = page.snapshot().unwrap();
+    let mut frames = Vec::new();
+    for _ in 0..3 {
+        for delay in [0., 0.15, 0.85] {
+            surface.now += delay;
+            let toggle = [Event::Handler("toggle", &[])];
+            let events = if delay == 0. { toggle.as_slice() } else { &[] };
+            let frame = page.step(events, &[], surface, &mut Word).unwrap();
+            let commands = &frame.display.drawing().unwrap().commands;
+            let text = commands.iter().any(|c| matches!(c.step, Step::Content(Op::Text { .. })));
+            let mask = commands.iter().find_map(|c| match c.step {
+                Step::Fill { shell, .. } => Some(shell.frame.width),
+                _ => None,
+            });
+            frames.push((text, mask));
+        }
+    }
+    assert_eq!(frames[0], (true, Some(80.)));
+    assert_eq!(frames[1], (true, Some(80.)));
+    assert_eq!(frames[5], (false, None));
+    assert_eq!(frames[6].1, None);
+    assert!(matches!(frames[7], (true, Some(width)) if width > 0. && width < 80.));
+    assert_eq!(frames[8], (true, Some(80.)));
+}
+
+#[test]
 fn keyframe_inverted_continuous_round_mask_draws_smooth_cutout_without_missing_operands() {
     use loom_render::{list::Surface as PaintSurface, scene_drawing::SceneDrawing};
     use loom_runtime::{

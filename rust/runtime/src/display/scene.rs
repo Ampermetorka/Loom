@@ -2721,7 +2721,9 @@ impl Traversal<'_> {
         let spread = effects.map_or_else(|| 3. * shown_blur.unwrap_or(0.), Effects::spread);
         let spread = entrance.map_or(spread, |p| spread.max(3. * p.blur(0., self.limits.blur)));
         let is_masked = || pen.into.open.iter().any(|&group| {
-            matches!(pen.into.commands[group as usize].step, Step::Group { effect: Effect::Mask { kind: MaskKind::Content, .. }, .. })
+            let command = &pen.into.commands[group as usize];
+            matches!(command.step, Step::Group { effect: Effect::Mask { kind: MaskKind::Content, .. }, .. })
+                && (kind != Kind::Text || command.element != self.layout.tree.n(e).parent)
         });
         let room = match kind {
             Kind::Text | Kind::TextField | Kind::SearchField | Kind::TokenField if shown.is_some() && !is_masked() => Frame {
@@ -3670,6 +3672,9 @@ impl Traversal<'_> {
             for index in 0..self.layout.tree.children(mask).len() {
                 let child = self.layout.tree.children(mask)[index];
                 if self.paints[child as usize].masks {
+                    if has_content && let Self::Layout(page) = self {
+                        page.mark_mask_shown(child);
+                    }
                     self.compose(child,scope,grid,into);
                 }
             }

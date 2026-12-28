@@ -140,6 +140,7 @@ pub(super) mod side {
     pub(super) const REFRESHED: u16 = 1 << 10;
     pub(super) const CHART: u16 = 1 << 11;
     pub(super) const HIDDEN_WORDS: u16 = 1 << 12;
+    pub(super) const MASK_SHOWN: u16 = 1 << 13;
 }
 
 #[derive(Clone, Copy)]
@@ -1851,6 +1852,17 @@ impl PageLayout {
             self.layout.tree.set_children(e, &self.children);
             self.layout.tree.mark(e, true, ParentChange::None);
         }
+    }
+
+    pub(crate) fn mark_mask_shown(&mut self, e: u32) {
+        self.bound[e as usize].side |= side::MASK_SHOWN;
+    }
+
+    pub(crate) fn fresh_text_mask(&self, e: u32) -> bool {
+        let tree = &self.layout.tree;
+        let parent = tree.n(e).parent;
+        self.bound[e as usize].side & side::MASK_SHOWN == 0 && parent != NIL
+            && matches!(tree.children(parent), [label, mask] if *mask == e && tree.n(*label).kind == Kind::Text)
     }
 
     pub(super) fn part_children(&mut self, e: u32) {
