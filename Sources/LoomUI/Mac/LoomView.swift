@@ -1000,7 +1000,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if LoomSwiftTrial.rustOnly {
             layoutEngine.pageSize = { [weak self] element, size, caller in
                 guard let self, self.refuseSwift("layout", caller, id: element.style.id) else { return nil }
-                if element === self.runtime.root, let natural = self.rustPage?.naturalSize(maxWidth: size.width) { return natural }
+                if element === self.runtime.root, let natural = self.rustPage?.naturalSize(maxWidth: size.width, maxHeight: size.height) { return natural }
                 return self.rustPage?.rowFrame(of: element.style.id)?.size ?? element.frame.size
             }
         }

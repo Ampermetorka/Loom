@@ -2463,8 +2463,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let slot = info.slots[index], frame = view.viewRect(fromProjection: slot.offsetBy(dx: info.frame.minX, dy: info.frame.minY))
         return (CGPoint(x: frame.midX, y: frame.midY), CGPoint(x: slot.midX, y: slot.midY))
     }
-    func naturalSize(maxWidth: CGFloat) -> CGSize? {
-        var reply = answer([.string("measure"), .double(maxWidth.isFinite ? maxWidth : -1)], geometry: true, allowsPending: changesFromRender)
+    func naturalSize(maxWidth: CGFloat, maxHeight: CGFloat = .infinity) -> CGSize? {
+        var reply = answer([.string("measure"), .double(maxWidth.isFinite ? maxWidth : -1), .double(maxHeight.isFinite ? maxHeight : -1)], geometry: true, allowsPending: changesFromRender)
         return reply?.size()
     }
     func ownsHorizontalSwipe(at point: CGPoint, revealIsOpen: Bool, edgeZone: (CGFloat) -> CGFloat) -> Bool? {

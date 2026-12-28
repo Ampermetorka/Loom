@@ -246,14 +246,19 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let at = resolve(page, node, name)?;
             write_segments(page, at, &mut w)?;
         }
-        [Input::Text("measure"), width] => {
-            let raw = number(width)?;
-            let max_width = if raw < 0. || !raw.is_finite() { f64::INFINITY } else { raw };
-            let was = live.metrics.missing;
-            live.metrics.missing = false;
-            let size = live.page.measure_root(&mut live.metrics, loom_runtime::layout::box_model::Size { width: max_width, height: f64::INFINITY }).ok()?;
-            let missing = live.metrics.missing;
-            live.metrics.missing = was;
+        [Input::Text("measure"), width, ref rest @ ..] if rest.len() <= 1 => {
+            let limit = |n: f64| if n < 0. || !n.is_finite() { f64::INFINITY } else { n };
+            let proposal = super::Size {
+                width: limit(number(width)?),
+                height: match rest.first() {
+                    Some(value) => limit(number(*value)?),
+                    None => f64::INFINITY,
+                },
+            };
+            let was = std::mem::take(&mut live.metrics.missing);
+            let result = page.measure_root(&mut live.metrics, proposal);
+            let missing = std::mem::replace(&mut live.metrics.missing, was);
+            let size = result.ok()?;
             if missing || !size.width.is_finite() || !size.height.is_finite() { return None; }
             w.floats(&[size.width, size.height])?;
         }
@@ -1000,6 +1005,22 @@ fn holding_a_key_keeps_the_same_row_in_the_window_across_insertions() {
     let clipped = held();
     assert_eq!(i64::from_le_bytes(clipped[9..].try_into().unwrap()), 70);
     assert_eq!(f64::from_le_bytes(clipped[..8].try_into().unwrap()), -10.);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn measure_honors_both_limits_without_replacing_placed_frames() {
+    let document = super::motion_tests::test_document(r#"Rect().fillWidth().fillHeight().id("box")"#);
+    let hex: String = document.iter().map(|byte| format!("{byte:02x}")).collect();
+    let id = host::tests::hosted(&hex, 1);
+    let frame = || query(id, &[Input::Text("frame"), Input::Text("box")]).unwrap();
+    let before = frame();
+    let measure = |height| query(id, &[Input::Text("measure"), Input::Double(91.5), height]);
+    let answer = measure(Input::Int(43)).unwrap();
+    assert_eq!(answer, [91.5_f64.to_le_bytes(), 43_f64.to_le_bytes()].concat());
+    assert!(measure(Input::Null).is_none());
+    assert_eq!(measure(Input::Int(-1)), query(id, &[Input::Text("measure"), Input::Double(91.5)]));
+    assert_eq!(frame(), before);
     assert!(crate::free(id));
 }
 
