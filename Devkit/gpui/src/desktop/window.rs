@@ -987,7 +987,6 @@ impl Render for Page {
                     SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.waits = true));
                     loom_host_redraw();
                 }
-                frame::paint(window, cx);
                 listen(window);
                 drops::listen(window);
                 drag_out::listen(window, cx);
@@ -1055,8 +1054,9 @@ impl Render for Screen {
                     self.page.clone().cached(StyleRefinement::default().size_full())
                 )),
             )
-            .child(canvas(|_, _, _| {}, |_, _, window, _| {
+            .child(canvas(|_, _, _| {}, |_, _, window, cx| {
                 panes::enter(window);
+                frame::paint(window, cx);
                 SHOWN.with_borrow(|shown| shown.iter().for_each(|shown| shown.scene.show_cursor(window)));
                 frame::show_cursor(window);
             }).absolute())
