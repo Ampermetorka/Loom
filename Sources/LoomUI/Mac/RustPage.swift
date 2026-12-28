@@ -1149,20 +1149,18 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             guard var meta = observe([.string("field"), .int(Int(instance))]), let index = meta.count(),
                   view.runtime.document.nodes.indices.contains(index), let locals = meta.values() else { return nil }
             let node = view.runtime.document.nodes[index]
-            if node.hostsPlainTextField || node.kind == .searchField {
-                let layer = old?.layer as? FieldLayer ?? FieldLayer()
-                layer.bounds.size = frame.size
-                guard view.rustDeferredLayout, view.rustNativeBlocker == nil else {
-                    if lentElement(layer) != nil { return layer }
-                    if let old = drawn.removeValue(forKey: id) { clear(old) }
-                    fieldPlaces.add(layer); return layer
-                }
-                if cached === layer, layer.owner?.locals.elementsEqual(locals) == true { return layer }
-                var style = Style()
-                guard let leaf = reader.readLeaf(into: &style) else { return nil }
-                let previous = layer.owner ?? view.renderer.controls.values.first { $0.kind == node.kind && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !ownsField(ObjectIdentifier($0)) }
-                return host(Element.hostedField(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
+            let layer = old?.layer as? FieldLayer ?? FieldLayer()
+            layer.bounds.size = frame.size
+            guard node.hostsPlainTextField || node.kind == .searchField, view.rustDeferredLayout, view.rustNativeBlocker == nil else {
+                if lentElement(layer) != nil { return layer }
+                if let old = drawn.removeValue(forKey: id) { clear(old) }
+                fieldPlaces.add(layer); return layer
             }
+            if cached === layer, layer.owner?.locals.elementsEqual(locals) == true { return layer }
+            var style = Style()
+            guard let leaf = reader.readLeaf(into: &style) else { return nil }
+            let previous = layer.owner ?? view.renderer.controls.values.first { $0.kind == node.kind && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !ownsField(ObjectIdentifier($0)) }
+            return host(Element.hostedField(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
         }
         if let cached { return cached }
         if kind == .media {

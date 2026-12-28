@@ -2363,11 +2363,6 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     }
                 }
             }
-            if (s->kind == LoomMacResourceControl && s->flags == 9) {
-                CALayer *field = content.sublayers.firstObject;
-                field.backgroundColor = NULL;
-                field.cornerRadius = 0;
-            }
             content.frame = bounds;
             if (layer.sublayers.count != 1 || layer.sublayers.firstObject != content) {
                 layer.sublayers = @[content];
