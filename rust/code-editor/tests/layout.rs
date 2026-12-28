@@ -8,6 +8,19 @@ fn strings(layout: &CodeLayout) -> Vec<String> {
     layout.rows().iter().map(|row| layout.string(row.range.clone())).collect()
 }
 
+#[test]
+fn caret_lookup_stays_on_the_requested_logical_line() {
+    let source = layout(&format!("a\n{}\n\nend", "abcde".repeat(70)), 8.0);
+    for line in 1..=4 {
+        let rows = source.rows();
+        let first = rows.iter().position(|row| row.line == line).unwrap();
+        for offset in 0..=360 {
+            let count = rows[first + 1..].iter().take_while(|r| r.line == line && r.range.start <= offset).count();
+            assert_eq!(source.row(offset, line), first + count);
+        }
+    }
+}
+
 fn at(x: f64, y: f64) -> Point {
     Point { x, y }
 }

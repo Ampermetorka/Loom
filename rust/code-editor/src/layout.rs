@@ -142,11 +142,10 @@ impl CodeLayout {
     }
 
     pub fn row(&self, offset: usize, line: usize) -> usize {
-        let mut row = self.first_rows[line.clamp(1, self.first_rows.len()) - 1];
-        while row + 1 < self.rows.len() && !self.rows[row + 1].is_first && self.rows[row + 1].range.start <= offset {
-            row += 1;
-        }
-        row
+        let index = line.clamp(1, self.first_rows.len()) - 1;
+        let first = self.first_rows[index];
+        let end = self.first_rows.get(index + 1).copied().unwrap_or(self.rows.len());
+        first + self.rows[first + 1..end].partition_point(|row| row.range.start <= offset)
     }
 
     pub fn x_of(&self, offset: usize, row: usize) -> f64 {
