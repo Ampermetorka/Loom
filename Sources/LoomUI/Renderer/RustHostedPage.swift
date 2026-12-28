@@ -51,7 +51,6 @@ final class RustHostedPage {
 
     static func wheelRefusal(_ document: Document) -> String? {
         if !loomRustControls, document.uses(.reveal, .onSwipe) { return "swipe actions" }
-        if Screen.rustWheel, document.uses(.vertical), document.nodes.contains(where: { $0.kind == .slider && $0.props.contains { $0.key == .vertical } }) { return "vertical slider" }
         if document.uses(.pager), document.uses(.reveal, .onSwipe) { return "swipe actions on pages that turn" }
         return nil
     }

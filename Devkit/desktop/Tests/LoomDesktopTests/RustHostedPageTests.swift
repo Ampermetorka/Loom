@@ -352,17 +352,20 @@ final class RustHostedPageTests: XCTestCase {
         }
     }
 
-    func testAVerticalSliderKeepsTheWheelWhileRustDrawsThePage() throws {
+    func testAVerticalSliderUsesTheRustWheelWhileRustDrawsThePage() throws {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         hold(Screen.rustWheel, true) { Screen.rustWheel = $0 }
         let screen = try open("state level = 0.5\nSlider(value: $level, vertical: true).frame(width: 40, height: 100)", CGSize(width: 200, height: 100))
-        for on in [true, false] {
-            Screen.rustWheel = on
-            XCTAssertEqual(RustHostedPage.wheelRefusal(screen.document), on ? "vertical slider" : nil)
-            XCTAssertFalse(screen.usesRustWheel)
-            _ = try paintedData(screen.size) { screen.frame(screen.size, scale: $0, time: 1) }
-            XCTAssertTrue(screen.drawsRustPage)
-        }
+        XCTAssertNil(RustHostedPage.wheelRefusal(screen.document))
+        XCTAssertTrue(screen.usesRustWheel)
+        _ = try paintedData(screen.size) { screen.frame(screen.size, scale: $0, time: 1) }
+        XCTAssertTrue(screen.drawsRustPage)
+
+        let point = CGPoint(x: 20, y: 50)
+        XCTAssertTrue(screen.scroll(point, dx: 0, dy: 6, precise: true))
+        XCTAssertEqual(screen.runtime.value(of: "level"), .double(0.6))
+        XCTAssertTrue(screen.scroll(point, dx: 0, dy: -560, precise: false))
+        XCTAssertEqual(screen.runtime.value(of: "level"), .double(0.4))
     }
 
     func testAPressRightAfterTheHostMovedAListLightsTheRowUnderItInRustAsInSwift() throws {
