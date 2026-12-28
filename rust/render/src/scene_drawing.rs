@@ -480,6 +480,26 @@ impl SceneDrawing {
                         children: end.checked_sub(at as u32 + 1).ok_or(Error::Group)?,
                     }
                 }
+                Step::Group {
+                    effect: Effect::Project { matrix, anchor },
+                    end,
+                } => {
+                    let &matrix = scene
+                        .matrices
+                        .get(matrix as usize)
+                        .ok_or(Error::Index)?;
+                    let projection = crate::turns::Projection::around(matrix.0, anchor);
+                    let layer = match projection.affine() {
+                        Some(flat) => Layer::Transform(flat),
+                        None => Layer::Project(projection),
+                    };
+                    let index = drawing.layers.len() as u32;
+                    drawing.layers.push(layer);
+                    Command::Group {
+                        layer: index,
+                        children: end.checked_sub(at as u32 + 1).ok_or(Error::Group)?,
+                    }
+                }
                 Step::Group { effect, end } => {
                     let layer = group(effect, at, viewport)?;
                     let index = drawing.layers.len() as u32;

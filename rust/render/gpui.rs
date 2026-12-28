@@ -1135,6 +1135,17 @@ impl<'a> Batch<'a> {
                 }
                 Ok(())
             }
+            Layer::Project(projection) => {
+                if !soft::loom_turn_begin() {
+                    return Err(Error::Effect);
+                }
+                let result = self.draw(children, 1.);
+                let [a, b, p, c, d, q, tx, ty, r] = projection.0.map(|v| v as f32);
+                soft::loom_turn_depth(p, q, r);
+                let alpha = if result.is_ok() { opacity as f32 } else { f32::NAN };
+                soft::loom_turn_end(a, b, c, d, tx, ty, alpha);
+                result
+            }
             Layer::ContentShadow {
                 offset,
                 sigma,

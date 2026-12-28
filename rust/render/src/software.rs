@@ -306,6 +306,14 @@ impl<'a> Painter<'a> {
                 }
                 .turned(image, t, children, clip);
             }
+            Layer::Project(projection) => {
+                return Self {
+                    transformed: true,
+                    flat_frost: true,
+                    ..*self
+                }
+                .projected(image, projection, children, clip);
+            }
             Layer::Mask { content, bounds } => return self.masked(image, content, bounds, children, clip),
             Layer::Cut { bounds, mode } => return self.cut(image, bounds, mode, children, clip),
             Layer::CrossFade { before, progress } => {
