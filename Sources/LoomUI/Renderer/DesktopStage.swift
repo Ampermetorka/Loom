@@ -1031,6 +1031,12 @@ public final class DesktopStage: LoomWindowSystem {
             clips = clips.map { DesktopStage.mirrored($0, in: container, side) }
         }
 
+        mutating func takeWholePixels(_ scale: CGFloat) {
+            let shown = picture.map { SimpleLayer.wholePixels($0.frame.offsetBy(dx: frame.minX, dy: frame.minY), scale) }
+            (frame, clip) = (SimpleLayer.wholePixels(frame, scale), SimpleLayer.wholePixels(clip, scale))
+            if let shown { picture?.frame = shown.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+        }
+
         mutating func cut(by round: LoomRoundedClip) {
             guard mask == nil else {
                 guard turn == 0, shift == .zero else { return }
@@ -1872,6 +1878,7 @@ public final class DesktopStage: LoomWindowSystem {
         if !shown.isNull, shown.width > 0, shown.height > 0, picture != nil || dust != nil || (layer.paintedFill?.alpha ?? 0) > 0 {
             placed.append(Placed(id: Self.id(layer), fill: layer.paintedFill ?? .clear, document: nil, picture: picture, fade: layer.contentsFade, frame: frame, clip: shown, radius: 0, own: Cut.corners(of: shapes, at: shown), opacity: opacity,
                                  turn: layer.shownTurn, blend: blend, dust: dust))
+            if layer.edgeAntialiasingMask.isEmpty, layer.shownTurn == 0 { placed[placed.count - 1].takeWholePixels(SimpleLayer.screenScale) }
         }
         if !cutsInside, shown == own, layer.shownTurn == 0, layer.cutCorners != nil, let cut = shapes.last { Self.round(&placed[first...], by: cut) }
         let inner = cutsInside ? own : clip, inside = placed.count
