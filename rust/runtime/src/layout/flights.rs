@@ -81,6 +81,11 @@ struct Mover<'a, 's, H> {
 }
 
 impl PageLayout {
+    pub fn holds_row(&self, scroll: u32) -> bool {
+        let id = self.identity(scroll);
+        self.flights.anchors.iter().any(|a| a.scroll == id)
+    }
+
     pub fn held_row_in_view(&self, scroll: u32, slide: f64) -> Option<(InstanceId, usize, f64)> {
         let offset = position(&self.layout.tree, scroll) + slide;
         let height = self.layout.tree.n(scroll).frame.height;

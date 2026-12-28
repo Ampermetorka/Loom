@@ -232,17 +232,15 @@ final class ScrollTargetsTests: LoomUITestCase {
 
     func testAHoldOnOneScrollViewLeavesTheFastPathsOfTheOtherOpen() throws {
         let view = try twoScrollView()
-        let a = try XCTUnwrap(view.scrollElement(id: "a"))
-        let b = try XCTUnwrap(view.scrollElement(id: "b"))
-        XCTAssertFalse(view.heldBlocksFastPath(a))
-        XCTAssertFalse(view.heldBlocksFastPath(b))
+        let b = try XCTUnwrap(view.scrollElement(id: "b")), page = try XCTUnwrap(view.rustPage)
+        func holds(_ id: String) -> UInt8? { var r = page.observe([.string("holdsRow"), .string(id)]); return r?.byte() }
+        XCTAssertEqual([holds("a"), holds("b")], [0, 0])
         view.setScrollPosition(try XCTUnwrap(view.scrollPosition(of: b)), in: b, updateImmediately: false)
-        XCTAssertTrue(view.heldBlocksFastPath(b))
-        XCTAssertFalse(view.heldBlocksFastPath(a))
+        XCTAssertEqual([holds("a"), holds("b")], [0, 1])
         view.setScrollPosition(nil, in: b)
-        XCTAssertFalse(view.heldBlocksFastPath(b))
+        XCTAssertEqual([holds("a"), holds("b")], [0, 0])
         view.setScrollPosition(try XCTUnwrap(view.scrollPosition()), updateImmediately: false)
-        XCTAssertTrue(view.heldBlocksFastPath(a))
+        XCTAssertEqual([holds("a"), holds("b")], [1, 0])
     }
 
     func testScrollElementSkipsUnchosenFitsAlternativesAndRemembersMisses() throws {

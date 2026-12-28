@@ -1519,6 +1519,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.string(&region.text)?;
             }
         }
+        [Input::Text("holdsRow"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let layout = page.snapshot().ok()?.layout;
+            w.byte(layout.holds_row(layout.element(at as usize)?).into())?;
+        }
         [Input::Text("heldRow"), Input::Int(instance), slide] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
