@@ -2267,3 +2267,63 @@ on press() { emit("sent") }"#);
     }
     assert!(crate::free(page));
 }
+
+#[test]
+fn render_tracks_host_text_names_from_surface_field_13() {
+    use loom_runtime::session::Input;
+    let document = motion_tests::test_document(r#"
+        VStack {
+            Text(spans: [["host": "msg/shown", "gen": 3, "text": "hi"]])
+            Text(spans: [["host": "msg/hidden", "gen": 1, "text": "no"]]).opacity(0)
+        }
+    "#);
+    let page = host::tests::hosted_document(&document, 1);
+    let surface = |names: Option<&[&str]>| {
+        let mut fields = vec![
+            int(320), int(240), int(1), int(1), int(1), int(0), vec![0], int(1),
+            vec![0], vec![0], list(&[]), list(&[int(0), vec![1]]), vec![0],
+        ];
+        if let Some(names) = names {
+            fields.push(list(&names.iter().map(|s| text(s)).collect::<Vec<_>>()));
+        }
+        list(&fields)
+    };
+    let needed = || -> Vec<(String, i64)> {
+        let bytes = super::queries::query(page, &[Input::Text("neededHostTexts")]).unwrap();
+        let count = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
+        let mut at = 4;
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let len = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+            at += 4;
+            let name = std::str::from_utf8(&bytes[at..at + len]).unwrap().to_owned();
+            at += len;
+            let gen_val = i64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+            at += 8;
+            out.push((name, gen_val));
+        }
+        assert_eq!(at, bytes.len());
+        out
+    };
+    let needs = || super::queries::query(page, &[Input::Text("needsHostTexts")]);
+
+    ask(page, &[text("render"), surface(Some(&["msg/shown", "msg/hidden", "msg/unused"])), list(&[])]).unwrap();
+    assert_eq!(needs(), Some(vec![1]));
+    assert_eq!(needed(), vec![("msg/shown".to_owned(), 3)]);
+
+    ask(page, &[text("render"), surface(None), list(&[])]).unwrap();
+    assert_eq!(needs(), Some(vec![1]));
+    assert_eq!(needed(), vec![("msg/shown".to_owned(), 3)]);
+
+    let ready = [Input::Text("msg/shown"), Input::Int(3), Input::Int(0), Input::Double(20.), Input::Double(14.), Input::Null, Input::Int(1), Input::List(&[])];
+    assert_eq!(super::queries::query(page, &[Input::Text("hostTextLayouts"), Input::List(&[Input::List(&ready)])]), Some(vec![1]));
+    assert_eq!(needs(), Some(vec![0]));
+    ask(page, &[text("render"), surface(None), list(&[]), list(&[vec![7, 0, 0, 0, 0], vec![0]])]).unwrap();
+    assert_eq!(needs(), Some(vec![1]));
+    assert_eq!(needed(), vec![("msg/shown".to_owned(), 3)]);
+
+    ask(page, &[text("render"), surface(Some(&[])), list(&[])]).unwrap();
+    assert_eq!(needs(), Some(vec![0]));
+    assert!(needed().is_empty());
+    assert!(crate::free(page));
+}

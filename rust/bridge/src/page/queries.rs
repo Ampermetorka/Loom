@@ -418,6 +418,32 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
             for spark in sparks { w.floats(&spark)?; }
         }
+        [Input::Text("needsHostTexts")] => w.byte((!page.needed_host_texts().is_empty()).into())?,
+        [Input::Text("neededHostTexts")] => {
+            let needed = page.needed_host_texts();
+            let count = needed.len().min(loom_runtime::layout::host_text::MAX_BATCH);
+            w.count(count)?;
+            for (name, generation) in &needed[..count] {
+                w.string(name)?;
+                w.put(&generation.to_le_bytes())?;
+            }
+        }
+        [Input::Text("hostTextLayouts"), Input::List(items)] => {
+            let decoded = decode_host_text_batch(items)?;
+            let affected = page.put_host_text_layouts(decoded);
+            if !affected.is_empty() {
+                live.metrics.forget_hosted_texts(page.session(), &affected);
+            }
+            w.byte(1)?;
+        }
+        [Input::Text("dropHostTexts"), Input::List(items)] => {
+            let names = items.iter().copied().map(super::text).collect::<Option<Vec<_>>>()?;
+            let affected = page.drop_host_texts(&names);
+            if !affected.is_empty() {
+                live.metrics.forget_hosted_texts(page.session(), &affected);
+            }
+            w.byte(1)?;
+        }
         [Input::Text("needsWallpaper")] => w.byte(page.snapshot().ok()?.layout.needs_theme_wallpaper().into())?,
         [Input::Text("leaving")] => w.byte(page.snapshot().ok()?.display.drawing().is_some_and(|scene| scene.exits.is_leaving()).into())?,
         [Input::Text("wallpaperPhase"), Input::Text(id)] => {
@@ -2360,6 +2386,100 @@ fn found_mark(mark: Input<'_>) -> Option<(Input<'_>, [f64; 4], Vec<Frame>)> {
     Some((way, numbers(color)?.try_into().ok()?, frames))
 }
 
+fn decode_host_text_batch(
+    items: &[Input<'_>],
+) -> Option<Vec<(String, i64, loom_runtime::layout::host_text::HostTextEntry)>> {
+    use loom_runtime::layout::{
+        box_model::Size,
+        host_text::{
+            HostTextEntry, HostTextFont, HostTextLayout, HostTextPiece, HostTextStep,
+            MAX_BATCH, MAX_NAME_BYTES, MAX_STEPS,
+        },
+    };
+    if items.len() > MAX_BATCH {
+        return None;
+    }
+    let rgba = |v: Input<'_>| -> Option<[f64; 4]> {
+        let &[r, g, b, a] = super::list(v)? else { return None };
+        Some([number(r)?, number(g)?, number(b)?, number(a)?])
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for &item in items {
+        let fields = super::list(item)?;
+        let name = super::text(*fields.first()?)?;
+        let generation: i64 = integer(*fields.get(1)?)?;
+        let kind: u8 = integer(*fields.get(2)?)?;
+        let bad_name = name.is_empty() || name.len() > MAX_NAME_BYTES;
+        let entry = match kind {
+            1 if fields.len() == 3 => HostTextEntry::Complex,
+            2 if fields.len() == 3 => HostTextEntry::Plain,
+            0 if fields.len() == 8 => {
+                let width = number(fields[3])?;
+                let height = number(fields[4])?;
+                let baseline = match fields[5] {
+                    Input::Null => None,
+                    v => Some(number(v)?),
+                };
+                let lines: u32 = integer(fields[6])?;
+                let raw_steps = super::list(fields[7])?;
+                if bad_name || raw_steps.len() > MAX_STEPS {
+                    HostTextEntry::Complex
+                } else {
+                    let mut steps = Vec::with_capacity(raw_steps.len());
+                    for &raw in raw_steps {
+                        let step = super::list(raw)?;
+                        let tag: u8 = integer(*step.first()?)?;
+                        match tag {
+                            0 if step.len() == 9 || (step.len() == 6 && matches!(step[5], Input::Null)) => {
+                                let rect = Frame {
+                                    x: number(step[1])?,
+                                    y: number(step[2])?,
+                                    width: number(step[3])?,
+                                    height: number(step[4])?,
+                                };
+                                let color = if step.len() == 9 {
+                                    Some([number(step[5])?, number(step[6])?, number(step[7])?, number(step[8])?])
+                                } else {
+                                    None
+                                };
+                                steps.push(HostTextStep::Fill { rect, color });
+                            }
+                            1 if step.len() == 11 => {
+                                let color = match step[8] {
+                                    Input::Null => None,
+                                    v => Some(rgba(v)?),
+                                };
+                                steps.push(HostTextStep::Letters(HostTextPiece {
+                                    text: super::text(step[1])?.to_owned(),
+                                    font: HostTextFont {
+                                        family: super::text(step[2])?.to_owned(),
+                                        size: number(step[3])?,
+                                        weight: number(step[4])?,
+                                        features: super::text(step[5])?.to_owned(),
+                                    },
+                                    kern: number(step[6])?,
+                                    flags: integer(step[7])?,
+                                    color,
+                                    x: number(step[9])?,
+                                    baseline: number(step[10])?,
+                                }));
+                            }
+                            _ => return None,
+                        }
+                    }
+                    let layout = HostTextLayout { size: Size { width, height }, baseline, lines, steps };
+                    if layout.validate() { HostTextEntry::Ready(layout) } else { HostTextEntry::Complex }
+                }
+            }
+            _ => return None,
+        };
+        if !bad_name {
+            out.push((name.to_owned(), generation, entry));
+        }
+    }
+    Some(out)
+}
+
 fn hit_poses(page: &loom_runtime::page::Page<'_>, rest: &[Input<'_>]) -> Option<Vec<(u32, [f64; 9])>> {
     let mut poses = Vec::new();
     for pose in rest {
@@ -3976,4 +4096,214 @@ fn voice_playback_reports_the_current_cycle_and_held_scale() {
         }
     }
     assert!(crate::free(id));
+}
+
+#[cfg(test)]
+#[test]
+fn host_text_layouts_round_trip_validate_replace_and_drop() {
+    use super::{Output, frame, library, motion_tests, step, with_page_snapshot};
+    use loom_runtime::layout::host_text::{HostTextEntry, HostTextStep};
+
+    let document = motion_tests::test_document(r#"
+        state gen = 1
+        VStack {
+            Text("Other")
+            Text(spans: [["host": "msg/1", "gen": gen, "text": "12:34"]])
+        }
+    "#);
+    let id = host::tests::hosted_document(&document, 1);
+    let send_step = |names: Option<&[Input<'_>]>, gen_val: Option<i64>| {
+        let fields = [Input::Int(0), Input::Bool(false)];
+        let mut settings = vec![
+            Input::Int(320), Input::Int(240), Input::Int(0), Input::Int(1), Input::Int(2), Input::Int(0),
+            Input::Null, Input::Int(1), Input::Null, Input::Null, Input::List(&[]), Input::List(&fields), Input::Null,
+        ];
+        settings.extend(names.map(Input::List));
+        let set_event = gen_val.map(|g| [Input::Int(0), Input::Int(0), Input::Int(g)]);
+        let events: Vec<Input<'_>> = set_event.as_ref().map(|e| vec![Input::List(e)]).unwrap_or_default();
+        let mut w = frame::Writer(b"LPI1".to_vec());
+        library::input(&mut w, Input::List(&[Input::List(&settings), Input::List(&[]), Input::List(&events), Input::List(&[])])).unwrap();
+        assert_eq!(step(id, Some(&w.0), Output::Advance).state, crate::DONE);
+    };
+    let read_needed = || -> Vec<(String, i64)> {
+        let bytes = query(id, &[Input::Text("neededHostTexts")]).unwrap();
+        let mut at = 0;
+        let count = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        at += 4;
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let len = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+            at += 4;
+            let name = std::str::from_utf8(&bytes[at..at + len]).unwrap().to_owned();
+            at += len;
+            let gen_val = i64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+            at += 8;
+            out.push((name, gen_val));
+        }
+        assert_eq!(at, bytes.len());
+        out
+    };
+    let motion_flag = || query(id, &[Input::Text("needsHostTexts")]) == Some(vec![1]);
+
+    assert!(!motion_flag());
+    assert!(read_needed().is_empty());
+
+    let unused_owned: Vec<String> = (0..200).map(|i| format!("unused/{i}")).collect();
+    let mut reg_names: Vec<Input<'_>> = vec![Input::Text("msg/1")];
+    reg_names.extend(unused_owned.iter().map(|s| Input::Text(s.as_str())));
+    send_step(Some(&reg_names), None);
+    assert!(motion_flag());
+    assert_eq!(read_needed(), vec![("msg/1".to_owned(), 1)]);
+
+    let fill_step = [
+        Input::Int(0), Input::Double(1.25), Input::Double(2.5), Input::Double(30.75), Input::Double(14.5),
+        Input::Double(0.25), Input::Double(0.5), Input::Double(0.75), Input::Double(0.9),
+    ];
+    let explicit_color = [Input::Double(0.1), Input::Double(0.2), Input::Double(0.3), Input::Double(1.0)];
+    let letter_step_a = [
+        Input::Int(1), Input::Text("12:34"), Input::Text(".SystemUIFont"), Input::Double(11.5),
+        Input::Double(600.), Input::Text("tnum"), Input::Double(-0.25), Input::Int(1 | 8),
+        Input::List(&explicit_color), Input::Double(3.125), Input::Double(12.75),
+    ];
+    let letter_step_b = [
+        Input::Int(1), Input::Text(" ok"), Input::Text("Georgia"), Input::Double(13.),
+        Input::Double(400.), Input::Text(""), Input::Double(0.), Input::Int(0),
+        Input::Null, Input::Double(34.5), Input::Double(12.75),
+    ];
+    let cover_step = [
+        Input::Int(0), Input::Double(5.), Input::Double(1.), Input::Double(12.), Input::Double(10.), Input::Null,
+    ];
+    let steps = [Input::List(&fill_step), Input::List(&letter_step_a), Input::List(&letter_step_b), Input::List(&cover_step)];
+    let good_entry = [
+        Input::Text("msg/1"), Input::Int(1), Input::Int(0), Input::Double(60.5), Input::Double(17.25),
+        Input::Double(12.75), Input::Int(1), Input::List(&steps),
+    ];
+    let bad_nan = [
+        Input::Text("msg/nan"), Input::Int(1), Input::Int(0), Input::Double(f64::NAN), Input::Double(17.),
+        Input::Null, Input::Int(1), Input::List(&[]),
+    ];
+    let bad_empty = [
+        Input::Text(""), Input::Int(1), Input::Int(0), Input::Double(10.), Input::Double(10.),
+        Input::Null, Input::Int(1), Input::List(&[]),
+    ];
+    let bad_flags = [Input::Text("msg/1"), Input::Int(1), Input::Int(9)];
+    let bad_step_tag = [Input::Int(7)];
+    let bad_steps = [Input::List(&bad_step_tag)];
+    let bad_step_entry = [
+        Input::Text("msg/1"), Input::Int(1), Input::Int(0), Input::Double(10.), Input::Double(10.),
+        Input::Null, Input::Int(1), Input::List(&bad_steps),
+    ];
+
+    for bad in [&bad_flags[..], &bad_step_entry[..]] {
+        assert!(query(id, &[Input::Text("hostTextLayouts"), Input::List(&[Input::List(bad)])]).is_none());
+    }
+    assert_eq!(read_needed(), vec![("msg/1".to_owned(), 1)]);
+
+    let cached_texts = || {
+        let handle = find::<PageHandle>(id).unwrap();
+        let guard = handle.try_lock().unwrap();
+        guard.as_ref().unwrap().metrics.hosted_text_count()
+    };
+    let resources_before = with_page_snapshot(id, |s| s.resources).unwrap();
+    let count_before = cached_texts();
+    assert!(count_before >= 2);
+    assert_eq!(
+        query(
+            id,
+            &[
+                Input::Text("hostTextLayouts"),
+                Input::List(&[Input::List(&bad_nan), Input::List(&bad_empty), Input::List(&good_entry)]),
+            ],
+        ),
+        Some(vec![1])
+    );
+    assert!(matches!(
+        with_page_snapshot(id, |s| s.layout.host_text_layouts.get("msg/nan", 1).cloned()).unwrap(),
+        Some(HostTextEntry::Complex)
+    ));
+    assert!(with_page_snapshot(id, |s| s.layout.host_text_layouts.get("", 1).is_none()).unwrap());
+    assert_eq!(cached_texts(), count_before - 1);
+    assert_eq!(with_page_snapshot(id, |s| s.resources).unwrap(), resources_before);
+    assert!(!motion_flag());
+    assert!(read_needed().is_empty());
+
+    let stored = with_page_snapshot(id, |s| s.layout.host_text_layouts.get("msg/1", 1).cloned()).unwrap();
+    let Some(HostTextEntry::Ready(layout)) = stored else { panic!("expected ready layout") };
+    assert_eq!((layout.size.width, layout.size.height, layout.baseline, layout.lines), (60.5, 17.25, Some(12.75), 1));
+    assert_eq!(layout.steps.len(), 4);
+    assert!(matches!(layout.steps[0], HostTextStep::Fill { rect, color } if rect.x == 1.25 && color == Some([0.25, 0.5, 0.75, 0.9])));
+    assert!(matches!(&layout.steps[1], HostTextStep::Letters(p) if p.text == "12:34" && p.font.size == 11.5 && p.font.features == "tnum" && p.color == Some([0.1, 0.2, 0.3, 1.0])));
+    assert!(matches!(&layout.steps[2], HostTextStep::Letters(p) if p.text == " ok" && p.color.is_none()));
+    assert!(matches!(layout.steps[3], HostTextStep::Fill { rect, color } if rect.x == 5. && color.is_none()));
+
+    assert_eq!(
+        query(id, &[Input::Text("dropHostTexts"), Input::List(&[Input::Text("msg/1")])]),
+        Some(vec![1])
+    );
+    assert!(motion_flag());
+    assert_eq!(read_needed(), vec![("msg/1".to_owned(), 1)]);
+    assert!(with_page_snapshot(id, |s| s.layout.host_text_layouts.get("msg/1", 1).is_none()).unwrap());
+
+    let plain = [Input::Text("msg/1"), Input::Int(1), Input::Int(2)];
+    assert_eq!(query(id, &[Input::Text("hostTextLayouts"), Input::List(&[Input::List(&plain)])]), Some(vec![1]));
+    assert!(!motion_flag());
+    assert!(matches!(
+        with_page_snapshot(id, |s| s.layout.host_text_layouts.get("msg/1", 1).cloned()).unwrap(),
+        Some(HostTextEntry::Plain)
+    ));
+
+    send_step(None, Some(2));
+    assert!(motion_flag());
+    assert_eq!(read_needed(), vec![("msg/1".to_owned(), 2)]);
+    assert!(matches!(
+        with_page_snapshot(id, |s| s.layout.host_text_layouts.get("msg/1", 1).cloned()).unwrap(),
+        Some(HostTextEntry::Plain)
+    ));
+
+    let complex = [Input::Text("msg/1"), Input::Int(2), Input::Int(1)];
+    assert_eq!(query(id, &[Input::Text("hostTextLayouts"), Input::List(&[Input::List(&complex)])]), Some(vec![1]));
+    assert!(matches!(
+        with_page_snapshot(id, |s| s.layout.host_text_layouts.get("msg/1", 2).cloned()).unwrap(),
+        Some(HostTextEntry::Complex)
+    ));
+    assert!(matches!(
+        with_page_snapshot(id, |s| s.layout.host_text_layouts.get("msg/1", 1).cloned()).unwrap(),
+        Some(HostTextEntry::Plain)
+    ));
+
+    send_step(Some(&[]), None);
+    assert!(!motion_flag());
+    assert!(read_needed().is_empty());
+    assert!(with_page_snapshot(id, |s| s.layout.host_text_layouts.is_empty()).unwrap());
+    assert!(crate::free(id));
+
+    let many_doc = motion_tests::test_document(r#"
+        VStack(spacing: 0) {
+            for i in range(0, 520) {
+                Text(spans: [["host": "m/" + str(i), "gen": 1, "text": "x"]]).frame(height: 10)
+            }
+        }
+    "#);
+    let many_id = host::tests::hosted_document(&many_doc, 1);
+    let many_owned: Vec<String> = (0..520).map(|i| format!("m/{i}")).collect();
+    let many_names: Vec<Input<'_>> = many_owned.iter().map(|s| Input::Text(s.as_str())).collect();
+    let fields = [Input::Int(0), Input::Bool(false)];
+    let settings = [
+        Input::Int(320), Input::Int(20000), Input::Int(0), Input::Int(1), Input::Int(2), Input::Int(0),
+        Input::Null, Input::Int(1), Input::Null, Input::Null, Input::List(&[]), Input::List(&fields), Input::Null,
+        Input::List(&many_names),
+    ];
+    let mut w = frame::Writer(b"LPI1".to_vec());
+    library::input(&mut w, Input::List(&[Input::List(&settings), Input::List(&[]), Input::List(&[]), Input::List(&[])])).unwrap();
+    assert_eq!(step(many_id, Some(&w.0), Output::Advance).state, crate::DONE);
+    let bytes = query(many_id, &[Input::Text("neededHostTexts")]).unwrap();
+    let count = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
+    assert_eq!(count, loom_runtime::layout::host_text::MAX_BATCH);
+    let many_entries: Vec<[Input<'_>; 3]> = (0..count).map(|i| [Input::Text(many_owned[i].as_str()), Input::Int(1), Input::Int(2)]).collect();
+    let many_batch: Vec<Input<'_>> = many_entries.iter().map(|e| Input::List(e)).collect();
+    assert_eq!(query(many_id, &[Input::Text("hostTextLayouts"), Input::List(&many_batch)]), Some(vec![1]));
+    assert_eq!(query(many_id, &[Input::Text("needsHostTexts")]), Some(vec![0]));
+    let bytes = query(many_id, &[Input::Text("neededHostTexts")]).unwrap();
+    assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 0);
+    assert!(crate::free(many_id));
 }

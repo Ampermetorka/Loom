@@ -578,6 +578,42 @@ impl NativePage {
                     let (_, palette) = palette_slot
                         .get_or_insert_with(|| (theme_gen, snapshot.layout.theme.clone()));
                     let ranged = field_lines.is_none() && desktop_range::is_on(&request);
+                    if field_lines.is_none()
+                        && let Some((name, generation)) =
+                            loom_render::page_text::host_text::host_text_ref(request.properties, request.values)
+                        && request.host_texts.is_some_and(|names| names.contains(name))
+                    {
+                        match request.host_text_layouts.and_then(|cache| cache.get(name, generation)) {
+                            Some(loom_render::page_text::host_text::HostTextEntry::Plain) => {}
+                            Some(loom_render::page_text::host_text::HostTextEntry::Ready(layout)) => {
+                                let interleaved =
+                                    desktop_text::shape_host_text(layout, &request, output, &mut self.blocks)?;
+                                if !interleaved
+                                    && let Some(cache_key) = cache_key
+                                    && self.blocks.len() > blocks_before
+                                {
+                                    let mut produced = self.blocks.split_off(blocks_before);
+                                    let first = produced.remove(0);
+                                    if let Some((block, headers)) = text_cache.store(cache_key, output, first, produced) {
+                                        self.blocks.extend(headers);
+                                        self.blocks.push(block);
+                                    }
+                                }
+                                return Ok(());
+                            }
+                            None | Some(loom_render::page_text::host_text::HostTextEntry::Complex) => {
+                                if layer.opacity <= 0.001 {
+                                    return Ok(());
+                                }
+                                if strict {
+                                    resource = Some("span host".into());
+                                    return Err(Error::Resource);
+                                }
+                                Self::omit(&mut self.reported, snapshot, layer.element, "missing span host");
+                                return Ok(());
+                            }
+                        }
+                    }
                     match desktop_rows::shape(
                         &mut self.paragraphs,
                         &mut self.blocks,

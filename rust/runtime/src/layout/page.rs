@@ -353,6 +353,8 @@ pub struct PageLayout {
     pub fields: FieldHost,
     pub(crate) hosted_fields: std::collections::HashSet<u32>,
     pub host_texts: std::collections::HashSet<String>,
+    pub host_text_layouts: super::host_text::HostTextCache,
+    pub needed_host_texts: Vec<(String, i64)>,
     pub nearest_rows_only: bool,
     pub(super) overscan: Option<super::overscan::Overscan>,
     pub builds_rows_later: bool,
@@ -551,6 +553,8 @@ impl Default for PageLayout {
             fields: FieldHost::PLAIN,
             hosted_fields: Default::default(),
             host_texts: Default::default(),
+            host_text_layouts: Default::default(),
+            needed_host_texts: Vec::new(),
             overscan: None,
             nearest_rows_only: false,
             builds_rows_later: false,
@@ -1282,10 +1286,47 @@ impl PageLayout {
             segment_widths: None,
             session,
             bound: &self.bound,
+            host_texts: &self.host_texts,
+            host_text_layouts: &self.host_text_layouts,
             host,
             failure: None,
         };
         measurer.answer(&self.layout.tree, e, width).map(|answer| answer.size)
+    }
+
+    pub(crate) fn invalidate_host_texts(
+        &mut self,
+        session: &Session<'_>,
+        mut matches: impl FnMut(&str) -> bool,
+    ) -> Vec<u32> {
+        let mut changed = Vec::new();
+        let properties = session.properties();
+        let values = session.values();
+        for (index, item) in session.instances().iter().enumerate() {
+            if item.kind != Kind::Text as u8 {
+                continue;
+            }
+            let Some(props) = item.properties.slice(properties) else {
+                continue;
+            };
+            let Some((name, _)) = super::host_text::host_text_ref(props, values) else {
+                continue;
+            };
+            if !matches(name) {
+                continue;
+            }
+            if let Some(e) = self.element(index) {
+                self.layout.tree.m(e).bits |= bit::TEXT_STALE;
+                self.layout.tree.invalidate(e);
+                if let Ok(instance) = u32::try_from(index) {
+                    changed.push(instance);
+                }
+            }
+        }
+        if !changed.is_empty() {
+            self.laid = None;
+        }
+        changed
     }
 
     pub(super) fn set_outline(&mut self, next: Option<super::focus_outline::FocusOutline>) {
@@ -2683,6 +2724,8 @@ impl PageLayout {
         let properties = session.properties();
         let values = session.values();
         let bound = &self.bound;
+        let host_texts = &self.host_texts;
+        let host_text_layouts = &self.host_text_layouts;
         let mut walk = |start: u32, skip_bounds: bool| {
             stack.clear();
             stack.push(start);
@@ -2703,9 +2746,21 @@ impl PageLayout {
                         && !style.has(flag::COUNTER)
                     {
                         let instance = bound[e as usize].instance;
-                        let line_limit = instances
+                        let props = instances
                             .get(instance as usize)
-                            .and_then(|i| i.properties.slice(properties))
+                            .and_then(|i| i.properties.slice(properties));
+                        if !host_texts.is_empty()
+                            && let Some(props) = props
+                            && let Some((name, generation)) = super::host_text::host_text_ref(props, values)
+                            && host_texts.contains(name)
+                            && matches!(
+                                host_text_layouts.get(name, generation),
+                                Some(super::host_text::HostTextEntry::Ready(_))
+                            )
+                        {
+                            continue;
+                        }
+                        let line_limit = props
                             .and_then(|props| last(props, &[LINE_LIMIT]))
                             .and_then(|v| values.integer(v))
                             .unwrap_or(0);
@@ -2804,6 +2859,8 @@ impl PageLayout {
                         segment_widths: Some(&mut self.segment_widths),
                         session,
                         bound: &self.bound,
+                        host_texts: &self.host_texts,
+                        host_text_layouts: &self.host_text_layouts,
                         host,
                         failure: None,
                     };
@@ -2849,6 +2906,8 @@ impl PageLayout {
             segment_widths: Some(&mut self.segment_widths),
             session,
             bound: &self.bound,
+            host_texts: &self.host_texts,
+            host_text_layouts: &self.host_text_layouts,
             host,
             failure: None,
         };
@@ -2913,6 +2972,8 @@ impl PageLayout {
             segment_widths: Some(&mut self.segment_widths),
             session,
             bound: &self.bound,
+            host_texts: &self.host_texts,
+            host_text_layouts: &self.host_text_layouts,
             host,
             failure: None,
         };
@@ -2940,11 +3001,28 @@ struct PageMeasurer<'a, 'd, H> {
     frames_only: bool,
     session: &'a Session<'d>,
     bound: &'a [Bound],
+    host_texts: &'a std::collections::HashSet<String>,
+    host_text_layouts: &'a super::host_text::HostTextCache,
     host: &'a mut H,
     failure: Option<Error>,
 }
 
 impl<'a, H: TextHost> PageMeasurer<'a, '_, H> {
+    fn ready_host_text(&self, e: u32) -> Option<&'a super::host_text::HostTextLayout> {
+        if self.host_texts.is_empty() {
+            return None;
+        }
+        let (_, props) = self.properties(e);
+        let (name, generation) = super::host_text::host_text_ref(props, self.session.values())?;
+        if !self.host_texts.contains(name) {
+            return None;
+        }
+        match self.host_text_layouts.get(name, generation) {
+            Some(super::host_text::HostTextEntry::Ready(layout)) => Some(layout),
+            _ => None,
+        }
+    }
+
     fn properties(&self, e: u32) -> (u32, &'a [EvaluatedProperty]) {
         let index = self.bound[e as usize].instance;
         let props = self
@@ -2961,6 +3039,9 @@ impl<'a, H: TextHost> PageMeasurer<'a, '_, H> {
     }
 
     fn answer(&mut self, tree: &Tree, e: u32, max_width: f64) -> Result<TextAnswer> {
+        if let Some(layout) = self.ready_host_text(e) {
+            return Ok(TextAnswer { size: layout.size, reusable: true });
+        }
         let (instance, props) = self.properties(e);
         if self.frames_only
             && let Some(size) = self.host.projected_leaf(self.session, instance, tree.n(e).frame, Some(max_width), false)
@@ -3060,10 +3141,16 @@ impl<H: TextHost> Measurer for PageMeasurer<'_, '_, H> {
     }
 
     fn text_broke(&mut self, _: &Tree, e: u32) -> Option<bool> {
+        if let Some(layout) = self.ready_host_text(e) {
+            return Some(layout.lines > 1);
+        }
         self.host.text_broke(self.identity(e)?)
     }
 
     fn first_baseline(&mut self, _: &Tree, e: u32) -> Option<f64> {
+        if let Some(layout) = self.ready_host_text(e) {
+            return layout.baseline;
+        }
         self.host.text_baseline(self.session, self.bound[e as usize].instance)
     }
 

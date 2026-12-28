@@ -135,7 +135,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         let synced = runtime.hasPagers && pageSwipes.isEmpty && hostedPage?.syncPagers(runtime) == true
         if synced { hostingView?.advanceScrolling() }
-        if hostedPage?.isMoving == true || synced { redraw() }
+        if hostedPage?.isMoving == true || hostedPage?.needsHostTexts == true || synced { redraw() }
         if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
         if nested.isEmpty, let pointer, cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: hostedPage?.isMoving == true || synced) { followCursor(pointer) }
         drawnDue = clock.next
@@ -1316,7 +1316,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         type.spoilers.time = clock.now
         type.spoilers.reveal(e)
         spoilersChanged?()
-        if let hosted = type.hosted(e) { return hostedTexts = hostedTexts.mapValues { $0 === hosted ? hosted.uncovered(at: type.spoilers.time) : $0 } }
+        if let hosted = type.hosted(e) {
+            for (id, text) in hostedTexts where text === hosted {
+                hostedTexts[id] = hosted.uncovered(at: type.spoilers.time)
+                hostedPage?.remove(id, through: hosted.generation)
+            }
+            return
+        }
         var p: Element? = e
         while let x = p {
             if let action = x.style.onTextAction {

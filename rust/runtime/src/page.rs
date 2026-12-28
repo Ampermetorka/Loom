@@ -694,6 +694,7 @@ impl<'doc> Page<'doc> {
         if !self.display.is_complete() {
             return Err(Error::Limit("display layers"));
         }
+        self.refresh_needed_host_texts();
         Ok(())
     }
 
@@ -835,12 +836,151 @@ impl<'doc> Page<'doc> {
         self.host_changed |= self.layout.set_host_rows(rows);
     }
 
-    pub fn set_host_texts(&mut self, names: &[&str]) {
-        let current = &mut self.layout.host_texts;
-        if current.len() != names.len() || names.iter().any(|name| !current.contains(*name)) {
-            *current = names.iter().map(|name| (*name).to_owned()).collect();
+    pub fn session(&self) -> &Session<'doc> {
+        &self.session
+    }
+
+    pub fn set_host_texts(&mut self, names: &[&str]) -> Vec<u32> {
+        let current = &self.layout.host_texts;
+        if current.len() == names.len() && names.iter().all(|name| current.contains(*name)) {
+            return Vec::new();
+        }
+        let next: std::collections::HashSet<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        let old = std::mem::take(&mut self.layout.host_texts);
+        let affected = self
+            .layout
+            .invalidate_host_texts(&self.session, |name| old.contains(name) != next.contains(name));
+        self.layout.host_texts = next;
+        self.layout.host_text_layouts.retain_names(&self.layout.host_texts);
+        self.resources += 1;
+        self.host_changed = true;
+        self.refresh_needed_host_texts();
+        affected
+    }
+
+    pub fn put_host_text_layouts(
+        &mut self,
+        entries: Vec<(String, i64, crate::layout::host_text::HostTextEntry)>,
+    ) -> Vec<u32> {
+        if entries.is_empty() {
+            return Vec::new();
+        }
+        let mut names = std::collections::HashSet::with_capacity(entries.len());
+        let mut replaced = false;
+        for (name, generation, entry) in entries {
+            names.insert(name.clone());
+            replaced |= self.layout.host_text_layouts.insert(name, generation, entry);
+        }
+        let affected = self.layout.invalidate_host_texts(&self.session, |name| names.contains(name));
+        if replaced {
             self.resources += 1;
-            self.host_changed = true;
+        }
+        self.host_changed = true;
+        self.refresh_needed_host_texts();
+        affected
+    }
+
+    pub fn drop_host_texts(&mut self, names: &[&str]) -> Vec<u32> {
+        let mut removed = false;
+        for &name in names {
+            removed |= self.layout.host_text_layouts.remove(name);
+        }
+        if !removed {
+            return Vec::new();
+        }
+        let affected = self.layout.invalidate_host_texts(&self.session, |name| names.contains(&name));
+        self.resources += 1;
+        self.host_changed = true;
+        self.refresh_needed_host_texts();
+        affected
+    }
+
+    pub fn clear_host_text_layouts(&mut self) -> Vec<u32> {
+        if !self.layout.host_text_layouts.clear() {
+            return Vec::new();
+        }
+        let affected = self.layout.invalidate_host_texts(&self.session, |_| true);
+        self.resources += 1;
+        self.host_changed = true;
+        self.refresh_needed_host_texts();
+        affected
+    }
+
+    pub fn needed_host_texts(&self) -> &[(String, i64)] {
+        &self.layout.needed_host_texts
+    }
+
+    pub fn refresh_needed_host_texts(&mut self) {
+        self.layout.needed_host_texts.clear();
+        if self.layout.host_texts.is_empty() {
+            return;
+        }
+        let instances = self.session.instances();
+        let properties = self.session.properties();
+        let values = self.session.values();
+        let host_texts = &self.layout.host_texts;
+        let cache = &mut self.layout.host_text_layouts;
+        let limit = cache.limit();
+        let needed = &mut self.layout.needed_host_texts;
+        let mut seen = std::collections::HashSet::new();
+        let mut visit = |instance: u32| {
+            let Some(item) = instances.get(instance as usize) else {
+                return;
+            };
+            if item.kind != crate::layout::tree::Kind::Text as u8 {
+                return;
+            }
+            let Some(props) = item.properties.slice(properties) else {
+                return;
+            };
+            if crate::controls::field_capture::uses_host_text(item.kind, props, values).unwrap_or(false) {
+                return;
+            }
+            let Some((name, generation)) = crate::layout::host_text::host_text_ref(props, values) else {
+                return;
+            };
+            if !host_texts.contains(name) || !seen.insert((name, generation)) {
+                return;
+            }
+            if !cache.touch(name, generation) && seen.len() <= limit {
+                needed.push((name.to_owned(), generation));
+            }
+        };
+        if let Some(scene) = self.display.drawing() {
+            let mut hidden_until = 0usize;
+            for (at, cmd) in scene.commands.iter().enumerate() {
+                match cmd.step {
+                    crate::display::Step::Group {
+                        effect: crate::display::Effect::Opacity(by),
+                        end,
+                    } if by <= 0.001 => {
+                        hidden_until = hidden_until.max(end as usize);
+                    }
+                    crate::display::Step::Content(crate::display::Op::Text { .. }) if at >= hidden_until => {
+                        visit(cmd.instance);
+                    }
+                    _ => {}
+                }
+            }
+        } else {
+            for (i, layer) in self.display.layers.iter().enumerate() {
+                if layer.opacity <= 0.001 {
+                    continue;
+                }
+                let end = self
+                    .display
+                    .layers
+                    .get(i + 1)
+                    .map_or(self.display.ops.len(), |next| next.ops as usize);
+                if self
+                    .display
+                    .ops
+                    .get(layer.ops as usize..end)
+                    .is_some_and(|ops| ops.iter().any(|op| matches!(op, crate::display::Op::Text { .. })))
+                {
+                    visit(layer.instance);
+                }
+            }
         }
     }
 
@@ -4280,6 +4420,7 @@ impl<'doc> Page<'doc> {
         if !self.display.is_complete() {
             return Err(Error::Limit("display layers"));
         }
+        self.refresh_needed_host_texts();
         if let Some(events) = self
             .display
             .drawing_mut()
