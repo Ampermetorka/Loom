@@ -2024,26 +2024,49 @@ impl Presenter {
                         && color[..3] == [0.; 3]
                         && shell.frame.width == shell.frame.height
                         && shell.radii.iter().all(|r| *r == shell.frame.width / 2.)
-                        && (slider_vertical || !s.session.values().double(prop_value(202)).is_some_and(|v| v > 0.))
                         && let Some(next) = scene.commands.get(i + 1)
                         && next.instance == cmd.instance
                         && let Step::Fill { shell: fill, color: ink } = next.step
                         && fill == shell =>
                 {
-                    style.kind = 30;
-                    style.shell(shell);
-                    style.color = ink;
-                    style.args[..4].copy_from_slice(&[offset[0], offset[1], radius, color[3]]);
-                    absorbed.insert(i + 1);
-                    if slider_vertical
-                        && let Some(ring) = scene.commands.get(i + 2)
-                        && ring.instance == cmd.instance
-                        && let Step::Border { shell: edge, stroke } = ring.step
-                        && edge == shell && stroke.dash.count == 0 && stroke.trim.is_none()
+                    if !slider_vertical && !slider_line
+                        && s.session.values().double(prop_value(202)) == Some(shell.frame.width)
+                        && let Some(track) = scene.commands[..i].iter().rev().take(3)
+                            .take_while(|c| c.instance == cmd.instance)
+                            .filter_map(|c| match c.step {
+                                Step::Fill { shell, .. } if shell.frame.height == 2. => Some(shell.frame),
+                                _ => None,
+                            }).last()
                     {
-                        style.args[4] = metrics.stroke(stroke.width);
-                        style.radii = stroke.color;
-                        absorbed.insert(i + 2);
+                        let d = shell.frame.width;
+                        let left = track.x - d / 2.;
+                        let right = track.x + track.width + d / 2.;
+                        let pixel = (shell.frame.x - left) * scale;
+                        let shift = (pixel.fract() * 16.).round() / 16.;
+                        let x = left + pixel.floor() / scale - 3.;
+                        let width = d + 6. + 1. / scale;
+                        style.kind = 35;
+                        style.flags = 1;
+                        style.rect(Frame { x, y: shell.frame.y - 3., width, height: d + 6. });
+                        style.color = ink;
+                        style.args = [d, shift, (left - x).max(0.), (x + width - right).max(0.), 0., scale];
+                        absorbed.insert(i + 1);
+                    } else {
+                        style.kind = 30;
+                        style.shell(shell);
+                        style.color = ink;
+                        style.args[..4].copy_from_slice(&[offset[0], offset[1], radius, color[3]]);
+                        absorbed.insert(i + 1);
+                        if slider_vertical
+                            && let Some(ring) = scene.commands.get(i + 2)
+                            && ring.instance == cmd.instance
+                            && let Step::Border { shell: edge, stroke } = ring.step
+                            && edge == shell && stroke.dash.count == 0 && stroke.trim.is_none()
+                        {
+                            style.args[4] = metrics.stroke(stroke.width);
+                            style.radii = stroke.color;
+                            absorbed.insert(i + 2);
+                        }
                     }
                 }
                 Step::Shadow {

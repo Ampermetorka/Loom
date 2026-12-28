@@ -549,41 +549,51 @@ typedef struct {
     BOOL valid;
 } SliderKnobCacheEntry;
 
-static void paintSliderKnob(CALayer *layer, CGRect bounds, const double ringRgba[4], const double discRgba[4], CGFloat scale) {
-    CGFloat d = bounds.size.width;
-    CGFloat px = ceil(d * scale);
+static void paintSliderKnob(CALayer *layer, CGRect bounds, const LayerStyle *s) {
+    BOOL padded = (s->flags & 1) != 0;
+    CGFloat scale = MAX(1.0, s->args[5]);
+    CGFloat d = padded ? s->args[0] : bounds.size.width;
+    CGFloat w = ceil(bounds.size.width * scale), h = ceil(bounds.size.height * scale);
     layer.backgroundColor = NULL;
     layer.cornerRadius = 0;
     layer.borderWidth = 0;
     layer.borderColor = NULL;
     layer.mask = nil;
-    if (!isfinite(px) || px < 1 || px > 1024) {
+    if (!isfinite(w) || !isfinite(h) || w < 1 || h < 1 || w > 1024 || h > 1024) {
         layer.contents = nil;
         return;
     }
-    size_t side = (size_t)px;
+    size_t width = (size_t)w, height = (size_t)h;
     static SliderKnobCacheEntry cache[32];
     uint64_t key[11];
     double dd = d, dscale = scale;
-    key[0] = (uint64_t)side;
+    key[0] = width | (height << 12) | ((uint64_t)padded << 24);
     memcpy(&key[1], &dd, sizeof(uint64_t));
     memcpy(&key[2], &dscale, sizeof(uint64_t));
-    memcpy(&key[3], ringRgba, 4 * sizeof(uint64_t));
-    memcpy(&key[7], discRgba, 4 * sizeof(uint64_t));
+    memcpy(&key[3], s->color, 4 * sizeof(uint64_t));
+    memcpy(&key[7], s->args, 4 * sizeof(uint64_t));
     SliderKnobCacheEntry *slot = &cache[mixBytes(key, sizeof(key)) & 31];
     CGImageRef image = (slot->valid && memcmp(slot->key, key, sizeof(key)) == 0) ? slot->image : NULL;
     if (!image) {
-        CGContextRef ctx = CGBitmapContextCreate(NULL, side, side, 8, side * 4, srgbSpace(), kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+        CGContextRef ctx = CGBitmapContextCreate(NULL, width, height, 8, width * 4, srgbSpace(), kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
         if (!ctx) {
             layer.contents = nil;
             return;
         }
         CGContextScaleCTM(ctx, scale, scale);
-        CGRect rect = CGRectMake(0, 0, d, d);
-        CGContextSetFillColorWithColor(ctx, srgb(ringRgba));
-        CGContextFillEllipseInRect(ctx, rect);
-        CGContextSetFillColorWithColor(ctx, srgb(discRgba));
-        CGContextFillEllipseInRect(ctx, CGRectInset(rect, 1, 1));
+        if (padded) {
+            CGFloat left = s->args[2], right = s->args[3];
+            CGContextClipToRect(ctx, CGRectMake(left, 0, MAX(0, bounds.size.width - left - right), bounds.size.height));
+            CGContextSetShadowWithColor(ctx, CGSizeMake(0, -0.5 * scale), 1.5 * scale, srgb((double[]){0, 0, 0, 0.5}));
+            CGContextSetFillColorWithColor(ctx, srgb(s->color));
+            CGContextFillEllipseInRect(ctx, CGRectMake(3 + s->args[1] / scale, 3, d, d));
+        } else {
+            CGRect rect = CGRectMake(0, 0, d, d);
+            CGContextSetFillColorWithColor(ctx, srgb(s->color));
+            CGContextFillEllipseInRect(ctx, rect);
+            CGContextSetFillColorWithColor(ctx, srgb(s->args));
+            CGContextFillEllipseInRect(ctx, CGRectInset(rect, 1, 1));
+        }
         image = CGBitmapContextCreateImage(ctx);
         CGContextRelease(ctx);
         if (image) {
@@ -2100,7 +2110,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             break;
         case 35:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
-            paintSliderKnob(layer, bounds, s->color, s->args, MAX(1.0, s->args[5]));
+            paintSliderKnob(layer, bounds, s);
             break;
         case 3: case 7:
             if (dl) dl->_dirty |= LoomDirtyShadow;

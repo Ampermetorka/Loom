@@ -390,3 +390,20 @@ fn a_slider_moves_one_thumb_with_its_shadow_and_ring() {
         });
     }
 }
+
+#[test]
+fn a_padded_slider_knob_keeps_subpixel_placement_and_clips_the_outer_shadow() {
+    for (value, x, shift, left, right) in [(0., -3., 0., 3., 0.), (0.5025, 47., 0.5, 0., 0.), (1., 97., 0., 0., 3.5)] {
+        let source = format!(
+            r##"state shown = false
+            ZStack(alignment: .topLeading) {{ Slider({value}, knob: 17).frame(width: 117, height: 26) }}.frame(width: 240, height: 40)"##
+        );
+        shown(&source, |nodes| {
+            let track = nodes.iter().find(|(_, n)| n.style.frame[2..] == [100., 2.]).unwrap().1.style.frame;
+            let knob = &nodes.iter().find(|(_, n)| n.style.kind == 35).unwrap().1.style;
+            assert_eq!(knob.flags, 1);
+            assert_eq!(knob.frame, [track[0] - 8.5 + x, track[1] - 11., 23.5, 23.]);
+            assert_eq!(knob.args, [17., shift, left, right, 0., 2.]);
+        });
+    }
+}
