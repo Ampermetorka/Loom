@@ -2411,6 +2411,17 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
                     out.string(&tab.title)?;
                     out.byte(u8::from(picked == Some(i)))?;
                 }
+            } else if instance.kind == loom_runtime::layout::tree::Kind::Text as u8 && node.link.is_none()
+                && matches!(role, Role::Group | Role::StaticText)
+            {
+                let links = loom_runtime::access::text_links(snapshot.session, snapshot.layout, node).ok()?;
+                out.count(links.len())?;
+                for link in links {
+                    out.string(&link.text)?;
+                    out.string(&link.target)?;
+                    out.count(link.range.start)?;
+                    out.count(link.range.len())?;
+                }
             } else {
                 out.count(0)?;
             }

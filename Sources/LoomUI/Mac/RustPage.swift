@@ -1894,22 +1894,19 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         }
     }
 
-    typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem, [(String, Bool)])
+    typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem, [(String, Bool)], [LoomAccessibilityElement.Link])
     func spokenRows(at point: CGPoint?) -> (rows: [SpokenRow], hit: Int)? {
         flushPendingSync()
         guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan)).bytes() else { return nil }
         var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], lent: [UInt64: Element] = [:], rows: [SpokenRow] = []
         guard let count = reader.count(), let hit = reader.count() else { return nil }
-        forEachName(where: { _ in true }) { element, name in
-            elements[UInt64(UInt32(bitPattern: element.node)) << 32 | UInt64(name)] = element
-        }
+        forEachName(where: { _ in true }) { elements[UInt64(UInt32(bitPattern: $0.node)) << 32 | UInt64($1)] = $0 }
         for _ in 0..<count {
             guard let node = reader.integer(4), let ordinal = reader.integer(4),
                   let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
                   let enabled = reader.byte(), let focused = reader.byte(), let linked = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
             let element: Element
-            if let placed = elements[node << 32 | ordinal] { element = placed }
-            else {
+            if let placed = elements[node << 32 | ordinal] { element = placed } else {
                 guard let item = inputTarget(node: Int(node), index: index, identity: identity, keeping: spokenItems[identity]) else { return nil }
                 lent[identity] = item
                 element = item
@@ -1923,12 +1920,16 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             default: return nil
             }
             let info = LoomAccessibilityInfo(role: role, label: label, value: value, help: help.isEmpty ? nil : help, enabled: enabled != 0)
-            guard let count = reader.count() else { return nil }; var tabs: [(String, Bool)] = []
+            guard let count = reader.count() else { return nil }
+            var tabs: [(String, Bool)] = [], links: [LoomAccessibilityElement.Link] = []
             for _ in 0..<count {
-                guard let title = reader.text(), let hit = reader.byte() else { return nil }
-                tabs.append((title, hit != 0))
+                guard let title = reader.text() else { return nil }
+                if element.kind == .text {
+                    guard let target = reader.text(), let start = reader.count(), let length = reader.count() else { return nil }
+                    links.append((title, target, NSRange(location: start, length: length)))
+                } else if let hit = reader.byte() { tabs.append((title, hit != 0)) } else { return nil }
             }
-            rows.append((element, parent, info, .init(page: page.id, identity: identity, instance: UInt32(index), focused: focused != 0, linked: linked != 0), tabs))
+            rows.append((element, parent, info, .init(page: page.id, identity: identity, instance: UInt32(index), focused: focused != 0, linked: linked != 0), tabs, links))
         }
         guard reader.isAtEnd else { return nil }
         spokenItems = lent
