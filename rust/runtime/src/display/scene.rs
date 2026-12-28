@@ -1542,7 +1542,10 @@ impl PageLayout {
             let model = self.model(e, kind, &self.paints[e as usize], fx_ref.unwrap_or(Effects::empty()), own);
             let bare = is_plain(kind) && self.is_bare_fill(e) && !self.paints[e as usize].clips;
             let stroked = self.effects.get(&e).is_some_and(|fx| fx.path().is_some() && fx.glass().is_none());
-            if self.movers.motions.get_mut(&e).is_some_and(|motion| motion.hand_over(kind, bare, stroked, &model)) {
+            let alpha = model.shadow.map_or(1., |shadow| self.color(shadow.ink, Named::Black)[3]);
+            let plain_border = is_plain(kind) && !self.paints[e as usize].clips
+                && fx_ref.is_none_or(|fx| fx.sides().is_none() && fx.path().is_none() && !fx.strokes_border(kind) && fx.glass().is_none());
+            if self.movers.motions.get_mut(&e).is_some_and(|motion| motion.hand_over(kind, bare, stroked, &model, alpha, plain_border)) {
                 self.movers.projected_elements.push(e);
                 self.movers.read_time = stage.time;
                 return Some(model);
@@ -4184,12 +4187,12 @@ impl PageLayout {
         if let Some(shadow) = shadow.filter(|shadow| shadow.follows_content) {
             let color = faded(self.color(shadow.ink, Named::Black), shadow.opacity);
             if color[3] > 0.0 || pen.native_cycle() {
-                if let Some(track) = self.movers.looped(e).filter(|track| track.has(LoopPart::Shadow)) {
+                if let Some(track) = self.movers.shadow_loop(e) {
                     pen.play(track.clone(), [0.; 2]);
                 }
                 pen.open(Effect::Shadow { offset: shadow.offset, radius: shadow.radius, color });
             }
-        } else if shadow.is_none() && let Some(track) = self.movers.looped(e).filter(|track| track.has(LoopPart::Shadow)) {
+        } else if shadow.is_none() && let Some(track) = self.movers.shadow_loop(e) {
             pen.play(track.clone(), [0.; 2]);
             pen.open(Effect::Shadow { offset: [0.; 2], radius: 0., color: [0.; 4] });
         }
@@ -4341,7 +4344,7 @@ impl PageLayout {
         {
             let color = faded(self.color(shadow.ink, Named::Black), shadow.opacity);
             if color[3] > 0.0 || pen.native_cycle() {
-                if let Some(track) = self.movers.looped(pen.element).filter(|track| track.has(LoopPart::Shadow)) {
+                if let Some(track) = self.movers.shadow_loop(pen.element) {
                     pen.play(track.clone(), [0.; 2]);
                 }
                 let (offset, radius) = (shadow.offset, shadow.radius);
@@ -4603,6 +4606,9 @@ impl PageLayout {
         let moving = shown.filter(|shown| is_stroked && (shown.trim.is_some() || shown.line_width.is_some()));
         let track = self.movers.line_loop(e).filter(|_| is_stroked && !matches!(effects.mask(), Some(MaskOperand::Path { .. })));
         if moving.is_none() && track.is_none() && !(self.native_loops && dash.count != 0) {
+            if let Some(track) = self.movers.playback(e).and_then(|plan| plan.border.as_ref()) {
+                pen.play(track.clone(), [0.; 2]);
+            }
             return pen.put(Step::Border { shell, stroke });
         }
         let trim = moving.and_then(|shown| shown.trim);

@@ -1023,3 +1023,31 @@ fn a_projected_card_hands_over_its_plane_clip_and_opacity() {
     assert!(playing(id).is_empty());
     assert!(crate::free(id) && crate::free(page));
 }
+
+#[test]
+fn border_and_shadow_retarget_from_the_live_value() {
+    for (style, paths) in [
+        (r##"border(on ? "#00ff00" : "#ff0000", on ? 10 : 2)"##, &[25, 26][..]),
+        (r##"shadow(color: "#ff0000", radius: on ? 12 : 4, x: on ? 24 : 0, y: on ? 12 : 4, opacity: on ? 0.75 : 0.25, path: true)"##, &[16, 23, 24][..]),
+    ] {
+        let page = hosted_page(&format!("state on = false\nRect().fill(.white).frame(width: 128, height: 80).{style}.animation(duration: 0.5, curve: \"linear\")"));
+        let id = open().id;
+        present(id, page, 2., 0, accept).unwrap();
+        for (at, enabled) in [(10., true), (10.25, false)] {
+            motion_tests::change(page, at, enabled);
+            present(id, page, 2., 0, accept).unwrap();
+            assert!(!moves_on(page));
+            assert_eq!(motion_tests::schedule(page), (false, at + 0.5));
+            let tracks = playing(id);
+            assert_eq!(tracks.len(), 1, "{style}");
+            let rows = &tracks[0].1;
+            assert_eq!(rows.iter().filter(|r| r[0] == 7.).map(|r| r[1] as u8).collect::<Vec<_>>(), paths);
+            if !enabled {
+                assert!((rows[1][2] - if paths[0] == 25 { 6. } else { 0.5 }).abs() < 1e-5);
+            }
+        }
+        later(page, 10.76);
+        resting(page, f64::INFINITY);
+        assert!(crate::free(id) && crate::free(page));
+    }
+}

@@ -2058,6 +2058,9 @@ impl Presenter {
                     }
                     let shell = snap_shell(shell);
                     style.kind = if native_radius(shell).is_some() { 31 } else { 2 };
+                    if let Some((track, _)) = scene.loop_at(i).filter(|(track, _)| track.has(LoopPart::Border)) {
+                        node.looped = Some(Box::new((track.clone(), LoopPart::Border)));
+                    }
                     style.shell(shell);
                     style.color = stroke.color;
                     style.args[0] = metrics.stroke(stroke.width);

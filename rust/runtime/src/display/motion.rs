@@ -1414,6 +1414,11 @@ impl Movers {
         Some(motion.trim.interval()?[1])
     }
 
+    pub(super) fn shadow_loop(&self, e: u32) -> Option<&super::Loop> {
+        self.playback(e).and_then(|plan| plan.shadow.as_ref())
+            .or_else(|| self.looped(e).filter(|track| track.has(super::LoopPart::Shadow)))
+    }
+
     pub(super) fn line_loop(&self, e: u32) -> Option<&super::Loop> {
         let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
         motion.trim_loop.as_ref().or_else(|| motion.looped.as_ref().filter(|known| known.has(super::LoopPart::Line)))

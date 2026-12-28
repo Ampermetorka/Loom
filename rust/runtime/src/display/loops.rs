@@ -9,6 +9,7 @@ pub enum LoopPart {
     Fade,
     Line,
     Shadow,
+    Border,
     Fill,
     Mask,
     Matrix,
