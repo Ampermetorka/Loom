@@ -32,6 +32,8 @@ use loom_runtime::hashing::{Map, Set};
 use loom_runtime::layout::tree::{Kind, NIL};
 use loom_runtime::model::{Frame, Value};
 use loom_runtime::page::Snapshot;
+use loom_runtime::session::EvaluatedProperty;
+use loom_runtime::values::Values;
 use std::{collections::HashMap, sync::Mutex};
 
 #[repr(C)]
@@ -837,6 +839,33 @@ fn own_blur(commands: &[loom_runtime::display::Command], start: usize) -> Option
         }
         found.at += 1;
     }
+}
+
+fn mixed(mode: Mixing, props: &[EvaluatedProperty], values: Values<'_>) -> Option<(u32, String)> {
+    Some(match mode {
+        Mixing::DestinationOut => (0, "destinationOut".into()),
+        Mixing::Copy => (0, "copy".into()),
+        Mixing::SourceOut => (1, "CISourceOutCompositing".into()),
+        Mixing::Mode { linear, .. } => {
+            let blend = props
+                .iter()
+                .rev()
+                .find(|p| p.key == 86 && p.action.is_none())?;
+            let Value::String(id) = blend.value else {
+                return None;
+            };
+            let name = values.string(id).ok()?;
+            if linear {
+                let (first, rest) = name.split_at_checked(1)?;
+                (
+                    1,
+                    format!("CI{}{rest}BlendMode", first.to_ascii_uppercase()),
+                )
+            } else {
+                (0, name.into())
+            }
+        }
+    })
 }
 
 impl Presenter {
@@ -2230,32 +2259,7 @@ impl Presenter {
                         Effect::Shader { .. } => return None,
                         Effect::Mix(mode) => {
                             style.kind = 27;
-                            node.name = match mode {
-                                Mixing::DestinationOut => "destinationOut".into(),
-                                Mixing::Copy => "copy".into(),
-                                Mixing::SourceOut => {
-                                    style.flags = 1;
-                                    "CISourceOutCompositing".into()
-                                }
-                                Mixing::Mode { linear, .. } => {
-                                    let props = item.properties.slice(s.session.properties())?;
-                                    let blend = props
-                                        .iter()
-                                        .rev()
-                                        .find(|p| p.key == 86 && p.action.is_none())?;
-                                    let Value::String(id) = blend.value else {
-                                        return None;
-                                    };
-                                    let name = s.session.values().string(id).ok()?;
-                                    if linear {
-                                        style.flags = 1;
-                                        let (first, rest) = name.split_at_checked(1)?;
-                                        format!("CI{}{rest}BlendMode", first.to_ascii_uppercase())
-                                    } else {
-                                        name.into()
-                                    }
-                                }
-                            };
+                            (style.flags, node.name) = mixed(mode, item.properties.slice(s.session.properties())?, s.session.values())?;
                         }
                     }
                 }
@@ -2537,17 +2541,69 @@ impl Presenter {
                 style.args[5] = scale;
                 node.look = crate::page::host::element_look(&s, cmd.instance, &mut inherited_look, &mut look_trail);
             }
-            if let Some(panel) = gradient_clip {
+            let blend = match cmd.step {
+                Step::Group { effect: Effect::Transform(_) | Effect::Project { .. }, end: stop } => scene.commands[i + 1..]
+                    .iter()
+                    .zip(i + 1..)
+                    .find(|(next, _)| {
+                        !matches!(
+                            next.step,
+                            Step::Group {
+                                effect: Effect::Transform(_) | Effect::Project { .. },
+                                ..
+                            }
+                        )
+                    })
+                    .and_then(|(next, at)| match next.step {
+                        Step::Group {
+                            effect: Effect::Mix(mode),
+                            end,
+                        } if next.instance == cmd.instance
+                            && end == stop
+                            && absorbed.insert(at) =>
+                        {
+                            Some(mode)
+                        }
+                        _ => None,
+                    }),
+                _ => None,
+            };
+            let blend = match blend {
+                Some(mode) => {
+                    let (flags, name) = mixed(
+                        mode,
+                        item.properties.slice(s.session.properties())?,
+                        s.session.values(),
+                    )?;
+                    Some((
+                        Style {
+                            kind: 27,
+                            flags,
+                            ..Style::default()
+                        },
+                        name,
+                    ))
+                }
+                None => None,
+            };
+            let mut inside = None;
+            let wraps_content = blend.is_some();
+            if let Some((outer, name)) = gradient_clip
+                .map(|panel| (panel, Default::default()))
+                .or(blend)
+            {
                 let (place, id) = reserve(node.identity, style.kind)?;
                 let mut children = tree.take_children();
                 children.push(id);
                 let wrapper = Node {
                     identity: node.identity,
                     instance: node.instance,
-                    style: panel,
+                    style: outer,
+                    name,
                     children,
                     ..Node::default()
                 };
+                inside = wraps_content.then_some(tree.nodes.len());
                 tree.add(id, node, place);
                 node = wrapper;
             }
@@ -2618,7 +2674,7 @@ impl Presenter {
                 tree.add(fill_id, fill, fill_place);
             }
             if let Some(end) = end {
-                groups.push((end, tree.nodes.len(), plane));
+                groups.push((end, inside.unwrap_or(tree.nodes.len()), plane));
             }
             tree.add(id, node, place);
         }
