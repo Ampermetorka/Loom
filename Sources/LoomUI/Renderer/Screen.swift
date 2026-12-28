@@ -170,8 +170,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !scrollActions.isIdle, scrollActions.update(self, session: session, time: time) { redraw() }
         _ = settle()
         endStoppedInput(at: time)
+        if syncSearches() { _ = layout(in: size) }
         painter.tabs?.sync(self)
     }
+
+    var holdsInput: Bool { drag != nil || painter.pressed != nil || painter.texts.holdsSearch }
 
     var usesRustWheel: Bool { Self.rustWheel && RustHostedPage.wheelRefusal(document) == nil }
 
@@ -181,6 +184,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !runtime.lazyForEaches.isEmpty { keepElements() }
         hostedPage.wake { _ = layout(in: size) }
         endStoppedInput(at: clock.now)
+        if syncSearches() { _ = layout(in: size) }
         painter.tabs?.sync(self)
     }
 
@@ -717,6 +721,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         type.spoilers.time = time
         #if os(Linux) || os(Windows)
         if drawRustPage(size, scale: scale, time: time, canvas: canvas) {
+            adjusted = nil
             hoverAfterRustChange()
             return finishRustPage(at: time)
         }
@@ -814,9 +819,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
         }
         if let drag = painter.textDrag, !drag.isCurrent(with: painter.field) { cancelTextDrag() }
-        let closed = painter.texts.syncSearches(in: runtime)
-        for e in closed { reportFocus(e, focused: false, responder: false) }
-        if !closed.isEmpty, runtime.hasPendingChanges { root = layout(in: size) }
+        if syncSearches() { root = layout(in: size) }
         adjusted = nil
         if let entry = painter.timeEntry {
             if let e = entry.element, fieldIsVisible(e), !e.style.disabled { entry.sync(e) } else { focus(nil) }
@@ -2973,6 +2976,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return root
     }
 
+    private func syncSearches() -> Bool {
+        let closed = painter.texts.syncSearches(in: runtime)
+        for e in closed { reportFocus(e, focused: false, responder: false) }
+        return !closed.isEmpty && runtime.hasPendingChanges
+    }
+
     private func endStoppedInput(at time: Double) {
         if let e = drag, !fieldIsVisible(e) || (e.style.disabled || isBusy(e)) && (e.kind == .colorPicker || e.kind == .stepSlider || LoomSeekBar.hasKnob(e)) {
             if e.kind == .colorPicker { ColorPicker.of(e).cancel() }
@@ -4240,6 +4249,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if node.enabled || action == .reveal { node.act?(action, value) }
             return loom_host_redraw()
         }
+        wakeHostedPage()
         let e = node.element, s = e.style
         guard LoomFocusTraversal.isVisible(e, in: runtime, forTab: false), !isBusy(e) else { return }
         loom_host_redraw()

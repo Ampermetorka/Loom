@@ -547,7 +547,7 @@ extension Screen {
             if held.holdsLists { held.wake(includingSwipes: false) { self.relayout() } }
             self.runHandlers(in: size, at: time)
         }
-        if needsSwiftLayout || physicsSimulation != nil && (runtime.hasPendingChanges || runtime.hasDeferredRust) { hear() }
+        if needsSwiftLayout || (physicsSimulation != nil || holdsInput) && (runtime.hasPendingChanges || runtime.hasDeferredRust) { hear() }
         hostedPage = held
         held.revealsFocus = followFocus { held.wake { self.relayout() } }
         if painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
