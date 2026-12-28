@@ -615,7 +615,7 @@ final class RustHostedPage {
         let poses = painter.externalGlassPresses.compactMapValues { press -> Value? in
             guard press.forwarded, let element = press.element else { return nil }
             let pose = painter.shownGlassPress(press)
-            guard !pose.isIdentity, let path = way(to: element, &known) else { return nil }
+            guard !pose.isIdentity, let path = screen.runtime.pagePath(to: element, &known) else { return nil }
             return .list([.list(path), .double(Double(pose.m11)), .double(Double(pose.m22)), .double(Double(pose.m41)), .double(Double(pose.m42))])
         }
         guard poses != forwardedGlass || (!poses.isEmpty && glassPage !== page) else { return true }
