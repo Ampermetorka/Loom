@@ -1413,7 +1413,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         measured.removeAll(); resources += 1
     }
 
-    private var pageStrips: [Int32: Element] = [:], contentResized = false
+    private var pageStrips: [Int32: Element] = [:], contentResized = false, slipped: [Element] = []
     private func distances(_ elements: inout [Int32: [Element]]?, adoptOffset: Bool = false) -> [Value]? {
         guard let scrolls = readMotion() else { return nil }
         if adoptOffset || view.rustDeferredLayout, lostScroll(from: places, to: scrolls) {
@@ -1443,7 +1443,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             guard let same = known[scroll.node], index < same.count, case let element = same[index] else { continue }
             let isBuilt = pageStrips[scroll.node].map { $0 !== element } == true
             if isBuilt { pageStrips[scroll.node] = nil }
-            if adoptOffset || isBuilt { contentResized = contentResized || element.contentSize != scroll.content; element.adoptRustScroll(content: scroll.content, size: scroll.size, offset: scroll.offset) }
+            if adoptOffset || isBuilt, case let (moved, resized) = element.adoptRustScroll(content: scroll.content, size: scroll.size, offset: scroll.offset) {
+                contentResized = contentResized || resized; if moved, !deferred, !view.natives.isEmpty { slipped.append(element) }
+            }
             let lists = adoptOffset || deferred ? [] : (scroll.row.map { row in view.runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? [])
             var place = Place(element: element, rows: lists.count == 1 ? lists[0] : nil, instance: scroll.instance, offset: scroll.offset, row: scroll.row, count: lists.first?.rowCount ?? 0)
             place.shift = shifted.first { $0.instance == scroll.instance && $0.element === element }?.shift ?? 0
@@ -2149,6 +2151,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 }
             }
             if sceneTick > 0 { let dt = sceneTick; sceneTick = 0; view.handleTick(dt) }
+            if !slipped.isEmpty { let moved = slipped; slipped = []; for scroll in moved { view.applyScroll(scroll) } }
             if contentResized { contentResized = false; if isLive, view.rustDeferredLayout, reason == .update { view.onUpdate?(view.metrics) } }
         }
         let opened = page != nil, start = CACurrentMediaTime()
