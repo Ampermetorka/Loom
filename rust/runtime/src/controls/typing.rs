@@ -264,6 +264,7 @@ impl Typing {
                     return Ok(out);
                 }
                 if single && matches!(command, "moveUp:" | "moveDown:") {
+                    edit.unmark(rules)?;
                     let to = if command == "moveUp:" {
                         0
                     } else {
@@ -325,10 +326,21 @@ mod tests {
 
     #[test]
     fn copy_and_cut_during_composition_follow_the_swift_recording() {
-        use crate::controls::{field::tests::FixtureCharacters, keyboard::{CONTROL, SHIFT}};
-
         let swift = include_str!("../../tests/fixtures/composition-clipboard.txt");
         assert_eq!(swift.lines().filter(|line| !line.is_empty()).count(), 25);
+        replay_composition(swift);
+    }
+
+    #[test]
+    fn single_line_vertical_arrows_during_composition_follow_the_swift_recording() {
+        let swift = include_str!("../../tests/fixtures/composition-arrows.txt");
+        assert_eq!(swift.lines().filter(|line| !line.is_empty()).count(), 18);
+        replay_composition(swift);
+    }
+
+    fn replay_composition(swift: &str) {
+        use crate::controls::{field::tests::FixtureCharacters, keyboard::{CONTROL, SHIFT}};
+
         let rows = Rows::default();
         for system in [System::Linux, System::Windows, System::Mac] {
             let flags = if system == System::Mac { COMMAND } else { COMMAND | CONTROL };
@@ -342,6 +354,9 @@ mod tests {
                             start: start.parse().unwrap(),
                             end: end.parse().unwrap(),
                         },
+                        ["unmark"] => Typed::Unmark,
+                        ["up"] => Typed::Key { code: 126, letter: None, flags: 0 },
+                        ["down"] => Typed::Key { code: 125, letter: None, flags: 0 },
                         ["copy"] => Typed::Key { code: 8, letter: Some("c"), flags },
                         ["cut"] => Typed::Key { code: 7, letter: Some("x"), flags },
                         ["type", text] => Typed::Text(text),
