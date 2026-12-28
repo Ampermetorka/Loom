@@ -991,11 +991,11 @@ impl Drop for Screen {
     }
 }
 
-const NAMED: [&str; 62] = [
+const NAMED: [&str; 63] = [
     "enter", "backspace", "delete", "left", "right", "up", "down", "home", "end", "tab", "escape", "pageup", "pagedown", "a",
     "c", "x", "z", "space", "b", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "w",
     "y", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "menu",
-    "'", ",", "-", ".", "/", ";", "=", "[", "\\", "]", "`", "f11",
+    "'", ",", "-", ".", "/", ";", "=", "[", "\\", "]", "`", "f11", "v",
 ];
 
 fn letter_shortcut(modifiers: Modifiers) -> bool {
