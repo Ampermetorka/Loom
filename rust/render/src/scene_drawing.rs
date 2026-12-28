@@ -672,8 +672,10 @@ impl SceneDrawing {
                     }
                 }
                 Step::Control { kind: Kind::TextField | Kind::SearchField | Kind::TokenField, frame } => {
-                    let label = fields.at(item.instance, frame).ok_or(Error::Resource)?;
-                    drawing.content(item.instance, item.element, frame, viewport, Some(label))
+                    match fields.at(item.instance, frame) {
+                        Some(label) => drawing.content(item.instance, item.element, frame, viewport, Some(label)),
+                        None => drawing.quad(Quad::default()),
+                    }
                 }
                 Step::Content(op) => {
                     let frame = match op {
