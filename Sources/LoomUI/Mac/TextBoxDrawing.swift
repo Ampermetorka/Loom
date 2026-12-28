@@ -7,10 +7,7 @@ extension TextBox {
     }
 
     func draw(in ctx: CGContext, color: CGColor, height: CGFloat, backingScale: CGFloat = 1, selection: (range: NSRange, color: CGColor)? = nil, spoiler: SpoilerMode = .hidden, isolated: Bool = false, onEmptyCanvas: Bool = false, within visible: ClosedRange<CGFloat>? = nil) {
-        if key.host != nil {
-            drawHost(in: ctx, color: color, backingScale: backingScale, selection: selection, spoiler: spoiler)
-            return
-        }
+        if key.host != nil { return drawHost(in: ctx, color: color, backingScale: backingScale, selection: selection, spoiler: spoiler) }
         drawSelection(selection, in: ctx)
         if !quotes.isEmpty || !backgrounds.isEmpty {
             let fills = LoomTextFills(onEmptyCanvas: onEmptyCanvas && selection == nil)
@@ -48,17 +45,12 @@ extension TextBox {
                 let runs = line.glyphRuns
                 let leavesColor = runs.contains { $0.isRightToLeft && $0.drifts }
                 if let singleInk, !leavesColor, (!truncated || i < lines.count - 1) {
-                    if !fillMatchesDefault {
-                        ctx.saveGState()
-                        ctx.setFillColor(singleInk)
-                        line.draw(in: ctx, at: o)
-                        ctx.restoreGState()
-                    } else {
-                        let sameAsDefault = singleInk === color || singleInk == color
-                        if !sameAsDefault { ctx.setFillColor(singleInk) }
-                        line.draw(in: ctx, at: o)
-                        if !sameAsDefault { ctx.setFillColor(color) }
-                    }
+                    let change = !fillMatchesDefault || !(singleInk === color || singleInk == color)
+                    if !fillMatchesDefault { ctx.saveGState() }
+                    if change { ctx.setFillColor(singleInk) }
+                    line.draw(in: ctx, at: o)
+                    if !fillMatchesDefault { ctx.restoreGState() }
+                    else if change { ctx.setFillColor(color) }
                 } else {
                     if !leavesColor { ctx.saveGState() }
                     for run in runs {
@@ -72,11 +64,8 @@ extension TextBox {
                             part.run.draw(in: ctx, at: o, glyphs: part.glyphs)
                         }
                     }
-                    if !leavesColor {
-                        ctx.restoreGState()
-                    } else {
-                        fillMatchesDefault = false
-                    }
+                    if leavesColor { fillMatchesDefault = false }
+                    else { ctx.restoreGState() }
                 }
             } else if recolored {
                 line.draw(in: ctx, at: o) { runInk($0) ?? color }
@@ -133,10 +122,7 @@ extension TextBox {
             for underline in underlines(line) {
                 ctx.setFillColor(runInk(underline.attributes) ?? color)
                 let rect = CGRect(x: o.x + underline.minX, y: height - o.y - 2, width: underline.maxX - underline.minX, height: 1)
-                guard let slabs = underline.slabs else {
-                    ctx.fill(rect)
-                    continue
-                }
+                guard let slabs = underline.slabs else { ctx.fill(rect); continue }
                 for slab in slabs {
                     let minX = pieceDevice(o.x + slab.minX, x: slab.minX, in: ctx), maxX = pieceDevice(o.x + slab.maxX, x: slab.maxX, in: ctx)
                     guard maxX > minX else { continue }

@@ -10,9 +10,8 @@ extension TextQuote {
 
     func drawIcon(_ icon: LoomPixelImage, at rect: CGRect, in ctx: CGContext) {
         ctx.saveGState()
-        ctx.translateBy(x: rect.midX, y: rect.midY)
+        ctx.translateBy(x: 0, y: rect.minY + rect.maxY)
         ctx.scaleBy(x: 1, y: -1)
-        ctx.translateBy(x: -rect.midX, y: -rect.midY)
         ctx.clip(to: rect, mask: icon)
         ctx.setFillColor(color)
         ctx.fill(rect)
