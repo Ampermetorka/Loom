@@ -87,16 +87,6 @@ fn face(request: &TextRequest<'_>) -> Result<resources::Face<'static>, Error> {
             (size.unwrap_or(f64::from(base.0)), weight.unwrap_or(base.1))
         }
     };
-    let family = match font.design {
-        Some("rounded") if cfg!(target_os = "macos") => ".AppleSystemUIFontRounded",
-        Some("rounded") => ".SystemUIFont",
-        Some("serif") if cfg!(target_os = "macos") => ".AppleSystemUIFontSerif",
-        Some("serif") if cfg!(target_os = "windows") => "Georgia",
-        Some("serif") => "DejaVu Serif",
-        Some("monospaced") => desktop_text::monospaced(),
-        _ if font.monospaced == Some(true) => desktop_text::monospaced(),
-        _ => ".SystemUIFont",
-    };
     let mut flags = desktop_text::feature_flags(request)?;
     for p in request.properties.iter().filter(|p| p.action.is_none()) {
         if matches!(p.key, 54 | 55) && request.values.truth(p.value).map_err(|_| Error::Index)? {
@@ -107,12 +97,16 @@ fn face(request: &TextRequest<'_>) -> Result<resources::Face<'static>, Error> {
         flags |= 8;
     }
     Ok(resources::Face {
-        family,
+        family: desktop_text::family(desktop_text::design(&font), weight),
         size: size.clamp(1., 200.) as f32,
         weight,
         flags,
         color: packed(request.color, 1.),
     })
+}
+
+pub(super) fn family(weight: f32) -> &'static str {
+    desktop_text::family(None, weight)
 }
 
 impl NativePage {
