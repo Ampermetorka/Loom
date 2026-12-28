@@ -1010,7 +1010,7 @@ impl ExitGroups {
             exit.sample(
                 now,
                 |active, mut pose| {
-                    let inside = active.parent.filter(|_| active.host.is_none())
+                    let inside = active.host.or(active.parent)
                         .filter(|&(parent, key)| key != id && !page.present(parent, key) && leaving.iter().any(|&(other, began)| other == key && began > *since))
                         .map(|(_, key)| key);
                     let kept = |host: Host| host.is_none_or(|(parent, key)| page.present(parent, key) || inside == Some(key));
