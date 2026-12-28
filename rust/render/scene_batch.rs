@@ -3505,6 +3505,7 @@ fn the_flat_glass_setting_keeps_the_panel_fill() {
     let style = GlassStyle {
         lens: false, baked: false, dark: false, follows_system: true, radius: None, tint: None, strength: 1.,
         border: false, shadow: false, force_blur: false, custom_tint: false, clip: false, clear: false,
+        outline_blur: None, lens_depth: None, elevation: None, flatten: None, clarity: None,
     };
     scene.commands.push(drawing::Command { element: 0, instance: 0, step: Step::Fill { shell, color } });
     scene.glass.push((TableRange { start: 0, count: 1 }, style));

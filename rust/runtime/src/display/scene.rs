@@ -4816,6 +4816,7 @@ fn baked_glass_limits_the_radius_before_rounding_and_clamps_the_outline() {
             baked: true, lens: false, dark: false, follows_system: false, radius,
             tint: None, strength: 0.3, border: true, shadow: false, force_blur: false,
             custom_tint: false, clip: false, clear: false,
+            outline_blur: None, lens_depth: None, elevation: None, flatten: None, clarity: None,
         }));
         let frame = Frame { width, height: 88., ..Default::default() };
         let corners = Corners { radii, smooth: false, proportional: true, is_stroked: false };
