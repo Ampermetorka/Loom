@@ -1387,6 +1387,20 @@ impl<'doc> Page<'doc> {
         self.host_changed = true;
     }
 
+    pub fn land_motions(&mut self, ids: impl IntoIterator<Item = crate::identity::InstanceId>) {
+        if self.layout.land_motions(ids) {
+            self.show_rows_again();
+        }
+    }
+
+    pub fn skip_next_entrances(&mut self) {
+        self.layout.entrances.skips_next = true;
+    }
+
+    pub fn shown_opacity(&self, id: crate::identity::InstanceId, time: f64) -> Option<f64> {
+        self.layout.shown_opacity(id, time)
+    }
+
     pub fn original_pin_frame(&mut self, at: u32) -> Result<Frame> {
         self.sync_controls()?;
         self.interaction.as_ref().and_then(|state| state.view.original_pin_frame(&self.session, at)).ok_or(Error::InvalidReference)

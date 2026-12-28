@@ -25,6 +25,7 @@ final class RustHostedPage {
     private var page: LoomBridgeObject? { session?.handle }
     private var ringed: ElementLink?, knowsRing = true
     var revealsFocus = false
+    private var landing: [ElementLink] = [], skipsEntrances = false, pulsed: [(row: ElementLink, start: Double)] = []
     private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
     final class RowGhost {
         fileprivate let id: Int
@@ -123,6 +124,10 @@ final class RustHostedPage {
 
     private func step(_ next: Surface, _ events: [Value], _ scrolls: [Value], _ names: Value? = nil) -> Bool {
         guard let page else { return false }
+        if skipsEntrances, !events.isEmpty {
+            skipsEntrances = false
+            _ = observe([.string("skipEntrances")])
+        }
         (surface, hasStepped) = (next, true)
         pinEntriesRead = nil
         let packet = LoomRustPacket(.list([.list(values(next, names)), .list([]), .list(events), .list(scrolls)])).bytes
@@ -332,6 +337,7 @@ final class RustHostedPage {
         (usesSwipes, isSwiping, held, swiped, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil, nil)
         (colors, wallpaper) = (.record(palette.colors.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
         marked = nil
+        (landing, skipsEntrances, pulsed) = ([], false, [])
         (ringed, knowsRing) = (nil, true)
         runtime.setRustSync(true)
         session = LoomRustSession(runtime, text: type, settings: .list(values(surface, names)), colors: colors, drawsPins: true)
@@ -466,6 +472,33 @@ final class RustHostedPage {
         return observe([.string("found"), .list(new)]) != nil && tick()
     }
 
+    func land(_ e: Element) { landing.append(e.link) }
+
+    func skipNextEntrances() { skipsEntrances = true }
+
+    func shownOpacity(of e: Element) -> Double? {
+        var known: [ObjectIdentifier: [Value]] = [:]
+        guard let way = way(to: e, &known), var answer = observe([.string("shownOpacity"), .list(way), .double(clock.now)]) else { return nil }
+        return answer.double()
+    }
+
+    func followHost(_ pulses: Pulses) -> Bool {
+        skipsEntrances = false
+        let running = pulses.running, new = running.filter { pulse in !pulsed.contains { $0.row === pulse.row && $0.start == pulse.start } }
+        pulsed = running
+        guard !landing.isEmpty || !new.isEmpty else { return true }
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let ways = landing.compactMap { $0.element.flatMap { way(to: $0, &known) }.map(Value.list) }
+        landing = []
+        if !ways.isEmpty, observe([.string("landMotions"), .list(ways)]) == nil { return false }
+        let signs = new.compactMap { pulse in pulse.row.element.map { Value.list([.int(0), .string($0.style.id), .double(pulse.start)]) } }
+        if !signs.isEmpty, let page {
+            let packet = LoomRustPacket(.list(signs)).bytes
+            guard page.use({ loom_page_point_out($0, packet, packet.count) }).state == LOOM_BRIDGE_DONE else { return false }
+        }
+        return tick()
+    }
+
     func ghost(of row: Element) -> RowGhost? {
         var known: [ObjectIdentifier: [Value]] = [:]
         guard let way = way(to: row, &known), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
@@ -597,6 +630,8 @@ extension Screen {
         guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self) else { return refuse(held.reason ?? "moved rows") }
         guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
+        painter.pulses.removeSettled(at: time)
+        guard held.followHost(painter.pulses) else { return refuse(held.reason ?? "motion of the app") }
         guard held.mark(painter.selection, painter.selectionInk(of:)) else { return refuse(held.reason ?? "marked text") }
         if wantedFocus != nil, hasKeyboard(), !(Self.rustKeys && held.takesKeys) { return "keyboard focus" }
         return nil

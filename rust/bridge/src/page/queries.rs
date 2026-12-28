@@ -486,6 +486,19 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             page.watch_leaving_row(id);
             w.put(&id.0.to_le_bytes())?;
         }
+        [Input::Text("landMotions"), Input::List(ways)] => {
+            let ids = row_ways::rows(page, ways)?;
+            page.land_motions(ids.into_iter().flatten());
+            w.byte(1)?;
+        }
+        [Input::Text("skipEntrances")] => {
+            page.skip_next_entrances();
+            w.byte(1)?;
+        }
+        [Input::Text("shownOpacity"), way, time] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            w.put(&page.shown_opacity(id, number(time)?)?.to_le_bytes())?;
+        }
         [Input::Text("fadeRow"), Input::Int(id), x, y, start, seconds] => {
             let id = loom_runtime::identity::InstanceId(id as u64);
             page.fade_leaving_row(id, [number(x)?, number(y)?], number(start)?, number(seconds)?);
