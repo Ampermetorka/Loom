@@ -1865,7 +1865,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     func surfaceChanged() { if isLive && waiting == nil { sync(.surface) } }
-    func flushPendingSync() { if let waiting, waiting.reason != .surface || !view.runtime.hasPendingChanges { show(waiting.reason, swift: waiting.swift) } }
+    func flushPendingSync(retiring duration: Double = 0) {
+        guard let waiting, waiting.reason != .surface || !view.runtime.hasPendingChanges else { return }
+        if duration.isFinite && duration > 0 { display.removalDuration = duration }
+        show(waiting.reason, swift: waiting.swift)
+        if duration > 0 { display.removalDuration = 0 }
+    }
 
     func sync(_ reason: LoomRustTimes.Reason, swift: Double = 0) {
         guard !isWorking, Thread.isMainThread else { return }

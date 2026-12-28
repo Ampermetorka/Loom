@@ -1282,6 +1282,25 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
         LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
         playLoops(display, dl, &dl->_loops, NULL, 0);
         detachInline(display, dl);
+        if (display.removalDuration > 0 && dl->_poolKind == 3 && dl.contents && dl.superlayer) {
+            CALayer *root = display->_root;
+            CGRect frame = [dl.superlayer convertRect:dl.frame toLayer:root];
+            [root addSublayer:dl];
+            dl.frame = frame;
+            CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            fade.fromValue = @(dl.opacity);
+            fade.toValue = @0;
+            fade.duration = display.removalDuration;
+            [CATransaction begin];
+            [CATransaction setCompletionBlock:^{
+                [dl removeFromSuperlayer];
+                dl->_kept = nil;
+            }];
+            dl.opacity = 0;
+            [dl addAnimation:fade forKey:@"retire"];
+            [CATransaction commit];
+            return;
+        }
         dl->_kept = nil;
     } else if ([layer isKindOfClass:LoomDisplayShapeLayer.class]) playLoops(display,layer,&((LoomDisplayShapeLayer *)layer)->_loops,NULL,0);
     if (layer.animationKeys.count || layer.mask.name) { [layer removeFromSuperlayer]; retireObject(layer); return; }
