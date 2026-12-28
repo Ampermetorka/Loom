@@ -50,6 +50,21 @@ fn a_mask_counts_the_glass_container_once_and_keeps_both_shapes_in_the_stencil()
 }
 
 #[test]
+fn a_mask_counts_a_wallpaper_and_its_pattern_as_one_layer() {
+    let paper = r##"Rect().gradient(type: "wallpaper", colors: ["#ff0000", "#0000ff"], pattern: "pattern", patternSize: [40, 40]).frame(width: 100, height: 100)"##;
+    let shape = r##"Rect().fill("#000000").frame(width: 60, height: 60)"##;
+    for (content, mask, expected) in [(paper, shape, [1, 2]), (paper, "Spacer()", [1, 1]), (shape, paper, [1, 2]), (paper, paper, [1, 2])] {
+        let tree = collect(&format!("ZStack {{ {content}.mask {{ {mask} }} }}"));
+        let node = |id| &tree.nodes.iter().find(|n| n.0 == id).unwrap().1;
+        let masked = &tree.nodes.iter().find(|(_, n)| n.style.kind == 19).unwrap().1;
+        assert_eq!([masked.style.args[0] as usize, masked.children.len()], expected, "{content} {mask}");
+        assert_eq!(node(masked.children[0]).style.kind, if content == paper { 42 } else { 28 });
+        let patterns = tree.nodes.iter().filter(|(_, n)| n.style.kind == 42).map(|(_, n)| n.children.len()).collect::<Vec<_>>();
+        assert_eq!(patterns, vec![1; [content, mask].iter().filter(|&&part| part == paper).count()]);
+    }
+}
+
+#[test]
 fn segments_paint_their_glass_only_once() {
     let tree = collect(r#"
         Segments(titles: ["Posts", "Media", "Files"], selected: 1, fit: true)

@@ -2903,7 +2903,11 @@ impl Presenter {
                 let last = tree.nodes.get(parent)?.1.children.last().copied();
                 let paper = last.filter(|&id| tree.nodes.iter().rev().any(|(other, n)| *other == id && n.identity == node.identity));
                 if let Some(paper) = paper {
-                    tree.nodes.get_mut(parent)?.1.children.pop();
+                    let owner = &mut tree.nodes.get_mut(parent)?.1;
+                    owner.children.pop();
+                    if stencil_starts.get(&parent).is_some_and(|&start| i < start) {
+                        owner.style.args[0] -= 1.;
+                    }
                     if node.children.capacity() == 0 {
                         node.children = tree.take_children();
                     }
