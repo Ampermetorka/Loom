@@ -9,8 +9,8 @@ use loom_render::{
     software::{Bitmap, PaintError, PictureSource, paint, paint_with_pictures},
 };
 use loom_runtime::display::{
-    Cap, Command as Item, Effect, Join, MaskBand, MaskKind, MaskOperand, Pattern, Scene, Shell,
-    Speck, Step, TextReveal,
+    Cap, Command as Item, Effect, Join, MaskBand, MaskKind, MaskOperand, Pattern, RowLabel, Scene,
+    Shell, Speck, Step, TextReveal,
 };
 
 struct Resources;
@@ -593,6 +593,83 @@ fn sweep_and_shimmer_masks_apply_horizontal_alpha_band() {
     assert!((55..=75).contains(&alpha_at(shimmer_img.bgra(), 40, 2, 5)));
     assert!((55..=75).contains(&alpha_at(shimmer_img.bgra(), 40, 38, 5)));
 }
+
+struct RowIconResources {
+    icon: Option<ImageAsset>,
+}
+
+impl Bindings for RowIconResources {
+    fn row_icon(&self, label: u32) -> Option<&ImageAsset> {
+        (label == 0).then_some(self.icon.as_ref()).flatten()
+    }
+}
+
+impl PictureSource for RowIconResources {
+    fn pixels(
+        &self,
+        handle: u32,
+        draw: &mut dyn FnMut(Bitmap<'_>) -> Result<(), PaintError>,
+    ) -> Result<(), PaintError> {
+        if handle != 4 {
+            return Ok(());
+        }
+        draw(Bitmap::new([[40, 220, 80, 255]; 8 * 8].as_flattened(), 8, 8, 32).unwrap())
+    }
+}
+
+#[test]
+fn row_label_icon_steps_fit_and_reject_text_labels() {
+    let viewport = Frame { x: 0., y: 0., width: 24., height: 16. };
+    let label_frame = Frame { x: 4., y: 4., width: 16., height: 8. };
+    let surface = Surface { width: 24., height: 16., scale: 1., effects: true };
+    let mut scene = Scene::default();
+    scene.row_labels.push(RowLabel {
+        text: "icon".into(),
+        size: None,
+        color: [1.; 4],
+        opacity: 0.5,
+        flipped: false,
+    });
+    scene.commands = [Step::RowLabel {
+        label: 0,
+        frame: label_frame,
+    }]
+    .map(|step| Item { element: 0, instance: 0, step })
+    .into();
+
+    let with_icon = RowIconResources {
+        icon: Some(ImageAsset {
+            handle: 4,
+            size: Size { width: 8., height: 8. },
+            tint: None,
+            time: 0.,
+            grows: 1.,
+            viewport: None,
+        }),
+    };
+    let drawn = SceneDrawing::new(&scene, viewport, &with_icon, &Display::default()).unwrap();
+    let img = paint_with_pictures(
+        surface,
+        drawn.list(),
+        RuntimeFrame { display: &drawn.content, resources: &with_icon },
+        None,
+        &with_icon,
+    )
+    .unwrap();
+    assert!((120..=136).contains(&alpha_at(img.bgra(), 24, 12, 8)));
+    assert_eq!(alpha_at(img.bgra(), 24, 5, 8), 0);
+
+    let missing = SceneDrawing::new(&scene, viewport, &Resources, &Display::default()).unwrap();
+    let missing_img = paint(surface, missing.list(), &missing.content).unwrap();
+    assert!(missing_img.bgra().iter().all(|&b| b == 0));
+
+    scene.row_labels[0].size = Some(13.);
+    assert_eq!(
+        SceneDrawing::new(&scene, viewport, &with_icon, &Display::default()).err(),
+        Some(Error::Effect)
+    );
+}
+
 
 
 

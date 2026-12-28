@@ -765,6 +765,193 @@ impl SceneDrawing {
                         drawing.quad(Quad::default())
                     }
                 }
+                Step::RowLabel { label, frame } => {
+                    let row = scene.row_labels.get(label as usize).ok_or(Error::Index)?;
+                    if row.size.is_some() {
+                        return Err(Error::Effect);
+                    }
+                    let opacity = row.opacity.clamp(0., 1.) as f32;
+                    if opacity <= 0. {
+                        drawing.quad(Quad::default())
+                    } else if let Some(asset) = resources.row_icon(label) {
+                        let mut first = None;
+                        crate::placement::Placement::Fit.parts(
+                            asset.size,
+                            frame,
+                            crate::geometry::Affine::IDENTITY,
+                            1.,
+                            asset.viewport,
+                            |_, image| {
+                                let index = drawing.pictures.len() as u32;
+                                drawing.pictures.push(Picture {
+                                    handle: asset.handle,
+                                    time: asset.time,
+                                    shape: BoxShape {
+                                        frame,
+                                        ..Default::default()
+                                    },
+                                    image,
+                                    tint: asset.tint,
+                                    opacity,
+                                    grows: asset.grows,
+                                });
+                                let command = Command::Picture(index);
+                                if first.is_none() {
+                                    first = Some(command);
+                                } else {
+                                    following.push((at, command));
+                                }
+                            },
+                        )?;
+                        first.unwrap_or_else(|| drawing.quad(Quad::default()))
+                    } else {
+                        drawing.quad(Quad::default())
+                    }
+                }
+                Step::Control {
+                    kind: Kind::GlassWave,
+                    frame,
+                } => {
+                    if frame.width <= 0. || frame.height <= 0. {
+                        drawing.quad(Quad::default())
+                    } else if let Some(wave) = scene.wave(item.instance) {
+                        use loom_runtime::display::glass_wave::WavePath;
+                        use loom_vectors::path::{CLOSE, CUBIC, LINE, MOVE};
+
+                        struct WaveBuilder<'a> {
+                            paths: &'a mut super::scene_masks::ScenePaths,
+                            transform: crate::geometry::Affine,
+                            verbs: Vec<u8>,
+                            points: Vec<f32>,
+                            emitted: Vec<Command>,
+                            error: Option<Error>,
+                        }
+
+                        impl WavePath for WaveBuilder<'_> {
+                            fn begin(&mut self, [x, y]: [f64; 2]) {
+                                self.verbs.clear();
+                                self.points.clear();
+                                self.verbs.push(MOVE);
+                                self.points.extend_from_slice(&[x as f32, y as f32]);
+                            }
+                            fn line(&mut self, x: f64, y: f64) {
+                                self.verbs.push(LINE);
+                                self.points.extend_from_slice(&[x as f32, y as f32]);
+                            }
+                            fn cubic(&mut self, a: [f64; 2], b: [f64; 2], end: [f64; 2]) {
+                                self.verbs.push(CUBIC);
+                                self.points.extend_from_slice(&[
+                                    a[0] as f32,
+                                    a[1] as f32,
+                                    b[0] as f32,
+                                    b[1] as f32,
+                                    end[0] as f32,
+                                    end[1] as f32,
+                                ]);
+                            }
+                            fn shadow_fill(&mut self, alpha: f64) {
+                                if self.error.is_some() {
+                                    return;
+                                }
+                                self.verbs.push(CLOSE);
+                                match self.paths.push_path(
+                                    &self.verbs,
+                                    &self.points,
+                                    &[],
+                                    self.transform,
+                                    PathStyle::Fill { even_odd: false },
+                                    packed([0., 0., 0., 1.], alpha),
+                                ) {
+                                    Ok(cmd) => self.emitted.push(cmd),
+                                    Err(err) => self.error = Some(err),
+                                }
+                            }
+                        }
+
+                        let transform = crate::geometry::Affine {
+                            tx: frame.x,
+                            ty: frame.y,
+                            ..crate::geometry::Affine::IDENTITY
+                        };
+                        let [mut first_color, mut last_color] = wave.colors;
+                        first_color[3] = 1.;
+                        last_color[3] = 1.;
+                        let mut builder = WaveBuilder {
+                            paths: &mut drawing.paths,
+                            transform,
+                            verbs: Vec::new(),
+                            points: Vec::new(),
+                            emitted: Vec::new(),
+                            error: None,
+                        };
+                        for (i, crest) in wave.crests.iter().enumerate() {
+                            if !builder.crest(wave, i, crest, frame.width, 1.) {
+                                continue;
+                            }
+                            if let Some(err) = builder.error {
+                                return Err(err);
+                            }
+                            builder.verbs.push(CLOSE);
+                            let [from, to] = crest.range;
+                            let span = (to - from).max(0.001);
+                            let alpha = crest.opacity;
+                            if drawing.stops.len() + 2 > 1 << 20 {
+                                return Err(Error::Limit);
+                            }
+                            let stops = TableRange {
+                                start: drawing.stops.len() as u32,
+                                count: 2,
+                            };
+                            drawing.stops.push(ColorStop {
+                                at: (-from / span) as f32,
+                                color: packed(first_color, alpha),
+                            });
+                            drawing.stops.push(ColorStop {
+                                at: ((frame.width * 2. - from) / span) as f32,
+                                color: packed(last_color, alpha),
+                            });
+                            let cmd = builder.paths.push_path(
+                                &builder.verbs,
+                                &builder.points,
+                                &[],
+                                transform,
+                                PathStyle::Fill { even_odd: false },
+                                0,
+                            )?;
+                            if let Command::Path(path_index) = cmd {
+                                builder.paths.paths[path_index as usize].gradient = Some(Gradient {
+                                    angle: 90.,
+                                    stops,
+                                });
+                            }
+                            builder.emitted.push(cmd);
+                        }
+                        if let Some(err) = builder.error {
+                            return Err(err);
+                        }
+                        if builder.emitted.is_empty() {
+                            drawing.quad(Quad::default())
+                        } else {
+                            if drawing.commands.len() + following.len() + 1 + builder.emitted.len()
+                                > MAX_COMMANDS
+                            {
+                                return Err(Error::Limit);
+                            }
+                            let clip_layer = drawing.layers.len() as u32;
+                            drawing.layers.push(Layer::Clip(frame));
+                            let children = builder.emitted.len() as u32;
+                            for cmd in builder.emitted {
+                                following.push((at, cmd));
+                            }
+                            Command::Group {
+                                layer: clip_layer,
+                                children,
+                            }
+                        }
+                    } else {
+                        drawing.quad(Quad::default())
+                    }
+                }
                 Step::Control {
                     kind: Kind::Media,
                     frame,

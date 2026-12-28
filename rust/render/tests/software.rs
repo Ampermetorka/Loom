@@ -2208,3 +2208,18 @@ fn a_backdrop_over_an_empty_place_stays_empty() {
     let image = paint(surface, drawing.list(), &drawing.content).unwrap();
     assert!(image.bgra().iter().all(|&channel| channel == 0));
 }
+
+#[test]
+fn glass_wave_renders_crests_and_shadow_in_scene_drawing() {
+    let source = r##"GlassWave(level: 0.4, seed: 3, rest: 18, colors: ["#ff0000", "#0000ff"]).frame(width: 80, height: 60)"##;
+    let mut layout = page(source, 80, 60);
+    let image = snapshot(&mut layout, 80, 60, 1);
+    let px = |x: usize, y: usize| image.bgra().as_chunks::<4>().0[y * 80 + x];
+    assert_eq!(px(40, 58)[3], 0);
+    let top_left = px(4, 4);
+    let top_right = px(75, 4);
+    assert!(top_left[3] > 150, "{top_left:?}");
+    assert!(top_right[3] > 150, "{top_right:?}");
+    assert!(top_left[2] > top_left[0], "left is redder: {top_left:?}");
+    assert!(top_right[0] > top_left[0] + 60 && top_left[2] > top_right[2] + 60, "gradient shifts toward blue: {top_left:?} -> {top_right:?}");
+}
