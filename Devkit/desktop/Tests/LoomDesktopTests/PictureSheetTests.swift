@@ -11,6 +11,13 @@ final class PictureSheetTests: XCTestCase {
         XCTAssertTrue(loom_host_capture(file.path, 1, 1, 1, { _, _, _, _ in }, { _, _, _, _, _, _ in }, { _, _, _, _, _ in }, { _, _, _ in }, { _ in false }), "The drawing list still holds what earlier tests painted")
     }
 
+    func testPictureBytesAreBlueGreenRedAlphaOfEveryTexel() {
+        for count in [0, 1, 2, 3, 5, 31, 640, 4_097] {
+            let texels = (0 ..< count).map { SIMD4<UInt8>(UInt8($0 % 251), UInt8($0 % 241), UInt8($0 % 239), UInt8($0 % 256)) }
+            XCTAssertEqual(PictureSheet.bgra(texels), texels.flatMap { [$0.z, $0.y, $0.x, $0.w] }, "\(count) texels")
+        }
+    }
+
     private func alpha(_ body: String, _ size: CGSize, state: [String: Value] = [:], prepare: (Screen) -> Void = { _ in }) throws -> [[UInt8]] {
         let screen = try Screen(document: LoomCompiler.compile(body), title: "", size: size, state: state)
         prepare(screen)
