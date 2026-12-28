@@ -36,7 +36,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     static weak var placingRustPage: Screen?
     private var fallbackReason: String?
     static var rustWheel = ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] == "1"
-    private var rustPagePlace: (handle: UInt64, origin: CGPoint, size: CGSize, scale: Double)?
+    private var rustPagePlace: (handle: UInt64, size: CGSize, scale: Double)?
     private var rustWheelMoves = false, rustWheelPoint: CGPoint?
     private var rustPageTime: (shown: Double, at: Double)?
     var rustPageNow: Double { rustPageTime.map { $0.shown + clock.uptime() - $0.at } ?? clock.now }
@@ -57,8 +57,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard Self.rustDrawing || RustHostedPage.isOn else { return false }
         guard !isSecret, !isShielded, !isHeldFromCapture(), !painter.leavesOutProtected,
               !document.uses(.secretField, .secretText) else { return fallback("protected surface") }
-        guard canvas.t == .translation(canvas.t.tx, canvas.t.ty), canvas.alpha == 1, canvas.fade == 1,
-              canvas.blend == nil, !canvas.isInlineImage else { return fallback("canvas transform or blend") }
+        guard canvas.t.isEven, canvas.clips.isEmpty, canvas.blend == nil, !canvas.isInlineImage else { return fallback("canvas transform or blend") }
         let page: DisplayPage
         if let prepare = Self.rustPage {
             do { page = try prepare(self, size, scale, time) }
@@ -104,13 +103,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         for (slot, handle) in page.children {
             guard loom_host_page_child(slot, handle) else { return fallback("invalid hosted page") }
         }
-        guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty), paintsBackground ? background.packed : 0) else {
+        guard loom_host_page_place(page.handle, Float(size.width), Float(size.height), Float(scale), Float(canvas.t.tx), Float(canvas.t.ty),
+                                    Float(canvas.t.zoom ?? canvas.t.a), Float(min(1, max(0, canvas.alpha))), canvas.isFlat, paintsBackground ? background.packed : 0) else {
             if hostedPage != nil { hostedRefusal = (ObjectIdentifier(runtime), "display or native resource unavailable") }
             return fallback("display or native resource unavailable")
         }
         fallbackReason = nil
         drawsRustPage = true
-        rustPagePlace = hostedPage == nil && page.children.isEmpty ? (page.handle, CGPoint(x: canvas.t.tx, y: canvas.t.ty), size, scale) : nil
+        rustPagePlace = hostedPage == nil && page.children.isEmpty ? (page.handle, size, scale) : nil
         if let hostedPage, hostedPage.isMoving { redraw() }
         drawnDue = clock.next
         if let drawnDue { RenderWindows.current.wake(after: max(0, drawnDue - time)) }
@@ -167,7 +167,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func turnRustPage(_ p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int = 0) -> Bool? {
         guard Self.rustWheel, drawsRustPage, !runtime.scrollHandlers, let page = rustPagePlace else { return nil }
-        let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: CGPoint(x: p.x - page.origin.x, y: p.y - page.origin.y), dx: dx, dy: dy, precise: precise, phase: phase)
+        let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: p, dx: dx, dy: dy, precise: precise, phase: phase)
         (rustWheelMoves, rustWheelPoint) = (true, precise && phase == 0 ? p : nil)
         if answer.consumed || answer.moved { loom_host_redraw() }
         return answer.consumed || answer.moved

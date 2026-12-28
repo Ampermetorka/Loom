@@ -263,6 +263,10 @@ impl Layers {
         self.mixed.is_some_and(|item| item >= start)
     }
 
+    pub(super) fn reads_below(&self) -> bool {
+        !self.read_areas[0].is_empty()
+    }
+
     pub(super) fn asks_again(&mut self) -> bool {
         std::mem::take(&mut self.is_moving)
     }
