@@ -255,11 +255,13 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
                 Report::Submit(_) => 1,
                 Report::Entry(Action::Focus(_)) => 2,
                 Report::Code(..) => 3,
+                Report::Remove => 4,
                 _ => 0,
             })?;
             match report {
                 Report::Time(time) => time.with_record(|value| library::input(&mut w, value))?,
                 Report::Submit(text) => library::input(&mut w, Input::Text(&text))?,
+                Report::Remove => library::input(&mut w, Input::Null)?,
                 Report::Code(code, kind) => library::input(&mut w, Input::Record(&[("code", Input::Text(&code)), ("kind", Input::Text(kind))]))?,
                 Report::Entry(action) => action.with_record(|value| library::input(&mut w, value)).unwrap_or_else(|| w.byte(0))?,
             }
@@ -2289,6 +2291,52 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             counts.push(steps);
         }
         assert_eq!(counts, [18, 11]);
+    }
+
+    #[test]
+    fn backspace_can_refill_a_masked_field_without_exposing_its_text() {
+        let id = open(r#"state pin = ""
+            TextField("Password", text: $pin).secure().onRemove { pin = "R" }"#);
+        type_field(id, Typed::Focus(Some(0), None));
+        let answer = asked(id, &[Input::Int(11), Input::Text("backspace"), Input::Null, Input::Int(0)]);
+        assert_eq!(told_things(&answer), "0 4 none");
+        type_field(id, Typed::Text("z"));
+        crate::with_page_snapshot(id, |s| {
+            assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "Rz");
+            assert_eq!(s.layout.active_field(0).unwrap().edit.text(), "••");
+        }).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn only_backspace_in_an_empty_field_calls_its_remove_action() {
+        use Input::{Int, Null, Text};
+        let id = open(r#"
+            state note = "x"
+            VStack(spacing: 0) {
+                TextField("First").frame(height: 40).onRemove { note = "wrong" }
+                TextField("Second", text: $note).frame(height: 40).onRemove { if id == nil { note = "removed" } }
+            }
+        "#);
+        let key = |name| told_things(&asked(id, &[Int(11), Text(name), Null, Int(0)]));
+        let current = || {
+            let handle = find::<PageHandle>(id).unwrap();
+            let live = handle.lock().unwrap();
+            live.as_ref().unwrap().page.field_edit().unwrap().text().to_owned()
+        };
+        type_field(id, Typed::Focus(Some(1), None));
+        type_field(id, Typed::Select([0, 0]));
+        assert_eq!(key("backspace"), "");
+        assert_eq!(current(), "x");
+        type_field(id, Typed::Select([1, 1]));
+        assert_eq!(key("backspace"), "");
+        assert_eq!(current(), "");
+        assert_eq!(key("delete"), "");
+        assert_eq!(key("backspace"), "0 4 none");
+        assert_eq!(current(), "removed");
+        type_field(id, Typed::Text("!"));
+        assert_eq!(current(), "removed!");
+        assert!(crate::free(id));
     }
 
     #[test]

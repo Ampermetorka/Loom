@@ -2979,7 +2979,7 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<crate::controls::typing::Outcome<'t>> {
-        use crate::controls::{field_display::FieldUpdate, typing::{Keeper, Outcome, Typed, Typing}};
+        use crate::controls::{field_display::FieldUpdate, input_keys::navigation, token_input, typing::{Keeper, Outcome, Report, Typed, Typing}};
         self.catch_up(surface, host)?;
         self.sync_controls()?;
         self.interaction
@@ -3061,6 +3061,15 @@ impl<'doc> Page<'doc> {
         typing.editor.edit.multiline = multiline;
         typing.editor.edit.limit = limit;
         interaction.view.sync_field_allow(identity, &mut typing.editor.edit);
+        if matches!(input, Typed::Key { code, .. } if navigation(code) == Some("delete"))
+            && node.kind == crate::layout::tree::Kind::TextField as u8
+            && typing.editor.edit.text().is_empty() && typing.editor.edit.marked().is_none()
+            && token_input::takes_removal(&self.session, instance)
+        {
+            let reports = vec![(0, Report::Remove)];
+            self.run_field(instance, &[(token_input::ON_REMOVE, crate::session::Input::Null)], None, surface, host)?;
+            return Ok(Outcome { handled: true, reports, ..Outcome::default() });
+        }
         let mut outcome = typing
             .apply(rules, rows, system, input)
             .map_err(|_| Error::InvalidReference)?;
