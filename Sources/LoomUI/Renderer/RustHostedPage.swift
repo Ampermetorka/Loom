@@ -63,7 +63,7 @@ final class RustHostedPage {
         }
         for node in document.nodes {
             switch node.kind {
-            case .textField where RustHostedPage.typesInto(node): break
+            case .textField where RustHostedPage.typesInto(node) && !["key", "fieldKey", "paste"].contains(where: runtime.hasHandler): break
             case .textField, .searchField, .tokenField, .timePicker, .codeField, .keyEntry: return "field"
             case .scene3D: return "game or 3D scene"
             case .media: return "media"

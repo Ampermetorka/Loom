@@ -2456,6 +2456,20 @@ impl<'doc> Page<'doc> {
         spot(&self.layout, point, false)
     }
 
+    pub fn field_edit(&self) -> Option<&crate::controls::field::TextEdit> {
+        let state = self.interaction.as_ref()?;
+        state.controls.focus?;
+        state.typing.as_ref().map(|typing| &typing.editor.edit)
+    }
+
+    fn field_to_focus(&mut self, place: Option<usize>) -> Result<Option<u32>> {
+        self.sync_controls()?;
+        let view = &self.interaction.as_ref().ok_or(Error::PageFault)?.view;
+        let targets = view.targets().iter().enumerate();
+        let mut fields = targets.filter(|(_, target)| target.control.kind == crate::controls::widgets::Kind::Field);
+        Ok(place.and_then(|place| fields.nth(place)).map(|(id, _)| id as u32))
+    }
+
     pub fn type_into(
         &mut self,
         input: crate::controls::typing::Typed<'_>,
@@ -2465,27 +2479,30 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<crate::controls::typing::Outcome> {
-        use crate::controls::{field_display::FieldUpdate, typing::Typing};
+        use crate::controls::{field_display::FieldUpdate, typing::{Outcome, Typed, Typing}};
         self.step(&[], &[], surface, host)?;
         self.sync_controls()?;
-        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
-        if let crate::controls::typing::Typed::Focus(place, _) = input {
-            let found = place.and_then(|place| {
-                let targets = interaction.view.targets().iter().enumerate();
-                let mut fields = targets.filter(|(_, t)| t.control.kind == crate::controls::widgets::Kind::Field);
-                fields.nth(place).map(|(id, _)| id as u32)
-            });
-            interaction.controls.set_focus(found);
+        let mut committed = None;
+        if let Typed::Focus(place, _) = input {
+            if self.field_to_focus(place)? != self.interaction.as_ref().and_then(|state| state.controls.focus) {
+                if self.field_edit().is_some_and(|edit| edit.marked().is_some()) {
+                    committed = self.type_into(Typed::Unmark, rules, rows, system, surface, host)?.stored;
+                }
+                let next = self.field_to_focus(place)?;
+                self.move_focus(next, surface, host)?;
+                self.sync_controls()?;
+                if let Some(state) = &mut self.interaction {
+                    state.typing = None;
+                }
+            }
         }
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let focused = interaction.controls.focus.and_then(|id| {
             let target = interaction.view.targets().get(id as usize)?;
             (target.control.kind == crate::controls::widgets::Kind::Field && !target.control.disabled).then_some(id)
         });
         let Some(instance) = focused else {
-            if matches!(input, crate::controls::typing::Typed::Focus(_, _)) {
-                self.present_with_field(surface, host, false, None, None)?;
-            }
-            return Ok(Default::default());
+            return Ok(Outcome { stored: committed, ..Outcome::default() });
         };
         let node = &self.session.instances()[instance as usize];
         let identity = node.identity;
@@ -2498,7 +2515,7 @@ impl<'doc> Page<'doc> {
         let text = self.layout.content(&self.session, instance)?.0;
         let typing = match &mut interaction.typing {
             Some(typing) if typing.identity == identity => {
-                typing.follow(&text);
+                typing.follow(rules, &text).map_err(|_| Error::InvalidReference)?;
                 typing
             }
             slot => slot.insert(Typing::new(identity, &text, lines > 1, 0, system)),
@@ -2506,13 +2523,22 @@ impl<'doc> Page<'doc> {
         let mut outcome = typing
             .apply(rules, rows, system, input)
             .map_err(|_| Error::InvalidReference)?;
+        outcome.stored = committed;
+        if outcome.left {
+            self.move_focus(None, surface, host)?;
+            if let Some(state) = &mut self.interaction {
+                state.typing = None;
+            }
+            return Ok(outcome);
+        }
         if !outcome.handled {
             return Ok(outcome);
         }
         self.layout.field_hold = Some((identity, typing.drag.hold()));
+        let saved = typing.synced.unsaved(rules, &typing.editor, false).map_err(|_| Error::InvalidReference)?;
+        let saved = saved.map(str::to_owned);
         let edit = typing.editor.edit.clone();
-        let typed = edit.committed_text();
-        if typed != text {
+        if let Some(typed) = saved.as_deref() {
             let value = [crate::session::Input::Text(typed)];
             let mut events = Vec::new();
             match binding {
@@ -2854,15 +2880,19 @@ impl<'doc> Page<'doc> {
         if !removed && !closed && !focused.is_some_and(|e| self.layout.is_out_of_sight(e)) {
             return Ok(());
         }
+        self.move_focus(None, self.surface, host)
+    }
+
+    fn move_focus(&mut self, next: Option<u32>, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
         self.failed = true;
         let result = catch_unwind(AssertUnwindSafe(|| {
             let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
-            state.controls.set_focus(None);
+            state.controls.set_focus(next);
             let captured = state.controls.capture(&mut self.session);
             self.session.project(|session| {
-                state.actions.dispatch(session, state.view.targets(), &[Change::Focus(None)], |_, _, _| Tap::default())
+                state.actions.dispatch(session, state.view.targets(), &[Change::Focus(next)], |_, _, _| Tap::default())
             })?;
-            self.present_with_field(self.surface, host, false, None, Some(captured))
+            self.present_with_field(surface, host, false, None, Some(captured))
         }))
         .unwrap_or(Err(Error::PageFault));
         self.settle(&result);

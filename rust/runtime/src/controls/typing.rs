@@ -1,5 +1,6 @@
 use super::{
     Point,
+    caret::SyncedText,
     caret_places::CaretPlaces,
     characters::Characters,
     clipboard::Permissions,
@@ -7,8 +8,8 @@ use super::{
     field::{EditKind, FieldEditor, FieldError, Grapheme},
     field_display::ActiveField,
     field_drag::FieldDrag,
-    input_keys::{System, editor_command},
-    keyboard::COMMAND,
+    input_keys::{System, editor_command, navigation},
+    keyboard::{COMMAND, OPTION, SHIFT},
 };
 use crate::{identity::InstanceId, model::Frame};
 use std::{borrow::Cow, ops::Range};
@@ -125,13 +126,12 @@ impl TextGeometry for Rows {
     }
 
     fn closest(&self, point: Point) -> Caret {
-        let i = self
-            .rows
-            .iter()
-            .position(|r| point.y < r.y + r.height)
-            .unwrap_or_else(|| self.rows.len().saturating_sub(1));
-        let Some(row) = self.rows.get(i) else {
+        if self.rows.first().is_none_or(|first| point.y < first.y) {
             return Caret::default();
+        }
+        let Some((i, row)) = self.rows.iter().enumerate().find(|(_, r)| point.y < r.y + r.height) else {
+            let index = self.rows.last().map_or(0, |r| r.units.end);
+            return Caret { index, upstream: false };
         };
         let nearest = row
             .places
@@ -186,12 +186,15 @@ pub struct Outcome {
     pub handled: bool,
     pub copied: Option<String>,
     pub stored: Option<(u32, String)>,
+    pub returned: bool,
+    pub left: bool,
 }
 
 pub struct Typing {
     pub identity: InstanceId,
     pub editor: FieldEditor,
     pub drag: FieldDrag,
+    pub synced: SyncedText,
     editing: Editing,
 }
 
@@ -206,19 +209,21 @@ impl Typing {
         let mut editing = Editing::default();
         editing.windows = system == System::Windows;
         editing.mac = system == System::Mac;
+        editing.field = true;
         Self {
             identity,
             editor: FieldEditor::new(text, multiline, limit, 1),
             drag: FieldDrag::default(),
+            synced: SyncedText { text: text.to_owned() },
             editing,
         }
     }
 
-    pub fn follow(&mut self, text: &str) {
-        if self.editor.edit.committed_text() != text {
-            self.editor.edit.reset(text);
+    pub fn follow(&mut self, rules: &impl Characters, text: &str) -> Result<(), FieldError> {
+        if self.editor.edit.marked().is_none() && self.synced.receive(rules, &mut self.editor, text)? {
             self.editing.reset_selection();
         }
+        Ok(())
     }
 
     pub(crate) fn can_select_on_tab(&self, active: Option<&ActiveField>) -> bool {
@@ -229,13 +234,14 @@ impl Typing {
     }
 
     pub(crate) fn tab_to(&mut self, identity: InstanceId, text: &str, multiline: bool) {
-        if self.identity == identity {
-            self.follow(text);
-        } else {
+        if self.identity != identity {
             self.identity = identity;
             self.editor = FieldEditor::new(text, multiline, 0, 1);
+        } else if self.synced.text != text {
+            self.editor.edit.reset(text);
         }
         self.drag = FieldDrag::default();
+        text.clone_into(&mut self.synced.text);
         let edit = &mut self.editor.edit;
         edit.select(0, edit.length());
         self.editing.reset_selection();
@@ -250,8 +256,7 @@ impl Typing {
     ) -> Result<Outcome, FieldError> {
         let mut out = Outcome {
             handled: true,
-            copied: None,
-            stored: None,
+            ..Outcome::default()
         };
         let keeps_view = match input {
             Typed::Focus(..) | Typed::Caret { .. } | Typed::Reach(_) => true,
@@ -295,14 +300,33 @@ impl Typing {
                 flags,
             } => {
                 let edit = &mut self.editor.edit;
+                match navigation(code) {
+                    Some("escape") if edit.marked().is_some() => {
+                        edit.cancel();
+                        self.editing.reset_selection();
+                        return Ok(out);
+                    }
+                    Some("escape") => {
+                        out.left = true;
+                        return Ok(out);
+                    }
+                    Some("return") => {
+                        edit.unmark(rules)?;
+                        out.returned = !edit.multiline;
+                        if edit.multiline && flags & (SHIFT | OPTION) != 0 && flags & COMMAND == 0 {
+                            edit.replace(rules, "\n", EditKind::Typing)?;
+                        }
+                        self.editing.reset_selection();
+                        return Ok(out);
+                    }
+                    _ => {}
+                }
                 let Some(command) = editor_command(system, code, letter, flags) else {
                     out.handled = false;
                     return Ok(out);
                 };
                 let single = !edit.multiline;
-                if single && matches!(command, "insertNewline:" | "insertTab:")
-                    || command == "insertTab:"
-                {
+                if command == "insertTab:" {
                     out.handled = false;
                     return Ok(out);
                 }

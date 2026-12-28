@@ -4,6 +4,7 @@ import LoomCore
 
 extension Screen {
     static var rustKeys = ProcessInfo.processInfo.environment["TG_RUST_KEYS"] == "1"
+    private static var rustComposes = false
 
     private static let rustKeyCodes: [String: Int] = [
         "left": 123, "right": 124, "down": 125, "up": 126, "escape": 53, "pageup": 116, "pagedown": 121, "home": 115,
@@ -21,8 +22,7 @@ extension Screen {
         let field = drawsRustPage && hostedPage != nil ? hit(p) { $0.kind == .textField && !$0.style.disabled }?.element : nil
         if let typist = Self.rustTypist, typist !== self || field == nil {
             typist.sendRust([[.int(16), .int(-1)]])
-            Self.rustTypingScreen = nil
-            RenderWindows.current.publish(RenderedField(session: 0))
+            Self.leaveRustField()
         }
         guard let field else { return false }
         var index = 0
@@ -37,7 +37,14 @@ extension Screen {
         return true
     }
 
-    func rustKey(_ name: String, modifiers: UInt32) {
+    private static func leaveRustField() {
+        rustTypingScreen = nil
+        RenderWindows.current.publish(RenderedField(session: 0))
+    }
+
+    func rustKey(_ name: String, modifiers: UInt32, window: (() -> Bool)?) {
+        if !Self.rustComposes, window?() == true { return }
+        Self.rustComposes = false
         if name == "tab" { return sendRust([[.int(5), .bool(modifiers & 1 == 0)]]) }
         guard let code = Self.rustKeyCodes[name] else { return }
         var flags = 0
@@ -49,6 +56,7 @@ extension Screen {
     }
 
     func rustEdit(_ kind: UInt32, text: String, selected: Range<Int>?) {
+        Self.rustComposes = kind == 1 && !text.isEmpty
         switch kind {
         case 0: sendRust([[.int(12), .string(text)]])
         case 1:
@@ -79,6 +87,8 @@ extension Screen {
             _ = Self.copyVisible(copied)
         }
         if data[4] & 4 != 0, let slot = number(), let typed = string() { _ = runtime.set(slot: slot, .string(typed)) }
+        if data[4] & 8 != 0 { Self.leaveRustField() }
+        if data[4] & 16 != 0 { returned?() }
     }
 }
 #endif

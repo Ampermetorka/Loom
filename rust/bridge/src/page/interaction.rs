@@ -122,6 +122,8 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     let mut flags = outcome.handled as u8;
     flags |= if outcome.copied.is_some() { 2 } else { 0 };
     flags |= if outcome.stored.is_some() { 4 } else { 0 };
+    flags |= if outcome.left { 8 } else { 0 };
+    flags |= if outcome.returned { 16 } else { 0 };
     w.byte(flags)?;
     if let Some(copied) = &outcome.copied {
         w.count(copied.len())?;
