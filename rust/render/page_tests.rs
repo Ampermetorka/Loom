@@ -936,6 +936,18 @@ fn glass_panels_that_flow_together_leave_as_one() {
 }
 
 #[test]
+fn glass_panels_that_flow_together_are_there_while_they_arrive() {
+    let hex = concat!(
+        "4c4f4f4d060007000573686f776e086d6174657269616c0672616469757305676c6173731b666164652f312f6c696e6561727c",
+        "666164652f312f6c696e65617202676f0102020300010102000201010002010005000101000001060200030a0003580b000380",
+        "01570008000504032c000200030a0003580b00038001570008000504032c000100030100030cc7000330330005050200011300",
+        "0001020f000126010001030200020a000380040b000380020104050106000000070000",
+    );
+    let steps = [(false, 1.), (false, 3.), (true, 4.), (true, 4.1), (true, 4.9), (true, 5.1)];
+    assert_eq!(lenses_drawn(hex, [256., 128.], &steps)[1..], [0, 0, 1, 1, 1]);
+}
+
+#[test]
 fn a_picture_plays_from_its_first_look_and_rests_after_its_last_frame() {
     use crate::desktop::media::{loom_image_duration, loom_image_open, loom_image_state, tests::fixture};
 
