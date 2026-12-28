@@ -42,7 +42,7 @@ impl CodeMatches {
     pub const LIMIT: usize = 5000;
 
     pub fn new(query: &str, buffer: &CodeBuffer) -> Self {
-        Self { query: query.to_string(), ranges: Self::find(query, buffer.units(), 0, buffer.length()) }
+        Self { query: query.to_string(), ranges: Self::find(query, buffer, 0, buffer.length()) }
     }
 
     pub fn query(&self) -> &str {
@@ -65,7 +65,7 @@ impl CodeMatches {
         let end = if last < lines.line_count() { lines.offset(last + 1) } else { buffer.length() };
         let first = self.ranges.partition_point(|range| range.location < start);
         let next = self.ranges.partition_point(|range| (range.location as i64) < end as i64 - delta);
-        let found = Self::find(&self.query, buffer.units(), start, end);
+        let found = Self::find(&self.query, buffer, start, end);
         let count = found.len();
         self.ranges.splice(first..next.max(first), found);
         if delta != 0 {
@@ -76,9 +76,23 @@ impl CodeMatches {
         self.ranges.truncate(Self::LIMIT);
     }
 
-    fn find(query: &str, text: &[u16], from: usize, to: usize) -> Vec<NsRange> {
+    fn find(query: &str, buffer: &CodeBuffer, from: usize, to: usize) -> Vec<NsRange> {
+        let text = buffer.units();
         let query_units = units(query);
         let wanted = key(&query_units);
+        if !buffer.lines().may_contain_non_ascii() && wanted.is_ascii() && !wanted.is_empty() {
+            let mut found = Vec::new();
+            let mut at = from;
+            while to - at >= wanted.len() && found.len() < Self::LIMIT {
+                if text[at..].iter().zip(wanted.bytes()).all(|(&unit, byte)| (unit as u8).to_ascii_lowercase() == byte) {
+                    found.push(NsRange::new(at, wanted.len()));
+                    at += wanted.len();
+                } else {
+                    at += 1;
+                }
+            }
+            return found;
+        }
         let inside = query_units.first().is_some_and(|&first| composed(&[97, first], 1).start == 0);
         let mut found = Vec::new();
         let mut start = from;

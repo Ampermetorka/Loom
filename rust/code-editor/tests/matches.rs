@@ -16,3 +16,11 @@ fn a_search_ignores_case_and_the_form_of_an_accent() {
 fn a_search_stops_at_the_limit() {
     assert_eq!(found(&"a".repeat(CodeMatches::LIMIT + 10), "a").len(), CodeMatches::LIMIT);
 }
+
+#[test]
+fn plain_source_uses_the_folded_width_and_skips_overlapping_matches() {
+    assert_eq!(found("sSsS S", "ß"), [NsRange::new(0, 2), NsRange::new(2, 2)]);
+    assert_eq!(found("aAaaA", "Aa"), [NsRange::new(0, 2), NsRange::new(2, 2)]);
+    assert_eq!(found("a\u{301}A", "a"), [NsRange::new(2, 1)]);
+    assert!(found("abc", "abcd").is_empty());
+}
