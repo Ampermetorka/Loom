@@ -436,6 +436,9 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             page.hold_row(scroll, None, 0., false).ok()?;
             w.byte(1)?;
         }
+        [Input::Text("inspect"), Input::Int(skip), Input::Int(limit), Input::Bool(details)] => {
+            inspect(page, usize::try_from(skip).ok()?, usize::try_from(limit).ok()?.min(256), details, &mut w)?;
+        }
         [Input::Text("renderedRows")] => {
             let snapshot = page.snapshot().ok()?;
             let session = snapshot.session;
@@ -751,6 +754,52 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     Some(w.0)
 }
 
+fn inspect(page: &mut loom_runtime::page::Page<'_>, skip: usize, limit: usize, details: bool, w: &mut Writer) -> Option<()> {
+    use loom_runtime::layout::style::flag;
+    let mut rows = Vec::new();
+    {
+        let layout = page.snapshot().ok()?.layout;
+        let tree = &layout.layout.tree;
+        let mut todo = vec![(layout.element(0)?, 0u32, String::from("@0"), None)];
+        let mut seen = 0;
+        while let Some((e, depth, path, selected)) = todo.pop() {
+            if !tree.is_live(e) || !details && tree.style(e).has(flag::HIDDEN) { continue; }
+            let kind = tree.n(e).kind;
+            if !kind.transparent() && selected.is_some_and(|chosen| e != chosen) { continue; }
+            if seen >= skip {
+                rows.push((layout.instance(e)?, depth, path.clone(), direction(tree.n(e))));
+                if rows.len() > limit { break; }
+            }
+            seen += 1;
+            let chosen = if kind == Kind::Fits { Some(tree.chosen(e)) } else { selected.filter(|_| kind.transparent()) };
+            let level = depth + u32::from(!kind.transparent());
+            for (i, &child) in tree.children(e).iter().enumerate().rev() {
+                todo.push((child, level, format!("{path}.{i}"), chosen));
+            }
+        }
+    }
+    w.u32(0)?;
+    for (index, (at, depth, path, direction)) in rows.into_iter().enumerate() {
+        if index == limit || w.0.len() >= 512 << 10 {
+            w.0[..4].copy_from_slice(&u32::try_from(skip + index).ok()?.to_le_bytes());
+            break;
+        }
+        let f = page.inspected_frame(at).unwrap_or_default();
+        let session = page.snapshot().ok()?.session;
+        let item = session.instances().get(at as usize)?;
+        let start = w.0.len();
+        w.u32(0)?;
+        w.u32(depth)?;
+        w.string(&path)?;
+        w.u32(item.node.0)?;
+        w.byte(direction)?;
+        w.floats(&[f.x, f.y, f.width, f.height])?;
+        write_target(session, at, w)?;
+        close_record(&mut w.0, start)?;
+    }
+    Some(())
+}
+
 fn close_record(out: &mut [u8], start: usize) -> Option<()> {
     let size = u32::try_from(out.len().checked_sub(start + 4)?).ok()?;
     out.get_mut(start..start + 4)?.copy_from_slice(&size.to_le_bytes());
@@ -949,6 +998,26 @@ VStack {
             assert_eq!(field[..4], node.to_le_bytes());
             assert_ne!(field[4..8], [0; 4]);
         }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn inspect_page_walks_in_display_order_and_resumes_after_the_limit() {
+        let id = test_page(r#"VStack {
+            Rect().frame(height: 10).id("first")
+            VStack { Rect().frame(height: 12).id("absent") }.hidden(true)
+            Rect().frame(height: 14).id("second")
+        }.id("top")"#);
+        let inspect = |skip, limit, details| query(id, &[Input::Text("inspect"), Input::Int(skip), Input::Int(limit), Input::Bool(details)]).unwrap();
+        let first = inspect(0, 2, false);
+        let next = i64::from(u32::from_le_bytes(first[..4].try_into().unwrap()));
+        let has = |packet: &[u8], text: &str| packet.windows(text.len()).any(|part| part == text.as_bytes());
+        assert_eq!(next, 2);
+        assert!(has(&first, "top") && has(&first, "first") && !has(&first, "second"));
+        let last = inspect(next, 32, false);
+        assert_eq!(&last[..4], &[0; 4]);
+        assert!(has(&last, "second") && !has(&last, "first") && !has(&last, "absent"));
+        assert!(has(&inspect(0, 32, true), "absent"));
         assert!(crate::free(id));
     }
 

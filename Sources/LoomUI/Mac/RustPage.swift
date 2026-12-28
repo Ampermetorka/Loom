@@ -38,11 +38,11 @@ package protocol LoomPageAudio: LoomPageScene {
 }
 
 extension LoomRustReader {
-    mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
+    mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false, inspecting: Bool = false) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
         guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }
         for _ in 0 ..< own {
             guard let code = integer(2) else { return nil }
-            guard let key = PropKey(rawValue: UInt16(code)), kind == .searchField || !Element.isBoxKey(key) || (keepsRounding && key == .cornerRadius) || (kind == .radialProgress && key == .background) else {
+            guard let key = PropKey(rawValue: UInt16(code)), inspecting || kind == .searchField || !Element.isBoxKey(key) || (keepsRounding && key == .cornerRadius) || (kind == .radialProgress && key == .background) else {
                 guard skipValue() else { return nil }; continue
             }
             guard let v = key == .spans && kept != nil ? spans(kept!) : value() else { return nil }
@@ -1780,12 +1780,32 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         guard var reply = observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
         return readTarget(&reply, node: node, keeping: previous)
     }
-    private func readTarget(_ reply: inout LoomRustReader, node: Int, keeping previous: Element? = nil) -> Element? {
+    private func readTarget(_ reply: inout LoomRustReader, node: Int, keeping previous: Element? = nil, inspecting: Bool = false) -> Element? {
         var style = Style()
         guard view.runtime.document.nodes.indices.contains(node), let locals = reply.values(),
-              let leaf = reply.readLeaf(into: &style, keepsRounding: true) else { return nil }
+              let leaf = reply.readLeaf(into: &style, keepsRounding: true, inspecting: inspecting) else { return nil }
         let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil }
         return Element.hostedTarget(old, node: Int32(node), props: view.runtime.document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
+    }
+
+    func inspect(_ details: Bool, _ visit: (Element, Int, String) -> Bool) {
+        if view.runtime.hasPendingChanges { view.updateNow() }
+        var skip = 0
+        while var r = answer([.string("inspect"), .int(skip), .int(128), .bool(details)], geometry: true, allowsPending: true),
+              let next = r.count() {
+            while !r.isAtEnd {
+                guard let length = r.count(), var record = r.slice(length), let depth = record.count(), let path = record.text(),
+                      let node = record.count(), let direction = record.byte(), let frame = record.rect(),
+                      let element = readTarget(&record, node: node, inspecting: true) else { return }
+                element.adoptRustFrame(frame, direction: direction, choice: 0)
+                element.rendered = true
+                if let active = view.activeElement, active.node == element.node, !element.style.id.isEmpty, active.style.id == element.style.id {
+                    if !visit(active, depth, path) { return }
+                } else if !visit(element, depth, path) { return }
+            }
+            guard next > skip else { return }
+            skip = next
+        }
     }
 
     typealias SpokenRow = (Element, Int, LoomAccessibilityInfo, LoomSpokenItem, [(String, Bool)])
