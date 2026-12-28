@@ -12,7 +12,7 @@ use loom_runtime::{
     session::Input,
     values::{Error, Result, Values},
 };
-use numbers::Decimal;
+use numbers::{Decimal, NumberSeparators};
 use std::{
     env,
     sync::{Arc, OnceLock},
@@ -82,7 +82,7 @@ impl English {
     }
 }
 
-fn chosen_locale<T>(own: &str, category: &str, named: impl FnOnce(&str) -> Option<T>) -> Option<T> {
+fn chosen_locale<T>(own: &str, category: &str, named: impl FnOnce(&str) -> T) -> T {
     let read = |name| env::var(name).ok().filter(|value| !value.is_empty());
     if let Some(name) = read(own) {
         return named(&name);
@@ -96,16 +96,10 @@ fn chosen_locale<T>(own: &str, category: &str, named: impl FnOnce(&str) -> Optio
     named(name)
 }
 
-fn number_grouping(name: &str) -> Option<char> {
-    match name {
-        "ru" | "ru_RU" | "ru-RU" | "ru_RU.UTF-8" | "ru_RU.utf8" => Some('\u{a0}'),
-        _ => English::named(name).map(|_| ','),
-    }
-}
-
 pub(super) struct Formats {
     english: Option<English>,
-    number_grouping: Option<char>,
+    document_numbers: Option<NumberSeparators>,
+    system_numbers: Option<NumberSeparators>,
     clock: Option<English>,
     zone: Result<Zone>,
     local: Result<Zone>,
@@ -120,9 +114,13 @@ impl Formats {
     pub(super) fn system() -> &'static Arc<Self> {
         static SYSTEM: OnceLock<Arc<Formats>> = OnceLock::new();
         SYSTEM.get_or_init(|| {
+            let (english, document_numbers) = chosen_locale("LOOM_LOCALE", "LC_TIME", |name| {
+                (English::named(name), NumberSeparators::named(name))
+            });
             Arc::new(Self {
-                english: chosen_locale("LOOM_LOCALE", "LC_TIME", English::named),
-                number_grouping: chosen_locale("LOOM_LOCALE", "LC_NUMERIC", number_grouping),
+                english,
+                document_numbers,
+                system_numbers: chosen_locale("LOOM_LOCALE", "LC_NUMERIC", NumberSeparators::named),
                 clock: chosen_locale("LOOM_CLOCK_LOCALE", "LC_TIME", English::named),
                 zone: Zone::chosen(&["LOOM_TIMEZONE", "TZ"]),
                 local: Zone::chosen(&["TZ"]),
@@ -168,8 +166,8 @@ impl Formats {
                 Err(_) => None,
             },
             NUMBER => {
-                english(usize::MAX)?;
-                Some(decimal(0)?.write(0, places(1).unwrap_or(3), "", ""))
+                let separators = self.document_numbers.map_or_else(refused, Ok)?;
+                Some(decimal(0)?.write_separated(0, places(1).unwrap_or(3), "", "", separators))
             }
             CURRENCY => {
                 let code = text(1)?.ok_or(Error::InvalidReference)?;
@@ -181,8 +179,11 @@ impl Formats {
                 Some(number.write(0, places(1).unwrap_or(0), "", "%"))
             }
             UNITS => {
-                english(usize::MAX)?;
-                return batch.push(&[Input::Text("."), Input::Text(",")]);
+                let separators = self.document_numbers.map_or_else(refused, Ok)?;
+                return batch.push(&[
+                    Input::Text(separators.decimal),
+                    Input::Text(separators.grouping),
+                ]);
             }
             COMPACT => {
                 english(1)?;
@@ -302,23 +303,37 @@ impl FactHost for Formats {
 
 #[cfg(test)]
 mod tests {
-    use super::{Decimal, number_grouping};
+    use super::{Decimal, NumberSeparators};
 
     #[test]
     fn russian_integer_grouping_uses_a_nonbreaking_space() {
         for locale in ["ru", "ru_RU", "ru-RU", "ru_RU.UTF-8", "ru_RU.utf8"] {
-            let grouping = number_grouping(locale).unwrap();
+            let separators = NumberSeparators::named(locale).unwrap();
             assert_eq!(
-                Decimal::from(99_999_i64).write_grouped(0, 0, "", "", grouping),
+                Decimal::from(99_999_i64).write_separated(0, 0, "", "", separators),
                 "99\u{a0}999",
                 "{locale}"
             );
         }
 
-        let grouping = number_grouping("ru_RU").unwrap();
+        let separators = NumberSeparators::named("ru_RU").unwrap();
         assert_eq!(
-            Decimal::from(-9_007_199_254_740_993_i64).write_grouped(0, 0, "", "", grouping),
+            Decimal::from(-9_007_199_254_740_993_i64).write_separated(0, 0, "", "", separators),
             "-9\u{a0}007\u{a0}199\u{a0}254\u{a0}740\u{a0}993"
+        );
+    }
+
+    #[test]
+    fn document_number_separators_match_swift() {
+        let separators = NumberSeparators::named("ru_RU").unwrap();
+        assert_eq!((separators.decimal, separators.grouping), (",", "\u{a0}"));
+        assert_eq!(
+            Decimal::from(1_234_567.5).write_separated(0, 3, "", "", separators),
+            "1\u{a0}234\u{a0}567,5"
+        );
+        assert_eq!(
+            Decimal::from(1_234_567.5).write(0, 3, "", ""),
+            "1,234,567.5"
         );
     }
 }

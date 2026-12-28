@@ -37,6 +37,29 @@ fn currency_digits(code: &str) -> i32 {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct NumberSeparators {
+    pub(super) decimal: &'static str,
+    pub(super) grouping: &'static str,
+}
+
+impl NumberSeparators {
+    const ENGLISH: Self = Self {
+        decimal: ".",
+        grouping: ",",
+    };
+
+    pub(super) fn named(name: &str) -> Option<Self> {
+        match name {
+            "ru" | "ru_RU" | "ru-RU" | "ru_RU.UTF-8" | "ru_RU.utf8" => Some(Self {
+                decimal: ",",
+                grouping: "\u{a0}",
+            }),
+            _ => English::named(name).map(|_| Self::ENGLISH),
+        }
+    }
+}
+
 pub(super) struct Decimal {
     negative: bool,
     digits: Vec<u8>,
@@ -103,16 +126,16 @@ impl Decimal {
     }
 
     pub(super) fn write(self, least: i32, most: i32, before: &str, after: &str) -> String {
-        self.write_grouped(least, most, before, after, ',')
+        self.write_separated(least, most, before, after, NumberSeparators::ENGLISH)
     }
 
-    pub(super) fn write_grouped(
+    pub(super) fn write_separated(
         mut self,
         least: i32,
         most: i32,
         before: &str,
         after: &str,
-        grouping: char,
+        separators: NumberSeparators,
     ) -> String {
         self.round(most);
         let first = self.digits.iter().take_while(|&&d| d == b'0').count() as i32;
@@ -122,7 +145,7 @@ impl Decimal {
         for left in (0..whole).rev() {
             text.push(self.at(self.point - 1 - left));
             if left > 0 && left % 3 == 0 {
-                text.push(grouping);
+                text.push_str(separators.grouping);
             }
         }
         let mut shown = most;
@@ -130,7 +153,7 @@ impl Decimal {
             shown -= 1;
         }
         if shown > 0 {
-            text.push('.');
+            text.push_str(separators.decimal);
             text.extend((0..shown).map(|i| self.at(self.point + i)));
         }
         text.push_str(after);
