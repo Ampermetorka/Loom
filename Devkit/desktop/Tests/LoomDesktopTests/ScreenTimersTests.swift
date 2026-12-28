@@ -12,14 +12,12 @@ final class ScreenTimersTests: DocumentsCase {
         LoomStandardLibrary.reduceMotionOverride = true
         hold(GlassHost.capturing, false) { GlassHost.capturing = $0 }
         try write("next", #"title "Next" Text("Next")"#)
-        try write("card", """
-        meta presentation = "modal"
-        Text("Card").frame(width: 100, height: 40)
-        """)
-        try write("popover", """
-        meta presentation = "popover"
-        Text("Popover").frame(width: 100, height: 40)
-        """)
+        for (name, presentation) in [("card", "modal"), ("popover", "popover")] {
+            try write(name, """
+            meta presentation = "\(presentation)"
+            Text("\(name.capitalized)").frame(width: 100, height: 40)
+            """)
+        }
     }
 
     private func timed(keeps: Bool, every interval: Double = 0.02) throws -> Screen {
@@ -159,6 +157,7 @@ final class ScreenTimersTests: DocumentsCase {
         }
         """)
         let parent = try Screen(Options([path("parent")])), child = try timed(keeps: false)
+        child.clock.uptime = { [unowned self] in time }
         parent.embedded = { $0 == "child" ? child : nil }
         Desktop.screen = parent
         draw()
