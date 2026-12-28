@@ -400,6 +400,34 @@ mod tests {
     }
 
     #[test]
+    fn vector_pixels_union_disjoint_clip_outlines_and_keep_their_holes() {
+        let svg = r##"<svg viewBox="0 0 64 32"><defs><clipPath id="c"><path clip-rule="evenodd" d="M2 2H26V26H2Z M10 10H18V18H10Z"/><circle cx="44" cy="14" r="10"/></clipPath></defs><g clip-path="url(#c)" opacity=".5"><rect width="64" height="32" fill="#ff0000"/><rect x="30" width="34" height="32" fill="#0000ff"/></g></svg>"##;
+        let data = loom_svg::compile(svg, &loom_svg::Limits::APP).unwrap().vector.encoded();
+        let pixels = vector(64, 32, 0, u64::MAX, &data).unwrap();
+        let at = |x: usize, y: usize| &pixels[(y * 64 + x) * 4..(y * 64 + x + 1) * 4];
+        assert_eq!(at(6, 14), [0, 0, 128, 128]);
+        assert_eq!(at(14, 14), [0; 4]);
+        assert_eq!(at(30, 14), [0; 4]);
+        assert_eq!(at(44, 14), [128, 0, 0, 128]);
+        assert_eq!(at(35, 5), [0; 4]);
+        assert_eq!(at(56, 14), [0; 4]);
+    }
+
+    #[test]
+    fn vector_pixels_keep_gradient_coordinates_inside_a_relative_clip() {
+        let svg = r##"<svg viewBox="0 0 60 30"><defs><linearGradient id="g"><stop stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient><clipPath id="c" clipPathUnits="objectBoundingBox"><circle cx="0.5" cy="0.5" r="0.35"/></clipPath></defs><rect x="10" y="5" width="40" height="20" clip-path="url(#c)" fill="url(#g)"/></svg>"##;
+        let data = loom_svg::compile(svg, &loom_svg::Limits::APP).unwrap().vector.encoded();
+        let pixels = vector(60, 30, 0, u64::MAX, &data).unwrap();
+        let at = |x: usize, y: usize| &pixels[(y * 60 + x) * 4..(y * 60 + x + 1) * 4];
+        assert_eq!(at(12, 15), [0; 4]);
+        assert_eq!(at(20, 8), [0; 4]);
+        assert!(at(20, 15)[2] > at(20, 15)[0]);
+        assert!(at(40, 15)[2] < at(40, 15)[0]);
+        assert!(at(30, 15)[3] == 255);
+        assert_eq!(at(46, 15), [0; 4]);
+    }
+
+    #[test]
     fn vector_pixels_round_a_uniform_ink_once_after_compositing() {
         let svg = r##"<svg viewBox="0 0 12 10"><circle cx="5" cy="5" r="3.4" fill="#3366cc"/><path d="M1 9 L11 1" fill="none" stroke="#3366cc" stroke-opacity="0.5" stroke-width="1.3"/></svg>"##;
         let source = loom_svg::compile(svg, &loom_svg::Limits::APP)
