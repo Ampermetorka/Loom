@@ -54,7 +54,16 @@ fn ancestry(session: &Session<'_>, at: usize) -> Option<Ancestry> {
                 78 if p.value != Value::Null => return None,
                 46 | 146 | 147 => found.moves |= number() != Some(1.),
                 47 | 77 => found.moves |= number() != Some(0.),
-                72 | 84 => found.moves |= p.value != Value::Null,
+                host::KEYFRAMES_KEY => found.moves |= match p.value {
+                    Value::Null => false,
+                    Value::Record(id) => values.record(id).ok()?.1.iter().any(|sample| match sample {
+                        Value::List(range) => range.count != 0,
+                        Value::Record(_) | Value::Spans(_) => true,
+                        _ => false,
+                    }),
+                    _ => true,
+                },
+                84 => found.moves |= p.value != Value::Null,
                 81 | 116 if !stays && i != at => found.moves |= p.value != Value::Null && number() != Some(1.),
                 73 if !stays && i != at && p.value != Value::Null => return None,
                 51 if !stays && i != at && matches!(p.value, Value::String(id) if values.string(id).map_or(true, |t| t.contains('|'))) => return None,
@@ -126,4 +135,21 @@ pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
         w.put(&style)?;
     }
     Some(())
+}
+
+#[test]
+fn an_editor_only_follows_keyframes_with_samples() {
+    for (opacity, moving) in [("[]", false), ("[0, 1]", true)] {
+        let id = super::motion_tests::test_page(&format!(r#"ZStack {{
+            Media("editor").frame(width: 90, height: 28).id("editor")
+        }}.keyframes(opacity: {opacity}, duration: 0.2, curve: "easeOut", restart: 0)"#));
+        {
+            let page = super::find::<super::PageHandle>(id).unwrap();
+            let guard = page.lock().unwrap();
+            let session = guard.as_ref().unwrap().page.snapshot().unwrap().session;
+            let at = session.instances().iter().position(|item| item.kind == Kind::Media as u8).unwrap();
+            assert_eq!(ancestry(session, at).unwrap().moves, moving);
+        }
+        assert!(crate::free(id));
+    }
 }
