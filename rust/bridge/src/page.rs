@@ -354,7 +354,7 @@ impl TextCache {
 #[inline]
 fn floored_text_width(width: f64) -> f64 {
     if width.is_finite() {
-        width.floor().max(0.0)
+        (width + 1e-6).floor().max(0.0)
     } else if width.is_infinite() && width.is_sign_positive() {
         f64::INFINITY
     } else {
@@ -474,8 +474,8 @@ impl Hosted {
     }
 
     fn text(&mut self, item: &TextItem<'_>, width: f64, session: &Session<'_>) -> Option<TextAnswer> {
-        let key_width = if width.is_finite() { width.floor().max(0.0) } else { f64::INFINITY };
         let floored = floored_text_width(width);
+        let key_width = if width.is_finite() { floored } else { f64::INFINITY };
         self.reset_scratch();
         self.scratch.extend_from_slice(&key_width.to_le_bytes());
         self.scratch.extend_from_slice(&item.line_limit.to_le_bytes());
@@ -3591,6 +3591,20 @@ VStack {
         assert_eq!(e.state, crate::DONE);
         assert!(page_wait(id, 5.0, false).unwrap().is_finite());
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_text_keeps_its_line_when_a_margin_costs_its_width_a_rounding_error() {
+        let margin = 24.0 * 352.0 / 370.0;
+        for width in [42.0, 49.0] {
+            let answer = TextAnswer { size: Size { width, height: 17.0 }, reusable: true };
+            let cache = TextCache::new(TextSample { raw_width: f64::INFINITY, floored_width: f64::INFINITY, answer, broke: Some(false) });
+            let offered = (width + margin) - margin;
+            assert!(offered < width);
+            assert_eq!(floored_text_width(offered), width);
+            assert!(cache.find(offered, floored_text_width(offered)).is_some());
+        }
+        assert_eq!([41.0, 41.5, 41.999].map(floored_text_width), [41.0; 3]);
     }
 
     #[test]
