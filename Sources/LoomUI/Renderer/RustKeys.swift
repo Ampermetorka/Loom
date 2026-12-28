@@ -3,7 +3,7 @@ import Foundation
 import LoomCore
 
 extension Screen {
-    static var rustKeys = ProcessInfo.processInfo.environment["TG_RUST_KEYS"] == "1"
+    static var rustKeys = ProcessInfo.processInfo.environment["TG_RUST_KEYS"] != "0"
     private static var rustField = (identity: [UInt8](), shown: RenderedField(session: .max - 1))
     private(set) static var pressesRustField = false
     static var composesInRust: Bool { rustTypist != nil && rustField.shown.marked != nil }
@@ -54,7 +54,7 @@ extension Screen {
             typist.sendRust([[.int(16), .int(-1)]])
             Self.leaveRustField()
         }
-        guard drawsRustPage, hostedPage != nil else { return false }
+        guard drawsRustPage, hostedPage?.takesKeys == true else { return false }
         Self.rustTypingScreen = self
         Self.pressesRustField = sendRust([[.int(16), .null, .double(Double(p.x)), .double(Double(p.y)), .int(clicks), .bool(modifiers & 1 != 0)]])
         return Self.pressesRustField

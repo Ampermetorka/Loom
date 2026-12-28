@@ -32,6 +32,7 @@ final class RustHostedPage {
     private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false
     private weak var runtime: LoomRuntime?
     private var type: Typesetter?
+    private(set) var takesKeys = false
     private(set) var reason: String?, isMoving = false, deadline = Double.infinity
     private(set) var scrolls: [LoomRustScroll] = []
     private var isAwake = true, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
@@ -65,21 +66,19 @@ final class RustHostedPage {
             if document.uses(.pager), document.uses(.reveal, .onSwipe) { return "swipe actions on pages that turn" }
             if document.uses(.onScroll, .scrollBinding, .onMove) { return "scroll handler, position or movable rows" }
         }
-        for node in document.nodes {
-            switch node.kind {
-            case .textField where RustHostedPage.typesInto(node) && !["key", "fieldKey", "paste"].contains(where: runtime.hasHandler): break
-            case .textField, .searchField, .tokenField, .timePicker, .codeField, .keyEntry: return "field"
-            case .scene3D: return "game or 3D scene"
-            default: break
-            }
-            if node.props.contains(where: { $0.key == .physics }) { return "game or 3D scene" }
-        }
+        if document.uses(.physics) || document.nodes.contains(where: { $0.kind == .scene3D }) { return "game or 3D scene" }
         return nil
     }
 
-    static func typesInto(_ node: Node) -> Bool {
-        let held: [PropKey] = [.onChange, .onTap, .onFocus, .secure, .limit, .allow]
-        return Screen.rustKeys && !node.props.contains { prop in held.contains(prop.key) }
+    private static func takesKeys(_ runtime: LoomRuntime) -> Bool {
+        guard !["key", "fieldKey", "paste"].contains(where: runtime.hasHandler) else { return false }
+        return runtime.document.nodes.allSatisfy { node in
+            switch node.kind {
+            case .textField: return !node.props.contains { [.onChange, .onTap, .onFocus, .secure, .limit, .allow, .secretField].contains($0.key) }
+            case .searchField, .tokenField, .timePicker, .codeField, .keyEntry: return false
+            default: return true
+            }
+        }
     }
 
     private static func opening(_ runtime: LoomRuntime, _ palette: Palette) -> Opening {
@@ -306,6 +305,7 @@ final class RustHostedPage {
         (slides, ghosts, fades, recordsRows) = ([], [:], [], false)
         reason = nil
         self.surface = surface
+        takesKeys = Self.takesKeys(runtime)
         (usesSwipes, isSwiping, held, swiped) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let document = [UInt8](runtime.document.withoutBehaviour().encoded())
         var colors: [String: Value] = [:]
