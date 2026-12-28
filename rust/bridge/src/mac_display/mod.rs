@@ -2336,7 +2336,9 @@ impl Presenter {
                         opacity: 1.,
                         ops: 0,
                     };
-                    node.resource = s.resources;
+                    if !matches!(op, Op::Text { .. }) {
+                        node.resource = s.resources;
+                    }
                     let props = item.properties.slice(s.session.properties())?;
                     let last = |key| {
                         props

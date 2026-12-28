@@ -142,3 +142,33 @@ fn a_scroll_area_knows_its_frame_and_its_last_layer() {
     assert_eq!((last_layer(id.id, page, count), frame(page, count)), (None, None));
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+extern "C" fn count(sent: usize, action: u32, _: u64, _: u64, _: u32, style: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+    if action == 2 {
+        crate::find::<Mutex<Vec<u32>>>(sent as u64).unwrap().lock().unwrap().push(style.kind);
+    }
+    true
+}
+
+#[test]
+fn a_new_picture_of_the_host_does_not_send_the_texts_again() {
+    let source = r#"VStack { Text("One") Image("photo").frame(width: 20, height: 20) Text("Two") }"#;
+    let hex: String = motion_tests::test_document(source).iter().map(|byte| format!("{byte:02x}")).collect();
+    let page = crate::page::host::tests::hosted(&hex, 1);
+    let id = open();
+    let sent = crate::keep(|_| 0, || Some(Mutex::new(Vec::<u32>::new()))).id;
+    let shown = |resources: u8| {
+        let mut packet = motion_tests::packet(None, None);
+        packet[78] = resources;
+        assert_ne!(step(page, Some(&packet), Output::Host).state, crate::FAILED);
+        assert_eq!(present(id.id, page, 2., sent as usize, count), Some(1));
+        let list = crate::find::<Mutex<Vec<u32>>>(sent).unwrap();
+        let mut kinds: Vec<_> = list.lock().unwrap().drain(..).filter(|kind| matches!(kind, 9 | 10)).collect();
+        kinds.sort_unstable();
+        kinds
+    };
+    assert_eq!(shown(1), [9, 9, 10]);
+    assert_eq!(shown(2), [10]);
+    assert_eq!(shown(3), [10]);
+    assert!(crate::free(id.id) && crate::free(page) && crate::free(sent));
+}
