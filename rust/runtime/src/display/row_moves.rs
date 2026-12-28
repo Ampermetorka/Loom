@@ -2,7 +2,7 @@ use super::{Rgba, View, motion::Tone};
 use crate::identity::InstanceId;
 use crate::layout::{page::PageLayout, tree::NIL};
 use loom_motion::Curve;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(crate) struct RowMoves {
@@ -12,6 +12,7 @@ pub(crate) struct RowMoves {
     queued: Queued,
     leaving: Vec<Leaving>,
     lifts: Vec<Lift>,
+    lifted_elements: HashSet<u32>,
     pub(super) watched: Vec<InstanceId>,
     pub(super) ghosts: Vec<(Leaving, f64)>,
     pub(super) dropped: Vec<InstanceId>,
@@ -210,13 +211,40 @@ impl PageLayout {
             self.row_moves.leaving = leaving;
         }
         let mut lifts = std::mem::take(&mut self.row_moves.lifts);
-        let over: Vec<_> = lifts.extract_if(.., |lift| lift.until <= time || !self.has(lift.part) || lifted.contains(&lift.part)).collect();
+        let lifted_set: Option<HashSet<(u32, InstanceId)>> = (lifted.len() > 8 && !lifts.is_empty())
+            .then(|| lifted.iter().map(|part| (part.element, part.id)).collect());
+        let over: Vec<_> = lifts
+            .extract_if(.., |lift| {
+                lift.until <= time
+                    || !self.has(lift.part)
+                    || lifted_set
+                        .as_ref()
+                        .map_or_else(|| lifted.contains(&lift.part), |set| set.contains(&(lift.part.element, lift.part.id)))
+            })
+            .collect();
+        let use_sets = lifted.len() > 8;
+        let coming_set: Option<HashSet<(u32, InstanceId)>> =
+            (use_sets && coming.len() > 8).then(|| coming.iter().map(|part| (part.element, part.id)).collect());
+        let over_comes: Option<HashSet<(u32, InstanceId)>> = (use_sets && over.len() > 8)
+            .then(|| over.iter().filter(|lift| lift.comes).map(|lift| (lift.part.element, lift.part.id)).collect());
         for &part in &lifted {
-            let comes = coming.contains(&part) || over.iter().any(|lift| lift.part == part && lift.comes);
-            lifts.push(Lift { part, until: time + lasts, comes });
+            let key = (part.element, part.id);
+            let in_coming = coming_set
+                .as_ref()
+                .map_or_else(|| coming.contains(&part), |set| set.contains(&key));
+            let was_coming = in_coming
+                || over_comes.as_ref().map_or_else(
+                    || over.iter().any(|lift| lift.part == part && lift.comes),
+                    |set| set.contains(&key),
+                );
+            lifts.push(Lift { part, until: time + lasts, comes: was_coming });
         }
         self.raised += usize::from(!lifts.is_empty());
         self.raised -= usize::from(settled);
+        self.row_moves.lifted_elements.clear();
+        if lifts.len() > 8 {
+            self.row_moves.lifted_elements.extend(lifts.iter().map(|lift| lift.part.element));
+        }
         self.row_moves.lifts = lifts;
         let changed = over.into_iter().map(|lift| lift.part).chain(lifted);
         for part in changed.filter(|&part| self.has(part)).collect::<Vec<_>>() {
@@ -233,7 +261,13 @@ impl PageLayout {
 
     #[inline(always)]
     pub(super) fn is_lifted(&self, e: u32) -> bool {
-        !self.row_moves.lifts.is_empty() && self.row_moves.lifts.iter().any(|lift| lift.part.element == e)
+        if self.row_moves.lifts.is_empty() {
+            false
+        } else if !self.row_moves.lifted_elements.is_empty() {
+            self.row_moves.lifted_elements.contains(&e)
+        } else {
+            self.row_moves.lifts.iter().any(|lift| lift.part.element == e)
+        }
     }
 
     pub(super) fn has_lifts(&self) -> bool {
