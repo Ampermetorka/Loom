@@ -2226,7 +2226,10 @@ impl<'doc> Page<'doc> {
         let Some(scroll) = self.layout.element(instance as usize) else { return Ok(None) };
         let tree = &self.layout.layout.tree;
         let mut path = std::iter::successors(Some(scroll), |&e| Some(tree.n(e).parent).filter(|&e| e != crate::layout::tree::NIL));
-        if self.layout.tilts.is_empty() && !path.any(|e| crate::controls::page::moves_content(&self.layout, e)) {
+        if self.layout.tilts.is_empty()
+            && self.interaction.as_ref().is_none_or(|state| !state.view.has_host_pins())
+            && !path.any(|e| crate::controls::page::moves_content(&self.layout, e))
+        {
             return Ok(Some(self.layout.frame_after(scroll, slide)));
         }
         self.sync_controls()?;

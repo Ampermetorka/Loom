@@ -2754,6 +2754,31 @@ ScrollView {
     }
 
     #[test]
+    fn playback_tracks_the_visible_edge_when_a_host_moves_a_pin() {
+        let id = test_page(r#"VStack {
+            ZStack { Media("video").frame(width: 10, height: 10).id("movie") }.frame(height: 40).id("pin")
+        }"#);
+        let key = |name| {
+            let bytes = query(id, &[Input::Text("namedLayer"), Input::Text(name)]).unwrap();
+            i64::from_le_bytes(bytes[..8].try_into().unwrap())
+        };
+        let (pin, movie) = (key("pin"), key("movie"));
+        let viewport = query(id, &[Input::Text("rect"), Input::Text("pin"), Input::Bool(true)]).unwrap();
+        let y = f64::from_le_bytes(viewport[8..16].try_into().unwrap());
+        let players = [Input::List(&[Input::Int(movie), Input::Text("pin")])];
+        let visible = || query(id, &[Input::Text("visiblePlayback"), Input::List(&players), Input::Int(0), Input::Double(y), Input::Int(1000), Input::Int(40), Input::Int(0), Input::Int(0)]).unwrap();
+        assert_eq!(visible(), movie.to_le_bytes());
+        for shift in [40, 39, -40, -39] {
+            let entry = [Input::Int(pin), Input::Int(shift)];
+            query(id, &[Input::Text("positionPins"), Input::List(&[Input::List(&entry)])]).unwrap();
+            assert_eq!(visible().is_empty(), shift.abs() == 40);
+        }
+        query(id, &[Input::Text("positionPins"), Input::List(&[])]).unwrap();
+        assert_eq!(visible(), movie.to_le_bytes());
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn shader_texture_checks_the_named_layer_and_its_branch() {
         let id = test_page(r#"VStack {
             Rect().frame(width: 8, height: 8).id("art")

@@ -646,7 +646,7 @@ final class RustPageChangeTests: XCTestCase {
     func testPinnedMediaLayerFling() throws {
         let size = CGSize(width: 200, height: 300)
         let (list, _) = try makeHostedView(##"ScrollView { List(spacing: 0) { for i in range(30) key i { Rect().fill("#202020").frame(height: 50).fillWidth().id("r\(i)") }.rowHeight(50) } }.fillWidth().fillHeight()"##, state: [:], size: size)
-        let movies = (0..<6).map { _ in LoomHostedArtwork(SimpleLayer()) }
+        let movies = (0..<6).map { LoomHostedArtwork(SimpleLayer(), visibleAncestor: "pin:\($0)") }
         let editor = EmptyControl()
         let pins = LoomView(document: try LoomCompiler.compile(Self.fixture("media-layer-pinned")), frame: CGRect(origin: .zero, size: size), media: { e, _ in
             e.style.image == "composer:field" ? editor : nil
@@ -673,7 +673,7 @@ final class RustPageChangeTests: XCTestCase {
             let pixels = try picture(list)
             XCTAssertTrue(pins.rustDeferredLayout && list.rustDeferredLayout)
             guard pins.renderer.controls.values.map(\.style.image) == ["composer:field"] else { return XCTFail("Layer-backed movies were placed as native controls") }
-            pins.renderer.updateInlinePlayback(visible: pins.bounds)
+            pins.renderer.updateInlinePlayback(visible: pins.bounds, attachedViewport: pins.bounds)
             let index = Int(scroll.scrollPosition / 50) + 1
             let bubbles = fills(try XCTUnwrap(list.rustPage?.shownContent)).filter { $0.bounds.height == 50 }
             let bubble = try XCTUnwrap(bubbles.first { abs(y($0) - CGFloat(index * 50) + scroll.scrollPosition) < 1 }, "rows \(bubbles.map(y))")
