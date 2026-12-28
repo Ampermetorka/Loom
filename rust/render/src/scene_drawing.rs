@@ -359,6 +359,46 @@ impl SceneDrawing {
                     };
                     drawing.content(item.instance, item.element, frame, viewport, Some(op))
                 }
+                Step::Backdrop { shell, filter } => {
+                    let panel = filter.covered(shell, false).map_or(
+                        Quad {
+                            shape: shape(shell),
+                            ..Default::default()
+                        },
+                        |(cover, color)| Quad {
+                            shape: shape(cover),
+                            color: packed(color, 1.),
+                            ..Default::default()
+                        },
+                    );
+                    if filter.blurs() {
+                        let edge = filter.fade().map_or(0., |fade| {
+                            let edge = fade.edge.max(1.).min(shell.frame.height);
+                            if fade.rises { -edge } else { edge }
+                        });
+                        let frost = crate::glass::Frost {
+                            blur: filter.blur,
+                            saturation: filter.saturation,
+                            brightness: filter.brightness,
+                            tone: packed(filter.tone, 1.),
+                            darken: packed(filter.darken, 1.),
+                            tint: packed(filter.tint, 1.),
+                            edge,
+                        };
+                        let index = drawing.glass.len() as u32;
+                        drawing.glass.push(Glass {
+                            shadow: false,
+                            frost: Some(frost),
+                            program: TableRange::default(),
+                            panel,
+                        });
+                        Command::Glass(index)
+                    } else if panel.color & 255 != 0 {
+                        drawing.quad(panel)
+                    } else {
+                        drawing.quad(Quad::default())
+                    }
+                }
                 Step::Control {
                     kind: Kind::Media,
                     frame,

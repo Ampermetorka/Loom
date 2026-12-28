@@ -1772,7 +1772,7 @@ fn frosted_glass_samples_under_groups_and_matches_block_and_blur_limits() {
             quads: &[solid(0., 0., 9., 16., 0xff0000ff), solid(9., 0., 1., 16., 0x0000ffff)],
             glass: &[Glass {
                 shadow: false,
-                frost: Some(Frost { blur: 30., saturation: 1., brightness: 0., tone: 0, tint: 0 }),
+                frost: Some(Frost { blur: 30., saturation: 1., brightness: 0., tone: 0, darken: 0, tint: 0, edge: 0. }),
                 program: TableRange::default(),
                 panel: Quad {
                     shape: BoxShape { frame: Frame { x: 0., y: 0., width: 10., height: 16. }, ..Default::default() },
@@ -1795,7 +1795,7 @@ fn frosted_glass_samples_under_groups_and_matches_block_and_blur_limits() {
                 quads: &[solid(0., 0., 32., 16., 0xff0000ff), solid(32., 0., 32., 16., 0x0000ffff)],
                 glass: &[Glass {
                     shadow: false,
-                    frost: Some(Frost { blur, saturation: 1., brightness: 0., tone: 0, tint: 0 }),
+                    frost: Some(Frost { blur, saturation: 1., brightness: 0., tone: 0, darken: 0, tint: 0, edge: 0. }),
                     program: TableRange::default(),
                     panel: Quad {
                         shape: BoxShape { frame: Frame { x: 0., y: 0., width: 64., height: 16. }, ..Default::default() },
@@ -1809,4 +1809,92 @@ fn frosted_glass_samples_under_groups_and_matches_block_and_blur_limits() {
         .unwrap()
     };
     assert_eq!(capped(200.).bgra(), capped(300.).bgra());
+}
+
+#[test]
+fn scene_drawing_renders_backdrop_blur_darken_progressive_fade_and_fallback() {
+    use loom_runtime::display::{BackdropFilter, Command as SceneCommand, Cover, Fade, Scene, Shell, Step};
+
+    let frame = Frame { x: 0., y: 0., width: 32., height: 32. };
+    let render_backdrop = |filter: BackdropFilter, effects: bool| {
+        let mut scene = Scene::default();
+        scene.commands.push(SceneCommand {
+            element: 0,
+            instance: 0,
+            step: Step::Fill {
+                shell: Shell { frame: Frame { x: 0., y: 0., width: 16., height: 32. }, radii: [0.; 4], smooth: false },
+                color: [1., 1., 1., 1.],
+            },
+        });
+        scene.commands.push(SceneCommand {
+            element: 1,
+            instance: 1,
+            step: Step::Fill {
+                shell: Shell { frame: Frame { x: 16., y: 0., width: 16., height: 32. }, radii: [0.; 4], smooth: false },
+                color: [0., 0., 1., 1.],
+            },
+        });
+        scene.commands.push(SceneCommand {
+            element: 2,
+            instance: 2,
+            step: Step::Backdrop {
+                shell: Shell { frame, radii: [0.; 4], smooth: false },
+                filter,
+            },
+        });
+        let drawing = SceneDrawing::new(&scene, frame, &(), &Display::default()).unwrap();
+        let surface = Surface { width: 32., height: 32., scale: 1., effects };
+        paint(surface, drawing.list(), &Display::default()).unwrap()
+    };
+
+    let darkened = BackdropFilter {
+        blur: 6.,
+        saturation: 1.,
+        brightness: 0.,
+        tone: [0.; 4],
+        darken: [0.5, 0.5, 0.5, 1.],
+        tint: [0.; 4],
+        cover: Cover::Material([0.2, 0.2, 0.2, 1.]),
+        corner: 0.,
+    };
+    let on = render_backdrop(darkened, true);
+    let off = render_backdrop(darkened, false);
+    let px = |layer: &loom_render::picture_layer::PictureLayer, x: usize, y: usize| {
+        layer.bgra().as_chunks::<4>().0[y * 32 + x]
+    };
+    let mid_on = px(&on, 16, 16);
+    assert!(mid_on[2] > 20 && mid_on[2] <= 132, "{mid_on:?}");
+    let left_on = px(&on, 2, 16);
+    assert!(left_on[2] <= 132, "darken should cap bright white: {left_on:?}");
+    let off_px = px(&off, 2, 16);
+    assert!((off_px[0] as i32 - 51).abs() <= 2 && off_px[3] == 255, "{off_px:?}");
+
+    let progressive = BackdropFilter {
+        blur: 8.,
+        saturation: 1.,
+        brightness: 0.,
+        tone: [0.; 4],
+        darken: [0.; 4],
+        tint: [0., 1., 0., 0.8],
+        cover: Cover::Fade(Fade { edge: 32., rises: false }),
+        corner: 0.,
+    };
+    let faded = render_backdrop(progressive, true);
+    let top_px = px(&faded, 2, 1);
+    let bottom_px = px(&faded, 2, 30);
+    assert!(top_px[1] > top_px[2] + 40, "top stays tinted: {top_px:?}");
+    assert!(bottom_px[2] > 220 && bottom_px[0] > 220, "bottom fades back to white: {bottom_px:?}");
+
+    let unknown = BackdropFilter {
+        blur: 0.,
+        saturation: 1.,
+        brightness: 0.,
+        tone: [0.; 4],
+        darken: [0.; 4],
+        tint: [0.; 4],
+        cover: Cover::Unknown([0., 1., 0., 1.]),
+        corner: 0.,
+    };
+    let fallback = render_backdrop(unknown, true);
+    assert!(px(&fallback, 20, 16)[1] > 150);
 }
