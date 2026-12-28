@@ -140,6 +140,7 @@ pub struct StepChart {
     pub title: String,
     pub zoom: Option<(String, bool)>,
     pub plot: Frame,
+    pub local_plot: Frame,
     pub colors: Vec<String>,
     pub bands: Vec<(usize, Vec<loom_charts::Point>)>,
     pub strokes: Vec<(usize, Vec<loom_charts::Point>)>,
@@ -434,12 +435,7 @@ impl ChartSource<'_> {
             .filter(|r| r.is_finite() && *r > 0.);
         let chart_options = self.chart_options(&settings, currency, rate)?;
         let glass = self.glass()?;
-        let local_plot = Frame {
-            x: plot.x - bounds.x,
-            y: plot.y - bounds.y,
-            width: plot.width,
-            height: plot.height,
-        };
+        let local_plot = self.plot_frame(Frame { x: 0., y: 0., ..bounds }, selection.header);
         if effective_kind == ChartKind::Pie {
             let hovered_slice = self.hovered.and_then(|[hx, hy]| {
                 let point = Point { x: hx - local_plot.x, y: hy - local_plot.y };
@@ -478,6 +474,7 @@ impl ChartSource<'_> {
                     None
                 },
                 plot,
+                local_plot,
                 colors,
                 bands,
                 strokes,
@@ -497,6 +494,7 @@ impl ChartSource<'_> {
                 None
             },
             plot,
+            local_plot,
             colors,
             bands,
             strokes,
@@ -549,7 +547,7 @@ impl ChartSource<'_> {
                         number(value, ticks.fraction_digits, ticks.groups_digits) + suffix
                     }
                 };
-                let y = plot.y + plot.height - tick.normalized_y * plot.height;
+                let y = local_plot.y + plot.height - tick.normalized_y * plot.height;
                 chart.vertical.push((
                     y,
                     label,

@@ -355,7 +355,7 @@ impl StepFills {
             return Ok(None);
         };
         let mut drawing = Self::default();
-        let area = chart.plot;
+        let (area, local) = (chart.plot, chart.local_plot);
         let secondary = packed(theme.token("secondary"), 1.);
         let colors = Self::chart_colors(snapshot, &chart.colors);
         for sector in &chart.sectors {
@@ -482,15 +482,15 @@ impl StepFills {
         };
         for &(y, _, right, _) in &chart.vertical {
             let y = (y * scale).ceil() / scale;
-            if !right && y < end - 2. && y >= area.y - pixel {
-                drawing.rect(strip(y), grid, 0.);
+            if !right && y < local.y + local.height - 2. && y >= local.y - pixel {
+                drawing.rect(strip(frame.y + y), grid, 0.);
             }
         }
         if chart.sectors.is_empty() {
             drawing.rect(strip(end), baseline, 0.);
         }
         for (y, value, right, series) in &chart.vertical {
-            if *y < area.y || *y > end {
+            if *y < local.y || *y > local.y + local.height {
                 continue;
             }
             let label = line(value, 11., 400.)?;
@@ -502,7 +502,7 @@ impl StepFills {
             let width = (label.width + lead + 2.).ceil();
             let height = (label.height + 2.).ceil();
             let x = area.x + if *right { area.width - width } else { 0. };
-            let top = y - 19.;
+            let top = frame.y + y - 19.;
             if has_icon {
                 drawing.currency_icon(&chart.currency, x + 0.5, top + (height - 8.) * 0.5, tint)?;
             }
