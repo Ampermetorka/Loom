@@ -169,21 +169,28 @@ pub struct CodeJsonCompletion;
 impl CodeJsonCompletion {
     /// The range of the text typed in the string at the cursor, and the items whose label starts with it.
     pub fn complete<T: Clone>(text: &str, cursor: i64, items: &[T], label: impl Fn(&T) -> &str) -> (NsRange, Vec<T>) {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        if cursor < 0 || cursor as usize > units.len() {
-            return (NsRange::new(cursor.clamp(0, units.len() as i64) as usize, 0), Vec::new());
-        }
-        let cursor = cursor as usize;
-        let mut i = cursor;
-        while i > 0 {
-            let unit = units[i - 1];
-            if unit == 10 || unit == 13 {
-                break;
+        let Ok(cursor) = usize::try_from(cursor) else { return (NsRange::new(0, 0), Vec::new()) };
+        let mut units = Vec::new();
+        if let Some(prefix) = text.as_bytes().get(..cursor).filter(|bytes| bytes.is_ascii()) {
+            let from = prefix.iter().rposition(|&b| matches!(b, b'\r' | b'\n')).map_or(0, |i| i + 1);
+            units.extend(prefix[from..].iter().copied().map(u16::from));
+        } else {
+            let mut end = 0;
+            for unit in text.encode_utf16().take(cursor) {
+                end += 1;
+                if matches!(unit, 10 | 13) {
+                    units.clear();
+                } else {
+                    units.push(unit);
+                }
             }
-            i -= 1;
+            if end < cursor {
+                return (NsRange::new(end, 0), Vec::new());
+            }
         }
+        let mut i = 0;
         let mut start: Option<usize> = None;
-        while i < cursor {
+        while i < units.len() {
             let unit = units[i];
             i += 1;
             if unit == 34 {
@@ -193,8 +200,8 @@ impl CodeJsonCompletion {
             }
         }
         let Some(start) = start else { return (NsRange::new(cursor, 0), Vec::new()) };
-        let range = NsRange::new(start, cursor - start);
-        let prefix = lowercased(&string(&units[start..cursor]));
+        let range = NsRange::new(cursor - units.len() + start, units.len() - start);
+        let prefix = lowercased(&string(&units[start..]));
         let kept = if prefix.is_empty() {
             items.to_vec()
         } else {

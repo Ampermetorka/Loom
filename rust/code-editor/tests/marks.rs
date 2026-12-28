@@ -79,3 +79,13 @@ fn json_completion_rejects_out_of_bounds_cursors() {
         assert_eq!(invalid.0, NsRange::new(if cursor < 0 { 0 } else { length(head) }, 0));
     }
 }
+
+#[test]
+fn completion_offsets_stay_in_document_units() {
+    let text = "😀\r\n  \"cou\n\"other\"";
+    let (range, keys) = complete(text, 10, &["count", "color"]);
+    assert_eq!(range, NsRange::new(7, 3));
+    assert_eq!(keys, ["count"]);
+    assert_eq!(complete("x\n\"😀", 4, &[]).0, NsRange::new(3, 1));
+    assert_eq!(complete("x\n\"ab", 5, &[]).0, NsRange::new(3, 2));
+}
