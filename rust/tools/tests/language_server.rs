@@ -519,6 +519,42 @@ fn diagnostics_follow_unsaved_profile_modules_until_close() {
 }
 
 #[test]
+fn editor_help_follows_unsaved_profile_modules_until_close() {
+    let (profile, mut c) = profile_module();
+    let parts = profile.uri("shared tile.loom");
+    let root = Folder::new(&[]);
+    let one = root.uri("one.loom");
+    let two = "untitled:two";
+    c.open(&parts, "component Tile() { Text(\"ok\") }");
+    c.open(&one, "import \"notes:parts\"\nCard(text: \"ok\")");
+    c.open(two, "import parts from \"notes:parts\"\nparts.");
+    c.change(&parts, r#"{"text":"component Card(text) { Text(text) }"}"#);
+    let labels = |c: &mut Client| {
+        let reply = c.ask("textDocument/completion", &at(two, 1, 6));
+        let items = reply.field("result").field("items").as_list().unwrap();
+        items
+            .iter()
+            .map(|i| i.string("label").unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&mut c), ["Card"]);
+    let hover = c.ask("textDocument/hover", &at(&one, 1, 1));
+    assert_eq!(hover_signature(&hover), "Card(text)");
+    let help = c.ask("textDocument/signatureHelp", &at(&one, 1, 5));
+    let signatures = help.field("result").field("signatures").as_list().unwrap();
+    assert_eq!(signatures[0].string("label"), Some("Card(text)"));
+    c.tell(
+        "textDocument/didClose",
+        &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, quote(&parts)),
+    );
+    assert_eq!(labels(&mut c), ["Tile"]);
+    assert_eq!(
+        c.ask("textDocument/hover", &at(&one, 1, 1)).field("result"),
+        &Value::Null
+    );
+}
+
+#[test]
 fn navigation_uses_the_profile_module_and_its_open_edits() {
     let (profile, mut c) = profile_module();
     let root = Folder::new(&[("two.loom", "import \"notes:parts\"\nTile()")]);

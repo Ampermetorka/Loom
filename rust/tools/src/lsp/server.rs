@@ -619,7 +619,8 @@ impl Server {
                 .as_ref()
                 .map_or(&self.environment.libraries, |l| &l.libraries),
             modules: &self.environment.modules,
-            resolver: if has_modules { Some(&resolve) } else { None },
+            resolver: &resolve,
+            has_modules,
             source_id: file.as_deref().and_then(std::path::Path::to_str),
             cursor: offset,
             byte: doc.text.byte_at(offset),

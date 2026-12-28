@@ -124,7 +124,8 @@ pub struct Data<'a> {
     pub prelude: Option<&'a Prelude>,
     pub libraries: &'a Libraries,
     pub modules: &'a BTreeMap<String, String>,
-    pub resolver: Option<Resolve<'a>>,
+    pub resolver: Resolve<'a>,
+    pub has_modules: bool,
     pub source_id: Option<&'a str>,
     pub cursor: usize,
     pub byte: usize,
@@ -1134,12 +1135,13 @@ impl Data<'_> {
 
     fn load(&self, path: &str, alias: Option<&str>) -> Vec<Item> {
         const MODULE_LIMIT: usize = 1 << 20;
-        let known = self.modules.get(path).map(String::as_str);
-        let text = known
-            .or_else(|| loom_compiler::builtin_module(path))
+        let text = loom_compiler::builtin_module(path)
             .map(str::to_owned)
             .or_else(|| {
-                let module = self.resolver?(path, self.source_id).ok()?;
+                if !self.has_modules && !self.modules.contains_key(path) {
+                    return None;
+                }
+                let module = (self.resolver)(path, self.source_id).ok()?;
                 (module.text.len() <= MODULE_LIMIT).then_some(module.text)
             });
         let Some(file) = text.and_then(|text| crate::files::parse_module(&text)) else {
@@ -1214,7 +1216,7 @@ impl Data<'_> {
         if !self.source.contains("type") && !self.source.contains("enum") {
             return None;
         }
-        if self.resolver.is_none() && self.prelude.is_none() && !has_types(&self.symbols.tokens) {
+        if !self.has_modules && self.prelude.is_none() && !has_types(&self.symbols.tokens) {
             return None;
         }
         let name_end = self.units.name_end(range.end);
@@ -1250,7 +1252,7 @@ impl Data<'_> {
             trust: self.trust,
             prelude: self.prelude,
             libraries: self.libraries,
-            resolver: self.resolver,
+            resolver: self.has_modules.then_some(self.resolver),
             source_id: self.source_id,
             lints: false,
             pixels: false,
