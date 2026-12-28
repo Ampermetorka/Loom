@@ -326,10 +326,10 @@ extension Screen {
         wakeHostedPage()
     }
 
-    func protects(around e: Element, subtree: Bool = false) -> Bool {
+    func protects(around e: Element, subtree: Bool = false, upTo stage: Screen? = nil) -> Bool {
         guard permitsCapture, !painter.showsGuarded, !e.style.preventsCapture, !runtime.hasPendingChanges, let page = (runtime.pageSession ?? session.engine.hostedSession)?.handle,
               page.observe([.string("captureAllowed"), .string(e.style.id), .bool(subtree)])?.firstFlag == true else { return true }
-        return hosting.map { $0.parent.protects(around: $0.element) } == true
+        return hosting.map { $0.parent !== stage && $0.parent.protects(around: $0.element, upTo: stage) } == true
     }
 
     func leavingOutProtected<T>(_ draw: () -> T) -> T {

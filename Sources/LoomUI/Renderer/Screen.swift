@@ -478,7 +478,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var routesKeys = true, routesShortcutKeys = true
     var isAccessibilityHidden = false
     var viewSpeech: (() -> (role: LoomAccessibilityRole?, label: String?))?
-    var isSecret = false
+    var isSecret = false, isShielded = false
     public var dragThreshold = LoomPressTravel.dragThreshold
     var accessHost: () -> (isOutside: Bool, screen: Screen?) = { (false, nil) }
     var isWithheld: (_ readsSensitive: Bool) -> Bool = { _ in false }
@@ -579,9 +579,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private let children = ChildScreens()
     private weak var sizedBy: Screen?
     private var isOpen = false
-    var raised: [String: RaisedLayer] = [:]
-    var lifted: [String: Screen] = [:]
-    var inLayers: [String: Screen] = [:]
+    var raised: [String: RaisedLayer] = [:], lifted: [String: Screen] = [:], inLayers: [String: Screen] = [:]
     var beganNumber: UInt64?
     private var awaitsPictures = false
     public var embedded: ((String) -> Screen?)? {
@@ -1099,9 +1097,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
     }
 
-    var isShielded = false
     var isHeldFromCapture: () -> Bool = { false }
-    var showsGuarded: Bool { isShielded || painter.showsGuarded || painter.flights?.airborne(in: self).contains(where: { protects(around: $0, subtree: true) }) == true || nested.values.contains(where: \.showsGuarded) }
+    var showsGuarded: Bool {
+        isShielded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) || painter.flights?.airborne(in: self).contains(where: { protects(around: $0, subtree: true) }) == true
+            || raised.values.contains { layer in layer.presented.map { !$0.isForeground && layer.screen.protects(around: $0.element, subtree: true, upTo: self) } == true }
+    }
 
     func takeUpdates(in size: CGSize? = nil) {
         for (name, value) in updates { runtime.set(name, value) }
