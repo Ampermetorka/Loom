@@ -2011,7 +2011,14 @@ public final class LoomRuntime {
 
     package func borrowRow(_ e: Element, row i: Int) -> Element? {
         let node = nodes[Int(e.node)], kept = pending
-        guard !isPreparingLazyRowResource, let item = forEachItem(e, node: node, at: i) else { return nil }
+        guard !isPreparingLazyRowResource else { return nil }
+        let current: Value?
+        if pageSession != nil, case let .expr(expr)? = node.props.first(where: { $0.key == .items })?.value {
+            current = item(of: eval(expr, e.scope), at: i)
+        } else {
+            current = forEachItem(e, node: node, at: i)
+        }
+        guard let item = current else { return nil }
         meterEnter()
         defer { pending = kept; meterLeave() }
         let row = Element(node: e.node, kind: .group, scope: rowScope(e, node: node, item: item, index: i))

@@ -1058,6 +1058,28 @@ final class RustPageChangeTests: XCTestCase {
                                          context: nil, eventNumber: 1, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1))
     }
 
+    func testBorrowedRowUsesTheListPublishedToTheLivePage() throws {
+        let source = #"""
+        state rows = []
+        ScrollView { List(spacing: 0) { for i in rows key i {
+            Rect().fillWidth().frame(height: 40).id("m\(i)").onTap {}
+        }.rowHeight(40) } }
+        """#
+        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 180, height: 120))
+        for first in [5, 2] {
+            view.publish("rows", .list((first..<50).map(Value.int)))
+            view.updateNow(); flush(view)
+            scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: CGFloat(first * 40))
+            let start = try XCTUnwrap(view.renderedRows().first { $0.rect.minY == 0 })
+            let key = try XCTUnwrap(start.key.asInt)
+            XCTAssertEqual(key, first + start.index)
+            let item = try XCTUnwrap(view.rowElement(id: "m\(key)", index: start.index))
+            XCTAssertEqual(view.rect(of: item), start.rect)
+            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertEqual(realizedCount(in: view), 0)
+        }
+    }
+
     func testAPlacedRowKnowsWhereItsPartsAre() throws {
         let (reference, page) = try makePages(Self.fixture("rust-placed-row"))
         final class List: LoomListHost {
