@@ -1512,11 +1512,16 @@ fn malformed_helper_facts_are_rejected() {
 
 #[test]
 fn utf16_lengths_and_markers_cross_block_edges() {
+    let c = Constants::default();
+    let mut arena = Arena::default();
     for prefix in 0..130 {
         for suffix in ["", "a", "¡", "ñ", "日", "🪺", "é", "👩‍💻", "✈️", "🧑🏾‍🚀", "👩🏾‍🦽‍➡️"]
         {
             let s = "z".repeat(prefix) + suffix;
-            assert_eq!(text::utf16_count(&s), s.encode_utf16().count());
+            let expected = s.encode_utf16().count();
+            assert_eq!(text::utf16_count(&s), expected);
+            let input = arena.push_text(&s).unwrap();
+            assert_eq!(call(&c, &mut arena, 28, &[input]), Ok(Int(expected as i64)));
             assert!(!spans::emphasis::has_marker(&s));
             for mark in ["*", "~", "[", "\x60", "\\", "|"] {
                 assert!(spans::emphasis::has_marker(&format!("{s}{mark}{s}")));

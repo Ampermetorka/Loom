@@ -367,7 +367,15 @@ pub(crate) fn call(
             };
             arena.string(text)?
         }
-        28 => Int(text::text(v, a)?.encode_utf16().count() as i64),
+        28 => {
+            let source = text::text(v, a)?;
+            let units = if source.len() < 8 {
+                source.encode_utf16().count()
+            } else {
+                text::utf16_count(&source)
+            };
+            Int(units as i64)
+        }
         46 | 47 => {
             let (String(text), String(part)) = (a, b) else {
                 return Ok(Null);
