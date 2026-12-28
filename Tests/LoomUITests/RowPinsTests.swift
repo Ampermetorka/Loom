@@ -174,7 +174,7 @@ final class RowPinsTests: LoomUITestCase {
         XCTAssertEqual(try y("d1", in: pins), 400)
         pins.releaseRowPins(duration: 0.2)
         XCTAssertEqual(try y("d1", in: pins), moved)
-        let layer = try XCTUnwrap(pins.element(withId: "d1")?.renderObject as? CALayer)
+        let layer = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: XCTUnwrap(pins.element(withId: "d1"))))
         XCTAssertEqual(layer.animationKeys()?.contains { $0.hasPrefix("loom.rowPin.move") } ?? false, moved != 400)
     }
 
@@ -189,7 +189,7 @@ final class RowPinsTests: LoomUITestCase {
         list.scroll(scroll, by: 30)
         pins.releaseRowPins(duration: 0.2)
         func start(_ id: String) throws -> CGFloat? {
-            let layer = try XCTUnwrap(pins.element(withId: id)?.renderObject as? CALayer)
+            let layer = try XCTUnwrap(pins.rustPage?.pinnedLayer(of: XCTUnwrap(pins.element(withId: id))))
             let key = layer.animationKeys()?.first { $0.hasPrefix("loom.rowPin.move") }
             return key.flatMap { ((layer.animation(forKey: $0) as? CAKeyframeAnimation)?.values?.first as? NSValue)?.pointValue.y }
         }
