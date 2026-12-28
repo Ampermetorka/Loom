@@ -11,7 +11,8 @@ final class LoomMetalGlassLayer: LoomActionlessCALayer {
     }
 
     static func painted(around root: CALayer) -> CALayer {
-        guard let up = root.superlayer, (up.delegate as? LoomView)?.rustPage?.isLive == true else { return root }
+        guard let up = root.superlayer, let view = up.delegate as? LoomView, let planes = view.rustPage?.snapshotPlanes,
+              [view.renderer.root, planes.lower, planes.main, planes.upper].contains(where: { $0 === root }) else { return root }
         return up
     }
 
