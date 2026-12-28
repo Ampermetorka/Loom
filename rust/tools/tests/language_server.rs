@@ -440,6 +440,44 @@ fn cross_file_definitions_references_and_open_module_changes() {
     );
 }
 #[test]
+fn navigation_uses_the_profile_module_and_its_open_edits() {
+    let profile = Folder::new(&[
+        (
+            "profile.json",
+            r#"{"name":"Notes","libraries":[],"modules":{"notes:parts":"shared tile.loom"}}"#,
+        ),
+        ("shared tile.loom", "component Tile() { Text(\"ok\") }"),
+    ]);
+    let root = Folder::new(&[("two.loom", "import \"notes:parts\"\nTile()")]);
+    let mut loaded = loom_tools::profile::Profile::load(&profile.0).unwrap();
+    let host = loom_tools::lsp::server::Host {
+        module_paths: std::mem::take(&mut loaded.module_paths),
+        ..Default::default()
+    };
+    let mut env = Default::default();
+    loaded.configure(&mut env).unwrap();
+    let mut c = Client(Server::new(env, host));
+    c.ask("initialize", "{}");
+    let one = root.uri("one.loom");
+    let parts = profile.uri("shared tile.loom");
+    c.open(&one, "import parts from \"notes:parts\"\nparts.Tile()");
+    for (row, col) in [(0, 21), (1, 8)] {
+        let result = c.ask("textDocument/definition", &at(&one, row, col));
+        assert_eq!(result.field("result").string("uri"), Some(parts.as_str()));
+    }
+    let req = at(&one, 1, 8);
+    let result = c.ask("textDocument/references", &req);
+    let refs = result.field("result").as_list().unwrap();
+    assert_eq!(refs.len(), 3);
+    assert!(
+        refs.iter()
+            .any(|r| r.string("uri") == Some(&root.uri("two.loom")))
+    );
+    c.open(&parts, "\ncomponent Tile() { Text(\"new\") }");
+    let result = c.ask("textDocument/definition", &req);
+    assert_eq!(span(result.field("result").field("range")), [1, 10, 1, 14]);
+}
+#[test]
 fn outlines_and_formatting() {
     let mut c = Client::new();
     let u = "untitled:a";

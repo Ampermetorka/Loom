@@ -171,14 +171,23 @@ struct Document {
 
 pub(super) struct Navigation<'a> {
     docs: &'a BTreeMap<String, Rc<Open>>,
+    module_paths: &'a BTreeMap<String, PathBuf>,
+    modules: &'a BTreeMap<String, String>,
     cached: RefCell<HashMap<PathBuf, Document>>,
     pub prelude: Option<(String, Rc<Open>)>,
 }
 
 impl<'a> Navigation<'a> {
-    pub fn new(docs: &'a BTreeMap<String, Rc<Open>>, prelude: Option<(String, Rc<Open>)>) -> Self {
+    pub fn new(
+        docs: &'a BTreeMap<String, Rc<Open>>,
+        prelude: Option<(String, Rc<Open>)>,
+        module_paths: &'a BTreeMap<String, PathBuf>,
+        modules: &'a BTreeMap<String, String>,
+    ) -> Self {
         Self {
             docs,
+            module_paths,
+            modules,
             cached: RefCell::new(HashMap::new()),
             prelude,
         }
@@ -191,16 +200,26 @@ impl<'a> Navigation<'a> {
         })
     }
     fn module(&self, path: &str, importer: Option<&Path>) -> Option<Document> {
+        if let Some(target) = self.module_paths.get(path) {
+            return self.document(target.clone(), || self.modules.get(path).cloned());
+        }
         let from = importer?;
         let root = files::module_root(from);
         let target = from.parent()?.join(path).canonicalize().ok()?;
         if !target.starts_with(root) || target == root {
             return None;
         }
+        self.document(target, || {
+            files::module(root, path, from.to_str())
+                .ok()
+                .map(|m| m.text)
+        })
+    }
+    fn document(&self, target: PathBuf, read: impl FnOnce() -> Option<String>) -> Option<Document> {
         if let Some(doc) = self.cached.borrow().get(&target) {
             return Some(doc.clone());
         }
-        let source = files::module(root, path, from.to_str()).ok()?;
+        let source = read()?;
         let doc = self
             .docs
             .keys()
@@ -209,7 +228,7 @@ impl<'a> Navigation<'a> {
             .unwrap_or_else(|| Document {
                 uri: uri(&target),
                 path: Some(target.clone()),
-                open: Rc::new(Open::new(source.text, None)),
+                open: Rc::new(Open::new(source, None)),
             });
         self.cached.borrow_mut().insert(target, doc.clone());
         Some(doc)

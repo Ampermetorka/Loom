@@ -84,6 +84,7 @@ impl Launch {
         let config = parsed.environment_from(base, |_, raw| host.manifests.push(raw.clone()))?;
         if let Some(profile) = config.profile {
             host.name = profile.name;
+            host.module_paths = profile.module_paths;
             host.prelude_docs = profile.prelude_docs.unwrap_or_default();
         }
         if let Some((path, source)) = config.prelude {
