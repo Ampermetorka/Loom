@@ -1578,6 +1578,21 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testTheHandOverButtonsFollowsTheHostsSetting() throws {
+        let old = LoomView.buttonPointer
+        defer { LoomView.buttonPointer = old }
+        try comparePages(Self.fixture("rust-page-changing-width")) { reference, page in
+            let frame = try XCTUnwrap(reference.frame(ofElement: "target"))
+            let point = CGPoint(x: frame.midX, y: frame.midY)
+            for hand in [false, true, false] {
+                LoomView.buttonPointer = hand
+                LoomRustPage.isOn = true
+                let answer = try XCTUnwrap(page.rustPage?.pointer(2, at: point, window: point, flags: 0, extra: [.null, .bool(false)]))
+                XCTAssertEqual(answer.cursor, hand ? "pointingHand" : "")
+            }
+        }
+    }
+
     func testAHostedLayerStaysInTheRustPageWhenSwiftDrawsAgain() throws {
         try withRustUI {
             try withHostedPicture { view, check in

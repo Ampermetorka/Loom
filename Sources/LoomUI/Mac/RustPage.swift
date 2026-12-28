@@ -676,7 +676,7 @@ final class LoomRustSession: LoomPageSession {
     }
     func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double) -> (changed: Bool, focus: Bool, cursor: String)? {
         var result: (changed: Bool, focus: Bool, cursor: String)?
-        _ = accept([.string("pointer"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time)]) {
+        _ = accept([.string("pointer"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer)]) {
             if let changed = $0.byte(), let focus = $0.byte(), let cursor = $0.text() { result = (changed != 0, focus != 0, cursor) }
         }
         if result?.changed == true { dirty = true }
