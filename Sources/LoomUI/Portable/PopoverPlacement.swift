@@ -28,13 +28,11 @@ struct PopoverPlacement: Equatable {
     static func visibleAnchor(_ target: Element, in visible: @autoclosure () -> CGRect, frame rect: (Element) -> CGRect) -> CGRect? {
         guard !target.style.hidden else { return nil }
         var frame = LoomPopoverAnchorPolicy.clippedAnchor(rect(target), bounds: visible())
-        var ancestor = target.parent
-        while let parent = ancestor {
+        for parent in sequence(first: target, next: { $0.parent }).dropFirst() {
             if parent.style.hidden { return nil }
-            if loomRustControls ? loom_popover_clip_parent(parent.kind.isScroll, parent.style.clip, parent.kind.isTransparent) : parent.kind.isScroll || (parent.style.clip && !parent.kind.isTransparent) {
+            if loom_popover_clip_parent(parent.kind.isScroll, parent.style.clip, parent.kind.isTransparent) {
                 frame = LoomPopoverAnchorPolicy.clippedAnchor(frame, bounds: rect(parent))
             }
-            ancestor = parent.parent
         }
         return frame.isEmpty ? nil : frame
     }

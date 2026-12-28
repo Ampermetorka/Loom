@@ -6,8 +6,10 @@ extension LoomView {
     public func visiblePopoverAnchor(_ id: String) -> CGRect? { popoverTarget(id)?.rect }
 
     public func popoverLocation(_ id: String) -> (() -> CGRect?)? {
-        guard let held = popoverTarget(id)?.receipt else { return nil }
-        return { [weak self] in self?.popoverTarget(id, holding: held)?.rect }
+        guard window != nil, let held = popoverTarget(id)?.receipt else { return nil }
+        return { [weak self, windowAttachment] in
+            self?.windowAttachment == windowAttachment ? self?.popoverTarget(id, holding: held)?.rect : nil
+        }
     }
 
     func popoverTarget(_ id: String, holding receipt: Value? = nil) -> (rect: CGRect, receipt: Value)? {
@@ -27,11 +29,11 @@ extension LoomView {
     @discardableResult
     public func presentPopover(_ content: LoomView, at id: String, size: CGSize, edge: LoomPopoverEdge = .below,
                                arrow: Bool = true, transient: Bool = true, closeOnMouseExit: Bool = false, animated: Bool = true) -> LoomModalView? {
-        guard let target = popoverTarget(id), LoomPopoverAnchorPolicy.canPresent(
+        guard let location = popoverLocation(id), LoomPopoverAnchorPolicy.canPresent(
             hasParent: window?.contentView != nil, isDescendant: isDescendant(of: content), hasSuperview: content.superview != nil,
             hasAnchor: true, size: size), let parent = window?.contentView else { return nil }
         anchoredPopover?.close(.noneDelayed(0))
-        let anchor = LoomPopoverAnchor(source: self, id: id, receipt: target.receipt, edge: edge, arrow: arrow, transient: transient)
+        let anchor = LoomPopoverAnchor(source: self, location: location, edge: edge, arrow: arrow, transient: transient)
         var style = LoomModalView.Style(dim: nil, background: content.theme.color(nil, default: "background"), cornerRadius: LoomPopoverAnchorPolicy.defaultCornerRadius)
         style.anchor = anchor
         let modal = LoomModalView.present(content, size: size, in: parent, style: style, appear: .alpha, animated: animated)
@@ -43,12 +45,12 @@ extension LoomView {
 
 final class LoomPopoverAnchor: ModalAnchor {
     weak var source: LoomView?
-    let id: String, receipt: Value, edge: LoomPopoverEdge, arrow: Bool, transient: Bool
+    let location: () -> CGRect?, edge: LoomPopoverEdge, arrow: Bool, transient: Bool
     private var scroll: Int?, resign: LoomEventMonitor?
     private(set) var pointer: LoomLayerHost?, exitArea: LoomEventMonitor?
 
-    init(source: LoomView, id: String, receipt: Value, edge: LoomPopoverEdge, arrow: Bool, transient: Bool) {
-        (self.source, self.id, self.receipt, self.edge, self.arrow, self.transient) = (source, id, receipt, edge, arrow, transient)
+    init(source: LoomView, location: @escaping () -> CGRect?, edge: LoomPopoverEdge, arrow: Bool, transient: Bool) {
+        (self.source, self.location, self.edge, self.arrow, self.transient) = (source, location, edge, arrow, transient)
     }
 
     func observe(_ modal: LoomModalView, closeOnMouseExit: Bool) {
@@ -68,24 +70,21 @@ final class LoomPopoverAnchor: ModalAnchor {
     deinit { detach() }
 
     func frame(in modal: LoomModalView, size: CGSize) -> CGRect? {
-        guard let source, LoomPopoverAnchorPolicy.hasValidSourceWindow(sourceHasWindow: source.window != nil, sameWindow: source.window === modal.window),
-              let rect = source.popoverTarget(id, holding: receipt)?.rect else { return nil }
+        guard let source, source.window === modal.window, let rect = location() else { return nil }
         let anchor = LoomPopoverAnchorPolicy.clippedAnchor(modal.view.convert(rect, from: source), bounds: modal.bounds)
         guard let placement = PopoverPlacement(size, at: anchor, in: modal.bounds.size, edge: edge, arrow: arrow,
                                                cornerRadius: modal.style.cornerRadius) else { return nil }
-        if arrow, let content = modal.content as? LoomView {
-            if pointer == nil {
-                let host = LoomLayerHost(document: LoomPlans.floating, theme: content.theme, initialState: ["edge": .string(placement.side)],
-                                         size: placement.arrow.size, trust: .app, scale: modal.window?.backingScaleFactor)
-                modal.containerView.layer?.addSublayer(host.layer)
-                pointer = host
-            }
-            if let pointer {
-                LoomLayerTransaction.still {
-                    pointer.layer.position = placement.arrowOrigin
-                    pointer.size = placement.arrow.size
-                    pointer.set("edge", .string(placement.side)); pointer.updateNow()
-                }
+        if arrow, pointer == nil, let content = modal.content as? LoomView {
+            let host = LoomLayerHost(document: LoomPlans.floating, theme: content.theme, initialState: ["edge": .string(placement.side)],
+                                     size: placement.arrow.size, trust: .app, scale: modal.window?.backingScaleFactor)
+            modal.containerView.layer?.addSublayer(host.layer)
+            pointer = host
+        }
+        if let pointer {
+            LoomLayerTransaction.still {
+                pointer.layer.position = placement.arrowOrigin
+                pointer.size = placement.arrow.size
+                pointer.set("edge", .string(placement.side)); pointer.updateNow()
             }
         }
         return placement.body

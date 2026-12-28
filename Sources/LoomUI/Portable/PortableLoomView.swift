@@ -375,6 +375,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     public var onFrameSizeChange: ((_ previous: CGSize, _ current: CGSize) -> Void)?
     public var onHostLayout: (() -> Void)?
     public var onWindowChange: ((LoomWindowChange) -> Void)?
+    var windowAttachment: UInt64 = 0
     weak var anchoredPopover: LoomModalView?
     private var lastLayoutSize = CGSize.zero
     public var hostHitTest: ((CGPoint, () -> LoomHostView?) -> LoomHostView?)?
