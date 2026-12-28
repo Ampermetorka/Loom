@@ -1234,13 +1234,10 @@ impl Presenter {
                 }
                 pins.open = Some((pin, end));
                 let owner = s.session.instances().get(pin as usize)?;
-                let mut style = Style { kind: PINNED, ..Style::default() };
-                style.rect(canvas);
+                let kind = if self.held.contains(&owner.identity.0) { HELD } else { PINNED };
+                let mut style = Style { kind, ..Style::default() };
+                style.rect(snapped(frame_on_page(&s.layout.layout.tree, s.layout.element(pin as usize)?), scale));
                 style.args = [f64::from(owner.node.0), f64::from(name(s.session.instances(), pin as usize)), 0., 0., 0., 0.];
-                if self.held.contains(&owner.identity.0) {
-                    style.kind = HELD;
-                    style.rect(snapped(frame_on_page(&s.layout.layout.tree, s.layout.element(pin as usize)?), scale));
-                }
                 let holder = Node { identity: owner.identity.0, instance: pin, style, ..Node::default() };
                 let (found, id) = reserve(holder.identity, holder.style.kind)?;
                 tree.add(id, holder, found);
