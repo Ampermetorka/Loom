@@ -483,17 +483,24 @@ final class RustPageChangeTests: XCTestCase {
     func testABottomSpacerSlidesTheDrawnRowsWithoutWakingSwift() throws {
         let (view, _) = try makeHostedView(Self.fixture("rust-bottom-spacer"), state: [:], size: CGSize(width: 300, height: 400))
         let scroll = try XCTUnwrap(view.firstScroll()), motion = LoomRowMotion(policy: .init(document: view.runtime.document))
+        let pins = LoomView(document: try LoomCompiler.compile(Self.fixture("rust-page-row-pins")), frame: view.bounds, trust: .app, rendersInitially: false)
+        view.addSubview(pins); pins.updateNow(); flush(pins); pins.pinRows(to: view)
+        let photo = try XCTUnwrap(pins.rustPage?.layers(id: "p3").first)
         LoomLayerTransaction.begin(animated: false)
         defer { LoomLayerTransaction.commit() }
+        pins.holdRowPins()
         motion.begin(view: view, rows: { [:] })
         view.setScrollPosition(.init(key: .int(35), offset: 30), updateImmediately: false)
         XCTAssertTrue(view.runtime.applyListOps("rows", [.update(key: .int(40), record: LoomTableRow.spacer(height: 120, key: 40), at: 40)]))
         view.updateNow()
         view.setScrollPosition(nil)
         motion.end(.init(slides: true), view: view, rows: { [:] })
+        pins.releaseRowPins(motion.policy)
+        view.notePinnedRowsRendered()
         let last = view.scrollContentLayers(of: scroll).max { $0.frame.maxY < $1.frame.maxY }
         let slide = last?.animation(forKey: LoomRowMotion.positionKey) as? CABasicAnimation
         XCTAssertEqual((slide?.fromValue as? NSValue)?.pointValue.y, 70); XCTAssertEqual(realizedCount(in: view), 0)
+        XCTAssertEqual(LoomLayerPresentation.geometry(of: photo).position.y - photo.position.y, 70, accuracy: 0.25)
         motion.begin(view: view, removing: [38], rows: { [:] })
         XCTAssertTrue(view.runtime.applyListOps("rows", [.remove(key: .int(38), at: 38)]))
         view.updateNow()
