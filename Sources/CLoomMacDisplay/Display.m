@@ -2826,6 +2826,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         }
         case 14: {
             roundedMask(display,layer,bounds,s->radii[0]);
+            layer.mask.contentsScale = s->args[5] > 0 ? s->args[5] : 1;
             if (dl) dl->_dirty |= LoomDirtyMask;
             break;
         }

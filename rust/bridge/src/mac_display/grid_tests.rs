@@ -525,3 +525,21 @@ fn anchored_loops_keep_media_time_and_plain_loops_start_at_commit() {
         }
     });
 }
+
+#[test]
+fn only_whole_layer_materials_share_the_image_mask_with_their_children() {
+    for (edge, whole, scale) in [("", false, 1.), ("material", false, 2.), ("layer", true, 2.)] {
+        let source = format!(r##"state shown = false
+            VStack {{
+                ZStack {{ Rect().frame(width: 20, height: 20).fill("#ff0000") }}
+                    .frame(width: 50, height: 50).backdrop(material: "light", edge: "{edge}").mask(image: "cut")
+                ZStack {{}}.frame(width: 60, height: 20).backdrop(material: "light", edge: "{edge}").mask("capsule")
+            }}"##);
+        shown(&source, |nodes| {
+            assert_eq!(nodes.iter().filter(|(_, n)| n.style.kind == 40).count(), 2);
+            assert_eq!(nodes.iter().any(|(_, n)| n.style.kind == 18), whole);
+            let (_, shape) = nodes.iter().find(|(_, n)| n.style.kind == 14).unwrap();
+            assert_eq!(shape.style.args[5], scale);
+        });
+    }
+}

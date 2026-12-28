@@ -2333,6 +2333,19 @@ impl Presenter {
                             stencil,
                         } => {
                             let bounds = snap_frame(bounds);
+                            let material = || -> Option<&str> {
+                                let Value::Record(record) = prop_value(87) else { return None };
+                                let values = s.session.values();
+                                let (keys, fields) = values.record(record).ok()?;
+                                let owns_plate = scene.commands.get(i + 1..stop as usize)?.iter()
+                                    .take_while(|c| c.instance == cmd.instance)
+                                    .any(|c| matches!(c.step, Step::Backdrop { filter, .. } if filter.plate().is_some()));
+                                if !owns_plate { return None }
+                                Some(keys.iter().zip(fields).find_map(|(&k, &v)| match (values.string(k), v) {
+                                    (Ok("edge"), Value::String(id)) => values.string(id).ok(),
+                                    _ => None,
+                                }).unwrap_or(""))
+                            };
                             if matches!(kind, MaskKind::Sweep | MaskKind::Shimmer) {
                                 style.moving_mask(bounds, scene.masks.get(operand as usize)?)?;
                             } else if kind == MaskKind::Content {
@@ -2372,6 +2385,7 @@ impl Presenter {
                             } else if let Some(shell) = kind.shell(bounds) {
                                 style.kind = 14;
                                 style.shell(shell);
+                                style.args[5] = if matches!(material(), Some("material" | "layer")) { scale } else { 1. };
                                 if let Some(next) = scene.commands.get(i + 1)
                                     && next.instance == cmd.instance
                                     && let Step::Group { effect: Effect::Capture(frame), end } = next.step
@@ -2389,6 +2403,7 @@ impl Presenter {
                                 ..
                             }) = scene.masks.get(operand as usize)
                             {
+                                if material().is_some_and(|edge| edge != "layer") { return Some(()) }
                                 use std::hash::{DefaultHasher, Hash, Hasher};
                                 let mut hasher = DefaultHasher::new();
                                 slice.hash(&mut hasher);
