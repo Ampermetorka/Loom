@@ -50,6 +50,15 @@ final class RustPageCallsTests: RustPageTestCase {
         try compare("on loadMore(id) { emit(\"more\", id) }\nScrollView { Rect().frame(height: 20).loadMore(id: \"items\", hasMore: true, loading: false, token: 0) }", [["more items"]])
     }
 
+    func testRustKeepsThePhysicsClockOfAPageWithoutBodies() throws {
+        let source = """
+        state ticks = 0
+        on tick(dt) { ticks += 1; if ticks == 1 { emit("clock", "start") } }
+        ZStack { Physics(gravity: [0, 0]) { Spacer() }.frame(width: 1, height: 1); Text(str(ticks)) }
+        """
+        try compare(source, [[], ["clock start"]], { _ in })
+    }
+
     func testRustDrawsUpdatesFromAFrameSource() throws {
         try compare("import time\nstate ms = 0 from time.frame()\nText(str(ms))", [[]])
     }

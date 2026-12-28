@@ -31,7 +31,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var hostedPage: RustHostedPage?
     var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
     private var swiftPointerNeed: (runtime: ObjectIdentifier, needs: Bool)?
-    private var staticPage: (CGSize, LoomInterfaceScale, [Int], LoomBridgeObject?)?
     public private(set) var drawsRustPage = false
     static weak var placingRustPage, rustTypingScreen: Screen?
     private(set) var fallbackReason: String?
@@ -65,32 +64,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if let prepare = Self.rustPage {
             do { page = try prepare(self, size, scale, time) }
             catch { return fallback("host could not prepare page") }
-        } else if RustHostedPage.isOn {
+        } else {
             if let reason = updateHostedPage(size, scale: scale, time: time) { return fallback(reason) }
             guard let handle = hostedPage?.handle else { return fallback("hosted page lost") }
             rustPageTime = (time, clock.uptime())
             page = (handle, [])
-        } else {
-            guard !painter.isStage, state.isEmpty, updates.isEmpty, document.state.isEmpty, document.handlers.isEmpty,
-                  document.sources.isEmpty, document.actions.isEmpty, document.functions.isEmpty else {
-                return fallback("page needs state, input or host bindings")
-            }
-            let look = [rustFlags | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0), theme.identity]
-            let grid = RenderWindows.current.grid(density: scale)
-            if staticPage?.0 != size || staticPage?.1 != grid || staticPage?.2 != look {
-                let shown = staticPage?.0 == size && staticPage?.1 == grid ? staticPage?.3 : nil
-                let surface: [Value] = [.double(Double(size.width)), .double(Double(size.height)), .double(time), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(look[0]), .null, .int(0)]
-                let colors = Value.record(theme.colors.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) })
-                let packet = LoomRustPacket(.list([.list(surface)] + Array(repeating: .list([]), count: shown == nil ? 3 : 1) + [colors])).bytes
-                let bytes = shown == nil ? Array(document.encoded()) : []
-                let fresh = shown == nil ? (try? LoomBridgeObject(loom_page_open(bytes, bytes.count, UInt32(trust.rawValue), packet, packet.count))) : nil
-                staticPage = (size, grid, look, shown.flatMap { (try? loom_page_refresh_environment($0.id, packet, packet.count).bytes()) == nil ? nil : $0 } ?? fresh)
-            }
-            guard let owner = staticPage?.3 else { return fallback("runtime requires host measurements or refused document") }
-            let tick = [76, 80, 73, 48] + LoomRustPacket(.double(time)).bytes.suffix(8)
-            guard loom_page_advance(owner.id, tick, tick.count).state == LOOM_BRIDGE_DONE else { return fallback("page refused its time") }
-            rustPageTime = (time, clock.uptime())
-            page = (owner.id, [])
         }
         if rustWheelMoves {
             rustWheelMoves = rollRustPage(page.handle, size, scale: scale).consumed
@@ -114,6 +92,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         fallbackReason = nil
         drawsRustPage = true
         rustPagePlace = page.children.isEmpty ? (page.handle, size, scale) : nil
+        if let scenes, let hostedPage {
+            _ = hostedPage.readMotion()
+            scenes.sync()
+            scenes.finish(moving: hostedPage.isMoving)
+        }
         if let hostedPage, hostedPage.isMoving { redraw() }
         drawnDue = clock.next
         if let drawnDue { RenderWindows.current.wake(after: max(0, drawnDue - time)) }
