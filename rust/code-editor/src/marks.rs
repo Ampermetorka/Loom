@@ -107,29 +107,27 @@ fn diagnostic_range(suffix: &str, start_offset: usize, column: usize) -> NsRange
 
 /// The range of the code a diagnostic points at: the word at its column, or one character.
 fn diagnostic_ranges(source: &str, locations: &[(usize, usize)]) -> Vec<NsRange> {
-    let text_length = source.encode_utf16().count();
     let mut starts = vec![(0usize, 0usize)];
-    let mut reached_end = false;
+    let mut text_length = None;
     locations
         .iter()
         .map(|&(line, column)| {
             if line == 0 {
                 return NsRange::new(0, 0);
             }
-            while starts.len() < line && !reached_end {
+            while starts.len() < line && text_length.is_none() {
                 let (index, offset) = starts[starts.len() - 1];
                 match source.as_bytes()[index..].iter().position(|&byte| byte == 10) {
                     Some(newline) => {
                         let next = index + newline + 1;
                         starts.push((next, offset + source[index..next].encode_utf16().count()));
                     }
-                    None => reached_end = true,
+                    None => text_length = Some(offset + source[index..].encode_utf16().count()),
                 }
             }
-            if line > starts.len() {
-                return NsRange::new(text_length, 1);
-            }
-            let (index, offset) = starts[line - 1];
+            let Some(&(index, offset)) = starts.get(line - 1) else {
+                return NsRange::new(text_length.unwrap(), 1);
+            };
             diagnostic_range(&source[index..], offset, column)
         })
         .collect()
