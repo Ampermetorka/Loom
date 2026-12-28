@@ -1327,15 +1327,38 @@ impl Painter<'_> {
                     }
                     _ => false,
                 };
-                if let [command] = self.scene.commands[range.clone()]
-                    && mixes_fill(command.step)
+                let commands = &self.scene.commands[range.clone()];
+                let decorated = || {
+                    let Some(node) = self.layout.and_then(|p| p.layout.tree.nodes.get(look.own as usize)) else { return false };
+                    if commands.len() > 4 || node.kids.count != 0 || !matches!(node.kind, Kind::Rect | Kind::Circle)
+                        || !commands.iter().all(|c| c.element == look.own)
+                    {
+                        return false;
+                    }
+                    let mut parts = commands;
+                    if let [mask, rest @ ..] = parts
+                        && let Step::Group { effect: Effect::Mask { kind: MaskKind::Circle | MaskKind::Capsule, .. }, end } = mask.step
+                        && end as usize == range.end
+                    {
+                        parts = rest;
+                    }
+                    let mut fills = parts.iter().filter(|c| !matches!(c.step, Step::Shadow { .. } | Step::Border { .. }));
+                    match fills.next() {
+                        None => !parts.is_empty(),
+                        Some(fill) => parts.len() > 1 && mixes_fill(fill.step) && fills.next().is_none(),
+                    }
+                };
+                let direct = match commands {
+                    [command] if mixes_fill(command.step) => !self.has_fractional(command.element),
+                    _ => decorated() && !self.has_fractional(look.own),
+                };
+                if direct
                     && !holds
                     && !look.fades
                     && look.blur == 0.
                     && look.deep.is_none()
                     && even(canvas.t)
                     && !canvas.shifted
-                    && !self.has_fractional(command.element)
                 {
                     let previous = std::mem::replace(&mut batch.blend, host::Blend::new(index, linear));
                     let result = self.softened(batch, range, canvas, &look);
@@ -2266,6 +2289,7 @@ impl Painter<'_> {
             alpha: 1.,
             ..canvas
         };
+        let blend = batch.blend.take();
         let cut = unclipped(batch, |batch| match (kind, operand, &trace) {
             (MaskKind::Content, ..) => self.walk(batch, stencil, ink),
             (MaskKind::Image, ..) => list(batch, ink, image.as_ref().ok_or(Error::Resource)?.list(), 1.),
@@ -2277,6 +2301,7 @@ impl Painter<'_> {
                 None => Ok(()),
             },
         });
+        batch.blend = blend;
         let done = host::loom_group_end(0, 1.);
         drawn?;
         cut?;
@@ -2523,7 +2548,10 @@ impl Painter<'_> {
             }
             Step::Border { shell, stroke } => {
                 let between = self.between(command.element, shell.frame, canvas);
-                self.edge(batch, canvas, shell, between, stroke)
+                let blend = batch.blend.take();
+                let result = self.edge(batch, canvas, shell, between, stroke);
+                batch.blend = blend;
+                result
             }
             Step::Path {
                 path,

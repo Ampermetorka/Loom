@@ -4779,6 +4779,31 @@ fn an_invisible_fractional_border_stays_flat() {
 }
 
 #[test]
+fn a_box_blends_its_fill_but_keeps_the_color_of_its_border() {
+    let bytes = kept_page(concat!(
+        "4c4f4f4d04000600072333333939666607236666383830300723666630303030086d756c7469706c790a6261636b67726f756e64",
+        "000000000003110003110005010a0003780b00035000110006110005020a00033c0b000328140005031500030456000504000200",
+        "030a0003f0010b0003b401110005050200010200000700",
+    ));
+    let _guard = media::tests::exclusive();
+    let surface = PageSurface { viewport: Size { width: 120., height: 90. }, ..Default::default() };
+    let mut host = NativeHost::default();
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let snapshot = page.snapshot().unwrap();
+    for scale in [1, 2] {
+        let mut capture = Capture::open(120., 90., scale as f32).unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let picture = capture.expose().unwrap();
+        let pixel = |x| picture.get_pixel(x * scale, 45 * scale).0;
+        assert_eq!(pixel(46), [255, 0, 0, 255]);
+        assert_eq!(pixel(60)[0], 51);
+        assert_eq!(pixel(60)[2], 0);
+    }
+}
+
+#[test]
 fn a_view_leaves_inside_a_container_that_blends() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
