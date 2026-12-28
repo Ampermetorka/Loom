@@ -14,14 +14,14 @@ final class RustHostedPage {
     struct RowRules: Equatable { var fades = false, backdrop: String? }
     private(set) var now = 0.0
     private let swipes: RowSwipes
-    private(set) var usesSwipes = false, holdsSwipes = true
-    private(set) var isSwiping = false
+    private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
     private var held: LoomRustSwipe.Held?, swiped: (id: Int, element: Weak)?
     private struct Weak { weak var element: Element? }
     var rowRules = RowRules() { didSet { if rowRules != oldValue { sendRowRules() } } }
 
-    private let host: UInt64, clock: Clock
-    private var page: LoomBridgeObject?, opening: Opening?
+    private let clock: Clock
+    private var session: LoomRustSession?, opening: Opening?
+    private var page: LoomBridgeObject? { session?.handle }
     private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
     final class RowGhost {
         fileprivate let id: Int
@@ -31,7 +31,6 @@ final class RustHostedPage {
     }
     private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false
     private weak var runtime: LoomRuntime?
-    private var type: Typesetter?
     private(set) var takesKeys = false
     private(set) var reason: String?, isMoving = false, deadline = Double.infinity
     private(set) var scrolls: [LoomRustScroll] = []
@@ -46,15 +45,9 @@ final class RustHostedPage {
     init(_ clock: Clock, _ swipes: RowSwipes) {
         (self.clock, self.swipes) = (clock, swipes)
         swipes.forgetRust()
-        Self.lastHost += 1
-        host = Self.lastHost
-        Self.pages[host] = Unowned(page: self)
     }
 
-    deinit {
-        runtime?.setRustSync(false)
-        Self.pages[host] = nil
-    }
+    deinit { runtime?.setRustSync(false) }
 
     static func wheelRefusal(_ document: Document) -> String? {
         if !loomRustControls, document.uses(.reveal, .onSwipe) { return "swipe actions" }
@@ -85,8 +78,7 @@ final class RustHostedPage {
 
     func shows(_ runtime: LoomRuntime, _ palette: Palette) -> Bool { opening == Self.opening(runtime, palette) }
 
-    func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, trust: LoomTrust, size: CGSize, scale: Double, time: Double, flags: Int, layout: () -> Void) -> Bool {
-        self.type = type
+    func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, size: CGSize, scale: Double, time: Double, flags: Int, layout: () -> Void) -> Bool {
         now = time
         let next = Self.opening(runtime, palette)
         let nextSurface = Surface(size: size, scale: scale, flags: flags, fields: [.null, .null, .list([]), .list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection)])])
@@ -98,7 +90,7 @@ final class RustHostedPage {
             }
             opening = next
             self.runtime = runtime
-            return open(runtime, palette, trust, nextSurface) && settle()
+            return open(runtime, palette, type, nextSurface) && settle()
         }
         guard page != nil, settle(nextSurface) else { return false }
         runtime.deferFlushForRust()
@@ -118,20 +110,17 @@ final class RustHostedPage {
         guard let page else { return false }
         surface = next
         pinEntriesRead = nil
-        let packet = Self.packet(.list([.list(values(next)), .list([]), .list(events), .list(scrolls)]))
+        let packet = LoomRustPacket(.list([.list(values(next)), .list([]), .list(events), .list(scrolls)])).bytes
         reason = nil
         let answer = page.use { loom_page_advance($0, packet, packet.count) }
-        guard answer.state == LOOM_BRIDGE_DONE else {
-            reason = reason ?? "step refused"
-            return false
-        }
+        guard answer.state == LOOM_BRIDGE_DONE else { reason = reason ?? "step refused"; return false }
         return readMotion(turnedAt: events.isEmpty && scrolls.isEmpty ? now : nil)
     }
 
     func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> [UInt8]? {
         guard settle(), let page, let surface else { return nil }
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))]
-        let packet = Self.packet(.list([.list(values(surface)), .list([]), .list(at), .list(events.map { .list($0) })]))
+        let packet = LoomRustPacket(.list([.list(values(surface)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         pinEntriesRead = nil
         guard let data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes() else { return nil }
         _ = readMotion()
@@ -171,8 +160,8 @@ final class RustHostedPage {
     }
 
     private func ask(_ request: [Value]) -> [Value]? {
-        guard var reader = observe(request) else { return nil }
-        return reader.values()
+        var reader = observe(request)
+        return reader?.values()
     }
 
     private func rows(_ node: Int32) -> (rust: [(id: Int, locals: [Value])], swift: [Element]) {
@@ -223,12 +212,11 @@ final class RustHostedPage {
     }
 
     private func giveSwipes() -> Bool {
-        guard usesSwipes, holdsSwipes, let page else { return false }
+        guard usesSwipes, holdsSwipes, let session else { return false }
         holdsSwipes = false
         let rows = swipes.given { e in pairs(e.node) { _ in Array(e.locals) }.first { $0.element === e }?.id }
         guard isSwiping || !rows.isEmpty else { return false }
-        let packet = Array("LPS1".utf8) + Self.packet(.list([.string("swipes"), .list(rows.map(\.value))]))
-        return (try? page.use { loom_page_advance($0, packet, packet.count) }.bytes()) != nil
+        return session.request([.string("swipes"), .list(rows.map(\.value))]) != nil
     }
 
     func wake(_ layout: () -> Void) {
@@ -302,28 +290,24 @@ final class RustHostedPage {
         return [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(s.flags), .null, .int(1)] + s.fields
     }
 
-    private func open(_ runtime: LoomRuntime, _ palette: Palette, _ trust: LoomTrust, _ surface: Surface) -> Bool {
-        page = nil
+    private func open(_ runtime: LoomRuntime, _ palette: Palette, _ type: Typesetter, _ surface: Surface) -> Bool {
+        session = nil
         (pins, pinShifts, pinEntriesRead) = ([:], [:], nil)
         (slides, ghosts, fades, recordsRows) = ([], [:], [], false)
         reason = nil
         self.surface = surface
         takesKeys = Self.takesKeys(runtime)
         (usesSwipes, isSwiping, held, swiped) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
-        let document = [UInt8](runtime.document.withoutBehaviour().encoded())
-        var colors: [String: Value] = [:]
-        for (name, ink) in palette.colors { colors[name] = .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }
+        let colors = Value.record(palette.colors.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) })
         runtime.setRustSync(true)
-        let packet = Self.packet(.list([.list(values(surface)), .list(bindings(runtime, trust)), .list(runtime.slots.enumerated().map { .list([.int($0.offset), $0.element]) }), .record(colors), .null, .string("drawsPins")]))
-        page = try? LoomBridgeObject(loom_page_open_hosted(document, document.count, UInt32(trust.rawValue), packet, packet.count, host, Self.ask))
+        session = LoomRustSession(runtime, text: type, settings: .list(values(surface)), colors: colors, drawsPins: true)
         guard page != nil else { reason = reason ?? "open refused"; return false }
         if rowRules != RowRules() { sendRowRules() }
         return readMotion()
     }
 
     private func sendRowRules() {
-        let packet = Array("LPS1".utf8) + Self.packet(.list([.string("rowMoves"), .int(rowRules.fades ? 1 : 0), rowRules.backdrop.map { .string($0) } ?? .null]))
-        _ = try? page?.use { loom_page_advance($0, packet, packet.count) }.bytes()
+        _ = session?.request([.string("rowMoves"), .int(rowRules.fades ? 1 : 0), rowRules.backdrop.map { .string($0) } ?? .null])
         if rowRules.fades { _ = tick() }
     }
 
@@ -420,10 +404,7 @@ final class RustHostedPage {
         return page?.use { loom_page_advance($0, packet, packet.count) }.state == LOOM_BRIDGE_DONE && readMotion()
     }
 
-    fileprivate func observe(_ command: [Value]) -> LoomRustReader? {
-        let packet = Self.packet(.list(command))
-        return (try? page?.use { loom_page_observe($0, packet, packet.count) }.bytes()).map { LoomRustReader($0) }
-    }
+    fileprivate func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
 
     @discardableResult
     func readMotion(turnedAt time: Double? = nil) -> Bool {
@@ -433,53 +414,6 @@ final class RustHostedPage {
         return true
     }
 
-    private static let ask: @convention(c) (UInt64, UInt32, UInt64, Int) -> Void = { host, kind, request, length in
-        var bytes = [UInt8](repeating: 0, count: length)
-        guard loom_bridge_read(request, &bytes, length), let page = pages[host]?.page else { return }
-        if kind == 4 {
-            page.reason = String(decoding: bytes, as: UTF8.self)
-        } else if let answer = page.answer(kind, LoomRustReader(bytes)) {
-            _ = loom_page_answer(request, answer, answer.count)
-        }
-    }
-
-    private func answer(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
-        var request = request
-        switch kind {
-        case 0, 6:
-            guard let width = request.double(), kind == 6 || request.integer(8) != nil, let type,
-                  let rows = request.rows(), let made = Element.detached(rows, vectors: [], contentOnly: true) else { return nil }
-            let maxWidth: CGFloat = width.isFinite ? CGFloat(width) : .greatestFiniteMagnitude
-            return withExtendedLifetime(made.ancestors) {
-                guard kind == 0 else { return type.measureControl(made.element, maxWidth: maxWidth).map(Self.packet) }
-                var out = Self.packet(type.measureText(made.element, maxWidth: maxWidth))
-                out[5] = 3
-                out.append(type.textBrokeLines(made.element).map { $0 ? 2 : 1 } ?? 0)
-                return out
-            }
-        case 1:
-            guard let type, let rows = request.rows(), let made = Element.detached(rows, vectors: [], contentOnly: true) else { return nil }
-            return withExtendedLifetime(made.ancestors) { Self.packet(type.imageSize(made.element)) }
-        case 2:
-            guard let name = request.text(), let args = request.values(), let value = runtime?.answer(function: name, args) else { return nil }
-            return Self.packet(value)
-        case 3:
-            guard let code = request.byte(), let args = request.values(), let value = runtime?.answer(builtin: code, args) else { return nil }
-            return Self.packet(value)
-        default: return nil
-        }
-    }
-
-    private func bindings(_ runtime: LoomRuntime, _ trust: LoomTrust) -> [Value] {
-        runtime.document.functions.flatMap { name in
-            runtime.functions(named: name).filter { trust.allows($0.access) }.map { f in
-                .list([.string(name), .int(Int(f.kind.rawValue)), .int(Int(f.access.rawValue)), .int(f.arity.lowerBound), .int(f.arity.upperBound)])
-            }
-        }
-    }
-
-    private static func packet(_ size: CGSize) -> [UInt8] { LoomRustPacket.size(size) }
-    private static func packet(_ value: Value) -> [UInt8] { LoomRustPacket(value).bytes }
 }
 
 extension Screen {
@@ -513,7 +447,7 @@ extension Screen {
         hostedPage = held
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
         let flags = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | 16 | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
-        let step = { held.update(runtime, palette: self.theme, type: self.type, trust: self.trust, size: size, scale: scale, time: time, flags: flags, layout: { self.relayout() }) }
+        let step = { held.update(runtime, palette: self.theme, type: self.type, size: size, scale: scale, time: time, flags: flags, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
         guard step() else { return refuse(held.reason ?? "page refused") }
         if needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {
