@@ -6,6 +6,9 @@ pub const ALLOWED: &str = "A test expression holds literals, operators, .field, 
 
 pub trait Resolver {
     fn resolve(&self, name: &str, args: &[Value]) -> Result<Value, String>;
+    fn localize(&self, code: Vec<Instr>, compute: Compute) -> Result<Value, String> {
+        compute(code)
+    }
     fn document_function(&self, _name: &str) -> bool {
         false
     }
@@ -131,6 +134,9 @@ pub fn evaluate(expr: &Expr, context: &impl Resolver, compute: Compute) -> Resul
                 let mut code = Vec::with_capacity(values.len() + 1);
                 code.extend(values.into_iter().map(Instr::Push));
                 code.push(Instr::Call(op, n));
+                if matches!(op, Builtin::L10n | Builtin::L10nPlural) {
+                    return context.localize(code, compute);
+                }
                 return compute(code);
             }
             context.resolve(name, &values)

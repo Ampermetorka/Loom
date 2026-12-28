@@ -12,7 +12,7 @@ use crate::{
     protocol::{Fields, object},
     scenario::{Scenario, state_slot},
 };
-use loom_compiler::{Builtin, Document, PropKey, Trust as Access, libraries::FunctionKind};
+use loom_compiler::{Builtin, Document, Instr, PropKey, Trust as Access, libraries::FunctionKind};
 use loom_runtime::{
     binary::DecodeProfile,
     controls::{
@@ -29,7 +29,7 @@ use loom_runtime::{
     },
     display::{Display, Grid, Stage, Theme},
     document::decode,
-    environment::Environment,
+    environment::{Environment, Translations},
     host::{Binding, Effect, Kind},
     identity::InstanceId,
     journal::Recording,
@@ -41,7 +41,10 @@ use loom_runtime::{
 use std::{
     collections::BTreeMap,
     rc::Rc,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Instant,
 };
 
@@ -190,6 +193,8 @@ pub(super) struct Drawn {
 pub(super) struct Screen<'a> {
     pub sites: &'a [super::Site],
     functions: &'a super::Functions,
+    strings: Vec<(&'a str, &'a str)>,
+    translations: &'a Arc<Translations>,
     pub viewport: Viewport<'a>,
     pub doc: &'a Document,
     pub runtime: Session<'a>,
@@ -373,6 +378,8 @@ impl Screen<'_> {
             let mut screen = Screen {
                 sites: &p.sites,
                 functions: &p.functions,
+                strings,
+                translations: &p.translations,
                 viewport: Viewport::new(doc, scenario, host, backing),
                 doc,
                 runtime,
@@ -1646,6 +1653,17 @@ impl Screen<'_> {
 pub(super) struct ScreenResolver<'a, 'b>(pub(super) std::cell::RefCell<&'a mut Screen<'b>>);
 
 impl Resolver for ScreenResolver<'_, '_> {
+    fn localize(
+        &self,
+        code: Vec<Instr>,
+        _: fn(Vec<Instr>) -> Result<Value, String>,
+    ) -> Result<Value, String> {
+        let screen = self.0.borrow();
+        let environment = Environment::new(&screen.strings, &[])
+            .map_err(reason)?
+            .with_translations(screen.translations.clone());
+        super::values::compute_in(code, environment)
+    }
     fn document_function(&self, name: &str) -> bool {
         self.0.borrow().function(name).is_some()
     }

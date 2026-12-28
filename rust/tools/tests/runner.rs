@@ -425,14 +425,19 @@ Text(l10n("Sidebar." + item)).id("title")"#,
         r#"test "override" {
     scenario("custom")
     expect(element("title").text == "Start")
+    expect(element("title").text == l10n("Sidebar." + item))
     set(item: "More")
     expect(element("title").text == "Show more")
+    expect(tr("Sidebar.More") == "Show more")
+    expect(l10n("Sidebar.Missing") == "Sidebar.Missing")
+    expect(l10nPlural("items", 2) == "2 items")
 }
 test "original" { expect(element("title").text == "New chat") }"#,
     )
     .unwrap();
     let mut env = Environment::default();
     env.strings.insert("Sidebar.New".into(), "New chat".into());
+    env.strings.insert("items_other".into(), "%d items".into());
     env.strings
         .insert("Sidebar.More".into(), "Show more".into());
     let report = runner::run(&dir, &env, None, None).unwrap();
