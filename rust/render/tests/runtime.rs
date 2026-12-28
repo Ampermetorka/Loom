@@ -3354,12 +3354,13 @@ fn a_radial_progress_cuts_its_glyph_and_its_badge_out_of_its_own_group() {
         });
         steps.collect::<Vec<_>>().join(", ")
     };
-    assert_eq!(drawn("", false), "disc, ink");
-    assert_eq!(drawn(", cutout: true", false), "group 3, disc, erase 1, black");
-    assert_eq!(drawn(", badge: [24, 19, 22, 22]", false), "group 4, disc, ink, erase 1, black");
-    assert_eq!(drawn(", cutout: true, badge: [24, 19, 22, 22]", false), "group 4, disc, erase 2, black, black");
-    assert_eq!(drawn(", badge: [24, 19, 0, 22]", false), "group 2, disc, ink");
-    assert_eq!(drawn(", cutout: true, badge: [24, 19, 22, 22]", true), "disc, ink");
+    for is_native in [false, true] {
+        assert_eq!(drawn("", is_native), "disc, ink");
+        assert_eq!(drawn(", cutout: true", is_native), "group 3, disc, erase 1, black");
+        assert_eq!(drawn(", badge: [24, 19, 22, 22]", is_native), "group 4, disc, ink, erase 1, black");
+        assert_eq!(drawn(", cutout: true, badge: [24, 19, 22, 22]", is_native), "group 4, disc, erase 2, black, black");
+        assert_eq!(drawn(", badge: [24, 19, 0, 22]", is_native), "group 2, disc, ink");
+    }
 }
 
 #[test]
