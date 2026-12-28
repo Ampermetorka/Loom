@@ -922,7 +922,7 @@ impl Group {
                 }
                 Part::Path(index, bounds, ink) => {
                     let drawn = &drawn[*index].contours;
-                    let (Some(path), Some(paint)) = (outline(&drawn.steps), ink.paint(bounds)) else { continue };
+                    let (Some(path), Some(paint)) = (drawn.soft_path.get_or_init(|| outline(&drawn.steps)).as_ref(), ink.paint(bounds)) else { continue };
                     match drawn.style {
                         PathStyleKey::Fill(even_odd) => map.fill_path(&path, &paint, rule(even_odd), view, mask),
                         PathStyleKey::Stroke { width, cap, join, miter } => {
