@@ -1904,9 +1904,13 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
 
     #[test]
     fn a_row_or_a_part_of_it_scrolls_into_sight() {
-        for (index, y) in [(None, Some(60.)), (Some(1), Some(60.)), (Some(2), None), (Some(-1), None)] {
+        let offscreen = Frame { x: 0., y: 500., width: 100., height: 40. };
+        let revealed = Frame { y: 60., ..offscreen };
+        let before = (Some(offscreen), None);
+        let after = (Some(revealed), Some(revealed));
+        for (index, accepted) in [(None, true), (Some(1), true), (Some(2), false), (Some(-1), false)] {
             let id = open("state code = \"\"\nScrollView { VStack(spacing: 0) { Rect().frame(width: 100, height: 500); CodeField(count: 2, code: $code).frame(width: 100, height: 40) } }.frame(width: 100, height: 100)");
-            let stands_at = || {
+            let frames = || {
                 let handle = find::<PageHandle>(id).unwrap();
                 let mut guard = handle.lock().unwrap();
                 let page = &mut guard.as_mut().unwrap().page;
@@ -1914,13 +1918,13 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 let instance = view.access[1].instance;
                 let identity = view.session.instances()[instance as usize].identity;
                 let window = Frame { x: 0., y: 0., width: 1000., height: 1000. };
-                let frame = page.spoken_frame(instance, identity, (u32::MAX, 0.), window, false).unwrap();
-                frame.map(|frame| frame.y)
+                let mut frame = |clipped| page.spoken_frame(instance, identity, (u32::MAX, 0.), window, clipped).unwrap();
+                (frame(false), frame(true))
             };
-            assert_eq!(stands_at(), None);
+            assert_eq!(frames(), before);
             let packet = index.map_or(b"LPI1\x06\0\0\0\0".to_vec(), one);
-            assert_eq!(send_to(id, 1, 12, &packet), y.is_some());
-            assert_eq!(stands_at(), y);
+            assert_eq!(send_to(id, 1, 12, &packet), accepted);
+            assert_eq!(frames(), if accepted { after } else { before }, "{index:?}");
             assert!(!act(id, 12, &[1., 2.]));
             assert!(crate::free(id));
         }
