@@ -450,6 +450,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.set_host_rows(host_rows(settings)?);
                     let layout = &live.page.snapshot().ok()?.layout.layout;
                     let before = [layout.measure_count, layout.place_count, layout.arrange_count, layout.move_count, layout.list_walks];
+                    if live.presented == Some(0) { live.presented = None; }
                     live.page.place_host_frames(&mut live.metrics, surface(settings)?, options, &previous, kept, (later, step, margin)).ok()?;
                     let layout = &live.page.snapshot().ok()?.layout.layout;
                     let after = [layout.measure_count, layout.place_count, layout.arrange_count, layout.move_count, layout.list_walks];

@@ -54,7 +54,7 @@ struct ScrollPlaces {
 
 struct LivePage {
     art: queries::Art,
-    presented: u64,
+    presented: Option<u64>,
     audio: audio::Audio,
     selection: Option<selection::Selection>,
     drag_revision: Option<u64>,
@@ -118,13 +118,13 @@ fn reply(id: u64, work: impl FnOnce(&mut Option<Box<LivePage>>, &mut Reason) -> 
 impl LivePage {
     fn stamp(&self, id: u64, revision: u64) -> frame::Writer {
         let mut out = Vec::with_capacity(36);
-        for field in [id, revision, self.presented] { out.extend(field.to_le_bytes()); }
+        for field in [id, revision, self.presented.unwrap_or_default()] { out.extend(field.to_le_bytes()); }
         frame::Writer(out)
     }
 
     fn present(&mut self, revision: u64, success: bool) -> Option<()> {
         if self.page.snapshot().ok()?.revision != revision { return None }
-        if success { self.presented = revision; }
+        if success { self.presented = Some(revision); }
         Some(())
     }
 }
@@ -1241,7 +1241,7 @@ fn configured(
                 (
                     Box::new(LivePage {
                         art: queries::Art::default(),
-                        presented: 0,
+                        presented: None,
                         audio: audio::Audio::default(),
                         selection: None,
                         drag_revision: None, editing: (None, 0),
@@ -1434,7 +1434,7 @@ pub(crate) fn open_hosted(
                 if let (Ok(page), Some(names)) = (&mut page, names) { page.set_host_texts(&names); }
                 Some(page.map(|page| Box::new(LivePage {
                     art: queries::Art::default(),
-                    presented: 0,
+                    presented: None,
                     audio: audio::Audio::default(),
                     selection: None,
                     drag_revision: None, editing: (None, 0),

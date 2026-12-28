@@ -2117,6 +2117,34 @@ fn a_host_clock_fires_only_the_live_timer_and_keeps_the_actions_in_rust() {
 }
 
 #[test]
+fn capture_requires_the_current_host_placement_even_before_the_first_frame() {
+    use loom_runtime::session::Input;
+    extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("drawsPins")]);
+    let doc = motion_tests::test_document(r#"VStack {
+        Rect().frame(width: 10, height: 10).id("private").preventsCapture()
+        Rect().frame(width: 10, height: 10).id("public")
+    }"#);
+    let page = open_hosted(Some(&doc), 2, Some(&config), host::Asker::new(0, noop));
+    assert_eq!(page.state, crate::DONE);
+    let id = page.id;
+    let can = |name| super::queries::query(id, &[Input::Text("captureAllowed"), Input::Text(name), Input::Bool(true)]);
+    for width in [80, 100] {
+        let surface = list(&[width, 80, 1, 1, 1, 0, 0, 0].map(int));
+        let options = list(&[vec![1], vec![1], vec![1], int(250), int(16384), int(64), vec![1], list(&[])]);
+        ask(id, &[text("place"), surface, options, list(&[]), list(&[]), vec![1], int(0), vec![0]]).unwrap();
+        assert_ne!(can("public"), Some(vec![1]));
+        ask(id, &[text("present"), int(id as usize), int(0), vec![1]]).unwrap();
+        assert_ne!(can("public"), Some(vec![1]));
+        ask(id, &[text("present"), int(id as usize), int(0), vec![2]]).unwrap();
+        assert_eq!(can("public"), Some(vec![1]));
+        assert_eq!(can("private"), Some(vec![0]));
+        assert_eq!(can(""), Some(vec![0]));
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
 fn only_presented_public_subtrees_allow_capture() {
     use loom_runtime::session::Input;
     let id = motion_tests::test_page(r#"state closed = false

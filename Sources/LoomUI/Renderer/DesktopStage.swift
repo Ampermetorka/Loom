@@ -105,9 +105,8 @@ extension Screen: LoomViewSurface {
                       palette: Palette(request.context.theme), libraries: request.context.libraries, trust: request.trust, fallback: request.environment)
         maximumElements = request.context.maximumElements
         painter.nativeControls = request.context.nativeControls
-        startsSourcesOnOpen = false
-        paintsBackground = false
-        keepsTheme = true
+        (startsSourcesOnOpen, paintsBackground, keepsTheme) = (false, false, true)
+        session.engine.presentsPlacement = true
         painter.spaceInks = { element, gradient, top, height in
             request.gradientSpaces.colors(of: element, gradient: gradient, top: top, height: height)?.compactMap(Ink.init) ?? []
         }
