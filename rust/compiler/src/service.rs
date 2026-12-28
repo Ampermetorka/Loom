@@ -1,3 +1,4 @@
+mod editor;
 use crate::{
     CompileError, Compiled, DocumentFunction, ModuleSource, Options, Prelude, Record, SourceMap, SourceSite,
     ThemeVocabulary, Trust, Value,
@@ -165,6 +166,7 @@ impl Output {
         let resource = |path: &str| String::from_utf8(ask(2, path.as_bytes().to_owned())?).ok();
         let id = text("id");
         match text("operation").ok_or_else(input)? {
+            op @ ("exports" | "endpoint" | "syntax" | "lex") => return self.editor(source, request, op),
             "parse" => {
                 crate::parse(source)?;
                 return Ok(());
@@ -323,7 +325,7 @@ pub fn request(input: &[u8], ask: Ask) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    fn run(input: &str, ask: Ask) -> (Record, Vec<u8>) {
+    pub(super) fn run(input: &str, ask: Ask) -> (Record, Vec<u8>) {
         let bytes = request(input.as_bytes(), ask).unwrap();
         let n = bytes.iter().position(|&b| b == b'\n').unwrap();
         let result = json::read(&bytes[..n], 1 << 20, 16, true).unwrap();
