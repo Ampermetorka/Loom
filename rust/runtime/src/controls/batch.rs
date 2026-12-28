@@ -157,6 +157,11 @@ impl Target {
         self.takes_press_first || self.control.kind == Kind::Field
     }
 
+    fn keeps_drag(&self) -> bool {
+        use Kind::{ChartPreview, Segments, Slider, StepSlider, Toggle};
+        self.keeps_press() || matches!(self.control.kind, ChartPreview | Segments | Slider | StepSlider | Toggle)
+    }
+
     fn picks_color(&self) -> bool {
         self.is_picker && self.control.kind != Kind::Field && !self.control.disabled && !self.control.busy
     }
@@ -1266,6 +1271,7 @@ impl Controls {
                     if let Some(hit) = self.hit(scene, point, |_, t| {
                         t.on_drag.is_some() && !t.control.disabled
                     }) && !self.yields(scene, hit.instance, point, false)
+                        && !pressed(&mut self.walk, scene, point).is_some_and(|p| scene.targets[p.instance as usize].keeps_drag())
                     {
                         self.drag = Some(DragGesture::new(
                             hit.instance,
