@@ -55,6 +55,48 @@ test "query" { expect(!element("absent").exists) }
 }
 
 #[test]
+fn runner_reads_binary_sprite_sheets_alongside_svg_files() {
+    let dir = std::env::temp_dir().join(format!("loom-run-assets-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let page = dir.join("main.loom");
+    let sheet = dir.join("hero.aseprite");
+    fs::write(
+        &sheet,
+        include_bytes!("../../../Tests/Fixtures/aseprite/tags3.aseprite"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("badge.svg"),
+        r#"<svg viewBox="0 0 4 4"><path d="M0 0L4 4" stroke="currentColor"/></svg>"#,
+    )
+    .unwrap();
+    fs::write(
+        &page,
+        r#"title "Art"
+spritesheet hero(aseprite: "hero.aseprite")
+VStack { Sprite("hero").id("sheet"); Svg("badge.svg").id("badge") }"#,
+    )
+    .unwrap();
+    fs::write(
+        page.with_extension("test.loom"),
+        r#"test "assets" { expect(element("sheet").exists && element("badge").exists) }"#,
+    )
+    .unwrap();
+    let run = || {
+        runner::run(&page, &Environment::default(), None, None)
+            .unwrap()
+            .summary()
+    };
+    let valid = run();
+    fs::remove_file(sheet).unwrap();
+    let missing = run();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(valid, "1 passed, 0 failed");
+    assert!(missing.contains("main.loom:2 "), "{missing}");
+    assert!(missing.contains("spritesheet aseprite:"), "{missing}");
+}
+
+#[test]
 fn cli_test_filter_matches_case_and_canonical_equivalence() {
     let dir = std::env::temp_dir().join(format!("loom-test-filter-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
