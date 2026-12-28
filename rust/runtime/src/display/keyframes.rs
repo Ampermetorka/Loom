@@ -216,6 +216,10 @@ impl Keyframes {
         self.matrices.is_some()
     }
 
+    pub(super) fn commit_delay(&self) -> f64 {
+        if self.options.since.is_some() || self.options.is_global { 0. } else { self.options.delay.max(0.) }
+    }
+
     pub(super) fn plays_plainly(&self) -> bool {
         self.simple_tracks && !self.keeps_awake
             && self.path.as_ref().is_none_or(|path| path.segments.covers_all())

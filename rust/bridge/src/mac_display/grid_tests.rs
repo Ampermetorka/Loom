@@ -459,3 +459,23 @@ fn text_reveal_keeps_its_glyphs_and_hands_both_directions_to_the_layer_clock() {
         assert!(crate::free(id.id) && crate::free(page));
     }
 }
+
+#[test]
+fn shadow_keyframes_reach_both_box_and_content_layers_before_the_delay() {
+    for (path, kind) in [(true, 3), (false, 7)] {
+        let source = format!(r##"state shown = false
+            ZStack {{
+                Rect().frame(width: 40, height: 4).fill("#ff0000")
+                    .shadow(color: "#000000", radius: 4, x: 0, y: 0, opacity: 0, path: {path})
+                    .keyframes(shadowOpacity: [0, 0.7, 0], times: [0, 0.35, 1], duration: 0.7, delay: 0.12)
+            }}"##);
+        shown(&source, |nodes| {
+            let shadow = &nodes.iter().find(|(_, n)| n.style.kind == kind).unwrap().1;
+            assert_eq!(shadow.style.args[..4], [0., 0., 4., 0.12]);
+            let (motion, part) = shadow.looped.as_deref().unwrap();
+            let rows = motion.rows(*part);
+            assert_eq!(rows[0][1..3], [16., 3.]);
+            assert_eq!(rows[2][1..3], [0.35, 0.7]);
+        });
+    }
+}

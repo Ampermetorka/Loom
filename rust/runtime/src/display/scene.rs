@@ -950,7 +950,9 @@ impl Pen<'_> {
                 *end = now as u32;
             }
             if now == at as usize + 1 {
-                if !self.unseen && matches!(self.into.commands[at as usize].step, Step::Group { effect: Effect::Capture(_), .. }) {
+                if !self.unseen && let Step::Group { effect, .. } = self.into.commands[at as usize].step
+                    && (matches!(effect, Effect::Capture(_)) || self.native_cycle() && matches!(effect, Effect::Shadow { .. }))
+                {
                     continue;
                 }
                 if matches!(self.into.commands[at as usize],
@@ -3941,13 +3943,20 @@ impl PageLayout {
             }
             pen.open(Effect::Blur(blur));
         }
-        let effects = effects?;
-        if let Some(shadow) = effects.shadow.filter(|shadow| shadow.follows_content) {
+        let shadow = effects.and_then(|effects| effects.shadow);
+        if let Some(shadow) = shadow.filter(|shadow| shadow.follows_content) {
             let color = faded(self.color(shadow.ink, Named::Black), shadow.opacity);
-            if color[3] > 0.0 {
+            if color[3] > 0.0 || pen.native_cycle() {
+                if let Some(track) = self.movers.looped(e).filter(|track| track.has(LoopPart::Shadow)) {
+                    pen.play(track.clone(), [0.; 2]);
+                }
                 pen.open(Effect::Shadow { offset: shadow.offset, radius: shadow.radius, color });
             }
+        } else if shadow.is_none() && let Some(track) = self.movers.looped(e).filter(|track| track.has(LoopPart::Shadow)) {
+            pen.play(track.clone(), [0.; 2]);
+            pen.open(Effect::Shadow { offset: [0.; 2], radius: 0., color: [0.; 4] });
         }
+        let effects = effects?;
         if let Some(mut filter) = effects.morphology() {
             filter.frame = shell.frame;
             let index = pen.into.filters.len() as u32;
@@ -4065,7 +4074,10 @@ impl PageLayout {
             && !shadow.follows_content
         {
             let color = faded(self.color(shadow.ink, Named::Black), shadow.opacity);
-            if color[3] > 0.0 {
+            if color[3] > 0.0 || pen.native_cycle() {
+                if let Some(track) = self.movers.looped(pen.element).filter(|track| track.has(LoopPart::Shadow)) {
+                    pen.play(track.clone(), [0.; 2]);
+                }
                 let (offset, radius) = (shadow.offset, shadow.radius);
                 pen.put(Step::Shadow { shell, offset, radius, color });
             }

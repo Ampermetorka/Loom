@@ -1396,7 +1396,7 @@ static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, NSString *path, cons
     return play;
 }
 
-static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong *known, const uint8_t *bytes, size_t length) {
+static void playLoopsAfter(LoomMacDisplay *display, CALayer *layer, NSData *__strong *known, const uint8_t *bytes, size_t length, double delay) {
     const double (*rows)[7] = (const double (*)[7])bytes;
     size_t total = length / sizeof(*rows);
     while (total && rows[0][0] != 7) { rows++; total--; }
@@ -1404,9 +1404,9 @@ static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong 
     if (total && [*known isEqualToData:[NSData dataWithBytesNoCopy:(void *)rows length:total * sizeof(*rows) freeWhenDone:NO]]) return;
     static NSString *const paths[] = {@"opacity",@"transform.scale",@"transform.scale.x",@"transform.scale.y",@"transform.rotation.z",
                                       @"transform.translation.x",@"transform.translation.y",@"strokeStart",@"strokeEnd",
-                                      @"colors",@"locations",@"endPoint",@"lineWidth",@"lineDashPhase",@"path",@"path"};
+                                      @"colors",@"locations",@"endPoint",@"lineWidth",@"lineDashPhase",@"path",@"path",@"shadowOpacity"};
     static NSString *const tracks[] = {@"loom.kf.gradientColors", @"loom.kf.gradientStops", @"loom.kf.startAngle",
-                                       @"loom.kf.lineWidth", @"loom.kf.lineDashPhase", @"loom.kf.path", @"loom.kf.path"};
+                                       @"loom.kf.lineWidth", @"loom.kf.lineDashPhase", @"loom.kf.path", @"loom.kf.path", @"loom.kf.shadowOpacity"};
     if (*known && display.loopChanged) display.loopChanged(layer, NO);
     if (*known) for (size_t i = 0; i < sizeof(paths) / sizeof(*paths); ++i) [layer removeAnimationForKey:i < 9 ? paths[i] : tracks[i - 9]];
     *known = total ? [NSData dataWithBytes:rows length:total * sizeof(*rows)] : nil;
@@ -1430,11 +1430,25 @@ static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong 
             used = cursor - at - 1;
         }
         CAKeyframeAnimation *play = loopOf(display, paths[path], rows + at, count, used);
-        play.beginTime = [layer convertTime:CACurrentMediaTime() + (head[3] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
-        [layer addAnimation:play forKey:path < 9 ? paths[path] : tracks[path - 9]];
+        NSString *key = path < 9 ? paths[path] : tracks[path - 9];
+        if (delay > 0) {
+            play = [play copy];
+            play.beginTime = delay;
+            CAAnimationGroup *group = [CAAnimationGroup animation];
+            group.animations = @[play];
+            group.duration = delay + play.duration * play.repeatCount * (play.autoreverses ? 2 : 1);
+            [layer addAnimation:group forKey:key];
+        } else {
+            play.beginTime = [layer convertTime:CACurrentMediaTime() + (head[3] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
+            [layer addAnimation:play forKey:key];
+        }
         at += used;
     }
     if (total && display.loopChanged) display.loopChanged(layer, YES);
+}
+
+static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong *known, const uint8_t *bytes, size_t length) {
+    playLoopsAfter(display, layer, known, bytes, length, 0);
 }
 
 static inline void detachInline(LoomMacDisplay *display, LoomDisplayLayer *dl) {
@@ -2234,6 +2248,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case 3: case 7:
             if (dl) dl->_dirty |= LoomDirtyShadow;
             castShadow(layer, bounds, s, s->args, s->kind == 3);
+            if (dl) playLoopsAfter(display, dl, &dl->_loops, bytes, length, s->args[3]);
             break;
         case 4: {
             CAEdgeAntialiasingMask edges = s->flags & 4 ? 0 : kAllEdges;

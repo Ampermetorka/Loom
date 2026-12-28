@@ -2921,6 +2921,12 @@ impl Presenter {
                 }
                 (style.frame[0], style.frame[1]) = (x, y);
             }
+            if matches!(style.kind, 3 | 7) && let Some((track, _)) = scene.loop_at(i)
+                && track.has(LoopPart::Shadow)
+            {
+                style.args[3] = track.commit_delay();
+                node.looped = Some(Box::new((track.clone(), LoopPart::Shadow)));
+            }
             let is_finite = |values: &[f64]| !values.iter().fold(false, |bad, v| bad | !v.is_finite());
             if !(is_finite(&style.frame) && is_finite(&style.args) && is_finite(&style.radii) && is_finite(&style.color) && is_finite(&node.operands)) {
                 return None;
