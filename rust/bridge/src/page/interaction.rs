@@ -346,6 +346,7 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
             content_changed,
         },
         &[Input::Int(2)] => Control::LeaveLook,
+        &[Input::Int(2), Input::Null, x, y] => Control::LeaveHover(point(x, y)?),
         &[Input::Int(2), Input::Null] => Control::HoverAction { point: None, slide: None },
         &[Input::Int(2), x, y, scroll, distance] => Control::HoverAction { point: Some(point(x, y)?), slide: slide(scroll, distance)? },
         &[
@@ -544,11 +545,15 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let mut looks = Vec::new();
             let mut consumed = false;
             let mut changed = false;
-            let mut can_retry_hover = matches!(events.as_slice(), [TimedInput { event: Control::Hover { content_changed: true, .. }, .. }]);
+            live.page.set_keeps_hovered(true);
+            let mut retry = false;
             let revision = loop {
-                let result = live.page.step_inputs(&[], &events, surface, &mut live.metrics, |_, local, _| {
-                    Tap { local: local.unwrap_or_default(), window, modifiers }
-                });
+                let tap = |_, local: Option<Point>, _| Tap { local: local.unwrap_or_default(), window, modifiers };
+                let result = if retry {
+                    live.page.retry_hover(events[0], surface, &mut live.metrics, tap)
+                } else {
+                    live.page.step_inputs(&[], &events, surface, &mut live.metrics, tap)
+                };
                 let Ok((snap, changes)) = result else {
                     *guard = None;
                     return None;
@@ -575,10 +580,12 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     Change::HoverContent(i) => Some((3, i)),
                     _ => None,
                 }));
-                if !can_retry_hover || !changes.contains(&Change::SearchHoverAgain) {
+                if retry || !changes.contains(&Change::SearchHoverAgain)
+                    || !matches!(events.as_slice(), [TimedInput { event: Control::Hover { content_changed: true, .. }, .. }])
+                {
                     break snap.revision;
                 }
-                can_retry_hover = false;
+                retry = true;
             };
             let mut w = frame::Writer(Vec::with_capacity(10 + 5 * looks.len()));
             w.put(b"LPU1")?;

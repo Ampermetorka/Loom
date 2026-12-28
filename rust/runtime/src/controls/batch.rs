@@ -321,6 +321,7 @@ pub enum Input<'a> {
     },
     HoverAction { point: Option<Point>, slide: Option<(u32, f64)> },
     LeaveLook,
+    LeaveHover(Point),
     Finger {
         event: FingerEvent,
         point: Point,
@@ -1491,6 +1492,10 @@ impl Controls {
                     let hit = point.and_then(|p| self.hover_targets(scene, p, 1).targets[0]);
                     self.hover_action(scene, hit.map(|h| Hit { instance: h.instance, point: h.local }), None, point, false);
                     scene.put_back(place);
+                }
+                Input::LeaveHover(point) => {
+                    self.leave_removed();
+                    self.hover_action(scene, None, None, Some(point), false);
                 }
                 Input::LeaveLook => {
                     self.set_press_look(None);

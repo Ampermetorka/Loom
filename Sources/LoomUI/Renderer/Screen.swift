@@ -222,15 +222,15 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func hostedMove(_ p: CGPoint, held: Bool, modifiers: UInt32) -> Bool {
-        let x = Value.double(Double(p.x)), y = Value.double(Double(p.y))
         if held {
+            guard pressedChild == nil else { return false }
+            let x = Value.double(p.x), y = Value.double(p.y)
             hostedPointer(!rustHoldsRow && reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(6), x, y, .double(Double(dragThreshold))]], at: p, modifiers: modifiers)
             return rustHoldsTab
         }
-        heldCursor = nil
-        hostedPointer([[.int(2), x, y, .null, .bool(false)]], at: p, modifiers: modifiers)
-        followCursor(p)
         guard drawsRustPage, hostedPage != nil, reorder == nil, !hearsSwiftPointer else { return false }
+        heldCursor = nil
+        hostedHover(p, content: false, modifiers: modifiers)
         releaseOutsideGlass()
         pointer = p
         return true
@@ -238,11 +238,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func lookAfterRustScroll(_ p: CGPoint) {
         if let parent, parent.hoveredChild !== self { return hoverAfterScroll(p) }
-        let x = Value.double(Double(p.x)), y = Value.double(Double(p.y))
-        hostedPointer([[.int(2), x, y, .null, .bool(true)]], at: p, modifiers: scrollModifiers)
-        followCursor(p)
         let inSwift = hearsSwiftPointer
-        if !inSwift { pointer = p }
+        if !inSwift {
+            pointer = p
+            hostedHover(p, content: true, modifiers: scrollModifiers)
+        }
         guard inSwift || hostingView?.followsScroll == true else { return }
         wakeHostedPage()
         hoverAfterScroll(p, inSwift: inSwift)
@@ -370,6 +370,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func dropRustSwipe() {}
     @discardableResult func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> Bool { false }
     private func hostedMove(_ p: CGPoint, held: Bool, modifiers: UInt32) -> Bool { false }
+    private func followCursor(_ p: CGPoint) {}
     func lookAfterRustScroll(_ p: CGPoint) {}
     func stopRustWheel() {}
     @discardableResult func endRustWheel(_ phase: Int, velocity: CGPoint = .zero) -> Bool { false }
@@ -1399,7 +1400,20 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return pointer.map { shownCursor != .some(cursor(at: $0)) } == true
     }
 
+    private func hostedHover(_ p: CGPoint, content: Bool, modifiers: UInt32) {
+        hostedPointer([[.int(2), .double(p.x), .double(p.y), .null, .bool(content)]], at: p, modifiers: modifiers)
+        followCursor(p)
+    }
+
     func hover(_ point: CGPoint?, leavingAt: CGPoint? = nil, cause: LoomHoverHandler.Cause? = .content, redraws: Bool = true, relights: Bool = true) {
+        if drawsRustPage, let cause, !painter.bar.isFrozen {
+            if let p = point {
+                if cause == .move || runtime.hoverHandlers { hostedHover(p, content: cause == .content, modifiers: scrollModifiers) }
+            } else {
+                let exit: [Value] = leavingAt.map { [.double($0.x), .double($0.y)] } ?? []
+                hostedPointer([[.int(2)], [.int(2), .null] + exit], at: .zero, modifiers: 0)
+            }
+        }
         if point == nil { shownCursor = nil } else if !hearsPointer, painter.pressed == nil { return aimTooltip(at: point) }
         var acted = redraws
         pointer = point
@@ -1435,7 +1449,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             #if !LOOM_ANDROID_DEMO
             if scenes?.hover(p) == true { acted = true }
             #endif
-            if !drawsRustPage, hoverHandler.update(found.action, cause: cause, leavingAt: { old in
+            if !runtime.rustOnly, !drawsRustPage, hoverHandler.update(found.action, cause: cause, leavingAt: { old in
                 guard let point = p ?? leavingAt, LoomLazyAnchor.isAttached(old, in: runtime) else { return nil }
                 return inside(point, of: old)
             }, perform: { runtime.perform(action: $0, on: $1, arguments: $2) }, searchAgain: { if point != nil { hover(point) } }) { acted = true }

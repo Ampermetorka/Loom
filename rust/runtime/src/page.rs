@@ -1375,12 +1375,27 @@ impl<'doc> Page<'doc> {
         let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
         if let Some((revision, _)) = &mut state.activation { *revision = self.revision; }
         state.controls.ask_for_hover();
-        let changes = self
-            .interaction
-            .as_ref()
-            .ok_or(Error::PageFault)?
-            .controls
-            .changes();
+        self.input_result()
+    }
+
+    pub fn retry_hover(
+        &mut self,
+        input: TimedInput<'_>,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+        tap: impl FnMut(u32, Option<Point>, bool) -> Tap,
+    ) -> Result<(Snapshot<'_, 'doc>, &[Change])> {
+        if !matches!(input.event, crate::controls::batch::Input::Hover { content_changed: true, .. }) {
+            return Err(Error::InvalidReference);
+        }
+        Session::project_with(self, |page| &mut page.session, |page| {
+            page.step_inputs(&[], &[input], surface, host, tap).map(|_| ())
+        })?;
+        self.input_result()
+    }
+
+    fn input_result(&self) -> Result<(Snapshot<'_, 'doc>, &[Change])> {
+        let changes = self.interaction.as_ref().ok_or(Error::PageFault)?.controls.changes();
         Ok((self.snapshot()?, changes))
     }
 
