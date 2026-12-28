@@ -1070,6 +1070,7 @@ impl Painter<'_> {
             .motion
             .filter(|m| m.movement == loom_render::drawing::SwapMove::Flip)
             .map(|_| card());
+        let turned = std::mem::replace(&mut batch.turned_swap, canvas.flat || !canvas.t.straight());
         let result = super::swap_groups::draw(
             batch,
             swap,
@@ -1099,6 +1100,7 @@ impl Painter<'_> {
                 drawn
             },
         );
+        batch.turned_swap = turned;
         self.swap = outer;
         result.map(|()| Some(end))
     }
