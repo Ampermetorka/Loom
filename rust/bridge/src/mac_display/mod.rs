@@ -2414,6 +2414,9 @@ impl Presenter {
                                 .unwrap_or(base)
                                 .clamp(1., 200.);
                             style.args[1] = font_weight(text(26), weight);
+                            if matches!(spans, Value::List(_)) {
+                                node.resource = s.layout.theme.generation();
+                            }
                             apply_uniform_span(style, spans, values, &s.layout.theme);
                             if last(131) != Value::Null && values.truth(last(131)).ok()?
                                 && shown_letters.is_none() && spans == Value::Null
