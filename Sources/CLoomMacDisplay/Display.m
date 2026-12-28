@@ -182,7 +182,6 @@ enum {
     LoomDirtyShadow     = 1u << 8,
     LoomDirtyTransform  = 1u << 9,
     LoomDirtySublayers  = 1u << 10,
-    LoomDirtyInline     = 1u << 12,
     LoomDirtyUnpoolable = 1u << 11
 };
 
@@ -194,7 +193,7 @@ enum {
 @public
     uint32_t _dirty;
     uint32_t _poolKind;
-    id _kept;
+    id _kept, _inlineMedia;
     CGRect _mBounds;
     CGPoint _mPos;
     float _mOpacity;
@@ -1212,10 +1211,9 @@ static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong 
 }
 
 static inline void detachInline(LoomMacDisplay *display, LoomDisplayLayer *dl) {
-    if (!(dl->_dirty & LoomDirtyInline)) return;
-    dl->_dirty &= ~LoomDirtyInline;
-    if (display.detachInline) display.detachInline(dl->_kept);
-    dl->_kept = nil;
+    if (!dl->_inlineMedia) return;
+    if (display.detachInline) display.detachInline(dl->_inlineMedia);
+    dl->_inlineMedia = nil;
 }
 
 static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
@@ -1635,7 +1633,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             CALayer *parent = root ? contentLayer(root) : getLayer(display->_layers, identifier);
             if ([parent isKindOfClass:LoomDisplayLayer.class]) {
                 if (count > 0) ((LoomDisplayLayer *)parent)->_dirty |= LoomDirtySublayers;
-                else if (!((LoomDisplayLayer *)parent)->_kept) ((LoomDisplayLayer *)parent)->_dirty &= ~LoomDirtySublayers;
+                else if (!((LoomDisplayLayer *)parent)->_kept && !((LoomDisplayLayer *)parent)->_inlineMedia) ((LoomDisplayLayer *)parent)->_dirty &= ~LoomDirtySublayers;
             }
             if (s->kind == wallpaperPattern) {
                 NSMutableArray *order = [NSMutableArray arrayWithCapacity:count];
@@ -2399,8 +2397,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 if (dl) {
                     BOOL pair = p->_overlayScale > 0 && (s->flags & 128) && length == 6 * sizeof(double);
                     if (!p->_mount) detachInline(display, dl);
-                    BOOL keepMedia = (dl->_dirty & LoomDirtyInline) != 0;
-                    if ((dl->_dirty & LoomDirtySublayers) && !keepMedia && (!pair || !dl->_kept)) {
+                    if ((dl->_dirty & LoomDirtySublayers) && !dl->_inlineMedia && (!pair || !dl->_kept)) {
                         dl.sublayers = nil;
                         dl->_dirty &= ~LoomDirtySublayers;
                     }
@@ -2421,14 +2418,12 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                         updateCheckmark(dl, p, (s->flags & 256) != 0, (const double *)bytes);
                         dl.contents = (__bridge id)p->_image;
                         dl->_kept = dl.sublayers.firstObject;
-                    } else if (p->_mount) {
-                        dl->_kept = p->_mount(dl, keepMedia ? dl->_kept : nil, s->flags);
-                        dl->_dirty |= LoomDirtyInline;
                     } else {
                         dl->_kept = p->_paint ? p->_paint(dl, dl->_kept) : nil;
+                        if (p->_mount) dl->_inlineMedia = p->_mount(dl, dl->_inlineMedia, s->flags);
                     }
-                    if (dl->_kept) dl->_dirty |= LoomDirtySublayers;
-                    if (!dl->_kept || p->_mount) {
+                    if (dl->_kept || dl->_inlineMedia) dl->_dirty |= LoomDirtySublayers;
+                    if (!dl->_kept) {
                         if (p->_job >= 0) {
                             if (display.bindDeferredPaint) display.bindDeferredPaint(p->_job, dl);
                         } else {

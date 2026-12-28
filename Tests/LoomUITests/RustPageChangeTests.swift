@@ -2670,6 +2670,40 @@ final class RustPageChangeTests: XCTestCase {
 
     private let answerPage = "state answer = []\nScrollView(anchor: .bottom) { VStack(spacing: 8) { Text(\"above\") Text(spans: answer).markdown(.rich).font(size: 14) } }"
 
+    func testOnlyChangedHostTextPaintsWhenRegistrationsAreReplaced() throws {
+        let scope = UUID().uuidString, registry = LoomHostText.shared, palette = LoomTheme.light.identity
+        defer { registry.removeScope(scope) }
+        func layout(_ text: String) throws -> LoomHostTextLayout {
+            try XCTUnwrap(TextSystem.prepareParagraph(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13)]), maxWidth: 240, centered: false)).withPaletteIdentity(palette)
+        }
+        let caption = try layout("Read   more").withEmojis([(NSRange(location: 5, length: 1), "123", CGRect(x: 33, y: 0, width: 14, height: 14))])
+        let date = try layout("edited   13:48")
+        try inBothDisplays { rust in
+            func row(_ tick: Int, highlight: Bool = false) throws -> Value {
+                let link = "\(scope)/\(rust).\(tick).\(highlight)"
+                let body = caption.withLinks([(NSRange(location: 0, length: 4), link)], paletteIdentity: palette)
+                let stamp = highlight ? date.withFills([(CGRect(x: 0, y: 0, width: 20, height: 2), NSColor.red.cgColor)]) : date
+                return .list(try [layout(String(format: "00:%02d", 11 - tick)), body, stamp].enumerated().map { i, text in
+                    let id = "\(link).\(i)"
+                    return .record(["id": .int(i), "morph": .bool(i > 0), "spans": LoomHostText.spans(id: id, generation: registry.register(id, text), text: text.string as String)])
+                })
+            }
+            let (view, _) = try makeHostedView(Self.fixture("rust-page-host-tick"), state: ["row": row(0)], size: CGSize(width: 260, height: 180), images: FakeImageSource())
+            let root = try XCTUnwrap(view.layer), counter = RedrawCounter(root)
+            let point = try wordPoint(in: view, id: "caption")
+            for tick in 1...10 {
+                set("row", try row(tick), in: view)
+                counter.sample(root)
+                XCTAssertEqual(counter.count, tick, "Rust \(rust)")
+                XCTAssertEqual(view.textLink(at: point)?.target, "\(scope)/\(rust).\(tick).false")
+            }
+            set("row", try row(10, highlight: true), in: view)
+            counter.sample(root)
+            XCTAssertEqual(counter.count, 11)
+            XCTAssertEqual(view.rustPage?.isLive == true, rust)
+        }
+    }
+
     func testAGrowingTextDrawsOnlyItsNewEndUnderRust() throws {
         let long = (0 ..< 170).map { words("the answer goes on with more words and a mark ", ["weight": .string($0 % 5 == 0 ? "bold" : "regular")]) }
         var grown = [long]
