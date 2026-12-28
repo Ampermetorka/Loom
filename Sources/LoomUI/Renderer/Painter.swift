@@ -104,6 +104,7 @@ public final class Painter {
     let portableFills: PortableFills
     public var hovered: Element?
     var focusRing: (() -> (frame: CGRect, radius: CGFloat)?)?
+    weak var ringed: Element?
     var overlays: ((Canvas) -> Double?)?
     var flights: Flights? { didSet { settle() } }
     var flightsPaint: ((Canvas) -> Void)?
@@ -406,13 +407,24 @@ public final class Painter {
     }
 
     private func paintFront(_ root: Element, on canvas: Canvas) {
-        if let ring = focusRing?() {
-            canvas.fill(ring.frame, Radii(ring.radius).clamped(ring.frame.size), nil, border: 2, borderInk: palette.ink(.token("accent"), "accent").faded(0.6))
-        }
+        if !isRinged(held), !isRinged({ presented.contains(ObjectIdentifier($0)) }) { paintRing(on: canvas) }
         rowMoves.paint(on: canvas, at: time)
         if let next = overlays?(canvas) { again(next) }
         flightsPaint?(canvas)
         editMenus(on: canvas)
+    }
+
+    private func paintRing(on canvas: Canvas) {
+        guard let ring = focusRing?() else { return }
+        canvas.fill(ring.frame, Radii(ring.radius).clamped(ring.frame.size), nil, border: 2, borderInk: palette.ink(.token("accent"), "accent").faded(0.6))
+    }
+
+    private func isRinged(_ parts: [Held]) -> Bool {
+        !parts.isEmpty && isRinged { e in parts.contains { $0.element === e } }
+    }
+
+    private func isRinged(_ holds: (Element) -> Bool) -> Bool {
+        ringed.map { sequence(first: $0, next: \.parent).contains(where: holds) } == true
     }
 
     func paintLifted(on canvas: Canvas) {
@@ -466,7 +478,9 @@ public final class Painter {
     }
 
     func paintRaised(_ plane: RaisedPlane = .view, on canvas: Canvas) {
-        paintingApart(holdingRaised: false) { paint(held.filter { $0.plane == plane }, on: canvas) }
+        let parts = held.filter { $0.plane == plane }
+        paintingApart(holdingRaised: false) { paint(parts, on: canvas) }
+        if isRinged(parts) { paintRing(on: canvas) }
     }
 
     func paint(_ presented: RaisedLayer.Presented, in rect: CGRect, _ radii: Radii, on canvas: Canvas) -> Bool {
@@ -475,7 +489,16 @@ public final class Painter {
         defer { (isPresenting, showsGuarded) = (wasPresenting, seen || showsGuarded) }
         paintingApart(holdingRaised: !presented.isForeground) {
             canvas.clipping(rect, radii) { clipped in
-                guard !presented.isForeground else { return paint(parts.held, on: clipped) }
+                let home = LoomFocusTraversal.absoluteFrame(e).origin
+                func ringCanvas() -> Canvas {
+                    let slid = animations.slid(e)
+                    return clipped.moved(Double(rect.minX + presented.origin.x - home.x - slid.x), Double(rect.minY + presented.origin.y - home.y - slid.y))
+                }
+                guard !presented.isForeground else {
+                    paint(parts.held, on: clipped)
+                    if isRinged(parts.held) { paintRing(on: ringCanvas()) }
+                    return
+                }
                 let look = look(e), outer = (held, wholeOpacity)
                 guard !look.skipped else { return }
                 (held, heldClips, wholeOpacity) = ([], [], Self.whole(clipped))
@@ -483,6 +506,7 @@ public final class Painter {
                 _ = animated(e)
                 let slid = animations.slid(e), corner = CGPoint(x: rect.minX + presented.origin.x - e.frame.minX - slid.x, y: rect.minY + presented.origin.y - e.frame.minY - slid.y)
                 draw(e, look, clipped.moved(Double(corner.x), Double(corner.y)), canvas.t.area(rect), raised: !e.style.aboveNatives)
+                if !isRinged(held), isRinged({ $0 === e }) { paintRing(on: ringCanvas()) }
                 parts.held = held
                 (held, wholeOpacity) = outer
             }
