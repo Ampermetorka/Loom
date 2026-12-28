@@ -412,6 +412,16 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 host::append_element(session, at, &mut w.0)?;
             }
         }
+        [Input::Text("finger"), x, y, Input::Bool(in_scroll)] => {
+            use loom_runtime::controls::gesture::Reach;
+            let point = Point { x: number(x)?, y: number(y)? };
+            w.byte(match page.finger_reach(point, in_scroll).ok()? {
+                Reach::Scroll => 0,
+                Reach::PressImmediate => 1,
+                Reach::Immediate => 2,
+                Reach::AfterHold => 3,
+            })?;
+        }
         [Input::Text("control"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             w.byte(page.control_hit(point).ok()?.is_some().into())?;
@@ -1196,6 +1206,21 @@ VStack(spacing: 0) {
 mod tests {
     use super::*;
     use crate::page::motion_tests::test_page;
+
+    #[test]
+    fn a_finger_drags_a_slider_at_once_but_waits_on_a_row_inside_a_list() {
+        let id = test_page(r#"state v = 0.0
+VStack(spacing: 0) {
+    Slider(value: $v).frame(width: 80, height: 40)
+    Rect().frame(width: 80, height: 40).onDrag { }
+}"#);
+        let reach = |y, scroll| query(id, &[Input::Text("finger"), Input::Int(202), Input::Int(y), Input::Bool(scroll)]);
+        assert_eq!(reach(649, true), Some(vec![2]));
+        assert_eq!(reach(692, false), Some(vec![2]));
+        assert_eq!(reach(692, true), Some(vec![3]));
+        assert_eq!(reach(800, false), Some(vec![0]));
+        assert!(crate::free(id));
+    }
 
     #[test]
     fn rows_of_a_short_list_can_be_captured_and_moved() {

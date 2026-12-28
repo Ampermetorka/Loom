@@ -442,6 +442,11 @@ final class RustHostedPage {
         return page?.use { loom_page_advance($0, packet, packet.count) }.state == LOOM_BRIDGE_DONE && readMotion()
     }
 
+    func fingerReach(at p: CGPoint, isInScroll: Bool) -> LoomFingerReach? {
+        var reply = observe([.string("finger"), .double(Double(p.x)), .double(Double(p.y)), .bool(isInScroll)])
+        return reply?.byte().flatMap(LoomFingerReach.init(rawValue:))
+    }
+
     fileprivate func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
 
     @discardableResult

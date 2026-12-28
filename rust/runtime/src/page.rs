@@ -1429,6 +1429,10 @@ impl<'doc> Page<'doc> {
         }))
     }
 
+    pub fn finger_reach(&mut self, point: Point, in_scroll: bool) -> Result<crate::controls::gesture::Reach> {
+        self.after_slide(None, |controls, scene, session| controls.finger_reach(scene, point, in_scroll, session))
+    }
+
     pub fn control_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
         self.hit_where(None, point, |_, control| control.interactive() && !control.busy)
     }
