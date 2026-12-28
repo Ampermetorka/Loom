@@ -1752,9 +1752,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             rustLayoutChecked = runtime
             let kinds = hostsPageMedia ? renderer.nativeKinds.subtracting([.media]) : renderer.nativeKinds, nodes = runtime.document.nodes
             pageKinds = Set(nodes.map(\.kind))
-            let fields: Set<NodeKind> = [.textField, .searchField]
-            rustLayoutHasFields = !pageKinds.isDisjoint(with: fields) || (pageKinds.contains(.media) && kinds.contains(.media))
-            let native: [Value] = pageKinds.subtracting(fields).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
+            rustLayoutHasFields = !pageKinds.isDisjoint(with: NodeKind.pageEditors) || (pageKinds.contains(.media) && kinds.contains(.media))
+            let native: [Value] = pageKinds.subtracting(NodeKind.pageEditors).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
             readNativeState((runtime.pageSession as? LoomRustSession)?.handle)
             rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil

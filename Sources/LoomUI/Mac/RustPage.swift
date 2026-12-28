@@ -839,12 +839,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
     func inputLayer(_ e: Element) -> FieldLayer? { fieldLayers[ObjectIdentifier(e)] }
     func hostedInput(for e: Element) -> Element? {
-        guard e.kind == .textField || e.kind == .searchField, !fieldLayers.isEmpty else { return nil }
+        guard NodeKind.pageEditors.contains(e.kind), !fieldLayers.isEmpty else { return nil }
         return inputLayer(e)?.owner ?? fieldLayers.values.first { $0.owner?.kind == e.kind && $0.owner?.node == e.node && $0.owner?.locals.elementsEqual(e.locals) == true }?.owner
     }
     func raisesInput(_ e: Element) -> Bool { inputLayer(e)?.isDescendant(of: display.upperRoot) == true }
     func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil || mediaScrolls[key] != nil }
-    func inputField(id: String) -> Element? { fieldLayers.values.first { ($0.owner?.kind == .textField || $0.owner?.kind == .searchField) && $0.owner?.style.id == id }?.owner }
+    func inputField(id: String) -> Element? { fieldLayers.values.lazy.compactMap(\.owner).first { $0.style.id == id && NodeKind.pageEditors.contains($0.kind) } }
     func isPinned(_ key: ObjectIdentifier, by pin: Element) -> Bool { mediaPins[key].map { pagePins[$0] === pin } == true }
     func inputFrame(_ e: Element) -> CGRect? {
         guard let scrolls = mediaScrolls[ObjectIdentifier(e)] else { return inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }
@@ -856,7 +856,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     private(set) var mediaOrder: [ObjectIdentifier: Int]?
     private var borrowedSlots: [(element: Element, restore: () -> Void)] = []
     private func lentElement(_ layer: FieldLayer) -> Element? {
-        guard layer.hosted == nil, let e = layer.owner, e.kind == .textField || e.kind == .searchField, view.isAttached(e) else { return nil }
+        guard layer.hosted == nil, let e = layer.owner, NodeKind.pageEditors.contains(e.kind), view.isAttached(e) else { return nil }
         return e
     }
     func returnFields() -> Bool {
@@ -1158,12 +1158,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         func host(_ e: Element, _ layer: FieldLayer) -> FieldLayer {
             if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = layer }
             else if e.renderObject == nil { e.renderObject = layer }
-            if e.kind == .searchField { placedFields.setObject(layer, forKey: e) }
+            if e.kind == .searchField || e.kind == .tokenField { placedFields.setObject(layer, forKey: e) }
             layer.owner = e; fieldLayers[ObjectIdentifier(e)] = layer; inputsChanged = true
             drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [e], renderer: view.renderer, layer: layer)
             return layer
         }
-        if kind == .control, raw.first == NodeKind.textField.rawValue || raw.first == NodeKind.searchField.rawValue {
+        if kind == .control, let tag = raw.first.flatMap(NodeKind.init(rawValue:)), NodeKind.pageEditors.contains(tag) {
             guard var meta = observe([.string("field"), .int(Int(instance))]), let index = meta.count(),
                   view.runtime.document.nodes.indices.contains(index), let locals = meta.values() else { return nil }
             let node = view.runtime.document.nodes[index], layer = old?.layer as? FieldLayer ?? FieldLayer()
@@ -2960,7 +2960,8 @@ private struct Hosted { weak var host: LoomPresentationHost?; let origin: CGPoin
 extension LoomPresentationHost { fileprivate var shownBySwift: [CALayer] { (layer?.sublayers ?? []).filter { $0 === loadedForeground || ($0 as? LoomLayer)?.owner != nil } } }
 extension CALayer { fileprivate var opacityInSwift: Float { Float((self as? LoomLayer)?.owner?.style.opacity ?? 1) } }
 extension NodeKind {
-    var isInkedField: Bool { [.textField, .searchField, .tokenField, .codeField, .timePicker].contains(self) }
+    static let pageEditors: Set<NodeKind> = [.textField, .searchField, .tokenField]
+    var isInkedField: Bool { Self.pageEditors.contains(self) || self == .codeField || self == .timePicker }
     var hasPressLayer: Bool { [.toggle, .slider, .stepSlider, .segments, .chart, .chartPreview, .chartLegend, .pieChart, .colorPicker].contains(self) }
 }
 

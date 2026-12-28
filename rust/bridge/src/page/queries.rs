@@ -1,6 +1,10 @@
 use super::{PageHandle, find, frame::Writer, host, number};
 use loom_runtime::{controls::Point, layout::tree::Kind, session::Input};
 
+fn hosted_editor(kind: u8) -> bool {
+    matches!(Kind::from_code(kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField))
+}
+
 pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
@@ -107,7 +111,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         }
         [Input::Text("fieldOrder")] => {
             for item in page.snapshot().ok()?.session.instances() {
-                if item.kind == Kind::TextField as u8 || item.kind == Kind::SearchField as u8 {
+                if hosted_editor(item.kind) {
                     w.put(&item.identity.0.to_le_bytes())?;
                 }
             }
@@ -116,7 +120,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let at = u32::try_from(instance).ok()?;
             let session = page.snapshot().ok()?.session;
             let item = session.instances().get(at as usize)?;
-            if item.kind != Kind::TextField as u8 && item.kind != Kind::SearchField as u8 {
+            if !hosted_editor(item.kind) {
                 return None;
             }
             let locals = session.instance_locals(at)?;
@@ -690,6 +694,39 @@ VStack(spacing: 0) {
 mod tests {
     use super::*;
     use crate::page::motion_tests::test_page;
+
+    #[test]
+    fn token_fields_share_the_hosted_editor_order_and_locals() {
+        let id = test_page(r#"state q = ""
+VStack {
+    SearchField("Search", text: $q)
+    for label in ["A", "B"] key label { TokenField(label, text: $q, tokens: []).frame(width: 180) }
+    TextField("Plain", text: $q)
+}"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut order = Vec::new();
+        let mut tokens = Vec::new();
+        {
+            let guard = handle.lock().unwrap();
+            let session = guard.as_ref().unwrap().page.snapshot().unwrap().session;
+            for (index, item) in session.instances().iter().enumerate() {
+                if matches!(Kind::from_code(item.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField)) {
+                    order.extend_from_slice(&item.identity.0.to_le_bytes());
+                }
+                if item.kind == Kind::TokenField as u8 {
+                    tokens.push((index, item.node.0));
+                }
+            }
+        }
+        assert_eq!(tokens.len(), 2);
+        assert_eq!(query(id, &[Input::Text("fieldOrder")]).unwrap(), order);
+        for (index, node) in tokens {
+            let field = query(id, &[Input::Text("field"), Input::Int(index as i64)]).unwrap();
+            assert_eq!(field[..4], node.to_le_bytes());
+            assert_ne!(field[4..8], [0; 4]);
+        }
+        assert!(crate::free(id));
+    }
 
     #[test]
     fn rendered_rows_skip_empty_branches_before_the_first_view() {
