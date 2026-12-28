@@ -668,6 +668,8 @@ impl PointerPage {
         assert_eq!(page.state, crate::DONE, "{source}");
         let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
         ask(page.id, &[text("render"), surface, list(&[])]).unwrap();
+        let revision = crate::with_page_snapshot(page.id, |snapshot| snapshot.revision).unwrap();
+        assert!(super::page_presented(page.id, revision));
         Self(page.id)
     }
 
@@ -1340,6 +1342,41 @@ fn installed_action_bindings_apply_to_an_open_page() {
     assert!(ask(page, &[text("bindings"), list(&[])]).is_some());
     assert!(press().is_none());
     assert_eq!(count(), int(2));
+    assert!(crate::free(page));
+}
+
+#[test]
+fn surface_and_ink_change_together_or_are_refused_together() {
+    let page = motion_tests::test_page(r#"Rect().fill(.accent).fillWidth().fillHeight()"#);
+    let settings = |width, flags| list(&[width, 80, 1, 1, 2, flags, 0, 1, 9, 11].map(int));
+    let palette = |color: [f64; 4]| {
+        let token = [vec![7, 1, 0, 0, 0], text("accent")[1..].to_vec(), list(&color.map(num))].concat();
+        list(&[token, vec![0]])
+    };
+    let read = || crate::with_page_snapshot(page, |s| (s.revision, s.viewport.width, s.layout.theme.token("accent"))).unwrap();
+    let red = [1., 0., 0., 1.];
+    let green = [0., 1., 0., 1.];
+    ask(page, &[text("render"), settings(120, 0), list(&[]), palette(red)]).unwrap();
+    let start = read();
+    assert_eq!((start.1, start.2), (120., red));
+    assert!(ask(page, &[text("render"), list(&[]), list(&[]), palette(green)]).is_none());
+    assert!(ask(page, &[text("render"), settings(180, 7), list(&[]), list(&[int(2), int(3)])]).is_none());
+    assert_eq!(read(), start);
+    assert!(ask(page, &[text("render"), settings(120, 7), list(&[list(&[int(999), int(1)])]), palette(green)]).is_none());
+    assert!(ask(page, &[text("render"), settings(10000001, 7), list(&[]), palette(green)]).is_none());
+    ask(page, &[text("render"), settings(120, 0), list(&[])]).unwrap();
+    assert_eq!(read().2, red);
+    ask(page, &[text("render"), settings(180, 7), list(&[]), palette(green), num(0.2)]).unwrap();
+    let updated = read();
+    assert_eq!((updated.1, updated.2), (180., green));
+    assert!(updated.0 > start.0);
+    let handle = super::find::<super::PageHandle>(page).unwrap();
+    {
+        let guard = handle.lock().unwrap();
+        let surface = guard.as_ref().unwrap().surface;
+        assert!(surface.dark && surface.right_to_left && surface.reduces_motion);
+        assert_eq!(surface.grid.backing, 2.);
+    }
     assert!(crate::free(page));
 }
 

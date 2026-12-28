@@ -146,7 +146,7 @@ final class RustHostedPage {
     private func hang(_ palette: Palette) -> Bool {
         guard let surface, runtime?.document.uses(.gradient) == true, observe([.string("needsWallpaper")])?.firstFlag == true, palette.wallpaper() != wallpaper else { return true }
         wallpaper = palette.wallpaper()
-        return session?.theme(colors, LoomWallpaperMode.packet(wallpaper)) == true && step(surface, [], [])
+        return step(surface, [], [], theme: (colors, LoomWallpaperMode.packet(wallpaper)))
     }
 
     typealias PresentedArt = (name: String, place: Affine, size: CGSize, opacity: Double, projected: Bool)
@@ -203,7 +203,7 @@ final class RustHostedPage {
         if let surface { _ = step(surface, runtime.takeRustEvents(), []) }
     }
 
-    private func step(_ next: Surface, _ events: [Value], _ scrolls: [Value], _ names: Value? = nil) -> Bool {
+    private func step(_ next: Surface, _ events: [Value], _ scrolls: [Value], _ names: Value? = nil, theme: (Value, Value)? = nil) -> Bool {
         guard let page else { return false }
         if skipsEntrances, !events.isEmpty {
             skipsEntrances = false
@@ -212,7 +212,7 @@ final class RustHostedPage {
         (surface, hasStepped) = (next, true)
         concealsAgain = true
         pinEntriesRead = nil
-        if let session, runtime?.pageSession === session { return session.render(values(next, names), scrolls) && readMotion() }
+        if let session, runtime?.pageSession === session || theme != nil { return session.render(values(next, names), scrolls, theme: theme) && readMotion() }
         let packet = LoomRustPacket(.list([.list(values(next, names)), .list([]), .list(events), .list(scrolls)])).bytes
         reason = nil
         let answer = page.use { loom_page_advance($0, packet, packet.count) }
@@ -427,7 +427,7 @@ final class RustHostedPage {
         (heldPagers, pagerStepped) = ([:], true)
         (marked, ringed, knowsRing) = (nil, nil, true)
         #if LOOM_NO_SWIFT_ENGINE
-        guard let active = runtime.pageSession, active.theme(colors, .null), active.render(values(surface, names), []) else { return false }
+        guard let active = runtime.pageSession, active.render(values(surface, names), [], theme: (colors, .null)) else { return false }
         session = active
         #else
         runtime.setRustSync(true)

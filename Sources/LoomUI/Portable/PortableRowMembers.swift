@@ -27,10 +27,6 @@ public extension LoomView {
         }
     }
 
-    internal func applyLayoutDirection() {
-        if turnLayout(rightToLeft: isRightToLeftLayout), committed { updateNow() }
-    }
-
     var isRevealActive: Bool { surface.holdsSwipedRow }
     var isReordering: Bool { surface.isReordering }
     var allowsRevealDirection: ((CGFloat) -> Bool)? {

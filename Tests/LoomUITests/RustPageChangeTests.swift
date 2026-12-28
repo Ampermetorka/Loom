@@ -88,11 +88,18 @@ final class RustPageChangeTests: XCTestCase {
             let marked = editor.markedRange(), selected = editor.selectedRange(), undo = editor.undoManager
             let canUndo = undo?.canUndo
             func publish(_ name: String, _ value: Value) { view.publish(name, value); view.updateNow(); flush(view) }
+            let baseline = field.firstBaselineOffsetFromTop
+            view.runtime.environment = DefaultEnvironment(strings: ["Language.Name": "Arabic"])
+            view.userInterfaceLayoutDirection = .rightToLeft; view.theme = .dark
+            window.setContentSize(CGSize(width: 300, height: 80)); _ = view.prepareScale(.init(percent: 100, backing: view.themeScale == 2 ? 1 : 2))
             publish("wide", .int(190))
             XCTAssertTrue(view.rustDeferredLayout); XCTAssertTrue(window.firstResponder === editor && field.currentEditor() === editor)
             XCTAssertTrue(editor.hasMarkedText()); XCTAssertEqual(editor.markedRange(), marked); XCTAssertEqual(editor.selectedRange(), selected)
             XCTAssertTrue(editor.undoManager === undo); XCTAssertEqual(editor.undoManager?.canUndo, canUndo)
             XCTAssertEqual(editor.isContinuousSpellCheckingEnabled, spelling); XCTAssertEqual(field.frame.width, width + 50, accuracy: 1)
+            XCTAssertEqual(field.firstBaselineOffsetFromTop, baseline, accuracy: 0.75)
+            XCTAssertEqual(field.textColor, NSColor(cgColor: view.theme.color(nil, default: "text")))
+            XCTAssertEqual(try XCTUnwrap(view.pageRect(id: "draft")).midX, 150, accuracy: 1)
             editor.unmarkText()
             publish("draft", .string("updated"))
             XCTAssertEqual(editor.string, "updated")

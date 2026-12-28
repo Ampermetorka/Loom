@@ -317,14 +317,14 @@ package final class LoomRustSession {
         leasedLists = nodes
         return true
     }
-    package func render(_ settings: [Value], _ scrolls: [Value]) -> Bool {
+    package func render(_ settings: [Value], _ scrolls: [Value], theme: (Value, Value)? = nil) -> Bool {
         guard leasePageRows(owner?.leasedLists ?? []) else { return false }
         dirty = false
         var command: [Value] = [.string("render"), .list(settings), .list(scrolls)]
+        if let theme { command.append(.list([theme.0, theme.1])) }
         if let rowMotion { command.append(.double(rowMotion)); self.rowMotion = nil }
         return accept(command) != nil
     }
-    package func theme(_ colors: Value, _ wallpaper: Value) -> Bool { accept([.string("theme"), colors, wallpaper]) != nil }
     package func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool {
         var taken = false
         _ = accept([.string("drop"), .string(phase), .double(point.x), .double(point.y), .int(Int(contents.kinds)),

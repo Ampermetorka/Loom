@@ -110,6 +110,19 @@ fn glass_press(page: &mut Page<'_>, glass: loom_runtime::controls::page::GlassPr
     Some(out.0)
 }
 
+fn theme(live: &mut LivePage, colors: Input<'_>, backdrop: Input<'_>) -> Option<()> {
+    let Input::Record(entries) = colors else { return None };
+    let (backdrop, phase) = wallpaper(backdrop)?;
+    let colors = entries.iter().map(|&(name, color)| {
+        let &[r, g, b, a] = list(color)? else { return None };
+        Some((name, [number(r)?, number(g)?, number(b)?, number(a)?]))
+    }).collect::<Option<Vec<_>>>()?;
+    let env = live.library.environment().with_palette(colors).ok()?;
+    live.page.defer_environment(env).ok()?;
+    live.page.set_wallpaper(backdrop, phase);
+    Some(())
+}
+
 pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
     reply(id, |guard, reason| {
         let live = guard.as_mut()?;
@@ -346,7 +359,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     for row in gone { w.put(&row.to_le_bytes())?; }
                     return Some(w.0);
                 }
-                [Input::Text("render"), settings, moved, ref motion @ ..] => {
+                [Input::Text("render"), settings, moved, ref args @ ..] => {
+                    let (appearance, motion) = match args {
+                        [Input::List([colors, backdrop]), rest @ ..] => (Some((*colors, *backdrop)), rest),
+                        _ => (None, args),
+                    };
                     let events = match motion {
                         [] => None,
                         [duration] => {
@@ -367,13 +384,18 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             })
                         })
                         .collect::<Option<Vec<_>>>()?;
-                    live.page.set_host_insets(insets(settings)?).ok()?;
+                    let mut surface = surface(settings)?;
+                    let (insets, rows, pause) = (insets(settings)?, host_rows(settings)?, loop_pause(settings)?);
+                    if let Some((colors, backdrop)) = appearance {
+                        live.page.validate_render(surface, &scrolls, insets).ok()?;
+                        theme(live, colors, backdrop)?;
+                    }
+                    live.page.set_host_insets(insets).ok()?;
                     live.page.set_looks_ahead(looks_ahead(settings));
                     live.page.set_flat_tabs(integer::<u16>(*list(settings)?.get(5)?)? & 2048 != 0);
-                    live.page.set_host_rows(host_rows(settings)?);
-                    live.page.set_loop_pause(loop_pause(settings)?);
+                    live.page.set_host_rows(rows);
+                    live.page.set_loop_pause(pause);
                     let events = events.as_ref().map_or(&[][..], |events| &events[..]);
-                    let mut surface = surface(settings)?;
                     let size = &mut surface.viewport;
                     if size.width == f64::INFINITY || size.height == f64::INFINITY {
                         if let Some(hosted) = &mut live.metrics.hosted {
@@ -387,21 +409,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         perform(live, surface, &[], &[], Output::Advance)?;
                     }
                 }
-                [Input::Text("theme"), Input::Record(colors), backdrop] => {
-                    let (backdrop, phase) = wallpaper(backdrop)?;
-                    let colors = colors
-                        .iter()
-                        .map(|&(name, color)| {
-                            let &[r, g, b, a] = list(color)? else {
-                                return None;
-                            };
-                            Some((name, [number(r)?, number(g)?, number(b)?, number(a)?]))
-                        })
-                        .collect::<Option<Vec<_>>>()?;
-                    let env = live.library.environment().with_palette(colors).ok()?;
-                    live.page.set_wallpaper(backdrop, phase);
-                    live.page.defer_environment(env).ok()?;
-                }
+                [Input::Text("theme"), colors, backdrop] => theme(live, colors, backdrop)?,
                 [Input::Text("rowMoves"), fades, backdrop] => {
                     let backdrop = match backdrop {
                         Input::Text(token) => Some(token),

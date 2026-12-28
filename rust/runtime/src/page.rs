@@ -655,10 +655,34 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
-    pub fn set_host_insets(&mut self, insets: Option<[f64; 2]>) -> Result<()> {
+    fn validate_scrolls(&self, scrolls: &[Scroll]) -> Result<()> {
+        for scroll in scrolls {
+            if !scroll.distance.is_finite()
+                || self.layout.element(scroll.instance as usize).is_none()
+            {
+                return Err(Error::InvalidReference);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn validate_render(&self, mut surface: Surface, scrolls: &[Scroll], insets: Option<[f64; 2]>) -> Result<()> {
+        if surface.viewport.width == f64::INFINITY { surface.viewport.width = 0.; }
+        if surface.viewport.height == f64::INFINITY { surface.viewport.height = 0.; }
+        surface.validate()?;
+        self.validate_scrolls(scrolls)?;
+        Self::validate_insets(insets)
+    }
+
+    fn validate_insets(insets: Option<[f64; 2]>) -> Result<()> {
         if insets.is_some_and(|all| all.iter().any(|n| !(0.0..=1e7).contains(n))) {
             return Err(Error::InvalidReference);
         }
+        Ok(())
+    }
+
+    pub fn set_host_insets(&mut self, insets: Option<[f64; 2]>) -> Result<()> {
+        Self::validate_insets(insets)?;
         self.host_changed |= self.layout.set_host_insets(insets);
         Ok(())
     }
@@ -3529,13 +3553,7 @@ impl<'doc> Page<'doc> {
             }
             state.edit_menus.follow(surface.now, surface.reduces_motion);
         }
-        for scroll in scrolls {
-            if !scroll.distance.is_finite()
-                || self.layout.element(scroll.instance as usize).is_none()
-            {
-                return Err(Error::InvalidReference);
-            }
-        }
+        self.validate_scrolls(scrolls)?;
         let captured = self
             .interaction
             .as_ref()

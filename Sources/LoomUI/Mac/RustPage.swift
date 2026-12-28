@@ -848,7 +848,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if let session = runtime.pageSession {
             session.owner = self
             page = session.handle
-            return session.theme(colors, wallpaper) && session.render(surfaceValues(current), [])
+            return session.render(surfaceValues(current), [], theme: (colors, wallpaper))
         }
         view.traceSwift("vm.displayOnly")
         runtime.setRustSync(true)
@@ -859,12 +859,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private var spokenRowName = ""
-    private func step(_ events: [Value], _ scrolls: [Value]) -> Bool {
+    private func step(_ events: [Value], _ scrolls: [Value], theme: (Value, Value)? = nil) -> Bool {
         guard let page, let surface else { return false }
         let spoken = view.spokenRowName
         if spoken != spokenRowName, observe([.string("keepSpokenRow"), .string(spoken)]) != nil { spokenRowName = spoken }
         mediaStale = true
-        if let session = view.runtime.pageSession { return events.allSatisfy { $0.asList.map(session.send) != nil } && session.render(surfaceValues(surface), scrolls) }
+        if let session = view.runtime.pageSession ?? (theme == nil ? nil : displaySession) { return events.allSatisfy { $0.asList.map(session.send) != nil } && session.render(surfaceValues(surface), scrolls, theme: theme) }
         return page.advance(surfaceValues(surface), events, scrolls)
     }
 
@@ -2595,8 +2595,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
            observe([.string("needsWallpaper")])?.firstFlag == true {
             view.renderer.readsThemeWallpaper = true
             view.renderer.suppliedWallpaper = provider()
-            let session = runtime.pageSession ?? displaySession
-            guard session?.theme(LoomRustSession.colors(theme), wallpaper) == true, step([], []) else { return fail("wallpaper", reason) }
+            guard step([], [], theme: (LoomRustSession.colors(theme), wallpaper)) else { return fail("wallpaper", reason) }
         }
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
         if !LoomFlights.pending.isEmpty, catchFlights() {
@@ -2797,9 +2796,8 @@ final class LoomRustLayerPage {
         let flags = 16 | (text.theme.isDark ? 1 : 0) | (host.layoutEngine.rightToLeft ? 2 : 0)
         let values: [Value] = [.double(size.width), .double(size.height), .double(Date().timeIntervalSince1970), .int(1), .double(scale), .int(flags), .null, .int(resources)]
         guard let current = runtime.pageSession, let page = current.handle else { return fail("open") }
-        guard session === current || current.theme(LoomRustSession.colors(text.theme, layer: true), .null) else { return fail("theme") }
+        guard current.render(values, [], theme: session === current ? nil : (LoomRustSession.colors(text.theme, layer: true), .null)) else { return fail("advance") }
         session = current
-        guard current.render(values, []) else { return fail("advance") }
         if layout {
             guard var frames = page.observe([.string("openingFrames")]), LoomRustPage.adoptFrame(runtime.root, &frames), frames.isAtEnd else { return fail("openingFrames") }
         }
