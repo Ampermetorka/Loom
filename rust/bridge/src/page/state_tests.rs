@@ -1100,27 +1100,47 @@ fn flight_catches_new_history_row_and_samples_its_entire_path() {
         }.fillWidth().fillHeight()
         on arrive() { rows.append(7) }
     "##);
-    let draw = |now| {
-        let surface = list(&[int(420), int(300), num(now), int(1), int(2), int(0), int(1), int(1)]);
+    use crate::mac_display;
+    let draw = |now, flags| {
+        let surface = list(&[int(420), int(300), num(now), int(1), int(2), int(flags), int(1), int(1)]);
         ask(page, &[text("render"), surface, list(&[])]).unwrap();
     };
-    draw(1.);
+    draw(1., 0);
     let query = |key| super::queries::query(page, &[Input::Text("namedLayer"), Input::Text(key)]).unwrap();
     let old = query("row6");
     ask(page, &[text("send"), num(2.), list(&[int(1), text("arrive"), list(&[])])]).unwrap();
-    draw(2.);
+    draw(2., 0);
     let rect = |r: [usize; 4]| list(&r.map(int));
     let known = usize::from_le_bytes(old[..8].try_into().unwrap());
     let launch = [text("flight"), text("send"), num(2.), rect([20, 310, 360, 40]), rect([28, 315, 334, 30]),
                   int(0), text("loom.flight:9"), list(&[list(&[text("baseline"), int(32), int(331)])]),
                   rect([0, 0, 420, 300]), list(&[int(known)])];
+    let none = |request: &[Vec<u8>]| {
+        let reply = ask(page, request).unwrap();
+        assert_eq!(&reply[reply.len() - 4..], &0u32.to_le_bytes());
+    };
+    let mut outside = launch.clone();
+    outside[8] = rect([0, 0, 420, 220]);
+    none(&outside);
+    draw(2., 4);
+    none(&launch);
+    draw(2., 0);
     let result = ask(page, &launch).expect("the Rust page must deliver the flight");
     let target = query("row7");
-    assert_eq!(result[16..20], 1u32.to_le_bytes());
+    assert_eq!(result[result.len() - 20..result.len() - 16], 1u32.to_le_bytes());
     assert_eq!(&result[result.len() - 16..result.len() - 8], &target[..8]);
+    let identity = u64::from_le_bytes(target[..8].try_into().unwrap());
+    let display = mac_display::open().id;
+    let route = super::queries::query(page, &[Input::Text("flightRoute"), Input::Int(identity as i64)]).unwrap();
+    assert_eq!(&route[..8], &target[8..16]);
+    let pair = (u32::from_le_bytes(route[..4].try_into().unwrap()), u32::from_le_bytes(route[4..8].try_into().unwrap()));
+    mac_display::route(display, page, 0, Some(pair)).unwrap();
     for tick in 0..=30 {
         let t = tick as f64 / 30.;
-        draw(2. + t * 0.5);
+        draw(2. + t * 0.5, 0);
+        let (present, repaint) = mac_display::slide_tests::sample_rows(display, page, identity);
+        assert!(present > 0, "missing at {tick}");
+        if tick != 0 { assert_eq!(repaint, 0, "repaint at {tick}"); }
         crate::with_page_snapshot(page, |snap| {
             let scene = snap.display.drawing().unwrap();
             let shown: Vec<_> = scene.commands.iter().enumerate().filter_map(|(i, cmd)| {
@@ -1143,5 +1163,49 @@ fn flight_catches_new_history_row_and_samples_its_entire_path() {
             assert_eq!(shown[shown.len() - 2].y, 205.);
         }).unwrap();
     }
+    mac_display::route(display, page, 0, None).unwrap();
+    let (present, repaint) = mac_display::slide_tests::sample_rows(display, page, identity);
+    assert!(present > 0);
+    assert_eq!(repaint, 0);
+    assert!(crate::free(display) && crate::free(page));
+}
+
+#[test]
+fn flight_projects_the_field_and_an_album_into_each_receivers_own_space() {
+    let page = motion_tests::test_page(r#"
+        state seen = []
+        VStack(spacing: 0) {
+            for k in [1, 2] key k {
+                Rect().frame(width: 300, height: 100)
+                    .flightTarget("media", hold: 0.67, content: [20, 10, 120, 80], standIn: true)
+                    .onFlight {
+                        seen.append([landing.x, landing.y, landing.w, landing.h, landing.r,
+                                     landing.anchors.baseline.y, landing.snapshot.y, landing.snapshot.h,
+                                     landing.content.y, landing.union.y, landing.union.h, landing.count, landing.index])
+                    }
+            }
+        }
+    "#);
+    let rect = |r: [usize; 4]| list(&r.map(int));
+    let surface = list(&[300, 200, 1, 1, 2, 0, 1, 1].map(int));
+    ask(page, &[text("render"), surface, list(&[])]).unwrap();
+    let launch = [text("flight"), text("media"), num(1.), rect([13, 210, 280, 110]), rect([18, 219, 260, 88]),
+                  int(7), text("loom.flight:3"), list(&[list(&[text("baseline"), int(22), int(232)])]),
+                  rect([0, 0, 300, 200]), list(&[])];
+    let answer = ask(page, &launch).unwrap();
+    assert_eq!(answer[answer.len() - 36..answer.len() - 32], 2u32.to_le_bytes());
+    crate::with_page_snapshot(page, |s| {
+        let values = s.session.values();
+        let super::Value::List(rows) = s.session.state()[0] else { panic!() };
+        let records = values.list(rows).unwrap();
+        assert_eq!(records.len(), 2);
+        for (i, &row) in records.iter().enumerate() {
+            let super::Value::List(properties) = row else { panic!() };
+            let actual: Vec<_> = values.list(properties).unwrap().iter().map(|&v| values.double(v).unwrap()).collect();
+            let offset = 100. * i as f64;
+            assert_eq!(actual, [13., 210. - offset, 280., 110., 7., 232. - offset, 219. - offset, 88.,
+                                10., 10. - offset, 180., 2., i as f64]);
+        }
+    }).unwrap();
     assert!(crate::free(page));
 }

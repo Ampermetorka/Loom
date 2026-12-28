@@ -16,7 +16,7 @@ mod shader_tests;
 #[cfg(test)]
 mod grid_tests;
 #[cfg(test)]
-mod slide_tests;
+pub(crate) mod slide_tests;
 mod particles;
 pub(crate) mod panels;
 pub(crate) mod files;
