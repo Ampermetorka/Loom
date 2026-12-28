@@ -1606,9 +1606,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         }
         return found
     }
-    func slidePosition(_ pager: Element) -> LoomRustReader? {
-        places.first { $0.element === pager }.flatMap { observe([.string("slidePosition"), .int($0.instance)]) }
-    }
+    func slidePosition(_ pager: Element) -> LoomRustReader? { places.first { $0.element === pager }.flatMap { observe([.string("slidePosition"), .int($0.instance)]) } }
     func keepPage(_ index: Int, in pager: Element) {
         if let place = places.first(where: { $0.element === pager }), observe([.string("keepPage"), .int(place.instance), .int(index)]) != nil { surface = nil }
     }
@@ -1646,8 +1644,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             flushPendingSync()
             return isLive ? shownFrame(of: e) : nil
         }
-        guard e === view.runtime.root || !e.style.id.isEmpty, let at = address(e) else { return nil }
-        return readFrame([.string("rect")] + at)
+        return address(e).flatMap { readFrame([.string("rect")] + $0) }
     }
     func shownFrame(of e: Element) -> CGRect? {
         guard let page, let place = places.first(where: { $0.element === e }) else { return nil }
@@ -1734,7 +1731,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     private(set) var needsSwiftPins = false
     private var pinsChanged = false
 
-    private func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
+    func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
 
     func positionPins(_ plugin: LoomRowPins) {
         guard view.rustDeferredLayout, !isWorking, !needsSwiftPins else { return }

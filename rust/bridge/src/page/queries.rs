@@ -12,6 +12,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let page = &mut live.page;
     let mut w = Writer(Vec::new());
     match *request {
+        [Input::Text("revision")] => w.u64(page.snapshot().ok()?.revision)?,
         [Input::Text("native"), Input::List(kinds), ..] => {
             let mut wanted = [false; 256];
             for &kind in kinds {

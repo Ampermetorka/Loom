@@ -403,6 +403,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public private(set) var themeStats = ThemeStats()
+    @_spi(LoomDiagnostics) public var hostedPageRevision: Int? { var reply = rustPage?.observe([.string("revision")]); return reply?.integer(8).flatMap(Int.init(exactly:)) }
     public var layoutMeasures: Int { layoutEngine.measureCount }
     public var textShapings: Int { textSystem.layouts }
 
