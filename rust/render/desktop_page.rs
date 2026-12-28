@@ -506,6 +506,14 @@ impl NativePage {
                 .begin(snapshot.session_id, &mut self.resources.token_fields);
             self.counters.begin(snapshot.session_id);
             desktop_steps::prepare(&mut self.resources.steps, &mut self.blocks, &mut self.paragraphs, &mut self.counters, &self.resources.images, snapshot).map_err(|e| ("step labels".into(), e))?;
+            if strict {
+                loom_render::step_fills::StepFills::prepare_segments(
+                    &mut self.resources.steps,
+                    snapshot,
+                    &self.resources.images,
+                    desktop_steps::lines(&mut self.blocks, &mut self.paragraphs),
+                ).map_err(|e| ("segment labels".into(), e))?;
+            }
             let theme_gen = snapshot.layout.theme.generation();
             if self.palette.as_ref().is_none_or(|(known, _)| *known != theme_gen) {
                 self.palette = None;
