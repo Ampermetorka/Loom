@@ -970,7 +970,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 if moved, !deferred, !view.natives.isEmpty { slipped.append(element) }
                 else if moved, scroll.row != nil { deferRowReport(element) }
             }
-            var place = LoomRustPlace(element, scroll, lists: deferred ? [] : view.runtime.lazyForEaches)
+            var place = LoomRustPlace(element, scroll, in: view.runtime, deferred: deferred)
             place.shift = shifted.first { $0.instance == scroll.instance && $0.element === element }?.shift ?? 0
             places.append(place)
             let stretched = element.kind == .scroll && element.scrollPosition != scroll.offset.y

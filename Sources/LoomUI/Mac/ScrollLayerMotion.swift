@@ -300,8 +300,8 @@ final class LoomRustScrollBars {
     init(_ page: LoomRustPage, in view: LoomView, over root: CALayer) { (self.page, self.view, self.root) = (page, view, root) }
 
     func bar(of element: Element) -> ScrollLayer? {
-        if let known = bars.first(where: { $0.element === element }) { return known.layer }
         guard element.kind == .scroll, element.style.scrollIndicators, page.isScrolling(element) else { return nil }
+        if let known = bars.first(where: { $0.element === element }) { return known.layer }
         bars.append(Bar(element))
         update(bars.count - 1, element)
         attach(bars.count - 1, element)

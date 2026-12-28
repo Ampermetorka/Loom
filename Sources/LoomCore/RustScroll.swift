@@ -1,5 +1,6 @@
 import CLoomBridge
 import Foundation
+import LoomBridge
 
 package struct LoomRustScroll {
     package struct Row { package let node: Int32, index: Int, place: CGFloat }
@@ -38,10 +39,19 @@ package struct LoomRustPlace {
 
     package var pull: CGFloat { offset.y - min(max(0, offset.y), max(0, content.height - size.height)) }
 
-    package init(_ element: Element, _ scroll: LoomRustScroll, lists: @autoclosure () -> [Element]) {
-        let lists = scroll.row.map { row in lists().filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? []
+    private static let scrollStyle: Set<PropKey> = [.scrollIndicators, .contentInsets, .scrollerInsets]
+
+    package init(_ element: Element, _ scroll: LoomRustScroll, in runtime: LoomRuntime, deferred: Bool = false) {
+        let lists = deferred ? [] : scroll.row.map { row in runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? []
         (self.element, rows, count) = (element, lists.count == 1 ? lists[0] : nil, lists.first?.rowCount ?? 0)
         (instance, offset, row, content, size) = (scroll.instance, scroll.offset, scroll.row, scroll.content, scroll.size)
+        guard element.kind == .scroll, runtime.document.nodes.indices.contains(Int(scroll.node)), runtime.document.nodes[Int(scroll.node)].props.contains(where: {
+            if case .expr = $0.value { return Self.scrollStyle.contains($0.key) }
+            return false
+        }), let page = runtime.pageSession?.handle, let bytes = try? page.use({ loom_page_element($0, UInt32(scroll.instance)) }).bytes() else { return }
+        var reader = LoomRustReader(bytes)
+        guard reader.byte() == NodeKind.scroll.rawValue, let props = reader.properties() else { return }
+        element.updateStyle { style in for (key, value) in props where Self.scrollStyle.contains(key) { style.apply(key, value) } }
     }
 
     package func distance(deferred: Bool) -> CGFloat? {

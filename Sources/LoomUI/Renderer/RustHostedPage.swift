@@ -283,7 +283,7 @@ final class RustHostedPage: ElementBodies {
             if same.count > 1 || scrolls.contains(where: { $0.node == scroll.node && $0.instance != scroll.instance }) {
                 same = handles(same).filter { $0.index == scroll.instance }.map(\.element)
             }
-            return same.count == 1 ? (same[0], LoomRustPlace(same[0], scroll, lists: runtime.lazyForEaches)) : nil
+            return same.count == 1 ? (same[0], LoomRustPlace(same[0], scroll, in: runtime)) : nil
         }
     }
 
