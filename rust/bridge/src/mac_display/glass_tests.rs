@@ -149,3 +149,37 @@ fn text_and_image_backdrops_have_their_own_paint_and_change_independently() {
     }
     assert!(crate::free(id));
 }
+
+#[test]
+fn a_held_or_pinned_row_stays_in_the_content_of_its_mask() {
+    use crate::page::motion_tests::hosted;
+    extern "C" fn accept(_: usize, _: u32, _: u64, _: u64, _: u32, _: &Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        true
+    }
+    let page = |pin: &str| hosted(test_page(&format!(r##"
+        ScrollView {{ VStack(spacing: 0) {{
+            for i in range(3) key i {{ ZStack {{ Rect().fill("#dddddd").frame(width: 100, height: 40) }}{pin} }}
+        }}.mask {{ Rect().fill("#000000").frame(width: 60, height: 120) }} }}.fillHeight()
+    "##)));
+    let pinned = page(".rowPin(id: str(i), from: i, until: i + 1, line: 0)");
+    let plain = page("");
+    let rows: Vec<_> = with_page_snapshot(plain, |s| {
+        s.session.instances().iter().filter(|one| one.kind == Kind::ZStack as u8).map(|one| one.identity.0).collect()
+    }).unwrap();
+    for (page, held, holders) in [(plain, None, 0), (plain, Some(rows[0]), 1), (plain, Some(rows[2]), 1), (pinned, None, 3)] {
+        let id = open().id;
+        if let Some(row) = held {
+            hold(id, row, true);
+        }
+        assert_eq!(present(id, page, 2., 0, accept), Some(1));
+        let state = find::<Mutex<Presenter>>(id).unwrap();
+        let state = state.lock().unwrap();
+        let nodes = &state.previous.nodes;
+        assert_eq!(nodes.iter().filter(|(_, node)| matches!(node.style.kind, HELD | PINNED)).count(), holders);
+        let mask = &nodes.iter().find(|(_, node)| node.style.kind == 19).unwrap().1;
+        assert_eq!((mask.style.args[0], mask.children.len()), (3., 4), "{holders} {held:?}");
+        drop(state);
+        assert!(crate::free(id));
+    }
+    assert!(crate::free(plain) && crate::free(pinned));
+}

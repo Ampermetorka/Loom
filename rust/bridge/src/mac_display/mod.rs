@@ -1188,6 +1188,9 @@ impl Presenter {
                 let (found, id) = reserve(holder.identity, holder.style.kind)?;
                 tree.add(id, holder, found);
                 tree.push_child(parent, id)?;
+                if stencil_starts.get(&parent).is_some_and(|&start| i < start) {
+                    tree.nodes[parent].1.style.args[0] += 1.;
+                }
                 parent = tree.nodes.len() - 1;
                 groups.push((end, parent, plane));
             }
