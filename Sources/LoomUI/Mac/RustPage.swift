@@ -1450,18 +1450,25 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
 
     private func sendRoutes(_ page: UInt64) {
         routesChanged = false
-        let routes = view.presentationRoutes.values.compactMap { route in route.element.flatMap { element in route.host.map { (element, $0) } } }
+        let routes = view.presentationRoutes
         guard !routes.isEmpty || !hosted.isEmpty else { return }
-        var found: [(element: Element, host: LoomPresentationHost)] = []
+        var found: [Hosted] = []
         if !routes.isEmpty {
-            forEachName(where: { element in routes.contains { $0.0 === element } }) { element, name in
-                display.route(page: page, index: UInt(found.count), node: UInt32(bitPattern: element.node), ordinal: name)
-                found.append(contentsOf: routes.filter { $0.0 === element })
+            forEachName(where: { routes[ObjectIdentifier($0)]?.element === $0 }) { element, name in
+                guard let host = routes[ObjectIdentifier(element)]?.host else { return }
+                let node = UInt32(bitPattern: element.node)
+                display.route(page: page, index: UInt(found.count), node: node, ordinal: name)
+                var frame = element.layoutFrameInRoot
+                if view.rustDeferredLayout, var reply = observe([.string("rect"), .int(Int(node)), .int(Int(name))]), let live = reply.rect() {
+                    frame = live
+                    if host.followsElementFrame, host.superview === view, host.frame != live { host.frame = live }
+                }
+                found.append(Hosted(host: host, origin: frame.origin))
             }
         }
         display.route(page: page, index: UInt(found.count), node: .max, ordinal: 0)
         for index in found.count ..< max(found.count, hosted.count) { detachRoute(index) }
-        hosted = found.map { Hosted(host: $0.host, origin: $0.element.layoutFrameInRoot.origin) }
+        hosted = found
     }
 
     final class BorrowedLayer {
@@ -1629,14 +1636,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     var hasScrolls: Bool { !places.isEmpty }
     var liveScrolls: [Element] { places.compactMap(\.element) }
     func displayFrame(_ e: Element) -> CGRect? {
-        if e === openingAnchor { return e.frame }
-        if e.renderObject is BorrowedLayer { return e.frame }
+        if e === openingAnchor || e.renderObject is BorrowedLayer { return e.frame }
         guard isLive, !isWorking, view.rustDeferredLayout else { return nil }
         if e.kind.isScroll {
             flushPendingSync()
             return isLive ? shownFrame(of: e) : nil
         }
-        guard !e.style.id.isEmpty, let at = address(e) else { return nil }
+        guard e === view.runtime.root || !e.style.id.isEmpty, let at = address(e) else { return nil }
         return readFrame([.string("rect")] + at)
     }
     func shownFrame(of e: Element) -> CGRect? {
@@ -2260,7 +2266,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     func segmentFrames(id: String) -> [CGRect]? { readSegments([.string("segmentSlots"), .string(id)])?.slots }
     private func address(_ e: Element) -> [Value]? {
         var found: [Value]?
-        forEachName(where: { $0 === e }) { found = [.int(Int($0.node)), .int(Int($1))] }
+        Self.forEachName(view.runtime.root, nodes: [e.node], where: { $0 === e }) { found = [.int(Int($0.node)), .int(Int($1))] }
         return found
     }
     weak var tabTarget: Element?
