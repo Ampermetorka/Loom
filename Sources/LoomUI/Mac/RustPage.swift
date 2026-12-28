@@ -2047,10 +2047,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             let deferred = isLive && view.rustDeferredLayout
             if deferred, !view.keyframeMirrors.isEmpty, !view.runtime.hasPendingChanges { view.syncKeyframeMirrors(resolve: keyframes(of:)) }
             if deferred, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
-            if isLive, hasUpperPlane { raisePlane() }
-            else if deferred, view.raisedView != nil { view.syncRaisedView(animation: 0) }
-            if isLive { view.refreshParticlePlayback() }
             if deferred, view.runtime.dropTargets { view.syncDropShield() }
+            if isLive, hasUpperPlane || deferred && view.dropShield != nil { raisePlane() }
+            else if deferred, view.raisedView != nil, !view.runtime.dropTargets { view.syncRaisedView(animation: 0) }
+            if isLive { view.refreshParticlePlayback() }
             if deferred, needsSwiftPins { view.wakeSwiftLayout() }
             if pinsChanged { pinsChanged = false; view.plugin(LoomRowPins.self)?.place() }
             if isLive, view.rustDeferredLayout, view.hasTooltips, !view.isLiveResizing { view.syncTooltips() }
