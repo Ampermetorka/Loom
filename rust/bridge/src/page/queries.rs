@@ -454,6 +454,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&snapshot.display.drawing()?.body_displacement(item.identity)?)?;
             }
         }
+        [Input::Text("linearBar"), Input::Text(id)] => {
+            let at = page.named_instance(id)? as usize;
+            let snapshot = page.snapshot().ok()?;
+            let scene = snapshot.display.drawing()?;
+            let identity = snapshot.session.instances().get(at)?.identity;
+            let (bar, ranges, wait) = scene.linear_bar(identity)?;
+            w.floats(&[wait.unwrap_or(-1.)])?;
+            w.byte(scene.scrubber_name(snapshot.layout.element(at)?).is_some().into())?;
+            w.byte(bar.preview.is_some().into())?;
+            w.count(ranges.len())?;
+            for r in [bar.container, bar.progress, bar.fetching].into_iter().chain(bar.preview).chain(ranges.iter().copied()) {
+                w.floats(&[r.min_x(), r.min_y(), r.width(), r.height()])?;
+            }
+        }
         [Input::Text("voicePlayback"), Input::Text(id)] => {
             let at = page.named_instance(id)?;
             let snapshot = page.snapshot().ok()?;
@@ -3054,6 +3068,30 @@ fn drop_registration_tracks_mounted_handlers() {
         assert_eq!(super::step(id, Some(&motion_tests::packet(Some(show), None)), Output::Advance).state, crate::DONE);
         assert_eq!(query(id, &[Input::Text("takesDrops")]).unwrap(), [u8::from(show)]);
     }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn linear_bar_reports_the_drawn_parts_and_only_live_tracks() {
+    use super::{Output, motion_tests};
+    let id = motion_tests::test_page(r#"
+        state show = true
+        VStack(spacing: 0) {
+            Slider(0.25, min: 0, max: 1, lineWidth: 4)
+                .linear(show ? ["fetching": 0.5, "ranges": [[0.2, 0.8], [0.9, 1]], "preview": 0.6] : null)
+                .frame(width: 200, height: 40).id("track")
+        }
+    "#);
+    let read = || query(id, &[Input::Text("linearBar"), Input::Text("track")]);
+    let bytes = read().unwrap();
+    assert_eq!(&bytes[..8], &(-1f64).to_le_bytes());
+    assert_eq!(&bytes[8..14], &[0, 1, 1, 0, 0, 0]);
+    let parts = bytes[14..].chunks_exact(8).map(|v| f64::from_le_bytes(v.try_into().unwrap())).collect::<Vec<_>>();
+    assert_eq!(&parts[..8], &[0., 36., 200., 4., 0., 0., 50., 4.]);
+    assert_eq!([parts[10], parts[14], parts[16]], [100., 120., 40.]);
+    assert!((parts[18] - 120.).abs() < 1e-9);
+    assert_eq!(super::step(id, Some(&motion_tests::packet(Some(false), None)), Output::Advance).state, crate::DONE);
+    assert!(read().is_none());
     assert!(crate::free(id));
 }
 

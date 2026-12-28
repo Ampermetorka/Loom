@@ -466,6 +466,12 @@ impl Scene {
         self.bars.get_mut(id).is_some_and(|bar| bar.preview(fraction))
     }
 
+    pub fn linear_bar(&self, id: InstanceId) -> Option<(loom_motion::LinearParts, &[loom_motion::Rect], Option<f64>)> {
+        if !self.bars.is_drawn(id) { return None; }
+        let bar = self.bars.get(id)?;
+        Some((bar.shown?, &bar.ranges, bar.wait))
+    }
+
     pub fn voice_playback(&self, id: InstanceId) -> Option<super::VoicePlayback> {
         self.voices.get(id)?.playback()
     }
