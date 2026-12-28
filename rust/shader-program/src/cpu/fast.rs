@@ -631,11 +631,11 @@ pub(super) fn run_fast<const N: usize>(
             }
             FastOp::FloorF => {
                 let x = r[a];
-                r[dst] = std::array::from_fn(|i| x[i].floor());
+                r[dst] = std::array::from_fn(|i| math::floor(x[i]));
             }
             FastOp::FractF => {
                 let x = r[a];
-                r[dst] = std::array::from_fn(|i| x[i] - x[i].floor());
+                r[dst] = std::array::from_fn(|i| x[i] - math::floor(x[i]));
             }
             FastOp::ExpF => {
                 let x = r[a];
@@ -655,7 +655,7 @@ pub(super) fn run_fast<const N: usize>(
             }
             FastOp::ModF => {
                 let (x, y) = (r[a], r[b]);
-                r[dst] = std::array::from_fn(|i| x[i] - y[i] * (x[i] / y[i]).floor());
+                r[dst] = std::array::from_fn(|i| x[i] - y[i] * math::floor(x[i] / y[i]));
             }
             FastOp::Dot2 => {
                 let (ax, ay, bx, by) = (r[a], r[b], r[c], r[s.d as usize]);

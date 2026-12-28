@@ -619,3 +619,38 @@ fn rounds_that_no_point_needs_are_counted_as_spared_work() {
     m.run(15);
     assert_eq!(m.spared(), 2 * 95 + 3 * 90 * 1000);
 }
+
+#[test]
+fn floor_fract_and_mod_have_the_bits_of_the_standard_functions() {
+    let two = || Expr::Swizzle(Box::new(Expr::Input(Input::Position)), vec![1]);
+    let call = |k, args| Expr::Intrinsic(k, args);
+    let body = vec![Stmt::Result(Some(Expr::Construct(
+        Type::FLOAT4,
+        vec![
+            call(Intrinsic::Floor, vec![x()]),
+            call(Intrinsic::Fract, vec![x()]),
+            call(Intrinsic::Mod, vec![x(), two()]),
+            Expr::Float(1.),
+        ],
+    )))];
+    let mut m = Machine::<16>::new(&program(vec![], body)).unwrap();
+    let edges = [0., 0.5, 1., 1.5, 2.5, 8388607.5, 8388608., 8388609., 1e30, f32::INFINITY, f32::MIN_POSITIVE, 1e-45];
+    let near = edges.iter().flat_map(|x: &f32| [x.to_bits().saturating_sub(1), x.to_bits(), x.to_bits() + 1]);
+    let bits: Vec<u32> = near.chain((0..1 << 31).step_by(65_521)).flat_map(|x| [x, x | 1 << 31]).collect();
+    for group in bits.chunks(16) {
+        let a: [f32; 16] = std::array::from_fn(|i| f32::from_bits(group[i % group.len()]));
+        let b = a.map(|x| x * 0.3 + 1.);
+        m.set_lanes(Input::Position, &[a, b]);
+        for mask in [0xffff, 0x7ffe] {
+            let found = m.run(mask);
+            for i in (0..16).filter(|i| mask & 1 << i != 0) {
+                let (x, y) = (a[i], b[i]);
+                let expected = [x.floor(), x - x.floor(), x - y * (x / y).floor()];
+                for (found, expected) in found.iter().map(|v| v[i]).zip(expected) {
+                    let is_same = found.to_bits() == expected.to_bits() || found.is_nan() && expected.is_nan();
+                    assert!(is_same, "{x:e} {y:e}: {found:e} {expected:e}");
+                }
+            }
+        }
+    }
+}
