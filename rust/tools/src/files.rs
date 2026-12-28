@@ -261,9 +261,11 @@ pub(crate) fn matching_screens(
     let mut screens = std::collections::BTreeMap::new();
     if let Ok(packages) = fs::read_dir(root.join("packages")) {
         for package in packages.flatten() {
-            if let Ok(targets) = fs::read_dir(package.path().join("Sources")) {
-                for target in targets.flatten() {
-                    if let Ok(items) = fs::read_dir(target.path().join("Loom")) {
+            let sources = package.path().join("Sources");
+            if let Ok(targets) = fs::read_dir(&sources) {
+                let folders = targets.flatten().map(|target| target.path());
+                for folder in std::iter::once(sources).chain(folders) {
+                    if let Ok(items) = fs::read_dir(folder.join("Loom")) {
                         for file in items.flatten() {
                             let path = file.path();
                             if path.extension().is_some_and(|e| e == "loom")
