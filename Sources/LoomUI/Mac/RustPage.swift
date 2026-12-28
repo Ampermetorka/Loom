@@ -1355,9 +1355,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if input != .reveal, let own = namedElement(target) { return own }
         return lendRow([.int(Int(target >> 32)), .int(Int(UInt32(truncatingIfNeeded: target)))])
     }
-    func lends(_ e: Element) -> Bool {
-        isLive && lentRows.first { $0.value.row === e }.map { lendRow([.int(Int(truncatingIfNeeded: $0.key))]) === e } == true
-    }
+    func lentIdentity(_ e: Element) -> UInt64? { lentRows.first { $0.value.row === e }?.key }
+    func lends(_ e: Element) -> Bool { isLive && lentIdentity(e).map { lendRow([.int(Int(truncatingIfNeeded: $0))]) === e } == true }
     func builtElement(_ identity: UInt64) -> Element? {
         view.prepareInput()
         guard var reply = answer([.string("lentRow"), .int(Int(truncatingIfNeeded: identity))], geometry: true, allowsPending: true, awake: true),
@@ -1384,10 +1383,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return row
     }
     func heldLayer(of row: Element, starts: Bool = false) -> CALayer? {
-        guard isLive, let identity = lentRows.first(where: { $0.value.row === row })?.key else { return nil }
-        if starts, heldRows.updateValue(row, forKey: identity) == nil {
-            display.hold(row: identity, isHeld: true); surface = nil; sync(.update)
-        }
+        guard isLive, let identity = lentIdentity(row) else { return nil }
+        if starts, heldRows.updateValue(row, forKey: identity) == nil { display.hold(row: identity, isHeld: true); surface = nil; sync(.update) }
         guard heldRows[identity] === row, lendRow([.int(Int(truncatingIfNeeded: identity))]) === row else { return nil }
         return display.hold(row: identity, isHeld: true)
     }
@@ -2226,7 +2223,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         textTargets[id] = (text, UInt32(ordinal))
         return text
     }
-    func selectionTarget(_ e: Element) -> Element { e.parent != nil && e.frame.width > 0 ? e : lentRows.first(where: { $0.value.row === e }).flatMap { text(identity: $0.key) } ?? e }
+    func selectionTarget(_ e: Element) -> Element { e.parent != nil && e.frame.width > 0 ? e : lentIdentity(e).flatMap { text(identity: $0) } ?? e }
     func ownsText(_ element: Element) -> Bool { textTargets.values.contains { $0.element === element } }
     func text(identity: UInt64) -> Element? {
         guard var reader = observe([.string("textTarget"), .int(Int(truncatingIfNeeded: identity))]) else { return nil }

@@ -297,10 +297,14 @@ impl PageLayout {
     }
 
     pub(crate) fn find(&self, session: &Session<'_>, id: &str) -> Result<Option<u32>> {
+        self.find_in(session, id, None)
+    }
+
+    pub(crate) fn find_in(&self, session: &Session<'_>, id: &str, root: Option<u32>) -> Result<Option<u32>> {
         for index in 0..session.instances().len() {
             let Some(e) = self.element(index) else { break };
             let transparent = self.layout.tree.n(e).kind.transparent();
-            if !transparent && self.carries(session, e, id)? && !self.is_left_out(e, false) {
+            if !transparent && self.carries(session, e, id)? && !self.is_left_out(e, false) && root.is_none_or(|ancestor| self.lies_in(e, ancestor)) {
                 return Ok(Some(e));
             }
         }

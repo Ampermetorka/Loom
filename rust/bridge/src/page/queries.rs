@@ -1024,8 +1024,12 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
-        [Input::Text("lentRow"), Input::Text(name)] => {
-            let at = page.named_instance(name)?;
+        [Input::Text("lentRow"), Input::Text(name), ref scope @ ..] => {
+            let at = match scope {
+                [] => page.named_instance(name)?,
+                [Input::Int(identity)] => page.named_descendant(name, instance(page, *identity)?)?,
+                _ => return None,
+            };
             let frame = page.inspected_frame(at).ok()?;
             write_lent_target(page, at, frame, true, &mut w)?;
         }
@@ -1537,6 +1541,25 @@ ScrollView {
         let names = query(id, &[Input::Text("namedParts"), Input::Text("row")]).unwrap();
         assert!(names.windows(5).any(|part| part == b"badge"));
         assert!(!names.windows(7).any(|part| part == b"private"));
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn lent_children_are_scoped_to_the_live_parent() {
+        let id = test_page(r#"VStack {
+            VStack { Rect().frame(height: 10).id("label") }.id("first")
+            VStack { Rect().frame(height: 20).id("label") }.id("last")
+        }"#);
+        let named = |key| query(id, &[Input::Text("lentRow"), Input::Text(key)]).unwrap();
+        let identity = |key| i64::from_le_bytes(named(key)[..8].try_into().unwrap());
+        let within = |key, parent| query(id, &[Input::Text("lentRow"), Input::Text(key), Input::Int(parent)]);
+        let first = identity("first");
+        let last = identity("last");
+        assert_eq!(within("label", first).unwrap(), named("label"));
+        assert_ne!(&within("label", last).unwrap()[..8], &named("label")[..8]);
+        assert_eq!(within("last", last).unwrap(), named("last"));
+        assert!(within("first", last).is_none());
+        assert!(within("label", -1).is_none());
         assert!(crate::free(id));
     }
 

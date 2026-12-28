@@ -1227,6 +1227,12 @@ impl<'doc> Page<'doc> {
         self.layout.instance(element)
     }
 
+    pub fn named_descendant(&self, name: &str, ancestor: u32) -> Option<u32> {
+        let root = self.layout.element(ancestor as usize)?;
+        let element = self.layout.find_in(&self.session, name, Some(root)).ok()??;
+        self.layout.instance(element)
+    }
+
     pub fn position_pins(&mut self, pins: std::collections::HashMap<crate::identity::InstanceId, f64>) -> Result<()> {
         if pins.len() > crate::values::COLLECTION_LIMIT || pins.values().any(|shift| !shift.is_finite()) { return Err(Error::InvalidReference) }
         self.sync_controls()?;
