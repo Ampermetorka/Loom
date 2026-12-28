@@ -10,7 +10,7 @@ pub struct CodeMatches {
 }
 
 /// The few letters whose case folding is not their lower case.
-fn fold(letter: char) -> std::vec::IntoIter<char> {
+fn push_folded(out: &mut String, letter: char) {
     let folded: &'static str = match letter {
         'ß' => "ss",
         'ς' => "σ",
@@ -24,17 +24,21 @@ fn fold(letter: char) -> std::vec::IntoIter<char> {
         '\u{fb05}' | '\u{fb06}' => "st",
         _ => "",
     };
-    let letters: Vec<char> = if folded.is_empty() { vec![letter] } else { folded.chars().collect() };
-    letters.into_iter()
+    if folded.is_empty() {
+        out.push(letter);
+    } else {
+        out.push_str(folded);
+    }
 }
 
 /// A composed character sequence without case, in one canonical form, so that `é` and `e` with an accent are one.
 fn key(units: &[u16]) -> String {
-    let folded: String = char::decode_utf16(units.iter().copied())
-        .map(|letter| letter.unwrap_or('\u{FFFD}'))
-        .flat_map(char::to_lowercase)
-        .flat_map(fold)
-        .collect();
+    let mut folded = String::with_capacity(units.len());
+    for letter in char::decode_utf16(units.iter().copied()) {
+        for lower in letter.unwrap_or('\u{FFFD}').to_lowercase() {
+            push_folded(&mut folded, lower);
+        }
+    }
     loom_strings::canonical(&folded).into_owned()
 }
 
