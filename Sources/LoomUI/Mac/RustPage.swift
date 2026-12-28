@@ -1296,11 +1296,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if step == 2 { surface = nil; sync(.scroll); flushPendingSync() }
         return step != 0
     }
-    private var lentRows: [UInt64: Element] = [:], heldRows = Set<UInt64>(), foundRows: [UInt64] = []
+    private struct LentRow { weak var row: Element? }
+    private var lentRows: [UInt64: LentRow] = [:], heldRows: [UInt64: Element] = [:], recentRows: [Element] = [], sweepAt = 32
     func target(of input: LoomPageInput, at p: CGPoint) -> Element? {
         guard let page else { return nil }
-        let point = view.projectedPoint(fromView: p)
-        let target = switch input {
+        let point = view.projectedPoint(fromView: p), target = switch input {
         case .scroll: loom_wheel_handler(page.id, point.x, point.y, slide)
         case .swipe, .reveal: loom_swipe_target(page.id, point.x, point.y, input == .reveal, slide)
         case .magnify, .rotate: loom_pinch_handler(page.id, point.x, point.y, input == .rotate, slide)
@@ -1310,8 +1310,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return lendRow([.int(Int(target >> 32)), .int(Int(UInt32(truncatingIfNeeded: target)))])
     }
     func lends(_ e: Element) -> Bool {
-        guard isLive, let identity = lentRows.first(where: { $0.value === e })?.key else { return false }
-        return lendRow([.int(Int(truncatingIfNeeded: identity))]) === e
+        isLive && lentRows.first { $0.value.row === e }.map { lendRow([.int(Int(truncatingIfNeeded: $0.key))]) === e } == true
     }
     func builtElement(_ identity: UInt64) -> Element? {
         view.prepareInput()
@@ -1325,7 +1324,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
               let node = reply.integer(4), let ordinal = reply.integer(4), let direction = reply.byte(), let frame = reply.rect(),
               let size = direction & 4 == 0 ? 0 : reply.count(), var path = reply.slice(size) else { return nil }
         if let strip = pageStrips[Int32(truncatingIfNeeded: node)], ordinal == 0 { return strip }
-        let known = lentRows[identity], row: Element
+        let known = lentRows[identity]?.row, row: Element
         if known == nil || known === view.runtime.root || known?.parent != nil, let own = namedElement(node << 32 | ordinal) {
             if !path.isAtEnd { _ = own.adoptPageFrames(&path, ancestors: true) }
             row = name.first?.asString == nil ? own : readTarget(&reply, node: Int(node), keeping: own, inspecting: true) ?? own
@@ -1333,28 +1332,26 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             lent.adoptRustFrame(frame, direction: direction, choice: 0)
             lent.rendered = true; row = lent
         } else { return nil }
-        lentRows[identity] = row
-        foundRows = (foundRows.filter { $0 != identity } + [identity]).suffix(3)
-        lentRows = lentRows.filter { heldRows.contains($0.key) || foundRows.contains($0.key) }
+        if lentRows.count >= sweepAt { lentRows = lentRows.filter { $0.value.row != nil }; sweepAt = max(32, lentRows.count * 2) }
+        lentRows[identity] = LentRow(row: row)
+        recentRows = (recentRows.filter { $0 !== row } + [row]).suffix(3)
         return row
     }
     func heldLayer(of row: Element, starts: Bool = false) -> CALayer? {
-        guard isLive, let identity = lentRows.first(where: { $0.value === row })?.key else { return nil }
-        if starts, heldRows.insert(identity).inserted {
-            display.hold(row: identity, isHeld: true)
-            surface = nil; sync(.update)
+        guard isLive, let identity = lentRows.first(where: { $0.value.row === row })?.key else { return nil }
+        if starts, heldRows.updateValue(row, forKey: identity) == nil {
+            display.hold(row: identity, isHeld: true); surface = nil; sync(.update)
         }
-        guard heldRows.contains(identity), lendRow([.int(Int(truncatingIfNeeded: identity))]) === row else { return nil }
+        guard heldRows[identity] === row, lendRow([.int(Int(truncatingIfNeeded: identity))]) === row else { return nil }
         return display.hold(row: identity, isHeld: true)
     }
     func releaseRow(_ row: Element?) {
-        for (id, e) in lentRows where e === row && heldRows.remove(id) != nil { display.hold(row: id, isHeld: false) }
+        if let id = heldRows.first(where: { $0.value === row })?.key { heldRows[id] = nil; display.hold(row: id, isHeld: false) }
     }
     private func namedElement(_ target: UInt64) -> Element? {
         var found: Element?
-        Self.forEachName(view.runtime.root, nodes: [Int32(truncatingIfNeeded: target >> 32)], where: { _ in true }) {
-            if $1 == UInt32(truncatingIfNeeded: target) { found = $0 }
-        }
+        let node = Int32(truncatingIfNeeded: target >> 32), name = UInt32(truncatingIfNeeded: target)
+        Self.forEachName(view.runtime.root, nodes: [node], where: { _ in true }) { if $1 == name { found = $0 } }
         return found
     }
     func slidePosition(_ pager: Element) -> LoomRustReader? { places.first { $0.element === pager }.flatMap { observe([.string("slidePosition"), .int($0.instance)]) } }
@@ -2128,7 +2125,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     func pressHit(_ point: CGPoint) -> (AnyHashable, Element)? {
         guard var r = hits("tap", at: point), let hit = readPressHit(&r), !hit.1.style.disabled else { return nil }
-        return (hit.0, lentRows[hit.0] ?? hit.1)
+        return (hit.0, lentRows[hit.0]?.row ?? hit.1)
     }
 
     fileprivate func readPressHit(_ r: inout LoomRustReader) -> (UInt64, Element)? {
@@ -2172,14 +2169,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func textTarget(_ reader: inout LoomRustReader) -> Element? {
         guard let id = reader.integer(8), let node = reader.count(), let ordinal = reader.integer(4),
               let direction = reader.byte(), let frame = reader.rect() else { return nil }
-        if let own = lentRows[id], own.parent != nil, own.frame.width > 0 { return own }
-        guard let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element ?? lentRows[id].flatMap { $0.parent == nil ? $0 : nil }) else { return nil }
+        if let own = lentRows[id]?.row, own.parent != nil, own.frame.width > 0 { return own }
+        guard let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element ?? lentRows[id]?.row.flatMap { $0.parent == nil ? $0 : nil }) else { return nil }
         text.adoptRustFrame(frame, direction: direction, choice: 0, rendered: true)
         textTargets = textTargets.filter { $0.value.element === view.textSelection.element || $0.value.element === view.textSelection.anchorElement }
         textTargets[id] = (text, UInt32(ordinal))
         return text
     }
-    func selectionTarget(_ e: Element) -> Element { e.parent != nil && e.frame.width > 0 ? e : lentRows.first(where: { $0.value === e }).flatMap { text(identity: $0.key) } ?? e }
+    func selectionTarget(_ e: Element) -> Element { e.parent != nil && e.frame.width > 0 ? e : lentRows.first(where: { $0.value.row === e }).flatMap { text(identity: $0.key) } ?? e }
     func ownsText(_ element: Element) -> Bool { textTargets.values.contains { $0.element === element } }
     func text(identity: UInt64) -> Element? {
         guard var reader = observe([.string("textTarget"), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
@@ -2279,7 +2276,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         var input: [Value] = kind == 7 ? [.int(kind)] : [.int(kind), .double(point.x), .double(point.y)] + extra
         if kind == 12 { input.append(.bool(visiblePointer == nil || location != nil)) }
         if kind == 0, view.usesWindowPointerForPressTarget != nil || view.requiresTopmostPressTarget != nil, let (id, hit) = pressHit(p) {
-            let target = (id.base as? UInt64).flatMap { lentRows[$0] } ?? hit
+            let target = (id.base as? UInt64).flatMap { lentRows[$0]?.row } ?? hit
             input += [.bool(view.usesWindowPointerForPressTarget?(target) == true), .bool(view.requiresTopmostPressTarget?(target) == true)]
         }
         guard let result = session.pointer(input, window: window, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
