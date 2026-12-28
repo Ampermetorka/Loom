@@ -1,7 +1,51 @@
 #![forbid(unsafe_code)]
 
 use loom_tools::{Value, check::Environment, json, protocol::Fields, runner::drive::serve};
-use std::fs;
+use std::{fs, process::Command};
+
+mod support;
+
+#[test]
+fn drive_uses_the_nearest_desktop_strings_unless_overridden() {
+    let dir = support::Folder::new();
+    let folder = dir.join("app/one/two/three");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("ok.loom");
+    fs::write(&file, r#"Text(l10n("Modal.OK")).id("label")"#).unwrap();
+    let read = |desktop: bool, args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_loom-tools"));
+        if desktop {
+            cmd.arg(&file).arg("--drive");
+        } else {
+            cmd.arg("drive").arg(&file).arg("--json");
+        }
+        let output = cmd.args(args).output().unwrap();
+        assert!(output.status.success(), "{:?}", output.stderr);
+        let report = json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+        let rows = report.field(if desktop { "rows" } else { "elements" });
+        rows.as_list().unwrap()[0].field("text").text()
+    };
+    let write = |folder: &std::path::Path, value: &str| {
+        let path = folder.join("Localizable.strings");
+        fs::write(&path, format!(r#""Modal.OK" = "{value}";"#)).unwrap();
+        path
+    };
+    write(&dir, "too far");
+    assert_eq!(read(false, &[]), "Modal.OK");
+    let far = write(&dir.join("app"), "parent");
+    assert_eq!(read(false, &[]), "parent");
+    fs::create_dir(folder.join("assets")).unwrap();
+    write(&folder.join("assets"), "assets");
+    assert_eq!(read(true, &[]), "assets");
+    write(&folder, "beside");
+    assert_eq!(read(false, &[]), "beside");
+    assert_eq!(read(true, &["--strings", far.to_str().unwrap()]), "parent");
+    assert_eq!(
+        read(false, &["--strings", r#"{"Modal.OK":"custom"}"#]),
+        "custom"
+    );
+    assert_eq!(read(false, &["--trust", "untrusted"]), "Modal.OK");
+}
 
 fn drive(id: &str, source: &str, steps: &str) -> Result<Vec<Value>, String> {
     let file = std::env::temp_dir().join(format!("loom-drive-{id}-{}.loom", std::process::id()));
