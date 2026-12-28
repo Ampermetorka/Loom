@@ -56,7 +56,6 @@ final class RustHostedPage {
     }
 
     static func refusal(_ document: Document, _ runtime: LoomRuntime) -> String? {
-        if !document.sources.isEmpty { return "sources" }
         if runtime.hasHandler("loadMore") { return "loadMore" }
         if runtime.dropTargets { return "drop target" }
         if document.uses(.scrollPath) { return "scroll path" }
@@ -108,8 +107,7 @@ final class RustHostedPage {
             self.runtime = runtime
             return open(runtime, palette, trust, nextSurface) && settle()
         }
-        guard page != nil else { return false }
-        guard settle(nextSurface) else { return false }
+        guard page != nil, settle(nextSurface) else { return false }
         runtime.deferFlushForRust()
         let events = runtime.takeRustEvents()
         if events.isEmpty, fades.isEmpty, nextSurface == surface, !isMoving, deadline > time { return true }
@@ -507,8 +505,6 @@ extension Screen {
         if painter.menu != nil || painter.field != nil { return "open menu or field" }
         if focused != nil { return "keyboard focus" }
         if !painter.lights.isEmpty { return "lit row" }
-        clock.advance(to: time, with: clock)
-        if !keepsTimers { advanceTimers(to: time) }
         takeUpdates()
         if publishedSize != size {
             publishedSize = size

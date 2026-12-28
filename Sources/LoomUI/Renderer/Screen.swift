@@ -688,10 +688,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         shown = true
         drawing = true
         defer { drawing = false }
+        follow(scale: scale)
+        clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
+        if !keepsTimers { advanceTimers(to: time) }
         #if DEBUG && (os(Linux) || os(Windows))
         if drawRustPage(size, scale: scale, time: time, canvas: canvas) { return finishRustPage(at: time) }
         #endif
-        follow(scale: scale)
         painter.embed = embedded == nil && inLayers.isEmpty ? nil : { [weak self, weak rootScreen] name, element, canvas, rect, radii, visible in
             guard let self else { return false }
             if let layer = self.raised[name] {
@@ -716,8 +718,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
             return true
         }
-        clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
-        if !keepsTimers { advanceTimers(to: time) }
         type.spoilers.time = time
         type.sweep()
         session.engine.scale = CGFloat(scale)
