@@ -57,7 +57,7 @@ impl Naps {
     }
 
     pub fn goes_on(&self) -> bool {
-        self.now.listened == self.last.listened
+        self.last.listened || !self.now.listened
     }
 
     pub fn close(&mut self) {

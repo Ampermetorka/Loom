@@ -1819,24 +1819,26 @@ impl Traversal<'_> {
             && scope.physics.is_none()
             && !scope.is_shifted()
             && (!kind.transparent() || scope.chosen.is_none() && !page.has_inside(e, scope.pinned))
+            && !page.only_wraps(e, kind)
         {
             let &Reach { sides, still, .. } = page.reached(e, 0);
             let [left, top, right, bottom] = if roams { still } else { sides }.map(f64::from);
+            let content = if kind.transparent() { scope.origin } else { [scope.origin[0] + own.x, scope.origin[1] + own.y] };
             let vx = scope.clip.x - scope.origin[0];
             let vy = scope.clip.y - scope.origin[1];
             let view = [vx, vy, vx + scope.clip.width, vy + scope.clip.height];
             let place = [Place::of([left, right], [view[0], view[2]]), Place::of([top, bottom], [view[1], view[3]])];
-            if into.keeps && (!roams || page.movers.naps.goes_on()) && let Some(index) = keep::keep_scene_subtree(page, e, scope, grid.density(), view, place, into) {
+            if into.keeps && let Some(index) = keep::keep_scene_subtree(page, e, scope, grid.density(), content, view, place, into) {
                 page.reaches[e as usize].scene_seen = index;
                 return;
             }
             if into.records {
-                tracked = Some((into.snapshot_mark(&page.movers), view, place));
+                tracked = Some((into.snapshot_mark(&page.movers), content, view, place));
             }
         }
         self.compose_body(e, kind, own, leaf, name, scope, grid, into);
-        if let Some((mark, view, place)) = tracked
-            && let Some(index) = into.finish_mark(&self.movers, e, mark, scope.ink, scope.origin, view, place)
+        if let Some((mark, content, view, place)) = tracked
+            && let Some(index) = into.finish_mark(&self.movers, e, mark, scope.ink, content, view, place)
             && let Self::Layout(page) = self
         {
             page.reaches[e as usize].scene_seen = index;

@@ -250,6 +250,7 @@ fn kept_scene_subtrees_match_fresh_across_non_dyadic_scrolls_and_updates() {
                     11 => {
                         shown.size.height = 420.0 + (round % 3) as f64 * 60.0;
                     }
+                    12 if name != "exits" && name != "cuts" => _ = shown.session.step(&[Event::Handler("grow", &[Input::Int(round as i64 % 9)])]).unwrap(),
                     _ => {}
                 }
                 shown.draw(time);
@@ -272,6 +273,24 @@ fn kept_scene_subtrees_match_fresh_across_non_dyadic_scrolls_and_updates() {
             total_cmds += kept.scene.commands.len();
         }
         assert!(total_kept > 0, "{name}: expected kept commands > 0 (total_cmds={total_cmds})");
+    }
+}
+
+#[test]
+fn rows_that_only_move_in_their_list_are_kept() {
+    let bytes = hex_bytes(MOVES_PAGE);
+    let (mut kept, mut fresh) = (Shown::open(&bytes, false), Shown::open(&bytes, true));
+    for turn in 0..8 {
+        for shown in [&mut kept, &mut fresh] {
+            shown.page.set_native_loops(true);
+            if turn > 3 {
+                shown.session.step(&[Event::Handler("grow", &[Input::Int(turn % 2 - 1)])]).unwrap();
+            }
+            shown.draw(2. + turn as f64 * FRAME);
+        }
+        assert_scenes_match(&kept.scene, &fresh.scene, &format!("turn {turn}"));
+        let (held, all) = (kept.scene.kept_commands(), kept.scene.commands.len());
+        assert!(turn < 4 || held * 4 > all, "turn {turn}: {held} of {all}");
     }
 }
 

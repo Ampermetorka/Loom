@@ -55,7 +55,7 @@ pub(super) struct SceneSeen {
     pub nap_first: [u32; 2],
     pub nap_end: [u32; 2],
     pub ink: Ink,
-    pub origin: [f64; 2],
+    pub content: [f64; 2],
     pub view: [f64; 4],
     pub place: [Place; 2],
 }
@@ -221,7 +221,7 @@ impl Scene {
         element: u32,
         mark: Mark,
         ink: Ink,
-        origin: [f64; 2],
+        content: [f64; 2],
         view: [f64; 4],
         place: [Place; 2],
     ) -> Option<u32> {
@@ -287,7 +287,7 @@ impl Scene {
             nap_first: mark.naps,
             nap_end: movers.naps.count(),
             ink,
-            origin,
+            content,
             view,
             place,
         });
@@ -341,6 +341,7 @@ pub(super) fn keep_scene_subtree(
     e: u32,
     scope: &Scope<'_>,
     density: f64,
+    content: [f64; 2],
     view: [f64; 4],
     place: [Place; 2],
     into: &mut Scene,
@@ -349,12 +350,13 @@ pub(super) fn keep_scene_subtree(
     if seen.element != e || seen.ink != scope.ink {
         return None;
     }
-    let dx = scope.origin[0] - seen.origin[0];
-    let dy = scope.origin[1] - seen.origin[1];
+    let dx = content[0] - seen.content[0];
+    let dy = content[1] - seen.content[1];
     let fits = |axis: usize| place[axis] != Place::Across && place[axis] == seen.place[axis];
     let fits_x = fits(0) || dx == 0.0 && view[0] == seen.view[0] && view[2] == seen.view[2];
     let fits_y = fits(1) || dy == 0.0 && view[1] == seen.view[1] && view[3] == seen.view[3];
-    if !fits_x || !fits_y {
+    let is_unlisted = seen.cmd_first == seen.cmd_end && !page.movers.naps.goes_on();
+    if !fits_x || !fits_y || is_unlisted {
         return None;
     }
     let loops = seen.loop_first as usize..seen.loop_end as usize;
@@ -540,7 +542,7 @@ pub(super) fn keep_scene_subtree(
         nap_first: nap_base,
         nap_end: page.movers.naps.count(),
         ink: scope.ink,
-        origin: scope.origin,
+        content,
         view,
         place,
     });
