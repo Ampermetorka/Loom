@@ -784,6 +784,9 @@ impl TextHost for Measurements {
     }
 
     fn field_prompt(&mut self, item: TextItem<'_>, width: f64, session: &loom_runtime::session::Session<'_>, props: &[EvaluatedProperty]) -> Option<TextAnswer> {
+        if self.hosted.is_some() && session.instances().get(item.instance as usize)?.kind == loom_runtime::layout::tree::Kind::TextField as u8 {
+            return None;
+        }
         Some(self.styled_text(item, width, session.values(), props))
     }
 
