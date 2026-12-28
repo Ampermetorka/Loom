@@ -2318,8 +2318,8 @@ pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
     let mut commands = Vec::new();
     for (offer, swipe) in offered {
         let (code, index, key, identity) = match offer.action {
-            AccessAction::MoveBack => (1, 0, String::new(), item.identity),
-            AccessAction::MoveForward => (2, 0, String::new(), item.identity),
+            AccessAction::MoveBack => (1, commands.len().try_into().ok()?, String::new(), item.identity),
+            AccessAction::MoveForward => (2, commands.len().try_into().ok()?, String::new(), item.identity),
             AccessAction::Swipe(_) => {
                 let (row, key) = swipe?;
                 let target = instances.get(row as usize)?;
