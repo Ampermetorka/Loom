@@ -2855,6 +2855,82 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn scroll_keys_follow_the_pointer_and_its_departure_as_in_swift() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        use loom_compiler::json::parse;
+        use loom_runtime::layout::tree::Kind;
+        use std::collections::BTreeMap;
+
+        let fixture = parse(include_str!("../../../../Tests/Fixtures/events/scroll-keys.json")).unwrap();
+        let page = fixture.as_record().unwrap().get("page").unwrap().as_record().unwrap();
+        let [width, height] = ["width", "height"].map(|side| Double(page.get(side).unwrap().as_double().unwrap()));
+        let recording = include_str!("../../../../Tests/Fixtures/events/scroll-keys.txt");
+        for (title, count) in [
+            ("the list under the pointer takes the keys, also at its end", 16),
+            ("without a pointer the middle of the window decides", 10),
+        ] {
+            let sequence = recording.split("== ").find(|s| s.lines().next() == Some(title)).unwrap();
+            let mut expected = BTreeMap::new();
+            let mut id = 0;
+            let mut steps = 0;
+            let (mut x, mut y) = (Int(0), Int(0));
+            for block in sequence.split("\n> ").skip(1) {
+                let mut lines = block.trim_end().lines();
+                let step = lines.next().unwrap();
+                let value = parse(step).unwrap();
+                let event = value.as_record().unwrap();
+                let number = |name| Double(event.get(name).unwrap().as_double().unwrap());
+                let kind = event.get("kind").unwrap().as_str().unwrap();
+                if kind == "open" {
+                    assert_eq!(steps, 0);
+                    let source = event.get("loom").unwrap().as_list().unwrap();
+                    id = hosted(&source.iter().map(|line| line.as_str().unwrap()).collect::<Vec<_>>().join("\n"));
+                }
+                let surface = [width, height, number("at"), Int(1), Int(1), Int(0), Null, Int(0)];
+                let packet = |context: &[Input<'_>], controls: &[Input<'_>]| {
+                    [b"LPI1", &written(&[List(&surface), List(&[]), List(context), List(controls)])[..]].concat()
+                };
+                let advance = || {
+                    let frame = crate::page::step(id, Some(&packet(&[], &[])), Output::Advance);
+                    assert_eq!(frame.state, crate::DONE, "{step}");
+                };
+                advance();
+                let input: &[Input<'_>] = match kind {
+                    "open" | "wait" => &[],
+                    "move" => {
+                        (x, y) = (number("x"), number("y"));
+                        &[Int(2), x, y, Null, Bool(false)]
+                    }
+                    "leave" => &[Int(11)],
+                    "key" => &[Int(4), Text(event.get("key").unwrap().as_str().unwrap())],
+                    _ => panic!("{step}"),
+                };
+                if !input.is_empty() {
+                    let answer = dispatch(id, Some(&packet(&[x, y, Int(0)], &[List(input)])));
+                    assert_eq!(answer.state, crate::DONE, "{step}");
+                    assert!(crate::free(answer.id));
+                    advance();
+                }
+                for change in lines {
+                    let (name, offset) = change.trim().split_once(' ').unwrap();
+                    expected.insert(name.to_owned(), offset.parse::<f64>().unwrap());
+                }
+                let actual = crate::with_page_snapshot(id, |s| {
+                    let tree = &s.layout.layout.tree;
+                    (0..s.session.instances().len()).filter_map(|i| s.layout.element(i))
+                        .filter(|&e| tree.n(e).kind == Kind::Scroll)
+                        .map(|e| (s.layout.id(s.session, e), tree.offset(e).y))
+                        .collect::<BTreeMap<_, _>>()
+                }).unwrap();
+                assert_eq!(actual, expected, "{step}");
+                steps += 1;
+            }
+            assert_eq!(steps, count, "{title}");
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn a_key_scrolls_the_page_with_its_shift_and_its_repeats() {
         let id = open("ScrollView { Rect().frame(width: 200, height: 1000) }.fillWidth().fillHeight()");
         let press = |key: &[Input<'_>], modifiers: u32, reduces: i64| {
