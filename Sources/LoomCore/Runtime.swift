@@ -5182,7 +5182,7 @@ public final class LoomRuntime {
         guard !x.needsLayout, !x.kind.isTransparent, !x.storedStyle.hidden, x.storedStyle.layoutBox == nil, x.kind != .fits, !x.bit(Element.widenedBit) else { return false }
         switch x.layoutParentKind {
         case .vstack?, .hstack?, .button?: return true
-        case .zstack?: return !belowWidenedZStack(x) || LayoutEngine.intrinsic(x, depth: 0)
+        case .zstack?: return !belowWidenedZStack(x) || SavedMeasures.intrinsic(x, depth: 0)
         default: return false
         }
     }
