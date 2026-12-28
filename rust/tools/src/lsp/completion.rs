@@ -419,8 +419,7 @@ impl Data<'_> {
             .filter(|l| l.offers(self.trust, |_| true))
             .collect();
         found.sort_by_key(|l| (self.symbols.libraries.contains(&l.name), rank(&l.name)));
-        let limit = found.len().max(500);
-        let found = ranked(&found, partial, limit, |l| &l.import.search);
+        let found = ranked(&found, partial, LIMIT, |l| &l.import.search);
         found.into_iter().map(|l| l.import.item.clone()).collect()
     }
 

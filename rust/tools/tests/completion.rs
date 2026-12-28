@@ -366,6 +366,34 @@ fn modules_of_the_host_are_known_in_a_document_without_a_file() {
 }
 
 #[test]
+fn import_completion_limits_the_ranked_results_and_the_resolve_cache() {
+    let mut env = Environment::default();
+    let mut host = Host::default();
+    for i in 0..=300 {
+        let manifest =
+            r#"{"name":"pack","functions":[{"name":"pack.read","kind":"pure","access":"public"}]}"#
+                .replace("pack", &format!("pack{i:03}"));
+        env.libraries
+            .declare(loom_compiler::libraries::Library::from_json(&manifest).unwrap());
+        host.manifests.push(value(&manifest));
+    }
+    let mut client = Client(Server::new(env, host));
+    client.ask("initialize", "{}");
+    let list = client.at_mark("completion", "import pack‸");
+    let items = list.field("items").as_list().unwrap();
+    assert_eq!(items.len(), 300);
+    assert_eq!(items[299].string("label"), Some("pack299"));
+    let last = client.ask("completionItem/resolve", &encode(&items[299]));
+    assert!(last.contains("documentation"));
+    let extra = client.ask(
+        "completionItem/resolve",
+        r#"{"label":"pack300","data":300}"#,
+    );
+    assert!(!extra.contains("documentation"));
+    assert_eq!(client.inserted("import pack3‸"), "pack300");
+}
+
+#[test]
 fn a_resolved_completion_has_its_documentation() {
     let mut client = Client::new(Host::default());
     let list = client.at_mark("completion", "import text\nText(text.measur‸)");
