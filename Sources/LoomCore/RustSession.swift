@@ -265,7 +265,7 @@ package final class LoomRustSession {
     }
     package func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         if event.first == .int(7) { owner?.captureMoves(event) }
-        clock = max(clock, ProcessInfo.processInfo.systemUptime)
+        clock = max(clock, runtime?.keepsTimers == true ? ProcessInfo.processInfo.systemUptime : windowClock?() ?? ProcessInfo.processInfo.systemUptime)
         if timers == nil, windowClock == nil, owner == nil, let runtime, runtime.actionTimerClock != nil || LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: runtime.actionTimerClock)
         }
@@ -338,9 +338,9 @@ package final class LoomRustSession {
         guard deadline.isFinite else { return }
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.due == deadline else { return }
-            self.clock = deadline
+            self.clock = max(self.clock, deadline)
             self.schedule(.infinity)
-            self.send([.int(2), .int(0)])
+            if self.send([.int(2), .int(0)]).isEmpty, let runtime = self.runtime, runtime.awaitsFlush { runtime.delegate?.loomRuntimeNeedsFlush(runtime) }
         }
         if timers == nil, let runtime, let cancel = runtime.actionTimerClock?(.after, max(0, deadline - clock), item.perform) {
             cancelWake = cancel

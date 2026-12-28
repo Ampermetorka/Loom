@@ -234,7 +234,13 @@ impl Turn<'_, '_> {
             return Ok(());
         }
         if timer.kind == 1 {
-            let next = self.hosts.deadline(timer.deadline, timer.interval);
+            let late = self.state.pending.now - timer.deadline;
+            let beats = if !timer.hosted && late > 0.1 {
+                (late / timer.interval).floor() + 1.
+            } else {
+                1.
+            };
+            let next = self.hosts.deadline(timer.deadline, beats * timer.interval);
             if !next.is_finite() || next <= timer.deadline {
                 return Err(Error::Limit("timer precision"));
             }

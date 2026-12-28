@@ -234,6 +234,7 @@ pub enum Event<'a> {
     Refresh,
     Animate(Curve),
     Clock(f64),
+    WindowClock(f64),
     Timer(u64),
     #[cfg(feature = "probe")]
     ClockLimited {
@@ -1998,10 +1999,10 @@ impl<'a> Session<'a> {
         let handlers = std::mem::replace(&mut self.frame.records_handlers, tracing);
         self.frame.edit_positions = track_positions.then(Vec::new);
         let result = if events.is_empty() {
-            self.step(&[Event::Clock(now)])
+            self.step(&[Event::WindowClock(now)])
         } else {
             if self.next_deadline().is_some_and(|due| due <= now) {
-                events.insert(0, Event::Clock(now));
+                events.insert(0, Event::WindowClock(now));
             } else {
                 self.frame.pending.now = now;
             }
@@ -2092,7 +2093,7 @@ impl<'a> Session<'a> {
     fn run(&mut self, events: &[Event<'_>], leaving: &[&appearance::View], keep_rows: bool) -> Result<()> {
         let idle = match events {
             [] => true,
-            [Event::Clock(time)] => {
+            [Event::Clock(time) | Event::WindowClock(time)] => {
                 if !time.is_finite() || *time < self.frame.pending.now {
                     return Err(Error::InvalidReference);
                 }
@@ -2473,7 +2474,8 @@ impl<'a> Session<'a> {
                         turn.action(action, &mut view.locals, 0)?;
                     }
                 }
-                Event::Clock(time) => turn.advance(time, None, None)?,
+                Event::Clock(time) => turn.advance(time, None, None, false)?,
+                Event::WindowClock(time) => turn.advance(time, None, None, true)?,
                 Event::Timer(id) => {
                     if turn.state.timers.accepts(id) { turn.fire_timer(id)?; }
                 }
@@ -2485,7 +2487,7 @@ impl<'a> Session<'a> {
                     remaining,
                 } => {
                     let mut budget = limit;
-                    turn.advance(time, before_order, Some(&mut budget))?;
+                    turn.advance(time, before_order, Some(&mut budget), false)?;
                     remaining.store(budget, std::sync::atomic::Ordering::Relaxed);
                 }
                 Event::Reply {

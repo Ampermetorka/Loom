@@ -81,7 +81,7 @@ final class ScreenTimersTests: DocumentsCase {
             window.screen = screen
             func paint(_ time: Double) throws { _ = try captureData(size) { _ in window.perform { screen.frame(size, scale: 1, time: time) } } }
             try paint(1)
-            XCTAssertTrue(screen.runtime.handle("run", []) && screen.drawsRustPage == RustHostedPage.isOn)
+            XCTAssertTrue(screen.runtime.handle("run", []) && screen.drawsRustPage == (RustHostedPage.rustOnly || RustHostedPage.isOn))
             return try [{ window.isOccluded = hidden; self.spin(0.45) }, { window.isOccluded = false; try paint(1.5) }, { self.spin(0.25) }].map { (work: () throws -> Void) in
                 (heard, window.redraws) = ("", 0)
                 try work()

@@ -406,6 +406,7 @@ impl Turn<'_, '_> {
         time: f64,
         before_order: Option<u64>,
         mut remaining: Option<&mut usize>,
+        window: bool,
     ) -> Result<()> {
         if !time.is_finite() || time < self.state.pending.now {
             return Err(Error::InvalidReference);
@@ -417,7 +418,7 @@ impl Turn<'_, '_> {
                 break;
             }
             self.charge_clock_delivery(&mut remaining)?;
-            self.state.pending.now = delivery.time;
+            self.state.pending.now = if window { time } else { delivery.time };
             let id = delivery.id;
             if delivery.timer {
                 self.fire_timer(id)?;
