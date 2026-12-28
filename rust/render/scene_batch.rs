@@ -488,7 +488,15 @@ fn clipped(
     if shape.radii == [0.; 4] {
         let [x, y, w, h] = placement(shape.frame);
         host::loom_clip_push(x, y, w, h);
+        if !batch.keeps_wholes {
+            let result = body(batch);
+            host::loom_clip_pop();
+            return result;
+        }
+        let (level, outer) = (stage(|s| s.clips.len()), batch.opened.take());
+        batch.opened = Some(std::rc::Rc::new(super::exit_groups::Opened { level, area: host::rect(x, y, w, h), outer: outer.clone() }));
         let result = body(batch);
+        batch.opened = outer;
         host::loom_clip_pop();
         return result;
     }
