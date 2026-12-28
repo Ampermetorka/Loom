@@ -681,6 +681,8 @@ final class PagerTests: PagerSwipeTestCase {
         drag(view, [(0, PagerTests.ended, 600)])
         XCTAssertEqual(int(view, "page"), 0)
         XCTAssertTrue(try segmentSelection(view).moving, "the settle springs it to the selected tab")
+        let layers = try XCTUnwrap(view.rustPage?.layers(id: "tabs").first?.sublayers)
+        XCTAssertTrue(layers.contains { $0.animation(forKey: "transform.translation.x") is CAKeyframeAnimation })
     }
 
     func testSegmentsBoundsNumericSelectionFromDecodedDocuments() throws {

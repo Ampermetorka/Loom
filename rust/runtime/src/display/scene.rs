@@ -5129,7 +5129,12 @@ impl PageLayout {
                 if let Some(widths) = self.segment_widths.get(&e).filter(|w| w.len() == titles.labels.len()) {
                     strip.place(titles, frame, self.layout.tree.n(e).has(bit::RTL), widths);
                 }
-                if strip.update(titles, self.movers.loops()) { pen.again(FRAME); }
+                let time = self.movers.loops();
+                if pen.into.native_loops {
+                    let icons = strip.advance(titles, time);
+                    if let Some([_, end]) = strip.interval() { pen.finish_at(end); }
+                    if icons { pen.again(FRAME); }
+                } else if strip.update(titles, time) { pen.again(FRAME); }
             }
             if let Some(ring) = effects.ring() {
                 let color = self.theme.color(paint.foreground.or(paint.tint), "accent");
