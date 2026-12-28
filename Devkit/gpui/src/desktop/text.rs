@@ -2514,7 +2514,7 @@ fn text_style_with_state(
     kern: f32,
 ) -> Style {
     let (kern, family) = (finite(kern), shared_family(family));
-    let mut face = plain_font(family.clone(), weight, flags);
+    let mut face = plain_font(family.clone(), weight, flags, s.platform.as_deref());
     face.features = s.cached_features(flags, kern);
     Style {
         font: face,
@@ -2571,7 +2571,7 @@ fn installed(family: SharedString) -> SharedString {
     chosen.get_or_init(choose).clone()
 }
 
-fn plain_font(family: SharedString, weight: f32, flags: u32) -> Font {
+fn plain_font(family: SharedString, weight: f32, flags: u32, platform: Option<&dyn PlatformTextSystem>) -> Font {
     #[cfg(target_os = "linux")]
     let family = installed(family);
     let mut face: Font = font(family);
@@ -2581,15 +2581,20 @@ fn plain_font(family: SharedString, weight: f32, flags: u32) -> Font {
     if flags & 1 != 0 {
         face.style = FontStyle::Italic;
     }
+    if face.family.as_ref() != ".SystemUIFont" && platform.is_some_and(|platform| platform.font_id(&face).is_err()) {
+        face.family = SharedString::new_static(".SystemUIFont");
+    }
     face
 }
 
 pub(super) fn text_font(family: SharedString, weight: f32, flags: u32, kern: f32) -> Font {
-    let mut face = plain_font(family, weight, flags);
-    if flags & 8 != 0 || (flags >> 16) != 0 || kern != 0. {
-        face.features = STATE.with_borrow_mut(|s| s.cached_features(flags, kern));
-    }
-    face
+    STATE.with_borrow_mut(|s| {
+        let mut face = plain_font(family, weight, flags, s.platform.as_deref());
+        if flags & 8 != 0 || (flags >> 16) != 0 || kern != 0. {
+            face.features = s.cached_features(flags, kern);
+        }
+        face
+    })
 }
 
 #[ffi_export]
