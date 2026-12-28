@@ -1546,9 +1546,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     func adoptRustScrolls() {
+        if !pagePins.isEmpty { showPinned() }
         for index in places.indices {
-            let place = places[index]
-            guard let element = place.element, element.rendered, element.kind != .hscroll else { continue }
+            guard case let place = places[index], let element = place.element, element.rendered, element.kind != .hscroll else { continue }
             let target = element.scrollPosition - place.shift
             element.adoptRustScroll(content: place.content, size: place.size, offset: place.offset)
             element.settleScroll(at: target)
@@ -1804,7 +1804,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let id = ObjectIdentifier(e)
         guard let (a, layers) = jumps[id] else { return nil }
         let residual = layers.first.flatMap { l in l.presentation().map { $0.position.y - l.position.y } } ?? (a.fromValue as? NSValue)?.pointValue.y ?? 0
-        let p = loom_scroll_displayed(e.scrollPosition, residual, a.beginTime, a.duration, CACurrentMediaTime())
+        let p = loom_scroll_displayed(view.restingScrollOffset(of: e), residual, a.beginTime, a.duration, CACurrentMediaTime())
         if stop || !p.active { clearJump(id) }
         return p.active ? p : nil
     }
@@ -2091,6 +2091,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         for key in moves where selectionMark.animation(forKey: key) == nil { letters.animation(forKey: key).map { selectionMark.add($0, forKey: key) } }
     }
 
+    func scrollShift(_ element: Element) -> CGFloat { isLive && !view.rustDeferredLayout ? places.first { $0.element === element }?.shift ?? 0 : 0 }
     func isScrolling(_ element: Element) -> Bool { places.contains { $0.element === element } }
 
     func lastLayer(of element: Element, frame: inout CGRect) -> CALayer? {

@@ -43,6 +43,7 @@ extension LoomLayerScrollMotion {
 
     func tickGlide() -> Bool {
         guard glide.owned else { return false }
+        view?.restSwiftScrolls()
         let deferred = view?.rustScrollSurface == true
         let layer = deferred && !glide.issued ? nil : glide.element?.renderObject as? ScrollLayer
         let status = loomRustControls ? loom_glide_attached(glide.element?.rendered == true, deferred, layer != nil, glide.issued, layer?.glideTrack != nil) : nil

@@ -54,7 +54,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var wakingSwiftLayout = false, rustSyncsByRow = false, swiftSleeps = false
     private var rustDocumentBlocker: String?, rustLayoutHasFields = false, pageKinds: Set<NodeKind> = []
     private(set) var rustNativeQuery: [UInt8]?
-    var rustNativeBlocker: String?, rustDeferredLayout = false
+    var rustNativeBlocker: String?
+    var rustDeferredLayout = false { didSet { if rustDeferredLayout, !oldValue, loomRustControls { rustPage?.adoptRustScrolls() } } }
     private(set) var rustMediaSlots = false
     func readNativeState(_ page: LoomRustHandle?) {
         let state = rustNativeQuery.map { page?.nativeState($0) ?? 1 } ?? 0
@@ -1682,7 +1683,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         renderer.slideCurve = nil
         if !resumes.isEmpty { renderer.clearPinOffsets() }
         if !plugins.isEmpty { for p in plugins where !presentsPageScenes || (p as? LoomPageScene)?.usesPageScene != true { p.didRender(self) } }
-        if !rowPinFollowers.isEmpty { notePinnedRowsRendered() }
+        if !rowPinFollowers.isEmpty, !wakingSwiftLayout || rustPage?.isLive != true { notePinnedRowsRendered() }
         traceFrame?(self)
         if hasTooltips, !isLiveResizing { syncTooltips() }
         placeFocusRing()
@@ -4678,7 +4679,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if s.kind == .hscroll { s.scrollOffset.x = y } else { s.settleScroll(at: y) }
         s.touchToRoot()
         if updating || isApplyingScroll, natives.isEmpty, let page = anchoringPage, page.isScrolling(s), page.deferRowReport(s) { return }
-        reportScroll(s, now: false)
+        if !wakingSwiftLayout || rustPage?.isLive != true { reportScroll(s, now: false) }
     }
 
     func reportScroll(_ s: Element, now: Bool = true) {
@@ -5077,11 +5078,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         rustPage?.isLive == true && rustOwnsLayout && (rustOnly || !isLiveResizing) && !runtime.isPreparingLazyRowResource && !retiringLazyRuntime
     }
 
-    func restSwiftScrolls() {
-        guard loomRustControls, !rustDeferredLayout, scrollsRestSwiftLayout else { return }
-        rustDeferredLayout = true
-        rustPage?.adoptRustScrolls()
-    }
+    func restSwiftScrolls() { if loomRustControls, !rustDeferredLayout, scrollsRestSwiftLayout { rustDeferredLayout = true } }
 
     func applyScroll(_ e: Element) {
         applyingScrollDepth += 1; scrollAppliedWithinListWindow = false
@@ -5298,7 +5295,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if hasTooltips { syncTooltips() }
     }
 
-    func prepareScrollLookup() { if !joinedWindow { rustPage?.flushPendingSync() } }
+    func prepareScrollLookup() { if !joinedWindow { rustPage?.flushPendingSync() }; if !updating { restSwiftScrolls() } }
     func prepareScrollObservation() {}
 
     public internal(set) var playbackActive = true

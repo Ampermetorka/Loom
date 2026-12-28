@@ -1669,6 +1669,7 @@ final class RustPageChangeTests: XCTestCase {
     func testAScrollAfterSwiftsLayoutWokeEndsWhereItDoesWithoutThat() throws {
         let lists: [(name: String, words: (Int) -> Int)] = [("short", { _ in 1 }), ("tall", { _ in 160 }), ("short, then tall", { $0 < 60 ? 1 : 160 }), ("tall, then short", { $0 < 60 ? 160 : 1 })]
         let scrolls: [(name: String, scroll: (LoomView, Element) throws -> Void)] = [
+            ("an update", { view, scroll in let y = view.restingScrollOffset(of: scroll); view.updateNow(); XCTAssertEqual(scroll.scrollPosition, y, accuracy: 0.5) }),
             ("an offset", { $0.scroll($1, toOffset: 800, animated: false) }), ("the top", { $0.scroll($1, toOffset: 0, animated: false) }),
             ("the end", { $0.scroll($1, toOffset: $1.maxScrollOffset, animated: false) }), ("a step", { $0.moveScroll($1, by: -500) }),
             ("a page", { view, _ in
