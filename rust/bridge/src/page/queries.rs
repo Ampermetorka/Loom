@@ -1680,22 +1680,34 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("popoverAnchor"), Input::Text(name), scroll, distance, ref args @ ..] => {
             if name.is_empty() { *reason = Reason::Invalid; return None }
             let snapshot = page.snapshot().ok()?;
-            let acting = matches!(args, [Input::Bool(true)]);
-            if live.presented.is_none() || Some(snapshot.revision) != live.presented && !acting { *reason = Reason::Pending; return None }
+            let pressed = match args {
+                [Input::Bool(true) | Input::Text("opening")] => page.activated(),
+                _ => None,
+            };
+            let mut activation = None;
+            if let Some(pressed) = pressed {
+                *reason = Reason::Stale;
+                let at = snapshot.layout.mounted_instance(pressed)?;
+                let items = snapshot.session.instances();
+                activation = std::iter::successors(Some(at), |&at| items.get(at as usize)?.parent)
+                    .find(|&at| snapshot.layout.instance_has_id(snapshot.session, at, name).unwrap_or(false));
+            }
+            if live.presented.is_none() || Some(snapshot.revision) != live.presented && activation.is_none() {
+                *reason = Reason::Pending;
+                return None;
+            }
             let at = match args {
                 [] | [Input::Null] => unique(&snapshot, name, None, reason)?,
-                [Input::Bool(true)] => {
-                    *reason = Reason::Stale;
-                    let target = snapshot.layout.mounted_instance(page.activated()?)?;
-                    let items = snapshot.session.instances();
-                    std::iter::successors(Some(target), |&at| items.get(at as usize)?.parent)
-                        .find(|&at| snapshot.layout.unique_instance(snapshot.session, name, Some(at)).is_ok_and(|found| found[0] == Some(at)))?
-                }
+                [Input::Text("opening")] => match activation {
+                    Some(at) => at,
+                    None => unique(&snapshot, name, None, reason)?,
+                },
+                [Input::Bool(true)] => { *reason = Reason::Stale; activation? }
                 [Input::List([generation, Input::Int(identity)])] => {
                     *reason = Reason::Stale;
                     if integer::<u64>(*generation)? != id { return None }
                     let at = snapshot.layout.mounted_instance(loom_runtime::identity::InstanceId(*identity as u64))?;
-                    if snapshot.layout.unique_instance(snapshot.session, name, Some(at)).ok()?[0] != Some(at) { return None }
+                    if !snapshot.layout.instance_has_id(snapshot.session, at, name).ok()? { return None }
                     at
                 }
                 _ => return None,

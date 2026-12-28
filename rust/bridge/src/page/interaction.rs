@@ -3236,6 +3236,30 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn sticker_popover_uses_the_pressed_occurrence_among_repeated_names() {
+        use Input::{Bool, Int, Null, Text};
+        let id = open(r#"VStack(spacing: 0) {
+            for row in [0, 1] key row {
+                ZStack {
+                    Rect().frame(width: 12, height: 12).id("sticker")
+                }.frame(width: 200, height: 50).id("sticker").onTap { emit("pick", row) }
+            }
+        }"#);
+        let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        assert!(super::super::page_presented(id, revision));
+        let anchor = |scope| super::super::queries::query(id, &[Text("popoverAnchor"), Text("sticker"), Null, Int(0), scope]);
+        assert!(anchor(Null).is_none());
+        asked(id, &[Int(0), Int(10), Int(75), Int(1)]);
+        asked(id, &[Int(1), Int(10), Int(75), Null, Bool(false)]);
+        let held = anchor(Bool(true)).expect("the pressed sticker owns the popover");
+        assert_eq!(anchor(Text("opening")).as_ref(), Some(&held));
+        assert_eq!(f64::from_le_bytes(held[24..32].try_into().unwrap()), 50.);
+        asked(id, &[Int(7)]);
+        assert!(anchor(Text("opening")).is_none());
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn a_menu_pick_anchors_the_named_row_around_the_pressed_button() {
         use Input::{Bool, Int, Null, Text};
         let id = open(r#"VStack(spacing: 0) {

@@ -345,6 +345,11 @@ impl PageLayout {
         self.instance(self.live(identity)?)
     }
 
+    pub fn instance_has_id(&self, session: &Session<'_>, at: u32, name: &str) -> Result<bool> {
+        let element = self.element(at as usize).ok_or(crate::values::Error::InvalidReference)?;
+        self.carries(session, element, name)
+    }
+
     pub fn unique_instance(&self, session: &Session<'_>, id: &str, root: Option<u32>) -> Result<[Option<u32>; 2]> {
         let root = match root {
             Some(at) => Some(self.element(at as usize).ok_or(crate::values::Error::InvalidReference)?),

@@ -14,11 +14,11 @@ extension LoomView {
         guard !id.isEmpty, !isHiddenOrHasHiddenAncestor, let page = presentedPage else { return nil }
         let slide = pageSlide
         func handle(_ generation: UInt64, _ identity: UInt64) -> Value { .list([.int(Int(truncatingIfNeeded: generation)), .int(Int(truncatingIfNeeded: identity))]) }
-        var held = receipt
+        var scope = receipt ?? (runtime.isHandlingDirectInput ? .string("opening") : .null)
         #if os(macOS) && !LOOM_PORTABLE
-        if held == nil, let opening = rustPage?.openingIdentity(id) { held = handle(page.id, opening) }
+        if receipt == nil, let opening = rustPage?.openingIdentity(id) { scope = handle(page.id, opening) }
         #endif
-        guard var reader = page.observe([.string("popoverAnchor"), .string(id), slide.0, .double(slide.1), held ?? .null]),
+        guard var reader = page.observe([.string("popoverAnchor"), .string(id), slide.0, .double(slide.1), scope]),
               let generation = reader.integer(8), let identity = reader.integer(8), let frame = reader.rect(), reader.isAtEnd else { return nil }
         let rect = viewRect(fromProjection: frame).intersection(visibleRect)
         return rect.isEmpty ? nil : (rect, handle(generation, identity))
