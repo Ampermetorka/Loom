@@ -854,9 +854,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 if let old { drawn[id] = nil; clear(old) }
                 return paint
             }
-            if kind == .picture, leaf.kind == .image, style.isPlainLeaf, !view.nativeKinds.contains(.image),
-               !style.image.hasPrefix(LoomFlights.ghostPrefix), let source = view.images, source.handles(style.image) {
-                let renderer = view.renderer
+            if kind == .picture, leaf.kind == .image, style.isPlainLeaf, !view.nativeKinds.contains(.image), !style.image.hasPrefix(LoomFlights.ghostPrefix) {
+                let renderer = view.renderer, source = view.images
                 let held = matches && old?.layer.superlayer != nil ? old?.elements.first?.renderObject as? ImageLayer : nil
                 let kept = held?.source === source && held?.imageRenderer === renderer && held?.superlayer === old?.layer ? held : nil
                 if kept == nil, let old { clear(old) }
