@@ -14,7 +14,8 @@ extension Screen {
     }
 
     var focusRing: (frame: CGRect, radius: CGFloat)? {
-        focused.flatMap { LoomFocusTraversal.ring(around: $0, in: runtime) { self.stableWindow($0).bounds(CGRect(origin: .zero, size: $0.frame.size)) } }
+        if focused != nil { wakeForReading() }
+        return focused.flatMap { LoomFocusTraversal.ring(around: $0, in: runtime) { self.stableWindow($0).bounds(CGRect(origin: .zero, size: $0.frame.size)) } }
     }
 
     public func wantFirstField() {

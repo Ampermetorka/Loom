@@ -773,13 +773,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         let scrolling = scrollActions.update(self, session: session, time: time)
         if followBar() { root = layout(in: size) }
-        if let e = unrevealed {
-            unrevealed = nil
-            if e === painter.field?.element || e === painter.timeEntry?.element || e === focused {
-                reveal(e, pages: false, margin: LoomFocusTraversal.revealMargin)
-                root = layout(in: size)
-            }
-        }
+        if revealFocus() { root = layout(in: size) }
         if documentLiveScroll != nil {
             if liveScrollRests { endLiveScroll() } else { followLiveScroll() }
             root = runtime.hasPendingChanges ? layout(in: size) : runtime.root
@@ -792,10 +786,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 root = layout(in: size)
             }
         }
-        if let wanted = wantedFocus, hasKeyboard() {
-            wantedFocus = nil
-            if wanted.id == nil ? focusFirstField() : focusField(wanted.id, selectAll: wanted.selectAll) { root = layout(in: size) }
-        }
+        if takeWantedFocus() { root = layout(in: size) }
         if !wantedShakes.isEmpty {
             let wanted = wantedShakes
             wantedShakes = []
@@ -804,7 +795,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if startSlides(at: time) { root = layout(in: size) }
         checkReorder()
-        if let e = focused, !LoomFocusTraversal.isVisible(e, in: runtime, forTab: false) { focused = nil }
+        leaveUnseenFocus()
         endStoppedInput(at: time)
         if let selection = painter.selection {
             let e = selection.element
@@ -4166,6 +4157,35 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             loom_host_redraw()
         }
         unrevealed = next
+    }
+
+    private func revealFocus() -> Bool {
+        guard let e = unrevealed else { return false }
+        unrevealed = nil
+        guard e === painter.field?.element || e === painter.timeEntry?.element || e === focused else { return false }
+        reveal(e, pages: false, margin: LoomFocusTraversal.revealMargin)
+        return true
+    }
+
+    private func leaveUnseenFocus() {
+        if let e = focused, !LoomFocusTraversal.isVisible(e, in: runtime, forTab: false) { focused = nil }
+    }
+
+    private func takeWantedFocus() -> Bool {
+        guard let wanted = wantedFocus, hasKeyboard() else { return false }
+        wantedFocus = nil
+        return wanted.id == nil ? focusFirstField() : focusField(wanted.id, selectAll: wanted.selectAll)
+    }
+
+    func followFocus(wake: () -> Void) -> Bool {
+        let wants = wantedFocus != nil && hasKeyboard()
+        guard focused != nil || wants else { return false }
+        if wants || unrevealed != nil || runtime.hasPendingChanges { wake() }
+        if takeWantedFocus() { relayout() }
+        let reveals = revealFocus()
+        if reveals { relayout() }
+        leaveUnseenFocus()
+        return reveals
     }
 
     private var menuScreen: Screen? { painter.menu?.isReady == true ? self : nested.values.lazy.compactMap(\.menuScreen).first }

@@ -444,6 +444,17 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             page.take_drafts(drafts);
             w.byte(1)?;
         }
+        [Input::Text("revealFocus")] => {
+            page.reveal_focus_next();
+            w.byte(1)?;
+        }
+        [Input::Text("ring"), way] => {
+            let id = match way {
+                Input::Null => None,
+                way => Some(row_ways::rows(page, &[way])?.pop()??),
+            };
+            w.byte(page.ring(id).ok()?.into())?;
+        }
         [Input::Text("watchRow"), way] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             page.watch_leaving_row(id);

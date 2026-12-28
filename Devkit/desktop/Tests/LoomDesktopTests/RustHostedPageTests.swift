@@ -841,5 +841,90 @@ final class RustHostedPageTests: XCTestCase {
             try compareScrolling([wheel(-900), { _ = $0.lift() }, glide(-60), insert, glide(-50), glide(-40), press(200), release(200), rest], pictures: [4, 5], held: 8)
         }
     }
+
+    private func compareKeys(_ source: String, _ acts: [Act], rightToLeft: Bool = false, line: UInt = #line) throws {
+        hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
+        hold(Screen.rustWheel, true) { Screen.rustWheel = $0 }
+        for steps in 1 ... acts.count {
+            let shown = try [true, false].map { rust in
+                RustHostedPage.isOn = rust
+                let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:], rightToLeft: rightToLeft)
+                let picture = try film(screen, size, 1, steps: steps) { step in
+                    XCTAssertEqual(screen.drawsRustPage, rust, "\(steps) \(step) \(screen.fallbackReason ?? "")", line: line)
+                    acts[step](screen)
+                }
+                return (picture, screen.runtime.value(of: "log"))
+            }
+            XCTAssertEqual(shown[0].1, shown[1].1, "\(steps)", line: line)
+            XCTAssertTrue(shown[0].0 == shown[1].0, "\(steps)", line: line)
+        }
+    }
+
+    private func call(_ name: String) -> Act { { _ = $0.runtime.handle(name) } }
+
+    private func click(_ x: CGFloat, _ y: CGFloat) -> Act { { $0.click(CGPoint(x: x, y: y)) } }
+
+    func testTheRingOfTheKeyboardFocusIsDrawnByRustAsInSwift() throws {
+        let page = """
+        state log = ""
+        state on = false
+        state level = 0.4
+        state shows = true
+        state off = false
+        on hide() { shows = !shows }
+        on lock() { off = !off }
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Text("Round").padding(8).background("#ffcc88").cornerRadius(12).onTap { log = log + "r" }
+                if shows { Text("Leaves").padding(8).background("#88ccff").onTap { log = log + "l"; shows = false } }
+                Text("Locks").padding(8).background("#ccff88").disabled(off).onTap { log = log + "k" }
+            }
+            Toggle(on).onTap { on = !on; log = log + "t" }
+            Slider(value: $level).frame(width: 200, height: 20)
+            Text(log).frame(width: 300, height: 20)
+        }
+        """
+        let tab = key("tab"), back = key("tab", 1)
+        for rightToLeft in [false, true] {
+            try compareKeys(page, [
+                rest, tab, rest, key("space"), tab, rest, key("enter"), rest, tab, tab, key("space"), rest, tab, key("right"), key("right"), rest,
+                back, back, call("lock"), rest, tab, back, back, call("hide"), tab, rest, call("hide"), rest, tab, key("escape"), rest, tab, click(200, 230), rest, tab, rest,
+            ], rightToLeft: rightToLeft)
+        }
+    }
+
+    func testTheFocusMovesAListThatRustScrolls() throws {
+        for rows in ["LazyVStack(spacing: 6)", "VStack(spacing: 6)"] {
+            let page = """
+            state log = ""
+            state rows = range(40)
+            on more() { rows = [100, 101, 102] + rows }
+            VStack(spacing: 0) {
+                Text(log).frame(width: 300, height: 30)
+                ScrollView { \(rows) { for i in rows key i { Text("Row \\(i)").frame(width: 280, height: 24 + (i % 5) * 7).background("#dde4ff").onTap { log = log + "\\(i)," } } } }.frame(width: 300, height: 200)
+            }
+            """
+            let tabs = Array(repeating: key("tab"), count: 9), backs = Array(repeating: key("tab", 1), count: 4)
+            let turn: (Double) -> Act = { dy in { _ = $0.scroll(CGPoint(x: 200, y: 150), dx: 0, dy: dy, precise: true) } }
+            try compareKeys(page, joined([rest], tabs, [key("enter"), rest, turn(-60), turn(-90), rest, key("enter"), key("tab"), rest, turn(40)], backs, [key("space"), call("more"), rest, key("tab"), rest, click(200, 120), rest] + (rows.hasPrefix("Lazy") ? [] : [key("tab"), rest])))
+        }
+    }
+
+    func testAPressOnAFieldOfARustPageTakesTheFocusFromAButton() throws {
+        hold(Screen.rustKeys, true) { Screen.rustKeys = $0 }
+        let page = """
+        state log = ""
+        state draft = "Hello"
+        VStack(spacing: 10) {
+            Text("Button").padding(8).background("#ffcc88").onTap { log = log + "b" }
+            TextField("Message", text: $draft).frame(width: 300, height: 36)
+            TimePicker(time: ["hours": 9, "minutes": 30]).frame(width: 120, height: 30)
+            Text(log + draft).frame(width: 300, height: 20)
+        }
+        """
+        let type: Act = { $0.edit(0, session: 0, range: nil, text: "x", selected: nil) }
+        try compareKeys(page, [rest, key("tab"), rest, key("space"), click(200, 107), rest, type, rest, type, rest])
+        try compareKeys(page, [rest, key("tab"), rest, click(180, 150), rest, rest])
+    }
 }
 #endif

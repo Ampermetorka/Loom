@@ -21,6 +21,8 @@ final class RustHostedPage {
     private let clock: Clock
     private var session: LoomRustSession?, opening: Opening?, colors = Value.null, wallpaper: (mode: LoomWallpaperMode?, phase: Int) = (nil, 0)
     private var page: LoomBridgeObject? { session?.handle }
+    private var ringed: ElementLink?, knowsRing = true
+    var revealsFocus = false
     private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
     final class RowGhost {
         fileprivate let id: Int
@@ -146,6 +148,7 @@ final class RustHostedPage {
 
     func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> [UInt8]? {
         guard settle(), let page, let surface else { return nil }
+        knowsRing = ringed == nil
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))]
         let packet = LoomRustPacket(.list([.list(values(surface)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         pinEntriesRead = nil
@@ -299,12 +302,13 @@ final class RustHostedPage {
         if next == nil { now = clock.now }
         var gave = giveSwipes()
         guard isAwake || gave else { return true }
-        defer { (isAwake, rowCounts) = (false, [:]) }
+        defer { (isAwake, rowCounts, revealsFocus) = (false, [:], false) }
         for _ in 0 ..< 4 {
             guard let surface = next ?? surface, let runtime, gave || !scrolls.isEmpty else { return true }
             let requests = !isAwake ? [] : places(runtime).compactMap { element, place in rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
             if requests.isEmpty, !gave { return true }
             gave = false
+            if revealsFocus { _ = observe([.string("revealFocus")]) }
             guard step(surface, [], requests) else { return false }
         }
         return true
@@ -322,6 +326,7 @@ final class RustHostedPage {
         (usesSwipes, isSwiping, held, swiped, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil, nil)
         (colors, wallpaper) = (.record(palette.colors.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
         marked = nil
+        (ringed, knowsRing) = (nil, true)
         runtime.setRustSync(true)
         session = LoomRustSession(runtime, text: type, settings: .list(values(surface)), colors: colors, drawsPins: true)
         guard page != nil else { reason = reason ?? "open refused"; return false }
@@ -387,6 +392,15 @@ final class RustHostedPage {
         guard observe([.string("markText")] + (next ?? [])) != nil else { return false }
         marked = next
         return tick()
+    }
+
+    func ring(_ e: Element?) -> Bool {
+        guard !knowsRing || ringed?.element !== e else { return true }
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let way = e.flatMap { way(to: $0, &known) }
+        guard e == nil || way != nil, var answer = observe([.string("ring"), way.map { .list($0) } ?? .null]), let moved = answer.byte() else { return false }
+        (ringed, knowsRing) = (e?.link, true)
+        return moved == 0 || tick()
     }
 
     func slide(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String, at start: Double) {
@@ -519,7 +533,7 @@ extension Screen {
         if !painter.layers.isEmpty { return refuse("layers of the app") }
         if embedded != nil || !inLayers.isEmpty || painter.art != nil, document.nodes.contains(where: { $0.kind == .media }) { return "embedded media" }
         if painter.menu != nil || painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
-        if focused != nil { return "keyboard focus" }
+        if focused != nil, document.uses(.aboveNatives) { return "keyboard focus over raised views" }
         if !painter.lights.isEmpty { return "lit row" }
         if !overlayEffects.isIdle { return "an effect plays" }
         takeUpdates(in: size)
@@ -534,6 +548,8 @@ extension Screen {
         }
         if needsSwiftLayout || physicsSimulation != nil && (runtime.hasPendingChanges || runtime.hasDeferredRust) { hear() }
         hostedPage = held
+        held.revealsFocus = followFocus { held.wake { self.relayout() } }
+        if painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
         let flags = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | 16 | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0) | (painter.isFixture ? 256 : 0)
         let step = { held.update(runtime, palette: self.theme, type: self.type, size: size, scale: scale, time: time, flags: flags, pause: self.hostLoopPause, layout: { self.relayout() }) }
@@ -557,6 +573,7 @@ extension Screen {
         paths?.follow(self)
         guard held.followPage(at: paths.map(\.offset)) else { return refuse(held.reason ?? "scroll path of another page") }
         painter.rowMoves.removeSettled(at: time)
+        guard held.ring(focused) else { return "keyboard focus" }
         guard held.startSlides(), held.giveDrafts(of: self), held.giveFound(of: self) else { return refuse(held.reason ?? "moved rows") }
         guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }

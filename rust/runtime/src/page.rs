@@ -194,6 +194,7 @@ pub struct Page<'doc> {
     interaction: Option<Box<Interaction>>,
     pager_turns: Vec<Turn>,
     follows_pointer: bool,
+    reveals_focus: bool,
     framed_at: Option<f64>,
     slides: crate::layout::slides::Slides,
     session: Box<Session<'doc>>,
@@ -548,6 +549,7 @@ impl<'doc> Page<'doc> {
             interaction: None,
             pager_turns: Vec::new(),
             follows_pointer: false,
+            reveals_focus: false,
             framed_at: None,
             slides: Default::default(),
             session,
@@ -2728,6 +2730,26 @@ impl<'doc> Page<'doc> {
         scene.ring(at, corner, |index| scene.focus_frame(index))
     }
 
+    pub fn reveal_focus_next(&mut self) {
+        self.reveals_focus = true;
+    }
+
+    pub fn ring(&mut self, id: Option<InstanceId>) -> Result<bool> {
+        self.sync_controls()?;
+        if id.is_none() && self.layout.takes_typing() {
+            return Ok(false);
+        }
+        let place = |id| self.session.instances().iter().position(|item| item.identity == id).ok_or(Error::InvalidReference);
+        let next = id.map(place).transpose()?.map(|at| at as u32);
+        let controls = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.controls;
+        if controls.focus == next {
+            return Ok(false);
+        }
+        (controls.focus, controls.pending_field) = (next, None);
+        self.show_rows_again();
+        Ok(true)
+    }
+
     pub fn focused_identity(&mut self) -> Option<crate::identity::InstanceId> {
         self.sync_controls().ok()?;
         let focus = self.interaction.as_ref()?.controls.focus?;
@@ -3298,6 +3320,7 @@ impl<'doc> Page<'doc> {
                 now: surface.now,
                 ..self.surface
             } != surface;
+        let shows_bar = !std::mem::take(&mut self.reveals_focus);
         for scroll in scrolls {
             let e = self
                 .layout
@@ -3318,7 +3341,7 @@ impl<'doc> Page<'doc> {
             let moved = self.layout.follow_scroll(e, distance);
             changed |= moved;
             let restoring = self.layout.layout.holds_hidden_pages;
-            if moved && !restoring && self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Scroll {
+            if moved && shows_bar && !restoring && self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Scroll {
                 let bars = &mut self.interaction.get_or_insert_with(Box::default).controls.bars;
                 bars.scrolled = Some((self.layout.identity(e), surface.now));
             }
