@@ -1366,7 +1366,12 @@ public final class DesktopStage: LoomWindowSystem {
         let input = LoomPortableInput.shared
         (input.isActive, input.reducesMotion, input.reducesTransparency) = (RenderWindows.isActive, LoomStandardLibrary.reduceMotion, GlassSetting.reducesTransparency)
         LoomHostMotion.advance(to: LoomHostMotion.now())
-        for view in order { view.advanceScrolling() }
+        for view in order {
+            #if os(Linux) || os(Windows)
+            if let screen = view.surface as? Screen, screen.hostedPage?.listsMoved == true, view.followsScroll || screen.holdingScreen?() != nil { screen.wakeForReading() }
+            #endif
+            view.advanceScrolling()
+        }
         followText()
         LoomView.updateWaiting()
         follow(active: Screen.isWindowActive())

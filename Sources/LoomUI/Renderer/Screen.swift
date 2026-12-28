@@ -143,9 +143,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private func lookAfterRustScroll(_ p: CGPoint) {
         let x = Value.double(Double(p.x)), y = Value.double(Double(p.y))
         hostedPointer([[.int(2), x, y, .null, .bool(true)], [.int(20), x, y, .bool(LoomView.buttonPointer)]], at: p, modifiers: scrollModifiers)
-        guard hearsSwiftPointer else { return pointer = p }
+        let inSwift = hearsSwiftPointer
+        if !inSwift { pointer = p }
+        guard inSwift || hostingView?.followsScroll == true else { return }
         wakeHostedPage()
-        hoverAfterScroll(p)
+        hoverAfterScroll(p, inSwift: inSwift)
     }
 
     private var hearsSwiftPointer: Bool {
@@ -194,9 +196,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             wakeHostedPage()
             return nil
         }
+        let begins = phase == 0 && momentum == 0
+        if begins, refusesWheel?(p, HostWheel(dx: dx, dy: dy, precise: precise)) == true { return true }
         let before = hostedPage?.scrolls
         let answer = wheelRustPage(page.handle, page.size, scale: page.scale, at: p, dx: dx, dy: dy, precise: precise, phase: phase, momentum: momentum)
-        let begins = phase == 0 && momentum == 0
         if begins { glideOwner = .page }
         (rustWheelMoves, rustWheelPoint, rustRollPoint) = (true, begins && precise ? p : nil, precise ? nil : p)
         if hostedPage?.usesSwipes == true {
@@ -2682,8 +2685,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         #endif
         if precise, pullEdge(p, dx: dx, dy: dy) { return false }
         if painter.swipes.tracks, swipe(p, dx: dx, dy: dy, precise: precise) { return true }
-        var topHit: (element: Element, local: CGPoint)?
-        var actionHit: (element: Element, local: CGPoint)?
+        var topHit: Element?
+        var actionHit: Element?
         var container: Element?
         var input: Element?
         var inputIsCovered = false
@@ -2692,17 +2695,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if input == nil, Field.takes(e) { input = e }
             return container != nil && input != nil
         }
-        let needsTop = runtime.hasSwallowsScroll || runtime.hasBlocksPaging
-        _ = hit(runtime.root, p) { e, local in
-            if needsTop, topHit == nil { topHit = (e, local) }
-            if input == nil, Field.takes(e) { inputIsCovered = container != nil || actionHit.map { !isBusy($0.element) } == true }
-            if actionHit == nil, e.style.onScroll != nil && !e.style.disabled { actionHit = (e, local) }
-            let found = collectTargets(e, local)
-            return (!needsTop || topHit != nil) && actionHit != nil && found
+        if !painter.isStage {
+            _ = hit(runtime.root, p) { e, local in
+                if topHit == nil, runtime.hasSwallowsScroll || runtime.hasBlocksPaging { topHit = e }
+                if input == nil, Field.takes(e) { inputIsCovered = container != nil || actionHit.map { !isBusy($0) } == true }
+                if actionHit == nil, e.style.onScroll != nil && !e.style.disabled { actionHit = e }
+                return collectTargets(e, local) && actionHit != nil
+            }
         }
         if let e = container, isBusy(e) { container = nil }
-        let handler = actionHit.flatMap { isBusy($0.element) ? nil : $0 }
-        let top = topHit.flatMap { isBusy($0.element) ? nil : $0.element }
+        let handler = actionHit.flatMap { isBusy($0) ? nil : $0 }
+        let top = topHit.flatMap { isBusy($0) ? nil : $0 }
         let swallower = top.flatMap { Self.chain($0).first { $0.style.swallowsScroll } }
         let tokens = input.flatMap { e -> Element? in
             guard e.kind == .tokenField, !inputIsCovered, !e.style.disabled, !isBusy(e), e.maxScrollOffset > 0, dy != 0, abs(dy) >= abs(dx) else { return nil }
@@ -2710,7 +2713,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         var above: Element?
         let under = child(p) { e in
-            if above == nil, e.scrollsContent || e === handler?.element { above = e }
+            if above == nil, e.scrollsContent || e === handler { above = e }
             return Self.interactive(e) || Self.draggable(e)
         }
         let taker = above.map { screen(of: $0) } ?? under, changes = [runtime.changeCount, under?.runtime.changeCount]
@@ -2722,7 +2725,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         let isSettled = !pointerChanged && changes == [runtime.changeCount, under?.runtime.changeCount]
         let isPassed = wheelPath.owner == nil && passWheel(HostWheel(dx: dx, dy: dy, precise: precise), at: p) { passed in
-            (passed.isEmpty && isSettled ? taker : child(p, stoppingAt: { Self.interactive($0) || Self.draggable($0) || $0.scrollsContent || $0 === handler?.element }, under: passed))
+            (passed.isEmpty && isSettled ? taker : child(p, stoppingAt: { Self.interactive($0) || Self.draggable($0) || $0.scrollsContent || $0 === handler }, under: passed))
                 .flatMap { child in swallower == nil || child.hostElement.map { painter.below(swallower, $0) } == true ? child : nil }
         }
         if isPassed { return true }
@@ -2730,7 +2733,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if pointerChanged { hoverAfterScroll(p) }
             return true
         }
-        let receiver = tokens == nil ? handler.flatMap { yields($0.element, at: p, scrollOnly: true) ? nil : $0.element } : nil
+        let receiver = tokens == nil ? handler.flatMap { yields($0, at: p, scrollOnly: true) ? nil : $0 } : nil
         if let e = scrollView(receiver, at: p, dx: dx, dy: dy, precise: precise) {
             glideOwner = GlideOwner(e, .action)
             hoverAfterScroll(p)
@@ -2763,7 +2766,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             _ = hit(runtime.root, p, collectTargets)
             if let e = container, isBusy(e) { container = nil }
         }
-        var blocksPaging = topHit.map { Self.chain($0.element).contains { $0.style.blocksPaging } } ?? false
+        var blocksPaging = topHit.map { Self.chain($0).contains { $0.style.blocksPaging } } ?? false
         var targets: [ScrollTarget] = []
         var elements: [String: Element] = [:]
         let turnsPages = !LoomWheelGuard.holdsPages(under: top)

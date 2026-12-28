@@ -4,6 +4,7 @@ import CLoomHost
 import Foundation
 import LoomBridge
 import LoomCore
+@_spi(LoomDesktop) import LoomUI
 
 final class RustHostedPage {
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI_PAGES"] != "0"
@@ -36,6 +37,7 @@ final class RustHostedPage {
     private var isAwake = true, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
     private var marked: [Value]?
+    private(set) var listsMoved = false
     var holdsLists: Bool { !isAwake && !scrolls.isEmpty }
     var scrollOffset: CGPoint? { scrolls.first?.offset }
 
@@ -228,11 +230,6 @@ final class RustHostedPage {
         return session.request([.string("swipes"), .list(rows.map(\.value))]) != nil
     }
 
-    func wake(_ layout: () -> Void) {
-        wakeLists(layout)
-        takeSwipes()
-    }
-
     fileprivate func followRows(_ session: LoomLayoutSession, in size: CGSize) -> Bool {
         guard holdsLists, surface?.size == size, let runtime, !runtime.awaitsFlush,
               !runtime.hasBusy, !runtime.hasGeometryBindings, !runtime.document.uses(.onChangeOf, .sound, .audio),
@@ -248,20 +245,22 @@ final class RustHostedPage {
         return true
     }
 
-    func wakeLists(_ layout: () -> Void) {
+    func wake(includingSwipes: Bool = true, _ layout: () -> Void) {
+        defer { if includingSwipes { takeSwipes() } }
+        listsMoved = false
         runtime?.restoreDeferredFlush()
-        guard !isAwake, let runtime, !scrolls.isEmpty else {
-            isAwake = true
-            return layout()
-        }
+        let needsPlaces = holdsLists
         isAwake = true
+        guard needsPlaces, let runtime else { return layout() }
         (pulled, turnedList) = ([], nil)
+        var positions = places(runtime)
         var adopted: Set<Int> = []
         for pass in 0 ..< 5 {
             var moved = false
-            for case (let element, var place) in places(runtime) {
+            for case (let element, var place) in positions {
                 if adopted.insert(place.instance).inserted {
                     let old = element.scrollOffset, known = element.kind == .scroll ? place.distance(deferred: false).map { element.scrollPosition - $0 }.flatMap { abs($0 - place.offset.y) > 0.01 ? $0 : nil } : nil
+                    (runtime.delegate as? Screen)?.hostingView?.preservePendingScroll(element)
                     if element.overscroll != 0 { element.settleScroll(at: element.clampedScrollOffset(element.scrollPosition)) }
                     _ = element.adoptRustScroll(content: known == nil && !runtime.hasGeometryBindings ? place.content : element.contentSize, size: place.size, offset: CGPoint(x: place.offset.x, y: known ?? place.offset.y))
                     if element.scrollOffset != old {
@@ -284,18 +283,14 @@ final class RustHostedPage {
             }
             if pass > 0, !moved { break }
             layout()
+            positions = places(runtime)
         }
-        let known = places(runtime)
-        for (element, _) in known where element.kind == .hscroll { _ = element.takeRevealAnimation() }
-        rowCounts = Dictionary(uniqueKeysWithValues: known.map { (ObjectIdentifier($0.element), $0.place.count) })
+        for (element, _) in positions where element.kind == .hscroll { _ = element.takeRevealAnimation() }
+        rowCounts = Dictionary(uniqueKeysWithValues: positions.map { (ObjectIdentifier($0.element), $0.place.count) })
     }
 
-    func settle() -> Bool {
-        now = clock.now
-        return settle(nil)
-    }
-
-    private func settle(_ next: Surface?) -> Bool {
+    func settle(_ next: Surface? = nil) -> Bool {
+        if next == nil { now = clock.now }
         var gave = giveSwipes()
         guard isAwake || gave else { return true }
         defer { (isAwake, rowCounts) = (false, [:]) }
@@ -494,7 +489,7 @@ final class RustHostedPage {
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { return false }
         if let time, let list = zip(scrolls, motion.scrolls).first(where: { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }) { turned = (list.0.instance, time) }
         rowsChanged = rowsChanged || motion.flags & 16 != 0
-        hasTurned = hasTurned || scrolls.map(\.offset) != motion.scrolls.map(\.offset)
+        if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (hasTurned, listsMoved) = (true, true) }
         (isMoving, isSwiping, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.deadline, motion.scrolls)
         return true
     }
@@ -528,7 +523,7 @@ extension Screen {
         if runtime.hasGeometryBindings, session.awaitsRows { session.buildMoreRows() }
         let hear = {
             if held.followRows(self.session, in: size) { return }
-            if held.holdsLists { held.wakeLists { self.relayout() } }
+            if held.holdsLists { held.wake(includingSwipes: false) { self.relayout() } }
             self.runHandlers(in: size, at: time)
         }
         if needsSwiftLayout || physicsSimulation != nil && (runtime.hasPendingChanges || runtime.hasDeferredRust) { hear() }
