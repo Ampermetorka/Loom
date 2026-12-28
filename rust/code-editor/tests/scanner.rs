@@ -59,3 +59,15 @@ fn nothing_is_found_without_a_limit_or_text() {
     assert_eq!(image_calls("Image(\"star\")", 0), Vec::<String>::new());
     assert_eq!(image_calls("Image(\"a\") Image(\"b\")", 1), ["a"]);
 }
+
+#[test]
+fn string_context_uses_utf16_offsets_across_lines() {
+    let source: Vec<_> = "\"😀\\(x)\"\n/* \" */\n\"\"\"a\nb\"\"\"".encode_utf16().collect();
+    let inside = |cursor| loom_code_editor::is_in_string(&source, cursor);
+    for cursor in [1, 2, 3, 4, 7, 20, 22, 23] {
+        assert!(inside(cursor), "{cursor}");
+    }
+    for cursor in [0, 5, 6, 8, 13, 17, source.len(), usize::MAX] {
+        assert!(!inside(cursor), "{cursor}");
+    }
+}

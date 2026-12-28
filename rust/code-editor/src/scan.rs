@@ -19,21 +19,20 @@ impl Region {
 /// Whether the cursor (a UTF-16 offset) is inside a string of Loom source.
 pub fn is_in_string(units: &[u16], cursor: usize) -> bool {
     let cursor = cursor.min(units.len());
-    let prefix = String::from_utf16_lossy(&units[..cursor]);
-    let bytes = prefix.as_bytes();
-    let limit = bytes.len();
+    let prefix = &units[..cursor];
+    let limit = prefix.len();
     let mut stack = vec![Region::Code];
     let mut i = 0;
     while i < limit {
-        let c = bytes[i];
+        let c = prefix[i];
         if !matches!(c, 10 | 34 | 40 | 41 | 42 | 47 | 92) {
             i += 1;
             continue;
         }
-        let next = if i + 1 < limit { bytes[i + 1] } else { 0 };
+        let next = if i + 1 < limit { prefix[i + 1] } else { 0 };
         let top = stack[stack.len() - 1];
         if c == 10 && top.ends_at_line_break() {
-            stack = vec![Region::Code];
+            stack.truncate(1);
             i += 1;
             continue;
         }
@@ -50,7 +49,7 @@ pub fn is_in_string(units: &[u16], cursor: usize) -> bool {
                     continue;
                 }
                 if c == 34 {
-                    if i + 2 < limit && next == 34 && bytes[i + 2] == 34 {
+                    if i + 2 < limit && next == 34 && prefix[i + 2] == 34 {
                         stack.push(Region::RawString);
                         i += 3;
                         continue;
@@ -81,7 +80,7 @@ pub fn is_in_string(units: &[u16], cursor: usize) -> bool {
                 }
             }
             Region::RawString => {
-                if c == 34 && i + 2 < limit && next == 34 && bytes[i + 2] == 34 {
+                if c == 34 && i + 2 < limit && next == 34 && prefix[i + 2] == 34 {
                     stack.pop();
                     i += 3;
                     continue;
