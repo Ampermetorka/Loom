@@ -213,17 +213,30 @@ impl TextRequest<'_> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BlockPart {
+    Rect { radii: [f32; 4], group: u32 },
+    Fillet { left: bool, top: bool, group: u32 },
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TextBackground {
     pub frame: Frame,
     pub radius: f32,
     pub color: u32,
     pub covers_text: bool,
+    pub block: Option<BlockPart>,
 }
 
 impl TextBackground {
     pub fn valid(self) -> bool {
-        crate::list::frame_ok(self.frame) && self.radius.is_finite() && self.radius >= 0.
+        crate::list::frame_ok(self.frame)
+            && self.radius.is_finite()
+            && self.radius >= 0.
+            && match self.block {
+                Some(BlockPart::Rect { radii, .. }) => radii.iter().all(|r| r.is_finite() && *r >= 0.),
+                _ => true,
+            }
     }
 }
 
@@ -1272,6 +1285,7 @@ mod text_clipping_tests {
             color: 0xff,
             radius: 2.,
             covers_text: false,
+            block: None,
         };
         let cut = text_clip(view, bounds, std::iter::empty(), &[mark]);
         assert_eq!(cut, Some(Frame { x: 8., y: 13., width: 84., height: 30. }));

@@ -873,7 +873,7 @@ mod tests {
     }
 
     fn tint(frame: Frame) -> TextBackground {
-        TextBackground { frame, radius: 2., color: 255, covers_text: false }
+        TextBackground { frame, radius: 2., color: 255, covers_text: false, block: None }
     }
 
     #[test]

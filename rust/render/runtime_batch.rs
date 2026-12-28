@@ -415,13 +415,125 @@ pub(super) fn draw(
                     host::loom_clip_push(x, y, width, height);
                 }
                 let marks = |batch: &mut Batch<'_>, backgrounds: &[TextBackground], covers_text, opacity| {
-                    backgrounds.iter().filter(|mark| mark.covers_text == covers_text).try_for_each(|background| {
-                        if !background.valid() { return Err(Error::Geometry); }
-                        quad(batch, Quad {
-                            shape: BoxShape {frame: background.frame, radii: [background.radius; 4], smooth: false},
-                            color: super::faded(background.color, opacity), ..Default::default()
-                        })
-                    })
+                    use loom_render::page_text::BlockPart;
+                    const ARC: f64 = 0.5522847498;
+                    let pt = |x: f64, y: f64| {
+                        let (tx, ty) = exact.map_or((x, y), |t| t.apply(x, y));
+                        (tx as f32, ty as f32)
+                    };
+                    let mut i = 0;
+                    while i < backgrounds.len() {
+                        let background = backgrounds[i];
+                        i += 1;
+                        if background.covers_text != covers_text {
+                            continue;
+                        }
+                        if !background.valid() {
+                            return Err(Error::Geometry);
+                        }
+                        let Some(part) = background.block else {
+                            quad(batch, Quad {
+                                shape: BoxShape {frame: background.frame, radii: [background.radius; 4], smooth: false},
+                                color: super::faded(background.color, opacity), ..Default::default()
+                            })?;
+                            continue;
+                        };
+                        let group = match part {
+                            BlockPart::Rect { group, .. } | BlockPart::Fillet { group, .. } => group,
+                        };
+                        let color = super::faded(background.color, opacity);
+                        let mut end = i;
+                        while end < backgrounds.len() {
+                            let next = backgrounds[end];
+                            if next.covers_text != covers_text || next.color != background.color {
+                                break;
+                            }
+                            let same = matches!(
+                                next.block,
+                                Some(BlockPart::Rect { group: g, .. } | BlockPart::Fillet { group: g, .. }) if g == group
+                            );
+                            if !same {
+                                break;
+                            }
+                            if !next.valid() {
+                                return Err(Error::Geometry);
+                            }
+                            end += 1;
+                        }
+                        if color & 255 != 0 {
+                            host::loom_path_begin();
+                            for item in &backgrounds[i - 1..end] {
+                                let f = item.frame;
+                                match item.block {
+                                    Some(BlockPart::Fillet { left, top, .. }) => {
+                                        let (px, cx) = if left { (f.x + f.width, f.x) } else { (f.x, f.x + f.width) };
+                                        let (py, cy) = if top { (f.y, f.y + f.height) } else { (f.y + f.height, f.y) };
+                                        let mut bend = [
+                                            (px, cy),
+                                            (px, cy + (py - cy) * ARC),
+                                            (cx + (px - cx) * ARC, py),
+                                            (cx, py),
+                                        ];
+                                        if left != top {
+                                            bend.reverse();
+                                        }
+                                        let (mx, my) = pt(px, py);
+                                        let (l0, l1) = pt(bend[0].0, bend[0].1);
+                                        let (c1x, c1y) = pt(bend[1].0, bend[1].1);
+                                        let (c2x, c2y) = pt(bend[2].0, bend[2].1);
+                                        let (ex, ey) = pt(bend[3].0, bend[3].1);
+                                        host::loom_path_move(mx, my);
+                                        host::loom_path_line(l0, l1);
+                                        host::loom_path_cubic(c1x, c1y, c2x, c2y, ex, ey);
+                                        host::loom_path_close();
+                                    }
+                                    Some(BlockPart::Rect { radii, .. }) => {
+                                        let [tl, tr, br, bl] = radii.map(f64::from);
+                                        let (x0, y0, x1, y1) = (f.x, f.y, f.x + f.width, f.y + f.height);
+                                        let (mx, my) = pt(x0 + tl, y0);
+                                        host::loom_path_move(mx, my);
+                                        let (lx, ly) = pt(x1 - tr, y0);
+                                        host::loom_path_line(lx, ly);
+                                        if tr > 0. {
+                                            let (a, b) = pt(x1 - tr * (1. - ARC), y0);
+                                            let (c, d) = pt(x1, y0 + tr * (1. - ARC));
+                                            let (e, g) = pt(x1, y0 + tr);
+                                            host::loom_path_cubic(a, b, c, d, e, g);
+                                        }
+                                        let (lx, ly) = pt(x1, y1 - br);
+                                        host::loom_path_line(lx, ly);
+                                        if br > 0. {
+                                            let (a, b) = pt(x1, y1 - br * (1. - ARC));
+                                            let (c, d) = pt(x1 - br * (1. - ARC), y1);
+                                            let (e, g) = pt(x1 - br, y1);
+                                            host::loom_path_cubic(a, b, c, d, e, g);
+                                        }
+                                        let (lx, ly) = pt(x0 + bl, y1);
+                                        host::loom_path_line(lx, ly);
+                                        if bl > 0. {
+                                            let (a, b) = pt(x0 + bl * (1. - ARC), y1);
+                                            let (c, d) = pt(x0, y1 - bl * (1. - ARC));
+                                            let (e, g) = pt(x0, y1 - bl);
+                                            host::loom_path_cubic(a, b, c, d, e, g);
+                                        }
+                                        let (lx, ly) = pt(x0, y0 + tl);
+                                        host::loom_path_line(lx, ly);
+                                        if tl > 0. {
+                                            let (a, b) = pt(x0, y0 + tl * (1. - ARC));
+                                            let (c, d) = pt(x0 + tl * (1. - ARC), y0);
+                                            let (e, g) = pt(x0 + tl, y0);
+                                            host::loom_path_cubic(a, b, c, d, e, g);
+                                        }
+                                        host::loom_path_close();
+                                    }
+                                    None => {}
+                                }
+                            }
+                            host::loom_path_fill(color, false);
+                        }
+                        i = end;
+                    }
+                    Ok(())
                 };
                 let dust = |batch: &mut Batch<'_>, spoilers: &[super::Frame], opacity| {
                     super::desktop_dust::paint(batch, input.display, spoilers, exact.unwrap_or(Affine::IDENTITY), color, opacity)
