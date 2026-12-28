@@ -291,6 +291,41 @@ fn a_page_of_particles_has_the_pixels_of_the_window() {
 }
 
 #[test]
+fn a_moved_text_has_the_pixels_of_a_text_that_stands_there() {
+    use loom_render::{runtime::Grid, scene_drawing::SceneDrawing, software::paint_with_text};
+    let hex = concat!(
+        "4c4f4f4d040004000241670a746f704c656164696e6708696e66696e697479000000000005030002",
+        "000005011900031a00030004000005011900031a2c00033c2d000328001100020a0003020b000302",
+        "000200012f0003b4010102020003020005020d0005030f000503030001030400000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let whole = Frame { width: 60., height: 40., ..Frame::default() };
+    for scale in [1usize, 2] {
+        with_glyphs(|glyphs| {
+            let viewport = Size { width: whole.width, height: whole.height };
+            let surface = PageSurface { viewport, grid: Grid { backing: scale as f64, ..Default::default() }, ..Default::default() };
+            let mut host = DesktopMeasurer::new(scale as f64);
+            let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+            let snapshot = page.snapshot().unwrap();
+            let mut native = NativePage::default();
+            let prepared = native.proof_scene(&snapshot).unwrap();
+            let runtime = prepared.frame();
+            let drawing = SceneDrawing::new(snapshot.display.drawing().unwrap(), whole, runtime.resources, snapshot.display).unwrap();
+            let screen = Surface { width: 60., height: 40., scale: scale as f32, effects: true };
+            let image = paint_with_text(screen, drawing.list(), drawing.frame(runtime), glyphs).unwrap();
+            let pixels = image.bgra().as_chunks::<4>().0;
+            let part = |x: usize, y: usize| (0..20 * scale).flat_map(move |row| {
+                let start = ((y * scale + row) * 60 + x) * scale;
+                pixels[start..start + 30 * scale].iter().copied()
+            });
+            assert!(part(0, 0).filter(|pixel| pixel[3] > 0).count() > 30);
+            assert!(part(0, 0).eq(part(30, 20)), "{scale}");
+        });
+    }
+}
+
+#[test]
 fn letters_with_colors_of_their_own_have_the_pixels_of_the_window() {
     use loom_render::{runtime::Grid, software::paint_on_background};
     let hex = concat!(

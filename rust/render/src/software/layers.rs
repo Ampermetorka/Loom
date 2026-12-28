@@ -71,6 +71,14 @@ fn op_bounds(ops: &[Op]) -> Edges {
 }
 
 impl<'a> Painter<'a> {
+    pub(super) fn own_pose(&self, layer: &DisplayLayer) -> Pose {
+        let runtime = self.runtime;
+        if self.transformed && runtime.display.surface().is_none() {
+            return Pose::default();
+        }
+        runtime.resources.layout().map_or_else(Pose::default, |layout| layer_pose(layout, layer))
+    }
+
     pub(super) fn display_layer(
         &self,
         image: &mut PictureLayer,
@@ -101,11 +109,7 @@ impl<'a> Painter<'a> {
         {
             return self.placed_picture(image, layer, *frame, *radius, clip);
         }
-        let pose = self
-            .runtime
-            .resources
-            .layout()
-            .map_or_else(Pose::default, |layout| layer_pose(layout, layer));
+        let pose = self.own_pose(layer);
         let placed = pose != Pose::default();
         if placed {
             if ops.iter().any(|op| matches!(op, Op::Text { .. })) {
@@ -115,11 +119,10 @@ impl<'a> Painter<'a> {
                 return Err(PaintError::Unsupported("transformed picture"));
             }
         }
-        let placed_by_scene = self.transformed && display.surface().is_none();
-        let place = if !placed || placed_by_scene {
-            None
-        } else {
+        let place = if placed {
             Some(transform(layer.frame, pose)?)
+        } else {
+            None
         };
         if place.is_some_and(|t| !even(t) && t.inverse().is_none()) {
             return Ok(());
