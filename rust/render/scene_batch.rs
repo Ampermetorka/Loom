@@ -1532,7 +1532,7 @@ impl Painter<'_> {
             let (batch_joined, lenses) = (batch.joined.len(), batch.lenses.len());
             self.dressed(batch, look.own, range.clone(), inner)?;
             super::exit_groups::preserve(&mut batch.sources[before..]);
-            if layer::loom_fade_end(canvas.alpha as f32) {
+            if layer::fade_end(canvas.alpha as f32, batch.keeps_wholes) {
                 return Ok(());
             }
             self.joined = joined;

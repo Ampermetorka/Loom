@@ -1137,6 +1137,17 @@ impl Groups {
                     ref shape => direct && shifts(shape),
                 });
                 let transformed = reaches_corner || (transformed && !scales);
+                let (items, opacity) = match items.split_last() {
+                    Some((Item { shape: Shape::Quad(_, _, super::super::Fill::FadeSheet { color, children }, ..), .. }, body))
+                        if *children as usize == body.len() && scales && size == 1. && !transformed
+                            && boost == 1. && is_plain && !blur && !frosted && source.fades.is_empty()
+                            && source.matched.is_empty() && source.arrivals.is_empty() && source.joined.is_empty()
+                            && source.sweeps.is_empty() =>
+                    {
+                        (body, opacity * f64::from(1. - color.a))
+                    }
+                    _ => (items, opacity),
+                };
                 if blur {
                     soft::loom_blur_begin();
                 }
@@ -1918,6 +1929,11 @@ pub(super) fn adjust_opacity(
     };
     let adjust_fill = |fill: &mut Fill, stops: &mut [(f32, gpui::Hsla)]| match fill {
         Fill::Solid(color) => packed(&mut color.a),
+        Fill::FadeSheet { color, .. } => {
+            let mut color = *color;
+            packed(&mut color.a);
+            *fill = Fill::Solid(color);
+        }
         Fill::Gradient { start, len, .. } => {
             let range = *start as usize..(*start as usize).saturating_add(usize::from(*len));
             if let Some(slice) = stops.get_mut(range) {

@@ -416,7 +416,7 @@ pub(super) fn sides(radii: &Corners<Pixels>) -> [f32; 4] {
 impl Ink {
     fn new(fill: Fill, stops: &[Stop]) -> Self {
         match fill {
-            Fill::Solid(color) => Ink::Solid(color),
+            Fill::Solid(color) | Fill::FadeSheet { color, .. } => Ink::Solid(color),
             Fill::Gradient { angle, start, len } => Ink::Gradient(angle, stops[start as usize..start as usize + usize::from(len)].to_vec()),
         }
     }

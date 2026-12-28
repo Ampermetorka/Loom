@@ -5039,3 +5039,74 @@ fn the_total_of_a_pie_rolls_to_its_new_text() {
     assert_eq!(inks(1.), [157, 157, 125, 131, 137, 91, 176]);
     assert_eq!(inks(1.25), [296, 296, 218, 229, 245, 167, 322]);
 }
+
+#[test]
+fn a_leaving_rows_opacity_covers_the_part_scrolled_into_view() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let plain = concat!(
+        "4c4f4f4d060008000573686f776e072366303030303007233030303066300a746f704c656164696e670723303030303030046869",
+        "6465137374727563747572616c416e696d6174696f6e01010700010102000201010001000101010000010a0500020a0003a0010b",
+        "00037800110003110005020a0003a0010b00037800110003110005030a0003100b00037800020004020005040a0003a0010b0003",
+        "78160004000000000000e03f02010213000001030f000126010001040500020a0003a0010b0003a0010000000101000300030005",
+        "060c0003ec00010a0003500b0003a0010107000002010003001100050501080901060000000800049a9999999999d93f00",
+    );
+    let striped = concat!(
+        "4c4f4f4d060009000573686f776e07233230323032300723653063303830072366303030303007233030303066300a746f704c65",
+        "6164696e670468696465137374727563747572616c416e696d6174696f6e01010800010102000201010001000101010000010e11",
+        "0003110005020a0003a0010b0003a00100110003110005030a0003a0010b0003f00100000001010003000200010500020a0003a0",
+        "010b00037800110003110005040a0003a0010b00037800110003110005050a0003100b00037800020004020005060a0003a0010b",
+        "000378160004000000000000e03f02040513000001060f000126010001070500020a0003a0010b0003a001000000010100030003",
+        "0308090200010200050602020a0c0003ec00010a0003500b0003a001010b00000101000300010c0d01070000000800049a999999",
+        "9999d93f00",
+    );
+    let _guard = media::tests::exclusive();
+    for (hex, upper, lower) in [(plain, [0; 3], [0; 3]), (striped, [32; 3], [224, 192, 128])] {
+        let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        for scale in [1., 2.] {
+            let mut capture = Capture::open(40., 80., scale).unwrap();
+            let mut surface = PageSurface { viewport: Size { width: 40., height: 80. }, ..Default::default() };
+            surface.grid.backing = f64::from(scale);
+            let mut host = NativeHost::default();
+            let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+            let mut native = NativePage::default();
+            let list = {
+                let shown = page.snapshot().unwrap();
+                let scrolls = |&i: &usize| shown.layout.element(i).is_some_and(|e| shown.layout.layout.tree.n(e).kind == loom_render::Kind::Scroll);
+                (0..shown.session.instances().len()).find(scrolls).unwrap() as u32
+            };
+            let mut scrolled = false;
+            for (now, hide, distance, top, alpha_eighths) in [
+                (0., false, 0., 60, 4),
+                (0., true, 0., 60, 4),
+                (0.2, false, 0., 60, 2),
+                (0.2, false, 10., 50, 2),
+                (0.3, false, 0., 50, 1),
+                (0.42, false, 0., 80, 0),
+            ] {
+                surface.now = now;
+                scrolled |= distance > 0.;
+                let hide = hide.then(|| PageEvent::Set(SlotId(0), StateInput::Bool(false)));
+                let snapshot = page.step(hide.as_slice(), &[Scroll { instance: list, distance }], surface, &mut host).unwrap();
+                let scene = native.proof_scene(&snapshot).unwrap();
+                capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+                let picture = capture.expose().unwrap();
+                let factor = scale as u32;
+                for (x, y, pixel) in picture.enumerate_pixels() {
+                    let background = if scrolled && y >= 70 * factor { lower } else { upper };
+                    let mut expected = [background[0], background[1], background[2], 255];
+                    if y >= top * factor {
+                        let painted = if x < 8 * factor { 2 } else { 0 };
+                        for (channel, value) in expected[..3].iter_mut().enumerate() {
+                            let ink = if channel == painted { 240 } else { 0 };
+                            let mixed = u16::from(*value) * (8 - alpha_eighths) + ink * alpha_eighths;
+                            assert_eq!(mixed % 8, 0);
+                            *value = (mixed / 8) as u8;
+                        }
+                    }
+                    assert_eq!(pixel.0, expected, "{scale}x at {now}s, pixel ({x}, {y}), background {background:?}");
+                }
+            }
+        }
+    }
+}
