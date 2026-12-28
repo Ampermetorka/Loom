@@ -211,7 +211,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private var cleanup: Timer? { didSet { oldValue?.invalidate() } }
     private var deadline = Double.infinity, isMoving = false, stopFrames: (() -> Void)?, commitObserver: CFRunLoopObserver?, observing = false
     private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), isWorking = false, waiting: (reason: LoomRustTimes.Reason, swift: Double)?
-    private var scrollBranches: [Bool] = [], places: [LoomRustPlace] = [], slid: Int?, shown: CGFloat = 0
+    private var places: [LoomRustPlace] = [], slid: Int?, shown: CGFloat = 0
     private(set) var isLive = false, hasFailed = false, hasBusy = false
     var reducesMotion = LoomAccessibilityDisplay.reduceMotion() { didSet { if reducesMotion != oldValue { surfaceChanged() } } }
     var shownContent: CALayer? { isLive ? root : nil }
@@ -685,7 +685,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             var style = Style()
             guard let leaf = reader.readLeaf(into: &style) else { return nil }
             let isFree: (Element) -> Bool = { $0.kind == node.kind && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !self.ownsField(ObjectIdentifier($0)) }
-            let previous = layer.owner ?? view.controlElements.values.first(where: isFree) ?? elements(isFree)[Int32(index)]?.first
+            let previous = layer.owner ?? view.controlElements.values.first(where: isFree) ?? view.runtime.elements(isFree)[Int32(index)]?.first
             if let previous, !borrowedSlots.contains(where: { $0.element === previous }) { borrowedSlots.append((previous, previous.lendSlot())) }
             return host(Element.hostedTarget(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
         }
@@ -837,7 +837,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         display.sceneChanged = { [weak self] in self?.resources += 1; self?.sync(.update) }
         let runtime = view.runtime, theme = view.appliedTheme
         spokenItems.removeAll(); spokenScroll = nil; spokenRowName = ""
-        scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
         let colors = LoomRustSession.colors(theme)
         let current = currentSurface(); surface = current
         runtime.startPageSession(LoomRustSession.start)
@@ -939,31 +938,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return motion.scrolls
     }
 
-    private func scrollElements() -> [Int32: [Element]] { elements({ $0.kind.isScroll }, branches: scrollBranches) }
-
-    static func scrollBranches(_ nodes: [Node]) -> [Bool] {
-        var known = [Bool?](repeating: nil, count: nodes.count)
-        func holds(_ index: Int32) -> Bool {
-            guard nodes.indices.contains(Int(index)) else { return true }
-            let node = nodes[Int(index)]
-            if let known = known[Int(index)] { return known }
-            let found = node.children.reduce(false) { holds($1) || nodes.indices.contains(Int($1)) && nodes[Int($1)].kind.isScroll || $0 }
-            known[Int(index)] = found
-            return found
-        }
-        return nodes.indices.map { holds(Int32($0)) }
-    }
-
-    private func elements(_ isWanted: (Element) -> Bool, branches: [Bool] = []) -> [Int32: [Element]] {
-        var result: [Int32: [Element]] = [:]
-        func visit(_ e: Element) {
-            if isWanted(e) { result[e.node, default: []].append(e) }
-            if !branches.indices.contains(Int(e.node)) || branches[Int(e.node)] { e.children.forEach(visit) }
-        }
-        visit(view.runtime.root)
-        return result
-    }
-
     private var pageStrips: [Int32: Element] = [:], contentResized = false, slipped: [Element] = []
     private func distances(_ elements: inout [Int32: [Element]]?, adoptOffset: Bool = false) -> [Value]? {
         guard let scrolls = readMotion() else { return nil }
@@ -972,7 +946,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         let shifted = adoptOffset ? [] : places.filter { $0.shift != 0 }
         places.removeAll(keepingCapacity: true); guard !scrolls.isEmpty else { return [] }
-        var known = elements ?? scrollElements(), counts: [Int32: Int] = [:]
+        var known = elements ?? view.runtime.scrollElements(), counts: [Int32: Int] = [:]
         if !adoptOffset, view.rustDeferredLayout { known.merge(pageStrips.mapValues { [$0] }) { built, _ in built } }
         if adoptOffset, view.rustDeferredLayout, !view.runtime.hasPagers, let page {
             for s in scrolls where known[s.node] == nil && view.runtime.document.nodes.indices.contains(Int(s.node)) {
@@ -984,7 +958,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             }
         }
         if adoptOffset, scrolls.contains(where: { let i = counts[$0.node, default: 0]; counts[$0.node] = i + 1; return i >= (known[$0.node]?.count ?? 0) }) {
-            view.wakeSwiftLayout(); known = scrollElements()
+            view.wakeSwiftLayout(); known = view.runtime.scrollElements()
         }
         elements = known
         var seen: [Int32: Int] = [:], result: [Value] = []
@@ -1018,16 +992,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             guard scrolls.contains(where: { $0.node == element.node }) else { element.rendered = false; return false }
             return element.kind == .scroll || element === view.paging.pager
         }
-    }
-
-    func alignSwiftScrolls() -> Bool {
-        guard isLive else { return false }
-        var moved = false, known: [Int32: [Element]]?
-        if !pageStrips.isEmpty { _ = distances(&known) }
-        for var place in places {
-            if place.align(to: view.runtime.lazyForEaches, shift: slid == place.instance ? shown : 0, settled: view.settleLazyRowsForRustWake) { moved = true }
-        }
-        return moved
     }
 
     @discardableResult func deferRowReport(_ scroll: Element) -> Bool {
@@ -1173,7 +1137,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func placeFields(_ fields: [Element]? = nil, inRust: Bool) {
         let places = inRust ? fieldPlaces.allObjects.filter { (fields == nil || $0.sublayers?.isEmpty != false) && isShown($0) } : []
         guard !inRust || !places.isEmpty else { return }
-        for element in fields ?? Array(elements({ $0.kind.isInkedField || $0.kind == .scene3D }).values.joined()) {
+        for element in fields ?? Array(view.runtime.elements({ $0.kind.isInkedField || $0.kind == .scene3D }).values.joined()) {
             guard let own = element.renderObject as? CALayer else { continue }
             let control = view.natives[ObjectIdentifier(element)], inked = own as? LoomInkedField
             guard control != nil || inked != nil || element.kind == .scene3D else { continue }
@@ -1505,7 +1469,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func forEachName(where isWanted: (Element) -> Bool, _ body: (Element, UInt32) -> Void) {
-        let wanted = Set(elements(isWanted).keys)
+        let wanted = Set(view.runtime.elements(isWanted).keys)
         if !wanted.isEmpty { Self.forEachName(view.runtime.root, nodes: wanted, where: isWanted, body) }
     }
 
@@ -1812,7 +1776,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     private func returnHostedLayers() {
         guard view.hostedLayers != nil else { return }
-        for element in elements({ $0.kind == .media }).values.joined() {
+        for element in view.runtime.elements({ $0.kind == .media }).values.joined() {
             guard let own = element.renderObject as? LoomLayer, let hosted = own.hosted?.layer, hosted.superlayer !== own else { continue }
             own.insertSublayer(hosted, at: 0)
         }

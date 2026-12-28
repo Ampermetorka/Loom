@@ -264,8 +264,7 @@ final class RustHostedPage {
     }
 
     func places(_ runtime: LoomRuntime) -> [(element: Element, place: LoomRustPlace)] {
-        var known: [Int32: [Element]] = [:]
-        runtime.root.forEachInSubtree { if $0.kind.isScroll || $0.kind == .tokenField { known[$0.node, default: []].append($0) } }
+        let known = runtime.scrollElements(andTokenFields: true)
         return scrolls.compactMap { scroll in
             var same = known[scroll.node] ?? []
             if same.count > 1 || scrolls.contains(where: { $0.node == scroll.node && $0.instance != scroll.instance }) {
@@ -291,9 +290,7 @@ final class RustHostedPage {
     }
 
     private func element(_ id: Int, _ node: Int32) -> Element? {
-        var candidates: [Element] = []
-        runtime?.root.forEachInSubtree { if $0.node == node { candidates.append($0) } }
-        let matches = handles(candidates).filter { $0.id == id }
+        let matches = handles(runtime?.elements { $0.node == node }[node] ?? []).filter { $0.id == id }
         guard matches.count == 1 else { return nil }
         swiped = (id, Weak(element: matches[0].element))
         return matches[0].element
