@@ -3594,11 +3594,16 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         let e = painter.field?.element, edit = painter.field?.edit, secure = painter.field?.ownsInput == false || (e.map { Field.secret($0) || Field.takesKeys($0) } ?? false)
         let marked = edit?.marked
         let caret = painter.field.flatMap { self.caret($0.session, $0.edit.selection) } ?? CGRect.zero
-        RenderWindows.current.publish(RenderedField(session: painter.field?.session ?? 0, text: secure ? "" : edit?.text ?? "", isSecret: secure, anchor: UInt32(edit?.anchor ?? 0), caret: UInt32(edit?.caret ?? 0),
-                                                    marked: marked.map { UInt32($0.lowerBound)..<UInt32($0.upperBound) }, frame: caret))
-        guard let field = painter.field, let edit else { return }
+        let field = RenderedField(session: painter.field?.session ?? 0, text: secure ? "" : edit?.text ?? "", isSecret: secure, anchor: UInt32(edit?.anchor ?? 0), caret: UInt32(edit?.caret ?? 0),
+                                  marked: marked.map { UInt32($0.lowerBound)..<UInt32($0.upperBound) }, frame: caret)
+        RenderWindows.current.publish(field)
+        if let edit { trace(field, undo: edit.undoDepth) }
+    }
+
+    func trace(_ field: RenderedField, undo: Int) {
         guard Log.verbose else { return }
-        let line = "field \(field.session) \(secure ? "secure" : edit.text.debugDescription) selection \(edit.anchor)..\(edit.caret) marked \(marked.map { "\($0.lowerBound)..\($0.upperBound)" } ?? "none") undo \(edit.undoDepth) caret \(caret.minX) \(caret.minY) \(caret.width) \(caret.height)"
+        let caret = field.frame
+        let line = "field \(field.session) \(field.isSecret ? "secure" : field.text.debugDescription) selection \(field.anchor)..\(field.caret) marked \(field.marked.map { "\($0.lowerBound)..\($0.upperBound)" } ?? "none") undo \(undo) caret \(caret.minX) \(caret.minY) \(caret.width) \(caret.height)"
         if line != traced { Log.warn(line) }
         traced = line
     }
@@ -3612,7 +3617,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func edit(_ sent: UInt32, session asked: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) {
         let isRepeat = sent == Self.repeatedText, kind = isRepeat ? 0 : sent
         #if os(Linux) || os(Windows)
-        if let typist = Self.rustTypist { return typist.rustEdit(kind, text: text, selected: selected) }
+        if let typist = Self.rustTypist { return typist.rustEdit(kind, session: asked, range: range, text: text, selected: selected) }
         #endif
         let session = asked == 0 && kind == 0 ? heldSession ?? 0 : asked
         if let owner = owner(session), owner !== self { return owner.edit(kind, session: session, range: range, text: text, selected: selected) }
@@ -3657,6 +3662,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func caret(_ session: UInt32, _ range: Range<Int>) -> CGRect? {
+        #if os(Linux) || os(Windows)
+        if let caret = Self.rustCaret(session, range) { return caret }
+        #endif
         if let owner = owner(session), owner !== self { return owner.caret(session, range) }
         guard let field = painter.field, field.session == session, let e = field.element else { return nil }
         if KeyEntry.holds(e) { return fieldFrame(session) }
@@ -3678,6 +3686,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func index(_ session: UInt32, _ p: CGPoint) -> Int? {
+        #if os(Linux) || os(Windows)
+        if let index = Self.rustIndex(session, p) { return index }
+        #endif
         if let owner = owner(session), owner !== self { return owner.index(session, owner.placement.inverse?.apply(p) ?? p) }
         guard let field = painter.field, field.session == session, let e = field.element, !KeyEntry.holds(e), e.kind != .codeField else { return nil }
         return spot(e, field, p).offset
@@ -3685,7 +3696,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func paste(_ text: String) {
         #if os(Linux) || os(Windows)
-        if let typist = Self.rustTypist { return typist.rustEdit(4, text: text, selected: nil) }
+        if let typist = Self.rustTypist { return typist.rustEdit(4, session: 0, range: nil, text: text, selected: nil) }
         #endif
         if painter.field == nil, let child = nested.values.first(where: \.editing) { return child.paste(text) }
         top.painter.menu = nil
@@ -3876,7 +3887,12 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func passEvent() { passed = true }
 
     public var isWriting: Bool { painter.field?.edit.text.isEmpty == false || nested.values.contains(where: \.isWriting) }
-    public var isComposingText: Bool { painter.field?.edit.marked != nil || nested.values.contains(where: \.isComposingText) }
+    public var isComposingText: Bool {
+        #if os(Linux) || os(Windows)
+        if Self.composesInRust { return true }
+        #endif
+        return painter.field?.edit.marked != nil || nested.values.contains(where: \.isComposingText)
+    }
 
     private func handles(_ name: String) -> Bool { (routesKeys || name != "key") && document.handlers.contains { $0.name == name } }
 

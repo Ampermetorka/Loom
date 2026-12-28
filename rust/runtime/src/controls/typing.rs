@@ -54,10 +54,25 @@ pub struct Row {
 #[derive(Default)]
 pub struct Rows {
     pub rows: Vec<Row>,
-    pub visible_height: f64,
+    pub area: Frame,
 }
 
 impl Rows {
+    pub fn frame(&self, units: Range<usize>) -> Frame {
+        let covered = self.rows.iter().find_map(|row| {
+            let (start, end) = (units.start.max(row.units.start), units.end.min(row.units.end));
+            let [from, to] = [start, end].map(|unit| row.places.place(unit).map(|place| place.x));
+            let (from, to) = (start < end).then_some(from.zip(to))??;
+            Some(Frame { x: from.min(to), y: row.y, width: (to - from).abs(), height: row.height })
+        });
+        let laid = self.rows.last().map_or(0, |row| row.units.end);
+        let found = covered.unwrap_or_else(|| self.caret(Caret { index: units.start.min(laid), upstream: false }));
+        let area = self.area;
+        let across = [found.x, found.x + found.width].map(|x| x.max(area.x).min(area.x + area.width));
+        let down = [found.y, found.y + found.height].map(|y| y.max(area.y).min(area.y + area.height));
+        Frame { x: across[0], y: down[0], width: across[1] - across[0], height: down[1] - down[0] }
+    }
+
     fn row(&self, at: Caret) -> Option<(usize, &Row)> {
         let found = if at.upstream {
             self.rows.iter().position(|r| r.units.end >= at.index)
@@ -148,7 +163,7 @@ impl TextGeometry for Rows {
     fn metrics(&self) -> PageMetrics {
         PageMetrics {
             used_height: self.rows.last().map_or(0., |r| r.y + r.height),
-            visible_height: self.visible_height,
+            visible_height: self.area.height,
             line_height: self.rows.first().map_or(0., |r| r.height),
         }
     }
@@ -175,6 +190,12 @@ pub enum Typed<'a> {
         start: usize,
         end: usize,
     },
+    Replace {
+        range: [usize; 2],
+        text: &'a str,
+        marked: Option<[usize; 2]>,
+    },
+    Select([usize; 2]),
     Unmark,
     Focus(Option<usize>, Option<Press>),
     Caret { offset: usize, word: bool },
@@ -261,7 +282,7 @@ impl Typing {
         let keeps_view = match input {
             Typed::Focus(..) | Typed::Caret { .. } | Typed::Reach(_) => true,
             Typed::Key { code, letter, flags } => matches!(editor_command(system, code, letter, flags), None | Some("copy:")),
-            Typed::Text(_) | Typed::Paste(_) | Typed::Marked { .. } | Typed::Unmark => false,
+            Typed::Text(_) | Typed::Paste(_) | Typed::Marked { .. } | Typed::Replace { .. } | Typed::Select(_) | Typed::Unmark => false,
         };
         if !keeps_view {
             self.drag.show_caret();
@@ -284,8 +305,25 @@ impl Typing {
                 self.editor.edit.mark(text, Some(start..end));
                 self.editing.reset_selection();
             }
+            Typed::Replace { range: [from, to], text, marked } => {
+                let edit = &mut self.editor.edit;
+                match marked {
+                    Some([start, end]) => edit.mark_range(Some(from..to), text, Some(start..end)),
+                    None => {
+                        edit.replace_range(rules, Some(from..to), text, EditKind::Typing)?;
+                    }
+                }
+                self.editing.reset_selection();
+            }
+            Typed::Select([start, end]) => {
+                self.editor.edit.select(start, end);
+                self.editing.reset_selection();
+            }
             Typed::Unmark => self.editor.edit.unmark(rules)?,
-            Typed::Focus(..) => self.drag.release(),
+            Typed::Focus(..) => {
+                self.drag.release();
+                self.editor.edit.unmark(rules)?;
+            }
             Typed::Caret { offset, word } => {
                 self.editing.click(&mut self.editor.edit, rules, offset, word)?;
             }
@@ -373,6 +411,7 @@ mod tests {
     use super::{InstanceId, Point, Row, Rows, System, Typed, Typing, COMMAND};
     use crate::controls::characters::AsciiCharacters;
     use crate::controls::caret_places::{CaretPlaces, Letter};
+    use crate::model::Frame;
     use std::ops::Range;
 
     #[test]
@@ -455,7 +494,7 @@ mod tests {
             right_to_left: false,
             places: CaretPlaces::new(letters, false, false),
         };
-        let rows = Rows { rows: vec![row(0..1, 0., &letters), row(2..2, 20., &[])], visible_height: 40. };
+        let rows = Rows { rows: vec![row(0..1, 0., &letters), row(2..2, 20., &[])], area: Frame { x: 0., y: 0., width: 100., height: 40. } };
         assert_eq!(rows.caret_at(Point { x: 1., y: 10. }), Some(0));
         assert_eq!(rows.caret_at(Point { x: 9., y: 10. }), Some(1));
         assert_eq!([12., 25., 90.].map(|y| rows.caret_at(Point { x: 9., y })), [Some(1), Some(2), Some(2)]);
@@ -486,6 +525,48 @@ mod tests {
             assert_eq!(apply(Typed::Text("2")).2, shown);
             assert_eq!(apply(Typed::Paste("3")).2, shown);
             assert_eq!(apply(key(123, None, 0)).2, shown);
+        }
+    }
+
+    #[test]
+    fn the_place_of_text_is_its_line_inside_the_field() {
+        let row = |units: Range<usize>, y| {
+            let letters: Vec<_> = units.clone().zip(0..).map(|(start, i)| {
+                let leading = f64::from(i) * 10.;
+                Letter { start, end: start + 1, leading, trailing: leading + 10., rtl: false }
+            }).collect();
+            Row { units, y, height: 16., right_to_left: false, places: CaretPlaces::new(&letters, false, false) }
+        };
+        let area = Frame { x: 5., y: 4., width: 30., height: 26. };
+        let rows = Rows { rows: vec![row(0..5, 0.), row(6..8, 16.)], area };
+        for (units, [x, y, width, height]) in [
+            (1..3, [10., 4., 20., 12.]),
+            (0..1, [5., 4., 5., 12.]),
+            (3..8, [30., 4., 5., 12.]),
+            (6..8, [5., 16., 15., 14.]),
+            (7..7, [10., 16., 1., 14.]),
+            (9..9, [20., 16., 1., 14.]),
+        ] {
+            assert_eq!(rows.frame(units.clone()), Frame { x, y, width, height }, "{units:?}");
+        }
+    }
+
+    #[test]
+    fn an_input_method_replaces_selects_and_commits_ranges() {
+        let mut field = Typing::new(InstanceId(1), "abc", false, 0, System::Linux);
+        let rows = Rows::default();
+        let undo = Typed::Key { code: 6, letter: Some("z"), flags: COMMAND };
+        for (input, text, selection, marked) in [
+            (Typed::Replace { range: [1, 2], text: "xy", marked: None }, "axyc", 3..3, None),
+            (Typed::Replace { range: [1, 3], text: "nih", marked: Some([1, 3]) }, "anihc", 2..4, Some(1..4)),
+            (Typed::Replace { range: [1, 4], text: "n", marked: Some([1, 1]) }, "anc", 2..2, Some(1..2)),
+            (Typed::Focus(None, None), "anc", 2..2, None),
+            (Typed::Select([0, 2]), "anc", 0..2, None),
+            (undo, "axyc", 3..3, None),
+        ] {
+            field.apply(&AsciiCharacters, &rows, System::Linux, input).unwrap();
+            let edit = &field.editor.edit;
+            assert_eq!((edit.text(), edit.selection(), edit.marked()), (text, selection, marked), "{input:?}");
         }
     }
 }

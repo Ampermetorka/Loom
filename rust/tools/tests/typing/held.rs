@@ -11,6 +11,7 @@ use loom_runtime::{
         typing::{Row, Rows, Typed},
     },
     layout::{box_model::Size, tree::Kind},
+    model::Frame,
     page::Surface,
     session::{Event as PageEvent, Input},
 };
@@ -31,7 +32,8 @@ fn rows(lines: &Lines) -> Rows {
         places: CaretPlaces::new(letters, right_to_left, false),
     });
     let rows: Vec<_> = rows.collect();
-    Rows { visible_height: rows.len() as f64 * 10., rows }
+    let area = Frame { x: 0., y: 0., width: f64::MAX, height: rows.len() as f64 * 10. };
+    Rows { rows, area }
 }
 
 impl Held {
