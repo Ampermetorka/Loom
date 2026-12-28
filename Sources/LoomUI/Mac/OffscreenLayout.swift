@@ -24,16 +24,17 @@ extension TextSystem {
         if let answer { _ = LoomRustReply(request, answer, answer.count) }
     }
 
-    private func inspect(_ document: Document, environment: LoomEnvironment, state: [String: Value], trust: LoomTrust, width: CGFloat) -> LoomRustReader? {
+    fileprivate func query(_ document: Document, environment: LoomEnvironment, slots: [Value], trust: LoomTrust, request: [Value], size: CGSize? = nil, rtl: Bool = false) -> LoomRustReader? {
         let thread = Thread.current.threadDictionary, previous = thread[Self.hostKey]
         thread[Self.hostKey] = (self, environment)
         defer { thread[Self.hostKey] = previous }
-        let slots = state.compactMap { name, value in document.slot(named: name).map { Value.list([.int($0), value]) } }
-        let surface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(2), .int(0), .null, .int(0)])
-        let config = LoomRustPacket(.list([surface, .list([]), .list(slots), .record([:]), .null, .bool(true)]), compact: true).bytes
+        let surface: Value = .list([.double(Double(size?.width ?? 0)), .double(Double(size?.height ?? 0)), .int(0), .int(1), .double(Double(scale)), .int(rtl ? 2 : 0), .null, .int(0)])
+        var fields = [surface, Value.list([]), .list(slots), .record([:]), .null]
+        if size == nil { fields.append(.bool(true)) }
+        let config = LoomRustPacket(.list(fields), compact: true).bytes
         let data = [UInt8](document.withoutBehaviour().encoded())
         guard let page = LoomRustHandle(LoomRustOpenPage(data, data.count, UInt32(trust.rawValue), config, config.count, 0, Self.ask)) else { return nil }
-        let query = LoomRustPacket(.list([.string("offscreen"), .double(width)])).bytes
+        let query = LoomRustPacket(.list(request)).bytes
         return withExtendedLifetime(page) { (try? loom_page_observe(page.id, query, query.count).bytes()).map { LoomRustReader($0) } }
     }
 
@@ -70,7 +71,8 @@ extension TextSystem {
 
     public func inspectLayout(document: Document, state: [String: Value], environment: LoomEnvironment, trust: LoomTrust, maxWidth: CGFloat,
                               _ visit: (String, CGRect, Bool, String?, FontSpec) -> Void) -> CGSize? {
-        guard var result = inspect(document, environment: environment, state: state, trust: trust, width: maxWidth), let size = result.size() else { return nil }
+        let slots = state.compactMap { name, value in document.slot(named: name).map { Value.list([.int($0), value]) } }
+        guard var result = query(document, environment: environment, slots: slots, trust: trust, request: [.string("offscreen"), .double(maxWidth)]), let size = result.size() else { return nil }
         while !result.isAtEnd {
             guard let rect = result.rect(), let leaf = result.byte(), let id = result.text(), let n = result.count(), var data = result.slice(n) else { return nil }
             var style = Style()
@@ -81,3 +83,23 @@ extension TextSystem {
         return size
     }
 }
+
+#if LOOM_NO_SWIFT_ENGINE
+extension LoomLayoutState {
+    private func query(_ runtime: LoomRuntime, _ request: [Value], size: CGSize? = nil) -> LoomRustReader? {
+        guard let text = measurer as? TextSystem else { return nil }
+        let slots = runtime.slots.enumerated().map { Value.list([.int($0.offset), $0.element]) }
+        return text.query(runtime.document, environment: runtime.environment ?? DefaultEnvironment(), slots: slots, trust: runtime.trust, request: request, size: size, rtl: rightToLeft)
+    }
+
+    func measurePage(_ runtime: LoomRuntime, _ limit: CGSize) -> CGSize {
+        var reader = query(runtime, [.string("measure"), .double(limit.width.isFinite ? Double(limit.width) : -1), .double(limit.height.isFinite ? Double(limit.height) : -1)])
+        return reader?.size() ?? runtime.root.frame.size
+    }
+
+    func placePage(_ runtime: LoomRuntime, in size: CGSize) -> Bool {
+        guard var reader = query(runtime, [.string("openingFrames")], size: size) else { return false }
+        return LoomRustPage.adoptFrame(runtime.root, &reader) && reader.isAtEnd
+    }
+}
+#endif

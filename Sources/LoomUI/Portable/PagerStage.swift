@@ -45,7 +45,13 @@ extension LoomView: PagerStage {
         return pagerScrollWheel(event, at: convert(event.locationInWindow, from: nil))
     }
 
-    func holdsLayout(in page: Element) -> Bool { layoutEngine.holdsLayout(in: page) }
+    func holdsLayout(in page: Element) -> Bool {
+        #if LOOM_NO_SWIFT_ENGINE
+        return page.awaitsLayout
+        #else
+        return layoutEngine.holdsLayout(in: page)
+        #endif
+    }
 }
 
 extension PagerStage {

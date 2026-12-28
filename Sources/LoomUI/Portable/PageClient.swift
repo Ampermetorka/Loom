@@ -19,10 +19,15 @@ public extension LoomView {
         #if os(macOS) && !LOOM_PORTABLE
         if let measured = rustPage?.naturalSize(maxWidth: size.width, maxHeight: size.height) { return measured }
         #endif
-        return layoutEngine.size(runtime.root, size)
+        return layoutEngine.measurePage(runtime, size)
     }
     func layoutPage(in size: CGSize) -> CGSize {
+        #if !LOOM_NO_SWIFT_ENGINE
         layoutEngine.layout(runtime.root, in: size)
+        #else
+        syncRustPage(.update)
+        _ = rustPage?.adoptOpeningFrames()
+        #endif
         return runtime.root.frame.size
     }
     @discardableResult func dispatchTap(on element: Element, arguments: [Value] = [], directInput: Bool = false) -> Bool {

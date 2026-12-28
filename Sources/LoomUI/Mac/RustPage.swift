@@ -2661,7 +2661,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     private var changesFromRender: Bool { (view.runtime.pageSession as? LoomRustSession)?.changesFromRender == true && !view.runtime.hasPendingTreeChanges }
     func adoptOpeningFrames() -> Bool {
         guard var reader = answer([.string("openingFrames")], geometry: true, allowsPending: changesFromRender) else { return false }
-        return adoptFrame(view.runtime.root, &reader) && reader.isAtEnd
+        return Self.adoptFrame(view.runtime.root, &reader) && reader.isAtEnd
     }
 
     func adoptRowFrames(_ row: Element) -> Bool {
@@ -2697,7 +2697,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return reader.rect()
     }
 
-    private func adoptFrame(_ element: Element, _ reader: inout LoomRustReader) -> Bool {
+    static func adoptFrame(_ element: Element, _ reader: inout LoomRustReader) -> Bool {
         guard reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,
               let direction = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
         element.adoptRustFrame(frame, direction: direction, choice: choice)
