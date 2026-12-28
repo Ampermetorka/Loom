@@ -273,9 +273,16 @@ fn parsed_key(text: &str, offset: [u64; 2]) -> u64 {
     hasher.finish()
 }
 
+#[cfg(test)]
+thread_local! {
+    static MEASURED_PATHS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(super) fn build_trace(data: drawing::Outline<'_>, offset: [f64; 2]) -> Option<std::rc::Rc<Trace>> {
     let path = loom_render::scene_strokes::path_prefix(data)?;
     let points = loom_render::scene_strokes::placed_points(&path.points, offset);
+    #[cfg(test)]
+    MEASURED_PATHS.set(MEASURED_PATHS.get() + 1);
     let bounds = path_bounds(&path.verbs, &points, Affine::IDENTITY, true).ok()??;
     Some(std::rc::Rc::new(Trace {
         verbs: path.verbs,
@@ -325,6 +332,39 @@ fn parsed(data: drawing::Outline<'_>, offset: [f64; 2]) -> Option<std::rc::Rc<Tr
         return built;
     }
     build_trace(data, offset)
+}
+
+fn with_path<R>(
+    data: drawing::Outline<'_>,
+    offset: [f64; 2],
+    frame: Frame,
+    fits: bool,
+    draw: impl FnOnce(Affine, &[u8], &[f32]) -> R,
+) -> Option<R> {
+    if !fits && let drawing::Outline::Drawn { verbs, points, .. } = data {
+        let placed = loom_render::scene_strokes::original_points(verbs, points, offset)?;
+        return Some(draw(moved(frame.x, frame.y), verbs, &placed));
+    }
+    let trace = parsed(data, offset)?;
+    let place = if fits { fitted(trace.bounds, frame) } else { moved(frame.x, frame.y) };
+    Some(draw(place, &trace.verbs, &trace.points))
+}
+
+#[test]
+fn original_paths_borrow_their_commands_and_only_fitted_paths_measure_bounds() {
+    let verbs = [0, 3];
+    let points = [[0., 0.], [0., 12.], [12., 12.], [12., 0.]];
+    let data = drawing::Outline::Drawn { verbs: &verbs, points: &points, whole: true };
+    let frame = Frame { x: 2., y: 3., width: 24., height: 18. };
+    for fits in [false, true] {
+        MEASURED_PATHS.set(0);
+        with_path(data, [0.; 2], frame, fits, |place, commands, coordinates| {
+            assert_eq!(commands, verbs);
+            assert_eq!(place.apply(12., 9.), if fits { (26., 21.) } else { (14., 12.) });
+            assert_eq!(coordinates, [0., 0., 0., 12., 12., 12., 12., 0.]);
+        }).unwrap();
+        assert_eq!(MEASURED_PATHS.get(), usize::from(fits));
+    }
 }
 
 fn fitted(bounds: Frame, frame: Frame) -> Affine {
@@ -2384,11 +2424,13 @@ impl Painter<'_> {
                 let kind = self.layout.and_then(|layout| layout.layout.tree.nodes.get(command.element as usize))
                     .map(|node| node.kind);
                 let offset = loom_render::scene_strokes::path_offset(kind, data, fits, &mut frame, &mut canvas.t);
-                let Some(trace) = parsed(data, offset) else {
+                let item = stage(|s| s.frame.items.len());
+                let Some(result) = with_path(data, offset, frame, fits, |place, verbs, points| {
+                    self.path(batch, canvas, place, fill, even_odd, stroke, verbs, points)
+                }) else {
                     return Ok(());
                 };
-                let item = stage(|s| s.frame.items.len());
-                self.path(batch, canvas, frame, fits, fill, even_odd, stroke, &trace)?;
+                result?;
                 if kind == Some(Kind::VoiceBlob) {
                     batch.waves.extend(self.leaving_wave(batch, at, item, offset, canvas.t));
                 }
@@ -2843,18 +2885,13 @@ impl Painter<'_> {
         &mut self,
         batch: &mut Batch<'_>,
         canvas: Canvas,
-        frame: Frame,
-        fits: bool,
+        place: Affine,
         fill: Option<Rgba>,
         even_odd: bool,
         stroke: Option<Stroke>,
-        trace: &Trace,
+        verbs: &[u8],
+        points: &[f32],
     ) -> Result<(), Error> {
-        let place = if fits {
-            fitted(trace.bounds, frame)
-        } else {
-            moved(frame.x, frame.y)
-        };
         let mut paint = |verbs: &[u8], points: &[f32], dashes: &[f32], mut style: PathStyle, color| {
             if verbs.len() > 1 << 20 || dashes.len() > 32 {
                 return Err(Error::Limit);
@@ -2889,8 +2926,8 @@ impl Painter<'_> {
             let color = packed(color, canvas.alpha);
             if color & 255 != 0 {
                 paint(
-                    &trace.verbs,
-                    &trace.points,
+                    verbs,
+                    points,
                     &[],
                     PathStyle::Fill { even_odd },
                     color,
@@ -2908,14 +2945,14 @@ impl Painter<'_> {
             && end >= 1.
             && stroke.phase.is_finite()
             && inner.is_finite()
-            && trace.verbs.len() <= 1 << 16
+            && verbs.len() <= 1 << 16
         {
-            if trace.verbs.is_empty() {
+            if verbs.is_empty() {
                 return Ok(());
             }
             return paint(
-                &trace.verbs,
-                &trace.points,
+                verbs,
+                points,
                 &[],
                 PathStyle::Stroke {
                     width: stroke.width as f32,
@@ -2936,7 +2973,7 @@ impl Painter<'_> {
             scale: if inner > 0. { 1. / inner } else { 1. },
         };
         StrokeOutlines::with_cached(|outlines| {
-            outlines.trace(&trace.verbs, &trace.points, trim, &mut traced)
+            outlines.trace(verbs, points, trim, &mut traced)
         })?;
         if traced.verbs.is_empty() {
             return Ok(());
