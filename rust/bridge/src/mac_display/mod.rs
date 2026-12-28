@@ -1994,6 +1994,10 @@ impl Presenter {
                         style.color = blur.within.map(f64::from);
                     } else {
                         node.resource = s.resources;
+                        if style.kind == 29 && item.kind == Kind::Rect as u8 && let Some(labels) = labels.as_deref_mut() {
+                            let bytes = crate::page::host::metal_fill(s.session, prop_value(135), &program.arguments)?;
+                            node.resource_instance = labels.keep(bytes)?;
+                        }
                         node.name = program.name.to_string();
                         node.operands.push(f64::from(program.seconds));
                         node.operands.extend(program.arguments.iter().flatten().copied().map(f64::from));

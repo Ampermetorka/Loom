@@ -769,6 +769,17 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             return host(Element.hostedTarget(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
         }
         if let cached { return cached }
+        if kind == .shader, raw.first == 255 {
+            guard reader.byte() != nil, let spec = reader.value() else { return nil }
+            let args = (0 ..< 32).compactMap { _ in reader.double().map(Float.init) }
+            guard args.count == 32, reader.isAtEnd else { return nil }
+            let layer = old?.layer as? LoomLayer ?? LoomLayer(), renderer = view.renderer
+            layer.bounds.size = frame.size; layer.contentsScale = renderer.scale
+            renderer.bindShader(layer, .rect, spec, packed: args)
+            layer.shader?.inputs?.refresh(); layer.shader?.refresh()
+            drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: renderer.scale, elements: [], renderer: renderer, layer: layer)
+            return layer
+        }
         var leaf = reader
         if kind == .control, raw.first == NodeKind.particles.rawValue, let element = leaf.hostedLeaf(size: frame.size), !LoomParticles.usesSpriteKit(element) {
             let layer = old?.layer as? LoomLayer ?? LoomLayer()
@@ -1880,6 +1891,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             fieldLayers[key] = nil; view.renderer.controls[key] = nil; layer.owner = nil; inputsChanged = true
             return
         }
+        if let layer = old.layer as? LoomLayer, layer.shader != nil { layer.endShading(); return }
         if let group = (old.layer as? LoomLayer)?.surface?.glassGroup { old.renderer.recycleGlassGroup(group); return }
         if old.elements.count > 0, !(old.layer is LoomLayer) { return releaseGlass(old) }
         if let layer = old.layer as? LoomLayer {
