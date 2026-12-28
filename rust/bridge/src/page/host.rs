@@ -939,7 +939,8 @@ pub(crate) mod tests {
             assert!(answer(request, Some(&w.0)));
             return;
         }
-        if !matches!(kind, TEXT | PICTURE | CONTROL) || host == 2 {
+        let image_size = host == 15 && kind == BUILTIN && question.first() == Some(&IMAGE_SIZE);
+        if !image_size && (!matches!(kind, TEXT | PICTURE | CONTROL) || host == 2) {
             return;
         }
         w.byte(6).unwrap();
