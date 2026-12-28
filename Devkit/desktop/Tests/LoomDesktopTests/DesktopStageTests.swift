@@ -2943,15 +2943,14 @@ final class DesktopStageTests: LayerWindowTestCase {
     #endif
 
     private func sampledColors(at points: [(Int, Int)], settled: Bool = false) throws -> [[UInt8]] {
-        if settled { settle() } else { draw() }
-        let image = try XCTUnwrap(stage.screen.picture(of: XCTUnwrap(stage.screen.runtime.root), scale: 1))
-        return points.map { x, y in Array(image.pixels[(y * image.bytesPerRow + x * 4)...].prefix(4)) }
+        let shot = try XCTUnwrap(TestPNG.decode(paintedData(size) { _ in settled ? self.settle() : self.draw() }))
+        return points.map { x, y in
+            let i = (y * shot.width + x) * 4
+            return [shot.rgba[i + 2], shot.rgba[i + 1], shot.rgba[i], shot.rgba[i + 3]]
+        }
     }
 
-    private func windowColors(at points: [(Int, Int)]) throws -> [[UInt8]] {
-        let shot = try XCTUnwrap(TestPNG.decode(paintedData(size) { _ in self.settle() }))
-        return points.map { let ink = shot.rgb($0, $1); return [ink.b, ink.g, ink.r, 255].map(UInt8.init) }
-    }
+    private func windowColors(at points: [(Int, Int)]) throws -> [[UInt8]] { try sampledColors(at: points, settled: true) }
 
     func testRaisedPartsAreDrawnOverAHostedViewThatHasTheCornersOfItsPlace() throws {
         hold(Desktop.drawsFrames, true) { Desktop.drawsFrames = $0 }

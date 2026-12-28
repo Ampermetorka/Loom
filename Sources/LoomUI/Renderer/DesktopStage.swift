@@ -1740,7 +1740,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     private func putInPlace(_ document: LoomView) -> Set<ObjectIdentifier> {
-        guard document.paintsDocument, document.surface is Screen else { return [] }
+        guard !LoomSwiftTrial.rustOnly, document.paintsDocument, document.surface is Screen else { return [] }
         var standing: Set<ObjectIdentifier> = []
         for (element, view, visible) in document.hostedLayersInPlace where !view.isHidden && view.shownMask == nil && !Self.isSunk(view) {
             var placed: [Placed] = []
