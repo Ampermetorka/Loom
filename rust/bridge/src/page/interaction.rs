@@ -1036,6 +1036,24 @@ mod tests {
     }
 
     #[test]
+    fn a_key_entry_reports_its_text_separately_from_its_spoken_description() {
+        let id = hosted(r#"VStack {
+            KeyEntry(text: "Ann", selection: [0, 0]).accessibility("Name", value: "typed")
+            KeyEntry(text: "Bob", selection: [0, 0]).accessibility("Name", value: "", help: "Type it")
+            KeyEntry(text: "hidden", selection: [0, 0]).secure().accessibility("Code", value: "private")
+            KeyEntry(text: "hidden", selection: [0, 0]).accessibility(role: "sensitive")
+        }"#);
+        let rows = told(id, false).unwrap();
+        assert!(crate::free(id));
+        assert_eq!(rows.len(), 3);
+        for (row, (text, help)) in rows.iter().zip([("Ann", "typed"), ("Bob", "Type it"), ("", "")]) {
+            assert_eq!(row[2], format!("{:?}", Input::Int(10)));
+            assert_eq!(row[13], format!("{:?}", Input::Text(text)));
+            assert_eq!(row[14], format!("{:?}", Input::Text(help)));
+        }
+    }
+
+    #[test]
     fn a_key_entry_tells_its_document_what_was_done() {
         let id = open(
             "state on = true

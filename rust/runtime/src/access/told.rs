@@ -34,6 +34,7 @@ pub enum ToldRole {
     Slider,
     Progress,
     Meter,
+    Field,
     RadioGroup = 14,
     Row,
     MenuItem,
@@ -159,6 +160,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             Role::MenuItem => ToldRole::MenuItem,
             Role::TabGroup => ToldRole::TabGroup,
             Role::RadioGroup => ToldRole::RadioGroup,
+            Role::TextField if kind == Kind::KeyEntry => ToldRole::Field,
             Role::TextField | Role::ScrollBar | Role::CodeField | Role::TimePicker | Role::Tokens => return Ok(None),
         }))
     }

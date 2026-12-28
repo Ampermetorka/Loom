@@ -497,6 +497,14 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                 view.value = given;
             }
             Kind::StepSlider => self.steps(e, given, &mut view)?,
+            Kind::KeyEntry => {
+                if !is_secret(self.session, self.page.instance_of(e))? {
+                    view.value = Some(self.string(e, key::TEXT)?);
+                    if let Some(description) = given {
+                        view.help = description;
+                    }
+                }
+            }
             Kind::TextField | Kind::SearchField | Kind::TokenField => {
                 if unnamed {
                     view.label = self.string(e, key::PLACEHOLDER)?;
