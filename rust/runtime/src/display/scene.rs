@@ -3376,6 +3376,10 @@ impl Traversal<'_> {
                     let blend = emitter.additive.then(|| super::effects::mixing("plusL")).flatten();
                     let is_plain = emitter.is_plain();
                     let arts = pen.into.arts.len() as u32;
+                    let emitter_depth = pen.into.open.len();
+                    if kind == Kind::Particles && emitter.is_sprite() {
+                        pen.open(Effect::Clip(Shell { frame, radii: [0.; 4], smooth: false }));
+                    }
                     let wake = flow.emit(base, now, |spark| {
                         if pen.into.commands.len() >= MAX_LAYERS {
                             pen.into.overflow = true;
@@ -3406,6 +3410,7 @@ impl Traversal<'_> {
                         pen.close(depth);
                         true
                     });
+                    pen.close(emitter_depth);
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() && flow.reaches(frame, clip) {
                         pen.again(wake);
                     }

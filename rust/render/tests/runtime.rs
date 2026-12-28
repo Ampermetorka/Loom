@@ -1835,6 +1835,28 @@ fn a_page_names_the_particles_that_rust_cannot_draw() {
 }
 
 #[test]
+fn sprite_particles_are_clipped_to_the_emitter_but_ordinary_particles_can_escape() {
+    use loom_runtime::display::{Effect, Step};
+    use loom_runtime::page::{Page, Surface};
+    for engine in ["", "engine: \"spritekit\", count: 1, "] {
+        let bytes = drawing_document(&format!(r#"ZStack {{
+            Particles({engine}birthRate: 1, lifetime: 3, velocity: 20, direction: 0, size: 8).frame(width: 40, height: 40)
+        }}.fillWidth().fillHeight()"#));
+        let surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+        page.step(&[], &[], Surface { now: 1., ..surface }, &mut Lines).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let dot = scene.commands.iter().position(|c| matches!(c.step, Step::Fill { shell, .. }
+            if shell.frame.x == 66. && shell.frame.width == 8.)).unwrap();
+        let clipped = scene.commands[..dot].iter().any(|c| matches!(c.step,
+            Step::Group { effect: Effect::Clip(shell), end } if end as usize > dot
+                && shell.frame.x == 30. && shell.frame.y == 30. && shell.frame.width == 40. && shell.frame.height == 40.));
+        assert_eq!(clipped, !engine.is_empty());
+    }
+}
+
+#[test]
 fn particles_pause_in_an_inactive_window_and_go_on_without_a_jump() {
     use loom_runtime::page::{Page, Surface};
     for particles in ["birthRate: 6, lifetime: 20, velocity: 10", "style: \"spoiler\""] {
