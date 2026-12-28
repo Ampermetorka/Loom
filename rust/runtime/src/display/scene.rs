@@ -1574,6 +1574,12 @@ impl PageLayout {
         self.movers.shown(element).is_some()
     }
 
+    pub fn moving_mask(&self, element: u32) -> Option<super::rect_mask::Window> {
+        let shown = self.movers.shown(element)?;
+        let window = shown.window?;
+        Some(super::rect_mask::Window { smooth: Some(window.smooth.unwrap_or(shown.corners().smooth)), ..window })
+    }
+
     pub(super) fn panel_scene(&self, root: u32, grid: Grid) -> Option<(Size, Scene)> {
         if !self.layout.tree.is_live(root) || !self.layout.tree.style(root).has(flag::PANEL3D) {
             return None;
