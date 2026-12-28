@@ -66,7 +66,7 @@ struct LoomEffectSublayers {
     }
 }
 
-extension Renderer: LoomShaderHost, LoomMaterialHost {
+extension Renderer: LoomShaderHost, LoomMaterialHost, LoomMetalGlassHost {
     func applyEffects(_ l: LoomLayer, _ e: Element, _ s: ElementStyle) {
         if !s.hasEffects && !s.hasBoxShape && !s.hardEdges && s.mask == .null && l.carriesNoEffects { return }
         var fx = LoomEffectSublayers(l)

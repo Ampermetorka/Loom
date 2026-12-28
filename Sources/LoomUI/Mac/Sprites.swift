@@ -142,7 +142,10 @@ extension LoomView {
         var views: [ObjectIdentifier: LoomSpriteView] = [:]
         swap(&views, &spriteViews)
         defer { swap(&views, &spriteViews) }
-        let frame = rustPage.flatMap { $0.isLive ? $0.displayFrame : nil } ?? renderer.layerFrameInRoot
+        func frame(_ element: Element) -> CGRect? {
+            if let page = rustPage, page.isLive { return page.displayFrame(element).map(viewRect(fromProjection:)) }
+            return element.appKitLayer?.superlayer == nil ? nil : rect(of: element)
+        }
         LoomSpriteView.sync(renderer.sprites, in: &views, frame: frame, attach: addSubview) { view, e in
             let particles = SpriteParticles(e.style.particles, image: e.style.image, foreground: e.style.foreground)
             let theme = renderer.theme

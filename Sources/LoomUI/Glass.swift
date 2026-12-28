@@ -203,7 +203,7 @@ extension LoomGlassSpecPolicy {
     }
 }
 
-extension Renderer {
+extension LoomMetalGlassHost {
     static func glassSpec(_ v: Value, radius: CGFloat, theme: LoomTheme) -> LoomGlassSpec {
         let spec = LoomGlassSpecPolicy(v, radius: radius, theme: theme)
         return LoomGlassSpec(radius: spec.radius, tint: glassTint(spec, theme: theme), tintAlpha: spec.tintAlpha, appearance: spec.appearance,
@@ -220,6 +220,14 @@ extension Renderer {
         return spec.colorAlpha.flatMap { color.copy(alpha: $0) } ?? color
     }
 
+    func glassOutline(_ l: CALayer, _ data: String) -> CGPath? {
+        guard !data.isEmpty, let path = LoomPathData.path(data) else { return nil }
+        var fit = LoomEffectGeometry.fit(path.boundingBoxOfPath, in: l.bounds)
+        return path.copy(using: &fit)
+    }
+}
+
+extension Renderer {
     static func glassTransition(_ curve: LoomCurve) -> LoomGlassTransition {
         switch curve.kind {
         case let .timing(name): return LoomGlassTransition(duration: curve.duration, timingFunction: curve.timingFunction(name))
@@ -343,12 +351,6 @@ extension Renderer {
         }
     }
 
-    func glassOutline(_ l: CALayer, _ data: String) -> CGPath? {
-        guard !data.isEmpty, let path = LoomPathData.path(data) else { return nil }
-        var fit = LoomEffectGeometry.fit(path.boundingBoxOfPath, in: l.bounds)
-        return path.copy(using: &fit)
-    }
-
     func shapeGlass(_ target: CALayer, _ l: LoomLayer, _ data: String, offset: CGFloat = 0) {
         guard let outline = glassOutline(l, data) else {
             if target.mask is LoomGlassOutlineMask { target.mask = nil }
@@ -433,15 +435,9 @@ extension Renderer {
         let rgba = (LoomTheme.srgbComponents(tint) ?? []).map { CGFloat(($0 * 1000).rounded() / 1000) }
         let key = LoomGlassKey(dark: spec.dark, tint: rgba, shaped: !s.pathData.isEmpty)
         let surface = l.surfaceIfNeeded()
-        let g: LoomGlass
-        if let existing = surface.glass {
-            g = existing
-        } else if var list = glassPool[key], let reused = list.popLast() {
-            glassPool[key] = list.isEmpty ? nil : list
-            g = reused
-            surface.glass = g
-        } else {
-            g = LoomGlass()
+        let g = surface.glass ?? glassPool[key]?.popLast() ?? LoomGlass()
+        if surface.glass == nil {
+            if glassPool[key]?.isEmpty == true { glassPool[key] = nil }
             surface.glass = g
         }
         if g.root.superlayer !== l { l.insertSublayer(g.root, at: 0) }
