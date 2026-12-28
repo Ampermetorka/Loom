@@ -656,6 +656,7 @@ impl Server {
             self.reports.insert(source, next);
         }
         for uri in touched {
+            let current = self.revisions.get(&uri).copied();
             let mut seen = HashSet::new();
             let mut list = Vec::new();
             for report in self.reports.get(&uri).into_iter().chain(
@@ -664,7 +665,9 @@ impl Server {
                     .filter(|(key, _)| *key != &uri)
                     .map(|(_, r)| r),
             ) {
-                if let Some((_, issues)) = report.get(&uri) {
+                if let Some((revision, issues)) = report.get(&uri)
+                    && *revision == current
+                {
                     for issue in issues {
                         let start = issue.field("range").field("start");
                         let key = (

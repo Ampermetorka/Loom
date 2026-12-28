@@ -358,6 +358,36 @@ fn diagnostics_use_the_same_text_as_the_imported_module() {
 }
 
 #[test]
+fn editing_a_module_excludes_stale_diagnostics_from_its_importers() {
+    let bad = "component Tile() { Text(missing) }";
+    let root = Folder::new(&[("parts.loom", bad)]);
+    let parts = root.uri("parts.loom");
+    let mut c = Client::new();
+    c.open(&parts, bad);
+    for name in ["one.loom", "two.loom"] {
+        c.open(&root.uri(name), "import \"./parts.loom\"\nTile()");
+    }
+    assert_eq!(
+        c.issues()[&parts][0].string("message"),
+        Some("unknown name missing")
+    );
+
+    c.change(&parts, r#"{"text":"component Tile() { Text(\"ok\") }"}"#);
+    let mut published = false;
+    while c.0.has_work() {
+        if let Some(message) = c.0.work() {
+            let params = message.field("params");
+            if params.string("uri") == Some(parts.as_str()) {
+                assert_eq!(params.integer("version"), Some(2));
+                assert!(params.field("diagnostics").as_list().unwrap().is_empty());
+                published = true;
+            }
+        }
+    }
+    assert!(published);
+}
+
+#[test]
 fn cross_file_definitions_references_and_open_module_changes() {
     let root = Folder::new(&[
         (
