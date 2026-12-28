@@ -2284,12 +2284,14 @@ final class RustPageChangeTests: XCTestCase {
 
     func testFocusAVisibleRowWithoutRealizingItsList() throws {
         let trial = LoomSwiftTrial.enabled; LoomSwiftTrial.enabled = true; defer { LoomSwiftTrial.enabled = trial }
-        try comparePages(Self.fixture("rust-page-keyed-buttons"), state: ["rows": Self.rows]) { reference, page in
+        try comparePages(Self.fixture("rust-page-tab-reveal"), state: ["rows": Self.rows]) { reference, page in
             let before = page.layoutMeasures
             for i in 0...6 {
                 try inTurn(reference, page) { view in
-                    try key(view, 48, "\t"); view.updateNow(); XCTAssertEqual(view.focused?.style.id, "r\(i)")
+                    if i == 0 { scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 34) }
+                    try key(view, 48, "\t"); view.updateNow(); view.rustPage?.flushPendingSync(); XCTAssertEqual(view.focused?.style.id, "r\(i)")
                 }
+                if i == 0 { XCTAssertEqual(reference.value(of: "y")?.asDouble, 25); XCTAssertEqual(page.value(of: "y")?.asDouble, 25) }
                 XCTAssertLessThan(try differing(picture(reference), picture(page)), 12, "row \(i)")
             }
             try inTurn(reference, page) { view in

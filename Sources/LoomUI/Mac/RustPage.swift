@@ -2360,12 +2360,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     private func slide(_ instance: Int, by distance: CGFloat) -> Bool { page.map { display.slide(page: $0.id, scroll: UInt32(instance), distance: Double(distance), scale: view.renderer.scale) } ?? false }
+    private func settleSlide() { if shown != 0 { surface = nil; sync(.scroll); flushPendingSync() } }
     private func answer(_ request: [Value], geometry: Bool = false, allowsPending: Bool = false, awake: Bool = false) -> LoomRustReader? {
         guard isLive, !isWorking, Self.isOn, awake || view.rustDeferredLayout, allowsPending || !view.runtime.hasPendingChanges else { return nil }
-        flushPendingSync()
-        if geometry, shown != 0 { surface = nil; sync(.scroll); flushPendingSync() }
-        guard isLive, !geometry || shown == 0 else { return nil }
-        return observe(request)
+        flushPendingSync(); if geometry { settleSlide() }
+        return isLive && (!geometry || shown == 0) ? observe(request) : nil
     }
 
     struct MenuTarget { let element: Element, local: CGPoint, segment: Int }
@@ -2428,6 +2427,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
         tabTarget = target; tabIdentity = .int(Int(truncatingIfNeeded: identity))
         view.applyFocus(target, placed: true)
+        settleSlide()
         return true
     }
     private func segmentInfo(_ e: Element) -> (frame: CGRect, slots: [CGRect])? {
@@ -2574,8 +2574,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
 
     func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool? {
         guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
-        flushPendingSync()
-        if shown != 0 { surface = nil; sync(.scroll); flushPendingSync() }
+        flushPendingSync(); settleSlide()
         let taken = session.drop(contents, phase: phase, at: point)
         view.updateIfPending()
         return taken
@@ -2583,8 +2582,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
 
     func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0) -> (focus: Bool, cursor: String)? {
         guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
-        flushPendingSync()
-        if shown != 0 { surface = nil; sync(.scroll); flushPendingSync() }
+        flushPendingSync(); settleSlide()
         let point = view.projectedPoint(fromView: p)
         guard let result = session.pointer([.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime, threshold: view.dragThreshold, age: age) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
