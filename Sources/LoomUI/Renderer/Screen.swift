@@ -2943,9 +2943,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             scrollActions.cancel(e)
             #if LOOM_PORTABLE
             hostingView?.preservePendingScroll(e)
-            #if LOOM_NO_SWIFT_ENGINE
             hostedPage?.isAwake = true
-            #endif
             #endif
         }
         slides[ObjectIdentifier(e)] = nil
