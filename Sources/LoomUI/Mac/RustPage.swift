@@ -104,6 +104,33 @@ extension LoomRustSession {
     }
 }
 
+private extension LoomMacDisplay {
+    func bindPageLayers() -> () -> Void {
+        detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
+        bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
+        blurLayer = { radius, scale, rect, flags, contentsScale in
+            let layer = LoomLayer(), within = rect.isEmpty ? nil : SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
+            layer.contentsScale = contentsScale
+            let shader = layer.beginShading()
+            shader.name = "identity"; shader.software = LoomShaders.softwarePasses
+            let pass = LoomShaderPass(name: nil, radius: Float(radius.width), radiusY: Float(radius.height), args: [],
+                                      scale: Float(scale.width), scaleY: Float(scale.height), extendsEdges: flags & 1 != 0, within: within, linearLight: flags & 2 != 0)
+            shader.setPasses([pass], curve: nil)
+            return layer
+        }
+        var inputs: [LoomShaderState] = []
+        shaderSource = { layer in
+            guard let shader = (layer as? LoomLayer ?? layer.sublayers?.first as? LoomLayer)?.shader else { return nil }
+            inputs.append(shader)
+            return shader.source
+        }
+        return {
+            for shader in inputs.reversed() where shader.owner?.superlayer != nil { shader.refresh(firstFrame: true) }
+            inputs.removeAll(keepingCapacity: true)
+        }
+    }
+}
+
 private final class ArrivingPicture {
     let key: LoomSourceImageKey, request = LoomImageRequestSlot<CGImage?>()
     private(set) weak var source: LoomImageSource?, shown: CGImage?
@@ -114,7 +141,9 @@ private final class ArrivingPicture {
         }) { [weak self, weak layer, weak previous] image, animated in
             guard let self, let layer else { return }
             let next = image === previous ? image : image.flatMap(shade)
+            guard next !== self.shown else { return }
             LoomLayerTransaction.still { layer.contents = next; self.shown = next }
+            if layer.superlayer != nil { LoomFrameCommit.shaderContentsChanged?() }
             if animated { let fade = CABasicAnimation(keyPath: "contents"); fade.duration = LoomSourceImageState<CGImage>.arrivalFade; layer.add(fade, forKey: "contents") }
         }
         if shown == nil { layer.contents = nil }
@@ -174,7 +203,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
     private final class Root: CALayer { var show: (() -> Void)?; override func layoutSublayers() { show?() } }
     private unowned let view: LoomView
-    private let root = Root(), display: LoomMacDisplay
+    private let root = Root(), display: LoomMacDisplay, finishShaders: () -> Void
     private var page: LoomRustHandle?, opening: Opening?, surface: Surface?, resources = 1
     var reason: String?
     private var deadline = Double.infinity, isMoving = false, stopFrames: (() -> Void)?, commitObserver: CFRunLoopObserver?, observing = false
@@ -357,6 +386,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         root.anchorPoint = .zero
         root.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull(), "backgroundColor": NSNull()]
         display = LoomMacDisplay(root: root, enabled: Self.isOn)
+        finishShaders = display.bindPageLayers()
         display.gradientSpace = { [spaces = view.renderer.gradientSpaces] layer, name, samples, at in
             if let name { spaces.bind(layer, space: name, samples: samples, sampleAt: at.map { CGFloat(truncating: $0) }) }
             else { _ = spaces.unbind(layer) }
@@ -368,20 +398,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             else if LoomImageNames.isWatched(name) { self?.pendingImages.insert(name) }
         }
         display.wallpaperImage = { [weak view] _, use in if case let .pattern(image, _, _, _, _)? = view?.appliedTheme.currentWallpaper.mode { use(image) } }
-        display.blurLayer = { radius, scale, rect, flags, contentsScale in
-            let layer = LoomLayer(), within = rect.isEmpty ? nil : SIMD4<Float>(Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
-            layer.contentsScale = contentsScale
-            let shader = layer.beginShading()
-            shader.name = "identity"; shader.software = LoomShaders.softwarePasses
-            let pass = LoomShaderPass(name: nil, radius: Float(radius.width), radiusY: Float(radius.height), args: [],
-                                      scale: Float(scale.width), scaleY: Float(scale.height), extendsEdges: flags & 1 != 0, within: within, linearLight: flags & 2 != 0)
-            shader.setPasses([pass], curve: nil)
-            return layer
-        }
-        display.shaderSource = { ($0 as? LoomLayer ?? $0.sublayers?.first as? LoomLayer)?.shader?.source }
         display.resourceContent = { [weak self] kind, identity, instance, frame, revealed in self?.resource(kind, identity, instance, frame, revealed) }
-        display.detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
-        display.bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
         if !loomRustControls { root.show = { [weak self] in self?.flushPendingSync() } }
     }
 
@@ -1890,6 +1907,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         let opened = page != nil, start = CACurrentMediaTime()
         LoomMacDisplay.performFrame { TextRasterizer.shared.beginSync(); self.present(); self.flyScrolls(); self.placeFills(); self.showSelection(); self.view.placeFocusRing(); if self.isLive { self.scrollBars.show(afterStep: self.hasStepped); self.hasStepped = false }; TextRasterizer.shared.endSync() }
+        finishShaders()
         if !pendingTextRasters.isEmpty { pendingTextRasters.forEach { $0() }; pendingTextRasters.removeAll() }
         let spent = (CACurrentMediaTime() - start) * 1000
         LoomRustTimes.spent += spent
@@ -2706,7 +2724,8 @@ private extension LoomPipeline {
         let layer = old ?? LoomLayer()
         layer.bounds.size = size; layer.contentsScale = renderer.scale
         renderer.bindShader(layer, .rect, spec, packed: args)
-        layer.shader?.inputs?.refresh(); layer.shader?.refresh()
+        layer.shader?.inputs?.refresh()
+        if layer.shader?.fill == true { layer.shader?.refresh() }
         return layer
     }
 }
@@ -2715,17 +2734,15 @@ private extension LoomPipeline {
 final class LoomRustLayerPage {
     private unowned let host: LoomLayerHost
     private var frames: LoomFrameLink?, deadline = Double.infinity
-    private let root = LoomPlaneLayer.make(), display: LoomMacDisplay
+    private let root = LoomPlaneLayer.make(), display: LoomMacDisplay, finishShaders: () -> Void
     private var session: LoomRustSession?, parts: [UInt64: (LoomLayer, Element?)] = [:]
     private var bytes = [UInt8](repeating: 0, count: 4096)
 
     init(_ host: LoomLayerHost) {
         self.host = host
         display = LoomMacDisplay(root: root, enabled: true)
+        finishShaders = display.bindPageLayers()
         display.resourceContent = { [weak self] in self?.resource($0, $1, $2, $3, $4) }
-        display.detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
-        display.bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
-        display.shaderSource = { ($0 as? LoomLayer ?? $0.sublayers?.first as? LoomLayer)?.shader?.source }
         host.content.addSublayer(display.lowerRoot); host.content.addSublayer(root)
     }
 
@@ -2752,6 +2769,7 @@ final class LoomRustLayerPage {
         if display.upperRoot.superlayer !== upper { upper.addSublayer(display.upperRoot) }
         for plane in [host.content, display.lowerRoot, root, display.upperRoot] { plane.frame = CGRect(origin: .zero, size: size); plane.contentsScale = scale }
         if display.present(page: page.id, scale: scale) == .fallback { return fail(display.fallbackReason ?? "display") }
+        finishShaders()
         deadline = page.motion.map { $0.flags & 1 == 0 ? $0.deadline : 0 } ?? .infinity
         if !deadline.isFinite { frames = nil }
         else if frames == nil {

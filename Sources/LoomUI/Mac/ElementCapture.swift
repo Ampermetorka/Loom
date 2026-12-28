@@ -30,11 +30,9 @@ extension LoomLayerCopy {
 struct LoomCapturedProperties {
     private let kind: LoomCaptureNodeKind
     private let snapshot: LoomCapturePropertySnapshot<Any>
-    #if (DEBUG || LOOM_BENCH) && os(macOS)
     private var blend: Any?
-    #endif
 
-    init?(_ layer: CALayer, presentation: Bool, drawsMissingContents: Bool = true) {
+    init?(_ layer: CALayer, presentation: Bool, drawsMissingContents: Bool = true, blends: Bool = false) {
         guard let classified = LoomCaptureNodePolicy.classify(
             isSkippedLayer: layer is CAReplicatorLayer || layer is CAEmitterLayer || layer is CAMetalLayer || layer is CATransformLayer,
             isShapeLayer: layer is CAShapeLayer,
@@ -69,7 +67,9 @@ struct LoomCapturedProperties {
             copyFilter: { ($0 as? NSObject)?.copy() }
         )
         #if (DEBUG || LOOM_BENCH) && os(macOS)
-        if LoomHeadless.enabled { blend = layer.compositingFilter }
+        if LoomHeadless.enabled || blends { blend = layer.compositingFilter }
+        #else
+        if blends { blend = layer.compositingFilter }
         #endif
     }
 
@@ -92,9 +92,7 @@ struct LoomCapturedProperties {
         case .gradient: layer = LoomActionlessGradient()
         }
         snapshot.apply(writeValue: { layer.setValue($1, forKey: $0) }, writeContents: { layer.contents = $0 }, writeFilters: { layer.filters = $0 })
-        #if (DEBUG || LOOM_BENCH) && os(macOS)
         if let blend { layer.compositingFilter = blend }
-        #endif
         return layer
     }
 }
