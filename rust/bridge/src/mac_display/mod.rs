@@ -597,7 +597,7 @@ fn uniform_radius(radii: [f64; 4]) -> Option<f64> {
 const LOWER_ROOT: u64 = u64::MAX;
 const UPPER_ROOT: u64 = u64::MAX - 1;
 const ROOTS: [u64; 3] = [0, LOWER_ROOT, UPPER_ROOT];
-const MOST_ROUTES: usize = 64;
+pub(crate) const MOST_ROUTES: usize = 64;
 const LAYER_BLUR: u32 = 2;
 const PINNED: u32 = 43;
 const DISPLACEMENT: u32 = 44;
@@ -3049,7 +3049,7 @@ pub(crate) fn letters(handle: u64, page: u64, node: u32, ordinal: u32) -> Option
     nodes.find(|(_, node)| node.style.kind == 9 && node.identity == identity).map(|(id, _)| *id)
 }
 
-fn frame_on_page(tree: &loom_runtime::layout::tree::Tree, element: u32) -> Frame {
+pub(crate) fn frame_on_page(tree: &loom_runtime::layout::tree::Tree, element: u32) -> Frame {
     let mut frame = tree.n(element).frame;
     let mut at = tree.n(element).parent;
     while at != loom_runtime::layout::tree::NIL {

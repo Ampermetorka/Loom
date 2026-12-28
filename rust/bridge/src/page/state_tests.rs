@@ -1076,3 +1076,72 @@ fn a_hosted_theme_replaces_the_palette_without_resizing_or_changing_dark_mode() 
     }
     assert!(crate::free(page));
 }
+
+#[test]
+fn flight_catches_new_history_row_and_samples_its_entire_path() {
+    use loom_runtime::{display::{Effect, Op, Step}, session::Input};
+    let page = motion_tests::test_page(r##"
+        state rows = [1, 2, 3, 4, 5, 6]
+        state flights = [:]
+        ScrollView(anchor: .bottom) {
+            List(spacing: 0) {
+                for k in rows key k {
+                    let f = flights["\(k)"]
+                    ZStack(alignment: .topLeading) {
+                        Rect().fill("#00AA55").frame(width: 174, height: 40).offset(x: 230, y: 5)
+                            .keyframes(width: f ? [f.w, 174] : [], duration: 0.5, since: f ? f.since : 0)
+                    }.frame(height: 50).fillWidth().id("row\(k)")
+                        .flightTarget(k >= 6 ? "send" : "", hold: 0.5, content: [230, 5, 174, 40])
+                        .onFlight { flights["\(k)"] = landing }
+                        .keyframes(x: f ? [f.x - f.content.x, 0] : [], y: f ? [f.y - f.content.y, 0] : [],
+                                   duration: 0.5, since: f ? f.since : 0)
+                }.rowHeight(50)
+            }
+        }.fillWidth().fillHeight()
+        on arrive() { rows.append(7) }
+    "##);
+    let draw = |now| {
+        let surface = list(&[int(420), int(300), num(now), int(1), int(2), int(0), int(1), int(1)]);
+        ask(page, &[text("render"), surface, list(&[])]).unwrap();
+    };
+    draw(1.);
+    let query = |key| super::queries::query(page, &[Input::Text("namedLayer"), Input::Text(key)]).unwrap();
+    let old = query("row6");
+    ask(page, &[text("send"), num(2.), list(&[int(1), text("arrive"), list(&[])])]).unwrap();
+    draw(2.);
+    let rect = |r: [usize; 4]| list(&r.map(int));
+    let known = usize::from_le_bytes(old[..8].try_into().unwrap());
+    let launch = [text("flight"), text("send"), num(2.), rect([20, 310, 360, 40]), rect([28, 315, 334, 30]),
+                  int(0), text("loom.flight:9"), list(&[list(&[text("baseline"), int(32), int(331)])]),
+                  rect([0, 0, 420, 300]), list(&[int(known)])];
+    let result = ask(page, &launch).expect("the Rust page must deliver the flight");
+    let target = query("row7");
+    assert_eq!(result[16..20], 1u32.to_le_bytes());
+    assert_eq!(&result[result.len() - 16..result.len() - 8], &target[..8]);
+    for tick in 0..=30 {
+        let t = tick as f64 / 30.;
+        draw(2. + t * 0.5);
+        crate::with_page_snapshot(page, |snap| {
+            let scene = snap.display.drawing().unwrap();
+            let shown: Vec<_> = scene.commands.iter().enumerate().filter_map(|(i, cmd)| {
+                let mut frame = match cmd.step {
+                    Step::Fill { shell, .. } => shell.frame,
+                    Step::Content(Op::Fill { frame, .. }) => frame,
+                    _ => return None,
+                };
+                for parent in scene.commands[..i].iter().rev() {
+                    if let Step::Group { effect: Effect::Transform(turn), end } = parent.step && end as usize > i {
+                        frame = turn.bounds(frame);
+                    }
+                }
+                Some(frame)
+            }).collect();
+            let last = shown.last().unwrap();
+            assert!((last.x - (20. + 210. * t)).abs() < 0.51, "tick {tick}: {shown:?}");
+            assert!((last.y - (310. - 55. * t)).abs() < 0.51, "tick {tick}: {shown:?}");
+            assert!((last.width - (360. - 186. * t)).abs() < 0.51, "tick {tick}: {shown:?}");
+            assert_eq!(shown[shown.len() - 2].y, 205.);
+        }).unwrap();
+    }
+    assert!(crate::free(page));
+}
