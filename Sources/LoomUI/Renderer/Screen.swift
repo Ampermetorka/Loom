@@ -155,6 +155,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                 child.layoutOriginAtPaint = place.apply(.zero)
                 child.placement = Affine.translation(inner.minX, inner.minY).then(place).then(placement)
                 child.beginFrame(inner.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
+                defer { child.drawing = false }
                 guard let result = child.prepareRustPage(child.size, scale, time) else { return }
                 nested[name] = child
                 child.drawsRustPage = true
@@ -772,9 +773,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func withChildCanvas(in rect: CGRect, _ radii: Radii, on canvas: Canvas, inLayer: Bool, _ draw: (Canvas) -> Void) {
         if inLayer { return draw(canvas) }
-        func place(_ parent: Canvas) {
-            draw(parent.moved(Double(rect.minX), Double(rect.minY)))
-        }
+        func place(_ parent: Canvas) { draw(parent.moved(Double(rect.minX), Double(rect.minY))) }
         if painter.isStage { place(canvas) } else { canvas.clipping(rect, radii, place) }
     }
 
@@ -787,6 +786,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         (self.size, shown) = (size, true)
         follow(scale: scale)
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
+        drawing = true
         if !keepsTimers { advanceTimers(to: time) }
         type.spoilers.time = time
         if rootScreen === self { flights?.step(at: time) }
@@ -795,7 +795,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     func frame(_ size: CGSize, scale: Double, time: Double, on canvas: Canvas, visible: Area, rootScreen: Screen, number: UInt64) {
         beginFrame(size, scale: scale, time: time, rootScreen: rootScreen, number: number)
-        drawing = true
         defer { drawing = false }
         var canvas = canvas
         canvas.scale = scale
