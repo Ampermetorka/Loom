@@ -2642,5 +2642,38 @@ final class RustPageChangeTests: XCTestCase {
             }
         }
     }
+
+    func testHorizontalSwipeAndPagerStayOnTheRustPage() throws {
+        let trial = LoomSwiftTrial.enabled; LoomSwiftTrial.enabled = true; defer { LoomSwiftTrial.enabled = trial }
+        try withRustUI {
+            func open(_ src: String, size: CGSize = CGSize(width: 140, height: 154)) throws -> (LoomView, NSWindow) {
+                let view = LoomView(document: try LoomCompiler.compile(src), theme: .light, frame: CGRect(origin: .zero, size: size), trust: .app)
+                let window = makeWindow(view); window.orderFrontRegardless(); view.updateNow(); flush(view)
+                XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout)
+                return (view, window)
+            }
+            let src = """
+            VStack(spacing: 0) {
+                Segments(titles: ["Alpha One", "Beta Two", "Gamma Three", "Delta Four", "Epsilon Five"], selected: 0).frame(width: 140, height: 34)
+                ScrollView(.horizontal) { HStack(spacing: 0) { Rect().frame(width: 400, height: 40) } }.frame(width: 140, height: 40)
+                Rect().frame(width: 140, height: 40).reveal(trailing: [["id": "del", "title": "Del", "color": "#ff0000"]]) { }
+                Rect().frame(width: 140, height: 40)
+            }
+            """
+            let (view, w1) = try open(src); defer { w1.close() }
+            let owns = { (x: CGFloat, y: CGFloat) in view.ownsHorizontalSwipe(atWindowPoint: view.convert(CGPoint(x: x, y: y), to: nil), edgeZone: { _ in 20 }) }
+            XCTAssertTrue(owns(70, 17))
+            XCTAssertTrue(owns(70, 54))
+            XCTAssertTrue(owns(130, 94))
+            XCTAssertFalse(owns(70, 94))
+            XCTAssertFalse(owns(70, 134))
+            XCTAssertTrue(view.rustDeferredLayout)
+            let (pager, w2) = try open("state page = 0\nPager(selection: $page) { Text(\"a\") Text(\"b\") }"); defer { w2.close() }
+            XCTAssertFalse(pager.pagerBlocksSwipeBack)
+            pager.runtime.set("page", .int(1)); pager.updateNow(); flush(pager)
+            XCTAssertTrue(pager.pagerBlocksSwipeBack)
+            XCTAssertTrue(pager.rustDeferredLayout)
+        }
+    }
 }
 #endif

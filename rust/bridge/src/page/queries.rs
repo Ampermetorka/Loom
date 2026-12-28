@@ -487,6 +487,14 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
+        [Input::Text("horizontalSwipe"), x, y] => {
+            let (kind, local_x, width) = page.horizontal_swipe(loom_runtime::controls::Point { x: number(x)?, y: number(y)? }).ok()?;
+            w.byte(kind)?;
+            if kind == 2 { w.floats(&[local_x, width])?; }
+        }
+        [Input::Text("pagerBlocksSwipeBack")] => {
+            w.byte(u8::from(page.pager_blocks_swipe_back().ok()?))?;
+        }
         _ => return None,
     }
     Some(w.0)
@@ -825,6 +833,39 @@ Pager(selection: $p) { Text("a") ScrollView { List { for i in range(10) { Text("
             s.session.instances().iter().find(|i| s.session.lazy_rows(i.identity).is_some()).unwrap().node.0
         };
         assert!(query(id, &[Input::Text("findScope"), Input::Int(i64::from(node))]).is_none());
+        assert!(crate::free(id));
+    }
+}
+
+#[test]
+fn horizontal_swipe_and_pager_swipe_back_answer_from_rust() {
+    let hex_of = |src: &str| {
+        let doc = super::motion_tests::test_document(src);
+        doc.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    let id = host::tests::hosted(&hex_of(r##"VStack(spacing: 0) {
+        Segments(titles: ["Alpha One", "Beta Two", "Gamma Three", "Delta Four", "Epsilon Five"], selected: 0).frame(width: 140, height: 34).id("s")
+        ScrollView(.horizontal) { HStack(spacing: 0) { Rect().frame(width: 400, height: 40) } }.frame(width: 140, height: 40)
+        Rect().frame(width: 140, height: 40).reveal(trailing: [["id": "del", "title": "Del", "color": "#ff0000"]]) { }
+        Rect().frame(width: 140, height: 40)
+    }"##), 1);
+    let f64_at = |b: &[u8], i: usize| f64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+    let slots = query(id, &[Input::Text("segmentSlots"), Input::Text("s")]).unwrap();
+    let (fx, fy) = (f64_at(&slots, 0), f64_at(&slots, 8));
+    let strip = query(id, &[Input::Text("horizontalSwipe"), Input::Double(fx + 70.), Input::Double(fy + 17.)]).unwrap();
+    assert_eq!(strip, [1]);
+    let hscroll = query(id, &[Input::Text("horizontalSwipe"), Input::Double(fx + 70.), Input::Double(fy + 54.)]).unwrap();
+    assert_eq!(hscroll, [1]);
+    let reveal = query(id, &[Input::Text("horizontalSwipe"), Input::Double(fx + 130.), Input::Double(fy + 94.)]).unwrap();
+    assert_eq!(reveal[0], 2);
+    assert!(f64_at(&reveal, 1) > 0. && f64_at(&reveal, 9) == 140.);
+    let plain = query(id, &[Input::Text("horizontalSwipe"), Input::Double(fx + 70.), Input::Double(fy + 134.)]).unwrap();
+    assert_eq!(plain, [0]);
+    assert!(crate::free(id));
+    for (page_index, expected) in [(0, 0u8), (1, 1u8)] {
+        let src = format!("state p = {page_index}\nPager(selection: $p) {{ Text(\"a\") Text(\"b\") }}");
+        let id = host::tests::hosted(&hex_of(&src), 1);
+        assert_eq!(query(id, &[Input::Text("pagerBlocksSwipeBack")]).unwrap(), [expected]);
         assert!(crate::free(id));
     }
 }

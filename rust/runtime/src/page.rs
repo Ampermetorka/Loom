@@ -1200,6 +1200,50 @@ impl<'doc> Page<'doc> {
         Some(changed)
     }
 
+    pub fn horizontal_swipe(&mut self, point: Point) -> Result<(u8, f64, f64)> {
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        if state.controls.hit(&scene, point, |_, t| {
+            t.scroll.is_some_and(|s| s.horizontal && s.furthest > 0.) && !t.scroll_policy.pager
+        }).is_some() {
+            return Ok((1, 0., 0.));
+        }
+        if self.segment_wheel_at(point)?.is_some_and(|(_, limit)| limit > 0.) {
+            return Ok((1, 0., 0.));
+        }
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        if let Some(hit) = state.controls.hit(&scene, point, |_, t| t.reveal_edge.is_some()) {
+            let width = scene.tree.nodes[hit.instance as usize].frame.width;
+            return Ok((2, hit.point.x, width));
+        }
+        Ok((0, 0., 0.))
+    }
+
+    pub fn pager_blocks_swipe_back(&mut self) -> Result<bool> {
+        use crate::layout::style::flag;
+        self.sync_controls()?;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        let instances = self.session.instances();
+        let mut hidden = vec![false; instances.len()];
+        for (i, item) in instances.iter().enumerate() {
+            let Some(e) = self.layout.element(i) else { continue };
+            let is_hidden = item.parent.is_some_and(|p| hidden[p as usize])
+                || !self.layout.layout.tree.is_live(e)
+                || self.layout.layout.tree.style(e).has(flag::HIDDEN);
+            hidden[i] = is_hidden;
+            if !is_hidden
+                && scene.targets.get(i).is_some_and(|t| t.scroll_policy.pager && !t.control.disabled)
+                && self.layout.layout.tree.selected_page(e) > 0
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn swipe_target(&mut self, point: Point, row: bool) -> Result<Option<u32>> {
         let facts = self.session.document().facts();
         if row && !facts.has_reveal || !row && !facts.has_swipe {

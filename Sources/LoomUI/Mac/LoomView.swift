@@ -4633,7 +4633,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func scrollOffsetsBeforeSettle() -> [(Element, CGFloat)] {
         guard !renderer.scrolls.isEmpty else { return [] }
-        return renderer.scrolls.values.compactMap { $0.kind == .scroll ? ($0, $0.scrollOffset.y) : nil }
+        return renderer.scrolls.values.compactMap { $0.kind == .scroll ? ($0, $0.scrollPosition) : nil }
     }
 
     private func compensateSettle(_ before: [(Element, CGFloat)], removed: inout [Element], prefetch: Bool = false, only: Element? = nil) -> Bool {
@@ -4985,7 +4985,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func listScrollOffsets(_ scroll: Element) -> Range<CGFloat>? {
         for list in lazyLists(in: scroll) where list.stickyRows == nil && !list.isLazyGrid {
             guard let (_, origin) = list.verticalListPlace, let span = list.realizedSpan,
-                  let steady = LoomRowSearch.steadyOffsets(at: scroll.scrollOffset.y, height: scroll.frame.height, origin: origin, offsets: list.rowOffsets, realized: span) else { continue }
+                  let steady = LoomRowSearch.steadyOffsets(at: scroll.scrollPosition, height: scroll.frame.height, origin: origin, offsets: list.rowOffsets, realized: span) else { continue }
             return steady
         }
         return nil
@@ -4998,13 +4998,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func scrollWithinListWindow(_ scroll: Element) -> Bool {
         guard let window = listScrollWindow, window.scroll == ObjectIdentifier(scroll),
-              scroll.scrollOffset.y > window.offsets.lowerBound, window.offsets.contains(scroll.scrollOffset.y),
+              scroll.scrollPosition > window.offsets.lowerBound, window.offsets.contains(scroll.scrollPosition),
               !hasPendingUpdate, !isLiveResizing, !heldBlocksFastPath(scroll), minimalRevealAlignment == nil,
               listWindowEligible,
               let layer = scroll.renderObject as? ScrollLayer, layer.revealFrom == nil,
               layer.trail == nil, !layer.hasResiduals, layer.glideReach == 0 else { return false }
         LoomLayerTransaction.begin(animated: false)
-        layer.apply(offset: scroll.scrollOffset, contentSize: scroll.contentSize)
+        layer.apply(offset: CGPoint(x: 0, y: scroll.scrollPosition), contentSize: scroll.contentSize)
         LoomLayerTransaction.commit()
         if !renderer.viewportImages.isEmpty { renderer.placeViewportImages() }
         return true
@@ -5028,7 +5028,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func applyScroll(_ e: Element) {
         applyingScrollDepth += 1; scrollAppliedWithinListWindow = false
         defer {
-            if loomRustControls, !scrollMotionStep { rustPage?.flushPendingSync() }
+            if !scrollMotionStep { rustPage?.flushPendingSync() }
             applyingScrollDepth -= 1
         }
         if scrollsRestSwiftLayout {
@@ -5054,14 +5054,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !updating { settleOffscreenRows() }
         invalidateRenderedText()
         let entry = LoomGlideTrace.enabled ? CACurrentMediaTime() : 0
-        if pacesHostedStartsWhileScrolling { hostedPace.note(e.scrollOffset, at: renderer.hostedStartClock()) }
+        if pacesHostedStartsWhileScrolling { hostedPace.note(e.kind == .hscroll ? CGPoint(x: e.scrollPosition, y: 0) : CGPoint(x: 0, y: e.scrollPosition), at: renderer.hostedStartClock()) }
         guard !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
         defer { if !LoomFlights.pending.isEmpty { flushFlights() } }
         var updatedPostponed = false
         defer { if !updatedPostponed { renderer.updatePostponedImages() } }
         let scrollRuntime = requiresMainThreadHostText ? runtime : nil
         if renderer.tracksHostedGlass { renderer.noteHostedGlassScroll(e) }
-        if let s = e.renderObject as? ScrollLayer, s.horizontal, s.revealFrom != nil, s.revealTarget != e.scrollOffset.x { s.cancelReveal() }
+        if let s = e.renderObject as? ScrollLayer, s.horizontal, s.revealFrom != nil, s.revealTarget != e.scrollPosition { s.cancelReveal() }
         reportScroll(e)
         if e.kind.isScroll { checkLoadMore(scrolled: e) }
         let publishedGeometry = runtime.publishGeometry(scrolled: e)
@@ -5186,14 +5186,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             needed.cover(from: reach.lowerBound, to: reach.upperBound, origin: origin)
         }
         let offsets = fe.rowOffsets
-        let model = e.scrollOffset.y, near = model - origin + layer.glideReach
+        let model = e.scrollPosition, near = model - origin + layer.glideReach
         let drawsAhead = TextLayer.drawsPictures && committed && prewarmsListText && !isLiveResizing && !layoutEngine.visibleReflowOnly && warm.templates[ObjectIdentifier(fe)]?.contains(where: \.drawsAhead) == true
         if drawsAhead, let row = LoomRowSearch.nearest(atOrAfter: near - min(max(layer.glideReach, -e.frame.height), e.frame.height), in: offsets) {
             warmTexts(fe, around: row, viewportRows: max(4, Int(e.frame.height / max(1, fe.rowHeightEstimate))))
         }
         defer {
             if drawsAhead, let next = layerScrollMotion.nextGlideStep {
-                let moved = e.scrollOffset.y - model
+                let moved = e.scrollPosition - model
                 drawTextsAhead(fe, from: near + moved, to: next.reached - origin + moved, viewport: e.frame.height, glide: next.glide)
             }
         }

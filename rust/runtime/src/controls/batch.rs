@@ -671,7 +671,7 @@ impl Controls {
         Some((toggle, drag.dragged.then_some((drag.side, drag.offset))))
     }
 
-    pub(super) fn hit(
+    pub(crate) fn hit(
         &mut self,
         scene: &Scene<'_>,
         p: Point,

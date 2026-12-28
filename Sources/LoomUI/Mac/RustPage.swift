@@ -2308,6 +2308,20 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard var r = answer([.string("measure"), .double(maxWidth.isFinite ? Double(maxWidth) : -1)], geometry: true), let w = r.double(), let h = r.double() else { return nil }
         return CGSize(width: w, height: h)
     }
+    func ownsHorizontalSwipe(at point: CGPoint, revealIsOpen: Bool, edgeZone: (CGFloat) -> CGFloat) -> Bool? {
+        if revealIsOpen { return true }
+        if view.runtime.hasPendingChanges { view.updateNow() }
+        let p = view.projectedPoint(fromView: point)
+        guard var r = answer([.string("horizontalSwipe"), .double(p.x), .double(p.y)], geometry: true), let kind = r.byte() else { return nil }
+        if kind != 2 { return kind == 1 }
+        guard let lx = r.double(), let width = r.double() else { return nil }
+        let zone = edgeZone(width); return lx <= zone || lx >= width - zone
+    }
+    func pagerBlocksSwipeBack() -> Bool? {
+        if view.runtime.hasPendingChanges { view.updateNow() }
+        guard var r = answer([.string("pagerBlocksSwipeBack")], geometry: true), let blocked = r.byte() else { return nil }
+        return blocked != 0
+    }
 
     func searchField(at point: CGPoint) -> Element? {
         let p = view.projectedPoint(fromView: point)
