@@ -694,6 +694,11 @@ impl<'doc> Page<'doc> {
         self.layout.scroll_moved_by(&mut self.session, request).ok()?
     }
 
+    pub fn slide_motion(&mut self, instance: u32) -> Option<(f64, f64, f64, loom_motion::Curve)> {
+        let element = self.layout.element(instance as usize)?;
+        self.slides.motion(&mut self.layout, element)
+    }
+
     pub fn slide_targets(&mut self) -> Vec<(u32, f64)> {
         self.slides.targets(&mut self.layout)
     }

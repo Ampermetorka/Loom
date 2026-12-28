@@ -1605,6 +1605,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         }
         return found
     }
+    func slidePosition(_ pager: Element) -> LoomRustReader? {
+        places.first { $0.element === pager }.flatMap { observe([.string("slidePosition"), .int($0.instance)]) }
+    }
     func keepPage(_ index: Int, in pager: Element) {
         if let place = places.first(where: { $0.element === pager }), observe([.string("keepPage"), .int(place.instance), .int(index)]) != nil { surface = nil }
     }

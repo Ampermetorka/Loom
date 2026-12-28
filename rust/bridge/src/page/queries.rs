@@ -551,13 +551,11 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }
         }
         [Input::Text("slidePosition"), Input::Int(instance)] => {
-            let slides = page.slide_targets();
-            let snapshot = page.snapshot().ok()?;
-            let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
-            if !slides.iter().any(|(strip, _)| *strip == scroll) {
-                return None;
+            let (position, from, to, curve) = page.slide_motion(u32::try_from(instance).ok()?)?;
+            w.floats(&[position])?;
+            if let loom_motion::CurveKind::Spring { mass, stiffness, damping, .. } = curve.kind {
+                w.floats(&[from, to, curve.duration, mass, stiffness, damping])?;
             }
-            w.floats(&[snapshot.layout.layout.tree.offset(scroll).x])?;
         }
         [Input::Text("pinRows"), Input::Int(instance)] => {
             let snapshot = page.snapshot().ok()?;
