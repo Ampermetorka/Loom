@@ -425,7 +425,7 @@ fn shadow(fields: &Fields<'_>, theme: &mut Theme) -> Result<Option<Shadow>> {
     }))
 }
 
-fn turned(angle: f64) -> f64 {
+pub(super) fn turned(angle: f64) -> f64 {
     use std::f64::consts::TAU;
     if angle.is_finite() && angle % TAU != 0.0 {
         angle.sin().atan2(angle.cos())

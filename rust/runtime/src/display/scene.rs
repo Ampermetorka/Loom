@@ -2414,7 +2414,7 @@ impl Traversal<'_> {
                 let operand = pen.into.masks.len() as u32;
                 pen.into.masks.push(MaskOperand::Path {
                     trim: None,
-                    data: window.outside(frame).into(),
+                    data: window.outside(frame, window.smooth.unwrap_or(shell.smooth)).into(),
                     outline: Vec::new(),
                     stroke: 0.,
                     cap: Cap::Butt,
@@ -3779,7 +3779,10 @@ impl PageLayout {
         }
         let spot = |unit: [f64; 2]| [unit[0] * size[0], unit[1] * size[1]];
         let shape = match shades.shape {
-            Shape::Conic { center, angle } => GradientShape::Conic { center, angle },
+            Shape::Conic { center, angle } => GradientShape::Conic {
+                center,
+                angle: self.movers.keyed_angle(e).unwrap_or(angle),
+            },
             Shape::Radial { start, end } => {
                 let (from, to) = (spot(start), spot(end));
                 let radius = [(to[0] - from[0]).abs(), (to[1] - from[1]).abs()];

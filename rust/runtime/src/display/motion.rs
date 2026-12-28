@@ -370,6 +370,7 @@ pub(crate) struct Motion {
     keyed_path: Option<Arc<str>>,
     mask_progress: Option<f64>,
     shade_progress: Option<f64>,
+    angle_progress: Option<f64>,
     moves_mask: bool,
     matrix: Option<Option<Box<Matrix>>>,
     letters: Option<Box<ShownLetters>>,
@@ -584,6 +585,7 @@ impl Motion {
             keyed_path: None,
             mask_progress: None,
             shade_progress: None,
+            angle_progress: None,
             moves_mask: false,
             followed: None,
             matrix: None,
@@ -965,6 +967,12 @@ impl Movers {
         motion.playing.as_ref()?.stops(motion.shade_progress?, shades, theme, into)
     }
 
+    pub fn keyed_angle(&self, e: u32) -> Option<f64> {
+        let motion = self.motions.get(&e).filter(|m| m.paint == self.paint)?;
+        let angle = motion.playing.as_ref()?.value(Channel::StartAngle, motion.angle_progress?)?;
+        angle.is_finite().then(|| super::effects::turned(angle))
+    }
+
     pub fn matrix<'a>(&'a self, e: u32, effects: Option<&'a Effects>) -> Option<&'a Matrix> {
         let moving = self.motions.get(&e).filter(|m| m.paint == self.paint).and_then(|m| m.matrix.as_ref());
         moving.map_or_else(|| effects.and_then(|effects| effects.matrix().map(Arc::as_ref)), |matrix| matrix.as_deref())
@@ -1185,6 +1193,7 @@ pub(crate) struct Traits<'a> {
     pub is_svg: bool,
     pub is_line: bool,
     pub has_dash: bool,
+    pub has_conic: bool,
     pub is_mirrored: bool,
     pub flips: bool,
     pub anchor: [f64; 2],
@@ -1199,6 +1208,7 @@ impl Traits<'_> {
         match channel {
             Channel::ShadowOpacity => has_shadow,
             Channel::DashPhase => self.is_svg || self.is_line && self.has_dash,
+            Channel::StartAngle => self.has_conic,
             channel if channel.is_line() => self.is_line,
             _ => true,
         }
@@ -1284,6 +1294,7 @@ fn play(playing: &Playing, traits: &Traits<'_>, shown: &mut Shown, theme: &Theme
             Channel::Width => width = Some(value),
             Channel::Height => height = Some(value),
             Channel::CornerRadius => radius = Some(value),
+            Channel::StartAngle => {}
             Channel::Opacity => opacity = Some(value),
         },
     );
@@ -1433,6 +1444,9 @@ impl PageLayout {
             is_svg,
             is_line: is_path || is_svg || paint.border > 0.0 && effects.is_some_and(|effects| effects.strokes_border(kind)),
             has_dash,
+            has_conic: effects
+                .and_then(|effects| effects.gradient.as_ref())
+                .is_some_and(|gradient| matches!(gradient.shape, super::effects::Shape::Conic { .. })),
             is_mirrored: node.has(bit::MIRRORED),
             flips: is_right_to_left && self.poses.get(&e).is_some_and(|pose| pose.flips),
             anchor: anchor.map_or([0.5; 2], |anchor| anchor.unit(is_right_to_left)),
@@ -1606,6 +1620,7 @@ impl PageLayout {
         motion.keyed_path = None;
         motion.mask_progress = None;
         motion.shade_progress = None;
+        motion.angle_progress = None;
         let depth = motion.depth.as_ref().filter(|depth| depth.runs()).map(|depth| depth.value(played));
         motion.matrix = depth.map(|depth| depth.whole().map(Box::new));
         if stage.reduces_motion {
@@ -1687,6 +1702,7 @@ impl PageLayout {
                 motion.mask_progress = progress;
             }
             motion.shade_progress = progress.filter(|_| !native && effects.gradient.is_some() && playing.source.shades());
+            motion.angle_progress = progress.filter(|_| traits.has_conic && playing.source.shades_angle());
             if let Some(keyed) = progress.and_then(|u| playing.matrix(u)) {
                 let own = motion.matrix.as_ref().map_or(effects.matrix().map(Arc::as_ref), |own| own.as_deref());
                 motion.matrix = Some(Some(Box::new(own.map_or(keyed, |own| keyed.concat(*own)))));
@@ -1695,7 +1711,7 @@ impl PageLayout {
             if let Some(progress) = progress
                 && (play(playing, &traits, &mut shown, theme, blur_limit, progress)
                     || motion.keyed_path.is_some() || motion.mask_progress.is_some()
-                    || motion.shade_progress.is_some())
+                    || motion.shade_progress.is_some() || motion.angle_progress.is_some())
             {
                 is_scrubbed = motions.scrub.is_some();
                 if playing.is_still() {

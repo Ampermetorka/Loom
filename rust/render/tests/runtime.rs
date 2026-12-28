@@ -9371,4 +9371,142 @@ VStack(spacing: 0) {
     assert!(restored_preview.bars.is_empty());
 }
 
+#[test]
+fn keyframe_start_angle_animates_conic_gradient_without_missing_operands() {
+    use loom_render::scene_drawing::SceneDrawing;
+    use loom_runtime::{
+        display::{GradientShape, Step},
+        page::{Page, Surface},
+    };
+    let source = r##"
+Rect()
+    .gradient(type: "conic", colors: ["#ff0000", "#0000ff"], startAngle: 0)
+    .keyframes(duration: 1.0, curve: "linear", startAngle: [0, 3.141592653589793])
+    .frame(width: 80, height: 80)
+"##;
+    let bytes = compiled(source);
+    let viewport = Size { width: 80., height: 80. };
+    let frame = Frame { x: 0., y: 0., width: 80., height: 80. };
+    let surface = |now| Surface { viewport, now, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.0), &mut Room).unwrap();
+    let conic_angle = |page: &mut Page, now: f64| {
+        let shot = page.step(&[], &[], surface(now), &mut Room).unwrap();
+        let scene = shot.display.drawing().unwrap();
+        assert!(scene.missing.is_empty());
+        let drawing = SceneDrawing::new(scene, frame, &(), shot.display).unwrap();
+        assert_eq!(drawing.list().gradients.len(), 1);
+        let angle = scene
+            .commands
+            .iter()
+            .find_map(|c| match c.step {
+                Step::Shade { gradient, .. } => match scene.gradients[gradient as usize].shape {
+                    GradientShape::Conic { angle, .. } => Some(angle),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap();
+        (angle, shot.moves_on)
+    };
+    let (a0, moving0) = conic_angle(&mut page, 0.0);
+    assert!(a0.abs() < 1e-6);
+    assert!(moving0);
+    let (a25, moving25) = conic_angle(&mut page, 0.25);
+    assert!((a25 - std::f64::consts::FRAC_PI_4).abs() < 1e-3);
+    assert!(moving25);
+    let (a50, moving50) = conic_angle(&mut page, 0.5);
+    assert!((a50 - std::f64::consts::FRAC_PI_2).abs() < 1e-3);
+    assert!(moving50);
+    let (a75, moving75) = conic_angle(&mut page, 0.75);
+    assert!((a75 - 3. * std::f64::consts::FRAC_PI_4).abs() < 1e-3);
+    assert!(moving75);
+    let (a100, moving100) = conic_angle(&mut page, 1.0);
+    assert!(a100.abs() < 1e-6);
+    assert!(!moving100);
+}
 
+#[test]
+fn keyframe_inverted_continuous_round_mask_draws_smooth_cutout_without_missing_operands() {
+    use loom_render::{list::Surface as PaintSurface, scene_drawing::SceneDrawing};
+    use loom_runtime::{
+        display::MaskOperand,
+        page::{Page, Surface},
+    };
+    let smooth_source = r##"
+Rect()
+    .background("#ff0000")
+    .keyframes(
+        duration: 1.0,
+        curve: "linear",
+        maskWidth: [80, 60],
+        maskHeight: [80, 60],
+        maskRadius: [20, 15],
+        maskInvert: true,
+        maskCurve: "continuous"
+    )
+    .frame(width: 100, height: 100)
+"##;
+    let circular_source = r##"
+Rect()
+    .background("#ff0000")
+    .keyframes(
+        duration: 1.0,
+        curve: "linear",
+        maskWidth: [80, 60],
+        maskHeight: [80, 60],
+        maskRadius: [20, 15],
+        maskInvert: true,
+        maskCurve: "circular"
+    )
+    .frame(width: 100, height: 100)
+"##;
+    let viewport = Size { width: 100., height: 100. };
+    let frame = Frame { x: 0., y: 0., width: 100., height: 100. };
+    let surface = |now| Surface { viewport, now, ..Surface::default() };
+
+    let smooth_bytes = compiled(smooth_source);
+    let mut smooth_page = Page::open_bytes(&smooth_bytes, Trust::App, &[], &[], surface(0.0), &mut Room).unwrap();
+    let smooth_shot = smooth_page.step(&[], &[], surface(0.5), &mut Room).unwrap();
+    let smooth_scene = smooth_shot.display.drawing().unwrap();
+    assert!(smooth_scene.missing.is_empty());
+    let smooth_drawing = SceneDrawing::new(smooth_scene, frame, &(), smooth_shot.display).unwrap();
+    assert!(!smooth_drawing.list().paths.is_empty());
+    let smooth_data = match &smooth_scene.masks[0] {
+        MaskOperand::Path { data, even_odd, .. } => {
+            assert!(*even_odd);
+            data.as_ref()
+        }
+        _ => panic!("expected inverted path mask"),
+    };
+    assert!(!smooth_data.contains(" A"));
+
+    let circular_bytes = compiled(circular_source);
+    let mut circular_page = Page::open_bytes(&circular_bytes, Trust::App, &[], &[], surface(0.0), &mut Room).unwrap();
+    let circular_shot = circular_page.step(&[], &[], surface(0.5), &mut Room).unwrap();
+    let circular_scene = circular_shot.display.drawing().unwrap();
+    assert!(circular_scene.missing.is_empty());
+    let circular_data = match &circular_scene.masks[0] {
+        MaskOperand::Path { data, .. } => data.as_ref(),
+        _ => panic!("expected circular path mask"),
+    };
+    assert!(circular_data.contains(" A"));
+    assert_ne!(smooth_data, circular_data);
+
+    let paint_surface = PaintSurface { width: 100., height: 100., scale: 1., effects: true };
+    let circular_drawing = SceneDrawing::new(circular_scene, frame, &(), circular_shot.display).unwrap();
+    let smooth_layer = loom_render::software::paint(paint_surface, smooth_drawing.list(), &smooth_drawing.content).unwrap();
+    let circular_layer = loom_render::software::paint(paint_surface, circular_drawing.list(), &circular_drawing.content).unwrap();
+    let smooth_pixels = smooth_layer.bgra();
+    let circular_pixels = circular_layer.bgra();
+    let center = (50 * 100 + 50) * 4;
+    assert_eq!(smooth_pixels[center + 3], 0);
+    let border = (5 * 100 + 5) * 4;
+    assert_eq!(smooth_pixels[border + 2], 255);
+    assert_eq!(smooth_pixels[border + 3], 255);
+    let diff = smooth_pixels
+        .chunks_exact(4)
+        .zip(circular_pixels.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(diff > 0);
+}
