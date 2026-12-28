@@ -764,12 +764,22 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.floats(&[f.x, f.y, f.width, f.height, node.proposal.width, node.proposal.height])?;
             }
         }
-        [Input::Text("openingFrames")] => {
+        [Input::Text(mode @ ("openingFrames" | "hostFrames"))] => {
             use loom_runtime::layout::tree::bit;
             let snapshot = page.snapshot().ok()?;
             let tree = &snapshot.layout.layout.tree;
+            let host = mode == "hostFrames";
+            let mut rows = std::collections::HashMap::<u32, Vec<u32>>::new();
+            let instances = snapshot.session.instances();
+            if host {
+                for item in instances {
+                    if let (Some(parent), Some(index)) = (item.parent, item.row_index) {
+                        rows.entry(parent).or_default().push(index);
+                    }
+                }
+            }
             let mut lazy = None;
-            for (at, item) in snapshot.session.instances().iter().enumerate() {
+            for (at, item) in instances.iter().enumerate() {
                 if let Some(list) = lazy {
                     if item.parent.is_some_and(|parent| parent >= list) {
                         use loom_runtime::layout::tree::Kind;
@@ -786,15 +796,30 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                     return None;
                 }
                 let node = tree.n(element);
-                if tree.is_lazy(element) {
-                    lazy = Some(at as u32);
-                }
+                let list = tree.is_lazy(element);
+                if list && !host { lazy = Some(at as u32); }
+                let scroll = tree.scroll(element).filter(|_| host && matches!(node.kind, Kind::Scroll | Kind::HScroll));
                 w.u32(item.node.0)?;
                 w.byte(item.kind)?;
-                w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1)?;
+                w.byte(u8::from(node.has(bit::RTL)) | u8::from(node.has(bit::MIRRORED)) << 1
+                    | u8::from(scroll.is_some()) << 2 | u8::from(host && list) << 3)?;
                 w.u32(u32::from(node.choice))?;
                 let f = node.frame;
                 w.floats(&[f.x, f.y, f.width, f.height])?;
+                if let Some(s) = scroll {
+                    w.floats(&[s.content.width, s.content.height, s.offset.x, s.offset.y, s.lead])?;
+                }
+                if host && list {
+                    let (visible, pin) = snapshot.layout.row_window(element, snapshot.viewport);
+                    let (index, dy) = pin.unwrap_or((u32::MAX, 0.));
+                    w.u32(visible.start)?;
+                    w.u32(visible.end)?;
+                    w.u32(index)?;
+                    w.floats(&[dy])?;
+                    let realized = rows.get(&(at as u32)).map_or(&[][..], Vec::as_slice);
+                    w.count(realized.len())?;
+                    for index in realized { w.u32(*index)?; }
+                }
             }
         }
         [Input::Text("rowFrames"), Input::Text(name)] => {
@@ -1409,6 +1434,43 @@ Pager(selection: $selected) {
         let id = test_page(r#"state query = ""
 ScrollView { List { for i in range(100) key i { SearchField("Name", text: $query).frame(height: 32) }.rowHeight(32) } }"#);
         assert!(query(id, &[Input::Text("openingFrames")]).is_none());
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn host_frames_keep_scroll_geometry_realized_row_indices_and_following_siblings() {
+        let id = test_page("VStack { ScrollView { List { for i in range(200) key i { Rect().frame(height: 30) } } }.frame(height: 90)\nRect().frame(width: 20, height: 10) }");
+        let bytes = query(id, &[Input::Text("hostFrames")]).unwrap();
+        let mut frame = bytes.as_slice();
+        let mut scrolls = 0;
+        let mut lists = 0;
+        while !frame.is_empty() {
+            let flags = frame[5];
+            if frame.len() == 42 {
+                assert_eq!(frame[4], 17);
+                assert_eq!(f64::from_le_bytes(frame[34..42].try_into().unwrap()), 10.);
+            }
+            frame = &frame[42..];
+            if flags & 4 != 0 {
+                scrolls += 1;
+                assert!(f64::from_le_bytes(frame[8..16].try_into().unwrap()) > 90.);
+                frame = &frame[40..];
+            }
+            if flags & 8 != 0 {
+                lists += 1;
+                let number = |offset: usize| u32::from_le_bytes(frame[offset..offset + 4].try_into().unwrap());
+                assert_eq!(number(0), 0);
+                assert_eq!(number(4), 3);
+                assert_eq!(number(8), u32::MAX);
+                let count = number(20) as usize;
+                assert!((3..200).contains(&count));
+                for row in 0..count {
+                    assert_eq!(number(24 + row * 4), row as u32);
+                }
+                frame = &frame[24 + count * 4..];
+            }
+        }
+        assert_eq!((scrolls, lists), (1, 1));
         assert!(crate::free(id));
     }
 
