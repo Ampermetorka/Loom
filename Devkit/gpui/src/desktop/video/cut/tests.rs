@@ -187,6 +187,20 @@ fn a_webm_film_is_shown() {
 }
 
 #[test]
+fn a_vp9_film_is_shown_at_the_asked_time() {
+    let film = Piece { id: 0, path: std::env::temp_dir().join(format!("loom-cut-{}-vp9-long.mp4", std::process::id())), end: channel().1 };
+    fs::copy(fixture("vp9-long.mp4"), &film.path).unwrap();
+    if loom_video_info(text(&film.path).as_ref()).width == 0 {
+        return;
+    }
+    let view = LoomVideoView { width: 64., height: 48., out_width: 64, out_height: 48, ..whole() };
+    for index in [0, 1, 20, 45, 59] {
+        let found = shown(&film.path, (2 * index + 1) * SECOND / 60, view).expect("a picture")[0];
+        assert!(found.abs_diff((index * 3 * 255 / 219) as u8) <= 5, "{index}: {found}");
+    }
+}
+
+#[test]
 fn a_cut_keeps_only_its_time() {
     let gray = |index: usize| [index as u8 * 12, index as u8 * 12, index as u8 * 12, 255].repeat((WIDTH * HEIGHT) as usize);
     let Some(film) = Film::new("time", gray) else { return };

@@ -203,17 +203,19 @@ fn movie(path: &str) -> Result<Movie> {
     if movie.width > 0. && movie.height > 0. && movie.duration > 0 { Ok(movie) } else { Err(E_FAIL.into()) }
 }
 
-fn picture(film: &[u8]) -> Option<&[u8]> {
-    let mut rest = film.get(12..)?;
-    loop {
-        let size = u32::from_le_bytes(rest.get(4..8)?.try_into().ok()?) as usize;
-        let body = rest.get(8..8 + size)?;
-        rest = match &rest[..4] {
-            b"LIST" if body.starts_with(b"movi") => &body[4..],
-            [_, _, b'd', _] if size > 0 => return Some(body),
-            _ => rest.get(8 + size.next_multiple_of(2)..)?,
-        };
-    }
+fn pictures(film: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut rest = film.get(12..).unwrap_or_default();
+    std::iter::from_fn(move || {
+        loop {
+            let size = u32::from_le_bytes(rest.get(4..8)?.try_into().ok()?) as usize;
+            let (name, body) = (&rest[..4], rest.get(8..8 + size)?);
+            let is_list = name == b"LIST" && body.starts_with(b"movi");
+            rest = if is_list { &body[4..] } else { rest.get(8 + size.next_multiple_of(2)..).unwrap_or_default() };
+            if name[2] == b'd' && size > 0 {
+                return Some(body);
+            }
+        }
+    })
 }
 
 fn rgba(nv12: &[u8], (width, height): (usize, usize), step: usize, colors: [u32; 4]) -> Option<Vec<u8>> {
@@ -294,7 +296,9 @@ fn shot(movie: &Movie, source: &str, time: i64, step: usize) -> Result<Pixmap> {
     for length in SHOTS {
         let data = film(movie, source, (start, start + length), &profile)?;
         let (width, height) = (width as usize, height as usize);
-        let Some(pixels) = picture(&data).and_then(|nv12| rgba(nv12, (width, height), step, movie.colors)) else { continue };
+        let mut pictures = pictures(&data);
+        let asked = if movie.is_vp && length == SHOTS[0] { pictures.last() } else { pictures.next() };
+        let Some(pixels) = asked.and_then(|nv12| rgba(nv12, (width, height), step, movie.colors)) else { continue };
         let size = IntSize::from_wh(width.div_ceil(step) as u32, height.div_ceil(step) as u32);
         return size.and_then(|size| Pixmap::from_vec(pixels, size)).ok_or_else(|| E_FAIL.into());
     }
