@@ -2,17 +2,6 @@ import Foundation
 import LoomCore
 
 extension TextQuote {
-    var fill: CGColor {
-        let fill = code ? (tertiary ?? color) : color
-        return fill.copy(alpha: fill.alpha * TextQuoteMetrics.backgroundAlpha(code: code)) ?? fill
-    }
-
-    var headerFill: CGColor { color.copy(alpha: color.alpha * TextQuoteMetrics.headerFillAlpha) ?? color }
-
-    var headerOrigin: CGPoint { TextQuoteMetrics.headerOrigin(in: frame, ascent: headerAscent, height: headerHeight) }
-
-    var bar: CGRect { TextQuoteMetrics.barFrame(in: frame) }
-
     func drawBar(in ctx: CGContext) {
         ctx.saveGState()
         LoomHostTextLayout.drawQuoteBar(ctx, frame: frame, radius: TextQuoteMetrics.radius, lineWidth: TextQuoteMetrics.bar, tint: color, secondary: secondary, tertiary: tertiary)
@@ -32,10 +21,6 @@ extension TextQuote {
 }
 
 extension TextBox {
-    func iconFrame(_ icon: LoomPixelImage, of quote: TextQuote) -> CGRect {
-        TextQuoteMetrics.icon(CGSize(width: CGFloat(icon.width) / imageScale, height: CGFloat(icon.height) / imageScale), in: quote.frame, hasHeader: quote.header != nil)
-    }
-
     func drawQuotes(in ctx: CGContext, fills: LoomTextFills = LoomTextFills()) {
         let radius = TextQuoteMetrics.radius
         for q in quotes {

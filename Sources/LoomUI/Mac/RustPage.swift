@@ -1102,7 +1102,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             }
             let store = entry != nil || plan.size.width * plan.size.height <= 2048 || !TextLayer.storable(box)
             if let job = TextRasterizer.shared.deferDirect(plan, box: box, color: color, scale: scale, store: store) { return attached(LoomMacPaintDeferred(job, scale, gravity)) }
-            let image = TextRasterizer.raster(plan, box: box, color: color, scale: scale)
+            let image = TextRasterizer.raster(plan, box: box, color: color, scale: scale, direct: true)
             if store, let image { TextRasterizer.shared.store(plan.key, image, box: box) }
             return attached(paint(image, gravity))
         }
