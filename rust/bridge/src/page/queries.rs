@@ -260,13 +260,16 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 if !name.is_empty() { w.string(&name)?; }
             }
         }
-        [Input::Text(kind @ ("hitDrag" | "hitStrip" | "hitPress" | "hitPressOrTap")), x, y] => {
+        [Input::Text(kind @ ("hitDrag" | "hitStrip" | "hitPager" | "hitPress" | "hitPressOrTap")), x, y] => {
             let hit = page.hit_target(Point { x: number(x)?, y: number(y)? }, |_, target| match kind {
                 "hitDrag" => target.on_drag.is_some(),
+                "hitPager" => target.scroll_policy.pager,
                 "hitStrip" => !target.scroll_policy.pager && target.scroll.is_some_and(|s| s.horizontal && s.furthest > 1.),
                 _ => !target.control.disabled && (target.on_press.is_some() || kind == "hitPressOrTap" && target.control.tap),
             }).ok()?;
-            if matches!(kind, "hitDrag" | "hitStrip") {
+            if kind == "hitPager" {
+                w.u32(hit?.instance)?;
+            } else if matches!(kind, "hitDrag" | "hitStrip") {
                 w.byte(hit.is_some().into())?;
             } else {
                 let at = hit?.instance;
@@ -1553,6 +1556,9 @@ fn horizontal_swipe_and_pager_swipe_back_answer_from_rust() {
         let src = format!("state p = {page_index}\nPager(selection: $p) {{ Text(\"a\") Text(\"b\") }}");
         let id = host::tests::hosted(&hex_of(&src), 1);
         assert_eq!(query(id, &[Input::Text("pagerBlocksSwipeBack")]).unwrap(), [expected]);
+        let hit = |x| query(id, &[Input::Text("hitPager"), Input::Double(x), Input::Double(1.)]);
+        assert!(hit(1.).is_some());
+        assert!(hit(-1.).is_none());
         assert!(crate::free(id));
     }
 }

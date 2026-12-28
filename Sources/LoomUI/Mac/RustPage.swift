@@ -1202,9 +1202,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     private func lostScroll(from places: [LoomRustPlace], to scrolls: [LoomRustScroll]) -> Bool {
         var left = places.reduce(into: [Int32: Int]()) { if let element = $1.element, element.rendered { $0[element.node, default: 0] += 1 } }
         for scroll in scrolls { left[scroll.node]? -= 1 }
+        if let pager = view.paging.pager, !scrolls.contains(where: { $0.node == pager.node }) { view.paging.reset() }
         return places.contains { place in
             guard let element = place.element, left[element.node, default: 0] > 0 else { return false }
-            guard scrolls.contains(where: { $0.node == element.node }) else { element.rendered = false; return element === view.paging.pager }
+            guard scrolls.contains(where: { $0.node == element.node }) else { element.rendered = false; return false }
             return element.kind == .scroll || element === view.paging.pager
         }
     }
@@ -1543,6 +1544,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             if name == UInt32(truncatingIfNeeded: target) { found = e }
         }
         return found
+    }
+    func pager(at point: CGPoint) -> Element? {
+        guard var reply = hits("hitPager", at: point), let hit = reply.count(),
+              let pager = places.first(where: { $0.instance == hit })?.element, pager.isPager, pager.pageCount > 1 else { return nil }
+        return pager
     }
     func wheelHit(_ p: CGPoint?, horizontal: Bool, bouncing: Bool) -> Element? {
         guard let page, !places.isEmpty else { return nil }
