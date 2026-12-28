@@ -1770,6 +1770,13 @@ extern "C" fn loom_field_text_runs(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_text_glyph_count(text: *const u8, length: usize) -> isize {
+    guard(-1, || {
+        shown_string(text, length, loom_runtime::glyph_count).map_or(-1, |count| count as isize)
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_text_links(
     text: *const u16,
     length: usize,
