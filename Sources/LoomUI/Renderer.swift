@@ -395,8 +395,8 @@ final class Renderer {
     weak var hoverBackground: Element?
     private(set) lazy var statefulTargets = NSHashTable<Element>.weakObjects()
     private(set) lazy var spoilerLayers = NSHashTable<TextLayer>.weakObjects()
-    var emojiLayers: NSHashTable<TextLayer>?
-    private(set) lazy var inlineMediaLayers = NSHashTable<TextLayer>.weakObjects()
+    lazy var emojiLayers = NSHashTable<LoomInlineEmoji>.weakObjects()
+    private(set) lazy var inlineMediaLayers = NSHashTable<LoomInlineEmoji>.weakObjects()
     private(set) var playingHosts: [LoomLayer] = []
     private var retiringHosts: [ObjectIdentifier: [LoomLayer]] = [:]
     private var retiringLayers: [ObjectIdentifier: (layer: LoomLayer, masks: RetiringMasks, group: ExitGroup)] = [:]
@@ -452,13 +452,9 @@ final class Renderer {
     func updateInlinePlayback(visible: CGRect?, attachedViewport: CGRect? = nil) {
         if viewportPlaybackHosts.count > 0 { updateViewportHostedPlayback(visible: attachedViewport) }
         if playingHosts.count > 0 { updateHostedPlayback(visible: visible) }
-        guard inlineMediaLayers.count > 0 else { return }
-        for t in inlineMediaLayers.allObjects {
-            if t.hasInlineMedia {
-                t.updateInlinePlayback(visible: backgroundPlayback ? nil : visible, in: root)
-            } else {
-                inlineMediaLayers.remove(t)
-            }
+        for media in inlineMediaLayers.allObjects {
+            guard let layer = media.parent, media.hasMedia else { inlineMediaLayers.remove(media); continue }
+            media.updatePlayback(visible: backgroundPlayback ? nil : visible) { layer.convert($0, to: root) }
         }
     }
     private(set) lazy var pieCharts = NSHashTable<PieChartLayer>.weakObjects()
@@ -522,7 +518,7 @@ final class Renderer {
     }
 
     deinit {
-        for t in emojiLayers?.allObjects ?? [] { t.dropEmoji() }
+        for emoji in emojiLayers.allObjects { emoji.removeAll() }
         ImageLayer.endRequests(under: root)
         LoomLayerTransaction.begin(animated: false)
         Renderer.dismantle(root)

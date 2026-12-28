@@ -183,6 +183,7 @@ enum {
     LoomDirtyShadow     = 1u << 8,
     LoomDirtyTransform  = 1u << 9,
     LoomDirtySublayers  = 1u << 10,
+    LoomDirtyInline     = 1u << 12,
     LoomDirtyUnpoolable = 1u << 11
 };
 
@@ -939,6 +940,7 @@ static BOOL beganFrame;
     CGFloat _overlayScale;
     NSInteger _job;
     LoomMacLayerPaint _paint;
+    id (^_mount)(CALayer *, id, uint32_t);
     CGFloat _scale;
     CALayerContentsGravity _gravity;
     BOOL _clips, _antialiased;
@@ -970,6 +972,7 @@ static void recyclePaint(const void *key, const void *value, void *context) {
         p->_overlayScale = 0;
         p->_gravity = nil;
         p->_paint = nil;
+        p->_mount = nil;
         p->_job = -1;
         if (!paintPool) paintPool = [NSMutableArray arrayWithCapacity:64];
         if (paintPool.count < 256) [paintPool addObject:p];
@@ -1049,6 +1052,18 @@ id LoomMacPaintDeferred(NSInteger job, CGFloat scale, CALayerContentsGravity gra
     p->_clips = NO;
     p->_center = CGRectMake(0, 0, 1, 1);
     p->_antialiased = YES;
+    return p;
+}
+
+id LoomMacTextMedia(id ink, CGSize measured, BOOL smooth, LoomMacInlineBinding mount) {
+    LoomMacImagePaint *p = ink;
+    p->_mount = ^id(CALayer *layer, id kept, uint32_t align) {
+        CGSize size = layer.bounds.size;
+        double spare = size.width - measured.width;
+        double x = align == 2 ? spare : align == 1 ? (smooth ? spare / 2 : round(spare / 2)) : 0;
+        double y = round((size.height - measured.height) / 2);
+        return mount(layer, kept, CGPointMake(MAX(0, x), MAX(0, y)));
+    };
     return p;
 }
 
@@ -1197,10 +1212,18 @@ static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong 
     }
 }
 
+static inline void detachInline(LoomMacDisplay *display, LoomDisplayLayer *dl) {
+    if (!(dl->_dirty & LoomDirtyInline)) return;
+    dl->_dirty &= ~LoomDirtyInline;
+    if (display.detachInline) display.detachInline(dl->_kept);
+    dl->_kept = nil;
+}
+
 static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if (!layer) return;
     if ([layer isKindOfClass:LoomDisplayLayer.class]) playLoops(display,layer,&((LoomDisplayLayer *)layer)->_loops,NULL,0);
     else if ([layer isKindOfClass:LoomDisplayShapeLayer.class]) playLoops(display,layer,&((LoomDisplayShapeLayer *)layer)->_loops,NULL,0);
+    if ([layer isKindOfClass:LoomDisplayLayer.class]) detachInline(display, (LoomDisplayLayer *)layer);
     if (layer.animationKeys.count || layer.mask.name) { [layer removeFromSuperlayer]; retireObject(layer); return; }
     if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
@@ -2375,7 +2398,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 CAEdgeAntialiasingMask edges = (p->_antialiased || s->radii[0] > 0) ? kAllEdges : 0;
                 if (dl) {
                     BOOL pair = p->_overlayScale > 0 && (s->flags & 128) && length == 6 * sizeof(double);
-                    if ((dl->_dirty & LoomDirtySublayers) && (!pair || !dl->_kept)) {
+                    if (!p->_mount) detachInline(display, dl);
+                    BOOL keepMedia = (dl->_dirty & LoomDirtyInline) != 0;
+                    if ((dl->_dirty & LoomDirtySublayers) && !keepMedia && (!pair || !dl->_kept)) {
                         dl.sublayers = nil;
                         dl->_dirty &= ~LoomDirtySublayers;
                     }
@@ -2396,15 +2421,19 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                         updateCheckmark(dl, p, (s->flags & 256) != 0, (const double *)bytes);
                         dl.contents = (__bridge id)p->_image;
                         dl->_kept = dl.sublayers.firstObject;
+                    } else if (p->_mount) {
+                        dl->_kept = p->_mount(dl, keepMedia ? dl->_kept : nil, s->flags);
+                        dl->_dirty |= LoomDirtyInline;
                     } else {
                         dl->_kept = p->_paint ? p->_paint(dl, dl->_kept) : nil;
                     }
-                    if (dl->_kept) {
-                        dl->_dirty |= LoomDirtySublayers;
-                    } else if (p->_job >= 0) {
-                        if (display.bindDeferredPaint) display.bindDeferredPaint(p->_job, dl);
-                    } else {
-                        dl.contents = (__bridge id)p->_image;
+                    if (dl->_kept) dl->_dirty |= LoomDirtySublayers;
+                    if (!dl->_kept || p->_mount) {
+                        if (p->_job >= 0) {
+                            if (display.bindDeferredPaint) display.bindDeferredPaint(p->_job, dl);
+                        } else {
+                            dl.contents = (__bridge id)p->_image;
+                        }
                     }
                     dl->_dirty |= LoomDirtyContents;
                     dlSetCorners(dl, s->radii[0], kAllCorners, NO);
@@ -2428,6 +2457,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 break;
             }
             if (dl) {
+                detachInline(display, dl);
                 dl->_kept = nil;
                 dlClearContents(dl);
                 dlSetEdges(dl, kAllEdges);

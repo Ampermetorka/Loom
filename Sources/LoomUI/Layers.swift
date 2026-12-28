@@ -1167,6 +1167,17 @@ final class TextRasterizer {
     }
 }
 
+extension LoomInlineEmoji {
+    func host(_ box: TextBox, in layer: CALayer, at origin: CGPoint, renderer: Renderer?, tint: CGColor, revealed: Bool) {
+        if parent == nil { renderer?.emojiLayers.add(self) }
+        if update(box.emojiRects(), at: origin, in: layer, revealed: revealed, tint: box.hostInlineMediaTint ?? tint,
+                  images: renderer?.images, themed: renderer?.theme.images, host: renderer?.mediaOwnerView) {
+            renderer?.inlineMediaLayers.add(self)
+            renderer?.inlineMediaAdded()
+        }
+    }
+}
+
 final class TextLayer: LoomLayer {
     override var canHaveNativeDescendants: Bool { false }
     var box: TextBox?
@@ -1216,7 +1227,7 @@ final class TextLayer: LoomLayer {
     }
 
     weak var renderer: Renderer?
-    private var emoji: LoomInlineEmoji?
+    private var emoji: LoomInlineEmoji? { willSet { if newValue == nil { emoji?.removeAll() } } }
 
     override func commonInit() {
         super.commonInit()
@@ -1608,7 +1619,7 @@ final class TextLayer: LoomLayer {
         if revealed { (renderer?.hostView as? LoomView)?.textVisibilityGeneration &+= 1 }
         revealed = false
         clearSpoilerLayers()
-        removeEmoji()
+        emoji = nil
         displayedBox = nil
         (renderer?.hostView as? LoomView)?.invalidateRenderedText()
         box = nil
@@ -2120,14 +2131,19 @@ final class TextLayer: LoomLayer {
             dropLive()
             dropTiles()
             clearSpoilerLayers()
-            removeEmoji()
+            emoji = nil
             image = nil
             renderedKey = nil
             return
         }
         let scale = contentsScale
         if let g = glyphs, g.contentsScale != scale { g.contentsScale = scale }
-        if !box.emojis.isEmpty || emoji != nil { updateEmoji(box) }
+        if box.emojis.isEmpty { emoji = nil }
+        else {
+            let media = emoji ?? LoomInlineEmoji()
+            emoji = media
+            media.host(box, in: self, at: Self.origin(box, bounds: bounds, inset: inset, align: align), renderer: renderer, tint: color, revealed: revealed)
+        }
         let liveSelection = rasterSelection != nil && box.key.host == nil && box.spoilers.isEmpty
             && TextRasterizer.bitmapSize(size, scale: scale, outset: box.outset) == nil && usesLiveBacking(box)
         if (rasterSelection != nil && !liveSelection) || !box.spoilers.isEmpty {
@@ -2261,34 +2277,10 @@ final class TextLayer: LoomLayer {
         LoomLayerTransaction.commit()
     }
 
-    private func updateEmoji(_ box: TextBox) {
-        guard !box.emojis.isEmpty else { return removeEmoji() }
-        if self.emoji == nil, let renderer {
-            if renderer.emojiLayers == nil { renderer.emojiLayers = .weakObjects() }
-            renderer.emojiLayers?.add(self)
-        }
-        let emoji = self.emoji ?? LoomInlineEmoji()
-        self.emoji = emoji
-        if emoji.update(box.emojiRects(), at: TextLayer.origin(box, bounds: bounds, inset: inset, align: align), in: self, revealed: revealed, tint: box.hostInlineMediaTint ?? color,
-                        images: renderer?.images, themed: renderer?.theme.images, host: renderer?.mediaOwnerView) {
-            renderer?.inlineMediaLayers.add(self)
-            renderer?.inlineMediaAdded()
-        }
-    }
-
     private var holdsEmoji: Bool { emoji?.isEmpty == false }
     var hasInlineMedia: Bool { emoji?.hasMedia == true }
 
-    func updateInlinePlayback(visible: CGRect?, in root: CALayer) { emoji?.updatePlayback(visible: visible) { convert($0, to: root) } }
-
-    func dropEmoji() { removeEmoji() }
-
     func rehostEmoji(in view: LoomHost?) { emoji?.rehost(in: view) }
-
-    private func removeEmoji() {
-        emoji?.removeAll()
-        emoji = nil
-    }
 
     private func removeDust() {
         for d in dust { d.retireFromSuperlayer() }

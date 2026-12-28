@@ -100,6 +100,8 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertEqual(page.layoutMeasures, 0, line: line)
                 return page
             }
+            XCTAssertEqual(try open(#"VStack { Text { Span("One "); Span("⭐").emoji("lottie:star") } }"#, CGSize(width: 120, height: 40)).rustPage?.isLive, true)
+            XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("\tdraw.piece.text"))
             let view = try open("Rect().id(\"trial\")", CGSize(width: 80, height: 60))
             XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertEqual(view.renderPasses, 0); XCTAssertEqual(try XCTUnwrap(view.element(id: "trial")).frame, view.bounds)
             let switches = try open("state on = false\nToggle(isOn: $on)", view.bounds.size)

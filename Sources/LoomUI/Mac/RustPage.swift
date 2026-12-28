@@ -951,6 +951,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         display.wallpaperImage = { [weak view] _, use in if case let .pattern(image, _, _, _, _)? = view?.renderer.theme.currentWallpaper.mode { use(image) } }
         display.shaderSource = { ($0.sublayers?.first as? LoomLayer)?.shader?.source }
         display.resourceContent = { [weak self] kind, identity, instance, frame in self?.resource(kind, identity, instance, frame) }
+        display.detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
         display.bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
         if !loomRustControls { root.show = { [weak self] in self?.flushPendingSync() } }
     }
@@ -1061,12 +1062,20 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             func paint(_ image: CGImage?, _ gravity: CALayerContentsGravity) -> Any { LoomMacPaintImage(image, scale, gravity, false, ImageLayer.fullCenter, true) }
             if let hit = entry?.raster, hit.size == size, hit.scale == scale, hit.color == color { return paint(hit.image, hit.gravity) }
             let box = view.textSystem.box(s, font: font, foreground: foreground, maxWidth: size.width)
-            guard box.spoilers.isEmpty, box.emojis.isEmpty, TextRasterizer.tallBitmap(size: size, scale: scale, outset: box.outset) == nil else { return nil }
+            guard box.spoilers.isEmpty, TextRasterizer.tallBitmap(size: size, scale: scale, outset: box.outset) == nil else { return nil }
             guard size.width > 0, size.height > 0, !(s.pushesContent && box.string.length == 0) else { return paint(nil, .center) }
             let plan = TextRasterizer.plan(box, color: color, size: size, scale: scale, inset: Insets(), align: s.textAlign, space: LoomRasterSpace.sRGB)
             let gravity = TextRasterizer.Plan.gravity(plan.mode)
             let cached = TextRasterizer.shared.hit(plan.key, box: box)
-            if StreamedText.fillsBands(box, plan) {
+            func attached(_ ink: Any) -> Any {
+                guard !box.emojis.isEmpty else { return ink }
+                return LoomMacTextMedia(ink, box.size, box.key.smooth && box.key.host == nil) { [weak renderer = view.renderer] layer, kept, origin in
+                    let media = kept as? LoomInlineEmoji ?? LoomInlineEmoji()
+                    media.host(box, in: layer, at: origin, renderer: renderer, tint: color, revealed: false)
+                    return media
+                }
+            }
+            if box.emojis.isEmpty, StreamedText.fillsBands(box, plan) {
                 return LoomMacPaintGrown(scale, gravity) { layer, kept in
                     let grown = GrownText(box, plan.key, after: kept as? GrownText)
                     if let cached { grown.bands = []; layer.contents = cached; return grown }
@@ -1079,8 +1088,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                     return grown
                 }
             }
-            if let cached { return paint(cached, gravity) }
-            if let entry, pendingTextRasters.count < Self.textAnswers.countLimit {
+            if let cached { return attached(paint(cached, gravity)) }
+            if let entry, box.emojis.isEmpty, pendingTextRasters.count < Self.textAnswers.countLimit {
                 pendingTextRasters.append {
                     guard let image = TextRasterizer.shared.hit(plan.key, box: box) else { return }
                     entry.raster = (size, scale, color, gravity, image)
@@ -1088,10 +1097,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 }
             }
             let store = entry != nil || plan.size.width * plan.size.height <= 2048 || !TextLayer.storable(box)
-            if let job = TextRasterizer.shared.deferDirect(plan, box: box, color: color, scale: scale, store: store) { return LoomMacPaintDeferred(job, scale, gravity) }
+            if let job = TextRasterizer.shared.deferDirect(plan, box: box, color: color, scale: scale, store: store) { return attached(LoomMacPaintDeferred(job, scale, gravity)) }
             let image = TextRasterizer.raster(plan, box: box, color: color, scale: scale)
             if store, let image { TextRasterizer.shared.store(plan.key, image, box: box) }
-            return paint(image, gravity)
+            return attached(paint(image, gravity))
         }
         guard kind == .picture, s.isPlainLeaf else { return nil }
         let img = s.leafImage
