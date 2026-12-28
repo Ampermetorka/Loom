@@ -197,6 +197,9 @@ fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
         let fields = host::with_fast_request(request, |bytes| match bytes {
             [55, ..] => vec![text("1 250")],
             [57, ..] => vec![text("Jan 01")],
+            [81, ..] => [0, 1970, 1, 1, 1, 5, 0, 20, 50].map(int).to_vec(),
+            [83, ..] => vec![text("h:mm a")],
+            [84, ..] => vec![text("M/d/y")],
             [87, 0, 0, 0, 0] => vec![text(","), text(" ")],
             [102, 2, 0, 0, 0, 0, 0] => vec![text(",")],
             _ => vec![],
@@ -210,6 +213,9 @@ fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
         VStack {
             Rect().height(formatNumber(n) == "1 250" ? 10 : 0)
             Rect().height(formatDate(n, "MMMdd") == "Jan 01" ? 20 : 0)
+            Rect().height(dateParts(n, "UTC").minute == 20 ? 12 : 0)
+            Rect().height(uses12HourClock("en-US") ? 14 : 0)
+            Rect().height(datePattern("yMd", "en-US") == "M/d/y" ? 16 : 0)
             Rect().height(formatUnits(n, 2) == "12,5" ? 30 : 0)
             Rect().height(formatCompactNumber(n) == "1,2K" ? 40 : 0)
         }
@@ -217,7 +223,7 @@ fn raw_inputs_use_locale_fields_for_numbers_dates_and_amounts() {
     let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
     let answer = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, locale));
     assert_eq!(answer.state, crate::DONE);
-    assert_eq!(heights(answer.id), [10., 20., 30., 40.]);
+    assert_eq!(heights(answer.id), [10., 20., 12., 14., 16., 30., 40.]);
     assert!(crate::free(answer.id));
 }
 
