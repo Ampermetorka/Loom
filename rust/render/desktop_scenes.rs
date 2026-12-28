@@ -144,8 +144,10 @@ impl DesktopScenes {
         assets.retain(|held| held.turn == elements.turn);
         self.uploaded = false;
         effects.clear();
+        let mut programs_changed = false;
         for (index, effect) in self.frames.effects().iter().enumerate() {
-            if self.programs.get(index).is_none_or(|program| program.words != effect.words) {
+            let changed = self.programs.get(index).is_none_or(|program| program.words != effect.words);
+            if changed {
                 self.programs.truncate(index);
                 self.programs.push(Program {
                     id: shader_fill::loom_program_open(effect.words.as_slice().into()),
@@ -154,6 +156,7 @@ impl DesktopScenes {
             }
             let program = self.programs[index].id;
             if program > 0 && shader_fill::loom_program_cost(program) <= MOST_EFFECT_WORK {
+                programs_changed |= changed;
                 effects.push(SceneEffect { name: effect.name.clone(), program, reaches: effect.reaches });
             }
         }
@@ -175,7 +178,9 @@ impl DesktopScenes {
         }
         self.textures.truncate(images.len());
         self.uploaded = true;
-        self.generation = self.generation.wrapping_add(1);
+        if !handles.is_empty() || programs_changed {
+            self.generation = self.generation.wrapping_add(1);
+        }
         Ok(())
     }
 }

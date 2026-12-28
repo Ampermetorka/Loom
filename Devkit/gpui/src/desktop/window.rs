@@ -2728,6 +2728,7 @@ mod tests {
 
     #[test]
     fn a_rust_page_asks_for_its_own_frames_while_something_moves() {
+        stage::runtime_render::DAMAGE_CHECKS.set(0);
         for page in [RING, LIGHT] {
             assert_eq!(frames_of_page(page, SHOWN), [0, 1, 0, 1, 0, 1, 0, 1]);
             assert_eq!(frames_of_page(page, Shown { is_software: true, ..SHOWN }), [0, 0, 0, 1, 0, 0, 0, 1]);
@@ -2741,6 +2742,7 @@ mod tests {
         for steps_when_touched in [true, false] {
             assert_eq!(frames_of_page(SPINNER, Shown { touches: &[3], steps_when_touched, ..SHOWN }), [0, 0, 1, 0, 1, 0, 0, 0]);
         }
+        assert_eq!(stage::runtime_render::DAMAGE_CHECKS.get(), 0);
     }
 
     #[test]
