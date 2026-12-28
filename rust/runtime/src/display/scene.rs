@@ -61,6 +61,15 @@ fn seen_in_bend(clip: Frame, view: Frame) -> Frame {
     Frame { height: edge + profile().length - clip.y, ..clip }
 }
 
+fn overlaps(a: Frame, b: Frame) -> bool {
+    a.x.max(b.x) < (a.x + a.width).min(b.x + b.width)
+        && a.y.max(b.y) < (a.y + a.height).min(b.y + b.height)
+}
+
+fn ink_outside_clip(inked: Frame, clip: Frame, spread: f64, reached: bool) -> bool {
+    if spread == 0. { !reached } else { !overlaps(inked, clip) }
+}
+
 fn touches_margin(a: Frame, b: Frame, margin: f64) -> bool {
     !empty(b)
         && a.x - margin <= b.x + b.width
@@ -2626,9 +2635,12 @@ impl Traversal<'_> {
             pen.open(Effect::TextReveal { frame, reveal });
         }
         let mut stencil = None;
-        if !transparent && (effects.is_some() || paint.opacity != 1.0 || entrance.is_some() || pen.into.exits.dresses(e)) {
+        let shown_blur = shown.as_ref().and_then(|s| s.blur).filter(|_| !is_alone);
+        if !transparent && (effects.is_some() || shown_blur.is_some() || paint.opacity != 1.0 || entrance.is_some() || pen.into.exits.dresses(e)) {
+            let base = shown_blur.unwrap_or_else(|| effects.map_or(0., |fx| fx.blur));
+            let blur = entrance.map_or(base, |p| p.blur(base, self.limits.blur));
             let fade = looped.as_ref().filter(|_| fades);
-            stencil = self.open_effects(&paint, effects, shell, entrance, fade, &mut pen);
+            stencil = self.open_effects(&paint, effects, shell, blur, fade, &mut pen);
             if pen.into.exits.dresses(e) && !pen.has_look() {
                 pen.into.breaks += 1;
                 pen.open(Effect::Opacity(1.0));
@@ -2655,7 +2667,7 @@ impl Traversal<'_> {
             pen.open(Effect::Mask { kind: MaskKind::Path, bounds: frame, stencil: u32::MAX, operand });
         }
         let ink = paint.foreground.or(scope.ink);
-        let spread = effects.map_or(0.0, Effects::spread);
+        let spread = effects.map_or_else(|| 3. * shown_blur.unwrap_or(0.), Effects::spread);
         let spread = entrance.map_or(spread, |p| spread.max(3. * p.blur(0., self.limits.blur)));
         let is_masked = || pen.into.open.iter().any(|&group| {
             matches!(pen.into.commands[group as usize].step, Step::Group { effect: Effect::Mask { kind: MaskKind::Content, .. }, .. })
@@ -2669,17 +2681,13 @@ impl Traversal<'_> {
             _ => frame,
         };
         let wide = widened_clip(room, spread);
-        let reached = if spread > 0. { touches_margin(room, clip, spread) } else { !empty(crossing(room, clip)) };
+        let reached = if spread > 0. { touches_margin(room, clip, spread) } else { overlaps(room, clip) };
         let seen = !transparent && !empty(wide)
             && (reached || scope.presenting && self.layout.tree.ink_in_range(e, wide, clip));
         let bare = matches!(kind, Kind::SearchField | Kind::TokenField) && self.layout.tree.style(e).has(flag::BARE_SEARCH);
-        let inked = widened_clip(room, spread - effects.map_or(0.0, |fx| fx.spread() - fx.ink_reach()));
+        let inked = effects.map_or(wide, |fx| widened_clip(room, spread - (fx.spread() - fx.ink_reach())));
         let shows_blank = self.shows_blank(e, kind, frame, clip);
-        let outside_ink = if effects.is_none() && entrance.is_none() {
-            !reached
-        } else {
-            empty(crossing(inked, clip))
-        };
+        let outside_ink = ink_outside_clip(inked, clip, spread, reached);
         pen.unseen = outside_ink && !shows_blank && !(scope.presenting && self.layout.tree.ink_in_range(e, inked, clip))
             && kind != Kind::VoiceBlob && !effects.is_some_and(Effects::roams)
             && !(scope.transforms && (self.poses.contains_key(&e) || entrance.is_some() || keep_exit
@@ -3743,7 +3751,7 @@ impl PageLayout {
         paint: &Paint,
         effects: Option<&Effects>,
         shell: Shell,
-        entrance: Option<loom_motion::element_transition::Pose>,
+        blur: f64,
         fade: Option<&super::Loop>,
         pen: &mut Pen<'_>,
     ) -> Option<(u32, MaskKind)> {
@@ -3751,8 +3759,6 @@ impl PageLayout {
         if let Some(mixing) = effects.and_then(|effects| effects.mixing) {
             pen.open(Effect::Mix(mixing));
         }
-        let base = effects.map_or(0., |effects| effects.blur);
-        let blur = entrance.map_or(base, |p| p.blur(base, self.limits.blur));
         if let Some(fade) = fade {
             pen.play(fade.clone(), [0.; 2]);
         }
