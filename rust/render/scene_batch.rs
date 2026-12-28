@@ -1066,7 +1066,7 @@ impl Painter<'_> {
                                 None => {
                                     let place = self.layout.and_then(|layout| Place::of(layout, own, look.origin))
                                         .unwrap_or_else(|| Place { frame: self.bounds(at..end), parent: [0.; 2] });
-                                    Tilt::new(matrix.0, anchor, place, turns, self.under(own, look.origin, outer, turns).t)
+                                    Tilt::new(matrix.0, anchor, place, turns, self.under(own, look.origin, outer).t)
                                 }
                             });
                         }
@@ -1523,14 +1523,14 @@ impl Painter<'_> {
     }
 
     fn placed(&self, own: u32, origin: [f64; 2], outer: Canvas, turns: Affine) -> Canvas {
-        let mut canvas = self.under(own, origin, outer, turns);
+        let mut canvas = self.under(own, origin, outer);
         canvas.t = turns.then(canvas.t);
         canvas.transformed = Some(own);
         canvas
     }
 
-    fn under(&self, own: u32, origin: [f64; 2], outer: Canvas, turns: Affine) -> Canvas {
-        if !even(turns) || (!outer.shifted && self.has_fractional(own)) { self.anchored(own, origin, outer) } else { outer }
+    fn under(&self, own: u32, origin: [f64; 2], outer: Canvas) -> Canvas {
+        if outer.shifted { outer } else { self.anchored(own, origin, outer) }
     }
 
     fn leaving_wave(
