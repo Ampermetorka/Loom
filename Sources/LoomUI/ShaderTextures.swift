@@ -31,7 +31,7 @@ final class LoomShaderTextures {
 
     let specs: [LoomShaderTextureSpec]
     private let slots: [Slot]
-    weak var renderer: Renderer?
+    weak var host: LoomEffectHost?
     weak var state: LoomShaderTextureConsumer?
     private static let worker = DispatchQueue(label: "loom.shader.textures", qos: .userInitiated)
     private(set) static var atlasResolutions = 0
@@ -50,9 +50,9 @@ final class LoomShaderTextures {
     private(set) static var composedCaptures = 0
     private(set) static var captureSeconds = 0.0
 
-    init(_ specs: [LoomShaderTextureSpec], renderer: Renderer, state: LoomShaderTextureConsumer, replacing previous: LoomShaderTextures? = nil) {
+    init(_ specs: [LoomShaderTextureSpec], host: LoomEffectHost, state: LoomShaderTextureConsumer, replacing previous: LoomShaderTextures? = nil) {
         self.specs = specs
-        let kept = previous?.renderer === renderer ? previous?.slots ?? [] : []
+        let kept = previous?.host === host ? previous?.slots ?? [] : []
         slots = specs.enumerated().map { index, spec in
             kept.indices.contains(index) && kept[index].spec == spec && kept[index].texture != nil && !kept[index].preparing ? kept[index] : Slot(spec)
         }
@@ -61,7 +61,7 @@ final class LoomShaderTextures {
             return false
         }
         if capturesElements { LoomShaderTextures.elementCaptures += 1 }
-        self.renderer = renderer
+        self.host = host
         self.state = state
     }
 
@@ -96,9 +96,22 @@ final class LoomShaderTextures {
         }
     }
 
+    private func textureLayer(_ id: String, in view: LoomView, for state: LoomShaderTextureConsumer) -> CALayer? {
+        let consumer = state.consumerElement
+        if let session = view.runtime.pageSession as? LoomRustSession {
+            guard let page = view.rustPage, page.isLive, session.owner === page else { return nil }
+            let request = LoomRustPacket(.list([.string("textureSource"), .string(id), .string(consumer?.style.id ?? "")]))
+            guard let layer = view.attachmentLayer(id: id), session.handle?.nativeState(request.bytes) == 0 else { return nil }
+            if let target = (state as? LoomShaderState)?.owner ?? consumer?.appKitLayer,
+               layer === target || layer.isDescendant(of: target) || target.isDescendant(of: layer) { return nil }
+            return layer
+        }
+        return LoomElementTexture.source(id, for: consumer, in: view.runtime.root).flatMap(view.attachmentLayer(for:))
+    }
+
     private func prepare() {
-        guard let state, state.inputs === self, let renderer, renderer.trust == .app, let device = LoomShaders.shared.device else { return }
-        let view = renderer.hostView as? LoomView
+        guard let state, state.inputs === self, let host, host.trust == .app, let device = LoomShaders.shared.device else { return }
+        let view = host.hostView as? LoomView, scale = host.scale
         var moving = false, filled = false
         for slot in slots {
             var signature = Hasher()
@@ -109,57 +122,47 @@ final class LoomShaderTextures {
             var composed: (layer: CALayer, active: Bool)?
             switch slot.spec.source {
             case let .glyphs(spec):
-                if slot.atlas == nil || slot.atlasFor?.theme != renderer.themeGeneration || slot.atlasFor?.scale != renderer.scale {
-                    let font = renderer.theme.font(spec.font)
+                if slot.atlas == nil || slot.atlasFor?.theme != host.themeGeneration || slot.atlasFor?.scale != scale {
+                    let font = host.theme.font(spec.font)
                     var key = Hasher()
                     key.combine(spec.glyphs)
                     key.combine(spec.outline)
                     key.combine(font.fontName)
                     key.combine(font.pointSize)
                     key.combine(spec.font.featureSet)
-                    key.combine(renderer.scale)
+                    key.combine(scale)
                     let atlasKey = key.finalize()
                     if slot.atlas?.key != atlasKey {
                         if let shared = Self.sharedLayouts[atlasKey] {
                             slot.atlas = (atlasKey, shared)
                         } else {
-                            guard let made = spec.outline ? LoomGlyphAtlasLayout(outlines: spec.glyphs, font: font, scale: renderer.scale) : LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: renderer.scale) else { clear(slot); continue }
+                            guard let made = spec.outline ? LoomGlyphAtlasLayout(outlines: spec.glyphs, font: font, scale: scale) : LoomGlyphAtlasLayout(glyphs: spec.glyphs, font: font, scale: scale) else { clear(slot); continue }
                             if Self.sharedLayouts.count >= 32 { Self.sharedLayouts.removeAll() }
                             Self.sharedLayouts[atlasKey] = made
                             slot.atlas = (atlasKey, made)
                         }
                     }
-                    slot.atlasFor = (renderer.themeGeneration, renderer.scale)
+                    slot.atlasFor = (host.themeGeneration, scale)
                     LoomShaderTextures.atlasResolutions += 1
                 }
                 guard let atlasKey = slot.atlas?.key, let made = slot.atlas?.layout else { clear(slot); continue }
-                layout = made
-                width = made.pixelWidth
-                height = made.pixelHeight
+                (layout, width, height) = (made, made.pixelWidth, made.pixelHeight)
                 signature.combine(atlasKey)
             case let .noise(_, w, h), let .values(_, w, h):
                 guard !slot.preparing, slot.signature == nil else { continue }
-                width = w
-                height = h
+                (width, height) = (w, h)
             case let .asset(name):
-                guard let asset = renderer.theme.images?(name) else { clear(slot); continue }
-                width = asset.width
-                height = asset.height
+                guard let asset = host.theme.images?(name) else { clear(slot); continue }
+                (image, width, height) = (asset, asset.width, asset.height)
                 signature.combine(ObjectIdentifier(asset))
-                image = asset
             case let .element(id):
-                guard let element = view?.element(id: id), let layer = element.renderObject as? CALayer,
-                      LoomElementTexture.permits(element, for: state.consumerElement),
-                      let pixels = LoomElementTexture.pixels(layer.bounds.size, scale: renderer.scale) else { clear(slot); continue }
+                guard let view, let layer = textureLayer(id, in: view, for: state),
+                      let pixels = LoomElementTexture.pixels(layer.bounds.size, scale: scale) else { clear(slot); continue }
                 (width, height) = pixels
-                var active = false
-                var playing = false
+                var active = false, playing = false
                 Self.hash(layer, into: &signature, active: &active, playing: &playing)
-                if playing { moving = true }
-                if active {
-                    moving = true
-                    signature.combine(view?.frameClock?.frameTarget ?? CACurrentMediaTime())
-                }
+                moving = moving || active || playing
+                if active { signature.combine(view.frameClock?.frameTarget ?? CACurrentMediaTime()) }
                 source = active ? (layer.presentation() ?? layer) : layer
                 composed = slot.spec.mipmapped || LoomLayerCopy.filtersAlpha(layer) ? (layer, active) : nil
             }
@@ -189,7 +192,7 @@ final class LoomShaderTextures {
             } else if let source {
                 guard let ctx = LoomShaderState.context(width, height) else { clear(slot); continue }
                 ctx.translateBy(x: 0, y: CGFloat(height))
-                ctx.scaleBy(x: renderer.scale, y: -renderer.scale)
+                ctx.scaleBy(x: scale, y: -scale)
                 ctx.translateBy(x: -source.bounds.minX, y: -source.bounds.minY)
                 source.render(in: ctx)
                 guard let capture = ctx.makeImage() else { clear(slot); continue }
@@ -201,7 +204,6 @@ final class LoomShaderTextures {
             let frozen = image
             let spec = slot.spec
             let glyphLayout = layout
-            let scale = renderer.scale
             let build: () -> LoomShaderTexture? = {
                 guard let copy else { return Self.make(spec, image: frozen, layout: glyphLayout, width: width, height: height, device: device, reservation: reservation) }
                 defer { LoomElementCapture.releaseRenderer(on: Self.worker) }
@@ -416,12 +418,12 @@ package final class LoomMaterialTextures: LoomShaderTextureConsumer {
     package let value: Value
 
     package init?(_ value: Value, view: LoomView, element: Element?, changed: @escaping () -> Void) {
-        guard view.renderer.trust == .app, let specs = LoomShaderTextureSpec.list(value) else { return nil }
+        guard view.trust == .app, let specs = LoomShaderTextureSpec.list(value) else { return nil }
         self.value = value
         self.view = view
         self.element = element
         self.changed = changed
-        inputs = LoomShaderTextures(specs, renderer: view.renderer, state: self)
+        inputs = LoomShaderTextures(specs, host: view.renderer, state: self)
     }
 
     var consumerElement: Element? { element }

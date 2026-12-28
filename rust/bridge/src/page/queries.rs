@@ -140,6 +140,13 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.floats(&[shield.area.x, shield.area.y, shield.area.width, shield.area.height])?;
             }
         }
+        [Input::Text("textureSource"), Input::Text(name), Input::Text(consumer)] => {
+            let layout = page.snapshot().ok()?.layout;
+            let element = |id| layout.element(page.named_instance(id)? as usize);
+            let reader = if consumer.is_empty() { u32::MAX } else { element(consumer)? };
+            let source = layout.texture_source(reader, name)?;
+            w.byte(u8::from(source != element(name)? || !layout.layout.tree.is_live(source)))?;
+        }
         [Input::Text("namedLayer"), Input::Text(name)] => {
             let at = page.named_instance(name)? as usize;
             let items = page.snapshot().ok()?.session.instances();
@@ -815,6 +822,27 @@ ScrollView {
                 assert_eq!(query(id, &[Input::Text("rect"), Input::Int(node.into()), Input::Int(ordinal.into())]).unwrap(), frame);
             }
         }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn shader_texture_checks_the_named_layer_and_its_branch() {
+        let id = test_page(r#"VStack {
+            Rect().frame(width: 8, height: 8).id("art")
+            ZStack { Rect().id("hidden") }.hidden(true)
+            ZStack { Rect().preventsCapture() }.id("protected")
+            ZStack { Rect().id("reader") }.id("around")
+        }"#);
+        let allowed = |source, consumer| {
+            query(id, &[Input::Text("textureSource"), Input::Text(source), Input::Text(consumer)]) == Some(vec![0])
+        };
+        assert!(allowed("art", "reader"));
+        assert!(allowed("art", ""));
+        for source in ["missing", "hidden", "protected", "reader", "around"] {
+            assert!(!allowed(source, "reader"), "{source}");
+        }
+        assert!(!allowed("reader", "around"));
+        assert!(!allowed("art", "unknown"));
         assert!(crate::free(id));
     }
 
