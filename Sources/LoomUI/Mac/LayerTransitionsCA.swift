@@ -373,15 +373,11 @@ public enum LoomLayerConceal {
             hide.isRemovedOnCompletion = false
             hide.fillMode = .both
         }
-        for layer in layers {
-            layer.add(hide, forKey: key)
-        }
+        for layer in layers { layer.add(hide, forKey: key) }
     }
 
     public static func show(_ layers: [CALayer], key: String) {
-        for layer in layers {
-            layer.removeAnimation(forKey: key)
-        }
+        for layer in layers { layer.removeAnimation(forKey: key) }
     }
 }
 
@@ -394,9 +390,7 @@ extension LoomView {
         let animation = LoomRowMotion.slide(from: CGPoint(x: 0, y: offset), duration: duration, timing: timing)
         animation.beginTime = layer.convertTime(start, from: nil)
         layer.add(animation, forKey: Self.viewportSlidePrefix + String(start))
-        for case let follower as LoomHost in viewportFollowers.allObjects {
-            copyViewportSlides(to: follower)
-        }
+        for case let follower as LoomHost in viewportFollowers.allObjects { copyViewportSlides(to: follower) }
     }
 
     public func followViewportSlides(_ follower: LoomHost) {

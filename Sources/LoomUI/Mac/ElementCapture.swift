@@ -44,11 +44,7 @@ struct LoomCapturedProperties {
         ) else { return nil }
         let shown = presentation ? layer.presentation() ?? layer : layer
         let includeCornerCurve: Bool
-        if #available(macOS 10.15, *) {
-            includeCornerCurve = true
-        } else {
-            includeCornerCurve = false
-        }
+        if #available(macOS 10.15, *) { includeCornerCurve = true } else { includeCornerCurve = false }
         kind = classified
         snapshot = LoomCapturePropertySnapshot(
             kind: classified,
@@ -280,8 +276,7 @@ public enum LoomLayerSnapshot {
     }
 
     public static func containsMask(_ layer: CALayer) -> Bool {
-        if layer.mask != nil { return true }
-        return layer.sublayers?.contains(where: containsMask) ?? false
+        layer.mask != nil || layer.sublayers?.contains(where: containsMask) == true
     }
 
     private static func bitmap(_ size: CGSize, scale: CGFloat, nativeSpace: CGColorSpace? = nil) -> CGContext? {
