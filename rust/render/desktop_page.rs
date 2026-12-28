@@ -30,8 +30,8 @@ use super::{Error, Presenter, Revision, Scene, Surface, TableRange, desktop_fiel
 use loom_render::{
     bindings::{HostedRevisions, PageResources, PageScene, Prepared},
     page_paint::PagePaint,
-    page_text::TextRequest,
-    runtime::{HostedPage, Snapshot, packed},
+    page_text::{TextRequest, field_speech::FieldSpeech},
+    runtime::{HostedPage, Op, Snapshot, packed},
     text::Value,
 };
 
@@ -308,6 +308,17 @@ impl NativePage {
         let visible = protection::snapshot(snapshot, self.public.as_ref());
         Self::prepare_slots(&mut self.slots, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, &visible, |_| Ok(()), bound)
             .map_err(|_| Error::Resource)
+    }
+
+    pub fn field_speech(&self, snapshot: &Snapshot<'_, '_>, row: u32) -> Result<Option<FieldSpeech>, Error> {
+        let Some(field) = snapshot.spoken_field(row).map_err(|_| Error::Index)? else { return Ok(None) };
+        let (instance, display) = (snapshot.access[row as usize].instance, snapshot.display);
+        let seen = display.layers.iter().position(|layer| layer.instance == instance).and_then(|index| {
+            let glyphs = display.ops(index).iter().find(|op| matches!(op, Op::Text { .. }))?;
+            let scene = self.resources.scene(snapshot, Prepared::default());
+            desktop_field::speech(scene.frame().resources, &display.layers[index], *glyphs, &field)
+        });
+        Ok(seen.or_else(|| FieldSpeech::unseen(&field.edit, field.is_edited)))
     }
 
     pub fn proof_scene<'a>(

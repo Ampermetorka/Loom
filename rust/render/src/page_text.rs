@@ -1,5 +1,5 @@
 pub use loom_runtime::layout::tree::bit::RTL;
-pub use loom_runtime::controls::{caret_places, field, field_display, field_geometry, tokens};
+pub use loom_runtime::controls::{caret_places, field, field_display, field_geometry, field_speech, tokens};
 pub use loom_runtime::controls::field_label::FieldLines;
 use crate::{
     Frame, TableRange,

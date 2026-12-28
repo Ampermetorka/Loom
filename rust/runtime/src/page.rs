@@ -109,6 +109,13 @@ pub struct Snapshot<'s, 'doc> {
 }
 
 impl Snapshot<'_, '_> {
+    pub fn spoken_field(&self, row: u32) -> Result<Option<access::SpokenField<'_>>> {
+        match self.access.get(row as usize) {
+            Some(node) => access::spoken_field(self.session, self.layout, node),
+            None => Ok(None),
+        }
+    }
+
     pub fn has_tabs_or_steps(&self) -> bool {
         let layers = self.display.layers.iter().map(|layer| layer.element);
         let scene = self.display.drawing();

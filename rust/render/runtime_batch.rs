@@ -391,12 +391,7 @@ pub(super) fn draw(
                 let turns = cached.map_or(&[][..], |entry| entry.turns);
                 batch.spend(lines.len())?;
                 let shift = resources.search_shift(layer)?;
-                let clip = tokens
-                    .map(|layer| layer.editor)
-                    .or_else(|| {
-                        loom_render::page_text::field_clip(resources.layout()?, layer, frame, images, icons)
-                    })
-                    .map(|clip| super::Frame { x: clip.x + shift, ..clip });
+                let clip = desktop_field::typed_area(resources, layer, frame, images, icons, shift);
                 let field = resources.layout().and_then(|layout| {
                     desktop_field::paint(layout, layer, clip?, op, lines)
                 });
