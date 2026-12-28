@@ -336,11 +336,15 @@ fn spread_corner_radius(radius: f32, spread: f32) -> f32 {
 }
 
 fn append_contour(shape: loom_render::list::BoxShape, inset: f64, transform: Affine) {
-    let point = |x, y| {
-        let (x, y) = transform.apply(x, y);
-        [host::finite(x as f32), host::finite(y as f32)]
-    };
-    stage(|s| {
+    stage(|s| s.trace_contour(shape, inset, transform));
+}
+
+impl host::Stage {
+    pub(super) fn trace_contour(&mut self, shape: loom_render::list::BoxShape, inset: f64, transform: Affine) {
+        let point = |x, y| {
+            let (x, y) = transform.apply(x, y);
+            [host::finite(x as f32), host::finite(y as f32)]
+        };
         loom_render::glass::rounded_contour(shape, inset, |verb, points| {
             let step = match verb {
                 0 => {
@@ -359,7 +363,7 @@ fn append_contour(shape: loom_render::list::BoxShape, inset: f64, transform: Aff
                 }
                 _ => Step::Close,
             };
-            s.steps.push(step);
+            self.steps.push(step);
         });
-    });
+    }
 }

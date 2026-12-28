@@ -442,6 +442,8 @@ ZStack(alignment: .topLeading) {
         ("a part by a scale", f'VStack(spacing: 2) {{ {box}.anchor(.topLeading).scale(step > 0 ? 0.6 : 1).animation(0.5)\n{hint} }}'),
         ("a text by a scale", f'VStack(spacing: 2) {{ Text("Ab12").font(size: 15).color("#ffffff").scale(step > 0 ? 0.6 : 1).animation(0.5)\n{hint} }}'),
         ("a part by a turn", f'VStack(spacing: 2) {{ {box}.rotation(step > 0 ? 40 : 0).animation(0.5)\n{hint} }}'),
+        ("a round part turning five degrees", f'VStack(spacing: 2) {{ {box}.cornerRadius(8).rotation(step > 0 ? 5 : 0).animation(0.5)\n{hint} }}'),
+        ("a round part turning around its top left", f'VStack(spacing: 2) {{ {box}.cornerRadius(3.5).anchor(.topLeading).rotation(step > 0 ? -50.5 : 0).animation(0.5)\n{hint} }}'),
         ("a part by a scale on two axes", f'VStack(spacing: 2) {{ {box}.scale(x: step > 0 ? 0.5 : 1.2, y: step > 0 ? 1.3 : 0.8).animation(0.5)\n{hint} }}'),
         ("a part by its opacity", f'VStack(spacing: 2) {{ {box}{dims}\n{hint} }}'),
         ("a part of a round card by its opacity", f'ZStack {{ {box}{dims} }}.frame(width: 90, height: 40).background("#336699").cornerRadius(14).clip()'),

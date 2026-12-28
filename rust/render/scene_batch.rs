@@ -2614,7 +2614,8 @@ impl Painter<'_> {
             Step::Fill { shell, color } => {
                 let alpha = color[3] * canvas.alpha;
                 let record = batch.keeps_wholes && alpha != 1. && (alpha * 255.).fract() != 0.;
-                let start = record.then(|| stage(|s| s.frame.items.len()));
+                let turning = batch.keeps_wholes && !scene.exits.slides.is_empty() && !canvas.t.straight();
+                let start = (record || turning).then(|| stage(|s| s.frame.items.len()));
                 if self.between(command.element, shell.frame, canvas) {
                     let color = packed(color, canvas.alpha);
                     if color & 255 != 0 && shell.frame.width > 0. && shell.frame.height > 0. {
@@ -2625,7 +2626,10 @@ impl Painter<'_> {
                 } else {
                     fill(batch, canvas, shape(shell), color)?;
                 }
-                if let Some(start) = start {
+                if let Some(start) = start && turning {
+                    super::exit_groups::turned_fill(batch, start, shape(shell), canvas.t);
+                }
+                if let Some(start) = start && record {
                     let end = stage(|s| s.frame.items.len());
                     for at in start..end {
                         batch.exit_alphas.insert(at, super::exit_groups::Alpha::Fill(alpha));

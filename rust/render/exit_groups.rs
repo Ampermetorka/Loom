@@ -434,9 +434,13 @@ enum Effects {
     Mix { index: u8, linear: bool },
 }
 
+enum OutlineSource {
+    Vector { verbs: Box<[u8]>, points: Box<[f32]> },
+    Box(super::BoxShape),
+}
+
 pub(super) struct VectorFill {
-    verbs: Box<[u8]>,
-    points: Box<[f32]>,
+    source: OutlineSource,
     transform: Affine,
     contours: Rc<Contours>,
 }
@@ -459,8 +463,7 @@ pub(super) fn vector(batch: &mut Batch<'_>, list: super::DisplayList<'_>, opacit
             let Some(verbs) = source.verbs.slice(list.verbs) else { continue };
             let Some(points) = source.coordinates.slice(list.coordinates) else { continue };
             batch.exit_paths.insert(start + i, Rc::new(VectorFill {
-                verbs: verbs.into(),
-                points: points.into(),
+                source: OutlineSource::Vector { verbs: verbs.into(), points: points.into() },
                 transform: exact.map_or(source.transform, |t| source.transform.then(t)),
                 contours: path.contours.clone(),
             }));
@@ -469,11 +472,26 @@ pub(super) fn vector(batch: &mut Batch<'_>, list: super::DisplayList<'_>, opacit
     Ok(())
 }
 
+pub(super) fn turned_fill(batch: &mut Batch<'_>, start: usize, shape: super::BoxShape, transform: Affine) {
+    stage(|s| {
+        if let Some([Item { shape: Shape::Path(path, _), .. }]) = s.frame.items.get(start..) {
+            batch.exit_paths.insert(start, Rc::new(VectorFill {
+                source: OutlineSource::Box(shape),
+                transform,
+                contours: path.contours.clone(),
+            }));
+        }
+    });
+}
+
 impl VectorFill {
-    fn placed(&self, s: &mut super::Stage, path: &mut Outline, size: f64, x: f64, y: f64) {
-        let t = self.transform.then(Affine { a: size, d: size, tx: x, ty: y, ..Affine::IDENTITY });
+    fn placed(&self, s: &mut super::Stage, path: &mut Outline, placement: Affine) {
+        let t = self.transform.then(placement);
         s.steps.clear();
-        s.trace(&self.verbs, &self.points, LoomPathPlace { a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty });
+        match &self.source {
+            OutlineSource::Vector { verbs, points } => s.trace(verbs, points, LoomPathPlace { a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty }),
+            OutlineSource::Box(shape) => s.trace_contour(*shape, 0., t),
+        }
         path.bounds = super::super::extent(&s.steps, 0.);
         path.area = path.bounds.dilate(gpui::px(1.));
         restyle(path, 1., &s.steps);
@@ -1673,7 +1691,17 @@ impl Groups {
                                 rescale(&mut shape, factor, from.apply(x, y).into());
                             }
                             if let Some(slid) = slid {
-                                slide(&mut shape, slid, within);
+                                if let Shape::Path(path, _) = &mut shape
+                                    && let Some(drawing::Affine { a, b, c, d, tx, ty }) = slid.turn
+                                    && swept.is_none() && slid.growth == [0.; 2] && slid.sides.is_none()
+                                    && let Some(fill) = source.paths.get(&Rc::as_ptr(&path.contours))
+                                    && matches!(fill.source, OutlineSource::Box(_))
+                                {
+                                    let by = Affine { tx: slid.by[0], ty: slid.by[1], ..Affine::IDENTITY };
+                                    fill.placed(s, path, by.then(Affine { a, b, c, d, tx, ty }));
+                                } else {
+                                    slide(&mut shape, slid, within);
+                                }
                                 if slid.turn.is_some() && let Shape::Text(_, _, _, _, scale, zooms, ..) = &mut shape {
                                     *zooms = s.zooms(*scale);
                                 }
@@ -1742,8 +1770,9 @@ impl Groups {
                                 if let Shape::Path(path, _) = &mut shape
                                     && slid.is_none() && swept.is_none()
                                     && let Some(fill) = source.paths.get(&Rc::as_ptr(&path.contours))
+                                    && matches!(fill.source, OutlineSource::Vector { .. })
                                 {
-                                    fill.placed(s, path, size, x, y);
+                                    fill.placed(s, path, Affine { a: size, d: size, tx: x, ty: y, ..Affine::IDENTITY });
                                 } else {
                                     stretch(&mut shape, size, place);
                                 }
