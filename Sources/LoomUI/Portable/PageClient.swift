@@ -15,13 +15,7 @@ public extension LoomDocumentHost {
 public extension LoomView {
     var pageRightToLeft: Bool { layoutEngine.rightToLeft }
     func redactor() -> LoomRedactor { runtime.redactor() }
-    func measurePage(in size: CGSize) -> CGSize {
-        #if os(macOS) && !LOOM_PORTABLE
-        if let measured = rustPage?.naturalSize(maxWidth: size.width, maxHeight: size.height) { return measured }
-        if bounds.isEmpty { return layoutEngine.measureOffscreen(runtime, size) }
-        #endif
-        return layoutEngine.measurePage(runtime, size)
-    }
+    func measurePage(in size: CGSize) -> CGSize { layoutEngine.proposedSize(runtime, size) }
     func layoutPage(in size: CGSize) -> CGSize {
         #if LOOM_PORTABLE
         _ = layoutEngine.placePage(runtime, in: size)

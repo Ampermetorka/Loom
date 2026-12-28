@@ -83,6 +83,8 @@ package final class LoomRustSession {
     fileprivate weak var runtime: LoomRuntime?
     private var awaitingReply = false
     private weak var text: TextMeasurer?
+    private let measurementEnvironment: LoomEnvironment?
+    private let thread = ObjectIdentifier(Thread.current)
     private weak var rule: LoomRule?
     package weak var owner: LoomRustSessionHost?
     package private(set) var handle: LoomBridgeObject?
@@ -92,8 +94,12 @@ package final class LoomRustSession {
     static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
     private static let edited = 16 ... 2_048
 
-    package static func bindings(_ runtime: LoomRuntime) -> Value {
-        bindings(runtime.document, runtime.trust, runtime.libraries)
+    package func measure(_ limit: CGSize, text: TextMeasurer) -> CGSize? {
+        guard thread == ObjectIdentifier(Thread.current) else { return nil }
+        if self.text == nil, owner == nil { self.text = text }
+        guard var reply = handle?.observe([.string("measure"), .double(limit.width.isFinite ? Double(limit.width) : -1), .double(limit.height.isFinite ? Double(limit.height) : -1)]),
+              let size = reply.size(), reply.isAtEnd else { return nil }
+        return size
     }
 
     private static func bindings(_ document: Document, _ trust: LoomTrust, _ libraries: LoomLibraries?) -> Value {
@@ -119,18 +125,19 @@ package final class LoomRustSession {
         self.init(runtime.document, runtime.trust, runtime.libraries, runtime: runtime, owner: owner, text: text, settings: settings, colors: colors, backdrop: backdrop, drawsPins: drawsPins)
     }
 
-    fileprivate init?(_ document: Document, _ trust: LoomTrust, _ libraries: LoomLibraries?, initialState: [String: Value] = [:], rule: LoomRule? = nil, runtime: LoomRuntime? = nil, owner: LoomRustSessionHost? = nil, text: TextMeasurer? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null, drawsPins: Bool = false) {
+    package init?(_ document: Document, _ trust: LoomTrust, _ libraries: LoomLibraries?, measurementEnvironment: LoomEnvironment? = nil, initialState: [String: Value] = [:], rule: LoomRule? = nil, runtime: LoomRuntime? = nil, owner: LoomRustSessionHost? = nil, text: TextMeasurer? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null, drawsPins: Bool = false) {
         id = Self.lock.withLock { Self.next += 1; return Self.next }
+        self.measurementEnvironment = measurementEnvironment
         self.rule = rule; self.runtime = runtime; self.owner = owner; self.text = text
         let displayOnly = settings != nil
         Self.lock.withLock { Self.hosts[id] = Host(session: self) }
-        let bytes = [UInt8]((displayOnly ? document.withoutBehaviour() : document).encoded())
+        let bytes = displayOnly ? document.memoized("offscreenBytes") { [UInt8](document.withoutBehaviour().encoded()) } : [UInt8](document.encoded())
         let settings = settings ?? Self.initialSurface
         let initial = runtime?.slots.enumerated().map { slot, value -> Value in
             if !drawsPins, case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count), .bool(true)]) }
             return .list([.int(slot), value])
         } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
-        let mode: [Value] = drawsPins ? [.string("drawsPins"), .bool(document.actions.contains { Self.animates($0.ops) })] : LoomSwiftTrial.rustOnly || runtime == nil ? [.bool(!displayOnly), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
+        let mode: [Value] = measurementEnvironment != nil ? [.bool(true), .string("rawInputs")] : drawsPins ? [.string("drawsPins"), .bool(document.actions.contains { Self.animates($0.ops) })] : LoomSwiftTrial.rustOnly || runtime == nil ? [.bool(!displayOnly), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
         let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), colors, backdrop] + mode), compact: true)
         handle = try? LoomBridgeObject(loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask))
         chunks = []; chunkShapes = []
@@ -140,7 +147,7 @@ package final class LoomRustSession {
     deinit { wake?.cancel(); Self.lock.withLock { Self.hosts[id] = nil } }
     private static let ask: LoomPageAsk = { host, kind, request, length in
         guard let session = lock.withLock({ hosts[host]?.session }) else { return }
-        let runtime = session.runtime, environment = runtime?.environment ?? session.rule?.environment
+        let runtime = session.runtime, environment = session.measurementEnvironment ?? runtime?.environment ?? session.rule?.environment
         var bytes = [UInt8](repeating: 0, count: length)
         guard loom_bridge_read(request, &bytes, length) else { return }
         var reader = LoomRustReader(bytes), answer: [UInt8]?
@@ -266,7 +273,7 @@ package final class LoomRustSession {
         return changed
     }
     package func control(_ name: String, _ id: UInt64?) {
-        if name == "bindings", let runtime { _ = request([.string(name), Self.bindings(runtime)]) }
+        if name == "bindings", let runtime { _ = request([.string(name), Self.bindings(runtime.document, runtime.trust, runtime.libraries)]) }
         else if name == "resume" { _ = accept([.string(name)]) }
         else { _ = request([.string(name)] + (id.map { [.int(Int($0))] } ?? [])) }
     }

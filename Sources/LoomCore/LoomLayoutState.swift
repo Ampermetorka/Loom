@@ -28,18 +28,25 @@ public typealias LoomHostLayout = LoomLayoutState
 public typealias LoomHostLayout = LayoutEngine
 #endif
 
+extension LoomLayoutState {
+    package func detachedPage(_ runtime: LoomRuntime, size: CGSize? = nil) -> LoomRustSession? {
+        guard runtime.pageSession == nil, runtime.permitsPageSession else { return nil }
+        let surface: Value = .list([.double(Double(size?.width ?? 0)), .double(Double(size?.height ?? 0)), .int(0), .double(interfaceScale), .double(scale), .int(rightToLeft ? 2 : 0), .null, .int(0)])
+        return LoomRustSession(runtime.document, runtime.trust, runtime.libraries, measurementEnvironment: size == nil ? runtime.environment ?? DefaultEnvironment() : nil, runtime: runtime, text: measurer, settings: surface)
+    }
+    package func proposedSize(_ runtime: LoomRuntime, _ limit: CGSize) -> CGSize {
+        (runtime.pageSession ?? detachedPage(runtime))?.measure(limit, text: measurer) ?? .zero
+    }
+    #if LOOM_NO_SWIFT_ENGINE
+    public func measurePage(_ runtime: LoomRuntime, _ limit: CGSize) -> CGSize { proposedSize(runtime, limit) }
+    #endif
+}
+
 #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
 extension LoomLayoutState {
     private func page(_ runtime: LoomRuntime) -> LoomRustSession? {
         guard runtime.permitsPageSession else { return nil }
         return runtime.pageSession ?? LoomRustSession(runtime, text: measurer, settings: LoomRustSession.initialSurface)
-    }
-
-    public func measurePage(_ runtime: LoomRuntime, _ limit: CGSize) -> CGSize {
-        guard let page = page(runtime) else { return .zero }
-        measureCount &+= 1
-        var reader = page.handle?.observe([.string("measure"), .double(limit.width.isFinite ? Double(limit.width) : -1), .double(limit.height.isFinite ? Double(limit.height) : -1)])
-        return reader?.size() ?? .zero
     }
 
     package func placePage(_ runtime: LoomRuntime, in size: CGSize) -> Bool {
