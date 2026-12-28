@@ -211,10 +211,11 @@ impl TextSpot {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TextPress {
     Hidden,
     Link(String),
+    Action(Box<crate::controls::text_actions::TextActionHit>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -286,6 +287,8 @@ pub trait TextHost {
     fn link_frames(&mut self, _: TextSpot, links: &[TextLink], _: &Session<'_>) -> Vec<Option<Frame>> {
         vec![None; links.len()]
     }
+    fn pointer_action(&self) -> Option<&crate::controls::text_actions::TextActionHit> { None }
+
     fn text_press(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<TextPress> {
         self.text_link(spot, session).map(TextPress::Link)
     }

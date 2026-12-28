@@ -640,14 +640,20 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         switch kind {
         case 0, 1, 10: return view.textSystem.measurement(kind, request, keeping: keptSpans)
         case 18: return [GlassWaveLayer.hasGlassSupport && GlassWaveLayer.allowsGlass ? 1 : 0]
-        case 14, 17:
+        case 14, 17, 19:
             var style = Style()
-            let hit = kind == 17 ? request.rect() : nil
+            let hit = kind == 14 ? nil : request.rect()
             guard let leaf = request.readLeaf(into: &style), hit != nil || style.rawText.utf16.count <= 128 else { return nil }
             let box = view.textSystem.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: hit?.width ?? .greatestFiniteMagnitude)
             if let hit {
                 let o = TextLayer.origin(box, bounds: hit, inset: Insets(), align: style.textAlign)
-                return [box.spoiler(at: CGPoint(x: hit.minX - o.x, y: hit.minY - o.y)) ? 1 : 0]
+                let p = CGPoint(x: hit.minX - o.x, y: hit.minY - o.y), hidden = box.spoiler(at: p)
+                if kind == 17 { return [hidden ? 1 : 0] }
+                let action = box.actionHit(at: p).map { index, rect -> Value in
+                    let a = box.actions[index]
+                    return .list([.int(index), .string(a.id), a.payload, .string(a.cursor), .double(rect.minX + o.x), .double(rect.minY + o.y), .double(rect.width), .double(rect.height)])
+                }
+                return LoomRustPacket(.list([.bool(hidden), box.link(at: p).map(Value.string) ?? .null, action ?? .null])).bytes
             }
             guard let line = box.lines.first, let origin = box.origins.first else { return nil }
             let offsets = (0 ..< box.string.length).map { Value.double(Double(origin.x + line.caret(at: $0).primary)) }
@@ -2457,7 +2463,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return pointer(kind.rawValue, at: p, window: view.convert(p, to: nil), flags: 0, extra: extra, time: time)?.handled == true
     }
 
-    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0, down: NSEvent? = nil, time: Double? = nil) -> (focus: Bool, cursor: String, handled: Bool)? {
+    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0, down: NSEvent? = nil, time: Double? = nil) -> (focus: Bool, cursor: String, handled: Bool, selectable: Bool)? {
         guard isLive, view.rustDeferredLayout || view.rustPress, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
         flushPendingSync(); settleSlide()
         let point = view.projectedPoint(fromView: p)
@@ -2469,7 +2475,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             monitorsPinches = result.flags & 2 != 0
             if monitorsPinches || view.gestures.pinchMonitor != nil { view.updatePinchRouting() }
         }
-        return (result.flags & 1 != 0, result.cursor, result.flags & 4 != 0)
+        return (result.flags & 1 != 0, result.cursor, result.flags & 4 != 0, result.flags & 8 != 0)
     }
 
     private func glassPull(_ reply: inout LoomRustReader, at start: CGPoint) -> LoomGlassPull? {

@@ -4,6 +4,7 @@ pub(crate) mod audio;
 pub(crate) mod expression;
 mod frame;
 mod state;
+mod text_hit;
 #[cfg(test)]
 mod state_tests;
 pub(crate) mod host;
@@ -148,6 +149,7 @@ fn host_rows(value: Input<'_>) -> Option<Vec<HostRows>> {
 #[derive(Default)]
 struct Measurements {
     presses: Vec<Option<TextSpot>>,
+    pointer_hit: Option<text_hit::TextHit>,
     texts: HashMap<String, HashMap<(u32, i64, u64), TextAnswer>>,
     images: HashMap<String, Size>,
     bytes: usize,
@@ -791,7 +793,14 @@ impl Measurements {
 }
 
 impl TextHost for Measurements {
+    fn pointer_action(&self) -> Option<&loom_runtime::controls::text_actions::TextActionHit> {
+        self.pointer_hit.as_ref()?.action()
+    }
+
     fn text_press(&mut self, spot: TextSpot, session: &Session<'_>) -> Option<TextPress> {
+        if let Some(hit) = &self.pointer_hit && hit.instance == spot.instance {
+            return hit.press.clone();
+        }
         if self.covered(&spot, session) {
             return Some(TextPress::Hidden);
         }

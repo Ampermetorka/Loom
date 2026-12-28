@@ -1130,7 +1130,23 @@ impl<'doc> Page<'doc> {
                     self.control(inputs, surface, host, tap)
                 }
             })
-            .and_then(|()| self.look_again(surface, host));
+            .and_then(|()| {
+                use crate::controls::batch::Input;
+                let tap = self.interaction.as_mut().and_then(|s| s.controls.take_text_action());
+                let hover = inputs.iter().any(|i| matches!(i.event, Input::Hover { .. } | Input::LeaveLook | Input::HoverAction { point: None, .. }));
+                if tap.is_some() || hover && (host.pointer_action().is_some() || self.hovered_text_action().is_some()) {
+                    Session::project_with(self, |page| &mut page.session, |page| {
+                        if let Some(action) = tap {
+                            page.perform_text_action(&action, "tap", host)?;
+                        }
+                        if hover {
+                            page.update_text_action_hover(host.pointer_action().cloned(), host)?;
+                        }
+                        Ok(())
+                    })?;
+                }
+                self.look_again(surface, host)
+            });
         self.layout.answers.is_paused = false;
         stepped?;
         self.interaction.as_mut().ok_or(Error::PageFault)?.controls.ask_for_hover();
@@ -1284,6 +1300,10 @@ impl<'doc> Page<'doc> {
         self.layout.measure_root(&self.session, host, proposal)
     }
 
+    pub fn holding_text(&self) -> bool {
+        self.interaction.as_ref().is_some_and(|state| state.controls.presses_link())
+    }
+
     pub fn hold_deadline(&self) -> Option<f64> {
         self.interaction.as_ref()?.controls.hold_deadline()
     }
@@ -1320,7 +1340,7 @@ impl<'doc> Page<'doc> {
 
     pub fn pointer_route_with_platform(
         &mut self, point: Point, press: bool, platform_reorder: bool, platform_ripples: bool,
-        mut covered: impl FnMut(&crate::layout::page::TextSpot, &Session<'_>) -> bool,
+        mut text_hit: impl FnMut(&crate::layout::page::TextSpot, &Session<'_>) -> bool,
     ) -> Result<crate::controls::page::PointerRoute> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
@@ -1336,8 +1356,8 @@ impl<'doc> Page<'doc> {
                     is_rich
                 }
             };
-            interactive && !(press && layout.text_spot(session, instance, hit.point).ok().flatten()
-                .is_some_and(|spot| covered(&spot, session)))
+            interactive && layout.text_spot(session, instance, hit.point).ok().flatten()
+                .is_some_and(|spot| text_hit(&spot, session))
         }))
     }
 
