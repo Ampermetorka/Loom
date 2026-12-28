@@ -5806,6 +5806,22 @@ mod page_tests {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_picture_vector(
+    width: usize,
+    height: usize,
+    current: u32,
+    tint: u64,
+    vector: *const u8,
+    length: usize,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || {
+        lend(vector, length, |source| {
+            crate::bytes(|| crate::picture::vector(width, height, current, tint, source?))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_picture_bgra(
     width: usize,
     height: usize,

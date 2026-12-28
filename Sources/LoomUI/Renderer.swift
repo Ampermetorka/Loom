@@ -954,6 +954,31 @@ final class Renderer {
         }
     }
 
+    func applyVector(_ l: LoomLayer, _ e: Element) {
+        let s = e.style
+        let existing = l.sublayers?.first(where: { $0 is LoomVectorLayer }) as? LoomVectorLayer
+        guard e.kind == .svg, let v = s.vector, l.bounds.width > 0, l.bounds.height > 0 else {
+            existing?.removeFromSuperlayer()
+            return
+        }
+        let host = existing ?? LoomVectorLayer()
+        if existing == nil { l.addSublayer(host); l.hasEffectSublayers = true }
+        let sizeChanged = host.bounds.size != l.bounds.size
+        if host.frame != l.bounds { host.frame = l.bounds }
+        LoomVectorLayerTools.setEdges(host, hard: s.hardEdges)
+        let current = theme.color(e.effectiveForeground, default: "text")
+        let tint = theme.colorOrNil(s.tint)
+        let key = VectorRasterKey(digest: v.digest, width: Int((l.bounds.width * scale).rounded(.up)), height: Int((l.bounds.height * scale).rounded(.up)), current: LoomVectorRender.rgba(current), tint: tint.map(LoomVectorRender.rgba) ?? 1)
+        #if !LOOM_NO_SWIFT_ENGINE
+        if vectorLayers(host, on: l, vector: v, style: s, resized: sizeChanged, key: key, current: current, tint: tint) { return }
+        #endif
+        if host.builtLayers { host.clear() }
+        if host.drawn.redrawsBitmap(for: key, shown: host.contents != nil) {
+            LoomVectorLayerTools.setBitmap(host, image: LoomVectorRender.raster(v, size: host.bounds.size, scale: scale, current: current, tint: tint), scale: scale)
+            host.drawn.showBitmap(for: key)
+        }
+    }
+
     func detach(_ e: Element, preserveBlendingGlassContext: Bool = false) {
         if hostsLeaveTheirTree { LoomLayer.geometryGeneration &+= 1 }
         if !preserveBlendingGlassContext { detachFromBlendingGlassTree(e) }

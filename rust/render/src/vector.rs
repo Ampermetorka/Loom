@@ -76,6 +76,7 @@ fn unit(transform: Affine) -> f64 {
 }
 
 mod brush;
+pub(crate) use brush::{Shade, Shades};
 mod clip;
 mod overlap;
 
@@ -104,7 +105,7 @@ impl<'a> VectorDrawing<'a> {
             return Err(Error::Resource);
         };
         let picture = pictures.get(picture as usize).ok_or(Error::Index)?;
-        let mut drawing = Self::plan(picture, frame, color, tint, trust, stroke)?;
+        let mut drawing = Self::plan(picture, frame, color, tint, trust, stroke, None)?;
         drawing.trim_strokes(stroke.trim.unwrap_or([0., 1.]))?;
         Ok(drawing)
     }
@@ -116,16 +117,25 @@ impl<'a> VectorDrawing<'a> {
         tint: Option<Rgba>,
         trust: Trust,
     ) -> Result<Self, Error> {
-        Self::plan(source, frame, current, tint, trust, VectorStroke::default())
+        Self::plan(
+            source,
+            frame,
+            current,
+            tint,
+            trust,
+            VectorStroke::default(),
+            None,
+        )
     }
 
-    fn plan(
+    pub(crate) fn plan(
         source: &'a VectorPicture<'_>,
         frame: Frame,
         current: Rgba,
         tint: Option<Rgba>,
         trust: Trust,
         own: VectorStroke<'_>,
+        mut shades: Option<&mut Shades<'a>>,
     ) -> Result<Self, Error> {
         source
             .validate(match trust {
@@ -243,6 +253,7 @@ impl<'a> VectorDrawing<'a> {
                 tint,
                 stops: &mut result.stops,
             };
+            let mut path = result.paths.len();
             let mut emit = |style, (color, gradient)| {
                 result
                     .commands
@@ -256,7 +267,13 @@ impl<'a> VectorDrawing<'a> {
                     gradient,
                 });
             };
-            if let Some(fill) = brush.resolve(node.fill, f64::from(node.fill_opacity) * alpha)? {
+            if let Some(fill) = brush.resolve(
+                node.fill,
+                f64::from(node.fill_opacity) * alpha,
+                path,
+                shades.as_deref_mut(),
+            )? {
+                path += 1;
                 emit(
                     PathStyle::Fill {
                         even_odd: node.is_even_odd,
@@ -265,8 +282,12 @@ impl<'a> VectorDrawing<'a> {
                 );
             }
             if node.is_stroked()
-                && let Some(stroke) =
-                    brush.resolve(node.stroke, f64::from(node.stroke_opacity) * alpha)?
+                && let Some(stroke) = brush.resolve(
+                    node.stroke,
+                    f64::from(node.stroke_opacity) * alpha,
+                    path,
+                    shades.as_deref_mut(),
+                )?
             {
                 let scale = transform.magnitude();
                 let start = result.dashes.len();
