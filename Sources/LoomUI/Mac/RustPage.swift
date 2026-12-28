@@ -2407,14 +2407,14 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     func textTarget(_ reader: inout LoomRustReader) -> Element? {
         guard let id = reader.integer(8), let node = reader.count(), let ordinal = reader.integer(4),
               let direction = reader.byte(), let frame = reader.rect(),
-              let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element) else { return nil }
+              let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element ?? lentRows[id].flatMap { $0.parent == nil ? $0 : nil }) else { return nil }
         text.adoptRustFrame(frame, direction: direction, choice: 0)
         text.rendered = true
         textTargets = textTargets.filter { $0.value.element === view.textSelection.element || $0.value.element === view.textSelection.anchorElement }
         textTargets[id] = (text, UInt32(ordinal))
         return text
     }
-    func selectionTarget(_ e: Element) -> Element { lentRows.first(where: { $0.value === e }).flatMap { text(identity: $0.key) } ?? e }
+    func selectionTarget(_ e: Element) -> Element { e.parent != nil ? e : lentRows.first(where: { $0.value === e }).flatMap { text(identity: $0.key) } ?? e }
     func ownsText(_ element: Element) -> Bool { textTargets.values.contains { $0.element === element } }
     func text(identity: UInt64) -> Element? {
         guard var reader = observe([.string("textTarget"), .int(Int(truncatingIfNeeded: identity))]) else { return nil }

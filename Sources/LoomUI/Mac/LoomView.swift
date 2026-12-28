@@ -3737,7 +3737,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             defer { pagePress = .idle }
             guard rustPress, !LoomOpeningPress.consume(event, from: self) else { return }
             dropLongPress(); stopWatchingPress(); hostedSubviewPress?.end(in: self); endGlassPress(animated: true)
-            let selected = textSelection.anchorElement != nil && selectionMouseUp(event) && textSelection.hasSelection
+            let selected = (textSelection.anchorElement != nil || event.modifierFlags.contains(.shift) && textSelection.hasSelection) && selectionMouseUp(event) && textSelection.hasSelection
             if event.clickCount == 2 { _ = pagePointer(8, event: event, extra: [.int(2)]) }
             _ = pagePointer(1, event: event, extra: [.null, .bool(selected)])
             return
