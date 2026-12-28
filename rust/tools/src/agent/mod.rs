@@ -7,7 +7,7 @@ use crate::{
     export::pretty,
     files, find, json,
     protocol::{Fields, object},
-    runner::{ast, graph},
+    runner::{ast, budget, drive, graph},
 };
 use loom_compiler::{CompileError, Document, Options, Trust};
 use std::{
@@ -44,6 +44,10 @@ fn specs() -> Vec<Value> {
                             | "loom_redo"
                             | "loom_goto"
                             | "loom_read_components"
+                            | "loom_budget"
+                            | "loom_query"
+                            | "loom_tree"
+                            | "loom_why"
                             | "loom_write_components"
                             | "loom_revert_components"
                     )
@@ -316,6 +320,43 @@ impl Host {
         )
     }
 
+    /// The file of a screen as the host sees it: the override when there is one.
+    fn file(&self, args: &Value) -> Result<&Path> {
+        let id = required(args, "screen")?;
+        let known = files::valid_id(id)
+            .then(|| self.changes.get(id).or_else(|| self.bundled.get(id)))
+            .flatten();
+        known
+            .map(PathBuf::as_path)
+            .ok_or_else(|| format!("unknown screen {id}; see loom_list_screens"))
+    }
+
+    fn inspect(&self, name: &str, args: &Value) -> Result<Value> {
+        let file = self.file(args)?;
+        let env = &self.config.env;
+        let width = match args.field("width") {
+            Value::Int(n) => Some(*n as f64),
+            Value::Double(n) if n.is_finite() => Some(*n),
+            _ => None,
+        }
+        .map(|n| n.round().clamp(1., 4096.));
+        let tokens = args.integer("tokens");
+        if name == "loom_budget" {
+            return Ok(Value::Record(budget::measure(file, env, "default")?.0));
+        }
+        if name == "loom_query" {
+            let selector = required(args, "selector")?;
+            return drive::query_tool(file, env, selector, tokens, width).map(Value::Record);
+        }
+        let (element, question) = if name == "loom_why" {
+            (Some(required(args, "element")?), Some(required(args, "question")?))
+        } else {
+            (args.string("element"), None)
+        };
+        let query = drive::Query::new(element, question, tokens.unwrap_or(drive::TOKENS));
+        Ok(object([("elements", drive::tree_tool(file, env, query, width)?)]))
+    }
+
     fn dispatch(&self, name: &str, args: &Value) -> Result<Value> {
         match name {
             "loom_docs" => self.docs(args),
@@ -412,6 +453,7 @@ impl Host {
                 }
             }
             "loom_graph" => self.graph(args),
+            "loom_budget" | "loom_query" | "loom_tree" | "loom_why" => self.inspect(name, args),
             "loom_version" => Ok(object([("tracked", Value::Bool(false))])),
             "loom_pending_changes" => Ok(object([("changes", Value::list(vec![]))])),
             _ => {

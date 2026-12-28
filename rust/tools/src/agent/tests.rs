@@ -307,3 +307,43 @@ fn screen_ids_and_modules_cannot_leave_source_folders() {
         assert!(check("Secret", "./escape.loom").contains("errors"));
     }
 }
+
+#[test]
+fn inspection_tools_answer_like_the_commands() {
+    let repo = Repo::new("inspect");
+    let tree = repo.tool("tree", r#"{"screen":"shop.empty"}"#);
+    let rows = tree.field("elements").as_list().unwrap();
+    assert!(!rows.is_empty());
+    assert_eq!(rows[0].string("kind"), Some("text"));
+    assert_eq!(rows[0].string("text"), Some("Changed"));
+    let missing = repo.tool("tree", r#"{"screen":"shop.empty","element":"nope"}"#);
+    assert_eq!(missing.field("ok"), &Value::Bool(false));
+    assert!(missing.string("error").unwrap().starts_with("No element nope"));
+    let query = repo.tool("query", r#"{"screen":"shop.empty","selector":"kind=text"}"#);
+    assert_eq!(query.field("ok"), &Value::Bool(true));
+    assert!(query.contains("matches") || query.contains("count") || query.contains("elements"));
+    let why = repo.tool(
+        "why",
+        r#"{"screen":"shop.empty","element":"@0","question":"why this position"}"#,
+    );
+    assert!(why.field("elements").as_list().unwrap()[0].contains("why"));
+    let budget = repo.tool("budget", r#"{"screen":"shop.empty"}"#);
+    assert_eq!(budget.string("kind"), Some("screen"));
+    assert!(budget.contains("limits") && budget.contains("measured"));
+}
+
+#[test]
+fn inspection_tools_check_their_arguments() {
+    let repo = Repo::new("inspect-args");
+    for (name, args, error) in [
+        ("tree", "{}", "missing screen"),
+        ("tree", r#"{"screen":"nope"}"#, "unknown screen nope"),
+        ("query", r#"{"screen":"shop.empty"}"#, "missing selector"),
+        ("why", r#"{"screen":"shop.empty","element":"@0"}"#, "missing question"),
+        ("why", r#"{"screen":"shop.empty","question":"why"}"#, "missing element"),
+    ] {
+        let answer = repo.tool(name, args);
+        assert_eq!(answer.field("ok"), &Value::Bool(false), "{name} {args}");
+        assert!(answer.string("error").unwrap().starts_with(error), "{name} {args}");
+    }
+}
