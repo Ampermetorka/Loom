@@ -184,3 +184,17 @@ fn progress_ring_is_present_even_before_the_first_visible_arc() {
     assert!(!moves_on(page));
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+#[test]
+fn a_rasterized_vector_sends_a_prepared_shape_not_a_swift_layer() {
+    let page = motion_tests::test_page(
+        r##"VStack { Svg("<svg viewBox='0 0 6 6' width='6' height='6'><circle cx='3' cy='3' r='3' fill='currentColor'/></svg>").color("#ffffff80").rasterize(true).hardEdges().frame(width: 6, height: 6) }"##,
+    );
+    let tree = crate::with_page_snapshot(page, |s| Presenter::default().collect(s, 2., &mut None)).flatten().unwrap();
+    assert!(crate::free(page));
+    assert!(tree.nodes.iter().all(|(_, n)| n.style.kind != 12));
+    let dot = &tree.nodes.iter().find(|(_, n)| n.style.kind == 49).unwrap().1;
+    assert_eq!(dot.style.flags & 260, 260);
+    assert_eq!(dot.style.args[5], 2.);
+    assert!(!dot.path.as_slice().is_empty());
+}

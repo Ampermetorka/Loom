@@ -175,7 +175,7 @@ struct Node {
 
 impl Node {
     fn is_plain(&self) -> bool {
-        matches!(self.style.kind, 1..=8 | 14..=17 | 19..=28 | 30..=35 | FIN_CYCLE | ROTATING_ARC)
+        matches!(self.style.kind, 1..=8 | 14..=17 | 19..=28 | 30..=35 | FIN_CYCLE | ROTATING_ARC | VECTOR_BITMAP)
     }
 
     fn keeps_its_look(&self) -> bool {
@@ -288,7 +288,7 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
         (node.operands.as_ptr().cast(), node.operands.len() * size_of::<f64>())
     } else if event == 2 && !node.stops.is_empty() {
         (node.stops.as_ptr().cast(), node.stops.len() * size_of::<[f64; 5]>())
-    } else if event == 2 && matches!(node.style.kind, 20 | 21) {
+    } else if event == 2 && matches!(node.style.kind, 20 | 21) || event == 0 && node.style.kind == VECTOR_BITMAP {
         (
             node.path.as_ptr().cast(),
             node.path.len() * size_of::<[f64; 7]>(),
@@ -567,6 +567,7 @@ const DISPLACEMENT: u32 = 44;
 const GLASS_GROUP: u32 = 46;
 const FIN_CYCLE: u32 = 47;
 const ROTATING_ARC: u32 = 48;
+const VECTOR_BITMAP: u32 = 49;
 const BELOW_NATIVES: u16 = 237;
 const ABOVE_NATIVES: u16 = 201;
 const ROW_PIN: u16 = 292;
@@ -2411,9 +2412,16 @@ impl Presenter {
                             }
                             let frame = snap_frame(frame);
                             style.rect(frame);
-                            if !s.session.values().truth(last(113)).unwrap_or(false)
-                                && let Some(layers) = self.vectors.layers(&s, cmd.element, op, frame)
-                            {
+                            let raster = s.session.values().truth(last(113)).unwrap_or(false);
+                            let layers = self.vectors.layers(&s, cmd.element, op, frame);
+                            if raster && let Some(path) = layers.as_deref().and_then(|paths| vectors::bitmap(paths, frame, scale)) {
+                                *style = path.style.clone();
+                                style.rect(frame);
+                                style.kind = VECTOR_BITMAP;
+                                style.flags |= u32::from(s.session.values().truth(last(150)).unwrap_or(false)) << 8;
+                                style.args[5] = scale;
+                                node.path = path.path.clone();
+                            } else if !raster && let Some(layers) = layers {
                                 style.kind = 4;
                                 node.children = tree.take_children();
                                 for mut path in layers.iter().cloned() {

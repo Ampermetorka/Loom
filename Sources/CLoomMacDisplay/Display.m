@@ -721,6 +721,85 @@ static const uint32_t displacementGroup = 44;
 static const uint32_t wallpaperPattern = 42;
 static const uint32_t rowPinned = 43;
 static const uint32_t particleImage = 45;
+static CGPathRef displayPath(const LayerStyle *s, const uint8_t *bytes, size_t length, NSMutableArray **outDash) {
+    const double (*rows)[7] = (const double (*)[7])bytes;
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGMutablePathRef outline = NULL;
+    NSMutableArray *dash = nil;
+    for (size_t i = 0; i < length / sizeof(*rows); ++i) {
+        const double *p = rows[i];
+        switch ((unsigned)p[0]) {
+            case 0: CGPathMoveToPoint(path,NULL,p[1],p[2]); break;
+            case 1: CGPathAddLineToPoint(path,NULL,p[1],p[2]); break;
+            case 2: CGPathAddQuadCurveToPoint(path,NULL,p[1],p[2],p[3],p[4]); break;
+            case 3: CGPathAddCurveToPoint(path,NULL,p[1],p[2],p[3],p[4],p[5],p[6]); break;
+            case 4: CGPathCloseSubpath(path); break;
+            case 5: if (!dash) dash = [NSMutableArray new]; [dash addObject:@(p[1])]; break;
+            case 6: {
+                if (!outline) outline = CGPathCreateMutable();
+                CGPathRef edge = CGPathCreateCopyByStrokingPath(path,NULL,p[1],(CGLineCap)((s->flags >> 4) & 3),(CGLineJoin)((s->flags >> 6) & 3),10);
+                if (edge) {
+                    CGPathAddPath(outline,NULL,edge);
+                    CGPathRelease(edge);
+                }
+                break;
+            }
+        }
+    }
+    if (outline) {
+        CGPathRelease(path);
+        path = outline;
+    }
+    if (outDash) *outDash = dash;
+    return path;
+}
+
+static const uint32_t vectorBitmap = 49;
+
+static CGImageRef rasterShape(const LayerStyle *s, const uint8_t *bytes, size_t length) {
+    double width = s->frame[2], height = s->frame[3], scale = s->args[5];
+    double pw = ceil(width * scale), ph = ceil(height * scale);
+    if (!(pw >= 1 && pw <= 2048 && ph >= 1 && ph <= 2048)) return NULL;
+    static NSCache<NSData *,id> *cache;
+    NSMutableData *key = nil;
+    if (length <= 16384 && pw * ph <= 65536) {
+        if (!cache) {
+            cache = [NSCache new];
+            cache.countLimit = 64;
+            cache.totalCostLimit = 2 * 1024 * 1024;
+        }
+        LayerStyle k = *s;
+        k.frame[0] = k.frame[1] = k.shift[0] = k.shift[1] = 0;
+        key = [NSMutableData dataWithBytes:&k length:sizeof(k)];
+        [key appendBytes:bytes length:length];
+        id hit = [cache objectForKey:key];
+        if (hit) return CGImageRetain((__bridge CGImageRef)hit);
+    }
+    CGContextRef ctx = CGBitmapContextCreate(NULL, pw, ph, 8, (size_t)pw * 4, srgbSpace(), kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+    if (!ctx) return NULL;
+    CGContextTranslateCTM(ctx, 0, ph);
+    CGContextScaleCTM(ctx, pw / width, -ph / height);
+    CGPathRef path = displayPath(s, bytes, length, NULL);
+    CGContextAddPath(ctx, path);
+    CGPathRelease(path);
+    if (s->flags & 4) {
+        CGContextSetFillColorWithColor(ctx, srgb(s->color));
+        if (s->flags & 2) CGContextEOFillPath(ctx);
+        else CGContextFillPath(ctx);
+    } else {
+        CGContextSetStrokeColorWithColor(ctx, srgb(s->radii));
+        CGContextSetLineWidth(ctx, s->args[0]);
+        CGContextSetLineCap(ctx, (CGLineCap)((s->flags >> 4) & 3));
+        CGContextSetLineJoin(ctx, (CGLineJoin)((s->flags >> 6) & 3));
+        CGContextSetMiterLimit(ctx, s->args[4]);
+        CGContextStrokePath(ctx);
+    }
+    CGImageRef image = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    if (key && image) [cache setObject:(__bridge id)image forKey:key cost:(NSUInteger)(pw * ph * 4) + key.length];
+    return image;
+}
+
 static const uint32_t finAnimation = 47;
 static const uint32_t rotatingArc = 48;
 
@@ -1443,6 +1522,13 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             return started;
         }
         case 0: {
+            if (s->kind == vectorBitmap) {
+                CGImageRef image = rasterShape(s, bytes, length);
+                if (!image) return false;
+                setObj(display->_prepared, identifier, (__bridge id)image);
+                CGImageRelease(image);
+                return true;
+            }
             if (s->kind == finAnimation) {
                 CAKeyframeAnimation *cycle = finCycle(s, bytes, length);
                 if (cycle) setObj(display->_prepared, identifier, cycle);
@@ -1653,6 +1739,12 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case rotatingArc:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
             updateArc(layer, s);
+            break;
+        case vectorBitmap:
+            if (dl) dl->_dirty |= LoomDirtyUnpoolable;
+            layer.contentsScale = s->args[5];
+            layer.edgeAntialiasingMask = (s->flags & 256) ? 0 : kCALayerLeftEdge | kCALayerRightEdge | kCALayerTopEdge | kCALayerBottomEdge;
+            layer.contents = getObj(display->_prepared, identifier);
             break;
         case finAnimation: {
             dl->_dirty |= LoomDirtyUnpoolable;
@@ -2061,34 +2153,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case 20: case 21: {
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
             else if ([layer isKindOfClass:LoomDisplayShapeLayer.class]) ((LoomDisplayShapeLayer *)layer)->_usedPath = YES;
-            const double (*rows)[7] = (const double (*)[7])bytes;
-            CGMutablePathRef path = CGPathCreateMutable();
-            CGMutablePathRef outline = NULL;
             NSMutableArray *dash = nil;
-            for (size_t i = 0; i < length / sizeof(*rows); ++i) {
-                const double *p = rows[i];
-                switch ((unsigned)p[0]) {
-                    case 0: CGPathMoveToPoint(path,NULL,p[1],p[2]); break;
-                    case 1: CGPathAddLineToPoint(path,NULL,p[1],p[2]); break;
-                    case 2: CGPathAddQuadCurveToPoint(path,NULL,p[1],p[2],p[3],p[4]); break;
-                    case 3: CGPathAddCurveToPoint(path,NULL,p[1],p[2],p[3],p[4],p[5],p[6]); break;
-                    case 4: CGPathCloseSubpath(path); break;
-                    case 5: if (!dash) dash = [NSMutableArray new]; [dash addObject:@(p[1])]; break;
-                    case 6: {
-                        if (!outline) outline = CGPathCreateMutable();
-                        CGPathRef edge = CGPathCreateCopyByStrokingPath(path,NULL,p[1],(CGLineCap)((s->flags >> 4) & 3),(CGLineJoin)((s->flags >> 6) & 3),10);
-                        if (edge) {
-                            CGPathAddPath(outline,NULL,edge);
-                            CGPathRelease(edge);
-                        }
-                        break;
-                    }
-                }
-            }
-            if (outline) {
-                CGPathRelease(path);
-                path = outline;
-            }
+            CGPathRef path = displayPath(s, bytes, length, &dash);
             CAShapeLayer *shape = (CAShapeLayer *)layer;
             if (s->kind == 21) {
                 shape = (CAShapeLayer *)layer.mask ?: CAShapeLayer.layer;
