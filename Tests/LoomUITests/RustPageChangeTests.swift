@@ -881,15 +881,16 @@ final class RustPageChangeTests: XCTestCase {
                 scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: offset)
             }
             LoomRustPage.isOn = true
-            for index in Int(offset / 70) ... Int(offset / 70) + 2 {
-                let rows = try [reference, page].map { try XCTUnwrap($0.rowElement(id: "m\(index)", index: index)) }
+            for (index, wakes) in (Int(offset / 70) ... Int(offset / 70) + 2).flatMap({ [($0, false), ($0, true)] }) {
+                if wakes { page.wakeSwiftLayout() }
+                let rows = try [reference, page].map { try XCTUnwrap($0 === page ? $0.rowElement(id: "m\(index)", index: index) : $0.element(id: "m\(index)")) }
                 var expected: [CGRect] = [], placed: [CGRect] = []
                 rows[0].forEachDescendant { if !$0.style.id.isEmpty { expected.append(reference.rect(of: $0)) } }
                 rows[1].forEachDescendant { if !$0.style.id.isEmpty { placed.append(page.rect(of: $0)) } }
                 XCTAssertEqual(placed, expected, "row \(index) at \(offset)")
                 XCTAssertGreaterThan(expected.count, 0)
                 XCTAssertTrue(page.showsRustRows, "the page stays with Rust")
-                XCTAssertEqual(page.runtime.lazyForEaches.first?.lazyRows?.count, 0, "no Swift row is kept")
+                XCTAssertEqual(page.rowRect(id: "m\(index)"), reference.rect(of: rows[0]), "row \(index) at \(offset), awake \(wakes)")
                 XCTAssertFalse(page.runtime.hasPendingChanges)
             }
         }

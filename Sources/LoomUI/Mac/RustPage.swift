@@ -2313,8 +2313,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     private func slide(_ instance: Int, by distance: CGFloat) -> Bool { page.map { display.slide(page: $0.id, scroll: UInt32(instance), distance: Double(distance), scale: view.renderer.scale) } ?? false }
-    private func answer(_ request: [Value], geometry: Bool = false, allowsPending: Bool = false) -> LoomRustReader? {
-        guard isLive, !isWorking, Self.isOn, view.rustDeferredLayout, allowsPending || !view.runtime.hasPendingChanges else { return nil }
+    private func answer(_ request: [Value], geometry: Bool = false, allowsPending: Bool = false, awake: Bool = false) -> LoomRustReader? {
+        guard isLive, !isWorking, Self.isOn, awake || view.rustDeferredLayout, allowsPending || !view.runtime.hasPendingChanges else { return nil }
         flushPendingSync()
         if geometry, shown != 0 { surface = nil; sync(.scroll); flushPendingSync() }
         guard isLive, !geometry || shown == 0 else { return nil }
@@ -2586,7 +2586,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
 
     func adoptRowFrames(_ row: Element) -> Bool {
         let place = row.frame
-        guard !row.style.id.isEmpty, var reader = answer([.string("rowFrames"), .string(row.style.id)], geometry: true, allowsPending: true) else { return false }
+        guard !row.style.id.isEmpty, var reader = answer([.string("rowFrames"), .string(row.style.id)], geometry: true, allowsPending: true, awake: true) else { return false }
         defer { row.adoptSlot(place, under: row.parent) }
         return adoptRowFrame([row], &reader)
     }
@@ -2608,7 +2608,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     func rowFrame(of id: String) -> CGRect? {
-        guard var reader = answer([.string("frame"), .string(id)], geometry: true, allowsPending: true) else { return nil }
+        guard var reader = answer([.string("frame"), .string(id)], geometry: true, allowsPending: true, awake: true) else { return nil }
         return reader.rect()
     }
 

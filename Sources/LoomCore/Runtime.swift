@@ -2008,7 +2008,6 @@ public final class LoomRuntime {
     }
 
     package func borrowRow(_ e: Element, row i: Int) -> Element? {
-        guard e.lazyRows?.isEmpty == true else { return realize(e, row: i) }
         let node = nodes[Int(e.node)], kept = pending
         guard !isPreparingLazyRowResource, let item = forEachItem(e, node: node, at: i) else { return nil }
         meterEnter()

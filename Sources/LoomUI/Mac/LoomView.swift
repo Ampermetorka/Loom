@@ -1805,7 +1805,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         wakeSwiftLayout(caller)
     }
 
-    public var showsRustRows: Bool { rustDeferredLayout && rustPage?.isLive == true }
+    public var showsRustRows: Bool { LoomRustPage.isOn && rustPage?.isLive == true }
+
+    public func rowRect(id: String) -> CGRect? { rustPage?.rowFrame(of: id).map(viewRect(fromProjection:)) }
 
     public func rowElement(id: String, index: Int) -> Element? {
         guard let list = runtime.lazyForEaches.first, let row = runtime.borrowRow(list, row: index)?.leadingChild(id: id) else { return nil }
@@ -1813,7 +1815,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func placeRow(_ row: Element) -> Bool {
-        guard rustDeferredLayout || swiftSleeps else { return true }
         rustPage?.flushPendingSync()
         guard let page = rustPage, page.adoptRowFrames(row), let place = page.rowFrame(of: row.style.id) else { return false }
         let known = renderer.contentFrameInRoot(row) ?? renderer.layerFrameInRoot(row) ?? drawnFrameInRoot(row)
