@@ -603,6 +603,90 @@ mod tests {
     }
 
     #[test]
+    fn wheel_packets_move_and_close_a_revealed_row_as_recorded_in_swift() {
+        use Input::{Bool, Double, Int, List, Null, Text};
+        let recording = include_str!("../../../runtime/tests/fixtures/row-wheels.txt").replace("\r\n", "\n");
+        let (hex, rest) = recording.split_once('\n').unwrap();
+        let document: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+        let (titles, cases) = rest.split_once("\ncase ").unwrap();
+        let packet = |now, metrics: &[Input<'_>], context: &[Input<'_>], controls: &[Input<'_>]| {
+            let surface = [Int(400), Int(120), Double(now), Int(1), Int(1), Int(0), Null, Int(0)];
+            [b"LPI1", &written(&[List(&surface), List(metrics), List(context), List(controls)])[..]].concat()
+        };
+        for case in cases.split("\ncase ") {
+            let (name, steps) = case.split_once('\n').unwrap();
+            let page = crate::page::open(Some(&document), 2, Some(&packet(0., &[], &[], &[])));
+            assert_eq!(page.state, crate::DONE, "{name}");
+            let id = page.id;
+            let handle = find::<PageHandle>(id).unwrap();
+            let row = handle.lock().unwrap().as_ref().unwrap().page.named_instance("row").unwrap();
+            let sizes: Vec<_> = titles.split(';').map(|title| {
+                let mut fields = title.rsplitn(3, ' ');
+                let height = fields.next().unwrap().parse().unwrap();
+                let width = fields.next().unwrap().parse().unwrap();
+                let text = match fields.next().unwrap() { "" => " ", title => title };
+                [Int(0), Int(row.into()), Text(text), Int(1), Int(400), Double(width), Double(height), Bool(true)]
+            }).collect();
+            let metrics: Vec<_> = sizes.iter().map(|size| List(size)).collect();
+            let (mut now, mut phase, mut x, mut y) = (0., 1, 0., 0.);
+            for step in steps.lines() {
+                let [action, log, place] = step.split(" | ").collect::<Vec<_>>()[..] else { panic!("{step}") };
+                let mut words = action.split_whitespace();
+                let kind = words.next().unwrap();
+                let mut number = || words.next().unwrap().parse::<f64>().unwrap();
+                now += if kind == "wait" { number() } else { 0.016 };
+                if kind != "wait" {
+                    if kind != "lift" {
+                        (x, y) = (number(), number());
+                    }
+                    let (x, y) = (Double(x), Double(y));
+                    let wheel = |dx, dy, flags, precise| {
+                        [Int(3), x, y, Double(dx), Double(dy), Int(flags), Int(0), Bool(precise), Int(0), Bool(true)]
+                    };
+                    let send = |events: &[Input<'_>]| {
+                        let data = packet(now, &metrics, &[x, y, Int(0)], events);
+                        let answer = dispatch(id, Some(&data));
+                        assert_eq!(answer.state, crate::DONE, "{name}: {step}");
+                        let bytes = find::<Vec<u8>>(answer.id).unwrap();
+                        let reply = bytes.strip_prefix(b"LPU1").unwrap();
+                        let changes = u32::from_le_bytes(reply[1..5].try_into().unwrap());
+                        assert!(reply[0] <= 1 && reply[5..].len() / 5 >= changes as usize, "{name}: {step}");
+                        assert!(crate::free(answer.id));
+                    };
+                    match kind {
+                        "wheel" => send(&[List(&wheel(number(), number(), std::mem::replace(&mut phase, 4), true))]),
+                        "lift" => {
+                            phase = 1;
+                            send(&[List(&wheel(0., 0., 8, true))]);
+                        }
+                        "notch" => send(&[List(&wheel(number() / 40., number() / 40., 0, false))]),
+                        "click" => send(&[List(&[Int(0), x, y, Int(1)]), List(&[Int(1), x, y, Null, Bool(false)])]),
+                        _ => panic!("{step}"),
+                    }
+                }
+                if place == "-" { continue; }
+                let frame = crate::page::step(id, Some(&packet(now, &[], &[], &[])), Output::Advance);
+                assert_eq!(frame.state, crate::DONE, "{name}: {step}");
+                let guard = handle.lock().unwrap();
+                let page = &guard.as_ref().unwrap().page;
+                let session = page.snapshot().unwrap().session;
+                let actual = session.values().text(session.state()[0]).unwrap();
+                assert_eq!(actual, log, "{name}: {step}");
+                let offset = match page.swiped_rows().as_slice() {
+                    [] => 0.,
+                    [swipe] => {
+                        let scale = swipe.motion.parameters().display_scale;
+                        swipe.direction * (swipe.motion.body().value * scale).round() / scale
+                    }
+                    _ => panic!("{name}: {step}"),
+                };
+                assert_eq!(offset, place.parse::<f64>().unwrap(), "{name}: {step}");
+            }
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn focus_input_can_carry_a_click_point() {
         for clicks in [1, 2] {
             for extends in [false, true] {
