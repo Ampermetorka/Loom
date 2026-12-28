@@ -1729,10 +1729,19 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         hosted = found.map { Hosted(host: $0.host, origin: $0.element.layoutFrameInRoot.origin) }
     }
 
+    func layers(id: String) -> [CALayer] {
+        guard !id.isEmpty, let page else { return [] }
+        flushPendingSync()
+        guard var reply = observe([.string("namedLayer"), .string(id)]), let key = reply.integer(8),
+              let node = reply.integer(4), let name = reply.integer(4) else { return [] }
+        if let pin = pagePins[key], let layer = pinnedLayers[ObjectIdentifier(pin)] { return [layer] }
+        return display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(name))
+    }
+
     func pinnedLayer(of element: Element) -> CALayer? {
         if let layer = pinnedLayers[ObjectIdentifier(element)] { return layer }
         guard !pagePins.isEmpty, element.style.rowPin != .null else { return nil }
-        if !element.style.id.isEmpty, var reply = observe([.string("namedPin"), .string(element.style.id)]), let id = reply.integer(8), let pin = pagePins[id] { return pinnedLayers[ObjectIdentifier(pin)] }
+        if !element.style.id.isEmpty, var reply = observe([.string("namedLayer"), .string(element.style.id)]), let id = reply.integer(8), let pin = pagePins[id] { return pinnedLayers[ObjectIdentifier(pin)] }
         var layer: CALayer?
         forEachName(where: { $0 === element }) { layer = display.pinnedLayer(node: UInt32(bitPattern: $0.node), ordinal: $1) }
         return layer
@@ -2612,6 +2621,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return reader.rect()
     }
 
+    func rect(of id: String, skipHidden: Bool) -> CGRect? {
+        guard !id.isEmpty, var reader = answer([.string("rect"), .string(id), .bool(skipHidden)], geometry: true, allowsPending: true) else { return nil }
+        return reader.rect()
+    }
+
     private func adoptFrame(_ element: Element, _ reader: inout LoomRustReader) -> Bool {
         guard reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,
               let direction = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
@@ -2626,7 +2640,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     func style(of id: String) -> ElementStyle? {
-        guard !id.isEmpty, var reader = answer([.string("style"), .string(id)]), let rows = reader.rows() else { return nil }
+        guard !id.isEmpty, var reader = answer([.string("style"), .string(id)], allowsPending: true), let rows = reader.rows() else { return nil }
         return Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: false)?.element.style
     }
 

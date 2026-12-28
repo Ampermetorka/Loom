@@ -1005,6 +1005,21 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testNamedLookupsStayOnTheDisplayedPage() throws {
+        let source = #"VStack { Rect().frame(width: 60, height: 20).fill(.accent).id("child") }.scale(0.5)"#
+        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 80))
+        for theme in [LoomTheme.light, .dark] {
+            view.theme = theme
+            view.updateNow()
+            flush(view)
+            XCTAssertEqual(view.pageRect(id: "child"), CGRect(x: 85, y: 35, width: 30, height: 10))
+            XCTAssertNotNil(view.attachmentLayer(id: "child"))
+            XCTAssertNil(view.visualStyle(ofElement: "absent"))
+            XCTAssertNil(view.pageRect(id: "absent"))
+            XCTAssertTrue(view.rustDeferredLayout)
+        }
+    }
+
     func testScaledAncestorsDoNotReturnUnscaledControlBounds() throws {
         let source = #"VStack { Rect().frame(width: 60, height: 20).id("child") }.scale(0.5)"#
         let size = CGSize(width: 300, height: 240)
@@ -1181,6 +1196,11 @@ final class RustPageChangeTests: XCTestCase {
                     snapshots.append([layer.convert(layer.bounds, to: view.layer)] + parent.subviews.compactMap { $0.layer?.frame })
                 }
                 try capture(3)
+                XCTAssertTrue(view.hostedGlassView(id: "clip") === first)
+                XCTAssertTrue(view.isGlassGrouped(id: "clip"))
+                XCTAssertTrue(view.hostedGlassGroup(id: "clip")?.view === group)
+                XCTAssertNotNil(view.hostedGlassFrame(id: "clip"))
+                if rust { XCTAssertTrue(view.rustDeferredLayout) }
                 let stretch = LoomView.glassPressTransform(size: first.frame.size, stretch: CGPoint(x: 16, y: 0))
                 XCTAssertTrue(view.pressGlass(id: "clip", transform: stretch, motion: .liftOn))
                 try capture(3)

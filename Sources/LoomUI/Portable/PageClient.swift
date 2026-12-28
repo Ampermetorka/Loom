@@ -14,7 +14,12 @@ public extension LoomDocumentHost {
 
 public extension LoomView {
     func redactor() -> LoomRedactor { runtime.redactor() }
-    func measurePage(in size: CGSize) -> CGSize { layoutEngine.size(runtime.root, size) }
+    func measurePage(in size: CGSize) -> CGSize {
+        #if os(macOS) && !LOOM_PORTABLE
+        if size.height == .infinity, let measured = rustPage?.naturalSize(maxWidth: size.width) { return measured }
+        #endif
+        return layoutEngine.size(runtime.root, size)
+    }
     func layoutPage(in size: CGSize) -> CGSize {
         layoutEngine.layout(runtime.root, in: size)
         return runtime.root.frame.size
@@ -24,13 +29,37 @@ public extension LoomView {
         runtime.perform(action: action, on: element, arguments: arguments, directInput: directInput)
         return true
     }
-    private func pageElement(id: String) -> Element? {
+    internal func pageElement(id: String) -> Element? {
         #if os(macOS) && !LOOM_PORTABLE
-        if let page = rustPage, page.isLive { return page.inputField(id: id) ?? element(id: id, within: runtime.root) }
+        if let page = rustPage, page.isLive { return page.inputField(id: id) ?? renderer.controls.values.first { $0.style.id == id } ?? element(id: id, within: runtime.root) }
         #endif
         return element(id: id)
     }
-    func attachmentLayer(id: String) -> LoomPlatformLayer? { pageElement(id: id).flatMap(attachmentLayer(for:)) }
+    var selectedTextID: String? { selectedTextRange == nil ? nil : activeTextSelection?.element.style.id }
+    func clearTextSelection(inID id: String) { if let item = pageElement(id: id) { clearTextSelection(in: item) } }
+    @discardableResult func setTextSelection(id: String, _ range: NSRange) -> Bool {
+        guard let item = pageElement(id: id) else { return false }
+        setTextSelection(item, range)
+        return true
+    }
+    func shownOpacity(id: String) -> Double? {
+        #if os(macOS) && !LOOM_PORTABLE
+        if rustPage?.isLive == true {
+            if let layer = attachmentLayer(id: id) { return Double(layer.presentation()?.opacity ?? layer.opacity) }
+            return visualStyle(ofElement: id).map { Double($0.opacity) }
+        }
+        #endif
+        return pageElement(id: id).flatMap(shownOpacity(of:))
+    }
+    func attachmentLayer(id: String) -> LoomPlatformLayer? {
+        #if os(macOS) && !LOOM_PORTABLE
+        if let page = rustPage, page.isLive {
+            let layers = page.layers(id: id)
+            return layers.count == 1 ? layers.first : nil
+        }
+        #endif
+        return pageElement(id: id).flatMap(attachmentLayer(for:))
+    }
 
     func attachmentLayer(for element: Element) -> LoomPlatformLayer? {
         #if os(macOS) && !LOOM_PORTABLE
@@ -43,13 +72,16 @@ public extension LoomView {
         return layer(of: element)
     }
 
-    func pageRect(id: String) -> CGRect? {
+    func pageRect(id: String, skipHidden: Bool = false) -> CGRect? {
         #if os(macOS) && !LOOM_PORTABLE
         if let page = rustPage, page.isLive, rustDeferredLayout {
-            return page.frame(of: id).map(viewRect(fromProjection:)) ?? page.inputField(id: id).map(rect(of:))
+            if let rect = page.rect(of: id, skipHidden: skipHidden) { return viewRect(fromProjection: rect) }
+            guard let field = page.inputField(id: id), !skipHidden || !field.style.hidden else { return nil }
+            return rect(of: field)
         }
         #endif
-        return frame(ofElement: id)
+        guard let item = pageElement(id: id), !skipHidden || !item.style.hidden else { return nil }
+        return rect(of: item)
     }
 
     func rowBounds(id: String, in scroll: any LoomScrollMetrics) -> (top: CGFloat, height: CGFloat)? {
@@ -106,6 +138,11 @@ public struct LoomPlacement {
     public var key: Value { item.key }
     public var renderedFrame: CGRect { view.renderedFrame(item) }
     public var isScroll: Bool { item.kind.isScroll }
+    public var kind: NodeKind { item.kind }
+    public var searchField: LoomSearchField? { view.searchField(for: item) }
+    public func tokenRect(_ token: Int64) -> CGRect? { view.tokenRect(item, token: token) }
+    public func setTextSelection(_ range: NSRange) { view.setTextSelection(item, range) }
+    public func dispatchLink(_ link: String, directInput: Bool) -> Bool { view.dispatchLink(link, on: item, directInput: directInput) }
     public var isActive: Bool {
         guard !isHidden, opacity > 0 else { return false }
         guard let parent = item.parent else { return view.isPageRoot(item) }
@@ -200,6 +237,7 @@ public struct LoomPlacement {
     public var attachment: LoomPlatformLayer? { view.attachmentLayer(for: item) }
     public func firstBaseline(in system: TextSystem) -> CGFloat? { system.firstBaseline(item) }
     public var isTextField: Bool { item.kind == .textField }
+    @_spi(LoomTools) public var automationVisible: Bool { view.automationVisible(item) }
     public var isRendered: Bool { view.isRendered(item) }
     public var frame: CGRect { view.absoluteFrame(item) }
     public var rect: CGRect { view.rect(of: item) }

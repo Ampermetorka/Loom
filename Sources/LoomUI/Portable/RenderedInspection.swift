@@ -2,11 +2,11 @@ import Foundation
 import LoomCore
 
 public extension LoomView {
-    internal func visualStyle(ofElement id: String) -> ElementStyle? {
+    func visualStyle(ofElement id: String) -> ElementStyle? {
         #if os(macOS) && !LOOM_PORTABLE
-        if let style = rustPage?.style(of: id) { return style }
+        if let page = rustPage, page.isLive, rustDeferredLayout { return page.style(of: id) }
         #endif
-        return element(id: id)?.style
+        return pageElement(id: id)?.style
     }
 
     func element(id: String) -> Element? {

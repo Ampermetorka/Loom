@@ -2825,7 +2825,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     @discardableResult
     public func adoptNative(_ control: LoomNativeControl, forElementId id: String) -> Bool {
         adoptedNatives[id] = control
-        guard let e = element(id: id) else { return false }
+        guard let e = pageElement(id: id) else { return false }
         if let old = natives[ObjectIdentifier(e)], old !== control {
             releaseNativeControl(for: e)
             old.view.removeFromSuperview()
