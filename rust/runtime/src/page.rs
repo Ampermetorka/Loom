@@ -53,6 +53,7 @@ pub struct Surface {
     pub row_keep: Option<f64>,
     pub resources: u64,
     pub accessibility: bool,
+    pub rests: bool,
 }
 
 impl Surface {
@@ -3469,6 +3470,7 @@ impl<'doc> Page<'doc> {
             active: !surface.inactive,
             pause_loops,
             reduces_motion: surface.reduces_motion,
+            rests: surface.rests,
             is_tracking: std::mem::take(&mut self.follows_pointer),
             media_offset: self.media.map_or(0.0, |media| media.offset),
             ..crate::display::Stage::at(surface.now)
