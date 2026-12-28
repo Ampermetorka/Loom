@@ -287,7 +287,7 @@ impl<'a> PagePaint<'a> {
         drawing: &crate::drawing::Scene,
         include_held: bool,
         wanted: impl Fn(Kind) -> bool,
-        mut visit: impl FnMut(Kind, DisplayLayer, crate::geometry::Affine, f64, bool, bool) -> Result<(), Error>,
+        mut visit: impl FnMut(usize, Kind, DisplayLayer, crate::geometry::Affine, f64, bool, bool) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let mut transform = crate::geometry::Affine::IDENTITY;
         let mut opacity = 1.;
@@ -373,7 +373,7 @@ impl<'a> PagePaint<'a> {
                         ops: 0,
                     };
                     let held = index < hidden_until && !layout.prepares_entering_media();
-                    visit(kind, layer, transform, opacity, held, index < projected_until)?;
+                    visit(index, kind, layer, transform, opacity, held, index < projected_until)?;
                 }
                 _ => {}
             }
@@ -389,7 +389,7 @@ impl<'a> PagePaint<'a> {
     ) -> Result<Vec<PresentedMedia<'a>>, Error> {
         let mut found = Vec::new();
         if let Some(drawing) = display.drawing() {
-            self.visit_controls(layout, drawing, include_held, |kind| kind == Kind::Media, |_, layer, transform, opacity, held, _| {
+            self.visit_controls(layout, drawing, include_held, |kind| kind == Kind::Media, |_, _, layer, transform, opacity, held, _| {
                 if let Some(slot) = self.media_slot(&layer)? {
                     found.push(PresentedMedia { held, layer, slot, transform, opacity });
                 }

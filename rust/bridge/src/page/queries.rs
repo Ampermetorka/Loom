@@ -3,6 +3,90 @@ use super::{PageHandle, find};
 use super::{LivePage, Reason, frame::Writer, host, input::integer, number, row_ways};
 use loom_runtime::{controls::Point, display::FoundMark, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
 
+use loom_motion::element_transition::Pose;
+use loom_runtime::display::Affine;
+use loom_runtime::hashing::Map;
+
+#[derive(Clone)]
+struct Picture {
+    name: std::sync::Arc<str>,
+    place: Affine,
+    size: [f64; 2],
+    opacity: f64,
+    projected: bool,
+    hidden: bool,
+}
+
+impl Picture {
+    fn write(&self, w: &mut Writer, by: Affine, alpha: f64) -> Option<()> {
+        let t = self.place.then(by);
+        w.string(&self.name)?;
+        w.floats(&[t.a, t.b, t.c, t.d, t.tx, t.ty, self.size[0], self.size[1], self.opacity * alpha])?;
+        w.byte(self.projected.into())
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Art {
+    held: Map<u64, (Option<Pose>, Vec<Picture>)>,
+}
+
+impl Art {
+    fn write(&mut self, s: loom_runtime::page::Snapshot<'_, '_>, w: &mut Writer) -> Option<()> {
+        let scene = s.display.drawing()?;
+        let paint = loom_render::page_paint::PagePaint::new(s.session);
+        let mut pictures = Vec::new();
+        let wanted = |kind| matches!(kind, Kind::Media | Kind::Image);
+        paint.visit_controls(s.layout, scene, true, wanted, |index, kind, layer, t, opacity, hidden, projected| {
+            if loom_runtime::controls::field_capture::protected_ancestor(s.session, layer.instance as usize) { return Ok(()) }
+            let name = match kind {
+                Kind::Image => paint.image_name(&layer)?.map(std::borrow::Cow::Borrowed),
+                _ => paint.media_slot(&layer)?.map(|slot| slot.source),
+            };
+            if let Some(name) = name {
+                let f = layer.frame;
+                let (tx, ty) = t.apply(f.x, f.y);
+                let place = Affine { a: t.a, b: t.b, c: t.c, d: t.d, tx, ty };
+                pictures.push((index, Picture { name: name.as_ref().into(), place, size: [f.width, f.height], opacity, projected, hidden }));
+            }
+            Ok(())
+        }).ok()?;
+        let mut exits: Vec<_> = scene.exits.samples.iter().map(|sample| (sample.painted_at(&scene.commands), sample)).collect();
+        exits.sort_by_key(|exit| exit.0);
+        let mut active = Map::default();
+        let mut next = pictures.iter().peekable();
+        let identity = Affine::moved(0., 0.);
+        for (at, sample) in exits {
+            while next.peek().is_some_and(|(index, _)| *index < at) {
+                let picture = &next.next()?.1;
+                if !picture.hidden { picture.write(w, identity, 1.)?; }
+            }
+            if let Some(held) = self.held.remove(&sample.id) {
+                let (pose, by) = sample.since(held.0);
+                for picture in &held.1 {
+                    let [width, height] = picture.size;
+                    let bounds = picture.place.then(by).bounds(Frame { x: 0., y: 0., width, height });
+                    if bounds.x < s.viewport.width && bounds.y < s.viewport.height && bounds.x + bounds.width > 0. && bounds.y + bounds.height > 0. {
+                        picture.write(w, by, pose.opacity)?;
+                    }
+                }
+                active.insert(sample.id, held);
+            }
+        }
+        for (_, picture) in next { if !picture.hidden { picture.write(w, identity, 1.)?; } }
+        for source in &scene.exits.sources {
+            let start = pictures.partition_point(|(index, _)| *index < source.start);
+            let end = pictures.partition_point(|(index, _)| *index < source.end);
+            if start < end {
+                let group = pictures[start..end].iter().map(|(_, picture)| picture.clone()).collect();
+                active.insert(source.id, (source.entered, group));
+            }
+        }
+        self.held = active;
+        Some(())
+    }
+}
+
 fn unique(snapshot: &loom_runtime::page::Snapshot<'_, '_>, name: &str, root: Option<u32>, reason: &mut Reason) -> Option<u32> {
     match snapshot.layout.unique_instance(snapshot.session, name, root).ok()? {
         [Some(at), None] => Some(at),
@@ -137,25 +221,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 break;
             }
         }
-        [Input::Text("presentedArt")] => {
+        [Input::Text("presentedArt")] => live.art.write(page.snapshot().ok()?, &mut w)?,
+        [Input::Text("transitioning")] => {
             let s = page.snapshot().ok()?;
-            let paint = loom_render::page_paint::PagePaint::new(s.session);
-            let wanted = |kind| matches!(kind, Kind::Media | Kind::Image);
-            paint.visit_controls(s.layout, s.display.drawing()?, false, wanted, |kind, layer, t, opacity, _, projected| {
-                if loom_runtime::controls::field_capture::protected_ancestor(s.session, layer.instance as usize) { return Ok(()) }
-                let name = match kind {
-                    Kind::Image => paint.image_name(&layer)?.map(std::borrow::Cow::Borrowed),
-                    _ => paint.media_slot(&layer)?.map(|slot| slot.source),
-                };
-                if let Some(name) = name {
-                    let f = layer.frame;
-                    let (x, y) = t.apply(f.x, f.y);
-                    let fields = [t.a, t.b, t.c, t.d, x, y, f.width, f.height, opacity];
-                    w.string(&name).and_then(|_| w.floats(&fields)).and_then(|_| w.byte(projected.into()))
-                        .ok_or(loom_render::list::Error::Limit)?;
-                }
-                Ok(())
-            }).ok()?;
+            w.byte((s.layout.has_entrances() || s.display.drawing()?.exits.is_leaving()).into())?;
         }
         [Input::Text(query @ ("tabState" | "tabMarker"))] => {
             let layout = page.snapshot().ok()?.layout;

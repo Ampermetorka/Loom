@@ -4,7 +4,7 @@ import LoomCompiler
 import LoomCore
 import XCTest
 
-private extension Screen {
+extension Screen {
     @discardableResult
     func draw(_ time: Double, _ changes: [String: Value] = [:], in viewport: CGSize? = nil) -> Double? {
         show(changes)
@@ -18,13 +18,26 @@ private extension Screen {
         let wake = draw(time, changes)
         return (try look("box"), wake)
     }
+    var presented: [Drawn] {
+        guard let art = hostedPage?.presentedArt() else { XCTFail("Missing presented art"); return [] }
+        return art.map { Drawn(name: $0.name, alpha: ($0.opacity * 1000).rounded() / 1000, rect: $0.place.bounds(CGRect(origin: .zero, size: $0.size))) }
+    }
+    func list() throws -> Element { try XCTUnwrap(runtime.lazyForEaches.first?.verticalListPlace?.scroll) }
+    func show(_ rows: [Int], animated: Double = 0) {
+        runtime.animateNextFlush(animated)
+        runtime.set("rows", .list(rows.map(Value.int)))
+    }
+
+    @discardableResult
+    func art(_ time: Double, on: Bool? = nil, animated: Double = 0) -> [Drawn] {
+        runtime.animateNextFlush(animated)
+        draw(time, on.map { ["on": .bool($0)] } ?? [:])
+        return presented
+    }
     func scroll(_ e: Element, to offset: CGFloat) { apply(ScrollStep(to: offset, of: e), to: e) }
 }
 
-final class AnimationTests: XCTestCase {
-    private func motion(_ source: String) throws -> Screen {
-        try Screen(document: LoomCompiler.compile(source), title: "", size: CGSize(width: 200, height: 200), state: [:])
-    }
+final class AnimationTests: ScreenTestCase {
     private final class Stage: PaintStage {
         init(_ source: String) throws { try super.init(source, CGSize(width: 200, height: 200), paper: Ink(1, 1, 1), follows: true) }
 
@@ -947,20 +960,20 @@ final class AnimationTests: XCTestCase {
     }
 
     func testARecycledRowStartsWithItsOwnLook() throws {
-        let stage = try Stage("""
+        let stage = try make("""
         ScrollView { List(spacing: 0) { for row in range(400) key row {
             ZStack(alignment: row % 2 == 0 ? .leading : .trailing) {
                 Rect().fill(row % 2 == 0 ? "#ff0000" : "#0000ff").frame(width: 20, height: 20).animation(duration: 1, curve: "linear")
                 MetalView("quad", "red", instances: [["x": 2 + row % 180, "y": 10, "width": 4, "height": 4]])
                     .frame(width: 200, height: 20).animation(duration: 1, curve: "linear")
             }.frame(height: 20).fillWidth().opacity(row % 3 == 0 ? 0.5 : 1).animation(duration: 1, curve: "linear").id("\\(row)")
-        } } }.fillWidth().fillHeight().id("scroll")
+        } } }.fillWidth().fillHeight().scrollIndicators(false).id("scroll")
         """)
         XCTAssertNil(stage.draw(0))
-        let scroll = try XCTUnwrap(stage.find("scroll"))
+        let scroll = try XCTUnwrap(stage.element(withId: "scroll"))
         var names: [ObjectIdentifier: Set<String>] = [:]
         for frame in 1...20 {
-            scroll.scrollOffset.y = CGFloat(frame) * 210
+            stage.scroll(scroll, to: CGFloat(frame) * 210)
             XCTAssertNil(stage.draw(Double(frame) / 60), "\(frame)")
             scroll.forEachDescendant { if $0.kind == .zstack, !$0.style.id.isEmpty { names[ObjectIdentifier($0), default: []].insert($0.style.id) } }
         }
@@ -968,22 +981,22 @@ final class AnimationTests: XCTestCase {
     }
 
     func testRowsMovedTogetherWithTheScrollOffsetStayInPlace() throws {
-        let stage = try Stage("""
+        let stage = try make("""
         state lead = 0
         ScrollView { List { Rect().frame(height: 50 + lead).fillWidth()
             Rect().frame(height: 50).fillWidth().animation(duration: 1, curve: "linear").id("box")
-            Rect().frame(height: 900).fillWidth() } }.fillWidth().fillHeight().id("scroll")
+            Rect().frame(height: 900).fillWidth() } }.fillWidth().fillHeight().scrollIndicators(false).id("scroll")
         """)
         try stage.paint(0)
-        try XCTUnwrap(stage.find("scroll")).scrollOffset.y = 40
+        stage.scroll(try XCTUnwrap(stage.element(withId: "scroll")), to: 40)
         try stage.paint(1)
-        try XCTUnwrap(stage.find("scroll")).scrollOffset.y = 70
+        stage.scroll(try XCTUnwrap(stage.element(withId: "scroll")), to: 70)
         let carried = try stage.paint(2, ["lead": .int(30)])
         XCTAssertEqual(carried.look.frame.minY, 80)
         XCTAssertNil(carried.wake)
         XCTAssertEqual(try stage.paint(3, ["lead": .int(0)]).look.frame.minY, 80)
         XCTAssertEqual(try stage.paint(3.5).look.frame.minY, 65)
-        try XCTUnwrap(stage.find("scroll")).scrollOffset.y = 100
+        stage.scroll(try XCTUnwrap(stage.element(withId: "scroll")), to: 100)
         XCTAssertEqual(try stage.paint(3.5, ["lead": .int(30)]).look.frame.minY, 95)
         XCTAssertEqual(try stage.paint(4).look.frame.minY, 80)
     }
@@ -998,7 +1011,7 @@ final class AnimationTests: XCTestCase {
             .frame(width: 100, height: 20)
         """
         for own in [false, true] {
-            let stage = try motion(source + (own ? ".animation(duration: 2)" : ""))
+            let stage = try make(source + (own ? ".animation(duration: 2)" : ""))
             XCTAssertNil(stage.draw(0))
             XCTAssertTrue(stage.send("turn"))
             XCTAssertNotNil(stage.draw(1))
@@ -1014,7 +1027,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testAnAnimatedUpdateMovesResizesFadesAndRecolors() throws {
-        let stage = try motion(Self.turns + """
+        let stage = try make(Self.turns + """
         ZStack(alignment: .topLeading) {
             Rect().fill(on ? "#0000ff" : "#ff0000").frame(width: on ? 80 : 40, height: 40).margin(leading: on ? 60 : 0).cornerRadius(on ? 20 : 0)
                 .opacity(on ? 0.5 : 1).scale(on ? 2 : 1).blur(on ? 4 : 0).border("#00ff00", on ? 4 : 2).id("box")
@@ -1042,7 +1055,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testAnAnimatedUpdateMorphsDrawsAndCastsShadows() throws {
-        let stage = try motion(Self.turns + """
+        let stage = try make(Self.turns + """
         state more = false
         ZStack(alignment: .topLeading) {
             Path(on ? (more ? "M0 0 L80 0" : "M0 0 L40 0") : "M0 0 L0 40").contentMode("original").border("#000000", 2).stroke(start: 0, end: on ? (more ? 0.75 : 1) : 0.25).frame(width: 40, height: 40).id("line")
@@ -1083,7 +1096,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testCornersFollowAViewThatOnlyItsParentResizes() throws {
-        let stage = try motion(Self.turns + "ZStack(alignment: .topLeading) { ZStack { Rect().fill(\"#ff0000\").cornerRadius(50).fillWidth().fillHeight().id(\"box\") }.frame(width: 100, height: on ? 20 : 60) }.fillWidth().fillHeight()")
+        let stage = try make(Self.turns + "ZStack(alignment: .topLeading) { ZStack { Rect().fill(\"#ff0000\").cornerRadius(50).fillWidth().fillHeight().id(\"box\") }.frame(width: 100, height: on ? 20 : 60) }.fillWidth().fillHeight()")
         stage.draw(0)
         XCTAssertEqual(try stage.paint(1, turning: true).look.radii.tl, 30, accuracy: 1e-6)
         let half = try stage.paint(1.5).look
@@ -1099,7 +1112,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testAPictureIsAskedForInItsLastSizeWhileItsViewResizes() throws {
-        let stage = try motion(Self.turns + """
+        let stage = try make(Self.turns + """
         ZStack(alignment: .topLeading) {
             Image("image").padding(h: 6, v: 2).frame(width: on ? 160 : 40, height: 40).id("box")
             Media("media").padding(4).frame(width: 60, height: on ? 30 : 90)
@@ -1119,7 +1132,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testAPictureIsNotAskedForInASizeThatWillNotBeSeen() throws {
-        let stage = try motion(Self.turns + """
+        let stage = try make(Self.turns + """
         ZStack(alignment: .topLeading) {
             Image("leaves").padding(h: 6, v: 2).frame(width: on ? 80 : 40, height: 40).cornerRadius(on ? 8 : 2).margin(leading: on ? 400 : 0)
             Media("scrolls").frame(width: on ? 90 : 60, height: 30).offset(y: on ? -300 : 20)
@@ -1139,7 +1152,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testAViewWithAMaskIsDrawnWhileAnUpdateMovesAnother() throws {
-        let stage = try motion(Self.turns + """
+        let stage = try make(Self.turns + """
         ZStack(alignment: .topLeading) {
             Image("masked").frame(width: 20, height: 20).keyframes(maskWidth: [10, 10], duration: 10, curve: "linear").id("masked")
             Image("moved").frame(width: 20, height: 20).margin(leading: on ? 100 : 0).id("box")
@@ -1155,7 +1168,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testOnlyAnAnimatedUpdateRecordsTheOldLooks() throws {
-        let stage = try motion(Self.turns + "on jump() { on = !on }\non idle() { withAnimation(1) { on = on } }\nZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id(\"box\") }.fillWidth().fillHeight()")
+        let stage = try make(Self.turns + "on jump() { on = !on }\non idle() { withAnimation(1) { on = on } }\nZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id(\"box\") }.fillWidth().fillHeight()")
         stage.draw(0)
         XCTAssertNotNil(stage.element(withId: "box"))
         XCTAssertTrue(stage.send("jump"))
@@ -1169,7 +1182,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testTheAnimationOfAViewWinsOverTheUpdate() throws {
-        let stage = try motion(Self.turns + """
+        let stage = try make(Self.turns + """
         ZStack(alignment: .topLeading) {
             Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).animation(duration: 2, curve: "linear").id("box")
             Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).fill(on ? "#0000ff" : "#ff0000").colorAnimation(duration: 2, curve: "linear").id("color")
@@ -1185,7 +1198,7 @@ final class AnimationTests: XCTestCase {
 
     func testAnUpdateDuringAnotherOneGoesOnFromWhatIsShown() throws {
         for color in ["", ".colorAnimation(duration: 1)"] {
-            let stage = try motion(Self.turns + "state x = 0\nZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : x).opacity(x == 0 ? 1 : 0.5)\(color).id(\"box\") }.fillWidth().fillHeight()")
+            let stage = try make(Self.turns + "state x = 0\nZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : x).opacity(x == 0 ? 1 : 0.5)\(color).id(\"box\") }.fillWidth().fillHeight()")
             stage.draw(0)
             try stage.paint(1, turning: true)
             let shown = 100 * eased(0.5)
@@ -1202,7 +1215,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testUpdatesBetweenTwoFramesShareTheLongerAnimation() throws {
-        let stage = try motion(Self.turns + "state wide = false\non widen() { withAnimation(0.5) { wide = true } }\nZStack(alignment: .topLeading) { Rect().frame(width: wide ? 80 : 40, height: 40).offset(x: on ? 100 : 0).id(\"box\") }.fillWidth().fillHeight()")
+        let stage = try make(Self.turns + "state wide = false\non widen() { withAnimation(0.5) { wide = true } }\nZStack(alignment: .topLeading) { Rect().frame(width: wide ? 80 : 40, height: 40).offset(x: on ? 100 : 0).id(\"box\") }.fillWidth().fillHeight()")
         stage.draw(0)
         for action in ["turn", "widen"] {
             XCTAssertTrue(stage.send(action))
@@ -1215,7 +1228,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testTheHostCanGiveTheUpdateASpring() throws {
-        let stage = try motion(Self.turns + #"ZStack { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id("box") }.fillWidth().fillHeight()"#)
+        let stage = try make(Self.turns + #"ZStack { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id("box") }.fillWidth().fillHeight()"#)
         stage.draw(0)
         stage.session.runtime.animateNextFlush(1, curve: .spring(response: 0.4, bounce: 0.4))
         try stage.paint(1, ["on": .bool(true)])
@@ -1224,7 +1237,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testNewViewsAppearInPlaceDuringAnAnimatedUpdate() throws {
-        let stage = try motion(Self.turns + """
+        let stage = try make(Self.turns + """
         ZStack(alignment: .topLeading) { VStack(spacing: 0, alignment: .leading) {
             if on { Rect().frame(width: 40, height: 20).id("new") }
             Rect().frame(width: 40, height: 20).offset(x: on ? 50 : 0).hidden(!on).id("shown")
@@ -1239,7 +1252,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testAnAnimatedUpdateBeforeTheFirstFrameStartsInPlace() throws {
-        let stage = try motion(Self.turns + "ZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id(\"box\") }.fillWidth().fillHeight()")
+        let stage = try make(Self.turns + "ZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id(\"box\") }.fillWidth().fillHeight()")
         _ = stage.session.layout(in: stage.size)
         let first = try stage.paint(1, turning: true)
         XCTAssertEqual(first.look.x, 100)
@@ -1247,7 +1260,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testResizingTheWindowLandsAnAnimatedUpdate() throws {
-        let stage = try motion(Self.turns + "ZStack(alignment: .leading) { Rect().fill(\"#ff0000\").frame(width: on ? \"100%\" : \"50%\", height: 20).id(\"box\") }.fillWidth().fillHeight()")
+        let stage = try make(Self.turns + "ZStack(alignment: .leading) { Rect().fill(\"#ff0000\").frame(width: on ? \"100%\" : \"50%\", height: 20).id(\"box\") }.fillWidth().fillHeight()")
         stage.draw(0)
         try stage.paint(1, turning: true)
         XCTAssertNil(stage.draw(1.5, in: CGSize(width: 300, height: 200)))
@@ -1258,27 +1271,27 @@ final class AnimationTests: XCTestCase {
     }
 
     func testRowsMadeByScrollingDoNotJoinAnAnimatedUpdate() throws {
-        let stage = try Stage(Self.turns + """
+        let stage = try make(Self.turns + """
         ScrollView { List(spacing: 0) { for row in range(400) key row {
-            ZStack(alignment: .leading) { Rect().fill("#ff0000").frame(width: 20, height: 20).offset(x: on ? 30 : 0) }.frame(height: 20).fillWidth().opacity(row % 3 == 0 ? 0.5 : 1).id("\\(row)")
-        } } }.fillWidth().fillHeight().id("scroll")
+            ZStack(alignment: .leading) { Rect().fill("#ff0000").frame(width: 20, height: 20).offset(x: on ? 30 : 0).id("inner-\\(row)") }.frame(height: 20).fillWidth().opacity(row % 3 == 0 ? 0.5 : 1).id("\\(row)")
+        } } }.fillWidth().fillHeight().scrollIndicators(false).id("scroll")
         """)
         stage.draw(0)
-        XCTAssertTrue(stage.session.runtime.handle("turn", []))
+        XCTAssertTrue(stage.send("turn"))
         XCTAssertNotNil(stage.draw(1))
-        let scroll = try XCTUnwrap(stage.find("scroll"))
+        let scroll = try XCTUnwrap(stage.element(withId: "scroll"))
         for frame in 1...10 {
-            scroll.scrollOffset.y = CGFloat(frame) * 410
+            stage.scroll(scroll, to: CGFloat(frame) * 410)
             stage.draw(1 + Double(frame) / 60)
-            let row = try XCTUnwrap(stage.find("\(frame * 21)"))
-            XCTAssertFalse(stage.painter.animations.moves(row), "\(frame)")
-            XCTAssertFalse(stage.painter.animations.moves(try XCTUnwrap(row.children.first)), "\(frame)")
+            let row = "\(frame * 21)"
+            XCTAssertFalse(try stage.look(row).moves, "\(frame)")
+            XCTAssertFalse(try stage.look("inner-" + row).moves, "\(frame)")
         }
         XCTAssertNil(stage.draw(1.5))
     }
 
     func testAnAnimatedUpdateFollowsTheClockOfItsContainerAndReducedMotion() throws {
-        let stage = try motion(Self.turns + "ZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id(\"box\") }.fillWidth().fillHeight().speed(0.5)")
+        let stage = try make(Self.turns + "ZStack(alignment: .topLeading) { Rect().frame(width: 40, height: 40).offset(x: on ? 100 : 0).id(\"box\") }.fillWidth().fillHeight().speed(0.5)")
         let previous = LoomStandardLibrary.reduceMotionOverride
         defer { LoomStandardLibrary.reduceMotionOverride = previous }
         LoomStandardLibrary.reduceMotionOverride = true
@@ -1307,7 +1320,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testAMovingViewShowsANewThemePressHoverSizeAndStyle() throws {
-        let stage = try motion(Self.turns + """
+        let stage = try make(Self.turns + """
         state low = false
         ZStack(alignment: .topLeading) {
             Rect().fill("card").hoverColor("#0000ff").pressColor("#00ff00").frame(width: 40, height: low ? 20 : 40).cornerRadius(999).opacity(low ? 0.5 : 1).margin(leading: on ? 100 : 0).onTap { }.id("box")
@@ -1344,7 +1357,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testAColorStartsFromTheThemeThatCameWhileTheViewRested() throws {
-        let stage = try motion(Self.turns + """
+        let stage = try make(Self.turns + """
         Rect().fill(on ? "#ff0000" : "card").frame(width: 40, height: 40).animation(duration: 1, curve: "linear").id("box")
         """)
         let night = try Palette(file: nil, name: "Night")
@@ -1484,7 +1497,7 @@ final class AnimationTests: XCTestCase {
             "ZStack { ZStack { HStack(spacing: 0) { Rect().frame(width: wide ? 60 : 10, height: 10); Rect().frame(width: 20, height: 10).id(\"\(id)\"); Rect().frame(width: 20, height: 10).id(\"\(id)2\") } } }\(hidden ? ".hidden(gone)" : "")"
         }
         for hidden in [[false, true, false, true], [true, false, true, false], [true, true, false, false]] {
-            let stage = try motion("state wide = false\nstate gone = false\non back() { withAnimation(1) { wide = true; gone = false } }\nVStack(spacing: 0, alignment: .leading) { \(hidden.enumerated().map { row("box\($0.offset)", $0.element) }.joined(separator: "\n")) }.fillWidth().fillHeight()")
+            let stage = try make("state wide = false\nstate gone = false\non back() { withAnimation(1) { wide = true; gone = false } }\nVStack(spacing: 0, alignment: .leading) { \(hidden.enumerated().map { row("box\($0.offset)", $0.element) }.joined(separator: "\n")) }.fillWidth().fillHeight()")
             stage.draw(0)
             stage.draw(1, ["gone": true])
             XCTAssertTrue(stage.send("back"))
@@ -1499,7 +1512,7 @@ final class AnimationTests: XCTestCase {
     }
 
     func testMaskAndRevealKeyframesRunWhileTheirViewMoves() throws {
-        let stage = try motion(Self.turns + #"""
+        let stage = try make(Self.turns + #"""
         ZStack(alignment: .topLeading) {
             Rect().fill("#ff0000").frame(width: 40, height: 40).margin(leading: on ? 100 : 0).mask(path: "M0 20 H40", stroke: 4)
                 .keyframes(strokeEnd: [0, 1], path: ["M0 0 H40", "M0 40 H40"], duration: 4, curve: "linear").id("box")
@@ -1588,7 +1601,7 @@ final class AnimationTests: XCTestCase {
     """
 
     private func listStage(_ seconds: Double? = 1, _ source: String = AnimationTests.list) throws -> Screen {
-        let stage = try motion((seconds.map { "meta structuralAnimation = \($0)\n" } ?? "") + source)
+        let stage = try make((seconds.map { "meta structuralAnimation = \($0)\n" } ?? "") + source)
         XCTAssertNil(stage.draw(0))
         return stage
     }
@@ -1756,8 +1769,7 @@ final class AnimationTests: XCTestCase {
     private func pictures(_ stage: Screen, in viewport: CGSize? = nil) -> (Double, [String: Value]) -> [String: CGRect] {
         { time, changes in
             stage.draw(time, changes, in: viewport)
-            guard let art = stage.hostedPage?.presentedArt() else { XCTFail("Missing Rust drawing"); return [:] }
-            return art.reduce(into: [:]) { $0[$1.name] = $1.place.bounds(CGRect(origin: .zero, size: $1.size)) }
+            return stage.presented.reduce(into: [:]) { $0[$1.name] = $1.rect }
         }
     }
 
@@ -1846,7 +1858,7 @@ final class AnimationTests: XCTestCase {
     }
 
     private func scrolled(_ offset: CGFloat = 0, anchor: String = "", _ rows: String = "", foot: String = "", asked: Bool = false, in container: String = "List(spacing: 0)") throws -> (Screen, (Double, [Int]?) -> [String: CGFloat]) {
-        let stage = try motion("""
+        let stage = try make("""
         \(asked ? "" : "meta structuralAnimation = 1")
         state items = \(Array(1...30))
         ZStack(alignment: .topLeading) { ScrollView\(anchor) { VStack(spacing: 0, alignment: .leading) {
@@ -2044,7 +2056,7 @@ final class AnimationTests: XCTestCase {
 
     func testViewsOfAHorizontalListSlide() throws {
         for (name, count, offset, held) in [("12", 30, 200, 11), ("2", 30, 0, 0), ("2", 5, 0, 0)] {
-            let stage = try motion("""
+            let stage = try make("""
             meta structuralAnimation = 1
             state items = \(Array(1...count))
             ZStack(alignment: .topLeading) { ScrollView(.horizontal) { List(axis: .horizontal, spacing: 0) { for item in items key item { Image("\\(item)").frame(width: 20, height: 20) } } }.fillWidth().frame(height: 20).id("scroll") }.fillWidth().fillHeight()

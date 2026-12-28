@@ -173,7 +173,7 @@ impl Sample {
         (pose, inner.then(about(scale, center)).then(Affine::moved(pose.offset.x, pose.offset.y)))
     }
 
-    fn painted_at(&self, commands: &[Command]) -> usize {
+    pub fn painted_at(&self, commands: &[Command]) -> usize {
         let end = || commands.iter().rev().find_map(|command| match command.step {
             Step::Group { effect: Effect::Clip(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Transform(_), end }
                 if Some(command.element) == self.host => Some(end as usize),

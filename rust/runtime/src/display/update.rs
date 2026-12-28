@@ -249,7 +249,7 @@ impl PageLayout {
         updates.hidden.clear();
         self.pinned.clear();
         self.layout.left_offsets.clear();
-        let follows = is_asked || self.structural_animation > 0.0;
+        let follows = is_asked || self.structural_animation > 0.0 || self.movers.shows_exits;
         self.layout.left_places = follows.then(Vec::new);
     }
 
@@ -266,8 +266,10 @@ impl PageLayout {
         let structural = (self.structural_animation > 0.0 && (is_structural || places.iter().any(grows)))
             .then(|| Update { curve: Curve::named("easeOut", self.structural_animation, 0.0), only_moves: true });
         let faded = self.queue_row_moves(asked.or(structural).map(|update| update.curve));
-        let Some(update) = asked.or(structural) else { return };
-        self.entrances.update_duration = self.entrances.update_duration.max(update.curve.duration);
+        let update = asked.or(structural);
+        if update.is_none() && (!self.movers.shows_exits || self.layout.left_offsets.is_empty()) { return; }
+        self.shift_scrolls();
+        if update.is_none() && self.movers.updates.shifts.is_empty() { return; }
         for (e, old) in places {
             let node = self.layout.tree.n(e);
             if !self.layout.tree.is_live(e) || node.kind.transparent() || !self.was_shown(e) || !faded.is_empty() && self.is_part_of(e, &faded) {
@@ -275,11 +277,15 @@ impl PageLayout {
             }
             let layer = self.layer(e, old);
             self.movers.updates.left.entry(e).or_insert(layer);
-            self.movers.lending = true;
-            self.layout.tree.forget_reach(e);
+            if update.is_some() {
+                self.movers.lending = true;
+                self.layout.tree.forget_reach(e);
+            }
         }
-        self.shift_scrolls();
-        self.movers.updates.lend(update);
+        if let Some(update) = update {
+            self.entrances.update_duration = self.entrances.update_duration.max(update.curve.duration);
+            self.movers.updates.lend(update);
+        }
     }
 
     fn shift_scrolls(&mut self) {

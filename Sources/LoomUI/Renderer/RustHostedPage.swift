@@ -182,10 +182,7 @@ final class RustHostedPage {
                             reveal: field(), letters: field(), maskEnd: field(), path: path(), mask: path())
     }
 
-    var nextWake: Double? {
-        var answer = observe([.string("nextWake")])
-        return answer?.double()
-    }
+    var nextWake: Double? { var reply = observe([.string("nextWake")]); return reply?.double() }
 
     func pictureClip(_ name: String) -> CGRect? { var reply = observe([.string("pictureClip"), .string(name)]); return reply?.rect() }
 
@@ -208,6 +205,7 @@ final class RustHostedPage {
         return (id, runs, sources, cells, sparks)
     }
 
+    var hasTransitions: Bool { observe([.string("transitioning")])?.firstFlag == true }
     var hasLeavingViews: Bool { observe([.string("leaving")])?.firstFlag == true }
 
     func follow(_ runtime: LoomRuntime) {

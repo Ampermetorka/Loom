@@ -53,6 +53,7 @@ struct ScrollPlaces {
 }
 
 struct LivePage {
+    art: queries::Art,
     presented: u64,
     audio: audio::Audio,
     selection: Option<selection::Selection>,
@@ -1191,6 +1192,7 @@ fn configured(
                 let missing = host.missing;
                 (
                     Box::new(LivePage {
+                        art: queries::Art::default(),
                         presented: 0,
                         audio: audio::Audio::default(),
                         selection: None,
@@ -1278,7 +1280,7 @@ pub(crate) fn open_hosted(
                     [] => (false, false, false, false),
                     [Input::Bool(true)] => (true, false, false, false),
                     [Input::Bool(deferred), Input::Text("rawInputs" | "translations")] => (*deferred, true, false, false),
-                    [Input::Bool(true), Input::Text("drawsPins")] => (true, true, true, false),
+                    [Input::Bool(true), Input::Text("drawsPins")] => (true, true, true, true),
                     [Input::Text("drawsPins")] => (false, true, true, false),
                     [Input::Text("drawsPins"), Input::Bool(animates)] => (false, true, true, *animates),
                     _ => return None,
@@ -1394,6 +1396,7 @@ pub(crate) fn open_hosted(
                 );
                 if let (Ok(page), Some(names)) = (&mut page, names) { page.set_host_texts(&names); }
                 Some(page.map(|page| Box::new(LivePage {
+                    art: queries::Art::default(),
                     presented: 0,
                     audio: audio::Audio::default(),
                     selection: None,
@@ -2854,6 +2857,7 @@ fn perform(
     live.page.set_scene_only(!matches!(output, Output::Display));
     live.page.set_exits(match output {
         Output::Display => Exits::Drawn,
+        Output::Advance if surface.renders_frames => Exits::Drawn,
         Output::Advance => Exits::Hosted,
         Output::Host => Exits::Skipped,
     });
