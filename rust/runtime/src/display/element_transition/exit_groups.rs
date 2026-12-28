@@ -1005,8 +1005,7 @@ impl ExitGroups {
                 if start + 1 < at
                     && at <= end
                     && pending.len() < LIMIT
-                    && matches!(command.step, Step::Group { effect: Effect::Transform(_), .. })
-                    && commands.get(start..at).is_some_and(only_shifts)
+                    && commands.get(start..at).is_some_and(|steps| only_shifts(steps) || holds_cut(steps))
                 {
                     pending.push((start + 1, at, host, Some((command.element, 0)), keeper));
                 }
@@ -1233,10 +1232,13 @@ impl ExitGroups {
                 if Some(view.0) == sample.host { found.inside } else { own.filter(|_| found.host == sample.host) }
             };
             let at = |index: u32| self.places.get(index as usize).map(|place| (place.start, place.scope));
+            let parent = entry.order.parent.map(|(parent, _)| parent);
+            let is_hosted = self.is_hosted;
+            let views = trail.views.iter().filter(|&&(e, _)| is_hosted || !page.effects.cuts(e) || tree.host(e) != parent);
             let before = match trail.parent {
                 Some((host, _)) => {
                     let any = |e: u32| self.found.get(e as usize).filter(|found| found.round == round && found.host == sample.host).map(|found| found.any);
-                    trail.views.iter().find_map(|view| place(view).and_then(|_| any(view.0))).and_then(at).or_else(|| {
+                    views.clone().find_map(|view| place(view).and_then(|_| any(view.0))).and_then(at).or_else(|| {
                         let next = self.beyond.first(page, host, sample.host, any);
                         let over = trail.over.iter().find_map(|&(element, id, count)| {
                             let place = self.places.get(own(&(element, id), true)? as usize)?;
@@ -1245,7 +1247,7 @@ impl ExitGroups {
                         next.and_then(at).into_iter().chain(over).min()
                     })
                 }
-                None => trail.views.iter().find_map(|view| own(view, false)).and_then(at),
+                None => views.clone().find_map(|view| own(view, false)).and_then(at),
             };
             (sample.before, sample.scope) = before.unzip();
             entry.place = (sample.before.unwrap_or(usize::MAX), false);
@@ -1447,6 +1449,10 @@ fn only_shifts(steps: &[Command]) -> bool {
     let [Command { step: Step::Group { effect: Effect::Transform(by), .. }, element, .. }, next, ..] = steps else { return false };
     let dresses = matches!(next.step, Step::Group { effect, .. } if effect.is_look());
     (by.a, by.b, by.c, by.d) == (1., 0., 0., 1.) && (next.element != *element || !dresses)
+}
+
+fn holds_cut(steps: &[Command]) -> bool {
+    matches!(steps, [Command { step: Step::Group { effect: Effect::Composite(_), .. }, .. }, ..])
 }
 
 fn arrange(samples: &mut [Sample], orders: &[Order]) {

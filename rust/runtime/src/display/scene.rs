@@ -3031,8 +3031,7 @@ impl Traversal<'_> {
 
     fn holds_cut(&self, e: u32, depth: usize) -> bool {
         depth < MAX_DEPTH && self.layout.tree.children(e).iter().any(|&child| {
-            let mixing = self.effects.get(&child).and_then(|fx| fx.mixing);
-            matches!(mixing, Some(Mixing::Copy | Mixing::SourceOut | Mixing::DestinationOut))
+            self.effects.cuts(child)
                 || self.layout.tree.n(child).kind.transparent() && self.holds_cut(child, depth + 1)
         })
     }

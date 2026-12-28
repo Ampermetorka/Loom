@@ -1410,7 +1410,9 @@ impl Painter<'_> {
                 let is_radial = self.layout.is_some_and(|layout| layout.layout.tree.n(command.element).kind == Kind::RadialProgress);
                 let (inner, opacity) = if is_radial { (Canvas { alpha: 1., ..canvas }, canvas.alpha) } else { (canvas, 1.) };
                 if area.width > 0. && area.height > 0. && grouped(batch, area, true).is_some() {
-                    self.walk(batch, body, inner)?;
+                    let before = batch.sources.len();
+                    super::exit_groups::walk(batch, self.scene, body, inner.alpha, |batch, range| self.walk(batch, range, inner))?;
+                    super::exit_groups::preserve(&mut batch.sources[before..]);
                     if !host::loom_group_end(1, opacity as f32) {
                         return Err(Error::Effect);
                     }
