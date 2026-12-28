@@ -121,6 +121,7 @@ impl PageLayout {
             map
         });
         let mut keys_by_list: HashMap<u32, HashMap<u64, usize>> = HashMap::new();
+        let mut stack = Vec::new();
         for &(id, index) in places {
             let Some(list) = list_by_id
                 .as_ref()
@@ -136,8 +137,12 @@ impl PageLayout {
             let Some(old) = old else { continue };
             let row = self.built_row(list, old);
             let place = self.row_place(list, old).map(|place| Place { is_seen: place.is_seen && row.is_some(), ..place });
-            let parts = row.map_or_else(Vec::new, |row| self.drawn_parts(row));
-            let parts = parts.into_iter().map(|part| (self.view(part), self.still_place(part))).collect();
+            let mut parts = Vec::new();
+            if let Some(row) = row {
+                self.visit_drawn_parts(row, &mut stack, |part| {
+                    parts.push((self.view(part), self.still_place(part)));
+                });
+            }
             let list = self.view(list);
             self.row_moves.noted.push(Noted { list, key, place, parts });
         }
@@ -150,6 +155,7 @@ impl PageLayout {
         let lifts = self.row_moves.backdrop.as_deref().and_then(|token| self.theme.resolve_color(token)).is_some();
         let use_index = noted.len() > 8;
         let mut keys_by_list: HashMap<u32, HashMap<u64, usize>> = HashMap::new();
+        let mut stack = Vec::new();
         for Noted { list, key, place, parts } in noted {
             if !self.has(list) {
                 continue;
@@ -161,9 +167,9 @@ impl PageLayout {
                 self.row_index(list.element, key)
             };
             let Some(index) = index else { continue };
-            let drawn = self.built_row(list.element, index).map_or_else(Vec::new, |row| self.drawn_parts(row));
-            if lifts {
-                lifted.extend(drawn.iter().map(|&part| self.view(part)));
+            let row = self.built_row(list.element, index);
+            if lifts && let Some(row) = row {
+                self.visit_drawn_parts(row, &mut stack, |part| lifted.push(self.view(part)));
             }
             let Some(under) = self.layout.tree.host(list.element).filter(|_| self.row_moves.fades && self.row_drag.is_none()) else { continue };
             let (Some(old), Some(new)) = (place, self.row_place(list.element, index)) else { continue };
@@ -173,8 +179,8 @@ impl PageLayout {
             if old.is_seen {
                 let under = self.view(under);
                 leaving.extend(parts.into_iter().map(|(part, place)| (part, Leaving { id: part.id, curve, place, under: Some(under) })));
-            } else {
-                coming.extend(drawn.iter().map(|&part| self.view(part)));
+            } else if let Some(row) = row {
+                self.visit_drawn_parts(row, &mut stack, |part| coming.push(self.view(part)));
             }
         }
         let faded: Vec<_> = leaving.iter().map(|(part, _)| *part).chain(coming.iter().copied())
@@ -265,17 +271,17 @@ impl PageLayout {
         tree.children(list).iter().copied().find(|&row| tree.n(row).row as usize == index)
     }
 
-    fn drawn_parts(&self, row: u32) -> Vec<u32> {
+    fn visit_drawn_parts(&self, row: u32, rest: &mut Vec<u32>, mut visit: impl FnMut(u32)) {
         let tree = &self.layout.tree;
-        let (mut parts, mut rest) = (Vec::new(), vec![row]);
+        rest.clear();
+        rest.push(row);
         while let Some(e) = rest.pop() {
             if tree.n(e).kind.transparent() {
                 rest.extend(tree.children(e).iter().rev());
             } else {
-                parts.push(e);
+                visit(e);
             }
         }
-        parts
     }
 
     fn row_place(&self, list: u32, index: usize) -> Option<Place> {
