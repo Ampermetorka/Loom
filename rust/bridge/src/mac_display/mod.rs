@@ -252,6 +252,7 @@ struct Presenter {
     in_panel: bool,
     scene: Box<Scene>,
     vectors: vectors::Cache,
+    charts: steps::ChartCache,
     counters: counters::Cache,
     reason: String,
     spare: Tree,
@@ -1141,6 +1142,7 @@ impl Presenter {
         groups.clear();
         groups.push((scene.commands.len(), 0usize, 0usize));
         self.counts.begin();
+        self.charts.begin();
         let mut near = tree.nodes.len();
         let mut all = std::mem::take(&mut self.by_place);
         self.looks.begin(&s);
@@ -2902,13 +2904,13 @@ impl Presenter {
                 }
                 Step::Control { kind: Kind::ChartPreview, frame } if self.direct_controls => {
                     let frame = snap_frame(frame);
-                    let Some(image) = steps::chart_preview(&s, cmd, frame, scale, &mut raster_pixels)? else {
+                    let Some(image) = steps::chart_preview(&s, cmd, frame, scale, &mut raster_pixels, node.identity, &mut self.charts)? else {
                         return Some(());
                     };
                     style.kind = 22;
                     style.rect(frame);
                     style.args = [f64::from(image.width), f64::from(image.height), 0., 0., frame.width, frame.height];
-                    node.pixels = Some(std::sync::Arc::new(image));
+                    node.pixels = Some(image);
                 }
                 Step::Control { kind, frame } => {
                     let error = kind == Kind::Chart && cmd.chart(s.session, s.layout).ok().flatten()
@@ -2916,7 +2918,7 @@ impl Presenter {
                     let parts = if error || kind == Kind::PieChart || self.direct_controls && matches!(kind, Kind::Chart | Kind::ChartLegend) {
                         let parts = steps::chart(
                             &s, scene, cmd, snap_frame(frame), node.identity, labels.as_deref_mut()?,
-                            scale, &mut raster_pixels, kind, &mut tree, &mut reserve,
+                            scale, &mut raster_pixels, &mut self.charts, kind, &mut tree, &mut reserve,
                         )?;
                         Some((parts, 1., None))
                     } else {
@@ -3459,7 +3461,9 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
         let frame = state.collect_frame(s, scale, &mut command, Some(labels));
         if frame.is_none() { labels.native_rolls = None; }
         if labels.native_rolls.as_ref().is_some_and(Vec::is_empty) { state.counters.retire_rolls(); }
-        Some((stamp, Some(frame?)))
+        let frame = frame?;
+        state.charts.end();
+        Some((stamp, Some(frame)))
     });
     let Some(Some((stamp, next))) = snapshot else {
         let name = if !state.reason.is_empty() {

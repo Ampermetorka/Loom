@@ -3010,6 +3010,16 @@ pub(crate) mod motion_tests {
         perform(live, live.surface, &[], &[], Output::Advance).unwrap();
     }
 
+    pub(crate) fn hover(id: u64, x: f64, y: f64) {
+        use loom_runtime::controls::{Point, actions::Tap, batch::{Input, TimedInput}};
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let event = Input::Hover { point: Point { x, y }, leave_local: None, content_changed: false };
+        let input = TimedInput { time: live.surface.now, event };
+        live.page.step_inputs(&[], &[input], live.surface, &mut live.metrics, |_, _, _| Tap::default()).unwrap();
+    }
+
     pub(crate) fn schedule(id: u64) -> (bool, f64) {
         find::<PageHandle>(id).unwrap().lock().unwrap().as_ref().unwrap().page.motion_schedule()
     }

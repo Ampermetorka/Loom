@@ -20,14 +20,14 @@ pub struct Revision {
     pub resources: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BoxShape {
     pub frame: Frame,
     pub radii: [f32; 4],
     pub smooth: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Quad {
     pub shape: BoxShape,
     pub color: u32,
@@ -36,7 +36,7 @@ pub struct Quad {
     pub gradient: Option<Gradient>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gradient {
     pub angle: f32,
     pub stops: TableRange,
@@ -50,13 +50,13 @@ pub struct GradientPicture {
     pub radius: Option<[f64; 2]>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColorStop {
     pub at: f32,
     pub color: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     pub shape: BoxShape,
     pub offset: [f32; 2],
