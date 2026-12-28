@@ -1043,6 +1043,35 @@ fn page_pointer_opens_menus_and_popovers_on_the_visible_part() {
 }
 
 #[test]
+fn hosted_app_keeps_local_updates_around_an_uninstalled_action() {
+    extern "C" fn host(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(
+        "import haptic\nstate count = 0\non press() { count += 1; haptic.tap(); count *= 2 }\nRect().height(20)",
+    );
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let opened = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, host));
+    assert_eq!(opened.state, crate::DONE);
+    let page = opened.id;
+    let press = || ask(page, &[text("send"), int(1), list(&[int(1), text("press"), list(&[])])]);
+    let count = || ask(page, &[text("read"), int(0)]).unwrap();
+    let sent = |reply: Vec<u8>| reply.windows(10).any(|s| s == b"haptic.tap");
+    ask(page, &[text("theme"), vec![7, 0, 0, 0, 0], vec![0]]).unwrap();
+    assert!(!sent(press().unwrap()));
+    assert_eq!(count(), int(2));
+    let bind = |arity| {
+        let tap = list(&[text("haptic.tap"), int(1), int(0), int(arity), int(2)]);
+        ask(page, &[text("bindings"), list(&[tap])]).unwrap();
+    };
+    bind(1);
+    assert!(press().is_none());
+    assert_eq!(count(), int(2));
+    bind(0);
+    assert!(sent(press().unwrap()));
+    assert_eq!(count(), int(6));
+    assert!(crate::free(page));
+}
+
+#[test]
 fn installed_action_bindings_apply_to_an_open_page() {
     let page = motion_tests::test_page(
         "import haptic\nstate count = 0\non press() { count += 1; haptic.tap() }\nRect().height(20)",

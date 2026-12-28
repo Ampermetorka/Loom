@@ -170,6 +170,7 @@ pub trait SceneHost: LibraryHost {
 }
 
 pub trait LibraryHost: Send + Sync {
+    fn allows_missing_actions(&self) -> bool { false }
     fn prepare_row(&self, _node: u32, _row: u64, _key: Value, _item: Value, _values: Values<'_>) -> Result<()> { Ok(()) }
     fn resolve(&self, name: &str, args: &[Value], call: &mut LibraryCall<'_, '_>) -> Result<()>;
     fn builtin(&self, _: u8, _: &[Value], _: &mut LibraryCall<'_, '_>) -> Result<()> {
