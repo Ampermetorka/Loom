@@ -74,6 +74,7 @@ private final class PaintedText {
     var bands: [CALayer]
 
     func matches(_ next: TextBox, _ plan: TextRasterizer.Plan) -> Bool {
+        guard next.key.host != nil else { return key == plan.key }
         var previous = key
         previous.box = next.serial
         return previous == plan.key && next.hasSameHostInk(as: box)
@@ -690,14 +691,15 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 }
             }
             let host = box.key.host != nil, small = entry != nil || plan.size.width * plan.size.height <= 2048
-            if host || box.emojis.isEmpty && StreamedText.fillsBands(box, plan) {
+            let grows = box.emojis.isEmpty && StreamedText.fillsBands(box, plan), keeps = host || !grows && !small && plan.mode != 0
+            if keeps || grows {
                 return attached(LoomMacPaintGrown(scale, gravity, false) { layer, kept in
                     let old = kept as? PaintedText
-                    let grown = PaintedText(box, plan.key, after: host ? nil : old)
-                    if host, old?.matches(box, plan) == true, layer.contents != nil { return grown }
+                    let grown = PaintedText(box, plan.key, after: keeps ? nil : old)
+                    if keeps, old?.matches(box, plan) == true, layer.contents != nil { return grown }
                     if let cached { grown.bands = []; layer.contents = cached; return grown }
                     let origin = grown.streamed == nil ? nil : StreamedText.origin(box, plan, in: size)
-                    TextRasterizer.shared.draw(plan, box: box, color: color, scale: scale, async: false, streamed: origin == nil ? nil : grown.streamed, banded: origin != nil, store: host && small || !TextLayer.storable(box), direct: host) { drawing in
+                    TextRasterizer.shared.draw(plan, box: box, color: color, scale: scale, async: false, streamed: origin == nil ? nil : grown.streamed, banded: origin != nil, store: host && small || !TextLayer.storable(box), direct: keeps) { drawing in
                         if case let .bands(bands) = drawing, let origin { StreamedText.show(bands, on: layer, layers: &grown.bands, at: origin, scale: scale); return }
                         grown.bands = []
                         if case let .image(image) = drawing { layer.contents = image } else { layer.contents = nil }

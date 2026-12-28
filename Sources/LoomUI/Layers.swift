@@ -958,7 +958,7 @@ final class TextRasterizer {
             let sideInset = align == .start ? inset.leading : inset.trailing
             if size.width >= ceil(sideInset + box.size.width + o.width) + 1, size.width - inset.horizontal >= box.size.width - 0.5 {
                 let resolved = ink.map { $0() } ?? box.planInk()
-                let edgePad = (box.key.smooth ? 1.5 : 0.5) / max(1, scale)
+                let edgePad = (box.smoothFonts(at: scale) ? 0.4 : 0) / max(1, scale)
                 if align == .start {
                     let leftSafe = resolved.map { inset.leading + $0.minX >= edgePad } ?? (inset.leading >= o.width)
                     if leftSafe {
