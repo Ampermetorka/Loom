@@ -53,6 +53,7 @@ package enum LoomPageInput { case scroll, swipe, reveal, magnify, rotate }
 package protocol LoomInputPage: AnyObject {
     func target(of input: LoomPageInput, at p: CGPoint) -> Element?
     func pager(at point: CGPoint) -> Element?
+    func blocksPaging(_ point: CGPoint) -> Bool
     func lends(_ e: Element) -> Bool
 }
 

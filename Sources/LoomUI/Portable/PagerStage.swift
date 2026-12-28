@@ -96,15 +96,11 @@ extension PagerStage {
         let neighbor = delta > 0 ? e.selectedPage - 1 : e.selectedPage + 1
         guard neighbor >= 0, neighbor < e.pageCount, drawnContains(e, p) else { return false }
         if case let .record(options)? = revealedElement?.style.reveal, options["edge"] != nil { return false }
-        #if os(macOS) && !LOOM_PORTABLE
-        if runtime.hasBlocksPaging, loomRustControls, let page = rustPage, page.isLive {
-            if page.blocksPaging(p) { return false }
-        } else {
-            guard !runtime.hasBlocksPaging || !LoomWheelGuard.holdsPages(under: hit(runtime.root, p) { _ in true }?.0) else { return false }
+        if runtime.hasBlocksPaging {
+            if loomRustControls, let page = inputPage {
+                if page.blocksPaging(p) { return false }
+            } else if LoomWheelGuard.holdsPages(under: hit(runtime.root, p) { _ in true }?.0) { return false }
         }
-        #else
-        guard !runtime.hasBlocksPaging || !LoomWheelGuard.holdsPages(under: hit(runtime.root, p) { _ in true }?.0) else { return false }
-        #endif
         let blocker = hit(runtime.root, p) { x in
             (x.kind == .hscroll && !x.style.pager && x.contentSize.width > x.frame.width) || (!x.style.disabled && revealEdgeBlocksPaging(x, at: p)) || x.style.onSwipe != nil
         }?.0
