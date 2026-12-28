@@ -2229,7 +2229,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard let id = reader.integer(8), let node = reader.count(), let ordinal = reader.integer(4),
               let direction = reader.byte(), let frame = reader.rect() else { return nil }
         if let own = lentRows[id]?.row, own.parent != nil, own.frame.width > 0 { return own }
-        guard let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element ?? lentRows[id]?.row.flatMap { $0.parent == nil ? $0 : nil }) else { return nil }
+        guard let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element ?? spokenItems[id] ?? lentRows[id]?.row.flatMap { $0.parent == nil ? $0 : nil }) else { return nil }
         text.adoptRustFrame(frame, direction: direction, choice: 0, rendered: true)
         textTargets = textTargets.filter { $0.value.element === view.textSelection.element || $0.value.element === view.textSelection.anchorElement }
         textTargets[id] = (text, UInt32(ordinal))
