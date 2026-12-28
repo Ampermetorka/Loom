@@ -34,7 +34,11 @@ package final class LoomRustSession: LoomPageSession {
 
     package static func bindings(_ runtime: LoomRuntime) -> Value {
         .list(runtime.document.functions.flatMap { name in
-            runtime.functions(named: name).filter { runtime.trust.allows($0.access) }.map { function in
+            var declared = runtime.libraries?.functions(named: name) ?? []
+            #if DEBUG
+            if declared.isEmpty, runtime.trust == .app, let stubs = runtime.libraries?.stubs?() { declared = stubs.functions(named: name) }
+            #endif
+            return declared.filter { runtime.trust.allows($0.access) }.map { function in
                 Value.list([.string(name), .int(Int(function.kind.rawValue)), .int(Int(function.access.rawValue)), .int(function.arity.lowerBound), .int(function.arity.upperBound)])
             }
         })
@@ -186,7 +190,8 @@ package final class LoomRustSession: LoomPageSession {
         return changed
     }
     package func control(_ name: String, _ id: UInt64?) {
-        if name == "resume" { _ = accept([.string(name)]) }
+        if name == "bindings", let runtime { _ = request([.string(name), Self.bindings(runtime)]) }
+        else if name == "resume" { _ = accept([.string(name)]) }
         else { _ = request([.string(name)] + (id.map { [.int(Int($0))] } ?? [])) }
     }
     private var leasedLists: [Int32] = [], rowMotion: Double?
