@@ -57,8 +57,9 @@ let package = Package(
         "Loom3D", "LoomGLTF", "Loom3DPhysics", "LoomGame", "LoomAudioPayload", "LoomAudio"
     ].map { Product.library(name: $0, targets: [$0]) } + [
         .executable(name: "loomc", targets: ["loomc"]),
-    ],
-    targets: [
+    ]
+)
+package.targets = [
         .target(name: "LoomBenchSupport", swiftSettings: benchSettings),
         .target(name: "LoomPortableSIMD"),
         .target(name: "LoomSIMD", dependencies: ["LoomPortableSIMD"]),
@@ -144,8 +145,7 @@ let package = Package(
         .testTarget(name: "LoomToolsPortableTests", dependencies: ["LoomTools", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation"]),
         .testTarget(name: "LoomUIPortableTests", dependencies: ["LoomUI", "LoomCore", "LoomCompiler", "LoomNavigation", "LoomSpelling", "LoomTools"]),
         .testTarget(name: "LoomUITests", dependencies: ["LoomCoreAnimation", "LoomCoreAnimationCA", "LoomCore", "LoomCompiler", "LoomUI", "LoomNavigation", "LoomTools", "LoomFuzz"]),
-    ]
-)
+]
 
 
 if portableOnly {
