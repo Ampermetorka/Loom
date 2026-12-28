@@ -231,11 +231,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private var fieldLayers: [ObjectIdentifier: FieldLayer] = [:]
     var inputsChanged = false
     func firstInput() -> Element? {
-        guard !fieldLayers.isEmpty, var fields = answer([.string("fieldOrder")]) else { return nil }
-        while let identity = fields.integer(8) {
-            if let field = fieldOwner(identity), !field.style.hidden, !field.style.disabled { return field }
-        }
-        return nil
+        guard !fieldLayers.isEmpty, var field = answer([.string("firstEditor")]) else { return nil }
+        return field.integer(8).flatMap(fieldOwner)
     }
     func inputLayer(_ e: Element) -> FieldLayer? { fieldLayers[ObjectIdentifier(e)] }
     func hostedInput(for e: Element) -> Element? {
@@ -249,6 +246,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func presents(_ host: LoomPresentationHost) -> Bool { isLive && hosted.contains { $0.host === host } }
     func mediaHost(_ id: ObjectIdentifier) -> LoomPresentationHost? { mediaHosts[id]?.host }
     private func mountKey(_ e: Element) -> UInt64? {
+        if let id = inputLayer(e)?.editor?.asList?.last?.asInt { return UInt64(truncatingIfNeeded: id) }
         if let key = lentIdentity(e) { return key }
         guard let page, !e.style.id.isEmpty else { return nil }
         return try? page.resolve(page.scope(), name: e.style.id).identity
@@ -666,6 +664,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 if ink.superlayer === layer { ink.frame = layer.bounds; ink.contentsScale = view.themeScale; ink.configure(e, theme: view.appliedTheme) }
             } else if e.renderObject == nil, !view.isAttached(e) { e.renderObject = layer }
             if e.kind.isInkedField && e.kind != .textField { placedFields.setObject(layer, forKey: e) }
+            layer.editor = .list([.int(Int(truncatingIfNeeded: page.id)), .int(Int(truncatingIfNeeded: identity))])
             layer.owner = e; fieldLayers[ObjectIdentifier(e)] = layer; inputsChanged = true
             return keep(layer, [e])
         }

@@ -64,7 +64,7 @@ impl Page<'_> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<Outcome<'static>> {
-        let place = self.field_place(instance);
+        let place = instance as usize;
         let targets = self.interaction.as_ref().ok_or(Error::PageFault)?.view.targets();
         let busy = targets.get(instance as usize).is_some_and(|target| target.control.busy);
         let mut outcome = Outcome::default();

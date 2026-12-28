@@ -78,13 +78,14 @@ final class RustPageChangeTests: XCTestCase {
 
     func testUpdatingAPlainFieldPreservesTheActiveCompositionOnTheRustPage() throws {
         try withTrialLog { url in
-            let (view, window) = try makeHostedView(Self.fixture("rust-composing-field"), state: [:], size: CGSize(width: 240, height: 64))
+            let (view, window) = try makeHostedView(Self.fixture("rust-composing-field"), state: ["draft": .string("a😀b")], size: CGSize(width: 240, height: 64))
             let field = try XCTUnwrap(view.fields.values.first), width = field.frame.width
             XCTAssertTrue(view.focusField(id: "draft"))
             let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
             let spelling = editor.isContinuousSpellCheckingEnabled
-            editor.setSelectedRange(NSRange(location: 1, length: 1))
+            editor.setSelectedRange(NSRange(location: 1, length: 2))
             editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange())
+            XCTAssertEqual(editor.string, "aにb")
             let marked = editor.markedRange(), selected = editor.selectedRange(), undo = editor.undoManager
             let canUndo = undo?.canUndo
             func publish(_ name: String, _ value: Value) { view.publish(name, value); view.updateNow(); flush(view) }
@@ -106,6 +107,8 @@ final class RustPageChangeTests: XCTestCase {
             publish("shown", .bool(false))
             XCTAssertNil(field.superview); XCTAssertTrue(view.fields.isEmpty)
             publish("shown", .bool(true))
+            field.stringValue = "late"; view.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+            XCTAssertEqual(view.runtime.value(of: "draft"), .string("updated"))
             XCTAssertEqual(view.fields.values.first?.stringValue, "updated")
             let log = try String(contentsOf: url, encoding: .utf8)
             XCTAssertFalse(log.contains("\tdraw.piece.textField")); XCTAssertFalse(log.contains("\tguard.native.textField"))

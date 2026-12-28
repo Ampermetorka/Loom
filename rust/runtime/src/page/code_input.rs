@@ -227,7 +227,7 @@ impl Page<'_> {
             return self.show_code(instance, &entry, surface, host);
         }
         let code = entry.code();
-        outcome.reports.push((self.field_place(instance), Report::Submit(code.clone())));
+        outcome.reports.push((instance as usize, Report::Submit(code.clone())));
         self.run_field(instance, &[(ON_TAP, Input::Text(&code))], None, surface, host).map(|_| ())
     }
 
@@ -247,9 +247,20 @@ impl Page<'_> {
             let identity = self.session.instances()[instance as usize].identity;
             self.layout.codes.iter_mut().filter(|typed| typed.identity == identity).for_each(|typed| typed.is_draft = true);
         }
-        outcome.reports.push((self.field_place(instance), Report::Code(code.clone(), kind)));
+        outcome.reports.push((instance as usize, Report::Code(code.clone(), kind)));
         let change = Input::Record(&[("code", Input::Text(&code)), ("kind", Input::Text(kind))]);
         self.run_field(instance, &[(ON_CHANGE, change)], Some(&code), surface, host)
+    }
+
+    pub fn write_host_field(&mut self, identity: crate::identity::InstanceId, text: &str, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
+        let Some(at) = self.layout.mounted_instance(identity) else { return Ok(false) };
+        let item = self.session.instances().get(at as usize).ok_or(Error::InvalidReference)?;
+        if !matches!(Kind::from_code(item.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField)) || !self.tab_visible(at) {
+            return Ok(false);
+        }
+        self.session.step(&[])?;
+        self.run_field(at, &[(ON_CHANGE, Input::Text(text))], Some(text), surface, host)?;
+        Ok(true)
     }
 
     pub(super) fn run_field(

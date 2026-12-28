@@ -229,6 +229,21 @@ final class RustHostedPageTests: XCTestCase {
         }
     }
 
+    func testReplacingAnEmojiKeepsTheSessionUntilFocusChanges() throws {
+        prepareDesktopText()
+        let screen = try open("state draft = \"a😀b\"\nVStack { for i in range(2) key i { TextField(text: $draft).id(\"same\").frame(width: 150, height: 36) } }", size)
+        _ = try film(screen, size, 1, steps: 1) { _ in screen.key("tab", modifiers: 0) }
+        let session = try XCTUnwrap(screen.editorSession)
+        screen.edit(1, session: session, range: 1..<3, text: "中", selected: 1..<1)
+        screen.frame(CGSize(width: 440, height: 240), scale: 1, time: 1)
+        XCTAssertEqual(screen.editorSession, session)
+        screen.edit(0, session: session, range: nil, text: "文", selected: nil)
+        screen.key("tab", modifiers: 0)
+        XCTAssertNotEqual(try XCTUnwrap(screen.editorSession), session)
+        screen.edit(0, session: session, range: nil, text: "late", selected: nil)
+        XCTAssertEqual(screen.runtime.value(of: "draft"), .string("a文b")); XCTAssertTrue(screen.drawsRustPage)
+    }
+
     func testMarkedTextOnARustPageLooksAsInSwift() throws {
         let text = "Text(\"Words that can be marked\").font(size: 15).selectable()"
         for active in [true, false] {

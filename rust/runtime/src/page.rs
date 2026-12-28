@@ -3246,6 +3246,15 @@ impl<'doc> Page<'doc> {
         Ok(steps)
     }
 
+    pub fn first_editor(&mut self) -> Option<InstanceId> {
+        self.sync_controls().ok()?;
+        let targets = self.interaction.as_ref()?.view.targets();
+        self.session.instances().iter().enumerate().find_map(|(at, item)| {
+            (crate::layout::tree::Kind::from_code(item.kind)?.is_input() && !targets.get(at)?.control.disabled
+                && !self.layout.is_out_of_sight(self.layout.element(at)?)).then_some(item.identity)
+        })
+    }
+
     pub fn tab_visible(&mut self, at: u32) -> bool {
         self.sync_controls().is_ok()
             && self.interaction.as_ref().and_then(|state| state.view.targets().get(at as usize)).is_some_and(|target| !target.control.disabled)
@@ -3442,10 +3451,29 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<crate::controls::typing::Outcome<'t>> {
-        let mut outcome = self.type_in(input, rules, rows, system, surface, host)?;
-        let turned = self.turn_entry();
-        outcome.reports.splice(..0, turned);
-        Ok(outcome)
+        self.edit_input(input, rules, rows, system, surface, host, false)
+    }
+
+    pub fn edit_input<'t>(
+        &mut self,
+        input: crate::controls::typing::Typed<'t>,
+        rules: &impl crate::controls::characters::Characters,
+        rows: &crate::controls::typing::Rows,
+        system: crate::controls::input_keys::System,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+        commit: bool,
+    ) -> Result<crate::controls::typing::Outcome<'t>> {
+        self.session.step(&[])?;
+        let reports = self.reports_edits;
+        self.reports_edits &= !commit;
+        let result = Session::project_with(self, |page| &mut page.session, |page| {
+            let mut outcome = page.type_in(input, rules, rows, system, surface, host)?;
+            outcome.reports.splice(..0, page.turn_entry());
+            Ok(outcome)
+        });
+        self.reports_edits = reports;
+        result
     }
 
     fn type_in<'t>(
@@ -3544,7 +3572,7 @@ impl<'doc> Page<'doc> {
             && typing.editor.edit.text().is_empty() && typing.editor.edit.marked().is_none()
             && token_input::takes_removal(&self.session, instance)
         {
-            let reports = vec![(0, Report::Remove)];
+            let reports = vec![(instance as usize, Report::Remove)];
             self.run_field(instance, &[(token_input::ON_REMOVE, crate::session::Input::Null)], None, surface, host)?;
             return Ok(Outcome { handled: true, reports, ..Outcome::default() });
         }

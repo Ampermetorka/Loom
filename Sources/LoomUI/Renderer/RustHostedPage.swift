@@ -248,13 +248,18 @@ final class RustHostedPage: ElementBodies {
         }
     }
 
-    func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> [UInt8]? {
+    func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32, editor: Value? = nil) -> [UInt8]? {
         guard settle(), let page, let surface else { return nil }
-        let report = events.first?.first?.asInt.map { (0...7).contains($0) || $0 == 11 || $0 == 19 } == true
-        let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))] + (report ? [.bool(true)] : [])
+        let report = events.first?.first?.asInt.map { (0...7).contains($0) || (11...19).contains($0) && $0 != 17 || $0 == 21 } == true
+        let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))] + (report ? [.bool(true)] + (editor.map { [$0] } ?? []) : [])
         let packet = LoomRustPacket(.list([.list(values(surface)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         (pinTable, pinEntriesRead) = (nil, nil)
-        guard var data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes(), !report || session?.acceptInput(&data, events: events) == true else { return nil }
+        guard var data = try? page.use({ loom_page_input($0, packet, packet.count) }).bytes() else { return nil }
+        if events.first?.first == .int(11), data.count > 5, data[4] & 2 != 0 {
+            var copy = LoomRustReader(data, start: 5)
+            if let text = copy.text() { _ = Screen.copyVisible(text) }
+        }
+        guard !report || session?.acceptInput(&data, events: events) == true else { return nil }
         if let kind = events.first?.first?.asInt, kind == 5 || kind == 26 || keyTarget != nil && [0, 4].contains(kind) { followKeys() }
         _ = readMotion()
         return data
@@ -309,7 +314,7 @@ final class RustHostedPage: ElementBodies {
         }
     }
 
-    private func element(_ id: Int, _ node: Int32) -> Element? {
+    func element(_ id: Int, _ node: Int32) -> Element? {
         let matches = handles(runtime?.elements { $0.node == node }[node] ?? []).filter { $0.id == id }
         guard matches.count == 1 else { return nil }
         return matches[0].element

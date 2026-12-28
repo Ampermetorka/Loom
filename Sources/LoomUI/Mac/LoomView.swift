@@ -1861,11 +1861,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func showBoundText(_ text: String, in field: NSTextField, id: ObjectIdentifier) {
         let changed = boundFieldTexts.updateValue(text, forKey: id) != text
-        guard let editor = field.currentEditor() as? NSTextView else {
-            if field.stringValue != text { field.stringValue = text }
-            return
-        }
-        if changed, !editor.hasMarkedText(), field.stringValue != text { replaceEditedText(text, in: field, editor: editor) }
+        guard field.stringValue != text else { return }
+        guard let editor = field.currentEditor() as? NSTextView else { field.stringValue = text; return }
+        if changed, !editor.hasMarkedText() { replaceEditedText(text, in: field, editor: editor) }
     }
 
     private func replaceEditedText(_ text: String, in control: NSControl, editor: NSTextView) {
@@ -2366,7 +2364,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let f = obj.object as? NSTextField, let (id, _) = fields.first(where: { $0.value === f }), let e = controlElements[id] else { return }
         guard enforceLimit(e, f) else { return }
         let source = runtime
-        guard let edit = LoomHostedField.edit(e, in: source, text: f.stringValue, secret: { performSecretEdit(e, $0) },
+        guard let edit = LoomHostedField.edit(e, in: source, editor: rustPage?.inputLayer(e)?.editor, text: f.stringValue, secret: { performSecretEdit(e, $0) },
                                               current: runtime === source && fields[id] === f) else { return }
         boundFieldTexts[id] = edit.text
         if edit.replace, let editor = f.currentEditor() as? NSTextView, !editor.hasMarkedText() {
@@ -2892,7 +2890,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if event.clickCount == 1 || !usesTableRowPointerActivation, let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)]) {
             pagePress = .tracking
-            if hit.editor, editorMouseDown(event, point) { return }
+            if hit.editor, editorMouseDown(event, point) { cancelPressForReorder(); return }
             let onText = hit.selectable && selectionMouseDown(event, point)
             pressHostedSubview(at: point)
             if glassPull != nil { watchPress() }
@@ -3037,11 +3035,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let pageInput = rustDeferredLayout || rustPress
         if pageInput, hostTakesPagePointer(event) { return }
         if pagePress != .idle {
-            guard rustPress, !LoomOpeningPress.consume(event, from: self) else { return }
+            guard !keyEntryMouseDragged(event), rustPress, !LoomOpeningPress.consume(event, from: self) else { return }
             pointer = convert(event.locationInWindow, from: nil)
             hostedSubviewPress?.move(to: pointer, in: self)
             glassPull?.drag(to: pointer)
-            if !keyEntryMouseDragged(event), textSelection.anchorElement != nil { _ = selectionMouseDragged(event) }
+            if textSelection.anchorElement != nil { _ = selectionMouseDragged(event) }
             _ = pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)])
             return
         }

@@ -179,6 +179,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             Role::TabGroup => ToldRole::TabGroup,
             Role::RadioGroup => ToldRole::RadioGroup,
             Role::ScrollBar => ToldRole::ScrollBar,
+            Role::TextField if kind == Kind::KeyEntry => ToldRole::Field,
             Role::TextField if super::is_secret(self.session, node.instance)? => ToldRole::Secret,
             Role::TextField if kind == Kind::SearchField => ToldRole::Search,
             Role::TextField if kind == Kind::TextField && self.number(node.instance, crate::controls::field_label::LINE_LIMIT)?.is_some_and(|n| n > 1.) => ToldRole::Area,
@@ -334,7 +335,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             allowed: allowed(self.session, node)?,
             ..Told::default()
         };
-        if role == ToldRole::Secret { row.value.clear(); }
+        if role == ToldRole::Secret || kind == Kind::KeyEntry && super::is_secret(self.session, instance)? { row.value.clear(); }
         if kind == Kind::TokenField && node.role == Role::TextField {
             let Some(frames) = self.layout.token_frames(self.session, instance) else { return Ok(false) };
             row.frame = self.part_frame(instance, Some(frames.input))?;

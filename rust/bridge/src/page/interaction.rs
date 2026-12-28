@@ -114,11 +114,48 @@ fn typed(v: Input<'_>) -> Option<Typed<'_>> {
     })
 }
 
+fn track_editor(live: &mut super::LivePage) {
+    let focus = live.page.focused_identity();
+    if live.editing.0 != focus {
+        live.editing = (focus, live.editing.1.wrapping_add(1));
+    }
+}
+
+fn owns_edit(id: u64, live: &mut super::LivePage, handle: Input<'_>) -> bool {
+    let Some(&[Input::Int(page), Input::Int(identity), Input::Int(lease)]) = list(handle) else { return false };
+    let field = Some(loom_runtime::identity::InstanceId(identity as u64));
+    page as u64 == id && live.editing == (field, lease as u64) && live.page.focused_identity() == field
+}
+
+pub(super) fn editing(id: u64, live: &mut super::LivePage, args: &[Input<'_>], reason: &mut super::Reason) -> Option<Vec<u8>> {
+    match *args {
+        [handle @ Input::List(_), ..] if !owns_edit(id, live, handle) => {
+            *reason = super::Reason::Stale;
+            None
+        }
+        [Input::List(_), Input::Text("node")] => {
+            let snap = live.page.snapshot().ok()?;
+            let at = snap.layout.mounted_instance(live.editing.0?)?;
+            Some(snap.session.instances().get(at as usize)?.node.0.to_le_bytes().to_vec())
+        }
+        [Input::List(_), ref question @ ..] => field(live, question).map(|data| data[4..].to_vec()),
+        [] | [Input::Text("drag")] => {
+            if live.editing.0.is_none() || live.page.focused_identity() != live.editing.0 { return Some(Vec::new()) }
+            let Some(data) = field(live, args) else { return Some(Vec::new()) };
+            let mut w = frame::Writer(Vec::with_capacity(8 + data.len()));
+            w.u64(live.editing.1)?;
+            w.count(data.len() - args.len())?;
+            w.put(&data[4..])?;
+            Some(w.0)
+        }
+        _ => None,
+    }
+}
+
 fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> {
     let mut w = frame::Writer(b"LPU1".to_vec());
     let question = if let [Input::Text("drag")] = question {
         let offered = live.page.offered_drag().is_some();
-        if !offered { live.drag_revision = None; }
         w.byte(u8::from(offered))?;
         &[][..]
     } else {
@@ -179,6 +216,11 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
 }
 
 fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> Option<Vec<u8>> {
+    typed_reply(live, input, surface, false)
+}
+
+fn typed_reply(live: &mut super::LivePage, input: Typed<'_>, surface: Surface, report: bool) -> Option<Vec<u8>> {
+    let before = live.page.snapshot().ok()?.session.revision();
     let system = if cfg!(windows) { System::Windows } else { System::Linux };
     let press = match input {
         Typed::Focus(_, press) => press,
@@ -207,9 +249,9 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     } else {
         input
     };
-    let outcome = live
+    let mut outcome = live
         .page
-        .type_into(input, &rules, &rows, system, surface, &mut live.metrics)
+        .edit_input(input, &rules, &rows, system, surface, &mut live.metrics, report)
         .ok()?;
     if live.metrics.missing {
         return None;
@@ -228,6 +270,14 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     }
     live.surface = surface;
     let mut w = frame::Writer(b"LPU1".to_vec());
+    track_editor(live);
+    if report {
+        live.page.perform_entry_reports(&outcome, surface, &mut live.metrics).ok()?;
+        outcome.reports.clear();
+        if matches!(outcome.stored, Some((Keeper::Slot(_), _))) || live.page.typing().is_some_and(|field| field.secure()) {
+            outcome.stored = None;
+        }
+    }
     let mut flags = outcome.handled as u8;
     flags |= if outcome.copied.is_some() { 2 } else { 0 };
     flags |= match &outcome.stored {
@@ -257,7 +307,10 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     }
     if !outcome.reports.is_empty() {
         w.count(outcome.reports.len())?;
-        for (place, report) in outcome.reports {
+        let instances = live.page.snapshot().ok()?.session.instances();
+        for (at, report) in outcome.reports {
+            use loom_runtime::layout::tree::Kind;
+            let place = instances.iter().take(at).filter(|item| matches!(Kind::from_code(item.kind), Some(Kind::TimePicker | Kind::KeyEntry | Kind::CodeField))).count();
             w.count(place)?;
             w.byte(match &report {
                 Report::Submit(_) => 1,
@@ -274,6 +327,15 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
                 Report::Entry(action) => action.with_record(|value| library::input(&mut w, value)).unwrap_or_else(|| w.byte(0))?,
             }
         }
+    }
+    if report {
+        let end = w.0.len();
+        let session = live.page.snapshot().ok()?.session;
+        if before != session.revision() || !session.effects().is_empty() {
+            w = frame::Writer(super::state::outcome(session, before, w)?);
+        }
+        w.count(end)?;
+        return Some(w.0);
     }
     w.count(0)?;
     if prior != live.page.revision().ok()? {
@@ -464,7 +526,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
     if let Some(command) = data.and_then(|bytes| bytes.strip_prefix(b"LPS1")) {
         return super::state::request(id, command);
     }
-    super::reply(id, |guard, _| {
+    super::reply(id, |guard, reason| {
         packet(data?, |root| {
             let [settings, measurements, context, inputs, replies @ ..] = list(root)? else {
                 return None;
@@ -472,6 +534,13 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let (wx, wy, mods, report) = match *list(*context)? {
                 [wx, wy, mods] => (wx, wy, mods, false),
                 [wx, wy, mods, Input::Bool(true)] => (wx, wy, mods, true),
+                [wx, wy, mods, Input::Bool(true), handle] => {
+                    if !owns_edit(id, guard.as_mut()?, handle) {
+                        *reason = super::Reason::Stale;
+                        return None;
+                    }
+                    (wx, wy, mods, true)
+                }
                 _ => return None,
             };
             let window = point(wx, wy)?;
@@ -497,7 +566,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 live.library.replace(library::Replies::read(replies)?)?;
                 live.page.set_loop_pause(pause);
                 live.metrics.install(updates, reset, total);
-                let answer = type_into(live, input, surface);
+                let answer = typed_reply(live, input, surface, report);
                 live.drag_revision = None;
                 if answer.is_none() {
                     *guard = None;
@@ -626,6 +695,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let mut w = frame::Writer(Vec::with_capacity(10 + 5 * looks.len()));
             w.put(b"LPU1")?;
             w.byte(consumed as u8)?;
+            let looks_changed = looks.iter().any(|(tag, _)| *tag == 0);
             w.count(looks.len())?;
             for (tag, instance) in looks {
                 w.byte(tag)?;
@@ -650,6 +720,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 live.page.ensure_display().ok()?;
                 w.put(&frame::encode(live.page.snapshot().ok()?)?)?;
             }
+            if looks_changed { track_editor(live); }
             if report {
                 let end = w.0.len();
                 if changed {
@@ -1397,6 +1468,78 @@ mod tests {
             assert!(edit.text() == "••" && edit.selection() == (0..2));
             assert!(s.access.iter().any(|node| node.label == "Password" && node.value.is_none()));
         }).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn edits_belong_to_the_field_and_composition_that_requested_them() {
+        use Input::{Bool, Int, List, Text};
+        install_field_host();
+        let id = open(r#"state draft = "a😀b"
+            VStack {
+                for i in range(2) key i {
+                    TextField("Message", text: $draft).frame(width: 120, height: 28).id("same").onChange { emit("change") }
+                }
+            }"#);
+        let read = || super::super::queries::query(id, &[Text("editing")]).unwrap();
+        let handle = || {
+            let data = read();
+            [0, 12].map(|start| i64::from_le_bytes(data[start..start + 8].try_into().unwrap()))
+        };
+        let edit = |[lease, field]: [i64; 2], event: &[Input<'_>], width| {
+            let surface = [width, 100, 0, 1, 1, 0, 1, 1].map(Int);
+            let context = [Int(0), Int(0), Int(0), Bool(true), List(&[Int(id as i64), Int(field), Int(lease)])];
+            let packet = written(&[List(&surface), List(&[]), List(&context), List(&[List(event)])]);
+            dispatch(id, Some(&[b"LPI1", &packet[..]].concat()))
+        };
+        let focus = |at| { asked(id, &[Int(16), Int(at)]); };
+        focus(0);
+        let first = handle();
+        let sent = edit(first, &[Int(14), Text("中"), Int(1), Int(3), Int(1), Int(1)], 200);
+        assert_eq!(sent.state, crate::DONE);
+        assert!(crate::free(sent.id));
+        let composition = read();
+        let locked = find::<PageHandle>(id).unwrap();
+        let guard = locked.lock().unwrap();
+        assert_eq!(edit(first, &[Int(15)], 200).reason, super::super::Reason::Busy.refused().reason);
+        drop(guard);
+        assert_eq!(read(), composition);
+        let sent = edit(first, &[Int(12), Text("文")], 260);
+        assert_eq!(sent.state, crate::DONE);
+        let reply = find::<Vec<u8>>(sent.id).unwrap();
+        assert_eq!(reply.windows(6).filter(|item| *item == b"change").count(), 1);
+        assert_eq!(reply[4] & 4, 0);
+        assert!(crate::free(sent.id));
+        focus(1);
+        assert_ne!(first, handle());
+        assert_eq!(edit(first, &[Int(12), Text("stale")], 260).reason, super::super::Reason::Stale.refused().reason);
+        focus(0);
+        assert_ne!(first, handle());
+        assert_ne!(edit(first, &[Int(12), Text("late")], 260).state, crate::DONE);
+        crate::with_page_snapshot(id, |s| assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "a文b")).unwrap();
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn hosted_edits_return_the_slot_change_without_the_secret() {
+        use Input::{Bool, Int, List, Text};
+        install_field_host();
+        let id = open(r#"state pin = ""
+            TextField("PIN", text: $pin).secure()"#);
+        asked(id, &[Int(16), Int(0)]);
+        let surface = [200, 100, 0, 1, 1, 0, 1, 1].map(Int);
+        let send = written(&[List(&surface), List(&[]), List(&[Int(0), Int(0), Int(0), Bool(true)]), List(&[List(&[Int(12), Text("918273")])])]);
+        let answer = dispatch(id, Some(&[b"LPI1", &send[..]].concat()));
+        assert_eq!(answer.state, crate::DONE);
+        let edit = find::<Vec<u8>>(answer.id).unwrap();
+        let read = super::super::queries::query(id, &[Text("editing")]).unwrap();
+        assert!(!read.is_empty());
+        for data in [edit.as_slice(), read.as_slice()] {
+            assert!(!data.windows(6).any(|part| part == b"918273"));
+        }
+        assert_eq!(edit[4], 1);
+        crate::with_page_snapshot(id, |s| assert_eq!(s.session.values().text(s.session.state()[0]).unwrap(), "918273")).unwrap();
+        assert!(crate::free(answer.id));
         assert!(crate::free(id));
     }
 

@@ -238,6 +238,12 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     return Some(result);
                 }
+                [Input::Text("writeField"), Input::List(&[Input::Int(generation), Input::Int(field)]), Input::Text(text)] => {
+                    *reason = Reason::Stale;
+                    if generation as u64 != id || !live.page.write_host_field(loom_runtime::identity::InstanceId(field as u64), text, live.surface, &mut live.metrics).ok()? {
+                        return None;
+                    }
+                }
                 [Input::Text("focusKey"), Input::Int(identity), Input::Text(key), Input::Bool(repeats)] => {
                     *reason = Reason::Stale;
                     super::interaction::focus_key(live, identity, key, repeats)?;

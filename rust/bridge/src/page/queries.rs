@@ -139,6 +139,9 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
 }
 
 pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason: &mut Reason) -> Option<Vec<u8>> {
+    if let [Input::Text("editing"), args @ ..] = request {
+        return super::interaction::editing(id, live, args, reason);
+    }
     if let [Input::Text("glideOwner")] = request {
         let mut w = Writer(Vec::new());
         if let Some((owner, at)) = live.page.glide_owner() {
@@ -535,6 +538,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             } else {
                 w.u32(u32::MAX)?;
             }
+        }
+        [Input::Text("firstEditor")] => {
+            if let Some(id) = page.first_editor() { w.u64(id.0)?; }
         }
         [Input::Text("fieldOrder")] => {
             for item in page.snapshot().ok()?.session.instances() {
