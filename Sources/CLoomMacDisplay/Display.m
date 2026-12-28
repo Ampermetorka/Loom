@@ -189,7 +189,8 @@ enum {
     LoomDirtyTransform  = 1u << 9,
     LoomDirtySublayers  = 1u << 10,
     LoomDirtyUnpoolable = 1u << 11,
-    LoomDirtyCapture     = 1u << 12
+    LoomDirtyCapture     = 1u << 12,
+    LoomDirtySpinner     = 1u << 13
 };
 
 @interface NSObject (LoomLayerFilter)
@@ -1365,6 +1366,11 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
             [dl removeFromSuperlayer];
             display.protectLayer(dl, NO);
         }
+        if (dl->_dirty & LoomDirtySpinner) {
+            if (display.loopChanged) display.loopChanged(dl, NO);
+            [dl removeAnimationForKey:@"spin"];
+            dl.contents = nil;
+        }
         playLoops(display, dl.mask ?: dl, &dl->_loops, NULL, 0);
         detachInline(display, dl);
         dl->_changesText = NO;
@@ -1987,7 +1993,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             layer.contents = getObj(display->_prepared, identifier);
             break;
         case finAnimation: {
-            dl->_dirty |= LoomDirtyUnpoolable;
+            dl->_dirty |= LoomDirtyUnpoolable | LoomDirtySpinner;
             CAKeyframeAnimation *cycle = getObj(display->_prepared, identifier);
             layer.contentsScale = s->args[5];
             layer.contents = cycle.values.firstObject;
@@ -1996,7 +2002,9 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 CAKeyframeAnimation *play = [cycle copy];
                 play.beginTime = running ? running.beginTime : [layer convertTime:CACurrentMediaTime() fromLayer:nil];
                 [layer addAnimation:play forKey:@"spin"];
+                if (!running && display.loopChanged) display.loopChanged(layer, YES);
             } else {
+                if (display.loopChanged) display.loopChanged(layer, NO);
                 [layer removeAnimationForKey:@"spin"];
             }
             break;
