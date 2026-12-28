@@ -570,7 +570,11 @@ pub(crate) fn answer(request: u64, bytes: Option<&[u8]>) -> bool {
 }
 
 pub(crate) fn append_element(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
-    append_rows(page, instance, None, None, false, Rows::Element, bytes)
+    append_slot(page, instance, None, bytes)
+}
+
+pub(super) fn append_slot(page: &Session<'_>, instance: u32, restriction: Option<Value>, bytes: &mut Vec<u8>) -> Option<()> {
+    append_rows(page, instance, None, restriction.map(|role| (69, role)), false, Rows::Element, bytes)
 }
 
 pub(super) fn append_press(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {

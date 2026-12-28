@@ -6,6 +6,7 @@ use loom_runtime::{display::Affine, layout::tree::Kind, model::Value, page::{Pag
 struct Ancestry {
     moves: bool,
     disabled: bool,
+    restriction: Option<Value>,
     unsupported: bool,
     tracks: Vec<u32>,
     matrices: Vec<u32>,
@@ -98,6 +99,13 @@ fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> {
                 109 => corners = p.value,
                 42 => clips = values.truth(p.value).ok()?,
                 201 => found.raised |= values.truth(p.value).unwrap_or(true),
+                69 => if let Value::String(id) = p.value {
+                    match values.string(id).ok()? {
+                        "none" => found.restriction = Some(p.value),
+                        "sensitive" if found.restriction.is_none() => found.restriction = Some(p.value),
+                        _ => {}
+                    }
+                },
                 58 if i == at => (),
                 58 => found.disabled |= values.truth(p.value).unwrap_or(true),
                 97 | 237 | 259 if values.truth(p.value).unwrap_or(true) => return None,
@@ -351,7 +359,7 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, w: &mut Writer) -> Optio
     w.count(locals.len())?;
     for &v in locals { w.value(session.values(), v, 0)?; }
     let mut style = Vec::new();
-    host::append_element(session, at as u32, &mut style)?;
+    host::append_slot(session, at as u32, found.restriction, &mut style)?;
     w.count(style.len())?;
     w.put(&style)?;
     Some(())
