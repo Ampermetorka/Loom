@@ -3483,6 +3483,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
             return
         }
+        if rustDeferredLayout, reorder == nil {
+            let p = convert(event.locationInWindow, from: nil)
+            if tokenFieldMouseDown(p) || searchFieldMouseDown(p) { return }
+        }
         if rustOnly, rustDeferredLayout, !event.modifierFlags.contains(.control) {
             let p = convert(event.locationInWindow, from: nil)
             let selecting = selectionMouseDown(event, p)
@@ -3663,6 +3667,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             _ = pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)])
             return
         }
+        if rustDeferredLayout, tokenFieldTracking != nil || searchFieldTracking != nil { return }
         if rustOnly, rustDeferredLayout, textSelection.anchorElement != nil || pressedLink != nil {
             if selectionMouseDragged(event), textSelection.hasSelection { pressedLink = nil }
             return
@@ -3750,6 +3755,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             _ = pagePointer(1, event: event, extra: [.null, .bool(false)])
             return
         }
+        if tokenFieldMouseUp(convert(event.locationInWindow, from: nil)) || searchFieldMouseUp(convert(event.locationInWindow, from: nil)) { return }
         if rustOnly, rustDeferredLayout, textSelection.anchorElement != nil || pressedLink != nil {
             _ = selectionMouseUp(event)
             _ = releaseTextLink(event, at: convert(event.locationInWindow, from: nil))
@@ -3757,7 +3763,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         prepareInput()
         if keyEntryMouseUp() { return }
-        if tokenFieldMouseUp(convert(event.locationInWindow, from: nil)) || searchFieldMouseUp(convert(event.locationInWindow, from: nil)) { return }
         if let e = colorPickerTracking {
             colorPickerTracking = nil
             if let l = e.renderObject as? ColorPickerLayer, let hex = l.release() { nativeChanged(e, .string(hex)) }

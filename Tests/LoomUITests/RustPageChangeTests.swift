@@ -982,6 +982,43 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testASearchOrTokenFieldThatAppearsLaterIsUsedWithTheMouse() throws {
+        let fields = ["SearchField(\"Find\", text: $words)", "TokenField(\"Add\", text: $words, tokens: [[\"id\": 1, \"title\": \"Alice\"]])"]
+        for (field, other) in fields.flatMap({ [($0, ""), ($0, "TextField(\"Other\", text: $other).frame(width: 200, height: 30)")] }) {
+            for (rust, opensLater) in [(false, true), (true, true), (true, false)] {
+                try withRustUI(rust) {
+                    let step = "\(field), other field \(!other.isEmpty), rust \(rust), later \(opensLater)"
+                    let source = "state words = \"\"\nstate other = \"\"\nstate open = \(!opensLater)\nVStack(spacing: 0) { Rect().frame(width: 200, height: 40)\nif open { \(field).frame(width: 200, height: 40).id(\"late\") }\n\(other)\nSpacer() }"
+                    let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 240, height: 160))
+                    if opensLater { view.runtime.set("open", .bool(true)); view.updateNow(); flush(view); settle() }
+                    if rust { XCTAssertTrue(view.rustDeferredLayout, step) }
+                    func drag(from start: CGPoint, to end: CGPoint) {
+                        let now = ProcessInfo.processInfo.systemUptime, isInEditor = window.contentView?.hitTest(view.convert(start, to: nil)) is NSTextView
+                        let moves = [event(view, .leftMouseDragged, end, at: now + 0.02), event(view, .leftMouseUp, end, pressure: 0, at: now + 0.04)]
+                        if isInEditor { moves.forEach { NSApp.postEvent($0, atStart: false) } }
+                        window.sendEvent(event(view, .leftMouseDown, start, at: now)); settle()
+                        if !isInEditor { moves.forEach { window.sendEvent($0); settle() } }
+                    }
+                    let place = CGPoint(x: 50, y: 60)
+                    XCTAssertTrue(window.contentView?.hitTest(view.convert(place, to: nil)) === view, step)
+                    drag(from: place, to: CGPoint(x: place.x + 2, y: place.y))
+                    let editor = try XCTUnwrap(window.firstResponder as? NSTextView, step)
+                    for (letter, text) in [("a", "a"), ("b", "ab"), ("c", "abc")] {
+                        editor.insertText(letter, replacementRange: editor.selectedRange()); settle()
+                        XCTAssertTrue(window.firstResponder === editor, "\(step): the focus is lost after \(text)")
+                        XCTAssertEqual([editor.string, view.runtime.value(of: "words")?.asString], [text, text], step)
+                    }
+                    let box = view.convert(editor.bounds, from: editor)
+                    drag(from: CGPoint(x: box.minX + 1, y: box.midY), to: CGPoint(x: box.minX + 100, y: box.midY))
+                    XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 3), step)
+                    editor.insertText("d", replacementRange: editor.selectedRange()); settle()
+                    XCTAssertTrue(window.firstResponder === editor, step)
+                    XCTAssertEqual([editor.string, view.runtime.value(of: "words")?.asString], ["d", "d"], step)
+                }
+            }
+        }
+    }
+
     func testQueuedSwiftPrefetchStopsWhenTheRustPageTakesTheRows() throws {
         let (view, _) = try makeHostedView("state rows = range(200)\nScrollView { List(spacing: 0) { for row in rows key row { Rect().frame(height: 40) }.rowHeight(40) } }", state: [:], size: CGSize(width: 200, height: 160))
         view.animatesEnteringListMoves = true
