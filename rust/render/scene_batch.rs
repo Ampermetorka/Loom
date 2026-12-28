@@ -786,6 +786,15 @@ impl<'a> Painter<'a> {
     }
 }
 
+fn flat_glass_requested() -> bool {
+    static FLAT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        let mut args = std::env::args_os();
+        let requested = args.find(|arg| arg == "--glass").and_then(|_| args.next());
+        requested.or_else(|| std::env::var_os("LOOM_GLASS")).is_some_and(|v| v == "flat")
+    });
+    *FLAT
+}
+
 impl Painter<'_> {
     fn walk(
         &mut self,
@@ -868,6 +877,19 @@ impl Painter<'_> {
                     continue;
                 }
             }
+            if let Step::Path { path, .. } = step
+                && (!batch.effects || !scene.allows_lenses() || flat_glass_requested())
+                && let Some(coat) = self.flat_path_coat(at, range_end, path)
+            {
+                batch.spend(1)?;
+                self.step(batch, at + 1, coat, canvas)?;
+                if batch.marks.depth > 0 {
+                    batch.marks.note(at + 1);
+                }
+                self.step(batch, at, step, canvas)?;
+                at += 2;
+                continue;
+            }
             if matches!(step, Step::Fill { .. } | Step::Shade { .. }) && self.slider_fill(batch, canvas, at, range_end)? {
                 at += 2;
                 continue;
@@ -889,6 +911,20 @@ impl Painter<'_> {
             };
         }
         Ok(())
+    }
+
+    fn flat_path_coat(&self, outline: usize, end: usize, path: u32) -> Option<Step> {
+        let next = outline + 1;
+        if next >= end || self.joined.binary_search(&next).is_ok() {
+            return None;
+        }
+        let scene = self.scene;
+        let found = scene.glass.binary_search_by_key(&(next as u32), |(range, _)| range.start).ok()?;
+        let (range, style) = scene.glass[found];
+        let (outline, coat) = (scene.commands[outline], scene.commands[next]);
+        (style.lens && range.count == 1 && outline.element == coat.element && outline.instance == coat.instance
+            && matches!(coat.step, Step::Path { path: coat_path, .. } if coat_path == path))
+            .then_some(coat.step)
     }
 
     fn child_apart(&mut self, batch: &mut Batch<'_>, range: std::ops::Range<usize>, canvas: Canvas) -> Result<Option<usize>, Error> {
@@ -3091,15 +3127,11 @@ impl Painter<'_> {
         if style.baked && self.scene.allows_lenses() {
             return self.baked(batch, canvas, range, &style);
         }
-        static FLAT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-            let mut args = std::env::args_os();
-            let requested = args.find(|arg| arg == "--glass").and_then(|_| args.next());
-            requested.or_else(|| std::env::var_os("LOOM_GLASS")).is_some_and(|v| v == "flat")
-        });
-        if !*FLAT && self.lens(batch, canvas, range.clone(), style) {
+        let flat = flat_glass_requested();
+        if !flat && self.lens(batch, canvas, range.clone(), style) {
             return Ok(());
         }
-        if style.lens && (!batch.effects || *FLAT || !self.scene.allows_lenses())
+        if style.lens && (!batch.effects || flat || !self.scene.allows_lenses())
             && let Some(control) = self.scene.commands.get(range.end)
             && let Step::Control { kind: Kind::Segments, frame } = control.step
             && control.element == self.scene.commands[range.start].element
@@ -3117,7 +3149,7 @@ impl Painter<'_> {
                 Step::Fill { shell, color } => {
                     panel.shape = shape(shell);
                     panel.color = packed(color, canvas.alpha);
-                    let covers = *FLAT || style.force_blur
+                    let covers = flat || style.force_blur
                         && style.custom_tint
                         && style.tint.is_some_and(|tint| tint[3] >= 1.);
                     if !covers && self.scene.allows_lenses() && self.frosted(batch, canvas, shell, self.frost(style)) {

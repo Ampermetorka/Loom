@@ -2316,3 +2316,48 @@ fn a_window_keeps_its_sampled_pictures_while_another_one_draws() {
     }
     assert!(std::sync::Arc::ptr_eq(&kept, &show(&mut first, 20.)));
 }
+
+#[test]
+fn the_flat_glass_coat_goes_under_the_path_border() {
+    use super::super::super as host;
+    use loom_render::drawing::{Cap, Command as SceneCommand, GlassStyle, Join, Scene, Step, Stroke};
+
+    let frame = Frame { x: 2., y: 2., width: 40., height: 28. };
+    let stroke = Stroke {
+        width: 1., color: [0., 0., 0., 0.25], dash: TableRange::default(), phase: 0.,
+        trim: None, cap: Cap::Butt, join: Join::Miter,
+    };
+    let path = |fill, stroke| SceneCommand {
+        element: 0, instance: 0,
+        step: Step::Path { path: 0, frame, fits: true, fill, even_odd: false, stroke },
+    };
+    let mut scene = Scene::default();
+    scene.paths.push("M0 0 H40 V22 H25 L20 28 L15 22 H0 Z".into());
+    scene.commands.extend([path(None, Some(stroke)), path(Some([0.9, 0.9, 0.9, 0.97]), None)]);
+    let glass = GlassStyle {
+        lens: true, baked: false, dark: false, follows_system: true, radius: None,
+        tint: None, strength: 0.3, border: false, shadow: false, force_blur: false,
+        custom_tint: false, clip: false, clear: false,
+    };
+    scene.glass.push((TableRange { start: 1, count: 1 }, glass));
+
+    let mut local = host::Stage::default();
+    host::swap(&mut local);
+    host::begin(rect(0., 0., 48., 36.), 1.);
+    let result = scene_batch::page(
+        &mut Batch::new(DisplayList::default(), false),
+        RuntimeFrame { display: &Display::default(), resources: &() },
+        &scene,
+        Affine::IDENTITY,
+        1.,
+    );
+    let drawn = host::end();
+    host::swap(&mut local);
+    result.unwrap();
+
+    let stroked: Vec<_> = drawn.items().iter().filter_map(|item| match &item.shape {
+        Shape::Path(outline, _) => Some(matches!(outline.contours.style, host::PathStyleKey::Stroke { .. })),
+        _ => None,
+    }).collect();
+    assert_eq!(stroked, [false, true]);
+}
