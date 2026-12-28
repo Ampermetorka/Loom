@@ -292,6 +292,33 @@ fn host_row_duration_applies_to_one_render_after_the_change() {
 }
 
 #[test]
+fn a_press_on_a_spacer_row_draws_and_releases_the_wave_without_a_native_layer() {
+    extern "C" fn call(_: u64, _: u32, _: u64, _: usize) {}
+    let document = motion_tests::test_document(r##"
+        VStack { HStack { Spacer() }.frame(height: 40).fillWidth().ripple("#3366ff").onTap { }.id("row") }
+    "##);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+    let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, call));
+    assert_eq!(page.state, crate::DONE);
+    let pointer = |route, now, event| {
+        ask(page.id, &[text(route), event, int(50), int(40), int(0), num(now), vec![2], int(3), int(0)])
+    };
+    let draw = |now| {
+        let surface = list(&[int(100), int(80), num(now), int(1), int(1), int(0), int(0), int(0)]);
+        ask(page.id, &[text("render"), surface, list(&[])]).unwrap();
+        crate::with_page_snapshot(page.id, |s| s.display.drawing().unwrap().commands.len()).unwrap()
+    };
+    let resting = draw(1.);
+    let down = list(&[0, 50, 40, 1].map(int));
+    assert!(pointer("pointer", 2., down.clone()).is_none());
+    pointer("pointerWithRipples", 2., down).unwrap();
+    assert!(draw(2.2) > resting);
+    pointer("pointer", 2.3, list(&[int(1), int(50), int(40), vec![0], vec![1]])).unwrap();
+    assert_eq!(draw(3.), resting);
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn a_list_is_edited_only_when_the_page_still_holds_the_sent_one() {
     let row = |n: usize| [vec![7, 2, 0, 0, 0], text("id")[1..].to_vec(), int(n), text("text")[1..].to_vec(), text("first")].concat();
     let page = motion_tests::test_page(PAGE);

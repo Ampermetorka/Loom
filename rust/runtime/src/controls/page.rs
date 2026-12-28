@@ -41,7 +41,7 @@ impl Scene<'_> {
             || (at + 1..instances.len() as u32).any(|inside| glass(inside, "ancestorPress") && above(inside).any(|outer| outer == at))
     }
 
-    pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_reorder: bool, mut platform_text: impl FnMut(super::hit::Hit, bool) -> bool) -> PointerRoute {
+    pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_reorder: bool, platform_ripples: bool, mut platform_text: impl FnMut(super::hit::Hit, bool) -> bool) -> PointerRoute {
         let mut walk = super::hit::HitWalk::default();
         if press && self.bar_at(&mut walk, point).is_some() {
             return PointerRoute::Platform;
@@ -77,7 +77,7 @@ impl Scene<'_> {
                 {
                     return true;
                 }
-                if props(hit.instance).iter().any(|p| match p.key {
+                if platform_ripples && props(hit.instance).iter().any(|p| match p.key {
                     288 => p.value == Value::Null || values.truth(p.value).unwrap_or(false),
                     _ => false,
                 }) {
