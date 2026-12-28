@@ -225,6 +225,7 @@ struct Presenter {
     spare: Tree,
     counts: tree::Ordinals,
     routes: Vec<u64>,
+    flight_origins: Vec<(u64, f64)>,
     held: Vec<u64>,
     first_child: Map<(usize, u32), (usize, u64)>,
     by_place: Map<tree::Key, usize>,
@@ -3075,10 +3076,17 @@ fn picker_paint(scene: &Scene, at: usize) -> Option<(Step, Option<Shell>)> {
 }
 
 fn named(page: u64, node: u32, ordinal: u32) -> Option<u64> {
+    with_named(page, node, ordinal, |s, at| s.session.instances()[at].identity.0)
+}
+
+fn with_named<T>(
+    page: u64, node: u32, ordinal: u32,
+    read: impl FnOnce(&loom_runtime::page::Snapshot<'_, '_>, usize) -> T,
+) -> Option<T> {
     with_page_snapshot(page, |s| {
         let list = s.session.instances();
         let mut same = (0..list.len()).filter(|&at| list[at].node.0 == node);
-        same.find(|&at| name(list, at) == ordinal).map(|at| list[at].identity.0)
+        same.find(|&at| name(list, at) == ordinal).map(|at| read(&s, at))
     })?
 }
 
@@ -3148,11 +3156,18 @@ pub(crate) fn route(handle: u64, page: u64, index: usize, element: Option<(u32, 
         if index >= MOST_ROUTES {
             return None;
         }
-        let identity = named(page, node, ordinal).unwrap_or(u64::MAX);
+        let identity = with_named(page, node, ordinal, |s, at| {
+            let id = s.session.instances()[at].identity.0;
+            if !state.routes.contains(&id) && let Some(y) = crate::page::flights::origin(s, at) {
+                state.flight_origins.push((id, y));
+            }
+            id
+        }).unwrap_or(u64::MAX);
         routes.resize(routes.len().max(index + 1), u64::MAX);
         routes[index] = identity;
     }
     if state.routes != routes {
+        state.flight_origins.retain(|(id, _)| routes.contains(id));
         state.routes = routes;
         state.stamp = None;
     }
