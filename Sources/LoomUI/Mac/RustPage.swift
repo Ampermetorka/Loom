@@ -416,7 +416,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
     private var fills: [ObjectIdentifier: Fill] = [:], ripples: [Fill] = []
     private var fieldLayers: [ObjectIdentifier: FieldLayer] = [:]
-    private var inputsChanged = false, simpleText = false
+    var inputsChanged = false, simpleText = false
     func firstInput() -> Element? {
         guard !fieldLayers.isEmpty, var fields = answer([.string("fieldOrder")]) else { return nil }
         while let identity = fields.integer(8) {
@@ -430,7 +430,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard NodeKind.pageEditors.contains(e.kind), !fieldLayers.isEmpty else { return nil }
         return inputLayer(e)?.owner ?? fieldLayers.values.first { $0.owner?.kind == e.kind && $0.owner?.node == e.node && $0.owner?.locals.elementsEqual(e.locals) == true }?.owner
     }
-    func raisesInput(_ e: Element) -> Bool { inputLayer(e)?.isDescendant(of: display.upperRoot) == true }
+    func raisesInput(_ e: Element) -> Bool { mediaRaised.contains(ObjectIdentifier(e)) || inputLayer(e)?.isDescendant(of: display.upperRoot) == true }
     func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil || mediaScrolls[key] != nil }
     func inputField(id: String) -> Element? { fieldLayers.values.lazy.compactMap(\.owner).first { $0.style.id == id && NodeKind.pageEditors.contains($0.kind) } }
     func isPinned(_ key: ObjectIdentifier, by pin: Element) -> Bool { mediaPins[key].map { pagePins[$0] === pin } == true }
@@ -440,7 +440,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     private var mediaElements: [UInt64: Element] = [:], mediaScrolls: [ObjectIdentifier: ArraySlice<Int>] = [:], mediaPins: [ObjectIdentifier: UInt64] = [:], mediaBytes: [UInt8]?
-    private var mediaAncestors: [Element] = [], mediaShift: CGFloat = 0, mediaStale = true
+    private var mediaRaised: Set<ObjectIdentifier> = [], mediaAncestors: [Element] = [], mediaShift: CGFloat = 0, mediaStale = true
     private(set) var mediaOrder: [ObjectIdentifier: Int]?
     private var borrowedSlots: [(element: Element, restore: () -> Void)] = []
     private func lentElement(_ layer: FieldLayer) -> Element? {
@@ -459,13 +459,14 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return returned
     }
     func forgetMediaSlots(keepingDetached: Bool = false) {
+        borrowedSlots.removeAll { if $0.element.kind == .media { return false }; $0.restore(); return true }
         if keepingDetached && borrowedSlots.isEmpty { return }
         for e in mediaElements.values { view.renderer.controls[ObjectIdentifier(e)] = nil; e.adoptSlot(e.frame, under: nil) }
         for (e, restore) in borrowedSlots { restore(); view.renderer.controls[ObjectIdentifier(e)] = e }
         borrowedSlots.removeAll()
         mediaStale = true
         view.retiredSlots += mediaElements.values
-        mediaElements.removeAll(); mediaScrolls.removeAll(); mediaAncestors.removeAll(); mediaPins.removeAll(); mediaBytes = nil; mediaOrder = nil
+        mediaElements.removeAll(); mediaRaised.removeAll(); mediaScrolls.removeAll(); mediaAncestors.removeAll(); mediaPins.removeAll(); mediaBytes = nil; mediaOrder = nil
     }
     private func placeMediaSlots() -> Bool {
         guard view.rustMediaSlots || !mediaElements.isEmpty else { return true }
@@ -479,7 +480,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if mediaBytes == bytes { if moved { view.syncFields(resizeOnly: true) }; return true }
         var reader = LoomRustReader(bytes)
         guard let count = reader.count() else { return false }
-        var next: [UInt64: Element] = [:], scrolls: [ObjectIdentifier: ArraySlice<Int>] = [:], ancestors: [Element] = [], riders: [Element] = [], pins: [ObjectIdentifier: UInt64] = [:], order: [ObjectIdentifier: Int] = [:]
+        var next: [UInt64: Element] = [:], scrolls: [ObjectIdentifier: ArraySlice<Int>] = [:], raised: Set<ObjectIdentifier> = [], ancestors: [Element] = [], riders: [Element] = [], pins: [ObjectIdentifier: UInt64] = [:], order: [ObjectIdentifier: Int] = [:]
         for rank in 0..<count {
             guard let kind = reader.byte(), let id = reader.integer(8) else { return false }
             if kind == NodeKind.textField.rawValue {
@@ -508,13 +509,15 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             }
             let e = Element.hostedTarget(former, node: Int32(index), props: view.runtime.document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: .media)
             e.adoptSlot(frame, under: chain.first); next[id] = e; scrolls[ObjectIdentifier(e)] = own[...]; order[ObjectIdentifier(e)] = rank
-            if moves != 0 { riders.append(e) }
+            if moves & 1 != 0 { riders.append(e) }
+            if moves & 2 != 0 { raised.insert(ObjectIdentifier(e)) }
             if pin != 0 { pins[ObjectIdentifier(e)] = pin }
         }
         guard reader.isAtEnd else { return false }
         for e in mediaElements.values where scrolls[ObjectIdentifier(e)] == nil { view.renderer.controls[ObjectIdentifier(e)] = nil; e.adoptSlot(e.frame, under: nil) }
         for e in next.values { view.renderer.controls[ObjectIdentifier(e)] = e }
-        mediaElements = next; mediaScrolls = scrolls; mediaAncestors = ancestors; mediaPins = pins; mediaBytes = bytes; mediaOrder = next.isEmpty ? nil : order
+        mediaElements = next; mediaRaised = raised; mediaScrolls = scrolls; mediaAncestors = ancestors; mediaPins = pins; mediaBytes = bytes; mediaOrder = next.isEmpty ? nil : order
+        if !raised.isEmpty, view.raisedView == nil { raisePlane() }
         view.syncFields()
         return !riders.contains { view.nativeControl(for: $0).map { $0.followsAncestorMotion || $0.followsAncestorOpacity || $0.followsAncestorTransforms } == true }
     }
@@ -767,7 +770,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if cached === layer, layer.owner?.locals.elementsEqual(locals) == true { return layer }
             var style = Style()
             guard let leaf = reader.readLeaf(into: &style) else { return nil }
-            let previous = layer.owner ?? view.renderer.controls.values.first { $0.kind == node.kind && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !ownsField(ObjectIdentifier($0)) }
+            let isFree: (Element) -> Bool = { $0.kind == node.kind && $0.node == Int32(index) && $0.locals.elementsEqual(locals) && !self.ownsField(ObjectIdentifier($0)) }
+            let previous = layer.owner ?? view.renderer.controls.values.first(where: isFree) ?? elements(isFree)[Int32(index)]?.first
+            if let previous, !borrowedSlots.contains(where: { $0.element === previous }) { borrowedSlots.append((previous, previous.lendSlot())) }
             return host(Element.hostedTarget(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
         }
         if let cached { return cached }
@@ -1273,7 +1278,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     func place(of field: Element) -> CALayer? {
-        if let place = placedFields.object(forKey: field), isShown(place) { return place }
+        if let place = view.rustDeferredLayout ? inputLayer(field) : placedFields.object(forKey: field), isShown(place) { return place }
         guard isLive else { return nil }
         looseFields.add(field)
         return nil
@@ -1283,7 +1288,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         var top = layer, own: CALayer = root
         while let next = top.superlayer { top = next }
         while let next = own.superlayer { own = next }
-        return top === own
+        return top === own || top.delegate is LoomPresentationHost
     }
 
     private func placeHostedLayers() {
@@ -1303,9 +1308,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         view.syncFields(resizeOnly: true)
     }
 
+    func placeLooseFields() { if looseFields.count > 0 { placeFields(looseFields.allObjects, inRust: true) } }
+
     func placeFields(_ fields: [Element]? = nil, inRust: Bool) {
         let places = inRust ? fieldPlaces.allObjects.filter { (fields == nil || $0.sublayers?.isEmpty != false) && isShown($0) } : []
-        looseFields.removeAllObjects()
         guard !inRust || !places.isEmpty else { return }
         for element in fields ?? Array(elements({ $0.kind.isInkedField || $0.kind == .scene3D }).values.joined()) {
             guard let own = element.renderObject as? CALayer else { continue }
@@ -1317,6 +1323,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 return abs(shown.minX - frame.minX) < 1 && abs(shown.minY - frame.minY) < 1 && abs(shown.width - frame.width) < 1 && abs(shown.height - frame.height) < 1
             }
             guard let place = !inRust ? own : found.first(where: { $0 === last }) ?? found.first else { continue }
+            looseFields.remove(element)
             if inRust { placedFields.setObject(place, forKey: element) } else { placedFields.removeObject(forKey: element) }
             inked?.inkPlace = inRust ? place : nil
             let host = control?.view.superview ?? view
@@ -2306,7 +2313,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     }
 
     func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0) -> (focus: Bool, cursor: String)? {
-        guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
+        guard isLive, view.rustDeferredLayout || view.rustPress, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
         flushPendingSync(); settleSlide()
         let point = view.projectedPoint(fromView: p)
         guard let result = session.pointer([.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime, threshold: view.dragThreshold, age: age) else { return nil }
@@ -2515,7 +2522,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             guard page != nil else { return }
             let nextSurface = currentSurface()
             if !scrollingToRow, events.isEmpty, (runtime.pageSession as? LoomRustSession)?.dirty != true, onlyScrolls(nextSurface) {
-                if looseFields.count > 0 { placeFields(looseFields.allObjects, inRust: true) }
+                placeLooseFields()
                 return
             }
             (slid, shown) = (nil, 0)

@@ -155,6 +155,7 @@ impl Drop for Page<'_> {
 pub struct Page<'doc> {
     interaction: Option<Box<Interaction>>,
     pager_turns: Vec<Turn>,
+    follows_pointer: bool,
     slides: crate::layout::slides::Slides,
     session: Session<'doc>,
     layout: PageLayout,
@@ -496,6 +497,7 @@ impl<'doc> Page<'doc> {
             media: reads_media.then(MediaTime::default),
             interaction: None,
             pager_turns: Vec::new(),
+            follows_pointer: false,
             slides: Default::default(),
             session,
             layout,
@@ -1137,6 +1139,23 @@ impl<'doc> Page<'doc> {
             Some(hit) => ContextMenu::Hit(hit),
             None => ContextMenu::None,
         })
+    }
+
+    pub fn is_on_hidden_page(&mut self, instance: u32) -> bool {
+        let mut held = instance;
+        let mut next = self.session.instances().get(instance as usize).and_then(|item| item.parent);
+        while let Some(at) = next {
+            let (Some(owner), Some(page)) = (self.layout.element(at as usize), self.layout.element(held as usize)) else { return false };
+            let tree = &mut self.layout.layout.tree;
+            if tree.is_pager(owner) && !tree.page_attached(owner, page) {
+                return true;
+            }
+            if !tree.n(owner).kind.transparent() {
+                held = at;
+            }
+            next = self.session.instances().get(at as usize).and_then(|item| item.parent);
+        }
+        false
     }
 
     pub fn strip_slot(&self, id: crate::identity::InstanceId, x: f64) -> Option<usize> {
@@ -2434,6 +2453,7 @@ impl<'doc> Page<'doc> {
                 )?;
                 let mut press_point = interaction.controls.take_press_point();
                 let changes = interaction.controls.changes();
+                self.follows_pointer = changes.iter().any(|change| matches!(change, Change::Drag { report, .. } if !report.ended));
                 let mut changed = interaction.view.row_dirty || before != session.revision();
                 for input in inputs {
                     if let crate::controls::batch::Input::Hover { point, .. } = input.event {
@@ -2779,6 +2799,7 @@ impl<'doc> Page<'doc> {
         let stage = crate::display::Stage {
             active: !surface.inactive,
             reduces_motion: surface.reduces_motion,
+            is_tracking: std::mem::take(&mut self.follows_pointer),
             media_offset: self.media.map_or(0.0, |media| media.offset),
             ..crate::display::Stage::at(surface.now)
         };

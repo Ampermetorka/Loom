@@ -1751,6 +1751,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard finishLazyRowRemovals(removed) else { return }
         anchoredPopover?.refreshAnchor(settled: !contentResized)
         if !wakingSwiftLayout { updating = wasUpdating }
+        if first, !mediaContainers.isEmpty, !LoomSwiftTrial.enabled { rustDeferredLayout = false }
         if rustFrames, !rustDeferredLayout { rustPage?.placeFields(inRust: true) }
         else if !wakingSwiftLayout && (!rustFrames || placesRows) { syncRustPage(.update, swift: (t3 - t0) * 1000) }
         onUpdate?(metrics)
@@ -1790,7 +1791,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustSyncsByRow { return keepSwiftLayout("rows") }
         if let reason = documentNeedsSwiftLayout() { return keepSwiftLayout(reason) }
         if runtime.hasLazyRowResources, runtime.pageSession == nil || runtime.pageResourceLists == nil { return keepSwiftLayout("lazyResources") }
-        if natives.keys.contains { rustPage?.ownsField($0) != true && !(rustMediaSlots && renderer.controls[$0]?.kind == .media) } || fields.keys.contains { rustPage?.ownsField($0) != true } || !mediaContainers.isEmpty || !spriteViews.isEmpty || !renderer.sprites.isEmpty { return keepSwiftLayout("hosted") }
+        if natives.keys.contains { rustPage?.ownsField($0) != true && !(rustMediaSlots && renderer.controls[$0]?.kind == .media) } || fields.keys.contains { rustPage?.ownsField($0) != true } || !LoomSwiftTrial.enabled && !mediaContainers.isEmpty || !spriteViews.isEmpty || !renderer.sprites.isEmpty { return keepSwiftLayout("hosted") }
         if !renderer.presentations.isEmpty || !presentationRoutes.isEmpty { return keepSwiftLayout("presentation") }
         if reorder != nil || revealSession?.isHeld == false || closingReveals.contains(where: { !$0.isHeld }) || pendingReveal != nil || minimalRevealAlignment != nil { return keepSwiftLayout("revealOrReorder") }
         if !pluginsRunInRust(besides: { $0 is LoomRowPins && self.runtime.pageSession != nil && self.rustPage?.needsSwiftPins != true }) || !interactionProxies.isEmpty { return keepSwiftLayout("pluginOrProxy") }
@@ -1889,7 +1890,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             settleLazyRowsForRustWake()
             renderer.render(runtime.root, removed: [], animation: 0)
         }
-        rustPage?.holdSwiftScrolls()
+        rustPage?.holdSwiftScrolls(); rustPage?.placeLooseFields()
     }
 
     func pressLayer<L: CALayer>(_ e: Element) -> L? {
@@ -2529,8 +2530,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func attachNative(_ e: Element, id: ObjectIdentifier, into container: NSView? = nil) -> LoomNativeControl? {
         guard let n = takeAdoptedNative(e) ?? makeControl(e, { [weak self, weak e] value in
-            guard let self = self, let e = e else { return }
-            self.nativeChanged(e, value)
+            guard let self, let e else { return }
+            if rustDeferredLayout, e.kind == .tokenField { nativeStamps[id] = nil; rustPage?.inputsChanged = true }
+            nativeChanged(e, value)
         }) else { return nil }
         retire(natives.updateValue(n, forKey: id))
         accessibilityGroupContext = nil
@@ -3369,16 +3371,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func rightMouseDown(with event: NSEvent) {
-        if rustDeferredLayout, onHostSecondaryPointer == nil, !usesNativeParagraphTextInteraction,
-           let page = rustPage {
-            switch page.contextMenu(at: convert(event.locationInWindow, from: nil)) {
-            case let .hit(hit): releasePointerLock(); if openMenu(hit.element, event: event, local: hit.local, segment: hit.segment) { return }
-            case .none: releasePointerLock(); super.rightMouseDown(with: event); return
+        releasePointerLock()
+        let point = convert(event.locationInWindow, from: nil)
+        if onHostSecondaryPointer?(event, point) == true { return }
+        if rustDeferredLayout, !usesNativeParagraphTextInteraction, let page = rustPage {
+            switch page.contextMenu(at: point) {
+            case let .hit(hit): if openMenu(hit.element, event: event, local: hit.local, segment: hit.segment) { return }
+            case .none: super.rightMouseDown(with: event); return
             case .fallback: break
             }
         }
         prepareInput()
-        if !takesSecondaryPress(event) { super.rightMouseDown(with: event) }
+        if !openContextMenu(event, at: point) { super.rightMouseDown(with: event) }
     }
 
     private var pressedLink: (Element, String)?
@@ -3445,7 +3449,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private var usesTableRowPointerActivation: Bool { runtime.document.meta["tableRowPointerActivation"]?.isTruthy == true }
 
-    private var rustPress = false, rustHover = false, rustHears = false
+    private(set) var rustPress = false
+    private var rustHover = false, rustHears = false
 
     func schedulePageHold(_ delay: Double, at point: CGPoint, window: CGPoint, flags: UInt) {
         pointer = point
@@ -3458,9 +3463,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String)? {
-        guard rustDeferredLayout, focused == nil, pointerLockState == nil, !runtime.lookHandlers, !usesNativeParagraphTextInteraction,
-              hitTestDepthContainerID == nil, hostedSubviewPressRegions.isEmpty, onHostPrimaryPointer == nil, kind != 0 || onSegmentPick == nil,
-              textSelection.element == nil, reorder == nil, pressed == nil, !event.modifierFlags.contains(.control) else { return nil }
+        guard kind != 0 && rustPress || rustDeferredLayout && focused == nil && pointerLockState == nil && !runtime.lookHandlers && !usesNativeParagraphTextInteraction &&
+              hitTestDepthContainerID == nil && hostedSubviewPressRegions.isEmpty && onHostPrimaryPointer == nil && (kind != 0 || onSegmentPick == nil) &&
+              textSelection.element == nil && reorder == nil && pressed == nil && !event.modifierFlags.contains(.control) else { return nil }
         let loc = event.locationInWindow, point = convert(loc, from: nil)
         guard plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || !$0.wantsPress(self, at: point)) }) else { return nil }
         return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp))

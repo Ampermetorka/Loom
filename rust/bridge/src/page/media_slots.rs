@@ -4,6 +4,7 @@ use loom_runtime::{layout::tree::Kind, model::Value, page::Page, session::Sessio
 #[derive(Default)]
 struct Ancestry {
     moves: bool,
+    raised: bool,
     opacity: f64,
     scrolls: Vec<u32>,
     clips: Vec<Clip>,
@@ -33,14 +34,13 @@ fn ancestry(session: &Session<'_>, at: usize) -> Option<Ancestry> {
     let instances = session.instances();
     if instances.get(at)?.kind != Kind::Media as u8 { return None }
     let values = session.values();
-    let key = text(session, at, 29).filter(|key| !key.is_empty())?;
-    let stays = text(session, at, 48) == Some(key);
+    let stays = text(session, at, 29).is_some_and(|key| !key.is_empty() && text(session, at, 48) == Some(key));
     let mut found = Ancestry { opacity: 1., ..Default::default() };
     let mut next = Some(at);
     while let Some(i) = next {
         let parent = instances.get(i)?;
         let props = parent.properties.slice(session.properties())?;
-        let (mut clips, mut pages, mut corners, mut radius) = (false, false, Value::Null, 0.);
+        let (mut clips, mut corners, mut radius) = (false, Value::Null, 0.);
         for p in props {
             let number = || values.double(p.value);
             match p.key {
@@ -48,8 +48,8 @@ fn ancestry(session: &Session<'_>, at: usize) -> Option<Ancestry> {
                 19 => radius = number().unwrap_or(0.),
                 109 => corners = p.value,
                 42 => clips = values.truth(p.value).ok()?,
-                192 => pages = values.truth(p.value).ok()?,
-                41 | 58 | 97 | 201 | 237 | 259 if values.truth(p.value).unwrap_or(true) => return None,
+                201 => found.raised |= values.truth(p.value).unwrap_or(true),
+                41 | 58 | 97 | 237 | 259 if values.truth(p.value).unwrap_or(true) => return None,
                 79 if values.lookup(p.value, "path").is_ok_and(|path| path != Value::Null) => return None,
                 78 if p.value != Value::Null => return None,
                 46 | 146 | 147 => found.moves |= number() != Some(1.),
@@ -61,7 +61,6 @@ fn ancestry(session: &Session<'_>, at: usize) -> Option<Ancestry> {
                 _ => {}
             }
         }
-        if pages { return None }
         let kind = Kind::from_code(parent.kind);
         if kind == Some(Kind::Fits) { return None }
         if clips && i != at { found.clips.push(Clip { depth: found.scrolls.len() as u32, kind: 0, owner: i as u32, corners, radius }) }
@@ -94,6 +93,7 @@ pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
         instances.iter().enumerate().filter(|(_, i)| matches!(Kind::from_code(i.kind), Some(Kind::Media | Kind::TextField))).map(|(i, _)| i as u32).collect()
     };
     order.retain(|&at| !is_layer(session, at as usize));
+    let order: Vec<_> = order.into_iter().filter(|&at| !page.is_on_hidden_page(at)).collect();
     w.count(order.len())?;
     for at in order {
         let at = at as usize;
@@ -108,7 +108,7 @@ pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
         w.u32(item.node.0)?;
         w.put(&pin(session, at).to_le_bytes())?;
         w.floats(&[frame.x, frame.y, frame.width, frame.height, found.opacity])?;
-        w.byte(found.moves.into())?;
+        w.byte(u8::from(found.moves) | u8::from(found.raised) << 1)?;
         w.count(found.scrolls.len())?;
         for scroll in found.scrolls { w.u32(scroll)?; }
         w.count(clips.len())?;
