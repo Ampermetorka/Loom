@@ -940,6 +940,101 @@ fn revert_components_without_an_override_stays_at_version_zero() {
 }
 
 #[test]
+fn write_components_dry_run_and_history_round_trip() {
+    let repo = Repo::new("write-components");
+    let path = repo.0.join("overrides/components.loom");
+    let source = "let pageInset = 24\ncomponent Badge(label) { Text(label) }\ncomponent Pill() { Text(\"New\") }\n";
+    let dry_args = crate::protocol::encode(&object([
+        ("source", Value::string(source)),
+        ("dry_run", Value::Bool(true)),
+    ]));
+    let dry = repo.tool("write_components", &dry_args);
+    assert_eq!(dry.field("ok"), &Value::Bool(true), "{dry:?}");
+    assert_eq!(dry.field("written"), &Value::Bool(false));
+    assert_eq!(dry.field("components"), &list(["Badge", "Pill"].into_iter()));
+    assert_eq!(dry.field("constants"), &list(["pageInset"].into_iter()));
+    let diff = dry.string("diff").unwrap();
+    assert!(diff.contains("--- a/components.loom"), "{diff}");
+    assert!(diff.contains("+let pageInset = 24"), "{diff}");
+    assert!(diff.contains("+component Badge(label) { Text(label) }"), "{diff}");
+    assert!(!path.exists());
+
+    let write_args = crate::protocol::encode(&object([
+        ("source", Value::string(source)),
+        ("request", Value::string("add badge")),
+    ]));
+    let first = repo.tool("write_components", &write_args);
+    assert_eq!(first.field("ok"), &Value::Bool(true), "{first:?}");
+    assert_eq!(first.integer("version"), Some(1));
+    assert_eq!(first.integer("versions"), Some(2));
+    assert_eq!(first.field("canUndo"), &Value::Bool(true));
+    assert_eq!(first.field("canRedo"), &Value::Bool(false));
+    assert!(first.string("diff").unwrap().contains("+let pageInset = 24"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+    let read = repo.tool("read_components", "{}");
+    assert_eq!(read.string("source"), Some(source));
+    let constants = read.field("constants").as_list().unwrap();
+    assert_eq!(constants[0].string("user"), Some("24"));
+
+    let next = "let pageInset = 32\ncomponent Badge(label) { PriceTag(label: label) }\n";
+    let next_args = crate::protocol::encode(&object([
+        ("source", Value::string(next)),
+        ("request", Value::string("bigger inset")),
+    ]));
+    let second = repo.tool("write_components", &next_args);
+    assert_eq!(second.integer("version"), Some(2));
+    assert_eq!(second.integer("versions"), Some(3));
+    assert_eq!(fs::read_to_string(&path).unwrap(), next);
+
+    let history = repo.tool("history", r#"{"id":"components"}"#);
+    assert_eq!(history.integer("current"), Some(2));
+    let versions = history.field("versions").as_list().unwrap();
+    let requests = versions
+        .iter()
+        .map(|v| v.string("request").unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(requests, ["", "add badge", "bigger inset"]);
+
+    let undone = repo.tool("undo", r#"{"id":"components"}"#);
+    assert_eq!(undone.integer("version"), Some(1));
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+    let redone = repo.tool("redo", r#"{"id":"components"}"#);
+    assert_eq!(redone.integer("version"), Some(2));
+    assert_eq!(fs::read_to_string(&path).unwrap(), next);
+
+    let reverted = repo.tool("revert_components", "{}");
+    assert_eq!(reverted.integer("version"), Some(0));
+    assert_eq!(reverted.field("canUndo"), &Value::Bool(false));
+    assert_eq!(reverted.field("canRedo"), &Value::Bool(true));
+    assert!(!path.exists());
+    assert_eq!(repo.tool("read_components", "{}").string("source"), Some(""));
+}
+
+#[test]
+fn write_components_rejects_invalid_and_restricted_sources() {
+    let repo = Repo::new("write-components-reject");
+    let path = repo.0.join("overrides/components.loom");
+    assert_eq!(failure(&repo, "write_components", "{}"), "missing source");
+    assert_eq!(
+        failure(&repo, "write_components", r#"{"source":""}"#),
+        "missing source"
+    );
+    for bad in [
+        "import shop\nfunc act() { shop.buy(\"tea\") }\n",
+        "import shop\nButton(\"No\") { shop.refund(\"tea\") }\n",
+        "component Bad( { Text(\"x\") }",
+        "component Broken() {\n",
+    ] {
+        let args = crate::protocol::encode(&object([("source", Value::string(bad))]));
+        let error = failure(&repo, "write_components", &args);
+        assert!(error.starts_with("components do not compile: "), "{bad:?}: {error}");
+    }
+    assert!(!path.exists());
+}
+
+#[test]
 fn editing_tools_reject_invalid_ids_and_create_the_overrides_folder() {
     let repo = Repo::new("ids");
     for id in ["../secret", "..\\\\secret", "shop.gone", "components"] {
