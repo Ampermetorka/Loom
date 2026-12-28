@@ -1422,7 +1422,7 @@ impl Painter<'_> {
         let result = self.posed(batch, range, canvas, look);
         if look.blur > 0. {
             super::exit_groups::preserve(&mut batch.sources[before..]);
-            host::soft::loom_blur_end((look.blur * canvas.t.magnitude()) as f32);
+            super::exit_groups::end_blur(batch, (look.blur * canvas.t.magnitude()) as f32);
             self.blurs -= 1;
         }
         result

@@ -2726,6 +2726,12 @@ fn a_view_leaves_inside_a_see_through_or_blurred_container() {
 
 #[test]
 fn a_picture_plays_on_under_the_opacity_blend_blur_and_corners_of_a_view_that_leaves() {
+    for scale in [1., 2.] {
+        leaving_pictures(scale);
+    }
+}
+
+fn leaving_pictures(scale: f32) {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
     use media::named_pictures::{HostPicture, loom_host_page_media_source};
     use safer_ffi::prelude::char_p;
@@ -2739,7 +2745,7 @@ fn a_picture_plays_on_under_the_opacity_blend_blur_and_corners_of_a_view_that_le
     let hex = include_str!("tests/fixtures/leaving-pictures.txt").trim_end();
     let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap()).collect();
     let _guard = media::tests::exclusive();
-    let mut capture = Capture::open(100., 20., 1.).unwrap();
+    let mut capture = Capture::open(100., 20., scale).unwrap();
     let mut surface = PageSurface { viewport: Size { width: 100., height: 20. }, ..Default::default() };
     let mut host = NativeHost::default();
     let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
@@ -2755,14 +2761,16 @@ fn a_picture_plays_on_under_the_opacity_blend_blur_and_corners_of_a_view_that_le
         let scene = native.proof_scene_with_slots(&snapshot, |_| Ok(())).unwrap();
         capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
         let picture = capture.expose().unwrap();
-        [10, 30, 50, 70, 90].map(|x| {
-            let [red, _, blue, _] = picture.get_pixel(x, 10).0;
+        let pixel = |x: f32| picture.get_pixel((x * scale) as u32, (10. * scale) as u32).0;
+        assert!(pixel(60.)[1] > pixel(70.)[1], "the blurred edge at {scale}x");
+        [10., 30., 50., 70., 90.].map(|x| {
+            let [red, _, blue, _] = pixel(x);
             if blue > red { "blue" } else { "red" }
         })
     };
     assert_eq!(shown(true, red, 1.), ["red"; 5]);
     assert_eq!(shown(false, red, 2.), ["red"; 5]);
-    assert_eq!(shown(false, blue, 2.5), ["blue"; 5], "plain, opacity, blend, blur, corners");
+    assert_eq!(shown(false, blue, 2.5), ["blue"; 5], "plain, opacity, blend, blur, corners, {scale}x");
     loom_host_page_media_source(None);
 }
 

@@ -258,23 +258,70 @@ impl Whole {
     }
 }
 
-#[derive(Clone, Copy)]
+struct Blurred {
+    sigma: f32,
+    clip: gpui::Bounds<gpui::Pixels>,
+    bounds: gpui::Bounds<gpui::Pixels>,
+    radii: gpui::Corners<gpui::Pixels>,
+    opacity: f32,
+    image: gpui::ImageId,
+    place: gpui::Bounds<gpui::Pixels>,
+}
+
+#[derive(Clone)]
 pub(super) struct Hosted {
     element: u64,
     place: gpui::Bounds<gpui::Pixels>,
     image: gpui::ImageId,
+    blur: Option<Rc<Blurred>>,
 }
 
 impl Hosted {
     pub(super) fn drawn(element: u64, at: usize) -> Option<Self> {
         stage(|s| match s.frame.items.get(at..)? {
-            [Item { shape: Shape::Image(draw), .. }] => Some(Self { element, place: draw.image, image: draw.data.id }),
+            [Item { shape: Shape::Image(draw), .. }] => Some(Self { element, place: draw.image, image: draw.data.id, blur: None }),
             _ => None,
         })
     }
 
     fn shows(&self, draw: &super::media::Draw) -> bool {
-        self.place == draw.image && self.image == draw.data.id
+        match &self.blur {
+            Some(blur) => blur.place == draw.image && blur.image == draw.data.id,
+            None => self.place == draw.image && self.image == draw.data.id,
+        }
+    }
+}
+
+pub(super) fn end_blur(batch: &mut Batch<'_>, sigma: f32) {
+    if batch.exit_media.is_empty() {
+        soft::loom_blur_end(sigma);
+        return;
+    }
+    let pending = stage(|s| {
+        let at = s.layers.start()?;
+        batch.exit_media.range(at..).next()?;
+        let single = match s.frame.items.get(at..)? {
+            [Item { clip, shape: Shape::Image(draw), .. }] if batch.exit_media.get(&at).is_some_and(|h| h.blur.is_none() && h.shows(draw)) => {
+                Some((*clip, draw.bounds, draw.radii, draw.opacity))
+            }
+            _ => None,
+        };
+        Some((at, single))
+    });
+    if soft::loom_blur_end(sigma) && let Some((at, single)) = pending {
+        stage(|s| {
+            match s.frame.items.get(at..) {
+                Some([Item { shape: Shape::Image(draw), .. }]) => {
+                    if let Some((clip, bounds, radii, opacity)) = single && let Some(hosted) = batch.exit_media.get_mut(&at) {
+                        hosted.blur = Some(Rc::new(Blurred { sigma, clip, bounds, radii, opacity, image: draw.data.id, place: draw.image }));
+                    } else {
+                        batch.exit_media.split_off(&at);
+                    }
+                }
+                Some([]) => { batch.exit_media.split_off(&at); }
+                _ => {}
+            }
+        });
     }
 }
 
@@ -717,7 +764,7 @@ fn captured(batch: &Batch<'_>, scene: &drawing::Scene, source: &drawing::ExitSou
         stops: batch.stops.iter().filter(|(at, ..)| (start..end).contains(at)).map(|&(_, area, reach)| (area, reach)).collect(),
         items: start..end,
         arrivals,
-        media: batch.exit_media.range(start..end).map(|(&at, &hosted)| (at - start, hosted)).collect(),
+        media: batch.exit_media.range(start..end).map(|(&at, hosted)| (at - start, hosted.clone())).collect(),
         drops: batch.exit_drops.range(start..end).map(|(&at, &drop)| (at - start, drop)).collect(),
         shadow_alphas: batch.exit_shadows.range(start..end).map(|(&at, &alpha)| (at - start, alpha)).collect(),
         scales,
@@ -1099,6 +1146,15 @@ impl Groups {
                     let mut fades = source.fades.iter().peekable();
                     let mut slides = source.slides.iter().peekable();
                     let mut arrivals = source.arrivals.iter().filter(|(at, _)| swept.is_none() && span.contains(at)).peekable();
+                    let mut next_media = 0;
+                    let mut picture_at = |image: &super::media::Draw, local: usize| {
+                        if local < next_media {
+                            return None;
+                        }
+                        let (&at, hosted) = source.media.range(next_media..=local).find(|(_, hosted)| hosted.shows(image))?;
+                        next_media = at + 1;
+                        Some(hosted)
+                    };
                     let mut remaining = if swept.is_some() { 0..items.len() } else { span.clone() };
                     while let Some((drop, factor, clip, curve)) = stage(|s| {
                         for at in remaining.by_ref() {
@@ -1165,14 +1221,26 @@ impl Groups {
                                 return Ok(Some((drop, factor, clip, item.curve)));
                             }
                             let mut shape = copy_shape(&item.shape, record, &mut s.frame, 0, Default::default(), 1.)?;
+                            let mut factor = if masks_only { 1. } else { fade * opacity };
                             if let Shape::Image(image) = &mut shape
-                                && let Some((_, hosted)) = source.media.range(..=local).rev().find(|(_, hosted)| hosted.shows(image))
+                                && let Some(hosted) = picture_at(image, local)
                                 && let Some(picture) = batch.runtime.and_then(|f| f.resources.grouped_media().iter()
                                     .find(|(owner, media)| *owner == sample.id && media.element == hosted.element)
                                     .and_then(|(_, media)| media.picture))
-                                && let Some(data) = super::media::image_data(picture.handle, picture.time, image.image.size.width.into(), image.image.size.height.into(), picture.tint.unwrap_or(0), picture.grows, s.scale)
+                                && let Some(data) = super::media::image_data(picture.handle, picture.time, hosted.place.size.width.into(), hosted.place.size.height.into(), picture.tint.unwrap_or(0), picture.grows, s.scale)
                             {
-                                image.data = data;
+                                if let Some(blur) = &hosted.blur {
+                                    if data.id != hosted.image || factor != 1. {
+                                        let opacity = blur.opacity * factor as f32;
+                                        let draw = super::media::Draw { bounds: blur.bounds, image: hosted.place, radii: blur.radii, opacity, data };
+                                        let item = Item { clip: blur.clip, shape: Shape::Image(draw), curve: item.curve };
+                                        if soft::blur_picture(s, item, blur.sigma, &mut image.data) {
+                                            factor = 1.;
+                                        }
+                                    }
+                                } else {
+                                    image.data = data;
+                                }
                             }
                             match moved.iter().find(|(at, _)| *at == index) {
                                 Some((_, Some(outline))) => redraw(&mut shape, outline),
@@ -1222,14 +1290,11 @@ impl Groups {
                                     *glass = crate::desktop::glass::Glass::with_content(&bytes)
                                         .ok_or(Error::Effect)?;
                                 }
-                            } else {
-                                let factor = fade * opacity;
-                                if factor != 1. && !masks_only {
-                                    if swept.is_some() {
-                                        adjust_opacity(&mut shape, &mut s.frame.stops, factor);
-                                    } else {
-                                        source.fade(local, &mut shape, &mut s.frame.stops, factor);
-                                    }
+                            } else if factor != 1. {
+                                if swept.is_some() {
+                                    adjust_opacity(&mut shape, &mut s.frame.stops, factor);
+                                } else {
+                                    source.fade(local, &mut shape, &mut s.frame.stops, factor);
                                 }
                             }
                             let mut clip = within;
@@ -1299,9 +1364,14 @@ impl Groups {
                     part(at..items.len() + 1, opacity, None)
                 };
                 let start = stage(|s| s.frame.items.len());
-                if !transformed && !frosted && opacity != 1. && super::layer::loom_fade_begin() {
-                    replay(1.)?;
-                    if !super::layer::loom_fade_end(opacity as f32) {
+                let single_blur = matches!(items, [Item { shape: Shape::Image(draw), .. }]
+                    if source.media.get(&0).is_some_and(|h| h.blur.is_some() && h.shows(draw)))
+                    && source.arrivals.is_empty() && source.joined.is_empty() && source.sweeps.is_empty();
+                if !transformed && !frosted && opacity != 1. && (single_blur || super::layer::loom_fade_begin()) {
+                    if !single_blur {
+                        replay(1.)?;
+                    }
+                    if single_blur || !super::layer::loom_fade_end(opacity as f32) {
                         replay(opacity)?;
                         #[cfg(feature = "capture")]
                         if let Some(frame) = batch.runtime {
