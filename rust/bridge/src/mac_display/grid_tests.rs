@@ -441,7 +441,7 @@ fn text_reveal_keeps_its_glyphs_and_hands_both_directions_to_the_layer_clock() {
             VStack {{ Text("hello world").keyframes(reveal: [{from}, {to}], duration: 0.5).id("text") }}"#
         );
         let document = motion_tests::test_document(&source);
-        let page = crate::page::host::tests::hosted_document(&document, 1);
+        let page = motion_tests::hosted(crate::page::host::tests::hosted_document(&document, 1));
         let id = open();
         assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
         assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
