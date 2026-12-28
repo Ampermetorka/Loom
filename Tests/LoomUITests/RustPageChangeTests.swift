@@ -824,6 +824,13 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(view.runtime.root.children.first?.frame.size, CGSize(width: 180, height: 90))
     }
 
+    func testMediaSizedBeforeJoiningTheWindowKeepsItsBounds() throws {
+        let control = EmptyControl(layerBacked: true)
+        let (view, _) = try makeHostedView(Self.fixture("media-slot-before-window"), state: [:], size: CGSize(width: 360, height: 480), configure: { $0.updateNow() }, media: { _, _ in control })
+        XCTAssertTrue(view.rustDeferredLayout)
+        XCTAssertEqual(control.view.frame, view.bounds.insetBy(dx: 24, dy: 24))
+    }
+
     func testNamedMediaSlotsSurviveEveryTurnBetweenRustAndSwift() throws {
         let child = LoomView(document: try LoomCompiler.compile("Rect().fill(.accent).fillWidth().fillHeight()"), frame: .zero, trust: .app, rendersInitially: false)
         let aux = LoomView(document: child.runtime.document, frame: .zero, trust: .app, rendersInitially: false)

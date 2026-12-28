@@ -866,13 +866,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
         return returned
     }
-    func forgetMediaSlots() {
+    func forgetMediaSlots(keepingDetached: Bool = false) {
+        if keepingDetached && borrowedSlots.isEmpty { return }
         for e in mediaElements.values { view.renderer.controls[ObjectIdentifier(e)] = nil; e.adoptSlot(e.frame, under: nil) }
-        for (e, restore) in borrowedSlots {
-            restore()
-            view.renderer.controls[ObjectIdentifier(e)] = e
-        }
+        for (e, restore) in borrowedSlots { restore(); view.renderer.controls[ObjectIdentifier(e)] = e }
         borrowedSlots.removeAll()
+        mediaStale = true
         view.retiredSlots += mediaElements.values
         mediaElements.removeAll(); mediaScrolls.removeAll(); mediaAncestors.removeAll(); mediaPins.removeAll(); mediaBytes = nil; mediaOrder = nil
     }

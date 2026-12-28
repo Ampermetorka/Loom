@@ -1494,7 +1494,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if rustOwns, rustNativeBlocker == nil, rustDeferredLayout || runtime.usesPlatformNodes { runtime.deferFlushForRust() }
         if !rustOwns || rustNativeBlocker != nil, rustDeferredLayout || runtime.hasDeferredRust { runtime.restoreDeferredFlush() }
-        if !rustOwns { rustPage?.forgetMediaSlots() }
+        rustPage?.forgetMediaSlots(keepingDetached: rustOwns)
         rustDeferredLayout = rustOwns
         if LoomRustPage.isOn, rustPage?.hasFailed != true { renderer.restRows(true, in: runtime.root) }
         let first = !committed, wasUpdating = updating
