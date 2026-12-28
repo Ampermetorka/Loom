@@ -491,6 +491,41 @@ fn components_have_a_history_by_id() {
 }
 
 #[test]
+fn revert_components_keeps_the_override_for_redo_and_ignores_screen_ids() {
+    let repo = Repo::new("revert-components");
+    let path = repo.0.join("overrides/components.loom");
+    let source = "let pageInset = 24\n";
+    fs::write(&path, source).unwrap();
+    let back = repo.tool("revert_components", r#"{"id":"shop.empty"}"#);
+    assert_eq!(back.integer("version"), Some(0));
+    assert_eq!(back.field("canUndo"), &Value::Bool(false));
+    assert_eq!(back.field("canRedo"), &Value::Bool(true));
+    assert_eq!(
+        back.string("diff"),
+        Some(
+            "--- a/components.loom\n+++ b/components.loom\n@@ -1,2 +1,1 @@\n-let pageInset = 24\n \n"
+        )
+    );
+    assert!(!path.exists());
+    assert_eq!(
+        fs::read_to_string(repo.0.join("overrides/shop.empty.loom")).unwrap(),
+        "Text(\"Changed\")\n"
+    );
+    let again = repo.tool("redo", r#"{"id":"components"}"#);
+    assert_eq!(again.integer("version"), Some(1));
+    assert_eq!(fs::read_to_string(path).unwrap(), source);
+}
+
+#[test]
+fn revert_components_without_an_override_stays_at_version_zero() {
+    let repo = Repo::new("no-components");
+    let back = repo.tool("revert_components", "{}");
+    assert_eq!(back.integer("version"), Some(0));
+    assert_eq!(back.field("canRedo"), &Value::Bool(false));
+    assert!(!repo.0.join("overrides/components.loom").exists());
+}
+
+#[test]
 fn editing_tools_reject_invalid_ids_and_create_the_overrides_folder() {
     let repo = Repo::new("ids");
     for id in ["../secret", "..\\\\secret", "shop.gone", "components"] {

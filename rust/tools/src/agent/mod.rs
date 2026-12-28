@@ -561,7 +561,8 @@ impl Host {
             }
             "loom_graph" => self.graph(args),
             "loom_write_screen" | "loom_edit_screen" => self.write(name, args),
-            "loom_revert_screen" => self.revert(args),
+            "loom_revert_screen" => self.revert(self.id(args)?),
+            "loom_revert_components" => self.revert(crate::overrides::history::COMPONENTS_ID),
             "loom_history" => self.history(args),
             "loom_undo" | "loom_redo" | "loom_goto" => self.step(name, args),
             "loom_version" => Ok(self.version()),
