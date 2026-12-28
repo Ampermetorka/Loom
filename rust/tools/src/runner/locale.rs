@@ -178,6 +178,11 @@ impl Formats {
             Value::Int(value) => Ok(Decimal::from(value)),
             _ => double(at).map(Decimal::from),
         };
+        let locale_numbers = |at: usize| match text(at)? {
+            Some(name) => NumberSeparators::named(name),
+            None => self.document_numbers,
+        }
+        .map_or_else(refused, Ok);
         let places = |at: usize| values.integer(argument(at)).map(|n| n.clamp(0, 12) as i32);
         let dated = |zone: Option<Zone>, write: &dyn Fn(&Moment) -> Result<String>| {
             zone.map(|zone| write(&Moment::new(double(0)?, &zone)?))
@@ -202,9 +207,15 @@ impl Formats {
                 Some(decimal(0)?.currency(code, english(usize::MAX)?))
             }
             PERCENT => {
-                english(2)?;
+                let separators = locale_numbers(2)?;
                 let number = Decimal::from(double(0)? * 100.0);
-                Some(number.write(0, places(1).unwrap_or(0), "", "%"))
+                Some(number.write_separated(
+                    0,
+                    places(1).unwrap_or(0),
+                    "",
+                    separators.percent_suffix(),
+                    separators,
+                ))
             }
             UNITS => {
                 let separators = self.document_numbers.map_or_else(refused, Ok)?;
@@ -214,8 +225,7 @@ impl Formats {
                 ]);
             }
             COMPACT => {
-                english(1)?;
-                Some(".".to_owned())
+                Some(locale_numbers(1)?.decimal.to_owned())
             }
             CURRENCY_NAME => {
                 let code = text(0)?.ok_or(Error::InvalidReference)?;
@@ -377,6 +387,25 @@ mod tests {
             Decimal::from(1_234_567.5).write(0, 3, "", ""),
             "1,234,567.5"
         );
+    }
+
+    #[test]
+    fn number_locales_match_foundation_separators() {
+        for (locale, decimal, grouping, suffix) in [
+            ("de_DE", ",", ".", "\u{a0}%"),
+            ("es_ES", ",", ".", "\u{a0}%"),
+            ("fr_FR", ",", "\u{202f}", "\u{a0}%"),
+            ("hu_HU", ",", "\u{a0}", "%"),
+            ("ja_JP", ".", ",", "%"),
+            ("ko_KR", ".", ",", "%"),
+            ("ru_RU", ",", "\u{a0}", "\u{a0}%"),
+            ("uk_UA", ",", "\u{a0}", "%"),
+            ("zh_CN", ".", ",", "%"),
+        ] {
+            let separators = NumberSeparators::named(locale).expect(locale);
+            assert_eq!((separators.decimal, separators.grouping), (decimal, grouping), "{locale}");
+            assert_eq!(separators.percent_suffix(), suffix, "{locale}");
+        }
     }
 
     #[test]

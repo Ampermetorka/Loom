@@ -42,6 +42,7 @@ pub(super) struct NumberSeparators {
     pub(super) decimal: &'static str,
     pub(super) grouping: &'static str,
     min_grouped_digits: i32,
+    percent_suffix: &'static str,
 }
 
 impl NumberSeparators {
@@ -49,11 +50,13 @@ impl NumberSeparators {
         decimal: ".",
         grouping: ",",
         min_grouped_digits: 4,
+        percent_suffix: "%",
     };
     const DOT_GROUPING: Self = Self {
         decimal: ",",
         grouping: ".",
         min_grouped_digits: 4,
+        percent_suffix: "%",
     };
     const DOT_GROUPING_FROM_FIVE: Self = Self {
         min_grouped_digits: 5,
@@ -63,7 +66,21 @@ impl NumberSeparators {
         decimal: ",",
         grouping: "\u{a0}",
         min_grouped_digits: 4,
+        percent_suffix: "%",
     };
+    const NARROW_NONBREAKING_SPACE_GROUPING: Self = Self {
+        decimal: ",",
+        grouping: "\u{202f}",
+        min_grouped_digits: 4,
+        percent_suffix: "%",
+    };
+
+    const fn with_percent_suffix(self, percent_suffix: &'static str) -> Self {
+        Self {
+            percent_suffix,
+            ..self
+        }
+    }
 
     pub(super) fn named(name: &str) -> Option<Self> {
         let identifier = name
@@ -71,16 +88,27 @@ impl NumberSeparators {
             .or_else(|| name.strip_suffix(".utf8"))
             .unwrap_or(name);
         match identifier {
-            "de" | "de_DE" | "de-DE" | "nl" | "nl_NL" | "nl-NL" | "pt" | "pt_BR" | "pt-BR" => {
-                Some(Self::DOT_GROUPING)
+            "de" | "de_DE" | "de-DE" => Some(Self::DOT_GROUPING.with_percent_suffix("\u{a0}%")),
+            "nl" | "nl_NL" | "nl-NL" | "pt" | "pt_BR" | "pt-BR" => Some(Self::DOT_GROUPING),
+            "es" | "es_ES" | "es-ES" => {
+                Some(Self::DOT_GROUPING_FROM_FIVE.with_percent_suffix("\u{a0}%"))
             }
-            "es" | "es_ES" | "es-ES" | "it" | "it_IT" | "it-IT" => {
-                Some(Self::DOT_GROUPING_FROM_FIVE)
+            "it" | "it_IT" | "it-IT" => Some(Self::DOT_GROUPING_FROM_FIVE),
+            "fr" | "fr_FR" | "fr-FR" | "fr_CA" | "fr-CA" => {
+                Some(Self::NARROW_NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%"))
             }
+            "hu" | "hu_HU" | "hu-HU" => Some(Self::NONBREAKING_SPACE_GROUPING),
+            "ja" | "ja_JP" | "ja-JP" | "ko" | "ko_KR" | "ko-KR"
+            | "zh" | "zh_CN" | "zh-CN" | "zh_Hans" | "zh-Hans" | "zh_Hans_CN"
+            | "zh-Hans-CN" => Some(Self::ENGLISH),
             "uk" | "uk_UA" | "uk-UA" => Some(Self::NONBREAKING_SPACE_GROUPING),
-            _ if russian_locale(name) => Some(Self::NONBREAKING_SPACE_GROUPING),
+            _ if russian_locale(name) => Some(Self::NONBREAKING_SPACE_GROUPING.with_percent_suffix("\u{a0}%")),
             _ => English::named(name).map(|_| Self::ENGLISH),
         }
+    }
+
+    pub(super) fn percent_suffix(self) -> &'static str {
+        self.percent_suffix
     }
 }
 

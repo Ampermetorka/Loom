@@ -172,6 +172,41 @@ fn a_language_without_rules_is_refused_and_a_script_still_answers() {
 }
 
 #[test]
+fn compact_numbers_and_percents_follow_non_english_locales() {
+    let folder = folder("locale-numbers");
+    let page = r#"import format
+VStack {
+    Text(formatCompactNumber(1234)).id("compact")
+    Text(formatPercent(0.5)).id("percent")
+    Text(formatCompactNumber(1234, "fr")).id("explicitCompact")
+    Text(formatPercent(0.5, 0, "fr")).id("explicitPercent")
+}
+"#;
+    for (locale, compact, percent) in [
+        ("ru_RU", "1,2K", "50\u{a0}%"),
+        ("fr_FR", "1,2K", "50\u{a0}%"),
+        ("hu_HU", "1,2K", "50%"),
+        ("ja_JP", "1.2K", "50%"),
+        ("ko_KR", "1.2K", "50%"),
+        ("zh_CN", "1.2K", "50%"),
+    ] {
+        let explicit_percent = "50\u{a0}%";
+        let test = format!(
+            r#"test "numbers" {{
+    expect(element("compact").text == "{compact}")
+    expect(element("percent").text == "{percent}")
+    expect(element("explicitCompact").text == "1,2K")
+    expect(element("explicitPercent").text == "{explicit_percent}")
+}}
+"#
+        );
+        let output = shown(&folder, page, &test, &[("LOOM_LOCALE", locale)]);
+        assert_eq!(output.trim(), "1 passed, 0 failed", "{locale}: {output}");
+    }
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn colors_have_the_roots_of_their_lightness_and_hue() {
     let folder = folder("roots");
     let page = r#"state color = [1, 0.5, 0.25]
