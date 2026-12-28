@@ -124,7 +124,6 @@ fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> {
                 84 => found.unsupported |= p.value != Value::Null,
                 81 | 116 if !stays && i != at => found.unsupported |= p.value != Value::Null && number() != Some(1.),
                 73 if !stays && i != at && p.value != Value::Null => return None,
-                51 if !stays && i != at && matches!(p.value, Value::String(id) if values.string(id).map_or(true, |t| t.contains('|'))) => return None,
                 _ => {}
             }
         }
@@ -210,6 +209,28 @@ pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
         w.put(&style)?;
     }
     Some(())
+}
+
+#[test]
+fn an_editor_in_a_transitioning_bar_mounts_and_leaves_with_the_bar() {
+    use super::{Output, motion_tests::{packet, test_page}, queries, step};
+    for transition in ["|slideBottom/0.15/easeOutCirc", "fade/0.2|fade/0.2"] {
+        let id = test_page(&format!(r#"state active = false
+            ZStack {{
+                if active {{
+                    ZStack {{ Media("editor").frame(width: 240, height: 30).id("field") }}
+                        .transition("{transition}").id("bar")
+                }}
+            }}"#));
+        for active in [true, false, true] {
+            assert_eq!(step(id, Some(&packet(Some(active), None)), Output::Advance).state, crate::DONE);
+            let native = queries::query(id, &[Input::Text("native"), Input::List(&[Input::Int(Kind::Media as i64)])]);
+            assert_eq!(native, Some(vec![if active { 3 } else { 0 }]), "{transition}");
+            let slots = queries::query(id, &[Input::Text("mediaSlots")]).unwrap();
+            assert_eq!(u32::from_le_bytes(slots[..4].try_into().unwrap()), u32::from(active));
+        }
+        assert!(crate::free(id));
+    }
 }
 
 #[test]
