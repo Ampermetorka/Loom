@@ -298,7 +298,7 @@ extension LoomView {
         if let e = focusedKeyField?.owner { return e }
         let firstView = first as? NSView
         for (id, n) in natives {
-            guard let input = n as? LoomNativeTextInput, let e = renderer.controls[id], e.kind == .textField || e.kind.isFieldInput else { continue }
+            guard let input = n as? LoomNativeTextInput, let e = renderer.controls[id], LoomInputLookup.isInput(e) else { continue }
             if input.responder === first || firstView?.isDescendant(of: input.view) == true { return e }
         }
         for (id, field) in fields where field === first || field.currentEditor() === first {

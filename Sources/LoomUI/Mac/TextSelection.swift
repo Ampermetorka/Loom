@@ -5,8 +5,7 @@ import LoomCoreAnimationCA
 
 extension TextBox {
     func selectedSpans(_ range: NSRange) -> LoomRichText? {
-        if loomRustControls { return loom_selection_context(-1, -1, hostSpans != nil, false).useHost ? hostSpans?.rich.slice(range) : key.selectedSpans(range, of: string) }
-        if let hostSpans { return hostSpans.rich.slice(range) }; return key.selectedSpans(range, of: string)
+        loom_selection_context(-1, -1, hostSpans != nil, false).useHost ? hostSpans?.rich.slice(range) : key.selectedSpans(range, of: string)
     }
     var copied: LoomCopiedText { LoomCopiedText(string: string, isHosted: key.host != nil, attributed: attributed, spans: selectedSpans) }
 }
@@ -17,12 +16,12 @@ final class LoomTextSelection {
     var anchor: CGPoint?, downLocation: CGPoint?
     weak var observedWindow: LoomHostWindow?
 
-    var hasSelection: Bool { loomRustControls ? loom_selection_active(element != nil, range.location) : element != nil && range.location != NSNotFound }
+    var hasSelection: Bool { loom_selection_active(element != nil, range.location) }
 }
 
 extension LoomView {
     func textBox(_ e: Element) -> TextBox? {
-        guard loomRustControls ? loom_selection_box(e.kind == .text, e.style.hidden) : (e.kind == .text && !e.style.hidden) else { return nil }
+        guard loom_selection_box(e.kind == .text, e.style.hidden) else { return nil }
         guard e.textLayout == nil, LoomSwiftTrial.enabled, rustDeferredLayout, rustPage?.isLive == true, e.frame.width > 0 else { return e.textLayout as? TextBox }
         return textSystem.box(e, maxWidth: max(0, e.frame.width - e.style.padding.horizontal))
     }
@@ -35,8 +34,8 @@ extension LoomView {
     private func textPoint(_ e: Element, _ box: TextBox, local: CGPoint) -> CGPoint {
         let inset = e.style.padding, content = CGRect(x: inset.leading, y: inset.top, width: e.frame.width - inset.horizontal, height: e.frame.height - inset.vertical)
         let origin = LoomTextSelectionRules.origin(of: box.size, in: content, align: e.style.textAlign)
-        if loomRustControls { let p = loom_selection_local(local.x, local.y, origin.x, origin.y); return CGPoint(x: p.x, y: p.y) }
-        return CGPoint(x: local.x - origin.x, y: local.y - origin.y)
+        let point = loom_selection_local(local.x, local.y, origin.x, origin.y)
+        return CGPoint(x: point.x, y: point.y)
     }
 
     func selectableText(at p: CGPoint) -> (Element, TextBox, CGPoint)? {
@@ -48,8 +47,7 @@ extension LoomView {
             guard let (target, _) = hitTextInteraction(at: p, matching: { $0.kind == .text && $0.style.selectable }), let layout = textBox(target) else { return nil }
             (e, box, local) = (target, layout, textPoint(target, layout, root: p))
         }
-        guard loomRustControls ? loom_selection_hit(local.x, local.y, box.size.width, box.size.height)
-            : (local.x >= 0 && local.y >= 0 && local.x <= box.size.width && local.y <= box.size.height) else { return nil }
+        guard loom_selection_hit(local.x, local.y, box.size.width, box.size.height) else { return nil }
         return (e, box, local)
     }
 
@@ -59,36 +57,36 @@ extension LoomView {
 
     var selectionContext: LoomSelectionContext { loom_selection_context((permitsTextSelection?()).map { $0 ? 1 : 0 } ?? -1, -1, false, textSelection.element != nil || textSelection.anchorElement != nil) }
     func selectionColor(for element: Element) -> CGColor {
-        if loomRustControls ? loom_selection_context(-1, window.map { $0.isKeyWindow ? 1 : 0 } ?? -1, false, false).inactive : window?.isKeyWindow == false { return LoomSelectionColors.inactive }
+        if loom_selection_context(-1, window.map { $0.isKeyWindow ? 1 : 0 } ?? -1, false, false).inactive { return LoomSelectionColors.inactive }
         return textSelectionColor?(element) ?? theme.colorOrNil(.token("selection")) ?? theme.color(.token("accent"), default: "accent").copy(alpha: 0.3) ?? LoomSelectionColors.system
     }
 
     public func setTextSelection(_ e: Element?, _ range: NSRange) {
-        let previous = textSelection.element
-        if loomRustControls {
-            let action = loom_selection_set(e != nil, textSelectionPermitted, range.location, range.length, e.flatMap { textBox($0)?.string.length } ?? -1)
-            guard action != 0 else { return }
-            textSelection.element = action == 1 ? nil : e
-        } else {
-            guard e == nil || textSelectionPermitted else { return }
-            if let e, range.location != NSNotFound { guard let box = textBox(e), LoomTextSelectionRules.holds(range, length: box.string.length) else { return } }
-            textSelection.element = range.location == NSNotFound ? nil : e
+        let previous = textSelection.element, text = e.flatMap { textBox($0)?.string }
+        let action = loom_selection_set(e != nil, textSelectionPermitted, range.location, range.length, text?.length ?? -1)
+        guard action != 0 else { return }
+        textSelection.element = action == 1 ? nil : e
+        textSelection.range = action == 1 ? LoomTextSelectionRules.none : range
+        textSelection.string = action == 1 ? "" : text ?? ""
+        showTextSelection(replacing: previous)
+    }
+
+    private func showTextSelection(replacing previous: Element?) {
+        #if !LOOM_NO_SWIFT_ENGINE
+        if rustPage?.isLive != true {
+            renderer.selectionHolder = textSelection.element
+            LoomLayerTransaction.begin(animated: false)
+            defer { LoomLayerTransaction.commit() }
+            if let previous, previous !== textSelection.element { (previous.renderObject as? TextLayer)?.selection = nil }
+            if let e = textSelection.element { (e.renderObject as? TextLayer)?.selection = (textSelection.range, selectionColor(for: e)) }
         }
-        textSelection.range = textSelection.element == nil ? LoomTextSelectionRules.none : range
-        textSelection.string = textSelection.element.flatMap { textBox($0)?.string } ?? ""
-        if let page = rustPage, page.isLive { return page.showSelection() }
-        renderer.selectionHolder = textSelection.element
-        defer { rustPage?.showSelection() }
-        LoomLayerTransaction.begin(animated: false)
-        defer { LoomLayerTransaction.commit() }
-        if let previous, previous !== textSelection.element { (previous.renderObject as? TextLayer)?.selection = nil }
-        if let e = textSelection.element { (e.renderObject as? TextLayer)?.selection = (textSelection.range, selectionColor(for: e)) }
+        #endif
+        rustPage?.showSelection()
     }
 
     func dropStaleTextSelection() {
         let box = textSelection.element?.textLayout as? TextBox
-        guard loomRustControls ? loom_selection_stale(box != nil, box?.string.isEqual(textSelection.string) == true)
-            : box?.string.isEqual(textSelection.string) == false else { return }
+        guard loom_selection_stale(box != nil, box?.string.isEqual(textSelection.string) == true) else { return }
         setTextSelection(nil, LoomTextSelectionRules.none)
     }
 
@@ -98,34 +96,32 @@ extension LoomView {
     }
 
     public func clearTextSelection(in element: Element) {
-        guard loomRustControls ? loom_selection_clear(textSelection.element === element, textSelection.anchorElement === element) : textSelection.element === element || textSelection.anchorElement === element else { return }
+        guard loom_selection_clear(textSelection.element === element, textSelection.anchorElement === element) else { return }
         clearTextSelection()
     }
 
     public func clearTextSelection() {
         (textSelection.anchor, textSelection.anchorElement) = (nil, nil)
-        if loomRustControls ? textSelection.hasSelection : textSelection.element != nil { setTextSelection(nil, LoomTextSelectionRules.none) }
+        if textSelection.hasSelection { setTextSelection(nil, LoomTextSelectionRules.none) }
     }
 
     func refreshSelectionColor() {
         guard textSelectionPermitted else { clearTextSelection(); return }
-        guard let e = textSelection.element else { return }
-        if let page = rustPage, page.isLive { return page.showSelection() }
-        (e.renderObject as? TextLayer)?.selection = (textSelection.range, selectionColor(for: e))
-        rustPage?.showSelection()
+        if textSelection.element != nil { showTextSelection(replacing: nil) }
     }
 
     func observeKeyWindow(_ window: LoomHostWindow?) {
         LoomWindowActivity.follow(window, insteadOf: textSelection.observedWindow, for: self)
         textSelection.observedWindow = window
-        guard window != nil else { return }
-        refreshSpoilerPlayback()
-        syncInactivePause()
-        syncWindowMaterials()
+        if window != nil { refreshWindowPlayback() }
     }
 
     func windowKeyChanged() {
         refreshSelectionColor()
+        refreshWindowPlayback()
+    }
+
+    private func refreshWindowPlayback() {
         refreshSpoilerPlayback()
         syncInactivePause()
         syncWindowMaterials()
@@ -225,20 +221,12 @@ extension LoomView {
         if renderer.tracksHostedGlass { refreshHostedGlass() }
         renderer.updateHostedVisibility()
         guard renderer.hasPlayableMedia else { return }
-        guard let window, !isHiddenOrHasHiddenAncestor, let layer else {
-            stopInlinePlayback()
-            return
-        }
-        let windowVisible = LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible)
-        let isCovered = LoomDocumentModal.covers(self)
-        let foregroundWindow = window.isForeground && windowVisible && !isCovered
-        let background = !foregroundWindow && renderer.playsInBackgroundWindow && windowVisible
-        let playbackWindow = foregroundWindow || background
-        renderer.backgroundPlayback = background
-        guard playbackWindow || !isCovered && renderer.viewportPlaybackHosts.count > 0 else {
-            stopInlinePlayback()
-            return
-        }
+        guard let window, !isHiddenOrHasHiddenAncestor, let layer else { return stopInlinePlayback() }
+        let isCovered = LoomDocumentModal.covers(self), foreground = window.isForeground && !isCovered
+        let visibleWindow = LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible)
+        let playbackWindow = visibleWindow && (foreground || renderer.playsInBackgroundWindow)
+        guard playbackWindow || !isCovered && renderer.viewportPlaybackHosts.count > 0 else { return stopInlinePlayback() }
+        renderer.backgroundPlayback = playbackWindow && !foreground
         let visible = visibleRect
         let attachedViewport = visible.isEmpty ? nil : layer.convert(visible, to: content)
         let starts = hostedPace.starts(in: visible, at: renderer.hostedStartClock())
@@ -269,18 +257,14 @@ extension LoomView {
         let now = dwell > 0 ? renderer.hostedStartClock() : 0
         var budget = renderer.hostedStartBudget
         for (id, slot) in renderer.nativePlayback {
-            guard let control = slot.control else {
-                renderer.nativePlayback[id] = nil
-                continue
-            }
+            guard let control = slot.control else { renderer.nativePlayback[id] = nil; continue }
             var playable = false
             var leaves = false
             if let visible, !renderer.backgroundPlayback || control.playsInBackgroundWindow {
                 let view = control.view
                 if view.window != nil, !view.isHidden, view.superview != nil {
                     let rect = view.convert(view.bounds, to: self)
-                    let area = slot.playing && dwell == 0 ? visible.insetBy(dx: -visible.width * 0.5, dy: -max(200, visible.height * 0.5)) : visible
-                    playable = rect.intersects(area)
+                    playable = rect.intersects(LoomHostedPlayback.area(visible, playing: slot.playing && dwell == 0))
                     if playable, control.clipsToScrollViewport, let e = slot.element, let viewport = horizontalViewport(of: e) { playable = rect.intersects(viewport) }
                     if playable, dwell > 0, !slot.playing { leaves = renderer.leavesBeforeFirstFrame(rect, visible: visible) }
                 }
