@@ -1176,6 +1176,31 @@ fn expression_benchmark() {
 }
 
 #[test]
+fn reverse_copies_only_the_selected_slice_and_leaves_the_source_intact() {
+    let c = Constants::default();
+    let mut a = Arena::default();
+    let original = [Int(0), Int(1), Null, Bool(true), Int(4)];
+    let source = a.list(&original).unwrap();
+    let slice = call(&c, &mut a, 21, &[source, Int(1), Int(4)]).unwrap();
+    let mark = a.mark();
+    let before = a.used_bytes();
+    let List(reversed) = call(&c, &mut a, 20, &[slice]).unwrap() else {
+        panic!()
+    };
+    assert_eq!(a.used_bytes() - before, 3 * size_of::<Value>());
+    let v = Values {
+        constants: &c,
+        arena: &a,
+    };
+    let List(range) = source else { panic!() };
+    assert_eq!(v.list(reversed).unwrap(), &[Bool(true), Null, Int(1)]);
+    assert_eq!(v.list(range).unwrap(), &original);
+    a.rewind(mark);
+    assert_eq!(a.used_bytes(), before);
+    assert_eq!(call(&c, &mut a, 20, &[Null]), Ok(a.empty_list()));
+}
+
+#[test]
 fn range_charges_only_the_clamped_items() {
     let c = Constants::default();
     let mut a = Arena::default();

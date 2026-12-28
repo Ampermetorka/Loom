@@ -347,8 +347,12 @@ pub(crate) fn call(
             sum
         }
         20 if matches!(a, String(_)) => return text::call(constants, arena, op, args),
-        20 if matches!(a, List(_)) && list.len() <= 1 => a,
-        20 => arena.list(&list.iter().rev().copied().collect::<Vec<_>>())?,
+        20 => match a {
+            List(_) if list.len() <= 1 => a,
+            List(_) if list.len() > COLLECTION_LIMIT => Null,
+            List(range) => arena.reversed_list(constants, range)?,
+            _ => arena.empty_list(),
+        },
         21 => {
             let List(mut range) = a else { return Ok(Null) };
             let len = i64::from(range.count);

@@ -513,6 +513,16 @@ impl Arena {
         ))
     }
 
+    pub(crate) fn reversed_list(
+        &mut self,
+        constants: &Constants<'_>,
+        range: TableRange,
+    ) -> Result<Value> {
+        let (copy, start) = self.clone_list_with_slack(constants, range, 0)?;
+        self.items[start..].reverse();
+        Ok(copy)
+    }
+
     #[inline]
     pub(crate) fn list_append_room(&self, range: TableRange) -> usize {
         if let Some((start, cap)) = self.list_slack
