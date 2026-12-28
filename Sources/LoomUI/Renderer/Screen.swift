@@ -358,7 +358,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private weak var spoken: Element?
     public func speak(_ element: Element?) { spoken = element }
     var wantedFocus: (id: String?, selectAll: Bool)?
-    var wantedShakes: [String: WantedShake] = [:]
+    var wantedShakes: [(id: String, whole: Bool, silent: Bool)] = []
     private weak var leaving: Field?
     public var nested: [String: Screen] = [:]
     private var nestedBefore: [String: Screen] = [:]
@@ -726,8 +726,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         if !wantedShakes.isEmpty {
             let wanted = wantedShakes
-            wantedShakes = [:]
-            for (id, item) in wanted { shake(id, whole: item.whole, silent: item.silent) }
+            wantedShakes = []
+            for item in wanted { shake(item.id, whole: item.whole, silent: item.silent) }
             root = layout(in: size)
         }
         if startSlides(at: time) { root = layout(in: size) }
@@ -3308,9 +3308,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func focus(_ e: Element, selectAll: Bool) -> Bool {
-        if painter.field?.element !== e {
+        if e.kind == .timePicker ? painter.timeEntry?.element !== e : painter.field?.element !== e {
             blurAll()
-            focus(e)
+            if e.kind == .timePicker { focus(e, field: 0) } else { focus(e) }
         }
         if selectAll, let field = painter.field, field.element === e, !Field.takesKeys(e) { selectAllText(in: field) }
         return true
@@ -3323,6 +3323,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func selectAllText(in field: Field) {
+        _ = field.sync()
         settle(field)
         edited(field) { $0.select(0..<$0.length) }
     }
@@ -3886,14 +3887,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         loom_host_redraw()
     }
 
-    func focusPicker(_ e: Element) -> Bool {
-        if painter.timeEntry?.element !== e {
-            blurAll()
-            focus(e, field: 0)
-        }
-        return true
-    }
-
     func focusField(_ id: String?, selectAll: Bool, reveals: Bool = true) -> Bool {
         var found: Element?
         forEachVisibleField(pickers: true) { e in
@@ -3901,10 +3894,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         guard let found, hasKeyboard() else { return false }
         if reveals { unrevealed = found }
-        if found.kind == .timePicker {
-            return focusPicker(found)
-        }
-        if selectAll, painter.field?.element === found { _ = painter.field?.sync() }
         return focus(found, selectAll: selectAll)
     }
 
