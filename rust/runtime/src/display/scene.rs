@@ -3447,6 +3447,7 @@ impl Traversal<'_> {
         if rests && let Self::Layout(page) = self {
             page.leave_unseen(e);
         }
+        let first = first.min(pen.into.commands.len());
         if let Some(swap) = swap {
             if pen.into.commands.len() == first {
                 let effect = Effect::Clip(Shell { frame, radii: [0.; 4], smooth: false });
