@@ -3373,8 +3373,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return textCursor(at: p) ?? elementCursor(at: p)
     }
 
-    private func updateLinkCursor(_ p: CGPoint?) {
-        if let cursor = p.flatMap({ resolvedCursor(at: $0) }) { cursor.set(); linkCursor = true }
+    private func updateLinkCursor(_ cursor: NSCursor?) {
+        if let cursor { cursor.set(); linkCursor = true }
         else if linkCursor { NSCursor.arrow.set(); linkCursor = false }
     }
 
@@ -5545,7 +5545,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             leaveRustHover()
             prepareInput()
             withPointerHits(at: p) {
-                updateLinkCursor(p)
+                updateLinkCursor(resolvedCursor(at: p))
                 updateTextActionHover(p)
                 updateHover(p)
                 updateChartHover(p)
@@ -5573,9 +5573,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func followPageHover(_ event: NSEvent, at point: CGPoint) -> Bool {
         guard let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor else { return false }
         rustHover = true
-        let cursor = pointerCursor.map { $0(point) } ?? Self.cursor(named: name)
-        if let cursor { cursor.set(); linkCursor = true }
-        else if linkCursor { updateLinkCursor(nil) }
+        updateLinkCursor(pointerCursor.map { $0(point) } ?? Self.cursor(named: name))
         return true
     }
 

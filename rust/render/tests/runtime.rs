@@ -6428,6 +6428,28 @@ ZStack(alignment: .topLeading) {
 }
 
 #[test]
+fn page_pointer_owns_row_feedback() {
+    use loom_runtime::{controls::Point, page::{Page, Surface}};
+    let source = r##"
+    state n = 0
+    ScrollView {
+        List(spacing: 0) {
+            for i in range(50) key i {
+                Rect().fill("#4080ff").frame(height: 40).hoverColor("#ff0000").pressColor("#00ff00")
+                    .pressScale(0.95).tooltip("Row").onTap { n += i }
+            }.rowHeight(40)
+        }
+    }"##;
+    let surface = Surface { viewport: Size { width: 120., height: 120. }, ..Surface::default() };
+    let bytes = compiled(source);
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let point = Point { x: 60., y: 60. };
+    assert!(page.control_hit(point).unwrap().is_some());
+    assert!(!page.needs_platform_pointer(point, false).unwrap());
+    assert!(!page.needs_platform_pointer(point, true).unwrap());
+}
+
+#[test]
 fn a_press_on_a_movable_row_belongs_to_the_row_drag() {
     use loom_runtime::{
         controls::Point,

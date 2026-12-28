@@ -173,7 +173,20 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let window = Point { x: number(wx)?, y: number(wy)? };
                     let allows_focus = match event { Control::ClickPress { point, .. } => !live.page.declines_focus_at(point).ok()?, _ => false };
                     let revision = live.page.snapshot().ok()?.revision;
-                    let (snapshot, changes) = live.page.step_inputs(&[], &[TimedInput { time: surface.now, event }], surface, &mut live.metrics,
+                    let mut inputs = [TimedInput { time: surface.now, event }; 2];
+                    let first = match event {
+                        Control::ClickPress { point, .. } => Some(Control::PressHandlerBegin { point, replacing: true }),
+                        Control::Release { point, .. } => Some(Control::PressHandlerEnd { point: Some(point) }),
+                        Control::CancelPress => Some(Control::PressHandlerEnd { point: None }),
+                        _ => None,
+                    };
+                    let inputs = if let Some(first) = first {
+                        inputs[0].event = first;
+                        &inputs[..]
+                    } else {
+                        &inputs[1..]
+                    };
+                    let (snapshot, changes) = live.page.step_inputs(&[], inputs, surface, &mut live.metrics,
                         |_, local, _| Tap { local: local.unwrap_or_default(), window, modifiers }).ok()?;
                     let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing;
                     live.surface = surface;
