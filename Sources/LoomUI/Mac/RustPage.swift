@@ -311,21 +311,21 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if keepingDetached { return }
         for control in movedMedia.values { view.applyNativePose(.identity, to: control) }
         movedMedia.removeAll()
-        for slot in media.mounts.values {
-            let e = slot.element
-            view.controlElements[ObjectIdentifier(e)] = nil; e.adoptSlot(e.frame, under: nil); view.retiredSlots.append(e)
-        }
+        for slot in media.mounts.values { retireSlot(slot.element) }
         mediaStale = true
         media = LoomPageSlots(); mediaHosts.removeAll(); mediaRaised.removeAll(); lifted.removeAll(); mediaScrolls.removeAll(); mediaPins.removeAll(); mediaOrder = nil
+    }
+    private func retireSlot(_ element: Element) {
+        view.controlElements[ObjectIdentifier(element)] = nil
+        element.adoptSlot(element.frame, under: nil)
+        view.retiredSlots.append(element)
     }
     private func placeMediaSlots() -> Bool {
         guard view.rustMediaSlots || !media.mounts.isEmpty else { return true }
         let moved = mediaShift != shown
         if !mediaStale { if moved { mediaShift = shown; view.syncFields(resizeOnly: true) }; return true }
         mediaShift = shown
-        guard let page, let changed = media.update(page, view.rustSlotKinds, view.runtime.document, follows: { [view] in view.nativeControl(for: $0)?.followsAncestorOpacity == true }, remove: { [view] in
-            view.controlElements[ObjectIdentifier($0)] = nil; $0.adoptSlot($0.frame, under: nil)
-        }) else { return false }
+        guard let page, let changed = media.update(page, view.rustSlotKinds, view.runtime.document, follows: { [view] in view.nativeControl(for: $0)?.followsAncestorOpacity == true }, remove: retireSlot) else { return false }
         view.pendingChildViews.bind(media)
         mediaStale = false
         if !changed { if moved { view.syncFields(resizeOnly: true) }; return true }
