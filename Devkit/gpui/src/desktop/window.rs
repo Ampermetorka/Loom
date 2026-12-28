@@ -5,7 +5,7 @@ use gpui::{
     App, AppContext, AsyncApp, Bounds, ClipboardItem, Context, InteractiveElement, IntoElement,
     KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
     NavigationDirection, ParentElement, Platform, Render, ScrollDelta, ScrollEvent, StyleRefinement, Styled, Subscription, Task, TaskExt, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
-    WindowHandle, WindowKind, WindowOptions, Pixels, Point, canvas, div, px, size,
+    WindowHandle, WindowKind, WindowOptions, Pixels, Point, Size, canvas, div, px, size,
 };
 use futures::{StreamExt, channel::mpsc::UnboundedSender};
 use safer_ffi::prelude::*;
@@ -140,6 +140,7 @@ struct Shown {
     window: gpui::AnyWindowHandle,
     view: gpui::EntityId,
     bounds: Bounds<Pixels>,
+    viewport: Size<Pixels>,
     scale: f32,
     scene: stage::Scene,
     steps: Option<Rc<stage::Steps>>,
@@ -627,9 +628,14 @@ pub(super) fn refresh_cursor(window: &mut Window, cx: &mut App) {
     }
 }
 
+fn page_size(window: &Window) -> Size<Pixels> {
+    let viewport = window.viewport_size();
+    size(viewport.width, (viewport.height - covered(window)).max(px(0.)))
+}
+
 fn restage(window: &mut Window, cx: &mut App) {
     let Some(shown) = SHOWN.with_borrow(Option::clone)
-        .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.is_marked == stage::SHOWS_DAMAGE.get())
+        .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && s.is_marked == stage::SHOWS_DAMAGE.get())
     else {
         return window.refresh();
     };
@@ -673,7 +679,7 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
     }
     let time = frame_time(cx);
     let Some(shown) = SHOWN.with_borrow(Option::clone)
-        .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && !window.is_a11y_active())
+        .filter(|s| s.window == window.window_handle() && s.scale == window.scale_factor() && s.viewport == page_size(window) && !window.is_a11y_active())
         .filter(|s| s.scene.turns_by(time))
     else {
         return restage(window, cx);
@@ -1093,14 +1099,15 @@ impl Render for Page {
                 panes::enter(window);
                 let handle = window.window_handle();
                 let scale = window.scale_factor();
-                let matches = |s: &Shown| s.window == handle && s.bounds == bounds && s.scale == scale;
+                let viewport = page_size(window);
+                let matches = |s: &Shown| s.window == handle && s.bounds == bounds && s.viewport == viewport && s.scale == scale;
                 let next = NEXT.take().filter(|n| window.is_visible() && matches(n));
                 let staged = next.or_else(|| {
                     stage::expect_single_frame();
                     let scene = stage_frame(bounds, window, cx)?;
                     let is_still = !window.is_a11y_active() && scene.is_still();
                     let steps = is_still.then(|| Rc::new(stage::Steps::new(&scene, scale, cx)));
-                    Some(Shown { window: handle, view: window.current_view(), bounds, scale, scene, steps, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
+                    Some(Shown { window: handle, view: window.current_view(), bounds, viewport, scale, scene, steps, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
                 });
                 let Some(shown) = staged else {
                     if !window.is_visible() {
