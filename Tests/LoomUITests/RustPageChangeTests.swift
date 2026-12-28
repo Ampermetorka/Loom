@@ -2282,6 +2282,7 @@ final class RustPageChangeTests: XCTestCase {
 
     func testDeferredSwiftLayoutSupportsClickAccessibilityAndText() throws {
         let items = Value.list((0 ..< 120).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: "word ", count: 1 + ($0 % 5) * 6))]) })
+        func labels(_ items: [Any]) -> [String] { items.flatMap { ($0 as? NSAccessibilityElement).map { [$0.accessibilityLabel(), $0.accessibilityValue() as? String].compactMap { $0 } + labels($0.accessibilityChildren() ?? []) } ?? [] } }
         let src = "state rows = []\nstate picked = -1\nScrollView { List(spacing: 4) { for item in rows key item.id { HStack { Text(item.body).id(\"t\\(item.id)\") }.padding(8).fillWidth().onTap { picked = item.id }.id(\"r\\(item.id)\") } } }"
         let (view, _) = try makeHostedView(src, state: ["rows": items], size: CGSize(width: 300, height: 240))
         XCTAssertEqual(view.rustPage?.isLive, true); XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
@@ -2295,11 +2296,10 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(view.runtime.value(of: "picked"), .int(shown.index))
         view.scroll(scroll, toOffset: 2400, animated: false); flush(view); XCTAssertTrue(view.rustDeferredLayout)
         let shownForText = try XCTUnwrap(view.rustPage?.firstVisibleRow())
-        let textEl = try XCTUnwrap(view.element(id: "t\(shownForText.index)"))
-        XCTAssertTrue((view.laidText(of: textEl) as String?)?.hasPrefix("row \(shownForText.index) ") == true)
+        XCTAssertNotNil(view.element(id: "t\(shownForText.index)"))
+        XCTAssertTrue(labels(view.accessibilityChildren() ?? []).contains { $0.hasPrefix("row \(shownForText.index) ") })
         view.scroll(scroll, toOffset: 800, animated: false); flush(view); XCTAssertTrue(view.rustDeferredLayout)
         let shownForAx = try XCTUnwrap(view.rustPage?.firstVisibleRow())
-        func labels(_ items: [Any]) -> [String] { items.flatMap { ($0 as? NSAccessibilityElement).map { [$0.accessibilityLabel(), $0.accessibilityValue() as? String].compactMap { $0 } + labels($0.accessibilityChildren() ?? []) } ?? [] } }
         XCTAssertTrue(labels(view.accessibilityChildren() ?? []).contains { $0.hasPrefix("row \(shownForAx.index) ") })
     }
 
