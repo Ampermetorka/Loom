@@ -2962,6 +2962,7 @@ private extension LoomPipeline {
 #if LOOM_NO_SWIFT_ENGINE
 final class LoomRustLayerPage {
     private unowned let host: LoomLayerHost
+    private var frames: LoomFrameLink?, deadline = Double.infinity
     private let root = LoomPlaneLayer.make(), display: LoomMacDisplay
     private var session: LoomRustSession?, parts: [UInt64: (LoomLayer, Element?)] = [:]
     private var bytes = [UInt8](repeating: 0, count: 4096)
@@ -2976,7 +2977,7 @@ final class LoomRustLayerPage {
         host.content.addSublayer(display.lowerRoot); host.content.addSublayer(root)
     }
 
-    func reset() { session = nil }
+    func reset() { session = nil; frames = nil }
 
     func present(_ size: CGSize, layout: Bool) -> Bool {
         let runtime = host.runtime, text = host.textSystem, scale = text.scale
@@ -2999,6 +3000,14 @@ final class LoomRustLayerPage {
         if display.upperRoot.superlayer !== upper { upper.addSublayer(display.upperRoot) }
         for plane in [host.content, display.lowerRoot, root, display.upperRoot] { plane.frame = CGRect(origin: .zero, size: size); plane.contentsScale = scale }
         if display.present(page: page.id, scale: scale) == .fallback { return fail(display.fallbackReason ?? "display") }
+        deadline = page.motion.map { $0.flags & 1 == 0 ? $0.deadline : 0 } ?? .infinity
+        if !deadline.isFinite { frames = nil }
+        else if frames == nil {
+            frames = LoomScreenFrames.shared.link { [weak self] _ in
+                guard let self, self.deadline <= Date().timeIntervalSince1970, !self.host.hasPendingUpdate else { return }
+                _ = self.present(self.host.size, layout: false)
+            }
+        }
         for (id, part) in parts where part.0.superlayer == nil {
             if part.1 == nil { part.0.endShading() } else { host.pipeline.renderer.unhost(part.0) }
             parts[id] = nil
