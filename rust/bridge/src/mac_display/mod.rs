@@ -2513,14 +2513,14 @@ impl Presenter {
                             color,
                             tint,
                         } => {
-                            if s.layout.vector_stroke(cmd.element).moves {
+                            if !self.direct_controls && s.layout.vector_stroke(cmd.element).moves {
                                 self.reason = format!("Unsupported moving stroke of a vector at element {}", cmd.element);
                                 return None;
                             }
                             let frame = snap_frame(frame);
                             style.rect(frame);
                             let raster = s.session.values().truth(last(113)).unwrap_or(false);
-                            let layers = self.vectors.layers(&s, cmd.element, op, frame);
+                            let layers = self.vectors.layers(&s, cmd.element, op, frame, self.direct_controls && !raster);
                             if raster && let Some(path) = layers.as_deref().and_then(|paths| vectors::bitmap(paths, frame, scale)) {
                                 *style = path.style.clone();
                                 style.rect(frame);
