@@ -3,7 +3,7 @@ import Foundation
 import LoomCore
 
 extension Screen {
-    static let rustKeys = ProcessInfo.processInfo.environment["TG_RUST_KEYS"] == "1"
+    static var rustKeys = ProcessInfo.processInfo.environment["TG_RUST_KEYS"] == "1"
 
     private static let rustKeyCodes: [String: Int] = [
         "left": 123, "right": 124, "down": 125, "up": 126, "escape": 53, "pageup": 116, "pagedown": 121, "home": 115,

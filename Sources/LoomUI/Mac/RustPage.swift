@@ -415,41 +415,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         #endif
     }
     private final class Root: CALayer { var show: (() -> Void)?; override func layoutSublayers() { show?() } }
-    private struct Row { let node: Int32, index: Int, place: CGFloat }
-    private struct Scroll { let instance: Int, node: Int32, offset: CGPoint, content: CGSize, size: CGSize; var row: Row? }
-
-    private struct Place {
-        weak var element: Element?, rows: Element?
-        var instance: Int
-        let offset: CGPoint, row: Row?, count: Int
-        var isSameList: Bool { rows.map { $0.rowCount == count } ?? false }
-        var bounce: CGFloat { element.map { $0.rendered && $0.kind == .scroll ? $0.overscroll : 0 } ?? 0 }
-        var shift: CGFloat = 0, content = CGSize.zero, size = CGSize.zero
-
-        func distance(deferred: Bool) -> CGFloat? {
-            guard let element, element.rendered else { return nil }
-            if !deferred, shift == 0, let rows, let row, rows.offsetsLaidOut, let place = rows.verticalListPlace, place.scroll === element, row.index <= rows.rowOffsets.count {
-                let top = row.index < rows.rowOffsets.count ? rows.rowOffsets[row.index] : rows.totalHeight
-                if loomRustControls { return loom_slide_delta(element.scrollPosition, offset.x, offset.y, false, row.place, top, place.top) }
-                return row.place - (top + place.top - element.scrollPosition)
-            }
-            if loomRustControls { return loom_slide_delta(element.scrollPosition - shift, offset.x, offset.y, element.kind == .hscroll, .nan, 0, 0) }
-            return element.kind == .hscroll ? element.scrollOffset.x - offset.x : element.scrollPosition - offset.y
-        }
-
-        func request(deferred: Bool) -> Value? {
-            guard let distance = distance(deferred: deferred).map({ loomRustControls ? CGFloat(loom_slide_request($0, bounce)) : $0 - bounce }), distance != 0, loomRustControls || abs(distance) > 0.01 else { return nil }
-            return .list([.int(instance), .double(Double(distance))])
-        }
-    }
-
     private unowned let view: LoomView
     private let root = Root(), display: LoomMacDisplay
     private var page: LoomRustHandle?, opening: Opening?, surface: Surface?, resources = 1
     fileprivate var reason: String?
     private var deadline = Double.infinity, isMoving = false, stopFrames: (() -> Void)?, commitObserver: CFRunLoopObserver?, observing = false
     private var drawn: [UInt64: Drawn] = [:], elementBytes = [UInt8](repeating: 0, count: 4096), isWorking = false, waiting: (reason: LoomRustTimes.Reason, swift: Double)?
-    private var scrollBranches: [Bool] = [], places: [Place] = [], slid: Int?, shown: CGFloat = 0
+    private var scrollBranches: [Bool] = [], places: [LoomRustPlace] = [], slid: Int?, shown: CGFloat = 0
     private(set) var isLive = false, hasFailed = false, hasBusy = false
     var reducesMotion = LoomAccessibilityDisplay.reduceMotion() { didSet { if reducesMotion != oldValue { surfaceChanged() } } }
     var shownContent: CALayer? { isLive ? root : nil }
@@ -1084,23 +1056,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard ask(queues: true).taken else { return false }
         scrollingToRow = true; return true
     }
-    private func readMotion() -> [Scroll]? {
-        guard let page, let bytes = LoomRustHandle.bytes(LoomRustMotion(page.id)) else { return nil }
-        var reader = LoomRustReader(bytes)
-        guard let moving = reader.byte(), let due = reader.double() else { return nil }
-        (isMoving, hasBusy, scrollingToRow, deadline) = (moving & 1 != 0, moving & 2 != 0, moving & 4 != 0, due)
-        var scrolls: [Scroll] = []
-        while !reader.isAtEnd {
-            guard let instance = reader.count(), let node = reader.integer(4) else { return nil }
-            if instance == UInt32.max {
-                guard !scrolls.isEmpty, let index = reader.count(), let place = reader.double() else { return nil }
-                scrolls[scrolls.count - 1].row = Row(node: Int32(truncatingIfNeeded: node), index: index, place: place)
-                continue
-            }
-            guard let x = reader.double(), let y = reader.double(), let cw = reader.double(), let ch = reader.double(), let fw = reader.double(), let fh = reader.double() else { return nil }
-            scrolls.append(Scroll(instance: instance, node: Int32(truncatingIfNeeded: node), offset: CGPoint(x: x, y: y), content: CGSize(width: cw, height: ch), size: CGSize(width: fw, height: fh)))
-        }
-        return scrolls
+    private func readMotion() -> [LoomRustScroll]? {
+        guard let page, let motion = LoomRustHandle.bytes(LoomRustMotion(page.id)).flatMap(LoomRustScroll.read) else { return nil }
+        (isMoving, hasBusy, scrollingToRow, deadline) = (motion.flags & 1 != 0, motion.flags & 2 != 0, motion.flags & 4 != 0, motion.deadline)
+        return motion.scrolls
     }
 
     private func scrollElements() -> [Int32: [Element]] { elements({ $0.kind.isScroll }, branches: scrollBranches) }
@@ -1171,10 +1130,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 if moved, !deferred, !view.natives.isEmpty { slipped.append(element) }
                 else if moved, scroll.row != nil { deferRowReport(element) }
             }
-            let lists = deferred ? [] : (scroll.row.map { row in view.runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? [])
-            var place = Place(element: element, rows: lists.count == 1 ? lists[0] : nil, instance: scroll.instance, offset: scroll.offset, row: scroll.row, count: lists.first?.rowCount ?? 0)
+            var place = LoomRustPlace(element, scroll, lists: deferred ? [] : view.runtime.lazyForEaches)
             place.shift = shifted.first { $0.instance == scroll.instance && $0.element === element }?.shift ?? 0
-            (place.content, place.size) = (scroll.content, scroll.size)
             places.append(place)
             let stretched = element.kind == .scroll && element.scrollPosition != scroll.offset.y
             if !isBuilt, !adoptOffset || stretched, let request = place.request(deferred: deferred) { result.append(request) }
@@ -1182,7 +1139,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return result
     }
 
-    private func lostScroll(from places: [Place], to scrolls: [Scroll]) -> Bool {
+    private func lostScroll(from places: [LoomRustPlace], to scrolls: [LoomRustScroll]) -> Bool {
         var left = places.reduce(into: [Int32: Int]()) { if let element = $1.element, element.rendered { $0[element.node, default: 0] += 1 } }
         for scroll in scrolls { left[scroll.node]? -= 1 }
         return places.contains { place in
@@ -1197,16 +1154,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         var moved = false, known: [Int32: [Element]]?
         if !pageStrips.isEmpty { _ = distances(&known) }
         for var place in places {
-            guard let element = place.element, element.rendered else { continue }
-            place.rows = place.row.flatMap { row in view.runtime.lazyForEaches.first { $0.node == row.node && $0.verticalListPlace?.scroll === element } }
-            for _ in 0 ..< (loomRustControls ? 1 : 4) {
-                guard let distance = place.distance(deferred: false) else { break }
-                let shift = slid == place.instance ? shown : 0
-                let target = loomRustControls ? CGFloat(loom_slide_wake(element.scrollPosition, element.furthestScrollOffset, distance, shift)) : element.clampedScrollOffset(element.scrollPosition - distance + shift)
-                if loomRustControls ? target.isNaN : abs(element.scrollPosition - target) <= 0.01 { break }
-                element.settleScroll(at: target); element.touchToRoot(); moved = true
-                if !loomRustControls { view.settleLazyRowsForRustWake() }
-            }
+            if place.align(to: view.runtime.lazyForEaches, shift: slid == place.instance ? shown : 0, settled: view.settleLazyRowsForRustWake) { moved = true }
         }
         return moved
     }
@@ -1222,22 +1170,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         places[index].shift += delta
     }
 
-    func holdSwiftScrolls() {
-        for index in places.indices {
-            guard loomRustControls, places[index].row != nil, let element = places[index].element, element.rendered else { continue }
-            places[index].shift = element.scrollPosition - places[index].offset.y - (slid == places[index].instance ? shown : 0)
-        }
-    }
-
+    func holdSwiftScrolls() { for index in places.indices { places[index].hold(shown: slid == places[index].instance ? shown : 0) } }
     func adoptRustScrolls() {
         if !pagePins.isEmpty { showPinned() }
-        for index in places.indices {
-            guard case let place = places[index], let element = place.element, element.rendered, element.kind != .hscroll else { continue }
-            let target = element.scrollPosition - place.shift
-            element.adoptRustScroll(content: place.content, size: place.size, offset: place.offset)
-            element.settleScroll(at: target)
-            places[index].shift = 0
-        }
+        for index in places.indices { places[index].adopt() }
     }
 
     func adopt(_ overlay: CALayer, frame: CGRect) {
@@ -2110,7 +2046,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         schedule(); return true
     }
 
-    private func renumber(_ scrolls: [Scroll]) -> Bool {
+    private func renumber(_ scrolls: [LoomRustScroll]) -> Bool {
         guard scrolls.count == places.count, zip(scrolls, places).allSatisfy({ $0.node == $1.element?.node }) else { return places.isEmpty && scrolls.isEmpty }
         let index = slid.flatMap { slid in places.firstIndex { $0.instance == slid } }
         for (at, scroll) in scrolls.enumerated() { places[at].instance = scroll.instance }

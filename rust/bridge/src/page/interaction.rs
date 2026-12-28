@@ -333,7 +333,9 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 w.u32(instance.unwrap_or(u32::MAX))?;
             }
             live.select_text(&events, modifiers, &mut w)?;
-            if changed {
+            if changed && live.metrics.hosted.is_some() {
+                w.byte(1)?;
+            } else if changed {
                 live.page.ensure_display().ok()?;
                 w.put(&frame::encode(live.page.snapshot().ok()?)?)?;
             }

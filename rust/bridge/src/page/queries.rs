@@ -120,7 +120,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let at = u32::try_from(instance).ok()?;
             let session = page.snapshot().ok()?.session;
             let item = session.instances().get(at as usize)?;
-            if !hosted_editor(item.kind) {
+            if !hosted_editor(item.kind) && !matches!(Kind::from_code(item.kind), Some(Kind::Scroll | Kind::HScroll)) {
                 return None;
             }
             let locals = session.instance_locals(at)?;

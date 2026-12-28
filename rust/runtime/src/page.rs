@@ -2492,6 +2492,9 @@ impl<'doc> Page<'doc> {
         let result = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
             self.sync_controls()?;
             let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+            if self.layout.take_jump() {
+                interaction.controls.stop_glide();
+            }
             for choice in &mut interaction.view.choices {
                 choice.scroll(|instance| {
                     let element = self.layout.element(instance as usize).unwrap_or_default();
