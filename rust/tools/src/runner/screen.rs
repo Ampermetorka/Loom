@@ -19,7 +19,7 @@ use loom_runtime::{
         actions::{Actions, Tap},
         batch::{CapturedInstances, Change, Controls, Input as ControlInput, TimedInput},
         input_keys,
-        keyboard::{KeyChord, SHIFT},
+        keyboard::{COMMAND, CONTROL, KeyChord, OPTION, SHIFT},
         page::ControlPage,
     },
     display::{Display, Grid, Stage, Theme},
@@ -984,33 +984,180 @@ impl Screen<'_> {
         self.controls(ControlInput::Focus(Some(i as u32)))
             .map(|_| ())
     }
+    fn focused_field(&self) -> Option<(usize, LayoutKind)> {
+        let index = self.focused()?;
+        let kind = LayoutKind::from_code(self.runtime.instances().get(index)?.kind)?;
+        kind.is_input().then_some((index, kind))
+    }
+
+    fn field_id(&self, index: usize) -> Option<String> {
+        self.ancestors(index).find_map(|i| {
+            let value = self.property(i, PropKey::Id)?;
+            let id = value.as_str()?;
+            (!id.is_empty()).then(|| id.to_owned())
+        })
+    }
+
+    fn offers_handler(&mut self, name: &str, args: &[Input<'_>]) -> Result<bool, String> {
+        let Some(h) = self.doc.handlers.iter().find(|h| &*h.name == name) else {
+            return Ok(false);
+        };
+        let taken = if self.journal.is_some() {
+            args.len()
+        } else {
+            h.parameters
+        };
+        self.runtime
+            .step(&[Event::Handler(name, &args[..taken.min(args.len())])])
+            .map_err(|e| error(self.doc, e))?;
+        let passed = self.runtime.effects().iter().any(|effect| {
+            matches!(
+                effect,
+                Effect::Action { function, .. }
+                    if self
+                        .doc
+                        .functions
+                        .get(*function as usize)
+                        .is_some_and(|name| &**name == "ui.pass")
+            )
+        });
+        self.record()?;
+        self.advance(0.)?;
+        Ok(!passed)
+    }
+
+    fn offers_key(
+        &mut self,
+        name: &str,
+        field: Option<(usize, LayoutKind)>,
+        send: bool,
+        modifiers: &[Input<'_>],
+    ) -> Result<bool, String> {
+        if let Some((index, kind)) = field
+            && matches!(
+                kind,
+                LayoutKind::TextField | LayoutKind::SearchField | LayoutKind::KeyEntry
+            )
+            && let Some(id) = self.field_id(index)
+            && self.offers_handler(
+                "fieldKey",
+                &[
+                    Input::Text(name),
+                    Input::Text(&id),
+                    Input::Bool(send),
+                    Input::List(modifiers),
+                ],
+            )?
+        {
+            return Ok(true);
+        }
+        self.offers_handler(
+            "key",
+            &[
+                Input::Text(name),
+                Input::List(modifiers),
+                Input::Bool(false),
+            ],
+        )
+    }
+
+    fn takes_shortcut(
+        &mut self,
+        chord: &KeyChord,
+        field: Option<(usize, LayoutKind)>,
+        modifiers: &[Input<'_>],
+    ) -> Result<bool, String> {
+        if chord.modifiers & CONTROL == 0 || chord.modifiers & (OPTION | COMMAND) != 0 {
+            return Ok(false);
+        }
+        let name = chord.key.as_str();
+        if name.len() != 1 || !name.as_bytes()[0].is_ascii_alphanumeric() {
+            return Ok(false);
+        }
+        if field.is_some() && matches!(name, "a" | "c" | "x" | "z") {
+            return Ok(false);
+        }
+        let alias = (chord.modifiers & SHIFT == 0).then(|| match name {
+            "f" => Some("search".to_owned()),
+            s if "rt0123456789".contains(s) => Some(format!("cmd{}", s.to_ascii_uppercase())),
+            _ => None,
+        });
+        for candidate in alias.flatten().as_deref().into_iter().chain([name]) {
+            if self.offers_key(candidate, field, false, modifiers)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn key(&mut self, key: &str) -> Result<(), String> {
         let chord = KeyChord::parse(key).ok_or_else(|| format!("unsupported key {key}"))?;
+        let modifiers = input_keys::modifier_names(chord.modifiers)
+            .map(Input::Text)
+            .collect::<Vec<_>>();
+        let field = self.focused_field();
+        if self.takes_shortcut(&chord, field, &modifiers)? {
+            return Ok(());
+        }
+        let nav = input_keys::navigation(chord.code);
+        if let Some((index, kind)) = field {
+            if matches!(
+                kind,
+                LayoutKind::TextField | LayoutKind::SearchField | LayoutKind::KeyEntry
+            ) && self.doc.handlers.iter().any(|h| &*h.name == "fieldKey")
+                && let Some(field_key) = if chord.code == 48 {
+                    Some("tab")
+                } else {
+                    nav.filter(|&name| name != "space")
+                }
+                && self.field_id(index).is_some()
+            {
+                let send = matches!(chord.code, 36 | 76)
+                    && (chord.modifiers & (SHIFT | OPTION) == 0 || chord.modifiers & CONTROL != 0);
+                if self.offers_key(field_key, field, send, &modifiers)? {
+                    return Ok(());
+                }
+            }
+            if chord.code == 48 {
+                if kind == LayoutKind::CodeField {
+                    return Ok(());
+                }
+                return self
+                    .controls(ControlInput::Traverse {
+                        forward: chord.modifiers & SHIFT == 0,
+                    })
+                    .map(|_| ());
+            }
+            let Some(name) = nav else {
+                return Ok(());
+            };
+            return self.controls(ControlInput::Key(name)).map(|_| ());
+        }
         if chord.code == 48 {
+            if self.doc.functions.iter().any(|f| &**f == "ui.pass")
+                && self.offers_handler(
+                    "key",
+                    &[Input::Text("tab"), Input::List(&modifiers), Input::Bool(false)],
+                )?
+            {
+                return Ok(());
+            }
             return self
                 .controls(ControlInput::Traverse {
                     forward: chord.modifiers & SHIFT == 0,
                 })
                 .map(|_| ());
         }
-        let Some(name) = input_keys::navigation(chord.code) else {
+        let Some(name) = nav else {
             return Ok(());
         };
         if self.focused().is_some() && self.controls(ControlInput::Key(name))? {
             return Ok(());
         }
-        if let Some(h) = self.doc.handlers.iter().find(|h| &*h.name == "key") {
-            let modifiers = input_keys::modifier_names(chord.modifiers)
-                .map(Input::Text)
-                .collect::<Vec<_>>();
-            let args = [
-                Input::Text(name),
-                Input::List(&modifiers),
-                Input::Bool(false),
-            ];
-            let taken = if self.journal.is_some() { args.len() } else { h.parameters };
-            self.step(&[Event::Handler("key", &args[..taken.min(args.len())])])?;
-        }
+        let _ = self.offers_handler(
+            "key",
+            &[Input::Text(name), Input::List(&modifiers), Input::Bool(false)],
+        )?;
         Ok(())
     }
 
