@@ -53,7 +53,7 @@ struct LivePage {
     scrolls: ScrollPlaces,
     moves: list_moves::Moves,
     element_scratch: Vec<u8>,
-    control_labels: Vec<Vec<u8>>,
+    control_resources: Vec<Vec<u8>>,
     metrics: Measurements,
     library: std::sync::Arc<library::Library>,
     page: Page<'static>,
@@ -1044,7 +1044,7 @@ fn configured(
                         scrolls: ScrollPlaces::default(),
                         moves: Default::default(),
                         element_scratch: Vec::new(),
-                        control_labels: Vec::new(),
+                        control_resources: Vec::new(),
                         page,
                         surface,
                         shown: (f64::NAN, 0.),
@@ -1231,7 +1231,7 @@ pub(crate) fn open_hosted(
                     scrolls: ScrollPlaces::default(),
                     moves: Default::default(),
                     element_scratch: Vec::new(),
-                    control_labels: Vec::new(),
+                    control_resources: Vec::new(),
                     page,
                     surface,
                     shown: (f64::NAN, 0.),
@@ -1251,37 +1251,49 @@ pub(crate) fn open_hosted(
     )
 }
 
-pub(crate) struct ControlLabels<'a> {
+pub(crate) struct ControlResources<'a> {
     hosted: Option<&'a mut Hosted>,
-    labels: &'a mut Vec<Vec<u8>>,
+    entries: &'a mut Vec<Vec<u8>>,
 }
 
-impl ControlLabels<'_> {
+impl ControlResources<'_> {
     pub(crate) fn clear(&mut self) {
-        self.labels.clear();
+        self.entries.clear();
     }
 
     pub(crate) fn measure(&mut self, text: &str, size: f32, weight: Option<&str>) -> Option<Size> {
         self.hosted.as_mut()?.title(text, size, weight)
     }
 
+    pub(crate) fn panel(&mut self, session: &Session<'_>, instance: u32) -> Option<(u32, u64)> {
+        use std::hash::{Hash, Hasher};
+        let bytes = host::segment_panel(session, instance)?;
+        let mut key = loom_runtime::hashing::WordHasher::default();
+        bytes.hash(&mut key);
+        Some((self.keep(bytes)?, key.finish()))
+    }
+
     pub(crate) fn store(&mut self, text: &str, size: f32, weight: Option<&str>, color: u32) -> Option<u32> {
-        let index = u32::try_from(self.labels.len()).ok().filter(|&i| i < host::CONTROL_LABEL)?;
         let mut bytes = Vec::new();
         host::append_title(text, size, weight, Some(color), &mut bytes)?;
-        self.labels.push(bytes);
-        Some(host::CONTROL_LABEL | index)
+        self.keep(bytes)
+    }
+
+    fn keep(&mut self, bytes: Vec<u8>) -> Option<u32> {
+        let index = u32::try_from(self.entries.len()).ok().filter(|&i| i < host::CONTROL_RESOURCE)?;
+        self.entries.push(bytes);
+        Some(host::CONTROL_RESOURCE | index)
     }
 }
 
 pub(crate) fn with_display<T>(
     id: u64,
-    work: impl FnOnce(loom_runtime::page::Snapshot<'_, 'static>, &mut ControlLabels<'_>) -> T,
+    work: impl FnOnce(loom_runtime::page::Snapshot<'_, 'static>, &mut ControlResources<'_>) -> T,
 ) -> Option<T> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
-    let mut labels = ControlLabels { hosted: live.metrics.hosted.as_mut(), labels: &mut live.control_labels };
+    let mut labels = ControlResources { hosted: live.metrics.hosted.as_mut(), entries: &mut live.control_resources };
     Some(work(live.page.snapshot().ok()?, &mut labels))
 }
 
@@ -1290,7 +1302,7 @@ pub(crate) fn element(id: u64, instance: u32) -> LoomBridgeAnswer {
         let handle = find::<PageHandle>(id)?;
         let guard = handle.try_lock().ok()?;
         let live = guard.as_ref()?;
-        host::shown_element(&live.page.snapshot().ok()?, instance, &live.control_labels)
+        host::shown_element(&live.page.snapshot().ok()?, instance, &live.control_resources)
     })
 }
 
@@ -1309,7 +1321,7 @@ pub(crate) fn element_into(id: u64, instance: u32, dst: &mut [u8]) -> LoomBridge
         .page
         .snapshot()
         .ok()
-        .and_then(|snapshot| host::shown_element_into(&snapshot, instance, &live.control_labels, &mut scratch))
+        .and_then(|snapshot| host::shown_element_into(&snapshot, instance, &live.control_resources, &mut scratch))
         .is_some();
     if !ok {
         live.element_scratch = scratch;

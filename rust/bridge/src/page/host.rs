@@ -34,7 +34,7 @@ pub(crate) const ROW_PREPARE: u32 = 11;
 pub(crate) const TRANSLATION: u32 = 12;
 
 const SHOWN_LETTERS: u32 = 1 << 31;
-pub(super) const CONTROL_LABEL: u32 = 1 << 30;
+pub(super) const CONTROL_RESOURCE: u32 = 1 << 30;
 const COPY_SHIFT: u32 = 24;
 const TEXT_KEY: u16 = 0;
 const INK_KEY: u16 = 18;
@@ -552,8 +552,8 @@ pub(crate) fn shown_element_into(
     labels: &[Vec<u8>],
     bytes: &mut Vec<u8>,
 ) -> Option<()> {
-    if instance & (SHOWN_LETTERS | CONTROL_LABEL) == CONTROL_LABEL {
-        bytes.clone_from(labels.get((instance ^ CONTROL_LABEL) as usize)?);
+    if instance & (SHOWN_LETTERS | CONTROL_RESOURCE) == CONTROL_RESOURCE {
+        bytes.clone_from(labels.get((instance ^ CONTROL_RESOURCE) as usize)?);
         return Some(());
     }
     if instance & SHOWN_LETTERS == 0 {
@@ -689,6 +689,38 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
     Some(w.0)
 }
 
+pub(super) fn segment_panel(session: &Session<'_>, instance: u32) -> Option<Vec<u8>> {
+    let item = session.instances().get(instance as usize)?;
+    let props = item.properties.slice(session.properties())?;
+    let backdrop = props.iter().rev().find(|p| p.key == 87 && p.action.is_none()).map(|p| p.value);
+    let values = session.values();
+    let mut fields = Vec::new();
+    if let Some(Value::Record(id)) = backdrop {
+        let (keys, items) = values.record(id).ok()?;
+        for (&key, &value) in keys.iter().zip(items) {
+            let name = values.string(key).ok()?;
+            if name != "material" { fields.push((name, value)); }
+        }
+    }
+    if !fields.iter().any(|(key, _)| matches!(*key, "radius" | "cornerRadius")) {
+        fields.push(("radius", Value::Int(999)));
+    }
+    let mut w = Writer(Vec::new());
+    w.byte(Kind::Rect as u8)?;
+    w.count(1)?;
+    w.put(&87u16.to_le_bytes())?;
+    w.byte(7)?;
+    w.count(fields.len() + 1)?;
+    w.string("material")?;
+    w.byte(5)?;
+    w.string("glass")?;
+    for (name, value) in fields {
+        w.string(name)?;
+        w.value(values, value, 1)?;
+    }
+    Some(w.0)
+}
+
 pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, color: Option<u32>, bytes: &mut Vec<u8>) -> Option<()> {
     let mut w = Writer(std::mem::take(bytes));
     let result = (|| -> Option<()> {
@@ -752,7 +784,9 @@ pub(crate) mod tests {
         assert!(answer(request, Some(&w.0)));
     }
 
-    fn opening() -> Vec<u8> {
+    fn opening() -> Vec<u8> { opening_flags(0) }
+
+    fn opening_flags(flags: i64) -> Vec<u8> {
         let mut w = Writer(b"LPI1".to_vec());
         w.byte(6).unwrap();
         w.count(5).unwrap();
@@ -763,7 +797,7 @@ pub(crate) mod tests {
             w.floats(&[side]).unwrap();
         }
         w.byte(3).unwrap();
-        w.put(&0i64.to_le_bytes()).unwrap();
+        w.put(&flags.to_le_bytes()).unwrap();
         w.byte(0).unwrap();
         w.byte(3).unwrap();
         w.put(&1i64.to_le_bytes()).unwrap();
@@ -798,7 +832,11 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn hosted_document(document: &[u8], host: u64) -> u64 {
-        let page = super::super::open_hosted(Some(document), 2, Some(&opening()), Asker::new(host, native));
+        hosted_surface(document, host, 0)
+    }
+
+    pub(crate) fn hosted_surface(document: &[u8], host: u64, flags: i64) -> u64 {
+        let page = super::super::open_hosted(Some(document), 2, Some(&opening_flags(flags)), Asker::new(host, native));
         assert_eq!(page.state, crate::DONE);
         page.id
     }
@@ -1353,9 +1391,7 @@ pub(crate) mod tests {
         };
         let document = loom_compiler::compile(source, &options).unwrap().document.encoded().unwrap();
         let says = |flags: u8| {
-            let mut surface = opening();
-            let at = surface.windows(9).position(|word| word == [3, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
-            surface[at + 1] = flags;
+            let surface = opening_flags(i64::from(flags));
             let page = super::super::open_hosted(Some(&document), 2, Some(&surface), Asker::new(1, native));
             assert_eq!(page.state, crate::DONE);
             let said = [1, 2, 3].map(|instance| {

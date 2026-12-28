@@ -163,7 +163,7 @@ struct Node {
     resource: u64,
     identity: u64,
     instance: u32,
-    label: u32,
+    resource_instance: u32,
     look: u64,
     children: Vec<u64>,
     rgba: Option<std::sync::Arc<[u8]>>,
@@ -303,7 +303,7 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
         event,
         id,
         node.identity,
-        if event == 0 && node.label != 0 { node.label } else { node.instance },
+        if event == 0 && node.resource_instance != 0 { node.resource_instance } else { node.instance },
         &node.style,
         bytes,
         length,
@@ -917,7 +917,7 @@ impl Presenter {
         s: Snapshot<'_, '_>,
         scale: f64,
         command: &mut Option<(usize, u32, u32)>,
-        mut labels: Option<&mut crate::page::ControlLabels<'_>>,
+        mut labels: Option<&mut crate::page::ControlResources<'_>>,
     ) -> Option<Tree> {
         let Some(scene) = s.layout.native_display_scene(s.display, &mut self.scene) else {
             self.reason = "Incomplete display scene".into();
@@ -2513,12 +2513,23 @@ impl Presenter {
                     style.args[5] = scale;
                 }
                 Step::Control { kind, frame } => {
-                    if kind == Kind::StepSlider && let Some(labels) = labels.as_deref_mut()
-                        && let Some(parts) = steps::slider(&s, cmd, frame, node.identity, labels, scale)
-                    {
-                        style.kind = 5;
-                        style.rect(canvas);
-                        style.args[0] = 1.;
+                    let parts = labels.as_deref_mut().and_then(|labels| match kind {
+                        Kind::StepSlider => steps::slider(&s, cmd, frame, node.identity, labels, scale).map(|parts| (parts, 1., None)),
+                        Kind::Segments => steps::segments(scene, &s, cmd, snap_frame(frame), node.identity, labels, scale),
+                        _ => None,
+                    });
+                    if let Some((parts, opacity, clip)) = parts {
+                        if let Some(bounds) = clip {
+                            style.kind = 4;
+                            style.rect(bounds);
+                            style.radii = [bounds.height / 2.; 4];
+                            style.flags = 64;
+                            style.args[5] = opacity;
+                        } else {
+                            style.kind = 5;
+                            style.rect(canvas);
+                            style.args[0] = opacity;
+                        }
                         node.children = tree.take_children();
                         for part in parts {
                             let (place, id) = reserve(part.identity, part.style.kind)?;

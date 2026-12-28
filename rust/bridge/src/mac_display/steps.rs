@@ -1,5 +1,5 @@
 use super::{Node, Snapshot, Style};
-use crate::page::ControlLabels;
+use crate::page::ControlResources;
 use loom_render::{
     list::{Command, Error},
     page_images::PageImages,
@@ -19,7 +19,7 @@ pub(super) fn slider(
     cmd: &loom_runtime::display::Command,
     frame: Frame,
     identity: u64,
-    labels: &mut ControlLabels<'_>,
+    labels: &mut ControlResources<'_>,
     scale: f64,
 ) -> Option<Vec<Node>> {
     let session = page.session;
@@ -97,14 +97,14 @@ pub(super) fn slider(
                 let line = list.text.get(i as usize)?;
                 let (text, size, bounds) = lines.get(line.block as usize)?;
                 let color = line.tint?;
-                node.label = labels.store(text, *size, None, color)?;
-                node.identity |= (u64::from(i) + 1) << 40;
-                node.name = text.clone();
                 node.resource = page.resources;
-                node.style.kind = 9;
-                node.style.frame = [f64::from(line.x), f64::from(line.baseline), bounds.width.ceil(), bounds.height];
-                node.style.color = rgba(color);
-                node.style.args = [f64::from(*size), 0., 1., 0., 0., scale];
+                let frame = Frame {
+                    x: f64::from(line.x),
+                    y: f64::from(line.baseline),
+                    width: bounds.width.ceil(),
+                    height: bounds.height,
+                };
+                place_label(&mut node, labels, i, text, *size, None, color, frame, scale)?;
             }
             _ => return None,
         }
@@ -113,10 +113,154 @@ pub(super) fn slider(
     Some(parts)
 }
 
+fn place_label(
+    node: &mut Node,
+    labels: &mut ControlResources<'_>,
+    index: u32,
+    title: &str,
+    font: f32,
+    weight: Option<&str>,
+    color: u32,
+    frame: Frame,
+    scale: f64,
+) -> Option<()> {
+    node.resource_instance = labels.store(title, font, weight, color)?;
+    node.identity |= (u64::from(index) + 1) << 40;
+    node.name = title.to_owned();
+    node.style.kind = 9;
+    node.style.rect(frame);
+    node.style.color = rgba(color);
+    node.style.args = [f64::from(font), if weight == Some("medium") { 0.23 } else { 0. }, 1., 0., 0., scale];
+    Some(())
+}
+
+pub(super) fn segments(
+    scene: &loom_runtime::display::Scene,
+    page: &Snapshot<'_, '_>,
+    cmd: &loom_runtime::display::Command,
+    frame: Frame,
+    identity: u64,
+    labels: &mut ControlResources<'_>,
+    scale: f64,
+) -> Option<(Vec<Node>, f64, Option<Frame>)> {
+    let (titles, rtl) = page.layout.segment_titles(cmd.element)?;
+    if titles.compact || titles.glass.is_some() || titles.icons.iter().any(|icons| !icons.is_empty()) {
+        return None;
+    }
+    let size = titles.font_size();
+    let mut bounds = Vec::with_capacity(titles.labels.len());
+    let mut widths = Vec::with_capacity(titles.labels.len());
+    for title in &titles.labels {
+        let mut label = labels.measure(title, size, Some("medium"))?;
+        label.width = label.width.ceil();
+        widths.push(label.width);
+        bounds.push(label);
+    }
+    let layout = titles.layout(frame, rtl, &widths);
+    let offset = scene.segment_offset(page.layout, cmd.element);
+    let placed = |r: Frame| Frame {
+        x: frame.x + r.x,
+        y: frame.y + r.y,
+        ..r
+    };
+    let theme = &page.layout.theme;
+    let ink = if titles.white { [1.; 4] } else { theme.token("text") };
+    let color = loom_render::runtime::packed(ink, 1.);
+    let mut parts = Vec::with_capacity(titles.labels.len() + 2);
+    let (resource_instance, look) = labels.panel(page.session, cmd.instance)?;
+    let mut style = Style {
+        kind: 40,
+        ..Style::default()
+    };
+    style.rect(frame);
+    style.args[5] = scale;
+    let glass_identity = identity | (u64::from(theme.dark) << 55);
+    parts.push(Node {
+        identity: glass_identity,
+        instance: cmd.instance,
+        resource_instance,
+        look,
+        resource: page.resources,
+        style,
+        ..Node::default()
+    });
+    if let Some(pill) = scene.selection_pill(page.layout, cmd.element, &layout) {
+        let mut style = Style {
+            kind: 28,
+            color: ink,
+            radii: [pill.height / 2.; 4],
+            flags: 1,
+            ..Style::default()
+        };
+        style.color[3] = titles.pill_alpha(theme.dark);
+        style.rect(placed(pill));
+        parts.push(Node {
+            identity,
+            instance: cmd.instance,
+            style,
+            ..Node::default()
+        });
+    }
+    for (index, (slot, label)) in layout.slots(offset).zip(bounds).enumerate() {
+        let mut node = Node {
+            identity,
+            instance: cmd.instance,
+            resource: page.resources,
+            ..Node::default()
+        };
+        let rect = titles.label(&layout, label, slot, scale);
+        place_label(
+            &mut node,
+            labels,
+            index as u32,
+            &titles.labels[index],
+            size,
+            Some("medium"),
+            color,
+            placed(rect),
+            scale,
+        )?;
+        parts.push(node);
+    }
+    Some((
+        parts,
+        if titles.disabled { 0.45 } else { 1. },
+        (layout.maximum > 0.).then_some(frame),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::Presenter;
     use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+
+    #[test]
+    fn segment_labels_and_the_selection_use_the_same_slots_in_both_directions() {
+        for direction in ["leftToRight", "rightToLeft"] {
+            let document = test_document(&format!(
+                r#"Segments(titles: ["Left", "Right"], selected: 0).layoutDirection(.{direction}).frame(width: 220, height: 40)"#
+            ));
+            let id = crate::page::host::tests::hosted_surface(&document, 1, if direction == "rightToLeft" { 2 } else { 0 });
+            let mut presenter = Presenter::default();
+            let tree = crate::page::with_display(id, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
+                .flatten()
+                .unwrap();
+            let nodes = || tree.nodes.iter().map(|(_, n)| n);
+            assert!(!nodes().any(|n| n.style.kind == 13));
+            let glass = nodes().find(|n| n.style.kind == 40).unwrap();
+            let mut bytes = [0; 128];
+            let row = crate::page::element_into(id, glass.resource_instance, &mut bytes);
+            assert_eq!((row.state, row.id), (crate::DONE, 0));
+            assert!(bytes[..row.length].windows(5).any(|word| word == b"glass"));
+            let pill = nodes().find(|n| n.style.kind == 28 && n.style.color[3] < 0.2).unwrap();
+            let first = nodes().find(|n| n.name == "Left").unwrap();
+            let second = nodes().find(|n| n.name == "Right").unwrap();
+            let center = |frame: [f64; 4]| frame[0] + frame[2] / 2.;
+            assert!((center(first.style.frame) - center(pill.style.frame)).abs() < 1.);
+            assert_eq!(center(first.style.frame) < center(second.style.frame), direction == "leftToRight");
+            assert!(crate::free(id));
+        }
+    }
 
     #[test]
     fn step_titles_and_markers_draw_as_native_text_and_the_thumb_has_a_border() {
@@ -144,7 +288,7 @@ mod tests {
         for text in texts {
             let mut bytes = [0; 128];
             assert!(nodes().any(|n| n.instance == text.instance && n.style.kind == 31));
-            let row = crate::page::element_into(id, text.label, &mut bytes);
+            let row = crate::page::element_into(id, text.resource_instance, &mut bytes);
             assert_eq!((row.state, row.id, bytes[0]), (crate::DONE, 0, 3));
             assert!(
                 bytes[..row.length]
