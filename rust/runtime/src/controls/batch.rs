@@ -679,6 +679,10 @@ impl Controls {
         self.hover
     }
 
+    pub(crate) fn presses(&self) -> bool {
+        self.press.is_some()
+    }
+
     pub(crate) fn hold_deadline(&self) -> Option<f64> {
         self.press.as_ref()?.due
     }

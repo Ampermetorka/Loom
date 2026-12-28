@@ -359,7 +359,7 @@ impl SceneDrawing {
                             scene.glass_tint(style)
                         };
                         if let Some(bytes) = crate::scene_lens::program_with_path(
-                            style, tint, bounds, radius, viewport, scale, 1., active, 1., path,
+                            style, tint, bounds, radius, [1.; 2], viewport, scale, 1., active, 1., path,
                         ) {
                             program = drawing.push_program(bytes)?;
                             if style.clip && path.is_none() {

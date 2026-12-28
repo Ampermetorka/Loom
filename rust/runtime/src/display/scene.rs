@@ -2622,6 +2622,10 @@ impl Traversal<'_> {
             let scaled = self.turned(e, Turn { scale: [answer.scale; 2], ..Turn::STILL }, frame);
             Some(pose.map_or(scaled, |pose| scaled.then(pose)))
         });
+        let pose = answer.and_then(|answer| answer.pull).map_or(pose, |[x, y, right, down]| {
+            let pulled = self.turned(e, Turn { scale: [x, y], angle: 0., offset: [right, down] }, frame);
+            Some(pose.map_or(pulled, |pose| pulled.then(pose)))
+        });
         let scaled = path.and_then(|path| path.scaled(frame));
         let mirrored = self.layout.tree.n(e).has(bit::RTL);
         let unit = effects.and_then(|fx| fx.anchor).map_or([0.5; 2], |a| a.unit(mirrored));

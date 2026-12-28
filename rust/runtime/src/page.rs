@@ -3190,6 +3190,30 @@ impl<'doc> Page<'doc> {
                         changed = true;
                     }
                 }
+                if !self.layout.native_loops {
+                    let is_held = interaction.controls.presses();
+                    for input in inputs {
+                        match input.event {
+                            crate::controls::batch::Input::Press { point } | crate::controls::batch::Input::ClickPress { point, .. }
+                                if is_held && !surface.reduces_motion && !interaction.controls.presses_link() =>
+                            {
+                                if let Some(scene) = interaction.view.scene()
+                                    && let (crate::controls::page::GlassPress::Glass(glass), _) = scene.press_targets(session, &self.layout, point)?
+                                {
+                                    self.layout.press_glass(glass, point, surface.now);
+                                    redraws = true;
+                                }
+                            }
+                            crate::controls::batch::Input::MovePress { point, .. } if is_held => {
+                                redraws |= self.layout.drag_glass(Some(point), surface.now);
+                            }
+                            _ => {}
+                        }
+                    }
+                    if !is_held {
+                        redraws |= self.layout.drag_glass(None, surface.now);
+                    }
+                }
                 if !picked_values.is_empty() {
                     let captured = interaction.controls.capture(session);
                     for (instance, value) in picked_values {
