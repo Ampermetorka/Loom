@@ -694,6 +694,10 @@ impl<'doc> Page<'doc> {
         self.looks_ahead = on;
     }
 
+    pub fn set_flat_tabs(&mut self, flat: bool) {
+        self.layout.tabs.flat = flat;
+    }
+
     pub fn set_loop_pause(&mut self, pause: LoopPause) {
         if self.loop_pause != pause {
             self.loop_pause = pause;
@@ -3795,6 +3799,7 @@ impl<'doc> Page<'doc> {
                 self.session.step(&calls)?;
             }
         }
+        self.session.report_tabs(&mut self.layout)?;
         self.layout.look_for_more(&self.session)?;
         if let (Some(state), Some(captured)) = (&mut self.interaction, captured) {
             state.controls.rebind(captured, &mut self.session);

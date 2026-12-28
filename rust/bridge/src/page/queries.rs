@@ -131,6 +131,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 Ok(())
             }).ok()?;
         }
+        [Input::Text(query @ ("tabState" | "tabMarker"))] => {
+            let layout = page.snapshot().ok()?.layout;
+            w.byte(u8::from(layout.tab_pressed()) | u8::from(layout.holds_tab()) << 1)?;
+            if query == "tabMarker" {
+                if let Some(marker) = layout.tab_marker() { w.floats(&marker)?; }
+            }
+        }
         [Input::Text("nextWake")] => {
             if let Some(wake) = page.snapshot().ok()?.display.drawing()?.next_wake() {
                 w.floats(&[wake])?;

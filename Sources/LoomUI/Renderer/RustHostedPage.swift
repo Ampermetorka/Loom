@@ -12,8 +12,8 @@ final class RustHostedPage {
     private struct Opening: Equatable { let runtime: ObjectIdentifier, theme: Int, isDark: Bool, locale: String, trust: LoomTrust }
     struct Surface: Equatable { let size: CGSize, scale: Double, flags: Int, resources: Int, fields: [Value] }
     struct RowRules: Equatable { var fades = false, backdrop: String? }
-    private(set) var now = 0.0
-    private(set) var hasRow = false
+    private(set) var now = 0.0, hasRow = false, hasTab = false
+    private var holdsTab = false { didSet { if holdsTab != oldValue { TabGroup.holdHand(holdsTab) } } }
     private let swipes: RowSwipes
     private(set) var usesSwipes = false, holdsSwipes = true, isSwiping = false
     private var held: LoomRustSwipe.Held?, swiped: (id: Int, element: Weak)?
@@ -34,7 +34,7 @@ final class RustHostedPage {
     private var sentTextVersion: UInt64?
     private var page: LoomBridgeObject? { session?.handle }
     private var ringed: ElementLink?, knowsRing = true
-    var revealsFocus = false
+    var isAwake = true, revealsFocus = false
     private var landing: [ElementLink] = [], skipsEntrances = false, pulsed: [(row: ElementLink, start: Double)] = []
     private var concealed: [ElementLink] = [], concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
     private var heldPagers: [ObjectIdentifier: Bool] = [:], pagerStepped = false
@@ -49,12 +49,9 @@ final class RustHostedPage {
     private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private weak var runtime: LoomRuntime?
     private(set) var takesKeys = false, reason: String?, isMoving = false, clearsTokens = false, deadline = Double.infinity
-    private(set) var scrolls: [LoomRustScroll] = [], surface: Surface?
-    var isAwake = true
-    private var rowsChanged = false, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
+    private(set) var listsMoved = false, scrolls: [LoomRustScroll] = [], surface: Surface?
+    private var marked: [Value]?, rowsChanged = false, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
-    private var marked: [Value]?
-    private(set) var listsMoved = false
     var holdsLists: Bool { !isAwake && !scrolls.isEmpty }
     var isPulled: Bool { scrolls.contains { $0.isPulled } }
     var scrollOffset: CGPoint? { scrolls.first?.offset }
@@ -67,6 +64,7 @@ final class RustHostedPage {
     }
 
     deinit {
+        if holdsTab { TabGroup.holdHand(false) }
         session?.stopPageRows()
         runtime?.setRustSync(false)
         if artworkSession == loom_image_session() { artworkSlots.values.forEach { loom_image_close($0.id) } }
@@ -199,6 +197,12 @@ final class RustHostedPage {
     var nextWake: Double? {
         var answer = observe([.string("nextWake")])
         return answer?.double()
+    }
+
+    func tabMarker() -> TabGroup.Marker? {
+        guard var r = observe([.string("tabMarker")]), r.byte() != nil, let frame = r.rect(), let radius = r.double(), let pill = r.double(), let plate = r.double(),
+              let pickup = r.rect(), let corner = r.double(), let opacity = r.double() else { return nil }
+        return .init(frame: frame, pill: pill, plates: [(frame, radius, plate), (pickup, corner, opacity)], moves: isMoving)
     }
 
     typealias ParticleFrame = (id: UInt64, runs: Int, sources: Int, cells: [Int], sparks: [Spark])
@@ -712,6 +716,9 @@ final class RustHostedPage {
         pagerStepped = true
         if let time, let list = zip(scrolls, motion.scrolls).first(where: { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }) { turned = (list.0.instance, time) }
         hasRow = motion.flags & 32 != 0
+        if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
+            (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)
+        }
         rowsChanged = rowsChanged || motion.flags & 16 != 0
         clearsTokens = motion.flags & 64 != 0
         if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (hasTurned, listsMoved, concealsAgain) = (true, true, true) }
@@ -767,19 +774,19 @@ extension Screen {
             if held.holdsLists { held.wake(includingSwipes: false) { self.relayout() } }
             self.runHandlers(in: size, at: time)
         }
-        if needsSwiftLayout || (physicsSimulation != nil || holdsInput) && (runtime.hasPendingChanges || runtime.hasDeferredRust) { hear() }
+        if runtime.pageSession == nil, needsSwiftLayout || (physicsSimulation != nil || holdsInput) && (runtime.hasPendingChanges || runtime.hasDeferredRust) { hear() }
         hostedPage = held
         held.revealsFocus = followFocus { held.wake { self.relayout() } }
         if !RustHostedPage.rustOnly, painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
-        let flags = rustFlags | 16 | (painter.glass.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
+        let flags = rustFlags | (document.meta["tabGroup"] != nil && !TabGroup.lensEnabled() ? 2048 : 0) | 16 | (painter.glass.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
         let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
         let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
         guard step() else { return held.reason ?? "page refused" }
         session.engine.hostedSession = held.session
         held.retireArtworkSlots()
-        if needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {
+        if runtime.pageSession == nil, needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {
             hear()
             guard step() else { return held.reason ?? "page refused" }
         }

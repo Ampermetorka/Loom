@@ -1120,6 +1120,10 @@ fn hidden(values: Values<'_>, props: &[EvaluatedProperty]) -> Result<crate::disp
 }
 
 impl PageLayout {
+    pub fn tab_pressed(&self) -> bool {
+        self.tabs.is_held()
+    }
+
     pub fn holds_tab(&self) -> bool {
         self.tabs.grabs()
     }
