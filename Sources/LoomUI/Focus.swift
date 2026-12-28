@@ -24,16 +24,16 @@ extension LoomView {
         if let next = LoomFocusTraversal.next(in: items, after: focused, forward: forward) { focus(next) }
     }
 
-    public func focus(_ e: Element?) { applyFocus(e, placed: false) }
+    public func focus(_ e: Element?) { applyFocus(e, identity: nil) }
 
-    func applyFocus(_ e: Element?, placed: Bool) {
+    func applyFocus(_ e: Element?, identity: UInt64?) {
         if FocusPlan.request(e, isPassive: isPassivePreview) == .ignore { return }
         let announces = focused !== e && window?.firstResponder === self
-        if !placed { rustPage?.tabTarget = nil }
+        rustPage?.trackFocus(e, identity: identity)
         focused = e
         defer { publishFocusedField() }
         guard let e else { focusRing.isHidden = true; return }
-        if !placed, rustPage?.hostedInput(for: e) == nil { wakeSwiftLayout(id: e.style.id) }
+        if rustPage?.tabTarget !== e, rustPage?.hostedInput(for: e) == nil { wakeSwiftLayout(id: e.style.id) }
         guard takeFirstResponder(for: e) else { focusRing.isHidden = true; focusRing.removeFromSuperlayer(); return }
         revealFocused()
         if announces, window?.firstResponder === self, readsSensitive || !accessibilityElements.isEmpty,

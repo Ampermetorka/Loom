@@ -2061,11 +2061,16 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         Self.forEachName(view.runtime.root, nodes: [e.node], where: { $0 === e }) { found = [.int(Int($0.node)), .int(Int($1))] }
         return found
     }
-    weak var tabTarget: Element?
+    private(set) weak var tabTarget: Element?
     private var tabIdentity: Value = .null, tabIndex = 0
+    func trackFocus(_ target: Element?, identity: UInt64?) {
+        guard let target, let id = identity ?? lentIdentity(target) else { tabTarget = nil; return }
+        tabTarget = target
+        tabIdentity = .int(Int(truncatingIfNeeded: id))
+    }
     func refreshTabTarget() {
         if view.runtime.hasPagers, tabTarget != nil { _ = tabRing() }
-        guard let row = tabTarget, row === view.focused, !view.isAttached(row), case let .int(id) = tabIdentity else { return }
+        guard let row = tabTarget, row === view.focused, case let .int(id) = tabIdentity else { return }
         if inputTarget(node: Int(row.node), index: tabIndex, identity: UInt64(truncatingIfNeeded: id), keeping: row) !== row { view.focus(nil) }
     }
     func tabRing() -> (frame: CGRect, radius: CGFloat)? {
@@ -2097,8 +2102,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 if scroll.kind == .hscroll { view.scroll(scroll, byX: delta) } else { view.scroll(scroll, by: delta) }
             }
         }
-        tabTarget = target; tabIdentity = .int(Int(truncatingIfNeeded: identity))
-        view.applyFocus(target, placed: true)
+        view.applyFocus(target, identity: identity)
         settleSlide()
         return true
     }
