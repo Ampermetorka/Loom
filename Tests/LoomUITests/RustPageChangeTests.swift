@@ -688,13 +688,31 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testAFieldIsMadeOnceAndFoundUnderThePointerAfterOpening() throws {
-        try inBothDisplays(trial: true) { _ in
+        try inBothDisplays(trial: true) { rust in
             let view = LoomView(document: try LoomCompiler.compile(TokenFieldTests.source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 400, height: 200), trust: .app), window = makeWindow(frame: view.frame)
             window.contentView = view; defer { window.close() }
             view.updateNow()
             let fields = view.natives.values.compactMap { ($0 as? LoomTokenFieldControl)?.field }, field = try XCTUnwrap(fields.first)
-            XCTAssertEqual(fields.count, 1); XCTAssertTrue(view.tokenField(at: CGPoint(x: field.frame.minX + 20, y: field.frame.minY + 20)) === field)
+            XCTAssertEqual(fields.count, 1); XCTAssertTrue(view.tokenField(at: CGPoint(x: field.frame.minX + 20, y: field.frame.minY + 20)) === field); XCTAssertTrue(field.layer.superlayer is FieldLayer || !rust); XCTAssertNotNil(field.layer.superlayer)
         }
+    }
+
+    func testSlotsUnderAPathADisabledPanelAndEachOtherLookAsInSwift() throws {
+        var pictures: [[NSBitmapImageRep]] = []
+        try inBothDisplays(trial: true) { rust in
+            pictures.append(try ["ZStack { Media(\"#ff0000\").frame(width: 80, height: 80) }.clip().mask(path: \"M40 0L80 80L0 80Z\")",
+                                 "ZStack { Media(\"#ff0000\").frame(width: 80, height: 60) }.disabled(true)",
+                                 "ZStack { for c in [\"#ff0000\", \"#00ff00\", \"#0000ff\", \"#ffff00\"] { Media(c).frame(width: c == \"#ff0000\" ? 80 : c == \"#00ff00\" ? 60 : c == \"#0000ff\" ? 40 : 20, height: 60) } }"].enumerated().map { index, source in
+                let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 100, height: 100), media: { e, _ in
+                    LoomViewSlot(LoomView(document: try! LoomCompiler.compile("Rect().fill(\"\(e.style.image)\").fillWidth().fillHeight()"), frame: .zero, trust: .app))
+                })
+                if !rust { view.nativesFollowPaintOrder = true }
+                for _ in 0 ..< 2 { view.updateNow(); flush(view) }
+                if rust { XCTAssertEqual(view.rustDeferredLayout, index != 1) }
+                return try picture(view)
+            })
+        }
+        for (index, pair) in zip(pictures[0], pictures[1]).enumerated() { XCTAssertLessThan(try differing(pair.0, pair.1), 12, "\(index)"); XCTAssertGreaterThan(try differing(pair.0, pictures[0][(index + 1) % 3]), 100) }
     }
 
     func testSlotsInAPagerMoveWithItsPages() throws {

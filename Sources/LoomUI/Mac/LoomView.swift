@@ -2061,7 +2061,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let order = nativePaintOrder()
             orderNatives(order, in: self)
             nativeOrder = order
-        }
+        } else if natives.isEmpty, rustDeferredLayout { nativeOrder = rustPage?.mediaOrder }
         defer { nativeOrder = nil }
         var presentedChanged = !resizeOnly
         var representatives: [ObjectIdentifier: Element] = [:]
@@ -2405,8 +2405,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             var corners = clip == .viewport ? nil : LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
             let maximum = clip == .viewport ? 0 : corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
             guard let rect = unposed ? unposedFrameInRoot(candidate) : rustPage?.inputFrame(candidate) ?? content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate) else { continue }
-            if case let .record(spec) = candidate.style.mask, spec["path"]?.asString != nil,
-               let mask = (candidate.renderObject as? CALayer)?.mask as? LoomPathMask, mask.lineWidth == 0, let path = mask.path {
+            if case let .record(spec) = candidate.style.mask, let data = spec["path"]?.asString,
+               let path = (candidate.renderObject as? CALayer).map({ ($0.mask as? LoomPathMask).flatMap { $0.lineWidth == 0 ? $0.path : nil } }) ?? LoomPathData.path(data) {
                 let place = plan.place(rect)
                 var transform = CGAffineTransform(a: 1, b: 0, c: 0, d: place.scaleY, tx: place.origin.x, ty: place.origin.y)
                 if let localPath = path.copy(using: &transform) {

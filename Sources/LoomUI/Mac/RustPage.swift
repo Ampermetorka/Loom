@@ -502,8 +502,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                   let own = reader.counts(), let clips = reader.count() else { return false }
             var chain: [Element] = []
             for _ in 0..<clips {
-                guard let kind = reader.byte(), let depth = reader.count(), depth <= own.count, let rect = reader.rect(), let radius = reader.double(), let corners = reader.value() else { return false }
-                let clip = Element.slotAncestor(kind == 0 ? .zstack : kind == 1 ? .hscroll : .scroll, rect, corners: corners, radius: radius, clips: kind != 1 || chain.contains { $0.kind == .scroll })
+                guard let kind = reader.byte(), let depth = reader.count(), depth <= own.count, let rect = reader.rect(), let radius = reader.double(), let corners = reader.value(), let path = reader.value() else { return false }
+                let clip = Element.slotAncestor(kind == 0 ? .zstack : kind == 1 ? .hscroll : .scroll, rect, corners: corners, path: path, radius: radius, clips: kind != 1 || chain.contains { $0.kind == .scroll })
                 scrolls[ObjectIdentifier(clip)] = own[depth...]; chain.append(clip)
             }
             if opacity != 1 { chain.append(.slotAncestor(.zstack, .zero, corners: .null, radius: 0, clips: false, opacity: opacity)) }

@@ -15,6 +15,7 @@ struct Clip {
     kind: u8,
     owner: u32,
     corners: Value,
+    path: Value,
     radius: f64,
 }
 
@@ -40,7 +41,7 @@ fn ancestry(session: &Session<'_>, at: usize) -> Option<Ancestry> {
     while let Some(i) = next {
         let parent = instances.get(i)?;
         let props = parent.properties.slice(session.properties())?;
-        let (mut clips, mut corners, mut radius) = (false, Value::Null, 0.);
+        let (mut clips, mut corners, mut path, mut radius) = (false, Value::Null, Value::Null, 0.);
         for p in props {
             let number = || values.double(p.value);
             match p.key {
@@ -50,7 +51,11 @@ fn ancestry(session: &Session<'_>, at: usize) -> Option<Ancestry> {
                 42 => clips = values.truth(p.value).ok()?,
                 201 => found.raised |= values.truth(p.value).unwrap_or(true),
                 41 | 58 | 97 | 237 | 259 if values.truth(p.value).unwrap_or(true) => return None,
-                79 if values.lookup(p.value, "path").is_ok_and(|path| path != Value::Null) => return None,
+                79 => {
+                    path = values.lookup(p.value, "path").unwrap_or(Value::Null);
+                    let is_drawn = |field| values.lookup(p.value, field).is_ok_and(|v| v != Value::Null);
+                    if path != Value::Null && ["stroke", "outline"].into_iter().any(is_drawn) { return None }
+                }
                 78 if p.value != Value::Null => return None,
                 46 | 146 | 147 => found.moves |= number() != Some(1.),
                 47 | 77 => found.moves |= number() != Some(0.),
@@ -72,10 +77,10 @@ fn ancestry(session: &Session<'_>, at: usize) -> Option<Ancestry> {
         }
         let kind = Kind::from_code(parent.kind);
         if kind == Some(Kind::Fits) { return None }
-        if clips && i != at { found.clips.push(Clip { depth: found.scrolls.len() as u32, kind: 0, owner: i as u32, corners, radius }) }
+        if clips && i != at { found.clips.push(Clip { depth: found.scrolls.len() as u32, kind: 0, owner: i as u32, corners, path, radius }) }
         if let Some(scroll @ (Kind::Scroll | Kind::HScroll)) = kind {
             found.scrolls.push(i as u32);
-            found.clips.push(Clip { depth: found.scrolls.len() as u32, kind: 1 + u8::from(scroll == Kind::Scroll), owner: i as u32, corners: Value::Null, radius: 0. });
+            found.clips.push(Clip { depth: found.scrolls.len() as u32, kind: 1 + u8::from(scroll == Kind::Scroll), owner: i as u32, corners: Value::Null, path: Value::Null, radius: 0. });
         }
         next = parent.parent.map(|n| n as usize);
     }
@@ -125,6 +130,7 @@ pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
             w.byte(clip.kind)?; w.u32(clip.depth)?;
             w.floats(&[frame.x, frame.y, frame.width, frame.height, clip.radius])?;
             w.value(session.values(), clip.corners, 0)?;
+            w.value(session.values(), clip.path, 0)?;
         }
         let locals = session.instance_locals(at as u32)?;
         w.count(locals.len())?;
