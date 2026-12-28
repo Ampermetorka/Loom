@@ -477,7 +477,7 @@ public final class Element {
 
     func headerHeight(at index: Int) -> CGFloat {
         let height = rowHeights[index]
-        if LayoutEngine.measured(height) { return height }
+        if LoomRowGeometry.measured(height) { return height }
         return gridGeometry != nil && estimatedHeaderHeight > 0 ? estimatedHeaderHeight : rowHeightEstimate
     }
 
@@ -5417,7 +5417,7 @@ public final class LoomRuntime {
 
     private func storedRowHeight(_ value: Value) -> CGFloat {
         guard let height = value.asFiniteDouble, height >= 0, height <= Double(Int32.max) else { return 0 }
-        return LayoutEngine.stored(CGFloat(height))
+        return LoomRowGeometry.stored(CGFloat(height))
     }
 
     private func directRowField(_ node: Node, _ prop: PropValue?) -> LoomFieldSite? {
@@ -5450,7 +5450,7 @@ public final class LoomRuntime {
             }
         default:
             guard let hint = rowHeightHint else { return [CGFloat](repeating: 0, count: items.count) }
-            return items.map { hint(e, $0).map(LayoutEngine.stored) ?? 0 }
+            return items.map { hint(e, $0).map(LoomRowGeometry.stored) ?? 0 }
         }
     }
 
@@ -5460,7 +5460,7 @@ public final class LoomRuntime {
         switch node.prop(.rowHeight) {
         case let .constant(value): return storedRowHeight(value)
         case let .expr(x): return storedRowHeight(eval(x, rowLocals(e, node: node, item: item, index: 0)))
-        default: return rowHeightHint?(e, item).map(LayoutEngine.stored) ?? 0
+        default: return rowHeightHint?(e, item).map(LoomRowGeometry.stored) ?? 0
         }
     }
 
@@ -7006,8 +7006,8 @@ public final class LoomRuntime {
         func updatedHint(for item: Value, replacing old: CGFloat, estimate: CGFloat) -> (height: CGFloat, reflow: Bool)? {
             let height = hintedHeight(e, item)
             guard old.bitPattern != height.bitPattern else { return nil }
-            let before = LayoutEngine.measured(old) ? old : estimate
-            let after = LayoutEngine.measured(height) ? height : estimate
+            let before = LoomRowGeometry.measured(old) ? old : estimate
+            let after = LoomRowGeometry.measured(height) ? height : estimate
             return (height, before != after)
         }
 

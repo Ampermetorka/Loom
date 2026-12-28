@@ -82,7 +82,7 @@ extension Element {
 
     func headerSpan(at index: Int) -> (lead: CGFloat, end: CGFloat) {
         let whole: (lead: CGFloat, end: CGFloat) = (0, headerHeight(at: index))
-        guard LayoutEngine.measured(rowHeights[index]), let rows = lazyRows, index < rows.count, let row = rows[index] else { return whole }
+        guard LoomRowGeometry.measured(rowHeights[index]), let rows = lazyRows, index < rows.count, let row = rows[index] else { return whole }
         let views = stickyViews(in: row)
         guard let header = views.first, header !== row, let first = row.layoutChildren.first else { return whole }
         let top = first.frame.minY - (first.style.margin?.top ?? 0)

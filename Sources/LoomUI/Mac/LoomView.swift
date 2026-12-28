@@ -4915,7 +4915,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             var probed = false
             var i = first
             while needed.findMissing(&i, in: fe, offsets: offsets) {
-                if probe == nil { probe = !fe.rowHeightList.contains(where: LayoutEngine.measured) }
+                if probe == nil { probe = !fe.rowHeightList.contains(where: LoomRowGeometry.measured) }
                 if let created = runtime.realize(fe, row: i) { newlyRealized.append(created) }
                 changed = true
                 prefetchNear = true
@@ -5243,7 +5243,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let layer = e.renderObject as? ScrollLayer, let scoped = renderer.scopedScrollHost(e) else { return false }
         let lists = lazyLists(in: e)
         guard onlyScrollTouched(e, path), lists.count == 1, let fe = lists.first, !fe.isLazyGrid, fe.stickyRows == nil,
-              fe.rowCount > 0, fe.rowOffsets.count == fe.rowCount, fe.rowHeightList.contains(where: LayoutEngine.measured),
+              fe.rowCount > 0, fe.rowOffsets.count == fe.rowCount, fe.rowHeightList.contains(where: LoomRowGeometry.measured),
               let (_, origin) = fe.verticalListPlace else { return false }
         var needed = LoomRowWindow(top: e.scrollOffset.y - origin, viewport: e.frame.height, padding: lazyViewportPadding)
         if let reach = layer.glideAhead(at: e.scrollOffset.y) {

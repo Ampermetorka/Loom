@@ -28,12 +28,8 @@ enum MeasureWidthRange: UInt8 {
 
 public final class LayoutEngine {
     public let measurer: TextMeasurer
-    private var storedMeasureCount = 0
+    public private(set) var measureCount = 0
     package private(set) var alternativeSwitchCount = 0
-    public private(set) var measureCount: Int {
-        get { storedMeasureCount }
-        set { storedMeasureCount = newValue }
-    }
     private var storedPlaceCount = 0
     private var storedArrangeCount = 0
     public var placeCount: Int { storedPlaceCount }
@@ -48,11 +44,7 @@ public final class LayoutEngine {
     private var bandsStacks = false
     public var visibleReflowOnly = false
     public var resizeMargin: CGFloat = 250
-    private var storedRightToLeft = false
-    public var rightToLeft: Bool {
-        get { storedRightToLeft }
-        set { storedRightToLeft = newValue }
-    }
+    public var rightToLeft = false
     private var activeScrollV: (scroll: Element, viewport: CGFloat)? = nil
     private var activeScrollH: (scroll: Element, viewport: CGFloat)? = nil
     private var deferredResize: [Element] = []
@@ -674,7 +666,7 @@ public final class LayoutEngine {
         guard !e.needsLayout, !e.subtreeNeedsLayout, e.storedStyle.layoutBox == nil else { return false }
         if e.mirroredInParent, let parent = e.layoutParent {
             var mirrored = frame
-            mirrored.origin.x = mirrorWidth(parent) - frame.maxX
+            mirrored.origin.x = LoomRowGeometry.mirrorWidth(parent) - frame.maxX
             return e.frame == mirrored
         }
         return e.frame == frame
@@ -771,17 +763,13 @@ public final class LayoutEngine {
     private func directed(_ e: Element, _ frame: CGRect) -> CGRect {
         resolveDirection(e)
         guard e.storedDirection & Element.directionMirrored != 0, let p = e.layoutParent else { return frame }
-        return CGRect(x: LayoutEngine.mirrorWidth(p) - frame.maxX, y: frame.minY, width: frame.width, height: frame.height)
-    }
-
-    package static func mirrorWidth(_ p: Element) -> CGFloat {
-        p.kind == .hscroll ? max(p.contentSize.width, p.frame.width) : p.frame.width
+        return CGRect(x: LoomRowGeometry.mirrorWidth(p) - frame.maxX, y: frame.minY, width: frame.width, height: frame.height)
     }
 
     func logicalFrame(_ e: Element) -> CGRect {
         guard e.storedDirection & Element.directionMirrored != 0, let p = e.layoutParent else { return e.frame }
         let f = e.frame
-        return CGRect(x: LayoutEngine.mirrorWidth(p) - f.maxX, y: f.minY, width: f.width, height: f.height)
+        return CGRect(x: LoomRowGeometry.mirrorWidth(p) - f.maxX, y: f.minY, width: f.width, height: f.height)
     }
 
     private func isFixedSpacer(_ c: Element, vertical: Bool) -> Bool {
@@ -2095,10 +2083,10 @@ public final class LayoutEngine {
                         let start = y
                         for rc in row.layoutChildren { put(rc) }
                         let h = y - start
-                        heights[i] = LayoutEngine.stored(h)
+                        heights[i] = LoomRowGeometry.stored(h)
                     } else {
                         let h = heights[i]
-                        y += LayoutEngine.measured(h) ? h : (estimated > 0 ? estimated : 44)
+                        y += LoomRowGeometry.measured(h) ? h : (estimated > 0 ? estimated : 44)
                     }
                 }
                 swap(&offsets, &st.rowOffsets)
@@ -2203,25 +2191,17 @@ public final class LayoutEngine {
         didSet { if !settlesRows { revealedStrips.removeAll() } }
     }
     private var revealedStrips = Set<ObjectIdentifier>()
-    private var storedRowsResized = false
-    public var rowsResized: Bool {
-        get { storedRowsResized }
-        set { storedRowsResized = newValue }
-    }
+    public var rowsResized = false
 
     @inline(__always)
-    static func stored(_ h: CGFloat) -> CGFloat { h == 0 ? -0.0 : h }
-
-    @inline(__always)
-    public static func measured(_ h: CGFloat) -> Bool { h.bitPattern != 0 }
-
+    public static func measured(_ h: CGFloat) -> Bool { LoomRowGeometry.measured(h) }
 
     private func isOutside(_ row: Element, at i: Int, of c: Element, _ band: (lo: CGFloat, hi: CGFloat)) -> Bool {
         let s = c.lazyState
         guard row !== s.pinnedRow else { return false }
         let y = s.rowOffsets[i], h = s.rowHeights[i]
         let estimate = c.estimatedRowHeight > 0 ? c.estimatedRowHeight : 44
-        guard y + (LayoutEngine.measured(h) ? h : estimate) < band.lo || y > band.hi else { return false }
+        guard y + (LoomRowGeometry.measured(h) ? h : estimate) < band.lo || y > band.hi else { return false }
         guard visibleReflowOnly else { return true }
         let top = c.layoutParent?.storedStyle.padding.top ?? 0
         return row.layoutChildren.allSatisfy { $0.frame != .zero && ($0.frame.maxY - top < band.lo || $0.frame.minY - top > band.hi) }
@@ -2291,12 +2271,12 @@ public final class LayoutEngine {
                 h += main
             }
             let old = s.rowHeights[i]
-            let expected = LayoutEngine.measured(old) ? old : estimate
+            let expected = LoomRowGeometry.measured(old) ? old : estimate
             if h == expected {
-                s.setRowHeight(i, LayoutEngine.stored(h))
+                s.setRowHeight(i, LoomRowGeometry.stored(h))
             } else {
-                changed.append((i, LayoutEngine.stored(h)))
-                if LayoutEngine.measured(old) { rowsResized = true }
+                changed.append((i, LoomRowGeometry.stored(h)))
+                if LoomRowGeometry.measured(old) { rowsResized = true }
             }
             if c.estimatedRowHeight == 0 && h > 0 && i < firstRow.0 { firstRow = (i, h) }
         }
@@ -2338,7 +2318,7 @@ public final class LayoutEngine {
             var startY = s.listBase
             if from > 0 {
                 let h = s.rowHeights[from - 1]
-                startY = s.rowOffsets[from - 1] + (LayoutEngine.measured(h) ? h : estimate) + spacing
+                startY = s.rowOffsets[from - 1] + (LoomRowGeometry.measured(h) ? h : estimate) + spacing
             }
             let last = Swift.max(through, from)
             if let moved = firstMovedRow(s, from: from, startY: startY, through: last, spacing: spacing, estimate: estimate) {
@@ -2386,7 +2366,7 @@ public final class LayoutEngine {
         }
         let h = s.rowHeights[count - 1]
         let estimate = c.estimatedRowHeight > 0 ? c.estimatedRowHeight : 44
-        c.totalHeight = s.rowOffsets[count - 1] + (LayoutEngine.measured(h) ? h : estimate)
+        c.totalHeight = s.rowOffsets[count - 1] + (LoomRowGeometry.measured(h) ? h : estimate)
     }
 
     private func finishPlacement(_ s: ScrollState, _ processed: [Element], origin: CGPoint, width: CGFloat, proposal: CGSize) {
@@ -2420,7 +2400,7 @@ public final class LayoutEngine {
         for index in 0..<n {
             let raw = heights[index]
             let height = Double(raw)
-            if firstShort < 0 && raw < 0.25 && LayoutEngine.measured(raw) { firstShort = index }
+            if firstShort < 0 && raw < 0.25 && LoomRowGeometry.measured(raw) { firstShort = index }
             extent = (height >= 0.25 ? 1.0 : -1.0) * scale + bias + height
             offsets[index] = base == 0 ? CGFloat(running) : CGFloat(running) + base
             running += extent
@@ -2444,7 +2424,7 @@ public final class LayoutEngine {
         while i < end {
             if offsets[i] != y { return i }
             let h = heights[i]
-            y += (LayoutEngine.measured(h) ? h : estimate) + spacing
+            y += (LoomRowGeometry.measured(h) ? h : estimate) + spacing
             i += 1
         }
         return end < count && offsets[end] != y ? end : nil
@@ -2466,7 +2446,7 @@ public final class LayoutEngine {
         for i in from..<end {
             offsets[i] = y
             let h = heights[i]
-            y += (LayoutEngine.measured(h) ? h : estimate) + spacing
+            y += (LoomRowGeometry.measured(h) ? h : estimate) + spacing
         }
         if end == count {
             total = y - spacing

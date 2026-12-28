@@ -62,7 +62,7 @@ extension Element {
         guard let col = gridColumn(i) else {
             return CGRect(x: 0, y: rowOffsets[i], width: g.width, height: headerHeight(at: i))
         }
-        let h = LayoutEngine.measured(rowHeights[i]) ? rowHeights[i] : rowHeightEstimate
+        let h = LoomRowGeometry.measured(rowHeights[i]) ? rowHeights[i] : rowHeightEstimate
         return CGRect(x: g.x(column: col), y: rowOffsets[i], width: g.cellWidth, height: h)
     }
 
@@ -147,7 +147,7 @@ extension Element {
         var i = first
         while i < rowCount && s.rowOffsets[i] < end {
             let h = s.rowHeights[i]
-            let height = LayoutEngine.measured(h) ? h : rowHeightEstimate
+            let height = LoomRowGeometry.measured(h) ? h : rowHeightEstimate
             if height > 0.5, s.rowOffsets[i] + height > top + 0.5, !gridSectionStart(i).header {
                 let row = s.lazyRows?[i]
                 if row != nil || !editing {
@@ -198,7 +198,7 @@ extension Element {
 extension LayoutEngine {
     func gridHeight(_ c: Element, _ i: Int, estimate: CGFloat) -> CGFloat {
         let h = c.lazyState.rowHeights[i]
-        return LayoutEngine.measured(h) ? h : estimate
+        return LoomRowGeometry.measured(h) ? h : estimate
     }
 
     func fillGrid(_ c: Element, from: Int, _ g: GridGeometry) {
@@ -259,7 +259,7 @@ extension LayoutEngine {
                     while i < stop {
                         os[i] = y
                         let h = hs[i]
-                        rowH = max(rowH, LayoutEngine.measured(h) ? h : estimate)
+                        rowH = max(rowH, LoomRowGeometry.measured(h) ? h : estimate)
                         i += 1
                     }
                     y += rowH + g.rowSpacing
@@ -267,7 +267,7 @@ extension LayoutEngine {
                 if i < n {
                     os[i] = y
                     let h = hs[i]
-                    y += (LayoutEngine.measured(h) ? h : headerEstimate) + g.rowSpacing
+                    y += (LoomRowGeometry.measured(h) ? h : headerEstimate) + g.rowSpacing
                     i += 1
                 }
             }
@@ -277,7 +277,7 @@ extension LayoutEngine {
     }
 
     private func resizeGridCells(_ s: ScrollState, height: CGFloat) {
-        updateGridCells(s) { _, old in LayoutEngine.measured(old) ? height : 0 }
+        updateGridCells(s) { _, old in LoomRowGeometry.measured(old) ? height : 0 }
     }
 
     private func clearUnrealizedGridCells(_ s: ScrollState) {
@@ -351,7 +351,7 @@ extension LayoutEngine {
                     continue
                 }
             }
-            if place && !refillAll && !row.subtreeNeedsLayout && LayoutEngine.measured(s.rowHeights[i]) { continue }
+            if place && !refillAll && !row.subtreeNeedsLayout && LoomRowGeometry.measured(s.rowHeights[i]) { continue }
             var h: CGFloat = 0
             if uniform && !header {
                 h = g.cellHeight
@@ -365,13 +365,13 @@ extension LayoutEngine {
                 if c.estimatedRowHeight == 0 && h > 0 { c.estimatedRowHeight = h }
             }
             let old = s.rowHeights[i]
-            let measured = LayoutEngine.measured(old)
+            let measured = LoomRowGeometry.measured(old)
             if !measured || old != h {
                 if measured {
                     rowsResized = true
                     if !header && widthChanged { cellHeightChanged = true }
                 }
-                s.setRowHeight(i, LayoutEngine.stored(h))
+                s.setRowHeight(i, LoomRowGeometry.stored(h))
                 if i < changedFrom, measured || h != rowEstimate {
                     if measured && !uniform && !refillAll && sections.hasSibling(atLeast: max(old, h), for: i, columns: g.columns, heights: s.rowHeights) { continue }
                     changedFrom = i
