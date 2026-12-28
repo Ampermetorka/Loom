@@ -1051,6 +1051,7 @@ impl Painter<'_> {
         match look.mix {
             None => self.softened(batch, range, canvas, &look),
             Some(Mixing::Mode { index, linear }) => {
+                let holds = self.scene.exits.leaves_from(look.own);
                 let mixes_fill = |step| match step {
                     Step::Fill { .. } => true,
                     Step::Shade { gradient, .. } => {
@@ -1062,6 +1063,7 @@ impl Painter<'_> {
                 };
                 if let [command] = self.scene.commands[range.clone()]
                     && mixes_fill(command.step)
+                    && !holds
                     && !look.fades
                     && look.blur == 0.
                     && look.deep.is_none()
@@ -1086,7 +1088,9 @@ impl Painter<'_> {
                     fades: false,
                     ..look
                 };
+                let before = batch.sources.len();
                 self.softened(batch, range, inner, &plain)?;
+                super::exit_groups::preserve(&mut batch.sources[before..]);
                 layer::loom_mix_end(index, linear, canvas.alpha as f32);
                 Ok(())
             }
@@ -1102,7 +1106,9 @@ impl Painter<'_> {
                     } else {
                         solid
                     };
+                    let before = batch.sources.len();
                     self.softened(batch, range.clone(), ink, &look)?;
+                    super::exit_groups::preserve(&mut batch.sources[before..]);
                     let kind = if mix == Mixing::SourceOut { 3 } else { 2 };
                     if !host::loom_group_end(kind, 1.) {
                         return Err(Error::Effect);

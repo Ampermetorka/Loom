@@ -128,7 +128,7 @@ pub enum Effect {
 
 impl Effect {
     pub fn is_look(&self) -> bool {
-        matches!(self, Self::Project { .. } | Self::AlphaFilter(_) | Self::Opacity(_) | Self::Blur(_) | Self::Shader { .. } | Self::Shadow { .. } | Self::Mask { .. })
+        matches!(self, Self::Project { .. } | Self::Mix(_) | Self::AlphaFilter(_) | Self::Opacity(_) | Self::Blur(_) | Self::Shader { .. } | Self::Shadow { .. } | Self::Mask { .. })
     }
 }
 

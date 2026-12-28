@@ -3855,3 +3855,45 @@ fn a_border_follows_a_box_offset_between_pixels() {
 fn an_invisible_fractional_border_stays_flat() {
     assert_eq!(fractional_box([1., 1.], [82.5, 48.], 1.5, 0., 0., 0.), None);
 }
+
+#[test]
+fn a_view_leaves_inside_a_container_that_blends() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d040008000573686f776e072330303030666607233030666630300e7c666164652f312f6c696e65617207236666303030",
+        "300a746f704c656164696e6705706c75734c0001010200010101000015110003110005020a0003c8010b00032800110004110005",
+        "030a0003280b000328330005040013000001010f00012601000102110003110005050a0003080b00030800020004020005060a00",
+        "03280b00032856000507020304110004110005030a0003280b000328330005040013000001060f00012601000107020005020005",
+        "060a0003280b00032856000507690003280108110004110005030a0003280b0003283300050400130000010a0f0001260100010b",
+        "110003110005050a0003080b00030800020006020005060a0003280b0003282e00049a9999999999e93f5600050769000350020c",
+        "0d110004110005030a0003280b0003283300050400130000010f0f00012601000110110003110005050a0003080b000308000200",
+        "07020005060a0003280b0003289200049a9999999999e93f930004333333333333e33f5600050769000378021112020003020005",
+        "060a0003c8010b000328050005090e131400000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(100., 20., 1.).unwrap();
+    let mut surface = PageSurface { viewport: Size { width: 100., height: 20. }, ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |is_shown, now| {
+        surface.now = now;
+        let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_shown))], &[], surface, &mut host).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let picture = capture.expose().unwrap();
+        [10, 30, 50, 70, 90].map(|x| picture.get_pixel(x, 10).0).map(|[r, g, b, _]| [r, g, b])
+    };
+    let near = |shown: [[u8; 3]; 5], expected: [[u8; 3]; 5]| {
+        let mut colors = shown.as_flattened().iter().zip(expected.as_flattened());
+        assert!(colors.all(|(a, b)| a.abs_diff(*b) <= 1), "{shown:?} {expected:?}");
+    };
+    let (cyan, blue) = ([0, 255, 255], [0, 0, 255]);
+    let half = [0, 128, 255];
+    shown(true, 1.);
+    near(shown(true, 2.), [cyan, cyan, cyan, cyan, blue]);
+    shown(false, 3.);
+    near(shown(false, 3.5), [half, half, half, half, blue]);
+}
