@@ -216,6 +216,20 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let source = layout.texture_source(reader, name)?;
             w.byte(u8::from(source != element(name)? || !layout.layout.tree.is_live(source)))?;
         }
+        [Input::Text("rowOrder"), Input::Int(node), Input::Int(name)] => {
+            let at = resolve(page, node, name)?;
+            let session = page.snapshot().ok()?.session;
+            let list = session.instances().get(at as usize).filter(|item| item.kind == Kind::ForEach as u8)?;
+            w.u32(at)?;
+            w.byte(session.display_order(list.identity).is_some().into())?;
+            for (index, item) in session.instances().iter().enumerate() {
+                if item.parent == Some(at) && let Some(key) = item.row_key {
+                    w.value(session.values(), key, 0)?;
+                    w.u64(item.identity.0)?;
+                    w.value(session.values(), *session.instance_locals(index.try_into().ok()?)?.last()?, 0)?;
+                }
+            }
+        }
         [Input::Text("reordering")] => w.byte(u8::from(page.is_reordering()))?,
         [Input::Text("surface"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
