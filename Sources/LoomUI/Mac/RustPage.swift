@@ -938,6 +938,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         root.anchorPoint = .zero
         root.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull(), "backgroundColor": NSNull()]
         display = LoomMacDisplay(root: root)
+        display.gradientSpace = { [spaces = view.renderer.gradientSpaces] layer, name, samples, at in
+            if let name { spaces.bind(layer, space: name, samples: samples, sampleAt: at.map { CGFloat(truncating: $0) }) }
+            else { _ = spaces.unbind(layer) }
+        }
         display.providesSearchFields = view.nativeKinds.contains(.searchField)
         display.providesTextFields = view.nativeKinds.contains(.textField)
         display.maskImage = { [weak self] name, use in
@@ -1637,7 +1641,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return top === own
     }
 
-    private func placeInputs() {
+    private func placeHostedLayers() {
+        if view.renderer.gradientSpaces.hasBindings { view.renderer.gradientSpaces.resample(in: view.renderer.root) }
         guard view.rustDeferredLayout else { return }
         for (key, layer) in fieldLayers {
             let frame = layer.convert(layer.bounds, to: view.content)
@@ -2273,7 +2278,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if let instance, distance != shown {
             guard slide(instance, by: distance) else { return false }
             (slid, shown) = (instance, distance)
-            placeInputs()
+            placeHostedLayers()
         }
         guard loomRustControls ? loom_slide_due(isMoving, deadline, frameTime) : isMoving || (deadline.isFinite && deadline <= frameTime) else { return true }
         self.surface = nextSurface
@@ -2283,7 +2288,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         case .changed:
             hasStepped = true
             if let slid, distance != 0, !slide(slid, by: distance) { return false }
-            forgetRemoved(); placeInputs(); view.invalidateRenderedText()
+            forgetRemoved(); placeHostedLayers(); view.invalidateRenderedText()
         default: break
         }
         schedule(); return true
@@ -2722,7 +2727,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         default: break
         }
         moveRows()
-        flashArrival(); showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeInputs()
+        flashArrival(); showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeHostedLayers()
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }
         if runtime.pageSession != nil { view.readNativeState(page) }

@@ -1779,6 +1779,18 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testCardGradientFollowsItsHostSpace() throws {
+        for theme in [LoomTheme.light, .dark] {
+            try checkSameAsSwift(Self.fixture("rust-card-space"), theme: theme, [
+                ("unbound", nil, { self.set("colored", .bool(true), in: $0) }),
+                ("bound", true, { $0.setGradientSpace("card", offset: 0) { theme.color(nil, default: $0 < 60 ? "accent" : "text") } }),
+                ("moved", true, { $0.setGradientSpaceOffset("card", -40) }),
+                ("removed", nil, { $0.removeGradientSpace("card") }),
+                ("plain", false, { self.set("colored", .bool(false), in: $0) })
+            ])
+        }
+    }
+
     func testSelectedLettersAreMarkedAsInSwift() throws {
         let words = "Some words to select in a text that needs more than one line"
         let page = { (text: String) in "state body = \"\(text)\"\nVStack(alignment: .leading) { Text(body).size(15).selectable().padding(6).background(\"#8080ff40\").id(\"t\") }.padding(12).fillWidth()" }

@@ -252,6 +252,7 @@ enum {
 
 @interface LoomDisplayGradientLayer : CAGradientLayer {
 @public
+    BOOL _mBoundSpace;
     BOOL _mTwoStop;
     double _mStopRgba[8];
     BOOL _mUnitLocs;
@@ -1110,6 +1111,10 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if ([layer isKindOfClass:LoomDisplayGradientLayer.class] && display->_gradientPool.count < 64) {
         LoomDisplayGradientLayer *gl = (LoomDisplayGradientLayer *)layer;
         if (gl->_mHasMask) { retireObject(gl.mask); gl.mask = nil; gl->_mHasMask = NO; }
+        if (gl->_mBoundSpace) {
+            if (display.gradientSpace) display.gradientSpace(gl, nil, 0, nil);
+            gl->_mBoundSpace = NO;
+        }
         if (!gl->_mTwoStop) {
             gl.colors = nil;
             gl.locations = nil;
@@ -1739,7 +1744,16 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             CAGradientLayer *gradient = (CAGradientLayer *)layer;
             const double (*stops)[5] = (const double (*)[5])bytes;
             size_t total = length / sizeof(*stops);
-            if (total == 2 && !(s->args[4] > 1) && stops[0][0] == 0.0 && stops[1][0] == 1.0) {
+            BOOL bound = (s->flags & 2) != 0;
+            if (gl && gl->_mBoundSpace && !bound && display.gradientSpace) display.gradientSpace(gl, nil, 0, nil);
+            if (gl) gl->_mBoundSpace = bound;
+            if (bound) {
+                NSString *name = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+                if (gl) { gl->_mTwoStop = NO; gl->_mUnitLocs = NO; }
+                gradient.locations = nil;
+                if (display.gradientSpace && name) display.gradientSpace(gradient, name, (NSInteger)s->args[4], (s->flags & 4) ? @(s->args[5]) : nil);
+                else gradient.colors = nil;
+            } else if (total == 2 && !(s->args[4] > 1) && stops[0][0] == 0.0 && stops[1][0] == 1.0) {
                 if (!gl || !gl->_mTwoStop || memcmp(gl->_mStopRgba, stops[0] + 1, 4 * sizeof(double)) != 0 || memcmp(gl->_mStopRgba + 4, stops[1] + 1, 4 * sizeof(double)) != 0) {
                     gradient.colors = gradientTwoColors(stops[0] + 1, stops[1] + 1);
                     if (gl) {

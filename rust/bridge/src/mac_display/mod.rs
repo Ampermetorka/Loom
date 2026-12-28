@@ -1553,7 +1553,10 @@ impl Presenter {
                     use loom_runtime::display::{GradientShape, Shape};
                     let source = scene.gradients.get(gradient as usize)?;
                     let mut stops = tree.take_stops();
-                    let shape = if let Some((paint, theme)) = s.layout.gradient_paint(cmd.element) {
+                    let binding = if source.stops.count == 0 { s.layout.gradient_space(cmd.element) } else { None };
+                    let shape = if binding.is_some() {
+                        Shape::Axial { start: [0.5, 0.], end: [0.5, 1.] }
+                    } else if let Some((paint, theme)) = s.layout.gradient_paint(cmd.element) {
                         stops.extend(paint.stops.iter().map(|&(position, ink)| {
                             let [r, g, b, a] = theme.color(ink, "clear");
                             [position, r, g, b, a]
@@ -1623,6 +1626,12 @@ impl Presenter {
                     style.shell(shell);
                     if path_corners {
                         style.flags |= 8;
+                    }
+                    if let Some((name, samples, at)) = binding {
+                        node.name = name.to_owned();
+                        style.flags |= 2 | (u32::from(at.is_some()) << 2);
+                        style.args[4] = samples as f64;
+                        style.args[5] = at.unwrap_or_default();
                     }
                     style.args[..4].copy_from_slice(&[start[0], start[1], end[0], end[1]]);
                 }

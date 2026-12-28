@@ -1501,6 +1501,10 @@ impl PageLayout {
         Some(base)
     }
 
+    pub fn gradient_space(&self, element: u32) -> Option<(&str, usize, Option<f64>)> {
+        Some(self.effects.get(&element)?.spaced()?.binding())
+    }
+
     pub fn gradient_paint(&self, element: u32) -> Option<(&Shades, &super::Theme)> {
         Some((self.effects.get(&element)?.gradient.as_ref()?, &self.theme))
     }
