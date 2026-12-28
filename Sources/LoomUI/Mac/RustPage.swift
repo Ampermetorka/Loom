@@ -197,9 +197,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private struct Surface: Equatable { let size: CGSize, scale: CGFloat, flags: Int, resources: Int, top: CGFloat, bottom: CGFloat, hasInsets: Bool }
     private struct Drawn {
         let request: [UInt8], size: CGSize, theme: Int, scale: CGFloat, elements: [Element], layer: CALayer
-        #if !LOOM_NO_SWIFT_ENGINE
-        var piece: Renderer?
-        #endif
     }
     private final class Root: CALayer { var show: (() -> Void)?; override func layoutSublayers() { show?() } }
     private unowned let view: LoomView
@@ -399,7 +396,22 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             if let image = self?.view.appliedTheme.images?(name) { use(image) }
             else if LoomImageNames.isWatched(name) { self?.pendingImages.insert(name) }
         }
-        display.wallpaperImage = { [weak view] _, use in if case let .pattern(image, _, _, _, _)? = (view?.renderer.suppliedWallpaper?.mode ?? view?.appliedTheme.wallpaper) { use(image) } }
+        display.wallpaperImage = { [weak self] name, kept, size, use in
+            guard let self else { return nil }
+            let view = self.view, theme = view.appliedTheme
+            if name.isEmpty {
+                let paper = view.renderer.suppliedWallpaper ?? (mode: theme.wallpaper, phase: theme.wallpaperPhase)
+                if case let .pattern(image, _, _, _, _)? = paper.mode { use(image) }
+            } else if let source = view.images, source.handles(name) {
+                let pattern = kept as? LoomWallpaperPattern ?? LoomWallpaperPattern()
+                if let image = pattern.load(name, from: source, size: size, scale: view.themeScale, arrived: { [weak self] in
+                    self?.resources += 1
+                    self?.sync(.update)
+                }) { use(image) }
+                return pattern
+            } else if let image = theme.images?(name) { use(image) }
+            return nil
+        }
         display.resourceContent = { [weak self] kind, identity, instance, frame, revealed in self?.resource(kind, identity, instance, frame, revealed) }
         if !loomRustControls { root.show = { [weak self] in self?.flushPendingSync() } }
     }
@@ -599,19 +611,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func showResources(_ visible: Bool) {
         for item in drawn.values {
             (item.layer as? GlassWaveLayer)?.visible = visible
-            #if !LOOM_NO_SWIFT_ENGINE
-            item.piece?.fireTimersVisible = visible
-            #endif
         }
     }
 
-    #if !LOOM_NO_SWIFT_ENGINE
-    private func releaseGlass(_ old: Drawn) {
-        func holdsGlass(_ layer: CALayer) -> Bool { layer is LoomGlassLayer || layer.sublayers?.contains(where: holdsGlass) == true }
-        guard let piece = old.piece, let element = old.elements.first, holdsGlass(old.layer) else { return }
-        LoomLayerTransaction.still { piece.detach(element) }
-    }
-    #endif
 
     private func resource(_ kind: LoomMacResource, _ identity: UInt64, _ instance: UInt32, _ frame: CGRect, _ revealed: Bool) -> Any? {
         guard let page else { return nil }
@@ -743,28 +745,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             if isPlace || made.element.kind.isInkedField { fieldPlaces.add(layer) }
             return layer
         }
-        #if LOOM_NO_SWIFT_ENGINE
         view.runtime.document.refused("draw.piece.\(made.element.kind)", #function, made.element.style.id)
         return nil
-        #else
-        if view.refuseSwift("draw.piece.\(made.element.kind)", id: made.element.style.id) { if let old { releaseGlass(old) }; return CALayer() }
-        view.traceSwift("draw.piece.\(made.element.kind)")
-        var kept: (piece: Renderer, element: Element, layer: CALayer)?
-        if kind == .control || kind == .picture, let old, let piece = old.piece, let shown = old.elements.first, shown.kind == made.element.kind, shown.renderObject != nil,
-           old.layer.superlayer != nil, old.theme == theme, old.scale == view.themeScale, piece.images === view.images { kept = (piece, shown, old.layer) }
-        if kept == nil, let old { releaseGlass(old) }
-        kept?.element.take(made.element)
-        let element = kept?.element ?? made.element, layer = kept?.layer ?? CALayer(), renderer = kept?.piece ?? Renderer(theme: view.appliedTheme, root: layer)
-        renderer.glassPoolBox = view.renderer.glassPoolBox
-        renderer.scale = view.themeScale; renderer.textSystem = view.textSystem; renderer.images = view.images; renderer.trust = view.trust
-        renderer.isPiece = true; renderer.pieceDriver = view; renderer.fireTimersVisible = view.renderer.fireTimersVisible; renderer.shaderLibrary = view.renderer.shaderLibrary; renderer.portableShaders = view.renderer.portableShaders; renderer.hostedLayers = view.hostedLayers
-        element.place(frame.size)
-        if element.kind == .text { _ = view.textSystem.measureText(element, maxWidth: frame.width) }
-        if element.kind == .segments || element.kind == .stepSlider { _ = view.textSystem.measureControl(element, maxWidth: frame.width) }
-        renderer.render(element, removed: [], animation: 0, rootFrame: CGRect(origin: .zero, size: frame.size))
-        drawn[id] = Drawn(request: request(), size: frame.size, theme: theme, scale: renderer.scale, elements: [element] + made.ancestors, layer: layer, piece: renderer)
-        return layer
-        #endif
     }
 
     private func surface(_ id: UInt64, _ rows: [LoomElementRow], _ frame: CGRect, group: Bool) -> CALayer? {
@@ -1817,9 +1799,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func clear(_ old: Drawn) {
-        #if !LOOM_NO_SWIFT_ENGINE
-        if old.piece != nil { return releaseGlass(old) }
-        #endif
         if let wave = old.layer as? GlassWaveLayer { return wave.reset() }
         if old.elements.first?.kind == .particles { sprites[ObjectIdentifier(old.layer)] = nil }
         if let image = old.elements.first?.renderObject as? ImageLayer { image.endRequest(); image.postponed = nil; return }

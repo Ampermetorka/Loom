@@ -2460,6 +2460,11 @@ extern "C" fn loom_ca_bitmap_info(handle: u64, page: u64, element: u32, width: u
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_ca_pattern_fit(width: f64, height: f64, w: usize, h: usize, flags: u32) -> fits::PatternFit {
+    guard(fits::PatternFit::default(), || fits::pattern_fit(width, height, [w, h], flags).unwrap_or_default())
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_ca_path_fit(x: f64, y: f64, width: f64, height: f64, w: f64, h: f64) -> Placement {
     guard(Placement::default(), || fits::path_fit([x, y, width, height], [w, h]))
 }
