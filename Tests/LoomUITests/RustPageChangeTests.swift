@@ -86,6 +86,20 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testProtectedEditorStaysOnTheRustPageAcrossEditsThemeAndResize() throws {
+        try withTrialLog { url in
+            let (view, window) = try makeHostedView(Self.fixture("rust-protected-search"), state: [:], size: CGSize(width: 280, height: 80))
+            let field = try XCTUnwrap(view.fields.values.first as? NSSecureTextField), left = field.frame.minX
+            field.stringValue = "typed"
+            view.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+            view.theme = .dark; window.setContentSize(CGSize(width: 360, height: 80)); view.updateNow(); flush(view)
+            XCTAssertTrue(view.fields.values.first === field); XCTAssertEqual(field.frame.minX, left + 40)
+            XCTAssertEqual(view.secretField("password").text, "typed"); XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertEqual(view.rustPage?.inputField(id: "search")?.style.borderWidth, 1)
+            XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("guard.native"))
+        }
+    }
+
     func testGlassDoesNotRequestSwiftDrawing() throws {
         try withTrialLog { url in
             let (view, _) = try makeHostedView(Self.fixture("rust-page-glass"), state: [:], size: CGSize(width: 240, height: 64))

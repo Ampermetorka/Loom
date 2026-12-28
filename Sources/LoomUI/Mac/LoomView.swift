@@ -56,10 +56,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private(set) var rustNativeQuery: [UInt8]?
     var rustNativeBlocker: String?, rustDeferredLayout = false
     private(set) var rustMediaSlots = false
-    func readNativeState(_ page: LoomRustHandle) {
-        let state = rustNativeQuery.map(page.nativeState) ?? 0
-        rustMediaSlots = state == 3
-        rustNativeBlocker = state == 2 ? "native.textField" : state == 1 ? "native" : nil
+    func readNativeState(_ page: LoomRustHandle?) {
+        let state = rustNativeQuery.map { page?.nativeState($0) ?? 1 } ?? 0
+        (rustMediaSlots, rustNativeBlocker) = (state == 3, state == 1 ? "native" : nil)
     }
     private weak var rustLayoutChecked: LoomRuntime?
     weak var renderLayerHost: CALayer?
@@ -1746,13 +1745,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustLayoutChecked !== runtime {
             rustLayoutChecked = runtime
             let kinds = hostsPageMedia ? renderer.nativeKinds.subtracting([.media]) : renderer.nativeKinds, nodes = runtime.document.nodes
-            rustLayoutHasFields = nodes.contains { $0.hostsPlainTextField || $0.kind == .searchField || ($0.kind == .media && kinds.contains(.media)) }
-            let protected: [Value] = nodes.indices.compactMap { nodes[$0].kind == .textField && !nodes[$0].hostsPlainTextField ? .int($0) : nil }
             pageKinds = Set(nodes.map(\.kind))
-            let native: [Value] = pageKinds.subtracting(runtime.lazyForEaches.isEmpty ? [.textField] : [.textField, .searchField]).filter { $0.isInkedField || $0 == .keyEntry || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
-            rustNativeQuery = native.isEmpty && protected.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native), .list(protected)])).bytes
-            if let page = (runtime.pageSession as? LoomRustSession)?.handle { readNativeState(page) }
-            else { rustMediaSlots = false; rustNativeBlocker = !protected.isEmpty ? "native.textField" : native.isEmpty ? nil : "native" }
+            let fields: Set<NodeKind> = [.textField, .searchField]
+            rustLayoutHasFields = !pageKinds.isDisjoint(with: fields) || (pageKinds.contains(.media) && kinds.contains(.media))
+            let native: [Value] = pageKinds.subtracting(fields).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
+            rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
+            readNativeState((runtime.pageSession as? LoomRustSession)?.handle)
             rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
         }
         let trial = LoomSwiftTrial.enabled && runtime.pageSession != nil

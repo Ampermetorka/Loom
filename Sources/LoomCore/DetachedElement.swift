@@ -17,18 +17,6 @@ package struct LoomBackdropStyle {
     }
 }
 
-extension Node {
-    package var hostsPlainTextField: Bool {
-        kind == .textField && !props.contains { prop in
-            if prop.key == .secure { return prop.value != .constant(.bool(false)) }
-            if prop.key == .secretField { return prop.value != .constant(.string("")) }
-            guard prop.key == .contentType else { return false }
-            guard case let .constant(value) = prop.value else { return true }
-            return ["password", "newPassword", "oneTimeCode"].contains(value.text)
-        }
-    }
-}
-
 extension Element {
     package static func isBoxKey(_ key: PropKey) -> Bool {
         switch key {

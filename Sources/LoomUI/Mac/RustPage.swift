@@ -450,7 +450,7 @@ package struct LoomRustReader {
         guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }
         for _ in 0 ..< own {
             guard let code = integer(2) else { return nil }
-            guard let key = PropKey(rawValue: UInt16(code)), !(Element.isBoxKey(key) && !(keepsRounding && key == .cornerRadius) && !(kind == .radialProgress && key == .background)) else {
+            guard let key = PropKey(rawValue: UInt16(code)), kind == .searchField || !Element.isBoxKey(key) || (keepsRounding && key == .cornerRadius) || (kind == .radialProgress && key == .background) else {
                 guard skipValue() else { return nil }; continue
             }
             guard let v = value() else { return nil }
@@ -1156,6 +1156,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         func host(_ e: Element, _ layer: FieldLayer) -> FieldLayer {
             if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = layer }
             else if e.renderObject == nil { e.renderObject = layer }
+            if e.kind == .searchField { placedFields.setObject(layer, forKey: e) }
             layer.owner = e; fieldLayers[ObjectIdentifier(e)] = layer; inputsChanged = true
             drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [e], renderer: view.renderer, layer: layer)
             return layer
@@ -1163,10 +1164,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if kind == .control, raw.first == NodeKind.textField.rawValue || raw.first == NodeKind.searchField.rawValue {
             guard var meta = observe([.string("field"), .int(Int(instance))]), let index = meta.count(),
                   view.runtime.document.nodes.indices.contains(index), let locals = meta.values() else { return nil }
-            let node = view.runtime.document.nodes[index]
-            let layer = old?.layer as? FieldLayer ?? FieldLayer()
+            let node = view.runtime.document.nodes[index], layer = old?.layer as? FieldLayer ?? FieldLayer()
             layer.bounds.size = frame.size
-            guard node.hostsPlainTextField || node.kind == .searchField, view.rustDeferredLayout, view.rustNativeBlocker == nil else {
+            guard view.rustDeferredLayout, view.rustNativeBlocker == nil else {
                 if lentElement(layer) != nil { return layer }
                 if let old = drawn.removeValue(forKey: id) { clear(old) }
                 fieldPlaces.add(layer); return layer
