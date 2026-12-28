@@ -910,6 +910,7 @@ final class Renderer {
         }
     }
 
+    #if !LOOM_NO_SWIFT_ENGINE
     func applyVector(_ l: LoomLayer, _ e: Element) {
         let s = e.style
         let existing = l.sublayers?.first(where: { $0 is LoomVectorLayer }) as? LoomVectorLayer
@@ -925,15 +926,14 @@ final class Renderer {
         let current = theme.color(e.effectiveForeground, default: "text")
         let tint = theme.colorOrNil(s.tint)
         let key = VectorRasterKey(digest: v.digest, width: Int((l.bounds.width * scale).rounded(.up)), height: Int((l.bounds.height * scale).rounded(.up)), current: LoomVectorRender.rgba(current), tint: tint.map(LoomVectorRender.rgba) ?? 1)
-        #if !LOOM_NO_SWIFT_ENGINE
         if vectorLayers(host, on: l, vector: v, style: s, resized: sizeChanged, key: key, current: current, tint: tint) { return }
-        #endif
         if host.builtLayers { host.clear() }
         if host.drawn.redrawsBitmap(for: key, shown: host.contents != nil) {
             LoomVectorLayerTools.setBitmap(host, image: LoomVectorRender.raster(v, size: host.bounds.size, scale: scale, current: current, tint: tint), scale: scale)
             host.drawn.showBitmap(for: key)
         }
     }
+    #endif
 
     func detach(_ e: Element, preserveBlendingGlassContext: Bool = false) {
         if hostsLeaveTheirTree { LoomLayer.geometryGeneration &+= 1 }
@@ -3505,7 +3505,9 @@ final class Renderer {
         if l.castsShadow, l.modelShadowOpacity == 0 { l.castsShadow = false }
         if s.cube != .null || (!cubes.isEmpty && cubes[ObjectIdentifier(l)] != nil) { applyCube(e, l) }
         if LoomCubeGeometry.container(of: e) != nil { applyCubeFace(e, l) }
+        #if !LOOM_NO_SWIFT_ENGINE
         if e.kind == .svg { applyVector(l, e) }
+        #endif
         if s.glassGroup >= 0 || l.surface?.glassGroup != nil { applyGlassGroup(l, spacing: s.glassGroup) }
         if s.hasSurface || e.kind == .segments || e.kind == .scene3D || e.kind == .particles || l.surface != nil || l.customTiming { applySurface(l, e) }
         if let i = l as? ImageLayer { i.source = images } else if e.kind == .segments, let sg = l as? SegmentsLayer {
@@ -3612,7 +3614,9 @@ final class Renderer {
             if ok { l.configure(e, theme: theme) }
         }
         if bits.contains(.effects) { applyEffects(l, e, s) }
+        #if !LOOM_NO_SWIFT_ENGINE
         if bits.contains(.vector) { applyVector(l, e) }
+        #endif
         if bits.contains(.surface) { applySurface(l, e) }
         if let member = l.surface?.hostedGlass, member.refreshPlacement, let tier = member.group {
             placeGlassMember(member, in: tier)
