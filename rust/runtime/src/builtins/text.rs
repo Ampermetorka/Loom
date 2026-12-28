@@ -32,7 +32,10 @@ fn is_right_to_left_script(c: char) -> bool {
     matches!(c as u32, 0x590..=0x8ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x10800..=0x10fff | 0x1e800..=0x1efff)
 }
 
-pub fn contains_right_to_left(text: &str) -> bool {
+pub fn contains_right_to_left(mut text: &str) -> bool {
+    while text.as_bytes().first_chunk::<16>().is_some_and(|chunk| chunk.is_ascii()) {
+        text = &text[16..];
+    }
     text.chars().any(|c| c == '\u{200f}' || is_right_to_left_script(c))
 }
 
@@ -1057,6 +1060,12 @@ mod tests {
         }
         assert!(is_right_to_left(&"\u{05D0}".repeat(4096)));
         assert!(["a \u{5d0} b", "a\u{200f}", "\u{1e900}"].into_iter().all(super::contains_right_to_left));
+        for n in [15, 16, 17, 31, 32, 33] {
+            let prefix = "a".repeat(n);
+            assert!(!super::contains_right_to_left(&prefix));
+            assert!(super::contains_right_to_left(&format!("{prefix}\u{061c}")));
+            assert!(super::contains_right_to_left(&format!("{prefix}🪐\u{200f}")));
+        }
         assert!(!super::contains_right_to_left("a\u{200e} \u{4e2d}"));
         assert!(!is_right_to_left(&"\u{05D0}".repeat(4097)));
         assert!(is_right_to_left(&"\u{10D00}".repeat(2048)));
