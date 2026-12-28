@@ -464,6 +464,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return slid.map(scrolls.contains) == true ? e.frame.offsetBy(dx: 0, dy: -shown) : e.frame
     }
 
+    private var movedMedia = [ObjectIdentifier: LoomNativeControl]()
     private var mediaElements: [UInt64: Element] = [:], mediaScrolls: [ObjectIdentifier: ArraySlice<Int>] = [:], mediaPins: [ObjectIdentifier: UInt64] = [:], mediaBytes: [UInt8]?
     private var mediaRaised: Set<ObjectIdentifier> = [], mediaAncestors: [Element] = [], mediaShift: CGFloat = 0, mediaStale = true
     private(set) var mediaOrder: [ObjectIdentifier: Int]?
@@ -486,6 +487,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     func forgetMediaSlots(keepingDetached: Bool = false) {
         borrowedSlots.removeAll { if $0.element.kind == .media { return false }; $0.restore(); return true }
         if keepingDetached && borrowedSlots.isEmpty { return }
+        for control in movedMedia.values { view.applyNativePose(.identity, to: control) }
+        movedMedia.removeAll()
         for e in mediaElements.values { view.controlElements[ObjectIdentifier(e)] = nil; e.adoptSlot(e.frame, under: nil) }
         for (e, restore) in borrowedSlots { restore(); view.controlElements[ObjectIdentifier(e)] = e; if let control = view.nativeControl(for: e) { view.noteFollowCandidate(ObjectIdentifier(e), control) } }
         borrowedSlots.removeAll()
@@ -505,7 +508,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if mediaBytes == bytes { if moved { view.syncFields(resizeOnly: true) }; return true }
         var reader = LoomRustReader(bytes)
         guard let count = reader.count() else { return false }
-        var next: [UInt64: Element] = [:], scrolls: [ObjectIdentifier: ArraySlice<Int>] = [:], raised: Set<ObjectIdentifier> = [], ancestors: [Element] = [], riders: [Element] = [], pins: [ObjectIdentifier: UInt64] = [:], order: [ObjectIdentifier: Int] = [:]
+        var next: [UInt64: Element] = [:], scrolls: [ObjectIdentifier: ArraySlice<Int>] = [:], raised: Set<ObjectIdentifier> = [], ancestors: [Element] = [], riders: [Element] = [], poses: [ObjectIdentifier: CGRect] = [:], pins: [ObjectIdentifier: UInt64] = [:], order: [ObjectIdentifier: Int] = [:]
         for rank in 0..<count {
             guard let kind = reader.byte(), let id = reader.integer(8) else { return false }
             if kind == NodeKind.textField.rawValue {
@@ -526,7 +529,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if opacity != 1 { chain.insert(.slotAncestor(.zstack, .zero, corners: .null, radius: 0, clips: false, opacity: opacity), at: 0) }
             for (e, above) in zip(chain, chain.dropFirst()) { e.adoptSlot(e.frame, under: above) }
             ancestors += chain
-            guard let locals = reader.values(), let size = reader.count(), var props = reader.slice(size), let leaf = props.readLeaf(into: &style, keepsRounding: true), leaf.kind == .media else { return false }
+            let pose = moves & 4 != 0 ? reader.rect() : nil
+            guard moves & 4 == 0 || pose != nil, let locals = reader.values(), let size = reader.count(), var props = reader.slice(size), let leaf = props.readLeaf(into: &style, keepsRounding: true), leaf.kind == .media else { return false }
             var former = mediaElements[id]
             if former == nil, let kept = view.controlElements.values.first(where: { $0.kind == .media && $0.node == Int32(index) && $0.locals.elementsEqual(locals) }) {
                 former = kept
@@ -534,6 +538,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             }
             style.opacity = 1; let e = Element.hostedTarget(former, node: Int32(index), props: view.runtime.document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: .media)
             e.adoptSlot(frame, under: chain.first); next[id] = e; scrolls[ObjectIdentifier(e)] = own[...]; order[ObjectIdentifier(e)] = rank
+            if let pose { poses[ObjectIdentifier(e)] = pose }
             if moves & 1 != 0 { riders.append(e) }
             if moves & 2 != 0 { raised.insert(ObjectIdentifier(e)) }
             if pin != 0 { pins[ObjectIdentifier(e)] = pin }
@@ -543,7 +548,18 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         for e in next.values { view.controlElements[ObjectIdentifier(e)] = e }
         mediaElements = next; mediaRaised = raised; mediaScrolls = scrolls; mediaAncestors = ancestors; mediaPins = pins; mediaBytes = bytes; mediaOrder = next.isEmpty ? nil : order
         if !raised.isEmpty, view.raisedView == nil { raisePlane() }
-        view.syncFields(); for e in next.values { if let control = view.nativeControl(for: e), control.followsAncestorOpacity { view.followStaticOpacity(control, e, nil) } }
+        view.syncFields()
+        var moving: [ObjectIdentifier: LoomNativeControl] = [:]
+        for e in next.values {
+            guard let control = view.nativeControl(for: e) else { continue }
+            if control.followsAncestorOpacity { view.followStaticOpacity(control, e, nil) }
+            guard let pose = poses[ObjectIdentifier(e)], control.followsAncestorMotion || control.followsAncestorTransforms else { continue }
+            let key = ObjectIdentifier(control.view)
+            view.applyNativePose(.identity.translatedBy(x: pose.origin.x, y: pose.origin.y, z: 0).scaledBy(x: pose.size.width, y: pose.size.height, z: 1), to: control)
+            moving[key] = control
+        }
+        for (key, control) in movedMedia where moving[key] == nil { view.applyNativePose(.identity, to: control) }
+        movedMedia = moving
         return !riders.contains { view.nativeControl(for: $0).map { $0.followsAncestorMotion || $0.followsAncestorOpacity || $0.followsAncestorTransforms } == true }
     }
 
