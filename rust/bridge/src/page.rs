@@ -1373,7 +1373,7 @@ pub struct Slide {
 }
 
 impl Slide {
-    fn scroll(self) -> Option<loom_runtime::page::Scroll> {
+    pub(crate) fn scroll(self) -> Option<loom_runtime::page::Scroll> {
         (self.distance != 0. && self.distance.is_finite())
             .then_some(loom_runtime::page::Scroll { instance: self.instance, distance: self.distance })
     }
@@ -1462,6 +1462,28 @@ ScrollView {
     assert!(crate::free(id));
 }
 
+#[test]
+fn a_scroll_view_is_where_a_slid_page_shows_it() {
+    let id = motion_tests::test_page(r##"ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(height: 190)
+        ScrollView { Rect().frame(height: 600) }.frame(height: 120).fillWidth()
+        Rect().frame(height: 3000)
+    }.fillWidth()
+}.fillWidth().fillHeight()"##);
+    let hit = |y| wheel_hit(id, 80., y, false, false, Slide::default()).unwrap() as u32;
+    let (outer, inner) = (hit(20.), hit(250.));
+    let top = |scroll, distance, instance| scroll_frame(id, scroll, Slide { distance, instance }).unwrap().y;
+    let rows = |scroll, distance, instance| crate::navigation::row_content(id, scroll, Slide { distance, instance }).unwrap().y;
+    let (page, list) = (top(outer, 0., 0), top(inner, 0., 0));
+    assert_eq!(list - page, 190.);
+    assert_eq!([top(inner, 90., outer), top(outer, 90., outer), top(inner, 90., inner)], [list - 90., page, list]);
+    assert_eq!([rows(inner, 0., 0), rows(inner, 90., outer), rows(inner, 90., inner)], [list, list - 90., list - 90.]);
+    assert_eq!(rows(outer, 90., outer), page - 90.);
+    assert!(scroll_frame(id, u32::MAX, Slide::default()).is_none());
+    assert!(crate::free(id));
+}
+
 pub(crate) fn wheel_blocked(id: u64, x: f64, y: f64, paging: bool, slide: Slide) -> Option<bool> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
@@ -1474,6 +1496,13 @@ pub(crate) fn wheel_hit(id: u64, x: f64, y: f64, horizontal: bool, bounce: bool,
     let point = (x.is_finite() && y.is_finite()).then_some(loom_runtime::controls::Point { x, y });
     let found = guard.as_mut()?.page.wheel_hit(point, horizontal, bounce, slide.scroll()).ok()?;
     Some(found.map_or(-1, |index| index as isize))
+}
+
+pub(crate) fn scroll_frame(id: u64, scroll: u32, slide: Slide) -> Option<crate::scroll::ControlRect> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    let f = guard.as_mut()?.page.scroll_frame(scroll, slide.scroll()).ok()??;
+    Some(crate::scroll::ControlRect { x: f.x, y: f.y, width: f.width, height: f.height })
 }
 
 pub(crate) fn scroll_instance(id: u64, name: Option<&str>) -> Option<isize> {

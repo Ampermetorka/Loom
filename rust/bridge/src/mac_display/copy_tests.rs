@@ -1,4 +1,4 @@
-use super::{Copies, Presenter, ROOTS, Style, is_root, open, present, route, slide, viewport};
+use super::{Copies, Presenter, ROOTS, Style, is_root, last_layer, open, present, route, slide};
 use crate::page::{Output, motion_tests, step};
 use std::sync::Mutex;
 
@@ -120,6 +120,7 @@ fn an_element_shown_by_the_app_is_found_in_copies() {
 
 #[test]
 fn a_scroll_area_knows_its_frame_and_its_last_layer() {
+    let frame = |page, scroll| crate::page::scroll_frame(page, scroll, Default::default()).map(|f| [f.x, f.y, f.width, f.height]);
     let page = motion_tests::page("4c4f4f4d06000500072330306161303005636f756e740564656c617901780103020304000000010102000005110003110005010a0003500b00033c001000022700060903000302030403060308030a030c030e0310280100010000000001010c00020a0003500b00037801020200030a0003500b000378530008000306049a9999999999b93f03640103040000070000");
     let id = open();
     let (scroll, count) = crate::with_page_snapshot(page, |s| {
@@ -128,16 +129,16 @@ fn a_scroll_area_knows_its_frame_and_its_last_layer() {
         ((0..list.len()).find(kind).unwrap() as u32, list.len() as u32)
     })
     .unwrap();
-    assert_eq!(viewport(id.id, page, scroll), None);
+    assert_eq!(last_layer(id.id, page, scroll), None);
     assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
-    let found = viewport(id.id, page, scroll).unwrap();
+    let last = last_layer(id.id, page, scroll).unwrap();
     let state = crate::find::<Mutex<Presenter>>(id.id).unwrap();
     let state = state.lock().unwrap();
     let nodes = &state.previous.nodes;
-    let holder = nodes.iter().find(|(_, node)| node.children.contains(&found.last)).unwrap();
-    assert_eq!((holder.1.instance, holder.1.children.last()), (scroll, Some(&found.last)));
-    assert_eq!(holder.1.style.frame, found.frame);
+    let holder = nodes.iter().find(|(_, node)| node.children.contains(&last)).unwrap();
+    assert_eq!((holder.1.instance, holder.1.children.last()), (scroll, Some(&last)));
+    assert_eq!(Some(holder.1.style.frame), frame(page, scroll));
     drop(state);
-    assert_eq!(viewport(id.id, page, count), None);
+    assert_eq!((last_layer(id.id, page, count), frame(page, count)), (None, None));
     assert!(crate::free(id.id) && crate::free(page));
 }

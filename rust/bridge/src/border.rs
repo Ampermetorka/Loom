@@ -2279,8 +2279,8 @@ extern "C" fn loom_page_audio(id: u64, allowed: u8) -> LoomBridgeAnswer {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn loom_ca_viewport(handle: u64, page: u64, scroll: u32) -> crate::mac_display::Viewport {
-    guard(Default::default(), || crate::mac_display::viewport(handle, page, scroll).unwrap_or_default())
+extern "C" fn loom_ca_last(handle: u64, page: u64, scroll: u32) -> u64 {
+    guard(0, || crate::mac_display::last_layer(handle, page, scroll).unwrap_or(0))
 }
 
 #[unsafe(no_mangle)]
@@ -7588,7 +7588,7 @@ control_calls! {
 }
 
 control_calls! {
-    fn loom_row_content(page:u64,instance:u32,slide:f64) -> ControlRect = ControlRect::default(), nav::row_content(page,instance,slide).unwrap_or(ControlRect{x:f64::NAN,..Default::default()});
+    fn loom_row_content(page:u64,instance:u32,slide:crate::page::Slide) -> ControlRect = ControlRect::default(), nav::row_content(page,instance,slide).unwrap_or(ControlRect{x:f64::NAN,..Default::default()});
     fn loom_row_gap(animated:bool,old:ControlRect,new:ControlRect) -> bool = false, animated && old.width==new.width && old.height==new.height;
     fn loom_row_timer(current:bool,phase:u8) -> bool = false, current && phase==0;
 }
@@ -7618,6 +7618,7 @@ extern "C" fn loom_path_run(stops:*const f64,length:usize,base:f64,times:*const 
 
 control_calls! {
     fn loom_wheel_blocked(page:u64,x:f64,y:f64,paging:bool,slide:crate::page::Slide) -> bool = false, crate::page::wheel_blocked(page,x,y,paging,slide).unwrap_or(false);
+    fn loom_scroll_frame(page:u64,scroll:u32,slide:crate::page::Slide) -> ControlRect = ControlRect{x:f64::NAN,..Default::default()}, crate::page::scroll_frame(page,scroll,slide).unwrap_or(ControlRect{x:f64::NAN,..Default::default()});
     fn loom_wheel_hit(page:u64,x:f64,y:f64,horizontal:bool,bounce:bool,slide:crate::page::Slide) -> isize = -1, crate::page::wheel_hit(page,x,y,horizontal,bounce,slide).unwrap_or(-1);
     fn loom_wheel_defer(holds:bool,frames:bool) -> bool = false, holds && frames;
     fn loom_wheel_catch(gesture:bool,owned:bool) -> bool = false, !gesture && owned;

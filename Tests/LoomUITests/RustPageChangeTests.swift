@@ -2471,6 +2471,122 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertNil(holder.superlayer)
     }
 
+    private static let nestedLists = """
+    state high = 60
+    ScrollView { VStack(spacing: 0) {
+        Rect().fill("#30a030").frame(height: high).fillWidth()
+        ScrollView { List(spacing: 0) { for i in range(60) key i { HStack { Text("Row \\(i)") }.frame(height: 30).fillWidth().onTap {} } } }.fillWidth().frame(height: 120)
+        Rect().fill("#8080ff").frame(height: 900).fillWidth()
+    } }.fillWidth().fillHeight()
+    """
+
+    private func scrollViews(_ view: LoomView) -> [Element] {
+        func found(_ e: Element) -> [Element] { (e.kind.isScroll ? [e] : []) + e.children.flatMap(found) }
+        return found(view.runtime.root)
+    }
+
+    private func checkBars(_ source: String, _ steps: [(name: String, body: (LoomView) throws -> Void)]) throws -> [[CGFloat]] {
+        let asleep = try checkBars(source, awake: false, steps)
+        XCTAssertEqual(asleep, try checkBars(source, awake: true, steps))
+        return asleep
+    }
+
+    private func checkBars(_ source: String, awake: Bool, _ steps: [(name: String, body: (LoomView) throws -> Void)]) throws -> [[CGFloat]] {
+        let schedule = ScrollLayer.scheduleIndicatorWork, clock = ScrollLayer.indicatorClock
+        defer { (ScrollLayer.scheduleIndicatorWork, ScrollLayer.indicatorClock) = (schedule, clock) }
+        var taken: [[[CGFloat]]] = []
+        try inBothDisplays { isRust in
+            var now = 100.0, work: [() -> Void] = []
+            ScrollLayer.indicatorClock = { now }
+            ScrollLayer.scheduleIndicatorWork = { _, body in work.append(body) }
+            let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 240, height: 160))
+            var states: [[CGFloat]] = []
+            for step in steps {
+                if step.name == "later" {
+                    now += 5
+                    while !work.isEmpty { work.removeFirst()() }
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+                }
+                try step.body(view)
+                flush(view)
+                if awake { view.wakeSwiftLayout() }
+                XCTAssertEqual(view.rustPage?.isLive == true, isRust, step.name)
+                states.append(try scrollViews(view).flatMap { scroll -> [CGFloat] in
+                    let place = view.rect(of: scroll), bar = try XCTUnwrap(view.scrollBar(of: scroll)).indicator
+                    let shown = bar.convert(bar.bounds, to: view.layer)
+                    return [place.minY, place.height, scroll.scrollOffset.y] + (bar.opacity > 0 ? [shown.minX, shown.minY, shown.width, shown.height] : [])
+                })
+            }
+            taken.append(states)
+        }
+        for (index, step) in steps.enumerated() {
+            let (swift, rust) = (taken[0][index], taken[1][index])
+            let isSame = swift.count == rust.count && zip(swift, rust).allSatisfy { abs($0 - $1) < 0.51 }
+            XCTAssertTrue(isSame, "\(step.name), awake \(awake): Swift \(swift), Rust \(rust)")
+        }
+        return taken[0]
+    }
+
+    private func leaveWindow(_ view: LoomView) throws {
+        view.mouseExited(with: try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                     windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)))
+    }
+
+    func testTheScrollBarGetsWiderUnderThePointer() throws {
+        func move(_ x: CGFloat, _ y: CGFloat) -> (LoomView) throws -> Void { { try self.mouse($0, .mouseMoved, x, y) } }
+        let list = "ScrollView { List(spacing: 0) { for i in range(60) key i { HStack { Text(\"Row \\(i)\") }.frame(height: 30).fillWidth()TAP } } }.fillWidth().fillHeight()"
+        for tap in ["", ".onTap {}"] {
+            let shown = try checkBars(list.replacingOccurrences(of: "TAP", with: tap), [
+                ("on a row", move(100, 80)), ("on the bar", move(236, 80)), ("lower on the bar", move(236, 100)), ("on a row again", move(100, 100)),
+                ("later", { _ in }), ("on the hidden bar", move(236, 60)), ("out of the window", leaveWindow), ("later", { _ in }),
+            ])
+            XCTAssertEqual(shown.map { $0.count > 3 ? $0[5] : 0 }, [0, 7, 7, 3, 0, 7, 3, 0])
+        }
+        let scrolled: (LoomView) throws -> Void = { view in self.scrollAndFlush(view, self.scrollViews(view)[0], to: 20) }
+        let nested = try checkBars(Self.nestedLists, [
+            ("inner bar", move(236, 100)), ("outer bar", move(236, 40)), ("inner bar again", move(236, 100)), ("scrolled", scrolled),
+            ("moved off", move(100, 100)), ("just above the inner bar", move(236, 38)), ("on the inner bar", move(236, 42)), ("last line of the inner bar", move(236, 158)),
+            ("out of the window", leaveWindow), ("later", { _ in }),
+        ])
+        XCTAssertEqual(nested.map { $0.contains(7) }, [true, true, true, true, false, true, true, true, false, false])
+    }
+
+    func testTheBarOfAnInnerListIsDraggedWhereThePageShowsIt() throws {
+        let outer = 0, inner = 1
+        func scroll(_ index: Int, _ to: CGFloat) -> (LoomView) throws -> Void { { view in view.scroll(self.scrollViews(view)[index], toOffset: to, animated: false) } }
+        func press(_ type: NSEvent.EventType, _ y: CGFloat) -> (LoomView) throws -> Void { { try self.mouse($0, type, 236, y); settle() } }
+        let shown = try checkBars(Self.nestedLists, [
+            ("open", { _ in }), ("inner scrolled", scroll(inner, 90)), ("outer scrolled", scroll(outer, 20)),
+            ("pressed", press(.leftMouseDown, 52)), ("dragged", press(.leftMouseDragged, 72)), ("released", press(.leftMouseUp, 72)),
+            ("header changed", { $0.runtime.set("high", .int(40)); $0.updateNow() }),
+            ("pressed again", press(.leftMouseDown, 45)), ("dragged again", press(.leftMouseDragged, 55)), ("released again", press(.leftMouseUp, 55)),
+            ("both scrolled", { try scroll(inner, 300)($0); try scroll(outer, 10)($0) }),
+        ])
+        XCTAssertEqual(shown[2], [0, 160, 20, 40, 120, 90])
+        XCTAssertGreaterThan(shown[4][5], 300)
+        for look in [".offset(y: 12)", ".scale(0.5)"] {
+            let moved = Self.nestedLists.replacingOccurrences(of: ".frame(height: 120)\n", with: ".frame(height: 120)\(look)\n")
+            XCTAssertNotEqual(moved, Self.nestedLists)
+            _ = try checkBars(moved, [
+                ("open \(look)", { _ in }), ("outer scrolled \(look)", scroll(outer, 20)), ("inner scrolled \(look)", { view in
+                    let inner = self.scrollViews(view)[inner]
+                    view.scroll(inner, toOffset: 90, animated: false); view.didAutoscroll(inner)
+                }), ("on the bar \(look)", { try self.mouse($0, .mouseMoved, look.contains("scale") ? 176 : 236, 80) }),
+            ])
+        }
+    }
+
+    func testAPointerThatMovesOnARustPageDoesNotStepThePage() throws {
+        try withRustUI {
+            let (view, _) = try makeHostedView(Self.nestedLists, state: [:], size: CGSize(width: 240, height: 160))
+            try mouse(view, .mouseMoved, 100, 20); flush(view)
+            XCTAssertTrue(view.rustDeferredLayout)
+            let spent = LoomRustTimes.spent
+            for x in [CGFloat(100), 236] { for y in stride(from: CGFloat(10), to: 150, by: 10) { try mouse(view, .mouseMoved, x, y); flush(view) } }
+            XCTAssertEqual(LoomRustTimes.spent, spent)
+        }
+    }
+
     func testAClosedSheetGivesItsScrollBarBack() throws {
         let schedule = ScrollLayer.scheduleIndicatorWork
         defer { ScrollLayer.scheduleIndicatorWork = schedule }

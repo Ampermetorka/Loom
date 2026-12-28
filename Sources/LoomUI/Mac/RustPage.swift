@@ -1790,9 +1790,20 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let hit = loom_wheel_hit(page.id, Double(p?.x ?? .nan), Double(p?.y ?? .nan), horizontal, bouncing, slide)
         return places.first { $0.instance == hit }?.element
     }
+    var hasScrolls: Bool { !places.isEmpty }
+    func scrollFrame(_ e: Element) -> CGRect? {
+        guard e.kind.isScroll, isLive, !isWorking, view.rustDeferredLayout else { return nil }
+        flushPendingSync()
+        return isLive ? shownFrame(of: e) : nil
+    }
+    func shownFrame(of e: Element) -> CGRect? {
+        guard let page, let place = places.first(where: { $0.element === e }) else { return nil }
+        let r = loom_scroll_frame(page.id, UInt32(place.instance), slide)
+        return r.x.isFinite ? CGRect(x: r.x, y: r.y, width: r.width, height: r.height) : nil
+    }
     func rowContent(_ e: Element) -> CGPoint? {
         guard isLive, let page, let i = places.first(where: { $0.element === e })?.instance else { return nil }
-        let p = loom_row_content(page.id, UInt32(i), slid == i ? shown : 0)
+        let p = loom_row_content(page.id, UInt32(i), slide)
         return p.x.isFinite ? CGPoint(x: p.x, y: p.y) : nil
     }
     func jumpLayers(_ e: Element) -> [CALayer] {
@@ -2094,9 +2105,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     func scrollShift(_ element: Element) -> CGFloat { isLive && !view.rustDeferredLayout ? places.first { $0.element === element }?.shift ?? 0 : 0 }
     func isScrolling(_ element: Element) -> Bool { places.contains { $0.element === element } }
 
-    func lastLayer(of element: Element, frame: inout CGRect) -> CALayer? {
+    func lastLayer(of element: Element) -> CALayer? {
         guard let page, let place = places.first(where: { $0.element === element }) else { return nil }
-        return display.lastLayer(page: page.id, scroll: UInt32(place.instance), viewport: &frame)
+        return display.lastLayer(page: page.id, scroll: UInt32(place.instance))
     }
 
     private func detachRoute(_ index: Int) {

@@ -624,6 +624,20 @@ fn is_descendant_of(nodes: &[HitNode], candidate: u32, ancestor: u32) -> bool {
     false
 }
 
+pub(crate) fn moves_content(page: &PageLayout, e: u32) -> bool {
+    let tree = &page.layout.tree;
+    let kind = tree.n(e).kind;
+    tree.is_pager(e)
+        || kind == Element::Fits
+        || tree.is_lazy(e) && page.pinned_views(e).is_some()
+        || page.pose(e) != crate::display::Pose::default()
+        || page.resting_cube_side(e).is_some()
+        || !kind.transparent()
+            && page.effects.get(&e).is_some_and(|fx| {
+                fx.matrix().is_some() || fx.tilt().is_some() || fx.scroll_path().is_some()
+            })
+}
+
 impl ControlPage {
     pub(crate) fn has_host_pins(&self) -> bool {
         !self.host_pins.is_empty()
@@ -741,16 +755,7 @@ impl ControlPage {
                 {
                     return Ok(None);
                 }
-                if tree.is_pager(cur)
-                    || n.kind == Element::Fits
-                    || tree.is_lazy(cur) && (page.pinned_views(cur).is_some() || tree.children(cur).len() > 8)
-                    || page.pose(cur) != crate::display::Pose::default()
-                    || page.resting_cube_side(cur).is_some()
-                    || !n.kind.transparent()
-                        && page.effects.get(&cur).is_some_and(|fx| {
-                            fx.matrix().is_some() || fx.tilt().is_some() || fx.scroll_path().is_some()
-                        })
-                {
+                if tree.is_lazy(cur) && tree.children(cur).len() > 8 || moves_content(page, cur) {
                     return Ok(None);
                 }
                 let props = item.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
@@ -1718,12 +1723,16 @@ impl ControlPage {
     }
 
     pub fn drawn_frame(&self, instance: u32) -> Option<crate::model::Frame> {
-        self.drawn_part(instance, self.nodes.get(instance as usize)?.frame)
+        self.slid_frame(instance, None)
+    }
+
+    pub fn slid_frame(&self, instance: u32, slide: Option<crate::page::Scroll>) -> Option<crate::model::Frame> {
+        self.placed(instance, self.nodes.get(instance as usize)?.frame, slide, |node, frame| self.posed(node, frame))
     }
 
     pub fn inspected_frame(&self, instance: u32) -> Option<crate::model::Frame> {
         let own = |slot| self.own_poses.binary_search_by_key(&slot, |pose| pose.0);
-        self.placed(instance, self.nodes.get(instance as usize)?.frame, |node, frame| {
+        self.placed(instance, self.nodes.get(instance as usize)?.frame, None, |node, frame| {
             match node.pose.map(own) {
                 Some(Ok(at)) => self.own_poses[at].1.map_or(frame, |pose| pose.bounds(frame)),
                 _ => self.posed(node, frame),
@@ -1732,10 +1741,16 @@ impl ControlPage {
     }
 
     fn drawn_part(&self, instance: u32, part: Frame) -> Option<Frame> {
-        self.placed(instance, part, |node, frame| self.posed(node, frame))
+        self.placed(instance, part, None, |node, frame| self.posed(node, frame))
     }
 
-    fn placed(&self, instance: u32, part: Frame, posed: impl Fn(&HitNode, Frame) -> Frame) -> Option<Frame> {
+    fn placed(
+        &self,
+        instance: u32,
+        part: Frame,
+        slide: Option<crate::page::Scroll>,
+        posed: impl Fn(&HitNode, Frame) -> Frame,
+    ) -> Option<Frame> {
         let mut frame = posed(self.nodes.get(instance as usize)?, part);
         let mut child = instance;
         while let Some(parent) = self.nodes[child as usize].parent {
@@ -1743,8 +1758,9 @@ impl ControlPage {
             frame.y += pinned_shift_for(&self.nodes, &self.edges, parent, child);
             if !node.transparent {
                 let scroll = node.scroll_offset.unwrap_or_default();
+                let slid = slide.filter(|slide| slide.instance == parent).map_or(0., |slide| slide.distance);
                 frame.x += node.frame.x - scroll.x;
-                frame.y += node.frame.y - scroll.y;
+                frame.y += node.frame.y - scroll.y - slid;
                 frame = posed(node, frame);
             }
             child = parent;

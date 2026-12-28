@@ -3887,7 +3887,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public func shownOpacity(of element: Element) -> Double? { (element.renderObject as? CALayer).map { Double($0.presentation()?.opacity ?? $0.opacity) } }
 
     public func rect(of e: Element) -> CGRect {
-        let rect = rustPage?.inputFrame(e) ?? renderer.contentFrameInRoot(e) ?? renderer.layerFrameInRoot(e) ?? drawnFrameInRoot(e)
+        let layerFrame = rustPage?.isLive == true ? nil : renderer.layerFrameInRoot(e)
+        let rect = rustPage?.inputFrame(e) ?? rustPage?.scrollFrame(e) ?? renderer.contentFrameInRoot(e) ?? layerFrame ?? drawnFrameInRoot(e)
         return viewRect(fromProjection: rect)
     }
 
@@ -5614,9 +5615,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 updateTextActionHover(p)
                 updateHover(p)
                 updateChartHover(p)
-                if !renderer.scrolls.isEmpty { layerScrollMotion.hover(at: p) }
             }
         }
+        if rustPage?.hasScrolls == true || !renderer.scrolls.isEmpty { layerScrollMotion.hover(at: p) }
         for plugin in plugins { plugin.mouseMoved(self, at: p) }
         onHostPointerMove?(p)
     }

@@ -1315,6 +1315,18 @@ impl<'doc> Page<'doc> {
         })
     }
 
+    pub fn scroll_frame(&mut self, instance: u32, slide: Option<Scroll>) -> Result<Option<crate::model::Frame>> {
+        self.layout.follow_page();
+        let Some(scroll) = self.layout.element(instance as usize) else { return Ok(None) };
+        let tree = &self.layout.layout.tree;
+        let mut path = std::iter::successors(Some(scroll), |&e| Some(tree.n(e).parent).filter(|&e| e != crate::layout::tree::NIL));
+        if self.layout.tilts.is_empty() && !path.any(|e| crate::controls::page::moves_content(&self.layout, e)) {
+            return Ok(Some(self.layout.frame_after(scroll, slide)));
+        }
+        self.sync_controls()?;
+        Ok(self.interaction.as_ref().and_then(|state| state.view.slid_frame(instance, slide)))
+    }
+
     pub fn text_hit(&mut self, point: Point) -> Result<Option<crate::controls::hit::Hit>> {
         use crate::layout::tree::Kind;
         self.hit_where(None, point, |kind, _| matches!(Kind::from_code(kind), Some(Kind::Text)))
