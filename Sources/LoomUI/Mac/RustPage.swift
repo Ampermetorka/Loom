@@ -2197,8 +2197,18 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         let previous = openingAnchor
         view.activeElement = lendRow([.int(Int(truncatingIfNeeded: identity))]) ?? target
         var result: [Int]?
-        LoomOpeningPress.dispatch(event, from: view) { openingAnchor = target; result = perform(); openingAnchor = previous }
+        LoomOpeningPress.dispatch(event, from: view) { openingAnchor = target; showPress(); result = perform(); openingAnchor = previous }
         return result
+    }
+
+    private func showPress() {
+        guard isLive, let page else { return }
+        var changed = false
+        LoomMacDisplay.performFrame {
+            changed = display.present(page: page.id, scale: view.themeScale) == .changed
+            if changed { hasStepped = true; forgetRemoved(); placeHostedLayers() }
+        }
+        if changed { CATransaction.flush() }
     }
 
     func pressHit(_ point: CGPoint) -> (AnyHashable, Element)? {
