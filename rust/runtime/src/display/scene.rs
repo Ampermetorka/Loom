@@ -720,6 +720,10 @@ impl Pen<'_> {
         self.into.native_loops
     }
 
+    pub(super) fn play(&mut self, movement: super::Loop, pivot: [f64; 2]) {
+        self.into.loops.push((self.into.commands.len(), movement, pivot));
+    }
+
     pub(super) fn endless(&mut self, seconds: f64) {
         if !self.into.native_loops {
             self.again(seconds);
@@ -2552,7 +2556,7 @@ impl Traversal<'_> {
             }
             if let Some(known) = looped.as_ref().filter(|_| turns) {
                 clip = all_source();
-                pen.into.loops.push((pen.into.commands.len(), known.clone(), self.pivot(e, frame)));
+                pen.play(known.clone(), self.pivot(e, frame));
             }
             pen.into.turn_origins.push((pen.into.commands.len(), [frame.x, frame.y]));
             pen.open(Effect::Transform(pose));
@@ -3725,7 +3729,7 @@ impl PageLayout {
         let base = effects.map_or(0., |effects| effects.blur);
         let blur = entrance.map_or(base, |p| p.blur(base, self.limits.blur));
         if let Some(fade) = fade {
-            pen.into.loops.push((pen.into.commands.len(), fade.clone(), [0.; 2]));
+            pen.play(fade.clone(), [0.; 2]);
         }
         if fade.is_some() || paint.opacity != 1.0 {
             pen.open(Effect::Opacity(paint.opacity));
@@ -3887,7 +3891,7 @@ impl PageLayout {
             };
             let looped = self.movers.looped(pen.element).filter(|known| effects.glass().is_none() && known.has(LoopPart::Line));
             if let Some(looped) = looped {
-                pen.into.loops.push((pen.into.commands.len(), looped.clone(), [0.; 2]));
+                pen.play(looped.clone(), [0.; 2]);
             }
             if let Some(glass) = effects.glass() {
                 if glass.lens { pen.put(outline); }

@@ -2727,7 +2727,9 @@ impl Presenter {
                 } => {
                     let data = scene.outline(path)?;
                     node.path = mac_path_rows(data)?;
-                    if (item.kind == Kind::RadialProgress as u8 || item.kind == Kind::ColorPicker as u8) && frame.width * scale <= 2048. && frame.height * scale <= 2048. {
+                    let raster = item.kind == Kind::ColorPicker as u8
+                        || item.kind == Kind::RadialProgress as u8 && stroke.is_none_or(|line| line.trim.is_none());
+                    if raster && frame.width * scale <= 2048. && frame.height * scale <= 2048. {
                         style.kind = VECTOR_BITMAP;
                     } else {
                         style.kind = 20;
@@ -3565,7 +3567,7 @@ fn animated_media_meters_draw_their_own_progress_without_a_host_control() {
     let nodes = || tree.nodes.iter().map(|(_, n)| n);
     assert!(!nodes().any(|n| n.style.kind == 13));
     assert!(nodes().any(|n| n.instance == 1 && n.style.kind == VECTOR_BITMAP && n.path.len() > 0));
-    assert!(nodes().any(|n| n.instance == 2 && n.style.kind == VECTOR_BITMAP && n.style.args[0] == 4.));
+    assert!(nodes().any(|n| n.instance == 2 && n.style.kind == 20 && n.style.args[..3] == [4., 0., 0.6]));
     assert!(crate::free(page));
 }
 
@@ -3599,7 +3601,8 @@ fn download_rings_do_not_require_a_host_control_even_without_their_image() {
             let nodes = || tree.nodes.iter().map(|(_, n)| n);
             assert!(!nodes().any(|n| n.style.kind == 13));
             assert!(nodes().any(|n| n.style.kind == 9));
-            assert!(nodes().any(|n| n.instance == 1 && n.style.kind == VECTOR_BITMAP && n.style.args[0] == 3.));
+            let end = if later { 0.8 } else { 0.3 };
+            assert!(nodes().any(|n| n.instance == 1 && n.style.kind == 20 && n.style.args[..3] == [3., 0., end]));
             assert!(nodes().any(|n| n.instance == 2 && n.style.kind == VECTOR_BITMAP && n.style.flags & 4 != 0));
             assert_eq!(nodes().filter(|n| n.style.kind == 27 && n.name == "destinationOut").count(), 2);
             assert_eq!(nodes().filter(|n| n.style.kind == particles::IMAGE).count(), if host == 15 { 2 } else { 0 });

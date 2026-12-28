@@ -66,6 +66,10 @@ impl Ring {
 
 impl Pen<'_> {
     pub(super) fn round_stroke(&mut self, frame: Frame, path: u32, width: f64, color: Rgba) {
+        self.round_trim(frame, path, width, color, None);
+    }
+
+    pub(super) fn round_trim(&mut self, frame: Frame, path: u32, width: f64, color: Rgba, trim: Option<[f64; 2]>) {
         self.put(Step::Path {
             path,
             frame,
@@ -77,7 +81,7 @@ impl Pen<'_> {
                 color,
                 dash: Default::default(),
                 phase: 0.,
-                trim: None,
+                trim,
                 cap: Cap::Round,
                 join: Join::Round,
             }),
