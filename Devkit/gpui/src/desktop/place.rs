@@ -66,6 +66,7 @@ thread_local! {
     static WORK_AREA: Cell<Option<extern "C" fn(u32, LoomWindowPlace)>> = const { Cell::new(None) };
     static STARTS: RefCell<HashMap<u32, Start>> = RefCell::default();
     static FLOATS: RefCell<HashSet<u32>> = RefCell::default();
+    #[cfg(target_os = "windows")]
     static CORNERED: RefCell<HashSet<u32>> = RefCell::default();
     static MOVES: RefCell<HashMap<u32, LoomWindowPlace>> = RefCell::default();
     static SCALES: RefCell<HashMap<u32, f32>> = RefCell::default();
@@ -273,6 +274,7 @@ pub fn opening(id: u32, extent: Size<Pixels>, near: Option<DisplayId>, cx: &App)
     let screens = listed(cx);
     let works: Vec<_> = screens.iter().map(|screen| screen.work).collect();
     if start.in_content {
+        #[cfg(target_os = "windows")]
         CORNERED.with_borrow_mut(|cornered| cornered.insert(id));
         let work = most(frame, works.iter().map(|work| (*work, *work))).or_else(|| work_area(panes::front_id()));
         if let Some(work) = work {
@@ -368,6 +370,7 @@ pub fn closed(id: u32) {
     SCALES.with_borrow_mut(|scales| scales.remove(&id));
     STARTS.with_borrow_mut(|starts| starts.remove(&id));
     FLOATS.with_borrow_mut(|floats| floats.remove(&id));
+    #[cfg(target_os = "windows")]
     CORNERED.with_borrow_mut(|cornered| cornered.remove(&id));
 }
 
@@ -391,6 +394,7 @@ fn corner(window: &Window) -> Point<Pixels> {
     frame.origin + decoration(frame.size, content(window))
 }
 
+#[cfg(target_os = "windows")]
 pub fn stand(id: u32, window: &mut Window) {
     if !CORNERED.with_borrow_mut(|cornered| cornered.remove(&id)) || window.is_maximized() || window.is_fullscreen() {
         return;

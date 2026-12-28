@@ -1693,6 +1693,7 @@ pub(super) fn open_asked(cx: &mut App) {
         let window = cx.open_window(options, move |window, cx| {
             let screen = cx.new(|cx| pane_view(asked.id, window, cx));
             place::opened(bounds);
+            #[cfg(target_os = "windows")]
             place::stand(asked.id, window);
             screen
         });
