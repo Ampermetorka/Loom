@@ -176,7 +176,7 @@ package final class LoomRustSession {
         let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), colors, backdrop] + mode), compact: true)
         handle = try? LoomBridgeObject(loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask))
         chunks = []; chunkShapes = []
-        if handle == nil { return nil }
+        guard handle != nil else { return nil }
         if let runtime, runtime.defaultAwaitTimeout != LoomRuntimeLimits.defaultAwaitTimeout, !setAwaitTimeout(runtime.defaultAwaitTimeout) { return nil }
         if !displayOnly, runtime != nil || rule != nil { _ = send([.int(2), .int(0)]) }
     }
@@ -327,12 +327,10 @@ package final class LoomRustSession {
 
     package func accept(_ command: [Value], opening: ((inout LoomRustReader, () -> [Int]?) -> [Int]?)? = nil, reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         let previous = runtime?.observedPageState
-        guard runtime != nil || rule != nil, var reader = request(command) else { return nil }
-        if let opening, let size = reader.count(), size > 0 {
-            guard var anchor = reader.slice(size) else { return nil }
-            return opening(&anchor) { deliver(&reader, previous, command, reply) }
-        }
-        return deliver(&reader, previous, command, reply)
+        guard runtime != nil || rule != nil, var reader = request(previous != nil && command.first == .string("send") ? command + [.bool(true)] : command) else { return nil }
+        guard let opening else { return deliver(&reader, previous, command, reply) }
+        guard let size = reader.count(), var anchor = reader.slice(size) else { return nil }
+        return size == 0 ? deliver(&reader, previous, command, reply) : opening(&anchor) { deliver(&reader, previous, command, reply) }
     }
 
     fileprivate func schedule(_ deadline: Double) {

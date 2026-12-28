@@ -283,6 +283,7 @@ pub enum Event<'a> {
         value: Input<'a>,
     },
     Action(ActionId, &'a [Input<'a>]),
+    ActionFor(ActionId, &'a [Input<'a>], &'a str),
     Handler(&'a str, &'a [Input<'a>]),
     SourceHandler {
         slot: SlotId,
@@ -344,6 +345,7 @@ struct FrameState {
     asked_curve: Option<Curve>,
     pending: pending::Pending,
     timers: timers::Timers,
+    records_handlers: bool,
     effects: Vec<Effect>,
     subscriptions: Vec<Subscription>,
     dependencies: crate::dependencies::Dependencies,
@@ -535,13 +537,16 @@ enum ActionStep {
     Suspended,
 }
 
+#[derive(Clone, PartialEq)]
+struct Exclusive(ActionId, Option<crate::identity::InstanceId>, Option<std::sync::Arc<str>>);
+
 struct Turn<'a, 'd> {
     ids: Identities,
     windows: HashMap<InstanceId, rows::Window>,
     animation_ms: u32,
     action_steps: usize,
     handler_depth: u8,
-    exclusive: Option<(ActionId, Option<crate::identity::InstanceId>)>,
+    exclusive: Option<Exclusive>,
     target: Option<crate::identity::InstanceId>,
     prior: Option<Values<'a>>,
     before: Option<kept_rows::Before<'a>>,
@@ -1151,6 +1156,10 @@ impl<'a> Turn<'a, '_> {
     }
 
     fn action(&mut self, id: ActionId, locals: &mut Vec<Value>, depth: usize) -> Result<()> {
+        self.action_for(id, locals, depth, None)
+    }
+
+    fn action_for(&mut self, id: ActionId, locals: &mut Vec<Value>, depth: usize, owner: Option<&str>) -> Result<()> {
         let action = self
             .doc
             .program
@@ -1158,8 +1167,8 @@ impl<'a> Turn<'a, '_> {
             .get(id.0 as usize)
             .ok_or(Error::InvalidReference)?;
         if action.exclusive {
-            let key = (id, self.target);
-            if self.state.pending.is_active(key) {
+            let key = Exclusive(id, self.target, owner.map(Into::into));
+            if self.state.pending.is_active(&key) {
                 return Ok(());
             }
             let previous = self.exclusive.replace(key);
@@ -1317,6 +1326,9 @@ impl<'a> Turn<'a, '_> {
                         })
                     {
                         self.journal(Moment::Handled { name: label, arguments: &args });
+                        if self.state.records_handlers {
+                            self.state.effects.push(Effect::Handled { name, args: args.clone() });
+                        }
                         args.resize(h.parameters as usize, Value::Null);
                         self.handler_depth += 1;
                         let result = self.action(h.action, &mut args, depth + 1);
@@ -2001,6 +2013,10 @@ impl<'a> Session<'a> {
         self.frame.pending.waiting(request, branch)
     }
 
+    pub fn record_handlers(&mut self, enabled: bool) {
+        self.frame.records_handlers = enabled;
+    }
+
     pub fn accepts_callback(&self, event: &Event<'_>) -> bool {
         match *event {
             Event::Timer(id) => self.frame.timers.accepts(id),
@@ -2236,6 +2252,7 @@ impl<'a> Session<'a> {
             hovered: self.frame.hovered.clone(),
             views: self.frame.views.clone(),
             timers: self.frame.timers.clone(),
+            records_handlers: self.frame.records_handlers,
             pending: self.frame.pending.clone(),
             ..std::mem::take(&mut self.spare).frame()
         };
@@ -2463,7 +2480,7 @@ impl<'a> Session<'a> {
                     let value = input.value(&self.document.constants, &mut turn.state.arena)?;
                     turn.assign(slot, value)?;
                 }
-                Event::Action(action, arguments) => {
+                Event::Action(action, arguments) | Event::ActionFor(action, arguments, _) => {
                     if arguments.len() > 255 {
                         return Err(Error::Limit("action locals"));
                     }
@@ -2471,7 +2488,8 @@ impl<'a> Session<'a> {
                         .iter()
                         .map(|v| v.value(&self.document.constants, &mut turn.state.arena))
                         .collect::<Result<Vec<_>>>()?;
-                    turn.action(action, &mut locals, 0)?;
+                    let owner = if let Event::ActionFor(_, _, owner) = *event { Some(owner) } else { None };
+                    turn.action_for(action, &mut locals, 0, owner)?;
                 }
                 Event::Handler(name, args)
                 | Event::SourceHandler {

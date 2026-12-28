@@ -1106,7 +1106,8 @@ public final class LoomRuntime {
         _modify { yield &swiftSlots }
     }
     package func slotValue(_ slot: Int) -> Value { pageSession?.read(slot) ?? swiftSlots[slot] }
-    private var pageCalls: [UInt64: [Int: LoomCallToken]] = [:]
+    private struct PageCallKey: Hashable { let request: UInt64, branch: Int }
+    private var pageCalls: [PageCallKey: LoomCallToken] = [:]
     package var observedPageState: [Value]? {
         #if DEBUG || LOOM_DIAGNOSTICS
         if diagnostics?.onEntry != nil { return slots }
@@ -1128,27 +1129,27 @@ public final class LoomRuntime {
         if clean { delegate?.loomRuntimeNeedsFlush(self) }
     }
     package func pageEffect(_ kind: UInt8, _ name: String, _ args: [Value], slot: Int = 0, request: UInt64 = 0, branch: Int = 0) {
+        #if DEBUG || LOOM_DIAGNOSTICS
+        if kind == 3 || kind == 7 { observeEvent(name, args, handled: kind == 7) }
+        #endif
+        let key = PageCallKey(request: request, branch: branch)
         switch kind {
         case 0:
-            let token = LoomCallToken { [weak self] result in
+            let token = LoomCallToken { [weak self, weak page = pageSession] result in
                 DispatchQueue.main.async {
-                    guard let self, self.pageCalls[request]?.removeValue(forKey: branch) != nil, self.replacement == nil else { return }
-                    if self.pageCalls[request]?.isEmpty == true { self.pageCalls[request] = nil }
-                    let answer: [Value]
-                    switch result {
-                    case let .success(value): answer = [.bool(true), value]
-                    case let .failure(error): answer = [.bool(false), error.value]
+                    guard let self, let page, page === self.pageSession, self.replacement == nil, self.pageCalls.removeValue(forKey: key) != nil else { return }
+                    let answer: [Value] = switch result {
+                    case let .success(value): [.bool(true), value]
+                    case let .failure(error): [.bool(false), error.value]
                     }
-                    self.pageSession?.send([.int(5), .int(Int(request)), .int(branch)] + answer)
+                    page.send([.int(5), .int(Int(request)), .int(branch)] + answer)
                 }
             }
-            pageCalls[request, default: [:]][branch] = token
+            pageCalls[key] = token
             guard let index = document.functions.firstIndex(of: name), hostAsync.indices.contains(index), let body = hostAsync[index] else { return token.fail(.string("unimplemented")) }
             body(args, asyncCall(request, token))
             if token.waivesTimeout { pageSession?.control("waive", request) }
-        case 1:
-            pageCalls[request]?.removeValue(forKey: branch)?.cancel()
-            if pageCalls[request]?.isEmpty == true { pageCalls[request] = nil }
+        case 1: pageCalls.removeValue(forKey: key)?.cancel()
         case 2:
             guard let index = document.functions.firstIndex(of: name), let body = hostActions[index] else { return }
             actionEffects &+= 1
@@ -1175,9 +1176,9 @@ public final class LoomRuntime {
         })
     }
     private func cancelPageCalls() {
-        let old = pageCalls
+        let calls = pageCalls.values
         pageCalls.removeAll()
-        for group in old.values { for token in group.values { token.cancel() } }
+        for token in calls { token.cancel() }
     }
     private var platformNodes: [Int32: Element]?
     package var usesPlatformNodes: Bool { platformNodes != nil }
@@ -1275,7 +1276,7 @@ public final class LoomRuntime {
         didSet { if pageSession?.setAwaitTimeout(defaultAwaitTimeout) == false { defaultAwaitTimeout = oldValue } }
     }
 
-    public var pendingAwaitCount: Int { pageCalls.values.reduce(asyncState?.pendingCost ?? 0) { $0 + $1.count } }
+    public var pendingAwaitCount: Int { pageCalls.count + (asyncState?.pendingCost ?? 0) }
 
     public func cancelPendingAwaits() {
         pageSession?.control("cancelAwaits", nil)
@@ -3729,7 +3730,7 @@ public final class LoomRuntime {
 
     private func dispatchAction(_ action: Int32, on element: Element?, locals: [Value]) {
         if let pageSession {
-            pageSession.send([.int(9), .int(Int(action)), .list(locals)] + (askedCurve?.event ?? []))
+            pageSession.send([.int(9), .int(Int(action)), .list(locals), element.map { .string($0.style.id) } ?? .null] + (askedCurve?.event ?? []))
             lastActionError = pageSession.timerLimit ? "timer limit" : nil
             return
         }

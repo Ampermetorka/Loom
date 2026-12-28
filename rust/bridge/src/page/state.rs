@@ -485,9 +485,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.with_session(|s| s.step(&[event])).ok()?;
                 }
                 [Input::Text("send"), time, input, ref options @ ..] => {
-                    let hosted = match options {
-                        [] => false,
-                        [Input::Bool(enabled)] => *enabled,
+                    let (hosted, tracing) = match options {
+                        [] => (false, false),
+                        [Input::Bool(enabled)] => (*enabled, false),
+                        [Input::Bool(enabled), Input::Bool(trace)] => (*enabled, *trace),
                         _ => return None,
                     };
                     let now = number(time)?;
@@ -507,7 +508,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         _ => Vec::new(),
                     };
                     let command = match *list(input)? {
-                        [Input::Int(9), action, args] => {
+                        [Input::Int(9), action, args, Input::Text(name)] => {
+                            Event::ActionFor(ActionId(integer(action)?), list(args)?, name)
+                        }
+                        [Input::Int(9), action, args] | [Input::Int(9), action, args, Input::Null] => {
                             Event::Action(ActionId(integer(action)?), list(args)?)
                         }
                         [Input::Int(12), slot, Input::Null, _, _, rows] => Event::Set(SlotId(integer(slot)?), rows),
@@ -530,6 +534,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page
                         .with_session(|s| {
                             s.host_timers(hosted);
+                            s.record_handlers(tracing);
                             s.step(&[Event::Clock(now)])?;
                             if matches!(command, Event::Clock(_)) {
                                 return Ok(());

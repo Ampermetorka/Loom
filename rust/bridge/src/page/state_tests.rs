@@ -1689,6 +1689,33 @@ fn cancellation_does_not_cancel_the_next_exclusive_call_or_accept_a_late_reply()
 }
 
 #[test]
+fn exclusive_owners_and_recorded_events_survive_a_resumption() {
+    let page = motion_tests::test_page(r#"
+        import time
+        state total = 0
+        exclusive on load(n) { await time.sleep(1); emit("received", n); emit("forwarded", n) }
+        on received(n) { total += n }
+        Rect()
+    "#);
+    let sleep = list(&[text("time.sleep"), int(3), int(0), int(1), int(1)]);
+    ask(page, &[text("bindings"), list(&[sleep])]).unwrap();
+    let send = |event| ask(page, &[text("send"), int(1), event, vec![1], vec![2]]).unwrap();
+    let start = |owner, n| send(list(&[int(9), int(0), list(&[int(n)]), text(owner)]));
+    let finish = |id| send(list(&[int(5), int(id), int(0), vec![2], vec![0]]));
+    assert_eq!(&start("row1", 2)[16..20], &1u32.to_le_bytes());
+    assert_eq!(&start("row1", 7)[16..20], &0u32.to_le_bytes());
+    assert_eq!(&start("row3", 9)[16..20], &1u32.to_le_bytes());
+    for (id, n) in [(2, 9), (1, 2)] {
+        let reply = finish(id);
+        assert_eq!(&reply[20..24], &2u32.to_le_bytes());
+        assert_eq!(&reply[24..], [vec![7], text("received")[1..].to_vec(), list(&[int(n)])[1..].to_vec(),
+                                  vec![3], text("forwarded")[1..].to_vec(), list(&[int(n)])[1..].to_vec()].concat());
+    }
+    assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), int(11));
+    assert!(crate::free(page));
+}
+
+#[test]
 fn a_host_clock_fires_only_the_live_timer_and_keeps_the_actions_in_rust() {
     let page = motion_tests::test_page(r#"
         state n = 0
