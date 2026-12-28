@@ -14,6 +14,7 @@ const PART_OF_VIEW: f64 = 0.5;
 pub(crate) struct Overscan {
     scroll: u32,
     sides: [f64; 2],
+    offset: f64,
 }
 
 impl PageLayout {
@@ -29,8 +30,21 @@ impl PageLayout {
         };
         let ahead = limit.min(node.frame.height * PART_OF_VIEW);
         let behind = BEHIND.min(ahead);
+        let offset = self.layout.tree.offset(scroll).y;
+        if let Some(old) = &mut self.overscan
+            && old.scroll == scroll
+            && old.sides[0] + old.sides[1] == ahead + behind
+        {
+            let shift = offset - old.offset;
+            let sides = [old.sides[0] + shift, old.sides[1] - shift];
+            if shift.abs() < behind * 0.5 && sides[0].min(sides[1]) >= behind * 0.5 {
+                old.offset = offset;
+                old.sides = sides;
+                return;
+            }
+        }
         let sides = if distance > 0. { [behind, ahead] } else { [ahead, behind] };
-        self.overscan = Some(Overscan { scroll, sides });
+        self.overscan = Some(Overscan { scroll, sides, offset });
     }
 
     pub(super) fn scrolled_sides(&self) -> Option<(u32, [f64; 2])> {
@@ -39,7 +53,7 @@ impl PageLayout {
 
     pub(crate) fn seen_through(&self, e: u32, clip: Frame, frame: Frame) -> Frame {
         match self.overscan {
-            Some(Overscan { scroll, sides: [above, below] }) if scroll == e => {
+            Some(Overscan { scroll, sides: [above, below], .. }) if scroll == e => {
                 let widen = |frame: Frame| Frame { y: frame.y - above, height: frame.height + above + below, ..frame };
                 crossing(widen(clip), widen(frame))
             }

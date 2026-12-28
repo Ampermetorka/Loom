@@ -652,6 +652,41 @@ fn changes_inside_a_clipped_container_invalidate_kept_display_layers() {
 }
 
 #[test]
+fn a_small_scroll_reversal_keeps_the_pictures_outside_the_viewport() {
+    let bytes = page(PINS);
+    let mut shown = Shown::open(&bytes);
+    let scroll = (0..shown.session.instances().len())
+        .filter_map(|i| shown.page.element(i))
+        .find(|&e| shown.page.layout.n(e).kind == Kind::Scroll)
+        .unwrap();
+    let move_by = |shown: &mut Shown<'_>, by| {
+        shown.page.scroll_by(scroll, by);
+        shown.page.look_ahead(scroll, by);
+        shown.show();
+    };
+    let pictures = |shown: &Shown<'_>| {
+        shown.display.layers.iter().map(|layer| layer.instance).collect::<Vec<_>>()
+    };
+    move_by(&mut shown, 420.);
+    let initial = pictures(&shown);
+    assert!(!initial.is_empty());
+    let mut previous = initial.clone();
+    let mut added = 0;
+    for step in 0..60 {
+        let before = shown.offset();
+        move_by(&mut shown, if step % 6 < 3 { 0.5 } else { -0.5 });
+        assert_ne!(shown.offset(), before);
+        let next = pictures(&shown);
+        added += next.iter().filter(|id| !previous.contains(id)).count();
+        previous = next;
+    }
+    assert_eq!(added, 0);
+    assert_eq!(previous, initial);
+    move_by(&mut shown, 700.);
+    assert_ne!(pictures(&shown), initial);
+}
+
+#[test]
 fn what_slides_over_the_kept_rows_is_what_a_new_display_would_show() {
     let bytes = page(PINS);
     let (mut slid, mut pins, mut widest) = (0, 0, 0.0_f64);
