@@ -576,7 +576,8 @@ public final class Painter {
         made.slide = (kept as? Look)?.slide
         if made.path != nil { made.pathText = (kept as? Look)?.pathText }
         if LoomSeekBar.isLinear(e) { made.linear = (kept as? Look)?.linear }
-        if e.kind == .codeField { made.digits = (kept as? Look)?.digits ?? CodeDigits(e) }
+        if e.kind == .codeField { made.fieldContent = (kept as? Look)?.digits ?? CodeDigits(e) }
+        if e.kind == .tokenField { made.fieldContent = (kept as? Look)?.fieldContent }
         if changingNodes.indices.contains(Int(e.node)), changingNodes[Int(e.node)] { made.changes = (kept as? Look)?.changes ?? ShownContent(e) }
         made.roll = (kept as? Look)?.roll
         made.tiles = (kept as? Look)?.tiles
@@ -1987,7 +1988,7 @@ public final class Painter {
         case .fireTimer: fireTimer(e, c, bounds, sendsEvents: !drawsGone && !isBetweenFrames)
         case .textField, .searchField: input(e, c, bounds)
         case .tokenField:
-            tokens(e, c, bounds) { input(e, $0, bounds) }
+            tokens(e, look, c, bounds) { input(e, $0, bounds) }
             scroller(e, c)
         case .codeField: code(e, c)
         case .colorPicker: ColorPicker.of(e).paint(c, bounds, clip: s.clip ? Self.clipRadii(e, look, radii) : nil)
