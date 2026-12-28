@@ -117,13 +117,30 @@ def executable(program: str) -> Path:
     return Path(found).absolute()
 
 
-def main():
+def comparison():
     parser = argparse.ArgumentParser()
     parser.add_argument("swift", type=executable)
     parser.add_argument("rust", type=executable)
-    parser.add_argument("--part", default="0/1")
+    parser.add_argument("--part", default="0/1", metavar="INDEX/COUNT", help="compare one zero-based part of the cases")
     options = parser.parse_args()
-    part, parts = map(int, options.part.split("/"))
+    try:
+        index, count = map(int, options.part.split("/"))
+    except ValueError:
+        parser.error("--part expects INDEX/COUNT")
+    if not 0 <= index < count:
+        parser.error("--part requires 0 <= INDEX < COUNT")
+
+    def select(work):
+        cases = work[index::count]
+        if not cases:
+            parser.error(f"--part {options.part} selects no cases")
+        return cases
+
+    return options, select
+
+
+def main():
+    options, select = comparison()
     repository = Path(__file__).resolve().parents[3]
     total = equal = screens = failed = 0
     with tempfile.TemporaryDirectory() as folder:
@@ -131,7 +148,7 @@ def main():
         pages(root)
         work = [[*case, *extra] for case in CASES for extra in [[], ["--json"], ["--output", "out.json"], ["--output", "out.json", "--json"]]]
         work += [[*files, "--json"] for files in documents(repository)]
-        for args in work[part::parts]:
+        for args in select(work):
             if "--runs" not in args:
                 args = [*args, "--runs", "1"]
             answers = []
