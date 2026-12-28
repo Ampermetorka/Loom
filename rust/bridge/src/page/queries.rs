@@ -822,6 +822,8 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.u32(crate::mac_display::name(items, at))?;
         }
         [Input::Text("flightKnown"), Input::Text(name)] => super::flights::known(&page.snapshot().ok()?, name, &mut w)?,
+        [Input::Text("flightSource"), Input::Text(name)] => super::flights::source(&page.snapshot().ok()?, name, &mut w)?,
+        [Input::Text("flightCovers"), Input::List(ids)] => super::flights::covers(&page.snapshot().ok()?, ids, &mut w)?,
         [Input::Text("flightRoute"), Input::Int(id)] => super::flights::route(&page.snapshot().ok()?, id as u64, &mut w)?,
         [Input::Text("pinEntries")] => {
             let session = page.snapshot().ok()?.session;
@@ -2211,7 +2213,7 @@ pub(super) fn write_row_tree(session: &super::Session<'_>, layout: &loom_runtime
     Some(())
 }
 
-fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut Writer) -> Option<()> {
+pub(super) fn write_target(session: &loom_runtime::session::Session<'_>, at: u32, w: &mut Writer) -> Option<()> {
     let locals = session.instance_locals(at)?;
     w.count(locals.len())?;
     for &value in locals { w.value(session.values(), value, 0)?; }

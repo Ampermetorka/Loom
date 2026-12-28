@@ -159,8 +159,9 @@ extension LoomFlights {
 }
 
 extension LoomView {
-    func flightSnapshot(of source: Element, local _: CGRect) -> LoomPixelImage? {
-        window.flatMap { surface.picture(of: source, scale: max(1, $0.backingScaleFactor)) }
+    func flightSource(_ id: String, capture: Bool) -> (Element, CGRect, LoomHostLayer?, LoomPixelImage?)? {
+        guard let root = runtime.root, let (source, local) = LoomFlightLaunch.prepare(id: id, in: root, isRendered: isRendered, localFrame: layoutFrame) else { return nil }
+        return (source, local, source.renderObject as? LoomHostLayer, capture ? window.flatMap { surface.picture(of: source, scale: max(1, $0.backingScaleFactor)) } : nil)
     }
 }
 #endif

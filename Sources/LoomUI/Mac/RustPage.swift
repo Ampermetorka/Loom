@@ -1183,6 +1183,32 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         layer.insertSublayer(display.lowerRoot, at: 0)
     }
 
+    func flightSource(_ id: String, capture: Bool) -> (Element, CGRect, LoomHostLayer?, LoomPixelImage?)? {
+        flushPendingSync()
+        guard isLive, let page, var reply = observe([.string("flightSource"), .string(id)]),
+              let node = reply.count(), let ordinal = reply.count(), let frame = reply.rect(),
+              let source = view.readTarget(&reply, node: node, inspecting: true) else { return nil }
+        let layers = display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal))
+        let image = capture ? LoomLayerSnapshot.image(of: layers, in: frame, relativeTo: root, scale: max(1, view.renderer.scale)) : nil
+        return (source, view.viewRect(fromProjection: frame), layers.first, image)
+    }
+
+    private func lift(_ targets: [(LoomFlightLanding, UInt32, UInt32)], on page: UInt64) {
+        guard !targets.isEmpty else { return }
+        for (_, node, ordinal) in targets {
+            LoomRowMotion.cancelEntrance(in: view, shownBy: display.layers(page: page, node: node, ordinal: ordinal))
+        }
+        for group in Dictionary(grouping: targets, by: { $0.0.record.serial }).values {
+            guard let landing = group.first?.0, let image = landing.record.launch.snapshot,
+                  var reply = observe([.string("flightCovers"), .list(group.map { .int(Int(truncatingIfNeeded: $0.0.identity)) })]) else { continue }
+            while let id = reply.integer(8), let name = reply.text(), let node = reply.count(), let ordinal = reply.count(), let crop = reply.rect() {
+                guard view.images?.handles(name) == true, let target = group.first(where: { $0.0.identity == id }),
+                      let layer = display.layers(page: page, node: UInt32(node), ordinal: UInt32(ordinal)).first else { continue }
+                LoomFlightStandIns.show(image, crop: crop, on: layer, until: target.0.standInEnd)
+            }
+        }
+    }
+
     func rememberTargets(_ record: LoomFlightRecord, in window: LoomHostWindow) {
         if isLive, view.window === window, view.runtime.document.hasFlightTargets, let page = view.runtime.pageSession { record.rememberTargets(in: page) }
     }
@@ -1202,10 +1228,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return caught
     }
 
-    private func sendRoutes(_ page: UInt64, curve: LoomCurve?) {
+    private func sendRoutes(_ page: UInt64, curve: LoomCurve?) -> [(LoomFlightLanding, UInt32, UInt32)] {
         routesChanged = false
         let routes = view.presentationRoutes
-        guard !routes.isEmpty || !hosted.isEmpty || !LoomFlights.landings.isEmpty else { return }
+        guard !routes.isEmpty || !hosted.isEmpty || !LoomFlights.landings.isEmpty else { return [] }
+        var lifted: [(LoomFlightLanding, UInt32, UInt32)] = []
         var found: [Hosted] = []
         forEachName(where: { routes[ObjectIdentifier($0)]?.element === $0 }) { element, name in
             guard let host = routes[ObjectIdentifier(element)]?.host else { return }
@@ -1219,12 +1246,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             found.append(Hosted(host: host, origin: live?.origin ?? element.layoutFrameInRoot.origin))
         }
         for landing in LoomFlights.landings where landing.view === view {
-            guard let id = landing.identity else { continue }
+            let id = landing.identity
             guard let overlay = landing.host.superview, view.window === landing.record.window,
                   var reply = observe([.string("flightRoute"), .int(Int(truncatingIfNeeded: id))]),
                   let node = reply.count(), let ordinal = reply.count(), let frame = reply.rect() else { LoomFlights.land(landing); continue }
             let target = overlay.convert(view.convert(view.viewRect(fromProjection: frame), to: nil), from: nil)
-            if landing.host.frame.isEmpty { LoomRowMotion.cancelEntrance(in: view, shownBy: display.layers(page: page, node: UInt32(node), ordinal: UInt32(ordinal))) }
+            if landing.host.frame.isEmpty { lifted.append((landing, UInt32(node), UInt32(ordinal))) }
             if landing.host.frame != target { landing.host.frame = target }
             display.route(page: page, index: UInt(found.count), node: UInt32(node), ordinal: UInt32(ordinal))
             found.append(Hosted(host: landing.host, origin: frame.origin))
@@ -1232,6 +1259,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         display.route(page: page, index: UInt(found.count), node: .max, ordinal: 0)
         for index in found.count ..< max(found.count, hosted.count) { detachRoute(index) }
         hosted = found
+        return lifted
     }
 
     final class BorrowedLayer {
@@ -2540,7 +2568,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         attach()
         root.frame = view.content.frame; display.lowerRoot.frame = view.content.frame; display.upperRoot.frame = view.content.frame
-        sendRoutes(page.id, curve: curve)
+        let lifted = sendRoutes(page.id, curve: curve)
         let moveRows = prepareMoves()
         switch display.present(page: page.id, scale: view.themeScale) {
         case .fallback: return fail("draw", display.fallbackReason)
@@ -2548,6 +2576,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         default: break
         }
         moveRows()
+        lift(lifted, on: page.id)
         flashArrival(); showBounce(); view.plugin(LoomTabGroupPlugin.self)?.show(in: self); showRoutes(); showPinned(); placeFields(inRust: true); placeHostedLayers()
         paintSwift(opacity: 0); paintBackground(shown: true)
         if !isLive { LoomRustFallbacks.noteLive(runtime.document.rustSignature) }

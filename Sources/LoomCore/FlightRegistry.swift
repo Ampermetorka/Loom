@@ -45,6 +45,8 @@ public final class LoomFlightRecord {
         return targets
     }
 
+    package func standInEnd(since: Double, hold: Double) -> Double { loom_flight_end(since, hold, launch.timeout) }
+
     package func isKnown(_ element: Element) -> Bool { known.contains { $0.element === element } }
     public func isFlight(_ id: String, in window: AnyObject?) -> Bool { loom_flight_same(launch.id == id, self.window === window) }
 }

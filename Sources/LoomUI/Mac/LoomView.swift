@@ -225,7 +225,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public weak var documentLiveScroll: Element?
     public var documentLiveScrollOffset: CGFloat = 0
     var lazyAppearances: LoomLazyAppearances?
-    var flushingFlights = false
     public internal(set) var windowOverlays: [LoomWindowOverlay] = []
     var keyframeMirrors: [LoomKeyframeMirror] = []
     var pendingChildViews = LoomPendingChildren<LoomChildDocumentControl>()
@@ -1302,7 +1301,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let first = !committed, wasUpdating = updating
         defer { if !wasUpdating, !scrollRequests.isEmpty { performScrollRequests() } }
         defer { if !wasUpdating, lazyAppearances?.enabled != false { flushLazyAppearances() } }
-        defer { if !wasUpdating, !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { flushFlights() } }
         updating = true
         defer {
             updating = wasUpdating
@@ -3956,7 +3954,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             }
         }
         if lazyAppearances?.enabled == true { scheduleLazyAppearances() }
-        if !LoomFlights.pending.isEmpty || !LoomFlights.landings.isEmpty { flushFlights() }
         return removed
     }
 
