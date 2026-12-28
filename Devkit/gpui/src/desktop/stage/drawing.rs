@@ -15,48 +15,48 @@ const MAX_GROUP_PIXELS: usize = 1 << 25;
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct LoomMatrix {
-    a: f32,
-    b: f32,
-    c: f32,
-    d: f32,
-    tx: f32,
-    ty: f32,
+    pub(crate) a: f32,
+    pub(crate) b: f32,
+    pub(crate) c: f32,
+    pub(crate) d: f32,
+    pub(crate) tx: f32,
+    pub(crate) ty: f32,
 }
 
 #[derive_ReprC]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct LoomShade {
-    matrix: LoomMatrix,
-    from_x: f32,
-    from_y: f32,
-    from_radius: f32,
-    to_x: f32,
-    to_y: f32,
-    to_radius: f32,
-    spread: u32,
-    radial: bool,
+    pub(crate) matrix: LoomMatrix,
+    pub(crate) from_x: f32,
+    pub(crate) from_y: f32,
+    pub(crate) from_radius: f32,
+    pub(crate) to_x: f32,
+    pub(crate) to_y: f32,
+    pub(crate) to_radius: f32,
+    pub(crate) spread: u32,
+    pub(crate) radial: bool,
 }
 
 #[derive_ReprC]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct LoomStroke {
-    width: f32,
-    miter: f32,
-    offset: f32,
-    cap: u32,
-    join: u32,
+    pub(crate) width: f32,
+    pub(crate) miter: f32,
+    pub(crate) offset: f32,
+    pub(crate) cap: u32,
+    pub(crate) join: u32,
 }
 
 #[derive_ReprC]
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LoomDrawingArea {
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
+    pub(crate) x: u32,
+    pub(crate) y: u32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
 impl From<LoomMatrix> for Transform {

@@ -2,12 +2,18 @@ use crate::{
     Frame, TableRange,
     geometry::Affine,
     list::{ColorStop, Command, DisplayList, Error, Path, PathStyle, Trust, frame_ok},
-    path::coordinate_count,
     runtime::{Rgba, packed},
 };
+pub use crate::path::coordinate_count;
 pub use loom_runtime::display::VectorStroke;
 pub use loom_runtime::document::{
     Picture as VectorPicture, VectorClip, VectorLimits, VectorNode, VectorPaint,
+};
+pub use loom_vectors::{
+    effect_pixels,
+    geometry::Transform as VectorTransform,
+    vector::Gradient as VectorGradient,
+    vector_effect::{VectorEffect, VectorEffectBudget, VectorShadow},
 };
 
 #[derive(Default)]
