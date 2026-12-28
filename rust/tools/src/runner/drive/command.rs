@@ -213,6 +213,7 @@ fn run_at_scale(
         request.case,
         request.setup,
         scale,
+        None,
         |screen, scenario| {
             let missing = missing(screen, scenario);
             let frames = request.frames;

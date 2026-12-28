@@ -193,6 +193,12 @@ pub(super) struct Drawn {
     pub interactive: bool,
 }
 
+#[derive(Default)]
+pub(super) struct Surface {
+    pub scale: Option<f64>,
+    pub palette: Option<Vec<(String, loom_runtime::display::Rgba)>>,
+}
+
 pub(super) struct Screen<'a> {
     pub sites: &'a [super::Site],
     functions: &'a super::Functions,
@@ -237,14 +243,14 @@ impl Screen<'_> {
         nearest_only: bool,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
-        Self::run_scaled(p, scenario, nearest_only, None, play)
+        Self::run_on(p, scenario, nearest_only, Surface::default(), play)
     }
 
-    pub(super) fn run_scaled<T>(
+    pub(super) fn run_on<T>(
         p: &Prepared,
         scenario: &Scenario,
         nearest_only: bool,
-        backing: Option<f64>,
+        surface: Surface,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         match p.fonts {
@@ -254,7 +260,7 @@ impl Screen<'_> {
                 nearest_only,
                 &mut Fallback,
                 Some(Fallback),
-                backing,
+                surface,
                 play,
             ),
             Fonts::Host(open) => Self::run_with_layout(
@@ -263,7 +269,7 @@ impl Screen<'_> {
                 nearest_only,
                 &mut *open(scenario),
                 None,
-                backing,
+                surface,
                 play,
             ),
         }
@@ -276,7 +282,11 @@ impl Screen<'_> {
         backing: f64,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
-        Self::run_with_layout(p, scenario, false, host, None, Some(backing), play)
+        let surface = Surface {
+            scale: Some(backing),
+            palette: None,
+        };
+        Self::run_with_layout(p, scenario, false, host, None, surface, play)
     }
 
     fn run_with_layout<T>(
@@ -285,7 +295,7 @@ impl Screen<'_> {
         nearest_only: bool,
         host: &mut dyn LayoutHost,
         letters: Option<Fallback>,
-        backing: Option<f64>,
+        surface: Surface,
         play: impl FnOnce(&mut Screen<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         let doc = &p.compiled;
@@ -372,6 +382,13 @@ impl Screen<'_> {
             } else {
                 environment
             };
+            let environment = if let Some(colors) = &surface.palette {
+                environment
+                    .with_palette(colors.iter().map(|(name, rgba)| (name.as_str(), *rgba)))
+                    .map_err(reason)?
+            } else {
+                environment
+            };
             let access = trust(p.trust);
             let _recording = p.journal.clone().map(|journal| Recording::start(journal));
             let runtime = if access == Trust::App {
@@ -388,12 +405,18 @@ impl Screen<'_> {
                 )
                 .map_err(reason)?
             };
+            let dark = scenario.theme.as_deref() == Some("dark");
+            let theme = if surface.palette.is_some() {
+                runtime.theme(dark)
+            } else {
+                Theme::standard(dark)
+            };
             let mut screen = Screen {
                 sites: &p.sites,
                 functions: &p.functions,
                 strings,
                 translations: &p.translations,
-                viewport: Viewport::new(doc, scenario, host, backing),
+                viewport: Viewport::new(doc, scenario, host, surface.scale, theme),
                 doc,
                 runtime,
                 events: vec![],
