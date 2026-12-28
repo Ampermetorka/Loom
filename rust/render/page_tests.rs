@@ -926,7 +926,54 @@ fn a_page_measures_text_itself_with_the_letters_of_its_layout() {
         let last = clusters.last().unwrap();
         assert_eq!((last.text.as_str(), last.index), ("…", None));
         assert!(last.edges[1] < width);
+        let TextFacts::Font(font) = ask("text.font", Value::Int(20), f64::INFINITY, 0) else { panic!() };
+        assert!(0. < font.x_height && font.x_height < font.cap_height && font.cap_height < font.ascent && font.descent > 0.);
+        let TextFacts::Font(base) = ask("text.font", Value::Null, f64::INFINITY, 0) else { panic!() };
+        let line = base.ascent + base.descent;
+        let TextFacts::Size(room, 2) = ask("text.containerSize", Value::Null, width - 1., 0) else { panic!() };
+        assert_eq!(room, [narrower, 2. * line.ceil()]);
+        let query = TextQuery { name: "text.containerSize", text: Value::Null, font: Value::Null, max_width: 90., line_limit: 0, values };
+        let Some(TextFacts::Size(empty, 1)) = host.text_queries().unwrap()(&query) else { panic!() };
+        assert_eq!(empty, [0., line.ceil()]);
+        let TextFacts::Frames(frames) = ask("text.frames", Value::Null, width - 1., 0) else { panic!() };
+        let widths: Vec<_> = frames.iter().map(|frame| frame.width).collect();
+        assert_eq!(widths, rows.iter().map(|row| row.width).collect::<Vec<_>>());
+        assert!(frames.iter().all(|frame| frame.height == line.floor() && !frame.is_right_to_left));
+        assert_eq!((frames[0].y, frames[1].y - frames[0].y), (rows[0].baseline, height));
     });
+}
+
+#[test]
+fn frames_of_a_page_text_tell_lines_that_read_from_right_to_left() {
+    use loom_render::text::{TextFacts, TextQuery, Value};
+    let cases = [
+        ("Hello there", vec![false], vec![false]),
+        ("ab שלום", vec![false], vec![true]),
+        ("שלום ab", vec![false], vec![true]),
+        ("שלום\nab", vec![true, false], vec![true]),
+        ("שלום\n\na", vec![true, false, false], vec![true]),
+        ("של ab\n123", vec![true, false], vec![true]),
+    ];
+    for (words, starts, first) in cases {
+        let mut bytes = greeting();
+        let place = bytes.windows(11).position(|part| part == b"Hello there").unwrap();
+        bytes[place..place + 11].copy_from_slice(words.as_bytes());
+        with_glyphs(|_| {
+            let mut host = DesktopMeasurer::new(1.);
+            let surface = PageSurface { viewport: Size { width: 400., height: 100. }, ..Default::default() };
+            let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+            let snapshot = page.snapshot().unwrap();
+            let values = snapshot.session.values();
+            let mut texts = snapshot.session.properties().iter().map(|p| p.value);
+            let text = texts.find(|&value| matches!(value, Value::String(id) if values.string(id) == Ok(words))).unwrap();
+            let reads = |line_limit| {
+                let query = TextQuery { name: "text.frames", text, font: Value::Null, max_width: f64::INFINITY, line_limit, values };
+                let Some(TextFacts::Frames(frames)) = host.text_queries().unwrap()(&query) else { panic!() };
+                frames.iter().map(|frame| frame.is_right_to_left).collect::<Vec<_>>()
+            };
+            assert_eq!((reads(0), reads(1), reads(9)), (starts.clone(), first, starts), "{words:?}");
+        });
+    }
 }
 
 #[test]

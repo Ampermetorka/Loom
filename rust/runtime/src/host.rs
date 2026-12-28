@@ -43,6 +43,22 @@ pub enum TextFacts {
     Size([f64; 2], i64),
     Rows(Vec<TextRow>),
     Clusters(Vec<TextCluster>),
+    Frames(Vec<TextFrame>),
+    Font(TextFont),
+}
+
+pub struct TextFrame {
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub is_right_to_left: bool,
+}
+
+pub struct TextFont {
+    pub ascent: f64,
+    pub descent: f64,
+    pub cap_height: f64,
+    pub x_height: f64,
 }
 
 pub struct TextRow {

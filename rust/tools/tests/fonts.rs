@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use loom_runtime::{
-    host::{TextCluster, TextFacts, TextQueries, TextQuery, TextRow},
+    host::{TextCluster, TextFacts, TextFont, TextFrame, TextQueries, TextQuery, TextRow},
     layout::{
         box_model::Size,
         engine::TextAnswer,
@@ -75,6 +75,15 @@ impl TextHost for Measuring {
 }
 
 fn facts(query: &TextQuery<'_>) -> Option<TextFacts> {
+    if query.name == "text.font" {
+        let size = query.values.double(query.font).unwrap_or(13.);
+        return Some(TextFacts::Font(TextFont {
+            ascent: size,
+            descent: 2.,
+            cap_height: 9.,
+            x_height: 6.,
+        }));
+    }
     let text = query.values.text(query.text).ok()?;
     let size = query.values.double(query.font)?;
     let width = text.len() as f64 * size + 0.5;
@@ -99,6 +108,12 @@ fn facts(query: &TextQuery<'_>) -> Option<TextFacts> {
             size,
             glyphs: 3,
             glyph_index: 0,
+        }]),
+        "text.frames" => TextFacts::Frames(vec![TextFrame {
+            y: size,
+            width,
+            height: 14.,
+            is_right_to_left: query.line_limit == 1,
         }]),
         _ => TextFacts::Size([width.min(query.max_width), size], query.line_limit),
     })
@@ -212,11 +227,14 @@ fn a_page_that_measures_text_itself_keeps_the_fixed_letters() {
         ("drawingSize(\"Hello\")[0]", "35"),
         ("lines(\"Hello\")[0].width", "35"),
         ("clusters(\"Hello\")[4].x", "28"),
+        ("font(20) == nil", "true"),
+        ("containerSize(\"Hello\") == nil", "true"),
+        ("frames(\"Hello\") == nil", "true"),
     ] {
         let source = format!("import text\nVStack {{ Text(str(text.{call})) }}");
         fs::write(page.0.join("page.loom"), source).unwrap();
         let outline = tree(&page.words(&[]), WIDE).unwrap();
-        let shown = format!("14×16) \"{answer}\"");
+        let shown = format!("{}×16) \"{answer}\"", answer.len() * 7);
         assert!(outline.contains(&shown), "{call}: {outline}");
     }
 }
@@ -234,6 +252,24 @@ fn a_page_measures_text_itself_with_the_fonts_of_the_host() {
         ("clusters(\"Hello\", 20)[0].length", "5"),
         ("size(\"\", 20)", "[0, 0, 0]"),
         ("lines(\"\", 20)", "[]"),
+        ("font(20).ascender", "20"),
+        ("font(20).descender", "-2"),
+        ("font().ascender", "13"),
+        ("font(20).capHeight", "9"),
+        ("font(20).xHeight", "6"),
+        ("containerSize(\"Hello\", 20)", "[110.5, 20]"),
+        ("containerSize(\"Hello\", 20, 90)", "[90, 20]"),
+        ("containerSize(\"Hello\", 20, 4)", "[11, 20]"),
+        ("frames(\"Hello\", 20)[0].width", "101"),
+        ("frames(\"Hello\", 20)[0].y", "20"),
+        ("frames(\"Hello\", 20)[0].height", "14"),
+        ("frames(\"Hello\", 20)[0].rtl", "false"),
+        ("frames(\"Hello\", 20, 90, 1)[0].rtl", "true"),
+        ("frames(\"\", 20)", "[]"),
+        (
+            "frames(join(map(range(0, 16385), i => \"a\"), \"\"), 20) == nil",
+            "true",
+        ),
     ] {
         let source = format!("import text\nVStack {{ Text(str(text.{call})) }}");
         fs::write(page.0.join("page.loom"), source).unwrap();
