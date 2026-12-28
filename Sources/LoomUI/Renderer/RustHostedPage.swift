@@ -252,7 +252,7 @@ final class RustHostedPage: ElementBodies {
     func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> [UInt8]? {
         guard settle(), let page, let surface else { return nil }
         knowsRing = ringed == nil
-        let report = events.first?.first?.asInt.map { (0...7).contains($0) || $0 == 19 } == true
+        let report = events.first?.first?.asInt.map { (0...7).contains($0) || $0 == 11 || $0 == 19 } == true
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))] + (report ? [.bool(true)] : [])
         let packet = LoomRustPacket(.list([.list(values(surface)), .list([]), .list(at), .list(events.map { .list($0) })])).bytes
         (pinTable, pinEntriesRead) = (nil, nil)

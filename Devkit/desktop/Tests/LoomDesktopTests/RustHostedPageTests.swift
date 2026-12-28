@@ -14,7 +14,7 @@ struct HostedFrames {
     }
     private static let swiftFrames = Result { () throws -> [String: [Frame]] in
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("CheckScreens/RustHostedPage.json.zst")
-        let bytes = try XCTUnwrap(LoomZstandard.frames(Array(Data(contentsOf: url))[...], expected: 28439224))
+        let bytes = try XCTUnwrap(LoomZstandard.frames(Array(Data(contentsOf: url))[...], expected: 28578792))
         return try JSONDecoder().decode([String: [Frame]].self, from: Data(bytes))
     }
     private var frameIndex = 0
