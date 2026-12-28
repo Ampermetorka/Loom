@@ -3472,6 +3472,9 @@ impl Traversal<'_> {
             } else {
                 None
             };
+            if self.tabs.element() == Some(e) {
+                self.mark_inside(e, [content.x, content.y], pen.into);
+            }
             let copies = effects.and_then(|e| e.replicas()).filter(|r| r.count > 1);
             let delayed = copies.filter(|r| r.delay != 0. && scope.stage().is_some());
             if let Some(copies) = copies.filter(|_| delayed.is_none()) {
@@ -4194,7 +4197,7 @@ impl Traversal<'_> {
         let pages = if scope.presenting() && kind == Kind::HScroll { self.layout.tree.attached_slides(e) } else { None };
         into.breaks += usize::from(sticks || pages.is_some());
         let has_tabs = self.tabs.element().is_some();
-        if has_tabs {
+        if has_tabs && self.tabs.element() != Some(e) {
             self.mark_inside(e, scope.origin, into);
         }
         let picked = if has_tabs { self.tabs.picked() } else { None };

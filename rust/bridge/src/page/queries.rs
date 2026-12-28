@@ -226,6 +226,11 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let s = page.snapshot().ok()?;
             w.byte((s.layout.has_entrances() || s.display.drawing()?.exits.is_leaving()).into())?;
         }
+        [Input::Text("tabItem"), Input::Text(name)] => {
+            let s = page.snapshot().ok()?;
+            let e = s.layout.element(unique(&s, name, None, reason)? as usize)?;
+            w.floats(&s.layout.tab_item(e)?)?;
+        }
         [Input::Text(query @ ("tabState" | "tabMarker"))] => {
             let layout = page.snapshot().ok()?.layout;
             w.byte(u8::from(layout.tab_pressed()) | u8::from(layout.holds_tab()) << 1)?;

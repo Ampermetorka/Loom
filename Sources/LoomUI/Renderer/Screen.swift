@@ -2027,7 +2027,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             if bodyPointer(.down, p) { return loom_host_redraw() }
         }
         let control = pressTarget(p, Self.takesPressFirst)
-        if runtime.pageSession == nil, control == nil, painter.tabs?.press(at: p, timestamp: tabEventTime) == true {
+        if !runtime.rustOnly, !drawsRustPage, control == nil, painter.tabs?.press(at: p, timestamp: tabEventTime) == true {
             pressBegin(at: p, replacing: false)
             return loom_host_redraw()
         }
