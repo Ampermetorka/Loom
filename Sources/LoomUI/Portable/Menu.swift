@@ -70,7 +70,7 @@ public final class LoomMenuPresenter {
         func contains(_ screenPoint: CGPoint) -> Bool { surface.contains(screenPoint) }
         func target(_ row: Int, holding receipt: Value? = nil) -> (rect: CGRect, receipt: Value)? {
             if receipt != .bool(true), let page = content.presentedPage, (try? page.scope(presented: true)) == nil { content.updateNow() }
-            return content.popoverTarget("menu.\(row)", holding: receipt)
+            return try? content.popoverTarget("menu.\(row)", holding: receipt)
         }
     }
 

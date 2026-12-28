@@ -1,5 +1,6 @@
 #if DEBUG && os(macOS)
 import AppKit
+import LoomBridge
 @testable import LoomCompiler
 @testable import LoomCore
 @_spi(LoomTools) @testable import LoomUI
@@ -1533,7 +1534,10 @@ final class RustPageChangeTests: XCTestCase {
         for menu in [false, true] {
             try exercisePage(Self.fixture("rust-page-button-menu")) { page in
                 let frame = page.rect(of: try XCTUnwrap(page.element(id: "button"))), point = CGPoint(x: frame.midX, y: frame.midY)
+                let location = try page.requiredPopoverLocation("button")
+                XCTAssertThrowsError(try page.requiredPopoverLocation("missing")) { XCTAssertEqual($0 as? LoomPageFailure, .absent) }
                 if menu { page.rightMouseDown(with: event(page, .rightMouseDown, point)) } else { try click(page, point) }
+                XCTAssertEqual(location(), frame)
                 XCTAssertEqual(page.runtime.value(of: "picked"), .int(menu ? 2 : 1))
             }
         }

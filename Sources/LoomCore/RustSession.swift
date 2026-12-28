@@ -34,17 +34,17 @@ package extension LoomBridgeObject {
         try scoped(scope.version + [scope.identity.map { .int(Int(truncatingIfNeeded: $0)) } ?? .null, name.map(Value.string) ?? .null], element: true)
     }
     private func scoped(_ arguments: [Value], element: Bool) throws -> LoomPageScope {
-        let bytes = LoomRustPacket(.list([.string("scope")] + arguments)).bytes
-        return try LoomPageScope(use { loom_page_observe($0, bytes, bytes.count) }.bytes(), element: element)
+        try LoomPageScope(observation([.string("scope")] + arguments), element: element)
     }
     func present(_ scope: LoomPageScope, success: Bool) throws -> LoomPageScope {
         let bytes = Array("LPS1".utf8) + LoomRustPacket(.list([.string("present")] + scope.version + [.bool(success)])).bytes
         return try LoomPageScope(use { loom_page_advance($0, bytes, bytes.count) }.bytes(), element: false)
     }
 
-    func observe(_ command: [Value]) -> LoomRustReader? {
+    func observe(_ command: [Value]) -> LoomRustReader? { try? LoomRustReader(observation(command)) }
+    func observation(_ command: [Value]) throws -> [UInt8] {
         let bytes = LoomRustPacket(.list(command)).bytes
-        return (try? use { loom_page_observe($0, bytes, bytes.count) }.bytes()).map { LoomRustReader($0) }
+        return try use { loom_page_observe($0, bytes, bytes.count) }.bytes()
     }
 }
 
