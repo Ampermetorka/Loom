@@ -1217,6 +1217,14 @@ impl<'doc> Page<'doc> {
         self.layout.instance(e)
     }
 
+    pub fn keep_spoken_row(&mut self, name: &str) {
+        let name = if self.session.trust() == crate::model::Trust::App { name } else { "" };
+        if self.layout.spoken_row != name {
+            name.clone_into(&mut self.layout.spoken_row);
+            self.host_changed = true;
+        }
+    }
+
     pub fn reveal_ready(&mut self, name: &str) -> bool {
         !self.failed && !name.is_empty() && (self.named_instance(name).is_some()
             || self.layout.matching_row(&mut self.session, name, None).ok().flatten().is_some())
