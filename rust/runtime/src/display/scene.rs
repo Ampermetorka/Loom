@@ -699,6 +699,8 @@ struct Scope<'a> {
     holding_exit: bool,
     answers: super::answers::AnswerTargets,
     signs: bool,
+    /// The empty frame of a clip around a walk that only moves things: Swift still paints what is near it.
+    rim: Option<Frame>,
 }
 
 #[derive(Clone, Copy)]
@@ -1198,7 +1200,7 @@ impl PageLayout {
             self.reaches.resize(self.paints.len(), Reach::UNKNOWN);
             let transforms = !self.poses.is_empty() || !self.watched.is_empty()
                 || self.effects.has_scroll_paths() || self.entrances.moves() || self.matching.has_transforms() || !self.row_flights.is_empty() || self.row_drag.is_some();
-            let scope = Scope { pinned: &[], unshadowed: None, physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.0; 2], shift: None, stage, presenting: stage.is_some(), transforms, holding_exit: false, answers: self.answers.targets(), signs: self.signs.shows() };
+            let scope = Scope { pinned: &[], unshadowed: None, physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.0; 2], shift: None, stage, presenting: stage.is_some(), transforms, holding_exit: false, answers: self.answers.targets(), signs: self.signs.shows(), rim: None };
             let root = self.root();
             Traversal::Layout(self).compose(root, &scope, grid, into);
             if self.row_drag.is_some() {
@@ -1824,6 +1826,7 @@ impl PageLayout {
             holding_exit: false,
             answers: self.answers.targets(),
             signs: self.signs.shows(),
+            rim: None,
         };
         Traversal::Displayed(self).compose(root, &scope, grid, &mut drawing);
         drawing.is_complete().then_some((size, drawing))
@@ -1887,6 +1890,7 @@ impl PageLayout {
             holding_exit: false,
             answers: self.answers.targets(),
             signs: self.signs.shows(),
+            rim: None,
         };
         Traversal::Displayed(self).compose_layer(source, &scope, true, grid, into);
         into.is_complete().then_some(size)
@@ -1914,7 +1918,7 @@ impl PageLayout {
         into.shown = None;
         if self.root() != NIL {
             let clip = Frame { x: 0., y: 0., width: size.width, height: size.height };
-            let scope = Scope { pinned: &[], unshadowed: None, physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.; 2], shift: None, stage: None, presenting: display.presenting, transforms: true, holding_exit: false, answers: self.answers.targets(), signs: self.signs.shows() };
+            let scope = Scope { pinned: &[], unshadowed: None, physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.; 2], shift: None, stage: None, presenting: display.presenting, transforms: true, holding_exit: false, answers: self.answers.targets(), signs: self.signs.shows(), rim: None };
             Traversal::Displayed(self).compose(self.root(), &scope, grid, into);
         }
         into.is_complete() && display.is_complete()
@@ -2060,7 +2064,7 @@ impl Traversal<'_> {
         {
             if scope.stage.is_some() && self.may_stir(e) {
                 into.breaks += 1;
-                self.move_near(e, scope, grid, into.depth);
+                self.move_near(e, scope, grid, into);
             }
             return;
         }
@@ -2233,14 +2237,15 @@ impl Traversal<'_> {
     }
 
     #[inline(never)]
-    fn move_near(&mut self, e: u32, scope: &Scope<'_>, grid: Grid, depth: usize) {
+    fn move_near(&mut self, e: u32, scope: &Scope<'_>, grid: Grid, into: &mut Scene) {
         let clip = scope.reach(grid);
         if !empty(clip) && self.stirs(e) && self.reaches_into(e, widened_clip(clip, CULL_MARGIN), scope.origin) {
-            self.move_culled(e, scope, depth);
+            let depth = into.depth;
+            self.move_culled(e, scope, depth, into);
         }
     }
 
-    fn move_culled(&mut self, e: u32, scope: &Scope<'_>, depth: usize) {
+    fn move_culled(&mut self, e: u32, scope: &Scope<'_>, depth: usize, into: &mut Scene) {
         if depth >= MAX_DEPTH || self.layout.tree.style(e).has(flag::HIDDEN) {
             return;
         }
@@ -2252,7 +2257,7 @@ impl Traversal<'_> {
                 if !self.paints[child as usize].masks
                     && scope.chosen.is_none_or(|chosen| self.holds(child, chosen))
                 {
-                    self.move_culled(child, scope, depth + 1);
+                    self.move_culled(child, scope, depth + 1, into);
                 }
             }
             return;
@@ -2265,6 +2270,16 @@ impl Traversal<'_> {
             * self.entrances.pose(e).map_or(1.0, |p| p.opacity);
         if opacity <= UNSEEN || self.effects.get(&e).is_some_and(|fx| self.shows_back(e, fx)) {
             return;
+        }
+        let ring = (leaf && kind == Kind::InfiniteProgress).then(|| self.effects.get(&e).and_then(|fx| fx.ring()).copied()).flatten();
+        let near = |rim: Frame| {
+            let [x, y] = scope.origin;
+            let ring = Frame { x: layer.x + x, y: layer.y + y, ..layer };
+            ring.x - CULL_MARGIN <= rim.x + rim.width && ring.x + ring.width + CULL_MARGIN >= rim.x
+                && ring.y - CULL_MARGIN <= rim.y + rim.height && ring.y + ring.height + CULL_MARGIN >= rim.y
+        };
+        if let Some(ring) = ring && scope.rim.is_some_and(near) && !self.layout.tree.is_off_slide(e) {
+            ring.tick(self.view(e), self.clocked(e), self.pauses_loops(e), &mut Pen { element: e, instance: self.instance_of(e), unseen: false, into });
         }
         if leaf || kind == Kind::Scene3D {
             return;
@@ -2315,7 +2330,7 @@ impl Traversal<'_> {
                 && inner.chosen.is_none_or(|chosen| self.holds(child, chosen))
                 && wide.is_none_or(|clip| self.reaches_into(child, clip, inner.origin))
             {
-                self.move_culled(child, &inner, depth + 1);
+                self.move_culled(child, &inner, depth + 1, into);
             }
         }
         if scrolls {
@@ -2986,6 +3001,7 @@ impl Traversal<'_> {
                 },
                 cube: if transparent { scope.cube } else { None },
                 origin: if transparent { scope.origin } else { [content.x - offset.x - slide[0], content.y - offset.y - slide[1]] },
+                rim: empty(frame).then_some(frame),
                 ..*scope
             };
             for at in 0..self.layout.tree.children(e).len() {
@@ -2993,7 +3009,8 @@ impl Traversal<'_> {
                 if !self.paints[child as usize].masks
                     && inner.chosen.is_none_or(|chosen| self.holds(child, chosen))
                 {
-                    self.move_culled(child, &inner, pen.into.depth + 1);
+                    let depth = pen.into.depth + 1;
+                    self.move_culled(child, &inner, depth, pen.into);
                 }
             }
             if scrolls {
@@ -3065,6 +3082,7 @@ impl Traversal<'_> {
                 holding_exit: scope.holding_exit || keep_exit && self.entrances.timer_pending,
                 answers: scope.answers,
                 signs: scope.signs,
+                rim: None,
             };
             pen.into.depth += 1;
             let group = glass_group.map(|spacing| {

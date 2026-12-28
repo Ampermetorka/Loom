@@ -34,6 +34,13 @@ impl Ring {
         [radius.max(0.), width, self.progress.unwrap_or(-1.)]
     }
 
+    /// Starts and advances the clock of a ring that is not drawn, as Swift does for a ring under an empty clip.
+    pub(super) fn tick(self, view: View, time: Option<f64>, paused: bool, pen: &mut Pen<'_>) {
+        if let Some(motion) = pen.ring(view) {
+            motion.arc(self, time, paused);
+        }
+    }
+
     pub(super) fn draw(
         self,
         view: View,
