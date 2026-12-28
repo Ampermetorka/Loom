@@ -218,6 +218,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func lookAfterRustScroll(_ p: CGPoint) {
+        if let parent, parent.hoveredChild !== self { return hoverAfterScroll(p) }
         let x = Value.double(Double(p.x)), y = Value.double(Double(p.y))
         hostedPointer([[.int(2), x, y, .null, .bool(true)]], at: p, modifiers: scrollModifiers)
         followCursor(p)
@@ -1335,6 +1336,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         drawnPlaces = places
         (drawnPointer, drawnDue, awaitsFrame) = (pointerLook, clock.next, false)
+        if let slot = pressedChild?.hostElement, isBusy(slot) { settlePress(endsScrub: false) }
         if let child = pressedChild, !nested.values.contains(where: { $0 === child }) {
             if hosts(child) { child.cancelReorder(); child.releaseBar() }
             else { settlePress(endsScrub: false) }
