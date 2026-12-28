@@ -791,9 +791,16 @@ fn write(winners: &[(Rc<[Declaration]>, usize)], element: &mut Element) {
     let fixed: HashSet<String> = inline_declarations(&inline)
         .filter_map(|declaration| {
             let colon = text::find_char(&declaration, ':')?;
-            strip_important(&declaration[colon + 1..])
-                .1
-                .then(|| text::lowercased(text::trimmed_lines(&declaration[..colon])))
+            let (value, is_important) =
+                strip_important(text::trimmed_lines(&declaration[colon + 1..]));
+            if !is_important {
+                return None;
+            }
+            let name = text::lowercased(text::trimmed_lines(&declaration[..colon]));
+            if is_paint_property(&name) && !is_paint(value) {
+                return None;
+            }
+            Some(name)
         })
         .collect();
     let mut important = String::new();
@@ -995,5 +1002,13 @@ mod tests {
         let compiled = crate::compile(svg, &crate::Limits::APP).unwrap();
         let node = compiled.vector.nodes.into_iter().find(|n| !n.group).unwrap();
         assert_eq!(node.fill, crate::vector::Paint::Color(0xff00_00ff));
+    }
+
+    #[test]
+    fn invalid_important_does_not_hide_valid_paint() {
+        let svg = "<svg viewBox='0 0 100 100'><style>rect{fill:blue!important}</style><rect width='5' height='5' style='fill:bogus!important'/></svg>";
+        let compiled = crate::compile(svg, &crate::Limits::APP).unwrap();
+        let node = compiled.vector.nodes.into_iter().find(|n| !n.group).unwrap();
+        assert_eq!(node.fill, crate::vector::Paint::Color(0x0000_ffff));
     }
 }
