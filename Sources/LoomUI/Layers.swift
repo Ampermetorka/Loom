@@ -6,6 +6,12 @@ import LoomGeometry
 final class LoomActionlessDelegate: NSObject, CALayerDelegate {
     static let shared = LoomActionlessDelegate()
 
+    static func layer() -> CALayer {
+        let layer = CALayer()
+        layer.delegate = shared
+        return layer
+    }
+
     func action(for layer: CALayer, forKey event: String) -> CAAction? {
         NSNull()
     }
@@ -17,6 +23,13 @@ func loomFloorPixels(_ value: CGFloat, scale: CGFloat) -> CGFloat {
     return (value * s).rounded(.down) / s
 }
 
+func loomSnapPixels(_ r: CGRect, scale s: CGFloat) -> CGRect {
+    guard LoomRuntimeLimits.isSane(r) else { return .zero }
+    let x0 = (r.minX * s).rounded() / s, y0 = (r.minY * s).rounded() / s
+    let x1 = (r.maxX * s).rounded() / s, y1 = (r.maxY * s).rounded() / s
+    return CGRect(x: x0, y: y0, width: max(0, x1 - x0), height: max(0, y1 - y0))
+}
+
 typealias LoomGravity = LoomContentsGravity
 
 extension LoomContentsGravity {
@@ -24,6 +37,16 @@ extension LoomContentsGravity {
 }
 
 extension CALayer {
+    func shake(_ offsets: [Double], duration: CFTimeInterval, key: String) {
+        let motion = CAKeyframeAnimation("transform.translation.x", values: offsets, seconds: duration)
+        add(motion, forKey: key)
+    }
+
+    func prepareLoomContent() {
+        anchorPoint = .zero
+        actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull()]
+    }
+
     @objc var shownContents: AnyObject? { contents as AnyObject? }
 }
 
@@ -778,7 +801,7 @@ final class TextRasterizer {
         func plan(_ box: TextBox) -> Plan? {
             guard !TextLayer.storable(box), !TextLayer.drawsLive(box, color: color, space: space), box.key.host == nil, box.spoilers.isEmpty, box.images.isEmpty else { return nil }
             let size = CGSize(width: width ?? box.size.width + inset.horizontal, height: box.size.height + inset.vertical)
-            return TextRasterizer.plan(box, color: color, size: Renderer.snap(CGRect(origin: origin, size: size), scale: scale).size, scale: scale, inset: inset, align: align, space: space)
+            return TextRasterizer.plan(box, color: color, size: loomSnapPixels(CGRect(origin: origin, size: size), scale: scale).size, scale: scale, inset: inset, align: align, space: space)
         }
     }
 

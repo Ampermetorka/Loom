@@ -500,11 +500,6 @@ final class Renderer {
         }
     }
 
-    static func prepareContentLayer(_ content: CALayer) {
-        content.anchorPoint = .zero
-        content.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull()]
-    }
-
     init(theme: LoomTheme, root: CALayer) {
         self.theme = theme
         self.root = root
@@ -967,7 +962,7 @@ final class Renderer {
     }
 
     private static let layoutAnimationKeys: Set<String> = [
-        "position", "bounds", "transform", "contents", "opacity", "appear", listMoveEntrance,
+        "position", "bounds", "transform", "contents", "opacity", "appear", CALayer.listMoveEntrance,
         LoomRowMotion.positionKey, LoomRowMotion.boundsKey, LoomRowMotion.innerKey, LoomRowMotion.enterKey
     ]
 
@@ -1213,20 +1208,9 @@ final class Renderer {
         finishRetirement(l, masks: masks, after: fade)
     }
 
-    private static let listMoveEntrance = "loom.listMove.enter"
-
-    static func fadeInListMove(_ layer: CALayer, curve: LoomCurve) {
-        if (layer.animation(forKey: "appear") as? CABasicAnimation)?.keyPath == "opacity" {
-            layer.removeAnimation(forKey: "appear")
-        }
-        let fade = curve.animation(keyPath: "opacity", from: 0, to: layer.opacity)
-        fade.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
-        layer.add(fade, forKey: listMoveEntrance)
-    }
-
     func coverListMove(_ row: CALayer, with color: CGColor) -> CAAnimation? {
-        guard let entrance = row.animation(forKey: Self.listMoveEntrance) as? CABasicAnimation, let fade = entrance.copy() as? CABasicAnimation else { return nil }
-        row.removeAnimation(forKey: Self.listMoveEntrance)
+        guard let entrance = row.animation(forKey: CALayer.listMoveEntrance) as? CABasicAnimation, let fade = entrance.copy() as? CABasicAnimation else { return nil }
+        row.removeAnimation(forKey: CALayer.listMoveEntrance)
         let cover = LoomLayer()
         (cover.frame, cover.backgroundColor, cover.zPosition, cover.opacity) = (row.bounds, color, 1000, 0)
         (fade.fromValue, fade.toValue) = (1, 0)
@@ -1239,11 +1223,11 @@ final class Renderer {
     private static func fadeOutListMove(_ layer: CALayer, curve: LoomCurve, scrollShift: CGFloat = 0) -> CAAnimation {
         let presented = layer.presentation()
         let opacity: Float
-        if let entrance = layer.animation(forKey: listMoveEntrance) as? CABasicAnimation,
+        if let entrance = layer.animation(forKey: CALayer.listMoveEntrance) as? CABasicAnimation,
            let to = entrance.toValue as? NSNumber {
             let elapsed = layer.convertTime(CACurrentMediaTime(), from: nil) - entrance.beginTime
             opacity = to.floatValue * Float(LoomResidualCurve.progress(entrance, elapsed: elapsed))
-            layer.removeAnimation(forKey: listMoveEntrance)
+            layer.removeAnimation(forKey: CALayer.listMoveEntrance)
         } else {
             opacity = presented?.opacity ?? layer.opacity
         }
@@ -2789,7 +2773,7 @@ final class Renderer {
                 e.renderObject = nil
                 childForced = true
             }
-            if extended, e.kind == .spacer { LoomView.notePose(e, Renderer.localTransform(e, e.style, pose: true) != nil) }
+            if extended, e.kind == .spacer { LoomView.notePose(e, LoomPluginLayerPose.local(e, e.style, pose: true) != nil) }
             if e.kind == .media {
                 let id = ObjectIdentifier(e)
                 controls[id] = e
@@ -3687,7 +3671,7 @@ final class Renderer {
             }
             return
         }
-        let local = Renderer.localTransform(e, s, pose: true)
+        let local = LoomPluginLayerPose.local(e, s, pose: true)
         LoomView.notePose(e, local != nil)
         if local == nil && l.pressTransform == nil {
             if l.modelHasTransform {
@@ -3713,26 +3697,6 @@ final class Renderer {
             if p.touched || p.dirty.rawValue != 0 { touchedPanels.append(p) }
         }
         return out
-    }
-
-    static func localTransform(_ e: Element, _ s: ElementStyle, pose: Bool) -> CATransform3D? {
-        guard e.hasExtendedStyle || s.flipsForRightToLeft else { return nil }
-        let r3 = s.rotation3D, tm = s.transform
-        var rotation3D: CATransform3D?
-        if case .null = r3 {} else { rotation3D = LoomEffects.rotation3D(r3) }
-        var matrix: CATransform3D?
-        if case .null = tm {} else if e.kind != .scene3D { matrix = LoomSurfaceValues.matrix(tm) }
-        let offsetX = pose ? s.offsetX : 0, offsetY = pose ? s.offsetY : 0, rotation = pose ? s.rotation : 0
-        let sx = s.flipsForRightToLeft ? -(s.scale * s.scaleX) : s.scale * s.scaleX, sy = s.scale * s.scaleY
-        let pointer = s.pointerTransform == .null ? nil : (e.renderObject as? LoomLayer)?.surface?.pointer?.transform
-        guard pointer != nil || offsetX != 0 || offsetY != 0 || sx != 1 || sy != 1 || rotation != 0 || rotation3D != nil || matrix != nil else { return nil }
-        var t = CATransform3DIdentity
-        if offsetX != 0 || offsetY != 0 { t = CATransform3DTranslate(t, offsetX, offsetY, 0) }
-        if sx != 1 || sy != 1 { t = CATransform3DScale(t, sx, sy, 1) }
-        if rotation != 0 { t = CATransform3DRotate(t, rotation * .pi / 180, 0, 0, 1) }
-        if let r = rotation3D { t = CATransform3DConcat(r, t) }
-        if let m = matrix { t = CATransform3DConcat(m, t) }
-        return pointer.map { CATransform3DConcat(CATransform3D($0), t) } ?? t
     }
 
     @inline(__always) private func skipsPage(_ c: Element) -> Bool {
@@ -3802,14 +3766,7 @@ final class Renderer {
 
     var grid: LoomInterfaceScale { LoomInterfaceScale(factor: interfaceScale, density: scale) }
 
-    func snap(_ r: CGRect) -> CGRect { Renderer.snap(r, scale: scale) }
-
-    static func snap(_ r: CGRect, scale s: CGFloat) -> CGRect {
-        guard LoomRuntimeLimits.isSane(r) else { return .zero }
-        let x0 = (r.minX * s).rounded() / s, y0 = (r.minY * s).rounded() / s
-        let x1 = (r.maxX * s).rounded() / s, y1 = (r.maxY * s).rounded() / s
-        return CGRect(x: x0, y: y0, width: max(0, x1 - x0), height: max(0, y1 - y0))
-    }
+    func snap(_ r: CGRect) -> CGRect { loomSnapPixels(r, scale: scale) }
 
     func layerFrame(_ e: Element, in target: CALayer) -> CGRect? {
         guard let l = e.renderObject as? CALayer, l.superlayer != nil else { return nil }

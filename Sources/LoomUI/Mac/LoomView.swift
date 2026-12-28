@@ -1029,7 +1029,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             layerUsesCoreImageFilters = true
             layerContentsRedrawPolicy = .never
         }
-        Renderer.prepareContentLayer(content)
+        content.prepareLoomContent()
         paintBackground(appliedTheme)
         if contextInk == nil { layer?.addSublayer(content) }
         runtime.delegate = self
@@ -4610,7 +4610,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         for layer in layers {
             var parent = layer.superlayer
             while let ancestor = parent, !fadingLayers.contains(ObjectIdentifier(ancestor)) { parent = ancestor.superlayer }
-            if parent == nil { Renderer.fadeInListMove(layer, curve: curve) }
+            if parent == nil { layer.fadeInListMove(curve: curve) }
         }
     }
 

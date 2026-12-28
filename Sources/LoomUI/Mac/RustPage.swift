@@ -1970,7 +1970,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             for (flags, next, shift) in motion {
                 let layers = self.display.layers(page: page.id, node: .max, ordinal: next)
                 for layer in layers {
-                    if flags & 2 != 0 { Renderer.fadeInListMove(layer, curve: curve) }
+                    if flags & 2 != 0 { layer.fadeInListMove(curve: curve) }
                     if flags & 4 != 0 {
                         let position = layer.position
                         self.view.renderer.addResidual(layer, from: CGPoint(x: position.x, y: position.y + shift), to: position, oldSize: layer.bounds.size, newSize: layer.bounds.size, curve: curve)
