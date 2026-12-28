@@ -216,7 +216,6 @@ pub enum Command {
     Pixels(u32),
     ShaderFill(u32),
     Glass(u32),
-    SegmentPlate(Option<u32>),
     Backdrop(u32),
     GradientPicture(u32),
     Group { layer: u32, children: u32 },
@@ -434,8 +433,7 @@ impl DisplayList<'_> {
                     path.validate(self, &mut path_work)?
                         && self.brush_ok(path.gradient, &mut stop_work)?
                 }
-                Command::SegmentPlate(None) => true,
-                Command::Quad(i) | Command::SegmentPlate(Some(i)) => self.quad_ok(
+                Command::Quad(i) => self.quad_ok(
                     *self.quads.get(i as usize).ok_or(Error::Index)?,
                     &mut stop_work,
                 )?,

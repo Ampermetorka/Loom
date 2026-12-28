@@ -186,6 +186,7 @@ pub trait Bindings {
         &self,
         _text: &str,
         _font: f32,
+        _scale: f32,
         _point: [f32; 2],
         _light: bool,
         _read: bool,

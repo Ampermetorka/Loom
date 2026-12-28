@@ -239,26 +239,26 @@ impl SceneDrawing {
             {
                 glass_index += 1;
                 let end = at + range.count as usize;
-                if style.lens
-                    && let Some(control) = scene.commands.get(end)
-                    && control.element == item.element
-                    && let Step::Control { kind: Kind::Segments, frame } = control.step
-                    && let Some(page) = resources.layout()
-                    && let Some(color) = page.segment_plate(control.element)
-                {
-                    let plate = page.paint(control.element).background.shown().is_none().then(|| {
-                        let index = drawing.quads.len() as u32;
-                        drawing.quads.push(Quad {
-                            shape: BoxShape::segment(frame),
-                            color: packed(color, 1.),
-                            ..Quad::default()
-                        });
-                        index
+                let plate = scene
+                    .commands
+                    .get(end)
+                    .filter(|control| style.lens && control.element == item.element)
+                    .and_then(|control| {
+                        let Step::Control { kind: Kind::Segments, frame } = control.step else {
+                            return None;
+                        };
+                        let page = resources.layout()?;
+                        let color = page.segment_plate(control.element)?;
+                        Some(if page.paint(control.element).background.shown().is_none() {
+                            Quad {
+                                shape: BoxShape::segment(frame),
+                                color: packed(color, 1.),
+                                ..Quad::default()
+                            }
+                        } else {
+                            Quad::default()
+                        })
                     });
-                    drawing.commands.push(Command::SegmentPlate(plate));
-                    skip_glass_until = end;
-                    continue;
-                }
                 let lens = style.lens && scene.allows_lenses();
                 let baked = style.baked && scene.allows_lenses();
                 if lens && joined.binary_search(&at).is_ok() && end <= scene.commands.len() {
@@ -287,7 +287,7 @@ impl SceneDrawing {
                         style.dark,
                         active,
                         |text, font, point, light, read| {
-                            resources.segment_label(text, font, point, light, read)
+                            resources.segment_label(text, font, scale as f32, point, light, read)
                         },
                     )
                 {
@@ -376,10 +376,10 @@ impl SceneDrawing {
                     }
                     let index = drawing.glass.len() as u32;
                     drawing.glass.push(Glass {
-                        shadow,
+                        shadow: shadow && plate.is_none(),
                         frost,
                         program,
-                        panel,
+                        panel: plate.unwrap_or(panel),
                     });
                     if let Some(bounds) = clip_frame {
                         let clip_layer = drawing.layers.len() as u32;

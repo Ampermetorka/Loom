@@ -2,6 +2,7 @@
 mod glass_wave;
 #[path = "glass_tabs.rs"]
 mod glass_tabs;
+pub(super) use glass_tabs::segment_label;
 #[path = "tab_marker.rs"]
 mod tab_marker;
 #[path = "group_glass.rs"]

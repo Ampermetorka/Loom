@@ -392,6 +392,7 @@ impl NativePage {
                 grouped_media: self.exits.grouped(),
                 hosted_pictures: &self.slots,
                 hosted_samplings: &self.slot_samplings,
+                segment_label: Some(super::scene_batch::segment_label),
                 ..Default::default()
             },
         ).with_scene_generation(self.generation()))
