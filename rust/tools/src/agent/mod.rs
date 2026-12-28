@@ -164,6 +164,14 @@ fn read(p: &Path) -> Option<String> {
     String::from_utf8(files::bytes(p, 1 << 20, true).ok()?).ok()
 }
 
+fn read_screen(path: &Path) -> Option<String> {
+    let mut source = read(path)?;
+    if source.starts_with('\u{feff}') {
+        source.remove(0);
+    }
+    Some(source)
+}
+
 fn list<'a>(strings: impl Iterator<Item = &'a str>) -> Value {
     Value::list(strings.map(Value::string).collect())
 }
@@ -243,11 +251,16 @@ impl Host {
         }
     }
 
+    fn bundled_source(&self, id: &str) -> Option<String> {
+        read_screen(self.bundled.get(id)?)
+    }
+
     fn source(&self, id: &str) -> Result<String> {
         let changed = files::valid_id(id).then(|| self.overrides.join(format!("{id}.loom")));
         changed
-            .and_then(|p| read(&p))
-            .or_else(|| self.bundled.get(id).and_then(|p| read(p)))
+            .as_deref()
+            .and_then(read_screen)
+            .or_else(|| self.bundled_source(id))
             .ok_or_else(|| format!("no screen {id}"))
     }
 
@@ -296,7 +309,7 @@ impl Host {
     }
 
     fn baseline(&self, id: &str) -> Option<Document> {
-        self.compile(&read(self.bundled.get(id)?)?, Some(id), Trust::App)
+        self.compile(&self.bundled_source(id)?, Some(id), Trust::App)
             .ok()
     }
 

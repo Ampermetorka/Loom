@@ -5,7 +5,7 @@
 //! command line host: no editor drafts, no signing key, no module catalog and no running build whose
 //! version could be recorded. The versions, the files and the clock come from `loom_tools::overrides`.
 
-use super::{Host, Result, count, read, required};
+use super::{Host, Result, count, required};
 use crate::{
     Record, Value,
     overrides::{
@@ -68,10 +68,6 @@ impl Host {
     pub(super) fn refusal(&self, id: &str) -> Option<String> {
         let sensitive = self.baseline(id)?.meta.get("sensitive")?.is_truthy();
         sensitive.then(|| format!("{id} is a sensitive screen and can't be changed"))
-    }
-
-    fn bundled_source(&self, id: &str) -> Option<String> {
-        self.bundled.get(id).and_then(|path| read(path))
     }
 
     /// What the screen shows now (or the components), `""` when there is nothing.

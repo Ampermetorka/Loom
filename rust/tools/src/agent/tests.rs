@@ -229,6 +229,40 @@ fn reads_overrides_but_preserves_bundled_state_contracts() {
 }
 
 #[test]
+fn screen_files_drop_one_leading_utf8_signature() {
+    let repo = Repo::new("screen-bom");
+    let bundled = repo
+        .0
+        .join("packages/Shop/Sources/ShopUI/Loom/shop.home.loom");
+    let changed = repo.0.join("overrides/shop.home.loom");
+    let args = r#"{"id":"shop.home"}"#;
+    let original = repo.tool("read_screen", args);
+    fs::write(&bundled, format!("\u{feff}{HOME}")).unwrap();
+    assert_eq!(repo.tool("read_screen", args), original);
+    assert_eq!(
+        repo.tool("check", args).field("state"),
+        &list(["count"].into_iter())
+    );
+
+    let source = "state count = 2\r\nText(\"a\u{feff}b\")\r\n";
+    fs::write(&changed, format!("\u{feff}{source}")).unwrap();
+    let result = repo.tool("read_screen", args);
+    assert_eq!(result.string("source"), Some(source));
+    assert_eq!(result.field("contract"), original.field("contract"));
+
+    fs::write(&changed, "\u{feff}\u{feff}Text(1)").unwrap();
+    assert_eq!(
+        repo.tool("read_screen", args).string("source"),
+        Some("\u{feff}Text(1)")
+    );
+    assert!(repo.tool("check", args).contains("errors"));
+    assert!(
+        repo.tool("check", r#"{"source":"\ufeffText(1)"}"#)
+            .contains("errors")
+    );
+}
+
+#[test]
 fn text_edits_match_whole_characters_and_keep_untouched_bytes() {
     let repo = Repo::new("edit-text");
     let path = repo.0.join("overrides/shop.empty.loom");
