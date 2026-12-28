@@ -128,8 +128,6 @@ impl NativePage {
         leaving.clear();
         leaving_before.clear();
         pictures.begin_slots();
-        let is_active = pictures.proof_appearance.is_some() || loom_host_active();
-        players.begin(snapshot.seconds, is_active, snapshot.session.instances().iter().map(|i| i.identity.0));
         exits.begin(snapshot).map_err(|e| format!("hosted exits: {e:?}"))?;
         let paint = PagePaint::new(snapshot.session);
         let scale = snapshot.layout.layout.scale;
@@ -354,8 +352,16 @@ impl NativePage {
         self.tooltip.prepare(&mut self.resources.tooltip, &mut self.paragraphs, snapshot)
     }
 
+    pub(super) fn plays(&self) -> bool {
+        self.players.moves()
+    }
+
     fn generation(&self) -> u64 {
-        self.scenes.generation().wrapping_add(self.tokens.generation).wrapping_add(self.pictures.arrivals()).wrapping_add(self.tooltip.generation())
+        self.scenes.generation()
+            .wrapping_add(self.tokens.generation)
+            .wrapping_add(self.pictures.arrivals())
+            .wrapping_add(self.tooltip.generation())
+            .wrapping_add(self.players.generation())
     }
 
     #[cfg(test)]
@@ -384,11 +390,12 @@ impl NativePage {
             };
         }
         self.pictures.proof_appearance = strict.then_some(snapshot.layout.theme.dark);
-        self.tokens.time = if strict {
+        let time = if strict {
             snapshot.seconds
         } else {
             crate::desktop::window::staged_at()
         };
+        self.tokens.time = time;
         let changed = self.resources.text.revision() != Some(snapshot.into());
         if changed {
             let prepared_before = self.prepared.take();
@@ -435,6 +442,7 @@ impl NativePage {
             self.text_cache.begin(env);
             self.labels.begin(env);
             self.letters.begin();
+            self.players.prepare(snapshot.session_id, &self.resources.images);
             self.rolls.begin(snapshot.session_id);
             self.tokens
                 .begin(snapshot.session_id, &mut self.resources.token_fields);
@@ -623,6 +631,8 @@ impl NativePage {
         if strict && let Some(name) = self.pictures.missing.first() {
             return Err((format!("picture {name}"), Error::Resource));
         }
+        self.players.begin(time, strict || loom_host_active(), snapshot.session.instances().iter().map(|i| i.identity.0));
+        self.players.advance_images(&mut self.resources.images);
         Ok(())
     }
 }
@@ -1012,8 +1022,8 @@ impl DesktopPage {
     }
 
     pub(crate) fn plays(&self) -> bool {
-        self.root.players.moves()
-            || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children & (1 << i) != 0 && page.players.moves())
+        self.root.plays()
+            || self.children.iter().enumerate().any(|(i, (_, _, page))| self.active_children & (1 << i) != 0 && page.plays())
     }
 
     pub(crate) fn wait(&self, handle: u64, time: f64) -> f64 {
