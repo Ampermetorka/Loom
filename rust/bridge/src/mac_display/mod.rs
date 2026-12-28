@@ -196,6 +196,28 @@ impl Tree {
 }
 
 impl Node {
+    fn loop_rows(&self, track: &Loop, part: LoopPart) -> Vec<[f64; 7]> {
+        let mut rows = track.rows(part);
+        if part == LoopPart::Mask {
+            let s = &self.style;
+            let mut at = 0;
+            while at < rows.len() {
+                let path = rows[at][1];
+                if path != 20. && path != 21. { break; }
+                let offset = if path == 20. { s.inner } else { s.shift };
+                let count = rows[at][2] as usize;
+                for row in rows[at + 1..][..2 * count].chunks_exact_mut(2) {
+                    row[1][1] += s.frame[0] + offset[0];
+                    row[1][2] += s.frame[1] + offset[1];
+                    row[1][3] += s.frame[2];
+                    row[1][4] += s.frame[3];
+                }
+                at += 1 + 2 * count;
+            }
+        }
+        rows
+    }
+
     fn is_plain(&self) -> bool {
         matches!(self.style.kind, 1..=8 | 14..=17 | 19..=28 | 30..=35 | FIN_CYCLE | ROTATING_ARC | VECTOR_BITMAP | CAPTURE)
     }
@@ -306,7 +328,7 @@ fn send_style(sink: Sink, context: usize, event: u32, id: u64, style: &Style) ->
 fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
     let looped = node.looped.as_ref().filter(|_| event == 2).map(|looped| {
         let mut rows = node.path.as_slice().to_vec();
-        rows.extend(looped.0.rows(looped.1));
+        rows.extend(node.loop_rows(&looped.0, looped.1));
         if looped.1 == LoopPart::Line && let Some((head, frames, segments)) = looped.0.path_frames() {
             rows.push(head);
             for (i, frame) in frames.iter().enumerate() {
@@ -772,12 +794,12 @@ impl Planes {
                 style = Style { kind: 5, frame: style.frame, ..Style::default() };
                 style.args[0] = 1.;
             }
-            4 => {
+            4 if style.flags & 512 == 0 => {
                 style.flags &= !(2 | 64);
                 style.color = [0.; 4];
                 style.args = [0.; 6];
             }
-            5 | 6 | 8 | 14 | 24 | CAPTURE => {}
+            4 | 5 | 6 | 8 | 14 | 24 | CAPTURE => {}
             _ => return None,
         }
         Some(style)
@@ -2150,6 +2172,16 @@ impl Presenter {
                         }
                     }
                     match effect {
+                        Effect::Clip(shell) if scene.loop_at(i).is_some_and(|(track, _)| track.has(LoopPart::Mask)) => {
+                            let track = scene.loop_at(i)?.0;
+                            style.kind = 4;
+                            style.shell(shell);
+                            style.flags |= 512;
+                            if let Some(start) = track.media_start() {
+                                style.args[1..3].copy_from_slice(&[1., start]);
+                            }
+                            node.looped = Some(Box::new((track.clone(), LoopPart::Mask)));
+                        }
                         Effect::Clip(shell) => {
                             let mut placed = snap_shell(shell);
                             if slider_line || slider_vertical {

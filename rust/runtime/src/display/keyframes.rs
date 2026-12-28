@@ -188,7 +188,7 @@ pub struct Keyframes {
     gradients: Option<Box<Gradients>>,
     matrices: Option<Box<Matrices>>,
     pub(super) path: Option<Box<super::motion::path_motion::PathTrack>>,
-    rect_mask: Option<Box<super::rect_mask::RectMask>>,
+    pub(super) rect_mask: Option<Box<super::rect_mask::RectMask>>,
     round_mask: Option<Box<super::rect_mask::RoundMask>>,
     reveal: Option<Box<[f64; 2]>>,
     restart: u64,
@@ -268,7 +268,7 @@ impl Keyframes {
     }
 
     pub(super) fn is_only_numbers(&self) -> bool {
-        self.simple_tracks && self.path.is_none() && self.reveal.is_none() && !self.shades() && !self.shades_angle()
+        self.simple_tracks && self.rect_mask.is_none() && self.path.is_none() && self.reveal.is_none() && !self.shades() && !self.shades_angle()
     }
 
     pub(super) fn is_constant(&self) -> bool {
@@ -551,7 +551,8 @@ impl Keyframes {
         {
             letters.copy(values, copies, fall.as_ref(), y.values.len(), &y.segments, theme);
         }
-        let plain = matrices.is_none() && rect_mask.is_none() && round_mask.is_none() && colors.is_empty() && !is_partial && !drives_control;
+        let plain = matrices.is_none() && round_mask.is_none() && colors.is_empty() && !is_partial && !drives_control
+            && rect_mask.as_ref().is_none_or(|mask| mask.can_play() && reveal.is_none());
         Some(Self {
             simple_tracks: plain && letters.is_none() && timeline.is_none() && !is_sampled,
             follows: is_sampled && options.repeat_count == 0.0 && !options.autoreverse,
@@ -640,8 +641,12 @@ impl Playing {
         [self.clock.origin(), self.clock.duration(), f64::from(u8::from(options.autoreverse)), f64::from(repeats)]
     }
 
+    pub(super) fn end(&self) -> f64 {
+        self.clock.end()
+    }
+
     pub fn ends(&self) -> bool {
-        self.clock.end().is_finite()
+        self.end().is_finite()
     }
 
     pub fn is_past(&self, now: f64) -> bool {

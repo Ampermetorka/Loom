@@ -2978,7 +2978,15 @@ impl Traversal<'_> {
             } else {
                 let mask = window.frame;
                 let region = Frame { x: frame.x + mask.x, y: frame.y + mask.y, ..mask };
-                pen.open(Effect::Clip(Shell { frame: region, radii: [window.radius; 4], smooth: window.smooth.unwrap_or(shell.smooth) && window.radius > 0. }));
+                let animated = looped.as_ref().filter(|track| track.has(LoopPart::Mask));
+                let open = window.radius == 0. && region.x <= clip.x && region.y <= clip.y
+                    && region.x + region.width >= clip.x + clip.width && region.y + region.height >= clip.y + clip.height;
+                if let Some(track) = animated {
+                    pen.play(track.clone(), [0.; 2]);
+                }
+                if animated.is_some() || !open || !pen.native_cycle() {
+                    pen.open(Effect::Clip(Shell { frame: region, radii: [window.radius; 4], smooth: window.smooth.unwrap_or(shell.smooth) && window.radius > 0. }));
+                }
             }
         } else if let Some(reveal) = shown.and_then(|shown| shown.reveal) {
             if let Some(track) = looped.as_ref().filter(|track| track.reveal_timing().is_some()) {

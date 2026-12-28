@@ -10,6 +10,7 @@ pub enum LoopPart {
     Line,
     Shadow,
     Fill,
+    Mask,
 }
 
 impl LoopPart {
@@ -68,6 +69,7 @@ impl Loop {
     pub(super) fn cleanup(&self) -> Option<f64> {
         match &*self.movement {
             Movement::Finite(_, tracks) => Some(tracks.end + self.lag),
+            Movement::Keys { playing, .. } if playing.ends() && playing.source.rect_mask.is_some() => Some(playing.end() + self.lag),
             _ => None,
         }
     }
@@ -128,7 +130,8 @@ impl Loop {
     pub fn has(&self, part: LoopPart) -> bool {
         match &*self.movement {
             Movement::Finite(own, _) => part == *own,
-            Movement::Keys { playing, .. } => part == LoopPart::Line && playing.source.path.is_some()
+            Movement::Keys { playing, .. } => part == LoopPart::Mask && playing.source.rect_mask.is_some()
+                || part == LoopPart::Line && playing.source.path.is_some()
                 || playing.has(|channel| part.code(channel).is_some()),
         }
     }
@@ -162,6 +165,11 @@ impl Loop {
             Movement::Finite(..) => return Vec::new(),
             Movement::Keys { playing, is_mirrored } => (playing, *is_mirrored),
         };
+        if part == LoopPart::Mask && let Some(mask) = &playing.source.rect_mask {
+            let mut timing = playing.timing();
+            timing[0] += self.lag;
+            return mask.rows(timing);
+        }
         let mut rows = Vec::new();
         for (channel, values, segments) in playing.source.tracks() {
             let Some(code) = part.code(channel) else { continue };

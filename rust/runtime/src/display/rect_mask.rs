@@ -181,6 +181,25 @@ impl RectMask {
         Self { frames, segments }
     }
 
+    pub fn can_play(&self) -> bool {
+        self.segments.covers_all() && self.frames.iter().flatten().all(|v| v.abs() <= FARTHEST)
+    }
+
+    pub fn rows(&self, timing: [f64; 4]) -> Vec<[f64; 7]> {
+        let [start, duration, reverses, repeats] = timing;
+        let [x, y, w, h] = self.frames[self.frames.len() - 1];
+        let mut rows = Vec::with_capacity(2 + 4 * self.frames.len());
+        for path in [20., 21.] {
+            rows.push([7., path, self.frames.len() as f64, start, duration, reverses, repeats]);
+            for (i, &[left, top, width, height]) in self.frames.iter().enumerate() {
+                let [a, b, c, d] = self.segments.curve(i).unwrap_or([0., 0., 1., 1.]);
+                rows.push([8., self.segments.keys()[i], 1., a, b, c, d]);
+                rows.push([0., left - x, top - y, width - w, height - h, 0., 0.]);
+            }
+        }
+        rows
+    }
+
     pub fn sample(&self, progress: Option<f64>) -> Option<Window> {
         let [x, y, width, height] = if let Some(progress) = progress {
             let segment = self.segments.sample(progress)?;

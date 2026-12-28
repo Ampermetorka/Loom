@@ -923,3 +923,51 @@ fn a_third_image_replaces_the_fade_deadline_without_extra_presents() {
     resting(page, f64::INFINITY);
     assert!(crate::free(display) && crate::free(page));
 }
+
+#[test]
+fn a_sent_row_keeps_one_clock_across_the_overlay_and_a_second_flight() {
+    let doc = motion_tests::test_document(r#"
+        state second = false
+        VStack {
+            ZStack { Rect().fill(.white).frame(width: 100, height: 70) }
+              .keyframes(x: [30, 0], y: [50, 0], scaleX: [0.6, 1], scaleY: [0.7, 1],
+                maskRect: [[5, 8, 60, 40], [-10000, -10000, 20000, 20000]], duration: 0.67, since: 9.9)
+            if second {
+                Rect().fill(.white).frame(width: 110, height: 50)
+                  .keyframes(x: [10, 0], maskRect: [[10, 0, 30, 10], [0, 0, 80, 40]], duration: 0.67, since: 10.2)
+            }
+        }"#);
+    let page = motion_tests::hosted(crate::page::host::tests::hosted_document(&doc, 1));
+    let id = open().id;
+    let check = |starts: &[f64]| {
+        present(id, page, 2., 0, accept).unwrap();
+        assert!(!moves_on(page));
+        let tracks = playing(id);
+        assert_eq!(tracks.len(), starts.len() * 2, "{tracks:?}");
+        for &start in starts {
+            for kind in [4, 6] {
+                let rows = &tracks.iter().find(|(k, rows)| *k == kind && rows[0][3] == start).unwrap().1;
+                assert!(rows.iter().filter(|r| r[0] == 7.).all(|r| r[3] == start && r[4] == 0.67));
+                if kind == 4 {
+                    assert_eq!([rows[0][1], rows[5][1]], [20., 21.]);
+                    assert_eq!(rows[4], [0.; 7]);
+                }
+            }
+        }
+    };
+    later(page, 10.);
+    check(&[9.9]);
+    let row = crate::with_page_snapshot(page, |s| s.session.instances()[1].node.0).unwrap();
+    super::route(id, page, 0, Some((row, 0))).unwrap();
+    check(&[9.9]);
+    motion_tests::change(page, 10.2, true);
+    check(&[9.9, 10.2]);
+    motion_tests::change(page, 10.4, false);
+    check(&[9.9]);
+    super::route(id, page, 0, None).unwrap();
+    later(page, 10.58);
+    check(&[]);
+    let presenter = crate::find::<Mutex<Presenter>>(id).unwrap();
+    assert!(presenter.lock().unwrap().previous.nodes.iter().all(|(_, node)| node.style.kind != 4));
+    assert!(crate::free(id) && crate::free(page));
+}
