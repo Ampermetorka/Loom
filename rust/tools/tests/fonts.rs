@@ -285,3 +285,33 @@ fn profile_scroll_distance_follows_the_host_text_height() {
     assert_eq!(distance(Fonts::Fixed), 0.);
     assert_eq!(distance(WIDE), 8.);
 }
+
+#[test]
+fn bench_times_scroll_when_the_hosts_rows_overflow() {
+    let page = Page::new("bench");
+    let rows = "Text(\"Row\")\n".repeat(40);
+    let source = format!("ScrollView {{ VStack(spacing: 0) {{\n{rows}}} }}.grow()");
+    fs::write(page.0.join("page.loom"), source).unwrap();
+    let output = page.0.join("report.json");
+    let words = [
+        vec!["bench".to_owned()],
+        page.words(&["--runs", "2", "--output", output.to_str().unwrap()]),
+    ]
+    .concat();
+    let scrolls = |height, fonts| {
+        let mock = format!(r#"{{"width":400,"height":{height}}}"#);
+        fs::write(page.0.join("page.mock.json"), mock).unwrap();
+        let none = |_: &[String]| Err(String::new());
+        let code = run_with_captures(&words, |run| run(fonts), none, none);
+        assert_eq!(code, ExitCode::SUCCESS);
+        let report = json::parse(&fs::read_to_string(&output).unwrap()).unwrap();
+        let runs = report.field("screens").field("page").as_list().unwrap();
+        runs.iter()
+            .map(|run| run.field("scrollMs").as_double().unwrap() > 0.)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(scrolls(700, Fonts::Fixed), [false; 2]);
+    assert_eq!(scrolls(700, WIDE), [true; 2]);
+    assert_eq!(scrolls(900, WIDE), [false; 2]);
+    assert_eq!(scrolls(600, Fonts::Fixed), [true; 2]);
+}

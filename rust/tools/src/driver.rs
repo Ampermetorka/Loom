@@ -195,9 +195,9 @@ pub fn run_with_captures(
         [cmd, args @ ..] if cmd == "run" => {
             measured(&|fonts| command_result(args, crate::runner::run::command(args, fonts)))
         }
-        [cmd, args @ ..] if cmd == "bench" => {
-            command_result(args, crate::runner::bench::command(args))
-        }
+        [cmd, args @ ..] if cmd == "bench" => measured(&|fonts| {
+            command_result(args, crate::runner::bench::command_with_fonts(args, fonts))
+        }),
         [cmd, args @ ..] if cmd == "profile" => measured(&|fonts| {
             command_result(
                 args,
