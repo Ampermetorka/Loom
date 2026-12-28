@@ -91,9 +91,6 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         return None;
     };
     let flags: u8 = integer(flags)?;
-    if flags > 127 {
-        return None;
-    }
     Some(Surface {
         viewport: Size {
             width: number(width)?,
@@ -110,6 +107,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         accessibility: flags & 8 != 0,
         reduces_transparency: flags & 32 != 0,
         inactive: flags & 64 != 0,
+        bare_text_fields: flags & 128 != 0,
         row_keep: match row_keep {
             Input::Null => None,
             value => Some(number(value)?),
@@ -2995,13 +2993,13 @@ mod measurement_tests {
             let [one, zero] = [Input::Double(1.), Input::Double(0.)];
             let fields = [one, one, zero, one, one, Input::Int(flags), Input::Null, Input::Int(0)];
             surface(Input::List(&fields))
-                .map(|s| [s.dark, s.right_to_left, s.reduces_motion, s.accessibility, s.reduces_transparency, s.inactive])
+                .map(|s| [s.dark, s.right_to_left, s.reduces_motion, s.accessibility, s.reduces_transparency, s.inactive, s.bare_text_fields])
         };
-        for (at, flag) in [1, 2, 4, 8, 32, 64].into_iter().enumerate() {
+        for (at, flag) in [1, 2, 4, 8, 32, 64, 128].into_iter().enumerate() {
             assert_eq!(read(flag), Some(std::array::from_fn(|i| i == at)));
         }
-        assert_eq!((read(0), read(16)), (Some([false; 6]), Some([false; 6])));
-        assert_eq!((read(127), read(128)), (Some([true; 6]), None));
+        assert_eq!((read(0), read(16)), (Some([false; 7]), Some([false; 7])));
+        assert_eq!((read(255), read(256)), (Some([true; 7]), None));
     }
 
     fn ask(metrics: &mut Measurements) -> TextAnswer {

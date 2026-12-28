@@ -10618,3 +10618,29 @@ VStack {
     }).collect();
     assert_eq!(got, [(Some(16.), [10.; 4]), (Some(8.), [4., 15., 9., 31.]), (Some(16.), [4., 15., 9., 31.])]);
 }
+
+#[test]
+fn a_field_whose_frame_the_app_draws_has_no_plate_and_keeps_its_text_in_place() {
+    use loom_runtime::{controls::field_label::FieldLabel, display::{Op, Step}, layout::tree::Kind, page::{Page, Surface}};
+    for (look, rtl) in [("", false), ("", true), (".background(\"#ff0000\")", false), (" }.opacity(0.5)", false)] {
+        let faded = look.starts_with(' ');
+        let group = if faded { "VStack { " } else { "" };
+        let bytes = compiled(&format!("state text = \"abc\"\n{group}TextField(\"Name\", text: $text).frame(width: 200, height: 30){look}"));
+        let base = Surface { viewport: Size { width: 200., height: 30. }, right_to_left: rtl, grid: loom_runtime::display::Grid { factor: 1., backing: 1. }, ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
+        for bare in [false, true, false] {
+            page.step(&[], &[], Surface { bare_text_fields: bare, ..base }, &mut Room).unwrap();
+            let view = page.snapshot().unwrap();
+            let fills = match view.display.drawing() {
+                Some(scene) => scene.commands.iter().filter(|c| matches!(c.step, Step::Fill { .. })).count(),
+                None => view.display.ops.iter().filter(|op| matches!(op, Op::Fill { .. })).count(),
+            };
+            assert_eq!(view.display.drawing().is_some(), faded);
+            assert_eq!(fills, usize::from(!bare), "{look} {rtl} {bare}");
+            let field = view.session.instances().iter().position(|i| Kind::from_code(i.kind) == Some(Kind::TextField)).unwrap() as u32;
+            let layer = view.display.layers.iter().find(|layer| layer.instance == field).unwrap();
+            let label = FieldLabel::read(view.layout, view.session, layer).unwrap().unwrap();
+            assert_eq!((label.frame.x, label.frame.width), (10., 180.));
+        }
+    }
+}
