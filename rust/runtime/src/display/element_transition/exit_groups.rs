@@ -1606,7 +1606,8 @@ impl ExitGroups {
         } else if arriving.is_none()
             && let Some(center) = page.movers.moving_center(&page.layout.tree, element)
         {
-            Some(ExitMotion::Translation(Box::new(Translation { center, from: center.value(now) })))
+            let from = center.value(now);
+            Some(ExitMotion::Translation(Box::new(Translation { center, from })))
         } else {
             None
         };
