@@ -4,7 +4,10 @@ use crate::{Frame, TableRange};
 use loom_runtime::display::{
     BackdropFilter, Cover, Effect, GradientShape, MaskKind, Mixing, Scene, Shell, Step,
 };
-use loom_runtime::layout::tree::Kind;
+use loom_runtime::layout::tree::{Kind, bit};
+
+#[path = "scene_controls.rs"]
+mod scene_controls;
 
 #[derive(Default)]
 pub struct SceneDrawing {
@@ -14,6 +17,7 @@ pub struct SceneDrawing {
     quads: Vec<Quad>,
     layers: Vec<Layer>,
     pictures: Vec<Picture>,
+    text: Vec<TextLine>,
     shadows: Vec<Shadow>,
     glass: Vec<Glass>,
     backdrops: Vec<Backdrop>,
@@ -984,6 +988,29 @@ impl SceneDrawing {
                     }
                 }
                 Step::Control {
+                    kind: kind @ (Kind::StepSlider | Kind::TimePicker | Kind::CodeField),
+                    frame,
+                } => {
+                    let layout = resources.layout().ok_or(Error::Resource)?;
+                    let list = resources.step_fills(item.instance).unwrap_or_default();
+                    let mut commands = drawing.embed(list)?;
+                    let node = layout.layout.tree.nodes.get(item.element as usize);
+                    if kind == Kind::StepSlider && node.ok_or(Error::Index)?.has(bit::RTL) {
+                        let layer = drawing.layers.len() as u32;
+                        drawing.layers.push(Layer::Transform(crate::geometry::Affine {
+                            a: -1.,
+                            tx: 2. * frame.x + frame.width,
+                            ..crate::geometry::Affine::IDENTITY
+                        }));
+                        let children = commands.len() as u32;
+                        commands.insert(0, Command::Group { layer, children });
+                    }
+                    let mut commands = commands.into_iter();
+                    let first = commands.next();
+                    following.extend(commands.map(|command| (at, command)));
+                    first.unwrap_or_else(|| drawing.quad(Quad::default()))
+                }
+                Step::Control {
                     kind: Kind::Media,
                     frame,
                 } => drawing.content(item.instance, item.element, frame, viewport, None),
@@ -1053,6 +1080,7 @@ impl SceneDrawing {
             backdrops: &self.backdrops,
             programs: &self.programs,
             pictures: &self.pictures,
+            text: &self.text,
             gradients: &self.gradients,
             stops: &self.stops,
             ..Default::default()
