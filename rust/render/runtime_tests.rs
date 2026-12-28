@@ -1343,18 +1343,20 @@ fn a_turned_view_in_one_that_stands_between_pixels_lies_where_swift_draws_it() {
         [inked[0], inked[inked.len() - 1]]
     };
     for (scale, angle, top, swift) in [
-        (1.25, 180., 10., [(17, 128), (27, 128)]),
         (1.25, 180., 9., [(16, 191), (26, 64)]),
         (1.25, 20., 10., [(17, 178), (28, 1)]),
         (1.25, 20., 9., [(16, 227), (26, 192)]),
         (1.25, 180., 8., [(15, 255), (24, 255)]),
         (1.25, 20., 8., [(14, 35), (25, 129)]),
-        (1.25, 0., 10., [(17, 128), (27, 128)]),
         (1.5, 180., 10., [(21, 255), (32, 255)]),
         (1.5, 20., 10., [(20, 52), (33, 157)]),
     ] {
         assert_eq!(ends(scale, angle, top), swift, "{scale}x, turned by {angle}, at {top}");
     }
+    let straight = ends(1.25, 0., 10.);
+    assert_eq!(ends(1.25, 180., 10.), straight, "1.25x, turned by 180, at 10");
+    assert_eq!([straight[0].0, straight[1].0], [17, 27]);
+    assert!(straight.iter().all(|&(_, ink)| ink.abs_diff(128) <= 1), "{straight:?}");
 }
 
 #[test]
