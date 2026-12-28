@@ -658,6 +658,15 @@ impl<'doc> Page<'doc> {
         self.host_changed |= self.layout.set_host_rows(rows);
     }
 
+    pub fn set_host_texts(&mut self, names: &[&str]) {
+        let current = &mut self.layout.host_texts;
+        if current.len() != names.len() || names.iter().any(|name| !current.contains(*name)) {
+            *current = names.iter().map(|name| (*name).to_owned()).collect();
+            self.resources += 1;
+            self.host_changed = true;
+        }
+    }
+
     pub fn swiped_rows(&self) -> Vec<crate::controls::reveal::RowState> {
         self.layout.row_states()
     }

@@ -20,6 +20,7 @@ final class RustHostedPage {
 
     private let clock: Clock
     private var session: LoomRustSession?, opening: Opening?, colors = Value.null, wallpaper: (mode: LoomWallpaperMode?, phase: Int) = (nil, 0)
+    private var sentTextVersion: UInt64?
     private var page: LoomBridgeObject? { session?.handle }
     private var ringed: ElementLink?, knowsRing = true
     var revealsFocus = false
@@ -82,9 +83,11 @@ final class RustHostedPage {
 
     func shows(_ runtime: LoomRuntime, _ palette: Palette) -> Bool { opening == Self.opening(runtime, palette) }
 
-    func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, size: CGSize, scale: Double, time: Double, flags: Int, pause: Value = .null, layout: () -> Void) -> Bool {
+    func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, names: (version: UInt64, list: Value)?, size: CGSize, scale: Double, time: Double, flags: Int, pause: Value = .null, layout: () -> Void) -> Bool {
         now = time
         let next = Self.opening(runtime, palette)
+        let namesToSend = next != opening || names?.version != sentTextVersion ? names?.list : nil
+        sentTextVersion = names?.version
         let nextSurface = Surface(size: size, scale: scale, flags: flags, fields: [.null, .null, .list([]), .list([.double(Double(type.textFieldInset)), .bool(type.alignsTextFieldsByWritingDirection), .bool(type.secrets.isEmpty)]), pause])
         if next != opening {
             if page != nil {
@@ -94,15 +97,15 @@ final class RustHostedPage {
             }
             opening = next
             self.runtime = runtime
-            return open(runtime, palette, type, nextSurface) && settle() && hang(palette)
+            return open(runtime, palette, type, nextSurface, namesToSend) && settle() && hang(palette)
         }
         guard page != nil, settle(nextSurface), hang(palette) else { return false }
         runtime.deferFlushForRust()
         let events = runtime.takeRustEvents()
-        if events.isEmpty, fades.isEmpty, nextSurface == surface, !isMoving, deadline > time { return true }
+        if namesToSend == nil, events.isEmpty, fades.isEmpty, nextSurface == surface, !isMoving, deadline > time { return true }
         for fade in fades { _ = observe(fade.command) }
         fades = []
-        return step(nextSurface, events, []) && hang(palette)
+        return step(nextSurface, events, [], namesToSend) && hang(palette)
     }
 
     private func hang(_ palette: Palette) -> Bool {
@@ -116,11 +119,11 @@ final class RustHostedPage {
         if let surface { _ = step(surface, runtime.takeRustEvents(), []) }
     }
 
-    private func step(_ next: Surface, _ events: [Value], _ scrolls: [Value]) -> Bool {
+    private func step(_ next: Surface, _ events: [Value], _ scrolls: [Value], _ names: Value? = nil) -> Bool {
         guard let page else { return false }
         (surface, hasStepped) = (next, true)
         pinEntriesRead = nil
-        let packet = LoomRustPacket(.list([.list(values(next)), .list([]), .list(events), .list(scrolls)])).bytes
+        let packet = LoomRustPacket(.list([.list(values(next, names)), .list([]), .list(events), .list(scrolls)])).bytes
         reason = nil
         let answer = page.use { loom_page_advance($0, packet, packet.count) }
         guard answer.state == LOOM_BRIDGE_DONE else { reason = reason ?? "step refused"; return false }
@@ -314,12 +317,12 @@ final class RustHostedPage {
         return true
     }
 
-    private func values(_ s: Surface) -> [Value] {
+    private func values(_ s: Surface, _ names: Value? = nil) -> [Value] {
         let grid = RenderWindows.current.grid(density: s.scale)
-        return [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(s.flags), .null, .int(1)] + s.fields
+        return [.double(Double(s.size.width)), .double(Double(s.size.height)), .double(now), .double(Double(grid.factor)), .double(Double(grid.backing)), .int(s.flags), .null, .int(1)] + s.fields + (names.map { [$0] } ?? [])
     }
 
-    private func open(_ runtime: LoomRuntime, _ palette: Palette, _ type: Typesetter, _ surface: Surface) -> Bool {
+    private func open(_ runtime: LoomRuntime, _ palette: Palette, _ type: Typesetter, _ surface: Surface, _ names: Value?) -> Bool {
         (session, reason, self.surface, takesKeys) = (nil, nil, surface, Self.takesKeys(runtime))
         (pins, pinShifts, pinEntriesRead) = ([:], [:], nil)
         (slides, ghosts, fades, recordsRows, hasTurned, drafts, found, uncovered) = ([], [:], [], false, false, [], [], [:])
@@ -328,7 +331,7 @@ final class RustHostedPage {
         marked = nil
         (ringed, knowsRing) = (nil, true)
         runtime.setRustSync(true)
-        session = LoomRustSession(runtime, text: type, settings: .list(values(surface)), colors: colors, drawsPins: true)
+        session = LoomRustSession(runtime, text: type, settings: .list(values(surface, names)), colors: colors, drawsPins: true)
         guard page != nil else { reason = reason ?? "open refused"; return false }
         if rowRules != RowRules() { sendRowRules() }
         return readMotion()
@@ -556,7 +559,7 @@ extension Screen {
         if painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
         let flags = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | 16 | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0) | (painter.isFixture ? 256 : 0)
-        let step = { held.update(runtime, palette: self.theme, type: self.type, size: size, scale: scale, time: time, flags: flags, pause: self.hostLoopPause, layout: { self.relayout() }) }
+        let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, pause: self.hostLoopPause, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
         guard step() else { return refuse(held.reason ?? "page refused") }
         if needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {
