@@ -49,7 +49,7 @@ extension LoomLayoutState {
     package func placePage(_ runtime: LoomRuntime, in size: CGSize, scrolls: [Value] = []) -> Bool {
         guard let page = runtime.pageSession ?? detachedPage(runtime) else { return false }
         let flags = (rightToLeft ? 2 : 0) | (page === hostedSession ? 8192 : 0)
-        guard page.render([.double(size.width), .double(size.height), .double(LoomHostClock.now), .double(interfaceScale), .double(scale), .int(flags), .null, .int(mediaGeneration)], scrolls) else { return false }
+        guard page.render([.double(size.width), .double(size.height), .double(page.windowClock?() ?? LoomHostClock.now), .double(interfaceScale), .double(scale), .int(flags), .null, .int(mediaGeneration)], scrolls) else { return false }
         if page === hostedSession { page.dirty = true }
         measureCount &+= 1
         moveCount &+= 1

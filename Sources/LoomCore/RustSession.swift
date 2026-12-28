@@ -114,7 +114,7 @@ package final class LoomRustSession {
     package weak var owner: LoomRustSessionHost?
     package private(set) var handle: LoomBridgeObject?
     private var cancelWake: (() -> Void)?, due = Double.infinity, clock = 0.0
-    package var windowClock = false
+    package var windowClock: (() -> Double)?
     private var timers: LoomActionTimers?
     var timerLimit: Bool { failure as? LoomPageFailure == .timerLimit }
     package var dirty = true, changesFromRender = false
@@ -254,7 +254,7 @@ package final class LoomRustSession {
     package func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         if event.first == .int(7) { owner?.captureMoves(event) }
         clock = max(clock, ProcessInfo.processInfo.systemUptime)
-        if timers == nil, !windowClock, owner == nil, let runtime, runtime.actionTimerClock != nil || LoomActionTimers.scheduleFactory != nil {
+        if timers == nil, windowClock == nil, owner == nil, let runtime, runtime.actionTimerClock != nil || LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: runtime.actionTimerClock)
         }
         return accept([.string("send"), .double(clock), .list(event), .bool(timers != nil)], reply: reply)
