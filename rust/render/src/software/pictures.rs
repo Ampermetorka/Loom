@@ -83,7 +83,7 @@ impl Painter<'_> {
             if std::mem::replace(&mut supplied, true) {
                 return Err(Unsupported("multiple picture frames"));
             }
-            if pixels.size().into_iter().any(|side| side > 512) {
+            if picture.tint.is_some() && pixels.size().into_iter().any(|side| side > 512) {
                 return Err(Unsupported("picture reduction"));
             }
             if !visible.positive() || picture.opacity == 0. {
@@ -119,10 +119,16 @@ impl Painter<'_> {
                         None,
                     )
                 } else {
-                    layer
-                        .ink()
-                        .canvas_mut()
-                        .draw_bilinear(pixels, &area, place, picture.opacity);
+                    let side =
+                        picture.image.width.max(picture.image.height) as f32 * self.scale as f32;
+                    pixels.with_reduction(side, |pixels| {
+                        layer.ink().canvas_mut().draw_bilinear(
+                            pixels,
+                            &area,
+                            place,
+                            picture.opacity,
+                        );
+                    });
                     Ok(())
                 }
             };
