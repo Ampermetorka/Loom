@@ -2428,7 +2428,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard index != UInt32.max else { view.focus(nil); return nil }
         tabIndex = index
         guard let frame = r.rect(), let radius = r.double() else { return nil }
-        return (frame, radius)
+        return (frame, CGFloat(radius))
     }
     func tab(forward: Bool) -> Bool {
         guard view.rustDeferredLayout else { return false }

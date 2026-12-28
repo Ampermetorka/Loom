@@ -1121,7 +1121,7 @@ final class RustPageChangeTests: XCTestCase {
             try inTurn(reference, page) { try scrollAndFlush($0, XCTUnwrap($0.firstScroll()), to: offset) }
             for (index, wakes) in (Int(offset / 70) ... Int(offset / 70) + 2).flatMap({ [($0, false), ($0, true)] }) {
                 if wakes { page.wakeSwiftLayout() }
-                let rows = try [reference, page].map { try XCTUnwrap($0 === page ? $0.rowElement(id: "m\(index)", index: index) : $0.element(id: "m\(index)")) }
+                let rows = try [reference, page].map { (view: LoomView) in try XCTUnwrap(view === page ? view.rowElement(id: "m\(index)", index: index) : view.element(id: "m\(index)")) }
                 var expected: [CGRect] = [], placed: [CGRect] = []
                 rows[0].forEachDescendant { if !$0.style.id.isEmpty { expected.append(reference.rect(of: $0)) } }
                 rows[1].forEachDescendant { if !$0.style.id.isEmpty { placed.append(page.rect(of: $0)) } }
