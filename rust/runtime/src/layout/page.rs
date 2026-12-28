@@ -1357,6 +1357,11 @@ impl PageLayout {
         self.keys.get(&list).is_some_and(|(_, keys)| keys.contains(&key))
     }
 
+    pub fn morphs_text(&self, element: u32) -> bool {
+        let bound = self.bound.get(element as usize);
+        bound.is_some_and(|bound| bound.side & (side::TEXT_MORPH | side::WATCHED) == side::TEXT_MORPH)
+    }
+
     pub fn identity(&self, element: u32) -> InstanceId {
         self.bound[element as usize].identity
     }

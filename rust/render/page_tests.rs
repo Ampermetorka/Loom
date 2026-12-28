@@ -2975,6 +2975,12 @@ fn a_counter_rolls_and_letters_slide_from_their_old_place_as_in_swift() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
+fn a_text_that_fades_as_a_whole_stays_in_its_old_place_as_in_swift() {
+    assert_eq!(unlike_swift(include_str!("tests/faded_texts.txt")), (255, Vec::new()));
+}
+
+#[test]
 fn a_legacy_strike_is_one_bar_over_the_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 

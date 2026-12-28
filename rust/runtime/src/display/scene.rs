@@ -1456,6 +1456,22 @@ impl PageLayout {
         }
     }
 
+    pub fn content_base(&self, element: u32) -> [f64; 2] {
+        let tree = &self.layout.tree;
+        let mut origin = [0.; 2];
+        let mut e = tree.n(element).parent;
+        for _ in 0..MAX_DEPTH {
+            let Some(node) = tree.nodes.get(e as usize) else { break };
+            if !node.kind.transparent() {
+                let offset = tree.offset(e);
+                origin[0] += node.frame.x - offset.x;
+                origin[1] += node.frame.y - offset.y;
+            }
+            e = node.parent;
+        }
+        self.layer_base(element, origin)
+    }
+
     pub fn element_origin(&self, element: u32) -> [f64; 2] {
         let tree = &self.layout.tree;
         let mut origin = [0.; 2];

@@ -124,6 +124,7 @@ struct Painter<'a> {
     blurs: usize,
     slides: bool,
     is_settling: bool,
+    text: Option<u32>,
 }
 
 pub(super) struct Trace {
@@ -625,6 +626,7 @@ impl<'a> Painter<'a> {
             swap: 0,
             image_blur: None,
             is_settling: false,
+            text: None,
             departing: vec![false; frame.resources.departing_before().len()],
             blurs: 0,
             slides: !scene.exits.slides.is_empty(),
@@ -695,6 +697,10 @@ impl Painter<'_> {
                 continue;
             }
             if let Some(end) = self.swapped(batch, canvas, at, range_end)? {
+                at = end;
+                continue;
+            }
+            if let Some(end) = self.changing_text(batch, canvas, at, range_end)? {
                 at = end;
                 continue;
             }
@@ -775,6 +781,55 @@ impl Painter<'_> {
         let look = Look { own: child, origin: layout.element_origin(child), ..Look::default() };
         self.posed(batch, range.start..end, canvas, &look)?;
         Ok(Some(end))
+    }
+
+    fn changing_text(&mut self, batch: &mut Batch<'_>, canvas: Canvas, at: usize, limit: usize) -> Result<Option<usize>, Error> {
+        let commands = &self.scene.commands;
+        let element = commands[at].element;
+        let Some(layout) = self.layout.filter(|layout| {
+            batch.hosted_depth == 0 && self.text != Some(element) && layout.morphs_text(element)
+        }) else {
+            return Ok(None);
+        };
+        let mut end = at;
+        while end < limit && commands[end].element == element {
+            end = match commands[end].step {
+                Step::Group { end: last, .. } if last as usize > end => last as usize,
+                Step::Group { .. } => return Err(Error::Group),
+                _ => end + 1,
+            };
+        }
+        if end > limit {
+            return Err(Error::Group);
+        }
+        let (mut own, mut progress) = (1., None);
+        for command in &commands[at..end] {
+            match command.step {
+                Step::Group { effect: Effect::Opacity(by), end: last } if last as usize == end => own *= by,
+                Step::Content(Op::Text { frame, .. }) if layout.text_morph(element).is_some() => {
+                    let layer = self.layer(element, command.instance, frame);
+                    progress = self.frame.resources.text_parts(&layer).ok().and_then(|parts| parts.dissolved);
+                }
+                _ => {}
+            }
+        }
+        let text = super::swap_groups::ShownText { layout, element, t: canvas.t, alpha: canvas.alpha, own };
+        let former = progress.zip(text.former(batch));
+        let start = super::stage(|s| s.frame.items.len());
+        let outer = self.text.replace(element);
+        let result = match former {
+            Some((progress, former)) => text.dissolve(batch, former, progress, |batch, strength| {
+                let leaves = std::mem::replace(&mut batch.old_text_is_drawn, true);
+                let result = self.walk(batch, at..end, Canvas { alpha: canvas.alpha * strength, ..canvas });
+                batch.old_text_is_drawn = leaves;
+                result
+            }),
+            None => self.walk(batch, at..end, canvas).and_then(|()| {
+                text.keep(batch, start, |batch, strength| self.walk(batch, at..end, Canvas { alpha: canvas.alpha * strength, ..canvas }))
+            }),
+        };
+        self.text = outer;
+        result.map(|()| Some(end))
     }
 
     fn swapped(
