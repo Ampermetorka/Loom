@@ -480,8 +480,11 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         var returned = false
         for (id, old) in drawn {
             guard let layer = old.layer as? FieldLayer, let e = lentElement(layer) else { continue }
-            clear(old); drawn[id] = nil
-            fieldPlaces.add(layer)
+            if view.rustOnly && view.rustDeferredLayout {
+                layer.inputFrame = nil
+            } else {
+                clear(old); drawn[id] = nil; fieldPlaces.add(layer)
+            }
             e.dirty.insert(.paint); e.touchToRoot(); returned = true
         }
         return returned
