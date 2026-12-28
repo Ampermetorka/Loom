@@ -133,9 +133,22 @@ impl Contacting {
                 continue;
             }
             let mut candidate = |t: i32| {
-                if t != s
-                    && self.pairs.find(pair_key(s, t)) == -1
-                    && should_collide(shape, &self.shapes[t as usize], &self.sims, &self.joints)
+                if t == s {
+                    return;
+                }
+                let other = &self.shapes[t as usize];
+                // When two dynamic shapes both moved this step, emit the symmetric pair once
+                // from the lower shape index so parallel search doesn't duplicate candidates.
+                if !shape.in_static_tree
+                    && !other.in_static_tree
+                    && t < s
+                    && other.has(shape_flags::MOVED)
+                    && other.has(shape_flags::ALIVE)
+                {
+                    return;
+                }
+                if self.pairs.find(pair_key(s, t)) == -1
+                    && should_collide(shape, other, &self.sims, &self.joints)
                     && found.len() < MAX_CONTACTS
                 {
                     found.push((s, t));
