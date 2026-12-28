@@ -59,7 +59,6 @@ final class RustHostedPage {
     deinit {
         if holdsTab { TabGroup.holdHand(false) }
         session?.stopPageRows()
-        runtime?.setRustSync(false)
         if artworkSession == loom_image_session() { artworkSlots.values.forEach { loom_image_close($0.id) } }
     }
 
@@ -132,15 +131,13 @@ final class RustHostedPage {
             }
             opening = next
             self.runtime = runtime
-            return open(runtime, palette, type, nextSurface, namesToSend) && settle(restoring: true) && hang(palette)
+            return open(runtime, palette, nextSurface, namesToSend) && settle(restoring: true) && hang(palette)
         }
         guard page != nil, leaseRows(runtime), settle(nextSurface), hang(palette) else { return false }
-        if runtime.pageSession == nil { runtime.deferFlushForRust() }
-        let events = runtime.takeRustEvents()
-        if namesToSend == nil, events.isEmpty, fades.isEmpty, runtime.pageSession == nil || session?.dirty == false, nextSurface == surface, !isMoving, deadline > time { return true }
+        if namesToSend == nil, fades.isEmpty, session?.dirty == false, nextSurface == surface, !isMoving, deadline > time { return true }
         for fade in fades { _ = observe(fade.command) }
         fades = []
-        return step(nextSurface, events, [], namesToSend) && hang(palette)
+        return step(nextSurface, [], [], namesToSend) && hang(palette)
     }
 
     private func hang(_ palette: Palette) -> Bool {
@@ -215,24 +212,20 @@ final class RustHostedPage {
     func follow(_ runtime: LoomRuntime) {
         if hasRow { isAwake = false }
         runtime.deferFlushForRust()
-        if let surface { _ = step(surface, runtime.takeRustEvents(), []) }
+        if let surface { _ = step(surface, [], []) }
     }
 
     private func step(_ next: Surface, _ events: [Value], _ scrolls: [Value], _ names: Value? = nil, theme: (Value, Value)? = nil) -> Bool {
-        guard let page else { return false }
-        if skipsEntrances, !events.isEmpty {
+        guard let session, session === runtime?.pageSession else { return false }
+        if skipsEntrances, !events.isEmpty || session.dirty {
             skipsEntrances = false
             _ = observe([.string("skipEntrances")])
         }
         (surface, hasStepped) = (next, true)
         concealsAgain = true
         pinEntriesRead = nil
-        if let session, runtime?.pageSession === session || theme != nil { return session.render(values(next, names), scrolls, theme: theme) && readMotion() }
-        let packet = LoomRustPacket(.list([.list(values(next, names)), .list([]), .list(events), .list(scrolls)])).bytes
-        reason = nil
-        let answer = page.use { loom_page_advance($0, packet, packet.count) }
-        guard answer.state == LOOM_BRIDGE_DONE else { reason = reason ?? "step refused"; return false }
-        return readMotion(turnedAt: events.isEmpty && scrolls.isEmpty ? now : nil)
+        guard events.allSatisfy({ $0.asList.flatMap { session.deliver($0) } != nil }) else { return false }
+        return session.render(values(next, names), scrolls, theme: theme) && readMotion()
     }
 
     func sendMediaEvents() -> Bool {
@@ -415,8 +408,7 @@ final class RustHostedPage {
             if requests.isEmpty, !gave { return true }
             gave = false
             if revealsFocus || restoring { _ = observe([.string("revealFocus")]) }
-            let edits = hasRow && !requests.isEmpty ? runtime.takeRustEvents() : []
-            guard step(surface, edits, edits.isEmpty ? requests : []) else { return false }
+            guard step(surface, [], requests) else { return false }
         }
         return true
     }
@@ -429,7 +421,7 @@ final class RustHostedPage {
     private func leaseRows(_ runtime: LoomRuntime) -> Bool { session?.leasePageRows(runtime.pageResourceLists ?? []) == true }
     func retireRows() { session?.retirePageRows() }
 
-    private func open(_ runtime: LoomRuntime, _ palette: Palette, _ type: Typesetter, _ surface: Surface, _ names: Value?) -> Bool {
+    private func open(_ runtime: LoomRuntime, _ palette: Palette, _ surface: Surface, _ names: Value?) -> Bool {
         session?.stopPageRows()
         (session, reason, self.surface, takesKeys) = (nil, nil, surface, Self.takesKeys(runtime))
         (pins, pinShifts, pinEntriesRead) = ([:], [:], nil)
@@ -441,15 +433,8 @@ final class RustHostedPage {
         (landing, skipsEntrances, pulsed) = ([], false, [])
         (heldPagers, pagerStepped) = ([:], true)
         (marked, ringed, knowsRing) = (nil, nil, true)
-        #if LOOM_NO_SWIFT_ENGINE
         guard let active = runtime.pageSession, active.render(values(surface, names), [], theme: (colors, .null)) else { return false }
         session = active
-        #else
-        runtime.setRustSync(true)
-        var settings = values(surface, names)
-        settings[10] = runtime.leasedRows
-        session = LoomRustSession(runtime, text: type, settings: .list(settings), colors: colors, drawsPins: true)
-        #endif
         guard page != nil, leaseRows(runtime), !runtime.hasLazyRowResources || step(surface, [], []) else { reason = reason ?? "open refused"; return false }
         if rowRules != RowRules() { sendRowRules() }
         return readMotion()

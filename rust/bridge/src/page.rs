@@ -1274,15 +1274,13 @@ pub(crate) fn open_hosted(
                 let &[settings, bindings, slots, colors, backdrop, ref mode @ ..] = list(root)? else {
                     return None;
                 };
-                let (mode, draws_pins, host_animates) = match mode {
-                    [Input::Text("drawsPins")] => (&[][..], true, false),
-                    [Input::Text("drawsPins"), Input::Bool(animates)] => (&[][..], true, *animates),
-                    _ => (mode, false, false),
-                };
-                let (deferred, lookup) = match mode {
-                    [] => (false, draws_pins),
-                    [Input::Bool(true)] => (true, false),
-                    [Input::Bool(deferred), Input::Text("rawInputs" | "translations")] => (*deferred, true),
+                let (deferred, lookup, draws_pins, host_animates) = match mode {
+                    [] => (false, false, false, false),
+                    [Input::Bool(true)] => (true, false, false, false),
+                    [Input::Bool(deferred), Input::Text("rawInputs" | "translations")] => (*deferred, true, false, false),
+                    [Input::Bool(true), Input::Text("drawsPins")] => (true, true, true, false),
+                    [Input::Text("drawsPins")] => (false, true, true, false),
+                    [Input::Text("drawsPins"), Input::Bool(animates)] => (false, true, true, *animates),
                     _ => return None,
                 };
                 let edges = insets(settings)?;

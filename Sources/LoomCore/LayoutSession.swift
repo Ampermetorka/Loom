@@ -39,14 +39,10 @@ public final class LoomLayoutSession {
         margins = LoomRowMargins(document)
         structuralAnimation = document.meta["structuralAnimation"]?.asFiniteDouble ?? 0
         headers = LoomHeaderPins(document)
-        #if LOOM_NO_SWIFT_ENGINE
-        let open: ((LoomRuntime) -> LoomRustSession?)? = { LoomRustSession($0, text: measurer) }
-        #else
-        let open: ((LoomRuntime) -> LoomRustSession?)? = nil
-        #endif
         runtime = LoomRuntime(document: document, environment: environment, initialState: state,
                               lazy: visibleRowsOnly, libraries: libraries ?? .standard, trust: trust, maximumElements: maximumElements,
-                              spanTextLayout: measurer as? LoomSpanTextLayout, imageSizes: imageSizes, openSession: open)
+                              spanTextLayout: measurer as? LoomSpanTextLayout, imageSizes: imageSizes, projectsElements: !LoomSwiftTrial.rustOnly,
+                              openSession: { LoomRustSession($0, text: measurer, drawsPins: true) })
         engine = LoomHostLayout(measurer: measurer)
         engine.fractionalFrames = document.usesFractionalFrames
     }

@@ -564,6 +564,22 @@ fn a_press_on_a_spacer_row_draws_and_releases_the_wave_without_a_native_layer() 
 }
 
 #[test]
+fn a_page_with_desktop_pins_runs_actions_before_and_after_the_first_render() {
+    extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("drawsPins")]);
+    let doc = motion_tests::test_document("state n = 1\nRect().height(n)\non add() { n = n + 1 }");
+    let page = open_hosted(Some(&doc), 2, Some(&config), host::Asker::new(0, noop));
+    assert_eq!(page.state, crate::DONE);
+    for n in 2..=3 {
+        ask(page.id, &[text("send"), int(n), list(&[int(1), text("add"), list(&[])])]).unwrap();
+        let surface = list(&[100, 80, n, 1, 1, 0, 0, 0].map(int));
+        ask(page.id, &[text("render"), surface, list(&[])]).unwrap();
+        assert_eq!(ask(page.id, &[text("read"), int(0)]).unwrap(), int(n));
+    }
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn a_long_grapheme_count_is_available_but_still_charged_to_the_restricted_frame() {
     extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
     let value = "e\u{301}".repeat(300_000);

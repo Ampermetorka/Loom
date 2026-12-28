@@ -149,31 +149,24 @@ package final class LoomRustSession {
         })
     }
 
-    private static func animates(_ ops: [ActionOp]) -> Bool {
-        ops.contains { op in
-            if case .animate = op { return true }
-            return op.blocks.contains(where: animates)
-        }
+    package convenience init?(_ runtime: LoomRuntime, text: TextMeasurer? = nil, settings: Value? = nil, drawsPins: Bool = false) {
+        self.init(runtime.document, runtime.trust, runtime.libraries, runtime: runtime, text: text, settings: settings, drawsPins: drawsPins)
     }
 
-    package convenience init?(_ runtime: LoomRuntime, owner: LoomRustSessionHost? = nil, text: TextMeasurer? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null, drawsPins: Bool = false) {
-        self.init(runtime.document, runtime.trust, runtime.libraries, runtime: runtime, owner: owner, text: text, settings: settings, colors: colors, backdrop: backdrop, drawsPins: drawsPins)
-    }
-
-    package init?(_ document: Document, _ trust: LoomTrust, _ libraries: LoomLibraries?, measurementEnvironment: LoomEnvironment? = nil, initialState: [String: Value] = [:], rule: LoomRule? = nil, runtime: LoomRuntime? = nil, owner: LoomRustSessionHost? = nil, text: TextMeasurer? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null, drawsPins: Bool = false) {
+    package init?(_ document: Document, _ trust: LoomTrust, _ libraries: LoomLibraries?, measurementEnvironment: LoomEnvironment? = nil, initialState: [String: Value] = [:], rule: LoomRule? = nil, runtime: LoomRuntime? = nil, text: TextMeasurer? = nil, settings: Value? = nil, drawsPins: Bool = false) {
         id = Self.lock.withLock { Self.next += 1; return Self.next }
         self.measurementEnvironment = measurementEnvironment
-        self.rule = rule; self.runtime = runtime; self.owner = owner; self.text = text
+        self.rule = rule; self.runtime = runtime; self.text = text
         let displayOnly = settings != nil
         Self.lock.withLock { Self.hosts[id] = Host(session: self) }
         let bytes = displayOnly ? document.memoized("offscreenBytes") { [UInt8](document.withoutBehaviour().encoded()) } : [UInt8](document.encoded())
         let settings = settings ?? Self.initialSurface
         let initial = runtime?.slots.enumerated().map { slot, value -> Value in
-            if !drawsPins, case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count)]) }
+            if case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count)]) }
             return .list([.int(slot), value])
         } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
-        let mode: [Value] = measurementEnvironment != nil ? [.bool(true), .string("rawInputs")] : drawsPins ? [.string("drawsPins"), .bool(document.actions.contains { Self.animates($0.ops) })] : LoomSwiftTrial.rustOnly || runtime == nil ? [.bool(!displayOnly), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
-        let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), colors, backdrop] + mode), compact: true)
+        let mode: [Value] = drawsPins ? [.bool(true), .string("drawsPins")] : measurementEnvironment != nil || LoomSwiftTrial.rustOnly || runtime == nil ? [.bool(!displayOnly || measurementEnvironment != nil), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
+        let config = LoomRustPacket(.list([settings, Self.bindings(document, trust, libraries), .list(initial), .record([:]), .null] + mode), compact: true)
         let opened = loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask)
         chunks = []; chunkShapes = []
         do { handle = try LoomBridgeObject(opened) }
@@ -272,7 +265,7 @@ package final class LoomRustSession {
         if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         return deliver(event) ?? []
     }
-    func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
+    package func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
         if event.first == .int(7) { owner?.captureMoves(event) }
         clock = max(clock, ProcessInfo.processInfo.systemUptime)
         if timers == nil, !windowClock, owner == nil, let runtime, runtime.actionTimerClock != nil || LoomActionTimers.scheduleFactory != nil {
@@ -318,7 +311,7 @@ package final class LoomRustSession {
         return true
     }
     package func render(_ settings: [Value], _ scrolls: [Value], theme: (Value, Value)? = nil) -> Bool {
-        guard leasePageRows(owner?.leasedLists ?? []) else { return false }
+        if let owner, !leasePageRows(owner.leasedLists) { return false }
         dirty = false
         var command: [Value] = [.string("render"), .list(settings), .list(scrolls)]
         if let theme { command.append(.list([theme.0, theme.1])) }
