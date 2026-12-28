@@ -359,14 +359,23 @@ impl Scene {
             for p in item.properties.slice(session.properties())? {
                 if p.action.is_some() || p.value == Value::Null { continue; }
                 let blocked = match p.key {
-                    paint::BACKGROUND | PRESS_COLOR | HOVER_COLOR | key::GRADIENT | key::SHADOW_STYLE | key::ROTATION_3D |
+                    paint::BACKGROUND | PRESS_COLOR | HOVER_COLOR | key::CORNERS | key::KEYFRAMES | key::GRADIENT | key::SHADOW_STYLE | key::ROTATION_3D |
                     key::MASK | key::PATH_DATA | key::PARTICLES | key::REPLICATE | key::TRANSFORM | key::ANCHOR |
                     key::BLEND | key::STROKE | key::DASH | key::BORDER_SIDES | RASTERIZE | key::SHADER | key::PHYSICS |
                     key::BODY | key::CUBE | ROW_PIN | key::SCROLL_PATH => true,
                     paint::BORDER_WIDTH | key::SHADOW | paint::ROTATION | key::BLUR => session.values().double(p.value) != Some(0.),
                     paint::OPACITY | paint::SCALE | paint::SCALE_X | paint::SCALE_Y => session.values().double(p.value) != Some(1.),
                     paint::CLIP | key::MASK_CONTENT | ABOVE_NATIVES | BELOW_NATIVES | PAGER => session.values().truth(p.value).ok()?,
-                    key::BACKDROP => next != instance,
+                    key::BACKDROP => {
+                        let fields = super::effects::Fields { values: session.values(), record: p.value };
+                        let on = |key| fields.find(key).ok().flatten().and_then(|v| fields.values.truth(v).ok()).unwrap_or(false);
+                        let interactive = on("interactive");
+                        if next == instance {
+                            interactive && self.glass_groups[index].1 == 0.
+                        } else {
+                            !matches!(fields.input("material").ok()?.text(), Some("glass")) || interactive || on("clip")
+                        }
+                    }
                     _ => false,
                 };
                 if blocked { return None; }
