@@ -4093,10 +4093,10 @@ fn a_background_lies_under_real_glass_and_over_a_flat_panel() {
         display::Step,
         page::{Page, Surface},
     };
-    let order = |glass: &str| {
+    let order = |panel: &str| {
         let bytes = compiled(&format!(
             r##"
-ZStack {{ Text("2") }}.frame(width: 40, height: 40).background("#3388cc").glass({glass})
+ZStack {{ Text("2") }}.frame(width: 40, height: 40).background("#3388cc").{panel}
 "##
         ));
         let surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
@@ -4106,14 +4106,20 @@ ZStack {{ Text("2") }}.frame(width: 40, height: 40).background("#3388cc").glass(
         let own = scene.commands.iter().position(|c| {
             matches!(c.step, Step::Fill { color, .. } if (0..4).all(|i| (color[i] - blue[i]).abs() < 1e-6))
         });
-        let [(range, _)] = scene.glass[..] else { panic!("one glass panel") };
-        (own.unwrap(), range.start as usize, (range.start + range.count) as usize)
+        match scene.glass[..] {
+            [] => {
+                let backdrop = scene.commands.iter().position(|c| matches!(c.step, Step::Backdrop { .. })).unwrap();
+                (own.unwrap(), backdrop, backdrop + 1)
+            }
+            [(range, _)] => (own.unwrap(), range.start as usize, (range.start + range.count) as usize),
+            _ => panic!("one panel"),
+        }
     };
-    for glass in ["radius: 12, interactive: false", r#"radius: 12, look: "baked""#] {
-        let (own, start, _) = order(glass);
-        assert!(own < start, "{glass}");
+    for panel in ["glass(radius: 12, interactive: false)", r#"glass(radius: 12, look: "baked")"#, "glass(radius: 12, forceBlur: true)"] {
+        let (own, start, _) = order(panel);
+        assert!(own < start, "{panel}");
     }
-    let (own, _, end) = order("radius: 12, forceBlur: true");
+    let (own, _, end) = order(r#"backdrop(material: "menu", radius: 12)"#);
     assert!(own >= end);
 }
 
