@@ -19,10 +19,19 @@ impl<T: Copy + Blended> Track<T> {
     }
 }
 
+impl Track<[f64; 2]> {
+    pub(super) fn sampled_trim(&self) -> Option<Loop> {
+        let mut tracks = Tracks::default();
+        self.samples(&mut tracks, 7, 2048., |v| [v[0].clamp(0., 1.)]);
+        self.samples(&mut tracks, 8, 2048., |v| [v[1].clamp(0., 1.)]);
+        (!tracks.rows.is_empty()).then(|| tracks.play(LoopPart::Line))
+    }
+}
+
 impl Motion {
-    pub(in crate::display) fn hand_over(&mut self, kind: Kind, bare: bool, model: &Shown) -> bool {
+    pub(in crate::display) fn hand_over(&mut self, kind: Kind, bare: bool, stroked: bool, model: &Shown) -> bool {
         if !self.runs() || self.playing.is_some() || self.settling.is_some() || self.depth.is_some()
-            || self.border.runs() || self.edge.runs() || self.blur.runs() || self.shadow.runs() || self.trim.runs()
+            || self.border.runs() || self.edge.runs() || self.blur.runs() || self.shadow.runs() || self.trim.runs() && !stroked
             || self.path.as_ref().is_some_and(|path| path.running()) || self.sides.as_ref().is_some_and(|s| s.runs())
             || self.shader.as_ref().is_some_and(|shader| shader.runs())
         {
@@ -67,7 +76,10 @@ impl Motion {
         if !turn.rows.is_empty() { plan.turn = Some(turn.play(LoopPart::Turn)); }
         if !fade.rows.is_empty() { plan.fade = Some(fade.play(LoopPart::Fade)); }
         if !fill.rows.is_empty() { plan.fill = Some(fill.play(LoopPart::Fill)); }
-        if plan.slide.is_none() && plan.turn.is_none() && plan.fade.is_none() && plan.fill.is_none() { return false; }
+        if self.trim.runs() {
+            self.trim_loop = self.trim.sampled_trim();
+        }
+        if self.trim_loop.is_none() && plan.slide.is_none() && plan.turn.is_none() && plan.fade.is_none() && plan.fill.is_none() { return false; }
         self.playback = Some(Box::new(plan));
         true
     }

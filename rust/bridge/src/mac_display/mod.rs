@@ -1802,17 +1802,15 @@ impl Presenter {
                     ];
                     node.pixels = Some(image.clone());
                 }
-                Step::Fill { mut shell, color } if item.kind == Kind::Toggle as u8
+                Step::Fill { shell, color } if item.kind == Kind::Toggle as u8
                     && shell.radii.iter().all(|&radius| radius == shell.radii[0]) =>
                 {
-                    let (on, pressed, animated, offset) = scene.switch_pose(item.identity).unwrap_or_default();
+                    let (on, pressed, animated, _) = scene.switch_pose(item.identity).unwrap_or_default();
                     let state = u32::from(on) | u32::from(pressed) << 1 | u32::from(animated) << 2;
                     if let Some((_, mut shadow)) = toggle_shadow.take().filter(|(index, _)| *index == i) {
                         if color[3] > 0. {
                             shadow[3] = (shadow[3] / color[3]).min(1.);
                         }
-                        shell.frame.x -= offset;
-                        shadow[5] = offset;
                         style.args = shadow;
                         style.flags = 16 | state;
                     } else if scene.commands.get(i + 1).is_some_and(|next| {
@@ -1824,11 +1822,8 @@ impl Presenter {
                     style.rect(shell.frame);
                     style.color = color;
                     style.radii = shell.radii;
-                    if style.flags != 0 {
-                        use loom_runtime::controls::widgets::ToggleDrag;
-                        let frequency = std::f64::consts::TAU / ToggleDrag::RESPONSE;
-                        style.radii[1..].copy_from_slice(&[frequency * frequency, 2. * ToggleDrag::DAMPING * frequency, ToggleDrag::SETTLING]);
-                        style.args[4] = ToggleDrag::LIFT;
+                    if let Some((plan, _)) = scene.loop_at(i) {
+                        node.looped = Some(Box::new((plan.clone(), LoopPart::Fill)));
                     }
                 }
                 Step::Fill { shell, color }
@@ -2253,6 +2248,23 @@ impl Presenter {
                             style.kind = DISPLACEMENT;
                             style.rect(snap_frame(frame));
                             node.resource = s.resources;
+                        }
+                        Effect::Composite(_) if scene.container_transition(item.identity, i).is_some() => {
+                            use loom_runtime::display::{Edge, SwapMove};
+                            let (turn, active) = scene.container_transition(item.identity, i)?;
+                            style.kind = 5;
+                            style.args[0] = 1.;
+                            style.args[1] = f64::from(turn);
+                            if let Some((movement, duration, ease)) = active {
+                                style.radii[1] = f64::from(!ease);
+                                style.radii[2] = match movement {
+                                    SwapMove::Push(Edge::Right) => 2.,
+                                    SwapMove::Push(Edge::Left) => -2.,
+                                    SwapMove::MoveIn(Edge::Bottom) => 3.,
+                                    _ => 0.,
+                                };
+                                style.radii[3] = duration;
+                            }
                         }
                         Effect::Composite(_) => {
                             if !self.direct_controls && item.kind == Kind::RadialProgress as u8
@@ -2708,8 +2720,9 @@ impl Presenter {
                                     if values.double(last(30)).unwrap_or_default() != 0. {
                                         style.flags |= 256;
                                     }
-                                    node.operands = tree.take_operands();
-                                    node.operands.extend([0.2, 0.2, 5., 900., 88., loom_motion::PRESS_DURATION]);
+                                    if let Some((plan, _)) = scene.loop_at(i) {
+                                        node.looped = Some(Box::new((plan.clone(), LoopPart::Turn)));
+                                    }
                                 }
                                 if let Some((_, opacity)) = fill_opacity.take().filter(|(index, _)| *index == i) {
                                     style.flags |= 64;
@@ -3467,6 +3480,17 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
             state.orders.dedup();
         }
         send(sink, ctx, 1, 0, &empty);
+        if !renewed {
+            for &idx in &state.changes {
+                let (id, n) = &next.nodes[idx];
+                if n.style.kind == 5 && n.style.radii[3] > 0.
+                    && let Some(before) = next.places[idx].1
+                    && old[before].1.style.args[1] != n.style.args[1]
+                {
+                    send_style(sink, ctx, 12, *id, &n.style);
+                }
+            }
+        }
         if any_gone || !replaced.is_empty() {
             let protected = Style { kind: CAPTURE, ..Style::default() };
             for (at, ((id, _), &removed)) in old.iter().zip(&state.gone).enumerate() {

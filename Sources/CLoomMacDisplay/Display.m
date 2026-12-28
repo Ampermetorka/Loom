@@ -209,7 +209,6 @@ enum {
     double _mRadius;
     CACornerMask _mCorners;
     BOOL _mSmooth, _changesText;
-    uint8_t _switchState;
     BOOL _mClips;
     CAEdgeAntialiasingMask _mEdges;
     double _mBorderWidth;
@@ -1103,68 +1102,6 @@ id LoomMacPaintPair(CGImageRef image, CGFloat scale, CGImageRef overlay, CGFloat
     return p;
 }
 
-static void moveSwitch(LoomDisplayLayer *layer, CGRect frame, const LayerStyle *s) {
-    uint8_t old = layer->_switchState, state = s->flags;
-    layer->_switchState = state;
-    BOOL thumb = (state & 16) != 0;
-    CGFloat offset = s->args[5];
-    CGPoint to = frame.origin;
-    CGFloat radius = s->radii[0];
-    CGRect bounds = (CGRect){CGPointZero, frame.size};
-    BOOL animate = (state & 4) && (old & state & 24);
-    BOOL lift = thumb && ((state ^ old) & 2);
-    CALayer *from = layer.presentationLayer ?: layer;
-    CGFloat pullFrom = from.transform.m41;
-    if (thumb) layer.transform = CATransform3DMakeTranslation(offset, 0, 0);
-    if (!animate) {
-        [layer removeAnimationForKey:@"switchPosition"];
-        [layer removeAnimationForKey:@"switchTrack"];
-        [layer removeAnimationForKey:@"switchThumb"];
-        return;
-    }
-    if ((state ^ old) & 1) {
-        CASpringAnimation *spring = [CASpringAnimation animationWithKeyPath:thumb ? @"position" : @"backgroundColor"];
-        spring.mass = 1;
-        spring.stiffness = s->radii[1];
-        spring.damping = s->radii[2];
-        spring.duration = s->radii[3];
-        if (thumb) {
-            CGPoint prior = CGPointMake(from.position.x + (from.bounds.size.width - frame.size.width) / 2, to.y);
-            spring.fromValue = [NSValue valueWithPoint:prior];
-            spring.toValue = [NSValue valueWithPoint:to];
-            [layer addAnimation:spring forKey:@"switchPosition"];
-        } else {
-            spring.fromValue = (__bridge id)from.backgroundColor;
-            spring.toValue = (__bridge id)srgb(s->color);
-            [layer addAnimation:spring forKey:@"switchTrack"];
-        }
-    }
-    if (lift) {
-        CABasicAnimation *position = [CABasicAnimation animationWithKeyPath:@"position"];
-        position.additive = YES;
-        position.fromValue = [NSValue valueWithPoint:CGPointMake((frame.size.width - from.bounds.size.width) / 2, (frame.size.height - from.bounds.size.height) / 2)];
-        position.toValue = [NSValue valueWithPoint:CGPointZero];
-        CABasicAnimation *size = [CABasicAnimation animationWithKeyPath:@"bounds"];
-        size.fromValue = [NSValue valueWithRect:from.bounds];
-        size.toValue = [NSValue valueWithRect:bounds];
-        CABasicAnimation *corner = [CABasicAnimation animationWithKeyPath:@"cornerRadius"];
-        corner.fromValue = @(from.cornerRadius);
-        corner.toValue = @(radius);
-        CABasicAnimation *pull = [CABasicAnimation animationWithKeyPath:@"transform.translation.x"];
-        pull.additive = YES;
-        pull.fromValue = @(pullFrom - offset);
-        pull.toValue = @0;
-        CAAnimationGroup *group = [CAAnimationGroup animation];
-        group.animations = @[position, size, corner, pull];
-        group.duration = s->args[4];
-        for (CAAnimation *part in group.animations) {
-            part.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-            part.duration = group.duration;
-        }
-        [layer addAnimation:group forKey:@"switchThumb"];
-    }
-}
-
 static void releasePaint(LoomDisplayLayer *dl) {
     if (dl->_dirty & LoomDirtyCheckmark) {
         CALayer *mark = dl->_kept;
@@ -1177,7 +1114,7 @@ static void releasePaint(LoomDisplayLayer *dl) {
     dl->_kept = nil;
 }
 
-static void updateCheckmark(CALayer *layer, LoomMacImagePaint *paint, BOOL selected, const double *motion) {
+static void updateCheckmark(CALayer *layer, LoomMacImagePaint *paint, BOOL selected) {
     CALayer *mark = layer.sublayers.firstObject;
     BOOL added = !mark;
     if (added) {
@@ -1195,28 +1132,9 @@ static void updateCheckmark(CALayer *layer, LoomMacImagePaint *paint, BOOL selec
     CGFloat y = (image ? CGImageGetHeight(image) : mark.bounds.size.height * scale) / 2.;
     CATransform3D target = CATransform3DIdentity;
     if (!selected) {
-        target = CATransform3DMakeScale(motion[0], motion[0], 1);
-        target.m41 = (floor(x) - x) * (1 - motion[0]) / scale;
-        target.m42 = (floor(y) - y) * (1 - motion[0]) / scale;
-    }
-    if (!added && mark.opacity != (float)selected) {
-        CALayer *from = mark.animationKeys.count ? mark.presentationLayer ?: mark : mark;
-        CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        fade.fromValue = @(from.opacity);
-        fade.toValue = @(selected);
-        fade.duration = motion[1];
-        fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        CASpringAnimation *spring = [CASpringAnimation animationWithKeyPath:@"transform"];
-        spring.fromValue = [NSValue valueWithCATransform3D:from.transform];
-        spring.toValue = [NSValue valueWithCATransform3D:target];
-        spring.mass = motion[2];
-        spring.stiffness = motion[3];
-        spring.damping = motion[4];
-        spring.duration = spring.settlingDuration;
-        spring.speed = spring.duration / motion[5];
-        spring.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
-        [mark addAnimation:fade forKey:@"opacity"];
-        [mark addAnimation:spring forKey:@"transform"];
+        target = CATransform3DMakeScale(0.2, 0.2, 1);
+        target.m41 = (floor(x) - x) * (1 - 0.2) / scale;
+        target.m42 = (floor(y) - y) * (1 - 0.2) / scale;
     }
     mark.opacity = selected;
     mark.transform = target;
@@ -1516,8 +1434,45 @@ static void roundedMask(LoomMacDisplay *display, CALayer *layer, CGRect bounds, 
     layer.mask = mask;
 }
 
+static double cubicComponent(double u, double a, double b) {
+    double v = 1 - u;
+    return u * (3 * v * v * a + u * (3 * v * b + u));
+}
+
+static double playedFraction(CAAnimation *animation, double now) {
+    if (!animation || animation.duration <= 0) return 1;
+    double phase = ((now - animation.beginTime) * animation.speed + animation.timeOffset) / animation.duration;
+    if (phase <= 0 || phase >= 1) return phase <= 0 ? 0 : 1;
+    CAMediaTimingFunction *curve = animation.timingFunction;
+    if (!curve) return phase;
+    float a[2], b[2];
+    [curve getControlPointAtIndex:1 values:a];
+    [curve getControlPointAtIndex:2 values:b];
+    double low = 0, high = 1;
+    for (int i = 0; i < 18; i++) {
+        double u = (low + high) / 2;
+        if (cubicComponent(u, a[0], b[0]) < phase) low = u;
+        else high = u;
+    }
+    return cubicComponent((low + high) / 2, a[1], b[1]);
+}
+
 static void changeDigit(CALayer *layer, const LayerStyle *s) {
     if (!layer.superlayer || !layer.contents) return;
+    double now = [layer convertTime:CACurrentMediaTime() fromLayer:nil];
+    CAAnimationGroup *previous = (CAAnimationGroup *)[layer animationForKey:@"enter"];
+    CATransform3D leaving = CATransform3DIdentity;
+    double opacity = 1;
+    if ([previous isKindOfClass:CAAnimationGroup.class] && previous.animations.count == 2) {
+        double left = 1 - playedFraction(previous, now);
+        CABasicAnimation *move = (CABasicAnimation *)previous.animations[0];
+        CABasicAnimation *fade = (CABasicAnimation *)previous.animations[1];
+        CATransform3D start = [move.fromValue CATransform3DValue];
+        leaving.m11 = leaving.m22 = 1 + left * (start.m11 - 1);
+        leaving.m41 = left * start.m41;
+        leaving.m42 = left * start.m42;
+        opacity += left * ([fade.fromValue doubleValue] - 1);
+    }
     CALayer *old = CALayer.layer;
     old.anchorPoint = layer.anchorPoint;
     old.bounds = layer.bounds;
@@ -1535,13 +1490,14 @@ static void changeDigit(CALayer *layer, const LayerStyle *s) {
         pose.m42 = layer.bounds.size.height * (1-scale) * 0.5 + offset;
         CABasicAnimation *move = [CABasicAnimation animationWithKeyPath:@"transform"];
         CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
-        move.fromValue = [NSValue valueWithCATransform3D:i ? pose : CATransform3DIdentity];
+        move.fromValue = [NSValue valueWithCATransform3D:i ? pose : leaving];
         move.toValue = [NSValue valueWithCATransform3D:i ? CATransform3DIdentity : pose];
-        fade.fromValue = i ? @(s->args[3]) : @1;
+        fade.fromValue = i ? @(s->args[3]) : @(opacity);
         fade.toValue = i ? @1 : @(s->args[3]);
         CAAnimationGroup *roll = CAAnimationGroup.animation;
         move.duration = fade.duration = roll.duration = s->args[0];
         roll.timingFunction = [CAMediaTimingFunction functionWithControlPoints:s->color[0] :s->color[1] :s->color[2] :s->color[3]];
+        roll.beginTime = now;
         roll.animations = @[move,fade];
         [(i ? layer : old) addAnimation:roll forKey:i ? @"enter" : @"retire"];
     }
@@ -2124,9 +2080,12 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             CALayer *layer = getLayer(display->_layers, identifier);
             CATransition *transition = [CATransition animation];
             transition.duration = s->radii[3];
-            transition.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-            transition.type = s->radii[2] == 0 ? kCATransitionFade : kCATransitionPush;
-            if (s->radii[2] != 0) transition.subtype = s->radii[2] > 0 ? kCATransitionFromTop : kCATransitionFromBottom;
+            BOOL linear = s->kind == 5 && s->radii[1] != 0;
+            transition.timingFunction = [CAMediaTimingFunction functionWithName:linear ? kCAMediaTimingFunctionLinear : kCAMediaTimingFunctionEaseOut];
+            double edge = s->radii[2];
+            transition.type = edge == 0 ? kCATransitionFade : edge == 3 ? kCATransitionMoveIn : kCATransitionPush;
+            if (fabs(edge) == 2) transition.subtype = edge > 0 ? kCATransitionFromRight : kCATransitionFromLeft;
+            else if (edge != 0) transition.subtype = edge > 0 ? kCATransitionFromTop : kCATransitionFromBottom;
             [layer addAnimation:transition forKey:kCATransition];
             if ([layer isKindOfClass:LoomDisplayLayer.class]) ((LoomDisplayLayer *)layer)->_dirty |= LoomDirtyUnpoolable;
             return true;
@@ -2212,7 +2171,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         dl = (LoomDisplayLayer *)layer;
     }
     if (dl) {
-        if (s->kind == 30 && (s->flags & 24)) moveSwitch(dl, frame, s);
+        if (s->kind == 30 && (s->flags & 24)) playLoops(display, dl, &dl->_loops, bytes, length);
         dlSetBoundsPos(dl, bounds, frame.origin);
     } else {
         layer.bounds = bounds;
@@ -2959,14 +2918,21 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 if (s->kind == LoomMacResourcePicture && s->args[1] > 0 && p->_image && !p->_overlay && layer.contents && layer.contents != (__bridge id)p->_image) {
                     CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"contents"];
                     fade.duration = s->args[1];
+                    fade.beginTime = [layer convertTime:CACurrentMediaTime() fromLayer:nil];
                     fade.fromValue = layer.contents;
                     fade.toValue = (__bridge id)p->_image;
+                    CABasicAnimation *prior = (CABasicAnimation *)[layer animationForKey:@"contents"];
+                    if ([prior isKindOfClass:CABasicAnimation.class] && prior.fromValue == fade.toValue && prior.toValue == fade.fromValue) {
+                        double played = playedFraction(prior, fade.beginTime);
+                        fade.timeOffset = (1 - played) * fade.duration;
+                        fade.speed = MAX(played, 0.0001);
+                    }
                     [layer addAnimation:fade forKey:@"contents"];
                     if (dl) dl->_dirty |= LoomDirtyUnpoolable;
                 }
                 CAEdgeAntialiasingMask edges = (p->_antialiased || s->radii[0] > 0) ? kAllEdges : 0;
                 if (dl) {
-                    BOOL pair = p->_overlayScale > 0 && (s->flags & 128) && length == 6 * sizeof(double);
+                    BOOL pair = p->_overlayScale > 0 && (s->flags & 128);
                     if (!p->_mount) detachInline(display, dl);
                     if (!pair && (dl->_dirty & LoomDirtyCheckmark)) releasePaint(dl);
                     if ((dl->_dirty & LoomDirtySublayers) && !dl->_inlineMedia && !(dl->_dirty & LoomDirtyCheckmark)) {
@@ -2987,7 +2953,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     dlSetClips(dl, p->_clips || s->radii[0] > 0);
                     if (!CGRectEqualToRect(dl->_mCenter, p->_center)) { dl->_mCenter = p->_center; dl.contentsCenter = p->_center; }
                     if (pair) {
-                        updateCheckmark(dl, p, (s->flags & 256) != 0, (const double *)bytes);
+                        updateCheckmark(dl, p, (s->flags & 256) != 0);
+                        playLoops(display, dl.sublayers.firstObject, &dl->_loops, bytes, length);
                         dl.contents = (__bridge id)p->_image;
                         dl->_kept = dl.sublayers.firstObject;
                         dl->_dirty |= LoomDirtyCheckmark;

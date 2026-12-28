@@ -866,11 +866,13 @@ impl Pen<'_> {
         self.into.native_loops
     }
 
+    fn finish_at(&mut self, end: f64) {
+        self.into.cleanup = Some(self.into.cleanup.map_or(end, |old| old.min(end)));
+        self.into.breaks += 1;
+    }
+
     pub(super) fn play(&mut self, movement: super::Loop, pivot: [f64; 2]) {
-        if let Some(end) = movement.cleanup() {
-            self.into.cleanup = Some(self.into.cleanup.map_or(end, |old| old.min(end)));
-            self.into.breaks += 1;
-        }
+        if let Some(end) = movement.cleanup() { self.finish_at(end); }
         self.into.loops.push((self.into.commands.len(), movement, pivot));
     }
 
@@ -962,6 +964,10 @@ impl Pen<'_> {
         self.into.raised_switches.push(super::SwitchLook { command, glass });
     }
 
+    pub(super) fn switch_tracks(&self, id: InstanceId, time: f64, unit: f64, off: Rgba, on: Rgba) -> (Option<super::Loop>, Option<super::Loop>) {
+        self.into.toggle_positions[&id].tracks(time, unit, off, on)
+    }
+
     pub(super) fn toggle_position(&mut self, id: InstanceId, value: bool, disabled: bool, unit: f64, now: Option<f64>) -> super::toggle::Shown {
         let lens_time = now.filter(|_| self.into.allows_lenses());
         let held = self.into.held_switch.filter(|held| held.0 == id);
@@ -976,14 +982,18 @@ impl Pen<'_> {
         let cancelled = std::mem::take(&mut position.cancelled);
         position.native = native.then_some((on, pressed, now.is_some() && !cancelled, offset));
         if native {
-            position.drawn = true;
+            let playing = now.filter(|_| !cancelled);
+            position.update(on, playing);
+            position.hold(pressed, offset, playing);
             if raising { self.again(FRAME); }
-            return super::toggle::Shown { place: f64::from(on), lift: f64::from(pressed), offset, glass };
+            return super::toggle::Shown {
+                source: playing.map(|time| (id, time)), place: f64::from(on), lift: f64::from(pressed), offset, glass,
+            };
         }
         let (place, moving) = position.update(on, now);
         let (lift, offset, pulled) = position.hold(pressed, offset, now);
         if moving || pulled || raising { self.again(FRAME); }
-        super::toggle::Shown { place, lift, offset, glass }
+        super::toggle::Shown { source: None, place, lift, offset, glass }
     }
 
     pub(super) fn screen(&self) -> [f64; 2] {
@@ -1230,7 +1240,7 @@ impl PageLayout {
             self.entrances.hosted = self.entrances.retained && self.native_loops && exits == super::Exits::Hosted;
             self.begin_entrances(stage, viewport, grid, &mut into.wake);
         }
-        into.cleanup = self.entrances.cleanup().into_iter().chain(self.matching.cleanup()).reduce(f64::min);
+        into.cleanup = self.entrances.cleanup().into_iter().chain(self.matching.cleanup()).chain(self.content_cleanup()).reduce(f64::min);
         if stage.is_some() {
             self.begin_motion([viewport.width, viewport.height]);
         }
@@ -1502,7 +1512,8 @@ impl PageLayout {
         {
             let model = self.model(e, kind, &self.paints[e as usize], fx_ref.unwrap_or(Effects::empty()), own);
             let bare = is_plain(kind) && self.is_bare_fill(e) && !self.paints[e as usize].clips;
-            if self.movers.motions.get_mut(&e).is_some_and(|motion| motion.hand_over(kind, bare, &model)) {
+            let stroked = self.effects.get(&e).is_some_and(|fx| fx.path().is_some() && fx.glass().is_none());
+            if self.movers.motions.get_mut(&e).is_some_and(|motion| motion.hand_over(kind, bare, stroked, &model)) {
                 self.movers.projected_elements.push(e);
                 self.movers.read_time = stage.time;
                 return Some(model);
@@ -3610,7 +3621,16 @@ impl Traversal<'_> {
         let start = pen.into.commands.len();
         let (index, moves) =
             pen.into.swaps.open(self, e, scope.stage?, start, scope.origin, frame)?;
-        if moves { pen.again(FRAME); }
+        if pen.native_cycle() && matches!(self.watched.get(&e), Some(super::Watched::Children { .. })) {
+            pen.open(Effect::Composite(frame));
+        }
+        if moves {
+            if pen.native_cycle() && let Some(end) = pen.into.swaps.cleanup(self.identity(e)) {
+                pen.finish_at(end);
+            } else {
+                pen.again(FRAME);
+            }
+        }
         Some(index)
     }
 
@@ -4309,6 +4329,7 @@ impl PageLayout {
             };
             let looped = self.movers.line_loop(pen.element).filter(|_| effects.glass().is_none() && !matches!(effects.mask(), Some(MaskOperand::Path { .. })));
             if let Some(looped) = looped {
+                if let Some(end) = self.movers.trim_end(pen.element) { pen.finish_at(end); }
                 pen.play(looped.clone(), [0.; 2]);
             }
             if let Some(glass) = effects.glass() {
@@ -4668,9 +4689,15 @@ impl PageLayout {
                 let color = pen.into.pickers.of(self.view(e)).show(text);
                 return super::color_picker::draw(color, frame, pen);
             }
-            if kind == Kind::Image && !pen.into.native_loops && let Some(on) = effects.checkmark {
+            if kind == Kind::Image && let Some(on) = effects.checkmark {
+                let now = self.movers.loops();
                 let mark = pen.into.checkmarks.entry(self.identity(e)).or_default();
-                if mark.update(on, self.movers.loops()) { pen.again(FRAME); }
+                let moves = mark.update(on, now);
+                if pen.into.native_loops {
+                    if let Some(plan) = now.and_then(|time| mark.playback(time)) { pen.play(plan, [0.; 2]); }
+                } else if moves {
+                    pen.again(FRAME);
+                }
             }
             if let Some(titles) = effects.segments().as_deref() {
                 let strip = pen.into.strips.of(self.view(e));

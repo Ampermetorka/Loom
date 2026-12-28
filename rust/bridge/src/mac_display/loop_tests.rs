@@ -831,3 +831,70 @@ fn a_matched_row_travels_without_redrawing_its_children() {
     assert!(playing(display).is_empty());
     assert!(crate::free(display) && crate::free(page));
 }
+
+#[test]
+fn a_stroke_checkmark_or_switch_can_reverse_while_the_page_sleeps() {
+    use loom_runtime::controls::widgets::ToggleDrag;
+    for (body, paths, duration) in [
+        (r#"Path("M0 5 L100 5").border(.white, 2).stroke(start: on ? 0.2 : 0, end: on ? 1 : 0.5)
+            .frame(width: 100, height: 20).animation(duration: 0.4, curve: "spring")"#, [7., 8.], 0.4),
+        (r#"Image("off").checkmark("on").selected(on).frame(width: 24, height: 24)"#, [0., 1.], loom_motion::PRESS_DURATION),
+        ("Toggle(isOn: $on).frame(width: 44, height: 24)", [5., 17.], ToggleDrag::SETTLING),
+    ] {
+        let page = hosted_page(&format!("state on = false\n{body}"));
+        let display = open().id;
+        present(display, page, 2., 0, accept).unwrap();
+        motion_tests::change(page, 10., true);
+        resting(page, 10. + duration);
+        present(display, page, 2., 0, accept).unwrap();
+        let sent = tracks(display);
+        assert_eq!(sent.iter().map(|r| r[0][1]).collect::<Vec<_>>(), paths, "{body}");
+        let time = 10. + duration * 0.5;
+        later(page, time);
+        assert_eq!(present(display, page, 2., 0, accept), Some(0));
+        motion_tests::change(page, time, false);
+        resting(page, time + duration);
+        present(display, page, 2., 0, accept).unwrap();
+        let back = tracks(display);
+        assert_eq!(back.len(), sent.len(), "{body}");
+        for (old, new) in sent.iter().zip(&back) {
+            let t = ((time - old[0][3]) / old[0][4]).min(1.);
+            let from = sample(old, t, 2);
+            let target = old.last().unwrap()[2];
+            let shown = new[1][2] + if new[0][1] == 5. { old[1][2] } else { 0. };
+            assert!((from - shown).abs() < 0.05, "{body} {from} {shown} {target}");
+        }
+        later(page, time + duration + 0.01);
+        resting(page, f64::INFINITY);
+        present(display, page, 2., 0, accept).unwrap();
+        assert!(playing(display).is_empty());
+        assert!(crate::free(display) && crate::free(page));
+    }
+}
+
+#[test]
+fn changing_prepared_content_waits_only_for_the_deadline() {
+    for (body, duration) in [
+        (r#"Image(on ? "two" : "one").frame(width: 24, height: 24).crossfade(0.4)"#, 0.4),
+        (r#"Text(on ? "1120" : "1119").counter()"#, loom_motion::COUNTER_ROLL.duration),
+        (r#"Text(on ? "new" : "old").contentTransition("push")"#, 0.22),
+        (r#"ZStack { if on { Text("new") } else { Text("old") } }.contentTransition("fade")"#, 0.18),
+    ] {
+        let page = hosted_page(&format!("state on = false\n{body}"));
+        let display = open().id;
+        present(display, page, 2., 0, accept).unwrap();
+        let mid = 10. + duration * 0.5;
+        for (start, on) in [(10., true), (mid, false)] {
+            motion_tests::change(page, start, on);
+            let (moving, due) = motion_tests::schedule(page);
+            assert!(!moves_on(page) && !moving && (due - start - duration).abs() < 0.0001, "{body} {moving} {due}");
+            assert_eq!(present(display, page, 2., 0, accept), Some(1), "{body}");
+            later(page, start + duration * 0.25);
+            assert_eq!(present(display, page, 2., 0, accept), Some(0), "{body}");
+        }
+        later(page, mid + duration + 0.01);
+        resting(page, f64::INFINITY);
+        present(display, page, 2., 0, accept).unwrap();
+        assert!(crate::free(display) && crate::free(page));
+    }
+}

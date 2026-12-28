@@ -1287,6 +1287,12 @@ impl Movers {
         self.motions.get(&e).filter(|motion| motion.paint == self.paint)?.looped.as_ref()
     }
 
+    pub(super) fn trim_end(&self, e: u32) -> Option<f64> {
+        let motion = self.motions.get(&e)?;
+        motion.trim_loop.as_ref()?;
+        Some(motion.trim.interval()?[1])
+    }
+
     pub(super) fn line_loop(&self, e: u32) -> Option<&super::Loop> {
         let motion = self.motions.get(&e).filter(|motion| motion.paint == self.paint)?;
         motion.trim_loop.as_ref().or_else(|| motion.looped.as_ref().filter(|known| known.has(super::LoopPart::Line)))
@@ -2186,7 +2192,7 @@ impl PageLayout {
                         && lag == 0.
                         && tail == 0.
                         && motion.looped.as_ref().is_some_and(|track| !track.has(super::LoopPart::Line))
-                        && let Some(stroke) = motion.trim.stroke_loop()
+                        && let Some(stroke) = motion.trim.stroke_loop().or_else(|| motion.trim.sampled_trim())
                     {
                         motion.trim_loop = Some(stroke);
                         shown.trim = None;
