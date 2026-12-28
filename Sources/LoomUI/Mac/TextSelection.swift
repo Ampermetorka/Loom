@@ -22,7 +22,9 @@ final class LoomTextSelection {
 extension LoomView {
     func textBox(_ e: Element) -> TextBox? {
         guard loom_selection_box(e.kind == .text, e.style.hidden) else { return nil }
-        guard e.textLayout == nil, LoomSwiftTrial.enabled, rustDeferredLayout, rustPage?.isLive == true, e.frame.width > 0 else { return e.textLayout as? TextBox }
+        guard rustDeferredLayout, rustPage?.isLive == true else { return e.textLayout as? TextBox }
+        if e.frame.width <= 0 { _ = placesFromPage() }
+        guard e.frame.width > 0 else { return nil }
         return textSystem.box(e, maxWidth: max(0, e.frame.width - e.style.padding.horizontal))
     }
 
@@ -44,6 +46,7 @@ extension LoomView {
            hit.element.style.selectable, let layout = textBox(hit.element) {
             (e, box, local) = (hit.element, layout, textPoint(hit.element, layout, local: hit.local))
         } else {
+            if rustDeferredLayout { _ = placesFromPage() }
             guard let (target, _) = hitTextInteraction(at: p, matching: { $0.kind == .text && $0.style.selectable }), let layout = textBox(target) else { return nil }
             (e, box, local) = (target, layout, textPoint(target, layout, root: p))
         }
