@@ -853,12 +853,13 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testLazyPointerRoutesHoverAndPressToTheVisibleRustRow() throws {
-        let source = try Self.fixture("rust-page-pointer-rows")
         var hover: NSBitmapImageRep?
-        try comparePages(source) { reference, page in
+        try comparePages(Self.fixture("rust-page-pointer-rows")) { reference, page in
             try inTurn(reference, page) { view in
                 scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 200)
                 let frame = try XCTUnwrap(view.frame(ofElement: "row5"))
+                view.renderer.nativeKinds.insert(.toggle)
+                XCTAssertTrue(view.hitsControl(at: CGPoint(x: frame.midX, y: frame.midY)))
                 try mouse(view, .mouseMoved, frame.midX, frame.midY)
                 XCTAssertEqual(view.runtime.value(of: "over"), .int(5))
                 if let hover { XCTAssertEqual(try differing(hover, picture(view)), 0) } else { hover = try picture(view) }

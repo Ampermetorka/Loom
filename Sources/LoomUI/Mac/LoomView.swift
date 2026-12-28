@@ -5374,11 +5374,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func pageTakesClick(at point: CGPoint) -> Bool? { hitTestDepthContainerID == nil ? rustPage?.hasControl(at: projectedPoint(fromView: point), painted: true) : nil }
-
     func hitsControl(at point: CGPoint) -> Bool {
-        if hitTestDepthContainerID == nil, nativeKinds.isDisjoint(with: [.toggle, .segments, .stepSlider]), let hit = rustPage?.hasControl(at: projectedPoint(fromView: point)) { return hit }
-        prepareInput()
-        return hit(runtime.root, point, isInteractive) != nil
+        if rustDeferredLayout, runtime.hasPendingChanges { updateNow() }
+        if hitTestDepthContainerID == nil, rustNativeBlocker == nil, let hit = rustPage?.hasControl(at: projectedPoint(fromView: point)) { return hit }
+        prepareInput(); return hit(runtime.root, point, isInteractive) != nil
     }
 
     public func hasControl(at point: CGPoint) -> Bool {
