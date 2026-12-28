@@ -352,3 +352,19 @@ fn dashed_borders_show_the_outline_and_hand_the_phase_to_the_compositor() {
         assert!(paths[1].looped.is_none());
     });
 }
+
+#[test]
+fn square_hard_edges_only_disable_antialiasing_on_the_marked_fill() {
+    shown(
+        r##"state shown = false
+        ZStack {
+            Rect().fill("#ff0000").frame(width: 40, height: 20).hardEdges()
+            Rect().fill("#00ff00").frame(width: 40, height: 20)
+        }"##,
+        |nodes| {
+            let edges = |color| nodes.iter().find(|(_, n)| n.style.color == color).unwrap().1.style.flags & 2;
+            assert_eq!(edges([1., 0., 0., 1.]), 2);
+            assert_eq!(edges([0., 1., 0., 1.]), 0);
+        },
+    );
+}
