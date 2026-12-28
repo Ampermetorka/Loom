@@ -5462,12 +5462,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             endLiveResizeState(relayout: true)
         }
         for plugin in plugins { plugin.windowChanged(self) }
+        if window != nil { renderer.reviveAnimations() }
         observeKeyWindow(window)
         observeFocusedField(window)
         if window != nil {
             joinedWindow = true
             LoomShaderTicker.shared.wake()
-            refreshAfterReveal { renderer.reviveAnimations(); frameClock?.reattach(); refreshFireTimers() }
+            refreshAfterReveal { frameClock?.reattach(); refreshFireTimers() }
         } else {
             frameClock?.reattach(); refreshInlinePlayback(); refreshFireTimers()
         }
