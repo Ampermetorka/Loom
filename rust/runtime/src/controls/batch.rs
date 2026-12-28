@@ -2202,6 +2202,10 @@ impl Controls {
         }
     }
 
+    pub(crate) fn holds_thumb(&self) -> bool {
+        matches!(&self.press, Some(p) if matches!(p.tracking, Tracking::Bar(Some(_), _)))
+    }
+
     fn holds_bar(&self) -> bool {
         matches!(&self.press, Some(p) if matches!(p.tracking, Tracking::Bar(..)))
     }

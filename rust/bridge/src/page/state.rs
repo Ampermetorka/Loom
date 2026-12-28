@@ -312,6 +312,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let modifiers = integer(mods)?;
                     let window = Point { x: number(wx)?, y: number(wy)? };
                     let allows_focus = match event { Control::ClickPress { point, .. } => !live.page.declines_focus_at(point).ok()?, _ => false };
+                    let held_thumb = live.page.holds_scroll_thumb();
                     let revision = live.page.snapshot().ok()?.revision;
                     live.page.set_keeps_hovered(true);
                     let mut inputs = [TimedInput { time: surface.now, event }; 3];
@@ -361,7 +362,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         | Control::Pinch { .. } | Control::DragBegin { .. } | Control::DragEnd { .. })
                         && live.page.monitors_pinches().ok()?;
                     let flags = u8::from(allows_focus) | u8::from(monitors) << 1 | u8::from(handled) << 2 | u8::from(selection) << 3
-                        | u8::from(live.page.checks_window()) << 4 | u8::from(route == PointerRoute::Editor) << 5;
+                        | u8::from(live.page.checks_window()) << 4 | u8::from(route == PointerRoute::Editor) << 5
+                        | u8::from(held_thumb || live.page.holds_scroll_thumb()) << 7;
                     live.surface = surface;
                     let hold = match event {
                         Control::ClickPress { .. } => live.page.row_hold().map(|(_, delay)| delay)

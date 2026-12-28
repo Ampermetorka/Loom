@@ -1875,6 +1875,10 @@ impl<'doc> Page<'doc> {
         }
     }
 
+    pub fn holds_scroll_thumb(&self) -> bool {
+        self.interaction.as_ref().is_some_and(|i| i.controls.holds_thumb())
+    }
+
     pub fn checks_window(&self) -> bool {
         self.interaction.as_ref().is_some_and(|i| i.controls.window_press().is_some())
     }
