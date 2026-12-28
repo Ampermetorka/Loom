@@ -215,7 +215,8 @@ impl NativePage {
                 }
                 Ok::<_, String>(())
             };
-            let image = pictures.slot(
+            let mut stand_in = false;
+            let mut image = pictures.slot(
                 &slot.source,
                 mode,
                 requested.width,
@@ -225,11 +226,18 @@ impl NativePage {
                 current,
             );
             if image.id == 0 && image.placeholder().is_none() {
-                remember(None)?;
-                if !hidden {
-                    missing(&slot.source)?;
+                if pictures.stands_in
+                    && let Some(dot) = pictures.stand_in_media(snapshot, layer.instance, frame, scale, current)
+                {
+                    image = dot;
+                    stand_in = true;
+                } else {
+                    remember(None)?;
+                    if !hidden {
+                        missing(&slot.source)?;
+                    }
+                    continue;
                 }
-                continue;
             }
             let emits = snapshot
                 .session
@@ -290,7 +298,9 @@ impl NativePage {
                     departing = departing.transformed(media.transform);
                 }
                 departing.opacity *= media.opacity as f32;
-                remember(Some(departing))?;
+                if !stand_in {
+                    remember(Some(departing))?;
+                }
                 let sampling = paint
                     .sampling(&layer)
                     .map_err(|e| format!("hosted sampling: {e:?}"))?;
