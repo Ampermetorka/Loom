@@ -3354,6 +3354,18 @@ final class RustPageChangeTests: XCTestCase {
         return now.count - head - tail
     }
 
+    func testAnAnswerGrowingAtItsEndUsesThePreparedLinesInTheSameFrame() throws {
+        let source = "state answer = []\nScrollView { Text(spans: answer).markdown(.rich).font(size: 14).id(\"text\") }"
+        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 260, height: 300)) { $0.textSystem.sharedBoxes = nil }
+        var spans = (0..<40).map { Value.record(["text": .string("A long answer in a narrow column, word \($0). "), "italic": .bool($0.isMultiple(of: 2))]) }
+        view.runtime.set("answer", .list(spans)); view.updateNow()
+        let height = try XCTUnwrap(view.rustPage?.frame(of: "text")).height, warmed = view.textSystem.warmed
+        spans.insert(.record(["text": .string(String(repeating: "another line ", count: 20))]), at: spans.count - 1)
+        view.runtime.set("answer", .list(spans)); view.updateNow()
+        XCTAssertGreaterThan(try XCTUnwrap(view.rustPage?.frame(of: "text")).height, height)
+        XCTAssertGreaterThan(view.textSystem.warmed, warmed)
+    }
+
     func testOnlyChangedRowsAreSent() throws {
         for (ids, most) in [([0, 1, 900] + Array(3 ..< 300), 1), (Array(-1 ..< 300), 1), (Array(0 ..< 299), 0), (Array(5 ..< 300), 0), ([], 0), (Array(0 ..< 100) + [7, 8] + Array(100 ..< 300), 2)] {
             XCTAssertLessThanOrEqual(try edited(Array(0 ..< 300), ids), most)

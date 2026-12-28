@@ -266,6 +266,7 @@ final class LoomRustSession: LoomPageSession {
         }
         if let (revision, old) = sent[slot] {
             let (head, tail) = Self.common(old, rows)
+            if head * 2 > rows.count, head < rows.count, runtime?.trust == .app, Thread.isMainThread { owner?.textSystem.prepareTail(after: old, spans: rows) }
             if (head + tail) * 2 > rows.count, edit(revision, head, tail) { return changed }
         }
         _ = edit(nil, 0, 0)
@@ -639,10 +640,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
 
     deinit { if let commitObserver { CFRunLoopObserverInvalidate(commitObserver) }; stopFrames?() }
 
+    fileprivate var textSystem: TextSystem { view.textSystem }
+
     fileprivate func answer(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
         var request = request
         switch kind {
-        case 0, 1, 10: return view.textSystem.measurement(kind, request, keeping: keptSpans)
+        case 0, 1, 10: return textSystem.measurement(kind, request, keeping: keptSpans)
         case 18: return [GlassWaveLayer.hasGlassSupport && GlassWaveLayer.allowsGlass ? 1 : 0]
         case 14, 17, 19:
             var style = Style()
