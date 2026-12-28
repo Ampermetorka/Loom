@@ -945,6 +945,9 @@ impl DesktopPage {
         if !placing.is_valid() {
             return Err(Error::Geometry);
         }
+        if !super::stage(|stage| stage.is_painting) {
+            return self.draw(handle, surface).map(|()| true);
+        }
         static TABS: std::sync::LazyLock<bool> =
             std::sync::LazyLock::new(|| std::env::var_os("TG_RUST_UI_TABS").is_some_and(|v| v == "1"));
         let mut handles = std::iter::once(handle).chain(self.children[..self.used].iter().map(|c| c.1));

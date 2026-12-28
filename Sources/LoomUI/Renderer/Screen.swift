@@ -33,8 +33,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var swiftPointerNeed: (runtime: ObjectIdentifier, needs: Bool)?
     private var staticPage: (CGSize, LoomInterfaceScale, [Int], LoomBridgeObject?)?
     public private(set) var drawsRustPage = false
-    static weak var placingRustPage: Screen?
-    static weak var rustTypingScreen: Screen?
+    static weak var placingRustPage, rustTypingScreen: Screen?
     private(set) var fallbackReason: String?
     static var rustWheel = ProcessInfo.processInfo.environment["TG_RUST_WHEEL"] == "1"
     private var rustPagePlace: (handle: UInt64, size: CGSize, scale: Double)?
@@ -238,7 +237,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     let models: LoomModelAssetSource?
     let ownSounds: LoomAudioAssetSource?
     #endif
-    private let probe: Probe?
+    let probe: Probe?
     private(set) var openedSession: LoomLayoutSession?
     public var session: LoomLayoutSession { openedSession ?? open() }
     let scrollActions = ScrollActions()

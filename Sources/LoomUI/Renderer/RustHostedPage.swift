@@ -317,10 +317,7 @@ final class RustHostedPage {
         runtime.setRustSync(true)
         let packet = Self.packet(.list([.list(values(surface)), .list(bindings(runtime, trust)), .list(runtime.slots.enumerated().map { .list([.int($0.offset), $0.element]) }), .record(colors), .null, .string("drawsPins")]))
         page = try? LoomBridgeObject(loom_page_open_hosted(document, document.count, UInt32(trust.rawValue), packet, packet.count, host, Self.ask))
-        guard page != nil else {
-            reason = reason ?? "open refused"
-            return false
-        }
+        guard page != nil else { reason = reason ?? "open refused"; return false }
         if rowRules != RowRules() { sendRowRules() }
         return readMotion()
     }
@@ -424,7 +421,7 @@ final class RustHostedPage {
         return page?.use { loom_page_advance($0, packet, packet.count) }.state == LOOM_BRIDGE_DONE && readMotion()
     }
 
-    private func observe(_ command: [Value]) -> LoomRustReader? {
+    fileprivate func observe(_ command: [Value]) -> LoomRustReader? {
         let packet = Self.packet(.list(command))
         return (try? page?.use { loom_page_observe($0, packet, packet.count) }.bytes()).map { LoomRustReader($0) }
     }
@@ -490,10 +487,7 @@ extension Screen {
     func updateHostedPage(_ size: CGSize, scale: Double, time: Double) -> String? {
         let runtime = self.runtime, identity = ObjectIdentifier(runtime)
         if let refused = hostedRefusal, refused.runtime == identity { return refused.reason }
-        func refuse(_ reason: String) -> String {
-            hostedRefusal = (identity, reason)
-            return reason
-        }
+        func refuse(_ reason: String) -> String { hostedRefusal = (identity, reason); return reason }
         if hostedPage == nil, let reason = RustHostedPage.refusal(document, runtime) { return refuse(reason) }
         if painter.isStage { return "stage" }
         if reorder != nil { return "rows are dragged" }
@@ -528,6 +522,7 @@ extension Screen {
             hear()
             guard step() else { return refuse(held.reason ?? "page refused") }
         }
+        if probe != nil, var frames = held.observe([.string("openingFrames")]) { _ = runtime.root.adoptPageFrames(&frames) }
         if !painter.swipes.isEmpty || held.isSwiping {
             held.followSwipes { held.wake { relayout() } }
             if held.holdsSwipes { _ = held.settle() }

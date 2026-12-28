@@ -112,6 +112,14 @@ extension Element {
         subtreeNeedsLayout = false
     }
 
+    package func adoptPageFrames(_ reader: inout LoomRustReader, pose: ((Element) -> Void)? = nil) -> Bool {
+        guard reader.count() == Int(node), reader.byte() == kind.rawValue,
+              let direction = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
+        adoptRustFrame(frame, direction: direction, choice: choice)
+        if hasExtendedStyle { pose?(self) }
+        return children.allSatisfy { $0.adoptPageFrames(&reader, pose: pose) }
+    }
+
     package func adoptRustFrame(_ rect: CGRect, direction: UInt8, choice: Int? = nil, rendered: Bool? = nil, proposal: CGSize? = nil) {
         frame = rect
         storedDirection = (direction & 1 == 0 ? 0 : Element.directionRTL) | (direction & 2 == 0 ? 0 : Element.directionMirrored)

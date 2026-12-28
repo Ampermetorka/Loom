@@ -2653,11 +2653,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     func rect(of id: String, skipHidden: Bool, awake: Bool = false) -> CGRect? { id.isEmpty ? nil : openingFrame(id) ?? readFrame([.string("rect"), .string(id), .bool(skipHidden)], awake: awake) }
 
     static func adoptFrame(_ element: Element, _ reader: inout LoomRustReader) -> Bool {
-        guard reader.count() == Int(element.node), reader.byte() == element.kind.rawValue,
-              let direction = reader.byte(), let choice = reader.count(), let frame = reader.rect() else { return false }
-        element.adoptRustFrame(frame, direction: direction, choice: choice)
-        if element.hasExtendedStyle { LoomView.notePose(element, LoomView.localPose(element) != nil) }
-        return element.children.allSatisfy { adoptFrame($0, &reader) }
+        element.adoptPageFrames(&reader) { LoomView.notePose($0, LoomView.localPose($0) != nil) }
     }
 
     func style(of id: String) -> ElementStyle? {
