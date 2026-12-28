@@ -1216,6 +1216,20 @@ pub(super) fn shape<'a>(
             }
         }
     }
+    if let Some(reveal) = request.reveal {
+        let origin = if quotes.is_some() { request.block_origin(measured.size) } else { measured.origin(request) };
+        let reveal_rows = if quotes.is_some() {
+            bands.clone()
+        } else {
+            laid.bands(origin, request, &measured)?
+        };
+        let metrics = laid.line_metrics()?;
+        let leading = (laid.grid.advance() - *height).max(0.);
+        let reveal_bands = laid
+            .lines(&metrics, &reveal_rows)
+            .reveal_bands(&request.text, reveal, output.view(), leading)?;
+        output.place_reveal_bands(reveal_bands);
+    }
     if super::desktop_morph::Labels::tracked(request) {
         let origin = if quotes.is_some() { request.block_origin(measured.size) } else { measured.origin(request) };
         let mut rows = laid.bands(origin, request, &measured)?;
@@ -1423,6 +1437,58 @@ mod tests {
         measured.place([0.; 2], loom_render::runtime::Align::Start, false, &mut lines).unwrap();
         assert_eq!((plan.len(), lines.len()), (1, 1));
         assert_eq!((measured.size.width, measured.size.height), (0., grid.advance()));
+    }
+
+    #[test]
+    fn text_reveal_bands_clip_multiline_text() {
+        crate::desktop::text::tests::install_bundled();
+        let source = "Hello world\nSecond line";
+        let face = Face { family: ".SystemUIFont", size: 14., weight: 400., flags: 0, color: 255 };
+        let laid = plain(&mut Paragraphs::default(), source, face, 200., usize::MAX).unwrap();
+        assert_eq!(laid.rows.len(), 2);
+        let mut widths = Vec::new();
+        let measured = laid.measured(&mut widths, 200.).unwrap();
+        let frame = loom_render::Frame { x: 10., y: 20., width: 200., height: 48. };
+        let mut bands = Vec::new();
+        measured
+            .bands([frame.x, frame.y], loom_render::runtime::Align::Start, false, &mut bands)
+            .unwrap();
+        let metrics = laid.line_metrics().unwrap();
+        let leading = (laid.grid.advance() - laid.height).max(0.);
+        let lines = laid.lines(&metrics, &bands);
+
+        let none = lines
+            .reveal_bands(source, loom_render::runtime::TextReveal { from: 0., to: 23., progress: 0.0 }, frame, leading)
+            .unwrap();
+        assert_eq!(none, Some(Vec::new()));
+
+        let line1 = lines
+            .reveal_bands(source, loom_render::runtime::TextReveal { from: 5., to: 5., progress: 1.0 }, frame, leading)
+            .unwrap()
+            .unwrap();
+        assert_eq!(line1.len(), 1);
+        assert_eq!(line1[0].x, 0.);
+        assert_eq!(line1[0].y, 0.);
+        assert!(line1[0].width > 0. && line1[0].width < frame.width);
+        assert!(line1[0].height > 0. && line1[0].height < frame.height);
+
+        let line2 = lines
+            .reveal_bands(source, loom_render::runtime::TextReveal { from: 18., to: 18., progress: 1.0 }, frame, leading)
+            .unwrap()
+            .unwrap();
+        assert_eq!(line2.len(), 2);
+        assert_eq!(line2[0].x, 0.);
+        assert_eq!(line2[0].y, 0.);
+        assert_eq!(line2[0].width, frame.width);
+        assert_eq!(line2[1].x, 0.);
+        assert!((line2[1].y - line2[0].height).abs() < 1e-6);
+        assert!(line2[1].width > 0. && line2[1].width < frame.width);
+        assert!((line2[1].y + line2[1].height - frame.height).abs() < 1e-6);
+
+        let full = lines
+            .reveal_bands(source, loom_render::runtime::TextReveal { from: 0., to: 23., progress: 1.0 }, frame, leading)
+            .unwrap();
+        assert_eq!(full, None);
     }
 
     #[test]

@@ -505,7 +505,7 @@ fn can_wait(step: Step) -> bool {
         step,
         Step::Shadow { .. } | Step::Fill { .. } | Step::Shade { .. } | Step::Border { .. } | Step::Path { .. }
             | Step::Pixels { .. } | Step::Content(_) | Step::Letters { .. }
-            | Step::Group { effect: Effect::Transform(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Clip(_) | Effect::Mask { .. }, .. }
+            | Step::Group { effect: Effect::Transform(_) | Effect::Opacity(_) | Effect::Blur(_) | Effect::Clip(_) | Effect::Mask { .. } | Effect::TextReveal { .. }, .. }
     )
 }
 
@@ -1483,6 +1483,20 @@ impl Painter<'_> {
             }
             Effect::Replicate { copies, frame } => {
                 self.repeated(batch, body, canvas, copies, frame)?;
+            }
+            Effect::TextReveal { frame, .. } => {
+                let Some(bands) = self.frame.resources.reveal_bands(command.instance)? else {
+                    self.walk(batch, body, canvas)?;
+                    return Ok(());
+                };
+                for &band in bands {
+                    if band.width <= 0. || band.height <= 0. {
+                        continue;
+                    }
+                    let region = Frame { x: frame.x + band.x, y: frame.y + band.y, ..band };
+                    let shell = Shell { frame: region, radii: [0.; 4], smooth: false };
+                    clipped(batch, canvas, shape(shell), |batch| self.walk(batch, body.clone(), canvas))?;
+                }
             }
             Effect::Replica { transform, opacity } => {
                 let inner = Canvas {

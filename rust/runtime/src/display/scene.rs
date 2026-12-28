@@ -125,6 +125,7 @@ pub enum Effect {
     Shadow { offset: [f64; 2], radius: f64, color: Rgba },
     Clip(Shell),
     Mask { kind: MaskKind, bounds: Frame, stencil: u32, operand: u32 },
+    TextReveal { frame: Frame, reveal: super::TextReveal },
 }
 
 impl Effect {
@@ -180,6 +181,7 @@ pub struct Scene {
     pub front: usize,
     pub masks: Vec<MaskOperand>,
     pub mask_bands: Vec<(u32, super::MaskBand)>,
+    pub reveals: Vec<(u32, super::TextReveal)>,
     moving_masks: Vec<u32>,
     pub filters: Vec<super::Morphology>,
     pub matrices: Vec<loom_motion::transforms::Matrix>,
@@ -435,6 +437,10 @@ impl Scene {
         &self.mask_bands
     }
 
+    pub fn reveal(&self, instance: u32) -> Option<super::TextReveal> {
+        self.reveals.iter().rev().find(|&&(id, _)| id == instance).map(|&(_, reveal)| reveal)
+    }
+
     pub fn glass_tint(&self, style: super::GlassStyle) -> Option<Rgba> {
         style.shown_tint(self.glass_tints)
     }
@@ -546,6 +552,7 @@ impl Scene {
         self.tabs.clear();
         self.masks.clear();
         self.mask_bands.clear();
+        self.reveals.clear();
         self.moving_masks.clear();
         self.filters.clear();
         self.matrices.clear();
@@ -1199,6 +1206,7 @@ impl PageLayout {
             phase: None,
             shadow_opacity: None,
             window: None,
+            reveal: None,
         }
     }
 
@@ -2448,6 +2456,9 @@ impl Traversal<'_> {
                 let region = Frame { x: frame.x + mask.x, y: frame.y + mask.y, ..mask };
                 pen.open(Effect::Clip(Shell { frame: region, radii: [window.radius; 4], smooth: window.smooth.unwrap_or(shell.smooth) && window.radius > 0. }));
             }
+        } else if let Some(reveal) = shown.and_then(|shown| shown.reveal) {
+            pen.into.reveals.push((pen.instance, reveal));
+            pen.open(Effect::TextReveal { frame, reveal });
         }
         let mut stencil = None;
         if !transparent && (effects.is_some() || paint.opacity != 1.0 || entrance.is_some() || pen.into.exits.dresses(e)) {
@@ -2556,8 +2567,8 @@ impl Traversal<'_> {
                     pen.into.emissions.put(view, emission);
                     if let Some(wake) = wake && runs && self.movers.loops().is_some() { pen.again(wake); }
                 }
-                let shades = effects.motions.as_ref().and_then(|motions| motions.keyframes.as_ref()).is_some_and(|keys| keys.shades());
-                if shades && self.native_loops {
+                let keyframes = effects.motions.as_ref().and_then(|motions| motions.keyframes.as_ref());
+                if keyframes.is_some_and(|keys| keys.shades() || keys.reveals()) && self.native_loops {
                     pen.into.missing.push((e, key::KEYFRAMES));
                 }
                 if effects.missing != 0 && !(displacement && pen.into.native_loops && effects.missing == key::BACKDROP) {

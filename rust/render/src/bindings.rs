@@ -248,6 +248,11 @@ impl Bindings for Prepared<'_> {
         if rows.revision() != Some(expected) { return Err(Error::Resource); }
         rows.icons(layer)
     }
+    fn reveal_bands(&self, instance: u32) -> Result<Option<&[crate::Frame]>, Error> {
+        let Some((rows, expected)) = self.text_rows else { return Ok(None) };
+        if rows.revision() != Some(expected) { return Err(Error::Resource); }
+        rows.reveal_bands(instance)
+    }
     fn attachments(&self, layer: &DisplayLayer) -> Result<&[Picture], Error> {
         if let Some((rows, expected)) = self.text_rows {
             if rows.revision() != Some(expected) {

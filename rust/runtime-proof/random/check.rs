@@ -183,6 +183,12 @@ pub fn check_snapshot(snapshot: &Snapshot<'_, '_>) -> Result<(), String> {
                         offset.into_iter().all(ok_f64) && ok_f64(radius) && ok_rgba(color)
                     }
                     Effect::Mask { bounds, .. } => ok_frame(bounds),
+                    Effect::TextReveal { frame, reveal } => {
+                        ok_frame(frame)
+                            && ok_f64(reveal.from)
+                            && ok_f64(reveal.to)
+                            && ok_f64(reveal.progress)
+                    }
                 },
             };
             if !ok {

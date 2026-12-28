@@ -9990,3 +9990,61 @@ Rect()
         .count();
     assert!(diff > 0);
 }
+
+#[test]
+fn keyframe_text_reveal_plays_holds_and_respects_precedence() {
+    use loom_runtime::{
+        display::{Effect, Step},
+        page::{Page, Surface},
+    };
+    let source = r##"
+Text("Hello world")
+    .keyframes(duration: 1.0, curve: "linear", reveal: [0, 5])
+    .frame(width: 120, height: 30)
+"##;
+    let bytes = compiled(source);
+    let viewport = Size { width: 120., height: 30. };
+    let surface = |now| Surface { viewport, now, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0.0), &mut Room).unwrap();
+    let sample = |page: &mut Page, now: f64| {
+        let shot = page.step(&[], &[], surface(now), &mut Room).unwrap();
+        let scene = shot.display.drawing().unwrap();
+        assert!(scene.missing.is_empty());
+        let reveal = scene.commands.iter().find_map(|c| match c.step {
+            Step::Group { effect: Effect::TextReveal { reveal, .. }, .. } => Some(reveal),
+            _ => None,
+        });
+        (reveal, scene.reveals.len(), shot.moves_on)
+    };
+    let (r0, n0, m0) = sample(&mut page, 0.0);
+    assert_eq!(n0, 1);
+    assert!(m0);
+    assert_eq!(r0.unwrap().count(11), 0);
+
+    let (r50, n50, m50) = sample(&mut page, 0.5);
+    assert_eq!(n50, 1);
+    assert!(m50);
+    let mid = r50.unwrap();
+    assert!((mid.progress - 0.5).abs() < 1e-3);
+    assert_eq!(mid.count(11), 3);
+
+    let (r_hold, n_hold, m_hold) = sample(&mut page, 2.0);
+    assert_eq!(n_hold, 1);
+    assert!(!m_hold);
+    let held = r_hold.unwrap();
+    assert_eq!(held.progress, 1.0);
+    assert_eq!(held.count(11), 5);
+
+    let masked_source = r##"
+Text("Hello world")
+    .keyframes(duration: 1.0, curve: "linear", reveal: [0, 5], maskWidth: [20, 80], maskHeight: [30, 30])
+    .frame(width: 120, height: 30)
+"##;
+    let masked_bytes = compiled(masked_source);
+    let mut masked_page = Page::open_bytes(&masked_bytes, Trust::App, &[], &[], surface(0.0), &mut Room).unwrap();
+    let masked_shot = masked_page.step(&[], &[], surface(0.5), &mut Room).unwrap();
+    let masked_scene = masked_shot.display.drawing().unwrap();
+    assert!(masked_scene.missing.is_empty());
+    assert!(masked_scene.reveals.is_empty());
+    assert!(masked_scene.commands.iter().all(|c| !matches!(c.step, Step::Group { effect: Effect::TextReveal { .. }, .. })));
+}

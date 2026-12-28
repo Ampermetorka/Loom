@@ -11,7 +11,7 @@ pub use loom_runtime::{
         batch::{Input as PageInput, TimedInput},
         wheel::Phase as WheelPhase,
     },
-    display::{Display, DisplayLayer, FlightGroup, Grid, KeptRange, Op, Pose, Rgba, Speck, Theme},
+    display::{Display, DisplayLayer, FlightGroup, Grid, KeptRange, Op, Pose, Rgba, Speck, TextReveal, Theme},
     layout::page::PageLayout,
     layout::style::Align,
     model::SlotId,
@@ -136,6 +136,9 @@ pub trait Bindings {
     }
     fn text_icons(&self, _layer: &DisplayLayer) -> Result<&[crate::search_icon::IconMark], Error> {
         Ok(&[])
+    }
+    fn reveal_bands(&self, _instance: u32) -> Result<Option<&[Frame]>, Error> {
+        Ok(None)
     }
     fn placed_picture(&self, _layer: &DisplayLayer) -> Result<Option<DisplayList<'_>>, Error> {
         Ok(None)

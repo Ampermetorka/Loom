@@ -2294,7 +2294,7 @@ impl Presenter {
                             copies.open(cmd.element, i, stop as usize);
                             shimmer_done.clear();
                         }
-                        Effect::Shader { .. } => return None,
+                        Effect::Shader { .. } | Effect::TextReveal { .. } => return None,
                         Effect::Mix(mode) => {
                             style.kind = 27;
                             (style.flags, node.name) = mixed(mode, item.properties.slice(s.session.properties())?, s.session.values())?;
