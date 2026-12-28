@@ -107,7 +107,7 @@ final class ScrollIndicatorsTests: VisibleWindowTestCase {
         defer { window.close() }
         view.scrollerInsets = NSEdgeInsets(top: 40, left: 0, bottom: 50, right: 0)
         view.updateNow()
-        let layer = try XCTUnwrap(view.firstScroll()?.renderObject as? ScrollLayer)
+        let layer = try XCTUnwrap(view.firstScroll().flatMap(view.scrollBar))
         view.layerScrollMotion.hover(at: CGPoint(x: 295, y: 15))
         XCTAssertTrue(!layer.indicatorExpanded && !view.layerScrollMotion.scrollerMouseDown(at: CGPoint(x: 295, y: 370)))
         view.layerScrollMotion.hover(at: CGPoint(x: 282, y: 100))

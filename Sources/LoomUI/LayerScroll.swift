@@ -361,7 +361,7 @@ final class LoomLayerScrollMotion {
     private func scroller(_ e: Element, in view: LoomView) -> (ScrollLayer?, LoomScrollTrack)? {
         if view.rustScrollSurface {
             guard loomRustControls ? loom_wheel_track(e.kind == .hscroll, e.style.scrollIndicators) : (e.kind != .hscroll && e.style.scrollIndicators) else { return nil }
-            return LoomScrollTrack(width: e.frame.width, height: e.frame.height, contentHeight: e.contentSize.height, scrollerInsets: e.shownScrollerInsets,
+            return LoomScrollTrack(width: e.frame.width, height: e.frame.height, contentHeight: e.contentSize.height, scrollerInsets: e.styleScrollerInsets ?? (view.scrollerInsets.top, view.scrollerInsets.bottom),
                 chromeInsets: (e.contentInsetTop, e.contentInsetBottom), style: LoomScrollIndicator.style, minimumTrack: LoomScroller.shortest).map { (nil, $0) }
         }
         guard let layer = e.renderObject as? ScrollLayer, !layer.horizontal, layer.showsIndicator else { return nil }

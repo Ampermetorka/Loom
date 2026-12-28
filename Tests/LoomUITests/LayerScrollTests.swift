@@ -222,7 +222,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
     func testTheKnobWidensUnderThePointer() throws {
         let (view, _) = try make(source())
         let scroll = try XCTUnwrap(view.firstScroll())
-        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        let layer = try XCTUnwrap(view.scrollBar(of: scroll))
         let thin = layer.knobRect(offset: 0, contentSize: scroll.contentSize)
         XCTAssertEqual(thin.width, ScrollLayer.knobWidth)
         view.layerScrollMotion.hover(at: CGPoint(x: 295, y: 50))
@@ -237,8 +237,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
 
     func testScrollStepsHoldOneKnobFlashThatFadesAfterTheLastStep() throws {
         let (view, _) = try make(source())
-        let scroll = try XCTUnwrap(view.firstScroll())
-        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        let layer = try XCTUnwrap(view.firstScroll().flatMap(view.scrollBar))
         let savedClock = ScrollLayer.indicatorClock, savedSchedule = ScrollLayer.scheduleIndicatorWork
         defer {
             ScrollLayer.indicatorClock = savedClock
@@ -277,7 +276,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
     func testAFadingKnobNeedsNoCommitOfItsOwn() throws {
         hold(LoomScrollIndicator.style, .init(width: 4, radius: 2, inset: 3, day: nil, night: nil, hold: 0.1)) { LoomScrollIndicator.style = $0 }
         let (view, _) = try make(source())
-        let layer = try XCTUnwrap(view.firstScroll()?.renderObject as? ScrollLayer)
+        let layer = try XCTUnwrap(view.firstScroll().flatMap(view.scrollBar))
         var shown = false
         XCTAssertEqual(FrameCommitTests.commitsBetweenFrames(of: view, frames: 40) { frame in
             if frame == 2 { layer.flashIndicator() }
@@ -289,7 +288,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
 
     func testAKnobShownAgainBeforeItsFrameDoesNotFade() throws {
         let (view, _) = try make(source())
-        let layer = try XCTUnwrap(view.firstScroll()?.renderObject as? ScrollLayer)
+        let layer = try XCTUnwrap(view.firstScroll().flatMap(view.scrollBar))
         let savedClock = ScrollLayer.indicatorClock, savedSchedule = ScrollLayer.scheduleIndicatorWork
         defer {
             ScrollLayer.indicatorClock = savedClock
@@ -325,7 +324,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
     func testTheKnobShrinksWhileStretched() throws {
         let (view, _) = try make(source())
         let scroll = try XCTUnwrap(view.firstScroll())
-        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        let layer = try XCTUnwrap(view.scrollBar(of: scroll))
         let rest = layer.knobRect(offset: 0, contentSize: scroll.contentSize)
         let stretched = layer.knobRect(offset: -20, contentSize: scroll.contentSize)
         XCTAssertEqual(stretched.height, max(ScrollLayer.squeezedKnob, rest.height - 20), accuracy: 0.5)
@@ -342,7 +341,8 @@ final class LayerScrollTests: VisibleWindowTestCase {
     func testTheKnobStaysWithinTheScrollerInsets() throws {
         let (view, _) = try make(source())
         let scroll = try XCTUnwrap(view.firstScroll())
-        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        let layer = try XCTUnwrap(view.scrollBar(of: scroll))
+        layer.showIndicator()
         view.scrollerInsets = NSEdgeInsets(top: 50, left: 0, bottom: 30, right: 0)
         let top = layer.knobRect(offset: 0, contentSize: scroll.contentSize)
         let bottom = layer.knobRect(offset: scroll.maxScrollOffset, contentSize: scroll.contentSize)
@@ -356,7 +356,8 @@ final class LayerScrollTests: VisibleWindowTestCase {
         defer { LoomScrollIndicator.style = saved }
         let (view, _) = try make(source())
         let scroll = try XCTUnwrap(view.firstScroll())
-        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        let layer = try XCTUnwrap(view.scrollBar(of: scroll))
+        layer.showIndicator()
         view.setScrollInsets(top: 56, bottom: 20)
         view.updateNow()
         LoomScrollIndicator.style = nil
@@ -384,8 +385,7 @@ final class LayerScrollTests: VisibleWindowTestCase {
             ScrollLayer.scheduleIndicatorWork = savedSchedule
         }
         let (view, _) = try make(source())
-        let scroll = try XCTUnwrap(view.firstScroll())
-        let layer = try XCTUnwrap(scroll.renderObject as? ScrollLayer)
+        let layer = try XCTUnwrap(view.firstScroll().flatMap(view.scrollBar))
         var now: CFTimeInterval = 100
         var scheduled: [(at: CFTimeInterval, work: () -> Void)] = []
         ScrollLayer.indicatorClock = { now }

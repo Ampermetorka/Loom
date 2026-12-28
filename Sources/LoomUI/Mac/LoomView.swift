@@ -168,10 +168,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var scrollerInsets = NSEdgeInsets() {
         didSet {
             renderer.scrollerInsets = scrollerInsets
-            let insets = scrollerInsets
+            if let page = rustPage, page.isLive { page.scrollBars.show(afterStep: false); return }
             func inset(_ e: Element) {
                 guard e.kind == .scroll, e.styleScrollerInsets == nil, let l = e.renderObject as? ScrollLayer else { return }
-                l.scrollerInsets = insets
+                l.scrollerInsets = scrollerInsets
                 l.apply(offset: e.scrollOffset, contentSize: e.contentSize)
             }
             inset(runtime.root)
