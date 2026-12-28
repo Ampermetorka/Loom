@@ -17,11 +17,17 @@ final class PageMeasurementTests: XCTestCase {
     }
 
     func testWorkerCannotMeasureALivePageOrBorrowItsLastSize() throws {
-        let document = try LoomCompiler.compile(#"Rect().fillWidth().height(43)"#)
+        let document = try LoomCompiler.compile(#"Rect().fillWidth().height(43).id("box")"#)
         let runtime = try XCTUnwrap(LoomHeadlessPage.open(document: document, trust: .app))
         let layout = LoomHostLayout(measurer: TextSystem(theme: .light)), limit = CGSize(width: 90, height: 70)
+        let session = try XCTUnwrap(runtime.pageSession), page = try XCTUnwrap(session.handle)
+        XCTAssertTrue(session.render([.int(150), .int(90), .int(1), .int(1), .int(1), .int(0), .null, .int(0)], []))
+        XCTAssertNil(page.pageRect("box", false, false))
+        _ = try page.present(page.scope(), success: true)
+        XCTAssertEqual(page.pageRect("box", false, false)?.size, CGSize(width: 150, height: 90))
         let size = layout.proposedSize(runtime, limit)
         XCTAssertEqual(size, CGSize(width: 90, height: 43))
+        XCTAssertEqual(page.pageRect("box", false, false)?.size, CGSize(width: 150, height: 90))
         let done = expectation(description: "isolated measurement")
         Thread.detachNewThread {
             XCTAssertEqual(layout.proposedSize(runtime, limit), .zero)

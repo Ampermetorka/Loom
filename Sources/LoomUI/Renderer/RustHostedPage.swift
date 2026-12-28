@@ -20,7 +20,8 @@ final class RustHostedPage {
     var rowRules = RowRules() { didSet { if rowRules != oldValue { sendRowRules() } } }
 
     private let clock: Clock
-    private var session: LoomRustSession?, opening: Opening?, colors = Value.null, wallpaper: (mode: LoomWallpaperMode?, phase: Int) = (nil, 0)
+    fileprivate var session: LoomRustSession?
+    private var opening: Opening?, colors = Value.null, wallpaper: (mode: LoomWallpaperMode?, phase: Int) = (nil, 0)
     private struct ArtworkSlot {
         let id: UInt32
         var stamp: UInt32
@@ -749,6 +750,7 @@ extension Screen {
         let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
         guard step() else { return refuse(held.reason ?? "page refused") }
+        session.engine.hostedSession = held.session
         held.retireArtworkSlots()
         if needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {
             hear()

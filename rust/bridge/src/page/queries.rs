@@ -1232,8 +1232,18 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let f = page.inspected_frame(at).ok()?;
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
-        [Input::Text("rect"), Input::Text(name), Input::Bool(skip_hidden)] => {
-            let at = page.named_instance(name)?;
+        [Input::Text("rect"), Input::Text(name), Input::Bool(skip_hidden), ref placement @ ..] => {
+            let at = if placement.is_empty() {
+                page.named_instance(name)?
+            } else {
+                let snapshot = page.snapshot().ok()?;
+                if snapshot.revision != live.presented { *reason = Reason::Pending; return None }
+                match snapshot.layout.unique_instance(snapshot.session, name, None).ok()? {
+                    [Some(at), None] => at,
+                    [None, _] => { *reason = Reason::Absent; return None }
+                    _ => { *reason = Reason::Ambiguous; return None }
+                }
+            };
             if skip_hidden {
                 let snapshot = page.snapshot().ok()?;
                 let element = snapshot.layout.element(at as usize)?;
@@ -1241,7 +1251,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                     return None;
                 }
             }
-            let f = page.inspected_frame(at).ok()?;
+            let f = match placement {
+                [] => page.inspected_frame(at).ok()?,
+                [scroll, distance] => {
+                    let slide = super::interaction::slide(*scroll, *distance)?.map(|(instance, distance)| loom_runtime::page::Scroll { instance, distance });
+                    page.scroll_frame(at, slide).ok()??
+                }
+                _ => return None,
+            };
             w.floats(&[f.x, f.y, f.width, f.height])?;
         }
         [Input::Text("style"), Input::Text(name)] => {
@@ -1567,6 +1584,17 @@ VStack(spacing: 0) {
         let list = handle.lock().unwrap().as_ref().unwrap().page.named_instance("list").unwrap();
         let anchor = |distance| query(id, &[Input::Text("popoverAnchor"), Input::Text("target"), Input::Int(list as i64), Input::Double(distance)])
             .map(|rect| f64::from_le_bytes(rect[24..].try_into().unwrap()));
+        let presented = |distance| query(id, &[Input::Text("rect"), Input::Text("target"), Input::Bool(true), Input::Int(list as i64), Input::Double(distance)])
+            .map(|rect| f64::from_le_bytes(rect[8..16].try_into().unwrap()));
+        let revision = || query(id, &[Input::Text("revision")]).unwrap();
+        let before = revision();
+        assert_eq!(presented(0.), None);
+        assert!(super::super::page_presented(id, u64::from_le_bytes(before.clone().try_into().unwrap())));
+        let top = presented(0.).unwrap();
+        assert_eq!(presented(10.), Some(top - 10.));
+        assert_eq!(presented(25.), Some(top - 25.));
+        assert_eq!(presented(0.), Some(top));
+        assert_eq!(revision(), before);
         assert_eq!(anchor(0.), Some(20.));
         assert_eq!(anchor(10.), Some(10.));
         assert_eq!(anchor(25.), None);

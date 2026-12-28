@@ -4,6 +4,7 @@ public class LoomLayoutState {
     #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
     public private(set) var moveCount = 0
     #endif
+    package weak var hostedSession: LoomRustSession?
     public let measurer: TextMeasurer
     public internal(set) final var measureCount = 0
     package internal(set) final var alternativeSwitchCount = 0
@@ -35,7 +36,7 @@ extension LoomLayoutState {
         return LoomRustSession(runtime.document, runtime.trust, runtime.libraries, measurementEnvironment: size == nil ? runtime.environment ?? DefaultEnvironment() : nil, runtime: runtime, text: measurer, settings: surface)
     }
     package func proposedSize(_ runtime: LoomRuntime, _ limit: CGSize) -> CGSize {
-        (runtime.pageSession ?? detachedPage(runtime))?.measure(limit, text: measurer) ?? .zero
+        (runtime.pageSession ?? hostedSession ?? detachedPage(runtime))?.measure(limit, text: measurer) ?? .zero
     }
     #if LOOM_NO_SWIFT_ENGINE
     public func measurePage(_ runtime: LoomRuntime, _ limit: CGSize) -> CGSize { proposedSize(runtime, limit) }
@@ -44,14 +45,9 @@ extension LoomLayoutState {
 
 #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
 extension LoomLayoutState {
-    private func page(_ runtime: LoomRuntime) -> LoomRustSession? {
-        guard runtime.permitsPageSession else { return nil }
-        return runtime.pageSession ?? LoomRustSession(runtime, text: measurer, settings: LoomRustSession.initialSurface)
-    }
-
     package func placePage(_ runtime: LoomRuntime, in size: CGSize) -> Bool {
         let surface: [Value] = [.double(size.width), .double(size.height), .double(LoomHostClock.now), .double(interfaceScale), .double(scale), .int(rightToLeft ? 2 : 0), .null, .int(1)]
-        guard let page = page(runtime), page.render(surface, []) else { return false }
+        guard let page = runtime.pageSession ?? detachedPage(runtime), page.render(surface, []) else { return false }
         measureCount &+= 1
         moveCount &+= 1
         return page.adoptFrames(runtime)
