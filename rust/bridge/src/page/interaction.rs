@@ -162,10 +162,10 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
         return None;
     }
     if let Some(Press { point, clicks, extends }) = press.filter(|_| outcome.handled && live.page.entry_frame().is_none()) {
-        let word = clicks == 2;
-        live.page.press_field(room, focused, !word, surface.now);
-        if let Some(offset) = host.and_then(|host| (host.spot)(live.page.snapshot().ok()?.layout, point, word)) {
-            let input = if extends && !word { Typed::Reach(offset) } else { Typed::Caret { offset, word } };
+        let single = clicks <= 1;
+        live.page.press_field(room, focused, clicks != 2, surface.now);
+        if let Some(offset) = host.and_then(|host| (host.spot)(live.page.snapshot().ok()?.layout, point, !single)) {
+            let input = if extends && single { Typed::Reach(offset) } else { Typed::Caret { offset, clicks } };
             live.page
                 .type_into(input, &rules, &rows, system, surface, &mut live.metrics)
                 .ok()?;
@@ -878,7 +878,7 @@ mod tests {
                 Some(FieldRoom { view, asked: Some(view), placement })
             },
         });
-        let id = open("state name = \"0123456789012345678901234567890\"\nTextField(\"Name\", text: $name).frame(width: 100)");
+        let id = open("state name = \"0123456789 12345678901234567890\"\nTextField(\"Name\", text: $name).frame(width: 100)");
         let settings = |now| {
             let [width, height, one, zero] = [200, 100, 1, 0].map(Input::Int);
             [width, height, Input::Double(now), one, one, zero, one, one]
@@ -921,8 +921,13 @@ mod tests {
         assert_eq!(send(2., &press(30., 1, true)), (5, 3));
         assert_eq!(send(2.1, &pull(90.)), (5, 9));
         assert_eq!(send(2.2, &release), (5, 9));
-        assert_eq!(send(3., &press(30., 2, false)), (0, 31));
-        assert_eq!(send(3.1, &pull(90.)), (0, 31));
+        assert_eq!(send(3., &press(30., 2, false)), (0, 10));
+        assert_eq!(send(3.1, &pull(90.)), (0, 10));
+        assert_eq!(send(3.2, &release), (0, 10));
+        assert_eq!(send(4., &press(30., 3, false)), (0, 31));
+        assert_eq!(send(4.1, &pull(50.)), (0, 31));
+        assert_eq!(send(4.2, &release), (0, 31));
+        assert_eq!(send(5., &press(30., 4, true)), (0, 31));
         assert!(crate::free(id));
     }
 

@@ -4295,7 +4295,7 @@ fn the_mouse_selects_in_a_field_as_in_swift() {
                     page.type_into(focus, &Segmented(clusters), &Rows::default(), System::Linux, surface, &mut measure).unwrap();
                     page.press_field(room, focused, true, surface.now);
                     let offset = laid_spot(page.snapshot().unwrap().layout, press.point, false).unwrap();
-                    told.push(if press.extends { Typed::Reach(offset) } else { Typed::Caret { offset, word: false } });
+                    told.push(if press.extends { Typed::Reach(offset) } else { Typed::Caret { offset, clicks: 1 } });
                 }
                 _ => panic!("{line}"),
             }

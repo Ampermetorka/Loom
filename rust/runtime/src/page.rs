@@ -2616,7 +2616,7 @@ impl<'doc> Page<'doc> {
         let identity = self.layout.focused_field()?.1.identity;
         let typing = self.interaction.as_mut()?.typing.as_mut().filter(|typing| typing.identity == identity && typing.drag.is_held())?;
         let point = typing.drag.pull(room(&self.layout), typing.editor.edit.multiline, point, now);
-        spot(&self.layout, point, false)
+        spot(&self.layout, point, typing.drag.paragraph.is_some())
     }
 
     pub fn field_edit(&self) -> Option<&crate::controls::field::TextEdit> {
