@@ -4235,8 +4235,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func followFocus(wake: () -> Void) -> Bool {
+        guard focused != nil else { return false }
         let wants = wantedFocus != nil && hasKeyboard()
-        guard focused != nil || wants else { return false }
         if wants || unrevealed != nil || runtime.hasPendingChanges { wake() }
         if takeWantedFocus() { relayout() }
         let reveals = revealFocus()
