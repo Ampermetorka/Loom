@@ -1398,6 +1398,7 @@ public final class DesktopStage: LoomWindowSystem {
         }
         followText()
         LoomView.updateWaiting()
+        for view in order where view.followsScroll && (view.surface as? Screen)?.hostedPage?.advanceSlots(at: time) == true { view.mountMedia() }
         for view in order where view.runtime.hasPagers && !view.subviews.isEmpty {
             guard let page = view.surface as? Screen, !page.drawsRustPage else { continue }
             page.stepSlides(at: time, pagers: true)

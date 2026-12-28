@@ -1438,6 +1438,8 @@ impl PageLayout {
                 let shift;
                 if let Some(&(_, world, t)) = pen.into.airborne_poses.iter().find(|entry| entry.0 == e) {
                     rare.physics = world;
+                    let [x, y] = self.concealed.2;
+                    let t = t.then(Affine::moved(-x, -y));
                     shift = Shift { t, is_uneven: !is_even_affine(t) };
                     rare.shift = Some(&shift);
                     if t != Shift::NONE.t { pen.open(Effect::Transform(t)); }

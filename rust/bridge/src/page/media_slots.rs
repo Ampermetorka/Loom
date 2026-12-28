@@ -313,19 +313,31 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, w: &mut Writer) -> Optio
             matrix = Some(total);
         }
     }
-    let clips = found.clips.iter().map(|clip| inspect(page, clip.owner)).collect::<Result<Vec<_>, _>>().ok()?;
+    let mut clips = found.clips.iter().map(|clip| inspect(page, clip.owner)).collect::<Result<Vec<_>, _>>().ok()?;
+    let mut origin = [0., 0.];
+    for (clip, rect) in found.clips.iter().zip(&mut clips).rev() {
+        rect.x += found.shift[0] - clip.inside[0];
+        rect.y += found.shift[1] - clip.inside[1];
+        if controls {
+            let parent = origin;
+            origin = [rect.x, rect.y];
+            rect.x -= parent[0];
+            rect.y -= parent[1];
+        }
+    }
+    frame.x -= origin[0];
+    frame.y -= origin[1];
     let session = page.snapshot().ok()?.session;
     let item = &session.instances()[at];
     w.u32(item.node.0)?;
     w.put(&pin(session, at).to_le_bytes())?;
     w.floats(&[frame.x, frame.y, frame.width, frame.height, found.opacity])?;
-    w.byte(u8::from(found.unsupported) | u8::from(found.raised) << 1 | u8::from(transform.is_some()) << 2 | u8::from(lift.is_some()) << 3 | u8::from(found.disabled) << 4 | u8::from(matrix.is_some()) << 5)?;
+    let slides = controls && found.shift != [0.; 2];
+    w.byte(u8::from(slides) << 6 | u8::from(found.unsupported) | u8::from(found.raised) << 1 | u8::from(transform.is_some()) << 2 | u8::from(lift.is_some()) << 3 | u8::from(found.disabled) << 4 | u8::from(matrix.is_some()) << 5)?;
     w.count(found.scrolls.len())?;
     for scroll in found.scrolls { w.u32(scroll)?; }
     w.count(clips.len())?;
-    for (clip, mut frame) in found.clips.iter().zip(clips) {
-        frame.x += found.shift[0] - clip.inside[0];
-        frame.y += found.shift[1] - clip.inside[1];
+    for (clip, frame) in found.clips.iter().zip(clips) {
         w.byte(clip.kind)?; w.u32(clip.depth)?;
         w.floats(&[frame.x, frame.y, frame.width, frame.height, clip.radius])?;
         w.value(session.values(), clip.corners, 0)?;
@@ -333,6 +345,7 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, w: &mut Writer) -> Optio
     }
     if let Some(t) = transform { w.floats(&[t.tx, t.ty, t.a, t.d])?; }
     if let Some(m) = matrix { w.floats(&m.0)?; }
+    if slides { w.floats(&found.shift)?; }
     w.floats(&found.own)?;
     let locals = session.instance_locals(at as u32)?;
     w.count(locals.len())?;

@@ -1174,7 +1174,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     func regain(_ element: Element) { released[ObjectIdentifier(element)] = nil }
 
-    private func mountMedia() {
+    package func mountMedia() {
         guard committed, surface.session.lastUpdate > 0, slots != nil || hostedLayers != nil else { return }
         mountedHierarchy = hierarchy
         let kinds = nativeKinds.union([.media])
@@ -1190,11 +1190,10 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if let slots {
             if !released.isEmpty { live.removeAll { released[ObjectIdentifier($0)]?.element === $0 } }
             playSlots(live, in: slots)
-        }
-        if let slots {
             for slot in pageSlots.mounts.values {
-                guard let control = slots.control(of: slot.element), control.followsAncestorTransforms || control.followsAncestorMotion,
-                      let host = slots.host(of: slot.element)?.hostView, let layer = host.layer as? LoomViewLayer else { continue }
+                guard let host = slots.host(of: slot.element)?.hostView else { continue }
+                host.comingSlide = slot.slide
+                guard let control = slots.control(of: slot.element), control.followsAncestorTransforms || control.followsAncestorMotion, let layer = host.layer as? LoomViewLayer else { continue }
                 layer.slotPose = host.superview === self && !onDetachedPage(slot.element) ? slot.pose : nil
             }
         }
@@ -1392,17 +1391,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         if runtime.document.hasScrollPaths { followOpacities() }
         guard slotsLag else { return }
         followedPageOffset = pageOffset
-        if presentedPage != nil || mountedHierarchy != hierarchy {
-            mountMedia()
-            return
-        }
-        for element in mounted {
-            slots?.move(element, to: slotPlace(of: element))
-            clipSlot(element)
-        }
-        if !cubeFollowers.isEmpty { followCubes() }
-        moveHostedLayers()
-        if hostedLayers != nil { refreshInlinePlayback() } else { syncNativePlayback() }
+        mountMedia()
     }
 
     private var hierarchy: (Int, Int) { (runtime.hierarchyGeneration, layoutEngine.alternativeSwitchCount) }

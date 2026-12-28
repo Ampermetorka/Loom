@@ -1685,11 +1685,11 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn conceal(&mut self, ids: impl IntoIterator<Item = crate::identity::InstanceId>) -> bool {
-        self.place_flights(ids, [])
+        self.place_flights(ids, [], [0.; 2])
     }
 
-    pub fn place_flights(&mut self, hidden: impl IntoIterator<Item = crate::identity::InstanceId>, lifting: impl IntoIterator<Item = crate::identity::InstanceId>) -> bool {
-        let changes = self.layout.conceal(hidden, lifting);
+    pub fn place_flights(&mut self, hidden: impl IntoIterator<Item = crate::identity::InstanceId>, lifting: impl IntoIterator<Item = crate::identity::InstanceId>, slide: [f64; 2]) -> bool {
+        let changes = self.layout.conceal(hidden, lifting, slide);
         if changes {
             self.show_rows_again();
         }

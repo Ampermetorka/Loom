@@ -1025,10 +1025,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.land_motions(ids.into_iter().flatten());
             w.byte(1)?;
         }
-        [Input::Text("conceal"), Input::List(hidden), Input::List(lifting)] => {
+        [Input::Text("conceal"), Input::List(hidden), Input::List(lifting), ref shift @ ..] => {
+            let slide = match shift {
+                [] => [0.; 2],
+                [x, y] => [number(*x)?, number(*y)?],
+                _ => return None,
+            };
             let hidden = row_ways::rows(page, hidden)?;
             let lifting = row_ways::rows(page, lifting)?;
-            w.byte(page.place_flights(hidden.into_iter().flatten(), lifting.into_iter().flatten()).into())?;
+            w.byte(page.place_flights(hidden.into_iter().flatten(), lifting.into_iter().flatten(), slide).into())?;
         }
         [Input::Text("conceal"), Input::List(ways)] => {
             let ids = row_ways::rows(page, ways)?;

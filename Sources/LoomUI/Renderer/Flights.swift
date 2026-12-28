@@ -300,7 +300,7 @@ extension Screen {
         return own.intersection(back.bounds(parent.placement.bounds(shown)))
     }
 
-    private var totalSlide: CGPoint {
+    var totalSlide: CGPoint {
         sequence(first: self, next: \.parent).reduce(into: CGPoint.zero) { $0 = CGPoint(x: $0.x + $1.slid.x, y: $0.y + $1.slid.y) }
     }
 
