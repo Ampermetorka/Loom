@@ -2014,7 +2014,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func controlFrame(_ e: Element, in container: (view: LoomMediaScrollContainer, content: CALayer)? = nil, raised: CALayer? = nil) -> (frame: CGRect, stamp: CGSize)? {
         let stamp = e.kind == .media ? e.frame.size : .zero, space = container?.content ?? raised
-        if let frame = rustPage?.inputFrame(e) { return (container?.view.document.convert(viewRect(fromProjection: frame), from: self) ?? frame, stamp) }
+        if let frame = rustPage?.inputFrame(e, in: raised) { return (container?.view.document.convert(viewRect(fromProjection: frame), from: self) ?? frame, stamp) }
         if e.kind == .media, let frame = space == nil ? renderer.contentFrameInRoot(e) : renderer.contentFrame(e, in: space) { return (frame, frame.size) }
         return (space.flatMap { renderer.layerFrame(e, in: $0) } ?? renderer.layerFrameInRoot(e)).map { ($0, stamp) }
     }
@@ -2044,15 +2044,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return
         }
         var live = Set<ObjectIdentifier>()
-        var liveNative = Set<ObjectIdentifier>()
+        var liveNative = Set<ObjectIdentifier>(minimumCapacity: natives.count)
         if !committed, natives.isEmpty, media != nil || makeNative != nil {
             let count = min(controlElements.count, 256)
             liveNative.reserveCapacity(count)
             natives.reserveCapacity(count)
             nativeStamps.reserveCapacity(count)
             mediaRects.reserveCapacity(count)
-        } else {
-            liveNative.reserveCapacity(natives.count)
         }
         var placedContainers = Set<ObjectIdentifier>()
         if nativesFollowPaintOrder, !resizeOnly {
@@ -2071,7 +2069,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 liveNative.insert(id)
                 continue
             }
-            let presentationHost = renderer.presentationHost(for: e)
+            let presentationHost = rustPage?.mediaHost(id) ?? renderer.presentationHost(for: e)
             #if !LOOM_NO_SWIFT_ENGINE
             if presentationHost == nil, skipFollowedMedia, mediaFollowsScroll, raisedView == nil, scrollRaisedViews.isEmpty, e.kind == .media, let control = natives[id],
                !walked.contains(id), let scrollId = followFast[id], let container = mediaContainers[scrollId],
@@ -2228,33 +2226,24 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         var liveNativeViews: Set<ObjectIdentifier>?
         for (id, n) in natives where !liveNative.contains(id) {
             let exit = nativeExits.removeValue(forKey: id)
-            if liveNativeViews == nil {
-                liveNativeViews = Set(natives.lazy.filter { liveNative.contains($0.key) }.map { ObjectIdentifier($0.value.view) })
-            }
+            if liveNativeViews == nil { liveNativeViews = Set(liveNative.compactMap { natives[$0].map { ObjectIdentifier($0.view) } }) }
             if !controlTimelines.isEmpty { controlTimelines[id] = nil }
-            if liveNativeViews?.contains(ObjectIdentifier(n.view)) == true {
+            defer {
                 retire(natives.removeValue(forKey: id))
                 followSuppressed[id] = nil
                 forgetNativePlace(id)
-                continue
             }
+            if liveNativeViews?.contains(ObjectIdentifier(n.view)) == true { continue }
             n.view.layer?.removeAnimation(forKey: LoomView.pressFollowKey)
-            if retainsFollowedMedia, n.view.superview is LoomMediaScrollContainer.Document, retainsFollowedMediaControl?(n) ?? true {
-                followedOpacity.reset(n.view)
-                dropFollowMirrors(n.view, live: liveNative)
-                n.view.isHidden = true
-            } else if let exit, LoomHostedEntrance(isCommitted: committed, isSuppressed: nativeAppearSuppressed, isQuiet: renderer.quietAppears, holdsStill: holdsStill)
-                .leaves(isShown: leavesVisibly(n.view) && !natives.contains(where: { liveNative.contains($0.key) && $0.value.view === n.view })) {
+            let retained = retainsFollowedMedia && n.view.superview is LoomMediaScrollContainer.Document && (retainsFollowedMediaControl?(n) ?? true)
+            if !retained, let exit, LoomHostedEntrance(isCommitted: committed, isSuppressed: nativeAppearSuppressed, isQuiet: renderer.quietAppears, holdsStill: holdsStill).leaves(isShown: leavesVisibly(n.view)) {
                 exit.leave(n.view, live: { [weak self] view in self?.natives.values.contains { $0.view === view } ?? false })
             } else {
                 followedOpacity.reset(n.view)
                 dropFollowMirrors(n.view, live: liveNative)
-                n.view.removeFromSuperview()
+                if retained { n.view.isHidden = true } else { n.view.removeFromSuperview() }
             }
-            retire(natives.removeValue(forKey: id))
-            followSuppressed[id] = nil
             dropNativeSnapshot(id)
-            forgetNativePlace(id)
         }
         lastLiveNatives = liveNative
         nativeAppearSuppressed = false
@@ -2402,7 +2391,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             guard let clip = HostedClipPlan.clip(of: candidate, viewports: viewports) else { continue }
             var corners = clip == .viewport ? nil : LoomCornerRadii(candidate.style.corners, fallback: candidate.style.cornerRadius)
             let maximum = clip == .viewport ? 0 : corners.map { max($0.topLeading, $0.topTrailing, $0.bottomLeading, $0.bottomTrailing) } ?? candidate.style.cornerRadius
-            guard let rect = unposed ? unposedFrameInRoot(candidate) : rustPage?.inputFrame(candidate) ?? content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate) else { continue }
+            guard let rect = unposed ? unposedFrameInRoot(candidate) : rustPage?.inputFrame(candidate, in: content) ?? content.flatMap({ renderer.layerFrame(candidate, in: $0) }) ?? renderer.layerFrameInRoot(candidate) else { continue }
             if case let .record(spec) = candidate.style.mask, let data = spec["path"]?.asString,
                let path = (candidate.renderObject as? CALayer).map({ ($0.mask as? LoomPathMask).flatMap { $0.lineWidth == 0 ? $0.path : nil } }) ?? LoomPathData.path(data) {
                 let place = plan.place(rect)

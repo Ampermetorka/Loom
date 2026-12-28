@@ -215,11 +215,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func ownsField(_ key: ObjectIdentifier) -> Bool { fieldLayers[key] != nil || mediaScrolls[key] != nil }
     func inputField(id: String) -> Element? { openingFrame(id) != nil ? openingAnchor : fieldLayers.values.lazy.compactMap(\.owner).first { $0.style.id == id && NodeKind.pageEditors.contains($0.kind) } }
     func isPinned(_ key: ObjectIdentifier, by pin: Element) -> Bool { mediaPins[key].map { pagePins[$0] === pin } == true }
-    func inputFrame(_ e: Element) -> CGRect? {
+    func mediaHost(_ id: ObjectIdentifier) -> LoomPresentationHost? { mediaHosts[id]?.host }
+    func inputFrame(_ e: Element, in space: CALayer? = nil) -> CGRect? {
         guard let scrolls = mediaScrolls[ObjectIdentifier(e)] else { return inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }
-        return slid.map(scrolls.contains) == true ? e.frame.offsetBy(dx: 0, dy: -shown) : e.frame
+        let origin = space.flatMap { layer in hosted.first { $0.host?.layer === layer }?.origin } ?? .zero
+        return e.frame.offsetBy(dx: -origin.x, dy: -origin.y - (slid.map(scrolls.contains) == true ? shown : 0))
     }
 
+    private var mediaHosts: [ObjectIdentifier: Hosted] = [:]
     private var movedMedia = [ObjectIdentifier: LoomNativeControl]()
     private var mediaElements: [UInt64: Element] = [:], mediaScrolls: [ObjectIdentifier: ArraySlice<Int>] = [:], mediaPins: [ObjectIdentifier: UInt64] = [:], mediaBytes: [UInt8]?
     private var mediaRaised: Set<ObjectIdentifier> = [], mediaAncestors: [Element] = [], mediaShift: CGFloat = 0, mediaStale = true
@@ -243,17 +246,19 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         return returned
     }
-    func mediaLayers(in element: Element, outside layers: [CALayer]) -> [CALayer] {
-        guard !mediaElements.isEmpty || !fieldLayers.isEmpty else { return [] }
+    private func visitMedia(in element: Element, _ visit: (Element) -> Void) {
+        guard !mediaElements.isEmpty || !fieldLayers.isEmpty else { return }
         let target = element.style.id.isEmpty ? address(element).map(Value.list) : .string(element.style.id)
-        guard let target, var reply = observe([.string("mediaInside"), target]) else { return [] }
-        var result: [CALayer] = []
+        guard let target, var reply = observe([.string("mediaInside"), target]) else { return }
         while let key = reply.integer(8) {
             let id = key << 8 | UInt64(LoomMacResource.media.rawValue)
-            guard let slot = mediaElements[key] ?? (drawn[id]?.layer as? FieldLayer)?.owner,
-                  let layer = view.nativeView(for: slot)?.layer, layer.superlayer != nil,
-                  !layers.contains(where: { layer.isDescendant(of: $0) }) else { continue }
-            result.append(layer)
+            if let slot = mediaElements[key] ?? (drawn[id]?.layer as? FieldLayer)?.owner { visit(slot) }
+        }
+    }
+    func mediaLayers(in element: Element, outside layers: [CALayer]) -> [CALayer] {
+        var result: [CALayer] = []
+        visitMedia(in: element) { slot in
+            if let layer = view.nativeView(for: slot)?.layer, layer.superlayer != nil, !layers.contains(where: { layer.isDescendant(of: $0) }) { result.append(layer) }
         }
         return result
     }
@@ -268,7 +273,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         borrowedSlots.removeAll()
         mediaStale = true
         view.retiredSlots += mediaElements.values
-        mediaElements.removeAll(); mediaRaised.removeAll(); mediaScrolls.removeAll(); mediaAncestors.removeAll(); mediaPins.removeAll(); mediaBytes = nil; mediaOrder = nil
+        mediaElements.removeAll(); mediaHosts.removeAll(); mediaRaised.removeAll(); mediaScrolls.removeAll(); mediaAncestors.removeAll(); mediaPins.removeAll(); mediaBytes = nil; mediaOrder = nil
     }
     private func placeMediaSlots() -> Bool {
         guard view.rustMediaSlots || !mediaElements.isEmpty else { return true }
@@ -321,6 +326,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         for e in mediaElements.values where scrolls[ObjectIdentifier(e)] == nil { view.controlElements[ObjectIdentifier(e)] = nil; e.adoptSlot(e.frame, under: nil) }
         for e in next.values { view.controlElements[ObjectIdentifier(e)] = e }
         mediaElements = next; mediaRaised = raised; mediaScrolls = scrolls; mediaAncestors = ancestors; mediaPins = pins; mediaBytes = bytes; mediaOrder = next.isEmpty ? nil : order
+        mediaHosts.removeAll(keepingCapacity: true)
+        for route in hosted.reversed() {
+            if let element = route.host?.element { visitMedia(in: element) { mediaHosts[ObjectIdentifier($0)] = route } }
+        }
         if !raised.isEmpty, view.raisedView == nil { raisePlane() }
         view.syncFields()
         var moving: [ObjectIdentifier: LoomNativeControl] = [:]
@@ -1818,7 +1827,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     func showRoutesAgain() {
         guard isLive else { return }
-        routesChanged = true
+        routesChanged = true; mediaStale = true; mediaBytes = nil
         let kept = Set(view.presentationRoutes.values.compactMap { $0.host.map(ObjectIdentifier.init) })
         let hasLanded = hosted.contains { route in route.host.map { !kept.contains(ObjectIdentifier($0)) } ?? true }
         if hasLanded, !isWorking, Thread.isMainThread, view.window != nil { show(.update, swift: 0) } else { sync(.update) }
