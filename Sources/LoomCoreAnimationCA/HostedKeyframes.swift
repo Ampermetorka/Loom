@@ -550,13 +550,12 @@ public final class LoomRowMotion {
         LoomLayerTransaction.commit()
     }
 
-    private func fadeIn(_ layer: CALayer) {
-        layer.add(Self.opacity(from: 0, to: layer.opacity, duration: policy.duration), forKey: Self.fadeKey)
-    }
+    private func fadeIn(_ layer: CALayer) { layer.add(Self.opacity(from: 0, to: layer.opacity, duration: policy.duration), forKey: Self.fadeKey) }
 
-    package static func cancelEntrance(of element: Element, in view: some LoomRowMotionHost, shownBy shown: [CALayer]?) {
-        let layers = shown ?? renderLayers(in: element)
-        for layer in layers + nativeLayers(in: element, view: view, rowLayers: layers) {
+    package static func cancelEntrance(of element: Element? = nil, in view: some LoomRowMotionHost, shownBy shown: [CALayer]?) {
+        let layers = shown ?? element.map { renderLayers(in: $0) } ?? []
+        let native = element.map { nativeLayers(in: $0, view: view, rowLayers: layers) } ?? []
+        for layer in layers + native {
             for key in [fadeKey, positionKey, enterKey, boundsKey] { layer.removeAnimation(forKey: key) }
         }
     }

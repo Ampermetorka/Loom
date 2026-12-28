@@ -1282,6 +1282,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                   var reply = observe([.string("flightRoute"), .int(Int(truncatingIfNeeded: id))]),
                   let node = reply.count(), let ordinal = reply.count(), let frame = reply.rect() else { LoomFlights.land(landing); continue }
             let target = overlay.convert(view.convert(view.viewRect(fromProjection: frame), to: nil), from: nil)
+            if landing.host.frame.isEmpty { LoomRowMotion.cancelEntrance(in: view, shownBy: display.layers(page: page, node: UInt32(node), ordinal: UInt32(ordinal))) }
             if landing.host.frame != target { landing.host.frame = target }
             display.route(page: page, index: UInt(found.count), node: UInt32(node), ordinal: UInt32(ordinal))
             found.append(Hosted(host: landing.host, origin: frame.origin))

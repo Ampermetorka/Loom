@@ -61,7 +61,15 @@ fn handler(session: &Session<'_>, mut at: u32) -> Option<u32> {
     }
 }
 
-fn place(s: &Snapshot<'_, '_>, at: usize) -> Option<(ControlRect, bool)> {
+fn at_bottom(s: &Snapshot<'_, '_>, element: u32) -> bool {
+    let tree = &s.layout.layout.tree;
+    tree.anchors_bottom(element)
+        && tree
+            .scroll(element)
+            .is_some_and(|scroll| scroll.content.height - tree.n(element).frame.height - scroll.offset.y <= 0.5)
+}
+
+fn place(s: &Snapshot<'_, '_>, at: usize, known: Option<&HashSet<u64>>) -> Option<(ControlRect, bool)> {
     let tree = &s.layout.layout.tree;
     let element = s.layout.element(at)?;
     let frame: ControlRect = mac_display::frame_on_page(tree, element).into();
@@ -79,6 +87,13 @@ fn place(s: &Snapshot<'_, '_>, at: usize) -> Option<(ControlRect, bool)> {
             viewport.y += scroll.inset_top;
             viewport.height -= scroll.inset_top + scroll.inset_bottom;
             exposed &= flight::accepts(frame, viewport);
+            if tree.anchors_bottom(ancestor)
+                && let Some(known) = known
+                && let Some(owner) = s.layout.instance(ancestor)
+                && known.contains(&s.session.instances()[owner as usize].identity.0)
+            {
+                exposed &= at_bottom(s, ancestor);
+            }
         }
         ancestor = tree.n(ancestor).parent;
     }
@@ -87,7 +102,9 @@ fn place(s: &Snapshot<'_, '_>, at: usize) -> Option<(ControlRect, bool)> {
 
 pub(super) fn known(s: &Snapshot<'_, '_>, name: &str, out: &mut Writer) -> Option<()> {
     for (at, item) in s.session.instances().iter().enumerate() {
-        if matches(s.session, at, name).is_some() {
+        if matches(s.session, at, name).is_some()
+            || (item.kind == Kind::Scroll as u8 && s.layout.element(at).is_some_and(|element| at_bottom(s, element)))
+        {
             out.u64(item.identity.0)?;
         }
     }
@@ -97,7 +114,7 @@ pub(super) fn known(s: &Snapshot<'_, '_>, name: &str, out: &mut Writer) -> Optio
 pub(super) fn route(s: &Snapshot<'_, '_>, identity: u64, out: &mut Writer) -> Option<()> {
     let items = s.session.instances();
     let at = items.iter().position(|item| item.identity.0 == identity)?;
-    let (frame, _) = place(s, at)?;
+    let (frame, _) = place(s, at, None)?;
     out.u32(items[at].node.0)?;
     out.u32(mac_display::name(items, at))?;
     out.floats(&[frame.x, frame.y, frame.width, frame.height])
@@ -151,7 +168,7 @@ pub(super) fn deliver(live: &mut LivePage, args: &[Input<'_>], out: &mut Writer)
             if known.contains(&item.identity.0) {
                 continue;
             }
-            let Some((frame, exposed)) = place(&s, at) else {
+            let Some((frame, exposed)) = place(&s, at, Some(&known)) else {
                 continue;
             };
             if !exposed || spots.len() == mac_display::MOST_ROUTES || !flight::accepts(frame, visible) {

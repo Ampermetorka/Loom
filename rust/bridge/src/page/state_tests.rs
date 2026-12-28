@@ -1166,14 +1166,16 @@ fn flight_catches_new_history_row_and_samples_its_entire_path() {
     let query = |key| super::queries::query(page, &[Input::Text("namedLayer"), Input::Text(key)]).unwrap();
     let old = query("row6");
     let known_targets = super::queries::query(page, &[Input::Text("flightKnown"), Input::Text("send")]).unwrap();
-    assert_eq!(known_targets, &old[..8]);
+    let scroll_id = crate::with_page_snapshot(page, |s| s.session.instances().iter()
+        .find(|i| i.kind == loom_runtime::layout::tree::Kind::Scroll as u8).unwrap().identity.0).unwrap();
+    assert_eq!(known_targets, [&scroll_id.to_le_bytes()[..], &old[..8]].concat());
     ask(page, &[text("send"), num(2.), list(&[int(1), text("arrive"), list(&[])])]).unwrap();
     draw(2., 0);
     let rect = |r: [usize; 4]| list(&r.map(int));
     let known = usize::from_le_bytes(old[..8].try_into().unwrap());
     let launch = [text("flight"), text("send"), num(2.), rect([20, 310, 360, 40]), rect([28, 315, 334, 30]),
                   int(0), text("loom.flight:9"), list(&[list(&[text("baseline"), int(32), int(331)])]),
-                  rect([0, 0, 420, 300]), list(&[int(known)])];
+                  rect([0, 0, 420, 300]), list(&[int(scroll_id as usize), int(known)])];
     let none = |request: &[Vec<u8>]| {
         let reply = ask(page, request).unwrap();
         assert_eq!(&reply[reply.len() - 4..], &0u32.to_le_bytes());
@@ -1332,6 +1334,48 @@ fn flight_waits_for_the_new_row_to_clear_the_composer() {
         ask(page, &request).unwrap();
         crate::with_page_snapshot(page, |s| {
             assert_eq!(s.session.state()[0], super::Value::Int(i64::from(bottom == 20)));
+        }).unwrap();
+    }
+    assert!(crate::free(page));
+}
+
+#[test]
+fn flight_follows_the_bottom_after_a_held_scroll_position_is_released() {
+    use loom_runtime::{layout::tree::Kind, session::Input};
+    let page = motion_tests::test_page(r#"
+        state sent = false
+        state origin = -1
+        ScrollView(anchor: .bottom) {
+            VStack(spacing: 0) {
+                Rect().frame(height: 260)
+                if sent {
+                    Rect().fill(.accent).frame(width: 300, height: 36)
+                        .flightTarget("send").onFlight { origin = landing.y }
+                }
+                Spacer().frame(height: 60)
+            }
+        }.fillWidth().fillHeight()
+        on send() { sent = true }
+    "#);
+    let scroll = super::with_page_snapshot(page, |s| s.session.instances().iter()
+        .position(|i| i.kind == Kind::Scroll as u8).unwrap()).unwrap();
+    let draw = |delta| {
+        let surface = list(&[300, 300, 1, 1, 2, 0, 1, 1].map(int));
+        ask(page, &[text("render"), surface, list(&[list(&[int(scroll), num(delta)])])]).unwrap();
+    };
+    draw(0.);
+    let known = super::queries::query(page, &[Input::Text("flightKnown"), Input::Text("send")]).unwrap();
+    let ids: Vec<_> = known.chunks_exact(8).map(|v| int(usize::from_le_bytes(v.try_into().unwrap()))).collect();
+    let field = list(&[20, 248, 250, 40].map(int));
+    let request = [text("flight"), text("send"), num(1.), field.clone(), field, int(0), text("loom.flight:2"),
+                   list(&[]), list(&[0, 0, 300, 300].map(int)), list(&ids)];
+    ask(page, &[text("send"), num(1.), list(&[int(1), text("send"), list(&[])])]).unwrap();
+    draw(0.);
+    for (delta, origin) in [(-36., -1.), (36., 44.)] {
+        draw(delta);
+        ask(page, &request).unwrap();
+        crate::with_page_snapshot(page, |s| {
+            assert_eq!(s.session.values().double(s.session.state()[1]), Some(origin));
         }).unwrap();
     }
     assert!(crate::free(page));
