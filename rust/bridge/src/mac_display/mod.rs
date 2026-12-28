@@ -1463,7 +1463,7 @@ impl Presenter {
                 {
                     continue;
                 }
-                Step::Shade { shell, .. } if item.kind == Kind::Chart as u8 => {
+                Step::Shade { shell, .. } if !self.direct_controls && item.kind == Kind::Chart as u8 => {
                     if !native_controls.insert(cmd.element) {
                         continue;
                     }
@@ -2577,11 +2577,19 @@ impl Presenter {
                     node.pixels = Some(std::sync::Arc::new(image));
                 }
                 Step::Control { kind, frame } => {
-                    let parts = labels.as_deref_mut().and_then(|labels| match kind {
-                        Kind::StepSlider => steps::slider(&s, cmd, frame, node.identity, labels, scale).map(|parts| (parts, 1., None)),
-                        Kind::Segments => steps::segments(scene, &s, cmd, snap_frame(frame), node.identity, labels, scale),
-                        _ => None,
-                    });
+                    let parts = if self.direct_controls && matches!(kind, Kind::Chart | Kind::ChartLegend) {
+                        let parts = steps::chart(
+                            &s, cmd, snap_frame(frame), node.identity, labels.as_deref_mut()?, scale,
+                            &mut chart_pixels, kind == Kind::ChartLegend,
+                        )?;
+                        Some((parts, 1., None))
+                    } else {
+                        labels.as_deref_mut().and_then(|labels| match kind {
+                            Kind::StepSlider => steps::slider(&s, cmd, frame, node.identity, labels, scale).map(|parts| (parts, 1., None)),
+                            Kind::Segments => steps::segments(scene, &s, cmd, snap_frame(frame), node.identity, labels, scale),
+                            _ => None,
+                        })
+                    };
                     if let Some((parts, opacity, clip)) = parts {
                         if let Some(bounds) = clip {
                             style.kind = 4;

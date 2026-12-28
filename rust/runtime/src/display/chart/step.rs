@@ -144,6 +144,7 @@ pub struct StepChart {
     pub colors: Vec<String>,
     pub bands: Vec<(usize, Vec<loom_charts::Point>)>,
     pub strokes: Vec<(usize, Vec<loom_charts::Point>)>,
+    pub bars: Vec<(usize, Vec<loom_charts::Rect>)>,
     pub dual_axis: bool,
     pub currency: String,
     pub horizontal: Vec<(f64, String)>,
@@ -330,16 +331,7 @@ impl ChartSource<'_> {
     }
 
     pub fn stroke_chart(&self, bounds: Frame, scale: f64, dark: bool) -> Result<Option<StepChart>> {
-        if !matches!(
-            self.kind,
-            ChartKind::Step
-                | ChartKind::Line
-                | ChartKind::Area
-                | ChartKind::StackedArea
-                | ChartKind::Percent
-                | ChartKind::Pie
-        ) || bounds.width <= 32.
-        {
+        if bounds.width <= 32. {
             return Ok(None);
         }
         let full_data = self.data(1 << 20)?;
@@ -400,6 +392,7 @@ impl ChartSource<'_> {
         let colors = self.series_colors(dark)?;
         let mut bands = Vec::new();
         let mut strokes = Vec::new();
+        let mut bars = Vec::new();
         let mut pie_slices = Vec::new();
         let mut plot = Frame::default();
         if effective_kind == ChartKind::Pie {
@@ -419,7 +412,7 @@ impl ChartSource<'_> {
                     match series.shape {
                         Shape::Line { points, .. } => strokes.push((series.series, points.to_vec())),
                         Shape::Band { points } => bands.push((series.series, points.to_vec())),
-                        Shape::Bars { .. } => {}
+                        Shape::Bars { rects, .. } => bars.push((series.series, rects.to_vec())),
                     }
                 }
             })
@@ -478,6 +471,7 @@ impl ChartSource<'_> {
                 colors,
                 bands,
                 strokes,
+                bars,
                 dual_axis: selection.dual_axis,
                 currency: currency.to_owned(),
                 horizontal: Vec::new(),
@@ -498,6 +492,7 @@ impl ChartSource<'_> {
             colors,
             bands,
             strokes,
+            bars,
             dual_axis: selection.dual_axis,
             currency: currency.to_owned(),
             horizontal: Vec::new(),
