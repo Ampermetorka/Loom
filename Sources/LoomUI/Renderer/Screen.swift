@@ -59,7 +59,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         rustPageTime = nil
         guard Self.rustDrawing || RustHostedPage.isOn else { return false }
         guard !isSecret, !isShielded, !isHeldFromCapture(), !painter.leavesOutProtected,
-              !document.uses(.secretField, .secretText) else { return fallback("protected surface") }
+              secretInputs.isEmpty, type.secrets.isEmpty, !holdsOldSecrets else { return fallback("protected surface") }
         guard canvas.t.isEven, canvas.blend == nil, !canvas.isInlineImage else { return fallback("canvas transform or blend") }
         let page: DisplayPage
         if let prepare = Self.rustPage {
