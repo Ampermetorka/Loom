@@ -1474,7 +1474,7 @@ impl PageLayout {
             || matches!(kind, Kind::Scroll | Kind::HScroll | Kind::Button)
     }
 
-    fn layer_base(&self, element: u32, mut base: [f64; 2]) -> [f64; 2] {
+    pub(super) fn layer_base(&self, element: u32, mut base: [f64; 2]) -> [f64; 2] {
         let tree = &self.layout.tree;
         let mut e = tree.n(element).parent;
         for _ in 0..MAX_DEPTH {
@@ -3210,7 +3210,7 @@ impl Traversal<'_> {
         if self.watched.is_empty() || !matches!(self, Self::Layout(_)) { return None }
         let start = pen.into.commands.len();
         let (index, moves) =
-            pen.into.swaps.open(self, e, scope.stage?, start, self.layer_base(e, scope.origin), frame)?;
+            pen.into.swaps.open(self, e, scope.stage?, start, scope.origin, frame)?;
         if moves { pen.again(FRAME); }
         Some(index)
     }
