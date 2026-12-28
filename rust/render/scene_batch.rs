@@ -595,6 +595,20 @@ pub(super) fn letter(
     batch.text(placed(outer)?, alpha)
 }
 
+pub(super) fn posed(
+    batch: &mut Batch<'_>,
+    origin: [f64; 2],
+    t: Affine,
+    alpha: f64,
+    mut draw: impl FnMut(&mut Batch<'_>, Affine, f64) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let canvas = Canvas { t, alpha, flat: false, mixing: false, shifted: false, transformed: None, refused: None };
+    if !even(t) && turned(origin, None, batch, canvas, &mut |batch, inner| draw(batch, inner.t, inner.alpha))? {
+        return Ok(());
+    }
+    draw(batch, t, alpha)
+}
+
 impl<'a> Painter<'a> {
     fn new(frame: RuntimeFrame<'a>, scene: &'a Scene, t: Affine, alpha: f64) -> Result<(Self, Canvas), Error> {
         let painter = Self {

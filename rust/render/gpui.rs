@@ -130,6 +130,7 @@ pub struct Presenter {
     awaits: bool,
     exits: exit_groups::Groups,
     swaps: swap_groups::Groups,
+    samples: resources::Samples,
     #[cfg(feature = "capture")]
     retried_media: Vec<loom_render::runtime::DisplayLayer>,
     #[cfg(feature = "capture")]
@@ -214,6 +215,8 @@ impl Presenter {
         batch.former = Some(&self.swaps);
         (batch.pose, batch.exit_space) = (self.pose, self.pose.t);
         AWAITS_PICTURE.set(false);
+        self.samples.begin_drawing();
+        media::runtime_samples::swap(&mut self.samples);
         let compiled = match list {
             Input::Commands(commands) | Input::Composed(_, commands) => {
                 batch.list = commands;
@@ -250,6 +253,7 @@ impl Presenter {
         }
         let (sources, swapped) = (batch.sources, batch.swapped);
         self.reads_below = stage(|s| s.layers.reads_below());
+        media::runtime_samples::swap(&mut self.samples);
         let committed = compiled.map(|()| {
             let next = super::end();
             self.exits.commit(list, &next, sources);
@@ -577,7 +581,7 @@ impl<'a> Batch<'a> {
                     self.text(t, opacity)?;
                 }
                 Command::Picture(i) => {
-                    self.picture(self.list.pictures[i as usize], opacity)?;
+                    self.picture(self.sampled(i, 1.), opacity)?;
                 }
                 Command::GradientPicture(i) => {
                     self.gradient_picture(i, loom_render::geometry::Affine::IDENTITY, opacity)?;
@@ -715,6 +719,15 @@ impl<'a> Batch<'a> {
 
     fn departing(&self, picture: Picture) -> Result<(), Error> {
         self.picture(if self.pose.t == loom_render::geometry::Affine::IDENTITY { picture } else { picture.transformed(self.pose.t) }, self.pose.alpha)
+    }
+
+    fn sampled(&self, index: u32, magnitude: f64) -> Picture {
+        let mut p = self.list.pictures[index as usize];
+        if self.list.sampling != Default::default() {
+            let pixels = magnitude * stage(|s| f64::from(s.scale));
+            p.handle = media::runtime_samples::drawn(p.handle, self.list.sampling, [p.image.width * pixels, p.image.height * pixels]);
+        }
+        p
     }
 
     fn picture(&self, mut p: Picture, opacity: f64) -> Result<(), Error> {

@@ -47,6 +47,10 @@ Run `python3 -B rust/runtime-proof/check_pixel_tilt.py SWIFT_RECORDER NATIVE_REC
 
 Run `python3 -B rust/runtime-proof/check_pixel_tooltips.py SWIFT_RECORDER NATIVE_RECORDER` to compare the tooltip of a view at the backing scales 1, 1.25, 1.5 and 2. The pointer rests at the middle and near the edges of the window until the tooltip is open, then until it has closed. The pages cover one word, wrapped text, lines of their own, more than twenty lines, Hebrew, Arabic, emoji, light and dark, a window smaller than the tooltip, a right-to-left page and a tooltip that moves on to its neighbour. An LPX1 header carries a scale of 1 or 2 as it is and any other scale in hundredths.
 
+## Zoomed pictures
+
+Run `python3 -B rust/runtime-proof/check_pixel_zoomed_pictures.py SWIFT_RECORDER NATIVE_RECORDER` to compare pictures that a transform makes larger, smaller, turned, mirrored or uneven, at the backing scales 1, 1.25, 1.5 and 2. Every picture is drawn with the samplings `linear`, `nearest` and `trilinear`, with its own transform and inside a group that has it. A box and a word go through the same transforms.
+
 ## Hosted media
 
 Run `python3 -B rust/runtime-proof/check_hosted_resize.py SWIFT_RECORDER NATIVE_RECORDER` to check requested sizes, padding and sampling during a resize. The test supplies stripes at the two layout sizes and checks every intermediate checkpoint on both scales. It is separate from the page corpus.
