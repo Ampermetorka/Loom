@@ -1225,6 +1225,46 @@ fn textured_panel_uses_its_own_bounds_and_draws_into_the_world() {
 }
 
 #[test]
+fn a_panel_between_two_picture_sizes_ends_where_swift_ends_it() {
+    use loom_render::scene_pictures::{PanelTexture, ScenePictures};
+    use loom_runtime::{
+        display::Grid,
+        page::{Page, Surface},
+    };
+    let bytes = compiled(r##"Scene3D(camera: .perspective(fov: 40, position: [0, 0, 2.4], target: [0, 0, 0]), shadows: false) {
+        Panel3D(.texture, width: 1.2) { Rect().fill("#0000ff").frame(width: 66, height: 66) }.material(.unlit)
+    }.frame(width: 120, height: 100)"##);
+    let row = |scale: f64, drawn: f64| {
+        let side = drawn.ceil() as usize;
+        let last = 1. - (side as f64 - drawn);
+        let surface = Surface {
+            viewport: Size { width: 120., height: 100. },
+            grid: Grid { factor: 1., backing: scale },
+            ..Default::default()
+        };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+        let mut scenes = ScenePictures::default();
+        scenes.prepare_panels(&page.snapshot().unwrap(), scale, true, |_, _| {
+            let cover = |at: usize| if at + 1 == side { last } else { 1. };
+            let ink = |x: usize, y: usize| (cover(x) * cover(y) * 255.).round() as u8;
+            let picture = (0..side * side).flat_map(|at| [0, 0, ink(at % side, at / side), ink(at % side, at / side)]);
+            Ok(Some(PanelTexture::new(side, side, picture.collect()).unwrap()))
+        }).unwrap();
+        let image = &scenes.images()[0];
+        let start = image.width * (image.height / 2);
+        image.pixels.as_chunks::<4>().0[start..start + image.width].to_vec()
+    };
+    let changes = |scale: f64, drawn: f64| {
+        let blue: Vec<_> = row(scale, drawn).iter().map(|pixel| pixel[2]).collect();
+        (1..blue.len()).filter(|&x| blue[x] != blue[x - 1]).map(|x| (x, blue[x])).collect::<Vec<_>>()
+    };
+    assert_eq!(changes(1.25, 82.5), [(32, 255), (117, 180), (118, 0)]);
+    assert_eq!(changes(1., 66.), [(25, 64), (26, 255), (94, 64), (95, 0)]);
+    assert_eq!(changes(1.5, 99.), [(38, 128), (39, 255), (141, 128), (142, 0)]);
+    assert_eq!(changes(1.25, 60.5), [(32, 255), (116, 193), (117, 128), (118, 0)]);
+}
+
+#[test]
 #[allow(non_snake_case)]
 fn testSectionsFollowTheVisibleItems() {
     use loom_compiler::{Options, libraries::Libraries};
