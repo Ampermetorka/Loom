@@ -401,6 +401,74 @@ fn check_prefers_edits_then_even_an_empty_source_over_the_screen() {
 }
 
 #[test]
+fn check_prefers_local_modules_and_keeps_bundled_imports_for_the_contract() {
+    let repo = Repo::new("check-local-module");
+    let folder = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    let overrides = repo.0.join("overrides");
+    let bundled = "import \"./parts.loom\"\nstate count = 1\nOld()";
+    fs::write(folder.join("shop.home.loom"), bundled).unwrap();
+    fs::write(folder.join("parts.loom"), "component Old() { Text(1) }").unwrap();
+    let local = overrides.join("parts.loom");
+    fs::write(&local, "component Badge() { Text(2) }").unwrap();
+    let screen = overrides.join("shop.home.loom");
+    let source = "import \"./parts.loom\"\nBadge().keyframes(opacity: [1, 0], duration: 0.2)";
+    fs::write(&screen, source).unwrap();
+    let current = repo.tool("check", r#"{"id":"shop.home"}"#);
+    assert_eq!(current.string("contract"), Some("missing state: count"));
+    let fixed = repo.tool("check", r#"{"id":"shop.home","fix":true}"#);
+    assert_eq!(fixed.integer("nodes"), Some(1));
+    assert_eq!(fixed.field("repaired").as_list().unwrap().len(), 1);
+    assert_eq!(fs::read_to_string(screen).unwrap(), source);
+
+    let check_old = || {
+        repo.tool(
+            "check",
+            &format!(r#"{{"id":"shop.home","source":{}}}"#, docs::quote(bundled)),
+        )
+    };
+    assert!(check_old().contains("errors"));
+    fs::remove_file(local).unwrap();
+    assert_eq!(check_old().integer("nodes"), Some(1));
+}
+
+#[test]
+fn check_resolves_nested_local_imports_without_falling_back_on_invalid_files() {
+    let repo = Repo::new("check-nested-module");
+    let folder = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    let local = repo.0.join("overrides/parts");
+    fs::create_dir(folder.join("parts")).unwrap();
+    fs::create_dir(&local).unwrap();
+    fs::write(
+        folder.join("parts/card.loom"),
+        "import \"./badge.loom\"\ncomponent Card() { Badge() }",
+    )
+    .unwrap();
+    let badge = local.join("badge.loom");
+    let module = "component Badge() { Text(2) }";
+    fs::write(&badge, module).unwrap();
+    let check = || {
+        repo.tool(
+            "check",
+            r#"{"id":"shop.empty","source":"import \"./parts/card.loom\"\nCard()"}"#,
+        )
+    };
+    assert_eq!(check().integer("nodes"), Some(1));
+    fs::write(folder.join("parts/badge.loom"), module).unwrap();
+    fs::write(&badge, [0xff]).unwrap();
+    assert!(check().contains("errors"));
+    fs::write(&badge, vec![b' '; (1 << 20) + 1]).unwrap();
+    assert!(check().contains("errors"));
+    #[cfg(unix)]
+    {
+        fs::remove_file(&badge).unwrap();
+        let outside = repo.0.join("outside.loom");
+        fs::write(&outside, module).unwrap();
+        std::os::unix::fs::symlink(outside, badge).unwrap();
+        assert!(check().contains("errors"));
+    }
+}
+
+#[test]
 fn check_uses_user_components_in_edits_and_repair_passes() {
     let repo = Repo::new("check-components");
     let path = repo.0.join("overrides/components.loom");

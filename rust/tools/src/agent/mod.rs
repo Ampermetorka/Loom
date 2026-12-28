@@ -7,6 +7,11 @@ use crate::{
     docs,
     export::pretty,
     files, find, json,
+    live::paths::path_text,
+    overrides::{
+        module_overrides::{ModuleResolver, file_resolver, may_import_modules},
+        storage::Folder,
+    },
     protocol::{Fields, object},
     repair::{Findings, Fix, repair_with},
     runner::{ast, budget, contracts::test as contract_test, drive, graph},
@@ -16,6 +21,7 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -278,6 +284,27 @@ impl Host {
             .map(|c| c.document)
     }
 
+    fn screen_modules(&self, file: &Path) -> Option<(String, ModuleResolver)> {
+        let local = self.overrides.canonicalize().ok()?;
+        let source_id = path_text(&local.join(file.file_name()?));
+        let bundled = file.parent()?.to_owned();
+        let folder = Folder::new(&local, None, false);
+        let resolve = file_resolver(
+            &local,
+            Some(Rc::new(move |name, from| {
+                files::module(&bundled, name, from)
+            })),
+            Rc::new(|_| true),
+            Some(Rc::new(move |path, data| {
+                match folder.rejection(path, data) {
+                    Some(problem) => Err(problem),
+                    None => Ok(()),
+                }
+            })),
+        );
+        Some((source_id, resolve))
+    }
+
     fn compile_source(
         &self,
         source: &str,
@@ -291,13 +318,28 @@ impl Host {
             .map(PathBuf::as_path);
         let env = &self.config.env;
         let root = file.map(files::module_root).unwrap_or(&self.overrides);
-        let resolve = |name: &str, from: Option<&str>| env.resolve(root, name, from);
+        let local = file
+            .filter(|_| trust == Trust::User && id.is_some_and(files::valid_id))
+            .filter(|_| may_import_modules(source))
+            .and_then(|path| self.screen_modules(path));
+        let resolve = |name: &str, from: Option<&str>| {
+            if let Some((_, modules)) = &local
+                && name.starts_with('.')
+                && !env.modules.contains_key(name)
+            {
+                return modules(name, from);
+            }
+            env.resolve(root, name, from)
+        };
         let options = Options {
             libraries: &env.libraries,
             trust,
             prelude,
             resolver: Some(&resolve),
-            source_id: file.and_then(Path::to_str),
+            source_id: local
+                .as_ref()
+                .map(|(id, _)| id.as_str())
+                .or_else(|| file.and_then(Path::to_str)),
             lints,
             pixels: false,
         };
