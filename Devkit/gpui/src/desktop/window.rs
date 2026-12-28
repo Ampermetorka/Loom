@@ -14,7 +14,10 @@ use std::mem::ManuallyDrop;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -63,6 +66,13 @@ struct Signals {
 }
 
 static SIGNALS: Mutex<Signals> = Mutex::new(Signals { waiting: false, send: None });
+/// The desktop's "middle click paste" switch; on where no desktop says otherwise.
+static PRIMARY_PASTE: AtomicBool = AtomicBool::new(true);
+
+#[cfg(any(target_os = "linux", test))]
+pub fn follow_primary_paste(on: bool) {
+    PRIMARY_PASTE.store(on, Ordering::Relaxed);
+}
 
 const EARLY: f64 = 0.004;
 const SOON: f64 = 0.02;
@@ -861,7 +871,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
     if PENDING.with_borrow_mut(|p| std::mem::take(&mut p.paste)) {
         paste(false, cx);
     }
-    if PENDING.with_borrow_mut(|p| std::mem::take(&mut p.paste_selection)) {
+    if PENDING.with_borrow_mut(|p| std::mem::take(&mut p.paste_selection)) && PRIMARY_PASTE.load(Ordering::Relaxed) {
         if let Some(text) = selected(cx) {
             field::paste(&text);
         }
