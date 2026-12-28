@@ -2653,7 +2653,7 @@ impl<'doc> Page<'doc> {
                 bars.scrolled = Some((self.layout.identity(e), surface.now));
             }
             if self.looks_ahead {
-                self.layout.look_ahead(e, scroll.distance);
+                self.layout.look_ahead(e, scroll.distance, surface.now - self.surface.now);
             }
         }
         if changed {

@@ -1561,7 +1561,7 @@ fn fading_in_visits_the_chosen_and_visible_branch() {
         page.paints[panel as usize].clips = true;
         page.paints[clipper as usize].clips = clips;
         if overscan {
-            page.look_ahead(clipper, 1.);
+            page.look_ahead(clipper, 1., 0.);
         }
         page.paints[clipper as usize].opacity = opacity;
         page.effects.insert(panel, eased(0.2).into());
