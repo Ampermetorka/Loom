@@ -55,7 +55,8 @@ def build():
     start = next(i for i, line in enumerate(replay) if line.startswith("extension Value {"))
     (out / "slices.swift").write_text("import Foundation\n" + "\n".join(theme[first:last]) + "\nimport LoomCore\n" + "\n".join(replay[start:]) + "\n")
     (out / "main.swift").write_text((here / "driver.swift").read_text())
-    subprocess.run([swiftc, "-O", "-package-name", "loom", "-suppress-warnings", "-module-cache-path", out / "cache", "-I", modules, out / "main.swift", out / "slices.swift", here / "scenario_stub.swift",
+    graphics = ["-Xfrontend", "-import-module", "-Xfrontend", "CoreGraphics"] if sys.platform == "darwin" else []
+    subprocess.run([swiftc, *graphics, "-O", "-package-name", "loom", "-suppress-warnings", "-module-cache-path", out / "cache", "-I", modules, out / "main.swift", out / "slices.swift", here / "scenario_stub.swift",
                     portable / "PreviewVariants.swift", portable / "PreviewSheetLayout.swift", portable / "PreviewStageLayout.swift", portable / "PreviewPaneModel.swift", portable / "ToolError.swift",
                     modules / "core.o", modules / "ui.o", "-o", swift_program], check=True)
     subprocess.run(["cargo", "build", "--release", "--locked", "-j", "6", "--manifest-path", repo / "rust/tools/Cargo.toml", "--example", "preview_dump"],
