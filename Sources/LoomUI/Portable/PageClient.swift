@@ -361,7 +361,10 @@ public extension LoomListHost {
         }
     }
     func realizedRows<T>(_ items: ArraySlice<T>, id: KeyPath<T, AnyHashable>, key: (T) -> Int?) -> [AnyHashable: Element] {
-        items.reduce(into: [:]) { rows, item in rows[item[keyPath: id]] = key(item).flatMap(realizedRowElement(key:)) }
+        items.reduce(into: [:]) { rows, item in
+            guard let key = key(item) else { return }
+            rows[item[keyPath: id]] = root.showsRustRows ? rowLocation(key: key).flatMap { root.element(id: $0.id) } : realizedRowElement(key: key)
+        }
     }
 }
 

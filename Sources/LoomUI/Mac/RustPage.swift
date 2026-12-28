@@ -1251,9 +1251,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 local(launch.snapshotFrame ?? launch.frame), .double(launch.cornerRadius), record.hasSnapshot ? .string(record.ghost) : .null,
                 .list(points), box(view.projectedRect(fromView: view.visibleRect)), .list(record.pageTargets[ObjectIdentifier(view)] ?? [])], reply: { reply in
                 guard let count = reply.count(), count > 0, let overlay = LoomFlights.overlay(in: window) else { return }
-                LoomFlights.registry.take(record)
-                record.parked?.removeFromSuperlayer()
-                record.parked = nil
+                LoomFlights.take(record)?.removeFromSuperlayer()
                 for _ in 0 ..< count {
                     guard let id = reply.integer(8), let hold = reply.double() else { return }
                     LoomFlightLanding(record, in: self.view, overlay: overlay, identity: id, hold: hold)
