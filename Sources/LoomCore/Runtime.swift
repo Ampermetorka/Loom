@@ -2035,7 +2035,7 @@ public final class LoomRuntime {
             if e !== row { e.mayPaint = plan.mayPaint }
             if !plan.selectors.isEmpty {
                 for selector in plan.selectors {
-                    register(e, slot: selector.slot, key: selector.key.value(slots, e.locals), membership: selector.membership)
+                    register(e, slot: selector.slot, key: selector.key.value(e.locals), membership: selector.membership)
                 }
             }
             if tracksChanged { changedList.append(e) }
@@ -2897,7 +2897,7 @@ public final class LoomRuntime {
             var changed = SlotSet()
             swap(&changed, &changedSlots)
             if !changedFields.isEmpty {
-                if flushFields.count != slots.count { flushFields = [[String]?](repeating: nil, count: slots.count) }
+                if flushFields.count != document.state.count { flushFields = [[String]?](repeating: nil, count: document.state.count) }
                 for (slot, keys) in changedFields where slot < flushFields.count { flushFields[slot] = keys }
                 fieldsKnown = true
                 changedFields.removeAll(keepingCapacity: true)
@@ -3960,7 +3960,7 @@ public final class LoomRuntime {
             e.usesLocals = plan.usesLocals
             e.mayPaint = plan.mayPaint
             for selector in plan.selectors {
-                register(e, slot: selector.slot, key: selector.key.value(slots, e.locals), membership: selector.membership)
+                register(e, slot: selector.slot, key: selector.key.value(e.locals), membership: selector.membership)
             }
             if plan.staticStyle != nil {
                 i = shareStaticStyle(e, plan)
@@ -4119,7 +4119,7 @@ public final class LoomRuntime {
         if initial {
             let plan = propPlan(Int(e.node))
             for selector in plan.selectors {
-                register(e, slot: selector.slot, key: selector.key.value(slots, e.locals), membership: selector.membership)
+                register(e, slot: selector.slot, key: selector.key.value(e.locals), membership: selector.membership)
             }
         } else if redo {
             let plan = propPlan(Int(e.node))
@@ -4195,7 +4195,7 @@ public final class LoomRuntime {
     private func refreshSelectors(_ e: Element, slot: Int) {
         unregister(e, slot: slot)
         for selector in propPlan(Int(e.node)).selectors where selector.slot == slot {
-            register(e, slot: slot, key: selector.key.value(slots, e.locals), membership: selector.membership)
+            register(e, slot: slot, key: selector.key.value(e.locals), membership: selector.membership)
         }
     }
 

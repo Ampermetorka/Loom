@@ -2487,8 +2487,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     func currentValue(_ style: ElementStyle) -> Double {
-        guard let slot = style.binding, runtime.slots.indices.contains(Int(slot)) else { return style.value }
-        return runtime.slots[Int(slot)].asDouble ?? 0
+        guard let slot = style.binding, runtime.document.state.indices.contains(Int(slot)) else { return style.value }
+        return runtime.slotValue(Int(slot)).asDouble ?? 0
     }
 
     public func pick(_ e: Element, _ index: Int) {
@@ -3484,7 +3484,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     private func takeBoundText(_ field: Field) {
         guard let e = field.element, FieldTexts.key(e) == nil, let slot = e.style.binding, field.edit.marked == nil, field.editor.batchDepth == 0 else { return }
-        _ = field.sync(text: runtime.slots[Int(slot)].text)
+        _ = field.sync(text: runtime.slotValue(Int(slot)).text)
     }
 
     func keep(_ e: Element, _ text: String, kind: String) {
@@ -3634,7 +3634,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             let active = painter.field.flatMap { $0.element === e ? $0 : nil }
             let field = active ?? Field(e, texts: painter.texts, session: 0, since: clock.now)
             _ = active?.sync()
-            let newer = e.style.binding.map { runtime.slots[Int($0)].text != e.style.text } ?? false
+            let newer = e.style.binding.map { runtime.slotValue(Int($0)).text != e.style.text } ?? false
             if untouched, !newer, !field.edit.text.isEmpty {
                 _ = field.editor.reset(text: "")
                 save(field)
