@@ -4,7 +4,7 @@ mod library;
 mod numbers;
 mod zones;
 
-use dates::Moment;
+use dates::{Moment, ShortTime};
 use loom_compiler::Builtin;
 use loom_runtime::{
     environment::{Answer, FactHost, FormatBatch, Query, cube_root_inputs},
@@ -48,6 +48,13 @@ enum English {
 
 fn refused<T>() -> Result<T> {
     Err(Error::Unsupported("locale formatter"))
+}
+
+fn russian_locale(name: &str) -> bool {
+    matches!(
+        name,
+        "ru" | "ru_RU" | "ru-RU" | "ru_RU.UTF-8" | "ru_RU.utf8"
+    )
 }
 
 fn field(values: Values<'_>, record: Value, name: &str) -> Result<Value> {
@@ -100,6 +107,7 @@ pub(super) struct Formats {
     english: Option<English>,
     document_numbers: Option<NumberSeparators>,
     system_numbers: Option<NumberSeparators>,
+    short_time: Option<ShortTime>,
     clock: Option<English>,
     zone: Result<Zone>,
     local: Result<Zone>,
@@ -114,13 +122,19 @@ impl Formats {
     pub(super) fn system() -> &'static Arc<Self> {
         static SYSTEM: OnceLock<Arc<Formats>> = OnceLock::new();
         SYSTEM.get_or_init(|| {
-            let (english, document_numbers) = chosen_locale("LOOM_LOCALE", "LC_TIME", |name| {
-                (English::named(name), NumberSeparators::named(name))
-            });
+            let (english, document_numbers, short_time) =
+                chosen_locale("LOOM_LOCALE", "LC_TIME", |name| {
+                    (
+                        English::named(name),
+                        NumberSeparators::named(name),
+                        ShortTime::named(name),
+                    )
+                });
             Arc::new(Self {
                 english,
                 document_numbers,
                 system_numbers: chosen_locale("LOOM_LOCALE", "LC_NUMERIC", NumberSeparators::named),
+                short_time,
                 clock: chosen_locale("LOOM_CLOCK_LOCALE", "LC_TIME", English::named),
                 zone: Zone::chosen(&["LOOM_TIMEZONE", "TZ"]),
                 local: Zone::chosen(&["TZ"]),
@@ -233,11 +247,20 @@ impl Formats {
                 dated(zone(3)?, &|moment| moment.pattern(pattern, english))?
             }
             SHORT_TIME => {
-                let english = english(2)?;
-                let field = |at| values.integer(argument(at)).ok_or(Error::InvalidReference);
-                let at = field(0)? * 3_600 + field(1)? * 60;
-                let pattern = dates::style("time", english).unwrap_or_default();
-                Some(Moment::new(at as f64, &Zone::Fixed(0))?.pattern(&pattern, english)?)
+                let field = |at, limit| {
+                    values
+                        .integer(argument(at))
+                        .filter(|n| (0..limit).contains(n))
+                };
+                let (Some(hour), Some(minute)) = (field(0, 24), field(1, 60)) else {
+                    return batch.push(&[Input::Null]);
+                };
+                let clock = match text(2)? {
+                    Some(name) => ShortTime::named(name),
+                    None => self.short_time,
+                }
+                .map_or_else(refused, Ok)?;
+                Some(clock.write(hour, minute)?)
             }
             CLOCK => Some(dates::template("j", english(0)?)?),
             TEMPLATE => {
@@ -303,7 +326,7 @@ impl FactHost for Formats {
 
 #[cfg(test)]
 mod tests {
-    use super::{Decimal, NumberSeparators};
+    use super::{Decimal, NumberSeparators, ShortTime};
 
     #[test]
     fn russian_integer_grouping_uses_a_nonbreaking_space() {
@@ -335,5 +358,20 @@ mod tests {
             Decimal::from(1_234_567.5).write(0, 3, "", ""),
             "1,234,567.5"
         );
+    }
+
+    #[test]
+    fn short_time_uses_padded_twenty_four_hour_labels_in_russian() {
+        let russian = ShortTime::named("ru_RU").unwrap();
+        for (hour, minute, expected) in [
+            (0, 0, "00:00"),
+            (9, 5, "09:05"),
+            (12, 0, "12:00"),
+            (23, 59, "23:59"),
+        ] {
+            assert_eq!(russian.write(hour, minute).unwrap(), expected);
+        }
+        let english = ShortTime::named("en_US").unwrap();
+        assert_eq!(english.write(9, 5).unwrap(), "9:05\u{202f}AM");
     }
 }

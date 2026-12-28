@@ -1,4 +1,4 @@
-use super::English;
+use super::{English, russian_locale};
 
 const SYMBOLS: [(&str, &str); 21] = [
     ("AUD", "A$"),
@@ -50,12 +50,13 @@ impl NumberSeparators {
     };
 
     pub(super) fn named(name: &str) -> Option<Self> {
-        match name {
-            "ru" | "ru_RU" | "ru-RU" | "ru_RU.UTF-8" | "ru_RU.utf8" => Some(Self {
+        if russian_locale(name) {
+            Some(Self {
                 decimal: ",",
                 grouping: "\u{a0}",
-            }),
-            _ => English::named(name).map(|_| Self::ENGLISH),
+            })
+        } else {
+            English::named(name).map(|_| Self::ENGLISH)
         }
     }
 }
