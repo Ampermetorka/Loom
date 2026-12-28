@@ -1220,10 +1220,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         if let raised = view.raisedView, let plane = raised.content.superlayer {
             if display.upperRoot.superlayer !== plane { plane.insertSublayer(display.upperRoot, above: raised.content) }
         } else if display.upperRoot.superlayer !== layer { layer.addSublayer(display.upperRoot) }
+        root.zPosition = view.content.zPosition
         guard root.superlayer !== layer else { return }
         layer.insertSublayer(root, above: view.content)
-        display.lowerRoot.actions = root.actions
-        display.upperRoot.actions = root.actions
+        display.lowerRoot.actions = root.actions; display.upperRoot.actions = root.actions
         display.upperRoot.masksToBounds = true; display.lowerRoot.masksToBounds = true
         display.lowerRoot.zPosition = LoomView.belowPlaneZ
         layer.insertSublayer(display.lowerRoot, at: 0)
