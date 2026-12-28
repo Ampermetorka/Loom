@@ -4452,3 +4452,38 @@ fn a_checkpoint_keeps_the_old_side_of_a_change_at_its_own_scale() {
     assert_eq!(edge(1.5), [255, 128, 0]);
     assert_eq!(edge(2.), [255, 0, 0]);
 }
+
+#[test]
+fn the_old_side_of_a_card_stands_between_pixels_in_the_first_frame_of_its_flip() {
+    use loom_render::runtime::{Grid, PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d06000800026f6e072330303030666605616e676c6506636f6c6f727307236666303030300a746f704c656164696e670a",
+        "666c69704f7246616465010203040001010100010101000007110003110005020a0003100b0003100013000001001100030a0003",
+        "2a0b00032a4b00080003000602050505050013000001020f0001260100020103020005020005060a00032a0b00032a9500050703",
+        "0003020104020003020005060a0003500b0003500105060000070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let edges = |scale: f64| {
+        let grid = Grid { factor: 1., backing: scale };
+        let mut surface = PageSurface { viewport: Size { width: 40., height: 40. }, grid, ..Default::default() };
+        let mut host = NativeHost::default();
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let mut native = NativePage::default();
+        let mut history = CaptureHistory::default();
+        let mut shown = |is_on, now| {
+            surface.now = now;
+            let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_on))], &[], surface, &mut host).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            let mut capture = Capture::open(40., 40., scale as f32).unwrap();
+            capture.render_checkpoint(&mut history, scene.revision(), Input::Runtime(scene.frame())).unwrap().unwrap()
+        };
+        shown(false, 1.);
+        let picture = shown(true, 2.);
+        let end = (21. * scale) as u32;
+        [0, 1, 2, end - 1, end].map(|x| picture.get_pixel(x, (10. * scale) as u32).0[0])
+    };
+    assert_eq!(edges(1.25), [4, 196, 255, 255, 0]);
+    assert_eq!(edges(1.5), [2, 134, 255, 255, 0]);
+}
