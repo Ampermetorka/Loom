@@ -105,17 +105,19 @@ fn encode(value: &Value) -> Vec<u8> {
     text.into_bytes()
 }
 
-fn module(ask: Ask, path: &str, importer: Option<&str>) -> Result<ModuleSource, String> {
+fn module(ask: Ask, path: &str, importer: Option<&str>) -> Result<(ModuleSource, Option<Vec<u8>>), String> {
     let input = record([("path", path.into()), ("importer", optional(importer))]);
     let failure = || format!("cannot resolve {path}");
-    let bytes = ask(1, encode(&input)).ok_or_else(failure)?;
+    let mut bytes = ask(1, encode(&input)).ok_or_else(failure)?;
+    let payload = bytes.iter().position(|&b| b == b'\n').map(|end| bytes.split_off(end + 1));
     let reply = json::read(&bytes, 8, 2, true).ok_or_else(failure)?;
     let fields = reply.as_record().ok_or_else(failure)?;
     let text = |name| fields.get(name).and_then(Value::as_str).map(str::to_owned);
     if let Some(message) = text("error") {
         return Err(message);
     }
-    Ok(ModuleSource { id: text("id").ok_or_else(failure)?, text: text("text").ok_or_else(failure)? })
+    let source = ModuleSource { id: text("id").ok_or_else(failure)?, text: text("text").ok_or_else(failure)? };
+    Ok((source, payload))
 }
 
 thread_local! {
@@ -163,7 +165,11 @@ impl Output {
         let flag = |name| matches!(request.get(name), Some(Value::Bool(true)));
         let input = || CompileError::new("invalid compiler request", 1, 1);
         let source = text("source").ok_or_else(input)?;
-        let resolver = |path: &str, importer: Option<&str>| module(ask, path, importer);
+        let resolver = |path: &str, importer: Option<&str>| module(ask, path, importer).map(|(source, _)| source);
+        let binary = |path: &str, importer: Option<&str>| {
+            let (source, bytes) = module(ask, path, importer)?;
+            Ok(bytes.unwrap_or_else(|| source.text.into_bytes()))
+        };
         let resource = |path: &str| String::from_utf8(ask(2, path.as_bytes().to_owned())?).ok();
         let id = text("id");
         match text("operation").ok_or_else(input)? {
@@ -325,7 +331,7 @@ impl Output {
             flag("checks"),
             theme.as_ref(),
             flag("resources").then_some(&resource),
-            None,
+            flag("modules").then_some(&binary),
             capture,
         );
         self.fields.push(("families", list(&families, |name| Value::string(name))));
@@ -444,6 +450,27 @@ mod tests {
                 .unwrap()
                 .contains("denied")
         );
+    }
+
+    #[test]
+    fn spritesheets_use_the_binary_payload_from_the_module_host() {
+        let input = r#"{"operation":"compile","trust":"user","modules":true,"id":"levels/main.loom","source":"spritesheet hero(aseprite: \"hero.ase\")\nSprite(\"hero\")"}"#;
+        let (out, bytes) = run(input, &|kind, question| {
+            assert_eq!(kind, 1);
+            let query = json::read(&question, 8, 2, true).unwrap();
+            let fields = query.as_record().unwrap();
+            assert_eq!(fields.get("path").unwrap().as_str(), Some("hero.ase"));
+            assert_eq!(fields.get("importer").unwrap().as_str(), Some("levels/main.loom"));
+            let mut answer = b"{\"id\":\"levels/hero.ase\",\"text\":\"\"}\n".to_vec();
+            answer.extend_from_slice(include_bytes!("../../../Tests/Fixtures/aseprite/tags3.aseprite"));
+            Some(answer)
+        });
+        assert!(out.get("failure").is_none(), "{out:?}");
+        assert!(!bytes.is_empty());
+        let (out, bytes) = run(input, &|_, _| Some(br#"{"error":"denied"}"#.to_vec()));
+        assert!(bytes.is_empty());
+        let error = out.get("failure").unwrap().as_record().unwrap();
+        assert_eq!(error.get("message").unwrap().as_str(), Some("spritesheet aseprite: denied"));
     }
 
     #[test]
