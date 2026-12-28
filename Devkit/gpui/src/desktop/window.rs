@@ -429,12 +429,17 @@ fn restage(window: &mut Window, cx: &mut App) {
         surface::unchanged();
         settle(window, cx);
     } else {
-        let is_kept = !shown.waits && !window.is_a11y_active() && !shown.scene.has_parts() && !scene.has_parts();
-        let steps = is_kept.then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), cx)).flatten().map(Rc::new);
+        let is_plain = !window.is_a11y_active();
+        let is_kept = is_plain && !shown.waits && !shown.scene.has_parts() && !scene.has_parts();
+        let steps = is_kept.then(|| stage::Steps::between(&shown.scene, &scene, shown.steps.as_deref(), cx)).flatten();
         if steps.is_some() {
             cx.notify(shown.view);
         } else {
             window.refresh();
+        }
+        let steps = steps.or_else(|| is_plain.then(|| stage::Steps::whole(&scene, shown.steps.as_deref(), cx)).flatten()).map(Rc::new);
+        if let Some(steps) = &steps {
+            steps.show(&scene, cx);
         }
         NEXT.set(Some(Shown { scene, steps, waits: false, ..shown }));
     }
@@ -464,7 +469,8 @@ fn turn_scene(window: &mut Window, cx: &mut App) {
         return restage(window, cx);
     };
     let Some(scene) = shown.scene.step(time) else { return restage(window, cx) };
-    let steps = shown.steps.clone().unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, cx)));
+    let steps = shown.steps.clone().filter(|steps| !steps.is_whole()).unwrap_or_else(|| Rc::new(stage::Steps::new(&shown.scene, cx)));
+    steps.show(&scene, cx);
     cx.notify(shown.view);
     NEXT.set(Some(Shown { scene, steps: Some(steps), ..shown }));
 }
