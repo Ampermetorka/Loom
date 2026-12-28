@@ -64,6 +64,13 @@ impl FrameState {
 }
 
 impl Session<'_> {
+    pub fn pending_awaits(&self) -> impl ExactSizeIterator<Item = (u64, bool, bool, &str)> + '_ {
+        self.frame.pending.calls.iter().map(|(&id, call)| {
+            let owner = call.exclusive.as_ref().and_then(|key| key.2.as_deref()).unwrap_or("");
+            (id, call.exclusive.is_some(), call.deadline.is_finite(), owner)
+        })
+    }
+
     pub fn set_default_await_timeout(&mut self, seconds: f64) -> Result<()> {
         if !seconds.is_finite() || seconds <= 0.0 {
             return Err(Error::Limit("await deadline"));
@@ -254,7 +261,7 @@ impl Turn<'_, '_> {
             if fail.is_none() {
                 fail = match self.hosts.get(*f, Kind::Async, args.len(), self.trust) {
                     Ok(_) => None,
-                    Err(Error::UnboundFunction(_)) => Some("unimplemented"),
+                    Err(Error::UnboundFunction(_)) if self.trust == Trust::App => Some("unimplemented"),
                     Err(_) => Some("denied"),
                 };
             }

@@ -513,6 +513,7 @@ pub enum Effect {
         #[cfg(feature = "probe")]
         clock_order: u64,
     },
+    ActionStopped(&'static str),
     Handled { name: StringId, args: Vec<Value> },
     Emit {
         name: StringId,
@@ -613,6 +614,7 @@ impl Effect {
                 #[cfg(feature = "probe")]
                 clock_order,
             },
+            Self::ActionStopped(limit) => Self::ActionStopped(limit),
             Self::Handled { name, ref args } => Self::Handled { name, args: copy(args)? },
             Self::Emit { name, ref args } => Self::Emit {
                 name,

@@ -32,6 +32,12 @@ pub(super) struct Timers {
     entries: BTreeMap<u64, Timer>,
 }
 
+impl Session<'_> {
+    pub fn timers(&self) -> impl ExactSizeIterator<Item = (u64, u8, Option<&str>)> {
+        self.frame.timers.entries.iter().map(|(&id, t)| (id, t.kind, t.key.as_deref()))
+    }
+}
+
 impl Timers {
     pub(super) fn accepts(&self, id: u64) -> bool {
         self.entries.get(&id).is_some_and(|timer| timer.hosted)

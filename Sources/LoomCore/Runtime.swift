@@ -169,6 +169,7 @@ struct UnownedElement {
 
 public final class ElementLink {
     fileprivate var target: UnownedElement?
+    fileprivate var actionID: Int?
     fileprivate var unplaced: [Element] = []
 
     fileprivate init(_ element: Element) {
@@ -712,7 +713,7 @@ public final class Element {
         }
     }
 
-    private var storedLink: ElementLink?
+    fileprivate var storedLink: ElementLink?
     public var link: ElementLink {
         if let link = storedLink { return link }
         let link = ElementLink(self)
@@ -1115,6 +1116,7 @@ public final class LoomRuntime {
         return nil
     }
     package func pageChanged(_ changed: [Int], animation: Double, previous: [Value]?) {
+        animateNextFlush(animation)
         guard !changed.isEmpty else { return }
         let clean = changedSlots.isEmpty
         for slot in changed {
@@ -1125,7 +1127,6 @@ public final class LoomRuntime {
             invalidateListState(slot: slot, fields: nil)
             noteChangedSlot(slot)
         }
-        animateNextFlush(animation)
         if clean { delegate?.loomRuntimeNeedsFlush(self) }
     }
     package func pageEffect(_ kind: UInt8, _ name: String, _ args: [Value], slot: Int = 0, request: UInt64 = 0, branch: Int = 0) {
@@ -1152,11 +1153,10 @@ public final class LoomRuntime {
         case 1: pageCalls.removeValue(forKey: key)?.cancel()
         case 2:
             guard let index = document.functions.firstIndex(of: name), let body = hostActions[index] else { return }
-            actionEffects &+= 1
             body(args, LoomCall(origin: delegate, trust: trust, send: callSend))
         case 3:
-            actionEffects &+= 1
             delegate?.loomRuntime(self, emitted: name, args: args)
+        case 8: lastActionError = name
         case 4:
             guard sourcesStarted, let i = document.sources.firstIndex(where: { Int($0.slot) == slot }), subscriptions.indices.contains(i) else { return }
             let old = subscriptions[i], generation = sourceGeneration
@@ -1218,7 +1218,7 @@ public final class LoomRuntime {
     private func meterLeave() { meter.leave(at: meter.closing ? LoomTraceClock.uptimeNanoseconds() : 0) }
     private var meterExpired: Bool { meter.running && meter.expired(at: LoomTraceClock.uptimeNanoseconds()) }
     private var work = 0, nextCheck = 65_536
-    private var frameWorkStart = 0, actionWorkStart = 0
+    private var frameWorkStart = 0
     private var slotSizes: [Int] = []
     private var remainingStateBytes = LoomRuntimeLimits.stateBytes
     public private(set) var lastActionError: String?
@@ -1240,11 +1240,7 @@ public final class LoomRuntime {
     }
     private var hostActions: [(([Value], LoomCall) -> Void)?] = []
     private var hostAsync: [(([Value], LoomCall) -> Void)?] = []
-    private var hostAsyncAllowed: [Bool] = []
-    private var asyncState: LoomAsyncState?
-    private var handlerDepth = 0
-    private var actionTimers: LoomActionTimers?
-    private var retiredForTimers = false
+    private var lastActionID = 0
     private var hostSources: [(([Value], LoomCall, @escaping (Value) -> Void) -> () -> Void)?] = []
     private var subscriptions: [SourceSubscription] = []
     private var sourceDeps = SlotSet()
@@ -1254,28 +1250,20 @@ public final class LoomRuntime {
     deinit {
         stopSources()
         cancelPageCalls()
-        asyncState?.cancelAll(close: true)
     }
 
     public var defaultAwaitTimeout = LoomRuntimeLimits.defaultAwaitTimeout {
         didSet { if pageSession?.setAwaitTimeout(defaultAwaitTimeout) == false { defaultAwaitTimeout = oldValue } }
     }
 
-    public var pendingAwaitCount: Int { pageCalls.count + (asyncState?.pendingCost ?? 0) }
+    public var pendingAwaitCount: Int { pageCalls.count }
 
     public func cancelPendingAwaits() {
         pageSession?.control("cancelAwaits", nil)
         cancelPageCalls()
-        asyncState?.cancelAll(close: false)
         #if DEBUG || LOOM_DIAGNOSTICS
         diagnostics?.actionDebugger?.reset()
         #endif
-    }
-
-    private func ensureAsyncState() -> LoomAsyncState {
-        let state = asyncState ?? LoomAsyncState()
-        asyncState = state
-        return state
     }
 
     public func stopSources() {
@@ -1309,7 +1297,13 @@ public final class LoomRuntime {
         return RustExpressions(exprs + [call], slots: document.state.count).evaluate(Int32(exprs.count), slots: slots, locals: [], env: hostEnvironment ?? environment, work: &spent, app: trust == .app)
     }
 
-    @_spi(LoomTools) public var developerTimers: [(id: String, kind: LoomTimerKind?, key: String?)] { actionTimers?.inventory ?? [] }
+    @_spi(LoomTools) public var developerTimers: [(id: String, kind: LoomTimerKind?, key: String?)] {
+        guard var reader = pageSession?.request([.string("timers")]), let count = reader.count() else { return [] }
+        return (0 ..< count).compactMap { _ in
+            guard let id = reader.integer(8), let kind = reader.byte().flatMap(LoomTimerKind.init(rawValue:)), let keyed = reader.byte() else { return nil }
+            return ("loom-timer:" + String(id), keyed == 0 ? nil : kind, keyed == 0 ? nil : reader.text())
+        }.sorted { $0.0 < $1.0 }
+    }
 
     public var actionTimerClock: ((LoomTimerKind, Double, @escaping () -> Void) -> (() -> Void)?)?
 
@@ -1318,7 +1312,16 @@ public final class LoomRuntime {
     @_spi(LoomTools) public var developerAwaitClock: ((Double, @escaping () -> Void) -> (() -> Void)?)?
 
     @_spi(LoomTools) public var developerAwaits: [(id: UInt64, exclusive: Bool, timed: Bool)] {
-        (asyncState?.pending.values.map { ($0.id, $0.exclusiveKey != nil, $0.cancelTimer != nil) } ?? []).sorted { $0.0 < $1.0 }
+        suspendedActions.map { ($0.id, $0.exclusive, $0.timed) }
+    }
+
+    private var suspendedActions: [(id: UInt64, exclusive: Bool, timed: Bool, target: String)] {
+        guard !pageCalls.isEmpty, var reader = pageSession?.request([.string("awaits")]), let count = reader.count() else { return [] }
+        return (0 ..< count).compactMap { _ in
+            guard let id = reader.integer(8), let exclusive = reader.byte(), let timed = reader.byte(),
+                  let target = reader.text() else { return nil }
+            return (id, exclusive != 0, timed != 0, target)
+        }.sorted { $0.0 < $1.0 }
     }
 
     private func startSources() {
@@ -1540,7 +1543,6 @@ public final class LoomRuntime {
         hostActions = resolved.actions
         if hasAsync {
             hostAsync = resolved.asyncActions
-            hostAsyncAllowed = resolved.asyncAllowed
         }
         hostSources = resolved.sources
         hostEnvironment = HostEnvironment(inner: environment, pure: resolved.pure)
@@ -1571,7 +1573,6 @@ public final class LoomRuntime {
     private var slotNodes: [Int: Int] = [:]
 
     private func noteChangedSlot(_ slot: Int) {
-        actionEffects &+= 1
         if !slotNodes.isEmpty { slotNodes[slot] = nil }
         var set = SlotSet()
         swap(&set, &changedSlots)
@@ -1594,19 +1595,14 @@ public final class LoomRuntime {
     public weak var replacement: LoomRuntime? {
         didSet {
             if replacement != nil {
-                retiredForTimers = true
                 cancelPageCalls()
                 cancelScheduledActions()
-                asyncState?.cancelAll(close: true)
             }
         }
     }
 
     public func cancelScheduledActions() {
         pageSession?.control("cancel", nil)
-        let timers = actionTimers
-        actionTimers = nil
-        timers?.cancelAll()
     }
 
     private var successor: LoomRuntime? {
@@ -2070,11 +2066,11 @@ public final class LoomRuntime {
     private func handlesAppearance(_ e: Element) -> Bool { e.style.onAppear != nil || e.style.onDisappear != nil || e.children.contains(where: handlesAppearance) }
 
     private func runsExclusiveAction(_ row: Element) -> Bool {
-        guard let running = asyncState?.activeExclusive, !running.isEmpty else { return false }
-        return running.contains { key in
-            guard let element = key.element?.element else { return false }
-            return element === row || element.isDescendant(of: row)
-        }
+        guard !pageCalls.isEmpty else { return false }
+        let targets = Set(suspendedActions.compactMap { Int($0.target) })
+        var held = false
+        row.forEachInSubtree { if let id = $0.storedLink?.actionID, targets.contains(id) { held = true } }
+        return held
     }
 
     private func noteLazyRowWindow(_ list: Element) {
@@ -2411,7 +2407,6 @@ public final class LoomRuntime {
     private var pending = UpdateResult()
     public var willChange: ((Element) -> Void)?
     private var pendingAnimation: Double = 0
-    private var actionEffects = 0
     private var pendingAnimationCurve: LoomCurve?
     private let exprs: [Expr]
     private var propPlanIndex: [Int32] = []
@@ -2562,11 +2557,6 @@ public final class LoomRuntime {
     }
     private let nodes: [Node]
     private let sharesStaticStyles: Bool
-
-    @inline(__always)
-    private func assign(_ s: Int32, _ e: Int32, _ locals: [Value]) {
-        set(slot: Int(s), eval(e, locals))
-    }
 
     let maximumElements: Int
     var permitsPageSession: Bool { trust == .app || exceeded == nil }
@@ -2887,10 +2877,8 @@ public final class LoomRuntime {
         if let pageSession { return pageSession.send([.int(0), .int(slot), value] + (askedCurve?.event ?? [])).contains(slot) }
         var size: Int?
         if trust < .app {
-            guard !running || lastActionError == nil else { return false }
             let available = remainingStateBytes + slotSizes[slot]
             guard let measured = LoomRuntimeLimits.externalSize(value, byteLimit: available) else {
-                if running { lastActionError = "state memory limit" }
                 return false
             }
             size = measured
@@ -3684,16 +3672,6 @@ public final class LoomRuntime {
         performNow(action: action, on: element, arguments: arguments)
     }
 
-    private func debugHandler(_ action: Int32, arguments: [Value]) -> Bool {
-        #if DEBUG || LOOM_DIAGNOSTICS
-        if diagnostics?.actionDebugger != nil {
-            perform(action: action, on: nil, arguments: arguments)
-            return true
-        }
-        #endif
-        return false
-    }
-
     private func performNow(action: Int32, on element: Element?, arguments: [Value]) {
         var locals = element.map { Array($0.scope) } ?? []
         if !dropsArguments(action, on: element) { locals += arguments }
@@ -3701,14 +3679,20 @@ public final class LoomRuntime {
     }
 
     private func dispatchAction(_ action: Int32, on element: Element?, locals: [Value]) {
-        if let pageSession {
-            pageSession.send([.int(9), .int(Int(action)), .list(locals), element.map { .string($0.style.id) } ?? .null] + (askedCurve?.event ?? []))
-            lastActionError = pageSession.timerLimit ? "timer limit" : nil
-            return
+        if pageSession == nil { startPageSession { LoomRustSession($0) } }
+        guard let pageSession else { lastActionError = "unable to open page"; return }
+        var owner = ""
+        if let element, document.actions[Int(action)].exclusive {
+            let link = element.link
+            if link.actionID == nil {
+                lastActionID += 1
+                link.actionID = lastActionID
+            }
+            owner = String(link.actionID ?? 0)
         }
-        let act = document.actions[Int(action)]
-        if act.isAsync { performAsync(action: action, on: element, initialLocals: locals) }
-        else { runTurn(act.ops, locals: locals) }
+        lastActionError = nil
+        pageSession.send([.int(9), .int(Int(action)), .list(locals), .string(owner)] + (askedCurve?.event ?? []))
+        if let error = pageSession.actionError { lastActionError = error }
     }
 
     private func dropsArguments(_ action: Int32, on element: Element?) -> Bool {
@@ -3716,41 +3700,7 @@ public final class LoomRuntime {
         return element.storedStyle.onChange != action && !element.storedStyle.tapPoint
     }
 
-    private func enterTurn() -> Bool {
-        guard !running else { return true }
-        running = true
-        actionSteps = 0
-        if trust < .app { beginRestrictedAction() }
-        return false
-    }
-
-    private func runTurn(_ ops: [ActionOp], locals: [Value]) {
-        meterEnter()
-        defer { meterLeave() }
-        let outer = enterTurn()
-        var locals = locals
-        run(ops, locals: &locals)
-        if !outer { running = false }
-    }
-
-    public static let actionStepLimit = 100_000
-    private var running = false
-    private var actionSteps = 0
     private lazy var rustExpressions = RustExpressions(exprs, slots: document.state.count)
-
-    private func beginRestrictedAction() {
-        actionWorkStart = work
-        lastActionError = nil
-    }
-
-    private func actionCanProceed() -> Bool {
-        if trust == .app { return actionSteps <= Self.actionStepLimit }
-        if let exceeded { lastActionError = exceeded }
-        if actionSteps > Self.actionStepLimit || work - actionWorkStart > LoomRuntimeLimits.actionWork {
-            lastActionError = "action instruction limit"
-        }
-        return lastActionError == nil
-    }
 
     @inline(__always)
     private func eval(_ e: Int32, _ scope: LocalScope) -> Value { scope.withValues { eval(e, $0) } }
@@ -3765,8 +3715,8 @@ public final class LoomRuntime {
         let i = Int(e)
         guard exprs.indices.contains(i) else { return .null }
         if trust < .app {
-            if exceeded != nil || (running && !actionCanProceed()) { return .null }
-            if !running && work - frameWorkStart > LoomRuntimeLimits.frameWork { exceeded = "frame instruction limit" }
+            if exceeded != nil { return .null }
+            if work - frameWorkStart > LoomRuntimeLimits.frameWork { exceeded = "frame instruction limit" }
             else if work >= nextCheck {
                 nextCheck = work + 65_536
                 if meterExpired { exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s" }
@@ -3782,28 +3732,17 @@ public final class LoomRuntime {
     }
 
     private func interpret(_ i: Int, _ locals: ValueBuffer, _ profiler: LoomProfiler?) -> Value {
-        let probe = profiler?.probe, restricted = trust < .app, before = work
+        let probe = profiler?.probe, restricted = trust < .app
         var spent = 0
         probe?.beginEvaluation(Int32(i))
         let value = rustExpressions.evaluate(Int32(i), slots: exprs[i].deps.picked(from: slots), locals: Array(locals), env: hostEnvironment ?? environment, work: &spent, app: !restricted)
         let pending = probe?.endEvaluation()
         work += spent
-        if !(restricted && running), spent > (restricted ? VM.stepLimit : LoomRuntimeLimits.appExpressionSteps) { recordLimit("expression instruction limit", Int32(i), profiler) }
+        if spent > (restricted ? VM.stepLimit : LoomRuntimeLimits.appExpressionSteps) { recordLimit("expression instruction limit", Int32(i), profiler) }
         if let pending, let profiler {
             profiler.record(profiler.trace(pending.fault, frames: pending.frames, arguments: pending.arguments, document: document, redactor: redactor()))
         }
-        if restricted && running {
-            if work - before > VM.stepLimit { lastActionError = "expression instruction limit" }
-            guard actionCanProceed() else {
-                if pending == nil, let message = exceeded ?? lastActionError { recordLimit(message, Int32(i), profiler) }
-                return .null
-            }
-        }
         return value
-    }
-
-    private lazy var callCancelAwaits: () -> Void = { [weak self] in
-        self?.cancelPendingAwaits()
     }
 
     private lazy var callSend: (String, [Value]) -> Void = { [weak self] name, values in
@@ -3811,504 +3750,6 @@ public final class LoomRuntime {
     }
 
     private func listCount(_ slot: Int) -> Int? { if let pageSession { return pageSession.listCount(slot) }; return swiftSlots[slot].asList?.count }
-
-    private func listItem(_ slot: Int, _ index: Value) -> (Int, Value)? {
-        guard case let .list(l) = slots[slot], let i = index.asInt, i >= 0, i < l.count else { return nil }
-        return (i, l[i])
-    }
-
-    private func appendItem(slot: Int, eval: () -> Value) {
-        guard let count = listCount(slot) else {
-            let item = eval()
-            let l = [item]
-            if admitsEdit(item, .list(l)) { set(slot: slot, .list(l)) }
-            return
-        }
-        guard count < VM.collectionLimit else { return }
-        let item = eval()
-        editList(slot: slot, written: item, removed: nil, added: item) { $0.append(item) }
-    }
-
-    private func removeItem(slot: Int, at index: Value) {
-        guard let (i, old) = listItem(slot, index) else { return }
-        editList(slot: slot, written: .null, removed: old, added: nil) { $0.remove(at: i) }
-    }
-
-    private func editItem(slot: Int, at index: Value, written: Value, _ edit: (inout Value) -> Bool) {
-        guard let (i, old) = listItem(slot, index) else { return }
-        var item = old
-        guard edit(&item), item != old else { return }
-        editList(slot: slot, written: written, removed: old, added: item) { $0[i] = item }
-    }
-
-    private func editList(slot: Int, written: Value, removed: Value?, added: Value?, _ mutate: (inout [Value]) -> Void) {
-        guard !isPreparingLazyRowResource, slot >= 0, slot < slots.count, listCount(slot) != nil else { return }
-        #if DEBUG || LOOM_DIAGNOSTICS
-        if diagnostics != nil, case var .list(l) = slots[slot] {
-            mutate(&l)
-            if added == nil || admitsEdit(written, .list(l)) { set(slot: slot, .list(l)) }
-            return
-        }
-        #endif
-        var size = 0
-        if trust < .app {
-            guard !running || lastActionError == nil else { return }
-            let before = removed.flatMap(LoomRuntimeLimits.itemSize) ?? 0
-            guard let after = added.map(LoomRuntimeLimits.itemSize) ?? 0 else {
-                if running { lastActionError = "state memory limit" }
-                return
-            }
-            size = slotSizes[slot] - before + after
-            guard size <= remainingStateBytes + slotSizes[slot] else {
-                if running { lastActionError = "state memory limit" }
-                return
-            }
-        }
-        let charged = added != nil && (trust < .app || written.isCollection)
-        var nodes = charged || added == nil || removed == nil ? slotNodes[slot] : nil
-        if charged || nodes != nil {
-            let growth = (added.map(LoomRuntimeLimits.itemNodes) ?? 0) - (removed.map(LoomRuntimeLimits.itemNodes) ?? 0)
-            if nodes == nil, growth > 0 { nodes = LoomRuntimeLimits.consumed(slots[slot]) }
-            nodes = nodes.map { $0 + growth }
-            if charged, growth > 0, let nodes, nodes > LoomRuntimeLimits.valueNodes { return }
-        }
-        var value = Value.null
-        swap(&value, &slots[slot])
-        guard case var .list(l) = value else {
-            swap(&value, &slots[slot])
-            return
-        }
-        value = .null
-        mutate(&l)
-        if trust < .app {
-            remainingStateBytes += slotSizes[slot] - size
-            slotSizes[slot] = size
-        }
-        if let mainState = offMainMain, !mainState.suppressInvalidation { invalidateOffMainSlot(slot, mainState) }
-        let wasClean = changedSlots.isEmpty
-        changedFields[slot] = nil
-        invalidateListState(slot: slot, fields: nil)
-        slots[slot] = .list(l)
-        noteChangedSlot(slot)
-        if let nodes { slotNodes[slot] = nodes }
-        if wasClean { delegate?.loomRuntimeNeedsFlush(self) }
-    }
-
-    @inline(__always)
-    private func admitsEdit(_ written: Value, _ result: @autoclosure () -> Value) -> Bool {
-        if trust >= .app, !written.isCollection { return true }
-        return LoomRuntimeLimits.admits(result())
-    }
-
-    private func runScheduled(_ ops: [ActionOp], locals: [Value]) {
-        let previous = isHandlingDirectInput
-        isHandlingDirectInput = false
-        defer { isHandlingDirectInput = previous }
-        runTurn(ops, locals: locals)
-        delegate?.loomRuntimeNeedsFlush(self)
-    }
-
-    private func schedule(_ kind: LoomTimerKind, key: Int32?, delay: Int32, target: LoomTimerTarget, ops: [ActionOp], locals: inout [Value]) {
-        var result = LoomActionTimers.Scheduling.rejected
-        let seconds = eval(delay, locals).asDouble
-        let name = key.flatMap { eval($0, locals).asString }
-        if let seconds, (key == nil || (name?.utf8.count ?? Int.max) <= 128),
-           !retiredForTimers, Thread.isMainThread, trust == .app || LoomRuntimeLimits.admits(.list(locals)) {
-            let scheduler = actionTimers ?? LoomActionTimers(clock: actionTimerClock)
-            let snapshot = locals
-            result = scheduler.schedule(kind, key: name, seconds: seconds, trust: trust) { [weak self] handle in
-                guard let self else { return }
-                var capture = snapshot
-                target.storeLocally(handle, in: &capture)
-                self.traceInput?("timer", String(describing: kind), [.double(seconds), .string(name ?? "")])
-                self.runScheduled(ops, locals: capture)
-            }
-            if case .scheduled = result, actionTimers == nil {
-                actionTimers = scheduler
-                delegate?.loomRuntimeWillScheduleActions(self)
-            }
-        }
-        let handle: Value
-        switch result {
-        case let .scheduled(value): handle = value
-        case .rejected:
-            if trust < .app { lastActionError = "timer limit" }
-            handle = .null
-        case .suppressed:
-            if case .bind = target { locals.append(.null) }
-            return
-        }
-        if case let .state(index) = target { set(slot: Int(index), handle) }
-        target.storeLocally(handle, in: &locals)
-        if kind == .throttle, !handle.isNull { run(ops, locals: &locals) }
-    }
-
-    @inline(__always)
-    private func apply(_ op: ActionOp, _ locals: inout [Value]) {
-        switch op {
-        case let .set(s, e): assign(s, e, locals)
-        case let .append(s, e): appendItem(slot: Int(s), eval: { eval(e, locals) })
-        case let .remove(s, e): removeItem(slot: Int(s), at: eval(e, locals))
-        case let .toggle(s): set(slot: Int(s), .bool(!slots[Int(s)].isTruthy))
-        case let .emit(name, args):
-            let values = args.map { eval($0, locals) }
-            if handlerDepth < 8, let h = document.handlers.first(where: { $0.name == name }) {
-                #if DEBUG || LOOM_DIAGNOSTICS
-                observeEvent(name, values, handled: true)
-                #endif
-                handlerDepth += 1
-                let handlerArgs = Array(values.prefix(h.parameters)) + Array(repeating: Value.null, count: max(0, h.parameters - values.count))
-                let handlerAction = document.actions[Int(h.action)]
-                if !debugHandler(h.action, arguments: handlerArgs) {
-                    if handlerAction.isAsync {
-                        performAsync(action: h.action, on: nil, initialLocals: handlerArgs)
-                    } else {
-                        var handlerLocals = handlerArgs
-                        run(handlerAction.ops, locals: &handlerLocals)
-                    }
-                }
-                handlerDepth -= 1
-            } else {
-                #if DEBUG || LOOM_DIAGNOSTICS
-                observeEvent(name, values, handled: false)
-                #endif
-                actionEffects &+= 1
-                delegate?.loomRuntime(self, emitted: name, args: values)
-            }
-        case let .setField(s, i, f, e):
-            let newValue = eval(e, locals)
-            let index = eval(i, locals)
-            switch listCount(Int(s)) != nil ? .null : slots[Int(s)] {
-            case .null:
-                editItem(slot: Int(s), at: index, written: newValue) { item in
-                    guard case var .record(r) = item else { return false }
-                    item = .null
-                    r[f] = newValue
-                    item = .record(r)
-                    return true
-                }
-            case var .record(r):
-                let indexExpr = Int(i)
-                guard exprs.indices.contains(indexExpr) else { break }
-                if index.isNull, exprs[indexExpr].code == [.push(.null)] {
-                    r[f] = newValue
-                } else {
-                    let key = index.text
-                    guard case var .record(item)? = r[key] else { break }
-                    item[f] = newValue
-                    r[key] = .record(item)
-                }
-                guard admitsEdit(newValue, .record(r)) else { break }
-                set(slot: Int(s), .record(r))
-            default: break
-            }
-        case let .timer(kind, key, delay, target, inner):
-            schedule(kind, key: key, delay: delay, target: target, ops: inner, locals: &locals)
-        case let .cancelTimer(expr): actionTimers?.cancel(eval(expr, locals))
-        case let .setIndex(s, i, e):
-            let newValue = eval(e, locals)
-            let index = eval(i, locals)
-            switch listCount(Int(s)) != nil ? .null : slots[Int(s)] {
-            case .null:
-                editItem(slot: Int(s), at: index, written: newValue) { item in
-                    item = newValue
-                    return true
-                }
-            case var .record(r):
-                r[index.text] = newValue
-                guard r.count <= VM.collectionLimit, admitsEdit(newValue, .record(r)) else { break }
-                set(slot: Int(s), .record(r))
-            default: break
-            }
-        case let .setLocal(i, e): setLocal(&locals, i, eval(e, locals))
-        case let .host(f, args):
-            guard Int(f) < hostActions.count, let body = hostActions[Int(f)] else { break }
-            let values = args.map { eval($0, locals) }
-            guard actionCanProceed() else { break }
-            actionEffects &+= 1
-            body(values, LoomCall(origin: delegate, trust: trust, cancelAwaits: callCancelAwaits, send: callSend))
-        case .animate, .ifElse, .bind, .awaitHost, .awaitGroup, .jump: break
-        }
-    }
-
-    private func run(_ ops: [ActionOp], locals: inout [Value]) {
-        if rustOnly { document.refused("vm.action", #function, ""); return }
-        guard locals.count <= LoomRuntimeLimits.actionLocals else { return }
-        let scope = locals.count
-        defer { if locals.count > scope { locals.removeLast(locals.count - scope) } }
-        for op in ops {
-            actionSteps += 1
-            guard actionCanProceed() else { return }
-            switch op {
-            case let .animate(d, inner):
-                let requested = pendingAnimation, effects = actionEffects
-                pendingAnimation = max(requested, Double(d) / 1000)
-                run(inner, locals: &locals)
-                if actionEffects == effects { pendingAnimation = requested }
-            case let .ifElse(c, t, o): run(eval(c, locals).isTruthy ? t : o, locals: &locals)
-            case let .bind(e):
-                guard locals.count < LoomRuntimeLimits.actionLocals else { return }
-                locals.append(eval(e, locals))
-            case let .jump(target): runAsyncTrampoline(startAction: target, locals: &locals, exclusiveKey: nil)
-            default: apply(op, &locals)
-            }
-        }
-    }
-
-    private enum AsyncStepResult {
-        case finished
-        case jump(Int32)
-        case suspended
-        case aborted
-    }
-
-    @inline(__always)
-    private func setLocal(_ locals: inout [Value], _ index: Int32, _ value: Value) {
-        let idx = Int(index)
-        guard idx >= 0 && idx < LoomRuntimeLimits.actionLocals else { return }
-        if idx < locals.count {
-            locals[idx] = value
-        } else {
-            while locals.count < idx { locals.append(.null) }
-            locals.append(value)
-        }
-    }
-
-    private func performAsync(action: Int32, on element: Element?, initialLocals: [Value]) {
-        if rustOnly { document.refused("vm.async", #function, element?.style.id ?? ""); return }
-        guard Int(action) < document.actions.count else { return }
-        guard initialLocals.count <= LoomRuntimeLimits.actionLocals, asyncState?.closed != true, replacement == nil else { return }
-        let act = document.actions[Int(action)]
-        let key: LoomExclusiveKey?
-        if act.exclusive {
-            let k = LoomExclusiveKey(action: action, element: element?.link)
-            let state = ensureAsyncState()
-            if state.activeExclusive.contains(k) { return }
-            state.activeExclusive.insert(k)
-            key = k
-        } else {
-            key = nil
-        }
-        var locals = initialLocals
-        runAsyncTrampoline(startAction: action, locals: &locals, exclusiveKey: key)
-    }
-
-    private func runAsyncTrampoline(startAction: Int32, locals: inout [Value], exclusiveKey: LoomExclusiveKey?, debugEntry: Bool = false) {
-        meterEnter()
-        defer { meterLeave() }
-        let outer = enterTurn()
-        defer { if !outer { running = false } }
-        var current = startAction
-        #if DEBUG || LOOM_DIAGNOSTICS
-        var canPause = debugEntry
-        #endif
-        while current >= 0 && Int(current) < document.actions.count {
-            if asyncState?.closed == true || replacement != nil {
-                if let key = exclusiveKey { asyncState?.activeExclusive.remove(key) }
-                return
-            }
-            #if DEBUG || LOOM_DIAGNOSTICS
-            if canPause, let debugger = diagnostics?.actionDebugger {
-                let snapshot = locals
-                let action = current
-                if debugger.intercept(action, resume: { [weak self] in
-                    var restored = snapshot
-                    self?.runAsyncTrampoline(startAction: action, locals: &restored, exclusiveKey: exclusiveKey)
-                    if let self { self.delegate?.loomRuntimeNeedsFlush(self) }
-                }) { return }
-            }
-            canPause = true
-            #endif
-            let step = runAsyncOps(document.actions[Int(current)].ops, locals: &locals, exclusiveKey: exclusiveKey)
-            switch step {
-            case let .jump(next):
-                actionSteps += 1
-                guard actionCanProceed() else {
-                    if let key = exclusiveKey { asyncState?.activeExclusive.remove(key) }
-                    return
-                }
-                current = next
-            case .suspended: return
-            case .finished, .aborted:
-                if let key = exclusiveKey { asyncState?.activeExclusive.remove(key) }
-                return
-            }
-        }
-        if let key = exclusiveKey { asyncState?.activeExclusive.remove(key) }
-    }
-
-    private func runAsyncOps(_ ops: [ActionOp], locals: inout [Value], exclusiveKey: LoomExclusiveKey?) -> AsyncStepResult {
-        for op in ops {
-            actionSteps += 1
-            guard actionCanProceed() else { return .aborted }
-            switch op {
-            case let .animate(d, inner):
-                let requested = pendingAnimation, effects = actionEffects
-                pendingAnimation = max(requested, Double(d) / 1000)
-                let base = locals.count
-                let r = runAsyncOps(inner, locals: &locals, exclusiveKey: exclusiveKey)
-                if actionEffects == effects { pendingAnimation = requested }
-                guard case .finished = r else { return r }
-                locals.removeLast(locals.count - base)
-            case let .ifElse(c, t, o):
-                let base = locals.count
-                let r = runAsyncOps(eval(c, locals).isTruthy ? t : o, locals: &locals, exclusiveKey: exclusiveKey)
-                guard case .finished = r else { return r }
-                locals.removeLast(locals.count - base)
-            case let .bind(e):
-                guard locals.count < LoomRuntimeLimits.actionLocals else { return .aborted }
-                locals.append(eval(e, locals))
-            case let .jump(target): return .jump(target)
-            case let .awaitHost(function, args, timeout, resultLocal, resume, catchLocal, onError):
-                return dispatchAwait(
-                    branches: [LoomAwaitBranch(function: function, args: args)],
-                    race: nil,
-                    timeout: timeout,
-                    resultLocal: resultLocal,
-                    resume: resume,
-                    catchLocal: catchLocal,
-                    onError: onError,
-                    locals: &locals,
-                    exclusiveKey: exclusiveKey
-                )
-            case let .awaitGroup(race, branches, timeout, resultLocal, resume, catchLocal, onError):
-                return dispatchAwait(branches: branches, race: race, timeout: timeout, resultLocal: resultLocal, resume: resume,
-                                     catchLocal: catchLocal, onError: onError, locals: &locals, exclusiveKey: exclusiveKey)
-            default: apply(op, &locals)
-            }
-        }
-        return .finished
-    }
-
-    private func dispatchAwait(branches: [LoomAwaitBranch], race: Bool?, timeout: Int32, resultLocal: Int32, resume: Int32, catchLocal: Int32, onError: Int32, locals: inout [Value], exclusiveKey: LoomExclusiveKey?) -> AsyncStepResult {
-        func failNow(_ message: String) -> AsyncStepResult {
-            if onError >= 0 {
-                if catchLocal >= 0 { setLocal(&locals, catchLocal, .string(message)) }
-                return .jump(onError)
-            }
-            return .aborted
-        }
-        let arguments = branches.map { $0.args.map { eval($0, locals) } }
-        guard actionCanProceed() else { return .aborted }
-        if trust < .app, LoomRuntimeLimits.externalSize(.list(locals), byteLimit: 1 << 20) == nil { return failNow("limit") }
-        let state = ensureAsyncState()
-        let requested = timeout < 0 ? Value.null : eval(timeout, locals)
-        let interval = requested == .null ? defaultAwaitTimeout : requested.asDouble
-        guard let interval, interval > 0, interval.isFinite || requested == .null else { return failNow("timeout") }
-        let seconds = min(interval, LoomRuntimeLimits.maxAwaitTimeout(for: trust))
-        var bodies: [([Value], LoomCall) -> Void] = []
-        for branch in branches {
-            let index = Int(branch.function)
-            guard hostAsyncAllowed.indices.contains(index), hostAsyncAllowed[index] else { return failNow("denied") }
-            guard hostAsync.indices.contains(index), let body = hostAsync[index] else { return failNow("unimplemented") }
-            bodies.append(body)
-        }
-        guard !state.closed && replacement == nil, actionCanProceed() else { return .aborted }
-        guard !branches.isEmpty, state.pendingCost + branches.count <= LoomRuntimeLimits.maxPendingAwaits(for: trust) else { return failNow("limit") }
-        guard state.takeRateToken(trust: trust, count: branches.count) else { return failNow("rate") }
-
-        let callId = state.nextCallId
-        state.nextCallId &+= 1
-        let token = LoomCallToken { [weak self] result in
-            self?.enqueueAsyncCompletion(id: callId, result: result, immediateOnMain: false)
-        }
-        let cont = LoomPendingAwait(
-            id: callId,
-            token: token,
-            locals: locals,
-            resultLocal: resultLocal,
-            resume: resume,
-            catchLocal: catchLocal,
-            onError: onError,
-            exclusiveKey: exclusiveKey,
-            cost: branches.count
-        )
-        let waivable = trust >= .app
-        let expire: () -> Void = { [weak self, weak token] in
-            guard let self, let token, !(waivable && token.waivesTimeout), token.claimTimeout() else { return }
-            self.enqueueAsyncCompletion(id: callId, result: .failure(LoomCallError(value: .string("timeout"))), immediateOnMain: true)
-        }
-        state.pending[callId] = cont
-        if let cancel = developerAwaitClock?(seconds, expire) {
-            cont.cancelTimer = cancel
-        } else if let hostTime = LoomStandardLibrary.hostTime {
-            cont.cancelTimer = hostTime.wait(seconds, expire)
-        } else {
-            let timer = DispatchSource.makeTimerSource(queue: .main)
-            let ns = UInt64(seconds * 1_000_000_000)
-            timer.schedule(deadline: .now() + .nanoseconds(Int(min(ns, UInt64(Int.max)))))
-            timer.setEventHandler(handler: expire)
-            cont.cancelTimer = { timer.cancel() }
-            timer.resume()
-        }
-
-        let group = race.map { LoomAsyncGroup(parent: token, race: $0, count: branches.count) }
-        for index in bodies.indices {
-            if index > 0, token.isCancelled { break }
-            bodies[index](arguments[index], asyncCall(callId, group?.tokens[index] ?? token))
-        }
-        return .suspended
-    }
-
-    private func enqueueAsyncCompletion(id: UInt64, result: Result<Value, LoomCallError>, immediateOnMain: Bool) {
-        guard let state = asyncState else { return }
-        let shouldSchedule = state.enqueue(id: id, result: result)
-        if immediateOnMain && Thread.isMainThread {
-            drainAsyncCompletions()
-        } else if shouldSchedule {
-            DispatchQueue.main.async { [weak self] in
-                self?.drainAsyncCompletions()
-            }
-        }
-    }
-
-    private func drainAsyncCompletions() {
-        let previous = isHandlingDirectInput
-        isHandlingDirectInput = false
-        defer { isHandlingDirectInput = previous }
-        guard let state = asyncState, !state.closed, replacement == nil else { return }
-        var processed = 0
-        while processed < 4096 {
-            let batch = state.takeCompleted()
-            if batch.isEmpty { break }
-            for (callId, result) in batch {
-                if state.closed || replacement != nil { return }
-                guard let cont = state.pending.removeValue(forKey: callId) else { continue }
-                cont.stopTimer()
-                processed += 1
-                let checked: Result<Value, LoomCallError>
-                switch result {
-                case let .success(value) where trust < .app && LoomRuntimeLimits.externalSize(value, byteLimit: 1 << 20) == nil:
-                    checked = .failure(LoomCallError(value: .string("limit")))
-                case let .failure(error) where trust < .app && LoomRuntimeLimits.externalSize(error.value, byteLimit: 1 << 20) == nil:
-                    checked = .failure(LoomCallError(value: .string("limit")))
-                default: checked = result
-                }
-                switch checked {
-                case let .success(value):
-                    if cont.resultLocal >= 0 { setLocal(&cont.locals, cont.resultLocal, value) }
-                    runAsyncTrampoline(startAction: cont.resume, locals: &cont.locals, exclusiveKey: cont.exclusiveKey, debugEntry: true)
-                case let .failure(err):
-                    if cont.onError >= 0 {
-                        if cont.catchLocal >= 0 { setLocal(&cont.locals, cont.catchLocal, err.value) }
-                        runAsyncTrampoline(startAction: cont.onError, locals: &cont.locals, exclusiveKey: cont.exclusiveKey, debugEntry: true)
-                    } else if let key = cont.exclusiveKey {
-                        state.activeExclusive.remove(key)
-                    }
-                }
-            }
-        }
-        if processed > 0 { delegate?.loomRuntimeNeedsFlush(self) }
-        state.queueLock.lock()
-        let more = !state.completed.isEmpty && !state.closed
-        if more && !state.drainScheduled {
-            state.drainScheduled = true
-            state.queueLock.unlock()
-            DispatchQueue.main.async { [weak self] in self?.drainAsyncCompletions() }
-        } else {
-            state.queueLock.unlock()
-        }
-    }
 
     public func writeBinding(_ element: Element, _ value: Value, newValue: Value? = nil) {
         guard let slot = element.storedStyle.binding else { return }
@@ -7226,7 +6667,7 @@ public final class LoomRuntime {
     }
 
     private func revealRowOffsets(_ list: Element, _ node: Node, _ items: [Value]) -> [String: Int]? {
-        guard trust == .app, !running, !hasLazyRowResources, !hasFlushListOps, pendingListOps.isEmpty,
+        guard trust == .app, !hasLazyRowResources, !hasFlushListOps, pendingListOps.isEmpty,
               list.displayOrder == nil, (256...65_536).contains(items.count) else { return nil }
         switch list.revealRowLookup {
         case let .indexed(offsets):

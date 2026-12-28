@@ -440,6 +440,30 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     *reason = Reason::Stale;
                     return waiting.then(Vec::new);
                 }
+                [Input::Text("timers")] => {
+                    let timers = session.timers();
+                    let mut out = frame::Writer(Vec::new());
+                    out.count(timers.len())?;
+                    for (id, kind, key) in timers {
+                        out.u64(id)?;
+                        out.byte(kind)?;
+                        out.byte(u8::from(key.is_some()))?;
+                        if let Some(key) = key { out.string(key)?; }
+                    }
+                    return Some(out.0);
+                }
+                [Input::Text("awaits")] => {
+                    let pending = session.pending_awaits();
+                    let mut out = frame::Writer(Vec::new());
+                    out.count(pending.len())?;
+                    for (id, exclusive, timed, target) in pending {
+                        out.u64(id)?;
+                        out.byte(u8::from(exclusive))?;
+                        out.byte(u8::from(timed))?;
+                        out.string(target)?;
+                    }
+                    return Some(out.0);
+                }
                 [Input::Text("awaitTimeout"), seconds] => {
                     let seconds = number(seconds)?;
                     live.page.with_session(|s| s.set_default_await_timeout(seconds)).ok()?;
@@ -545,6 +569,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         *reason = Reason::Stale;
                         return None;
                     }
+                    let action = matches!(command, Event::Action(..) | Event::ActionFor(..));
                     let written = match *list(input)? {
                         [Input::Int(12), slot, known, ..] => Some((SlotId(integer(slot)?), optional_integer(known)?)),
                         _ => None,
@@ -575,6 +600,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             if let loom_runtime::values::Error::Limit(limit) = error {
                                 *reason = match limit {
                                     "timer limit" => Reason::TimerLimit,
+                                    "action instruction limit" => Reason::ActionLimit,
+                                    "instruction limit" if action => Reason::ExpressionLimit,
+                                    "value arena" => Reason::ArenaLimit,
+                                    "state memory limit" => Reason::StateLimit,
                                     "element count" => Reason::ElementLimit,
                                     "evaluation time" => Reason::TimeLimit,
                                     "frame work" | "instruction limit" => Reason::FrameLimit,

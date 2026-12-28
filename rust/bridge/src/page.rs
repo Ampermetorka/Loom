@@ -87,6 +87,10 @@ enum Reason {
     FrameLimit = 9,
     TimeLimit = 10,
     ElementLimit = 11,
+    ActionLimit = 12,
+    ExpressionLimit = 13,
+    ArenaLimit = 14,
+    StateLimit = 15,
 }
 
 impl Reason {

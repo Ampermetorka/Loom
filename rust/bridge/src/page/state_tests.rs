@@ -1882,6 +1882,8 @@ fn exclusive_owners_and_recorded_events_survive_a_resumption() {
     assert_eq!(&start("row1", 2)[16..20], &1u32.to_le_bytes());
     assert_eq!(&start("row1", 7)[16..20], &0u32.to_le_bytes());
     assert_eq!(&start("row3", 9)[16..20], &1u32.to_le_bytes());
+    let waiting = || ask(page, &[text("awaits")]).unwrap();
+    assert_eq!(&waiting()[..4], &2u32.to_le_bytes());
     for (id, n) in [(2, 9), (1, 2)] {
         let reply = finish(id);
         assert_eq!(&reply[20..24], &2u32.to_le_bytes());
@@ -1889,6 +1891,44 @@ fn exclusive_owners_and_recorded_events_survive_a_resumption() {
                                   vec![3], text("forwarded")[1..].to_vec(), list(&[int(n)])[1..].to_vec()].concat());
     }
     assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), int(11));
+    assert_eq!(waiting(), 0u32.to_le_bytes());
+    assert!(crate::free(page));
+}
+
+#[test]
+fn a_restricted_page_keeps_its_lower_element_limit_after_opening() {
+    extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
+    let doc = motion_tests::test_document(r#"
+        state n = 1
+        on grow() { n = 40 }
+        VStack { for i in range(n) { Rect() } }
+    "#);
+    let open = |limit| {
+        let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs"), text("elementLimit"), int(limit)]);
+        open_hosted(Some(&doc), 0, Some(&config), host::Asker::new(0, noop))
+    };
+    assert_eq!(open(1).reason, super::Reason::ElementLimit as u32);
+    assert_eq!(open(100_001).state, crate::REFUSED);
+    let page = open(16);
+    assert_eq!(page.state, crate::DONE);
+    let event = list(&[int(9), int(0), list(&[]), text("")]);
+    let request = [b"LPS1LPI1".to_vec(), list(&[text("send"), int(1), event])].concat();
+    assert_eq!(step(page.id, Some(&request), Output::Advance).reason, super::Reason::ElementLimit as u32);
+    assert_eq!(ask(page.id, &[text("read"), int(0)]).unwrap(), int(1));
+    assert!(crate::free(page.id));
+}
+
+#[test]
+fn an_emitted_event_keeps_the_animation_for_the_answer_of_the_host() {
+    let page = motion_tests::test_page(r#"
+        state open = false
+        on ask() { withAnimation(0.3) { emit("load") } }
+        on idle() { withAnimation(0.5) { open = false } }
+        Rect()
+    "#);
+    let send = |name| ask(page, &[text("send"), int(1), list(&[int(1), text(name), list(&[])])]).unwrap();
+    assert_eq!(&send("ask")[..4], &300u32.to_le_bytes());
+    assert_eq!(&send("idle")[..4], &0u32.to_le_bytes());
     assert!(crate::free(page));
 }
 
@@ -1922,7 +1962,9 @@ fn a_host_clock_fires_only_the_live_timer_and_keeps_the_actions_in_rust() {
     let start = || ask(page, &[text("send"), int(1), list(&[int(1), text("go"), list(&[])]), vec![2]]).unwrap();
     let fire = |timer| ask(page, &[text("tick"), int(timer)]);
     let value = || ask(page, &[text("read"), int(0)]).unwrap();
+    let timers = || ask(page, &[text("timers")]).unwrap();
     let scheduled = start();
+    assert_eq!(&timers()[..4], &1u32.to_le_bytes());
     assert_eq!(scheduled[4..12], f64::INFINITY.to_le_bytes());
     assert_eq!(&scheduled[16..20], &3u32.to_le_bytes());
     assert!(fire(1).is_none());
@@ -1931,6 +1973,7 @@ fn a_host_clock_fires_only_the_live_timer_and_keeps_the_actions_in_rust() {
     assert!(fire(2).is_none());
     assert_eq!(value(), int(2));
     assert!(fire(3).is_some());
+    assert_eq!(timers(), 0u32.to_le_bytes());
     assert_eq!(value(), int(4));
     start();
     ask(page, &[text("cancel")]).unwrap();

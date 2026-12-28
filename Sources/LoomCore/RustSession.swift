@@ -116,7 +116,17 @@ package final class LoomRustSession {
     private var cancelWake: (() -> Void)?, due = Double.infinity, clock = 0.0
     package var windowClock: (() -> Double)?
     private var timers: LoomActionTimers?
-    var timerLimit: Bool { failure as? LoomPageFailure == .timerLimit }
+    var actionError: String? {
+        switch failure as? LoomPageFailure {
+        case .timerLimit: return "timer limit"
+        case .actionLimit: return "action instruction limit"
+        case .expressionLimit: return "expression instruction limit"
+        case .arenaLimit: return "value arena"
+        case .stateLimit: return "state memory limit"
+        case .elementLimit: return runtime?.exceeded
+        default: return nil
+        }
+    }
     package var dirty = true, changesFromRender = false
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = []
     static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
@@ -346,10 +356,10 @@ package final class LoomRustSession {
               (changed.last ?? -1) < slots, zip(changed, changed.dropFirst()).allSatisfy(<), let effects = reader.count() else { return nil }
         var actions: [() -> Void] = []
         for _ in 0 ..< effects {
-            guard let kind = reader.byte(), kind <= 7 else { return nil }
+            guard let kind = reader.byte(), kind <= 8 else { return nil }
             if kind == 5 || kind == 6 {
                 guard let id = reader.integer(8), id <= Int.max, let timers else { return nil }
-                if kind == 6 { actions.append { timers.cancel(.string(String(id))) }; continue }
+                if kind == 6 { actions.append { timers.cancel(id) }; continue }
                 guard let type = reader.byte().flatMap(LoomTimerKind.init(rawValue:)), let seconds = reader.double(), (0...3600).contains(seconds) else { return nil }
                 actions.append { timers.host(id, type, seconds) { [weak self] in _ = self?.accept([.string("tick"), .int(Int(id))]) } }
                 continue

@@ -1311,6 +1311,7 @@ impl<'a> Turn<'a, '_> {
                     }
                     #[cfg(feature = "probe")]
                     let clock_order = self.next_clock_order()?;
+                    self.state.animation_ms = self.state.animation_ms.max(self.animation_ms);
                     self.state.effects.push(Effect::Action {
                         function: call.function,
                         args,
@@ -1337,6 +1338,7 @@ impl<'a> Turn<'a, '_> {
                         result?;
                     } else {
                         self.journal(Moment::Emitted { name: label, arguments: &args });
+                        self.state.animation_ms = self.state.animation_ms.max(self.animation_ms);
                         self.state.effects.push(Effect::Emit { name, args });
                     }
                 }
@@ -2517,7 +2519,12 @@ impl<'a> Session<'a> {
                         .map(|v| v.value(&self.document.constants, &mut turn.state.arena))
                         .collect::<Result<Vec<_>>>()?;
                     let owner = if let Event::ActionFor(_, _, owner) = *event { Some(owner) } else { None };
-                    turn.action_for(action, &mut locals, 0, owner)?;
+                    match turn.action_for(action, &mut locals, 0, owner) {
+                        Err(Error::Limit(limit @ ("timer limit" | "state memory limit"))) if owner.is_some() => {
+                            turn.state.effects.push(Effect::ActionStopped(limit));
+                        }
+                        result => result?,
+                    }
                 }
                 Event::Handler(name, args)
                 | Event::SourceHandler {
