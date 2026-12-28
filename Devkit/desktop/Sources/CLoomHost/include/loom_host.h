@@ -828,9 +828,9 @@ void loom_web_reload(uint32_t id);
 void loom_web_stop(uint32_t id);
 void loom_web_call(uint32_t id, uint64_t ticket, const char *_Nonnull method, const char *_Nonnull parameters);
 void loom_web_set_background(uint32_t id, uint8_t red, uint8_t green, uint8_t blue);
-void loom_web_place(uint32_t id, uint64_t window, LoomWebArea area, LoomWebArea clip, double scale, LoomWebAreas covers, bool reachable);
-static inline void loom_web_place_under(uint32_t id, uint64_t window, LoomWebArea area, LoomWebArea clip, double scale, const LoomWebArea *_Nonnull covers, size_t count, bool reachable) {
-    loom_web_place(id, window, area, clip, scale, (LoomWebAreas){covers, count}, reachable);
+void loom_web_place(uint32_t id, uint64_t window, LoomWebArea area, LoomWebArea clip, double scale, LoomWebAreas covers, bool reachable, bool is_dark);
+static inline void loom_web_place_under(uint32_t id, uint64_t window, LoomWebArea area, LoomWebArea clip, double scale, const LoomWebArea *_Nonnull covers, size_t count, bool reachable, bool is_dark) {
+    loom_web_place(id, window, area, clip, scale, (LoomWebAreas){covers, count}, reachable, is_dark);
 }
 void loom_web_hide(uint32_t id);
 void loom_web_focus(uint32_t id, int32_t step);
