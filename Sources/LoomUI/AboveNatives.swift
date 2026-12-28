@@ -345,38 +345,13 @@ extension LoomView {
 
     func raiseAboveNatives() {
         guard let v = raisedView, v.superview === self else { return }
-        let lift = reorder?.lift?.host ?? dropShield.flatMap { $0.superview === self ? $0 : nil }
+        let lift = rustPage?.liftHost ?? reorder?.lift?.host ?? dropShield.flatMap { $0.superview === self ? $0 : nil }
         restack(v, below: lift)
     }
 
     func raisedParent(for e: Element) -> LoomRaisedView? {
-        if let raisedView, rustPage?.raisesInput(e) == true { return raisedView }
-        guard !renderer.raised.isEmpty, raisedView != nil || !scrollRaisedViews.isEmpty else { return nil }
-        for x in sequence(first: e, next: { $0.parent }) where x.style.aboveNatives {
-            guard let a = renderer.raised[ObjectIdentifier(x)] else { continue }
-            let top = a.layer.superlayer
-            if let v = raisedView, scrollRaisedViews.isEmpty || top === v.content { return v }
-            return scrollRaisedViews.values.first { top === $0.content }
-        }
-        return nil
-    }
-
-    func raisedScrollLayerHost(for x: Element) -> CALayer? {
-        guard mediaFollowsScroll || hostedViewsFollowScroll, x.kind == .scroll, let s = x.renderObject as? ScrollLayer, !s.horizontal else { return nil }
-        let id = ObjectIdentifier(x)
-        if let v = scrollRaisedViews[id], v.superview != nil, v.space === s.content { return v.content }
-        let container = mediaContainer(scroll: x, layer: s)
-        placeScrollContainer(container, scroll: x, layer: s)
-        scrollRaisedViews[id]?.removeFromSuperview()
-        let v = LoomRaisedView(frame: container.raisedBounds)
-        v.owner = self
-        v.scroll = x
-        v.space = s.content
-        v.fit(container.raisedBounds)
-        if rustPage?.isLive == true { v.content.opacity = 0 }
-        container.document.addSubview(v)
-        scrollRaisedViews[id] = v
-        return v.content
+        if let page = rustPage, let host = page.liftHost, page.lifted.contains(ObjectIdentifier(e)) || page.inputLayer(e)?.isDescendant(of: host.content) == true { return host }
+        return rustPage?.raisesInput(e) == true ? raisedView : nil
     }
 
     private func placeScrollContainer(_ c: LoomMediaScrollContainer, scroll x: Element, layer s: ScrollLayer) {
@@ -398,7 +373,7 @@ extension LoomView {
     }
 
     private func keepAboveNatives(_ c: LoomMediaScrollContainer) {
-        restack(c, below: raisedView.flatMap { $0.superview === self ? $0 : nil } ?? reorder?.lift?.host)
+        restack(c, below: raisedView.flatMap { $0.superview === self ? $0 : nil } ?? rustPage?.liftHost ?? reorder?.lift?.host)
     }
 
     func pruneScrollRaisedViews(retry: Bool) {

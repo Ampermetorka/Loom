@@ -38,6 +38,7 @@ id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, 
 @property (nonatomic) CFTimeInterval removalDuration;
 @property (nonatomic, readonly) CALayer *lowerRoot;
 @property (nonatomic, readonly) CALayer *upperRoot;
+@property (nonatomic, readonly, nullable) CALayer *liftRoot;
 @property (nonatomic, readonly) BOOL hasUpperContent;
 @property (nonatomic) BOOL raisesInScrolls;
 - (CALayer *)rootOfRoute:(NSUInteger)index isForeground:(BOOL)isForeground NS_SWIFT_NAME(root(route:isForeground:));

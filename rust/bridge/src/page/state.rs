@@ -238,7 +238,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     };
                     let mut surface = live.surface;
                     surface.now = number(now)?;
-                    if fired && let Some(due) = live.page.hold_deadline() {
+                    if fired && let Some(due) = live.page.row_hold().map(|(due, _)| due).or_else(|| live.page.hold_deadline()) {
                         surface.now = surface.now.max(due);
                     }
                     let modifiers = integer(mods)?;
@@ -296,7 +296,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         | u8::from(live.page.checks_window()) << 4 | u8::from(route == PointerRoute::Editor) << 5;
                     live.surface = surface;
                     let hold = match event {
-                        Control::ClickPress { .. } => live.page.hold_deadline().map(|due| (due - surface.now).max(0.)),
+                        Control::ClickPress { .. } => live.page.row_hold().map(|(_, delay)| delay)
+                            .or_else(|| live.page.hold_deadline().map(|due| (due - surface.now).max(0.))),
                         _ => None,
                     };
                     let cursor = match (shape, point) {

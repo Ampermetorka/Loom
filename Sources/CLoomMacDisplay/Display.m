@@ -1134,7 +1134,7 @@ id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, BOOL clips, 
     BOOL _enabled;
     CALayer *_root;
     CALayer *_lowerRoot;
-    CALayer *_upperRoot;
+    CALayer *_upperRoot, *_liftRoot;
     CFMutableDictionaryRef _layers;
     CFMutableDictionaryRef _prepared;
     CFMutableDictionaryRef _preparedSources;
@@ -1526,6 +1526,7 @@ static void finishPooledLayers(LoomMacDisplay *display) {
 - (NSString *)fallbackReason { return _fallbackReason; }
 - (CALayer *)lowerRoot { return _lowerRoot; }
 - (CALayer *)upperRoot { return _upperRoot; }
+- (CALayer *)liftRoot { return _liftRoot; }
 - (void)setRaisesInScrolls:(BOOL)enabled {
     if (_raisesInScrolls == enabled || !loom_ca_open_direct || !loom_ca_raise_in_scrolls) return;
     if (!_handle) _handle = loom_ca_open_direct().id;
@@ -1592,7 +1593,14 @@ static bool missingPicture(LoomMacDisplay *display, uint64_t identifier, NSStrin
 }
 
 static CALayer *rootLayer(LoomMacDisplay *display, uint64_t identifier) {
-    if (identifier <= UINT64_MAX-130 && identifier) return nil;
+    if (identifier < UINT64_MAX-130 && identifier) return nil;
+    if (identifier == UINT64_MAX-130) {
+        if (!display->_liftRoot) {
+            display->_liftRoot = CALayer.layer;
+            display->_liftRoot.anchorPoint = CGPointZero;
+        }
+        return display->_liftRoot;
+    }
     if (!identifier) return display->_root;
     if (identifier == UINT64_MAX) return display->_lowerRoot;
     if (identifier == UINT64_MAX-1) return display->_upperRoot;
@@ -1828,6 +1836,11 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             return true;
         }
         case 4: {
+            if (identifier == UINT64_MAX-130) {
+                [display->_liftRoot removeFromSuperlayer];
+                display->_liftRoot = nil;
+                return true;
+            }
             removeObj(display->_inputs, identifier);
             CALayer *removed = getLayer(display->_layers, identifier);
             removeObj(display->_layers, identifier);

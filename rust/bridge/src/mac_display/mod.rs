@@ -595,6 +595,7 @@ fn uniform_radius(radii: [f64; 4]) -> Option<f64> {
     Some(value)
 }
 
+const LIFT_ROOT: u64 = u64::MAX - 130;
 const LOWER_ROOT: u64 = u64::MAX;
 const UPPER_ROOT: u64 = u64::MAX - 1;
 const ROOTS: [u64; 3] = [0, LOWER_ROOT, UPPER_ROOT];
@@ -641,7 +642,7 @@ pub(crate) fn name(list: &[loom_runtime::session::Instance], at: usize) -> u32 {
 }
 
 fn is_root(id: u64) -> bool {
-    id == 0 || id > UPPER_ROOT - 2 * MOST_ROUTES as u64 - 1
+    id == 0 || id >= LIFT_ROOT
 }
 
 fn roots(routes: usize) -> impl Iterator<Item = u64> {
@@ -1028,8 +1029,10 @@ impl Presenter {
             height: size.height,
         };
         let mut tree = std::mem::take(&mut self.spare);
-        for (index, id) in roots(self.routes.len()).enumerate() {
-            tree.add(id, Node::default(), self.previous.root(index));
+        let lift = scene.lifted.map(|_| ROOTS.len() + self.routes.len() * 2);
+        for (index, id) in roots(self.routes.len()).chain(lift.map(|_| LIFT_ROOT)).enumerate() {
+            let (key, before) = self.previous.root(index);
+            tree.add(id, Node::default(), (key, before.filter(|&at| self.previous.nodes[at].0 == id)));
         }
         if self.keys.session != Some(s.session_id) {
             self.keys = LayerKeys { session: Some(s.session_id), ..LayerKeys::default() };
@@ -1166,7 +1169,10 @@ impl Presenter {
                 });
             }
             let &(_, mut parent, mut plane) = groups.last()?;
-            if !self.routes.is_empty() || (plane == 0 && self.keys.planes) {
+            if scene.lifted == Some(i) {
+                plane = lift?;
+                parent = plane;
+            } else if Some(plane) != lift && (!self.routes.is_empty() || (plane == 0 && self.keys.planes)) {
                 let inside = std::mem::replace(&mut plane, planes.of(s.session, cmd.instance, &mut path));
                 if plane >= ROOTS.len() && plane != inside {
                     parent = plane;

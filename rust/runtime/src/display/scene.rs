@@ -202,6 +202,7 @@ pub struct Scene {
     pub exits: super::ExitGroups,
     pub(super) swaps: super::Swaps,
     pub commands: Vec<Command>,
+    pub lifted: Option<usize>,
     pub entering_media: Vec<Command>,
     pub front: usize,
     pub masks: Vec<MaskOperand>,
@@ -602,6 +603,7 @@ impl Scene {
         self.bends = false;
         self.loops.clear();
         self.commands.clear();
+        self.lifted = None;
         self.pure = 0..0;
         self.entering_media.clear();
         self.exits.unseen.clear();
@@ -1139,7 +1141,9 @@ impl PageLayout {
             let root = self.root();
             Traversal::Layout(self).compose(root, &scope, grid, into);
             if self.row_drag.is_some() {
+                let first = into.commands.len();
                 Traversal::Layout(self).show_dragged_row(&scope, grid, into);
+                into.lifted = (first < into.commands.len()).then_some(first);
             }
             self.draw_outline(into);
             if self.native_loops && empty(clip) && into.commands.is_empty() {
