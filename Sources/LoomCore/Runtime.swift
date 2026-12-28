@@ -5599,135 +5599,8 @@ public final class LoomRuntime {
         }
     }
 
-    private enum RevealPlan {
-        case view(PropValue?, [RevealPlan?])
-        case conditional(PropValue?, [RevealPlan?])
-        case bind(Int32, [Int], [RevealPlan?])
-        case loop(Int32, PropValue?, [Expr], [RevealPlan?])
-    }
-
-    private func canBegin(_ id: String, with start: Expr, _ locals: [Value]) -> Bool {
-        if rustOnly { return true }
-        stats.evaluations += 1
-        guard case let .string(text) = VM.eval(start, slots: slots, locals: locals, env: nil),
-              let (asked, byte) = zip(id.utf8, text.utf8).first(where: { $0 != $1 || $0 > 127 }) else { return true }
-        return asked > 127 || byte > 127
-    }
-
-    private func revealPlans(_ list: Node, for id: String, locals: [Value], resolveBindings: Bool) -> [RevealPlan] {
-        let item = Int(list.locals)
-        var expressions: [Int32] = [], ids: [Int32?] = []
-        func note(_ prop: PropValue?) { if case let .expr(x)? = prop { expressions.append(x) } }
-        func origin(_ prop: PropValue, _ lets: [Int32?]) -> Int32? {
-            guard case let .expr(x) = prop else { return nil }
-            if case let .operand(.local(local)) = exprs[Int(x)].fast, lets.indices.contains(local), let bound = lets[local] { return bound }
-            return x
-        }
-        func possible(_ prop: PropValue?, _ lets: [Int32?]) -> PropValue? {
-            guard trust == .app, let prop else { return prop }
-            if case let .constant(value) = prop, value.text != id { return nil }
-            let made = origin(prop, lets)
-            if let made, let start = exprs[Int(made)].start(before: item), !canBegin(id, with: start, locals) { return nil }
-            ids.append(made)
-            return prop
-        }
-        func starts(from first: Int, before local: Int) -> [Expr] {
-            var starts: [Expr] = []
-            for made in ids[first...] {
-                guard let id = made.map({ exprs[Int($0)] }), let start = id.start(before: local), start != id.start(before: item) else { return [] }
-                if starts.last != start { starts.append(start) }
-            }
-            return starts
-        }
-        func plan(_ i: Int32, lets: [Int32?]) -> RevealPlan? {
-            let node = nodes[Int(i)]
-            let first = expressions.count, firstID = ids.count
-            var lets = lets
-            if node.kind == .bind {
-                lets = (0..<Int(node.locals)).map { $0 < lets.count ? lets[$0] : nil }
-                for prop in node.props { lets.append(origin(prop.value, lets)) }
-            }
-            let children = node.children.map { plan($0, lets: lets) }
-            let hasIDs = children.contains { $0 != nil }
-            switch node.kind {
-            case .conditional:
-                guard hasIDs else { return nil }
-                let condition = node.prop(.condition)
-                note(condition)
-                return .conditional(condition, children)
-            case .forEach:
-                guard hasIDs else { return nil }
-                let items = node.prop(.items)
-                note(items)
-                return .loop(i, items, starts(from: firstID, before: Int(node.locals)), children)
-            case .bind:
-                guard hasIDs else { return nil }
-                guard resolveBindings else { return .view(nil, children) }
-                let required = requiredBindings(node, expressions: &expressions, from: first)
-                if required.isEmpty && children.count == 1 { return children[0] }
-                return .bind(i, required, children)
-            default:
-                let id = possible(node.prop(.id), lets)
-                guard id != nil || hasIDs else { return nil }
-                note(id)
-                return .view(id, children)
-            }
-        }
-        return list.children.compactMap { plan($0, lets: []) }
-    }
-
     public func realizeRow(withId id: String, in only: Element? = nil) -> Element? {
         guard !isPreparingLazyRowResource else { return nil }
-        func carries(_ plan: RevealPlan?, _ locals: inout [Value]) -> Bool {
-            switch plan {
-            case let .conditional(condition, children):
-                let cond: Value
-                switch condition {
-                case let .constant(v)?: cond = v
-                case let .expr(x)?: cond = eval(x, locals)
-                default: cond = .null
-                }
-                let branch = cond.isTruthy ? 0 : 1
-                return branch < children.count && carries(children[branch], &locals)
-            case let .bind(i, required, children):
-                let nd = nodes[Int(i)]
-                let saved = locals.count
-                if saved > Int(nd.locals) {
-                    var bound = boundLocals(nd, locals, required: required)
-                    return children.contains { carries($0, &bound) }
-                }
-                appendBindings(nd, required: required, to: &locals)
-                let found = children.contains { carries($0, &locals) }
-                locals.removeLast(locals.count - saved)
-                return found
-            case let .loop(i, items, starts, children):
-                let base = Int(nodes[Int(i)].locals)
-                var row = Array(locals.prefix(base))
-                while row.count < base + 2 { row.append(.null) }
-                let list: Value
-                switch items {
-                case let .constant(v)?: list = v
-                case let .expr(x)?: list = eval(x, row)
-                default: return false
-                }
-                let count = itemCount(of: list)
-                if !starts.isEmpty, count > starts.count, !starts.contains(where: { canBegin(id, with: $0, row) }) { return false }
-                return (0..<count).contains { index in
-                    row[base] = item(of: list, at: index) ?? .null
-                    row[base + 1] = .int(index)
-                    return children.contains { carries($0, &row) }
-                }
-            case let .view(prop, children):
-                switch prop {
-                case let .constant(v)?: if v.text == id { return true }
-                case let .expr(x)?: if eval(x, locals).text == id { return true }
-                default: break
-                }
-                return children.contains { carries($0, &locals) }
-            case .none:
-                return false
-            }
-        }
         let lists = only.map { scope in
             scope.isLazy ? [scope] : lazyForEaches.filter { sequence(first: $0, next: { $0.parent }).contains { $0 === scope } }
         }
@@ -5743,16 +5616,15 @@ public final class LoomRuntime {
                 continue
             }
             guard !items.isEmpty else { continue }
-            let resolveBindings = !hasLazyRowResources(for: fe)
-            var locals = rowLocals(fe, node: node, item: .null, index: 0)
-            let plans = revealPlans(node, for: id, locals: locals, resolveBindings: resolveBindings)
-            guard !plans.isEmpty else { continue }
-            let itemSlot = locals.count - 2
-            for i in 0..<items.count where rows[i] == nil {
-                locals[itemSlot] = items[i]
-                locals[itemSlot + 1] = .int(i)
-                if plans.contains(where: { carries($0, &locals) }) { return realize(fe, row: i) }
-            }
+            let built = fe.children.compactMap { $0.locals.last?.asInt.map(Value.int) }
+            let source: Value
+            if let slot = forEachBinding(fe.node)?.target.slot, fe.displayOrder == nil,
+               !changedSlots.contains(slot), !deferredRustSlots.contains(slot) { source = .null }
+            else { source = .list(items) }
+            var reply = activePage?.handle?.observe([.string("rowContaining"), .int(Int(fe.node)), .string(id), source,
+                .list(Array(fe.locals.prefix(Int(node.locals)))), .list(built), .bool(!hasLazyRowResources(for: fe))])
+            stats.evaluations += reply?.count() ?? 0
+            if let index = reply?.count(), rows.indices.contains(index), rows[index] == nil { return realize(fe, row: index) }
         }
         return nil
     }

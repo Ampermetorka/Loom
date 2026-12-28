@@ -1686,6 +1686,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let visible = page.visible_frame(at, slide, 0.).ok()??;
             w.floats(&[full.x, full.y, full.width, full.height, visible.x, visible.y, visible.width, visible.height])?;
         }
+        [Input::Text("rowContaining"), node, Input::Text(name), displayed, Input::List(locals),
+         Input::List(built), Input::Bool(bind)] => {
+            let node = integer(node)?;
+            let built = built.iter().copied().map(integer).collect::<Option<Vec<_>>>()?;
+            let (found, reads) = page.with_session(|s| s.projected_row_with_id(
+                node, name, displayed, locals, &built, bind
+            )).ok()?;
+            w.u32(reads)?;
+            if let Some(index) = found { w.u32(index)?; }
+        }
         [Input::Text("rowIndex"), node, key, hint] => {
             let node = integer(node)?;
             let hint = super::optional_integer(hint)?;
