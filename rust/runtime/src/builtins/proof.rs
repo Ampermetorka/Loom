@@ -1639,6 +1639,36 @@ fn all_unicode_scalars_match_swift_properties() {
 }
 
 #[test]
+fn sum_resumes_at_the_first_non_integer_or_overflow() {
+    let c = Constants::default();
+    let mut a = Arena::default();
+    let suffix = a.push_text("x").unwrap();
+    for items in [
+        [Int(2), Int(-4), Int(7), Int(0)],
+        [Int(i64::MAX), Int(1), Int(-1), Int(2)],
+        [Int(i64::MIN), Int(-1), Int(1), Int(2)],
+        [Int(1), Int(2), Double(0.5), Int(4)],
+        [Int(1), Int(2), suffix, Int(4)],
+    ] {
+        let list = a.list(&items).unwrap();
+        let expected = items
+            .into_iter()
+            .try_fold(Int(0), |sum, n| binary(&c, &mut a, 0, sum, n))
+            .unwrap();
+        let actual = call(&c, &mut a, 18, &[list]).unwrap();
+        let v = Values {
+            constants: &c,
+            arena: &a,
+        };
+        if matches!(expected, String(_)) {
+            assert_eq!(v.text(actual).unwrap(), v.text(expected).unwrap());
+        } else {
+            assert_eq!(actual, expected);
+        }
+    }
+}
+
+#[test]
 fn joining_numbers_keeps_their_text_and_the_byte_limit() {
     let constants = Constants::default();
     let arena = Arena::default();

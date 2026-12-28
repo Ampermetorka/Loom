@@ -309,8 +309,19 @@ pub(crate) fn call(
                 Record(id) if field.is_some() => v.record(id)?.0.len(),
                 _ => 0,
             };
-            let mut sum = Int(0);
-            for i in 0..count {
+            let mut total = 0i64;
+            let mut start = 0;
+            if field.is_none() {
+                while let Some(&Int(n)) = list.get(start) {
+                    let Some(next) = total.checked_add(n) else {
+                        break;
+                    };
+                    total = next;
+                    start += 1;
+                }
+            }
+            let mut sum = Int(total);
+            for i in start..count {
                 let v = Values { constants, arena };
                 let term = match a {
                     List(range) => {
