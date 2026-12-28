@@ -122,15 +122,8 @@ impl Snapshot<'_, '_> {
         }
     }
 
-    pub fn has_tabs_or_steps(&self) -> bool {
-        let layers = self.display.layers.iter().map(|layer| layer.element);
-        let scene = self.display.drawing();
-        let commands = scene.into_iter().flat_map(|scene| &scene.commands);
+    pub fn has_tab_bar(&self) -> bool {
         self.layout.tabs.element().is_some()
-            || layers.chain(commands.map(|command| command.element)).any(|element| {
-                let kind = self.layout.layout.tree.n(element).kind;
-                matches!(kind, Kind::Segments | Kind::StepSlider)
-            })
     }
 }
 
@@ -2852,6 +2845,7 @@ impl<'doc> Page<'doc> {
             let changed = self.session.project(|session| {
                 interaction.view.reduces_motion = surface.reduces_motion;
                 interaction.controls.reduces_motion = surface.reduces_motion;
+                interaction.controls.reduces_transparency = surface.reduces_transparency;
                 let time = (!surface.reduces_motion).then_some(surface.now);
                 if inputs.iter().any(|input| crate::controls::token_input::follows(input.event)) {
                     self.layout.measure_tokens(session, host)?;

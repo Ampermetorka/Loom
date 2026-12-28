@@ -681,7 +681,7 @@ fn content_override(page: &Snapshot<'_, '_>, instance: u32) -> Option<(u16, Valu
         }
         Some(Kind::StepSlider) => {
             let place = page.display.thumb(item.identity);
-            place.map(|p| (VALUE_KEY, Value::Int(StepSlider::index(p, usize::MAX) as i64)))
+            place.map(|p| (VALUE_KEY, Value::Int(StepSlider::index(p.position, usize::MAX) as i64)))
         }
         Some(Kind::Text | Kind::Image) => page.layout.content_override(page.session, item),
         _ => None,

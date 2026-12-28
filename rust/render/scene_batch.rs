@@ -1449,7 +1449,7 @@ impl Painter<'_> {
         }
         canvas.refused = None;
         let t = canvas.t;
-        if !even(t) && !(uniform(t) && self.turns_exactly(range.clone())) {
+        if !even(t) && !(uniform(t) && self.turns_exactly(range.clone())) && !self.raises_thumb(range.clone()) {
             let before = batch.sources.len();
             let mut body = |batch: &mut Batch<'_>, inner: Canvas| {
                 self.dressed(batch, look.own, range.clone(), inner)?;
@@ -2530,10 +2530,11 @@ impl Painter<'_> {
                         self.control(batch, command.element, command.instance, kind, frame, inner)
                     };
                     if turned([frame.x, frame.y], None, batch, canvas, &mut draw)? {
-                        return Ok(());
+                        return if kind == Kind::StepSlider { self.raised_thumb(batch, command, frame, canvas) } else { Ok(()) };
                     }
                 }
-                self.control(batch, command.element, command.instance, kind, frame, canvas)
+                self.control(batch, command.element, command.instance, kind, frame, canvas)?;
+                if kind == Kind::StepSlider { self.raised_thumb(batch, command, frame, canvas) } else { Ok(()) }
             }
             Step::Backdrop { shell, filter } => self.backdrop(batch, canvas, at, shell, filter),
             Step::Pixels {
@@ -3098,7 +3099,7 @@ impl Painter<'_> {
         if !*FLAT && self.lens(batch, canvas, range.clone(), style) {
             return Ok(());
         }
-        if style.lens && (!batch.effects || *FLAT)
+        if style.lens && (!batch.effects || *FLAT || !self.scene.allows_lenses())
             && let Some(control) = self.scene.commands.get(range.end)
             && let Step::Control { kind: Kind::Segments, frame } = control.step
             && control.element == self.scene.commands[range.start].element

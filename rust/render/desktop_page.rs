@@ -956,8 +956,7 @@ impl DesktopPage {
         static TABS: std::sync::LazyLock<bool> =
             std::sync::LazyLock::new(|| std::env::var_os("TG_RUST_UI_TABS").is_none_or(|v| v != "0"));
         let mut handles = std::iter::once(handle).chain(self.children[..self.used].iter().map(|c| c.1));
-        if !*TABS
-            && handles.any(|id| loom_bridge::with_page_snapshot(id, |s| s.has_tabs_or_steps()) == Some(true))
+        if !*TABS && handles.any(|id| loom_bridge::with_page_snapshot(id, |s| s.has_tab_bar()) == Some(true))
         {
             return Err(Error::Effect);
         }

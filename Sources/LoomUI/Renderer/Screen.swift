@@ -149,13 +149,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if !scrollActions.isIdle, scrollActions.update(self, session: session, time: time) { redraw() }
         _ = settle()
         endStoppedInput(at: time)
+        painter.tabs?.sync(self)
     }
 
     var usesRustWheel: Bool { Self.rustWheel && RustHostedPage.wheelRefusal(document) == nil }
 
     func wakeHostedPage(byWheel: Bool = false) {
         guard drawsRustPage, let hostedPage, !byWheel || rustPagePlace == nil || !usesRustWheel || runtime.scrollHandlers else { return }
-        if needsSwiftLayout, !hostedPage.holdsLists { hostedPage.takeSwipes() } else { hostedPage.wake { _ = layout(in: size) } }
+        if needsSwiftLayout, !hostedPage.holdsLists { return hostedPage.takeSwipes() }
+        hostedPage.wake { _ = layout(in: size) }
+        endStoppedInput(at: clock.now)
+        painter.tabs?.sync(self)
     }
 
     func glidesInRust(_ element: Element) -> Bool { glideOwner?.kind == .page && hostedPage?.turnedList?.element === element }
@@ -1700,14 +1704,18 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return layout.area.contains(local) && layout.rects(field.edit.selection).contains { $0.contains(local) }
     }
 
+    func cancelTabSelection() -> Bool {
+        guard painter.tabs?.cancelSelection() == true else { return false }
+        hostedPointer([[.int(7)]], at: .zero, modifiers: 0)
+        loom_host_redraw()
+        return true
+    }
+
     @discardableResult
     func cancelReorder() -> Bool {
         var cancelled = false
         for child in nested.values where child.cancelReorder() { cancelled = true }
-        if painter.tabs?.cancelSelection() == true {
-            loom_host_redraw()
-            cancelled = true
-        }
+        if cancelTabSelection() { cancelled = true }
         guard let reorder = painter.reorder, !reorder.drag.isLanding else { return cancelled }
         painter.reorder = nil
         reorder.cancelHold?()
@@ -2043,7 +2051,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     public func up(_ p: CGPoint, button: UInt32, clicks: Int, modifiers: UInt32) {
         if drawsRustPage { painter.scrollPaths?.follow(self) }
-        if button == 0 { hostedPointer(reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(Double(p.x)), .double(Double(p.y)), .null, .bool(true)]], at: p, modifiers: modifiers) }
+        if button == 0 {
+            let picks = painter.tabs?.isHeld == true || drag?.kind == .stepSlider || painter.pressed?.kind == .segments
+            hostedPointer(reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(Double(p.x)), .double(Double(p.y)), .null, .bool(!picks)]], at: p, modifiers: modifiers)
+        }
         wakeHostedPage()
         #if os(Linux) || os(Windows)
         if button == 0, Self.pressesRustField { return }

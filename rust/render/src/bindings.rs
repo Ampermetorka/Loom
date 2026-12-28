@@ -3,6 +3,7 @@ use crate::{
     list::{BoxShape, DisplayList, Error, Picture, TextLine},
     runtime::{Align, Bindings, DisplayLayer, PageLayout, Rgba},
 };
+use loom_runtime::display::ThumbGlass;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub enum Content {
@@ -97,6 +98,14 @@ impl Bindings for Prepared<'_> {
 
     fn step_fills(&self, instance: u32) -> Option<DisplayList<'_>> {
         self.steps.iter().find(|p| p.0 == instance).map(|p| p.1.list())
+    }
+
+    fn raises_thumbs(&self) -> bool {
+        self.steps.iter().any(|p| p.1.glass.is_some())
+    }
+
+    fn raised_thumb(&self, instance: u32) -> Option<(ThumbGlass, DisplayList<'_>)> {
+        self.steps.iter().find(|p| p.0 == instance)?.1.raised_thumb()
     }
 
     fn edit_menus(&self) -> &[crate::edit_menu::EditMenuDrawing] {
