@@ -24,6 +24,33 @@ fn moves_on(page: u64) -> bool {
     crate::with_page_snapshot(page, |s| s.moves_on).unwrap()
 }
 
+#[test]
+fn a_late_title_is_rasterized_at_its_layout_width_throughout_the_animation() {
+    let document = motion_tests::test_document(r#"
+        state ready = false
+        HStack { Text(ready ? "Edit Shortcut" : "").lineLimit(2).textAlign(.center).frame(width: ready ? 87 : 0, height: 17).animation(duration: 0.2, curve: "easeOut") }
+    "#);
+    let page = crate::page::host::tests::hosted_document(&document, 1);
+    let id = open();
+    assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
+    present(id.id, page, 2., 0, accept).unwrap();
+    assert_eq!(step(page, Some(&motion_tests::packet(Some(true), None)), Output::Advance).state, crate::DONE);
+    let start = crate::with_page_snapshot(page, |s| s.seconds).unwrap();
+    assert!(moves_on(page));
+    let width = |time| {
+        later(page, start + time);
+        present(id.id, page, 2., 0, accept).unwrap();
+        let state = crate::find::<Mutex<Presenter>>(id.id).unwrap();
+        let state = state.lock().unwrap();
+        state.previous.nodes.iter().find(|(_, n)| n.style.kind == 9 && n.name == "Edit Shortcut").unwrap().1.style.frame[2]
+    };
+    let first = width(0.05);
+    let settled = width(0.3);
+    assert_eq!(settled, 87.);
+    assert_eq!(first, settled);
+    assert!(crate::free(id.id) && crate::free(page));
+}
+
 fn playing(handle: u64) -> Vec<(u32, Vec<[f64; 7]>)> {
     let state = crate::find::<Mutex<Presenter>>(handle).unwrap();
     let state = state.lock().unwrap();

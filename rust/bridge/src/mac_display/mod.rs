@@ -2407,11 +2407,14 @@ impl Presenter {
                             }
                             let pad = s.layout.insets(cmd.element);
                             let frame = content_frame(frame);
+                            let (width, height) = own_sizes
+                                .filter(|_| moves && shown_letters.is_none() && item.kind == Kind::Text as u8)
+                                .map_or((frame.width, frame.height), |(size, _)| size);
                             style.rect(content_frame(Frame {
                                 x: frame.x + pad.leading,
                                 y: frame.y + pad.top,
-                                width: (frame.width - pad.horizontal()).max(0.),
-                                height: (frame.height - pad.vertical()).max(0.),
+                                width: (width - pad.horizontal()).max(0.),
+                                height: (height - pad.vertical()).max(0.),
                             }));
                             node.name = tree.labels.pop().unwrap_or_default();
                             let spans = match shown_letters {
