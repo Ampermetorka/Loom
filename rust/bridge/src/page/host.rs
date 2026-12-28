@@ -1426,6 +1426,23 @@ pub(crate) mod tests {
         native(host, kind, request, length);
     }
 
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn hosted_open_fits_a_tenth_of_a_worker_stack() {
+        let document = include_bytes!("../../../../Tests/Fixtures/format/format.v6.loomb");
+        let config = opening_with(None, &[]);
+        std::thread::Builder::new()
+            .stack_size(48 * 1024)
+            .spawn(move || {
+                let page = super::super::open_hosted(Some(document), 2, Some(&config), Asker::new(1, hosted_check));
+                assert_eq!(page.state, crate::DONE);
+                assert!(crate::free(page.id));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
     #[test]
     fn hosted_open_applies_insets_and_wallpaper_in_one_pass_and_rejects_bad_inputs() {
         let document = include_bytes!("../../../../Tests/Fixtures/format/format.v6.loomb");

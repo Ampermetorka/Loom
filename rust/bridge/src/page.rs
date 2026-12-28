@@ -63,7 +63,7 @@ struct LivePage {
     shown: (f64, f64),
 }
 
-type PageHandle = Mutex<Option<LivePage>>;
+type PageHandle = Mutex<Option<Box<LivePage>>>;
 
 fn trust(code: u32) -> Option<Trust> {
     match code {
@@ -1023,7 +1023,7 @@ fn configured(
     config: Option<&[u8]>,
     discover: bool,
 ) -> Option<(
-    Result<(LivePage, bool, Option<measurements::Requests>), loom_runtime::session::OpenError>,
+    Result<(Box<LivePage>, bool, Option<measurements::Requests>), loom_runtime::session::OpenError>,
     std::sync::Arc<library::Library>,
 )> {
     let document = document?;
@@ -1067,7 +1067,7 @@ fn configured(
                 let requests = host.requests.take();
                 let missing = host.missing;
                 (
-                    LivePage {
+                    Box::new(LivePage {
                         audio: audio::Audio::default(),
                         selection: None,
                         scene_keys: Default::default(),
@@ -1081,7 +1081,7 @@ fn configured(
                         shown: (f64::NAN, 0.),
                         metrics: host,
                         library: library.clone(),
-                    },
+                    }),
                     missing,
                     requests,
                 )
@@ -1261,7 +1261,7 @@ pub(crate) fn open_hosted(
                     draws_pins,
                     &mut metrics,
                 );
-                Some(page.map(|page| LivePage {
+                Some(page.map(|page| Box::new(LivePage {
                     audio: audio::Audio::default(),
                     selection: None,
                     scene_keys: Default::default(),
@@ -1275,7 +1275,7 @@ pub(crate) fn open_hosted(
                     shown: (f64::NAN, 0.),
                     metrics,
                     library,
-                }))
+                })))
             });
             match opened {
                 None => refuse("the opening packet is malformed".into()),
