@@ -281,6 +281,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     var rustHoldsTab: Bool { runtime.pageSession != nil && hostedPage?.hasTab == true }
     var rustHoldsRow: Bool { drawsRustPage && hostedPage?.hasRow == true }
+    func rustSide(of toggle: Element, turnedTo side: Bool? = nil) -> Bool? { hostedPage?.side(of: toggle, turnedTo: side) }
     var rustMovesList: Bool { rustHoldsRow && hostedPage?.holdsLists == true && !needsSwiftLayout && reorder?.drag.phase == .dragging }
     private var holdsRustSwipe: Bool { drawsRustPage && hostedPage?.holdsSwipes == false && (!painter.swipes.isEmpty || painter.swipes.tracks) }
 
@@ -358,6 +359,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var rustRowHole: Int? { nil }
     var rustHoldsTab: Bool { false }
     var rustHoldsRow: Bool { false }
+    func rustSide(of toggle: Element, turnedTo side: Bool? = nil) -> Bool? { nil }
     var rustMovesList: Bool { false }
     var drawsRustPage: Bool { false }
     var asksRust: Bool { false }

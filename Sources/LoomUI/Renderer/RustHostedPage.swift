@@ -489,6 +489,8 @@ final class RustHostedPage: ElementBodies {
         return moved == 0 || tick()
     }
 
+    func side(of toggle: Element, turnedTo side: Bool?) -> Bool? { var answer = path(toggle).flatMap { observe([.string("switchSide"), .list($0), side.map(Value.bool) ?? .null]) }; return answer?.byte().map { $0 == 1 } }
+
     func slide(_ row: Element, by offset: CGPoint?, fades: Bool, from height: CGFloat?, duration: Double, curve: String, at start: Double) {
         let offset = offset.map { Value.list([.double(Double($0.x)), .double(Double($0.y))]) } ?? .null
         slides.append((row.link, [offset, .int(fades ? 1 : 0), height.map { .double(Double($0)) } ?? .null, .double(start), .double(duration), .string(curve)]))

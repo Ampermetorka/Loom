@@ -2129,7 +2129,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 &[Int(0), Int(100), Int(50), Int(1)][..],
                 &[Int(1), Int(100), Int(50), Null, Bool(false)],
             ] {
-                let surface = [200, 100, 0, 1, 1, 4, 1, 1].map(Int);
+                let surface = [200, 100, 0, 1, 1, 12, 1, 1].map(Int);
                 let mut packet = b"LPI1".to_vec();
                 packet.extend(written(&[
                     Input::List(&surface),
@@ -2146,6 +2146,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                     s.session.values().text(s.session.state()[0]).unwrap(),
                     n.to_string()
                 );
+                assert_eq!(s.access.iter().map(|row| row.on).collect::<Vec<_>>(), [Some(n == 1)]);
             })
             .unwrap();
             assert_eq!(knob() - start, if n == 1 { 14. } else { 0. });

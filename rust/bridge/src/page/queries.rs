@@ -932,6 +932,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             };
             w.byte(page.ring(id).ok()?.into())?;
         }
+        [Input::Text("switchSide"), way, side] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            if let Input::Bool(side) = side {
+                page.turn_switch(id, side).ok()?;
+            }
+            w.byte(page.switch_side(id)?.into())?;
+        }
         [Input::Text("watchRow"), way] => {
             let id = row_ways::rows(page, &[way])?.pop()??;
             page.watch_leaving_row(id);

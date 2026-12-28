@@ -955,8 +955,10 @@ impl<'doc> Page<'doc> {
     }
 
     fn access_rows(&mut self, host: &impl AccessHost, drawn_controls: bool) -> Result<Vec<AccessNode>> {
-        let focus = self.interaction.as_ref().and_then(|state| state.controls.focus);
-        let mut nodes = self.layout.access_rows(&self.session, host, focus, drawn_controls)?;
+        let controls = self.interaction.as_ref().map(|state| &state.controls);
+        let focus = controls.and_then(|controls| controls.focus);
+        let switches = controls.map_or(&[][..], |controls| &controls.switch_choices);
+        let mut nodes = self.layout.access_rows(&self.session, host, focus, switches, drawn_controls)?;
         self.layout.mark_focus(&mut nodes, focus, host.spoken());
         Ok(nodes)
     }
@@ -2999,6 +3001,19 @@ impl<'doc> Page<'doc> {
         (controls.focus, controls.pending_field) = (next, None);
         self.show_rows_again();
         Ok(true)
+    }
+
+    pub fn turn_switch(&mut self, id: InstanceId, side: bool) -> Result<()> {
+        let controls = &mut self.interaction.as_mut().ok_or(Error::PageFault)?.controls;
+        controls.switch_choices.retain(|old| old.id != id);
+        controls.switch_choices.extend(crate::controls::widgets::ToggleChoice::new(id, side, false, false, false));
+        self.show_rows_again();
+        Ok(())
+    }
+
+    pub fn switch_side(&self, id: InstanceId) -> Option<bool> {
+        let choices = &self.interaction.as_ref()?.controls.switch_choices;
+        choices.iter().find(|choice| choice.id == id).map(|choice| choice.side)
     }
 
     pub fn focused_identity(&mut self) -> Option<crate::identity::InstanceId> {

@@ -31,7 +31,7 @@ pub(crate) use told::{Teller, ToldPlaces, label_controls};
 pub use told::{Told, ToldRole};
 pub use tokens::{Token, TokenFrames, Tokens, tokens};
 
-use crate::controls::{charts::ToldChart, page::scroll_position, scroll::ScrollPosition};
+use crate::controls::{charts::ToldChart, page::scroll_position, scroll::ScrollPosition, widgets::ToggleChoice};
 use crate::layout::page::PageLayout;
 use crate::layout::style::flag;
 use crate::layout::tree::{Kind, NIL};
@@ -166,6 +166,7 @@ struct Reader<'a, 'd, H> {
     session: &'a Session<'d>,
     host: &'a H,
     focus: Option<u32>,
+    switches: &'a [ToggleChoice],
     drawn_controls: bool,
     around_focus: Vec<u32>,
     nodes: Vec<AccessNode>,
@@ -308,6 +309,14 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
             .find(|p| matches!(p.key, key::VALUE | key::BINDING) && p.action.is_none());
         let number = found.and_then(|p| self.session.values().double(p.value));
         Ok(number.filter(|v| !v.is_nan()).unwrap_or(0.0))
+    }
+
+    fn is_on(&self, e: u32) -> Result<bool> {
+        let id = self.session.instances()[self.page.instance_of(e) as usize].identity;
+        match self.switches.iter().find(|choice| choice.id == id) {
+            Some(choice) => Ok(choice.side),
+            None => Ok(self.number(e)? != 0.0),
+        }
     }
 
     fn selected(&self, e: u32) -> Result<Option<bool>> {
@@ -500,7 +509,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                         view.label = self.text(child)?;
                     }
                 }
-                view.on = Some(self.number(e)? != 0.0);
+                view.on = Some(self.is_on(e)?);
                 view.value = as_string(values, explicit)?;
             }
             Kind::Image if self.checks(e)? => {
@@ -657,7 +666,7 @@ impl<'d, H: AccessHost> Reader<'_, 'd, H> {
                     content.state = Some((role, on.unwrap_or(marked)));
                 } else if kind == Kind::Toggle || kind == Kind::Image && checks {
                     let role = if kind == Kind::Toggle { Role::Toggle } else { Role::CheckBox };
-                    content.state = Some((role, self.number(child)? != 0.0));
+                    content.state = Some((role, self.is_on(child)?));
                 }
             }
             if content.help.is_empty() {
@@ -866,7 +875,7 @@ impl PageLayout {
         host: &impl AccessHost,
         focus: Option<u32>,
     ) -> Result<Vec<AccessNode>> {
-        self.access_rows(session, host, focus, false)
+        self.access_rows(session, host, focus, &[], false)
     }
 
     pub(crate) fn access_rows(
@@ -874,6 +883,7 @@ impl PageLayout {
         session: &Session<'_>,
         host: &impl AccessHost,
         focus: Option<u32>,
+        switches: &[ToggleChoice],
         drawn_controls: bool,
     ) -> Result<Vec<AccessNode>> {
         let root = self.root();
@@ -883,6 +893,7 @@ impl PageLayout {
             session,
             host,
             focus,
+            switches,
             drawn_controls,
             around_focus: Vec::new(),
             nodes: Vec::new(),
