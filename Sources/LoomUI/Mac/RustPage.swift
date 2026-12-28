@@ -2272,6 +2272,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     weak var tabTarget: Element?
     private var tabIdentity: Value = .null, tabIndex = 0
     func refreshTabTarget() {
+        if view.runtime.hasPagers, tabTarget != nil { _ = tabRing() }
         guard let row = tabTarget, row === view.focused, !view.isAttached(row), case let .int(id) = tabIdentity else { return }
         if inputTarget(node: Int(row.node), index: tabIndex, identity: UInt64(truncatingIfNeeded: id), keeping: row) !== row { view.focus(nil) }
     }
@@ -2290,8 +2291,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         if next == .max { return true }
         guard let index = reply.count(), let identity = reply.integer(8) else { return false }
         let target: Element
-        if !view.runtime.hasDeferredRust, let current = namedElement(next), adoptOpeningFrames() { target = current }
-        else {
+        if !view.runtime.hasDeferredRust || view.runtime.hasPagers, let current = namedElement(next), adoptOpeningFrames() { target = current } else {
             guard let row = inputTarget(node: Int(next >> 32), index: index, identity: identity, keeping: nil),
                   row.kind != .textField, !row.kind.isFieldInput else { return false }
             target = row

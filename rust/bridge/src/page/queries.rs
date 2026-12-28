@@ -119,7 +119,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }
         }
         [Input::Text("tabRing"), Input::Int(identity)] => {
-            if let Some(at) = instance(page, identity) {
+            if let Some(at) = instance(page, identity).filter(|&at| page.tab_visible(at)) {
                 w.u32(at)?;
                 if let Some(ring) = page.tab_ring(at) {
                     w.floats(&[ring.frame.x, ring.frame.y, ring.frame.width, ring.frame.height, ring.radius])?;
@@ -1303,6 +1303,27 @@ ScrollView {
             assert!(rect("hidden").is_none());
             assert!(rect("absent").is_none());
             assert_eq!(query(id, &[Input::Text("namedLayer"), Input::Text("child")]).unwrap().len(), 16);
+        }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_tab_stop_on_another_page_loses_the_focus_ring() {
+        let id = test_page(r#"state p = 1
+Pager(selection: $p) {
+    VStack { Rect().frame(width: 80, height: 40).onTap {}.id("first") }
+    VStack { Rect().frame(width: 80, height: 40).onTap {}.id("second") }
+}"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        for (name, visible) in [("first", false), ("second", true)] {
+            let (at, identity) = {
+                let guard = handle.lock().unwrap();
+                let page = &guard.as_ref().unwrap().page;
+                let at = page.named_instance(name).unwrap();
+                (at, page.snapshot().unwrap().session.instances()[at as usize].identity.0)
+            };
+            let reply = query(id, &[Input::Text("tabRing"), Input::Int(identity as i64)]).unwrap();
+            assert_eq!(u32::from_le_bytes(reply[..4].try_into().unwrap()), if visible { at } else { u32::MAX });
         }
         assert!(crate::free(id));
     }

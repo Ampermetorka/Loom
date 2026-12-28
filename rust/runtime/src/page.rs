@@ -2542,6 +2542,10 @@ impl<'doc> Page<'doc> {
         Ok(steps)
     }
 
+    pub fn tab_visible(&mut self, at: u32) -> bool {
+        self.layout.element(at as usize).is_some_and(|e| !self.layout.is_out_of_sight(e))
+    }
+
     pub fn tab_ring(&mut self, at: u32) -> Option<crate::controls::focus::Ring> {
         self.sync_controls().ok()?;
         let scene = self.interaction.as_mut()?.view.scene()?;
