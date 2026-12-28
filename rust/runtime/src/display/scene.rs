@@ -1619,6 +1619,7 @@ impl PageLayout {
         if !self.is_fractional(element) {
             return None;
         }
+        self.paints.get(element as usize)?;
         let own = if self.path_anchors(element, node.kind) {
             node.frame
         } else {
