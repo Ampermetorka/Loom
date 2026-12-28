@@ -1785,11 +1785,19 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
 
     #[test]
     fn the_window_reads_the_swift_selection_and_clipboard_during_composition() {
+        replay_composition(include_str!("../../../runtime/tests/fixtures/composition-clipboard.txt"), 25);
+    }
+
+    #[test]
+    fn the_window_reads_the_caret_after_up_and_down_during_composition() {
+        replay_composition(include_str!("../../../runtime/tests/fixtures/composition-arrows.txt"), 18);
+    }
+
+    fn replay_composition(recording: &str, expected_steps: usize) {
         use Input::{Int, Text};
         use loom_runtime::controls::keyboard::{COMMAND, CONTROL};
 
         install_field_host();
-        let recording = include_str!("../../../runtime/tests/fixtures/composition-clipboard.txt");
         let mut steps = 0;
         for sequence in recording.replace("\r\n", "\n").trim().split("\n\n") {
             let id = open("state word = \"\"\nTextField(\"Word\", text: $word)");
@@ -1802,6 +1810,8 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 let reply = match step.split_whitespace().collect::<Vec<_>>().as_slice() {
                     ["mark", word, start, end] => asked(id, &[Int(14), Text(word), Int(start.parse().unwrap()), Int(end.parse().unwrap())]),
                     ["type", word] => asked(id, &[Int(12), Text(word)]),
+                    ["unmark"] => asked(id, &[Int(15)]),
+                    ["up" | "down"] => asked(id, &[Int(11), Text(step), Input::Null, Int(0)]),
                     ["copy"] => key("c", command),
                     ["cut"] => key("x", command),
                     ["undo"] => key("z", command),
@@ -1829,7 +1839,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             }
             assert!(crate::free(id));
         }
-        assert_eq!(steps, 25);
+        assert_eq!(steps, expected_steps);
     }
 
     #[test]
