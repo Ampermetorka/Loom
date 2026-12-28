@@ -479,3 +479,33 @@ fn shadow_keyframes_reach_both_box_and_content_layers_before_the_delay() {
         });
     }
 }
+
+#[test]
+fn text_pushes_only_when_its_letters_change_including_an_empty_label() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static PUSHES: AtomicUsize = AtomicUsize::new(0);
+    extern "C" fn record(_: usize, event: u32, _: u64, _: u64, _: u32, style: &super::Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        if event == 12 && style.radii[2..] == [1., 0.22] {
+            PUSHES.fetch_add(1, Ordering::Relaxed);
+        }
+        true
+    }
+    let source = r#"state shown = false
+        ZStack { Text(shown ? "" : "Weak").contentTransition("push").id("title")
+                 Text(shown ? "After" : "Before") }"#;
+    let page = crate::page::host::tests::hosted_document(&motion_tests::test_document(source), 1);
+    let id = open();
+    let mut original = None;
+    for (show, total) in [(false, 0), (true, 1), (true, 1), (false, 2)] {
+        let packet = motion_tests::packet(Some(show), None);
+        assert_eq!(step(page, Some(&packet), Output::Advance).state, crate::DONE);
+        assert!(present(id.id, page, 2., 0, record).is_some());
+        let state = crate::find::<Mutex<Presenter>>(id.id).unwrap();
+        let locked = state.lock().unwrap();
+        let (key, text) = locked.previous.nodes.iter().find(|(_, n)| n.style.kind == 9 && matches!(n.name.as_str(), "" | "Weak")).unwrap();
+        assert_eq!(*key, *original.get_or_insert(*key));
+        if show { assert_eq!(text.style.frame[3], 0.); }
+        assert_eq!(PUSHES.load(Ordering::Relaxed), total);
+    }
+    assert!(crate::free(id.id) && crate::free(page));
+}

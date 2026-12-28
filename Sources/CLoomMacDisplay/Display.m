@@ -2051,6 +2051,17 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             }
             if (display->_preparedSources && CFDictionaryGetCount(display->_preparedSources)) CFDictionaryRemoveAllValues(display->_preparedSources);
             return true;
+        case 12: {
+            CALayer *layer = getLayer(display->_layers, identifier);
+            CATransition *transition = [CATransition animation];
+            transition.duration = s->radii[3];
+            transition.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+            transition.type = s->radii[2] == 0 ? kCATransitionFade : kCATransitionPush;
+            if (s->radii[2] != 0) transition.subtype = s->radii[2] > 0 ? kCATransitionFromTop : kCATransitionFromBottom;
+            [layer addAnimation:transition forKey:kCATransition];
+            if ([layer isKindOfClass:LoomDisplayLayer.class]) ((LoomDisplayLayer *)layer)->_dirty |= LoomDirtyUnpoolable;
+            return true;
+        }
         case 11:
             changeDigit(getLayer(display->_layers, identifier),s);
             return true;

@@ -2569,6 +2569,20 @@ impl Presenter {
                                     style.args[2..5].copy_from_slice(&[-1., shown, shown]);
                                 }
                             }
+                            if last(149) != Value::Null && node.name.is_empty() {
+                                style.frame[3] = 0.;
+                            }
+                            if last(149) != Value::Null && style.flags & (1 << 14) == 0
+                                && let Some((movement, duration)) = scene.text_transition(item.identity)
+                            {
+                                use loom_runtime::display::{Edge, SwapMove};
+                                style.radii[2] = match movement {
+                                    SwapMove::Push(Edge::Bottom) => 1.,
+                                    SwapMove::Push(Edge::Top) => -1.,
+                                    _ => 0.,
+                                };
+                                style.radii[3] = duration;
+                            }
                             let rolls = last(173) != Value::Null;
                             let roll = if rolls { s.layout.text_roll(cmd.element) } else { None };
                             let counter = !rolls && last(131) != Value::Null && values.truth(last(131)).ok()?;
@@ -3394,9 +3408,13 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
             let (id, n) = &next.nodes[idx];
             if n.style.kind == 9 && !renewed
                 && let Some(before) = next.places[idx].1
-                && let Some(roll) = counters::transition(&old[before].1, n)
             {
-                send_style(sink, ctx, 11, *id, &roll);
+                let prior = &old[before].1;
+                if let Some(roll) = counters::transition(prior, n) {
+                    send_style(sink, ctx, 11, *id, &roll);
+                } else if n.style.flags & (1 << 14) == 0 && n.style.radii[3] > 0. && n.name != prior.name {
+                    send_style(sink, ctx, 12, *id, &n.style);
+                }
             }
             if n.pixels.is_some() && next.places[idx].1.is_some_and(|at| old[at].1.pixels == n.pixels) {
                 send_style(sink, ctx, 2, *id, &n.style);
