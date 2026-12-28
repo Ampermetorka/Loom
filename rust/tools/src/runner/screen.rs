@@ -12,7 +12,7 @@ use crate::{
     protocol::{Fields, object},
     scenario::Scenario,
 };
-use loom_compiler::{Document, PropKey, Trust as Access, libraries::FunctionKind};
+use loom_compiler::{Builtin, Document, PropKey, Trust as Access, libraries::FunctionKind};
 use loom_runtime::{
     binary::DecodeProfile,
     controls::{
@@ -1246,7 +1246,9 @@ impl Screen<'_> {
                 };
                 self.invoke(function, values)
             }
-            "imageSize" if args.len() != 1 => Err("imageSize takes one image name".into()),
+            "imageSize" if !self.functions.contains_key(name) => {
+                Builtin::ImageSize.check_count(name, args.len()).map(|()| Value::Null)
+            }
             _ => self.invoke(name, args),
         }
     }
