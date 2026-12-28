@@ -6606,6 +6606,40 @@ HStack(spacing: 0) {
 }
 
 #[test]
+fn a_change_of_one_millisecond_is_shown_at_once() {
+    use loom_render::drawing::Step;
+    use loom_runtime::layout::tree::Kind;
+    use loom_runtime::page::{Page, Surface};
+    use loom_runtime::session::Event;
+    let bytes = compiled(r##"
+meta structuralAnimation = 0.2
+state wide = false
+state q = ""
+on turn() { withAnimation(0.001) { wide = !wide } }
+on slide() { withAnimation(0.3) { wide = !wide } }
+HStack(spacing: 0) {
+    if !wide { Rect().frame(width: 40, height: 30) }
+    SearchField(text: $q, placeholder: "Search").frame(height: 30).fillWidth()
+}.frame(width: 400, height: 30)
+"##);
+    for (handler, x) in [("turn", 0.), ("slide", 40.)] {
+        let mut surface = Surface {
+            viewport: Size { width: 400., height: 30. },
+            ..Surface::default()
+        };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.snapshot().unwrap();
+        surface.now = 0.05;
+        let first = page.step(&[Event::Handler(handler, &[])], &[], surface, &mut Room).unwrap();
+        let field = first.display.drawing().unwrap().commands.iter().find_map(|command| match command.step {
+            Step::Control { kind: Kind::SearchField, frame } => Some(frame.x),
+            _ => None,
+        });
+        assert_eq!(field, Some(x), "{handler}");
+    }
+}
+
+#[test]
 fn a_view_that_its_keyframes_still_hide_is_kept_for_its_exit_and_asks_for_no_pictures() {
     use loom_runtime::page::{Page, Surface};
     for (transition, kept) in [(".transition(\"|fade/1\")", true), ("", false)] {

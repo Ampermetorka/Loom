@@ -78,7 +78,7 @@ final class UpdatePlanTests: XCTestCase {
         var animated = UpdateResult()
         animated.animation = 0.4
         XCTAssertEqual(change(animated, rowsChanged: true, requested: 0.1).duration, 0.1)
-        XCTAssertEqual(change(animated, rowsChanged: true, requested: 0).duration, 0)
+        XCTAssertEqual(change(animated, rowsChanged: true, requested: 0.001).duration, 0)
         XCTAssertEqual(change(animated, rowsChanged: true).duration, 0.4)
         XCTAssertEqual(change(rowsChanged: true).duration, 0.25)
         XCTAssertEqual(change(fieldsChanged: true).duration, 0.25)
