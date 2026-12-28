@@ -156,7 +156,7 @@ impl Screen<'_> {
         reach: Option<super::drive::Reach>,
     ) -> Option<String> {
         let (frame, visible) = match &reach {
-            Some(reach) => (reach.frame, reach.visible),
+            Some(reach) => (reach.frame, reach.visible.is_some()),
             None => self.viewport.bounds(i),
         };
         if visible && !self.ancestors(i).any(|j| self.hidden(j)) {

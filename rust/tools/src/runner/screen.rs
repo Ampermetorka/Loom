@@ -16,16 +16,19 @@ use loom_compiler::{Builtin, Document, Instr, PropKey, Trust as Access, librarie
 use loom_runtime::{
     binary::DecodeProfile,
     controls::{
+        Point,
         actions::{Actions, Tap},
         batch::{CapturedInstances, Change, Controls, Input as ControlInput, TimedInput},
         caret_places::{CaretPlaces, Letter},
         choice::ChoiceInput,
         editing::FieldActions,
+        hit::HitWalk,
         input_keys::{self, System},
         keyboard::{COMMAND, CONTROL, KeyChord, OPTION, SHIFT},
         page::ControlPage,
         reorder,
         typing::{Row, Rows, Segmented, Typed, Typing},
+        widgets::Kind as ControlKind,
     },
     display::{Display, Grid, Stage, Theme},
     document::decode,
@@ -1609,14 +1612,34 @@ impl Screen<'_> {
             return Ok(None);
         }
         self.sync_control_page()?;
-        Ok(self.keyboard.as_ref().map(|controls| {
+        Ok(self.inspected_reach(index))
+    }
+    fn inspected_reach(&self, index: usize) -> Option<super::drive::Reach> {
+        self.keyboard.as_ref().map(|controls| {
             super::drive::drawn_reach(
                 self,
                 index,
                 |i| controls.page.inspected_frame(i as u32).unwrap_or_default(),
                 |_| {},
             )
-        }))
+        })
+    }
+    pub(super) fn drive_hit(&mut self, index: usize) -> Option<usize> {
+        let visible = self.inspected_reach(index)?.visible?;
+        let point = Point {
+            x: visible.x + visible.width / 2.,
+            y: visible.y + visible.height / 2.,
+        };
+        let scene = self.keyboard.as_mut()?.page.scene()?;
+        let hit = HitWalk::default().first(&scene.tree, scene.root, point, |hit| {
+            let target = &scene.targets[hit.instance as usize];
+            hit.instance as usize == index
+                || match target.control.kind {
+                    ControlKind::Field => !target.is_shut_field,
+                    _ => target.is_picker || target.control.interactive(),
+                }
+        })?;
+        Some(hit.instance as usize)
     }
     fn element(&mut self, id: &str) -> Result<Value, String> {
         let Some(i) = self.index(id) else {
@@ -1628,7 +1651,7 @@ impl Screen<'_> {
         let (frame, intersects) = self.viewport.bounds(i);
         let visible = self
             .transformed_reach(i)?
-            .map_or(intersects, |reach| reach.visible)
+            .map_or(intersects, |reach| reach.visible.is_some())
             && !self.ancestors(i).any(|n| self.hidden(n));
         let shown_text = |index| {
             if self.flag(index, PropKey::Hidden) {

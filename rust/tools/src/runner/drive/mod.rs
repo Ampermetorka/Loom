@@ -425,7 +425,7 @@ pub(super) fn inspected_rows(
         if !clips.is_empty() {
             fields.set("clippedBy", Value::list(clips))
         }
-        fields.set("visible", Value::Bool(reach.visible && !hidden));
+        fields.set("visible", Value::Bool(reach.visible.is_some() && !hidden));
         if !meets(frame.x, frame.width, bounds.width)
             || !meets(frame.y, frame.height, bounds.height)
         {
@@ -504,7 +504,7 @@ pub(super) fn inspected_rows(
 }
 pub(super) struct Reach {
     pub frame: Frame,
-    pub visible: bool,
+    pub visible: Option<Frame>,
     pub clipped_by: Option<(usize, bool)>,
 }
 
@@ -537,7 +537,7 @@ pub(super) fn drawn_reach(
     }
     Reach {
         frame,
-        visible: visible.is_some(),
+        visible,
         clipped_by,
     }
 }
@@ -584,7 +584,12 @@ fn missing(screen: &Screen<'_>, scenario: &Scenario) -> Value {
     )
 }
 
-fn target(screen: &Screen<'_>, rows: &[Row], request: &Value, key: &str) -> Result<usize, String> {
+fn target(
+    screen: &mut Screen<'_>,
+    rows: &[Row],
+    request: &Value,
+    key: &str,
+) -> Result<usize, String> {
     let path = request
         .string(key)
         .filter(|s| s.starts_with("@0"))
@@ -612,21 +617,11 @@ fn target(screen: &Screen<'_>, rows: &[Row], request: &Value, key: &str) -> Resu
     {
         return Err("busy".into());
     }
-    let (frame, _) = screen.viewport.bounds(row.index);
-    for r in rows.iter().rev().take_while(|r| r.index != row.index) {
-        if r.fields.field("tappable").is_truthy()
-            && r.fields.field("visible").is_truthy()
-            && screen.parent(r.index) == screen.parent(row.index)
-        {
-            let (above, _) = screen.viewport.bounds(r.index);
-            if above.x <= frame.x
-                && above.y <= frame.y
-                && above.x + above.width >= frame.x + frame.width
-                && above.y + above.height >= frame.y + frame.height
-            {
-                return Err("covered by another element".into());
-            }
-        }
+    if !screen
+        .drive_hit(row.index)
+        .is_some_and(|hit| screen.ancestors(hit).any(|ancestor| ancestor == row.index))
+    {
+        return Err("covered by another element".into());
     }
     Ok(row.index)
 }

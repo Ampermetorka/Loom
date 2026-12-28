@@ -368,6 +368,90 @@ fn path_of<'a>(reply: &'a Value, id: &str) -> &'a str {
 }
 
 #[test]
+fn desktop_drive_hits_the_front_control_at_the_visible_center() {
+    let dir = support::Folder::new();
+    let file = dir.join("cover.loom");
+    let steps = dir.join("steps.jsonl");
+    fs::write(&steps, "{}\n{\"action\":\"tap\",\"target\":\"@0.0\"}\n").unwrap();
+    for (overlay, blocked) in [
+        ("", true),
+        (".offset(x: 70)", false),
+        (".hidden(true)", false),
+        (".disabled(true)", false),
+        (".hitThrough()", true),
+    ] {
+        fs::write(
+            &file,
+            format!(
+                r#"ZStack {{
+    Button("Bottom") {{ emit("bottom") }}.frame(width: 200, height: 100).id("bottom")
+    VStack {{ Button("Top") {{ emit("top") }}.frame(width: 60, height: 36){overlay} }}
+}}"#
+            ),
+        )
+        .unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_loom-tools"))
+            .arg(&file)
+            .arg("--drive")
+            .stdin(fs::File::open(&steps).unwrap())
+            .output()
+            .unwrap();
+        let replies: Vec<_> = std::str::from_utf8(&out.stdout)
+            .unwrap()
+            .lines()
+            .map(|s| json::parse(s).unwrap())
+            .collect();
+        assert_eq!(path_of(&replies[0], "bottom"), "@0.0");
+        assert!(replies[0].field("events").as_list().unwrap().is_empty());
+        if blocked {
+            assert!(!out.status.success());
+            assert_eq!(
+                String::from_utf8_lossy(&out.stderr).trim(),
+                "covered by another element"
+            );
+            assert_eq!(replies.len(), 1);
+        } else {
+            assert!(out.status.success(), "{overlay}");
+            assert_eq!(
+                replies[1].field("events").as_list().unwrap(),
+                &[Value::string("bottom")]
+            );
+        }
+    }
+}
+
+#[test]
+fn drive_uses_the_scrolled_piece_of_the_button() {
+    let source = r#"ZStack {
+    ScrollView {
+        VStack(spacing: 0) {
+            Button("Bottom") { emit("bottom") }.frame(width: 200, height: 100)
+            Rect().frame(width: 200, height: 100)
+        }
+    }.frame(width: 200, height: 100)
+    Button("Top") {}.frame(width: 60, height: 20).offset(y: -25)
+}"#;
+    let steps = r#"{}
+{"action":"scroll","target":"@0.0","value":50}
+{"action":"tap","target":"@0.0.0.0"}
+"#;
+    assert_eq!(
+        drive("scroll-covered", source, steps).unwrap_err(),
+        "covered by another element"
+    );
+    for free in [
+        source.replace("-25", "-45"),
+        source.replace("-25)", "-25).zIndex(-1)"),
+    ] {
+        let replies = drive("scroll-open", &free, steps).unwrap();
+        assert_eq!(
+            replies[2].field("events").as_list().unwrap(),
+            &[Value::string("bottom")]
+        );
+    }
+}
+
+#[test]
 fn busy_subtree_rejects_drive_actions_after_disabled() {
     let source = r#"state text = ""
 state choice = 0
