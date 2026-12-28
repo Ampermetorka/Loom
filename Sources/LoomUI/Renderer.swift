@@ -1579,6 +1579,7 @@ final class Renderer {
     }
 
     func drawHosts(_ hosts: [Element]) {
+        if (hostView as? LoomView)?.refuseSwift("draw.host", id: hosts.first?.style.id ?? "") == true { return }
         startDrawing(false, scroll: false, animation: 0, explicit: false, flushCurve: nil, as: "draw.host")
         LoomLayerTransaction.begin(animated: false)
         for e in hosts {
@@ -1591,6 +1592,7 @@ final class Renderer {
     }
 
     func renderScroll(_ scroll: Element, host: CALayer, offset: CGPoint = .zero, removed: [Element] = [], asyncText: Bool) {
+        if (hostView as? LoomView)?.refuseSwift("draw.scroll", id: scroll.style.id) == true { return }
         scopedRenders &+= 1
         startDrawing(asyncText, scroll: true, animation: 0, explicit: false, flushCurve: nil)
         TextRasterizer.shared.drawsAhead = asyncText
@@ -1659,6 +1661,7 @@ final class Renderer {
 
     func render(_ rootElement: Element, removed: [Element], animation: Double, explicit: Bool = false, flushCurve: LoomCurve? = nil, asyncText: Bool = false,
                 rootFrame: CGRect? = nil, crossfades: [LoomListRowCrossfade] = []) {
+        if (hostView as? LoomView)?.refuseSwift("draw.tree", id: rootElement.style.id) == true { return }
         renders &+= 1
         startDrawing(asyncText, scroll: false, animation: animation, explicit: explicit, flushCurve: flushCurve)
         defer { TextRasterizer.shared.asyncEnabled = false }
@@ -1716,6 +1719,7 @@ final class Renderer {
     }
 
     func renderMotion(_ changed: [Element], root element: Element, moved: [Element]? = nil) -> Bool {
+        if (hostView as? LoomView)?.refuseSwift("draw.motion", id: element.style.id) == true { return true }
         guard !initial, !presentationRoutesChanged, lifted == nil else { return false }
         if changed.isEmpty {
             return moved == nil && !element.touched && !hasPendingImagePriorities && liveGlassGroups.isEmpty && !hasMediaDust

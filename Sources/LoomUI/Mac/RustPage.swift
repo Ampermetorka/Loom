@@ -562,7 +562,9 @@ final class LoomRustSession: LoomPageSession {
             answer = (runtime.answer(function: name, args) ?? (name == "time.media" ? .double(LoomTraceClock.uptime()) : nil)).map { LoomRustPacket($0).bytes }
         case 3:
             guard let code = reader.byte(), let args = reader.values() else { return }
-            answer = runtime.answer(builtin: code, args).map { LoomRustPacket($0).bytes }
+            if LoomSwiftTrial.rustOnly, runtime.trust == .app {
+                runtime.document.refused("vm.builtin.\(code)", "answer(builtin:_:)", ""); answer = LoomRustPacket(.null).bytes
+            } else { answer = runtime.answer(builtin: code, args).map { LoomRustPacket($0).bytes } }
         case 4:
             let message = String(decoding: bytes, as: UTF8.self)
             if let owner = session.owner { owner.reason = message } else { NSLog("Loom page session %@", message) }
@@ -939,7 +941,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         self.view = view
         root.anchorPoint = .zero
         root.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull(), "backgroundColor": NSNull()]
-        display = LoomMacDisplay(root: root)
+        display = LoomMacDisplay(root: root, enabled: Self.isOn)
         display.gradientSpace = { [spaces = view.renderer.gradientSpaces] layer, name, samples, at in
             if let name { spaces.bind(layer, space: name, samples: samples, sampleAt: at.map { CGFloat(truncating: $0) }) }
             else { _ = spaces.unbind(layer) }
@@ -1228,6 +1230,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if view.nativeKinds.contains(made.element.kind), view.renderer.hostedLayers?(made.element) == nil {
             if made.element.kind.isInkedField { fieldPlaces.add(layer) }; return layer
         }
+        if view.refuseSwift("draw.piece.\(made.element.kind)", id: made.element.style.id) { return CALayer() }
         view.traceSwift("draw.piece.\(made.element.kind)")
         let renderer = pieceRenderer(layer)
         made.element.place(frame.size)
@@ -2129,6 +2132,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
 
     private func fail(_ stage: String, _ detail: String?) {
         LoomRustFallbacks.note(view.runtime.document.rustSignature, stage: stage, reason: detail ?? "unknown")
+        if isLive, view.refuseSwift("page." + stage) { opening = nil; return }
         hasFailed = true; stop(); view.restRows(false)
     }
 
@@ -2244,7 +2248,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if isLive, view.runtime.hasLazyRowResources { (view.runtime.pageSession as? LoomRustSession)?.retirePageRows() }
             if isLive, view.rustDeferredLayout {
                 if view.rustNativeBlocker == nil, !placeMediaSlots() { view.rustNativeBlocker = "native.mediaFrame" }
-                if view.rustNativeBlocker != nil { view.wakeSwiftLayout() }
+                if let blocker = view.rustNativeBlocker { view.wakeSwiftLayout(reason: blocker) }
             }
             let deferred = isLive && view.rustDeferredLayout
             if deferred, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
@@ -2843,7 +2847,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     func paintBackground(shown: Bool = false) { if shown || isLive { display.backgroundColor = view.content.backgroundColor } }
 
     private func compareLater() {
-        guard LoomRustCompare.folder != nil, !isTicking || comparison == nil else { return }
+        guard !view.rustOnly, LoomRustCompare.folder != nil, !isTicking || comparison == nil else { return }
         comparison?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.comparison = nil; self?.compare() }
         comparison = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)

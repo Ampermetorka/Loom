@@ -232,7 +232,9 @@ public final class LayoutEngine {
 
     public init(measurer: TextMeasurer) { self.measurer = measurer }
 
+    package var pageSize: ((Element, CGSize, StaticString) -> CGSize?)?
     public func layout(_ root: Element, in size: CGSize) {
+        if pageSize?(root, size, #function) != nil { return }
         startPass()
         if visibleResizeOnly, !deferredResize.isEmpty { revisitDeferredStacks() }
         holdHiddenPages(root)
@@ -361,6 +363,7 @@ public final class LayoutEngine {
     }
 
     public func size(_ e: Element, _ p: CGSize) -> CGSize {
+        if let answer = pageSize?(e, p, #function) { return answer }
         if rightToLeft || e.storedDirection != 0 { resolveDirection(e) }
         if e.bit(Element.measuredBit) {
             let m = e.storedProposal
@@ -696,6 +699,7 @@ public final class LayoutEngine {
     }
 
     public func place(_ e: Element, _ frame: CGRect) {
+        if pageSize?(e, frame.size, #function) != nil { return }
         var frame = e.storedStyle.margin.map { m in CGRect(x: frame.minX + m.leading, y: frame.minY + m.top, width: max(0, frame.width - m.horizontal), height: max(0, frame.height - m.vertical)) } ?? frame
         if rightToLeft || e.storedDirection != 0 { frame = directed(e, frame) }
         storedPlaceCount &+= 1

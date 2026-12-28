@@ -182,6 +182,21 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testRustOnlyKeepsPageAfterLayoutAndDrawingRequests() throws {
+        try withTrialLog { url in
+            let (view, _) = try makeHostedView(#"state w = 30\#nZStack { Rect().fill(.accent).frame(width: w, height: 20).id("probe") }.id("canvas")"#, state: [:], size: CGSize(width: 160, height: 80))
+            view.wakeSwiftLayout(id: "probe")
+            if ProcessInfo.processInfo.environment["TG_RUST_ONLY"] != "1" { return XCTAssertGreaterThan(view.layoutMeasures, 0) }
+            XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains("\t\(#function)\tprobe\n"))
+            _ = view.layoutPage(in: view.bounds.size)
+            view.drawForItself(view.runtime.root)
+            view.runtime.set("w", .int(60)); view.setFrameSize(CGSize(width: 180, height: 80)); view.forceUpdate(); flush(view)
+            XCTAssertTrue(view.showsRustRows && view.rustDeferredLayout)
+            XCTAssertEqual(view.frame(ofElement: "probe")?.width, 60)
+            XCTAssertEqual([view.layoutMeasures, view.renderPasses, view.runtime.stats.evaluations], [0, 0, 0])
+        }
+    }
+
     func testRustScrollDeliversCallbacks() throws {
         let (view, _) = try makeHostedView("state y = 0\non liveScroll(phase, offset, id, time) { y = offset }\nScrollView { List { for i in range(200) key i { Text(\"item\").frame(height: 44) } } }", state: [:], size: CGSize(width: 200, height: 120))
         let scroll = try XCTUnwrap(view.firstScroll())

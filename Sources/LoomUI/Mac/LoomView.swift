@@ -1000,6 +1000,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         registerLayoutDirection()
         refreshTooltipDocument()
         renderer.hostView = self
+        if LoomSwiftTrial.rustOnly {
+            layoutEngine.pageSize = { [weak self] element, size, caller in
+                guard let self, self.refuseSwift("layout", caller, id: element.style.id) else { return nil }
+                if element === self.runtime.root, let natural = self.rustPage?.naturalSize(maxWidth: size.width) { return natural }
+                return self.rustPage?.rowFrame(of: element.style.id)?.size ?? element.frame.size
+            }
+        }
         renderer.onMediaPlaybackEvent = { [weak self] element, event in self?.mediaPlaybackEvent(element, event) }
         textSystem.onHostLayoutInvalidated = { [weak self] e in
             guard let self else { return }
@@ -1474,7 +1481,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         listScrollWindow = nil
         accessibilityGroupContext = nil
         scheduled = false
-        if let contextInk { return updateContextInk(contextInk, force: force) }
+        if let contextInk, !rustOnly { return updateContextInk(contextInk, force: force) }
         if !updating, tokens.isStale(in: runtime) { applyTheme(LoomThemeRequest(tokenBase ?? appliedTheme)) }
         if !committed, runtime.pageSession != nil { runtime.publishViewSize(bounds.size) }
         let rustOwns = rustOwnsLayout
@@ -1491,8 +1498,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if changed && rustDeferredLayout { onUpdate?(metrics) }
             return
         }
-        if rustOwns, rustNativeBlocker == nil, rustDeferredLayout || runtime.usesPlatformNodes { runtime.deferFlushForRust() }
-        if !rustOwns || rustNativeBlocker != nil, rustDeferredLayout || runtime.hasDeferredRust { runtime.restoreDeferredFlush() }
+        if rustOwns && (rustNativeBlocker == nil || rustOnly) {
+            if rustDeferredLayout || runtime.usesPlatformNodes { runtime.deferFlushForRust() }
+        } else if rustDeferredLayout || runtime.hasDeferredRust { runtime.restoreDeferredFlush() }
         rustPage?.forgetMediaSlots(keepingDetached: rustOwns)
         rustDeferredLayout = rustOwns
         if LoomRustPage.isOn, rustPage?.hasFailed != true { renderer.restRows(true, in: runtime.root) }
@@ -1544,7 +1552,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             pendingHostTextLayout.removeAll(keepingCapacity: true)
             result.needsLayout = true
         }
-        if offMainShaping, !force, result.needsLayout, shapeOffMain(result) {
+        if offMainShaping, !force, !rustOnly, result.needsLayout, shapeOffMain(result) {
             heldPins = pins
             scrollOffsetsToPreserve.formUnion(preservedOffsets)
             return
@@ -1572,7 +1580,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             return again.needsLayout
         }
         let openingRustPage = first && rustOwns && runtime.pageSession != nil && (removed.isEmpty || LoomSwiftTrial.enabled && removed.allSatisfy(renderer.hasNoLayers))
-        let placesRows = openingRustPage && rustNativeBlocker == nil && ((!runtime.lazyForEaches.isEmpty && (!runtime.hasPagers || runtime.usesPlatformNodes)) || plugin(LoomRowPins.self) != nil)
+        let placesRows = rustOnly || openingRustPage && rustNativeBlocker == nil && ((!runtime.lazyForEaches.isEmpty && (!runtime.hasPagers || runtime.usesPlatformNodes)) || plugin(LoomRowPins.self) != nil)
         var rustDraws = placesRows, rustFrames = placesRows
         if openingRustPage, !placesRows, LoomSwiftTrial.enabled, pluginsRunInRust() {
             renderer.resizeRoot(contentFrame)
@@ -1780,7 +1788,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return true
     }
 
-    private func keepSwiftLayout(_ reason: String) -> Bool { traceSwift("guard." + reason, "rustOwnsLayout"); return false }
+    var rustOnly: Bool { runtime.rustOnly && presentsPageScenes }
+    func refuseSwift(_ reason: String, _ caller: StaticString = #function, id: String = "") -> Bool {
+        guard rustOnly else { return false }
+        runtime.document.refused(reason, caller, id.isEmpty ? inputTap?.element.style.id ?? runtime.root?.style.id ?? "" : id)
+        return true
+    }
+
+    private func keepSwiftLayout(_ reason: String) -> Bool {
+        if refuseSwift("guard." + reason, "rustOwnsLayout") { return true }
+        traceSwift("guard." + reason, "rustOwnsLayout"); return false
+    }
 
     func settleLazyRowsForRustWake() {
         let removed = settleLazyRows()
@@ -1795,13 +1813,13 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return body()
     }
 
-    func prepareInput(_ caller: StaticString = #function) {
+    func prepareInput(_ caller: StaticString = #function, id: String = "") {
         guard inputTap == nil, rustDeferredLayout || swiftSleeps || runtime.hasDeferredRust else { return }
         if LoomRustPage.isOn, rustPage?.isLive == true, !runtime.hasDeferredRust, keyframeMirrors.isEmpty, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges {
             if placedForInput === runtime { return }
             if rustDeferredLayout { rustPage?.flushPendingSync(); if rustPage?.adoptOpeningFrames() == true { invalidateLayout(runtime.root); placedForInput = runtime; return } }
         }
-        wakeSwiftLayout(caller)
+        wakeSwiftLayout(caller, id: id)
     }
 
     public var showsRustRows: Bool { LoomRustPage.isOn && rustPage?.isLive == true }
@@ -1827,7 +1845,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         #endif
     }
 
-    func wakeSwiftLayout(_ caller: StaticString = #function) {
+    func wakeSwiftLayout(_ caller: StaticString = #function, id: String = "", reason: String = "layout.deferred") {
+        if refuseSwift(reason, caller, id: id) { return }
         guard rustDeferredLayout || swiftSleeps || runtime.hasDeferredRust, !wakingSwiftLayout, !updating, !runtime.isPreparingLazyRowResource, !retiringLazyRuntime else { return }
         #if DEBUG
         if rustPage?.isLive == true { LoomRustFallbacks.noteWake(runtime.document, caller) }
@@ -1847,18 +1866,19 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func pressLayer<L: CALayer>(_ e: Element) -> L? {
-        if e.renderObject == nil, rustDeferredLayout || swiftSleeps { wakeSwiftLayout() }
+        if e.renderObject == nil, rustDeferredLayout || swiftSleeps { wakeSwiftLayout(id: e.style.id) }
         return e.renderObject as? L
     }
     private func rests(_ kind: NodeKind) -> Bool { (rustDeferredLayout || swiftSleeps) && pageKinds.contains(kind) }
 
     func drawForItself(_ element: Element) {
+        if refuseSwift("draw.element", id: element.style.id) { return }
         wakeSwiftLayout()
         if renderer.wake(element) { renderer.render(runtime.root, removed: [], animation: 0) }
     }
 
     func restRows(_ on: Bool) {
-        if !on { wakeSwiftLayout() }
+        if !on { if refuseSwift("draw.rows") { return }; wakeSwiftLayout() }
         guard renderer.restingRows.isOn != on else { return }
         renderer.restRows(on, in: runtime.root)
         if !on { renderer.render(runtime.root, removed: [], animation: 0) }
@@ -1901,6 +1921,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private weak var placedForInput: LoomRuntime?
     private func layoutPage(_ size: CGSize, _ caller: StaticString = #function) {
+        if refuseSwift("layout", caller) { return }
         placedForInput = runtime
         if !wakingSwiftLayout { traceSwift(committed ? "layout.update" : "layout.open", caller) }
         layoutEngine.layout(runtime.root, in: size)
@@ -5000,7 +5021,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     func moveScroll(_ e: Element, by dy: CGFloat) {
-        if swiftSleeps { wakeSwiftLayout() }
+        if swiftSleeps { wakeSwiftLayout(id: e.style.id) }
         restSwiftScrolls()
         if e.moveScroll(by: dy) { applyScroll(e) }
     }
@@ -5058,7 +5079,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public private(set) var scrollAppliedWithinListWindow = false
 
     private var scrollsRestSwiftLayout: Bool {
-        rustPage?.isLive == true && rustOwnsLayout && !isLiveResizing && !runtime.isPreparingLazyRowResource && !retiringLazyRuntime
+        rustPage?.isLive == true && rustOwnsLayout && (rustOnly || !isLiveResizing) && !runtime.isPreparingLazyRowResource && !retiringLazyRuntime
     }
 
     func restSwiftScrolls() {

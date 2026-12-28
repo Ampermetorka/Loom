@@ -1158,6 +1158,7 @@ public final class LoomRuntime {
     package var traceInput: ((String, String, [Value]) -> Void)?
     private var swiftSlots: [Value]
     package private(set) var pageSession: LoomPageSession?
+    package var rustOnly: Bool { LoomSwiftTrial.rustOnly && pageSession != nil }
     public private(set) var slots: [Value] {
         get { pageSession?.snapshot() ?? swiftSlots }
         set { swiftSlots = newValue }
@@ -1401,6 +1402,7 @@ public final class LoomRuntime {
 
     @_spi(LoomTools) public func developerCall(function index: Int32, arguments: [Value]) -> Value? {
         guard exprs.indices.contains(Int(index)), arguments.count <= Int(UInt8.max) else { return nil }
+        if rustOnly { document.refused("vm.developer", #function, ""); return nil }
         let call = Expr(code: arguments.map(Instr.push) + [.apply(index, UInt8(arguments.count))])
         var spent = 0
         let allowance = trust < .app ? VM.stepLimit : LoomRuntimeLimits.appExpressionSteps
@@ -4189,47 +4191,22 @@ public final class LoomRuntime {
 
     private func eval(_ e: Int32, _ locals: ValueBuffer) -> Value {
         if let pageSession { return pageSession.evaluate(e, Array(locals)) }
-        #if DEBUG
-        if rustSyncing, LoomSwiftTrial.enabled { _ = LoomSwiftTrial.write("wake", document.pageID, #function, "vm.expression") }
-        #endif
-        if let profiler { return profiledEval(e, locals, profiler) }
+        if rustSyncing { traceVM("vm.expression", #function) }
         stats.evaluations += 1
+        let i = Int(e)
+        guard exprs.indices.contains(i) else { return .null }
         if trust < .app {
             if exceeded != nil || (running && !actionCanProceed()) { return .null }
-            if !running && work - frameWorkStart > LoomRuntimeLimits.frameWork {
-                exceeded = "frame instruction limit"
-                return .null
-            }
-            if work >= nextCheck {
+            if !running && work - frameWorkStart > LoomRuntimeLimits.frameWork { exceeded = "frame instruction limit" }
+            else if work >= nextCheck {
                 nextCheck = work + 65_536
-                if meterExpired {
-                    exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s"
-                    return .null
-                }
+                if meterExpired { exceeded = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s" }
             }
-            let i = Int(e)
-            guard exprs.indices.contains(i) else { return .null }
-            let before = work
-            if let value = runKernel(i, locals, allowance: VM.stepLimit) { return running && !actionCanProceed() ? .null : value }
-            noteInterpreted(i)
-            var spent = 0
-            var stack = VMValues()
-            swap(&stack, &vmStack)
-            stack.calls = calls(i)
-            let value = fusedExprs.isEmpty
-                ? VM.eval(exprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: exprs, work: &spent, stack: &stack)
-                : VM.eval(fusedExprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: fusedExprs, work: &spent, stack: &stack)
-            stack.calls = nil
-            swap(&stack, &vmStack)
-            work += spent
-            if running {
-                if work - before > VM.stepLimit { lastActionError = "expression instruction limit" }
-                guard actionCanProceed() else { return .null }
-            }
-            return value
+            if let exceeded { recordLimit(exceeded, e, profiler); return .null }
+            if profiler == nil, let value = runKernel(i, locals, allowance: VM.stepLimit) { return running && !actionCanProceed() ? .null : value }
+            return interpret(i, locals, profiler)
         }
-        let i = Int(e)
-        guard i >= 0 && i < exprs.count else { return .null }
+        if let profiler { return interpret(i, locals, profiler) }
         if stats.evaluations > LoomRuntime.treeWarm {
             if treeState.isEmpty { treeState = [UInt8](repeating: 0, count: exprs.count) }
             let state = treeState[i]
@@ -4257,26 +4234,44 @@ public final class LoomRuntime {
         let key = isCostly ? costlyKey(costlyCalls.calls[i], locals) : nil
         if let key, let known = prepared?.result(of: key) { work += known.steps; return .string(known.text) }
         let before = work
-        if let value = runKernel(i, locals, allowance: LoomRuntimeLimits.appExpressionSteps) {
-            if isCostly || work - before >= LoomCostlyCall.leastSteps { noteCost(i, locals, value, key, work - before) }
-            return value
-        }
-        noteInterpreted(i)
+        let value = runKernel(i, locals, allowance: LoomRuntimeLimits.appExpressionSteps) ?? interpret(i, locals, nil)
+        if isCostly || work - before >= LoomCostlyCall.leastSteps { noteCost(i, locals, value, key, work - before) }
+        return value
+    }
+
+    private func recordLimit(_ message: String, _ e: Int32, _ profiler: LoomProfiler?) {
+        guard let profiler else { return }
+        profiler.record(LoomRuntimeFault(message: message, frames: profiler.trace(.instructionLimit, frames: [e], arguments: [], document: document, redactor: redactor()).frames))
+    }
+
+    private func interpret(_ i: Int, _ locals: ValueBuffer, _ profiler: LoomProfiler?) -> Value {
+        let probe = profiler?.probe, restricted = trust < .app, before = work
+        if let probe { probe.prepare(exprs.count) } else { noteInterpreted(i) }
         var spent = 0
         var stack = VMValues()
         swap(&stack, &vmStack)
-        stack.calls = calls(i)
-        let value = fusedExprs.isEmpty
-            ? VM.eval(exprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: exprs, work: &spent, allowance: LoomRuntimeLimits.appExpressionSteps, stack: &stack)
-            : VM.eval(fusedExprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: fusedExprs, work: &spent, allowance: LoomRuntimeLimits.appExpressionSteps, stack: &stack)
+        stack.calls = probe == nil ? calls(i) : nil
+        stack.probe = probe
+        probe?.beginEvaluation(Int32(i))
+        let program = probe != nil || fusedExprs.isEmpty ? exprs : fusedExprs
+        let value = VM.eval(program[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: program, work: &spent,
+                            allowance: restricted ? VM.stepLimit : LoomRuntimeLimits.appExpressionSteps, stack: &stack)
+        let pending = probe?.endEvaluation()
         work += spent
-        if let calls = stack.calls {
-            spent -= calls.stepsInCalls
-            stack.calls = nil
-        }
+        spent -= stack.calls?.stepsInCalls ?? 0
+        stack.calls = nil
+        stack.probe = nil
         swap(&stack, &vmStack)
-        if spent >= LoomRuntime.expensiveSteps { compileNextTime(i, after: spent) }
-        if isCostly || work - before >= LoomCostlyCall.leastSteps { noteCost(i, locals, value, key, work - before) }
+        if let pending, let profiler {
+            profiler.record(profiler.trace(pending.fault, frames: pending.frames, arguments: pending.arguments, document: document, redactor: redactor()))
+        }
+        if restricted && running {
+            if work - before > VM.stepLimit { lastActionError = "expression instruction limit" }
+            guard actionCanProceed() else {
+                if pending == nil, let message = exceeded ?? lastActionError { recordLimit(message, Int32(i), profiler) }
+                return .null
+            }
+        } else if !restricted, probe == nil, spent >= LoomRuntime.expensiveSteps { compileNextTime(i, after: spent) }
         return value
     }
 
@@ -4530,10 +4525,13 @@ public final class LoomRuntime {
         }
     }
 
+    private func traceVM(_ reason: String, _ caller: StaticString) {
+        if LoomSwiftTrial.enabled { _ = LoomSwiftTrial.write("wake", document.pageID, String(describing: caller), reason) }
+    }
+
     private func run(_ ops: [ActionOp], locals: inout [Value]) {
-        #if DEBUG
-        if rustSyncing, LoomSwiftTrial.enabled { _ = LoomSwiftTrial.write("wake", document.pageID, #function, "vm.action") }
-        #endif
+        if rustOnly { document.refused("vm.action", #function, ""); return }
+        if rustSyncing { traceVM("vm.action", #function) }
         guard locals.count <= LoomRuntimeLimits.actionLocals else { return }
         let scope = locals.count
         defer { if locals.count > scope { locals.removeLast(locals.count - scope) } }
@@ -4576,9 +4574,8 @@ public final class LoomRuntime {
     }
 
     private func performAsync(action: Int32, on element: Element?, initialLocals: [Value]) {
-        #if DEBUG
-        if rustSyncing, LoomSwiftTrial.enabled { _ = LoomSwiftTrial.write("wake", document.pageID, #function, "vm.async") }
-        #endif
+        if rustOnly { document.refused("vm.async", #function, element?.style.id ?? ""); return }
+        if rustSyncing { traceVM("vm.async", #function) }
         guard Int(action) < document.actions.count else { return }
         guard initialLocals.count <= LoomRuntimeLimits.actionLocals, asyncState?.closed != true, replacement == nil else { return }
         let act = document.actions[Int(action)]
@@ -6689,7 +6686,7 @@ public final class LoomRuntime {
     private func projectedList(_ element: Element, before: Value, changed: SlotSet, localsChanged: Bool) -> (index: Int, value: Value)? {
         let id = ObjectIdentifier(element)
         var projection = takeProjection(id)
-        guard trust == .app, hasFlushListOps, !refreshing, !localsChanged,
+        guard trust == .app, hasFlushListOps, !rustOnly, !refreshing, !localsChanged,
               let prop = propPlan(Int(element.node)).dynamic.enumerated().first(where: { $0.element.key == .items && !$0.element.binding }) else { return nil }
         let expression = exprs[Int(prop.element.source)]
         let code = expression.code
@@ -7772,6 +7769,7 @@ public final class LoomRuntime {
     }
 
     private func canBegin(_ id: String, with start: Expr, _ locals: [Value]) -> Bool {
+        if rustOnly { return true }
         stats.evaluations += 1
         guard case let .string(text) = VM.eval(start, slots: slots, locals: locals, env: nil),
               let (asked, byte) = zip(id.utf8, text.utf8).first(where: { $0 != $1 || $0 > 127 }) else { return true }
@@ -8659,58 +8657,5 @@ final class HostEnvironment: LoomEnvironment, LoomSeedObserver {
     func host(_ index: Int32, _ args: [Value]) -> Value {
         guard index >= 0, Int(index) < pure.count, let body = pure[Int(index)] else { return .null }
         return body(args)
-    }
-}
-
-extension LoomRuntime {
-    private func profiledEval(_ e: Int32, _ locals: ValueBuffer, _ profiler: LoomProfiler) -> Value {
-        stats.evaluations += 1
-        let i = Int(e)
-        guard i >= 0 && i < exprs.count else { return .null }
-        let failed = exceeded
-        if trust < .app {
-            if exceeded != nil || (running && !actionCanProceed()) { return .null }
-            if !running && work - frameWorkStart > LoomRuntimeLimits.frameWork {
-                exceeded = "frame instruction limit"
-                profiler.record(LoomRuntimeFault(message: "frame instruction limit", frames: profiler.trace(.instructionLimit, frames: [e], arguments: [], document: document, redactor: redactor()).frames))
-                return .null
-            }
-            if work >= nextCheck {
-                nextCheck = work + 65_536
-                if meterExpired {
-                    let message = "evaluation ran longer than \(LoomRuntimeLimits.evaluationSeconds) s"
-                    exceeded = message
-                    profiler.record(LoomRuntimeFault(message: message, frames: profiler.trace(.instructionLimit, frames: [e], arguments: [], document: document, redactor: redactor()).frames))
-                    return .null
-                }
-            }
-        }
-        let probe = profiler.probe
-        probe.prepare(exprs.count)
-        let before = work
-        var spent = 0
-        var stack = VMValues()
-        swap(&stack, &vmStack)
-        stack.probe = probe
-        probe.beginEvaluation(e)
-        let value = VM.eval(exprs[i], slots: slots, locals: locals, env: hostEnvironment ?? environment, program: exprs, work: &spent,
-                            allowance: trust < .app ? VM.stepLimit : LoomRuntimeLimits.appExpressionSteps, stack: &stack)
-        let pending = probe.endEvaluation()
-        stack.probe = nil
-        swap(&stack, &vmStack)
-        work += spent
-        if let pending {
-            profiler.record(profiler.trace(pending.fault, frames: pending.frames, arguments: pending.arguments, document: document, redactor: redactor()))
-        }
-        if trust < .app && running {
-            if work - before > VM.stepLimit { lastActionError = "expression instruction limit" }
-            guard actionCanProceed() else {
-                if failed == nil, pending == nil, let message = exceeded ?? lastActionError {
-                    profiler.record(LoomRuntimeFault(message: message, frames: profiler.trace(.instructionLimit, frames: [e], arguments: [], document: document, redactor: redactor()).frames))
-                }
-                return .null
-            }
-        }
-        return value
     }
 }

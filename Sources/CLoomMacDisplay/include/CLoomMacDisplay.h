@@ -23,6 +23,7 @@ id LoomMacPaintGrown(CGFloat scale, CALayerContentsGravity gravity, LoomMacLayer
 @interface LoomMacDisplay : NSObject
 + (void)performFrame:(void (NS_NOESCAPE ^)(void))updates;
 - (instancetype)initWithRoot:(CALayer *)root NS_SWIFT_NAME(init(root:));
+- (instancetype)initWithRoot:(CALayer *)root enabled:(BOOL)enabled NS_SWIFT_NAME(init(root:enabled:));
 - (instancetype)init NS_UNAVAILABLE;
 @property (nonatomic, copy, nullable) uint64_t (^decodedPicture)(NSString *name);
 @property (nonatomic, copy, nullable) void (^sceneModel)(NSString *name, void (^complete)(NSData *_Nullable payload));

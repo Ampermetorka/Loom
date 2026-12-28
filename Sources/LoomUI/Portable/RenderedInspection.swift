@@ -13,7 +13,7 @@ public extension LoomView {
         #if os(macOS) && !LOOM_PORTABLE
         if let field = rustPage?.inputField(id: id) { return field }
         if !id.isEmpty, rustPage?.excludesElement(id, built: true) == true { return nil }
-        if LoomSwiftTrial.enabled { prepareInput() } else { wakeSwiftLayout() }
+        if LoomSwiftTrial.enabled { prepareInput(id: id) } else { wakeSwiftLayout(id: id) }
         #endif
         return element(id: id, within: runtime.root)
     }

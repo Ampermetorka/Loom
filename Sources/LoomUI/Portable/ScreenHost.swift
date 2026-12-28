@@ -350,7 +350,7 @@ public extension LoomView {
     func frame(ofElement id: String) -> CGRect? {
         #if os(macOS) && !LOOM_PORTABLE
         if let frame = rustPage?.frame(of: id) { return viewRect(fromProjection: frame) }
-        if LoomSwiftTrial.enabled, rustPage?.excludesElement(id) == false { wakeSwiftLayout() }
+        if LoomSwiftTrial.enabled, rustPage?.excludesElement(id) == false { wakeSwiftLayout(id: id) }
         #endif
         return element(id: id).map { rect(of: $0) }
     }

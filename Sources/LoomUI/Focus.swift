@@ -32,7 +32,7 @@ extension LoomView {
         focused = e
         defer { publishFocusedField() }
         guard let e else { focusRing.isHidden = true; return }
-        if !placed, rustPage?.hostedInput(for: e) == nil { wakeSwiftLayout() }
+        if !placed, rustPage?.hostedInput(for: e) == nil { wakeSwiftLayout(id: e.style.id) }
         guard takeFirstResponder(for: e) else { focusRing.isHidden = true; focusRing.removeFromSuperlayer(); return }
         revealFocused()
         if announces, window?.firstResponder === self, readsSensitive || !accessibilityElements.isEmpty,

@@ -1352,9 +1352,12 @@ static void finishPooledLayers(LoomMacDisplay *display) {
 }
 
 - (instancetype)initWithRoot:(CALayer *)root {
+    return [self initWithRoot:root enabled:[NSProcessInfo.processInfo.environment[@"TG_RUST_UI"] isEqual:@"1"]];
+}
+
+- (instancetype)initWithRoot:(CALayer *)root enabled:(BOOL)enabled {
     if ((self = [super init])) {
-        NSDictionary *env = NSProcessInfo.processInfo.environment;
-        _enabled = [env[@"TG_RUST_UI"] isEqual:@"1"];
+        _enabled = enabled;
         _root = root;
         _lowerRoot = CALayer.layer;
         _lowerRoot.anchorPoint = CGPointZero;
@@ -1476,7 +1479,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         if (display->_panel || !loom_ca_scene_asset || s->args[0] < 1 || s->args[1] < 1 || s->args[0] > 2048 || s->args[1] > 2048 || !(s->args[2] > 0)) return false;
         CALayer *root = CALayer.layer;
         root.frame = CGRectMake(0,0,s->args[0]/s->args[2],s->args[1]/s->args[2]);
-        LoomMacDisplay *panel = [[LoomMacDisplay alloc] initWithRoot:root];
+        LoomMacDisplay *panel = [[LoomMacDisplay alloc] initWithRoot:root enabled:display->_enabled];
         panel->_presentingPage = display->_presentingPage;
         panel.maskImage = display.maskImage;
         panel.resourceContent = display.resourceContent;
