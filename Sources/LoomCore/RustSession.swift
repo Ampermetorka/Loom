@@ -121,7 +121,7 @@ package final class LoomRustSession {
     private weak var rule: LoomRule?
     package weak var owner: LoomRustSessionHost?
     package private(set) var handle: LoomBridgeObject?
-    private var wake: DispatchWorkItem?, due = Double.infinity
+    private var cancelWake: (() -> Void)?, due = Double.infinity, clock = 0.0
     package var dirty = true, changesFromRender = false
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = []
     static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
@@ -176,7 +176,7 @@ package final class LoomRustSession {
         if handle == nil { return nil }
         if !displayOnly, runtime != nil || rule != nil { _ = send([.int(2), .int(0)]) }
     }
-    deinit { wake?.cancel(); Self.lock.withLock { Self.hosts[id] = nil } }
+    deinit { cancelWake?(); Self.lock.withLock { Self.hosts[id] = nil } }
     private static let ask: LoomPageAsk = { host, kind, request, length in
         guard let session = lock.withLock({ hosts[host]?.session }) else { return }
         let runtime = session.runtime, environment = session.measurementEnvironment ?? runtime?.environment ?? session.rule?.environment
@@ -259,7 +259,8 @@ package final class LoomRustSession {
         return deliver(event) ?? []
     }
     fileprivate func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
-        accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)], reply: reply)
+        clock = max(clock, ProcessInfo.processInfo.systemUptime)
+        return accept([.string("send"), .double(clock), .list(event)], reply: reply)
     }
     package static func common(_ old: [Value], _ new: [Value]) -> (head: Int, tail: Int) {
         let most = min(old.count, new.count), head = (0 ..< most).first { old[$0] != new[$0] } ?? most
@@ -320,14 +321,21 @@ package final class LoomRustSession {
     }
 
     fileprivate func schedule(_ deadline: Double) {
-        if deadline != due {
-            wake?.cancel()
-            due = deadline
-            if deadline.isFinite {
-                let item = DispatchWorkItem { [weak self] in self?.due = .infinity; _ = self?.send([.int(2), .int(0)]) }
-                wake = item
-                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - ProcessInfo.processInfo.systemUptime), execute: item)
-            }
+        guard deadline != due else { return }
+        cancelWake?()
+        (due, cancelWake) = (deadline, nil)
+        guard deadline.isFinite else { return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.due == deadline else { return }
+            (self.clock, self.due) = (deadline, .infinity)
+            self.send([.int(2), .int(0)])
+        }
+        if let runtime, let cancel = runtime.actionTimerClock?(.after, max(0, deadline - clock), item.perform) {
+            cancelWake = cancel
+            runtime.delegate?.loomRuntimeWillScheduleActions(runtime)
+        } else {
+            cancelWake = item.cancel
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - ProcessInfo.processInfo.systemUptime), execute: item)
         }
     }
 

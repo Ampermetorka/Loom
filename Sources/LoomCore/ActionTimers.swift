@@ -81,21 +81,11 @@ final class LoomActionTimers {
         }
         let interval = max(seconds, minimumSeconds)
         let handle = "loom-timer:" + (LoomStandardLibrary.hostTime?.timerIdentifier?() ?? UUID().uuidString)
-        let eventHandler: () -> Void
-        switch kind {
-        case .every:
-            eventHandler = { [weak self] in
-                guard self?.active[handle] != nil else { return }
-                fire(.string(handle))
-            }
-        case .throttle:
-            eventHandler = { [weak self] in self?.cancel(.string(handle)) }
-        case .after, .debounce:
-            eventHandler = { [weak self] in
-                guard let self, self.active[handle] != nil else { return }
-                self.cancel(.string(handle))
-                fire(.string(handle))
-            }
+        let callback = kind == .throttle ? nil : fire
+        let eventHandler: () -> Void = { [weak self] in
+            guard let self, self.active[handle] != nil else { return }
+            if kind != .every { self.cancel(.string(handle)) }
+            callback?(.string(handle))
         }
         let cancelTimer: () -> Void
         if let clock, let cancel = clock(kind, interval, eventHandler) {

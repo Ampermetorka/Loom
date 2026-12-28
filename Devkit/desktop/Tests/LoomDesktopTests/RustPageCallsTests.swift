@@ -123,7 +123,7 @@ final class RustPageCallsTests: RustPageTestCase {
 
     func testAPageDrawnByRustWakesTheWindowForAnActionThatWaits() throws {
         let page = "ZStack { Rect().fill(.red).frame(width: 40, height: 20).onAppear { after(0.02) { emit(\"later\") } } }"
-        for inRust in [false, true] {
+        for inRust in RustHostedPage.rustOnly ? [true] : [false, true] {
             var calls: [[String]] = [], wakes: [Double?] = []
             _ = try play(page, inRust: inRust, [{ _ in }, { _ in }, { _ in }]) { [unowned self] _ in
                 calls.append(take())
