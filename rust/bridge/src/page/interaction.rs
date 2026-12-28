@@ -925,6 +925,59 @@ mod tests {
     }
 
     #[test]
+    fn hosted_presses_on_layers_and_fields_match_the_swift_recordings() {
+        use Input::{Bool, Double, Int, List, Null};
+
+        let document = include_str!("../../../runtime/tests/fixtures/press-layers.txt").trim();
+        let recording = include_str!("../../../runtime/tests/fixtures/press-layers-swift.txt");
+        let surface = [Int(300), Int(300), Int(0), Int(1), Int(1), Int(0), Null, Int(1)];
+        let mut steps = 0;
+        for case in recording.strip_prefix("# ").unwrap().split("\n# ") {
+            let (name, events) = case.split_once('\n').unwrap();
+            let id = crate::page::host::tests::hosted(document, 0);
+            let mut looks = [None; 2];
+            for line in events.lines() {
+                let (event, expected) = line.split_once(" |").unwrap();
+                let (kind, point) = event.split_once(' ').unwrap();
+                let (x, y) = point.split_once(' ').unwrap();
+                let (x, y) = (Double(x.parse().unwrap()), Double(y.parse().unwrap()));
+                let inputs: &[Input<'_>] = match kind {
+                    "move" => &[List(&[Int(2), x, y, Null, Bool(false)]), List(&[Int(20), x, y, Bool(true)])],
+                    "down" => &[List(&[Int(0), x, y, Int(1)])],
+                    "up" => &[List(&[Int(1), x, y, Null, Bool(false)])],
+                    _ => panic!("{line}"),
+                };
+                let packet = [List(&surface), List(&[]), List(&[x, y, Int(0)]), List(inputs)];
+                let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+                assert_eq!(answer.state, crate::DONE, "{name}: {event}");
+                let bytes = find::<Vec<u8>>(answer.id).unwrap();
+                let mut data = &bytes.strip_prefix(b"LPU1").unwrap()[1..];
+                for _ in 0..count(&mut data) {
+                    let tag = *data.split_off_first().unwrap();
+                    let at = count(&mut data);
+                    if matches!(tag, 1 | 2) {
+                        looks[tag as usize - 1] = (at != u32::MAX as usize).then_some(at);
+                    }
+                }
+                assert!(crate::free(answer.id));
+
+                let actual = crate::with_page_snapshot(id, |s| {
+                    let [pressed, hovered] = looks.map(|at| {
+                        let Some(at) = at else { return "-".to_owned() };
+                        s.layout.id(s.session, s.layout.element(at).unwrap())
+                    });
+                    let log = s.session.values().text(s.session.state()[0]).unwrap();
+                    format!("{log} | {pressed} | {}", if pressed == hovered { "-" } else { &hovered })
+                }).unwrap();
+                assert_eq!(actual, expected, "{name}: {event}");
+                steps += 1;
+            }
+            assert!(crate::free(id));
+        }
+        assert_eq!(steps, 72);
+    }
+
+    #[test]
     fn hosted_switch_inputs_match_the_swift_recordings() {
         use Input::{Bool, Double, Int, List, Null};
 
