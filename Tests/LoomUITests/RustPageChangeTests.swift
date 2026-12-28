@@ -946,10 +946,15 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testMediaSizedBeforeJoiningTheWindowKeepsItsBounds() throws {
-        let control = EmptyControl(layerBacked: true)
-        let (view, _) = try makeHostedView(Self.fixture("media-slot-before-window"), state: [:], size: CGSize(width: 360, height: 480), configure: { $0.updateNow() }, media: { _, _ in control })
-        XCTAssertTrue(view.rustDeferredLayout)
-        XCTAssertEqual(control.view.frame, view.bounds.insetBy(dx: 24, dy: 24))
+        for fixture in ["media-slot-before-window", "media-slot-beside-rows"] {
+            let (view, _) = try makeHostedView(Self.fixture(fixture), state: [:], size: CGSize(width: 360, height: 480), configure: { view in
+                if fixture == "media-slot-beside-rows" { view.set("ready", .bool(true)) }
+                view.updateNow()
+            }, media: { _, _ in EmptyControl(layerBacked: true) })
+            XCTAssertTrue(view.rustDeferredLayout, fixture)
+            XCTAssertEqual(view.natives.count, 1, fixture)
+            XCTAssertEqual(view.natives.values.first?.view.frame, view.bounds.insetBy(dx: 24, dy: 24), fixture)
+        }
     }
 
     func testNamedMediaSlotsSurviveEveryTurnBetweenRustAndSwift() throws {

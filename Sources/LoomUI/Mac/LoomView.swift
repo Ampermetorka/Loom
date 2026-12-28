@@ -1744,19 +1744,19 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         rustPage?.sync(reason, swift: swift)
     }
 
-    var hostsPageMedia: Bool { media != nil && childDocuments.isEmpty && !runtime.lazyForEaches.isEmpty }
+    var hostsPageMedia: Bool { media != nil && childDocuments.isEmpty && pageKinds.contains(.forEach) && (pageKinds.contains(.list) || pageKinds.contains(.hlist)) }
 
     private func documentNeedsSwiftLayout() -> String? {
         if runtime.pageSession == nil, runtime.document.hasAppearanceHandlers { return "appearance" }
         if rustLayoutChecked !== runtime {
             rustLayoutChecked = runtime
-            let kinds = hostsPageMedia ? renderer.nativeKinds.subtracting([.media]) : renderer.nativeKinds, nodes = runtime.document.nodes
-            pageKinds = Set(nodes.map(\.kind))
+            pageKinds = Set(runtime.document.nodes.map(\.kind))
+            let kinds = hostsPageMedia ? renderer.nativeKinds.subtracting([.media]) : renderer.nativeKinds
             rustLayoutHasFields = !pageKinds.isDisjoint(with: NodeKind.pageEditors) || (pageKinds.contains(.media) && kinds.contains(.media))
             let native: [Value] = pageKinds.subtracting(NodeKind.pageEditors).filter { $0.isFieldInput || kinds.contains($0) }.map { .int(Int($0.rawValue)) }
             rustNativeQuery = native.isEmpty ? nil : LoomRustPacket(.list([.string("native"), .list(native)])).bytes
             readNativeState((runtime.pageSession as? LoomRustSession)?.handle)
-            rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
+            rustDocumentBlocker = runtime.hasHandler("loadMore") ? "loadMore" : runtime.document.nodes.contains { $0.props.contains { $0.key == .onChangeOf } } ? "onChangeOf" : nil
         }
         let trial = LoomSwiftTrial.enabled && runtime.pageSession != nil
         if !trial, runtime.pageSession == nil || runtime.hasLoadMore && runtime.lazyForEaches.isEmpty { return runtime.hasGeometryBindings ? "geometry" : rustDocumentBlocker ?? rustNativeBlocker }
@@ -2048,6 +2048,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !renderer.scrollRaised.isEmpty || mediaContainers.values.contains(where: { $0.document.raised != nil }) { syncScrollRaised(animation: animation) }
         if !pressedGlass.isEmpty { dropReleasedGlass() }
         for (id, e) in renderer.controls where renderer.nativeKinds.contains(e.kind) {
+            if e.kind == .media, rustDeferredLayout, hostsPageMedia, let page = rustPage, page.isLive, !page.ownsField(id) { continue }
             if renderer.lifted != nil, renderer.isLifted(e) {
                 liveNative.insert(id)
                 continue
