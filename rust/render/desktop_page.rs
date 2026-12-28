@@ -372,7 +372,7 @@ impl NativePage {
     }
 
     pub fn shot_scene<'a>(&'a mut self, snapshot: &Snapshot<'a, '_>) -> Result<PageScene<'a>, String> {
-        self.pictures.stands_in = true;
+        self.pictures.stands_in.get_or_insert_default();
         self.proof_scene_with_slots(snapshot, |_| Ok(()))
     }
 
@@ -444,7 +444,7 @@ impl NativePage {
     ) -> Result<(), (String, Error)> {
         let empty_secret_host = strict || snapshot.layout.fields.empty_secret_host;
         if self.empty_secret_host != empty_secret_host || self.pictures.proof_appearance.is_some() != strict {
-            let stands_in = self.pictures.stands_in;
+            let stands_in = self.pictures.stands_in.take();
             *self = Self {
                 empty_secret_host,
                 ..Self::default()

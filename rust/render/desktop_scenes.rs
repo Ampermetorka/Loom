@@ -2,6 +2,7 @@ use super::super::super::swap;
 use crate::desktop::{media::runtime_samples::{copy, dimensions}, shader_fill};
 use super::super::{Batch, DisplayList, Stage, runtime_batch, soft::panel};
 use super::{Error, NativePage, Prepared, resources::{DecodedPicture, Face, NamedPictures, ShapedText}};
+use crate::desktop::media::named_pictures::StandIns;
 use loom_render::{
     Kind,
     bindings::SceneEffect,
@@ -109,6 +110,8 @@ impl DesktopScenes {
         let (elements, assets) = (&mut self.elements, &mut self.assets);
         elements.turn += 1;
         let turn = elements.turn;
+        let stands_in = pictures.stands_in.clone();
+        let accent = packed(snapshot.layout.theme.token("accent"), 1.);
         let pictures = std::cell::RefCell::new(pictures);
         let updated =
             self.frames
@@ -117,7 +120,7 @@ impl DesktopScenes {
                     scale,
                     capture,
                     |instance, backing| {
-                        texture(snapshot, instance, [scale, backing], capture, &mut missing.borrow_mut()).map(Some)
+                        texture(snapshot, instance, [scale, backing], capture, stands_in.clone(), &mut missing.borrow_mut()).map(Some)
                     },
                     |name| {
                         pictures
@@ -127,10 +130,10 @@ impl DesktopScenes {
                     },
                     |asked| {
                         if let Some(size) = asked.asset {
-                            let image = pictures.borrow_mut().texture(asked.id, size, scale);
+                            let image = pictures.borrow_mut().texture(asked.id, size, scale, accent);
                             return Ok(Some(app_picture(assets, asked, image, turn)));
                         }
-                        match elements.texture(snapshot, asked, scale, capture) {
+                        match elements.texture(snapshot, asked, scale, capture, stands_in.clone()) {
                             Err((name, error)) if capture => {
                                 **missing.borrow_mut() = Some(name);
                                 Err(error)
@@ -292,6 +295,7 @@ impl HeldTexture {
         element: u32,
         scale: f64,
         capture: bool,
+        stands_in: Option<StandIns>,
         depth: usize,
     ) -> Result<Option<panel::PanelPicture>, (String, Error)> {
         let failed = |error| ("element texture".to_owned(), error);
@@ -309,6 +313,7 @@ impl HeldTexture {
             self.page = NativePage { empty_secret_host: capture, ..NativePage::default() };
         }
         self.page.scenes.elements.depth = depth + 1;
+        self.page.pictures.stands_in = stands_in;
         let inner = Snapshot { display: &self.display, ..*snapshot };
         self.page.prepare_resources(&inner, capture)?;
         let prepared = self.page.resources.scene(&inner, Prepared::default());
@@ -328,6 +333,7 @@ impl ElementTextures {
         asked: NamedTexture<'_>,
         scale: f64,
         capture: bool,
+        stands_in: Option<StandIns>,
     ) -> Result<Option<ShownTexture>, (String, Error)> {
         let Some(element) = snapshot.layout.texture_source(asked.consumer, asked.id).filter(|_| self.depth < MOST_NESTED_TEXTURES)
         else {
@@ -352,7 +358,7 @@ impl ElementTextures {
         let mut is_moving = false;
         if held.turn != self.turn {
             held.turn = self.turn;
-            match held.draw(snapshot, element, scale, capture, self.depth) {
+            match held.draw(snapshot, element, scale, capture, stands_in, self.depth) {
                 Ok(Some(panel::PanelPicture::Unchanged)) => {}
                 Ok(Some(panel::PanelPicture::Drawn(width, height, rgba))) => {
                     held.picture = FillPicture::new(width, height, &rgba, asked.is_reduced);
@@ -418,6 +424,7 @@ fn texture(
     instance: usize,
     [scale, backing]: [f64; 2],
     capture: bool,
+    stands_in: Option<StandIns>,
     missing: &mut Option<String>,
 ) -> Result<PanelTexture, Error> {
     let grid = Grid {
@@ -434,6 +441,7 @@ fn texture(
         ..*snapshot
     };
     let mut page = NativePage::default();
+    page.pictures.stands_in = stands_in;
     page.prepare_resources(&inner, capture)
         .map_err(|(name, error)| {
             *missing = Some(name);
@@ -930,8 +938,8 @@ mod tests {
             })
             .unwrap();
         let mut missing = None;
-        let at_page_scale = texture(&snapshot, instance, [2., 2.], true, &mut missing).unwrap();
-        let at_unit_scale = texture(&snapshot, instance, [1., 2.], true, &mut missing).unwrap();
+        let at_page_scale = texture(&snapshot, instance, [2., 2.], true, None, &mut missing).unwrap();
+        let at_unit_scale = texture(&snapshot, instance, [1., 2.], true, None, &mut missing).unwrap();
         assert_eq!([at_page_scale.width(), at_page_scale.height()], [132, 132]);
         assert_ne!(at_page_scale.rgba(), at_unit_scale.rgba());
         let mut scenes = DesktopScenes::default();

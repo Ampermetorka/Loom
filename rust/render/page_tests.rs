@@ -242,6 +242,43 @@ fn a_shot_needs_no_pictures_and_views_of_the_app_and_a_comparison_refuses_the_pa
 }
 
 #[test]
+fn a_shot_needs_no_pictures_of_the_app_on_a_3d_panel_and_in_a_shader() {
+    use loom_render::{scene_drawing::SceneDrawing, software::paint_on_background};
+    let hex = include_str!("tests/fixtures/stand-ins.txt").trim_end();
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    for scale in [1f32, 2.] {
+        let size = Size { width: 40., height: 120. };
+        let mut surface = PageSurface { viewport: size, ..Default::default() };
+        surface.grid.backing = scale.into();
+        let mut host = DesktopMeasurer::new(scale.into());
+        host.proof(false);
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let refused = NativePage::default().proof_scene(&snapshot).err().unwrap();
+        assert!(refused.starts_with("picture icon.") && refused.ends_with(": Resource"), "{refused}");
+        let image = with_glyphs(|glyphs| {
+            let mut native = NativePage::default();
+            let prepared = native.shot_scene(&snapshot).unwrap();
+            let runtime = prepared.frame();
+            let bounds = Frame { width: size.width, height: size.height, ..Default::default() };
+            let drawing = SceneDrawing::new(snapshot.display.drawing().unwrap(), bounds, runtime.resources, snapshot.display).unwrap();
+            let screen = Surface { width: 40., height: 120., scale, effects: true };
+            paint_on_background(screen, drawing.list(), drawing.frame(runtime), glyphs, &DesktopPictures, None).unwrap()
+        });
+        let pixels = image.bgra().as_chunks::<4>().0;
+        let side = |points: f32| (points * scale) as usize;
+        let pixel = |x: f32, y: f32| pixels[side(y) * side(40.) + side(x)];
+        for top in [0., 40., 80.] {
+            let dot = [(20., 20.), (10., 20.), (30., 20.), (20., 10.), (20., 30.)].map(|(x, y)| pixel(x, top + y));
+            assert!(dot.iter().all(|p| *p == dot[0] && p[3] == 255 && p[0] > p[2]), "{scale} {top} {dot:?}");
+            let around = [(4., 20.), (36., 20.), (20., 4.), (20., 36.), (10., 10.), (30., 30.)].map(|(x, y)| pixel(x, top + y));
+            assert_eq!(around, [[0; 4]; 6], "{scale} {top}");
+        }
+    }
+}
+
+#[test]
 fn a_page_of_particles_has_the_pixels_of_the_window() {
     use loom_render::{runtime::Grid, scene_drawing::SceneDrawing, software::paint_with_pictures};
     let sparks = concat!(
