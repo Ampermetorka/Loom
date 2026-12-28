@@ -69,10 +69,6 @@ impl Painter<'_> {
             return Err(Unsupported("transformed picture"));
         }
         let shape = picture.shape;
-        let radius = shape.radii[0];
-        if shape.radii != [radius; 4] || radius != 0. && shape.smooth {
-            return Err(Unsupported("picture corners"));
-        }
         let bounds = Edges::frame(shape.frame).device(self.scale, true);
         let rect = Edges::frame(picture.image).device(self.scale, true);
         if !frame_ok(bounds.points(1.)) || !frame_ok(rect.points(1.)) {
@@ -130,20 +126,39 @@ impl Painter<'_> {
                     Ok(())
                 }
             };
-            if radius == 0. {
+            let radius = shape.radii[0];
+            if shape.radii == [0.; 4] {
                 draw(image)?;
             } else {
                 let mut rounded = PictureLayer::covering(visible.points(1.))?;
                 draw(&mut rounded)?;
-                rounded.keep_corners(
-                    CornerClip {
-                        frame: bounds.intersect(rect).points(1.),
-                        radius: f64::from(radius) * self.scale,
-                        corners: [true; 4],
-                        smooth: false,
-                    },
-                    Affine::IDENTITY,
-                )?;
+                if shape.radii == [radius; 4] {
+                    rounded.keep_corners(
+                        CornerClip {
+                            frame: bounds.intersect(rect).points(1.),
+                            radius: f64::from(radius) * self.scale,
+                            corners: [true; 4],
+                            smooth: shape.smooth,
+                        },
+                        Affine::IDENTITY,
+                    )?;
+                } else {
+                    let mut mask = rounded.empty();
+                    self.quad(
+                        &mut mask,
+                        crate::list::Quad {
+                            shape: crate::list::BoxShape {
+                                frame: bounds.intersect(rect).points(self.scale),
+                                radii: shape.radii,
+                                smooth: shape.smooth,
+                            },
+                            color: u32::MAX,
+                            ..crate::list::Quad::default()
+                        },
+                        visible,
+                    )?;
+                    rounded.keep_alpha(&mask)?;
+                }
                 image.composite(&rounded, 1.)?;
             }
             Ok(())

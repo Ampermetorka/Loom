@@ -27,9 +27,6 @@ impl<'a> Painter<'a> {
         if self.depth >= MAX_GROUP_DEPTH {
             return Err(Error::Limit.into());
         }
-        if page.display.drawing().is_some() {
-            return Err(Unsupported("hosted scene"));
-        }
         if self.runtime.resources.layout().is_some_and(|layout| layer_pose(layout, host) != Pose::default()) {
             return Err(Unsupported("transformed hosted content"));
         }
@@ -39,7 +36,10 @@ impl<'a> Painter<'a> {
             return Err(Error::Geometry.into());
         }
         let visible = clip.intersect(place);
-        if !visible.positive() || host.opacity <= 0. || page.display.layers.is_empty() {
+        if !visible.positive()
+            || host.opacity <= 0.
+            || (page.display.drawing().is_none() && page.display.layers.is_empty())
+        {
             return Ok(());
         }
         if !integral(place) {
@@ -58,17 +58,47 @@ impl<'a> Painter<'a> {
             right: size.width,
             bottom: size.height,
         };
-        let commands = [Command::Layers(crate::TableRange {
-            start: 0,
-            count: page.display.layers.len() as u32,
-        })];
-        Self {
-            list: Default::default(),
-            runtime: page,
-            depth: self.depth + 1,
-            ..*self
+        if let Some(scene) = page.display.drawing() {
+            let viewport = Frame {
+                x: 0.,
+                y: 0.,
+                width: host.frame.width,
+                height: host.frame.height,
+            };
+            let drawing = crate::scene_drawing::SceneDrawing::new(
+                scene,
+                viewport,
+                page.resources,
+                page.display,
+            )?;
+            Painter {
+                list: drawing.list(),
+                runtime: drawing.frame(page),
+                glyphs: self.glyphs,
+                pictures: self.pictures,
+                shades: self.shades,
+                scale: self.scale,
+                effects: self.effects,
+                rounded_clip: self.rounded_clip,
+                transformed: self.transformed,
+                depth: self.depth + 1,
+                flat_frost: self.flat_frost,
+                behind: self.behind,
+            }
+            .draw(&mut content, drawing.list().commands, whole)?;
+        } else {
+            let commands = [Command::Layers(crate::TableRange {
+                start: 0,
+                count: page.display.layers.len() as u32,
+            })];
+            Self {
+                list: Default::default(),
+                runtime: page,
+                depth: self.depth + 1,
+                ..*self
+            }
+            .draw(&mut content, &commands, whole)?;
         }
-        .draw(&mut content, &commands, whole)?;
         let area = content.area().clone();
         let (width, height) = (
             (area.columns.end - area.columns.start) as usize,

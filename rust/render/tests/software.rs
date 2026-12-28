@@ -2352,4 +2352,100 @@ ZStack {
     assert!(flat_edge.bgra().iter().all(|&b| b == 0));
 }
 
+#[test]
+fn continuous_corner_shadows_and_hosted_scenes_render_in_software() {
+    use loom_compiler::{Options, libraries::Libraries};
+    use loom_render::{
+        TableRange,
+        bindings::Prepared,
+        runtime::{DisplayLayer, HostedPage, Page, PageSurface},
+    };
+    use loom_runtime::model::Trust;
+
+    let mut smooth = shadow(0., [0., 0.], 0., 2.);
+    smooth.shape.smooth = true;
+    let uniform = shadowed(smooth, 2.);
+    let at = |img: &loom_render::picture_layer::PictureLayer, x: usize, y: usize| {
+        img.bgra().as_chunks::<4>().0[y * 16 + x]
+    };
+    assert_eq!(at(&uniform, 7, 5), [0, 0, 0, 255]);
+    assert!(at(&uniform, 4, 2)[3] < 255);
+
+    let mut uneven = smooth;
+    uneven.shape.radii = [2., 0., 0., 0.];
+    let uneven_img = shadowed(uneven, 2.);
+    assert!(at(&uneven_img, 4, 2)[3] < 255);
+    assert_eq!(at(&uneven_img, 9, 2), [0, 0, 0, 255]);
+
+    let child_src = r##"ZStack { Path("M0 0 L8 0 L8 6 L0 6 Z").fill("#00FF00").frame(width: 8, height: 6) }.frame(width: 8, height: 6)"##;
+    let bytes = loom_compiler::compile(
+        child_src,
+        &Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: None,
+            source_id: None,
+            lints: false,
+            pixels: false,
+        },
+    )
+    .unwrap()
+    .document
+    .encoded()
+    .unwrap();
+    struct Host;
+    impl loom_render::runtime::AccessHost for Host {}
+    impl loom_render::text::TextHost for Host {
+        fn text(&mut self, _: loom_render::text::TextItem<'_>, _: f64) -> loom_render::text::TextAnswer {
+            loom_render::text::TextAnswer { size: Size::default(), reusable: true }
+        }
+        fn image(&mut self, _: &str) -> Size {
+            Size::default()
+        }
+    }
+    let child_page = Page::open_bytes(
+        &bytes,
+        Trust::App,
+        &[],
+        &[],
+        PageSurface { viewport: Size { width: 8., height: 6. }, ..PageSurface::default() },
+        &mut Host,
+    )
+    .unwrap();
+    let child_shot = child_page.snapshot().unwrap();
+    assert!(child_shot.display.drawing().is_some());
+    let host_frame = Frame { x: 2., y: 1., width: 8., height: 6. };
+    let mut host_display = Display::default();
+    host_display.layers.push(DisplayLayer {
+        element: 1,
+        instance: 1,
+        frame: host_frame,
+        clip: Frame { x: 0., y: 0., width: 12., height: 10. },
+        opacity: 1.,
+        ops: 0,
+    });
+    let hosts = [HostedPage {
+        instance: 1,
+        page: RuntimeFrame { display: child_shot.display, resources: &() },
+    }];
+    let resources = Prepared { hosted: &hosts, ..Default::default() };
+    let list = DisplayList {
+        commands: &[Command::Layers(TableRange { start: 0, count: 1 })],
+        ..Default::default()
+    };
+    let hosted = paint_with_text(
+        Surface { width: 12., height: 10., scale: 1., effects: true },
+        list,
+        RuntimeFrame { display: &host_display, resources: &resources },
+        &Letters,
+    )
+    .unwrap();
+    let px = |x: usize, y: usize| hosted.bgra().as_chunks::<4>().0[y * 12 + x];
+    assert_eq!(px(4, 3), [0, 255, 0, 255]);
+    assert_eq!(px(0, 0), [0; 4]);
+    assert_eq!(px(11, 8), [0; 4]);
+}
+
+
 
