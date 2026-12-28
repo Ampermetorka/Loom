@@ -70,7 +70,6 @@ final class RustHostedPage {
             case .textField where RustHostedPage.typesInto(node) && !["key", "fieldKey", "paste"].contains(where: runtime.hasHandler): break
             case .textField, .searchField, .tokenField, .timePicker, .codeField, .keyEntry: return "field"
             case .scene3D: return "game or 3D scene"
-            case .media: return "media"
             default: break
             }
             if node.props.contains(where: { $0.key == .physics }) { return "game or 3D scene" }
@@ -494,6 +493,7 @@ extension Screen {
         if !scrollActions.isIdle || wheelRoll != nil || hostedPage == nil && (elasticEdge != nil || painter.scrolled.map { indicator($0.element) > 0 } == true) { return "scrolling" }
         if !pageSwipes.isEmpty || !slides.isEmpty || hostedPage == nil && painter.strips.contains(where: { $0.element?.revealAnimationFrom.isNaN == false }) { return "pages turn" }
         if !nested.isEmpty { return "child page" }
+        if embedded != nil || !inLayers.isEmpty || painter.art != nil, document.nodes.contains(where: { $0.kind == .media }) { return "embedded media" }
         if painter.menu != nil || painter.field != nil { return "open menu or field" }
         if focused != nil { return "keyboard focus" }
         if !painter.lights.isEmpty { return "lit row" }
