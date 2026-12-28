@@ -1104,6 +1104,7 @@ fn inspect(page: &mut loom_runtime::page::Page<'_>, root: Option<u32>, skip: usi
         w.u32(0)?;
         w.u32(depth)?;
         w.string(&path)?;
+        w.put(&item.identity.0.to_le_bytes())?;
         w.u32(item.node.0)?;
         w.byte(direction | (u8::from(proposal.is_some()) << 2))?;
         w.floats(&[f.x, f.y, f.width, f.height])?;
