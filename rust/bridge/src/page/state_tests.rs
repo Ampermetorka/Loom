@@ -1212,6 +1212,30 @@ fn page_pointer_scroll_bar() {
     page.exercise_at([95., 35.]);
 }
 
+#[test]
+fn hosted_scroll_bar_drags_use_the_displayed_thumb_at_each_scale() {
+    for (backing, offset) in [(1, 61.132075471698116), (2, 60.560747663551396)] {
+        let page = PointerPage::open(
+            r#"ScrollView { Rect().frame(width: 90, height: 240).id("target") }.fillWidth().fillHeight()"#,
+        );
+        let surface = list(&[100, 80, 2, 1, backing, 0, 0, 0].map(int));
+        ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+        let start = page.center()[1];
+        let end = [95., 46.75];
+        page.send(0, [95., 26.5], &[int(1)]);
+        page.send(6, end, &[num(3.)]);
+        page.send(1, end, &[list(&end.map(num)), vec![1]]);
+        assert_eq!(page.center()[1], start - offset, "{backing}x drag");
+        page.send(0, [95., 30.], &[int(1)]);
+        page.send(6, [95., 30.], &[num(3.)]);
+        assert_eq!(
+            page.center()[1],
+            start - offset,
+            "{backing}x stationary press"
+        );
+    }
+}
+
 fn scroll_bar_state(page: u64) -> String {
     use loom_runtime::layout::tree::Kind;
     super::with_page_snapshot(page, |s| {
@@ -1380,6 +1404,7 @@ fn hosted_scroll_bar_inputs_match_swift() {
         let mut now = 1.;
         let surface = |t| list(&[int(400), int(450), num(t), int(1), int(1), int(if rtl { 2 } else { 0 }), vec![0], int(0)]);
         let page = recorded_page(&bytes, 2, surface(now));
+        let expected = expected.split_once(" or at 1x ").map_or(expected, |(_, scaled)| scaled);
         let expected = match expected.split_once(" or on Linux and Windows ") {
             Some((_, other)) if cfg!(any(target_os = "linux", target_os = "windows")) => other,
             Some((mac, _)) => mac,
