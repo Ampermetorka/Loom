@@ -1256,6 +1256,74 @@ extern "C" fn loom_charts_hit(
     })
 }
 
+use loom_charts::{PieCircle, PieSlice, SlicePlace};
+
+numbers!(PieSlice LoomChartPoint);
+
+const _: () = {
+    assert!(size_of::<PieSlice>() == 48);
+    assert!(size_of::<PieCircle>() == 32);
+    assert!(size_of::<SlicePlace>() == 40);
+};
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_slices(
+    data: u64,
+    lower: f64,
+    upper: f64,
+    selected: usize,
+    weights: *const f64,
+    count: usize,
+    slices: *mut PieSlice,
+    capacity: usize,
+) -> usize {
+    guard(0, || {
+        let mut made = 0;
+        fill(weights, count, slices, capacity, |weights, slices| {
+            made = charts::slices(data, Span::new(lower, upper), selected, weights, slices);
+            true
+        });
+        made
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_slice_window(index: i64, count: usize) -> LoomChartRun {
+    guard((1..0).into(), || {
+        loom_charts::zoom_window(index, count).unwrap_or(1..0).into()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_slice_hit(
+    point: LoomChartPoint,
+    center: LoomChartPoint,
+    radius: f64,
+    angles: *const LoomChartPoint,
+    count: usize,
+) -> usize {
+    guard(usize::MAX, || {
+        lend(angles, count, |angles| {
+            charts::slice_hit(point, center, radius, angles?)
+        })
+        .unwrap_or(usize::MAX)
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_slice_place(
+    circle: PieCircle,
+    start: f64,
+    end: f64,
+    fraction: f64,
+    count: usize,
+    raised: f64,
+) -> SlicePlace {
+    guard(SlicePlace::default(), || {
+        circle.place([start, end], fraction, count, raised)
+    })
+}
+
 use charts::{LoomChartPoint, LoomPieCount, LoomPieFrame, LoomPieLabel, LoomPieTotal};
 use loom_charts::{Life, Sector};
 
