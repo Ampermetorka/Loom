@@ -35,7 +35,7 @@ pub(crate) fn evaluate(
             let &[slots, locals] = list(values)? else {
                 return None;
             };
-            let environment = Arc::new(Library::hosted(asker)).environment();
+            let environment = Arc::new(Library::hosted(asker, false)).environment();
             expression::evaluate(
                 &program,
                 ExprId(expr),
