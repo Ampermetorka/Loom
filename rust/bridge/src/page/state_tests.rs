@@ -692,6 +692,31 @@ fn a_list_change_reports_applied_positions_not_key_hints_or_a_second_copy_of_the
 }
 
 #[test]
+fn mixed_changes_report_patch_positions_until_a_row_changes_key() {
+    for container in ["List", "VStack"] {
+        let source = format!(r#"state rows = [["id": 10, "n": 0], ["id": 20, "n": 0]]
+            {container} {{ for r in rows key r.id {{ Rect().frame(width: 5, height: 5).opacity(r.n) }} }}"#);
+        let page = motion_tests::test_page(&source);
+        let patch = |field: &str, value| [vec![7, 1, 0, 0, 0], text(field)[1..].to_vec(), int(value)].concat();
+        let edit = |ops| {
+            let reply = ask(page, &[text("send"), int(1), list(&[int(7), int(0), vec![0], vec![0], ops, vec![2]])]).unwrap();
+            reply[24..].chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect::<Vec<_>>()
+        };
+        let update = [vec![7, 2, 0, 0, 0], text("id")[1..].to_vec(), int(20), text("n")[1..].to_vec(), int(3)].concat();
+        assert_eq!(edit(list(&[
+            list(&[int(2), int(10), patch("n", 7), int(1)]),
+            list(&[int(4), int(10), int(1), int(1)]),
+            list(&[int(1), int(20), update, int(1)]),
+        ])), [2, 3, 0, 0, 1, 0]);
+        assert_eq!(edit(list(&[
+            list(&[int(2), int(20), patch("id", 30), int(0)]),
+            list(&[int(3), int(10), int(1)]),
+        ])), [2, 0]);
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
 fn a_list_is_edited_only_when_the_page_still_holds_the_sent_one() {
     let row = |n: usize| [vec![7, 2, 0, 0, 0], text("id")[1..].to_vec(), int(n), text("text")[1..].to_vec(), text("first")].concat();
     let page = motion_tests::test_page(PAGE);

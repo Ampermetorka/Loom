@@ -231,7 +231,7 @@ enum HeaderStep {
     },
     Let {
         locals: u8,
-        props: TableRange,
+        props: Vec<Option<PropertyValue>>,
         children: Range<usize>,
     },
     Leaf {
@@ -241,6 +241,7 @@ enum HeaderStep {
 }
 
 pub(super) struct HeaderPlan {
+    expressions: Vec<ExprId>,
     sticky_nodes: Vec<u32>,
     steps: Vec<HeaderStep>,
     links: Vec<u32>,
@@ -251,10 +252,11 @@ pub(super) struct HeaderPlan {
 }
 
 impl HeaderPlan {
-    fn compile(doc: &Document<'_>, values: Values<'_>, list: &Node) -> Result<Self> {
-        let item_local = Some(list.locals);
+    fn compile(doc: &Document<'_>, values: Values<'_>, list: &Node, fast: bool) -> Result<Self> {
+        let item_local = fast.then_some(list.locals);
         let children = list.children.slice(&doc.tree.children).ok_or(Error::InvalidReference)?;
         let mut plan = Self {
+            expressions: Vec::new(),
             sticky_nodes: Vec::new(),
             steps: Vec::new(),
             links: Vec::new(),
@@ -266,8 +268,7 @@ impl HeaderPlan {
         let mut root_ids = Vec::with_capacity(children.len());
         let mut any = false;
         for &child in children {
-            sticky_nodes(doc, values, child, &mut plan.sticky_nodes, 0)?;
-            let (step, headed) = plan.compile_node(doc, child, item_local, 0)?;
+            let (step, headed) = plan.compile_node(doc, values, child, item_local, 0)?;
             root_ids.push(step);
             any |= headed;
         }
@@ -278,9 +279,16 @@ impl HeaderPlan {
         Ok(plan)
     }
 
+    fn note(&mut self, value: PropertyValue) {
+        if let PropertyValue::Expression(expr) = value {
+            self.expressions.push(expr);
+        }
+    }
+
     fn compile_node(
         &mut self,
         doc: &Document<'_>,
+        values: Values<'_>,
         id: NodeId,
         item_local: Option<u8>,
         depth: usize,
@@ -299,7 +307,7 @@ impl HeaderPlan {
                 let mut headed = false;
                 for &child in children {
                     let (step, child_headed) =
-                        self.compile_node(doc, child, item_local, depth + 1)?;
+                        self.compile_node(doc, values, child, item_local, depth + 1)?;
                     child_steps.push(step);
                     headed |= child_headed;
                 }
@@ -309,6 +317,7 @@ impl HeaderPlan {
                     return Ok((idx, false));
                 }
                 let cond_prop = property(doc, node, CONDITION).ok_or(Error::InvalidReference)?;
+                self.note(cond_prop);
                 let cond = FastExpr::classify(doc, item_local, cond_prop);
                 self.needs_scope |= cond.needs_scope();
                 self.ties.add(cond);
@@ -325,12 +334,13 @@ impl HeaderPlan {
                     .children
                     .slice(&doc.tree.children)
                     .ok_or(Error::InvalidReference)?;
+                let first = self.expressions.len();
                 let next_local = if node.kind == 28 { None } else { item_local };
                 let mut child_steps = Vec::with_capacity(children.len());
                 let mut headed = false;
                 for &child in children {
                     let (step, child_headed) =
-                        self.compile_node(doc, child, next_local, depth + 1)?;
+                        self.compile_node(doc, values, child, next_local, depth + 1)?;
                     child_steps.push(step);
                     headed |= child_headed;
                 }
@@ -346,9 +356,21 @@ impl HeaderPlan {
                 if node.kind == 28 {
                     self.needs_scope = true;
                     self.ties.free = true;
+                    let bindings = node.properties.slice(&doc.tree.properties).ok_or(Error::InvalidReference)?;
+                    let mut props = vec![None; bindings.len()];
+                    for (at, prop) in bindings.iter().enumerate().rev() {
+                        let local = node.locals as usize + at;
+                        for &expr in &self.expressions[first..] {
+                            if super::patch_rows::reads_local(doc, PropertyValue::Expression(expr), local)? {
+                                props[at] = Some(prop.value);
+                                break;
+                            }
+                        }
+                        if let Some(value) = props[at] { self.note(value); }
+                    }
                     self.steps.push(HeaderStep::Let {
                         locals: node.locals,
-                        props: node.properties,
+                        props,
                         children: range,
                     });
                 } else {
@@ -357,10 +379,17 @@ impl HeaderPlan {
                 Ok((idx, true))
             }
             _ => {
-                let sticky =
-                    property(doc, node, STICKY).map(|v| FastExpr::classify(doc, item_local, v));
-                let section =
-                    property(doc, node, SECTION).map(|v| FastExpr::classify(doc, item_local, v));
+                let sticky = property(doc, node, STICKY);
+                if let Some(value) = sticky {
+                    if !matches!(value, PropertyValue::Constant(v) if !values.truth(v)?) {
+                        self.sticky_nodes.push(id.0);
+                    }
+                    self.note(value);
+                }
+                let section = property(doc, node, SECTION);
+                if let Some(value) = section { self.note(value); }
+                let sticky = sticky.map(|v| FastExpr::classify(doc, item_local, v));
+                let section = section.map(|v| FastExpr::classify(doc, item_local, v));
                 if sticky.is_none() && section.is_none() {
                     let idx = self.steps.len() as u32;
                     self.steps.push(HeaderStep::Skip);
@@ -382,38 +411,6 @@ impl HeaderPlan {
 fn property(doc: &Document<'_>, node: &Node, key: u16) -> Option<PropertyValue> {
     let props = node.properties.slice(&doc.tree.properties)?;
     props.iter().rev().find(|p| p.key == key).map(|p| p.value)
-}
-
-fn sticky_nodes(
-    doc: &Document<'_>,
-    values: Values<'_>,
-    id: NodeId,
-    nodes: &mut Vec<u32>,
-    depth: usize,
-) -> Result<bool> {
-    if depth > TEMPLATE_DEPTH {
-        return Err(Error::Limit("element depth"));
-    }
-    let node = doc.tree.node(id).ok_or(Error::InvalidReference)?;
-    if !matches!(node.kind, 15 | 19 | 28) {
-        let found = property(doc, node, STICKY);
-        if let Some(value) = found {
-            let never = matches!(value, PropertyValue::Constant(v) if !values.truth(v)?);
-            if !never {
-                nodes.push(id.0);
-            }
-        }
-        return Ok(found.is_some());
-    }
-    let children = node
-        .children
-        .slice(&doc.tree.children)
-        .ok_or(Error::InvalidReference)?;
-    let mut found = false;
-    for &child in children {
-        found |= sticky_nodes(doc, values, child, nodes, depth + 1)?;
-    }
-    Ok(found)
 }
 
 struct RowCursor<'a> {
@@ -653,7 +650,7 @@ impl Turn<'_, '_> {
                 then_step,
                 else_step,
             } => {
-                let value = self.eval_fast(*cond, row)?;
+                let value = found.evaluate(self, *cond, row)?;
                 let target = if self.values().truth(value)? {
                     *then_step
                 } else {
@@ -680,11 +677,14 @@ impl Turn<'_, '_> {
                     row.saved_outer.extend_from_slice(&row.scope[keep..]);
                 }
                 row.scope.resize(keep, Value::Null);
-                let props = props
-                    .slice(&self.doc.tree.properties)
-                    .ok_or(Error::InvalidReference)?;
-                for prop in props {
-                    let value = self.resolved(prop.value, row.scope)?;
+                for &prop in props {
+                    let value = match prop {
+                        Some(binding) => {
+                            found.evaluations += u32::from(matches!(binding, PropertyValue::Expression(_)));
+                            self.resolved(binding, row.scope)?
+                        }
+                        None => Value::Null,
+                    };
                     row.scope.push(value);
                 }
                 let result = self.run_header_children(plan, children.clone(), row, found);
@@ -698,7 +698,7 @@ impl Turn<'_, '_> {
                 if found.sticky.is_none()
                     && let Some(expr) = *sticky
                 {
-                    let value = self.eval_fast(expr, row)?;
+                    let value = found.evaluate(self, expr, row)?;
                     found.sticky = Some(value);
                     found.sticks = self.values().truth(value)?;
                 }
@@ -706,7 +706,7 @@ impl Turn<'_, '_> {
                     && found.section.is_none()
                     && let Some(expr) = *section
                 {
-                    found.section = Some(self.eval_fast(expr, row)?);
+                    found.section = Some(found.evaluate(self, expr, row)?);
                 }
                 Ok(())
             }
@@ -847,12 +847,35 @@ impl PrevField {
 
 #[derive(Default)]
 struct Header {
+    evaluations: u32,
     sticky: Option<Value>,
     section: Option<Value>,
     sticks: bool,
 }
 
+impl Header {
+    fn evaluate(&mut self, turn: &mut Turn<'_, '_>, expr: FastExpr, row: &mut RowCursor<'_>) -> Result<Value> {
+        if !matches!(expr, FastExpr::Const(_) | FastExpr::ItemField(..)) {
+            self.evaluations += 1;
+        }
+        turn.eval_fast(expr, row)
+    }
+}
+
 impl Turn<'_, '_> {
+    fn header(&mut self, plan: &HeaderPlan, row: &mut RowCursor<'_>) -> Result<(u8, u32)> {
+        let mut found = Header::default();
+        self.run_header_children(plan, plan.roots.clone(), row, &mut found)?;
+        let kind = if let Some(value) = found.sticky.filter(|_| found.sticks) {
+            if matches!(value, Value::String(id) if self.values().string(id)? == "fixed") { 3 } else { 2 }
+        } else if let Some(value) = found.section && self.values().truth(value)? {
+            1
+        } else {
+            0
+        };
+        Ok((kind, found.evaluations))
+    }
+
     fn eval_general_row(
         &mut self,
         index: u32,
@@ -895,17 +918,10 @@ impl Turn<'_, '_> {
         if !header_plan.has_headed {
             return Ok(());
         }
-        let mut found = Header::default();
-        self.run_header_children(header_plan, header_plan.roots.clone(), &mut row, &mut found)?;
-        if let Some(value) = found.sticky.filter(|_| found.sticks) {
-            facts.fixed |= matches!(value, Value::String(id) if self.values().string(id)? == "fixed");
-            facts.sticky.push(index as usize);
-            facts.sections.push(index as usize);
-        } else if let Some(value) = found.section
-            && self.values().truth(value)?
-        {
-            facts.sections.push(index as usize);
-        }
+        let (kind, _) = self.header(header_plan, &mut row)?;
+        if kind == 3 { facts.fixed = true; }
+        if kind >= 2 { facts.sticky.push(index as usize); }
+        if kind != 0 { facts.sections.push(index as usize); }
         Ok(())
     }
 
@@ -1527,6 +1543,58 @@ impl Turn<'_, '_> {
 }
 
 impl Session<'_> {
+    fn header_plan(&mut self, id: NodeId, node: &Node) -> Result<std::sync::Arc<HeaderPlan>> {
+        if let Some(plan) = self.plans.headers.get(&id) { return Ok(plan.clone()); }
+        let plan = std::sync::Arc::new(HeaderPlan::compile(&self.document, self.values(), node, true)?);
+        self.plans.headers.insert(id, plan.clone());
+        Ok(plan)
+    }
+
+    pub fn header_inputs(&mut self, source: u32) -> Result<(bool, Vec<u32>, Vec<u32>)> {
+        let id = NodeId(source);
+        let node = *self.document.tree.node(id).filter(|n| n.kind == 16).ok_or(Error::InvalidReference)?;
+        let plan = self.header_plan(id, &node)?;
+        Ok((plan.has_headed, plan.sticky_nodes.clone(), plan.expressions.iter().map(|x| x.0).collect()))
+    }
+
+    pub fn projected_headers(
+        &mut self, source: u32, start: u32, count: u32, displayed: Input<'_>, locals: &[Input<'_>], profile: bool,
+    ) -> Result<(u32, Vec<(u32, u8)>)> {
+        let id = NodeId(source);
+        let node = *self.document.tree.node(id).filter(|n| n.kind == 16).ok_or(Error::InvalidReference)?;
+        let end = start.checked_add(count).ok_or(Error::InvalidReference)?;
+        let plan = if self.trust == Trust::App && !profile {
+            self.header_plan(id, &node)?
+        } else {
+            std::sync::Arc::new(HeaderPlan::compile(&self.document, self.values(), &node, false)?)
+        };
+        let mark = self.frame.arena.mark();
+        let result = self.with_turn(|turn| {
+            let offset = if matches!(displayed, Input::Null) { 0 } else { start };
+            let (items, available, mut scope) = turn.projected_items(node, displayed, locals)?;
+            if end - offset > available { return Err(Error::InvalidReference); }
+            let mut saved_outer = Vec::new();
+            let mut evaluations = 0u32;
+            let mut headers = Vec::new();
+            for index in start..end {
+                let row_mark = turn.state.arena.mark();
+                turn.state.reads.clear();
+                let item = turn.place(node, items, index - offset, &mut scope)?;
+                let mut row = RowCursor {
+                    node_locals: node.locals as usize, index, item, scope: &mut scope,
+                    scope_ready: offset == 0, saved_outer: &mut saved_outer,
+                };
+                let (kind, reads) = turn.header(&plan, &mut row)?;
+                evaluations = evaluations.saturating_add(reads);
+                if kind != 0 { headers.push((index, kind)); }
+                turn.state.arena.rewind(row_mark);
+            }
+            Ok((evaluations, headers))
+        });
+        self.frame.arena.rewind(mark);
+        result
+    }
+
     pub fn row_facts(&mut self, id: InstanceId) -> Result<RowFacts> {
         let mut facts = RowFacts::default();
         self.follow_facts(id, &mut facts, None)?;
@@ -1569,14 +1637,8 @@ impl Session<'_> {
             key_prop,
             Some(PropertyValue::Expression(_) | PropertyValue::Constant(_))
         );
-        let header_plan = match self.plans.headers.get(&instance.node) {
-            Some(plan) => plan.clone(),
-            None => {
-                let plan = std::sync::Arc::new(HeaderPlan::compile(&self.document, self.values(), &node)?);
-                self.plans.headers.insert(instance.node, plan.clone());
-                plan
-            }
-        };
+        let instance_locals = instance.locals;
+        let header_plan = self.header_plan(instance.node, &node)?;
         let mut facts = RowFacts { sticky_nodes: header_plan.sticky_nodes.clone(), ..Default::default() };
         let mut ties = header_plan.ties;
         for expr in [Some(key_plan), height].into_iter().flatten() {
@@ -1614,8 +1676,7 @@ impl Session<'_> {
                 || key_plan.needs_scope()
                 || height.is_some_and(FastExpr::needs_scope);
             let mut scope = if needs_scope {
-                instance
-                    .locals
+                instance_locals
                     .slice(&self.frame.locals)
                     .ok_or(Error::InvalidReference)?
                     .to_vec()
@@ -1745,8 +1806,7 @@ impl Session<'_> {
         let needs_scope = header_plan.needs_scope
             || key_plan.needs_scope()
             || height.is_some_and(FastExpr::needs_scope);
-        let mut scope = instance
-            .locals
+        let mut scope = instance_locals
             .slice(&self.frame.locals)
             .ok_or(Error::InvalidReference)?
             .to_vec();
@@ -2133,6 +2193,13 @@ mod tests {
         assert!(facts.fixed);
         assert_eq!(facts.sticky, vec![0]);
         assert_eq!(facts.sections, vec![0, 2]);
+        assert!(session.header_inputs(each.0).unwrap().0);
+        let (_, all) = session.projected_headers(each.0, 0, 3, Input::Null, &[], false).unwrap();
+        assert_eq!(all, [(0, 3), (2, 1)]);
+        let (reads, projected) = session.projected_headers(each.0, 7, 2, Input::List(&rows[1..]), &[], true).unwrap();
+        assert!(reads >= 2);
+        assert_eq!(projected, [(8, 1)]);
+        assert!(session.projected_headers(each.0, 1, 3, Input::Null, &[], false).is_err());
     }
 
     #[test]

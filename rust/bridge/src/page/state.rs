@@ -224,16 +224,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         .ok()??;
                     #[cfg(feature = "language-server")]
                     if let Some(probe) = probe {
-                        let counts = probe.take();
                         let mut out = frame::Writer(result);
-                        out.put(&counts.nanos.to_le_bytes())?;
-                        for (i, count) in counts.expressions.into_iter().enumerate().filter(|(_, c)| c.calls != 0) {
-                            out.count(i)?;
-                            out.u32(count.calls.try_into().ok()?)?;
-                            out.u32(count.evaluations.try_into().ok()?)?;
-                            out.put(&count.own_nanos.to_le_bytes())?;
-                            out.put(&count.total_nanos.to_le_bytes())?;
-                        }
+                        out.profile(probe)?;
                         return Some(out.0);
                     }
                     return Some(result);
@@ -644,7 +636,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             .collect::<Option<Vec<_>>>()?,
                         _ => Vec::new(),
                     };
-                    if positions.is_some() && !ops.iter().all(|op| matches!(op, ListOp::Insert { .. } | ListOp::Remove { .. } | ListOp::Move { .. })) {
+                    if positions.is_some() && ops.iter().any(|op| matches!(op, ListOp::Splice { .. })) {
                         return None;
                     }
                     let command = match *list(input)? {

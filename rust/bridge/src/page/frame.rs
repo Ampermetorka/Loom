@@ -11,6 +11,20 @@ use loom_runtime::{
 pub(super) struct Writer(pub(super) Vec<u8>);
 
 impl Writer {
+    #[cfg(feature = "language-server")]
+    pub(super) fn profile(&mut self, probe: loom_runtime::probe::Probe) -> Option<()> {
+        let counts = probe.take();
+        self.put(&counts.nanos.to_le_bytes())?;
+        for (i, count) in counts.expressions.into_iter().enumerate().filter(|(_, c)| c.calls != 0) {
+            self.count(i)?;
+            self.u32(count.calls.try_into().ok()?)?;
+            self.u32(count.evaluations.try_into().ok()?)?;
+            self.put(&count.own_nanos.to_le_bytes())?;
+            self.put(&count.total_nanos.to_le_bytes())?;
+        }
+        Some(())
+    }
+
     pub(super) fn put(&mut self, data: &[u8]) -> Option<()> {
         if self.0.len().checked_add(data.len())? > 32 << 20 {
             return None;

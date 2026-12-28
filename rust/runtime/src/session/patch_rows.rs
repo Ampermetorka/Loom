@@ -48,7 +48,7 @@ impl Session<'_> {
         if let Some(positions) = &mut self.frame.edit_positions {
             for op in ops {
                 match *op {
-                    AppliedOp::Insert(i) | AppliedOp::Remove(i) => positions.push(i),
+                    AppliedOp::Replace(i) | AppliedOp::Insert(i) | AppliedOp::Remove(i) => positions.push(i),
                     AppliedOp::Move { from, to } => positions.extend([from, to]),
                     _ => { positions.clear(); break; }
                 }
@@ -90,7 +90,7 @@ struct TrackedRow {
     dirty: bool,
 }
 
-fn reads_local(doc: &Document<'_>, value: PropertyValue, local: usize) -> Result<bool> {
+pub(super) fn reads_local(doc: &Document<'_>, value: PropertyValue, local: usize) -> Result<bool> {
     let PropertyValue::Expression(expr) = value else {
         return Ok(false);
     };

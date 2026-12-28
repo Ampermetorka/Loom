@@ -66,11 +66,13 @@ enum ResolvedListOp {
 struct PendingListOpBatch {
     let oldCount: Int
     let ops: [ResolvedListOp]
+    let updated: Set<Int>
     private var reconciled: [ObjectIdentifier: (ElementLink, [Value])] = [:]
 
-    init(oldCount: Int, ops: [ResolvedListOp]) {
+    init(oldCount: Int, ops: [ResolvedListOp], updated: Set<Int>) {
         self.oldCount = oldCount
         self.ops = ops
+        self.updated = updated
     }
 
     mutating func recordReconciliation(of list: Element, items: [Value]) {

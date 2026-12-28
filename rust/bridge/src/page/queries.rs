@@ -1747,6 +1747,27 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let visible = page.visible_frame(at, slide, 0.).ok()??;
             w.floats(&[full.x, full.y, full.width, full.height, visible.x, visible.y, visible.width, visible.height])?;
         }
+        [Input::Text("headerInputs"), node] => {
+            let node = integer(node)?;
+            let (headed, sticky, expressions) = page.with_session(|s| s.header_inputs(node)).ok()?;
+            w.byte(headed.into())?;
+            w.count(sticky.len())?;
+            for id in sticky { w.u32(id)?; }
+            for expr in expressions { w.u32(expr)?; }
+        }
+        [Input::Text("rowHeaders"), node, start, count, displayed, Input::List(locals), Input::Bool(profile)] => {
+            let (node, start, count) = (integer(node)?, integer(start)?, integer(count)?);
+            #[cfg(feature = "language-server")]
+            let probe = profile.then(loom_runtime::probe::Probe::start);
+            let (reads, headers) = page.with_session(|s| s.projected_headers(
+                node, start, count, displayed, locals, profile
+            )).ok()?;
+            w.u32(reads)?;
+            w.count(headers.len())?;
+            for (index, kind) in headers { w.u32(index)?; w.byte(kind)?; }
+            #[cfg(feature = "language-server")]
+            if let Some(probe) = probe { w.profile(probe)?; }
+        }
         [Input::Text("rowReadsIndex"), node, Input::Bool(actions)] => {
             let node = integer(node)?;
             w.byte(page.with_session(|s| s.row_reads_index(node, actions)).ok()?.into())?;
