@@ -335,7 +335,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 if let field = (drawn[key]?.layer as? FieldLayer)?.owner { order[ObjectIdentifier(field)] = rank }
                 continue
             }
-            var style = Style()
+            var style = Style(), former = mediaElements[id]
             guard let native = NodeKind(rawValue: kind), view.nativeKinds.contains(native), let index = reader.count(), view.runtime.document.nodes.indices.contains(index),
                   let pin = reader.integer(8), let frame = reader.rect(), let opacity = reader.double(), let moves = reader.byte(),
                   let own = reader.counts(), let clips = reader.count() else { return false }
@@ -350,7 +350,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             ancestors += chain
             let pose = moves & 4 != 0 ? reader.rect() : nil
             guard moves & 4 == 0 || pose != nil, let still = reader.double(), let level = reader.double(), let locals = reader.values(), let size = reader.count(), var props = reader.slice(size), let leaf = props.readLeaf(into: &style, keepsRounding: true), leaf.kind == native else { return false }
-            var former = mediaElements[id]
+            if moves & 16 != 0 { style.disabled = true }
             if former == nil, let kept = view.controlElements.values.first(where: { $0.kind == native && $0.node == Int32(index) && $0.locals.elementsEqual(locals) }) {
                 former = kept
                 if mediaScrolls[ObjectIdentifier(kept)] == nil { borrowedSlots.append((kept, kept.lendSlot())) }
