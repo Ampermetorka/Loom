@@ -1087,6 +1087,103 @@ test "during layout" {
 }
 
 #[test]
+fn the_handler_after_a_flight_or_an_effect_runs_after_the_one_that_started_it() {
+    let dir = std::env::temp_dir().join(format!("loom-landed-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("flight.loom");
+    fs::write(
+        &path,
+        r#"import effects
+state n = 0
+state log = []
+func say(what) { log = log + [what] }
+on fly() { effects.fly("x", [0, 0, 9, 9], "target", ["then": "landed"]) n += 1 say("fly") }
+on far() { effects.fly(7, nil, "nowhere", ["then": "landed"]) say("far") }
+on both() {
+    effects.play("x", "target", ["then": "landed"])
+    effects.play("y", "target", ["then": "waits"])
+    say("both")
+}
+on silent() {
+    effects.fly("x", nil, "target")
+    effects.fly("x", nil, "target", ["then": ""])
+    effects.fly("x", nil, "target", ["then": "missing"])
+    effects.fly("x", nil, 5, ["then": "landed"])
+    effects.play(7, "target", ["then": "landed"])
+    effects.play("x", 5, ["then": "landed"])
+    say("silent")
+}
+on chain() { effects.play("x", "target", ["then": "fly"]) say("chain") }
+on late() { after(1) { effects.play("x", "target", ["then": "landed"]) say("late") } }
+on mixed() {
+    effects.fly("x", nil, "target", ["then": "landed"])
+    effects.play("x", "target", ["then": "fly"])
+    say("mixed")
+}
+on landed(value) { say("landed " + n + (value == nil ? "" : "!")) }
+on waits() { say("waits") }
+Text("page").id("target").onTap { effects.fly("x", nil, "target", ["then": "landed"]) n = 5 }
+    .onAppear { effects.play("x", "target", ["then": "waits"]) }
+    .onChange(of: n) { if n == 50 { effects.play("x", "target", ["then": "fly"]) } }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "opening" {
+    expect(log == [])
+    expect(log == ["waits"])
+}
+test "after the handler" {
+    handle("fly")
+    expect(log == ["fly", "waits", "landed 1"])
+    expectCall("effects.fly", count: 1)
+    advance(5000)
+    expect(count(log) == 3)
+}
+test "a place that is not there" { handle("far") expect(log == ["far", "waits", "landed 0"]) }
+test "in order" { handle("both") expect(log == ["both", "waits", "landed 0", "waits"]) }
+test "no handler" { handle("silent") expect(log == ["silent", "waits"]) }
+test "one step for each command" {
+    handle("chain")
+    expect(log == ["chain", "waits", "fly"])
+    expect(log == ["chain", "waits", "fly", "landed 1"])
+}
+test "after a timer" {
+    handle("late")
+    advance(1000)
+    expect(log == ["waits", "late", "landed 0"])
+}
+test "a tap" { tap("target") expect(log == ["waits", "landed 5"]) }
+test "a new state" {
+    set(n: 50)
+    expect(log == ["waits", "fly"])
+    expect(log == ["waits", "fly", "landed 51"])
+}
+test "an answer of the scenario" {
+    scenario("scripted")
+    handle("mixed")
+    expect(log == ["mixed", "waits", "fly", "waits"])
+}
+test "a table without this name" {
+    scenario("table")
+    handle("both")
+    expect(log == ["both"])
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("mock.json"),
+        r#"{"scenarios":{"scripted":{"libraries":{"effects.fly":{"sequence":[{"reply":{"handler":"waits"}},{"value":null}]}}},"table":{"libraries":{"effects.play":{"byArgument":{"z":{"value":null}}}}}}}"#,
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "11 passed, 0 failed", "{}", report.json());
+}
+
+#[test]
 fn load_more_fires_during_layout_and_scroll_respecting_guards() {
     let dir = std::env::temp_dir().join(format!("loom-load-more-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
