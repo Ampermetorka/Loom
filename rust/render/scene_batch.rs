@@ -1290,7 +1290,7 @@ impl Painter<'_> {
             ..canvas
         };
         let (clips, depth) = (batch.clips, batch.depth);
-        let result = unclipped(batch, |batch| self.inner(batch, range.start, range.end, inner));
+        let result = unclipped(batch, |batch| self.dressed(batch, look.own, range, inner));
         for clip in &clips[..depth] {
             let shape = clip.points(scale);
             let [x, y, w, h] = placement(shape.frame);
