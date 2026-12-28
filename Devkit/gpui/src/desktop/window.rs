@@ -1666,6 +1666,8 @@ pub fn loom_host_run(
             cx.set_shader_cache_directory(folder);
         }
         load_fonts(cx);
+        #[cfg(target_os = "android")]
+        super::fonts::watch(cx);
         #[cfg(target_os = "windows")]
         super::displays::watch(cx);
         #[cfg(target_os = "windows")]
