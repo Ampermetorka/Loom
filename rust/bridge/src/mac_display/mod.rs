@@ -188,6 +188,7 @@ impl Node {
 
 #[derive(Default)]
 struct Presenter {
+    direct_controls: bool,
     stamp: Option<(u64, u64, u64, u64)>,
     keys: LayerKeys,
     next: u64,
@@ -263,7 +264,12 @@ impl Drop for Presenter {
 }
 
 fn open() -> LoomBridgeAnswer {
+    open_with_controls(false)
+}
+
+fn open_with_controls(direct_controls: bool) -> LoomBridgeAnswer {
     let mut presenter = Presenter::default();
+    presenter.direct_controls = direct_controls;
     if let Ok(Some(buffers)) = SCENE_BUFFERS.try_with(std::cell::Cell::take) {
         (presenter.spare.nodes, presenter.spare.places, presenter.scene.commands) = buffers;
     }
@@ -1065,6 +1071,7 @@ impl Presenter {
             .iter()
             .map(|(range, style)| (range.start as usize, ((range.start + range.count) as usize, style)))
             .collect();
+        let mut chart_pixels = 16usize << 20;
         let mut painted = 0;
         let mut blurred = None;
         let mut last_blur = 0;
@@ -2548,6 +2555,16 @@ impl Presenter {
                     style.radii = timing;
                     style.args[..5].copy_from_slice(&arc);
                     style.args[5] = scale;
+                }
+                Step::Control { kind: Kind::ChartPreview, frame } if self.direct_controls => {
+                    let frame = snap_frame(frame);
+                    let Some(image) = steps::chart_preview(&s, cmd, frame, scale, &mut chart_pixels)? else {
+                        continue;
+                    };
+                    style.kind = 22;
+                    style.rect(frame);
+                    style.args = [f64::from(image.width), f64::from(image.height), 0., 0., frame.width, frame.height];
+                    node.pixels = Some(std::sync::Arc::new(image));
                 }
                 Step::Control { kind, frame } => {
                     let parts = labels.as_deref_mut().and_then(|labels| match kind {

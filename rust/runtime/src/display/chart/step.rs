@@ -778,17 +778,7 @@ impl ChartSource<'_> {
 
     pub fn stroke_preview(&self, area: Frame, scale: f64, dark: bool) -> Result<Option<StepPreview>> {
         use loom_charts::{PlotInput, PlotLayout, Size, Span, y_range};
-        if !matches!(
-            self.kind,
-            ChartKind::Step
-                | ChartKind::Line
-                | ChartKind::Area
-                | ChartKind::StackedArea
-                | ChartKind::Percent
-                | ChartKind::Pie
-        ) || area.width <= 1.
-            || area.height <= 1.
-        {
+        if area.width <= 1. || area.height <= 1. {
             return Ok(None);
         }
         let full_data = self.data(1 << 20)?;

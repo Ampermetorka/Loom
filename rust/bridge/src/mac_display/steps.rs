@@ -14,6 +14,38 @@ fn rgba(color: u32) -> [f64; 4] {
     color.to_be_bytes().map(|v| f64::from(v) / 255.)
 }
 
+pub(super) fn chart_preview(
+    page: &Snapshot<'_, '_>,
+    cmd: &loom_runtime::display::Command,
+    frame: Frame,
+    scale: f64,
+    remaining: &mut usize,
+) -> Option<Option<loom_runtime::display::Pixels>> {
+    let source = cmd.chart(page.session, page.layout).ok()??;
+    let local = Frame { x: 0., y: 0., ..frame };
+    let Some(drawing) = StepFills::step_preview(&source, page, local).ok()? else {
+        return Some(None);
+    };
+    let surface = loom_render::list::Surface {
+        width: frame.width as f32,
+        height: frame.height as f32,
+        scale: scale as f32,
+        effects: true,
+    };
+    let width = (surface.width * surface.scale).ceil() as u32;
+    let height = (surface.height * surface.scale).ceil() as u32;
+    *remaining = remaining.checked_sub(width.checked_mul(height)? as usize)?;
+    let image = loom_render::software::paint(surface, drawing.list(), &Default::default()).ok()?;
+    if image.bgra().len() != (width * height) as usize * 4 {
+        return None;
+    }
+    Some(Some(loom_runtime::display::Pixels {
+        width,
+        height,
+        bgra: image.bgra().to_vec(),
+    }))
+}
+
 pub(super) fn slider(
     page: &Snapshot<'_, '_>,
     cmd: &loom_runtime::display::Command,
@@ -233,6 +265,31 @@ pub(super) fn segments(
 mod tests {
     use super::super::Presenter;
     use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+
+    #[test]
+    fn direct_chart_previews_supply_pixels_instead_of_requesting_host_controls() {
+        for kind in ["line", "bars", "stackedBars", "percent", "step", "pie", "area", "stackedArea"] {
+            let document = test_document(&format!(
+                r##"VStack {{ ChartPreview(
+                    type: .{kind},
+                    series: [["id":"a", "name":"Alpha", "color":"#2ea6ff", "values":[10,20,30,40]]],
+                    x: [1,2,3,4], range: [0.1,0.8]
+                ).frame(width: 240, height: 48) }}"##
+            ));
+            let id = crate::page::host::tests::hosted_surface(&document, 1, 0);
+            let mut presenter = Presenter::default();
+            presenter.direct_controls = true;
+            let tree = crate::page::with_display(id, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
+                .flatten()
+                .unwrap();
+            let nodes = || tree.nodes.iter().map(|(_, n)| n);
+            assert!(!nodes().any(|n| n.style.kind == 13), "{kind}");
+            let image = nodes().find_map(|n| n.pixels.as_deref()).unwrap();
+            assert_eq!((image.width, image.height), (480, 96), "{kind}");
+            assert!(image.bgra.chunks_exact(4).any(|p| p[0] > p[2] && p[3] > 0), "{kind}");
+            crate::free(id);
+        }
+    }
 
     #[test]
     fn segment_labels_and_the_selection_use_the_same_slots_in_both_directions() {
