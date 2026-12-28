@@ -530,8 +530,7 @@ extension LoomView {
     func unpressedFrame(_ r: CGRect, by glass: LoomPressedGlass, in content: CALayer?) -> CGRect {
         let p = glass.press
         guard let l = glass.layer, let parent = l.superlayer, p.m11 != 0, p.m22 != 0 else { return r }
-        let space = content ?? renderer.root
-        let (c, t) = LoomView.pressGeometry(l, parent, p, in: space)
+        let (c, t) = LoomView.pressGeometry(l, parent, p, in: content ?? self.content)
         return LoomGlassPressGeometry.unpressedFrame(r, center: c, translation: t, scaleX: p.m11, scaleY: p.m22)
     }
 

@@ -10,9 +10,7 @@ final class LoomShaderTexture: LoomShaderAtlas {
     var source: CGImage?
 
     init(texture: MTLTexture, sampler: MTLSamplerState, reservation: LoomTextureReservation) {
-        self.texture = texture
-        self.sampler = sampler
-        self.reservation = reservation
+        (self.texture, self.sampler, self.reservation) = (texture, sampler, reservation)
     }
 }
 
@@ -31,7 +29,6 @@ final class LoomShaderTextures {
 
     let specs: [LoomShaderTextureSpec]
     private let slots: [Slot]
-    weak var host: LoomEffectHost?
     weak var state: LoomShaderTextureConsumer?
     private static let worker = DispatchQueue(label: "loom.shader.textures", qos: .userInitiated)
     private(set) static var atlasResolutions = 0
@@ -50,9 +47,9 @@ final class LoomShaderTextures {
     private(set) static var composedCaptures = 0
     private(set) static var captureSeconds = 0.0
 
-    init(_ specs: [LoomShaderTextureSpec], host: LoomEffectHost, state: LoomShaderTextureConsumer, replacing previous: LoomShaderTextures? = nil) {
+    init(_ specs: [LoomShaderTextureSpec], state: LoomShaderTextureConsumer, replacing previous: LoomShaderTextures? = nil) {
         self.specs = specs
-        let kept = previous?.host === host ? previous?.slots ?? [] : []
+        let kept = previous?.slots ?? []
         slots = specs.enumerated().map { index, spec in
             kept.indices.contains(index) && kept[index].spec == spec && kept[index].texture != nil && !kept[index].preparing ? kept[index] : Slot(spec)
         }
@@ -61,7 +58,6 @@ final class LoomShaderTextures {
             return false
         }
         if capturesElements { LoomShaderTextures.elementCaptures += 1 }
-        self.host = host
         self.state = state
     }
 
@@ -110,8 +106,8 @@ final class LoomShaderTextures {
     }
 
     private func prepare() {
-        guard let state, state.inputs === self, let host, host.trust == .app, let device = LoomShaders.shared.device else { return }
-        let view = host.hostView as? LoomView, scale = host.scale
+        guard let state, state.inputs === self, let (view, scale, generation, theme) = state.textureContext,
+              let device = LoomShaders.shared.device else { return }
         var moving = false, filled = false
         for slot in slots {
             var signature = Hasher()
@@ -122,8 +118,8 @@ final class LoomShaderTextures {
             var composed: (layer: CALayer, active: Bool)?
             switch slot.spec.source {
             case let .glyphs(spec):
-                if slot.atlas == nil || slot.atlasFor?.theme != host.themeGeneration || slot.atlasFor?.scale != scale {
-                    let font = host.theme.font(spec.font)
+                if slot.atlas == nil || slot.atlasFor?.theme != generation || slot.atlasFor?.scale != scale {
+                    let font = theme.font(spec.font)
                     var key = Hasher()
                     key.combine(spec.glyphs)
                     key.combine(spec.outline)
@@ -142,7 +138,7 @@ final class LoomShaderTextures {
                             slot.atlas = (atlasKey, made)
                         }
                     }
-                    slot.atlasFor = (host.themeGeneration, scale)
+                    slot.atlasFor = (generation, scale)
                     LoomShaderTextures.atlasResolutions += 1
                 }
                 guard let atlasKey = slot.atlas?.key, let made = slot.atlas?.layout else { clear(slot); continue }
@@ -152,7 +148,7 @@ final class LoomShaderTextures {
                 guard !slot.preparing, slot.signature == nil else { continue }
                 (width, height) = (w, h)
             case let .asset(name):
-                guard let asset = host.theme.images?(name) else { clear(slot); continue }
+                guard let asset = theme.images?(name) else { clear(slot); continue }
                 (image, width, height) = (asset, asset.width, asset.height)
                 signature.combine(ObjectIdentifier(asset))
             case let .element(id):
@@ -176,8 +172,7 @@ final class LoomShaderTextures {
             if let sharing, let shared = Self.sharedTextures[sharing]?.texture {
                 if slot.spec.mipmapped { Self.keepRecent(shared) }
                 slot.revision += 1
-                slot.signature = key
-                slot.texture = shared
+                (slot.signature, slot.texture) = (key, shared)
                 filled = true
                 continue
             }
@@ -212,9 +207,7 @@ final class LoomShaderTextures {
                 return LoomShaderTexture(texture: texture, sampler: sampler, reservation: reservation)
             }
             let adopt: (Slot, LoomShaderTexture?) -> Void = { slot, result in
-                slot.preparing = false
-                slot.signature = key
-                slot.texture = result
+                (slot.preparing, slot.signature, slot.texture) = (false, key, result)
                 if let sharing, let result { Self.share(result, key: sharing) }
             }
             let finish: (LoomShaderTexture?) -> Void = { [weak self, weak slot] result in
@@ -275,8 +268,7 @@ final class LoomShaderTextures {
 
     private func clear(_ slot: Slot) {
         slot.revision += 1
-        slot.signature = nil
-        slot.requested = nil
+        (slot.signature, slot.requested) = (nil, nil)
         if slot.texture != nil {
             slot.texture = nil
             state?.inputsChanged()
@@ -391,7 +383,10 @@ final class LoomShaderTextures {
     }
 }
 
+typealias LoomShaderTextureContext = (view: LoomView?, scale: CGFloat, generation: Int, theme: LoomTheme)
+
 protocol LoomShaderTextureConsumer: AnyObject {
+    var textureContext: LoomShaderTextureContext? { get }
     var inputs: LoomShaderTextures? { get }
     var consumerElement: Element? { get }
     var usesManualClock: Bool { get }
@@ -400,6 +395,10 @@ protocol LoomShaderTextureConsumer: AnyObject {
 
 extension LoomShaderState: LoomShaderTextureConsumer {
     var consumerElement: Element? { owner?.owner }
+    var textureContext: LoomShaderTextureContext? {
+        guard let host = shaderHost, host.trust == .app else { return nil }
+        return (host.hostView as? LoomView, host.scale, host.themeGeneration, host.theme)
+    }
 
     var usesManualClock: Bool {
         #if DEBUG || LOOM_TEST_CLOCK
@@ -419,14 +418,15 @@ package final class LoomMaterialTextures: LoomShaderTextureConsumer {
 
     package init?(_ value: Value, view: LoomView, element: Element?, changed: @escaping () -> Void) {
         guard view.trust == .app, let specs = LoomShaderTextureSpec.list(value) else { return nil }
-        self.value = value
-        self.view = view
-        self.element = element
-        self.changed = changed
-        inputs = LoomShaderTextures(specs, host: view.renderer, state: self)
+        (self.value, self.view, self.element, self.changed) = (value, view, element, changed)
+        inputs = LoomShaderTextures(specs, state: self)
     }
 
     var consumerElement: Element? { element }
+    var textureContext: LoomShaderTextureContext? {
+        guard let view, view.trust == .app else { return nil }
+        return (view, view.themeScale, view.appliedTheme.identity, view.appliedTheme)
+    }
 
     var usesManualClock: Bool {
         #if DEBUG || LOOM_TEST_CLOCK

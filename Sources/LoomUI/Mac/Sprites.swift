@@ -148,7 +148,7 @@ extension LoomView {
         }
         LoomSpriteView.sync(renderer.sprites, in: &views, frame: frame, attach: addSubview) { view, e in
             let particles = SpriteParticles(e.style.particles, image: e.style.image, foreground: e.style.foreground)
-            let theme = renderer.theme
+            let theme = appliedTheme
             view.configure(particles, isDark: theme.isDark, limit: SpriteLimit(particles: LoomLimits.of(trust).particles),
                            color: { theme.color($0, default: "white").components ?? [] },
                            load: { SKEmitterNode(fileNamed: $0) },

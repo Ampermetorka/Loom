@@ -362,7 +362,7 @@ public final class LoomShaders {
             batched {
                 for state in s.states.all {
                     if let host, state.fill || host.isPiece, state.shaderHost !== host { continue }
-                    if let inputs = state.inputs, host == nil || inputs.host === host { inputs.refresh() }
+                    if host == nil || state.shaderHost === host { state.inputs?.refresh() }
                     state.refresh()
                 }
             }
@@ -372,7 +372,7 @@ public final class LoomShaders {
     static func refreshElementInputs(after host: LoomShaderHost) {
         guard LoomShaderTextures.elementCaptures > 0, let s = instance else { return }
         for state in s.states.all {
-            guard let inputs = state.inputs, inputs.capturesElements, inputs.host === host else { continue }
+            guard let inputs = state.inputs, inputs.capturesElements, state.shaderHost === host else { continue }
             inputs.refresh()
         }
     }
@@ -1694,8 +1694,9 @@ extension LoomShaderHost {
         if let clock = (hostView as? LoomView)?.frameClock, clock.manual { s.useManualTime(clock) }
         #endif
         s.library = library
-        if s.inputs?.specs != textures {
-            s.inputs = textures.map { LoomShaderTextures($0, host: self, state: s, replacing: s.inputs) }
+        let sameHost = s.shaderHost === self
+        if s.inputs?.specs != textures || (!sameHost && s.inputs != nil) {
+            s.inputs = textures.map { LoomShaderTextures($0, state: s, replacing: sameHost ? s.inputs : nil) }
             s.invalidateInputs()
         }
         s.budget = trusted ? 0.008 : 0.002
