@@ -906,6 +906,16 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(view.runtime.root.children.first?.frame.size, CGSize(width: 180, height: 90))
     }
 
+    func testDetachedScrollMeasurementFollowsResizes() throws {
+        _ = try makeHostedView(Self.fixture("scroll-before-window"), state: [:], size: CGSize(width: 320, height: 300), configure: { view in
+            view.updateNow()
+            XCTAssertEqual(view.firstScroll()?.frame.height, 200)
+            view.setFrameSize(CGSize(width: 320, height: 236))
+            XCTAssertTrue(view.rustDeferredLayout)
+            XCTAssertEqual(view.firstScroll()?.frame.height, 136)
+        })
+    }
+
     func testMediaSizedBeforeJoiningTheWindowKeepsItsBounds() throws {
         let control = EmptyControl(layerBacked: true)
         let (view, _) = try makeHostedView(Self.fixture("media-slot-before-window"), state: [:], size: CGSize(width: 360, height: 480), configure: { $0.updateNow() }, media: { _, _ in control })

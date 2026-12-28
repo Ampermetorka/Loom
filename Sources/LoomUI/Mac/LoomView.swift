@@ -5287,7 +5287,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if hasTooltips { syncTooltips() }
     }
 
-    func prepareScrollLookup() {}
+    func prepareScrollLookup() { if !joinedWindow { rustPage?.flushPendingSync() } }
     func prepareScrollObservation() {}
 
     public internal(set) var playbackActive = true
