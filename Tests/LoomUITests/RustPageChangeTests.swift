@@ -2050,10 +2050,10 @@ final class RustPageChangeTests: XCTestCase {
         func check(_ step: String, line: UInt = #line) throws {
             flush(list)
             XCTAssertEqual(pins.rustPage?.isLive, true, step, line: line)
-            XCTAssertEqual(list.rustPage?.isLive, true, step, line: line)
             let index = Int(scroll.clampedScrollOffset(scroll.scrollPosition) / 50) + 1
-            let row = try XCTUnwrap(list.element(id: "r\(index)"))
-            let drawn = try XCTUnwrap(list.rustPage?.layers(of: [row])[ObjectIdentifier(row)]?.first)
+            let row = "r\(index)", page = try XCTUnwrap(list.rustPage)
+            XCTAssertTrue(page.isLive, step, line: line); XCTAssertNotNil(page.rect(of: row, skipHidden: true), step, line: line)
+            let drawn = try XCTUnwrap(page.layers(id: row).first, step)
             let top = CGFloat(index * 50), height = scroll.frame.height
             let model = top - drawn.convert(CGPoint.zero, to: list.layer).y
             let shown = top - (try XCTUnwrap(drawn.presentation())).convert(CGPoint.zero, to: list.layer?.presentation()).y
@@ -2087,7 +2087,7 @@ final class RustPageChangeTests: XCTestCase {
         for frame in 1 ... 60 {
             time += 1.0 / 120
             XCTAssertTrue(motion.tickGlide())
-            XCTAssertNil((scroll.renderObject as? ScrollLayer)?.glideAhead(at: scroll.scrollPosition))
+            XCTAssertNil(list.glidePath(of: scroll))
             try check("fling \(frame)")
         }
         motion.stopGlide(touching: true)
