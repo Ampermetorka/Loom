@@ -2995,10 +2995,9 @@ impl<'doc> Page<'doc> {
             let field = if let Some(Input::Field(update)) = pending {
                 Some(update)
             } else if let Some(Input::Traverse { .. }) = pending
-                && let Some(from) = previous_focus
                 && let Some(instance) = interaction.controls.focus
                 && let Some(typing) = &mut interaction.typing
-                && typing.can_select_on_tab(self.layout.active_field(from))
+                && typing.can_select_on_tab(previous_focus.and_then(|from| self.layout.active_field(from)))
                 && let Some(node) = self.session.instances().get(instance as usize)
                 && node.kind == Kind::TextField as u8
                 && !access::is_secret(&self.session, instance)?

@@ -3,7 +3,7 @@ use loom_runtime::{
     layout::page::PageLayout,
     page::Surface,
     controls::{
-        input_keys::System,
+        input_keys::{System, code},
         field_drag::FieldRoom,
         key_entry::Action,
         typing::{Press, Report, Rows, Segmented, Typed},
@@ -63,8 +63,11 @@ fn scalar_ends(text: &str) -> Vec<usize> {
 
 fn typed(v: Input<'_>) -> Option<Typed<'_>> {
     Some(match list(v)? {
-        &[Input::Int(11), code, letter, flags] => Typed::Key {
-            code: integer(code)?,
+        &[Input::Int(11), key, letter, flags] => Typed::Key {
+            code: match key {
+                Input::Text(name) => code(name).unwrap_or(u16::MAX),
+                _ => integer(key)?,
+            },
             letter: match letter {
                 Input::Text(letter) => Some(letter),
                 _ => None,
@@ -436,6 +439,8 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 super::selection::check(&mut live.selection, &snap, &live.metrics);
             }
             if live.metrics.hosted.is_some() {
+                let by_key = events.iter().any(|input| matches!(input.event, Control::Key(_)));
+                live.key_calls = changes.iter().filter(|_| by_key).filter_map(|change| super::swipes::key_call(snap.session, change)).collect();
                 live.swipe_calls.extend(changes.iter().filter_map(|change| super::swipes::call(snap.session, change)));
             }
             let mut looks = changes
@@ -1112,6 +1117,82 @@ mod tests {
         assert_eq!(press(&[space, Input::Bool(false)], 0, reduces), (true, 228.));
         assert_eq!(press(&[Input::Text("left")], 0, 0), (false, 228.));
         assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_hosted_page_tells_its_app_what_a_key_does_to_the_focused_control() {
+        use Input::{Bool, Int, List, Text};
+        let read = |source: &str, tabs: usize, events: &[&[Input<'_>]]| {
+            let id = hosted(source);
+            for event in std::iter::repeat_n(&[Int(5), Bool(true)][..], tabs).chain(events.iter().copied()) {
+                let packet = [&b"LPI1"[..], &written(&[
+                    List(&[200, 100, 0, 1, 1, 4, 1, 1].map(Int)),
+                    List(&[]),
+                    List(&[Int(10), Int(10), Int(0)]),
+                    List(&[List(event)]),
+                ])].concat();
+                let answer = dispatch(id, Some(&packet));
+                assert_eq!(answer.state, crate::DONE);
+                assert!(crate::free(answer.id));
+            }
+            let ask = || crate::page::queries::query(id, &[Text("keys")]).unwrap();
+            let told = ask();
+            assert_eq!(ask(), [0; 4]);
+            let view = crate::with_page_snapshot(id, |s| {
+                let view = &s.session.instances()[2];
+                written(&[Int(view.identity.0 as i64), Int(view.node.0.into())])
+            });
+            assert!(crate::free(id));
+            (told[..4] != [0; 4]).then(|| {
+                assert_eq!(told[..9], [1, 0, 0, 0, 6, 3, 0, 0, 0]);
+                assert_eq!(told[9..27], view.unwrap()[5..]);
+                told[27..].to_vec()
+            })
+        };
+        let value = |value: Input<'_>| Some(written(&[value])[5..].to_vec());
+        let source = |view: &str| format!("state at = 1\nstate level = 0.5\nVStack {{ Rect().frame(width: 20, height: 20).onTap {{ at = 9 }} {view} }}");
+        let key = |view: &str, name| read(&source(view), 2, &[&[Int(4), Text(name), Bool(false)]]);
+        let steps = r#"StepSlider(value: at, steps: ["a", "b", "c", "d"]).onChange { at = newValue }.frame(width: 90, height: 30)"#;
+        let titles = r#"Segments(titles: ["a", "b", "c"], selected: at).onChange { at = newValue }.frame(width: 90, height: 30)"#;
+        let tap = "Rect().frame(width: 20, height: 20).onTap { at = 2 }";
+        let slider = "Slider(value: $level).frame(width: 90, height: 20)";
+        for (view, name, expected) in [
+            (tap, "space", value(Input::Null)),
+            (tap, "enter", value(Input::Null)),
+            (tap, "right", None),
+            (tap, "escape", None),
+            (slider, "right", value(Bool(true))),
+            (slider, "left", value(Bool(false))),
+            (steps, "right", value(Bool(true))),
+            (steps, "left", value(Bool(false))),
+            (titles, "right", value(Int(2))),
+            (titles, "left", value(Int(0))),
+            (titles, "space", None),
+        ] {
+            assert_eq!(key(view, name), expected, "{name} {view}");
+        }
+        assert_eq!(key(&format!("{titles}.busy(true)"), "right"), None);
+        assert_eq!(read(&source(tap), 0, &[&[Int(4), Text("space"), Bool(false)]]), None);
+        assert_eq!(read(&source(tap), 2, &[&[Int(0), Int(10), Int(30), Int(1)], &[Int(1), Int(10), Int(30), Input::Null, Bool(false)]]), None);
+    }
+
+    #[test]
+    fn a_typed_key_is_known_by_its_name() {
+        use loom_runtime::controls::input_keys::code;
+        let read = |name, letter: Input<'_>, flags| {
+            match typed(Input::List(&[Input::Int(11), name, letter, Input::Int(flags)])) {
+                Some(Typed::Key { code, letter, flags }) => (code, letter.map(str::to_owned), flags),
+                _ => panic!("{name:?}"),
+            }
+        };
+        for (name, flags) in [("left", 0), ("enter", 1 << 17), ("a", 1 << 18), ("z", 1 << 20), ("backspace", 1 << 19)] {
+            let letter = if name.len() == 1 { Input::Text(name) } else { Input::Null };
+            let numbered = read(Input::Int(code(name).unwrap().into()), letter, flags);
+            assert_eq!(read(Input::Text(name), letter, flags), numbered);
+            assert_eq!(numbered.2 as i64, flags);
+        }
+        assert_eq!(read(Input::Text("f13"), Input::Null, 0), (u16::MAX, None, 0));
+        assert!(typed(Input::List(&[Input::Int(11), Input::Text("left"), Input::Int(0)])).is_none());
     }
 
     #[test]

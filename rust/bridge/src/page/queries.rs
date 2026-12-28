@@ -161,6 +161,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let calls = std::mem::take(&mut live.swipe_calls);
             super::swipes::write(&mut w, page.snapshot().ok()?.session, rows, held, calls)?;
         }
+        [Input::Text("keys")] => super::swipes::write_keys(&mut w, std::mem::take(&mut live.key_calls))?,
         [Input::Text("rows"), Input::Int(node)] => {
             super::swipes::rows(&mut w, page.snapshot().ok()?.session, node)?;
         }

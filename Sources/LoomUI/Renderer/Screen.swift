@@ -1136,12 +1136,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     static func modifiers(_ mask: UInt32) -> Value { pointerModifiers(mask).names }
 
     static func flags(_ mask: UInt32) -> LoomModifierFlags {
-        var flags: LoomModifierFlags = []
-        if mask & 1 != 0 { flags.insert(.shift) }
-        if mask & 4 != 0 { flags.insert(.option) }
-        if mask & 16 != 0 { flags.insert(.command) }
-        if mask & 2 != 0, mask & 24 != 16 { flags.insert(.control) }
-        return flags
+        pointerModifiers(mask & (mask & 24 == 16 ? 5 : 7) | (mask & 16) >> 1)
     }
 
     static func mask(_ flags: LoomModifierFlags) -> UInt32 {

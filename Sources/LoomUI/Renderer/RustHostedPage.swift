@@ -188,6 +188,10 @@ final class RustHostedPage {
         return found
     }
 
+    func takeKeys() -> [(Element, Value)] {
+        (ask([.string("keys")]) ?? []).compactMap(LoomRustSwipe.Call.init).compactMap { call in element(call.id, call.node).map { ($0, call.argument) } }
+    }
+
     func takeSwipes() {
         guard usesSwipes, !holdsSwipes, isSwiping || !swipes.isEmpty, let read = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
         holdsSwipes = true

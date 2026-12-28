@@ -8,16 +8,11 @@ extension Screen {
     private(set) static var pressesRustField = false
     static var composesInRust: Bool { rustTypist != nil && rustField.shown.marked != nil }
 
-    private static let rustKeyCodes: [String: Int] = [
-        "left": 123, "right": 124, "down": 125, "up": 126, "escape": 53, "pageup": 116, "pagedown": 121, "home": 115,
-        "end": 119, "enter": 36, "backspace": 51, "delete": 117, "a": 0, "x": 7, "c": 8, "z": 6, "y": 16,
-    ]
-
     static var rustTypist: Screen? { rustTypingScreen.flatMap { $0.drawsRustPage && $0.hostedPage != nil ? $0 : nil } }
 
     func publishRustField() {
         guard Self.rustTypist === self else { return }
-        guard var answer = askRustField([]) else { return RenderWindows.current.publish(RenderedField(session: 0)) }
+        guard var answer = askRustField([]) else { Self.rustField.identity = []; return RenderWindows.current.publish(RenderedField(session: 0)) }
         let hidesText = [12, 44].contains(answer.data.count)
         Self.typesEntry = answer.data.count == 44
         let identity = answer.bytes(8), isSame = identity == Self.rustField.identity
@@ -94,13 +89,16 @@ extension Screen {
             sendRust([[.int(5), .bool(modifiers & 1 == 0)], [.int(19)]])
             return _ = sendRust([[.int(15)]])
         }
-        guard let code = Self.rustKeyCodes[name] else { return }
-        var flags = 0
-        if modifiers & 1 != 0 { flags |= 1 << 17 }
-        if modifiers & 2 != 0 { flags |= 1 << 18 }
-        if modifiers & 4 != 0 { flags |= 1 << 19 }
-        if modifiers & 16 != 0 { flags |= 1 << 20 }
-        sendRust([[.int(11), .int(code), name.count == 1 ? .string(name) : .null, .int(flags)]])
+        let flags = [(1, 17), (2, 18), (4, 19), (16, 20)].reduce(UInt32(0)) { modifiers & $1.0 != 0 ? $0 | 1 << $1.1 : $0 }
+        guard Self.rustField.identity.isEmpty else { return _ = sendRust([[.int(11), .string(name), name.count == 1 ? .string(name) : .null, .int(Int(flags))]]) }
+        sendRust([[.int(4), .string(name), .bool(modifiers & 32 != 0)]], modifiers: flags)
+        for (e, does) in hostedPage?.takeKeys() ?? [] {
+            switch does {
+            case let .bool(up): step(e, by: up ? 1 : -1)
+            case let .int(index): e.kind == .stepSlider ? chooseStep(Double(index), in: e) : pick(e, index)
+            default: press(e, flipping: e.kind == .toggle ? e : nil)
+            }
+        }
     }
 
     func rustEdit(_ kind: UInt32, session: UInt32, range: Range<Int>?, text: String, selected: Range<Int>?) {
@@ -117,9 +115,9 @@ extension Screen {
     }
 
     @discardableResult
-    private func sendRust(_ events: [[Value]]) -> Bool {
+    private func sendRust(_ events: [[Value]], modifiers: UInt32 = 0) -> Bool {
         defer { redraw() }
-        guard let data = hostedPage?.send(events, at: .zero, modifiers: 0), data.count > 4, events.first?.first != .int(5) else { return false }
+        guard let data = hostedPage?.send(events, at: .zero, modifiers: modifiers), data.count > 4, events.first?.first != .int(5) else { return false }
         let flags = data[4]
         var answer = RustAnswer(data: data, at: 5)
         if flags & 2 != 0 { _ = Self.copyVisible(answer.string()) }
