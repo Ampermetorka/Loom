@@ -1812,11 +1812,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func prepareInput(_ caller: StaticString = #function, id: String = "") {
         guard rustDeferredLayout || swiftSleeps || runtime.hasDeferredRust else { return }
-        if LoomRustPage.isOn, rustPage?.isLive == true, !runtime.hasDeferredRust, keyframeMirrors.isEmpty, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges {
-            if placedForInput === runtime { return }
-            if rustDeferredLayout { rustPage?.flushPendingSync(); if rustPage?.adoptOpeningFrames() == true { invalidateLayout(runtime.root); placedForInput = runtime; return } }
-        }
-        wakeSwiftLayout(caller, id: id)
+        if !placesFromPage() { wakeSwiftLayout(caller, id: id) }
+    }
+
+    func placesFromPage() -> Bool {
+        guard LoomRustPage.isOn, rustPage?.isLive == true, !runtime.hasDeferredRust, keyframeMirrors.isEmpty, runtime.lazyForEaches.isEmpty, !runtime.hasPendingChanges else { return false }
+        if placedForInput === runtime { return true }
+        guard rustDeferredLayout else { return false }
+        rustPage?.flushPendingSync()
+        guard rustPage?.adoptOpeningFrames() == true else { return false }
+        invalidateLayout(runtime.root)
+        placedForInput = runtime
+        return true
     }
 
     public var showsRustRows: Bool { LoomRustPage.isOn && rustPage?.isLive == true }
