@@ -79,6 +79,7 @@ pub mod tokens;
 pub mod tooltip;
 pub mod track;
 pub mod tracking;
+pub mod typing;
 pub mod wheel;
 pub mod widgets;
 

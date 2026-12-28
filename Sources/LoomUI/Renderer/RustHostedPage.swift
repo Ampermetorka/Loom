@@ -38,6 +38,7 @@ final class RustHostedPage {
         for node in document.nodes {
             switch node.kind {
             case .scroll, .hscroll: return "scrolling"
+            case .textField where RustHostedPage.typesInto(node): break
             case .textField, .searchField, .tokenField, .timePicker, .codeField, .keyEntry: return "field"
             case .particles: return "particles"
             case .scene3D: return "game or 3D scene"
@@ -48,6 +49,11 @@ final class RustHostedPage {
             if node.props.contains(where: { $0.key == .particles }) { return "particles" }
         }
         return nil
+    }
+
+    static func typesInto(_ node: Node) -> Bool {
+        let held: [PropKey] = [.onChange, .onTap, .onFocus, .secure, .limit, .allow]
+        return Screen.rustKeys && !node.props.contains { prop in held.contains(prop.key) }
     }
 
     func update(_ runtime: LoomRuntime, palette: Palette, type: Typesetter, trust: LoomTrust, size: CGSize, scale: Double, time: Double, flags: Int) -> Bool {

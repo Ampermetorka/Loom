@@ -8,6 +8,7 @@ mod state_tests;
 pub(crate) mod host;
 mod input;
 pub(crate) mod interaction;
+pub use interaction::{TypingHost, set_typing_host};
 mod library;
 mod list_moves;
 mod measurements;

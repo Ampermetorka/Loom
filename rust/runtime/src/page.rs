@@ -137,6 +137,7 @@ struct Interaction {
     text_action_hover: crate::controls::text_actions::TextActionHover,
     revision: u64,
     resting: crate::controls::tooltip::RestingPointer,
+    typing: Option<crate::controls::typing::Typing>,
 }
 
 impl Drop for Page<'_> {
@@ -2184,6 +2185,101 @@ impl<'doc> Page<'doc> {
             interaction.revision = self.revision;
         }
         Ok(())
+    }
+
+    pub fn focused_identity(&mut self) -> Option<crate::identity::InstanceId> {
+        self.sync_controls().ok()?;
+        let focus = self.interaction.as_ref()?.controls.focus?;
+        self.session.instances().get(focus as usize).map(|node| node.identity)
+    }
+
+    pub fn type_into(
+        &mut self,
+        input: crate::controls::typing::Typed<'_>,
+        rules: &impl crate::controls::characters::Characters,
+        rows: &crate::controls::typing::Rows,
+        system: crate::controls::input_keys::System,
+        surface: Surface,
+        host: &mut (impl TextHost + AccessHost),
+    ) -> Result<crate::controls::typing::Outcome> {
+        use crate::controls::{field_display::FieldUpdate, typing::Typing};
+        self.step(&[], &[], surface, host)?;
+        self.sync_controls()?;
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        if let crate::controls::typing::Typed::Focus(place) = input {
+            let found = place.and_then(|place| {
+                let targets = interaction.view.targets().iter().enumerate();
+                let mut fields = targets.filter(|(_, t)| t.control.kind == crate::controls::widgets::Kind::Field);
+                fields.nth(place).map(|(id, _)| id as u32)
+            });
+            interaction.controls.set_focus(found);
+        }
+        let focused = interaction.controls.focus.and_then(|id| {
+            let target = interaction.view.targets().get(id as usize)?;
+            (target.control.kind == crate::controls::widgets::Kind::Field && !target.control.disabled).then_some(id)
+        });
+        let Some(instance) = focused else {
+            if matches!(input, crate::controls::typing::Typed::Focus(_)) {
+                self.present_with_field(surface, host, false, None, None)?;
+            }
+            return Ok(Default::default());
+        };
+        let node = &self.session.instances()[instance as usize];
+        let identity = node.identity;
+        let props = node.properties.slice(self.session.properties()).ok_or(Error::InvalidReference)?;
+        if props.iter().any(|p| p.key == 63 && p.action.is_none() && self.session.values().truth(p.value).unwrap_or(true)) {
+            return Ok(Default::default());
+        }
+        let binding = props.iter().find(|p| p.key == 37).and_then(|p| p.binding);
+        let changes = props.iter().any(|p| p.key == 36 && p.action.is_some());
+        let lines = props
+            .iter()
+            .find(|p| p.key == 27 && p.action.is_none())
+            .and_then(|p| self.session.values().integer(p.value))
+            .unwrap_or(1);
+        let text = self.layout.content(&self.session, instance)?.0;
+        let typing = match &mut interaction.typing {
+            Some(typing) if typing.identity == identity => {
+                typing.follow(&text);
+                typing
+            }
+            slot => slot.insert(Typing::new(identity, &text, lines > 1, 0, system)),
+        };
+        let mut outcome = typing
+            .apply(rules, rows, system, input)
+            .map_err(|_| Error::InvalidReference)?;
+        if !outcome.handled {
+            return Ok(outcome);
+        }
+        let edit = typing.editor.edit.clone();
+        let typed = edit.committed_text();
+        if typed != text {
+            let value = [crate::session::Input::Text(typed)];
+            let mut events = Vec::new();
+            match binding {
+                Some(slot) => {
+                    outcome.stored = Some((slot.0, typed.to_string()));
+                    events.push(Event::Set(slot, value[0]));
+                }
+                None => self.layout.keep_draft(identity, typed),
+            }
+            if changes {
+                events.push(Event::ActivateWith { instance, property: 36, arguments: &value });
+            }
+            if !events.is_empty() {
+                self.session.step_with_more(&mut self.layout, &events)?;
+            }
+            if let Some(element) = self.layout.element(instance as usize) {
+                self.layout.layout.tree.invalidate_from(element);
+            }
+        }
+        let captured = self
+            .interaction
+            .as_ref()
+            .map(|state| state.controls.capture_instances(self.session.instances()));
+        let update = FieldUpdate { identity, edit: &edit, key_window: true };
+        self.present_with_field(surface, host, false, Some(update), captured)?;
+        Ok(outcome)
     }
 
     fn control(

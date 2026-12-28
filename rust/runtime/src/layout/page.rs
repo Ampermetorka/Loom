@@ -315,6 +315,7 @@ pub struct ImageItem<'a> {
 
 pub struct PageLayout {
     pub layout: Layout,
+    drafts: Vec<(crate::identity::InstanceId, String)>,
     pub row_keep: Option<f64>,
     pub reduces_transparency: bool,
     pub nearest_rows_only: bool,
@@ -487,6 +488,7 @@ impl Default for PageLayout {
     fn default() -> Self {
         Self {
             layout: Layout::default(),
+            drafts: Vec::new(),
             row_keep: None,
             reduces_transparency: false,
             overscan: None,
@@ -1034,7 +1036,20 @@ impl PageLayout {
         let instance = session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
         let props = instance.properties.slice(session.properties());
         let kind = Kind::from_code(instance.kind).unwrap_or(Kind::Group);
-        content_into(session.values(), kind, props.ok_or(Error::InvalidReference)?, text)
+        let spans = content_into(session.values(), kind, props.ok_or(Error::InvalidReference)?, text)?;
+        if (is_field(kind) || kind == Kind::TextField)
+            && let Some((_, draft)) = self.drafts.iter().find(|d| d.0 == instance.identity)
+        {
+            text.clone_from(draft);
+        }
+        Ok(spans)
+    }
+
+    pub(crate) fn keep_draft(&mut self, identity: crate::identity::InstanceId, text: &str) {
+        match self.drafts.iter_mut().find(|d| d.0 == identity) {
+            Some(draft) => text.clone_into(&mut draft.1),
+            None => self.drafts.push((identity, text.to_owned())),
+        }
     }
 
     pub(crate) fn dusts_words(&self, e: u32) -> bool {
