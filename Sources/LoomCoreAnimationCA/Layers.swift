@@ -472,6 +472,7 @@ public extension LoomStrokeJoin {
     }
 }
 
+#if !LOOM_NO_SWIFT_ENGINE
 public final class LoomVectorLayer: LoomActionlessCALayer {
     public var drawnKey: LoomVectorLayerKey?
     public var drawnStrokeStyle = ""
@@ -487,7 +488,6 @@ public final class LoomVectorLayer: LoomActionlessCALayer {
     }
 }
 
-#if !LOOM_NO_SWIFT_ENGINE
 public final class VectorShapeLayer: LoomActionlessShape {}
 public final class VectorPlainLayer: LoomActionlessCALayer {}
 public final class VectorGradientLayer: LoomActionlessGradient {}
