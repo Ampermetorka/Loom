@@ -253,3 +253,40 @@ fn a_page_keeps_the_answers_of_the_app_until_the_app_refreshes_it() {
     assert_eq!(heights(page), [30.; 3]);
     assert!(crate::free(page));
 }
+
+#[test]
+fn host_row_duration_applies_to_one_render_after_the_change() {
+    let source = r#"state tall = false
+        on grow() { tall = true }
+        on animated() { withAnimation(0.4) { tall = true } }
+        on reset() { tall = false }
+        ScrollView { List(spacing: 0) { for i in range(8) key i {
+            Rect().fill(.red).frame(height: tall && i == 0 ? 80 : 40).fillWidth()
+        } } }"#;
+    let frames = |via_host: bool| {
+        let page = motion_tests::test_page(source);
+        let draw = |now: f64, action: &str, duration: Option<f64>| {
+            let surface = list(&[int(180), int(160), num(now), int(1), int(2), int(16), vec![0], int(1)]);
+            if !action.is_empty() {
+                ask(page, &[text("send"), num(now), list(&[int(1), text(action), list(&[])])]).unwrap();
+            }
+            let mut request = vec![text("render"), surface, list(&[])];
+            request.extend(duration.map(num));
+            ask(page, &request).unwrap();
+            crate::with_page_snapshot(page, |page| format!("{:?}", page.display.drawing().unwrap().commands)).unwrap()
+        };
+        let shown = [
+            draw(1., "", None),
+            draw(2., if via_host { "grow" } else { "animated" }, via_host.then_some(0.4)),
+            draw(2.2, "", None),
+            draw(2.5, "", None),
+            draw(3., "reset", None),
+        ];
+        assert!(crate::free(page));
+        shown
+    };
+    let rows = frames(true);
+    assert!(rows == frames(false));
+    assert!(rows[0] == rows[1] && rows[1] != rows[2] && rows[2] != rows[3]);
+    assert!(rows[0] == rows[4]);
+}

@@ -243,7 +243,8 @@ final class LoomRustSession: LoomPageSession {
         if name == "resume" { _ = accept([.string(name)]) }
         else { _ = request([.string(name)] + (id.map { [.int(Int($0))] } ?? [])) }
     }
-    private var leasedLists: [Int32] = []
+    private var leasedLists: [Int32] = [], rowMotion: Double?
+    func moveRows(_ duration: Double) { rowMotion = duration; dirty = true }
     func stopPageRows() {
         guard let runtime, !leasedLists.isEmpty else { return }
         leasedLists = []
@@ -264,7 +265,9 @@ final class LoomRustSession: LoomPageSession {
             leasedLists = nodes
         }
         dirty = false
-        return accept([.string("render"), .list(settings), .list(scrolls)]) != nil
+        var command: [Value] = [.string("render"), .list(settings), .list(scrolls)]
+        if let rowMotion { command.append(.double(rowMotion)); self.rowMotion = nil }
+        return accept(command) != nil
     }
     func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0) -> (changed: Bool, focus: Bool, cursor: String, hold: Double)? {
         var result: (changed: Bool, focus: Bool, cursor: String, hold: Double)?
@@ -1536,6 +1539,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return places.first { $0.instance == hit }?.element
     }
     var hasScrolls: Bool { !places.isEmpty }
+    var liveScrolls: [Element] { places.compactMap(\.element) }
     func displayFrame(_ e: Element) -> CGRect? {
         if e.renderObject is BorrowedLayer { return e.frame }
         guard isLive, !isWorking, view.rustDeferredLayout else { return nil }
@@ -1560,6 +1564,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard let page, let place = places.first(where: { $0.element === e }) else { return [] }
         return display.layers(page: page.id, node: .max, ordinal: UInt32(place.instance))
     }
+    var hasJumps: Bool { !jumps.isEmpty }
     func jumpLayer(_ e: Element) -> CALayer? { jumps[ObjectIdentifier(e)]?.layers.first }
     func jump(_ e: Element, stop: Bool = false) -> LoomLiveFlight? {
         let id = ObjectIdentifier(e)

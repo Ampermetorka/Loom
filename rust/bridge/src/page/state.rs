@@ -234,7 +234,15 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     for row in gone { w.put(&row.to_le_bytes())?; }
                     return Some(w.0);
                 }
-                [Input::Text("render"), settings, moved] => {
+                [Input::Text("render"), settings, moved, ref motion @ ..] => {
+                    let events = match motion {
+                        [] => None,
+                        [duration] => {
+                            let duration = number(*duration).filter(|&t| t.is_finite() && t > 0.)?;
+                            Some([Event::Animate(Curve::named("easeOut", duration, 0.)), Event::Refresh])
+                        }
+                        _ => return None,
+                    };
                     let scrolls = list(moved)?
                         .iter()
                         .map(|&entry| {
@@ -250,7 +258,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.set_host_insets(insets(settings)?).ok()?;
                     live.page.set_looks_ahead(looks_ahead(settings));
                     live.page.set_host_rows(host_rows(settings)?);
-                    perform(live, surface(settings)?, &[], &scrolls, Output::Advance)?;
+                    let events = events.as_ref().map_or(&[][..], |events| &events[..]);
+                    perform(live, surface(settings)?, events, &scrolls, Output::Advance)?;
                 }
                 [Input::Text("theme"), Input::Record(colors), backdrop] => {
                     let (backdrop, phase) = wallpaper(backdrop)?;
