@@ -121,7 +121,7 @@ impl NativePage {
     fn prepare_slots(
         slots: &mut Vec<(u32, super::Picture)>,
         exits: &mut loom_render::hosted_exit::Exits,
-        leaving: &mut Vec<(bool, super::Picture)>,
+        leaving: &mut Vec<super::Picture>,
         leaving_before: &mut Vec<(u32, super::Picture)>,
         pictures: &mut resources::NamedPictures,
         players: &mut resources::MediaPlayers,
@@ -185,7 +185,6 @@ impl NativePage {
                         width: requested.width,
                         height: requested.height,
                         picture,
-                        sinks: departure.sinks,
                         followers: Vec::new(),
                         owner_parent,
                     };
@@ -286,12 +285,11 @@ impl NativePage {
             let Some(mut picture) = picture else { return Ok(()) };
             picture.handle = image.id;
             picture.time = players.time(saved.element, &saved.source, image.id);
-            if !saved.sinks
-                && let Some(&(before, ..)) = order.iter().find(|&&(_, id)| saved.followers.contains(&id))
+            if let Some(&(before, ..)) = order.iter().find(|&&(_, id)| saved.followers.contains(&id))
             {
                 leaving_before.push((before, picture));
             } else {
-                leaving.push((saved.sinks, picture));
+                leaving.push(picture);
             }
             Ok(())
         })?;

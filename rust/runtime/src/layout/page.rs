@@ -1586,6 +1586,7 @@ impl PageLayout {
         if self.templates.sync_doc(&mut self.layout.tree, doc_tag) || self.revision == 0 {
             self.doc_has_targets = facts.doc_has_targets;
             self.matching.set_matches_views(facts.matches_views);
+            self.entrances.set_names_views(facts.has_sinking_exits);
         }
         self.templates.sync_limits(&mut self.layout.tree, self.limits);
         if self.revision == 0 || self.const_inks_gen != self.theme.generation() {
@@ -2004,6 +2005,10 @@ impl PageLayout {
             side |= side::ENTRANCE;
         } else if side & side::ENTRANCE != 0 {
             self.entrances.style(e, "");
+        }
+        if self.entrances.names_views() {
+            self.entrances.name(e, last(props, &[ID]).map(|id| session.values().text(id)).transpose()?.as_deref().unwrap_or(""));
+            side |= side::ENTRANCE;
         }
         if kind == Kind::Text && hides_words(session.values(), props)? != (side & side::HIDDEN_WORDS != 0) {
             side ^= side::HIDDEN_WORDS;

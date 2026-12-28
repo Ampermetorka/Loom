@@ -350,7 +350,7 @@ pub(super) fn walk(
     for (index, &cut) in cuts.iter().enumerate() {
         let before = stage(|s| s.frame.items.len());
         let after = if let Some(ghosts) = ghosts.filter(|_| !scene.exits.samples.is_empty()) {
-            ghosts.draw(scene, batch, false, Some(cut), Some(alpha), |sample| sample.scope == Some(scope.start))?;
+            ghosts.draw(scene, batch, Some(cut), Some(alpha), |sample| sample.scope == Some(scope.start))?;
             stage(|s| s.frame.items.len())
         } else {
             before
@@ -713,9 +713,8 @@ pub(super) fn clipped(
         && scene.exits.opens(body.start)
         && let Some(groups) = batch.previous.filter(|_| batch.hosted_depth == 0)
     {
-        groups.draw(scene, batch, true, None, Some(alpha), |sample| sample.host == Some(element))?;
         walk(batch, scene, body, alpha, draw)?;
-        groups.draw(scene, batch, false, None, Some(alpha), |sample| sample.host == Some(element))
+        groups.draw(scene, batch, None, Some(alpha), |sample| sample.host == Some(element))
     } else {
         walk(batch, scene, body, alpha, draw)
     }
@@ -764,9 +763,8 @@ impl Groups {
         batch: &mut Batch<'_>,
         clip: Option<Frame>,
     ) -> Result<(), Error> {
-        self.draw(scene, batch, true, None, None, |sample| sample.host.is_none())?;
         runtime_batch::submit(frame, batch, clip)?;
-        self.draw(scene, batch, false, None, None, |sample| sample.host.is_none())?;
+        self.draw(scene, batch, None, None, |sample| sample.host.is_none())?;
         runtime_batch::front(frame, scene, batch)
     }
 
@@ -774,7 +772,6 @@ impl Groups {
         &self,
         scene: &drawing::Scene,
         batch: &mut Batch<'_>,
-        sinks: bool,
         before: Option<usize>,
         alpha: Option<f64>,
         belongs: impl Fn(&drawing::ExitSample) -> bool,
@@ -783,7 +780,7 @@ impl Groups {
             .exits
             .samples
             .iter()
-            .filter(|s| s.sinks == sinks && s.before == before && belongs(s))
+            .filter(|s| s.before == before && belongs(s))
         {
             let posed = |source: &Source| source.entered.map_or(sample.pose, |drawn| sample.pose.since(drawn));
             let space = batch.exit_space;
@@ -1926,7 +1923,6 @@ mod tests {
             scope: None,
             host: None,
             before: None,
-            sinks: false,
             frame,
             anchor: [0.5; 2],
             pose: loom_render::motion::element_transition::Pose {
@@ -2002,7 +1998,6 @@ mod tests {
             scope: Some(0),
             host: None,
             before: None,
-            sinks: false,
             frame,
             anchor: [0.5; 2],
             pose: Pose {
@@ -2148,7 +2143,6 @@ mod tests {
             scope: None,
             host: None,
             before: None,
-            sinks: false,
             frame,
             anchor: [0.5; 2],
             pose: loom_render::motion::element_transition::Pose {
@@ -2164,7 +2158,7 @@ mod tests {
         });
         host::begin(viewport, 1.);
         let mut batch = Batch::new(DisplayList::default(), false);
-        groups.draw(&scene, &mut batch, false, None, None, |_| true).unwrap();
+        groups.draw(&scene, &mut batch, None, None, |_| true).unwrap();
         let direct = LoomBackdrop { blur: (blur * scale) as f32, opacity: 0.5, ..look };
         assert!(loom_backdrop(2., 2., 36., 36., 0., 0., 0., 0., direct, (&[][..]).into()));
         let built = host::end();
@@ -2219,7 +2213,6 @@ mod tests {
             scope: Some(0),
             host: None,
             before: None,
-            sinks: false,
             frame: position.bounds(frame),
             anchor: [0.5; 2],
             pose: Pose { offset: Point { x: 0., y: 0. }, scale: 1., opacity: 1., blur_radius: 0., blur_own: 0. },
@@ -2350,7 +2343,6 @@ mod tests {
             scope: Some(0),
             host: None,
             before: None,
-            sinks: false,
             frame: pic_frame,
             anchor: [0.5; 2],
             pose: loom_render::motion::element_transition::Pose {
@@ -2370,7 +2362,7 @@ mod tests {
         host::begin(rect(0., 0., 64., 64.), 1.);
         let mut batch = Batch::new(DisplayList::default(), false);
         batch.scroll_snap = snaps[1];
-        groups.draw(&scene, &mut batch, false, None, None, |_| true).unwrap();
+        groups.draw(&scene, &mut batch, None, None, |_| true).unwrap();
         let built = host::end();
         host::swap(&mut local);
         built.frame.clone().unwrap()

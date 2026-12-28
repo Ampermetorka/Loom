@@ -192,7 +192,7 @@ fn solid_batches_validate_every_layer_and_operation() {
     assert!(bound.hosted_picture(layer.instance + 1).is_none());
     assert_eq!(Input::Runtime(bound).validated_solid_clip(), Ok(None));
     let exit = loom_render::bindings::Prepared {
-        departing_pictures: &[(true, picture)],
+        departing_pictures: &[picture],
         ..Default::default()
     };
     assert_eq!(Input::Runtime(RuntimeFrame {
@@ -4092,6 +4092,103 @@ fn a_leaving_view_is_drawn_below_what_comes_after_it() {
 }
 
 #[test]
+fn a_view_that_leaves_below_others_lies_under_the_first_with_its_name() {
+    use loom_runtime::{
+        display::{Command, Step},
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let view = |color: &str, more: &str| format!(r##"Rect().fill("{color}").frame(width: 20, height: 20){more}"##);
+    let old = |id: &str| view("#cc6633", &format!(r#".transition("|fade/0.4+below").id("{id}")"#));
+    let (plain, tip) = (view("#33cc66", ""), view("#003399", r#".id("tip_2")"#));
+    for (name, body, below) in [
+        ("the view after it", format!("{plain}\nif shown {{ {} }}\nif !shown {{ {tip} }}", old("tip_1")), 1),
+        ("the view before it", format!("{plain}\nif !shown {{ {tip} }}\n{plain}\nif shown {{ {} }}", old("tip_1")), 1),
+        ("a view that was there", format!("{plain}\n{tip}\n{plain}\nif shown {{ {} }}", old("tip_1")), 1),
+        ("a name cut at a dash", format!("{plain}\n{tip}\n{plain}\nif shown {{ {} }}", old("tip-1")), 1),
+        ("a name without a mark", format!("{plain}\n{tip}\n{plain}\nif shown {{ {} }}", old("tip")), 1),
+        ("no name", format!("{plain}\n{tip}\n{plain}\nif shown {{ {} }}", old("")), 0),
+        ("another name", format!("{plain}\n{tip}\n{plain}\nif shown {{ {} }}\n{plain}", old("hint_1")), 3),
+        ("a longer name", format!("{plain}\n{tip}\n{plain}\nif shown {{ {} }}\n{plain}", old("tip_2_1")), 1),
+        ("a higher view", format!("{}\n{plain}\n{plain}\nif shown {{ {} }}\n{plain}", view("#003399", r#".id("tip_2").zIndex(1)"#), old("tip_1")), 0),
+        ("a view in a group", format!("{plain}\nGroup {{ {tip} }}\n{plain}\nif shown {{ {} }}", old("tip_1")), 1),
+        ("a view in a stack", format!("{plain}\nVStack {{ {tip} }}\n{plain}\nif shown {{ {} }}\n{plain}", old("tip_1")), 3),
+    ] {
+        let bytes = compiled(&format!("state shown = true\nZStack {{\n{body}\n}}.frame(width: 100, height: 100)\n"));
+        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.step(&[], &[], surface, &mut Room).unwrap();
+        for (now, events) in [(1., vec![Event::Set(SlotId(0), Input::Bool(false))]), (1.1, vec![])] {
+            surface.now = now;
+            let snap = page.step(&events, &[], surface, &mut Room).unwrap();
+            let scene = snap.display.drawing().unwrap();
+            let [sample] = scene.exits.samples[..] else { panic!("{name}: {} views leave", scene.exits.samples.len()) };
+            let fills = |commands: &[Command]| commands.iter().filter(|c| matches!(c.step, Step::Fill { .. })).count();
+            assert_eq!(fills(&scene.commands[..sample.before.unwrap_or(scene.commands.len())]), below, "{name} at {now}");
+        }
+    }
+}
+
+#[test]
+fn a_view_that_leaves_below_another_stays_below_it_when_that_one_leaves_too() {
+    use loom_runtime::{
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    for rest in ["", "Rect().fill(\"#33cc66\").frame(width: 5, height: 5)"] {
+        let bytes = compiled(&format!(r##"
+state step = 0
+ZStack {{
+    Rect().fill("#ffffff").frame(width: 9, height: 9)
+    for i in (step < 2 ? [step] : []) key i {{
+        Rect().fill("#cc6633").frame(width: 20 + i * 10, height: 20).transition("|fade/0.4+below").id("tip_\(i)")
+    }}
+    {rest}
+}}.frame(width: 100, height: 100)
+"##));
+        let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.step(&[], &[], surface, &mut Room).unwrap();
+        for (now, step, widths) in [(1., 1, &[20.][..]), (1.1, 2, &[20., 30.]), (1.2, 2, &[20., 30.]), (1.45, 2, &[30.])] {
+            surface.now = now;
+            let snap = page.step(&[Event::Set(SlotId(0), Input::Int(step))], &[], surface, &mut Room).unwrap();
+            let samples = &snap.display.drawing().unwrap().exits.samples;
+            assert_eq!(samples.iter().map(|sample| sample.frame.width).collect::<Vec<_>>(), widths, "{rest} at {now}");
+            assert!(samples.windows(2).all(|pair| pair[0].before == pair[1].before), "{rest} at {now}");
+        }
+    }
+}
+
+#[test]
+fn views_that_leave_below_another_one_after_another_keep_the_order_they_left_in() {
+    use loom_runtime::{
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let bytes = compiled(r##"
+state step = 0
+ZStack {
+    for i in (step == 0 ? [1, 2, 3, 4] : step == 1 ? [1, 2, 3] : step == 2 ? [1, 2] : [1]) key i {
+        Rect().fill("#cc6633").frame(width: i * 10, height: 20).transition(i == 3 ? "|fade/0.4" : "|fade/0.4+below").id("tip_\(i)")
+    }
+}.frame(width: 100, height: 100)
+"##);
+    let mut surface = Surface { viewport: Size { width: 100., height: 100. }, now: 0., ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let _ = page.step(&[], &[], surface, &mut Room).unwrap();
+    for (now, step, under, over) in [(1., 1, &[40.][..], &[][..]), (1.1, 2, &[40.], &[30.]), (1.2, 3, &[40., 20.], &[30.])] {
+        surface.now = now;
+        let snap = page.step(&[Event::Set(SlotId(0), Input::Int(step))], &[], surface, &mut Room).unwrap();
+        let samples = &snap.display.drawing().unwrap().exits.samples;
+        let widths = |is_under| samples.iter().filter(|sample| sample.before.is_some() == is_under).map(|sample| sample.frame.width).collect::<Vec<_>>();
+        assert_eq!((&widths(true)[..], &widths(false)[..]), (under, over), "at {now}");
+    }
+}
+
+#[test]
 fn a_view_that_leaves_second_finds_its_place_in_a_container_that_changed() {
     use loom_runtime::{
         display::{Command, Step},
@@ -4255,7 +4352,6 @@ fn check_leaving_from_a_scrolled_list(bytes: &[u8], [before, meanwhile]: [f64; 2
         width: 20.,
         height: 10.,
         picture: None,
-        sinks: false,
         followers: Vec::new(),
         owner_parent,
     }).unwrap();
@@ -5281,7 +5377,6 @@ ZStack {
     assert_ne!(departure.element, departure.owner);
     assert!(owner_parent.is_some());
     let element = departure.element.0;
-    let sinks = departure.sinks;
     let mut exits = Exits::default();
     exits.begin(&snap).unwrap();
     exits
@@ -5295,7 +5390,6 @@ ZStack {
                 width: 48.,
                 height: 48.,
                 picture,
-                sinks,
                 followers: Vec::new(),
                 owner_parent,
             },
@@ -5368,7 +5462,6 @@ VStack(spacing: 0) {
                 width: 10.,
                 height: 10.,
                 picture: None,
-                sinks: false,
                 followers: Vec::new(),
                 owner_parent,
             }).unwrap();
@@ -5386,6 +5479,60 @@ VStack(spacing: 0) {
         let widths: Vec<_> = samples.iter().map(|sample| if sample.frame.width == 10. { "nested" } else { "direct" }).collect();
         assert_eq!(widths, leaving, "slot {slot}");
     }
+}
+
+#[test]
+fn a_picture_that_leaves_below_others_knows_the_view_with_its_name() {
+    use loom_render::hosted_exit::{Exits, MediaFrame, painted};
+    use loom_runtime::{page::{Page, Surface}, session::{Event, Input}};
+    let source = r##"
+state shown = true
+ZStack {
+    Rect().fill("#ff0000").border("#000000").frame(width: 40, height: 40)
+    VStack { Rect().fill("#00ff00").border("#000000").frame(width: 20, height: 20) }.transition("|fade/0.4+below").id("tip_2")
+    Circle().fill("#0000ff").border("#000000").frame(width: 10, height: 10)
+    if shown {
+        Media("cat").frame(width: 30, height: 30).transition("|fade/0.4+below").id("tip_1")
+    }
+}.frame(width: 64, height: 64)
+"##;
+    let bytes = compiled(source);
+    let mut surface = Surface { viewport: Size { width: 64., height: 64. }, now: 1., ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    let shown = page.step(&[], &[], surface, &mut Room).unwrap();
+    let ids: Vec<_> = painted(&shown).map(|(_, id)| id).collect();
+    let picture = (0..shown.session.instances().len())
+        .find(|&at| shown.layout.element(at).is_some_and(|e| shown.layout.layout.tree.n(e).kind == loom_render::Kind::Media))
+        .unwrap();
+    let element = shown.session.instances()[picture].identity.0;
+    let at = ids.iter().position(|&id| id == element).unwrap();
+    let after = &ids[at - 2..at];
+    let (departure, owner_parent) = shown.layout.media_departure(picture).unwrap();
+    let mut exits = Exits::default();
+    exits.begin(&shown).unwrap();
+    exits.remember(departure, MediaFrame {
+        element,
+        source: "cat".into(),
+        mode: "fill".into(),
+        current: 0xffffffff,
+        width: 30.,
+        height: 30.,
+        picture: None,
+        followers: Vec::new(),
+        owner_parent,
+    }).unwrap();
+    exits.remember_order(&shown);
+    surface.now = 1.1;
+    let next = page.step(&[Event::Set(SlotId(0), Input::Bool(false))], &[], surface, &mut Room).unwrap();
+    exits.begin(&next).unwrap();
+    let mut seen = Vec::new();
+    exits.sample(|frame, _| {
+        seen.push(frame.followers.clone());
+        Ok::<_, ()>(())
+    }).unwrap();
+    let [followers] = &seen[..] else { panic!("one picture leaves") };
+    assert_eq!(painted(&next).map(|(_, id)| id).find(|id| followers.contains(id)), Some(after[0]));
+    assert!(followers.contains(&after[1]));
 }
 
 #[test]
@@ -5424,7 +5571,6 @@ ZStack {
         width: 30.,
         height: 30.,
         picture: None,
-        sinks: false,
         followers: Vec::new(),
         owner_parent,
     }).unwrap();
