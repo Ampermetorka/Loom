@@ -315,6 +315,29 @@ impl Server {
         }
     }
 
+    fn refresh_locals(&mut self) {
+        let uris: Vec<_> = self.docs.keys().cloned().collect();
+        for uri in uris {
+            let local = super::navigation::file(&uri)
+                .and_then(|file| super::diagnostics::local(&file, &self.environment).ok()?)
+                .map(Rc::new);
+            let different = self
+                .docs
+                .get(&uri)
+                .is_some_and(|doc| match (&doc.local, &local) {
+                    (Some(old), Some(new)) => old.manifest != new.manifest,
+                    (None, None) => false,
+                    _ => true,
+                });
+            if different {
+                let mut doc = self.docs.remove(&uri).unwrap();
+                Rc::make_mut(&mut doc).local = local;
+                self.docs.insert(uri.clone(), doc);
+                self.changed(&uri);
+            }
+        }
+    }
+
     pub fn bind_prelude(&mut self, source: String, path: &std::path::Path) {
         self.host.prelude = Some(source.clone());
         self.indexes.clear();
@@ -336,6 +359,7 @@ impl Server {
             method,
             "textDocument/didSave" | "workspace/didChangeWatchedFiles"
         ) {
+            self.refresh_locals();
             for uri in self.docs.keys() {
                 if !self.dirty.contains(uri) {
                     self.dirty.push_back(uri.clone())
