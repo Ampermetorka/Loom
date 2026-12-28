@@ -493,6 +493,18 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             page.land_motions(ids.into_iter().flatten());
             w.byte(1)?;
         }
+        [Input::Text("conceal"), Input::List(ways)] => {
+            let ids = row_ways::rows(page, ways)?;
+            w.byte(page.conceal(ids.into_iter().flatten()).into())?;
+        }
+        [Input::Text("hold"), way, time] => {
+            let id = match way {
+                Input::Null => None,
+                way => row_ways::rows(page, &[way])?.pop()?,
+            };
+            page.hold_for_host(id, number(time)?).ok()?;
+            w.byte(1)?;
+        }
         [Input::Text("skipEntrances")] => {
             page.skip_next_entrances();
             w.byte(1)?;

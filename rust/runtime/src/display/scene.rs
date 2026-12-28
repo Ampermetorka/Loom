@@ -2077,7 +2077,7 @@ impl Traversal<'_> {
         }
         let node = self.layout.tree.n(e);
         let (kind, own, leaf, name) = (node.kind, node.frame, node.kids.count == 0, node.name);
-        if self.layout.tree.style(e).has(flag::HIDDEN) {
+        if self.layout.tree.style(e).has(flag::HIDDEN) || self.concealed.holds(e) {
             return;
         }
         if into.commands.len() >= MAX_LAYERS || into.depth >= MAX_DEPTH {

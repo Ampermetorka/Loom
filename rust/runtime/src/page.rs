@@ -1401,6 +1401,18 @@ impl<'doc> Page<'doc> {
         self.layout.entrances.skips_next = true;
     }
 
+    pub fn conceal(&mut self, ids: impl IntoIterator<Item = crate::identity::InstanceId>) -> bool {
+        let changes = self.layout.conceal(ids);
+        if changes {
+            self.show_rows_again();
+        }
+        changes
+    }
+
+    pub fn hold_for_host(&mut self, id: Option<crate::identity::InstanceId>, time: f64) -> Result<()> {
+        self.layout.hold_for_host(&self.session, id, time, self.surface.reduces_motion)
+    }
+
     pub fn shown_opacity(&self, id: crate::identity::InstanceId, time: f64) -> Option<f64> {
         self.layout.shown_opacity(id, time)
     }

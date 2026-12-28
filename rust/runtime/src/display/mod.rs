@@ -3,6 +3,8 @@ mod glass_pull;
 pub(crate) use answers::Answers;
 mod scroller;
 pub(crate) use scroller::Scrollers;
+mod concealed;
+pub(crate) use concealed::Concealed;
 mod signs;
 pub use signs::Sign;
 pub(crate) use signs::Signs;

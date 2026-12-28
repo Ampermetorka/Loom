@@ -266,6 +266,9 @@ extension Screen: LoomViewSurface {
     }
 
     public func press(_ element: Element, _ pressed: Bool) {
+        #if os(Linux) || os(Windows)
+        if pressed || painter.presses.target === element { hostedPage?.hold(pressed ? element : nil) }
+        #endif
         if pressed { painter.presses.begin(element, at: clock.now, reducesMotion: reducesMotion) } else if painter.presses.target === element { painter.presses.end(at: clock.now) }
         loom_host_redraw()
     }

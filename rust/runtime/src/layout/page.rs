@@ -388,6 +388,7 @@ pub struct PageLayout {
     pub(crate) tilts: crate::display::pointer_tilt::Tilts,
     pub(crate) answers: crate::display::Answers,
     pub(crate) signs: crate::display::Signs,
+    pub(crate) concealed: crate::display::Concealed,
     pub(crate) draws_frame: bool,
     pub(crate) scrollers: crate::display::Scrollers,
     pub(crate) cubes: crate::display::Cubes,
@@ -575,6 +576,7 @@ impl Default for PageLayout {
             tilts: Default::default(),
             answers: Default::default(),
             signs: Default::default(),
+            concealed: Default::default(),
             draws_frame: false,
             scrollers: Default::default(),
             cubes: Default::default(),
@@ -2016,6 +2018,7 @@ impl PageLayout {
             self.tilts.forget(e);
             self.answers.forget(e);
             self.signs.forget(e);
+            self.concealed.forget(e);
             self.cubes.forget(e);
             if has_row_flights {
                 self.row_flights.retain(|row| row.element() != e);

@@ -78,6 +78,8 @@ public final class Painter {
         }
         if hidden != wasHidden { rows.removeAll() }
     }
+    var concealedElements: [Element] { concealed.compactMap(\.element) }
+
     func canPressGlass(_ element: Element, in root: Element) -> Bool {
         guard !element.kind.isTransparent, element.kind != .segments, !element.frame.isEmpty else { return false }
         var current = element

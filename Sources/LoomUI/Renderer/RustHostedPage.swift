@@ -34,6 +34,7 @@ final class RustHostedPage {
     private var ringed: ElementLink?, knowsRing = true
     var revealsFocus = false
     private var landing: [ElementLink] = [], skipsEntrances = false, pulsed: [(row: ElementLink, start: Double)] = []
+    private var concealed: [ElementLink] = [], concealsAgain = false, holds: [(element: ElementLink?, at: Double)] = []
     private var pins: [UInt64: Element] = [:], pinShifts: [UInt64: CGFloat] = [:], pinEntriesRead: [LoomRowPinEntry]?
     final class RowGhost {
         fileprivate let id: Int
@@ -195,6 +196,7 @@ final class RustHostedPage {
             _ = observe([.string("skipEntrances")])
         }
         (surface, hasStepped) = (next, true)
+        concealsAgain = true
         pinEntriesRead = nil
         let packet = LoomRustPacket(.list([.list(values(next, names)), .list([]), .list(events), .list(scrolls)])).bytes
         reason = nil
@@ -414,6 +416,7 @@ final class RustHostedPage {
         (usesSwipes, isSwiping, held, swiped, followed) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil, nil)
         let glass = ["glassBase": nil, "glassBaseLight": "light", "glassBaseDark": "dark"].compactMapValues { palette.baseGlassTint($0) }
         (colors, wallpaper) = (.record(palette.colors.merging(glass) { $1 }.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) }), (nil, 0))
+        (concealed, holds) = ([], [])
         (landing, skipsEntrances, pulsed) = ([], false, [])
         (marked, ringed, knowsRing) = (nil, nil, true)
         runtime.setRustSync(true)
@@ -561,6 +564,29 @@ final class RustHostedPage {
         return answer.double()
     }
 
+    func hold(_ e: Element?) { holds.append((e?.link, clock.now)) }
+
+    func giveHolds() -> Bool {
+        guard !holds.isEmpty else { return true }
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let asked = holds
+        holds = []
+        for hold in asked {
+            let way = hold.element?.element.flatMap { self.way(to: $0, &known) }
+            guard observe([.string("hold"), way.map { .list($0) } ?? .null, .double(hold.at)]) != nil else { return false }
+        }
+        return tick()
+    }
+
+    func conceal(_ elements: [Element]) -> Bool {
+        guard concealsAgain && !elements.isEmpty || !concealed.elementsEqual(elements, by: { $0.element === $1 }) else { return true }
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let ways = elements.compactMap { way(to: $0, &known).map(Value.list) }
+        (concealed, concealsAgain) = (elements.map(\.link), false)
+        guard var answer = observe([.string("conceal"), .list(ways)]), let changes = answer.byte() else { return false }
+        return changes == 0 || tick()
+    }
+
     func followHost(_ pulses: Pulses) -> Bool {
         skipsEntrances = false
         let running = pulses.running, new = running.filter { pulse in !pulsed.contains { $0.row === pulse.row && $0.start == pulse.start } }
@@ -633,7 +659,7 @@ final class RustHostedPage {
         hasRow = motion.flags & 32 != 0
         rowsChanged = rowsChanged || motion.flags & 16 != 0
         clearsTokens = motion.flags & 64 != 0
-        if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (hasTurned, listsMoved) = (true, true) }
+        if scrolls.map(\.offset) != motion.scrolls.map(\.offset) { (hasTurned, listsMoved, concealsAgain) = (true, true, true) }
         (isMoving, isSwiping, deadline, scrolls) = (motion.flags & 1 != 0, motion.flags & 8 != 0, motion.deadline, motion.scrolls)
         return true
     }
@@ -720,6 +746,7 @@ extension Screen {
         guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
         held.retireRows()
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
+        guard held.conceal(painter.concealedElements), held.giveHolds() else { return refuse(held.reason ?? "views that the app hides or holds") }
         painter.pulses.removeSettled(at: time)
         guard held.followHost(painter.pulses) else { return refuse(held.reason ?? "motion of the app") }
         guard held.mark(painter.selection, painter.selectionInk(of:)) else { return refuse(held.reason ?? "marked text") }
