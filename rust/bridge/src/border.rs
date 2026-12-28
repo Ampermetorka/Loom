@@ -3536,7 +3536,7 @@ extern "C" fn loom_particle_fade(
 }
 
 use crate::pose::{
-    self, LoomJointKey, LoomJointTrack, LoomPoseInterval, LoomPoseJoint, LoomPoseSample,
+    self, LoomJointKey, LoomJointTrack, LoomPoseJoint, LoomPoseSample,
 };
 
 numbers!(LoomJointTrack LoomJointKey LoomPoseJoint LoomPoseSample [u8; 4]);
@@ -3606,26 +3606,6 @@ extern "C" fn loom_pose_evaluate(
         (output, length),
         |samples, snapshot, _, out| pose::evaluate(id, samples, snapshot, out),
     )
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_interval(times: *const f32, count: usize, time: f32) -> LoomPoseInterval {
-    guard(LoomPoseInterval::default(), || {
-        lend(times, count, |times| {
-            times.map_or_else(LoomPoseInterval::default, |times| {
-                pose::interval(times, time)
-            })
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_pose_slerp(
-    a: LoomRigQuaternion,
-    b: LoomRigQuaternion,
-    weight: f32,
-) -> LoomRigQuaternion {
-    guard(LoomRigQuaternion::default(), || pose::slerp(a, b, weight))
 }
 
 use scene::rig::{

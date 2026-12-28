@@ -312,12 +312,16 @@ public final class Painter {
     }
 
     func play(_ draw: @escaping (Double) -> Double?) {
+        if let wait = refused(draw) { wait > 0 ? pace(wait) : again(1.0 / 60) }
+    }
+
+    func refused(_ draw: @escaping (Double) -> Double?) -> Double? {
         loom_part_begin()
         let wait = draw(0), part = loom_part_end(wait ?? -1) { RenderWindows.parts[RenderWindows.current.id]?[$0]?($1) ?? -1 }
-        guard let wait else { return }
-        guard part > 0 else { return wait > 0 ? pace(wait) : again(1.0 / 60) }
+        guard let wait, part > 0 else { return wait }
         RenderWindows.parts[RenderWindows.current.id, default: [:]][part] = draw
         spoil()
+        return nil
     }
 
     private func scatter(_ draw: @escaping (Double) -> Void) {
