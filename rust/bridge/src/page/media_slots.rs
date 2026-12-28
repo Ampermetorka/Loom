@@ -551,11 +551,19 @@ fn changed_slots_follow_occurrences_and_release_once() {
         ZStack {
             ZStack {
                 for key in (swap ? [2, 1] : [1, 2]) key key {
-                    Media("child").frame(width: 80, height: 60).id("same")
+                    Media("child").frame(width: 80 + key, height: 60).id("same")
                 }
             }.clip()
             if !swap { Media("composer:field").frame(width: 100, height: 24) }
         }"#);
+    let nodes = super::with_page_snapshot(id, |s| s.session.instances().iter().take(5).map(|r| Input::Int(r.node.0.into())).collect::<Vec<_>>()).unwrap();
+    let frame = |key| queries::query(id, &[Input::Text("frame"), Input::List(&[
+        nodes[0], Input::Int(0), Input::Null, nodes[1], Input::Int(0), Input::Null,
+        nodes[2], Input::Int(0), Input::Null, nodes[3], Input::Int(-1), Input::Int(key), nodes[4], Input::Int(0), Input::Null,
+    ])]);
+    let width = |key| f64::from_le_bytes(frame(key).unwrap()[16..24].try_into().unwrap());
+    assert_eq!((width(1), width(2)), (81., 82.));
+    assert_eq!(frame(3), None);
     let kinds = [Input::Int(Kind::Media as i64)];
     let changes = |since| queries::query(id, &[Input::Text("mediaSlots"), Input::List(&kinds), Input::Int(since), Input::Bool(false)]).expect("slot changes");
     let read = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i+4].try_into().unwrap()) as usize;
@@ -577,6 +585,7 @@ fn changed_slots_follow_occurrences_and_release_once() {
     assert_ne!(a[0].1, a[1].1);
     assert_eq!(changes(cursor(&first)).len(), 16);
     assert_eq!(step(id, Some(&packet(Some(true), None)), Output::Advance).state, crate::DONE);
+    assert_eq!((width(1), width(2)), (81., 82.));
     let second = changes(cursor(&first));
     assert_eq!(read(&second, 12), 1);
     assert_eq!(second[16..24], a[2].1.to_le_bytes());

@@ -249,18 +249,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func isPinned(_ key: ObjectIdentifier, by pin: Element) -> Bool { mediaPins[key].map { pagePins[$0] === pin } == true }
     func presents(_ host: LoomPresentationHost) -> Bool { isLive && hosted.contains { $0.host === host } }
     func mediaHost(_ id: ObjectIdentifier) -> LoomPresentationHost? { mediaHosts[id]?.host }
-    func nativeSlot(_ e: Element) -> Element? {
+    private func mountKey(_ e: Element) -> UInt64? {
         guard !media.mounts.isEmpty || !fieldLayers.isEmpty else { return nil }
-        if let key = lentIdentity(e) { return mediaSlot(key) }
-        guard let page, !e.style.id.isEmpty, let key = try? page.resolve(page.scope(), name: e.style.id).identity else { return nil }
-        return mediaSlot(key)
+        if let key = lentIdentity(e) { return key }
+        guard let page, !e.style.id.isEmpty else { return nil }
+        return try? page.resolve(page.scope(), name: e.style.id).identity
     }
-    func mountedPose(_ e: Element) -> LoomTransform3D? {
-        guard !media.mounts.isEmpty else { return nil }
-        if let key = lentIdentity(e) { return media.mounts[key]?.pose }
-        guard let page, !e.style.id.isEmpty, let key = try? page.resolve(page.scope(), name: e.style.id).identity else { return nil }
-        return media.mounts[key]?.pose
-    }
+    func nativeSlot(_ e: Element) -> Element? { mountKey(e).flatMap(mediaSlot) }
+    func mountedPose(_ e: Element) -> LoomTransform3D? { mountKey(e).flatMap { media.mounts[$0]?.pose } }
     func inputFrame(_ e: Element, in space: CALayer? = nil) -> CGRect? {
         if !media.mounts.isEmpty, view.nativeKinds.contains(e.kind), !ownsField(ObjectIdentifier(e)), let slot = nativeSlot(e) { return inputFrame(slot, in: space) }
         guard let scrolls = mediaScrolls[ObjectIdentifier(e)] else { return inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }

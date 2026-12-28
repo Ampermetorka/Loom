@@ -1453,6 +1453,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
+        [Input::Text("frame"), way @ Input::List(_)] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            let at = page.snapshot().ok()?.layout.mounted_instance(id)?;
+            let f = page.unposed_frame(at).ok()?;
+            w.floats(&[f.x, f.y, f.width, f.height])?;
+        }
         [Input::Text("frame"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let f = page.control_frame(at).ok()?;
