@@ -83,9 +83,7 @@ extension Element {
                     case .binding:
                         style.apply(.value, value)
                         if row.kind == .text || row.kind == .textField || row.kind.isFieldInput { style.apply(.text, value) }
-                    case .svg:
-                        style.vector = value.asInt.flatMap { vectors.indices.contains($0) ? vectors[$0] : nil }
-                    default: style.apply(key, value)
+                    default: style.apply(key, value, vectors: vectors)
                     }
                 }
             }

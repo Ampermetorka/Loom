@@ -123,6 +123,17 @@ fn theme(live: &mut LivePage, colors: Input<'_>, backdrop: Input<'_>) -> Option<
     Some(())
 }
 
+fn fit_surface(live: &mut LivePage, surface: &mut Surface) -> Option<()> {
+    let size = surface.viewport;
+    if size.width == f64::INFINITY || size.height == f64::INFINITY {
+        if let Some(hosted) = &mut live.metrics.hosted {
+            hosted.use_resources(surface.resources);
+        }
+        live.page.fit_unbounded(&mut live.metrics, surface).ok()?;
+    }
+    Some(())
+}
+
 pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
     reply(id, |guard, reason| {
         let live = guard.as_mut()?;
@@ -360,6 +371,22 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     for row in gone { w.put(&row.to_le_bytes())?; }
                     return Some(w.0);
                 }
+                [Input::Text("placedTree"), settings, Input::List(changes)] => {
+                    let mut surface = surface(settings)?;
+                    let events = changes.iter().map(|&entry| {
+                        let &[slot, value] = list(entry)? else { return None };
+                        Some(Event::Set(SlotId(integer(slot)?), value))
+                    }).collect::<Option<Vec<_>>>()?;
+                    if !events.is_empty() {
+                        live.page.with_session(|s| s.step(&events)).ok()?;
+                    }
+                    fit_surface(live, &mut surface)?;
+                    perform(live, surface, &[], &[], Output::Advance)?;
+                    let snapshot = live.page.snapshot().ok()?;
+                    let mut w = frame::Writer(Vec::new());
+                    super::queries::write_row_tree(snapshot.session, snapshot.layout, 0, &mut w)?;
+                    return Some(w.0);
+                }
                 [Input::Text("render"), settings, moved, ref args @ ..] => {
                     let (appearance, motion) = match args {
                         [Input::List([colors, backdrop]), rest @ ..] => (Some((*colors, *backdrop)), rest),
@@ -398,13 +425,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.set_host_rows(rows);
                     live.page.set_loop_pause(pause);
                     let events = events.as_ref().map_or(&[][..], |events| &events[..]);
-                    let size = &mut surface.viewport;
-                    if size.width == f64::INFINITY || size.height == f64::INFINITY {
-                        if let Some(hosted) = &mut live.metrics.hosted {
-                            hosted.use_resources(surface.resources);
-                        }
-                        live.page.fit_unbounded(&mut live.metrics, &mut surface).ok()?;
-                    }
+                    fit_surface(live, &mut surface)?;
                     perform(live, surface, events, &scrolls, Output::Advance)?;
                     let shown = live.page.snapshot().ok()?;
                     if shown.layout.asks_for_more() && shown.session.effects().is_empty() {

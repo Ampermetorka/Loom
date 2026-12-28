@@ -86,6 +86,24 @@ fn a_handler_can_return_the_updated_slot_in_one_turn() {
 }
 
 #[test]
+fn placed_tree_applies_state_before_measuring_children() {
+    let page = motion_tests::test_page("state side = 4\nHStack { Rect().frame(width: side, height: 8) }");
+    let place = |writes: &[Vec<u8>]| {
+        let surface = list(&[int(80), int(40), int(0), int(1), int(2), int(0), int(0), int(0)]);
+        ask(page, &[text("placedTree"), surface, list(writes)])
+    };
+    let width = |bytes: Vec<u8>| {
+        let child = 50 + u32::from_le_bytes(bytes[46..50].try_into().unwrap()) as usize;
+        f64::from_le_bytes(bytes[child + 30..child + 38].try_into().unwrap())
+    };
+    assert_eq!(width(place(&[]).unwrap()), 4.);
+    assert_eq!(width(place(&[list(&[int(0), num(6.5)])]).unwrap()), 6.5);
+    assert!(place(&[list(&[int(0), int(9)]), list(&[int(9), int(4)])]).is_none());
+    assert_eq!(width(place(&[]).unwrap()), 6.5);
+    assert!(crate::free(page));
+}
+
+#[test]
 fn render_measures_only_unbounded_proposal_axes() {
     let page = motion_tests::test_page("Rect().frame(width: 30, height: 20)");
     let handle = crate::find::<super::PageHandle>(page).unwrap();

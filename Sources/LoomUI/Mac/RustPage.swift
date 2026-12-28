@@ -2527,6 +2527,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         pinTable = nil
         guard let page else { return }
+        if view.contextInk != nil, var reply = observe([.string("placedTree")]), let root = view.readPageTree(&reply) {
+            view.contextInk?.prepare(root: root, theme: theme, font: view.textSystem.cachedFont)
+            view.needsDisplay = true
+        }
         if let provider = theme.wallpaperProvider, view.renderer.suppliedWallpaper == nil, runtime.document.uses(.gradient),
            observe([.string("needsWallpaper")])?.firstFlag == true {
             view.renderer.readsThemeWallpaper = true

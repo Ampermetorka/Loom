@@ -1817,6 +1817,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let frames = props.iter().rev().find(|p| p.key == host::KEYFRAMES_KEY)?;
             w.value(session.values(), frames.value, 0)?;
         }
+        [Input::Text("placedTree")] => {
+            let snapshot = page.snapshot().ok()?;
+            write_row_tree(snapshot.session, snapshot.layout, 0, &mut w)?;
+        }
         [Input::Text("rowTree"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let frame = page.inspected_frame(at).ok()?;
@@ -1943,7 +1947,7 @@ fn write_hit_frame(page: &loom_runtime::page::Page<'_>, hit: loom_runtime::contr
     write_target(session, at, w)
 }
 
-fn write_row_tree(session: &super::Session<'_>, layout: &loom_runtime::layout::page::PageLayout, at: u32, w: &mut Writer) -> Option<()> {
+pub(super) fn write_row_tree(session: &super::Session<'_>, layout: &loom_runtime::layout::page::PageLayout, at: u32, w: &mut Writer) -> Option<()> {
     let tree = &layout.layout.tree;
     for (index, item) in session.instances().iter().enumerate().skip(at as usize) {
         if index as u32 != at && item.parent.is_none_or(|parent| parent < at) {

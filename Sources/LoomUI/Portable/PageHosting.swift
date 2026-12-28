@@ -101,7 +101,7 @@ extension LoomRustReader {
     fileprivate mutating func target(_ document: Document, _ node: Int, _ previous: Element?, _ inspecting: Bool) -> Element? {
         var style = Style()
         guard document.nodes.indices.contains(node), let locals = values(),
-              let leaf = readLeaf(into: &style, keepsRounding: true, inspecting: inspecting) else { return nil }
+              let leaf = readLeaf(into: &style, keepsRounding: true, inspecting: inspecting, vectors: document.vectors) else { return nil }
         let old = previous.flatMap { $0.node == node && $0.kind == leaf.kind ? $0 : nil }
         return Element.hostedTarget(old, node: Int32(node), props: document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
     }
@@ -122,7 +122,7 @@ extension LoomRustReader {
 }
 
 extension LoomRustReader {
-    mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false, inspecting: Bool = false) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
+    mutating func readLeaf(into style: inout Style, keeping kept: LoomRustSpans? = nil, keepsRounding: Bool = false, inspecting: Bool = false, vectors: [LoomVector] = []) -> (kind: NodeKind, font: FontSpec, foreground: ColorRef?)? {
         guard let kind = byte().flatMap(NodeKind.init(rawValue:)), let own = count() else { return nil }
         for _ in 0 ..< own {
             guard let code = integer(2) else { return nil }
@@ -131,7 +131,7 @@ extension LoomRustReader {
             }
             guard let v = key == .spans && kept != nil ? spans(kept!) : value() else { return nil }
             if key == .binding { style.apply(.value, v); if kind == .text || kind == .textField || kind.isFieldInput { style.apply(.text, v) } }
-            else if key != .svg { style.apply(key, v) }
+            else { style.apply(key, v, vectors: vectors) }
         }
         var font = style.font, foreground = style.foreground
         while !isAtEnd {

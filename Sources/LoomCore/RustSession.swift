@@ -137,7 +137,7 @@ package final class LoomRustSession {
     }
     package var dirty = true, changesFromRender = false
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = []
-    static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
+    package static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
 
     package func measure(_ limit: CGSize, text: TextMeasurer) -> CGSize? {
         guard thread == ObjectIdentifier(Thread.current) else { return nil }
@@ -203,7 +203,7 @@ package final class LoomRustSession {
             if let projection = session.projection {
                 guard let fn = runtime?.document.functions.firstIndex(of: name) else { return }
                 answer = LoomRustPacket(projection.environment.host(Int32(fn), args)).bytes
-            } else { answer = (runtime?.answer(function: name, args) ?? session.rule?.answer(name, args) ?? (name == "time.media" ? .double(LoomTraceClock.uptime()) : nil)).map { LoomRustPacket($0).bytes } }
+            } else { answer = (runtime?.answer(function: name, args) ?? session.rule?.answer(name, args) ?? LoomStandardLibrary.environmentQueries[name]?(args, environment) ?? (name == "time.media" ? .double(LoomTraceClock.uptime()) : nil)).map { LoomRustPacket($0).bytes } }
         case 3:
             guard let runtime, let code = reader.byte(), let args = reader.values(), reader.isAtEnd else { return }
             if LoomSwiftTrial.rustOnly, runtime.trust == .app {

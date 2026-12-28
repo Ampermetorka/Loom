@@ -384,7 +384,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 live.map { $0.contents != nil } ?? (layer.image != nil || layer.hasTiles || !layer.bands.isEmpty), layer.contentsScale)
     }
     #endif
-    private let contextInk: LoomContextInk.DisplayList?
+    var contextInk: LoomContextInk.DisplayList?
     private(set) var contextPaintCount = 0
     private var contextualPaint: LoomContextPaint? { didSet { contextPaintCount += 1 } }
 
@@ -400,7 +400,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if !rect.isNull, !rect.isEmpty { setNeedsDisplay(rect) }
     }
 
-    public var renderPasses: Int { contextInk == nil ? renderer.renders : 0 }
+    public var renderPasses: Int { contextInk?.renders ?? renderer.renders }
     public var layerDetaches: Int { renderer.detaches }
     public var themeBindingCount: Int {
         renderer.themeBindings.reduce(into: 0) { count, layer in
