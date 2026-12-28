@@ -103,10 +103,16 @@ pub(in crate::desktop) fn laid_spot(layout: &PageLayout, point: Point, word: boo
         let nearest = (0..laid.rows.len()).min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
         let (row, letters) = laid.row(nearest, shown, prefix);
         let is_over = |letter: &&Letter| (letter.leading.min(letter.trailing)..letter.leading.max(letter.trailing)).contains(&point.x);
-        if word && (row.y..row.y + row.height).contains(&point.y) && let Some(letter) = letters.iter().find(is_over) {
+        if word && let Some(letter) = letters.iter().find(is_over) {
             return Some(letter.start);
         }
-        Rows { rows: vec![row], area: laid.area }.caret_at(point)
+        let end = row.units.end;
+        let offset = Rows { rows: vec![row], area: laid.area }.caret_at(point)?;
+        let wraps = || nearest + 1 < laid.rows.len() && laid.row(nearest + 1, shown, prefix).0.units.start == end;
+        if word && offset == end && let Some(letter) = letters.last() && wraps() {
+            return Some(letter.start);
+        }
+        Some(offset)
     })
 }
 

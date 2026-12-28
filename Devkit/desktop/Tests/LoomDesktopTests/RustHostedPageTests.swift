@@ -60,6 +60,17 @@ final class RustHostedPageTests: XCTestCase {
         }
     }
 
+    func testAFieldWithPaddingIsAsTallAsInSwift() throws {
+        for options in [".padding(leading: 30)", ".padding(h: 16)", ".padding(leading: 4, trailing: 30)"] {
+            let fields = [120, 128, 140, 200].map { "TextField(\"Note\", text: $note).lineLimit(4)\(options).background(\"#C0D8F0\").frame(width: \($0))" }
+            let source = "state count = 0\nstate note = \"hello wonderful world of things\"\nHStack { \(fields.joined(separator: "; ")) }"
+            try compare(options) { _ in
+                let screen = try open(source, CGSize(width: 640, height: 100))
+                return (try pictureData(screen), [screen], 0)
+            }
+        }
+    }
+
     func testOnlyAnEmptySecretHostDrawsThePublicPlaceholderInRust() throws {
         let field = "TextField(\"Password\").secretField(\"word\").frame(width: 200, height: 30)"
         let later = "state on = false\nVStack { Button(\"On\").frame(width: 400, height: 100).onTap { on = true }; if on { \(field) } }"
