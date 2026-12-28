@@ -525,6 +525,15 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 w.floats(&[f.x, f.y, f.width, f.height])?;
             }
         }
+        [Input::Text("slidePosition"), Input::Int(instance)] => {
+            let slides = page.slide_targets();
+            let snapshot = page.snapshot().ok()?;
+            let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
+            if !slides.iter().any(|(strip, _)| *strip == scroll) {
+                return None;
+            }
+            w.floats(&[snapshot.layout.layout.tree.offset(scroll).x])?;
+        }
         [Input::Text("pinRows"), Input::Int(instance)] => {
             let snapshot = page.snapshot().ok()?;
             let scroll = snapshot.layout.element(usize::try_from(instance).ok()?)?;
