@@ -1522,6 +1522,12 @@ impl PageLayout {
         })
     }
 
+    pub fn has_leaf_border_sides(&self, element: u32) -> bool {
+        self.layout.tree.nodes.get(element as usize).is_some_and(|node| node.kids.count == 0)
+            && self.effects.get(&element)
+                .is_some_and(|effects| effects.sides().is_some() && effects.path().is_none())
+    }
+
     pub fn element_needs_layer(&self, element: u32) -> bool {
         self.layout.tree.nodes.get(element as usize).is_some_and(|node| self.needs_layer(element, node.kind, node.frame))
     }

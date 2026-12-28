@@ -4867,6 +4867,60 @@ fn a_box_blends_its_fill_but_keeps_the_color_of_its_border() {
 }
 
 #[test]
+fn a_rect_blends_each_border_side_over_its_fill() {
+    let multiply = kept_page(concat!(
+        "4c4f4f4d060008000723333339396666072366663838303006626f74746f6d076c656164696e6703726564086d756c7469706c79",
+        "0a6261636b67726f756e6401020304000000000003110003110005010a0003780b00035000110006110005020a00033c0b000328",
+        "6e000800030403041400050556000506000200030a0003f0010b0003b40111000507020001020000070000",
+    ));
+    let multiply_as_rects = kept_page(concat!(
+        "4c4f4f4d0400060007233333393966660723666638383030086d756c7469706c79037265640a6261636b67726f756e6400000000",
+        "0005110003110005010a0003780b00035000110004110005020a00033c0b0003285600050300110006110005040a00033c0b0003",
+        "042c0003002d0003125600050300110006110005040a0003040b0003242c00031b2d00030156000503000200030a0003f0010b00",
+        "03b4011100050504000102030400000700",
+    ));
+    let scaled_screen = kept_page(concat!(
+        "4c4f4f4d060008000723333339396666072366663838303006626f74746f6d076c656164696e67037265640673637265656e0a62",
+        "61636b67726f756e6401020304000000000004110003110005010a0003780b00035000110006110005020a00033c0b0003286e00",
+        "08000304030414000505560005060002000292000304930003020200010200030a0003f0010b0003b40111000507010203000007",
+        "0000",
+    ));
+    let scaled_screen_as_rects = kept_page(concat!(
+        "4c4f4f4d04000600072333333939666607236666383830300673637265656e037265640a6261636b67726f756e64000000000006",
+        "110003110005010a0003780b00035000110004110005020a00033c0b0003285600050300110006110005040a00033c0b0003042c",
+        "0003002d0003125600050300110006110005040a0003040b0003242c00031b2d0003015600050300020002920003049300030204",
+        "000102030200030a0003f0010b0003b4011100050501040500000700",
+    ));
+    let _guard = media::tests::exclusive();
+    let surface = PageSurface { viewport: Size { width: 120., height: 90. }, ..Default::default() };
+    let render = |bytes: &[u8], scale: f32| {
+        let mut host = NativeHost::default();
+        let page = Page::open_bytes(bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let mut native = NativePage::default();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        let mut capture = Capture::open(120., 90., scale).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap()
+    };
+    let mut differences = Vec::new();
+    for (name, sides, separate_rects) in [
+        ("multiply", &multiply, &multiply_as_rects),
+        ("screen at 2×1", &scaled_screen, &scaled_screen_as_rects),
+    ] {
+        for scale in [1., 2.] {
+            let actual = render(sides, scale);
+            let expected = render(separate_rects, scale);
+            assert_eq!(actual.dimensions(), expected.dimensions());
+            if let Some((x, y, pixel)) = actual.enumerate_pixels().find(|&(x, y, pixel)| pixel != expected.get_pixel(x, y)) {
+                differences.push((name, scale, x, y, pixel.0, expected.get_pixel(x, y).0));
+            }
+        }
+    }
+    assert!(differences.is_empty(), "first different pixel at each scale: {differences:?}");
+}
+
+#[test]
 fn a_view_leaves_inside_a_container_that_blends() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
