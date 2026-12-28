@@ -1009,8 +1009,9 @@ impl Painter<'_> {
         };
         let card = || {
             let own = self.scene.commands[at].element;
+            let container = self.layout.is_none_or(|layout| layout.identity(own).0 == swap.id);
             let (mut place, mut alpha) = (canvas.t, canvas.alpha);
-            for command in self.scene.commands[at..end].iter().take_while(|c| c.element == own) {
+            for command in self.scene.commands[at..end].iter().take_while(|c| container && c.element == own) {
                 match command.step {
                     Step::Group { effect: Effect::Transform(t), end: last } if last as usize == end => place = placed(t).then(place),
                     Step::Group { effect: Effect::Opacity(by), end: last } if last as usize == end => alpha *= by,

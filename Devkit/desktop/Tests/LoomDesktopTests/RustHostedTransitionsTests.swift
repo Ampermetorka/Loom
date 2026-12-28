@@ -79,7 +79,7 @@ final class RustHostedTransitionsTests: XCTestCase {
     }
 
     private func compare(_ cells: [(String, String)], timed: Bool, scale: Double = 1, rightToLeft: Bool = false) throws {
-        let limits = ["both": 25, "lift": 25, "grow+blur6/0.2": 25, "inside": timed ? 55 : 1, "swap flip": timed ? 70 : 1]
+        let limits = ["both": 25, "lift": 25, "grow+blur6/0.2": 25, "inside": timed ? 55 : 1]
         let still: Set = timed ? ["none"] : ["none", "no name", "rows without"]
         var seen: [Int: Set<[UInt8]>] = [:]
         func cell(_ all: [UInt8], _ at: Int) -> [UInt8] {
@@ -94,10 +94,26 @@ final class RustHostedTransitionsTests: XCTestCase {
                 seen[at, default: []].insert(a)
                 guard a != b else { continue }
                 let apart = zip(a, b).map { abs(Int($0) - Int($1)) }.max() ?? 0
-                XCTAssertLessThanOrEqual(apart, limits[view.0] ?? 1, "\(view.0), step \(count) \(count > 0 ? steps[count - 1] : "start")")
+                let interruptedFlip = timed && view.0 == "swap flip" && count == 16
+                XCTAssertLessThanOrEqual(apart, interruptedFlip ? 2 : limits[view.0] ?? 1, "\(view.0), step \(count) \(count > 0 ? steps[count - 1] : "start")")
             }
         }
         for (at, view) in cells.enumerated() where !still.contains(view.0) { XCTAssertGreaterThan(seen[at]?.count ?? 0, 2, "\(view.0) does not move in Swift") }
+    }
+
+    func testFlipWithoutDrawingOnTheContainer() throws {
+        let card = try XCTUnwrap(shapes().first { $0.0 == "swap flip" })
+        try compare([card], timed: true)
+    }
+
+    func testFlipWithDrawingOnTheContainer() throws {
+        let card = """
+        ZStack {
+            if on { Rect().fill("#c02020").frame(width: 30, height: 20) }
+            else { Rect().fill("#20a020").frame(width: 30, height: 20) }
+        }.background("#203040").contentTransition("flip").animation(duration: 0.3)
+        """
+        try compare([("painted flip", card)], timed: true)
     }
 
     func testViewsComeAndGoAsInSwift() throws { try compare(kinds(), timed: false) }
