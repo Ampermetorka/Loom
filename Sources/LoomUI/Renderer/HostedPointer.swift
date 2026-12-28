@@ -116,7 +116,7 @@ extension Screen {
 
     public func exit(at point: CGPoint? = nil, whileScrolling: Bool = false) {
         stopInput(at: point, whileScrolling: whileScrolling)
-        hostedPointer([[.int(2), .double(-1), .double(-1), .null, .bool(false)]], at: .zero, modifiers: 0)
+        hostedPointer([[.int(2)], [.int(2), .null]], at: .zero, modifiers: 0)
         hover(nil, leavingAt: point)
     }
 

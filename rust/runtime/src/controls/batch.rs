@@ -1474,6 +1474,9 @@ impl Controls {
                     leave_local,
                     content_changed,
                 } => {
+                    if !is_held && !content_changed && self.press.is_some() {
+                        self.cancel_tracking(scene);
+                    }
                     let relights = content_changed || !is_held || self.presses_view(scene);
                     self.hover(scene, point, leave_local, content_changed, relights, input.time);
                 }
@@ -1485,6 +1488,7 @@ impl Controls {
                     scene.put_back(place);
                 }
                 Input::LeaveLook => {
+                    self.set_press_look(None);
                     if let Some(tips) = &mut self.tips {
                         tips.aim(None, None, input.time);
                     }

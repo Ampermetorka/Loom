@@ -40,7 +40,7 @@ impl Art {
         paint.visit_controls(s.layout, scene, true, wanted, |index, kind, layer, t, opacity, hidden, projected| {
             if loom_runtime::controls::field_capture::protected_ancestor(s.session, layer.instance as usize) { return Ok(()) }
             let name = match kind {
-                Kind::Image => paint.image_name(&layer)?.map(std::borrow::Cow::Borrowed),
+                Kind::Image => Some(paint.shown_image_name(s.layout, &layer)?),
                 _ => paint.media_slot(&layer)?.map(|slot| slot.source),
             };
             if let Some(name) = name {
@@ -1261,6 +1261,14 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             *reason = Reason::Absent;
             let f = page.visible_frame(at, slide(scroll, distance)?, 0.).ok()??;
             w.floats(&[f.x, f.y, f.width, f.height])?;
+        }
+        [Input::Text("highlighted")] => {
+            let snapshot = page.snapshot().ok()?;
+            let layout = snapshot.layout;
+            if let Some(at) = layout.highlighted() {
+                let element = layout.element(at as usize)?;
+                w.string(&layout.id(snapshot.session, element))?;
+            }
         }
         [Input::Text("hoverMoves"), x, y, scroll, distance] => {
             let point = Point { x: number(x)?, y: number(y)? };

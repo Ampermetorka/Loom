@@ -982,10 +982,12 @@ impl<'doc> Page<'doc> {
     ) -> Result<Snapshot<'_, 'doc>> {
         self.layout.draws_frame = self.framed_at != Some(surface.now);
         self.framed_at = Some(surface.now);
+        self.layout.answers.is_paused = surface.layout_only;
         let result = self.step_events(events, scrolls, surface, host);
         self.layout.draws_frame = false;
+        let result = result.and_then(|()| self.look_again(surface, host));
+        self.layout.answers.is_paused = false;
         result?;
-        self.look_again(surface, host)?;
         self.snapshot()
     }
 
