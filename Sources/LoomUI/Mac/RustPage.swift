@@ -301,11 +301,11 @@ final class LoomRustSession: LoomPageSession {
         if let rowMotion { command.append(.double(rowMotion)); self.rowMotion = nil }
         return accept(command) != nil
     }
-    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, down: NSEvent? = nil, external: Bool = false) -> (changed: Bool, focus: Bool, cursor: String, hold: Double, glass: LoomRustReader)? {
-        var result: (changed: Bool, focus: Bool, cursor: String, hold: Double, glass: LoomRustReader)?
+    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double, threshold: Double = LoomPressTravel.dragThreshold, age: Double = 0, down: NSEvent? = nil, external: Bool = false) -> (changed: Bool, flags: UInt8, cursor: String, hold: Double, glass: LoomRustReader)? {
+        var result: (changed: Bool, flags: UInt8, cursor: String, hold: Double, glass: LoomRustReader)?
         _ = accept([.string(down == nil ? "pointer" : "pointerDown"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age), .bool(external)], down: down) {
-            if let changed = $0.byte(), let focus = $0.byte(), let cursor = $0.text(), let hold = $0.double() {
-                result = (changed != 0, focus != 0, cursor, hold, $0)
+            if let changed = $0.byte(), let flags = $0.byte(), let cursor = $0.text(), let hold = $0.double() {
+                result = (changed != 0, flags, cursor, hold, $0)
             }
         }
         if result?.changed == true { dirty = true }
@@ -2451,18 +2451,25 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return taken
     }
 
-    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0, down: NSEvent? = nil) -> (focus: Bool, cursor: String)? {
+    private(set) var monitorsPinches = false
+    func gesture(_ kind: LoomPageGesture, at p: CGPoint, time: Double?, extra: [Value]) -> Bool? {
+        guard view.rustDeferredLayout || view.rustPress, view.runtime.pageSession is LoomRustSession else { return nil }
+        return pointer(kind.rawValue, at: p, window: view.convert(p, to: nil), flags: 0, extra: extra, time: time)?.handled == true
+    }
+
+    func pointer(_ kind: Int, at p: CGPoint, window: CGPoint, flags: UInt, extra: [Value], age: Double = 0, down: NSEvent? = nil, time: Double? = nil) -> (focus: Bool, cursor: String, handled: Bool)? {
         guard isLive, view.rustDeferredLayout || view.rustPress, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
         flushPendingSync(); settleSlide()
         let point = view.projectedPoint(fromView: p)
-        guard let result = session.pointer(kind == 7 ? [.int(kind)] : [.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
+        guard let result = session.pointer(kind == 7 ? [.int(kind)] : [.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
-        if kind == 0, !view.reducesControlMotion {
-            var answer = result.glass
-            view.glassPull = glassPull(&answer, at: p)
-        }
+        if kind == 0, !view.reducesControlMotion { var answer = result.glass; view.glassPull = glassPull(&answer, at: p) }
         if result.hold >= 0 { view.schedulePageHold(result.hold, at: p, window: window, flags: flags) }
-        return (result.focus, result.cursor)
+        if kind == 0 || kind == LoomPageGesture.dragBegin.rawValue || monitorsPinches && (kind == 1 || kind == 7 || kind == LoomPageGesture.pinch.rawValue || kind == LoomPageGesture.dragEnd.rawValue) {
+            monitorsPinches = result.flags & 2 != 0
+            if monitorsPinches || view.gestures.pinchMonitor != nil { view.updatePinchRouting() }
+        }
+        return (result.flags & 1 != 0, result.cursor, result.flags & 4 != 0)
     }
 
     private func glassPull(_ reply: inout LoomRustReader, at start: CGPoint) -> LoomGlassPull? {

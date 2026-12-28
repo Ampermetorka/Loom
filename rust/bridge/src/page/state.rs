@@ -180,11 +180,13 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         .ok()?;
                 }
                 [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => {
-                    use loom_runtime::controls::{Point, actions::Tap, batch::{Input as Control, TimedInput}, page::PointerRoute};
+                    use loom_runtime::controls::{Point, actions::Tap, batch::{Change, Input as Control, TimedInput}, page::PointerRoute};
                     let event = super::interaction::control(event)?;
                     let point = match event {
                         Control::ClickPress { point, .. } | Control::Hover { point, .. } => Some(point),
-                        Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::DoubleTap { .. } | Control::CancelPress | Control::HoverAction { .. } | Control::LeaveLook => None,
+                        Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::DoubleTap { .. } | Control::CancelPress | Control::HoverAction { .. } | Control::LeaveLook
+                        | Control::Wheel { .. } | Control::ContextMenu { .. } | Control::Pinch { .. }
+                        | Control::DragBegin { .. } | Control::DragMove { .. } | Control::DragEnd { .. } => None,
                         _ => return None,
                     };
                     let route = match point {
@@ -242,13 +244,22 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         |_, local, _| Tap { local: local.unwrap_or_default(), window, modifiers }).ok()?;
                     let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing
                         || snapshot.moves_on && !matches!(event, Control::Hover { .. });
+                    let handled = match event {
+                        Control::Pinch { .. } => changes.iter().any(|change| matches!(change, Change::Pinch { .. })),
+                        Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. })),
+                        _ => false,
+                    };
+                    let monitors = matches!(event, Control::ClickPress { .. } | Control::Release { .. } | Control::CancelPress
+                        | Control::Pinch { .. } | Control::DragBegin { .. } | Control::DragEnd { .. })
+                        && live.page.monitors_pinches().ok()?;
+                    let flags = u8::from(allows_focus) | u8::from(monitors) << 1 | u8::from(handled) << 2;
                     live.surface = surface;
                     let hold = match event {
                         Control::ClickPress { .. } => live.page.hold_deadline().map(|due| (due - surface.now).max(0.)),
                         _ => None,
                     };
                     let cursor = if let Some(at) = point { live.page.cursor_at(at, buttons).ok()?.unwrap_or("") } else { "" };
-                    pointer_result = Some((changed, allows_focus, cursor.to_owned(), hold, glass));
+                    pointer_result = Some((changed, flags, cursor.to_owned(), hold, glass));
                 }
                 [Input::Text("drop"), Input::Text(phase), x, y, kinds, Input::List(paths), Input::Text(content), Input::Text(board)] => {
                     use loom_runtime::controls::{Point, drops::{DropContents, DropKinds}};
@@ -413,10 +424,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let mut reply = outcome(live.page.snapshot().ok()?.session, before, prefix)?;
             reply.extend(drop_result.map(u8::from));
             reply.extend(revision_result.into_iter().flat_map(u64::to_le_bytes));
-            if let Some((changed, allows_focus, cursor, hold, glass)) = pointer_result {
+            if let Some((changed, flags, cursor, hold, glass)) = pointer_result {
                 let mut writer = frame::Writer(reply);
                 writer.byte(changed.into())?;
-                writer.byte(allows_focus.into())?;
+                writer.byte(flags)?;
                 writer.string(&cursor)?;
                 writer.floats(&[hold.unwrap_or(-1.)])?;
                 if let Some(glass) = glass { writer.put(&glass)?; }

@@ -446,3 +446,79 @@ fn a_list_is_edited_only_when_the_page_still_holds_the_sent_one() {
     assert_eq!(held(), grown);
     assert!(crate::free(page));
 }
+
+struct PointerPage(u64);
+
+impl PointerPage {
+    fn open(source: &str) -> Self {
+        extern "C" fn measure(_: u64, kind: u32, request: u64, _: usize) {
+            if kind == host::TEXT {
+                host::answer(request, Some(&[b"LPI1".to_vec(), list(&[int(80), int(24)])].concat()));
+            }
+        }
+        let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("rawInputs")]);
+        let document = motion_tests::test_document(source);
+        let page = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, measure));
+        assert_eq!(page.state, crate::DONE, "{source}");
+        let surface = list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int));
+        ask(page.id, &[text("render"), surface, list(&[])]).unwrap();
+        Self(page.id)
+    }
+
+    fn send(&self, kind: usize, at: [f64; 2], extra: &[Vec<u8>]) -> Vec<u8> {
+        let [x, y] = at.map(num);
+        let command = if kind == 0 { "pointerDown" } else { "pointer" };
+        let input = list(&[&[int(kind), x.clone(), y.clone()][..], extra].concat());
+        ask(self.0, &[text(command), input, x, y, int(0), num(2.), vec![2], int(3), int(0)])
+            .unwrap_or_else(|| panic!("no page answer for event {kind} at {at:?}"))
+    }
+
+    fn exercise(&self) {
+        let frame = {
+            let handle = crate::find::<super::PageHandle>(self.0).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            let at = page.named_instance("target").unwrap();
+            page.control_frame(at).unwrap()
+        };
+        let at = [frame.x + frame.width * 0.5, frame.y + frame.height * 0.5];
+        let away = [at[0] + frame.width * 0.25, at[1]];
+        let up = [vec![0], vec![1]];
+        self.send(0, at, &[int(1)]);
+        self.send(6, away, &[int(3)]);
+        for rotate in [false, true] {
+            for phase in [1, 8] {
+                self.send(16, away, &[vec![1 + rotate as u8], int(phase), num(0.25)]);
+            }
+        }
+        self.send(1, away, &up);
+        self.send(15, at, &[]);
+        self.send(0, at, &[int(2)]);
+        self.send(8, at, &[int(2)]);
+        self.send(1, at, &up);
+        self.send(3, at, &[int(0), num(-5.), int(0), int(0), vec![2], int(0), vec![1]]);
+        self.send(2, at, &[vec![0], vec![1]]);
+    }
+}
+
+impl Drop for PointerPage {
+    fn drop(&mut self) { assert!(crate::free(self.0)); }
+}
+
+#[test]
+fn page_pointer_owns_magnify_and_rotate_while_dragging() {
+    for event in ["onMagnify", "onRotate"] {
+        let page = PointerPage::open(&format!(r#"
+            state ends = 0
+            state menus = 0
+            state doubles = 0
+            Rect().frame(width: 80, height: 40).id("target")
+                .onDrag {{ }}.{event} {{ if ended {{ ends += 1 }} }}
+                .onMenu {{ menus += 1 }}.onDoubleTap {{ doubles += 1 }}
+        "#));
+        page.exercise();
+        for slot in 0..3 {
+            assert_eq!(ask(page.0, &[text("read"), int(slot)]).unwrap(), int(1), "{event} slot {slot}");
+        }
+    }
+}

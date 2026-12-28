@@ -1453,6 +1453,13 @@ impl<'doc> Page<'doc> {
         self.after_slide(slide, |controls, scene, _| controls.wheel_handler(scene, point))
     }
 
+    pub fn monitors_pinches(&mut self) -> Result<bool> {
+        if !self.session.document().facts().has_pinch {
+            return Ok(false);
+        }
+        self.after_slide(None, |controls, scene, _| controls.monitors_pinches(scene, true))
+    }
+
     pub fn pinch_handler(&mut self, kind: Pinch, point: Point, slide: Option<Scroll>) -> Result<Option<u32>> {
         if !self.session.document().facts().has_pinch {
             return Ok(None);

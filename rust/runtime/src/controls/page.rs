@@ -90,7 +90,7 @@ impl Scene<'_> {
                 if t.on_drag.is_some() && !t.control.disabled {
                     route = PointerRoute::Drag;
                 }
-                if t.checks_window || t.on_magnify.is_some() || t.on_rotate.is_some() {
+                if t.checks_window {
                     return true;
                 }
                 if platform_reorder && std::iter::successors(Some(hit.instance), |&at| instances[at as usize].parent)
