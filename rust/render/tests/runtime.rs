@@ -10118,3 +10118,27 @@ Text("Hello world")
     assert!(masked_scene.reveals.is_empty());
     assert!(masked_scene.commands.iter().all(|c| !matches!(c.step, Step::Group { effect: Effect::TextReveal { .. }, .. })));
 }
+
+#[test]
+fn optical_glass_radius_uses_scalar_corner_radius_while_fallback_keeps_corners() {
+    use loom_runtime::display::{Scene, Step};
+    let bytes = drawing_document(r#"
+VStack {
+    ZStack {}.frame(width: 160, height: 72).cornerRadius(topLeading: 10, topTrailing: 10, bottomLeading: 10, bottomTrailing: 10).glass()
+    ZStack {}.frame(width: 160, height: 72).cornerRadius(8).cornerRadius(topLeading: 4, topTrailing: 15, bottomLeading: 31, bottomTrailing: 9).glass()
+    ZStack {}.frame(width: 160, height: 72).cornerRadius(topLeading: 4, topTrailing: 15, bottomLeading: 31, bottomTrailing: 9).glass()
+}
+"#);
+    let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+    let (mut page, mut scene, size) = (PageLayout::default(), Scene::default(), Size { width: 200., height: 240. });
+    page.show(&mut session, &mut Lines, size).unwrap();
+    page.scene(size, Grid::default(), &mut scene);
+    let got: Vec<_> = scene.glass.iter().map(|(r, style)| {
+        let radii = scene.commands[r.start as usize..(r.start + r.count) as usize].iter().find_map(|c| match c.step {
+            Step::Fill { shell, .. } => Some(shell.radii),
+            _ => None,
+        }).unwrap();
+        (style.radius, radii)
+    }).collect();
+    assert_eq!(got, [(Some(16.), [10.; 4]), (Some(8.), [4., 15., 9., 31.]), (Some(16.), [4., 15., 9., 31.])]);
+}

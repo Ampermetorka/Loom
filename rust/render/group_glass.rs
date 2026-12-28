@@ -106,7 +106,7 @@ impl Painter<'_> {
                 .find_map(|(offset, c)| match c.step {
                     Step::Fill { shell, .. } => Some(Panel {
                         frame: t.bounds(shell.frame),
-                        radius: shell.radii[0] * t.magnitude(),
+                        radius: style.radius.unwrap_or(shell.radii[0]) * t.magnitude(),
                         path: None,
                     }),
                     Step::Path { frame, path, .. } => Some(Panel {
@@ -146,7 +146,7 @@ impl Painter<'_> {
             ..Default::default()
         };
         let scale = stage(|s| f64::from(s.scale));
-        let active = window::loom_host_active();
+        let active = window::is_key_window();
         let head = glass::LensHead {
             flags: glass::lens_flags(style.dark, style.clear, false, active),
             tint: tint.map(|c| c.map(f64::to_bits)),

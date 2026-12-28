@@ -1036,7 +1036,7 @@ impl DesktopPage {
                     super::Shape::Path(path, fill) => {
                         stage.placed_path(path, fill, by, scene.stops())
                     }
-                    shape => super::super::replay::set_down(shape, by, &outer, |at, len| {
+                    shape => super::super::replay::set_down(shape, by, &outer, stage.scale, |at, len| {
                         let next = stage.frame.stops.len() as u32;
                         stage.frame.stops.extend_from_slice(
                             &scene.stops()[at as usize..at as usize + len as usize],

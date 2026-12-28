@@ -110,6 +110,8 @@ thread_local! {
     static FOLLOWING: Cell<bool> = const { Cell::new(false) };
     static AWAITED: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
     #[cfg(feature = "capture")]
+    static CAPTURING: Cell<bool> = const { Cell::new(false) };
+    #[cfg(feature = "capture")]
     static TICK: Cell<Option<extern "C" fn() -> f64>> = const { Cell::new(None) };
     #[cfg(feature = "capture")]
     static TICK_TIME: Cell<Option<f64>> = const { Cell::new(None) };
@@ -1703,6 +1705,23 @@ pub(super) fn capture_context() -> gpui::TestAppContext {
 }
 
 #[cfg(feature = "capture")]
+struct Capturing(bool);
+
+#[cfg(feature = "capture")]
+impl Capturing {
+    fn begin() -> Self {
+        Self(CAPTURING.replace(true))
+    }
+}
+
+#[cfg(feature = "capture")]
+impl Drop for Capturing {
+    fn drop(&mut self) {
+        CAPTURING.set(self.0);
+    }
+}
+
+#[cfg(feature = "capture")]
 #[ffi_export]
 pub fn loom_host_capture(
     path: char_p::Ref<'_>,
@@ -1715,6 +1734,7 @@ pub fn loom_host_capture(
     key: extern "C" fn(u32, u32, u32),
     step: extern "C" fn(u32) -> bool,
 ) -> bool {
+    let _capturing = Capturing::begin();
     HOOKS.set(None);
     CUT.set(None);
     drag_out::released();
@@ -1968,6 +1988,14 @@ pub fn loom_host_lifecycle() -> bool {
 
 #[ffi_export]
 pub fn loom_host_active() -> bool {
+    ACTIVE.get()
+}
+
+pub(crate) fn is_key_window() -> bool {
+    #[cfg(feature = "capture")]
+    if CAPTURING.get() {
+        return true;
+    }
     ACTIVE.get()
 }
 
@@ -3771,5 +3799,25 @@ mod tests {
         assert_eq!(fits.iter().filter(|fits| **fits).count(), 16);
         assert!(!fits[16]);
         loom_host_page_begin();
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn capture_treats_the_window_as_key_without_activating_host_focus() {
+        thread_local! { static SEEN: Cell<(bool, bool)> = const { Cell::new((false, false)) }; }
+        extern "C" fn record(_: f32, _: f32, _: f32, _: f64) {
+            SEEN.set((is_key_window(), loom_host_active()));
+        }
+        extern "C" fn stop_now(_: u32) -> bool { false }
+        let _guard = media::tests::exclusive();
+        let active = ACTIVE.replace(false);
+        assert!(!is_key_window() && !loom_host_active());
+        let file = std::env::temp_dir().join(format!("loom-key-window-{}.png", std::process::id()));
+        let path = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+        assert!(loom_host_capture(path.as_c_str().into(), 64., 64., 1., record, mouse, scroll, key, stop_now));
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(SEEN.get(), (true, false));
+        assert!(!is_key_window() && !loom_host_active());
+        ACTIVE.set(active);
     }
 }

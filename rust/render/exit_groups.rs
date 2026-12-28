@@ -89,7 +89,7 @@ impl Arrival {
         let items = &self.record.items;
         let grouped = matches!(items.last().map(|i| &i.shape), Some(Shape::Group(Group::Over(_), _)));
         for (i, item) in items.iter().enumerate() {
-            let mut shape = copy_shape(&item.shape, &self.record, frame, 0, Default::default())?;
+            let mut shape = copy_shape(&item.shape, &self.record, frame, 0, Default::default(), 1.)?;
             if !grouped {
                 adjust_opacity(&mut shape, &mut frame.stops, alpha);
             } else if i + 1 == items.len() && let Shape::Group(Group::Over(a), _) = &mut shape {
@@ -213,7 +213,7 @@ impl Source {
         let mut whole = Recorded::default();
         for (record, items) in [(first, &self.items), (second, &below.items)] {
             for item in &record.items[items.clone()] {
-                let Ok(shape) = copy_shape(&item.shape, record, &mut whole, 0, Default::default()) else { return };
+                let Ok(shape) = copy_shape(&item.shape, record, &mut whole, 0, Default::default(), 1.) else { return };
                 whole.items.push(Item { clip: item.clip, shape, curve: item.curve });
             }
         }
@@ -657,7 +657,7 @@ pub(super) fn preserve(sources: &mut [Source]) {
             let stops = local.stops.len();
             let mut ok = true;
             for item in items {
-                match copy_shape(&item.shape, &s.frame, &mut local, 0, Default::default()) {
+                match copy_shape(&item.shape, &s.frame, &mut local, 0, Default::default(), 1.) {
                     Ok(shape) => local.items.push(Item {
                         clip: item.clip,
                         shape,
@@ -989,7 +989,7 @@ impl Groups {
                                 }
                                 return Ok(Some((drop, factor, clip, item.curve)));
                             }
-                            let mut shape = copy_shape(&item.shape, record, &mut s.frame, 0, Default::default())?;
+                            let mut shape = copy_shape(&item.shape, record, &mut s.frame, 0, Default::default(), 1.)?;
                             if let Shape::Image(image) = &mut shape
                                 && let Some((_, hosted)) = source.media.range(..=local).rev().find(|(_, hosted)| hosted.shows(image))
                                 && let Some(picture) = batch.runtime.and_then(|f| f.resources.grouped_media().iter()
@@ -1615,6 +1615,7 @@ pub(super) fn adjust_opacity(
         Shape::Pattern(pattern) => adjust(&mut pattern.opacity),
         Shape::Turned(turned) => adjust(&mut Rc::make_mut(turned).opacity),
         Shape::Backdrop(drop) => drop.place(drop.bounds, 1., factor as f32),
+        Shape::Glass(glass) => return replay::fade_glass(glass, factor),
         Shape::Masked(inner, _) => return adjust_opacity(inner, stops, factor),
         _ => return false,
     }
@@ -1627,6 +1628,7 @@ pub(super) fn copy_shape(
     next: &mut Recorded,
     depth: usize,
     by: gpui::Point<gpui::Pixels>,
+    scale: f32,
 ) -> Result<Shape, Error> {
     if depth > super::MAX_GROUP_DEPTH {
         return Err(Error::Limit);
@@ -1646,12 +1648,12 @@ pub(super) fn copy_shape(
         at as u32
     };
     let copied = match shape {
-        Shape::Glass(glass) if still => Shape::Glass(glass.clone()),
+        Shape::Glass(glass) => Shape::Glass(replay::place_glass(glass, by, scale).ok_or(Error::Effect)?),
         Shape::Turned(v) if still => Shape::Turned(v.clone()),
         Shape::Backdrop(v) if still => Shape::Backdrop(v.clone()),
         Shape::Specks(v) if still => Shape::Specks(v.clone()),
         Shape::Masked(value, clips) if still => Shape::Masked(
-            Box::new(copy_shape(value, old, next, depth + 1, by)?),
+            Box::new(copy_shape(value, old, next, depth + 1, by, scale)?),
             clips.clone(),
         ),
         other => replay::moved(other, by, copy_stops).ok_or(Error::Effect)?,
@@ -1708,7 +1710,7 @@ mod tests {
         };
         let shown = pattern(rect(10., 20., 200., 100.), rect(10., 20., 80., 100.), 8., 0.5);
         let mut next = Recorded::default();
-        let mut leaving = copy_shape(&shown, &Recorded::default(), &mut next, 0, point(px(4.), px(6.))).unwrap();
+        let mut leaving = copy_shape(&shown, &Recorded::default(), &mut next, 0, point(px(4.), px(6.)), 1.).unwrap();
         assert!(leaving == pattern(rect(14., 26., 200., 100.), rect(14., 26., 80., 100.), 8., 0.5));
         assert!(shifts(&leaving));
         stretch(&mut leaving, 0.5, |value, axis| value * 0.5 + [3., -5.][axis]);
@@ -1819,7 +1821,7 @@ mod tests {
         let old = Recorded { stops: vec![(0., gpui::red()), (1., gpui::blue())], ..Default::default() };
         let mut next = Recorded { stops: vec![(0., gpui::black())], ..Default::default() };
         let gradient = blended(Fill::Gradient { angle: 0., start: 0, len: 2 });
-        let mut moved = copy_shape(&gradient, &old, &mut next, 0, by).unwrap();
+        let mut moved = copy_shape(&gradient, &old, &mut next, 0, by, 1.).unwrap();
         assert!(moved == Shape::Blend(blend, bounds + by, Default::default(), Fill::Gradient { angle: 0., start: 1, len: 2 }));
         assert!(adjust_opacity(&mut moved, &mut next.stops, 0.5));
         assert_eq!(next.stops.iter().map(|(_, ink)| ink.a).collect::<Vec<_>>(), [1., 128. / 255., 128. / 255.]);
