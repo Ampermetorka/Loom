@@ -2137,7 +2137,7 @@ impl Painter<'_> {
             let [x, y, w, h] = pass.within;
             host::soft::loom_effect_pass(pass.radius[0], pass.radius[1], pass.flags, x, y, w, h);
         }
-        let _ = Marks::close_layer(batch, layer, |_| host::soft::loom_effect_end(
+        let shown = Marks::close_layer(batch, layer, |_| host::soft::loom_effect_end(
             code,
             seconds,
             area.x as f32,
@@ -2149,6 +2149,9 @@ impl Painter<'_> {
             starts.as_slice().into(),
             columns,
         ));
+        if shown && result.is_ok() && let Some(frames) = self.layout.and_then(|page| self.scene.effect_frames(page, owner)) {
+            batch.effect_frames.push(frames.clone());
+        }
         result
     }
 

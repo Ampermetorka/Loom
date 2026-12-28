@@ -159,6 +159,7 @@ pub use scene::{
 };
 pub(crate) use scene::EffectTable;
 pub use shader::{
+    EffectFrames,
     SceneShader, ShaderArguments, ShaderGlyphAtlas, ShaderInstance, ShaderPass, ShaderTexture, TextureFilter, TextureSource, TextureWrap,
     effect_reach,
 };

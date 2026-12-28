@@ -1115,6 +1115,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let id = row_ways::rows(page, &[way])?.pop()??;
             w.put(&page.shown_opacity(id, number(time)?)?.to_le_bytes())?;
         }
+        [Input::Text("shownShaderFrames"), way] => {
+            let id = row_ways::rows(page, &[way])?.pop()??;
+            w.u64(page.shown_shader_frames(id))?;
+        }
         [Input::Text("fadeRow"), Input::Int(id), x, y, start, seconds] => {
             let id = loom_runtime::identity::InstanceId(id as u64);
             page.fade_leaving_row(id, [number(x)?, number(y)?], number(start)?, number(seconds)?);

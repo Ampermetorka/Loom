@@ -1747,6 +1747,10 @@ impl<'doc> Page<'doc> {
         self.layout.shown_opacity(id, time)
     }
 
+    pub fn shown_shader_frames(&self, id: crate::identity::InstanceId) -> u64 {
+        self.display.drawing().map_or(0, |scene| scene.shown_shader_frames(id))
+    }
+
     pub fn original_pin_frame(&mut self, at: u32) -> Result<Frame> {
         self.sync_controls()?;
         self.interaction.as_ref().and_then(|state| state.view.original_pin_frame(&self.session, at)).ok_or(Error::InvalidReference)
@@ -4124,6 +4128,10 @@ impl<'doc> Page<'doc> {
     ) -> Result<()> {
         self.failed = true;
         if let Some(media) = &mut self.media {
+            // An overlay can be laid out on its own clock before it joins the window.
+            if surface.renders_frames && !self.surface.renders_frames {
+                media.asked = None;
+            }
             media.follow(surface.now, host);
         }
         self.layout.layout.scale = surface.grid.factor * surface.grid.backing;

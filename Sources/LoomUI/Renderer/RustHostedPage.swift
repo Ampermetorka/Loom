@@ -610,6 +610,12 @@ final class RustHostedPage: ElementBodies {
         return answer?.double()
     }
 
+    func shownShaderFrames(of e: Element) -> Int {
+        guard let path = path(e), var answer = observe([.string("shownShaderFrames"), .list(path)]),
+              let frames = answer.integer(8) else { return 0 }
+        return Int(clamping: frames)
+    }
+
     func hold(_ e: Element?) { holds.append((e?.link, clock.now)) }
 
     func giveHolds() -> Bool {

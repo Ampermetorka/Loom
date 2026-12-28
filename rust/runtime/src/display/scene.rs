@@ -24,7 +24,7 @@ use super::remembered::{Remembered, View};
 use super::row_flight::RowLabel;
 use super::update::Scrolled;
 use super::theme::{Ink, Rgba};
-use super::shader::{SceneShader, ShaderClock, ShaderFrame};
+use super::shader::{EffectFrames, SceneShader, ShaderClock, ShaderFrame};
 use super::wallpaper::{Pattern, Pixels, Turns};
 use crate::hashing::Map;
 use crate::identity::InstanceId;
@@ -209,6 +209,13 @@ pub struct Command {
     pub step: Step,
 }
 
+// Two views may share time, but each shows its own frames.
+struct ShaderPlayback {
+    shared: Option<Arc<str>>,
+    time: ShaderClock,
+    frames: Option<Arc<EffectFrames>>,
+}
+
 #[derive(Default)]
 pub struct Scene {
     pub session_id: u64,
@@ -275,7 +282,7 @@ pub struct Scene {
     toggle_positions: Map<InstanceId, super::toggle::Position>,
     held_switch: Option<(InstanceId, Option<(bool, f64)>)>,
     chosen_switches: Vec<(InstanceId, bool)>,
-    clocks: Remembered<ShaderClock>,
+    clocks: Remembered<ShaderPlayback>,
     named_clocks: Map<Arc<str>, ShaderClock>,
     emissions: Remembered<super::sparks::Emission>,
     pub specks: Vec<super::Speck>,
@@ -349,8 +356,22 @@ impl Scene {
         self.pickers.begin(lives);
         self.bars.begin_with(lives, super::linear_bar::Motion::keep_playback);
         self.emissions.begin_with(|view| lives(view) && page.draws_particles(view.element), super::sparks::Emission::unseen);
-        self.clocks.begin(|view| lives(view) && page.effects.get(&view.element).is_some_and(|fx| fx.shader().is_some()));
+        self.clocks.begin_checked(|view, drawn, clock| {
+            // A drawn view can move to another element. A view that stays can lose its effect.
+            if !lives(view) { return drawn; }
+            page.effects.get(&view.element).and_then(|fx| fx.shader())
+                .is_some_and(|shader| shader.is_effect() == clock.frames.is_some())
+        });
         self.named_clocks.retain(|name, _| self.clocks.iter().any(|clock| clock.shared.as_ref() == Some(name)));
+    }
+
+    pub fn effect_frames(&self, page: &PageLayout, element: u32) -> Option<&Arc<EffectFrames>> {
+        if !page.layout.tree.is_live(element) { return None; }
+        self.clocks.get_drawn(page.identity(element))?.frames.as_ref()
+    }
+
+    pub(crate) fn shown_shader_frames(&self, id: InstanceId) -> u64 {
+        self.clocks.get(id).and_then(|clock| clock.frames.as_ref()).map_or(0, |frames| frames.shown())
     }
 
     pub(crate) fn draws_emitters(&self) -> bool { self.emissions.drawn().next().is_some() }
@@ -1042,15 +1063,17 @@ impl Pen<'_> {
         self.into.clocks.get(view.id).is_some()
     }
 
-    pub(super) fn shader_clock(&mut self, view: View, name: Option<&Arc<str>>) -> &mut ShaderClock {
-        let own = self.into.clocks.of(view);
+    pub(super) fn shader_clock(&mut self, view: View, name: Option<&Arc<str>>, effect: bool) -> &mut ShaderClock {
+        let own = self.into.clocks.of_new(view, || ShaderPlayback {
+            shared: name.cloned(), time: ShaderClock::default(), frames: effect.then(Arc::default),
+        });
         if own.shared.as_ref() != name {
-            *own = ShaderClock::default();
+            own.time = ShaderClock::default();
             own.shared = name.cloned();
         }
         match name {
             Some(name) => self.into.named_clocks.entry(name.clone()).or_default(),
-            None => own,
+            None => &mut own.time,
         }
     }
 

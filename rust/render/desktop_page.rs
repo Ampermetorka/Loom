@@ -903,6 +903,10 @@ impl DesktopPages {
             }
             page.turn(split.part);
             let seen = page.place(handle, surface, placing, &clips, split);
+            if matches!(seen, Ok(true)) {
+                // A held page can be placed again without rebuilding its scene.
+                for frames in &page.presenter.effect_frames { frames.presented(); }
+            }
             page.turn(split.part);
             let seen = seen?;
             if seen && page.pending.is_none() { page.presented(handle); }
