@@ -628,6 +628,7 @@ struct Part {
     own: u32,
     side: Option<Side>,
     is_edge: bool,
+    shadow: Option<Box<(Track<[f64; 2]>, f64)>>,
     above: [u32; 2],
 }
 
@@ -653,6 +654,11 @@ impl ExitSlides {
     pub fn find(&self, parts: Range<usize>, at: usize) -> Option<usize> {
         let found = self.parts[parts.clone()].binary_search_by_key(&at, |part| part.at as usize).ok()?;
         Some(parts.start + found)
+    }
+
+    pub fn shadow_offset(&self, part: usize, now: f64) -> Option<[f64; 2]> {
+        let (offset, scale) = self.parts[part].shadow.as_deref()?;
+        Some(offset.value(now).map(|side| side * scale))
     }
 
     pub fn unevenly(&self, part: usize) -> Option<Uneven> {
@@ -755,7 +761,17 @@ impl ExitSlides {
                     }
                     _ => false,
                 };
-                self.parts.push(Part { at: at as u32, element, own, side, is_edge, above });
+                let shadow = match commands[at].step {
+                    super::Step::Shadow { offset, radius, .. } if own != STILL => page.movers.motions.get(&element)
+                        .filter(|motion| motion.shifts_shadow() && motion.shown.and_then(|shown| shown.shadow)
+                            .is_some_and(|plan| plan.offset == offset && plan.radius == radius))
+                        .map(|motion| {
+                            let scale = turns.last().map_or(1., |turn| (turn.whole.a * turn.whole.d).abs().sqrt());
+                            Box::new((motion.shadow.offset, scale))
+                        }),
+                    _ => None,
+                };
+                self.parts.push(Part { at: at as u32, element, own, side, is_edge, shadow, above });
             }
         }
         first..self.parts.len()
@@ -791,11 +807,16 @@ impl Motion {
         fn starts<T>(track: &Track<T>, now: f64) -> bool {
             track.start.as_ref().is_some_and(|(_, pace)| pace.start == now)
         }
-        starts(&self.center, now) || starts(&self.size, now) || starts(&self.radii, now) || (self.shifts() || self.leans()) && starts(&self.turn, now) || starts(&self.border, now) || starts(&self.edge, now) || self.sides.as_ref().is_some_and(|sides| sides.starts(now))
+        starts(&self.center, now) || starts(&self.size, now) || starts(&self.radii, now) || (self.shifts() || self.leans()) && starts(&self.turn, now) || starts(&self.border, now) || starts(&self.edge, now)
+            || self.shifts_shadow() && starts(&self.shadow.offset, now) || self.sides.as_ref().is_some_and(|sides| sides.starts(now))
     }
 
     fn glides(&self) -> bool {
-        self.center.runs() || self.size.runs() || self.radii.runs() || self.shifts() || self.leans() || self.border.runs() || self.edge.runs() || self.sides.as_ref().is_some_and(|sides| sides.runs())
+        self.center.runs() || self.size.runs() || self.radii.runs() || self.shifts() || self.leans() || self.border.runs() || self.edge.runs() || self.shifts_shadow() || self.sides.as_ref().is_some_and(|sides| sides.runs())
+    }
+
+    fn shifts_shadow(&self) -> bool {
+        self.shadow.offset.runs() && self.shadow.plan.is_some_and(|plan| !plan.follows_content)
     }
 
     fn shifts(&self) -> bool {

@@ -1628,10 +1628,8 @@ impl Groups {
                             while slides.peek().is_some_and(|(span, _)| span.end <= index) {
                                 slides.next();
                             }
-                            let slid = slides
-                                .peek()
-                                .filter(|(span, _)| geometry.is_none() && span.contains(&index))
-                                .map(|(_, slide)| slide.at(sample.time, from));
+                            let movement = slides.peek().filter(|(span, _)| geometry.is_none() && span.contains(&index));
+                            let slid = movement.map(|(_, slide)| slide.at(sample.time, from));
                             let masks_only = masks.iter().any(|part| part.contains(&local));
                             let own = source.clip(index, &item.clip, slid.unwrap_or_default(), sample.time, f64::from(s.scale))
                                 .filter(|_| geometry.is_none());
@@ -1667,6 +1665,13 @@ impl Groups {
                                 return Ok(Some((drop, factor, clip, item.curve)));
                             }
                             let mut shape = copy_shape(&item.shape, record, &mut s.frame, 0, Default::default(), 1.)?;
+                            if let Shape::Shadow(_, _, shadow) = &mut shape
+                                && let Some((_, slide)) = movement
+                                && let Some([x, y]) = slide.motion.shadow_offset(slide.part, sample.time)
+                            {
+                                let scale = from.magnitude();
+                                shadow.offset = gpui::point(gpui::px((x * scale) as f32), gpui::px((y * scale) as f32));
+                            }
                             if let Some(closing) = closing && !close_faded(&mut shape, closing) {
                                 fade *= closing;
                             }

@@ -8768,6 +8768,45 @@ ZStack {
 }
 
 #[test]
+fn the_shadow_of_a_child_keeps_moving_while_its_parent_leaves() {
+    use loom_runtime::{
+        display::Step,
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    let bytes = compiled(r##"
+state moved = false
+ZStack {
+    if !moved || moved {
+        ZStack {
+            Rect().fill("#ff0000").frame(width: 20, height: 20)
+                .shadow(radius: 3, x: moved ? 12 : -4, y: moved ? -6 : 2, color: "#ffffff")
+                .animation(duration: 1, curve: "linear")
+        }.frame(width: 100, height: 60).transition("fade|fade")
+    }
+}.frame(width: 100, height: 60)
+"##);
+    let mut surface = Surface { viewport: Size { width: 100., height: 60. }, now: 0., ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+    surface.now = 1.;
+    page.step(&[Event::Set(SlotId(0), Input::Bool(true))], &[], surface, &mut Room).unwrap();
+    surface.now = 1.25;
+    let moving = page.step(&[], &[], surface, &mut Room).unwrap();
+    let scene = moving.display.drawing().unwrap();
+    let slides = &scene.exits.slides;
+    let source = &scene.exits.sources[0];
+    let shadow = scene.commands.iter().position(|c| matches!(c.step, Step::Shadow { offset: [0., 0.], .. })).unwrap();
+    let part = slides.find(source.slides.clone(), shadow).expect("a moving shadow");
+    assert_eq!(slides.shadow_offset(part, 1.5), Some([4., -2.]));
+    assert_eq!(slides.shadow_offset(part, 2.), Some([12., -6.]));
+    for (other, _) in slides.places(source.slides.clone()).filter(|(index, _)| *index != part) {
+        assert_eq!(slides.shadow_offset(other, 1.5), None);
+        assert_eq!(slides.at(other, scene.exits.time, 1.5).by, [0.; 2]);
+    }
+}
+
+#[test]
 fn a_border_goes_on_to_its_new_width_and_color_while_its_view_leaves() {
     use loom_runtime::{
         display::Step,
