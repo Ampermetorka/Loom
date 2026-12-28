@@ -1669,6 +1669,7 @@ fn event<'a>(
             name: text(name)?,
             arguments: list(args)?,
         },
+        &[Input::Int(10)] => Event::Refresh,
         _ => return None,
     })
 }
@@ -2219,7 +2220,7 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
                     }
                 }
                 let mut batches = batches.iter().map(Vec::as_slice);
-                let events = inputs
+                let mut events = inputs
                     .iter()
                     .copied()
                     .map(|value| event(value, &mut batches))
@@ -2238,7 +2239,9 @@ pub(crate) fn step(id: u64, commands: Option<&[u8]>, output: Output) -> LoomBrid
                     .collect::<Option<Vec<_>>>()?;
                 let reset = surface.resources != live.surface.resources;
                 let total = live.metrics.size_with(&metrics, reset)?;
-                live.library.replace(replies)?;
+                if live.library.replace(replies)? {
+                    events.push(Event::Refresh);
+                }
                 live.page.set_host_insets(edges).ok()?;
                 live.page.set_host_rows(rows);
                 live.page.set_looks_ahead(looks_ahead(*settings));

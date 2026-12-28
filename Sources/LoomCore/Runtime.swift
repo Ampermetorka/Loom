@@ -1568,6 +1568,7 @@ public final class LoomRuntime {
     }
 
     public func refreshEnvironment() {
+        rustRefreshes = true
         guard !isPreparingLazyRowResource, !usesPlatformNodes else { return }
         refreshing = true
         let saved = beginMarks()
@@ -1657,7 +1658,7 @@ public final class LoomRuntime {
     }
 
     private var changedSlots = SlotSet(), deferredRustSlots = SlotSet(), activeSlotChanges = SlotSet(), rustDirtySlots = SlotSet(), rustFullSlots = SlotSet()
-    private var rustSyncing = false, rustListOps: [(slot: Int, field: String?, ops: [Value])] = []
+    private var rustSyncing = false, rustRefreshes = false, rustListOps: [(slot: Int, field: String?, ops: [Value])] = []
     package var deferLazyForRust = false
     private var deferredLazyLists: [Element] = [], pendingHydrateLazy: [Element] = []
     private var slotNodes: [Int: Int] = [:]
@@ -4918,14 +4919,13 @@ public final class LoomRuntime {
     package var hasPendingTreeChanges: Bool { pending.needsLayout || !pending.changed.isEmpty || !valueChanges.isEmpty || !retiringLazyRows.isEmpty || !pendingHydrateLazy.isEmpty }
     package var hasDeferredRust: Bool { usesPlatformNodes || !deferredRustSlots.isEmpty || !deferredLazyLists.isEmpty }
 
-    package func setRustSync(_ on: Bool) { rustSyncing = on && pageSession == nil; rustDirtySlots = SlotSet(); rustFullSlots = SlotSet(); rustListOps.removeAll(keepingCapacity: true) }
+    package func setRustSync(_ on: Bool) { rustSyncing = on && pageSession == nil; rustRefreshes = false; rustDirtySlots = SlotSet(); rustFullSlots = SlotSet(); rustListOps.removeAll(keepingCapacity: true) }
 
     package func takeRustEvents() -> [Value] {
-        guard !rustDirtySlots.isEmpty else { return [] }
-        var events = rustListOps.compactMap { rustFullSlots.contains($0.slot) ? nil : Value.list([.int(7), .int($0.slot), $0.field.map(Value.string) ?? .null, .null, .list($0.ops)]) }
-        for slot in rustFullSlots.slots where slot < slots.count { events.append(.list([.int(0), .int(slot), slots[slot]])) }
-        rustDirtySlots = SlotSet(); rustFullSlots = SlotSet(); rustListOps.removeAll(keepingCapacity: true)
-        return events
+        guard rustRefreshes || !rustDirtySlots.isEmpty else { return [] }
+        defer { setRustSync(rustSyncing) }
+        let edits = rustListOps.compactMap { rustFullSlots.contains($0.slot) ? nil : Value.list([.int(7), .int($0.slot), $0.field.map(Value.string) ?? .null, .null, .list($0.ops)]) }
+        return edits + rustFullSlots.slots.filter(slots.indices.contains).map { .list([.int(0), .int($0), slots[$0]]) } + (rustRefreshes ? [.list([.int(10)])] : [])
     }
 
     package func deferFlushForRust() {

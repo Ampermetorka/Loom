@@ -1,4 +1,5 @@
-use super::{Output, motion_tests, step};
+use super::{Output, host, motion_tests, open, open_hosted, requirements, step};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 const PAGE: &str = r#"
 state rows = []
@@ -30,7 +31,10 @@ fn rows(count: usize) -> Vec<u8> {
 }
 
 fn ask(page: u64, args: &[Vec<u8>]) -> Option<Vec<u8>> {
-    let answer = step(page, Some(&[b"LPS1LPI1".to_vec(), list(args)].concat()), Output::Advance);
+    read(step(page, Some(&[b"LPS1LPI1".to_vec(), list(args)].concat()), Output::Advance))
+}
+
+fn read(answer: crate::LoomBridgeAnswer) -> Option<Vec<u8>> {
     let bytes = (answer.state == crate::DONE).then(|| crate::find::<Vec<u8>>(answer.id).unwrap().to_vec());
     crate::free(answer.id);
     bytes
@@ -141,4 +145,80 @@ fn a_timed_change_keeps_its_time_until_the_page_is_drawn() {
         assert_eq!(shown[2] != shown[4], turns != [(1, "plain")]);
     }
     assert!(frames(true, &[(1, "timed"), (1, "plain")]) == frames(true, &[(1, "plain"), (1, "timed")]));
+}
+
+const MEASURED: &str = r#"import text
+state n = 0
+VStack { for i in [1, 2, 3] { Rect().width(n).height(text.measure("a", 13)[1]) } }
+"#;
+
+fn commands(fields: &[Vec<u8>]) -> Vec<u8> {
+    let surface = list(&[100, 80, 0, 1, 1, 0, 0, 0].map(int));
+    [b"LPI1".to_vec(), list(&[&[surface, list(&[])], fields].concat())].concat()
+}
+
+fn heights(page: u64) -> Vec<f64> {
+    let heights = super::with_page_snapshot(page, |s| {
+        let heights = s.session.properties().iter().filter(|p| p.key == 11);
+        heights.filter_map(|p| s.session.values().double(p.value)).collect()
+    });
+    heights.unwrap()
+}
+
+#[test]
+fn a_corrected_library_reply_reaches_the_properties_that_kept_the_old_one() {
+    let document = motion_tests::test_document(MEASURED);
+    let nothing = || [list(&[]), list(&[])];
+    let asked = read(requirements(Some(&document), 2, Some(&commands(&nothing())))).unwrap();
+    assert_eq!(&asked[..8], b"LPQ1\x01\0\0\0");
+    let reply = |height| {
+        let size = list(&[7, height, 1].map(int));
+        list(&[list(&[text("text.measure"), [&[6], &asked[24..]].concat(), size])])
+    };
+    let [bindings, slots] = nothing();
+    let page = open(Some(&document), 2, Some(&commands(&[bindings, slots, reply(15)])));
+    assert_eq!((page.state, heights(page.id)), (crate::DONE, vec![15.; 3]));
+    let set = |n, reply: Option<Vec<u8>>| {
+        let events = list(&[list(&[int(0), int(0), int(n)])]);
+        let fields = [vec![events, list(&[])], reply.into_iter().collect()].concat();
+        assert_eq!(step(page.id, Some(&commands(&fields)), Output::Advance).state, crate::DONE);
+        heights(page.id)
+    };
+    assert_eq!(set(1, None), [15.; 3]);
+    assert_eq!(set(2, Some(reply(20))), [20.; 3]);
+    assert_eq!(set(3, None), [20.; 3]);
+    assert!(crate::free(page.id));
+}
+
+#[test]
+fn a_page_keeps_the_answers_of_the_app_until_the_app_refreshes_it() {
+    static HEIGHT: AtomicUsize = AtomicUsize::new(15);
+    extern "C" fn call(_: u64, kind: u32, request: u64, _: usize) {
+        if kind == host::FUNCTION {
+            let size = list(&[7, HEIGHT.load(Relaxed), 1].map(int));
+            host::answer(request, Some(&[b"LPI1".to_vec(), size].concat()));
+        }
+    }
+    let document = motion_tests::test_document(MEASURED);
+    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0]]);
+    let answer = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, call));
+    let page = answer.id;
+    assert_eq!((answer.state, heights(page)), (crate::DONE, vec![15.; 3]));
+    let stepped = |event: Vec<u8>| {
+        let events = commands(&[list(&[event]), list(&[])]);
+        assert_eq!(step(page, Some(&events), Output::Advance).state, crate::DONE);
+        heights(page)
+    };
+    HEIGHT.store(20, Relaxed);
+    assert_eq!(stepped(list(&[int(0), int(0), int(1)])), [15.; 3]);
+    assert_eq!(stepped(list(&[int(10)])), [20.; 3]);
+    HEIGHT.store(25, Relaxed);
+    ask(page, &[text("send"), int(1), list(&[int(0), int(0), int(2)])]).unwrap();
+    assert_eq!(heights(page), [20.; 3]);
+    ask(page, &[text("send"), int(1), list(&[int(10)])]).unwrap();
+    assert_eq!(heights(page), [25.; 3]);
+    HEIGHT.store(30, Relaxed);
+    ask(page, &[text("theme"), vec![7, 0, 0, 0, 0], vec![0]]).unwrap();
+    assert_eq!(heights(page), [30.; 3]);
+    assert!(crate::free(page));
 }
