@@ -2665,16 +2665,25 @@ impl Traversal<'_> {
         let bare = matches!(kind, Kind::SearchField | Kind::TokenField) && self.layout.tree.style(e).has(flag::BARE_SEARCH);
         let inked = widened_clip(room, spread - effects.map_or(0.0, |fx| fx.spread() - fx.ink_reach()));
         let shows_blank = self.shows_blank(e, kind, frame, clip);
-        pen.unseen = empty(crossing(inked, clip)) && !shows_blank && !(scope.presenting && self.layout.tree.ink_in_range(e, inked, clip))
+        let outside_ink = if effects.is_none() && entrance.is_none() {
+            !reached
+        } else {
+            empty(crossing(inked, clip))
+        };
+        pen.unseen = outside_ink && !shows_blank && !(scope.presenting && self.layout.tree.ink_in_range(e, inked, clip))
             && kind != Kind::VoiceBlob && !effects.is_some_and(Effects::roams)
             && !(scope.transforms && (self.poses.contains_key(&e) || entrance.is_some() || keep_exit
                 || self.matching.transform(e).is_some() || self.row_flight(e).is_some()));
         if seen {
-            if kind == Kind::HScroll && !empty(frame) && !empty(crossing(frame, clip)) {
-                pen.into.hscrolls.push(e);
-            }
-            if !empty(frame) && !empty(crossing(frame, clip)) && self.active_field(pen.instance).is_some() {
-                pen.into.focused_field_seen = true;
+            let hscroll = kind == Kind::HScroll;
+            let active_field = self.active_field(pen.instance).is_some();
+            if (hscroll || active_field) && !empty(frame) && !empty(crossing(frame, clip)) {
+                if hscroll {
+                    pen.into.hscrolls.push(e);
+                }
+                if active_field {
+                    pen.into.focused_field_seen = true;
+                }
             }
             if !bare {
                 self.surface(kind, &paint, effects, shell, moved.map(|r| r.values[0]), shown.map(|shown| shown.fill.color), shown.map(|shown| shown.edge.color), &mut pen);
