@@ -1931,7 +1931,8 @@ impl PageLayout {
             if movers.hands_loops && motions.scrub.is_none() && motion.settling.is_none() {
                 let has_line = (traits.is_path && is_plain(kind) || motion.moves_mask) && effects.glass().is_none();
                 let begins = movers.begins_loops || movers.updates.scrolled.inside
-                    || playing.source.shades() || playing.source.shades_angle() || playing.source.moves_shape();
+                    || playing.source.shades() || playing.source.shades_angle() || playing.source.moves_shape()
+                    || !is_same && !self.entrances.moves() && playing.has(|c| c == Channel::Rotation);
                 motion.looped = super::Loop::of(playing, shown.turn, has_line, traits.is_mirrored, lag, looped, played, begins).filter(|_| !traits.flips);
                 keeps_shown = motion.looped.is_some();
                 if motion.trim.runs() && has_line && !motion.moves_mask && lag == 0. && tail == 0.

@@ -399,6 +399,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         root.actions = ["bounds": NSNull(), "position": NSNull(), "sublayers": NSNull(), "backgroundColor": NSNull()]
         display = LoomMacDisplay(root: root, enabled: Self.isOn)
         finishShaders = display.bindPageLayers()
+        display.loopChanged = { [weak view] layer, playing in
+            guard let view, view.inactivePaused else { return }
+            if playing { view.renderer.createdSincePause.append(layer) }
+            else if view.inactivePausedLayers.contains(layer) {
+                view.inactivePausedLayers.remove(layer)
+                layer.resetAnimations()
+            }
+        }
         display.gradientSpace = { [spaces = view.renderer.gradientSpaces] layer, name, samples, at in
             if let name { spaces.bind(layer, space: name, samples: samples, sampleAt: at.map { CGFloat(truncating: $0) }) }
             else { _ = spaces.unbind(layer) }
@@ -2079,6 +2087,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             forgetRemoved(); placeHostedLayers(); view.invalidateRenderedText()
         default: break
         }
+        if !view.renderer.createdSincePause.isEmpty { view.syncInactivePause() }
         schedule(); return true
     }
 
@@ -2702,6 +2711,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         view.readNativeState(page)
         if loomRustControls, view.scrollIndex.live == nil { view.scrollIndex.live = { [weak self] in self?.indexedScroll($0) } }
         (isLive, hasFailed) = (true, false); view.restRows(true); schedule()
+        if !view.renderer.createdSincePause.isEmpty { view.syncInactivePause() }
         if loomRustControls, runtime.document.hasScrollPaths, !drawn.isEmpty { view.plugin(LoomScrollPaths.self)?.didRender(view) }
     }
 

@@ -1278,6 +1278,7 @@ static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong 
                                       @"colors",@"locations",@"endPoint",@"lineWidth",@"lineDashPhase",@"path",@"path"};
     static NSString *const tracks[] = {@"loom.kf.gradientColors", @"loom.kf.gradientStops", @"loom.kf.startAngle",
                                        @"loom.kf.lineWidth", @"loom.kf.lineDashPhase", @"loom.kf.path", @"loom.kf.path"};
+    if (*known && display.loopChanged) display.loopChanged(layer, NO);
     if (*known) for (size_t i = 0; i < sizeof(paths) / sizeof(*paths); ++i) [layer removeAnimationForKey:i < 9 ? paths[i] : tracks[i - 9]];
     *known = total ? [NSData dataWithBytes:rows length:total * sizeof(*rows)] : nil;
     for (size_t at = 0; at < total; ++at) {
@@ -1304,6 +1305,7 @@ static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong 
         [layer addAnimation:play forKey:path < 9 ? paths[path] : tracks[path - 9]];
         at += used;
     }
+    if (total && display.loopChanged) display.loopChanged(layer, YES);
 }
 
 static inline void detachInline(LoomMacDisplay *display, LoomDisplayLayer *dl) {
@@ -1363,7 +1365,7 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
             [dl removeFromSuperlayer];
             display.protectLayer(dl, NO);
         }
-        playLoops(display, dl, &dl->_loops, NULL, 0);
+        playLoops(display, dl.mask ?: dl, &dl->_loops, NULL, 0);
         detachInline(display, dl);
         dl->_changesText = NO;
         if (display.removalDuration > 0 && dl->_poolKind == 3 && dl.contents && dl.superlayer) {
