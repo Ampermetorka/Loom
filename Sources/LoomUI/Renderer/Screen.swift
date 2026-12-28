@@ -2315,7 +2315,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         guard let e = pressed, !Field.takes(e), e.kind != .slider, e.kind != .stepSlider, e.kind != .chartPreview else { return }
         if e.kind == .segments {
-            guard let picked = painter.releaseTitles(e, at: releasePoint(p, on: e)), ended?.activatesOnPress != true else { return }
+            guard let picked = painter.releaseTitles(e, at: releasePoint(p, on: e)), ended?.activatesOnPress != true, !drawsRustPage else { return }
             return pick(e, picked)
         }
         if dragged, e.kind != .toggle || e.style.disabled, e.kind != .chartLegend { return }
