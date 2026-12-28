@@ -331,6 +331,39 @@ mod tests {
     }
 
     #[test]
+    fn vector_pixels_scale_dash_offsets_per_path_and_apply_stroke_overrides() {
+        use loom_render::{
+            Frame, list::{Surface, Trust}, software,
+            vector::{VectorLimits, VectorPicture, VectorStroke},
+        };
+        let svg = r##"<svg viewBox="0 0 32 16"><path d="M0 4H32" stroke="#ff0000" stroke-width="4" stroke-dasharray="4 4" stroke-dashoffset="4"/><path d="M0 12H32" stroke="#ff0000" stroke-width="4" stroke-dasharray="4 4"/></svg>"##;
+        let data = loom_svg::compile(svg, &loom_svg::Limits::APP).unwrap().vector.encoded();
+        let original = vector(64, 32, 0, u64::MAX, &data).unwrap();
+        let source = VectorPicture::decode(&data, &VectorLimits::APP).unwrap();
+        let alpha = |pixels: &[u8], x: usize, y: usize| pixels[4 * (y * 64 + x) + 3];
+        for x in [4, 20, 36, 52] {
+            assert_eq!(alpha(&original, x, 8), 0);
+            assert_eq!(alpha(&original, x + 8, 8), 255);
+            assert_eq!(alpha(&original, x, 24), 255);
+            assert_eq!(alpha(&original, x + 8, 24), 0);
+        }
+        let stroke = VectorStroke { trim: Some([0., 0.5]), width: Some(2.), dash: &[8., 8.], ..Default::default() };
+        let sampled = software::vector_pixels_stroked(
+            Surface { width: 64., height: 32., scale: 1., effects: true },
+            &source,
+            Frame { width: 64., height: 32., ..Default::default() },
+            [0.; 4], None, Trust::App, stroke,
+        ).unwrap();
+        for y in [8, 24] {
+            assert_eq!(alpha(&sampled, 4, y), 255);
+            assert_eq!(alpha(&sampled, 4, y - 3), 0);
+            assert_eq!(alpha(&sampled, 12, y), 0);
+            assert_eq!(alpha(&sampled, 20, y), 255);
+            assert_eq!(alpha(&sampled, 36, y), 0);
+        }
+    }
+
+    #[test]
     fn vector_pixels_round_a_uniform_ink_once_after_compositing() {
         let svg = r##"<svg viewBox="0 0 12 10"><circle cx="5" cy="5" r="3.4" fill="#3366cc"/><path d="M1 9 L11 1" fill="none" stroke="#3366cc" stroke-opacity="0.5" stroke-width="1.3"/></svg>"##;
         let source = loom_svg::compile(svg, &loom_svg::Limits::APP)
