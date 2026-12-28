@@ -13,7 +13,7 @@ pub(crate) fn prepare(_: u64, source: &[u8]) -> LoomBridgeAnswer {
         || {
             let program = decode(source, DecodeProfile::Standard).ok()?;
             for (index, &name) in program.functions.iter().enumerate() {
-                if program.constants.string(name)? != format!("f{index}") {
+                if program.constants.string(name)? != format!("expression.f{index}") {
                     return None;
                 }
             }
@@ -77,7 +77,7 @@ mod tests {
     }
 
     extern "C" fn ask(_: u64, kind: u32, request: u64, _: usize) {
-        if kind == host::BUILTIN {
+        if kind == host::BUILTIN || kind == host::FUNCTION {
             let mut reply = Writer(b"LPI1".to_vec());
             library::input(&mut reply, Text("translated")).unwrap();
             host::answer(request, Some(&reply.0));
@@ -106,6 +106,29 @@ mod tests {
         }
         assert!(free(program.id));
         assert_eq!(prepare(0, &source[..8]).state, REFUSED_ANSWER.state);
+    }
+
+    #[test]
+    fn calls_only_the_numbered_host_bindings() {
+        let mut source = test_document("import format\nstate n = 2\nText(text: format.number(n))");
+        assert_eq!(prepare(0, &source).state, REFUSED_ANSWER.state);
+        let name = b"format.number";
+        let index = source
+            .windows(name.len())
+            .position(|word| word == name)
+            .unwrap();
+        source[index..index + name.len()].copy_from_slice(b"expression.f0");
+        let program = prepare(0, &source);
+        let args = input(&[List(&[Int(3)]), List(&[])]);
+        let bytes = take(evaluate(
+            program.id,
+            0,
+            false,
+            Some(&args),
+            Asker::new(program.id, ask),
+        ));
+        assert_eq!(&bytes[4..], &input(&[Text("translated")])[9..]);
+        assert!(free(program.id));
     }
 
     #[test]
