@@ -1848,6 +1848,235 @@ fn particles_pause_in_an_inactive_window_and_go_on_without_a_jump() {
 }
 
 #[test]
+fn endless_marks_stand_still_in_an_inactive_window_and_resume_without_a_jump() {
+    use loom_runtime::page::{Page, Surface};
+    let marks = [
+        r##"InfiniteProgress(nil, lineWidth: 4).color("#ff0000").frame(width: 40, height: 40)"##,
+        r##"Spinner().color("#ff0000").frame(width: 40, height: 40)"##,
+        r##"RadialProgress("fetching", progress: 0.3).frame(width: 40, height: 40)"##,
+        r##"Rect().gradient(type: "shimmer", colors: ["#dddddd", "#ff0000"]).frame(width: 40, height: 40)"##,
+        r##"Rect().fill("#ff0000").frame(width: 10, height: 10).keyframes(x: [0, 100], duration: 2, curve: "linear", repeat: true)"##,
+    ];
+    let surface = |now, inactive| Surface {
+        viewport: Size { width: 120., height: 60. },
+        now,
+        inactive,
+        ..Surface::default()
+    };
+    let picture = |page: &Page<'_>| {
+        use loom_runtime::display::Step;
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let steps: Vec<_> = scene.commands.iter().map(|command| command.step).collect();
+        let paths: Vec<_> = steps
+            .iter()
+            .filter_map(|step| match *step {
+                Step::Path { path, .. } => scene.outline(path)?.prefix().map(|(p, _)| (p.verbs, p.points)),
+                _ => None,
+            })
+            .collect();
+        format!("{steps:?} {paths:?} {:?} {:?}", scene.gradients, scene.stops)
+    };
+    for mark in marks {
+        let bytes = drawing_document(&format!("ZStack(alignment: .topLeading) {{ {mark} }}.fillWidth().fillHeight()"));
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0., false), &mut Lines).unwrap();
+        page.step(&[], &[], surface(1.6, false), &mut Lines).unwrap();
+        let earlier = picture(&page);
+        page.step(&[], &[], surface(1.7, false), &mut Lines).unwrap();
+        assert_ne!(picture(&page), earlier, "{mark}");
+        let (moving, due) = page.motion_schedule();
+        assert!(moving || due.is_finite(), "{mark} should schedule while active");
+        page.step(&[], &[], surface(1.7, true), &mut Lines).unwrap();
+        let held = picture(&page);
+        let mut inactive_frames = 0usize;
+        let mut now = 1.7;
+        loop {
+            let (moving, due) = page.motion_schedule();
+            let next = if moving { now + 1. / 60. } else { due };
+            if !next.is_finite() || next > 6.7 + 1e-6 {
+                break;
+            }
+            now = next.max(now + 0.001);
+            page.step(&[], &[], surface(now, true), &mut Lines).unwrap();
+            inactive_frames += 1;
+            if inactive_frames > 400 {
+                break;
+            }
+        }
+        assert_eq!(inactive_frames, 0, "{mark} asked for {inactive_frames} frames in 5s while inactive");
+        assert_eq!(page.motion_schedule(), (false, f64::INFINITY), "{mark}");
+        for time in [1.8, 2.05, 3.1] {
+            page.step(&[], &[], surface(time, true), &mut Lines).unwrap();
+            assert_eq!(page.motion_schedule(), (false, f64::INFINITY), "{mark} at {time}");
+            assert_eq!(picture(&page), held, "{mark} drifted at {time}");
+        }
+        page.step(&[], &[], surface(3.1, false), &mut Lines).unwrap();
+        assert_eq!(picture(&page), held, "{mark} jumped on resume");
+        let (moving, due) = page.motion_schedule();
+        assert!(moving || due.is_finite(), "{mark} did not resume");
+        page.step(&[], &[], surface(3.2, false), &mut Lines).unwrap();
+        assert_ne!(picture(&page), held, "{mark} stayed frozen after resume");
+    }
+}
+
+#[test]
+fn a_finite_move_finishes_while_endless_marks_stand_still_in_an_inactive_window() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let source = r##"
+state moved = false
+VStack(alignment: .leading, spacing: 10) {
+    Rect().fill("#ff0000").frame(width: 10, height: 10).offset(x: moved ? 40 : 0).animation(1).keyframes(opacity: [1, 0.6], duration: 2, curve: "linear", repeat: true)
+    Rect().fill("#0000ff").frame(width: 10, height: 10).offset(x: moved ? 40 : 0).animation(0.4)
+}
+"##;
+    let bytes = drawing_document(source);
+    let surface = |now, inactive| Surface {
+        viewport: Size { width: 200., height: 100. },
+        now,
+        inactive,
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0., false), &mut Lines).unwrap();
+    page.step(&[], &[], surface(0.1, false), &mut Lines).unwrap();
+    page.step(&[], &[], surface(0.1, true), &mut Lines).unwrap();
+    page.step(&[Event::Set(SlotId(0), Input::Bool(true))], &[], surface(0.1, true), &mut Lines).unwrap();
+    page.step(&[], &[], surface(0.2, true), &mut Lines).unwrap();
+    let x_of = |page: &Page<'_>, red: bool| {
+        use loom_runtime::display::{Effect, Step};
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        let target = if red { [1., 0., 0., 1.] } else { [0., 0., 1., 1.] };
+        let mut shift = 0.0;
+        let mut stack = Vec::new();
+        for (at, cmd) in scene.commands.iter().enumerate() {
+            while stack.last().is_some_and(|&(end, _)| end == at as u32) {
+                shift -= stack.pop().unwrap().1;
+            }
+            match cmd.step {
+                Step::Group { effect: Effect::Transform(t), end } => {
+                    shift += t.tx;
+                    stack.push((end, t.tx));
+                }
+                Step::Fill { shell, color } if color == target => return shell.frame.x + shift,
+                _ => {}
+            }
+        }
+        panic!("rect not found");
+    };
+    assert!((x_of(&page, true) - 40.).abs() < 1., "mark should land immediately");
+    assert!(x_of(&page, false) > 0. && x_of(&page, false) < 35., "card should still be moving: {}", x_of(&page, false));
+    let mut frames = 0;
+    let mut now = 0.2;
+    while now < 3.0 {
+        let (moving, due) = page.motion_schedule();
+        let next = if moving { now + 1. / 60. } else { due };
+        if !next.is_finite() || next > 3.0 {
+            break;
+        }
+        now = next.max(now + 1. / 60.);
+        page.step(&[], &[], surface(now, true), &mut Lines).unwrap();
+        frames += 1;
+    }
+    assert!(frames > 0 && frames < 40, "frames={frames}");
+    assert_eq!(page.motion_schedule(), (false, f64::INFINITY));
+    assert!((x_of(&page, false) - 40.).abs() < 1.);
+}
+
+#[test]
+fn an_infinite_ring_shows_a_new_progress_fraction_immediately_while_inactive() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let source = r##"
+state progress = 0.25
+InfiniteProgress(progress, lineWidth: 4).frame(width: 40, height: 40)
+"##;
+    let bytes = drawing_document(source);
+    let surface = |now, inactive| Surface {
+        viewport: Size { width: 80., height: 80. },
+        now,
+        inactive,
+        ..Surface::default()
+    };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0., false), &mut Lines).unwrap();
+    page.step(&[], &[], surface(2.0, false), &mut Lines).unwrap();
+    page.step(&[], &[], surface(2.0, true), &mut Lines).unwrap();
+    assert_eq!(page.motion_schedule(), (false, f64::INFINITY));
+    let before = {
+        let s = page.snapshot().unwrap();
+        let scene = s.display.drawing().unwrap();
+        scene.outline(0).unwrap().prefix().unwrap().0.points
+    };
+    page.step(&[Event::Set(SlotId(0), Input::Double(0.75))], &[], surface(2.1, true), &mut Lines).unwrap();
+    assert_eq!(page.motion_schedule(), (false, f64::INFINITY));
+    let after = {
+        let s = page.snapshot().unwrap();
+        let scene = s.display.drawing().unwrap();
+        scene.outline(0).unwrap().prefix().unwrap().0.points
+    };
+    assert_ne!(before, after);
+}
+
+#[test]
+fn only_endless_marks_below_the_pause_root_stand_still_in_an_inactive_window() {
+    use loom_runtime::page::{LoopPause, Page, Surface};
+    let source = r##"
+VStack(alignment: .leading, spacing: 10) {
+    ZStack(alignment: .topLeading) {
+        Rect().fill("#ff0000").frame(width: 10, height: 10).keyframes(x: [0, 100], duration: 2, curve: "linear", repeat: true)
+    }.frame(width: 120, height: 10, alignment: .topLeading).id("inside")
+    ZStack(alignment: .topLeading) {
+        Rect().fill("#00ff00").frame(width: 10, height: 10).keyframes(x: [0, 100], duration: 2, curve: "linear", repeat: true)
+    }.frame(width: 120, height: 10, alignment: .topLeading).id("outside")
+}
+"##;
+    let bytes = drawing_document(source);
+    let viewport = Size { width: 120., height: 40. };
+    let surface = |now, inactive| Surface { viewport, now, inactive, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(0., false), &mut Lines).unwrap();
+    let xs = |page: &Page<'_>| {
+        use loom_runtime::display::{Effect, Step};
+        let x_of = |target: [f64; 4]| {
+            let snapshot = page.snapshot().unwrap();
+            let scene = snapshot.display.drawing().unwrap();
+            let mut shift = 0.0;
+            let mut stack = Vec::new();
+            for (at, cmd) in scene.commands.iter().enumerate() {
+                while stack.last().is_some_and(|&(end, _)| end == at as u32) {
+                    shift -= stack.pop().unwrap().1;
+                }
+                match cmd.step {
+                    Step::Group { effect: Effect::Transform(t), end } => {
+                        shift += t.tx;
+                        stack.push((end, t.tx));
+                    }
+                    Step::Fill { shell, color } if color == target => return (shell.frame.x + shift).round() as i32,
+                    _ => {}
+                }
+            }
+            panic!("rect not found");
+        };
+        (x_of([1., 0., 0., 1.]), x_of([0., 1., 0., 1.]))
+    };
+    page.step(&[], &[], surface(0.4, false), &mut Lines).unwrap();
+    assert_eq!(xs(&page), (20, 20));
+    page.set_loop_pause(LoopPause::Below("inside".into()));
+    page.step(&[], &[], surface(0.4, true), &mut Lines).unwrap();
+    assert_ne!(page.motion_schedule(), (false, f64::INFINITY));
+    page.step(&[], &[], surface(1.0, true), &mut Lines).unwrap();
+    assert_eq!(xs(&page), (20, 50));
+    page.set_loop_pause(LoopPause::All);
+    page.step(&[], &[], surface(1.0, true), &mut Lines).unwrap();
+    assert_eq!(page.motion_schedule(), (false, f64::INFINITY));
+    page.step(&[], &[], surface(5.0, true), &mut Lines).unwrap();
+    assert_eq!(page.motion_schedule(), (false, f64::INFINITY));
+    assert_eq!(xs(&page), (20, 50));
+    page.set_loop_pause(LoopPause::None);
+    page.step(&[], &[], surface(5.0, false), &mut Lines).unwrap();
+    assert_eq!(xs(&page), (20, 50));
+    page.step(&[], &[], surface(5.4, false), &mut Lines).unwrap();
+    assert_eq!(xs(&page), (40, 70));
+}
+
+#[test]
 fn curved_clip_on_a_group_uses_the_covering_fill() {
     use loom_render::{
         bindings::{PageScene, Prepared},

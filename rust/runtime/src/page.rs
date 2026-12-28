@@ -74,6 +74,15 @@ impl Surface {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum LoopPause {
+    #[default]
+    FollowWindow,
+    None,
+    All,
+    Below(String),
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Scroll {
     pub instance: u32,
@@ -202,6 +211,7 @@ pub struct Page<'doc> {
     host_animation: Option<loom_motion::Curve>,
     host_timers: bool,
     looks_ahead: bool,
+    loop_pause: LoopPause,
     media: Option<MediaTime>,
 }
 
@@ -237,6 +247,7 @@ struct OpenConfig {
     wallpaper: Option<(crate::display::HostWallpaper, i64)>,
     draws_pins: bool,
     host_animates: bool,
+    loop_pause: LoopPause,
 }
 
 fn settle_switches(choices: &mut Vec<crate::controls::widgets::ToggleChoice>, session: &Session<'_>) {
@@ -401,7 +412,7 @@ impl<'doc> Page<'doc> {
     ) -> std::result::Result<Self, OpenError> {
         Self::prepare_hosted(
             bytes, trust, initial, streamed, bindings, environment, surface, host_insets, host_rows, wallpaper,
-            false, false, false, host,
+            false, false, false, LoopPause::FollowWindow, host,
         )
     }
 
@@ -420,6 +431,7 @@ impl<'doc> Page<'doc> {
         deferred: bool,
         draws_pins: bool,
         host_animates: bool,
+        loop_pause: LoopPause,
         host: &mut (impl TextHost + AccessHost),
     ) -> std::result::Result<Self, OpenError> {
         Self::open_owned_configured(
@@ -440,6 +452,7 @@ impl<'doc> Page<'doc> {
                 wallpaper: Some(wallpaper),
                 draws_pins,
                 host_animates,
+                loop_pause,
             },
             host,
         )
@@ -554,6 +567,7 @@ impl<'doc> Page<'doc> {
             host_animation: None,
             host_timers: config.deferred,
             looks_ahead: false,
+            loop_pause: config.loop_pause,
         };
         if config.deferred {
             if page.session.trust() != Trust::App { page.session.suspend_sources(); }
@@ -663,6 +677,13 @@ impl<'doc> Page<'doc> {
 
     pub fn set_looks_ahead(&mut self, on: bool) {
         self.looks_ahead = on;
+    }
+
+    pub fn set_loop_pause(&mut self, pause: LoopPause) {
+        if self.loop_pause != pause {
+            self.loop_pause = pause;
+            self.host_changed = true;
+        }
     }
 
     pub fn set_wallpaper(&mut self, wallpaper: crate::display::HostWallpaper, phase: i64) {
@@ -3377,8 +3398,17 @@ impl<'doc> Page<'doc> {
         self.slides.start(&mut self.layout, &mut self.session, host, surface.viewport, moment)?;
         self.layout.follow_rows(&self.session, host, surface.now, surface.reduces_motion)?;
         self.pager_turns.extend(moved.turns);
+        let pause_loops = match &self.loop_pause {
+            LoopPause::FollowWindow => crate::display::PauseLoops::FollowWindow,
+            LoopPause::None => crate::display::PauseLoops::None,
+            LoopPause::All => crate::display::PauseLoops::All,
+            LoopPause::Below(id) => crate::display::PauseLoops::Below(
+                self.layout.find(&self.session, id)?.unwrap_or(crate::layout::tree::NIL),
+            ),
+        };
         let stage = crate::display::Stage {
             active: !surface.inactive,
+            pause_loops,
             reduces_motion: surface.reduces_motion,
             is_tracking: std::mem::take(&mut self.follows_pointer),
             media_offset: self.media.map_or(0.0, |media| media.offset),

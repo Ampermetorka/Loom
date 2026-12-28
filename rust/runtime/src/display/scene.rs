@@ -235,6 +235,7 @@ pub struct Scene {
     pub shaders: Vec<SceneShader>,
     pub(super) turns: Map<InstanceId, Turns>,
     spinners: Remembered<super::spinner::Spinner>,
+    shimmers: Remembered<loom_motion::policy::PausedLoop>,
     rings: Remembered<super::infinite::Motion>,
     pub(super) strips: Remembered<super::segments::Strip>,
     pub(super) pies: Remembered<super::pie::Motion>,
@@ -279,7 +280,7 @@ pub struct Scene {
     open: Vec<u32>,
     depth: usize,
     overflow: bool,
-    shown: Option<([u64; 5], Size, Grid, Option<[bool; 3]>)>,
+    shown: Option<([u64; 5], Size, Grid, Option<([bool; 3], super::PauseLoops)>)>,
     seen: Vec<keep::SceneSeen>,
     last: keep::WrittenScene,
     breaks: usize,
@@ -311,6 +312,7 @@ impl Scene {
     fn remember_living(&mut self, page: &PageLayout) {
         let lives = |view| page.has(view);
         self.spinners.begin(lives);
+        self.shimmers.begin(lives);
         self.rings.begin(lives);
         self.strips.begin(lives);
         self.pies.begin(lives);
@@ -497,7 +499,7 @@ impl Scene {
     }
 
     pub fn window_active(&self) -> Option<bool> {
-        let [_, _, active] = self.shown?.3?;
+        let ([_, _, active], _) = self.shown?.3?;
         Some(active)
     }
 
@@ -1042,7 +1044,7 @@ impl PageLayout {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn stage_scene(&mut self, stage: Option<Stage>, viewport: Size, grid: Grid, into: &mut Scene, entrance_wake: Option<Option<f64>>, flights: bool, exits: super::Exits) -> bool {
         let stamp = self.stamp();
-        let rules = stage.map(|stage| [stage.reduces_motion, stage.is_tracking, stage.active]);
+        let rules = stage.map(|stage| ([stage.reduces_motion, stage.is_tracking, stage.active], stage.pause_loops));
         let shown = Some((stamp, viewport, grid, rules));
         let now = stage.map_or(f64::NEG_INFINITY, |stage| stage.time);
         if !flights && into.shown == shown && !self.tabs.is_stale() && (now < into.due || now == into.drawn) {
@@ -1074,6 +1076,8 @@ impl PageLayout {
         self.movers.time = stage.map(|stage| stage.time);
         self.movers.media_offset = stage.map_or(0.0, |stage| stage.media_offset);
         self.movers.is_calm = stage.is_some_and(|stage| stage.reduces_motion);
+        self.movers.is_active = stage.is_none_or(|stage| stage.active);
+        self.movers.pause_loops = stage.map_or(super::PauseLoops::None, |stage| stage.pause_loops);
         if let Some(wake) = entrance_wake {
             into.wake = wake;
         } else {
@@ -4098,7 +4102,13 @@ impl PageLayout {
     ) {
         let theme = &self.theme;
         if let Some(shimmer) = effects.and_then(|effects| effects.shimmer()) {
-            return shimmer.draw(theme, shell, self.movers.time, pen);
+            let paused = self.pauses_loops(pen.element);
+            let time = self.movers.time.map(|now| {
+                let clock = pen.into.shimmers.of(self.view(pen.element));
+                clock.follow(paused, now);
+                clock.time(now - self.movers.lag)
+            });
+            return shimmer.draw(theme, shell, time, !paused, pen);
         }
         if let Some(wallpaper) = effects.and_then(|effects| effects.wallpaper()) {
             let id = self.identity(pen.element);
@@ -4323,10 +4333,11 @@ impl PageLayout {
             }
             if kind == Kind::RadialProgress && let Some(meter) = effects.radial().cloned() {
                 let now = self.movers.loops();
+                let paused = self.pauses_loops(e);
                 let motion = pen.into.meters.of(self.view(e));
-                let model = motion.sample(meter, frame.width, grid, now);
+                let (model, spin_time, spins) = motion.sample(meter, frame.width, grid, now, paused);
                 let (icons, holes) = (motion.icons(), motion.holes());
-                return super::radial::draw(model, &icons, holes, frame, paint, &self.theme, now, pen);
+                return super::radial::draw(model, spin_time, spins, &icons, holes, frame, paint, &self.theme, now, pen);
             }
             if let Some(text) = effects.picker() {
                 let color = pen.into.pickers.of(self.view(e)).show(text);
@@ -4347,7 +4358,7 @@ impl PageLayout {
                 let color = self.theme.color(paint.foreground.or(paint.tint), "accent");
                 let unseen = pen.unseen;
                 pen.unseen |= self.movers.clocks.stands(&self.layout.tree, e);
-                ring.draw(self.view(e), frame, color, self.clocked(e), pen);
+                ring.draw(self.view(e), frame, color, self.clocked(e), self.pauses_loops(e), pen);
                 pen.unseen = unseen;
                 return;
             }
@@ -4378,7 +4389,7 @@ impl PageLayout {
         }
         if kind == Kind::Spinner {
             let spinner = pen.into.spinners.of(self.view(e));
-            let moving = self.movers.time.is_some();
+            let moving = self.movers.time.is_some() && !self.pauses_loops(e);
             let now = spinner.sample(self.movers.time.unwrap_or(0.), !moving);
             let color = self.color(paint.foreground.or(paint.tint), Named::Text);
             return super::spinner::fins(super::list::inset(frame, self.insets(e)), color, now, moving, pen);
@@ -4448,7 +4459,7 @@ impl PageLayout {
         let place = crate::controls::search::Layout { size, ..Default::default() }.spinner();
         let x = if self.layout.tree.n(e).has(bit::RTL) { field.width - place.x - place.width } else { place.x };
         let frame = Frame { x: field.x + x, y: field.y + place.y, ..place };
-        let moving = self.movers.time.is_some();
+        let moving = self.movers.time.is_some() && !self.pauses_loops(e);
         let now = pen.into.spinners.of(self.view(e)).sample(self.movers.time.unwrap_or(0.), !moving);
         super::spinner::fins(frame, self.color(ink, Named::Text), now, moving, pen);
     }

@@ -349,6 +349,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     live.page.set_host_insets(insets(settings)?).ok()?;
                     live.page.set_looks_ahead(looks_ahead(settings));
                     live.page.set_host_rows(host_rows(settings)?);
+                    live.page.set_loop_pause(loop_pause(settings)?);
                     let events = events.as_ref().map_or(&[][..], |events| &events[..]);
                     let surface = surface(settings)?;
                     perform(live, surface, events, &scrolls, Output::Advance)?;
