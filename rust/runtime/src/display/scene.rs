@@ -1562,6 +1562,14 @@ impl PageLayout {
         Some(base)
     }
 
+    pub(super) fn stands_between_pixels(&self, element: u32, own: Frame, scale: f64) -> bool {
+        let frame = self.layer(element, own);
+        self.fractional_origin(element, [frame.x, frame.y]).is_some_and(|[x, y]| {
+            let shown = self.posed(element, frame).map_or(frame, |pose| pose.bounds(frame));
+            off_grid(shown, scale) || off_grid(Frame { x, y, width: 0., height: 0. }, scale)
+        })
+    }
+
     pub fn gradient_space(&self, element: u32) -> Option<(&str, usize, Option<f64>)> {
         Some(self.effects.get(&element)?.spaced()?.binding())
     }

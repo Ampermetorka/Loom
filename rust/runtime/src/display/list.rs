@@ -199,6 +199,13 @@ impl Display {
         })
     }
 
+    fn is_visible(&self, at: usize) -> bool {
+        self.ops(at).iter().any(|op| match *op {
+            Op::Fill { color, .. } | Op::Corners { color, .. } | Op::Stroke { color, .. } => color[3] > 0.,
+            Op::Text { .. } | Op::Picture { .. } | Op::Vector { .. } => true,
+        })
+    }
+
     pub fn show_texture(&mut self, layout: &PageLayout, source: u32, grid: Grid) -> Option<Size> {
         let mut drawing = self.drawing.take().unwrap_or_default();
         let size = layout.texture_scene(source, grid, &mut drawing);
@@ -560,16 +567,12 @@ impl PageLayout {
                 let node = self.layout.tree.n(e);
                 node.kids.count != 0 && self.posed(e, node.frame).is_some()
             });
-            if self.outline.is_none() && self.row_flights.is_empty() && self.row_drag.is_none() && !self.answers.shows() && self.signs.is_empty() && !self.scrollers.shows() && self.search_turns.is_empty() && self.tabs.element().is_none() && !self.text_morphing() && !self.counters_moving() && self.watched.is_empty() && !self.has_exit_styles() && !drawing.as_ref().is_some_and(|s| s.exits.holds_items()) && self.effects.is_empty() && !transformed_container && into.flights.iter().all(|group| group.opacity == 1. && group.blur == 0.) && !into.layers.iter().any(|layer| {
+            if self.outline.is_none() && self.row_flights.is_empty() && self.row_drag.is_none() && !self.answers.shows() && self.signs.is_empty() && !self.scrollers.shows() && self.search_turns.is_empty() && self.tabs.element().is_none() && !self.text_morphing() && !self.counters_moving() && self.watched.is_empty() && !self.has_exit_styles() && !drawing.as_ref().is_some_and(|s| s.exits.holds_items()) && self.effects.is_empty() && !transformed_container && into.flights.iter().all(|group| group.opacity == 1. && group.blur == 0.) && !into.layers.iter().enumerate().any(|(at, layer)| {
                 let node = self.layout.tree.n(layer.element);
                 let paint = &self.paints[layer.element as usize];
                 matches!(node.kind, Kind::CodeField | Kind::StepSlider | Kind::TimePicker | Kind::Spinner | Kind::Scene3D | Kind::Chart | Kind::ChartPreview | Kind::ChartLegend)
                     || (node.kind == Kind::Media && self.is_fractional(layer.element) && super::scene::off_grid(layer.frame, grid.backing.max(1.)))
-                    || (paint.border > 0. && paint.opacity > super::scene::UNSEEN && self.is_fractional(layer.element) && {
-                        let frame = layer.frame;
-                        let pose = self.posed(layer.element, frame);
-                        super::scene::off_grid(pose.map_or(frame, |t| t.bounds(frame)), grid.density())
-                    })
+                    || (paint.opacity > super::scene::UNSEEN && into.is_visible(at) && self.stands_between_pixels(layer.element, layer.frame, grid.density()))
                     || (node.kind == Kind::Text && (paint.clips || self.layout.tree.style(layer.element).has(flag::FRACTIONAL) || self.dusts_words(layer.element)))
                     || (node.kids.count != 0 && (paint.opacity != 1.
                         || paint.border > 0.
