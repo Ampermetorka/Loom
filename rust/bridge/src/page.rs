@@ -176,6 +176,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         accessibility: flags & 8 != 0,
         reduces_transparency: flags & 32 != 0,
         nests_glass: flags & 1024 != 0,
+        button_feedback: loom_runtime::page::ButtonFeedback { enabled: flags & 16384 != 0, hover: flags & 32768 != 0 },
         inactive: flags & 64 != 0,
         app_active: flags & 512 != 0,
         renders_frames: flags & 4096 != 0,

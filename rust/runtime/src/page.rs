@@ -39,8 +39,15 @@ pub enum ContextMenu {
     Hit(crate::controls::hit::Hit),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ButtonFeedback {
+    pub enabled: bool,
+    pub hover: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Surface {
+    pub button_feedback: ButtonFeedback,
     pub viewport: Size,
     pub now: f64,
     pub reduces_motion: bool,
@@ -4067,6 +4074,7 @@ impl<'doc> Page<'doc> {
         self.layout.row_keep = surface.row_keep;
         self.layout.reduces_transparency = surface.reduces_transparency;
         self.layout.nests_glass = surface.nests_glass;
+        self.layout.button_feedback = surface.button_feedback;
         if surface.renders_frames && self.layout.native_loops {
             self.layout.set_native_loops(false);
             self.layout.presented_rolls(&[]);
