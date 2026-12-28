@@ -57,7 +57,7 @@ public struct Access {
         public var link: String?
         var textAction: LoomTextActionHit?
         var panel: AnyObject?, owner: AnyObject?
-        var hostedID: UInt64?
+        var hostedID: UInt64?, hostedInstance: UInt64?
         var marksHost = false
         var act: ((Action, Double, String) -> Void)?
         var jump = 0.0

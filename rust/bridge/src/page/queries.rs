@@ -700,6 +700,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.floats(&[f.x, f.y, f.width, f.height, clip.x, clip.y, clip.width, clip.height])?;
             w.byte(row.is_some_and(|id| page.is_movable_row_for_identity(id).unwrap_or(false)).into())?;
         }
+        [Input::Text("elementName"), Input::Int(identity)] => {
+            let snapshot = page.snapshot().ok()?;
+            let at = snapshot.layout.mounted_instance(loom_runtime::identity::InstanceId(identity as u64))?;
+            let element = snapshot.layout.element(at as usize)?;
+            w.string(&snapshot.layout.id(snapshot.session, element))?;
+        }
         [Input::Text("namedParts"), Input::Text(name)] => {
             let snapshot = page.snapshot().ok()?;
             let layout = snapshot.layout;
