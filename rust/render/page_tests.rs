@@ -537,6 +537,32 @@ fn pictures_between_pixels_and_with_a_place_of_their_own_have_the_pixels_of_the_
 }
 
 #[test]
+fn lines_under_and_through_words_have_the_pixels_of_the_window() {
+    let bars = concat!(
+        "4c4f4f4d0600100012c2a0c2a0c2a0c2a0c2a0c2a0c2a0c2a0c2a0072366666666666614c2a0c2a0",
+        "c2a0c2a0c2a0c2a0c2a0c2a0c2a0c2a0072334306130666605636f6c6f720473697a650474657874",
+        "09756e6465726c696e65072366663630343008c2a0c2a0c2a0c2a006737472696b65072334306666",
+        "38300ac2a0c2a0c2a0c2a0c2a004c2a0c2a0076c656164696e670304050607080405060b07010700",
+        "0000000005030004000005013600021900031a120005020003000500000503370002190003181200",
+        "05040800049a9999999999d93f000300027d000603080005090322050a020801050c031202050d08",
+        "02050e12000502000300080000050137000236000219000316160004000000000000e03f12000502",
+        "2c0004333333333333d33f2d0004333333333333e33f000000040200050f010003060a0003d0010b",
+        "0003c0010400010203040000070000",
+    );
+    for scale in [1u8, 2] {
+        beside_the_window(bars, scale.into(), |window, painter| {
+            let mut drawn = 0;
+            for (at, (&[r, g, b, _], &[blue, green, red, _])) in window.iter().zip(painter).enumerate() {
+                drawn += usize::from(r.max(g).max(b) > 0);
+                let far = r.abs_diff(red).max(g.abs_diff(green)).max(b.abs_diff(blue));
+                assert!(far <= 1, "{scale}x {at}: {:?}", [r, g, b, red, green, blue]);
+            }
+            assert!(drawn > 70 * usize::from(scale * scale), "{drawn}");
+        });
+    }
+}
+
+#[test]
 fn words_with_a_place_of_their_own_have_the_pixels_of_words_that_stand_there() {
     let there = concat!(
         "4c4f4f4d04000900056d6f766564072346464646464602757007233630433046460f74776f206c69",
