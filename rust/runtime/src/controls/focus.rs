@@ -159,6 +159,7 @@ impl Scene<'_> {
         match Kind::from_code(instances[id as usize].kind) {
             Some(Kind::TextField) => !control.disabled && !control.busy,
             Some(Kind::TimePicker) => !control.disabled,
+            Some(Kind::KeyEntry) => true,
             _ => false,
         }
     }

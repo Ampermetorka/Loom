@@ -1516,6 +1516,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if held, let e = drag {
             if e.kind == .chartPreview { slideChart(e, p) } else if e.kind == .slider, e.style.vertical { dragKnob(e, to: p) } else { slide(e, p) }
         }
+        #if os(Linux) || os(Windows)
+        if held { dragRustEntry(p, modifiers: modifiers) }
+        #endif
         if held, selecting, let field = painter.field, let e = field.element {
             if KeyEntry.holds(e) {
                 if let local = inside(p, of: e) { point("drag", e, at: local, modifiers: modifiers, wasFocused: true) }

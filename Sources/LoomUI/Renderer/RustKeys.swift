@@ -4,7 +4,7 @@ import LoomCore
 
 extension Screen {
     static var rustKeys = ProcessInfo.processInfo.environment["TG_RUST_KEYS"] != "0"
-    private static var rustField = (identity: [UInt8](), shown: RenderedField(session: .max - 1))
+    private static var rustField = (identity: [UInt8](), shown: RenderedField(session: .max - 1)), typesEntry = false
     private(set) static var pressesRustField = false
     static var composesInRust: Bool { rustTypist != nil && rustField.shown.marked != nil }
 
@@ -18,11 +18,12 @@ extension Screen {
     func publishRustField() {
         guard Self.rustTypist === self else { return }
         guard var answer = askRustField([]) else { return RenderWindows.current.publish(RenderedField(session: 0)) }
-        let typesTime = answer.data.count == 12
+        let hidesText = [12, 44].contains(answer.data.count)
+        Self.typesEntry = answer.data.count == 44
         let identity = answer.bytes(8), isSame = identity == Self.rustField.identity
         let session = isSame ? Self.rustField.shown.session : Self.rustField.shown.session - 1
-        if typesTime {
-            Self.rustField = (identity, RenderedField(session: session, isSecret: true))
+        if hidesText {
+            Self.rustField = (identity, RenderedField(session: session, isSecret: true, frame: Self.typesEntry ? placement.bounds(answer.frame()) : .zero))
             return RenderWindows.current.publish(Self.rustField.shown)
         }
         var field = RenderedField(session: session, text: answer.string())
@@ -65,10 +66,15 @@ extension Screen {
         return Self.pressesRustField
     }
 
-    private var rustTimes: [Element] {
+    func dragRustEntry(_ p: CGPoint, modifiers: UInt32) {
+        guard Self.pressesRustField, Self.typesEntry, Self.rustTypist === self else { return }
+        sendRust([[.int(21), .double(Double(p.x)), .double(Double(p.y)), .bool(modifiers & 1 != 0)]])
+    }
+
+    private var rustPickers: [Element] {
         var found: [Element] = []
         func collect(_ e: Element) {
-            if e.kind == .timePicker { found.append(e) }
+            if [.timePicker, .keyEntry].contains(e.kind) { found.append(e) }
             e.children.forEach(collect)
         }
         collect(runtime.root)
@@ -84,7 +90,10 @@ extension Screen {
 
     func rustKey(_ name: String, modifiers: UInt32, window: (() -> Bool)?) {
         if !Self.composesInRust, window?() == true { return }
-        if name == "tab" { return _ = sendRust([[.int(5), .bool(modifiers & 1 == 0)], [.int(19)]]) }
+        if name == "tab" {
+            sendRust([[.int(5), .bool(modifiers & 1 == 0)], [.int(19)]])
+            return _ = sendRust([[.int(15)]])
+        }
         guard let code = Self.rustKeyCodes[name] else { return }
         var flags = 0
         if modifiers & 1 != 0 { flags |= 1 << 17 }
@@ -117,8 +126,16 @@ extension Screen {
         if flags & 4 != 0 { _ = runtime.set(slot: answer.number(), .string(answer.string())) }
         if flags & 32 != 0 {
             wakeHostedPage()
-            let place = answer.number(), time = (0..<3).map { _ in answer.number() }, pickers = rustTimes
-            if pickers.indices.contains(place) { change(pickers[place], LoomTimeValue(hours: time[0], minutes: time[1], seconds: time[2] == Int(UInt32.max) ? nil : time[2]).value) }
+            let pickers = rustPickers
+            var reports = LoomRustReader(data, start: answer.at)
+            for _ in 0..<(reports.count() ?? 0) {
+                guard let place = reports.count(), let kind = reports.byte(), let value = reports.value(), pickers.indices.contains(place) else { break }
+                switch kind {
+                case 1: submit(pickers[place], value.text)
+                case 2: pickers[place].style.onChange.map { runtime.perform(action: $0, on: pickers[place], arguments: [value], directInput: false) }
+                default: change(pickers[place], value)
+                }
+            }
             hostedPage?.follow(runtime)
         }
         if flags & 8 != 0 { Self.leaveRustField() } else { publishRustField() }

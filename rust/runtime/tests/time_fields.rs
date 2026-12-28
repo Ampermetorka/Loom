@@ -8,7 +8,7 @@ use loom_runtime::{
         characters::AsciiCharacters,
         input_keys::System,
         pickers::TimeValue,
-        typing::{Outcome, Press, Rows, Typed},
+        typing::{Outcome, Press, Report, Rows, Typed},
     },
     environment::{Environment, Translations},
     layout::{
@@ -170,7 +170,7 @@ fn a_click_digits_tab_and_arrows_edit_the_time_of_the_page() {
         let picker = page.control_frame(instance).unwrap();
         let part = part.map_or(Frame::default(), |part| frames[part]);
         let point = Point { x: picker.x + part.x + part.width / 2., y: picker.y + part.y + part.height / 2. };
-        type_into(page, Typed::Focus(None, Some(Press { point, word: false, extends: false })))
+        type_into(page, Typed::Focus(None, Some(Press { point, clicks: 1, extends: false })))
     };
     let key = |page: &mut Page<'_>, code| type_into(page, Typed::Key { code, letter: None, flags: 0 });
     let tab = |page: &mut Page<'_>, forward| {
@@ -185,7 +185,7 @@ fn a_click_digits_tab_and_arrows_edit_the_time_of_the_page() {
     assert!(page.types_time());
     assert_eq!(part(&page, 0), Some(1));
     let typed = type_into(&mut page, Typed::Text("3"));
-    assert_eq!((typed.time, shown(&page)), (Some((0, time("9 3"))), time("9 3")));
+    assert_eq!((typed.reports, shown(&page)), (vec![(0, Report::Time(time("9 3")))], time("9 3")));
     assert_eq!(part(&page, 0), Some(1));
     type_into(&mut page, Typed::Text("7"));
     assert_eq!((shown(&page), part(&page, 0)), (time("9 37"), Some(0)));
