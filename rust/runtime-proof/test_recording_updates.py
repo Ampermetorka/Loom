@@ -14,11 +14,11 @@ class RecordingUpdates(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
 
-    def fixture(self, name):
+    def fixture(self, name, trace=b"# case\nmove 10 10 | old | - | -\nup 10 10 | old | - | -\n"):
         self.binary = self.root / f"{name}.txt"
         self.trace = self.root / f"{name}-swift.txt"
         self.original_binary = b"001122\n"
-        self.original_trace = b"# case\nmove 10 10 | old | - | -\nup 10 10 | old | - | -\n"
+        self.original_trace = trace
         self.binary.write_bytes(self.original_binary)
         self.trace.write_bytes(self.original_trace)
 
@@ -68,6 +68,24 @@ class RecordingUpdates(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self.record(presses, self.answers(presses, invalid_prefix=True))
         self.assert_original()
+
+    def test_incomplete_cases_are_rejected_before_capture(self):
+        event = b"up 10 10 | old\n"
+        case = b"# valid\n" + event
+        invalid = (b"", event, event + case, b"#  \n" + event, b"# empty\n" + case, case + b"# empty\n", case + b" | old\n")
+        for module in (presses, switches):
+            for trace in invalid:
+                with self.subTest(module=module.__name__, trace=trace):
+                    self.fixture(module.__name__, trace)
+                    with patch.object(self, "prepare", wraps=self.prepare) as prepare:
+                        with self.assertRaises(ValueError):
+                            self.record(module, self.answers(module))
+                        prepare.assert_not_called()
+                    self.assert_original()
+
+    def test_hash_in_recorded_output_does_not_start_a_case(self):
+        trace = "# first\nmove 10 10 |item # 1\n# second\nup 10 10 | done\n"
+        self.assertEqual(list(presses.scripts(trace)), [("first", ["move 10 10"]), ("second", ["up 10 10"])])
 
     def test_successful_replay_updates_the_pair(self):
         expected = {

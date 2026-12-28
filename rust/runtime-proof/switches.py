@@ -25,13 +25,13 @@ def answer(program, steps):
 
 def main(program, recorder=None):
     path = FIXTURES / "switches-swift.txt"
+    played = list(scripts(path.read_text(encoding="utf-8")))
     compiled = None
     if recorder:
         with tempfile.TemporaryDirectory() as temp:
             bundle = Path(temp) / "page"
             subprocess.run([recorder, "prepare", FIXTURES / "switches.loom", bundle], check=True)
             compiled = (bundle / "page.loomb").read_bytes().hex() + "\n"
-    played = list(scripts(path.read_text(encoding="utf-8").replace(" |", " | ")))
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         lines = []
         for name, events in played:
