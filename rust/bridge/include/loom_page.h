@@ -3,6 +3,7 @@
 
 #include "loom_bridge.h"
 
+LoomBridgeAnswer loom_page_compile_plan(uint64_t name_length, const uint8_t *_Nonnull plan, size_t length);
 LoomBridgeAnswer loom_page_schema(const uint8_t *_Nonnull document, size_t length, uint32_t trust);
 LoomBridgeAnswer loom_page_translations(const uint8_t *_Nonnull data, size_t length);
 LoomBridgeAnswer loom_page_open(const uint8_t *_Nonnull document, size_t length, uint32_t trust, const uint8_t *_Nonnull config, size_t config_length);

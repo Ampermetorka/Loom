@@ -2322,6 +2322,38 @@ fn perform(
     }
 }
 
+pub(crate) fn compile_plan(name_length: u64, input: &[u8]) -> LoomBridgeAnswer {
+    use loom_compiler::{Options, libraries::Libraries};
+    bytes(|| {
+        let (name, source) = str::from_utf8(input).ok()?.split_at_checked(name_length.try_into().ok()?)?;
+        let options = Options {
+            trust: loom_compiler::Trust::App,
+            prelude: None,
+            libraries: &Libraries::standard(),
+            resolver: None,
+            source_id: Some(name),
+            lints: false,
+            pixels: false,
+        };
+        let (plan, _) = loom_compiler::compile_with_source_map(source, &options, None, false)
+            .inspect_err(|error| eprintln!("{name}: {error}"))
+            .ok()?;
+        plan.document.encoded().ok()
+    })
+}
+
+#[test]
+fn compile_plan_returns_a_page_document() {
+    let answer = compile_plan(4, b"teststate plan = nil\non change() { plan = true }\nSpacer()");
+    let bytes = find::<Vec<u8>>(answer.id).unwrap();
+    assert!(crate::free(answer.id));
+    let opened = open(Some(&bytes), 2, Some(&motion_tests::packet(None, None)));
+    assert_eq!(opened.state, crate::DONE);
+    assert!(crate::free(opened.id));
+    assert_eq!(compile_plan(5, b"test"), crate::REFUSED_ANSWER);
+    assert_eq!(compile_plan(4, b"teststate ="), crate::REFUSED_ANSWER);
+}
+
 #[cfg(test)]
 pub(crate) mod motion_tests {
     use super::*;
