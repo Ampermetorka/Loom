@@ -10450,6 +10450,75 @@ Button("Tap") { }
 }
 
 #[test]
+fn a_held_switch_raises_a_lens_that_fades_its_knob_and_settles_back_after_the_release() {
+    use loom_runtime::{
+        controls::{
+            Point,
+            actions::Tap,
+            batch::{Input, TimedInput},
+        },
+        display::{Step, SwitchLook},
+        page::{Page, Surface},
+    };
+    let bytes = compiled("state on = true\nToggle(isOn: $on).frame(width: 44, height: 24)");
+    let base = Surface { viewport: Size { width: 44., height: 24. }, ..Surface::default() };
+    let tap = |_, _, _| Tap { local: Point { x: 0., y: 0. }, window: Point { x: 0., y: 0. }, modifiers: 0 };
+    let raised = |page: &Page| -> Option<SwitchLook> {
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        assert!(scene.raised_switches.len() < 2);
+        let switch = scene.raised_switches.first().copied()?;
+        let [shadow, knob] = [0, 1].map(|next| scene.commands[switch.command as usize + next].step);
+        let (Step::Shadow { shell: shade, .. }, Step::Fill { shell, .. }) = (shadow, knob) else { panic!("the knob") };
+        assert_eq!(shade, shell);
+        let center = |frame: Frame| [frame.x + frame.width / 2., frame.y + frame.height / 2.];
+        let (lens, knob) = (center(switch.glass.frame), center(shell.frame));
+        assert!((lens[0] - knob[0]).abs() < 0.01 && (lens[1] - knob[1]).abs() < 0.01, "{lens:?} {knob:?}");
+        Some(switch)
+    };
+    let press = || [TimedInput { time: 0.1, event: Input::ClickPress { point: Point { x: 22., y: 12. }, clicks: 1 } }];
+    let release = [TimedInput {
+        time: 1.,
+        event: Input::Release { point: Point { x: 22., y: 12. }, window_local: None, cancelled: false },
+    }];
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], base, &mut Room).unwrap();
+    let step = |page: &mut Page, input: &[TimedInput], surface: Surface| {
+        page.step_inputs(&[], input, surface, &mut Room, tap).unwrap();
+        raised(page)
+    };
+    assert_eq!(step(&mut page, &[], base), None);
+    step(&mut page, &press(), Surface { now: 0.1, ..base });
+    let rising = step(&mut page, &[], Surface { now: 0.2, ..base }).unwrap().glass;
+    assert!((rising.opacity - 0.5).abs() < 0.01, "{rising:?}");
+    assert!(rising.lift > 0. && rising.frame.width > 26.);
+    let held = step(&mut page, &[], Surface { now: 0.95, ..base }).unwrap().glass;
+    assert_eq!(held.opacity, 0.);
+    assert!((held.lift - 1.).abs() < 0.01 && (held.frame.width - 40.).abs() < 0.2 && (held.frame.height - 24.).abs() < 0.2, "{held:?}");
+    step(&mut page, &release, Surface { now: 1., ..base });
+    let falling = step(&mut page, &[], Surface { now: 1.1, ..base }).unwrap().glass;
+    assert!((falling.opacity - 0.5).abs() < 0.01 && falling.frame.width < 40., "{falling:?}");
+    for tick in 1..40 {
+        step(&mut page, &[], Surface { now: 1.1 + f64::from(tick) * 0.05, ..base });
+    }
+    assert_eq!(raised(&page), None);
+
+    let plain = [
+        Surface { reduces_transparency: true, ..base },
+        Surface { reduces_motion: true, ..base },
+    ];
+    for surface in plain {
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        step(&mut page, &press(), Surface { now: 0.1, ..surface });
+        assert_eq!(step(&mut page, &[], Surface { now: 0.4, ..surface }), None);
+    }
+
+    let off = compiled("state on = true\nToggle(isOn: $on).disabled(true).frame(width: 44, height: 24)");
+    let mut page = Page::open_bytes(&off, Trust::App, &[], &[], base, &mut Room).unwrap();
+    step(&mut page, &press(), Surface { now: 0.1, ..base });
+    assert_eq!(step(&mut page, &[], Surface { now: 0.4, ..base }), None);
+}
+
+#[test]
 fn ripple_ends_on_drag_out_without_restarting_on_return_and_skips_disabled_and_toggle() {
     use loom_runtime::{
         controls::{
