@@ -812,8 +812,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if size != self.size, let menu = painter.menu, menu.frame.maxX > size.width || menu.frame.maxY > size.height { painter.menu = nil }
         (self.size, shown) = (size, true)
         follow(scale: scale)
-        clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
         drawing = true
+        clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
         if !keepsTimers { advanceTimers(to: time) }
         type.spoilers.time = time
         if rootScreen === self { flights?.step(at: time) }

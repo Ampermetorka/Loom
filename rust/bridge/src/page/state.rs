@@ -385,6 +385,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         })
                         .collect::<Option<Vec<_>>>()?;
                     let mut surface = surface(settings)?;
+                    if surface.layout_only { surface.now = live.surface.now; }
                     let (insets, rows, pause) = (insets(settings)?, host_rows(settings)?, loop_pause(settings)?);
                     if let Some((colors, backdrop)) = appearance {
                         live.page.validate_render(surface, &scrolls, insets).ok()?;

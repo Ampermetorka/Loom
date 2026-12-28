@@ -318,7 +318,7 @@ final class RustHostedPage {
         if read.rows.allSatisfy(swipes.holds) {
             swipes.take(read.rows, held: held, root: nil) { _, _ in nil }
         } else { wake() }
-        for call in read.calls {
+        for call in read.calls where runtime?.pageSession == nil {
             if swiped?.id != call.id || swiped?.element.element?.parent == nil { wake() }
             if let e = element(call.id, call.node) { swipes.answer(call, on: e) }
         }
