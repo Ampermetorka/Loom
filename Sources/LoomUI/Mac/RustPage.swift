@@ -105,9 +105,7 @@ final class LoomRustSession: LoomPageSession {
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:], reads: [Int: (revision: Int, value: Value)] = [:], sent: [Int: (revision: Int, rows: [Value])] = [:]
     private static let edited = 16 ... 2_048
 
-    static func start(_ runtime: LoomRuntime) -> LoomPageSession? {
-        LoomRustPage.isOn && Thread.isMainThread && runtime.trust == .app ? LoomRustSession(runtime) : nil
-    }
+    static func start(_ runtime: LoomRuntime) -> LoomPageSession? { LoomRustPage.isOn && Thread.isMainThread && runtime.trust == .app ? LoomRustSession(runtime) : nil }
 
     private static let nativeRGB = LoomColor(red: 0, green: 0, blue: 0, alpha: 1).colorSpace
     static func colors(_ theme: LoomTheme, layer: Bool = false) -> Value {
@@ -117,6 +115,16 @@ final class LoomRustSession: LoomPageSession {
         })
     }
 
+    static func bindings(_ runtime: LoomRuntime) -> Value {
+        var bindings: [Value] = []
+        for name in runtime.document.functions {
+            for function in runtime.functions(named: name) where runtime.trust.allows(function.access) {
+                bindings.append(.list([.string(name), .int(Int(function.kind.rawValue)), .int(Int(function.access.rawValue)), .int(function.arity.lowerBound), .int(function.arity.upperBound)]))
+            }
+        }
+        return .list(bindings)
+    }
+
     init?(_ runtime: LoomRuntime, owner: LoomRustPage? = nil, text: LoomRustMeasurer? = nil, settings: Value? = nil, colors: Value = .record([:]), backdrop: Value = .null) {
         id = Self.next + 1; Self.next = id
         self.runtime = runtime; self.owner = owner; self.text = text
@@ -124,21 +132,14 @@ final class LoomRustSession: LoomPageSession {
         Self.hosts[id] = Host(session: self)
         let document = [UInt8]((displayOnly ? runtime.document.withoutBehaviour() : runtime.document).encoded())
         let settings: Value = settings ?? .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
-        var bindings: [Value] = []
-        for name in runtime.document.functions {
-            for function in runtime.functions(named: name) where runtime.trust.allows(function.access) {
-                bindings.append(.list([.string(name), .int(Int(function.kind.rawValue)), .int(Int(function.access.rawValue)), .int(function.arity.lowerBound), .int(function.arity.upperBound)]))
-            }
-        }
         let initial = runtime.slots.enumerated().map { slot, value -> Value in
             if case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count), .bool(true)]) }
             return .list([.int(slot), value])
         }
         let mode: [Value] = displayOnly ? [] : LoomSwiftTrial.rustOnly ? [.bool(true), .string("rawInputs")] : [.bool(true)]
-        let config = LoomRustPacket(.list([settings, .list(bindings), .list(initial), colors, backdrop] + mode), compact: true)
-        handle = LoomRustHandle(LoomRustOpenPage(document, document.count, UInt32(runtime.trust.rawValue), config.bytes, config.bytes.count, id, Self.ask))
-        chunks = []; chunkShapes = []
-        if handle == nil { return nil }
+        let config = LoomRustPacket(.list([settings, Self.bindings(runtime), .list(initial), colors, backdrop] + mode), compact: true)
+        guard let page = LoomRustHandle(LoomRustOpenPage(document, document.count, UInt32(runtime.trust.rawValue), config.bytes, config.bytes.count, id, Self.ask)) else { return nil }
+        handle = page; chunks = []; chunkShapes = []
         if !displayOnly { _ = send([.int(2), .int(0)]) }
     }
     deinit {
