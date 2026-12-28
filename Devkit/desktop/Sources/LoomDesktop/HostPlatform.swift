@@ -76,6 +76,7 @@ extension Desktop {
         HostWebViews.makePane = { WebPane() }
         CameraRecording.makeLayer = { CameraLayer() }
         WindowsPlatform.makeSharePreview = { CameraLayer().fitted() }
+        WindowsPlatform.speak = { Desktop.announce($0) }
         if let identity { WindowsPlatform.install(app: identity.id, name: identity.name, program: identity.program, earlier: identity.earlierID, icon: identity.icon) } else { WindowsPlatform.install() }
         running = WindowsPlatform.run
         loom_host_attend { RunLoopAlarm.attend(WindowsPlatform.drain) }
