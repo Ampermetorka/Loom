@@ -831,6 +831,49 @@ mod tests {
     }
 
     #[test]
+    fn hosted_switch_inputs_match_the_swift_recordings() {
+        use Input::{Bool, Double, Int, List, Null};
+
+        let document = include_str!("../../../runtime/tests/fixtures/switches.txt").trim();
+        let recording = include_str!("../../../runtime/tests/fixtures/switches-swift.txt");
+        let surface = [300, 320, 0, 1, 1, 4, 1, 1].map(Int);
+        let mut count = 0;
+        for case in recording.strip_prefix("# ").unwrap().split("\n# ") {
+            let (name, steps) = case.split_once('\n').unwrap();
+            let id = crate::page::host::tests::hosted(document, 0);
+            for line in steps.lines() {
+                let (step, expected) = line.split_once(" |").unwrap();
+                let (kind, point) = step.split_once(' ').unwrap();
+                let (x, y) = point.split_once(' ').unwrap();
+                let (x, y) = (Double(x.parse().unwrap()), Double(y.parse().unwrap()));
+                let event: &[Input<'_>] = match kind {
+                    "down" => &[Int(0), x, y, Int(1)],
+                    "drag" => &[Int(6), x, y, Double(3.)],
+                    "up" => &[Int(1), x, y, Null, Bool(false)],
+                    _ => panic!("{name}: {step}"),
+                };
+                let mut packet = b"LPI1".to_vec();
+                packet.extend(written(&[List(&surface), List(&[]), List(&[x, y, Int(0)]), List(&[List(event)])]));
+                let answer = dispatch(id, Some(&packet));
+                assert_eq!(answer.state, crate::DONE, "{name}: {step}");
+                assert!(crate::free(answer.id));
+
+                let log = crate::with_page_snapshot(id, |s| {
+                    let at = (0..s.session.instances().len())
+                        .find(|&i| s.layout.element(i).is_some_and(|e| s.layout.id(s.session, e) == "log"))
+                        .unwrap();
+                    s.layout.content(s.session, at as u32).unwrap().0
+                })
+                .unwrap();
+                assert_eq!(log, expected, "{name}: {step}");
+                count += 1;
+            }
+            assert!(crate::free(id));
+        }
+        assert_eq!(count, 59);
+    }
+
+    #[test]
     fn tapping_a_switch_in_a_tappable_row_keeps_the_chosen_side() {
         use Input::{Bool, Int, Null};
         use loom_runtime::display::Step;
