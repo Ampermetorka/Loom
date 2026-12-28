@@ -103,10 +103,15 @@ extension Element {
         subtreeNeedsLayout = false
     }
 
-    package func adoptRustFrame(_ rect: CGRect, direction: UInt8, choice: Int) {
+    package func adoptRustFrame(_ rect: CGRect, direction: UInt8, choice: Int? = nil, rendered: Bool? = nil, proposal: CGSize? = nil) {
         frame = rect
         storedDirection = (direction & 1 == 0 ? 0 : Element.directionRTL) | (direction & 2 == 0 ? 0 : Element.directionMirrored)
-        if kind == .fits { fitsChoice = choice }
+        if kind == .fits, let choice { fitsChoice = choice }
+        guard let rendered else { return }
+        self.rendered = rendered
+        needsLayout = proposal == nil
+        subtreeNeedsLayout = false
+        measuredFor = proposal
     }
 
     package func lendSlot() -> () -> Void {

@@ -511,6 +511,7 @@ impl<'doc> Page<'doc> {
         if session.has_lazy_rows() {
             layout.reuse_row_buffers();
         }
+        layout.layout.holds_hidden_pages = matches!(config.exits, Exits::Hosted) && facts.holds_hidden_pages;
         layout.limits.draws_pins = config.draws_pins;
         if config.native_loops {
             layout.set_native_loops(true);
@@ -1247,8 +1248,12 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn inspected_frame(&mut self, instance: u32) -> Result<Frame> {
+        self.inspected_frame_in(instance, None)
+    }
+
+    pub fn inspected_frame_in(&mut self, instance: u32, container: Option<u32>) -> Result<Frame> {
         self.sync_controls()?;
-        self.interaction.as_ref().and_then(|state| state.view.inspected_frame(instance)).ok_or(Error::PageFault)
+        self.interaction.as_ref().and_then(|state| state.view.inspected_frame_in(instance, container)).ok_or(Error::PageFault)
     }
 
     pub fn context_hit(&mut self, point: Point, text_menu: bool) -> Result<Option<crate::controls::hit::Hit>> {
@@ -1434,6 +1439,21 @@ impl<'doc> Page<'doc> {
             return Ok((2, hit.point.x, width));
         }
         Ok((0, 0., 0.))
+    }
+
+    pub fn keep_page(&mut self, instance: u32, index: i32) -> Option<()> {
+        let e = self.layout.element(instance as usize)?;
+        let tree = &mut self.layout.layout.tree;
+        if !tree.is_pager(e) || index < -1 || index >= 0 && index as usize >= tree.laid(e).len() {
+            return None;
+        }
+        if std::mem::replace(&mut tree.own_scroll(e).pager_keep, index) != index {
+            tree.invalidate(e);
+            self.layout.invalidate_layout();
+            self.layout.redraw();
+            self.host_changed = true;
+        }
+        Some(())
     }
 
     pub fn pager_blocks_swipe_back(&mut self) -> Result<bool> {

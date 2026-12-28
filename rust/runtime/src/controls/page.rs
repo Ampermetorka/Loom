@@ -1783,12 +1783,16 @@ impl ControlPage {
     }
 
     pub fn slid_frame(&self, instance: u32, slide: Option<crate::page::Scroll>) -> Option<crate::model::Frame> {
-        self.placed(instance, self.nodes.get(instance as usize)?.frame, slide, |node, frame| self.posed(node, frame))
+        self.placed(instance, self.nodes.get(instance as usize)?.frame, slide, None, |node, frame| self.posed(node, frame))
     }
 
     pub fn inspected_frame(&self, instance: u32) -> Option<crate::model::Frame> {
+        self.inspected_frame_in(instance, None)
+    }
+
+    pub fn inspected_frame_in(&self, instance: u32, container: Option<u32>) -> Option<crate::model::Frame> {
         let own = |slot| self.own_poses.binary_search_by_key(&slot, |pose| pose.0);
-        self.placed(instance, self.nodes.get(instance as usize)?.frame, None, |node, frame| {
+        self.placed(instance, self.nodes.get(instance as usize)?.frame, None, container, |node, frame| {
             match node.pose.map(own) {
                 Some(Ok(at)) => self.own_poses[at].1.map_or(frame, |pose| pose.bounds(frame)),
                 _ => self.posed(node, frame),
@@ -1797,7 +1801,7 @@ impl ControlPage {
     }
 
     fn drawn_part(&self, instance: u32, part: Frame) -> Option<Frame> {
-        self.placed(instance, part, None, |node, frame| self.posed(node, frame))
+        self.placed(instance, part, None, None, |node, frame| self.posed(node, frame))
     }
 
     fn placed(
@@ -1805,6 +1809,7 @@ impl ControlPage {
         instance: u32,
         part: Frame,
         slide: Option<crate::page::Scroll>,
+        container: Option<u32>,
         posed: impl Fn(&HitNode, Frame) -> Frame,
     ) -> Option<Frame> {
         let mut frame = posed(self.nodes.get(instance as usize)?, part);
@@ -1815,6 +1820,11 @@ impl ControlPage {
             if !node.transparent {
                 let scroll = node.scroll_offset.unwrap_or_default();
                 let slid = slide.filter(|slide| slide.instance == parent).map_or(0., |slide| slide.distance);
+                if Some(parent) == container {
+                    frame.x -= scroll.x;
+                    frame.y -= scroll.y;
+                    break;
+                }
                 frame.x += node.frame.x - scroll.x;
                 frame.y += node.frame.y - scroll.y - slid;
                 frame = posed(node, frame);

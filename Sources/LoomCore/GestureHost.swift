@@ -54,6 +54,7 @@ package protocol LoomInputPage: AnyObject {
     func gesture(_ kind: LoomPageGesture, at point: CGPoint, time: Double?, extra: [Value]) -> Bool?
     func target(of input: LoomPageInput, at p: CGPoint) -> Element?
     func pager(at point: CGPoint) -> Element?
+    func keepPage(_ index: Int, in pager: Element)
     func blocksPaging(_ point: CGPoint) -> Bool
     func lends(_ e: Element) -> Bool
 }

@@ -1213,6 +1213,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             var place = LoomRustPlace(element, scroll, lists: deferred ? [] : view.runtime.lazyForEaches)
             place.shift = shifted.first { $0.instance == scroll.instance && $0.element === element }?.shift ?? 0
             places.append(place)
+            if adoptOffset, deferred, element.isPager { adoptPager(element, scroll.instance) }
             let stretched = element.kind == .scroll && element.scrollPosition != scroll.offset.y
             if !isBuilt, !adoptOffset || stretched, let request = place.request(deferred: deferred) { result.append(request) }
         }
@@ -1578,6 +1579,26 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         }
         return found
     }
+    func keepPage(_ index: Int, in pager: Element) {
+        guard let place = places.first(where: { $0.element === pager }),
+              observe([.string("keepPage"), .int(place.instance), .int(index)]) != nil else { return }
+        surface = nil
+    }
+
+    private(set) var pagerMeasures: Int?
+    private func adoptPager(_ pager: Element, _ instance: Int) {
+        guard var reader = observe([.string("pagerLayout"), .int(instance)]),
+              let measures = reader.count(), let direction = reader.byte(), let count = reader.count(), let frame = reader.rect() else { return }
+        pagerMeasures = measures
+        pager.adoptRustFrame(frame, direction: direction)
+        let pages = pager.layoutChildren
+        guard pages.count == count else { return }
+        for page in pages {
+            guard let flags = reader.byte(), let frame = reader.rect(), let proposal = reader.size() else { return }
+            page.adoptRustFrame(frame, direction: flags, rendered: flags & 4 != 0, proposal: flags & 8 == 0 ? proposal : nil)
+        }
+    }
+
     func pager(at point: CGPoint) -> Element? {
         guard var reply = hits("hitPager", at: point), let hit = reply.count(),
               let pager = places.first(where: { $0.instance == hit })?.element, pager.isPager, pager.pageCount > 1 else { return nil }
@@ -1829,17 +1850,17 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return Element.hostedTarget(old, node: Int32(node), props: view.runtime.document.nodes[node].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: leaf.kind)
     }
 
-    func inspect(_ details: Bool, _ visit: (Element, Int, String) -> Bool) {
+    func inspect(_ details: Bool, in container: String? = nil, _ visit: (Element, Int, String) -> Bool) {
         if view.runtime.hasPendingChanges { view.updateNow() }
         var skip = 0
-        while var r = answer([.string("inspect"), .int(skip), .int(128), .bool(details)], geometry: true, allowsPending: true),
+        while var r = answer([.string("inspect"), .int(skip), .int(128), .bool(details)] + (container.map { [.string($0)] } ?? []), geometry: true, allowsPending: true),
               let next = r.count() {
             while !r.isAtEnd {
                 guard let length = r.count(), var record = r.slice(length), let depth = record.count(), let path = record.text(),
-                      let node = record.count(), let direction = record.byte(), let frame = record.rect(),
-                      let element = readTarget(&record, node: node, inspecting: true) else { return }
-                element.adoptRustFrame(frame, direction: direction, choice: 0)
-                element.rendered = true
+                      let node = record.count(), let direction = record.byte(), let frame = record.rect() else { return }
+                let proposal = direction & 4 == 0 ? nil : record.size()
+                guard let element = readTarget(&record, node: node, inspecting: true) else { return }
+                element.adoptRustFrame(frame, direction: direction, rendered: true, proposal: proposal)
                 if let active = view.activeElement, active.node == element.node, !element.style.id.isEmpty, active.style.id == element.style.id {
                     if !visit(active, depth, path) { return }
                 } else if !visit(element, depth, path) { return }
