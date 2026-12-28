@@ -1136,6 +1136,7 @@ impl Painter<'_> {
         let local = super::swap_groups::local_fade(swap) && (swap.motion.is_none()
             || batch.former.is_some_and(|groups| groups.fits(swap, batch.bending.is_some(), bounds)));
         let turned = std::mem::replace(&mut batch.turned_swap, !canvas.t.straight() || canvas.flat && !local);
+        let stretched = std::mem::replace(&mut batch.stretched_swap, super::swap_groups::stretched(canvas.t, canvas.mixing));
         let result = super::swap_groups::draw(
             batch,
             swap,
@@ -1165,6 +1166,7 @@ impl Painter<'_> {
                 drawn
             },
         );
+        batch.stretched_swap = stretched;
         batch.turned_swap = turned;
         self.swap = outer;
         result.map(|()| Some(end))

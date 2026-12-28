@@ -237,6 +237,13 @@ pub(super) fn local_fade(swap: &Swap) -> bool {
         && swap.motion.is_none_or(|m| m.movement == SwapMove::Fade)
 }
 
+// A straight stretch can draw locally and retry in window coordinates.
+// Keep the local snapshot for a fade, but still place paths as straight paths.
+// A blend records the picture in the coordinates of the mixing layer.
+pub(super) fn stretched(t: Affine, mixing: bool) -> bool {
+    !mixing && t.straight() && !loom_render::turns::even(t)
+}
+
 impl Groups {
     pub(super) fn fits(&self, swap: &Swap, bent: bool, bounds: super::Frame) -> bool {
         self.old(swap, bent, bounds).is_some_and(|old| old.bounds == bounds)
@@ -743,7 +750,8 @@ pub(super) fn draw<'a>(
     card: Option<Card>,
     mut body: impl FnMut(&mut Batch<'_>, [f64; 2], f64, f64) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    if batch.turned_swap
+    let retry = batch.turned_swap || batch.stretched_swap;
+    if retry
         && local_fade(swap) && swap.motion.is_some_and(|m| m.progress <= 0.)
         && let Some(held) = batch.former.and_then(|groups| groups.kept.get(&(swap.id, batch.bending.is_some())))
         && (held.local.is_some() || held.in_layer)
@@ -769,7 +777,7 @@ pub(super) fn draw<'a>(
         batch.swapped.push(Drawn {
             id: swap.id,
             bent: batch.bending.is_some(),
-            direct: batch.turned_swap && swap.motion.is_none() && local_fade(swap),
+            direct: retry && swap.motion.is_none() && local_fade(swap),
             turn: swap.turn,
             origin,
             bounds,
@@ -1198,6 +1206,43 @@ mod tests {
         draw(&mut third, &running, std::iter::empty(), [0., 0.], bounds, 1., |v| v, None, |_, _, _, _| Ok(())).unwrap();
         assert!(third.swapped_media.is_empty());
         let _ = super::super::super::end();
+    }
+
+    #[test]
+    fn a_stretched_parent_keeps_the_local_picture_for_the_next_fade() {
+        use super::super::super as host;
+        let _guard = super::super::media::tests::exclusive();
+        let t = Affine { d: 2., ..Affine::IDENTITY };
+        let size = loom_render::turns::turned_scale(t);
+        let local = super::super::Frame { x: 0., y: 0., width: 40. * size, height: 30. * size };
+        let screen = super::super::Frame { width: 40., height: 60., ..local };
+        let mut swap = Swap {
+            id: 7, turn: 1, range: Default::default(), base: [0.; 2],
+            shell: Shell { frame: local, radii: [0.; 4], smooth: false },
+            size: [40., 30.], motion: None, snapshot: Some((local, false)), live: true,
+        };
+        swap.range.count = 1;
+        host::begin(host::rect(0., 0., 88., 68.), 1.);
+        let mut batch = Batch::new(Default::default(), true);
+        let paint = |batch: &mut Batch<'_>, bounds: super::super::Frame| {
+            draw(batch, &swap, std::iter::empty(), [0.; 2], bounds, 1., |v| v, None, |_, _, _, _| {
+                host::loom_quad(0., 0., bounds.width as f32, bounds.height as f32, 0., 0., 0., 0., 0xff0000ff, 0., 0);
+                Ok(())
+            }).unwrap();
+        };
+        assert!(soft::loom_turn_begin());
+        paint(&mut batch, local);
+        assert!(!soft::loom_turn_end((1. / size) as f32, 0., 0., (2. / size) as f32, 0., 0., 1.));
+        batch.stretched_swap = stretched(t, false);
+        paint(&mut batch, screen);
+        let mut groups = Groups::default();
+        groups.commit(host::end().frame.clone(), batch.swapped);
+        swap.turn += 1;
+        swap.motion = Some(loom_render::drawing::SwapMotion { movement: SwapMove::Fade, progress: 0.5 });
+        assert_eq!(groups.old(&swap, false, local).unwrap().bounds, local);
+        assert_eq!(groups.old(&swap, false, screen).unwrap().bounds, screen);
+        assert!(!stretched(t, true));
+        assert!(!stretched(Affine::IDENTITY, false));
     }
 
     #[test]
