@@ -44,7 +44,7 @@ fn optional_point(v: Input<'_>) -> Option<Option<Point>> {
 pub struct TypingHost {
     pub clusters: fn(&str) -> Vec<usize>,
     pub rows: fn(InstanceId) -> Rows,
-    pub spot: fn(InstanceId, Point) -> Option<usize>,
+    pub spot: fn(InstanceId, Point, bool) -> Option<usize>,
 }
 
 static TYPING: OnceLock<TypingHost> = OnceLock::new();
@@ -76,7 +76,9 @@ fn typed(v: Input<'_>) -> Option<Typed<'_>> {
         },
         &[Input::Int(15)] => Typed::Unmark,
         &[Input::Int(16), place] => Typed::Focus(integer(place), None),
-        &[Input::Int(16), place, x, y] => Typed::Focus(integer(place), Some(point(x, y)?)),
+        &[Input::Int(16), place, x, y, Input::Int(clicks)] => {
+            Typed::Focus(integer(place), Some((point(x, y)?, clicks == 2)))
+        }
         _ => return None,
     })
 }
@@ -90,6 +92,7 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     let host = TYPING.get();
     let rules = Segmented(host.map_or(scalar_ends, |host| host.clusters));
     let rows = host
+        .filter(|_| !matches!(input, Typed::Focus(..)))
         .zip(live.page.focused_identity())
         .map(|(host, identity)| (host.rows)(identity))
         .unwrap_or_default();
@@ -101,13 +104,12 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     if live.metrics.missing {
         return None;
     }
-    if let Some(point) = focus_point
+    if let Some((point, word)) = focus_point
         && let Some(identity) = live.page.focused_identity()
-        && let Some(offset) = host.and_then(|host| (host.spot)(identity, point))
+        && let Some(offset) = host.and_then(|host| (host.spot)(identity, point, word))
     {
-        let empty = Rows::default();
         live.page
-            .type_into(Typed::Caret(offset), &rules, &empty, system, surface, &mut live.metrics)
+            .type_into(Typed::Caret { offset, word }, &rules, &rows, system, surface, &mut live.metrics)
             .ok()?;
     }
     live.surface = surface;
@@ -412,9 +414,11 @@ mod tests {
 
     #[test]
     fn focus_input_can_carry_a_click_point() {
-        let input = [Input::Int(16), Input::Int(2), Input::Double(12.), Input::Double(8.)];
-        let value = Input::List(&input);
-        assert!(matches!(typed(value), Some(Typed::Focus(Some(2), Some(Point { x, y }))) if x == 12. && y == 8.));
+        for clicks in [1, 2] {
+            let input = [Input::Int(16), Input::Int(2), Input::Double(12.), Input::Double(8.), Input::Int(clicks)];
+            assert!(matches!(typed(Input::List(&input)), Some(Typed::Focus(Some(2), Some((Point { x, y }, word))))
+                if x == 12. && y == 8. && word == (clicks == 2)));
+        }
     }
 
     fn open(source: &str) -> u64 {

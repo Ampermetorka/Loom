@@ -2293,9 +2293,6 @@ impl<'doc> Page<'doc> {
             }
             slot => slot.insert(Typing::new(identity, &text, lines > 1, 0, system)),
         };
-        if let crate::controls::typing::Typed::Caret(offset) = input {
-            typing.place_caret(offset);
-        }
         let mut outcome = typing
             .apply(rules, rows, system, input)
             .map_err(|_| Error::InvalidReference)?;
