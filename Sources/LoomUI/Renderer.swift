@@ -340,7 +340,7 @@ final class Renderer {
     private func nearsViewport(_ image: CALayer, margin: CGFloat) -> Bool {
         LoomImageVisibility.isNear(image, root: root, margin: margin, parent: { $0.superlayer }, placement: { inner, outer in
             if outer === root {
-                return (root.bounds, layerRect(inner, in: root))
+                return (root.bounds, inner.loomFrame(in: root))
             }
             guard let scroll = outer as? ScrollLayer, let e = scroll.owner else { return nil }
             let window: CGRect
@@ -351,7 +351,7 @@ final class Renderer {
                 cachedScrollLayer = scroll
                 cachedScrollWindow = window
             }
-            return (window, layerRect(inner, in: scroll.content))
+            return (window, inner.loomFrame(in: scroll.content))
         })
     }
 
@@ -1151,6 +1151,7 @@ final class Renderer {
         recycle(l)
     }
 
+    #if !LOOM_NO_SWIFT_ENGINE
     private func exit(_ l: LoomLayer, side: LoomTransition.Side, owner: Element, masks: RetiringMasks) {
         if side.isImmediate {
             finishRetirement(l, masks: masks)
@@ -1195,6 +1196,7 @@ final class Renderer {
         l.opacity = 0
         finishRetirement(l, masks: masks, after: fade)
     }
+    #endif
 
     func coverListMove(_ row: CALayer, with color: CGColor) -> CAAnimation? {
         guard let entrance = row.animation(forKey: CALayer.listMoveEntrance) as? CABasicAnimation, let fade = entrance.copy() as? CABasicAnimation else { return nil }
@@ -1208,6 +1210,9 @@ final class Renderer {
         return entrance
     }
 
+    var pendingSinks: [(LoomLayer, String)] = []
+
+    #if !LOOM_NO_SWIFT_ENGINE
     private static func fadeOutListMove(_ layer: CALayer, curve: LoomCurve, scrollShift: CGFloat = 0) -> CAAnimation {
         let presented = layer.presentation()
         let opacity: Float
@@ -1244,7 +1249,6 @@ final class Renderer {
     }
 
     private var pendingGhosts: [Value: CALayer] = [:]
-    var pendingSinks: [(LoomLayer, String)] = []
     private var ghostClips: [CALayer] = []
 
     func applyGhostClips(for duration: Double) {
@@ -1301,8 +1305,7 @@ final class Renderer {
     }
 
     private static func ghostFade(from: Float, to: Float, during part: ClosedRange<Double>, duration: Double) -> CAAnimation {
-        let fade = CAKeyframeAnimation("opacity", values: [from, from, to, to], times: [0, NSNumber(value: part.lowerBound), NSNumber(value: part.upperBound), 1], seconds: duration)
-        return fade
+        CAKeyframeAnimation("opacity", values: [from, from, to, to], times: [0, NSNumber(value: part.lowerBound), NSNumber(value: part.upperBound), 1], seconds: duration)
     }
 
     private func ghostRowKey(_ e: Element) -> Value {
@@ -1329,21 +1332,13 @@ final class Renderer {
         LoomLayerTransaction.commit()
     }
 
-    private var retireFade: CABasicAnimation?
+    private lazy var retireFade = CABasicAnimation("opacity", from: Float(1), to: Float(0))
     private var retireFadeFrom: Float = 1
     private var retireFadeDuration: Double = -1
 
     private func cachedRetireFade(from: Float) -> CABasicAnimation {
         let duration = quietAppears ? min(animation, Renderer.quietRetire) : animation
-        let linear: CABasicAnimation
-        if let cached = retireFade {
-            linear = cached
-        } else {
-            linear = CABasicAnimation("opacity", from: Float(1), to: Float(0))
-            retireFade = linear
-            retireFadeFrom = 1
-            retireFadeDuration = -1
-        }
+        let linear = retireFade
         if retireFadeFrom != from {
             linear.fromValue = from
             retireFadeFrom = from
@@ -1458,6 +1453,7 @@ final class Renderer {
             finishRetirement(l, masks: masks, after: fade)
         }
     }
+    #endif
 
     var scrollPath: [Element] = []
     private var entersUnseen = false
@@ -2007,10 +2003,7 @@ final class Renderer {
     #endif
 
     static let residualPrefix = "loom.residual."
-
-
     static let compensationCurve = LoomCurve(kind: .timing("easeOut"), duration: 0.2, delay: 0)
-
 
     func addResidual(_ l: CALayer, from: CGPoint, to: CGPoint, oldSize: CGSize, newSize: CGSize, curve: LoomCurve) {
         guard var motion = LoomResidualMotion(from: from, to: to, oldSize: oldSize, newSize: newSize) else { return }
@@ -2058,6 +2051,7 @@ final class Renderer {
         }
     }
 
+    #if !LOOM_NO_SWIFT_ENGINE
     func addImplicit(_ l: CALayer, from: CGPoint, to: CGPoint, oldSize: CGSize, newSize: CGSize) {
         let curve = structuralCurve
         if from != to { l.add(LoomSharedMove.position.animation(from: NSValue(point: from), curve: curve), forKey: "position") }
@@ -2109,6 +2103,7 @@ final class Renderer {
         }
         return true
     }
+    #endif
 
     func slideAdditively(_ l: CALayer, from: CGPoint, to: CGPoint, curve: LoomCurve) {
         (l as? LoomLayer)?.mayMove = true
@@ -2117,6 +2112,7 @@ final class Renderer {
         l.add(a, forKey: "loom.slide.\(slideSerial)")
     }
 
+    #if !LOOM_NO_SWIFT_ENGINE
     private func slideDeclared(_ l: LoomLayer, to center: CGPoint, shift: CGFloat) -> Bool {
         guard let curve = l.curve, curve.delay == 0, !l.mayMove, !l.animatesFromModel, !l.pixelSteps, l.animatedImageMask == nil else { return false }
         let running = l.animation(forKey: "position")
@@ -2130,6 +2126,7 @@ final class Renderer {
         withoutLayerActions { l.position = center }
         return true
     }
+    #endif
 
     func isLifted(_ e: Element) -> Bool {
         lifted.map { LoomShakeMotion.isDescendant(e, of: $0) } == true
