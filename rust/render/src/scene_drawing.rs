@@ -50,6 +50,8 @@ fn clip(shell: Shell) -> Layer {
     }
 }
 
+const UNCUT: Frame = Frame { x: -1e9, y: -1e9, width: 2e9, height: 2e9 };
+
 fn group(effect: Effect, start: usize, viewport: Frame) -> Result<Layer, Error> {
     Ok(match effect {
         Effect::Clip(shell) => clip(shell),
@@ -878,7 +880,7 @@ impl SceneDrawing {
                                 .binary_search_by_key(&item.instance, |p| p.0)
                                 .is_ok()) =>
                 {
-                    drawing.content(item.instance, item.element, frame, viewport, None)
+                    drawing.content(item.instance, item.element, frame, None)
                 }
                 Step::Pixels { shell, picture, frame } => {
                     let source = scene.pixels.get(picture as usize).ok_or(Error::Index)?;
@@ -1181,7 +1183,7 @@ impl SceneDrawing {
                 }
                 Step::Control { kind: Kind::TextField | Kind::SearchField | Kind::TokenField, frame } => {
                     match fields.at(item.instance, frame) {
-                        Some(label) => drawing.content(item.instance, item.element, frame, viewport, Some(label)),
+                        Some(label) => drawing.content(item.instance, item.element, frame, Some(label)),
                         None => drawing.quad(Quad::default()),
                     }
                 }
@@ -1194,7 +1196,7 @@ impl SceneDrawing {
                         | Op::Picture { frame, .. }
                         | Op::Vector { frame, .. } => frame,
                     };
-                    drawing.content(item.instance, item.element, frame, viewport, Some(op))
+                    drawing.content(item.instance, item.element, frame, Some(op))
                 }
                 Step::Backdrop { shell, filter } => {
                     let plate = plate(resources.layout(), scene, item.element, shell, &filter);
@@ -1678,7 +1680,7 @@ impl SceneDrawing {
                 Step::Control {
                     kind: Kind::Media,
                     frame,
-                } => drawing.content(item.instance, item.element, frame, viewport, None),
+                } => drawing.content(item.instance, item.element, frame, None),
                 Step::Control { kind: Kind::Particles, .. } => drawing.quad(Quad::default()),
                 Step::Letters { copy, .. } => {
                     let shown = resources.letters(item.instance, copy)?;
@@ -2045,7 +2047,6 @@ impl SceneDrawing {
         instance: u32,
         element: u32,
         frame: Frame,
-        clip: Frame,
         op: Option<Op>,
     ) -> Command {
         let start = self.content.layers.len() as u32;
@@ -2053,7 +2054,7 @@ impl SceneDrawing {
             instance,
             element,
             frame,
-            clip,
+            clip: UNCUT,
             opacity: 1.,
             ops: self.content.ops.len() as u32,
         });
