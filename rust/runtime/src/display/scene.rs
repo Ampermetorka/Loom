@@ -440,6 +440,16 @@ impl Scene {
         self.waves.drawn().find(|wave| wave.instance == instance).map(|wave| &wave.sample)
     }
 
+    pub fn shown_code_cells(&self, session: &crate::session::Session<'_>, instance: u32, time: f64) -> Option<Vec<u8>> {
+        if !time.is_finite() || crate::controls::field_capture::protected_ancestor(session, instance as usize) || crate::access::is_secret(session, instance).ok()? {
+            return None;
+        }
+        let field = self.code_digits.drawn().find(|field| field.instance == instance)?;
+        Some((0..usize::from(field.sample.count)).map(|cell| {
+            field.cells.digits(cell, time).into_iter().find(|digit| digit.pose.opacity == 1.).map_or(u8::MAX, |digit| digit.digit)
+        }).collect())
+    }
+
     pub fn code_field(&self, instance: u32) -> Option<&super::code_digits::CodeFieldSample> {
         self.code_digits.drawn().find(|digits| digits.instance == instance).map(|digits| &digits.sample)
     }

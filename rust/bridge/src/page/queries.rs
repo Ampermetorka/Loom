@@ -561,6 +561,12 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.floats(&snapshot.display.drawing()?.body_displacement(item.identity)?)?;
             }
         }
+        [Input::Text("codeCells"), Input::Text(id), time] => {
+            let at = page.named_instance(id)?;
+            let snapshot = page.snapshot().ok()?;
+            let cells = snapshot.display.drawing()?.shown_code_cells(snapshot.session, at, number(time)?)?;
+            w.put(&cells)?;
+        }
         [Input::Text("linearBar"), Input::Text(id)] => {
             let at = page.named_instance(id)? as usize;
             let snapshot = page.snapshot().ok()?;
@@ -3220,6 +3226,24 @@ fn drop_registration_tracks_mounted_handlers() {
         assert_eq!(super::step(id, Some(&motion_tests::packet(Some(show), None)), Output::Advance).state, crate::DONE);
         assert_eq!(query(id, &[Input::Text("takesDrops")]).unwrap(), [u8::from(show)]);
     }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn drawn_code_cells_report_only_opaque_public_digits() {
+    let id = super::motion_tests::test_page(r#"
+        state code = "37"
+        VStack(spacing: 0) {
+            CodeField(count: 4, code: $code).id("code")
+            CodeField(count: 4).secretField("private").id("private")
+            VStack { CodeField(count: 4).id("hidden") }.preventsCapture()
+        }
+    "#);
+    let read = |name, time| query(id, &[Input::Text("codeCells"), Input::Text(name), Input::Double(time)]);
+    assert_eq!(read("code", 1.).unwrap(), [3, 7, 255, 255]);
+    assert!(read("code", f64::NAN).is_none());
+    assert!(read("private", 1.).is_none());
+    assert!(read("hidden", 1.).is_none());
     assert!(crate::free(id));
 }
 

@@ -53,12 +53,9 @@ extension Screen {
     @discardableResult
     private func findRustField(_ id: String, _ found: Int) -> Bool {
         let last = Self.rustTypist
-        if last !== self { takeRustKeys(except: self) }
+        takeRustKeys(except: self)
         Self.rustTypingScreen = self
-        guard sendRust([[.int(16), .string(id), .int(found)]]) else {
-            if last !== self { Self.rustTypingScreen = nil }
-            return false
-        }
+        guard sendRust([[.int(16), .string(id), .int(found)]]) else { if last !== self { Self.rustTypingScreen = nil }; return false }
         sendRust([[.int(19)]])
         return true
     }
@@ -99,6 +96,8 @@ extension Screen {
         let packet = LoomRustPacket(.list([.list([.int(1), .string(id), .bool(whole), .double(clock.now)])])).bytes
         _ = try? loom_page_point_out(page, packet, packet.count).bytes()
     }
+
+    var rustCodeInput: (element: Element, field: RenderedField)? { Self.typesCode ? rustFieldElement.map { ($0, Self.rustField.shown) } : nil }
 
     private var rustFieldElement: Element? {
         guard Self.rustTypist === self, let identity = Self.rustField.identity, let page = hostedPage?.handle else { return nil }
