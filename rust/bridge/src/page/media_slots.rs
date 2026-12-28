@@ -403,6 +403,21 @@ fn a_slot_tells_its_own_opacity_apart_from_the_one_of_its_parents() {
 }
 
 #[test]
+fn a_page_without_a_layout_has_no_slots_until_its_first_step() {
+    use super::{Output, motion_tests::{packet, test_document}, queries, step};
+    let document = test_document(r#"ZStack { Media("a").id("a") Media("b").id("b") }"#);
+    let id = super::host::tests::deferred_document(&document, 1);
+    let count = || {
+        let slots = queries::query(id, &[Input::Text("mediaSlots")]).unwrap();
+        u32::from_le_bytes(slots[..4].try_into().unwrap())
+    };
+    assert_eq!(count(), 0);
+    assert_eq!(step(id, Some(&packet(None, None)), Output::Advance).state, crate::DONE);
+    assert_eq!(count(), 2);
+    assert!(crate::free(id));
+}
+
+#[test]
 fn an_editor_in_a_transitioning_bar_mounts_and_leaves_with_the_bar() {
     use super::{Output, motion_tests::{packet, test_page}, queries, step};
     for transition in ["|slideBottom/0.15/easeOutCirc", "fade/0.2|fade/0.2"] {

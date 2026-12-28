@@ -1174,6 +1174,9 @@ impl PageLayout {
     }
 
     pub fn visit_paint_order(&self, mut visit: impl FnMut(Kind, u32)) {
+        if self.root() == NIL {
+            return;
+        }
         let mut stack = vec![self.root()];
         while let Some(element) = stack.pop() {
             if let Some(at) = self.instance(element) {
