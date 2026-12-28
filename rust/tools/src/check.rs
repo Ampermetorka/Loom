@@ -360,6 +360,10 @@ fn is_sidecar(path: &Path) -> bool {
     })
 }
 
+fn sidecar_screen(path: &Path) -> PathBuf {
+    path.with_extension("").with_extension("loom")
+}
+
 pub fn input_files(path: &Path) -> Result<Vec<PathBuf>, String> {
     if path.is_file() {
         let mut found = vec![path.to_owned()];
@@ -617,15 +621,18 @@ impl Environment {
     ) -> Result<Report, String> {
         let all = paths.iter().map(PathBuf::as_path).collect();
         let mut report = Report::default();
-        let mut remaining = paths;
-        while let Some(file) = remaining.first() {
-            let end = remaining
-                .iter()
-                .skip(1)
-                .position(|p| !is_sidecar(p))
-                .map_or(remaining.len(), |i| i + 1);
-            let (group, rest) = remaining.split_at(end);
-            remaining = rest;
+        let mut groups = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
+        for path in paths {
+            let screen = if is_sidecar(path) {
+                sidecar_screen(path)
+            } else {
+                path.clone()
+            };
+            groups.entry(screen).or_default().push(path.clone());
+        }
+        for (screen, mut group) in groups {
+            group.sort_by_key(|path| (path != &screen, path.clone()));
+            let file = &group[0];
             let source = fs::read_to_string(file);
             let examine = |override_text: Option<&str>| {
                 let mut part = Report {
@@ -634,7 +641,7 @@ impl Environment {
                     ..Default::default()
                 };
                 let mut previous = None;
-                for path in group {
+                for path in &group {
                     let read;
                     let text = if path == file {
                         match override_text {

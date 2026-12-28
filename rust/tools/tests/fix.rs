@@ -96,6 +96,24 @@ fn errors_stop_the_repairs_of_their_file_only() {
     );
     assert_eq!(fs::read_to_string(mocked).unwrap(), FADE);
 }
+
+#[test]
+fn folder_fix_keeps_each_test_sidecar_with_its_screen() {
+    let dir = Folder::new();
+    let env = Environment::default();
+    let first = dir.write("chat.loom", FADE);
+    let second = dir.write("chat.menu.loom", FADE);
+    dir.write("chat.test.loom", r#"test "broken" { typo() }"#);
+
+    let report = env.run(&dir.0, true, false).unwrap();
+    assert!(!report.ok());
+    assert_eq!(fs::read_to_string(first).unwrap(), FADE);
+    assert_eq!(
+        fs::read_to_string(second).unwrap(),
+        FADE.replace(".keyframes", ".opacity(0).keyframes")
+    );
+}
+
 #[test]
 fn json_names_what_was_repaired() {
     use loom_tools::{Value, json, protocol::Fields};
