@@ -943,7 +943,7 @@ impl Movers {
                 let stays = !motion.unseen && (motion.paint == paint || motion.repeating().is_some_and(|keys| {
                     effects.get(&e).and_then(|fx| fx.motions.as_ref()?.keyframes.as_ref()) == Some(keys)
                 }));
-                if !stays && motion.lent {
+                if !stays && (motion.lent || motion.unseen) {
                     tree.forget_reach(e);
                 }
                 !stays

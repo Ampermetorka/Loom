@@ -1892,3 +1892,23 @@ fn a_step_slider_drawn_by_the_mac_host_is_not_turned_a_second_time() {
         assert_eq!(mirrored, turned, "{kind:?} native={is_native}");
     }
 }
+
+#[test]
+fn a_kept_child_restores_its_motion_when_its_parent_first_appears() {
+    let (mut page, [outer, panel, dot]) = view_with_a_turning_dot();
+    let root = page.root();
+    page.layout.tree.set_children(root, &[]);
+    page.layout.tree.set_children(outer, &[panel]);
+    page.effects.insert(dot, eased(0.4).into());
+    page.entrances.style(outer, "|fade/0.2");
+    let size = Size { width: 420., height: 300. };
+    page.scene_at(Stage::at(0.), size, Grid::default(), &mut Scene::default());
+    page.layout.tree.set_children(root, &[outer]);
+    page.entrances.inserted(outer, "fade/0.2", false);
+    let mut scene = Scene::default();
+    page.scene_at(Stage::at(0.1), size, Grid::default(), &mut scene);
+    assert_eq!(page.entrances.pose(outer).unwrap().opacity, 0.);
+    page.scene_at(Stage::at(0.2), size, Grid::default(), &mut scene);
+    assert!(page.movers.motions.contains_key(&dot));
+    assert!(scene.commands.iter().any(|command| command.element == dot));
+}
