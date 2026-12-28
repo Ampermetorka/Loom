@@ -4,6 +4,7 @@ public class LoomLayoutState {
     #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
     public private(set) var moveCount = 0
     #endif
+    package var presentsPlacement = false
     package weak var hostedSession: LoomRustSession?
     public let measurer: TextMeasurer
     public internal(set) final var measureCount = 0
@@ -45,14 +46,16 @@ extension LoomLayoutState {
 
 #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
 extension LoomLayoutState {
-    package func placePage(_ runtime: LoomRuntime, in size: CGSize) -> Bool {
+    package func placePage(_ runtime: LoomRuntime, in size: CGSize, scrolls: [Value] = []) -> Bool {
         guard let page = runtime.pageSession ?? detachedPage(runtime) else { return false }
         let flags = (rightToLeft ? 2 : 0) | (page === hostedSession ? 8192 : 0)
-        guard page.render([.double(size.width), .double(size.height), .double(LoomHostClock.now), .double(interfaceScale), .double(scale), .int(flags), .null, .int(mediaGeneration)], []) else { return false }
+        guard page.render([.double(size.width), .double(size.height), .double(LoomHostClock.now), .double(interfaceScale), .double(scale), .int(flags), .null, .int(mediaGeneration)], scrolls) else { return false }
         if page === hostedSession { page.dirty = true }
         measureCount &+= 1
         moveCount &+= 1
-        return page.adoptFrames(runtime)
+        let scope = presentsPlacement ? try? page.handle?.scope() : nil
+        guard page.adoptFrames(runtime) else { return false }
+        return !presentsPlacement || scope.flatMap { try? page.handle?.present($0, success: true) } != nil
     }
 }
 

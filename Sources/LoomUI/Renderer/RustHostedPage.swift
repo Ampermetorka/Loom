@@ -303,7 +303,7 @@ final class RustHostedPage {
 
     func handles(_ elements: [Element]) -> [(id: Int, index: Int, element: Element)] {
         var known: [ObjectIdentifier: [Value]] = [:]
-        let paths = elements.compactMap { way(to: $0, &known).map(Value.list) }
+        let paths = elements.compactMap { runtime?.pagePath(to: $0, &known).map(Value.list) }
         guard !paths.isEmpty, paths.count == elements.count, var reply = observe([.string("rowHandles"), .list(paths)]) else { return [] }
         return elements.compactMap { e in
             guard let id = reply.integer(8), let index = reply.count(), index != UInt32.max else { return nil }
@@ -497,26 +497,10 @@ final class RustHostedPage {
         return tick()
     }
 
-    private func way(to element: Element, _ known: inout [ObjectIdentifier: [Value]]) -> [Value]? {
-        if let way = known[ObjectIdentifier(element)] { return way }
-        guard let runtime else { return nil }
-        let node = Value.int(Int(element.node)), way: [Value]
-        if let parent = element.parent {
-            guard let before = self.way(to: parent, &known) else { return nil }
-            if parent.kind == .forEach { way = before + [node, .int(-1), element.key] }
-            else { way = before + [node, .int(parent.children.prefix { $0 !== element }.filter { $0.node == element.node }.count), .null] }
-        } else {
-            guard element === runtime.root else { return nil }
-            way = [node, .int(0), .null]
-        }
-        known[ObjectIdentifier(element)] = way
-        return way
-    }
-
     func mark(_ selection: TextSelection?, _ ink: (Element) -> Ink) -> Bool {
         var known: [ObjectIdentifier: [Value]] = [:]
         let next: [Value]? = selection.flatMap { selection in
-            guard !selection.range.isEmpty, let e = selection.element, let way = way(to: e, &known) else { return nil }
+            guard !selection.range.isEmpty, let e = selection.element, let way = runtime?.pagePath(to: e, &known) else { return nil }
             return [.list(way), .int(selection.range.lowerBound), .int(selection.range.upperBound), .int(Int(ink(e).packed))]
         }
         guard next != marked else { return true }
@@ -528,7 +512,7 @@ final class RustHostedPage {
     func ring(_ e: Element?) -> Bool {
         guard !knowsRing || ringed?.element !== e else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        let way = e.flatMap { self.way(to: $0, &known) }
+        let way = e.flatMap { self.runtime?.pagePath(to: $0, &known) }
         guard e == nil || way != nil, var answer = observe([.string("ring"), way.map { .list($0) } ?? .null]), let moved = answer.byte() else { return false }
         (ringed, knowsRing) = (e?.link, true)
         return moved == 0 || tick()
@@ -548,14 +532,14 @@ final class RustHostedPage {
     func startSlides() -> Bool {
         guard !slides.isEmpty else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        let new = slides.compactMap { slide in slide.row.element.flatMap { way(to: $0, &known) }.map { Value.list([.list($0)] + slide.move) } }
+        let new = slides.compactMap { slide in slide.row.element.flatMap { runtime?.pagePath(to: $0, &known) }.map { Value.list([.list($0)] + slide.move) } }
         slides = []
         return new.isEmpty || observe([.string("slideRows"), .list(new)]) != nil && tick()
     }
 
     func giveDrafts(of screen: Screen) -> Bool {
         var known: [ObjectIdentifier: [Value]] = [:]
-        let new = screen.painter.texts.drafts(in: screen) { way(to: $0, &known) }
+        let new = screen.painter.texts.drafts(in: screen) { runtime?.pagePath(to: $0, &known) }
         guard new != drafts else { return true }
         drafts = new
         return observe([.string("drafts"), .list(new)]) != nil && tick()
@@ -565,7 +549,7 @@ final class RustHostedPage {
         let texts = spoilers.uncovered()
         guard !texts.isEmpty, hasStepped || texts.contains(where: { uncovered[ObjectIdentifier($0.element)] != $0.since }) else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        let asked = texts.compactMap { text in way(to: text.element, &known).map { (text, $0) } }
+        let asked = texts.compactMap { text in runtime?.pagePath(to: text.element, &known).map { (text, $0) } }
         guard var held = observe([.string("uncover"), .list(asked.map { text, way in
             .list([.list(way), uncovered[ObjectIdentifier(text.element)] == text.since ? .null : .double(text.since)])
         })]) else { return false }
@@ -582,7 +566,7 @@ final class RustHostedPage {
         if turned { screen.rowsChanged?() }
         var known: [ObjectIdentifier: [Value]] = [:]
         let new = screen.painter.found.values.joined().compactMap { mark -> Value? in
-            guard let e = mark.element, mark.text == e.textRuns, let way = way(to: e, &known) else { return nil }
+            guard let e = mark.element, mark.text == e.textRuns, let way = runtime?.pagePath(to: e, &known) else { return nil }
             let sides = mark.rects.flatMap { [$0.minX, $0.minY, $0.width, $0.height] }, ink = [mark.ink.r, mark.ink.g, mark.ink.b, mark.ink.a]
             return .list([.list(way), .list(ink.map { .double($0) }), .list(sides.map { .double($0) })])
         }
@@ -597,7 +581,7 @@ final class RustHostedPage {
 
     func shownOpacity(of e: Element) -> Double? {
         var known: [ObjectIdentifier: [Value]] = [:]
-        guard let way = way(to: e, &known), var answer = observe([.string("shownOpacity"), .list(way), .double(clock.now)]) else { return nil }
+        guard let way = runtime?.pagePath(to: e, &known), var answer = observe([.string("shownOpacity"), .list(way), .double(clock.now)]) else { return nil }
         return answer.double()
     }
 
@@ -609,7 +593,7 @@ final class RustHostedPage {
         let asked = holds
         holds = []
         for hold in asked {
-            let way = hold.element?.element.flatMap { self.way(to: $0, &known) }
+            let way = hold.element?.element.flatMap { self.runtime?.pagePath(to: $0, &known) }
             guard observe([.string("hold"), way.map { .list($0) } ?? .null, .double(hold.at)]) != nil else { return false }
         }
         return tick()
@@ -618,7 +602,7 @@ final class RustHostedPage {
     func conceal(_ elements: [Element]) -> Bool {
         guard concealsAgain && !elements.isEmpty || !concealed.elementsEqual(elements, by: { $0.element === $1 }) else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        let ways = elements.compactMap { way(to: $0, &known).map(Value.list) }
+        let ways = elements.compactMap { runtime?.pagePath(to: $0, &known).map(Value.list) }
         (concealed, concealsAgain) = (elements.map(\.link), false)
         guard var answer = observe([.string("conceal"), .list(ways)]), let changes = answer.byte() else { return false }
         return changes == 0 || tick()
@@ -630,7 +614,7 @@ final class RustHostedPage {
         pulsed = running
         guard !landing.isEmpty || !new.isEmpty else { return true }
         var known: [ObjectIdentifier: [Value]] = [:]
-        let ways = landing.compactMap { $0.element.flatMap { way(to: $0, &known) }.map(Value.list) }
+        let ways = landing.compactMap { $0.element.flatMap { runtime?.pagePath(to: $0, &known) }.map(Value.list) }
         landing = []
         if !ways.isEmpty, observe([.string("landMotions"), .list(ways)]) == nil { return false }
         let signs = new.compactMap { pulse in pulse.row.element.map { Value.list([.int(0), .string($0.style.id), .double(pulse.start)]) } }
@@ -643,12 +627,12 @@ final class RustHostedPage {
 
     func revealFocus(_ element: Element) {
         var known: [ObjectIdentifier: [Value]] = [:]
-        if let path = way(to: element, &known) { _ = send([[.int(19), .list(path)]], at: .zero, modifiers: 0) }
+        if let path = runtime?.pagePath(to: element, &known) { _ = send([[.int(19), .list(path)]], at: .zero, modifiers: 0) }
     }
 
     func ghost(of row: Element) -> RowGhost? {
         var known: [ObjectIdentifier: [Value]] = [:]
-        guard let way = way(to: row, &known), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
+        guard let way = runtime?.pagePath(to: row, &known), var reader = observe([.string("watchRow"), .list(way)]), let id = reader.integer(8) else { return nil }
         recordsRows = true
         return RowGhost(Int(bitPattern: UInt(id)), self)
     }

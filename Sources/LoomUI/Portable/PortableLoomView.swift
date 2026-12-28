@@ -312,6 +312,7 @@ final class LoomPlainSurface: LoomViewSurface {
     init(_ request: LoomViewSurfaceRequest) {
         session = LoomLayoutSession(document: request.document, state: request.state, measurer: measurer, environment: request.environment,
                                     libraries: request.context.libraries, trust: request.trust, maximumElements: request.context.maximumElements, visibleRowsOnly: request.context.virtualizesLists)
+        session.engine.presentsPlacement = true
         wear(request.context.theme)
     }
 
