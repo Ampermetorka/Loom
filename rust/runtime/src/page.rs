@@ -3357,11 +3357,11 @@ impl<'doc> Page<'doc> {
                 && let Some(scroll) = tree.scroll(e)
                 && tree.n(e).kind == crate::layout::tree::Kind::Scroll
             {
-                let Some(mut bounds) = view.slid_frame(parent, slide) else { return Ok(None) };
-                let inset = top.max(scroll.inset_top);
-                bounds.y += inset;
-                bounds.height -= inset + scroll.inset_bottom.max(0.);
-                visible = crate::controls::popover::clipped_anchor(frame, bounds);
+                let (top, bottom) = (top.max(scroll.inset_top), scroll.inset_bottom.max(0.));
+                if top != 0. || bottom != 0. {
+                    visible = view.inset_scroll_frame(parent, slide, top, bottom)
+                        .and_then(|bounds| crate::controls::popover::clipped_anchor(frame, bounds));
+                }
             }
             current = self.session.instances()[parent as usize].parent;
         }

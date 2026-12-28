@@ -1916,8 +1916,16 @@ impl ControlPage {
         self.slid_frame(instance, None)
     }
 
-    pub fn slid_frame(&self, instance: u32, slide: Option<crate::page::Scroll>) -> Option<crate::model::Frame> {
-        self.placed(instance, self.nodes.get(instance as usize)?.frame, slide, None, |node, frame| self.posed(node, frame))
+    pub fn slid_frame(&self, instance: u32, slide: Option<crate::page::Scroll>) -> Option<Frame> {
+        self.slid_part(instance, self.nodes.get(instance as usize)?.frame, slide)
+    }
+
+    pub(crate) fn inset_scroll_frame(&self, instance: u32, slide: Option<crate::page::Scroll>, top: f64, bottom: f64) -> Option<Frame> {
+        let mut frame = self.nodes.get(instance as usize)?.frame;
+        frame.y += top;
+        frame.height -= top + bottom;
+        if frame.height <= 0. { return None }
+        self.slid_part(instance, frame, slide)
     }
 
     pub(crate) fn unposed_frame(&self, instance: u32) -> Option<Frame> {
@@ -1939,7 +1947,11 @@ impl ControlPage {
     }
 
     fn drawn_part(&self, instance: u32, part: Frame) -> Option<Frame> {
-        self.placed(instance, part, None, None, |node, frame| self.posed(node, frame))
+        self.slid_part(instance, part, None)
+    }
+
+    fn slid_part(&self, instance: u32, part: Frame, slide: Option<crate::page::Scroll>) -> Option<Frame> {
+        self.placed(instance, part, slide, None, |node, frame| self.posed(node, frame))
     }
 
     fn placed(

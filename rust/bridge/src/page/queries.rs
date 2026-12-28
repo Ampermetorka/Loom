@@ -2884,6 +2884,36 @@ VStack(spacing: 0) {
     }
 
     #[test]
+    fn sliding_sticker_menu_clips_in_scroll_points_before_projection() {
+        let id = test_page(r#"ZStack(alignment: .topLeading) { ScrollView {
+            VStack(spacing: 0) {
+                Rect().frame(width: 60, height: 30).id("sticker").onMenu {}
+                Rect().frame(width: 60, height: 200)
+            }
+        }.frame(width: 80, height: 60).contentInsets(top: 10, bottom: 5).anchor(.topLeading).scale(2).offset(x: 40, y: 50).id("list") }.fillWidth().fillHeight()"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        let (revision, list) = {
+            let live = handle.lock().unwrap();
+            let page = &live.as_ref().unwrap().page;
+            (page.snapshot().unwrap().revision, page.named_instance("list").unwrap())
+        };
+        assert!(super::super::page_presented(id, revision));
+        let anchor = |dy| query(id, &[Input::Text("popoverAnchor"), Input::Text("sticker"), Input::Int(list.into()), Input::Double(dy)]);
+        let rect = |bytes: &[u8]| [0, 8, 16, 24].map(|at| f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()));
+        let [x, y, width, height] = rect(&anchor(0.).unwrap());
+        assert_eq!([width, height], [120., 60.]);
+        assert_eq!(rect(&anchor(15.).unwrap()), [x, y, width, 30.]);
+        let menu = |py| query(id, &[Input::Text("pageMenu"), Input::Double(x + 4.), Input::Double(py),
+            Input::Bool(false), Input::Int(list.into()), Input::Double(15.)]).unwrap();
+        assert_eq!(menu(y - 1.), [0]);
+        let hit = menu(y + 1.);
+        assert_eq!(hit[0], 2);
+        assert_eq!(rect(&hit[29..61]), [x, y, width, 30.]);
+        assert!(anchor(30.).is_none());
+        assert!(crate::free(id));
+    }
+
+    #[test]
     fn popover_anchor_follows_the_visible_slice_during_scroll() {
         let id = test_page(r#"ScrollView {
             VStack(spacing: 0) {
