@@ -240,3 +240,46 @@ VStack {
     drop(state);
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+#[test]
+fn a_border_the_host_cannot_paint_does_not_erase_the_page() {
+    let source = r##"state shown = false
+VStack {
+    Rect().frame(width: 20, height: 10).fill("#ff0000")
+    Rect().frame(width: 20, height: 10).fill("#00ff00").border("#1199ff", 2, dash: [6, 4])
+    Rect().frame(width: 20, height: 10).fill("#0000ff")
+}"##;
+    shown(source, |nodes| {
+        for color in [[1., 0., 0., 1.], [0., 1., 0., 1.], [0., 0., 1., 1.]] {
+            assert!(nodes.iter().any(|(_, n)| n.style.color == color));
+        }
+    });
+}
+
+#[test]
+fn a_rejected_layer_is_isolated_and_recovers_on_a_resource_update() {
+    extern "C" fn reject_green(_: usize, event: u32, _: u64, _: u64, _: u32, style: &super::Style, _: *const u8, _: usize, _: *const u64, _: usize) -> bool {
+        event != 0 || style.color != [0., 1., 0., 1.]
+    }
+    let source = r##"state shown = false
+VStack {
+    Rect().frame(width: 20, height: 10).fill("#ff0000")
+    Rect().frame(width: 20, height: 10).fill(shown ? "#00ff00" : "#112233")
+    Rect().frame(width: 20, height: 10).fill("#0000ff")
+}"##;
+    let page = motion_tests::hosted(motion_tests::test_page(source));
+    let id = open();
+    let state = crate::find::<Mutex<Presenter>>(id.id).unwrap();
+    let colors = || state.lock().unwrap().previous.nodes.iter().map(|(_, n)| n.style.color).collect::<Vec<_>>();
+    for (on, reject) in [(true, true), (true, false), (false, false), (true, true)] {
+        let packet = motion_tests::packet(Some(on), None);
+        assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
+        state.lock().unwrap().stamp = None;
+        let sink: super::Sink = if reject { reject_green } else { accept };
+        assert_eq!(present(id.id, page, 2., 0, sink), Some(1));
+        let shown = colors();
+        assert!(shown.contains(&[1., 0., 0., 1.]) && shown.contains(&[0., 0., 1., 1.]));
+        assert_eq!(shown.contains(&[0., 1., 0., 1.]), on && !reject);
+    }
+    assert!(crate::free(id.id) && crate::free(page));
+}

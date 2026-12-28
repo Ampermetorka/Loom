@@ -955,14 +955,9 @@ impl Presenter {
         command: &mut Option<(usize, u32, u32)>,
         mut labels: Option<&mut crate::page::ControlResources<'_>>,
     ) -> Option<Tree> {
-        let Some(scene) = s.layout.native_display_scene(s.display, &mut self.scene) else {
-            self.reason = "Incomplete display scene".into();
-            return None;
-        };
-        if !scene.is_complete() {
-            self.reason = "Incomplete display scene".into();
-            return None;
-        }
+        let (size, grid) = s.display.surface()?;
+        let scene = s.layout.native_display_scene(s.display, &mut self.scene)?;
+        let mut masked = Set::default();
         let mut gradient_tracks = Set::default();
         if !scene.missing.is_empty() {
             const KEYFRAMES: u16 = 72;
@@ -1005,8 +1000,10 @@ impl Presenter {
                     continue;
                 }
                 if !native.contains(&(element, key)) {
-                    self.reason = format!("Missing display operands {key:#x} at element {element}");
-                    return None;
+                    if key == MASK {
+                        masked.insert(element);
+                    }
+                    continue;
                 }
                 if key == KEYFRAMES {
                     gradient_tracks.insert(element);
@@ -1018,9 +1015,7 @@ impl Presenter {
             if self.files.enabled { self.panels.texture(&s, instance, factor) } else { Ok(None) }
         }, |name| self.files.sprites.get(name).cloned(), |_| Ok(None)).is_err() {
             self.reason = "3D scene picture unavailable".into();
-            return None;
         }
-        let (size, grid) = s.display.surface()?;
         let metrics = loom_motion::scale::InterfaceScale { factor: grid.factor, backing: grid.backing };
         let canvas = Frame {
             x: 0.,
@@ -1101,9 +1096,10 @@ impl Presenter {
         let mut around_blurs = Set::default();
         for (at, cmd) in scene.commands.iter().enumerate().filter(|(_, cmd)| plain_blur(cmd).is_some()) {
             last_blur = at;
-            let mut around = s.session.instances().get(cmd.instance as usize)?.parent;
+            let parent = |id: u32| s.session.instances().get(id as usize).and_then(|item| item.parent);
+            let mut around = parent(cmd.instance);
             while let Some(instance) = around.filter(|&instance| around_blurs.insert(instance)) {
-                around = s.session.instances().get(instance as usize)?.parent;
+                around = parent(instance);
             }
         }
         let mut marks = std::mem::take(&mut self.marks);
@@ -1111,8 +1107,7 @@ impl Presenter {
         let blank = Tree::default();
         let known = if initial { &blank } else { &self.previous };
         let mut leaving = leaving::Leaving::of(scene, known, if self.keys.planes || !self.routes.is_empty() { tree.nodes.len() } else { 1 });
-        scene.commands.iter().enumerate().try_for_each(|(i, cmd)| {
-            *command = Some((i, cmd.element, cmd.instance));
+        let mut draw = |i: usize, cmd: &loom_runtime::display::Command, omitted: bool| -> Option<()> {
             if marked > 0 && i <= marked {
                 marks.push(tree.nodes.len() as u32);
             }
@@ -1134,8 +1129,15 @@ impl Presenter {
                 leaving.open(i, true, &mut tree, &mut planes, &groups, canvas, &mut reserve, &stencil_starts)?;
             }
             let copy = u64::from(copies.at(i)) << COPY_SHIFT;
-            if i < painted || absorbed.remove(&i) {
+            if omitted || i < painted || absorbed.remove(&i) {
                 return Some(());
+            }
+            if !masked.is_empty() {
+                let mut element = cmd.element;
+                while element != loom_runtime::layout::tree::NIL {
+                    if masked.contains(&element) { return None; }
+                    element = s.layout.layout.tree.nodes.get(element as usize)?.parent;
+                }
             }
             if matches!(cmd.step, Step::Shadow { .. } | Step::Group { .. })
                 && let Some(own) = own_blur(&scene.commands, i)
@@ -3000,11 +3002,20 @@ impl Presenter {
             }
             tree.add(id, node, place);
             Some(())
-        })?;
+        };
+        let mut omitted_until = 0;
+        for (i, cmd) in scene.commands.iter().enumerate() {
+            if draw(i, cmd, i < omitted_until).is_none() {
+                command.get_or_insert((i, cmd.element, cmd.instance));
+                if let Step::Group { end, .. } = cmd.step {
+                    omitted_until = omitted_until.max(end as usize);
+                }
+            }
+        }
         let last = scene.commands.len();
         if leaving.waits(last) {
-            leaving.open(last, false, &mut tree, &mut planes, &groups, canvas, &mut reserve, &stencil_starts)?;
-            leaving.open(last, true, &mut tree, &mut planes, &groups[..1], canvas, &mut reserve, &stencil_starts)?;
+            let _ = leaving.open(last, false, &mut tree, &mut planes, &groups, canvas, &mut reserve, &stencil_starts);
+            let _ = leaving.open(last, true, &mut tree, &mut planes, &groups[..1], canvas, &mut reserve, &stencil_starts);
         }
         marks.resize(marked + 1, tree.nodes.len() as u32);
         tree.remember(scene, &marks);
@@ -3225,15 +3236,34 @@ pub(crate) fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink
     let changed = !(state.slides.is_empty() && state.changes.is_empty() && state.moves.is_empty() && state.orders.is_empty() && !any_gone);
     let empty = Node::default();
     if changed {
+        let mut replaced = Set::default();
         for &idx in &state.changes {
-            let (id, n) = &next.nodes[idx];
+            let (id, n) = &mut next.nodes[idx];
             if !send(sink, ctx, 0, *id, n) {
-                send(sink, ctx, 6, 0, &empty);
-                return None;
+                *n = Node {
+                    style: Style { kind: 5, frame: n.style.frame, ..Style::default() },
+                    identity: n.identity,
+                    instance: n.instance,
+                    children: std::mem::take(&mut n.children),
+                    ..Node::default()
+                };
+            }
+            if let Some(at) = next.places[idx].1 && old[at].1.style.kind != n.style.kind {
+                state.gone[at] = true;
+                replaced.insert(*id);
             }
         }
+        if !replaced.is_empty() {
+            for (idx, (id, node)) in next.nodes.iter().enumerate() {
+                if replaced.contains(id) || node.children.iter().any(|id| replaced.contains(id)) {
+                    state.orders.push(idx);
+                }
+            }
+            state.orders.sort_unstable();
+            state.orders.dedup();
+        }
         send(sink, ctx, 1, 0, &empty);
-        if any_gone {
+        if any_gone || !replaced.is_empty() {
             let protected = Style { kind: CAPTURE, ..Style::default() };
             for (at, ((id, _), &removed)) in old.iter().zip(&state.gone).enumerate() {
                 if removed {

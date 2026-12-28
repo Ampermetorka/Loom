@@ -1815,10 +1815,11 @@ impl PageLayout {
         {
             return Some(scene);
         }
+        display.surface()?;
         into.native_loops = true;
-        let complete = self.display_scene(display, into);
+        self.display_scene(display, into);
         into.native_loops = false;
-        complete.then_some(into)
+        Some(into)
     }
 
     pub fn display_scene(&self, display: &super::Display, into: &mut Scene) -> bool {
