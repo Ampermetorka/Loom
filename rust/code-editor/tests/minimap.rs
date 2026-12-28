@@ -73,3 +73,13 @@ fn diagnostic_slider_and_scroll_geometry() {
     near(layout.scroll_offset(-10.0, 1000.0, 200.0), 0.0);
     near(layout.scroll_offset(200.0, 1000.0, 200.0), 800.0);
 }
+
+#[test]
+fn ascii_and_unicode_lines_keep_the_same_role_order() {
+    let text = "//x\nView\nif \"x\"\nlabel \"x\"\nplain\r\n//文\nView文\nif \"文\"\nlabel \"文\"\nplain文\r\n\"\u{301}";
+    let (_, roles) = rows(&Raster::new(text, 68.0));
+    let expected = [Role::Comment, Role::View, Role::Keyword, Role::String, Role::Normal];
+    assert_eq!(roles[..5], expected);
+    assert_eq!(roles[5..10], expected);
+    assert_eq!(roles[10], Role::Normal);
+}

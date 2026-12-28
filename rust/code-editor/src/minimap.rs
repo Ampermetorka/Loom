@@ -1,5 +1,5 @@
 use crate::geometry::{Rect, Size};
-use crate::text::{has_prefix, string};
+use crate::text::has_prefix;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -31,17 +31,23 @@ fn is_uppercase(character: &str) -> bool {
     upper == character && lower != character
 }
 
-fn role(text: &str) -> Role {
-    if has_prefix(text, "//") {
+fn role(text: &str, ascii: bool) -> Role {
+    let starts = |prefix: &str| if ascii { text.starts_with(prefix) } else { has_prefix(text, prefix) };
+    if starts("//") {
         return Role::Comment;
     }
-    if loom_strings::characters(text).next().is_some_and(is_uppercase) {
+    let view = if ascii {
+        text.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+    } else {
+        loom_strings::characters(text).next().is_some_and(is_uppercase)
+    };
+    if view {
         return Role::View;
     }
-    if ["state ", "component ", "func ", "import ", "on ", "if ", "for "].iter().any(|word| has_prefix(text, word)) {
+    if ["state ", "component ", "func ", "import ", "on ", "if ", "for "].iter().any(|word| starts(word)) {
         return Role::Keyword;
     }
-    if loom_strings::characters(text).any(|character| character == "\"") {
+    if text.contains('"') && (ascii || loom_strings::characters(text).any(|character| character == "\"")) {
         return Role::String;
     }
     Role::Normal
@@ -129,23 +135,22 @@ impl<'a> Raster<'a> {
                 if first < line_end {
                     let indent = (max_columns - 4.0).min(spaces as f64 * 0.65);
                     let span = (max_columns - indent).min(3f64.max((length - spaces - usize::from(crlf)) as f64 * 0.65));
-                    body(Rect::new(7.0 + indent, row_y(row), span, 1.5), role(&self.text[first..line_end]));
+                    body(Rect::new(7.0 + indent, row_y(row), span, 1.5), role(&self.text[first..line_end], true));
                 }
                 start = next;
                 continue;
             }
-            let units: Vec<u16> = self.text[start..end].encode_utf16().collect();
+            let line = &self.text[start..end];
+            let line = if has_separator { line.strip_suffix('\r').unwrap_or(line) } else { line };
             start = next;
-            let has_crlf = has_separator && units.last() == Some(&13);
-            let line = string(&units[..units.len() - usize::from(has_crlf)]);
-            let trimmed = drop_blanks(&line);
+            let trimmed = drop_blanks(line);
             if trimmed.is_empty() {
                 continue;
             }
             let dropped = line.len() - trimmed.len();
             let indent = (max_columns - 4.0).min(dropped as f64 * 0.65);
             let span = (max_columns - indent).min(3f64.max(loom_strings::characters(trimmed).count() as f64 * 0.65));
-            body(Rect::new(7.0 + indent, row_y(row), span, 1.5), role(trimmed));
+            body(Rect::new(7.0 + indent, row_y(row), span, 1.5), role(trimmed, false));
         }
     }
 }
