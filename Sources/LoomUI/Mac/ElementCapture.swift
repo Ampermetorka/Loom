@@ -418,10 +418,6 @@ private extension TextLayer {
     }
 }
 
-enum LoomParticleColors {
-    static let behaviorsKey = "emitterBehaviors"
-}
-
 #if (DEBUG || LOOM_BENCH) && os(macOS)
   @objc private protocol EmitterBehaviorKind {
     @objc(type) var emitterBehaviorType: String { get }
