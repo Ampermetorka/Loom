@@ -987,6 +987,33 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertTrue(enters(try XCTUnwrap(view.layer))); XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
     }
 
+    func testANewRowDoesNotStartWhereTheRowWhoseLayersItTookWas() throws {
+        let parts = "Rect().background(.accent).frame(width: 20, height: 10); Circle().fill(.accent).frame(width: 10, height: 10); Rect().background(.accent).frame(width: 30, height: 10)"
+        let source = "state rows = []\nScrollView(anchor: .bottom) { List(spacing: 0) { for r in rows key r { VStack(spacing: 0) { \(parts) }.frame(height: 40).id(\"r\" + str(r)) }.rowHeight(40) } }"
+        let (view, _) = try makeHostedView(source, state: ["rows": .list((0..<4).map(Value.int))], size: CGSize(width: 100, height: 160))
+        flush(view)
+        let root = try XCTUnwrap(view.layer), motion = LoomRowMotion(policy: .init(document: try LoomCompiler.compile(Self.fixture("rust-bottom-spacer"))))
+        let removed = Set(view.attachmentLayers(id: "r0"))
+        motion.begin(view: view, removing: [0], rows: { [:] })
+        XCTAssertTrue(view.runtime.applyListOps("rows", [.remove(key: .int(0), at: 0), .insert(at: 2, record: .int(100))]))
+        view.updateNow()
+        motion.end(.init(slides: true, fadeOut: [0]), view: view, rows: { [:] })
+        let added = view.attachmentLayers(id: "r100"), kept = view.attachmentLayers(id: "r1")
+        XCTAssertFalse(removed.isDisjoint(with: added)); XCTAssertFalse(kept.isEmpty)
+        for layer in added { XCTAssertNil(layer.animation(forKey: LoomRowMotion.positionKey), "\(layer.frame)") }
+        for layer in kept { XCTAssertEqual(try XCTUnwrap(LoomLayerPresentation.frame(of: layer, in: root)).minY, layer.convert(layer.bounds, to: root).minY + 40, accuracy: 0.25) }
+        let places = added.map { $0.convert($0.bounds, to: root).minY }
+        motion.begin(view: view, removing: [19], rows: { [:] })
+        XCTAssertTrue(view.runtime.applyListOps("rows", [.insert(at: 4, record: .int(101))])); view.updateNow()
+        motion.end(.init(slides: true), view: view, rows: { [:] })
+        XCTAssertEqual(view.attachmentLayers(id: "r100"), added)
+        for (layer, place) in zip(added, places) {
+            XCTAssertEqual(layer.convert(layer.bounds, to: root).minY, place - 40, accuracy: 0.25)
+            XCTAssertEqual(try XCTUnwrap(LoomLayerPresentation.frame(of: layer, in: root)).minY, place, accuracy: 0.25)
+        }
+        XCTAssertTrue(view.rustDeferredLayout)
+    }
+
     func testRustListRetiresAtTheOldPositionAndKeepsItsBackdropOnEntry() throws {
         let source = "state rows = [\"rest\": []]\nScrollView { List(spacing: 0) { for r in rows.rest key r { Rect().background(.accent).frame(height: 20).fillWidth().id(\"r\" + str(r)) }.rowHeight(20) } }"
         let (view, _) = try makeHostedView(source, state: ["rows": .record(["rest": .list((0..<200).map(Value.int))])], size: CGSize(width: 100, height: 100))

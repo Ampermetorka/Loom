@@ -2229,6 +2229,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             layer = dl;
         }
         setObj(display->_layers, identifier, layer);
+        [layer setValue:@(CACurrentMediaTime()) forKey:@"loomOwned"];
     } else if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         dl = (LoomDisplayLayer *)layer;
     }
