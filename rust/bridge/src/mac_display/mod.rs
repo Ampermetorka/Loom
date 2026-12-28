@@ -2021,10 +2021,14 @@ impl Presenter {
                 }
                 Step::Group { effect, end: stop } => {
                     end = Some(stop as usize);
-                    if matches!(effect, Effect::Transform(_) | Effect::Opacity(_) | Effect::Blur(_))
-                        && let Some(frame) = artwork_frame(scene.commands.get(i + 1..stop as usize)?, cmd.instance)
-                    {
-                        style.rect(snap_frame(frame));
+                    if matches!(effect, Effect::Transform(_) | Effect::Opacity(_) | Effect::Blur(_)) {
+                        if let Some(frame) = artwork_frame(scene.commands.get(i + 1..stop as usize)?, cmd.instance) {
+                            style.rect(snap_frame(frame));
+                        } else if let Some(((width, height), _)) = own_sizes
+                            && matches!(effect, Effect::Transform(_) | Effect::Opacity(_))
+                        {
+                            style.rect(snap_frame(Frame { width, height, ..canvas }));
+                        }
                     }
                     match effect {
                         Effect::Clip(shell) => {
