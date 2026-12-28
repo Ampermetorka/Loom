@@ -3,7 +3,7 @@ use crate::{
     CompileError, Expr, Instr, Lexer, Parser, Record, TokenKind, Value,
     fixture::{
         self, Block,
-        expression::{self, Resolver},
+        expression::{self, EvaluationError, Resolver},
     },
     json, vm,
 };
@@ -137,12 +137,16 @@ impl Output {
         };
         let result = match op {
             "expression" => Ok(expression::source(expression)),
-            "failure" => expression::failure(expression, &host, compute),
-            _ => expression::evaluate(expression, &host, compute).map(|value| fixture_json(&value)),
+            "failure" => expression::failure_checked(expression, &host, compute),
+            _ => expression::evaluate_checked(expression, &host, compute).map(|value| fixture_json(&value)),
         };
         match result {
             Ok(text) => self.fields.push(("text", Value::string(&text))),
-            Err(message) => self.fields.push(("fixtureError", Value::string(&message))),
+            Err(EvaluationError::Message(message)) => self.fields.push(("fixtureError", Value::string(&message))),
+            Err(EvaluationError::Diagnostic(error)) => {
+                self.fields.push(("fixtureError", Value::string(&error.to_string())));
+                return Err(*error);
+            }
         }
         Ok(())
     }
@@ -152,6 +156,33 @@ impl Output {
 mod tests {
     use super::super::tests::run;
     use crate::Value;
+
+    #[test]
+    fn fixture_errors_keep_the_location_of_the_failing_expression() {
+        let constant = r#"{"operation":"constant","keyword":"scenario","source":"scenario \"night\" {\n    theme(dark)\n}","block":0,"step":0,"arg":0}"#;
+        let call = r#"{"operation":"evaluate","source":"true &&\n  round(1.25, 1) == 1"}"#;
+        let explain = call.replace("evaluate", "failure");
+        for (request, line, column, message) in [
+            (constant, 2, 11, "expected a constant, got dark"),
+            (call, 2, 3, "round takes one argument"),
+            (&explain, 2, 3, "round takes one argument"),
+        ] {
+            let (reply, _) = run(request, &|_, _| None);
+            let failure = reply.get("failure").and_then(Value::as_record).unwrap();
+            assert_eq!(failure.get("line").and_then(Value::as_int), Some(line));
+            assert_eq!(failure.get("column").and_then(Value::as_int), Some(column));
+            assert_eq!(failure.get("message").and_then(Value::as_str), Some(message));
+            let old = format!("{line}:{column}: {message}");
+            assert_eq!(reply.get("fixtureError").and_then(Value::as_str), Some(old.as_str()));
+        }
+    }
+
+    #[test]
+    fn host_refusals_are_not_compiler_diagnostics() {
+        let (reply, _) = run(r#"{"operation":"evaluate","source":"items"}"#, &|_, _| None);
+        assert_eq!(reply.get("fixtureError").and_then(Value::as_str), Some("cannot resolve state"));
+        assert!(reply.get("failure").is_none());
+    }
 
     #[test]
     fn fixture_values_distinguish_integers_from_whole_doubles() {
