@@ -343,6 +343,17 @@ crate::border! {
     answer loom_markdown_substitute = crate::markdown::substitute;
 }
 
+#[unsafe(no_mangle)]
+extern "C" fn loom_compiler_run(call: Option<crate::page::host::Call>) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::bytes(|| {
+        let host = crate::page::host::Asker::new(0, call?);
+        let input = host.ask_with(0, &mut Vec::new(), |bytes| Some(bytes.to_vec()))?;
+        loom_compiler::service::request(&input, &|kind, mut request| {
+            host.ask_with(kind, &mut request, |bytes| Some(bytes.to_vec()))
+        })
+    }))
+}
+
 #[cfg(feature = "language-server")]
 crate::border! {
     fill loom_language_server_run = crate::language_server::run;
