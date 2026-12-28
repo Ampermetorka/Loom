@@ -2092,16 +2092,11 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             if natives[id] == nil, showPreview(e) { continue }
             if releasedNatives.count > 0, natives[id] == nil, releasedNatives.contains(e) { continue }
             liveNative.insert(id)
-            let control: LoomNativeControl
-            let created: Bool
-            if let n = natives[id] {
-                control = n
-                created = false
-            } else {
+            let control: LoomNativeControl, created: Bool
+            if let n = natives[id] { (control, created) = (n, false) } else {
                 guard LoomHostedField.admits(replacing: false, trusted: trust == .app, count: natives.count) else { continue }
                 guard let n = attachNative(e, id: id, into: container?.view.document ?? raisedParent) else { continue }
-                control = n
-                created = true
+                (control, created) = (n, true)
                 noteFollowCandidate(id, control)
             }
             if let presentationHost, created || control.view.superview !== presentationHost { presentedChanged = true }
@@ -2501,7 +2496,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             guard let self, let e else { return }
             if rustDeferredLayout, e.kind == .tokenField { nativeStamps[id] = nil; rustPage?.inputsChanged = true }
             nativeChanged(e, value)
-        }) else { return nil }
+        }) else { if rustDeferredLayout, e.kind == .media { rustPage?.inputsChanged = true }; return nil }
         retire(natives.updateValue(n, forKey: id))
         accessibilityGroupContext = nil
         if let player = n as? LoomMediaPlaybackControl {

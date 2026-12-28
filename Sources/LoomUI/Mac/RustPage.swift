@@ -2552,8 +2552,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             guard page != nil else { return }
             let nextSurface = currentSurface()
             if !scrollingToRow, events.isEmpty, (runtime.pageSession as? LoomRustSession)?.dirty != true, onlyScrolls(nextSurface) {
-                placeLooseFields()
-                return
+                if inputsChanged { placeHostedLayers() }
+                placeLooseFields(); return
             }
             (slid, shown) = (nil, 0)
             self.surface = nextSurface
