@@ -418,7 +418,7 @@ pub struct PageLayout {
     pub(crate) entrances: crate::display::Entrances,
     pub(crate) partings: crate::display::Partings,
     pub(crate) row_moves: crate::display::RowMoves,
-    pub(crate) pinned: Vec<(u32, Vec<super::window::PinnedRow>)>,
+    pub(crate) pinned: Vec<(u32, bool, Vec<super::window::PinnedRow>)>,
     pub structural_animation: f64,
     pub(crate) animates: bool,
     pub(crate) host_animates: bool,

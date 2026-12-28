@@ -972,7 +972,7 @@ impl PageLayout {
         let mut pool = std::mem::take(&mut self.scratch.pin_pool);
         self.fill_pins(viewport, PINNED_ROWS, &[], &mut held, &mut pool);
         if self.layout.left_places.is_some() && self.pinned.is_empty() {
-            self.pinned.extend(held.iter().map(|pin| (pin.scroll, pin.rows.clone())));
+            self.pinned.extend(held.iter().map(|pin| (pin.scroll, pin.edge, pin.rows.clone())));
         }
         let mut places = std::mem::take(&mut self.scratch.survivor_places);
         let mut starts = std::mem::take(&mut self.scratch.survivor_starts);

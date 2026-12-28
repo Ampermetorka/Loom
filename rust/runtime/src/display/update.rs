@@ -272,7 +272,7 @@ impl PageLayout {
         let update = update.filter(|update| update.curve.duration > AT_ONCE);
         let faded = self.queue_row_moves(update.map(|update| update.curve));
         if update.is_none() && (!self.movers.shows_exits || self.layout.left_offsets.is_empty()) { return; }
-        self.shift_scrolls();
+        self.shift_scrolls(update.is_some());
         if update.is_none() && self.movers.updates.shifts.is_empty() { return; }
         for (e, old) in places {
             let node = self.layout.tree.n(e);
@@ -291,7 +291,7 @@ impl PageLayout {
         }
     }
 
-    fn shift_scrolls(&mut self) {
+    fn shift_scrolls(&mut self, is_animated: bool) {
         let offsets = std::mem::take(&mut self.layout.left_offsets);
         for (at, &(scroll, old)) in offsets.iter().enumerate() {
             let tree = &self.layout.tree;
@@ -303,11 +303,14 @@ impl PageLayout {
             if by == [0.0; 2] {
                 continue;
             }
-            let held = if tree.n(scroll).kind == Kind::HScroll {
+            let pinned = self.pinned.iter().find(|pinned| pinned.0 == scroll);
+            let drift = pinned.and_then(|(_, _, rows)| self.drift(scroll, rows));
+            if !is_animated && (drift.is_none() || pinned.is_some_and(|pin| pin.1)) {
+                continue;
+            }
+            let held = if !is_animated || tree.n(scroll).kind == Kind::HScroll {
                 by[1]
             } else {
-                let pinned = self.pinned.iter().find(|pinned| pinned.0 == scroll);
-                let drift = pinned.and_then(|(_, rows)| self.drift(scroll, rows));
                 drift.unwrap_or(if tree.sticks_to_bottom(scroll) { 0.0 } else { by[1] })
             };
             let slid = by[1] - held;
