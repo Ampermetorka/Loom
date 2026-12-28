@@ -884,6 +884,9 @@ impl Pen<'_> {
                 *end = now as u32;
             }
             if now == at as usize + 1 {
+                if !self.unseen && matches!(self.into.commands[at as usize].step, Step::Group { effect: Effect::Capture(_), .. }) {
+                    continue;
+                }
                 if matches!(self.into.commands[at as usize],
                     Command { step: Step::Group { effect, .. }, element, .. }
                     if (effect.is_look() || matches!(effect, Effect::Clip(_) | Effect::Transform(_))) && self.into.exits.leaves_from(element))

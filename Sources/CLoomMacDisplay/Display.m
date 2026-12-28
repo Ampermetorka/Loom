@@ -195,7 +195,8 @@ enum {
     LoomDirtyShadow     = 1u << 8,
     LoomDirtyTransform  = 1u << 9,
     LoomDirtySublayers  = 1u << 10,
-    LoomDirtyUnpoolable = 1u << 11
+    LoomDirtyUnpoolable = 1u << 11,
+    LoomDirtyCapture     = 1u << 12
 };
 
 @interface NSObject (LoomLayerFilter)
@@ -1279,10 +1280,24 @@ static inline void detachInline(LoomMacDisplay *display, LoomDisplayLayer *dl) {
     dl->_inlineMedia = nil;
 }
 
+static void roundedMask(LoomMacDisplay *display, CALayer *layer, CGRect bounds, CGFloat radius) {
+    CAShapeLayer *mask = (CAShapeLayer *)layer.mask ?: dequeueShape(display);
+    mask.frame = bounds;
+    CGPathRef path = CGPathCreateWithRoundedRect((CGRect){CGPointZero,bounds.size},radius,radius,NULL);
+    mask.path = path;
+    CGPathRelease(path);
+    layer.mask = mask;
+}
+
 static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
     if (!layer) return;
     if ([layer isKindOfClass:LoomDisplayLayer.class]) {
         LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
+        if ((dl->_dirty & LoomDirtyCapture) && display.protectLayer) {
+            dl.hidden = YES;
+            [dl removeFromSuperlayer];
+            display.protectLayer(dl, NO);
+        }
         playLoops(display, dl, &dl->_loops, NULL, 0);
         detachInline(display, dl);
         if (display.removalDuration > 0 && dl->_poolKind == 3 && dl.contents && dl.superlayer) {
@@ -1895,10 +1910,15 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             break;
         }
         case captureGroup:
-            dl->_dirty |= LoomDirtyUnpoolable;
-            if (!layer.mask && display.protectLayer) display.protectLayer(layer);
+            dl->_dirty |= LoomDirtyUnpoolable | LoomDirtyCapture;
+            if (!layer.mask && display.protectLayer) display.protectLayer(layer, YES);
             layer.hidden = !layer.mask;
             layer.mask.frame = bounds;
+            if (s->flags & 1) {
+                roundedMask(display,layer.mask,layer.mask.bounds,s->radii[0]);
+            } else {
+                layer.mask.mask = nil;
+            }
             break;
         case heldRow:
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
@@ -2533,13 +2553,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             break;
         }
         case 14: {
-            CAShapeLayer *mask = (CAShapeLayer *)layer.mask ?: dequeueShape(display);
-            mask.frame = bounds;
-            CGPathRef path = CGPathCreateWithRoundedRect((CGRect){CGPointZero,bounds.size},s->radii[0],s->radii[0],NULL);
-            mask.path = path;
-            CGPathRelease(path);
+            roundedMask(display,layer,bounds,s->radii[0]);
             if (dl) dl->_dirty |= LoomDirtyMask;
-            layer.mask = mask;
             break;
         }
         case 5:

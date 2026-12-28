@@ -155,6 +155,24 @@ fn a_partially_visible_row_keeps_its_bottom_divider() {
 }
 
 #[test]
+fn capture_groups_keep_empty_surfaces_and_own_their_shape() {
+    let source = r##"state shown = false
+    VStack {
+        Rect().frame(width: 10, height: 10).preventsCapture()
+        Rect().fill("#00ff00").frame(width: 80, height: 80).mask("circle").preventsCapture()
+    }.frame(width: 300, height: 100)"##;
+    shown(source, |nodes| {
+        let mut groups = nodes.iter().map(|(_, node)| node).filter(|n| n.style.kind == super::CAPTURE);
+        assert!(groups.next().unwrap().children.is_empty());
+        let ring = groups.next().unwrap();
+        assert_eq!(ring.style.flags, 1);
+        assert_eq!(ring.style.radii, [40.; 4]);
+        assert_eq!(ring.children.len(), 1);
+        assert!(groups.next().is_none());
+    });
+}
+
+#[test]
 fn a_page_shows_protected_pictures_only_inside_separate_capture_masks() {
     let source = r##"state shown = false
 VStack {

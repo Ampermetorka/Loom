@@ -536,11 +536,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         LoomLayerTransaction.begin(animated: false)
         paintBackground(appliedTheme)
         let result = pipeline.recolor(appliedTheme, root: runtime.root)
-        #if !LOOM_NO_SWIFT_ENGINE
-        let press = renderer.pressTarget
-        if let hovered { applyStateBackground(hovered, pressed: press === hovered, animated: false) }
-        if let press, press !== hovered, press.style.pressColor != nil { applyStateBackground(press, pressed: true, animated: false) }
-        #endif
         recolorNatives()
         LoomLayerTransaction.commit()
         themeStats.boundLayers += result.layers

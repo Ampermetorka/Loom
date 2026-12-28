@@ -2307,6 +2307,16 @@ impl Presenter {
                             } else if let Some(shell) = kind.shell(bounds) {
                                 style.kind = 14;
                                 style.shell(shell);
+                                if let Some(next) = scene.commands.get(i + 1)
+                                    && next.instance == cmd.instance
+                                    && let Step::Group { effect: Effect::Capture(frame), end } = next.step
+                                    && stop == end && bounds == snap_frame(frame)
+                                {
+                                    style.kind = CAPTURE;
+                                    style.flags = 1;
+                                    capture_end = capture_end.max(stop as usize);
+                                    absorbed.insert(i + 1);
+                                }
                             } else if let Some(loom_runtime::display::MaskOperand::Image {
                                 name,
                                 slice,

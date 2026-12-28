@@ -106,7 +106,14 @@ extension LoomRustSession {
 
 private extension LoomMacDisplay {
     func bindPageLayers() -> () -> Void {
-        protectLayer = LoomCaptureMask.protect
+        var masks: [LoomCaptureMask] = []
+        protectLayer = { layer, active in
+            if !active {
+                if let mask = layer.mask as? LoomCaptureMask, masks.count < 32 { mask.mask = nil; masks.append(mask) }
+                layer.mask = nil
+            } else if let mask = masks.popLast() { layer.mask = mask }
+            else { LoomCaptureMask.protect(layer) }
+        }
         detachInline = { ($0 as? LoomInlineEmoji)?.removeAll() }
         bindDeferredPaint = { TextRasterizer.shared.bindDeferred($0, to: $1) }
         blurLayer = { radius, scale, rect, flags, contentsScale in
@@ -153,11 +160,7 @@ private final class ArrivingPicture {
 }
 
 final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
-    #if LOOM_NO_SWIFT_ENGINE
     static var isOn = true
-    #else
-    static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" || LoomSwiftTrial.enabled
-    #endif
     private final class OpeningText {
         let key: TextKey, theme: Int
         var metrics: [CGFloat: (CGSize, Bool?)] = [:]
