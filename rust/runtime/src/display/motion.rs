@@ -1510,6 +1510,7 @@ impl PageLayout {
         let restarts = known && self.movers.motions.get(&e).is_some_and(|motion| {
             motion.paint != self.movers.paint && motion.paint != self.movers.paint.wrapping_sub(1)
         }) && self.in_mask(e);
+        let lifts = self.is_lifted(e);
         let (theme, movers) = (&self.theme, &mut self.movers);
         if let Some(motion) = left_motion {
             movers.add(e, motion);
@@ -1729,6 +1730,9 @@ impl PageLayout {
         }
         if lag == 0.0 && tail == 0.0 {
             movers.naps.visit(e);
+        }
+        if motion.center.runs() && lifts {
+            shown.fill = self.row_moves.backs_lifted(shown.fill);
         }
         (wake.is_some() || is_scrubbed || keeps_shown || shown.window.is_some()).then_some((shown, wake))
     }

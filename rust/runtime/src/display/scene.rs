@@ -2133,6 +2133,10 @@ impl Traversal<'_> {
                 height: (content.height + dh).max(0.),
             };
         }
+        if let Some(color) = entrance.and_then(|p| self.lifted_backdrop(e, p.opacity)) {
+            let shell = Shell { frame: around(own), radii: [0.; 4], smooth: false };
+            into.commands.push(Command { element: e, instance: self.instance_of(e), step: Step::Fill { shell, color } });
+        }
         if has_effects
             && self.effects.has_cubes()
             && let Self::Layout(page) = self

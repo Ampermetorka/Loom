@@ -252,6 +252,15 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         .with_session(|s| s.refresh_environment(env))
                         .ok()?;
                 }
+                [Input::Text("rowMoves"), fades, backdrop] => {
+                    let backdrop = match backdrop {
+                        Input::Text(token) => Some(token),
+                        Input::Null => None,
+                        _ => return None,
+                    };
+                    live.page.follow_row_moves(integer::<u8>(fades)? != 0, backdrop);
+                    return Some(vec![1]);
+                }
                 [Input::Text("suspend")] => {
                     live.page.suspend_sources();
                     return Some(vec![1]);

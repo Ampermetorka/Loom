@@ -289,11 +289,12 @@ impl PageLayout {
         let is_structural = self.movers.updates.rearranged;
         let structural = (self.structural_animation > 0.0 && (is_structural || places.iter().any(grows)))
             .then(|| Update { curve: Curve::named("easeOut", self.structural_animation, 0.0), only_moves: true });
+        let faded = self.queue_row_moves(asked.or(structural).map(|update| update.curve));
         let Some(update) = asked.or(structural) else { return };
         self.entrances.update_duration = self.entrances.update_duration.max(update.curve.duration);
         for (e, old) in places {
             let node = self.layout.tree.n(e);
-            if !self.layout.tree.is_live(e) || node.kind.transparent() || !self.was_shown(e) {
+            if !self.layout.tree.is_live(e) || node.kind.transparent() || !self.was_shown(e) || !faded.is_empty() && self.is_part_of(e, &faded) {
                 continue;
             }
             let layer = self.layer(e, old);

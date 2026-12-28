@@ -10,7 +10,9 @@ final class RustHostedPage {
     private struct Unowned { weak var page: RustHostedPage? }
     private struct Opening: Equatable { let runtime: ObjectIdentifier, theme: Int, isDark: Bool, locale: String }
     private struct Surface: Equatable { let size: CGSize, scale: Double, flags: Int }
+    struct RowRules: Equatable { var fades = false, backdrop: String? }
     private var now = 0.0
+    var rowRules = RowRules() { didSet { if rowRules != oldValue { sendRowRules() } } }
 
     private let host: UInt64
     private var page: LoomBridgeObject?, opening: Opening?, surface: Surface?
@@ -119,7 +121,13 @@ final class RustHostedPage {
             reason = reason ?? "open refused"
             return false
         }
+        if rowRules != RowRules() { sendRowRules() }
         return readMotion()
+    }
+
+    private func sendRowRules() {
+        let packet = Array("LPS1".utf8) + Self.packet(.list([.string("rowMoves"), .int(rowRules.fades ? 1 : 0), rowRules.backdrop.map { .string($0) } ?? .null]))
+        _ = try? page?.use { loom_page_advance($0, packet, packet.count) }.bytes()
     }
 
     private func readMotion() -> Bool {
@@ -299,6 +307,7 @@ extension Screen {
         if needsSwiftLayout { runHandlers(in: size, at: time) }
         let held = hostedPage ?? RustHostedPage()
         hostedPage = held
+        held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
         let flags = (theme.isDark ? 1 : 0) | (rightToLeft ? 2 : 0) | (LoomStandardLibrary.reduceMotion ? 4 : 0) | 16 | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0)
         guard held.update(runtime, palette: theme, type: type, trust: trust, size: size, scale: scale, time: time, flags: flags) else { return refuse(held.reason ?? "page refused") }
         return nil

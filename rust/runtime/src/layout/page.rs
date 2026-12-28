@@ -71,7 +71,7 @@ pub(crate) fn input<'a>(values: Values<'a>, value: Value) -> Result<Input<'a>> {
     })
 }
 
-pub(super) struct Learned {
+pub(crate) struct Learned {
     pub facts: RowFacts,
     edit: Option<Edit>,
     in_place: bool,
@@ -376,6 +376,7 @@ pub struct PageLayout {
     pub(crate) watched: Map<u32, crate::display::Watched>,
     pub(crate) entrances: crate::display::Entrances,
     pub(crate) partings: crate::display::Partings,
+    pub(crate) row_moves: crate::display::RowMoves,
     pub(crate) pinned: Vec<(u32, Vec<super::window::PinnedRow>)>,
     pub structural_animation: f64,
     pub(crate) animates: bool,
@@ -403,13 +404,13 @@ pub struct PageLayout {
     pub(super) children: Vec<u32>,
     pub(super) removed: Vec<u32>,
     pub(super) flights: Flights,
-    pub(super) lists: Vec<u32>,
+    pub(crate) lists: Vec<u32>,
     pub(crate) scrolls: Vec<u32>,
     pub(super) margins: Margins,
-    keys: Map<u32, (u64, Vec<u64>)>,
+    pub(crate) keys: Map<u32, (u64, Vec<u64>)>,
     row_buffers: Option<RowLayoutBuffers>,
     pub(super) targets: Vec<Target>,
-    pub(super) facts: Map<InstanceId, Learned>,
+    pub(crate) facts: Map<InstanceId, Learned>,
     inputs: Map<u32, RowInputs>,
     const_inks: Vec<[Ink; 2]>,
     const_inks_gen: u64,
@@ -547,6 +548,7 @@ impl Default for PageLayout {
             watched: Default::default(),
             entrances: Default::default(),
             partings: Default::default(),
+            row_moves: Default::default(),
             pinned: Vec::new(),
             structural_animation: 0.0,
             animates: false,

@@ -1074,8 +1074,13 @@ impl PageLayout {
             })
     }
 
+    #[inline(always)]
     pub(super) fn is_layered(&self, e: u32) -> bool {
-        self.raised != 0 && self.has_raised_child(e, 0)
+        self.raised != 0 && self.layers_children(e)
+    }
+
+    fn layers_children(&self, e: u32) -> bool {
+        self.has_raised_child(e, 0) || self.lifts_child(e)
     }
 
     fn has_raised_child(&self, e: u32, level: usize) -> bool {
@@ -1139,6 +1144,9 @@ impl PageLayout {
             let depth = |id: u32| self.paints[id as usize].depth;
             depth(a).partial_cmp(&depth(b)).unwrap_or(std::cmp::Ordering::Equal)
         });
+        if self.has_lifts() {
+            order[first..].sort_by_key(|&id| self.is_lifted(id));
+        }
     }
 
     pub(crate) fn repaint(&mut self, e: u32) {

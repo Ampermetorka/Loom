@@ -585,6 +585,10 @@ impl<'doc> Page<'doc> {
         self.host_changed |= self.layout.set_host_rows(rows);
     }
 
+    pub fn follow_row_moves(&mut self, fades: bool, backdrop: Option<&str>) {
+        self.layout.follow_row_moves(fades, backdrop);
+    }
+
     pub fn set_looks_ahead(&mut self, on: bool) {
         self.looks_ahead = on;
     }

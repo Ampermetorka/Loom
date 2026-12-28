@@ -64,6 +64,7 @@ pub use chart::{
 mod affine;
 mod flight;
 mod row_flight;
+mod row_moves;
 pub(crate) use row_flight::RowFlight;
 mod matched;
 pub(crate) use matched::Matches;
@@ -74,6 +75,7 @@ pub(crate) use element_transition::Entrances;
 pub use element_transition::{Departure, ExitGroups, Exits, ExitPlacementSample, ExitSample, ExitShadowSample, ExitSource};
 pub use keyframes::{ExitOpacity, ExitScale};
 pub(crate) use element_transition::Partings;
+pub(crate) use row_moves::RowMoves;
 pub use motion::{ExitColor, ExitSlides, Slid, SlidSides};
 pub use voice_blob::LeavingWave;
 mod keyframes;
