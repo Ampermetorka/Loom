@@ -2237,13 +2237,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     }
 
     struct MenuTarget { let element: Element, local: CGPoint, segment: Int }
-    enum ContextHit { case none, fallback, hit(MenuTarget) }
+    enum ContextHit { case none, fallback, action, hit(MenuTarget) }
 
     func contextMenu(at point: CGPoint) -> ContextHit {
         if view.runtime.hasPendingChanges { view.updateNow() }
-        let p = view.projectedPoint(fromView: point), text = view.textMenu != nil || view.pointerCensus.contains(.textActions)
-        guard var r = answer([.string("contextMenu"), .double(p.x), .double(p.y), .bool(text)], geometry: true), let kind = r.byte() else { return .fallback }
-        if kind == 0 { return .none }
+        let p = view.projectedPoint(fromView: point), text = view.textMenu != nil || !view.rustOnly && view.pointerCensus.contains(.textActions)
+        guard var r = answer([.string(view.rustOnly ? "pageMenu" : "contextMenu"), .double(p.x), .double(p.y), .bool(text)], geometry: true), let kind = r.byte() else { return .fallback }
+        if kind == 0 || kind == 3 { return kind == 0 ? .none : .action }
         guard kind == 2, r.integer(8) != nil, let node = r.count(), let x = r.double(), let y = r.double(), let frame = r.rect(),
               let segment = r.integer(8), let target = readTarget(&r, node: node), target.style.onMenu != nil else { return .fallback }
         target.adoptSlot(frame, under: nil)
@@ -2395,7 +2395,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return reader?.text()
     }
     private var textTargets: [UInt64: (element: Element, ordinal: UInt32)] = [:]
-    private func textTarget(_ reader: inout LoomRustReader) -> Element? {
+    func textTarget(_ reader: inout LoomRustReader) -> Element? {
         guard let id = reader.integer(8), let node = reader.count(), let ordinal = reader.integer(4),
               let direction = reader.byte(), let frame = reader.rect(),
               let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element) else { return nil }

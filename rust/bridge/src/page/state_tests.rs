@@ -589,6 +589,13 @@ fn page_pointer_dispatches_only_the_hit_text_and_tracks_hover() {
         let at = page.center();
         let hover = |p| page.send(2, p, &[vec![0], vec![1]]);
         let value = |slot| ask(page.0, &[text("read"), int(slot)]).unwrap();
+        use loom_runtime::session::Input;
+        let probe = |name| super::queries::query(page.0, &[Input::Text(name), Input::Double(at[0]), Input::Double(at[1])]);
+        assert_eq!(probe("concealed").is_some(), hit == 2);
+        assert_eq!(probe("inlineAction").is_some(), hit == 3);
+        let menu = super::queries::query(page.0, &[Input::Text("pageMenu"), Input::Double(at[0]), Input::Double(at[1]), Input::Bool(false)]);
+        assert_eq!(menu == Some(vec![3]), hit == 3);
+        assert_eq!(value(0), text(""));
         let answer = hover(at);
         assert!(answer.windows(cursor.len()).any(|r| r == cursor.as_bytes()), "{hit} {answer:?}");
         if hit == 3 {

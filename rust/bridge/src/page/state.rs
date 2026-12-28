@@ -196,28 +196,16 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         | Control::DragBegin { .. } | Control::DragMove { .. } | Control::DragEnd { .. } => None,
                         _ => return None,
                     };
-                    let mut hit = None;
                     let probe = match event {
                         Control::Release { point, cancelled: false, .. } if live.page.holding_text() => Some(point),
                         Control::ContextMenu { point, .. } => Some(point),
                         _ => point,
                     };
-                    let route = match probe {
-                        Some(p) => {
-                            let platform_reorder = !live.metrics.hosted.as_ref().is_some_and(|host| host.raw_inputs);
-                            live.page.pointer_route_with_platform(p, matches!(event, Control::ClickPress { .. }), platform_reorder, command == "pointer",
-                                |spot, session| {
-                                    hit = live.metrics.text_hit(spot, session);
-                                    hit.as_ref().is_some_and(|h| h.press.is_some() || h.selectable)
-                                }).ok()?
-                        }
-                        None => PointerRoute::Page,
+                    let (route, hit) = match probe {
+                        Some(p) => live.pointer_target(p, matches!(event, Control::ClickPress { .. }), command == "pointer")?,
+                        None => (PointerRoute::Page, None),
                     };
                     if route == PointerRoute::Platform && point.is_some() { return None; }
-                    if let Some(h) = &mut hit && let Some(action) = h.action()
-                        && live.page.text_action_handler(action.target).ok()?.is_none() {
-                        h.press = None;
-                    }
                     let glass = if let Control::ClickPress { point, .. } = event {
                         let (glass, opening) = live.page.press_targets(point).ok()?;
                         if command == "pointerDown" {

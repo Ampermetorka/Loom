@@ -340,8 +340,28 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             }.ok()??;
             write_hit(page, hit, &mut w, false)?;
         }
-        [Input::Text("contextMenu"), x, y, Input::Bool(text_menu)] => {
+        [Input::Text(what @ ("inlineAction" | "concealed")), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
+            let (_, hit) = live.pointer_target(point, false, false)?;
+            let hit = hit?;
+            if what == "concealed" {
+                (hit.press == Some(super::TextPress::Hidden)).then_some(())?;
+                w.byte(1)?;
+            } else {
+                let action = hit.action()?;
+                let rect = action.frame;
+                w.count(action.index)?;
+                w.floats(&[rect.x, rect.y, rect.width, rect.height])?;
+                let frame = live.page.control_frame(hit.instance).ok()?;
+                write_lent_target(&live.page, hit.instance, frame, &mut w)?;
+            }
+        }
+        [Input::Text(name @ ("contextMenu" | "pageMenu")), x, y, Input::Bool(text_menu)] => {
+            let point = Point { x: number(x)?, y: number(y)? };
+            if name == "pageMenu" && live.pointer_target(point, false, false)?.1.as_ref().is_some_and(|h| h.action().is_some()) {
+                return Some(vec![3]);
+            }
+            let page = &mut live.page;
             match page.context_menu(point, text_menu).ok()? {
                 loom_runtime::page::ContextMenu::None => w.byte(0)?,
                 loom_runtime::page::ContextMenu::Fallback => w.byte(1)?,

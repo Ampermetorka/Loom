@@ -3330,8 +3330,12 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         releasePointerLock()
         let point = convert(event.locationInWindow, from: nil)
         if onHostSecondaryPointer?(event, point) == true { return }
-        if rustDeferredLayout, !usesNativeParagraphTextInteraction, let page = rustPage {
+        if rustDeferredLayout, rustOnly || !usesNativeParagraphTextInteraction, let page = rustPage {
             switch page.contextMenu(at: point) {
+            case .action:
+                menuEvent = event; defer { menuEvent = nil }
+                _ = page.pointer(15, at: point, window: event.locationInWindow, flags: event.modifierFlags.rawValue, extra: [])
+                return
             case let .hit(hit): if openMenu(hit.element, event: event, local: hit.local, segment: hit.segment) { return }
             case .none: super.rightMouseDown(with: event); return
             case .fallback: break
@@ -3364,19 +3368,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public func textLink(at point: CGPoint) -> (element: Element, target: String, frame: CGRect)? {
-        let element: Element, box: TextBox, local: CGPoint
-        if rustOnly, rustDeferredLayout {
-            guard let hit = rustPage?.text(at: projectedPoint(fromView: point)), !hit.element.style.disabled,
-                  TextSystem.hasMarkup(hit.element), let layout = textBox(hit.element) else { return nil }
-            (element, box, local) = (hit.element, layout, textPoint(hit.element, layout, local: hit.local))
-        } else {
-            prepareInput()
-            guard usesNativeParagraphTextInteraction || pointerCensus.contains(.markupText),
-                  let (target, _) = hitTextInteraction(at: point, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }),
-                  let layout = textBox(target), !layout.links.isEmpty || !layout.quotes.isEmpty else { return nil }
-            (element, box, local) = (target, layout, textPoint(target, layout, root: point))
-        }
-        guard let link = box.linkHit(at: local) else { return nil }
+        if !rustOnly || !rustDeferredLayout { prepareInput() }
+        guard rustDeferredLayout || usesNativeParagraphTextInteraction || pointerCensus.contains(.markupText),
+              let (element, box, local) = hitTextBox(at: point, matching: { !$0.style.disabled && TextSystem.hasMarkup($0) }),
+              let link = box.linkHit(at: local) else { return nil }
         return (element, link.target, link.frame.offsetBy(dx: point.x - local.x, dy: point.y - local.y))
     }
 
@@ -3393,7 +3388,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     func elementCursor(at p: CGPoint) -> NSCursor? { elementCursorName(at: p).flatMap(LoomHostCursor.named) }
 
     public func textAction(at point: CGPoint) -> (id: String, payload: Value, frame: CGRect, cursor: NSCursor)? {
-        prepareInput()
+        if !rustOnly || !rustDeferredLayout { prepareInput() }
         guard let hit = textActionHit(at: point), let e = hit.element else { return nil }
         let origin = rect(of: e).origin
         return (hit.id, hit.payload, hit.frame.offsetBy(dx: origin.x, dy: origin.y), LoomHostCursor.named(hit.cursor) ?? .pointingHand)
