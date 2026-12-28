@@ -1620,7 +1620,7 @@ public final class LoomRuntime {
     var storedHoverHandlers = false, storedScrubHandlers = false, storedDropTargets = false, storedPressHandlers = false, storedPinchHandlers = false, storedScrollHandlers = false, storedLookHandlers = false
     public private(set) var hoverHandlers: Bool { get { storedHoverHandlers } set { storedHoverHandlers = newValue } }
     public private(set) var scrubHandlers: Bool { get { storedScrubHandlers } set { storedScrubHandlers = newValue } }
-    public private(set) var dropTargets: Bool { get { storedDropTargets } set { storedDropTargets = newValue } }
+    public package(set) var dropTargets: Bool { get { storedDropTargets } set { storedDropTargets = newValue } }
     public private(set) var pressHandlers: Bool { get { storedPressHandlers } set { storedPressHandlers = newValue } }
     public private(set) var pinchHandlers: Bool { get { storedPinchHandlers } set { storedPinchHandlers = newValue } }
     public private(set) var scrollHandlers: Bool { get { storedScrollHandlers } set { storedScrollHandlers = newValue } }

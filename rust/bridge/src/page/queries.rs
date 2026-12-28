@@ -201,6 +201,7 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
         [Input::Text("foreground"), x, y] => {
             w.byte(page.foreground_hit(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
         }
+        [Input::Text("takesDrops")] => w.byte(page.takes_drops().ok()?.into())?,
         [Input::Text("dropShield"), x, y, width, height] => {
             let area = loom_runtime::model::Frame { x: number(x)?, y: number(y)?, width: number(width)?, height: number(height)? };
             if let Some(shield) = page.drop_shield(area).ok()? {
@@ -2443,6 +2444,20 @@ fn theme_wallpaper_is_only_needed_while_a_live_paper_reads_it() {
         assert_eq!(super::step(id, Some(&motion_tests::packet(Some(show), None)), Output::Advance).state, crate::DONE);
         assert_eq!(needed(), [u8::from(show)]);
         assert_eq!(phase("host").is_some(), show);
+    }
+    assert!(crate::free(id));
+}
+
+#[test]
+fn drop_registration_tracks_mounted_handlers() {
+    use super::{Output, motion_tests};
+    let id = motion_tests::test_page(r#"
+        state show = false
+        VStack { if show { Rect().frame(width: 100, height: 100).onDropHover { } } }
+    "#);
+    for show in [false, true, false] {
+        assert_eq!(super::step(id, Some(&motion_tests::packet(Some(show), None)), Output::Advance).state, crate::DONE);
+        assert_eq!(query(id, &[Input::Text("takesDrops")]).unwrap(), [u8::from(show)]);
     }
     assert!(crate::free(id));
 }

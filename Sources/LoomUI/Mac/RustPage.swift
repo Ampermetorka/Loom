@@ -826,9 +826,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         display.sceneModel = scene?.usesPageScene == true ? scene?.sceneModel : nil
         display.sceneChanged = { [weak self] in self?.resources += 1; self?.sync(.update) }
         let runtime = view.runtime, theme = view.appliedTheme
-        if !view.dropRegistered, runtime.pageSession != nil, runtime.document.nodes.contains(where: { $0.props.contains { $0.key == .onDrop || $0.key == .onDropHover } }) {
-            view.registerDropTypesIfNeeded()
-        }
         spokenItems.removeAll(); spokenScroll = nil; spokenRowName = ""
         scrollBranches = LoomRustPage.scrollBranches(runtime.document.nodes)
         let colors = LoomRustSession.colors(theme)
@@ -1934,7 +1931,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             let deferred = isLive && view.rustDeferredLayout
             if deferred, !view.keyframeMirrors.isEmpty, !view.runtime.hasPendingChanges { view.syncKeyframeMirrors(resolve: keyframes(of:)) }
             if deferred, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
-            if deferred, view.runtime.dropTargets { view.syncDropShield() }
+            if isLive, view.runtime.document.uses(.onDrop, .onDropHover), var targets = observe([.string("takesDrops")]) {
+                view.runtime.dropTargets = targets.byte() == 1
+                if view.runtime.dropTargets { view.registerDropTypesIfNeeded() }
+                if deferred { view.syncDropShield() }
+            }
             if deferred, !view.interactionHidden.isEmpty { view.applyInteractionHidden() }
             if isLive, hasUpperPlane || deferred && view.dropShield != nil { raisePlane() }
             else if deferred, view.raisedView != nil, !view.runtime.dropTargets { view.syncRaisedView(animation: 0) }
