@@ -1362,10 +1362,10 @@ fn keyframe_turn(turn: &mut Turn, sample: impl Fn(Channel) -> Option<f64>, flips
     }
     let scale = sample(Channel::Scale);
     if let Some(across) = sample(Channel::ScaleX).or(scale) {
-        turn.scale[0] = if flips { -across } else { across };
+        turn.scale[0] *= if flips { -across } else { across };
     }
     if let Some(down) = sample(Channel::ScaleY).or(scale) {
-        turn.scale[1] = down;
+        turn.scale[1] *= down;
     }
     if let Some(across) = sample(Channel::X) {
         turn.offset[0] = if mirrored { -across } else { across };
@@ -1373,6 +1373,33 @@ fn keyframe_turn(turn: &mut Turn, sample: impl Fn(Channel) -> Option<f64>, flips
     if let Some(down) = sample(Channel::Y) {
         turn.offset[1] = down;
     }
+}
+
+#[test]
+fn keyframe_scale_multiplies_the_existing_transform() {
+    let mut turn = Turn { scale: [2.0, 3.0], angle: 0.0, offset: [0.0, 0.0] };
+    keyframe_turn(
+        &mut turn,
+        |channel| match channel {
+            Channel::Scale => Some(0.5),
+            _ => None,
+        },
+        false,
+        false,
+    );
+    assert_eq!(turn.scale, [1.0, 1.5]);
+
+    let mut flipped = Turn { scale: [2.0, 3.0], angle: 0.0, offset: [0.0, 0.0] };
+    keyframe_turn(
+        &mut flipped,
+        |channel| match channel {
+            Channel::Scale => Some(0.5),
+            _ => None,
+        },
+        true,
+        false,
+    );
+    assert_eq!(flipped.scale, [-1.0, 1.5]);
 }
 
 pub(super) fn play_sample(
