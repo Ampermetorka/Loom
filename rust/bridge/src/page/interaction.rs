@@ -736,6 +736,22 @@ mod tests {
     }
 
     #[test]
+    fn only_a_trusted_page_can_report_the_whole_partly_visible_frame() {
+        for modifier in [".accessibilityUnclippedFrame()", ".accessibility(unclippedFrame: true)"] {
+            let document = test_document(&format!(r#"ZStack(alignment: .topLeading) {{
+                Rect().frame(width: 120, height: 40).offset(y: 80).accessibility("Half"){modifier}
+            }}"#));
+            let heights = [0, 2].map(|trust| {
+                let id = crate::page::open(Some(&document), trust, Some(&crate::page::motion_tests::packet(None, None))).id;
+                let rows = told(id, false).unwrap();
+                assert!(crate::free(id));
+                rows[0][10].clone()
+            });
+            assert_eq!(heights, ["20", "40"], "{modifier}");
+        }
+    }
+
+    #[test]
     fn a_reader_press_of_a_page_without_trust_does_not_join_its_views() {
         let document = test_document("VStack { VStack { Rect().accessibility(\"Night\") Toggle(true) }.onAccessibilityPress { } }");
         let rows = [0, 2].map(|trust| {
