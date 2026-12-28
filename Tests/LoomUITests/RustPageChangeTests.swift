@@ -1013,6 +1013,21 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertTrue(view.rustDeferredLayout)
     }
 
+    func testANewLastRowStartsBelowTheKeptRowsWhenARowAboveThemLeaves() throws {
+        let source = "state rows = []\nScrollView(anchor: .bottom) { List(spacing: 0) { for r in rows key r { Rect().background(.accent).frame(width: 20, height: 40).id(\"r\" + str(r)) }.rowHeight(40) } }"
+        let (view, _) = try makeHostedView(source, state: ["rows": .list((0..<4).map(Value.int))], size: CGSize(width: 100, height: 160))
+        flush(view)
+        let root = try XCTUnwrap(view.layer), motion = LoomRowMotion(policy: .init(document: try LoomCompiler.compile(Self.fixture("rust-bottom-spacer"))))
+        func shown(_ row: String) throws -> CGFloat { try XCTUnwrap(LoomLayerPresentation.frame(of: try XCTUnwrap(view.attachmentLayers(id: row).first), in: root)).minY }
+        let last = try shown("r3")
+        motion.begin(view: view, removing: [0], rows: { [:] })
+        XCTAssertTrue(view.runtime.applyListOps("rows", [.remove(key: .int(0), at: 0), .insert(at: 3, record: .int(100))]))
+        view.updateNow()
+        motion.end(.init(slides: true, fadeOut: [0]), view: view, rows: { [:] })
+        XCTAssertEqual(try shown("r3"), last, accuracy: 0.25)
+        XCTAssertEqual(try shown("r100"), last + 40, accuracy: 0.25)
+    }
+
     func testRustListRetiresAtTheOldPositionAndKeepsItsBackdropOnEntry() throws {
         let source = "state rows = [\"rest\": []]\nScrollView { List(spacing: 0) { for r in rows.rest key r { Rect().background(.accent).frame(height: 20).fillWidth().id(\"r\" + str(r)) }.rowHeight(20) } }"
         let (view, _) = try makeHostedView(source, state: ["rows": .record(["rest": .list((0..<200).map(Value.int))])], size: CGSize(width: 100, height: 100))
