@@ -1,5 +1,6 @@
 import CLoomBridge
 import Foundation
+import LoomBridge
 import LoomCore
 import LoomCoreAnimationCA
 
@@ -25,6 +26,13 @@ extension LoomView {
         guard rustDeferredLayout, rustPage?.isLive == true else { return e.textLayout as? TextBox }
         if e.frame.width <= 0 { _ = placesFromPage() }
         guard e.frame.width > 0 else { return nil }
+        if let session = runtime.pageSession as? LoomRustSession, let handle = session.handle {
+            let request = LoomRustPacket(.list([.string("textLeaf"), .int(Int(e.node)), .string(e.style.id), .int(e.locals.last?.asInt ?? -1)])).bytes
+            guard let bytes = try? loom_page_observe(handle.id, request, request.count).bytes() else { return nil }
+            var reader = LoomRustReader(bytes), style = Style()
+            guard let width = reader.double(), let leaf = reader.readLeaf(into: &style) else { return nil }
+            return textSystem.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: width)
+        }
         return textSystem.box(e, maxWidth: max(0, e.frame.width - e.style.padding.horizontal))
     }
 
@@ -55,7 +63,8 @@ extension LoomView {
     }
 
     var activeTextSelection: (element: Element, range: NSRange)? {
-        textSelection.hasSelection ? textSelection.element.map { ($0, textSelection.range) } : nil
+        if rustDeferredLayout, textSelection.hasSelection { dropStaleTextSelection() }
+        return textSelection.hasSelection ? textSelection.element.map { ($0, textSelection.range) } : nil
     }
 
     var selectionContext: LoomSelectionContext { loom_selection_context((permitsTextSelection?()).map { $0 ? 1 : 0 } ?? -1, -1, false, textSelection.element != nil || textSelection.anchorElement != nil) }
@@ -88,7 +97,7 @@ extension LoomView {
     }
 
     func dropStaleTextSelection() {
-        let box = textSelection.element?.textLayout as? TextBox
+        let box = textSelection.element.flatMap { textBox($0) }
         guard loom_selection_stale(box != nil, box?.string.isEqual(textSelection.string) == true) else { return }
         setTextSelection(nil, LoomTextSelectionRules.none)
     }

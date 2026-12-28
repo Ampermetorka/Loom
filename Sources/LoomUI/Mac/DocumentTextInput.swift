@@ -154,31 +154,21 @@ extension LoomView: NSTextInputClient, NSUserInterfaceValidations {
     @objc public func orderFrontSubstitutionsPanel(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(orderFrontSubstitutionsPanel(_:)), sender: sender) }
     @objc public func startSpeaking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(startSpeaking(_:)), sender: sender) }
     @objc public func stopSpeaking(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(stopSpeaking(_:)), sender: sender) }
-    public override func uppercaseWord(_ sender: Any?) {
-        if documentTextInput?.performCommand(#selector(uppercaseWord(_:)), sender: sender) == true { return }
-        passToNextResponder(#selector(uppercaseWord(_:)), sender: sender)
-    }
-    public override func lowercaseWord(_ sender: Any?) {
-        if documentTextInput?.performCommand(#selector(lowercaseWord(_:)), sender: sender) == true { return }
-        passToNextResponder(#selector(lowercaseWord(_:)), sender: sender)
-    }
-    public override func capitalizeWord(_ sender: Any?) {
-        if documentTextInput?.performCommand(#selector(capitalizeWord(_:)), sender: sender) == true { return }
-        passToNextResponder(#selector(capitalizeWord(_:)), sender: sender)
-    }
-
+    public override func uppercaseWord(_ sender: Any?) { sendEditingCommand(#selector(uppercaseWord(_:)), sender: sender) }
+    public override func lowercaseWord(_ sender: Any?) { sendEditingCommand(#selector(lowercaseWord(_:)), sender: sender) }
+    public override func capitalizeWord(_ sender: Any?) { sendEditingCommand(#selector(capitalizeWord(_:)), sender: sender) }
     @objc public func toggleBoldface(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleBoldface(_:)), sender: sender) }
     @objc public func toggleItalics(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleItalics(_:)), sender: sender) }
     @objc public func toggleUnderline(_ sender: Any?) { _ = documentTextInput?.performCommand(#selector(toggleUnderline(_:)), sender: sender) }
 
-    private func passToNextResponder(_ action: Selector, sender: Any?) {
+    private func sendEditingCommand(_ action: Selector, sender: Any?) {
+        guard documentTextInput?.performCommand(action, sender: sender) != true else { return }
         _ = nextResponder?.tryToPerform(action, with: sender)
     }
 
     public override func selectAll(_ sender: Any?) {
         prepareInput()
-        if documentTextInput?.performCommand(#selector(selectAll(_:)), sender: sender) == true { return }
-        passToNextResponder(#selector(selectAll(_:)), sender: sender)
+        sendEditingCommand(#selector(selectAll(_:)), sender: sender)
     }
 
     public override func accessibilityIsIgnored() -> Bool {

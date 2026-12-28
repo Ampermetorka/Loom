@@ -300,6 +300,23 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             w.u32(item.node.0)?;
             w.floats(&[hit.point.x, hit.point.y])?;
         }
+        [Input::Text("textLeaf"), Input::Int(node), Input::Text(id), Input::Int(row)] => {
+            let at = if id.is_empty() {
+                resolve(page, node, row.wrapping_add(1).wrapping_shl(12))?
+            } else {
+                page.named_instance(id)?
+            };
+            let snapshot = page.snapshot().ok()?;
+            let item = snapshot.session.instances().get(at as usize)?;
+            if i64::from(item.node.0) != node || Kind::from_code(item.kind) != Some(Kind::Text) {
+                return None;
+            }
+            let element = snapshot.layout.element(at as usize)?;
+            let mut bytes = Vec::new();
+            host::element_into(&snapshot, at, &mut bytes)?;
+            w.floats(&[snapshot.layout.text_frame_in_page(element).width])?;
+            w.put(&bytes)?;
+        }
         [Input::Text("inputTarget"), Input::Int(index), Input::Int(identity)] => {
             let at = u32::try_from(index).ok()?;
             let session = page.snapshot().ok()?.session;
@@ -950,6 +967,26 @@ Rect().frame(width: 80, height: 40).onTap { hits += 1 }"#);
     assert_eq!(hit(true, false, Input::Null, false, true).unwrap(), b"iBeam");
     assert_eq!(hit(true, false, Input::Text("iBeam"), true, true).unwrap(), b"iBeam");
     assert_eq!(hit(true, true, Input::Text("iBeam"), false, true).unwrap(), b"pointingHand");
+    assert!(crate::free(id));
+}
+
+#[test]
+fn text_leaf_respects_the_requested_node_and_current_display_name() {
+    let document = super::motion_tests::test_document(r#"VStack { Text("alpha").id("first"); Text("beta") }"#);
+    let hex: String = document.iter().map(|byte| format!("{byte:02x}")).collect();
+    let id = host::tests::hosted(&hex, 1);
+    let (first, next) = {
+        let handle = find::<PageHandle>(id).unwrap();
+        let guard = handle.try_lock().unwrap();
+        let snapshot = guard.as_ref().unwrap().page.snapshot().unwrap();
+        let mut text = snapshot.session.instances().iter().filter(|i| i.kind == Kind::Text as u8);
+        (i64::from(text.next().unwrap().node.0), i64::from(text.next().unwrap().node.0))
+    };
+    let read = |node, name| query(id, &[Input::Text("textLeaf"), Input::Int(node), Input::Text(name), Input::Int(-1)]);
+    assert!(read(first, "first").unwrap().windows(5).any(|s| s == b"alpha"));
+    assert!(read(next, "").unwrap().windows(4).any(|s| s == b"beta"));
+    assert!(read(next, "first").is_none());
+    assert!(read(first, "missing").is_none());
     assert!(crate::free(id));
 }
 
