@@ -1667,18 +1667,13 @@ impl PageLayout {
     }
 
     pub(crate) fn moving(&mut self, e: u32, kind: Kind, model: &Shown, stage: &Stage) -> Option<(Shown, Option<f64>)> {
-        let owns = self.effects.get(&e).is_some_and(|effects| effects.motions.is_some());
+        let motions = self.effects.get(&e).and_then(|effects| effects.motions.as_ref());
+        let owns = motions.is_some();
         if !owns && !self.movers.covers(e) {
             return None;
         }
-        if stage.rests {
-            let effects = self.effects.get(&e);
-            let motions = effects.and_then(|effects| effects.motions.as_ref());
-            let scales_path = effects.is_some_and(|effects| effects.path().is_some())
-                && motions.and_then(|motions| motions.keyframes.as_ref()).is_some_and(|keys| keys.scales());
-            if motions.and_then(|motions| motions.scrub).is_none() && !scales_path {
-                return None;
-            }
+        if stage.rests && motions.and_then(|motions| motions.scrub).is_none() {
+            return None;
         }
         let mut moving = self.advance(e, kind, model, stage);
         if self.movers.is_timed && let Some((_, wake)) = &mut moving {

@@ -11614,3 +11614,32 @@ fn single_side_borders_have_whole_pixel_thickness_across_scales() {
         assert!((sides[0].height * scale - expected).abs() < 1e-9 && (sides[1].width * scale - expected).abs() < 1e-9 && (sides[1].y - sides[0].height).abs() < 1e-9);
     }
 }
+
+#[test]
+fn fractional_path_follows_its_fractionally_shifted_parent() {
+    use loom_render::scene_strokes::AnchoredPaths;
+    use loom_runtime::{display::{Grid, Step}, page::{Page, Surface}};
+    let bytes = compiled(r#"
+ZStack(alignment: .topLeading) {
+    ZStack {
+        Path("M0 0 L12 6 L0 12 Z").fill("red").frame(width: 6.5, height: 6.5).pixelSnap(false)
+    }.frame(width: 6.5, height: 6.5).pixelSnap(false).offset(x: 0.75, y: 0.75)
+}.frame(width: 8, height: 8)
+"#);
+    for backing in [1., 2.] {
+        let surface = Surface {
+            viewport: Size { width: 8., height: 8. },
+            grid: Grid { factor: 1., backing },
+            ..Surface::default()
+        };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let snap = page.snapshot().unwrap();
+        let scene = snap.display.drawing().unwrap();
+        let paths = AnchoredPaths::new(scene, RuntimeFrame { display: snap.display, resources: snap.layout });
+        let (at, frame) = scene.commands.iter().enumerate().find_map(|(at, c)| match c.step {
+            Step::Path { frame, .. } => Some((at, frame)),
+            _ => None,
+        }).unwrap();
+        assert_eq!(paths.frame(at, frame), frame);
+    }
+}
