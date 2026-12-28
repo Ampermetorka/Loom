@@ -88,7 +88,9 @@ fn changed_survey_keeps_tracked_paths_relative_to_the_selected_project() {
             .unwrap();
         assert!(output.status.success(), "git {args:?}: {output:?}");
     };
+    fs::write(project.join("other.mock.json"), "{}").unwrap();
     git(&["init", "-q"]);
+    git(&["config", "diff.renames", "true"]);
     git(&["add", "."]);
     git(&[
         "-c", "user.name=Local fixture", "-c", "user.email=fixture@example.invalid", "-c",
@@ -110,6 +112,10 @@ fn changed_survey_keeps_tracked_paths_relative_to_the_selected_project() {
     };
     let wanted = |n| (Some(n), Some(n));
     assert_eq!(counts(run(&project, "--all")), wanted(2));
+    assert_eq!(counts(run(&project, "--changed")), wanted(0));
+    git(&["mv", "apps/star/other.mock.json", "apps/star/welcome.mock.json"]);
+    assert_eq!(counts(run(&project, "--changed")), wanted(2));
+    git(&["mv", "apps/star/welcome.mock.json", "apps/star/other.mock.json"]);
     assert_eq!(counts(run(&project, "--changed")), wanted(0));
     fs::write(&outside, "Text(\"Outside edit\")").unwrap();
     assert_eq!(counts(run(&project, "--changed")), wanted(0));
