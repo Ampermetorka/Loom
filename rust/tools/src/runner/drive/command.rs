@@ -392,7 +392,7 @@ pub fn command(args: &[String]) -> Result<String, String> {
         &["--day", "--night", "--rtl", "--frames", "--reduced-motion"],
     )?;
     parsed.require("drive", 1..=1)?;
-    let config = parsed.runtime_environment()?;
+    let mut config = parsed.runtime_environment()?;
     let file = crate::files::screen(config.root.as_deref(), parsed.words[0])
         .ok_or_else(|| format!("cannot open {}", parsed.words[0]))?;
     let get = |k: &str| parsed.values.get(k).copied();
@@ -407,6 +407,7 @@ pub fn command(args: &[String]) -> Result<String, String> {
     }
     let setup = setup(&parsed)?;
     let steps = json_option(&parsed, "--steps", "[]")?;
+    crate::runner::strings::load_nearby(&file, &mut config.env)?;
     run(
         &file,
         &config.env,

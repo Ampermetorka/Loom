@@ -111,12 +111,14 @@ pub fn run_with_captures(
             let parsed = Arguments::parse("drive", args, &options, &["--drive"])?;
             parsed.require("drive", 1..=1)?;
             let mut setup = parsed.environment()?;
-            if let Some(file) = parsed.values.get("--strings") {
-                setup.env.strings = crate::runner::strings::load(std::path::Path::new(file))?;
-            }
             let file = std::path::Path::new(parsed.words[0])
                 .canonicalize()
                 .map_err(|e| e.to_string())?;
+            if let Some(path) = parsed.values.get("--strings") {
+                setup.env.strings = crate::runner::strings::load(std::path::Path::new(path))?;
+            } else {
+                crate::runner::strings::load_nearby(&file, &mut setup.env)?;
+            }
             crate::runner::drive::serve(
                 &file,
                 &setup.env,
