@@ -283,15 +283,23 @@ fn an_immediate_page_uses_raw_translations_for_the_first_layout() {
     extern "C" fn locale(_: u64, kind: u32, request: u64, _: usize) {
         if kind == host::TRANSLATION && host::with_fast_request(request, |key| key == b"ScheduleController.at") == Some(true) {
             host::answer(request, Some(b"at"));
+        } else if kind == host::BUILTIN {
+            host::answer(request, Some(b"LPI1\0"));
         }
     }
     let document = motion_tests::test_document(r#"VStack { Rect().height(l10n("ScheduleController.at") == "at" ? 14 : 0).id("label") }"#);
-    let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![1], text("rawInputs")]);
-    let answer = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, locale));
-    assert_eq!(answer.state, crate::DONE);
-    let frame = super::queries::query(answer.id, &[super::Input::Text("frame"), super::Input::Text("label")]).unwrap();
-    assert_eq!(f64::from_le_bytes(frame[24..32].try_into().unwrap()), 14.);
-    assert!(crate::free(answer.id));
+    for mode in [
+        vec![vec![1], text("rawInputs")],
+        vec![text("drawsPins")],
+        vec![text("drawsPins"), vec![2]],
+    ] {
+        let config = commands(&[vec![list(&[]), vec![7, 0, 0, 0, 0], vec![0]], mode].concat());
+        let answer = open_hosted(Some(&document), 2, Some(&config), host::Asker::new(0, locale));
+        assert_eq!(answer.state, crate::DONE);
+        let frame = super::queries::query(answer.id, &[super::Input::Text("frame"), super::Input::Text("label")]).unwrap();
+        assert_eq!(f64::from_le_bytes(frame[24..32].try_into().unwrap()), 14.);
+        assert!(crate::free(answer.id));
+    }
 }
 
 #[test]
