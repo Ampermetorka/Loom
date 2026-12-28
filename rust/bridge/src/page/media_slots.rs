@@ -9,11 +9,13 @@ struct Ancestry {
     tracks: Vec<u32>,
     raised: bool,
     opacity: f64,
+    shift: [f64; 2],
     scrolls: Vec<u32>,
     clips: Vec<Clip>,
 }
 
 struct Clip {
+    inside: [f64; 2],
     depth: u32,
     kind: u8,
     owner: u32,
@@ -128,13 +130,22 @@ fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> {
                 _ => {}
             }
         }
-        found.opacity *= page.layout.element(i).and_then(|e| page.layout.moving_opacity(e)).unwrap_or(opacity);
+        let inside = found.shift;
+        if let Some(e) = page.layout.element(i) {
+            opacity = page.layout.moving_opacity(e).unwrap_or(opacity);
+            if found.tracks.last() != Some(&(i as u32)) {
+                let [dx, dy] = page.layout.moving_offset_delta(e);
+                found.shift[0] += dx;
+                found.shift[1] += dy;
+            }
+        }
+        found.opacity *= opacity;
         let kind = Kind::from_code(parent.kind);
         if kind == Some(Kind::Fits) { return None }
-        if clips && i != at { found.clips.push(Clip { depth: found.scrolls.len() as u32, kind: 0, owner: i as u32, corners, path, radius }) }
+        if clips && i != at { found.clips.push(Clip { inside, depth: found.scrolls.len() as u32, kind: 0, owner: i as u32, corners, path, radius }) }
         if let Some(scroll @ (Kind::Scroll | Kind::HScroll)) = kind {
             found.scrolls.push(i as u32);
-            found.clips.push(Clip { depth: found.scrolls.len() as u32, kind: 1 + u8::from(scroll == Kind::Scroll), owner: i as u32, corners: Value::Null, path: Value::Null, radius: 0. });
+            found.clips.push(Clip { inside, depth: found.scrolls.len() as u32, kind: 1 + u8::from(scroll == Kind::Scroll), owner: i as u32, corners: Value::Null, path: Value::Null, radius: 0. });
         }
         next = parent.parent.map(|n| n as usize);
     }
@@ -182,7 +193,9 @@ pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
         w.byte(item.kind)?; w.put(&item.identity.0.to_le_bytes())?;
         if item.kind != Kind::Media as u8 { continue }
         let found = ancestry(&page.snapshot().ok()?, at)?;
-        let frame = page.inspected_frame(at as u32).ok()?;
+        let mut frame = page.inspected_frame(at as u32).ok()?;
+        frame.x += found.shift[0];
+        frame.y += found.shift[1];
         let transform = if found.moves && !found.unsupported { Some(motion(page, &found)?) } else { None };
         let clips = found.clips.iter().map(|clip| page.inspected_frame(clip.owner)).collect::<Result<Vec<_>, _>>().ok()?;
         let session = page.snapshot().ok()?.session;
@@ -194,7 +207,9 @@ pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
         w.count(found.scrolls.len())?;
         for scroll in found.scrolls { w.u32(scroll)?; }
         w.count(clips.len())?;
-        for (clip, frame) in found.clips.iter().zip(clips) {
+        for (clip, mut frame) in found.clips.iter().zip(clips) {
+            frame.x += found.shift[0] - clip.inside[0];
+            frame.y += found.shift[1] - clip.inside[1];
             w.byte(clip.kind)?; w.u32(clip.depth)?;
             w.floats(&[frame.x, frame.y, frame.width, frame.height, clip.radius])?;
             w.value(session.values(), clip.corners, 0)?;
@@ -270,6 +285,28 @@ fn an_editor_only_follows_keyframes_with_samples() {
         }
         assert!(crate::free(id));
     }
+}
+
+#[test]
+fn a_hosted_offset_moves_inside_a_stationary_rounded_clip() {
+    use super::{Output, motion_tests::{packet, test_page}, queries, step};
+    let id = test_page(r#"state lifted = false
+        ZStack {
+            Media("a").fillWidth().fillHeight().offset(y: lifted ? 60 : 0).animation(duration: 0.4, curve: "easeOut").id("a")
+        }.fillWidth().fillHeight().cornerRadius(18).clip()"#);
+    let sample = |time: f64| {
+        let bytes = [b"LPI0".as_slice(), &time.to_le_bytes()].concat();
+        assert_eq!(step(id, Some(&bytes), Output::Advance).state, crate::DONE);
+        let slot = queries::query(id, &[Input::Text("mediaSlots")]).unwrap();
+        let y = |frame: usize| f64::from_le_bytes(slot[frame + 8..frame + 16].try_into().unwrap());
+        (y(25), y(79))
+    };
+    assert_eq!(step(id, Some(&packet(Some(true), None)), Output::Advance).state, crate::DONE);
+    let (first, mid, end) = (sample(0.), sample(0.1), sample(0.5));
+    assert_eq!(first, (0., 0.));
+    assert!(mid.0 > 0. && mid.0 < 60. && mid.1 == 0., "{mid:?}");
+    assert_eq!(end, (60., 0.));
+    assert!(crate::free(id));
 }
 
 #[test]

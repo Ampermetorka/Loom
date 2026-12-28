@@ -182,6 +182,12 @@ impl crate::layout::page::PageLayout {
         self.movers.shown(element).map(|shown| self.turned(element, shown.turn, frame))
     }
 
+    pub fn moving_offset_delta(&self, element: u32) -> [f64; 2] {
+        let Some(shown) = self.movers.shown(element) else { return [0.; 2] };
+        let rest = self.pose(element).offset;
+        [shown.turn.offset[0] - rest[0], shown.turn.offset[1] - rest[1]]
+    }
+
     pub fn moving_opacity(&self, element: u32) -> Option<f64> {
         self.movers.shown(element).map(|shown| shown.opacity)
     }

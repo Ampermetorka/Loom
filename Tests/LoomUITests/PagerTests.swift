@@ -302,16 +302,19 @@ final class PagerTests: PagerSwipeTestCase {
         (layer.animationKeys() ?? []).filter { $0.hasPrefix(LoomNativeFollow.keyPrefix) }.compactMap { layer.animation(forKey: $0) as? CABasicAnimation }
     }
 
-    private func values(_ animation: CABasicAnimation) -> [Double] {
-        [(animation.fromValue as? NSNumber)?.doubleValue ?? .nan, (animation.toValue as? NSNumber)?.doubleValue ?? .nan]
-    }
-
     private func nativeLayer(_ view: LoomView, _ id: String) throws -> CALayer {
-        let control = try XCTUnwrap(view.natives[ObjectIdentifier(try element(view, id))], id)
-        return try XCTUnwrap(control.view.layer, id)
+        let slot = try XCTUnwrap(view.controlElements.values.first { $0.style.id == id }, id)
+        return try XCTUnwrap(view.nativeView(for: slot)?.layer, id)
     }
-
-    private func slideHostedPages(inner: Bool = false, outer: Int? = nil) throws -> LoomView {
+    private func clipBox(_ layer: CALayer?, in space: CALayer?) throws -> CGRect {
+        let mask = try XCTUnwrap(layer as? CAShapeLayer)
+        return mask.convert(try XCTUnwrap(mask.path).boundingBox, to: space)
+    }
+    private func show(_ page: LoomRustPage, at time: Double) {
+        page.clock = { time }
+        page.sync(.motion); page.flushPendingSync()
+    }
+    private func slideHostedPages(inner: Bool = false, outer: Int? = nil) throws {
         func clipped(_ child: String, _ radius: Int) -> String {
             "ZStack { \(child) }.fillWidth().fillHeight().cornerRadius(\(radius)).clip()"
         }
@@ -326,57 +329,43 @@ final class PagerTests: PagerSwipeTestCase {
         \(outer.map { clipped(pager, $0) } ?? pager)
         """
         let view = try make(source, native: true, media: { _, _ in LayerBackedPage() }, shown: true)
+        let startTime = Date().timeIntervalSince1970
+        rust?.clock = { startTime }
         XCTAssertTrue(view.handle("pick", [.int(1)]))
-        return view
-    }
-
-    func testAHostedPageThatIsLayerBackedBeforeItIsPlacedFollowsTheSettleSpring() throws {
-        let view = try slideHostedPages()
         XCTAssertNotNil(spring(try element(view, "pager")))
-        var mirrored: [String: [[Double]]] = [:]
-        for id in ["a", "b"] {
-            let animations = followAnimations(try nativeLayer(view, id))
-            XCTAssertFalse(animations.isEmpty, "the \(id) page slides with the pager")
-            mirrored[id] = animations.map(values)
+        let layers = try ["a", "b"].map { try nativeLayer(view, $0) }
+        if let rust, rust.isLive {
+            XCTAssertEqual(layers.map { $0.frame.minX }, [0, 400])
+            show(rust, at: startTime + 0.05)
+            XCTAssertTrue((-400..<0).contains(layers[0].frame.minX))
+            XCTAssertEqual(layers[1].frame.minX - layers[0].frame.minX, 400, accuracy: 0.001)
+            for layer in layers {
+                if inner { XCTAssertEqual(try clipBox(layer.mask, in: layer.superlayer).minX, layer.frame.minX, accuracy: 0.001) }
+                if outer != nil { XCTAssertEqual(try clipBox(inner ? layer.mask?.mask : layer.mask, in: layer.superlayer).minX, 0, accuracy: 0.001) }
+            }
+            show(rust, at: startTime + 0.5)
+            XCTAssertEqual(layers[1].frame.minX, 0)
+            return
         }
-        XCTAssertEqual(mirrored["a"], mirrored["b"])
-    }
-
-    func testTheClipOfAHostedPageUnderTheRoundedContainerStaysPutWhileThePageSlides() throws {
-        let view = try slideHostedPages(outer: 18)
-        for id in ["a", "b"] {
-            let layer = try nativeLayer(view, id)
-            let mask = try XCTUnwrap(layer.mask as? CAShapeLayer, "the \(id) page is clipped to the rounded container")
-            XCTAssertEqual(layer.frame.minX + (try XCTUnwrap(mask.path)).boundingBox.minX, 0, accuracy: 0.5, "the clip rect sits on the container at rest")
-            let page = followAnimations(layer).map(values)
-            let clip = followAnimations(mask).map(values)
+        func shifts(_ layer: CALayer) -> [[Double]] {
+            followAnimations(layer).map { a in [a.fromValue, a.toValue].map { ($0 as? NSNumber)?.doubleValue ?? .nan } }
+        }
+        XCTAssertEqual(shifts(layers[0]), shifts(layers[1]))
+        for layer in layers {
+            let page = shifts(layer)
             XCTAssertFalse(page.isEmpty)
-            XCTAssertEqual(clip, page.map { $0.map { -$0 } }, "the \(id) page's clip is pinned to the container")
+            if inner { XCTAssertTrue(followAnimations(try XCTUnwrap(layer.mask)).isEmpty) }
+            if outer != nil {
+                let mask = try XCTUnwrap((inner ? layer.mask?.mask : layer.mask) as? CAShapeLayer)
+                if !inner { XCTAssertEqual(layer.frame.minX + (try XCTUnwrap(mask.path)).boundingBox.minX, 0, accuracy: 0.5) }
+                XCTAssertEqual(shifts(mask), page.map { $0.map { -$0 } })
+            }
         }
     }
-
-    func testAClipInsideTheSlidingPageTravelsWithThePage() throws {
-        let view = try slideHostedPages(inner: true)
-        for id in ["a", "b"] {
-            let layer = try nativeLayer(view, id)
-            XCTAssertFalse(followAnimations(layer).isEmpty, id)
-            let mask = try XCTUnwrap(layer.mask, id)
-            XCTAssertTrue(followAnimations(mask).isEmpty, "the \(id) page's clip moves with the page")
-        }
-    }
-
-    func testNestedClipMasksPinOnlyTheLevelsAboveTheMovingPager() throws {
-        let view = try slideHostedPages(inner: true, outer: 24)
-        for id in ["a", "b"] {
-            let layer = try nativeLayer(view, id)
-            let page = followAnimations(layer).map(values)
-            XCTAssertFalse(page.isEmpty, id)
-            let inner = try XCTUnwrap(layer.mask, id)
-            let outer = try XCTUnwrap(inner.mask, id)
-            XCTAssertTrue(followAnimations(inner).isEmpty, "the clip inside the page moves with the page")
-            XCTAssertEqual(followAnimations(outer).map(values), page.map { $0.map { -$0 } }, "the clip of the container above the pager is pinned")
-        }
-    }
+    func testAHostedPageThatIsLayerBackedBeforeItIsPlacedFollowsTheSettleSpring() throws { try slideHostedPages() }
+    func testTheClipOfAHostedPageUnderTheRoundedContainerStaysPutWhileThePageSlides() throws { try slideHostedPages(outer: 18) }
+    func testAClipInsideTheSlidingPageTravelsWithThePage() throws { try slideHostedPages(inner: true) }
+    func testNestedClipMasksPinOnlyTheLevelsAboveTheMovingPager() throws { try slideHostedPages(inner: true, outer: 24) }
 
     func testAVerticalFollowUnderTheRoundedContainerPinsTheClipWithTheRightSign() throws {
         let source = """
@@ -387,8 +376,19 @@ final class PagerTests: PagerSwipeTestCase {
         }.fillWidth().fillHeight().cornerRadius(18).clip()
         """
         let view = try make(source, native: true, media: { _, _ in LayerBackedPage() }, shown: true)
+        let startTime = Date().timeIntervalSince1970
+        rust?.clock = { startTime }
         XCTAssertTrue(view.handle("lift"))
         let layer = try nativeLayer(view, "a")
+        if let rust, rust.isLive {
+            for t in [0.0, 0.1, 0.5] {
+                show(rust, at: startTime + t)
+                let y = layer.frame.minY
+                XCTAssertTrue(t == 0 ? y == 0 : t < 0.4 ? y > 0 && y < 60 : y == 60, "y = \(y) at \(t)")
+                XCTAssertEqual(try clipBox(layer.mask, in: layer.superlayer).minY, 0, accuracy: 0.001)
+            }
+            return
+        }
         func shifts(_ layer: CALayer) -> [[Double]] {
             followAnimations(layer).filter { $0.keyPath == "transform" }.map { animation in
                 [animation.fromValue, animation.toValue].map { ($0 as? NSValue)?.caTransform3DValue.m42 ?? .nan }
