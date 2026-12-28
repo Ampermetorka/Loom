@@ -117,19 +117,20 @@ extension Element {
         if ancestors, style.disabled != (flags & 8 != 0) { updateStyle { $0.disabled = flags & 8 != 0 } }
         if hasExtendedStyle { pose?(self) }
         if ancestors { return reader.isAtEnd || parent?.adoptPageFrames(&reader, ancestors: true, pose: pose) == true }
-        #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
-        rendered = true
+        if runtime != nil { rendered = true }
         if flags & 4 != 0 {
             guard let content = reader.size(), let x = reader.double(), let y = reader.double(), let lead = reader.double() else { return false }
             _ = adoptRustScroll(content: content, size: frame.size, offset: CGPoint(x: x, y: y))
             if kind == .scroll { sticksToBottom = flags & 16 != 0 }
             contentLead = lead
         }
-        if flags & 8 != 0 {
-            guard let runtime, let lo = reader.count(), let hi = reader.count(), lo <= hi, let pin = reader.count(),
+        if let runtime, flags & 8 != 0 {
+            guard let lo = reader.count(), let hi = reader.count(), lo <= hi, let pin = reader.count(),
                   let dy = reader.double(), let count = reader.count() else { return false }
             renderedRange = lo..<hi
+            #if LOOM_NO_SWIFT_ENGINE && LOOM_PORTABLE
             headerPin = pin < rowCount ? (pin, CGFloat(dy)) : nil
+            #endif
             var indices: [Int] = []
             for _ in 0..<count {
                 guard let index = reader.count() else { return false }
@@ -147,7 +148,6 @@ extension Element {
             }
             return true
         }
-        #endif
         return children.allSatisfy { $0.adoptPageFrames(&reader, runtime: runtime, pose: pose) }
     }
 

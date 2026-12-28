@@ -58,6 +58,7 @@ extension LoomLayoutState {
         return !presentsPlacement || scope.flatMap { try? page.handle?.present($0, success: true) } != nil
     }
 }
+#endif
 
 extension LoomRustSession {
     package func adoptFrames(_ runtime: LoomRuntime) -> Bool {
@@ -67,4 +68,3 @@ extension LoomRustSession {
         return runtime.root.adoptPageFrames(&frames, runtime: runtime) && frames.isAtEnd
     }
 }
-#endif
