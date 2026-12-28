@@ -74,6 +74,13 @@ fn is_paint(value: &str) -> bool {
         || color(value, Some(0)).is_some()
 }
 
+fn is_stroke_linejoin(value: &str) -> bool {
+    matches!(
+        value.trim_matches([' ', '\t', '\n', '\r', '\u{c}']).to_ascii_lowercase().as_str(),
+        "miter" | "miter-clip" | "arcs" | "round" | "bevel" | "inherit" | "initial"
+    )
+}
+
 fn is_space(byte: u8) -> bool {
     numbers::is_space(byte) || byte == 0x0c
 }
@@ -582,6 +589,9 @@ impl Sheet {
             }
             if is_paint_property(&name) && !is_paint(value) {
                 self.note(format!("unknown paint {}", text::prefix(value, 32)));
+                continue;
+            }
+            if name == "stroke-linejoin" && !is_stroke_linejoin(value) {
                 continue;
             }
             let name: Rc<str> = name.into();

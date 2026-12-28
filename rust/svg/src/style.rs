@@ -377,7 +377,30 @@ impl<'a> Builder<'a> {
         }
         let unknown = || format!("unknown paint {}", text::prefix(v, 32));
         if text::starts_with(&lower, "url(") {
-            let Some(close) = text::find_char(v, ')') else {
+            let start = text::offset(v, 4);
+            let bytes = v.as_bytes();
+            let mut at = start;
+            let mut quote = 0u8;
+            let mut close = None;
+            while at < bytes.len() {
+                let b = bytes[at];
+                if quote != 0 {
+                    if b == b'\\' && at + 1 < bytes.len() {
+                        at += 2;
+                        continue;
+                    }
+                    if b == quote {
+                        quote = 0;
+                    }
+                } else if b == b'"' || b == b'\'' {
+                    quote = b;
+                } else if b == b')' {
+                    close = Some(at);
+                    break;
+                }
+                at += 1;
+            }
+            let Some(close) = close else {
                 return Some(Paint::None);
             };
             let mut reference = text::trimmed(v.get(text::offset(v, 4)..close).unwrap_or(""));
