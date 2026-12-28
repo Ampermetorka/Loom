@@ -2352,7 +2352,7 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
         let mut guard=handle.try_lock().ok()?;
         let live=guard.as_mut()?;
         live.page.snapshot().ok()?;
-        let nodes=live.page.spoken_nodes(&Spoken(sensitive)).ok()?;
+        let nodes=live.page.spoken_nodes(&Spoken(sensitive, None)).ok()?;
         let mut hit = u32::MAX;
         let mut local = None;
         if x.is_finite() && y.is_finite() {
@@ -2453,9 +2453,28 @@ pub(crate) fn accessibility(id: u64) -> LoomBridgeAnswer {
     })
 }
 
-struct Spoken(bool);
+struct Spoken<'a>(bool, Option<&'a host::Asker>);
 
-impl AccessHost for Spoken {
+impl AccessHost for Spoken<'_> {
+    fn hosted_links(&self, session: &Session<'_>, instance: u32, inner: loom_runtime::model::Frame) -> Vec<(String, String, loom_runtime::model::Frame)> {
+        let Some(asker) = self.1 else { return Vec::new() };
+        let mut request = Vec::new();
+        for number in [inner.x, inner.y, inner.width, inner.height] {
+            request.extend_from_slice(&number.to_le_bytes());
+        }
+        if host::append_text_measure(session, instance, &mut request).is_none() {
+            return Vec::new();
+        }
+        asker.ask_with(host::HOSTED_LINKS, &mut request, |reply| packet(reply, |value| {
+            list(value)?.iter().map(|&item| {
+                let &[label, target, x, y, width, height] = list(item)? else { return None };
+                let (x, y, width, height) = (number(x)?, number(y)?, number(width)?, number(height)?);
+                if ![x, y, width, height].into_iter().all(f64::is_finite) || width < 0. || height < 0. { return None; }
+                Some((text(label)?.to_owned(), text(target)?.to_owned(), loom_runtime::model::Frame { x, y, width, height }))
+            }).collect()
+        })).unwrap_or_default()
+    }
+
     fn marks_media(&self) -> bool {
         true
     }
@@ -2469,9 +2488,11 @@ pub(crate) fn told(id: u64, reads_sensitive: bool, area: loom_runtime::model::Fr
     bytes(|| {
         let handle = find::<PageHandle>(id)?;
         let mut guard = handle.try_lock().ok()?;
-        let page = &mut guard.as_mut()?.page;
+        let live = guard.as_mut()?;
+        let page = &mut live.page;
         page.ensure_display().ok()?;
-        let rows = page.told(&Spoken(reads_sensitive), area).ok()??;
+        let host = Spoken(reads_sensitive, live.metrics.hosted.as_ref().map(|host| &host.asker));
+        let rows = page.told(&host, area).ok()??;
         frame::told(&rows, page.snapshot().ok()?.session.instances())
     })
 }
