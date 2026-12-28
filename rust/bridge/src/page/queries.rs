@@ -333,6 +333,23 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 None => page.cursor_at(point, buttons).ok()??,
             })?;
         }
+        [Input::Text("textTarget"), ref args @ ..] => {
+            let (at, point) = match args {
+                [x, y] => {
+                    let hit = page.text_hit(Point { x: number(*x)?, y: number(*y)? }).ok()??;
+                    (hit.instance, Some(hit.point))
+                }
+                [Input::Int(identity)] => (instance(page, *identity)?, None),
+                _ => return None,
+            };
+            let origin = page.control_frame(at).ok()?;
+            let snapshot = page.snapshot().ok()?;
+            let mut frame = snapshot.layout.text_spot(snapshot.session, at, point.unwrap_or_default()).ok()??.inner;
+            if let Some(local) = point { w.floats(&[local.x - frame.x, local.y - frame.y])?; }
+            frame.x += origin.x;
+            frame.y += origin.y;
+            write_lent_target(page, at, frame, &mut w)?;
+        }
         [Input::Text("text"), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
             let hit = page.text_hit(point).ok()??;
@@ -1064,6 +1081,33 @@ Rect().frame(width: 80, height: 40).onTap { hits += 1 }"#);
     assert_eq!(hit(true, false, Input::Null, false, true).unwrap(), b"iBeam");
     assert_eq!(hit(true, false, Input::Text("iBeam"), true, true).unwrap(), b"iBeam");
     assert_eq!(hit(true, true, Input::Text("iBeam"), false, true).unwrap(), b"pointingHand");
+    assert!(crate::free(id));
+}
+
+#[test]
+fn text_target_lends_the_hit_label_with_its_padding_and_identity() {
+    let document = super::motion_tests::test_document(r#"VStack {
+        for item in ["Alpha", "Beta"] key item {
+            Text(item).selectable().padding(4).frame(width: 120, height: 32).id(item)
+        }
+    }"#);
+    let hex: String = document.iter().map(|byte| format!("{byte:02x}")).collect();
+    let id = host::tests::hosted(&hex, 1);
+    let mut ids = Vec::new();
+    for name in ["Alpha", "Beta"] {
+        let frame = query(id, &[Input::Text("rect"), Input::Text(name), Input::Bool(true)]).unwrap();
+        let origin = |at| f64::from_le_bytes(frame[at..at+8].try_into().unwrap()) as i64;
+        let hit = query(id, &[Input::Text("textTarget"), Input::Int(origin(0) + 20), Input::Int(origin(8) + 14)]).unwrap();
+        assert_eq!(f64::from_le_bytes(hit[0..8].try_into().unwrap()), 16.);
+        assert_eq!(f64::from_le_bytes(hit[8..16].try_into().unwrap()), 10.);
+        let identity = i64::from_le_bytes(hit[16..24].try_into().unwrap());
+        let kept = query(id, &[Input::Text("textTarget"), Input::Int(identity)]).unwrap();
+        assert_eq!(&hit[16..], kept.as_slice());
+        assert!(kept.windows(name.len()).any(|part| part == name.as_bytes()));
+        ids.push(identity);
+    }
+    assert_ne!(ids[0], ids[1]);
+    assert!(query(id, &[Input::Text("textTarget"), Input::Int(-1)]).is_none());
     assert!(crate::free(id));
 }
 

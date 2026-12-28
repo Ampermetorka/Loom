@@ -1817,8 +1817,14 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     func showSelection() {
         var found: CALayer?
         if isLive, let page, let element = view.activeTextSelection?.element {
-            forEachName(where: { $0 === element }) { element, name in
+            if let id = textTargets.first(where: { $0.value.element === element })?.key {
+                guard var reader = observe([.string("textTarget"), .int(Int(truncatingIfNeeded: id))]), textTarget(&reader) === element,
+                      let name = textTargets[id]?.ordinal else { view.clearTextSelection(); return }
                 found = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
+            } else {
+                forEachName(where: { $0 === element }) { element, name in
+                    found = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
+                }
             }
         }
         guard let letters = found, let parent = letters.superlayer, let (element, range) = view.activeTextSelection, let box = view.textBox(element), let path = box.selectionPath(range) else {
@@ -2256,7 +2262,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
     }
 
     func hasControl(at point: CGPoint, painted: Bool = false) -> Bool? {
-        guard var reader = answer([.string(painted ? "takesClick" : "control"), .double(point.x), .double(point.y)], geometry: true) else { return nil }
+        guard var reader = answer([.string(painted ? "takesClick" : "control"), .double(point.x), .double(point.y)], geometry: true, allowsPending: view.rustOnly) else { return nil }
         return reader.byte().map { $0 != 0 }
     }
 
@@ -2269,7 +2275,25 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         var reader = answer([.string("cursor"), .double(p.x), .double(p.y), .bool(buttons), .bool(hidden), action.map(Value.string) ?? .null, .bool(link), .bool(field), .bool(selectable)], geometry: true, awake: true)
         return reader?.text()
     }
+    private var textTargets: [UInt64: (element: Element, ordinal: UInt32)] = [:]
+    private func textTarget(_ reader: inout LoomRustReader) -> Element? {
+        guard let id = reader.integer(8), let node = reader.count(), let ordinal = reader.integer(4),
+              let direction = reader.byte(), let frame = reader.rect(),
+              let text = readTarget(&reader, node: node, keeping: textTargets[id]?.element) else { return nil }
+        text.adoptRustFrame(frame, direction: direction, choice: 0)
+        text.rendered = true
+        textTargets = textTargets.filter { $0.value.element === view.textSelection.element || $0.value.element === view.textSelection.anchorElement }
+        textTargets[id] = (text, UInt32(ordinal))
+        return text
+    }
+    func ownsText(_ element: Element) -> Bool { textTargets.values.contains { $0.element === element } }
+
     func text(at point: CGPoint) -> (element: Element, local: CGPoint)? {
+        if view.rustOnly {
+            guard var reader = answer([.string("textTarget"), .double(point.x), .double(point.y)], geometry: true, allowsPending: true),
+                  let x = reader.double(), let y = reader.double(), let text = textTarget(&reader) else { return nil }
+            return (text, CGPoint(x: x, y: y))
+        }
         guard simpleText, !view.runtime.hasDeferredRust, !view.runtime.hasPendingChanges,
               var reader = answer([.string("text"), .double(point.x), .double(point.y)], geometry: true),
               let node = reader.count(), let x = reader.double(), let y = reader.double() else { return nil }
