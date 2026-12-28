@@ -137,7 +137,10 @@ fn folder() -> PathBuf {
 }
 
 fn constants(source: &str) -> impl Iterator<Item = (&str, &str)> {
-    source.lines().filter_map(|line| {
+    let lines = source.split([
+        '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+    ]);
+    lines.filter_map(|line| {
         let (key, value) = line.strip_prefix("let ")?.split_once('=')?;
         let (key, value) = (key.trim(), value.trim());
         (key.starts_with(|c: char| c.is_alphabetic() || c == '_')

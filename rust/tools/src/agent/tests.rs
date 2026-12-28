@@ -737,6 +737,24 @@ fn history_undo_redo_and_goto() {
 }
 
 #[test]
+fn read_components_keeps_shared_constants_separate_across_line_endings() {
+    let repo = Repo::new("component-lines");
+    fs::write(repo.0.join("prelude.loom"), "let gap = 1\nlet pad = 2\n").unwrap();
+    for end in [
+        "\n", "\r\n", "\r", "\u{b}", "\u{c}", "\u{85}", "\u{2028}", "\u{2029}",
+    ] {
+        let source = format!("let gap = 3{end}let gap = 7{end}let pad = 11");
+        fs::write(repo.0.join("overrides/components.loom"), &source).unwrap();
+        let report = repo.tool("read_components", "{}");
+        assert_eq!(report.string("source"), Some(source.as_str()));
+        let constants = report.field("constants").as_list().unwrap();
+        assert_eq!(constants.len(), 2);
+        assert_eq!(constants[0].string("user"), Some("7"), "{end:?}");
+        assert_eq!(constants[1].string("user"), Some("11"), "{end:?}");
+    }
+}
+
+#[test]
 fn components_have_a_history_by_id() {
     let repo = Repo::new("components");
     fs::write(
