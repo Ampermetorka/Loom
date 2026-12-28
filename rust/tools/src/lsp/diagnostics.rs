@@ -170,9 +170,8 @@ pub(super) fn check(
                 let u = navigation::uri(target);
                 let text = closed.entry(u.clone()).or_insert_with(|| {
                     let body = files::bytes(target, 1 << 20, true)
-                        .ok()
-                        .and_then(|b| String::from_utf8(b).ok())
-                        .unwrap_or_else(|| source.into());
+                        .and_then(files::module_text)
+                        .unwrap_or_else(|_| source.into());
                     Text::new(body)
                 });
                 (u, &*text)

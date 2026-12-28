@@ -115,7 +115,7 @@ fn module_file_observing(
     Ok((path, data))
 }
 
-fn module_text(data: Vec<u8>) -> Result<String, String> {
+pub(crate) fn module_text(data: Vec<u8>) -> Result<String, String> {
     let mut text = String::from_utf8(data).map_err(|_| "module must be UTF-8 and at most 1 MiB")?;
     if text.starts_with('\u{feff}') {
         text.remove(0);

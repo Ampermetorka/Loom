@@ -306,6 +306,25 @@ fn canonical_names_cross_open_and_unopened_imports() {
 }
 
 #[test]
+fn diagnostics_use_the_same_text_as_the_imported_module() {
+    for prefix in ["", "\u{feff}"] {
+        let source = format!("{prefix}component Tile() {{ Text(missing) }}");
+        let root = Folder::new(&[("parts.loom", &source)]);
+        let parts = root.uri("parts.loom");
+        let mut c = Client::new();
+        c.open(&root.uri("main.loom"), "import \"./parts.loom\"\nTile()");
+        let issues = c.issues();
+        assert_eq!(
+            issues[&parts][0].string("message"),
+            Some("unknown name missing")
+        );
+        assert_eq!(span(issues[&parts][0].field("range")), [0, 24, 0, 31]);
+        c.open(&parts, "component Tile() {\n    Text(unsaved)\n}");
+        assert_eq!(span(c.issues()[&parts][0].field("range")), [1, 9, 1, 16]);
+    }
+}
+
+#[test]
 fn cross_file_definitions_references_and_open_module_changes() {
     let root = Folder::new(&[
         (
