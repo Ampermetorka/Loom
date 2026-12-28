@@ -1,4 +1,5 @@
 mod border;
+mod steps;
 #[cfg(test)]
 mod card_tests;
 #[cfg(test)]
@@ -162,6 +163,7 @@ struct Node {
     resource: u64,
     identity: u64,
     instance: u32,
+    label: u32,
     look: u64,
     children: Vec<u64>,
     rgba: Option<std::sync::Arc<[u8]>>,
@@ -301,7 +303,7 @@ fn send(sink: Sink, context: usize, event: u32, id: u64, node: &Node) -> bool {
         event,
         id,
         node.identity,
-        node.instance,
+        if event == 0 && node.label != 0 { node.label } else { node.instance },
         &node.style,
         bytes,
         length,
@@ -905,6 +907,16 @@ impl Presenter {
         s: Snapshot<'_, '_>,
         scale: f64,
         command: &mut Option<(usize, u32, u32)>,
+    ) -> Option<Tree> {
+        self.collect_frame(s, scale, command, None)
+    }
+
+    fn collect_frame(
+        &mut self,
+        s: Snapshot<'_, '_>,
+        scale: f64,
+        command: &mut Option<(usize, u32, u32)>,
+        mut labels: Option<&mut crate::page::ControlLabels<'_>>,
     ) -> Option<Tree> {
         let Some(scene) = s.layout.native_display_scene(s.display, &mut self.scene) else {
             self.reason = "Incomplete display scene".into();
@@ -2500,43 +2512,57 @@ impl Presenter {
                     style.args[5] = scale;
                 }
                 Step::Control { kind, frame } => {
-                    let frame = if kind == Kind::StepSlider {
-                        let pad = s.layout.insets(cmd.element);
-                        let style_node = s.layout.layout.tree.style(cmd.element);
-                        let titled = style_node.has(loom_runtime::layout::style::flag::TITLED);
-                        let placed = Frame {
-                            x: frame.x + pad.leading,
-                            y: if titled { frame.y - pad.bottom } else { frame.y },
-                            width: (frame.width - pad.horizontal()).max(0.),
-                            height: frame.height,
-                        };
-                        if !s.layout.moves(cmd.element)
-                            && !style_node.has(loom_runtime::layout::style::flag::FRACTIONAL)
-                        {
-                            snapped(placed, scale)
-                        } else {
-                            placed
+                    if kind == Kind::StepSlider && let Some(labels) = labels.as_deref_mut()
+                        && let Some(parts) = steps::slider(&s, cmd, frame, node.identity, labels, scale)
+                    {
+                        style.kind = 5;
+                        style.rect(canvas);
+                        style.args[0] = 1.;
+                        node.children = tree.take_children();
+                        for part in parts {
+                            let (place, id) = reserve(part.identity, part.style.kind)?;
+                            tree.add(id, part, place);
+                            node.children.push(id);
                         }
                     } else {
-                        snap_frame(frame)
-                    };
-                    if kind == loom_runtime::layout::tree::Kind::Media {
-                        let layer = loom_render::runtime::DisplayLayer {
-                            instance: cmd.instance,
-                            element: cmd.element,
-                            frame,
-                            clip: canvas,
-                            opacity: 1.,
-                            ops: 0,
+                        let frame = if kind == Kind::StepSlider {
+                            let pad = s.layout.insets(cmd.element);
+                            let style_node = s.layout.layout.tree.style(cmd.element);
+                            let titled = style_node.has(loom_runtime::layout::style::flag::TITLED);
+                            let placed = Frame {
+                                x: frame.x + pad.leading,
+                                y: if titled { frame.y - pad.bottom } else { frame.y },
+                                width: (frame.width - pad.horizontal()).max(0.),
+                                height: frame.height,
+                            };
+                            if !s.layout.moves(cmd.element)
+                                && !style_node.has(loom_runtime::layout::style::flag::FRACTIONAL)
+                            {
+                                snapped(placed, scale)
+                            } else {
+                                placed
+                            }
+                        } else {
+                            snap_frame(frame)
                         };
-                        node.name = page.media_slot(&layer).ok()??.source.into_owned();
-                        style.kind = 11;
-                        style.rect(frame);
-                        style.flags = kind as u32;
-                    } else {
-                        style.control(frame, kind as u8);
+                        if kind == loom_runtime::layout::tree::Kind::Media {
+                            let layer = loom_render::runtime::DisplayLayer {
+                                instance: cmd.instance,
+                                element: cmd.element,
+                                frame,
+                                clip: canvas,
+                                opacity: 1.,
+                                ops: 0,
+                            };
+                            node.name = page.media_slot(&layer).ok()??.source.into_owned();
+                            style.kind = 11;
+                            style.rect(frame);
+                            style.flags = kind as u32;
+                        } else {
+                            style.control(frame, kind as u8);
+                        }
+                        node.resource = s.resources;
                     }
-                    node.resource = s.resources;
                 }
                 Step::Path { frame, fill: None, stroke: Some(stroke), .. }
                     if item.kind == Kind::Spinner as u8 =>
@@ -2900,7 +2926,7 @@ fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option
     let mut state = state.try_lock().ok()?;
     state.reason.clear();
     let mut command = None;
-    let snapshot = with_page_snapshot(page, |s| {
+    let snapshot = crate::page::with_display(page, |s, labels| {
         let stamp = (s.session_id, s.revision, s.resources, scale.to_bits());
         if Some(stamp) == state.stamp {
             return Some((stamp, None));
@@ -2909,7 +2935,8 @@ fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option
         if state.stamp.is_none_or(|stamp| stamp.0 != s.session_id) { state.panels = Default::default(); }
         state.files.prepare(&s, &mut state.pictures, ctx, sink);
         state.panels.begin();
-        Some((stamp, Some(state.collect(s, scale, &mut command)?)))
+        labels.clear();
+        Some((stamp, Some(state.collect_frame(s, scale, &mut command, Some(labels))?)))
     });
     let Some(Some((stamp, next))) = snapshot else {
         let name = if !state.reason.is_empty() {

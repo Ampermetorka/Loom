@@ -34,6 +34,7 @@ pub(crate) const ROW_PREPARE: u32 = 11;
 pub(crate) const TRANSLATION: u32 = 12;
 
 const SHOWN_LETTERS: u32 = 1 << 31;
+pub(super) const CONTROL_LABEL: u32 = 1 << 30;
 const COPY_SHIFT: u32 = 24;
 const TEXT_KEY: u16 = 0;
 const INK_KEY: u16 = 18;
@@ -539,17 +540,22 @@ pub(crate) fn lettered(instance: u32, copy: u8) -> Option<u32> {
     (instance < 1 << COPY_SHIFT && copy < 64).then_some(SHOWN_LETTERS | u32::from(copy) << COPY_SHIFT | instance)
 }
 
-pub(crate) fn shown_element(page: &Snapshot<'_, '_>, instance: u32) -> Option<Vec<u8>> {
+pub(crate) fn shown_element(page: &Snapshot<'_, '_>, instance: u32, labels: &[Vec<u8>]) -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(512);
-    shown_element_into(page, instance, &mut bytes)?;
+    shown_element_into(page, instance, labels, &mut bytes)?;
     Some(bytes)
 }
 
 pub(crate) fn shown_element_into(
     page: &Snapshot<'_, '_>,
     instance: u32,
+    labels: &[Vec<u8>],
     bytes: &mut Vec<u8>,
 ) -> Option<()> {
+    if instance & (SHOWN_LETTERS | CONTROL_LABEL) == CONTROL_LABEL {
+        bytes.clone_from(labels.get((instance ^ CONTROL_LABEL) as usize)?);
+        return Some(());
+    }
     if instance & SHOWN_LETTERS == 0 {
         return element_into(page, instance, bytes);
     }
@@ -683,11 +689,19 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
     Some(w.0)
 }
 
-pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, bytes: &mut Vec<u8>) -> Option<()> {
+pub(crate) fn append_title(title: &str, size: f32, weight: Option<&str>, color: Option<u32>, bytes: &mut Vec<u8>) -> Option<()> {
     let mut w = Writer(std::mem::take(bytes));
     let result = (|| -> Option<()> {
         w.byte(3)?;
-        w.count(2 + usize::from(weight.is_some()))?;
+        w.count(2 + usize::from(weight.is_some()) + 2 * usize::from(color.is_some()))?;
+        if let Some(tint) = color {
+            w.put(&27u16.to_le_bytes())?;
+            w.byte(3)?;
+            w.u64(1)?;
+            w.put(&INK_KEY.to_le_bytes())?;
+            w.byte(5)?;
+            w.string(&format!("#{tint:08x}"))?;
+        }
         for (key, text) in [Some((0u16, title)), weight.map(|name| (26, name))].into_iter().flatten() {
             w.put(&key.to_le_bytes())?;
             w.byte(5)?;
@@ -780,7 +794,11 @@ pub(crate) mod tests {
 
     pub(crate) fn hosted(hex: &str, host: u64) -> u64 {
         let document: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
-        let page = super::super::open_hosted(Some(&document), 2, Some(&opening()), Asker::new(host, native));
+        hosted_document(&document, host)
+    }
+
+    pub(crate) fn hosted_document(document: &[u8], host: u64) -> u64 {
+        let page = super::super::open_hosted(Some(document), 2, Some(&opening()), Asker::new(host, native));
         assert_eq!(page.state, crate::DONE);
         page.id
     }
