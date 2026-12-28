@@ -209,6 +209,12 @@ fn unicode_borders(text: &str, part: &str, is_end: bool) -> Option<bool> {
         return None;
     }
     if is_end {
+        if text.ends_with(part) {
+            let at = text.len() - part.len();
+            if is_edge(text, at) {
+                return Some(true);
+            }
+        }
         let part_count = characters(part).count();
         let mut lead = characters(text);
         for _ in 0..part_count {
