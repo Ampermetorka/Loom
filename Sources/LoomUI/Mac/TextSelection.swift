@@ -128,10 +128,7 @@ extension LoomView {
         if window != nil { refreshWindowPlayback() }
     }
 
-    func windowKeyChanged() {
-        refreshSelectionColor()
-        refreshWindowPlayback()
-    }
+    func windowKeyChanged() { refreshSelectionColor(); refreshWindowPlayback() }
 
     private func refreshWindowPlayback() {
         refreshSpoilerPlayback()
@@ -142,14 +139,14 @@ extension LoomView {
     func selectionMouseDown(_ event: LoomInputEvent, _ p: CGPoint) -> Bool {
         guard textSelectionPermitted else { clearTextSelection(); return false }
         let shift = event.eventModifiers.contains(.shift), native = usesNativeParagraphTextInteraction
-        if loomRustControls ? loom_selection_press(event.clickCount, shift, native, false, false).clear : !shift { clearTextSelection() }
+        if loom_selection_press(event.clickCount, shift, native, false, false).clear { clearTextSelection() }
         guard let (e, box, local) = selectableText(at: p) else { return false }
-        let press = loomRustControls ? loom_selection_press(event.clickCount, shift, native, e.style.disabled, e.style.selectWhole) : nil
-        guard press?.enabled ?? (!native || !e.style.disabled) else { return false }
+        let press = loom_selection_press(event.clickCount, shift, native, e.style.disabled, e.style.selectWhole)
+        guard press.enabled else { return false }
         let line = box.findIndex(local)
         guard line != -1, !box.isOutsideText(local, line: line, nativeParagraph: usesNativeParagraphTextInteraction) else { return false }
-        if press?.respond ?? (!native || !shift) { window?.makeFirstResponder(self) }
-        if press?.anchor ?? !shift { (textSelection.anchorElement, textSelection.anchor, textSelection.downLocation) = (e, local, event.locationInWindow) }
+        if press.respond { window?.makeFirstResponder(self) }
+        if press.anchor { (textSelection.anchorElement, textSelection.anchor, textSelection.downLocation) = (e, local, event.locationInWindow) }
         return true
     }
 
@@ -161,9 +158,9 @@ extension LoomView {
             textSelection.downLocation = nil
         }
         let current = textPoint(e, box, root: convert(event.locationInWindow, from: nil))
-        let drag = loomRustControls ? loom_selection_press(event.clickCount, false, usesNativeParagraphTextInteraction, e.style.disabled, e.style.selectWhole) : nil
-        if drag?.whole ?? (event.clickCount == 2 && e.style.selectWhole) { setTextSelection(e, NSRange(location: 0, length: box.string.length)) }
-        else { setTextSelection(e, box.selectedRange(start: anchor, current: current, byWord: drag?.words ?? (event.clickCount == 2))) }
+        let drag = loom_selection_press(event.clickCount, false, usesNativeParagraphTextInteraction, e.style.disabled, e.style.selectWhole)
+        if drag.whole { setTextSelection(e, NSRange(location: 0, length: box.string.length)) }
+        else { setTextSelection(e, box.selectedRange(start: anchor, current: current, byWord: drag.words)) }
         return true
     }
 
@@ -172,13 +169,13 @@ extension LoomView {
         let p = convert(event.locationInWindow, from: nil), shift = event.eventModifiers.contains(.shift)
         let anchored = textSelection.anchorElement, pressed = textSelection.anchor
         (textSelection.anchor, textSelection.anchorElement, textSelection.downLocation) = (nil, nil, nil)
-        let release = loomRustControls ? loom_selection_release(event.clickCount, shift, usesNativeParagraphTextInteraction, anchored != nil,
-            pressed != nil, textSelection.element === anchored, textSelection.range.length, textSelection.hasSelection) : nil
-        if release?.multiple ?? (event.clickCount >= 2),
-           let e = anchored ?? ((release?.seek ?? usesNativeParagraphTextInteraction) ? selectableText(at: p)?.0 : nil),
+        let release = loom_selection_release(event.clickCount, shift, usesNativeParagraphTextInteraction, anchored != nil,
+            pressed != nil, textSelection.element === anchored, textSelection.range.length, textSelection.hasSelection)
+        if release.multiple,
+           let e = anchored ?? (release.seek ? selectableText(at: p)?.0 : nil),
            let box = textBox(e) {
             let local = textPoint(e, box, root: p)
-            if release?.compare ?? (event.clickCount == 2 && textSelection.element === e && textSelection.range.length > 0), let pressed,
+            if release.compare, let pressed,
                box.wordRange(at: pressed, nativeParagraph: usesNativeParagraphTextInteraction) != box.wordRange(at: local, nativeParagraph: usesNativeParagraphTextInteraction) { return true }
             let unit = LoomTextPress.unit(clicks: event.clickCount, selectsWhole: e.style.selectWhole)
             let range = unit == .paragraph ? box.paragraphRange(at: local, nativeParagraph: usesNativeParagraphTextInteraction) :
@@ -186,14 +183,14 @@ extension LoomView {
             if let range = range { setTextSelection(e, range) }
             return true
         }
-        if release?.extend ?? (event.clickCount == 1 && shift && textSelection.hasSelection), let e = textSelection.element, let box = textBox(e) {
+        if release.extend, let e = textSelection.element, let box = textBox(e) {
             if anchored == nil, isTextInteractionOccluded(at: p, matching: { $0 === e }) { return false }
             let index = box.findCharacterIndex(textPoint(e, box, root: p), nativeParagraph: usesNativeParagraphTextInteraction, allowsEnd: true)
             let range = textSelection.range
             setTextSelection(e, NSRange(LoomTextPress.extended(range.location..<NSMaxRange(range), to: index)))
             return true
         }
-        return release?.handled ?? (textSelection.hasSelection || anchored != nil)
+        return release.handled
     }
 
     var freezesWindowParticles: Bool {
@@ -234,20 +231,18 @@ extension LoomView {
         renderer.updateHostedVisibility()
         guard renderer.hasPlayableMedia else { return }
         guard let window, !isHiddenOrHasHiddenAncestor, let layer else { return stopInlinePlayback() }
-        let isCovered = LoomDocumentModal.covers(self), foreground = window.isForeground && !isCovered
         let visibleWindow = LoomFrameClock.assumeVisible || window.occlusionState.contains(.visible)
-        let playbackWindow = visibleWindow && (foreground || renderer.playsInBackgroundWindow)
-        guard playbackWindow || !isCovered && renderer.viewportPlaybackHosts.count > 0 else { return stopInlinePlayback() }
-        renderer.backgroundPlayback = playbackWindow && !foreground
+        let playback = loom_text_playback(visibleWindow, window.isForeground, LoomDocumentModal.covers(self), renderer.playsInBackgroundWindow, renderer.viewportPlaybackHosts.count)
+        guard playback.live else { return stopInlinePlayback() }
+        renderer.backgroundPlayback = playback.background
         let visible = visibleRect
         let attachedViewport = visible.isEmpty ? nil : layer.convert(visible, to: content)
         let starts = hostedPace.starts(in: visible, at: renderer.hostedStartClock())
-        renderer.hostedStartDwell = starts.dwell
+        (renderer.hostedStartDwell, renderer.hostedStartBudget) = (starts.dwell, starts.budget)
         renderer.hostedScrollVelocity = hostedPace.velocity
-        renderer.hostedStartBudget = starts.budget
         renderer.heldHostedStarts = false
-        if !renderer.nativePlayback.isEmpty { updateNativePlayback(visible: playbackWindow ? visible : nil) }
-        renderer.updateInlinePlayback(visible: playbackWindow ? attachedViewport : nil, attachedViewport: isCovered ? nil : attachedViewport)
+        if !renderer.nativePlayback.isEmpty { updateNativePlayback(visible: playback.visible ? visible : nil) }
+        renderer.updateInlinePlayback(visible: playback.visible ? attachedViewport : nil, attachedViewport: playback.attached ? attachedViewport : nil)
         if renderer.heldHostedStarts, !hostedPace.retries {
             hostedPace.retries = true
             DispatchQueue.main.asyncAfter(deadline: .now() + LoomHostedPace.dwell + 0.02) { [weak self] in
@@ -270,8 +265,7 @@ extension LoomView {
         var budget = renderer.hostedStartBudget
         for (id, slot) in renderer.nativePlayback {
             guard let control = slot.control else { renderer.nativePlayback[id] = nil; continue }
-            var playable = false
-            var leaves = false
+            var playable = false, leaves = false
             if let visible, !renderer.backgroundPlayback || control.playsInBackgroundWindow {
                 let view = control.view
                 if view.window != nil, !view.isHidden, view.superview != nil {
@@ -281,16 +275,10 @@ extension LoomView {
                     if playable, dwell > 0, !slot.playing { leaves = renderer.leavesBeforeFirstFrame(rect, visible: visible) }
                 }
             }
-            if !playable { slot.visibleSince = 0 }
-            guard playable != slot.playing else { continue }
-            if playable && budget < Int.max {
-                if slot.visibleSince == 0 { slot.visibleSince = now }
-                guard now - slot.visibleSince >= dwell, budget > 0, !leaves else {
-                    renderer.heldHostedStarts = true
-                    continue
-                }
-                budget -= 1
-            }
+            let next = loom_text_start(slot.playing, playable, leaves, slot.visibleSince, now, dwell, budget)
+            (slot.visibleSince, budget) = (next.since, next.budget)
+            if next.held { renderer.heldHostedStarts = true }
+            guard next.changed else { continue }
             slot.playing = playable
             control.setPlayable(playable)
         }
@@ -327,9 +315,7 @@ extension LoomView {
         }
     }
 
-    func spoiler(at p: CGPoint) -> TextLayer? {
-        spoilerHit(at: p)?.layer
-    }
+    func spoiler(at p: CGPoint) -> TextLayer? { spoilerHit(at: p)?.layer }
 
     func spoilerHit(at p: CGPoint) -> (element: Element, layer: TextLayer)? {
         guard pointerCensus.contains(.markupText), let (e, local) = hitTextInteraction(at: p, matching: { $0.kind == .text && !$0.style.disabled && TextSystem.hasMarkup($0) }), let box = e.textLayout as? TextBox, !box.spoilers.isEmpty, let layer = e.renderObject as? TextLayer, !layer.revealed else { return nil }
@@ -342,18 +328,14 @@ extension LoomView {
         LoomTextActionHit(element: hit.element, index: 0, id: "spoiler", frame: CGRect(origin: .zero, size: hit.element.frame.size)).perform("reveal", in: runtime)
     }
 
-    public func concealsSpoiler(at point: CGPoint) -> Bool {
-        spoiler(at: point) != nil
-    }
+    public func concealsSpoiler(at point: CGPoint) -> Bool { spoiler(at: point) != nil }
 
     func textCursorName(at p: CGPoint) -> String? {
         LoomPointerShape.overText(isConcealed: spoiler(at: p) != nil, action: textActionCursorName(at: p), isLink: link(at: p) != nil,
                                   isField: lazyField(at: p) != nil, isSelectable: pointerCensus.contains(.selectableText) && selectableText(at: p) != nil)
     }
 
-    func textActionCursorName(at p: CGPoint) -> String? {
-        LoomPointerShape.textAction(textActionHit(at: p)?.cursor)
-    }
+    func textActionCursorName(at p: CGPoint) -> String? { LoomPointerShape.textAction(textActionHit(at: p)?.cursor) }
 
     func elementCursorName(at p: CGPoint) -> String? {
         guard Self.buttonPointer || pointerCensus.contains(.cursor), let (e, local) = hit(runtime.root, p, {

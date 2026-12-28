@@ -1469,6 +1469,54 @@ extern "C" fn loom_text_position(glyph: u16, x: f64, y: f64, height: f64, steps:
     loom_render::text::glyph_mask::position(glyph, x, y, height, steps, color_offset)
 }
 
+use loom_render::text::paint;
+
+impl Number for paint::Range {}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_steps(plan: paint::Paint, output: *mut u32, capacity: usize) -> usize {
+    guard(0, || lend_written(output, capacity, |out| {
+        let Some(out) = out else { return 0 };
+        let mut count = 0;
+        plan.walk(|step| {
+            if let Some(slot) = out.get_mut(count) { *slot = step as u32; }
+            count += 1;
+        });
+        if count <= capacity { count } else { 0 }
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_line_paint(line: paint::Line, colors: *const paint::Range, count: usize) -> paint::LinePaint {
+    guard(Default::default(), || lend(colors, count, |ranges| {
+        ranges.map(|r| line.paint(r)).unwrap_or_default()
+    }))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_image_place(
+    frame: paint::Bounds, width: usize, height: usize, image_scale: f64, scale: f64, shown: bool, only: bool, spoiler: bool,
+) -> paint::Bounds {
+    frame.image([width, height], image_scale, scale, shown, only, spoiler)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_figure(
+    frame: paint::Bounds, width: f64, height: f64, scale: f64, radius: f64, columns: f64, header: bool, color: u32,
+) -> loom_render::text::figure::Figure {
+    frame.figure([width, height], scale, radius, columns, header, color)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_playback(visible: bool, foreground: bool, covered: bool, background: bool, hosts: usize) -> paint::Playback {
+    paint::playback(visible, foreground, covered, background, hosts)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_text_start(playing: bool, playable: bool, leaves: bool, since: f64, now: f64, dwell: f64, budget: isize) -> paint::Start {
+    paint::start(playing, playable, leaves, since, now, dwell, budget)
+}
+
 impl Number for text_tools::LoomPieceGlyph {}
 impl Number for text_tools::LoomPieceSpan {}
 

@@ -2,6 +2,10 @@
 import CLoomBridge
 import LoomCore
 
+private extension LoomPaintBounds {
+    var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+}
+
 final class GPUIGlyph {
     let resource = GPUIMirrorResources.makeHandle()
     let width: Int, height: Int, left: Int, top: Int
@@ -68,9 +72,7 @@ final class GPUIGlyph {
             .intersection(CGRect(origin: .zero, size: canvas))
         guard !area.isEmpty else { return nil }
         self.init(width: Int(area.width), height: Int(area.height), left: Int(area.minX), top: Int(area.minY), colorSpace: space, reusable: false) { context in
-            context.translateBy(x: -area.minX, y: area.maxY)
-            context.scaleBy(x: scale, y: -scale)
-            context.translateBy(x: offset.x, y: offset.y)
+            context.concatenate(CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: offset.x * scale - area.minX, ty: area.maxY - offset.y * scale))
             draw(context)
         }
     }
@@ -92,18 +94,13 @@ final class GPUIGlyph {
 }
 
 struct GPUIFigureKey: Hashable {
-    let rects: [CGRect]
-    let radius: CGFloat?
-    let scale: CGFloat
-    let visible: CGRect?
+    let rects: [CGRect], radius: CGFloat?
+    let scale: CGFloat, visible: CGRect?
     private static var masks: [GPUIFigureKey: GPUIGlyph?] = [:]
     private(set) static var bytes = 0
     static let limit = 2 << 20
 
-    static func purge() {
-        masks.removeAll()
-        bytes = 0
-    }
+    static func purge() { (masks, bytes) = ([:], 0) }
 
     static func spot(_ figure: LoomBackgroundFigure, at offset: CGPoint, in canvas: CGRect, scale: CGFloat, color: UInt32) -> GPUIText.Spot? {
         let rects = figure.rects
@@ -132,10 +129,8 @@ struct GPUIFigureKey: Hashable {
 
 final class GPUIGlyphFace {
     struct Key: Hashable {
-        let font: GPUIRasterFont.Identity
-        let scale: CGFloat
-        let ink: UInt32
-        let colorSpace: CGColorSpace?
+        let font: GPUIRasterFont.Identity, scale: CGFloat
+        let ink: UInt32, colorSpace: CGColorSpace?
     }
 
     let steps: CGFloat
@@ -150,10 +145,7 @@ final class GPUIGlyphFace {
     private static var drawn = 0
     static let limit = 8192
 
-    static func purge() {
-        faces.removeAll()
-        drawn = 0
-    }
+    static func purge() { (faces, drawn) = ([:], 0) }
 
     private init(_ font: GPUIRasterFont, scale: CGFloat, ink: CGColor?, colorSpace: CGColorSpace?) {
         (self.font, self.scale, self.colorSpace) = (font, scale, colorSpace)
@@ -213,10 +205,7 @@ final class GPUIText: GPUIDrawing {
     }
 
     struct Spot {
-        let glyph: GPUIGlyph
-        let left: Int32
-        let top: Int32
-        let color: UInt32
+        let glyph: GPUIGlyph, left: Int32, top: Int32, color: UInt32
         var x: Int { Int(left) }
         var y: Int { Int(top) }
         var ink: CGRect { CGRect(x: x, y: y, width: glyph.width, height: glyph.height).insetBy(dx: 1, dy: 1) }
@@ -226,10 +215,8 @@ final class GPUIText: GPUIDrawing {
         }
 
         init(glyph: GPUIGlyph, x: Int, y: Int, color: UInt32) {
-            self.glyph = glyph
-            left = Int32(clamping: x)
-            top = Int32(clamping: y)
-            self.color = color
+            (self.glyph, self.color) = (glyph, color)
+            (left, top) = (Int32(clamping: x), Int32(clamping: y))
         }
     }
 
@@ -239,20 +226,16 @@ final class GPUIText: GPUIDrawing {
     }
 
     fileprivate static let coordinateLimit: CGFloat = 1e6
-    static let maximumGlyph = 480
-    static let maximumMask = 2048
-    static let spareMask = 4096
+    static let maximumGlyph = 480, maximumMask = 2048, spareMask = 4096
     static var enabled = LoomGPUIHost.enabled && ProcessInfo.processInfo.environment["LOOM_GPUI_TEXT"] != "0"
     private(set) static var made = 0
     #if DEBUG
-    private(set) static var reusedLines = 0
-    private(set) static var copiedSpots = 0
+    private(set) static var reusedLines = 0, copiedSpots = 0
     #endif
     private static var serial: UInt64 = 0
     private(set) static var refused: [Refusal: Int] = [:]
 
-    let width: Int
-    let height: Int
+    let width, height: Int
     let spots: [Spot]
     let hasQuotes: Bool
     let glyphs: [GPUIGlyph]
@@ -265,20 +248,15 @@ final class GPUIText: GPUIDrawing {
     private weak var drawn: CGImage?
 
     private init(width: Int, height: Int, spots: [Spot], layered: Bool, hasQuotes: Bool = false, linePlacement: LinePlacement? = nil, figures: ((Bool) -> Figures?)? = nil, draw: @escaping () -> CGImage?) {
-        self.width = width
-        self.height = height
-        self.spots = spots
-        self.hasQuotes = hasQuotes
-        self.linePlacement = linePlacement
+        (self.width, self.height, self.spots) = (width, height, spots)
+        (self.layered, self.hasQuotes, self.linePlacement) = (layered, hasQuotes, linePlacement)
+        (self.figures, self.draw) = (figures, draw)
         Self.serial += 1
         glyphs = spots.compactMap { spot in
             guard spot.glyph.countedBy != Self.serial else { return nil }
             spot.glyph.countedBy = Self.serial
             return spot.glyph
         }
-        self.layered = layered
-        self.figures = figures
-        self.draw = draw
     }
 
     var hasFigures: Bool { figures != nil }
@@ -332,22 +310,16 @@ final class GPUIText: GPUIDrawing {
         guard x.isFinite, y.isFinite, abs(x) < 1e6, abs(y) < 1e6 else { return nil }
         let left = x.rounded(.down), top = y.rounded(.down)
         let key = PlacedKey(color: GPUIColor.packed(color), x: x - left, y: y - top, scale: scale, space: space)
-        let placed: (text: GPUIText, area: CGRect)
-        if let known = box.gpuiPlaced, known.key == key, let text = known.text {
-            placed = (text, known.area)
-        } else {
-            guard let made = place(box, color: color, key: key) else { return nil }
-            box.gpuiPlaced = Placed(key: key, text: made.text, area: made.area)
-            placed = made
-        }
-        return (placed.text, placed.area.offsetBy(dx: left / scale, dy: top / scale))
+        func translated(_ area: CGRect) -> CGRect { area.offsetBy(dx: left / scale, dy: top / scale) }
+        if let known = box.gpuiPlaced, known.key == key, let text = known.text { return (text, translated(known.area)) }
+        guard let made = place(box, color: color, key: key) else { return nil }
+        box.gpuiPlaced = Placed(key: key, text: made.text, area: made.area)
+        return (made.text, translated(made.area))
     }
 
     struct PlacedKey: Equatable {
         var color: UInt32
-        var x: CGFloat
-        var y: CGFloat
-        var scale: CGFloat
+        var x, y, scale: CGFloat
         var space: CGColorSpace
     }
 
@@ -391,23 +363,14 @@ final class GPUIText: GPUIDrawing {
     }
 
     private struct Cluster: Hashable {
-        struct Part: Hashable {
-            let glyph: UInt64
-            let x: Int
-            let y: Int
-        }
-
+        struct Part: Hashable { let glyph: UInt64, x: Int, y: Int }
         let parts: [Part]
     }
 
     private struct LineContext: Equatable {
-        let origin: CGPoint
-        let scale: CGFloat
-        let smooth: Bool
-        let color: CGColor
-        let space: CGColorSpace
-        let palette: Int
-        let inks: [CGColor]?
+        let origin: CGPoint, scale: CGFloat, smooth: Bool
+        let color: CGColor, space: CGColorSpace
+        let palette: Int, inks: [CGColor]?
     }
 
     private final class LinePlacement {
@@ -417,8 +380,7 @@ final class GPUIText: GPUIDrawing {
         var needsSameHeight = false
 
         init(_ box: TextBox, context: LineContext) {
-            self.context = context
-            self.box = box
+            (self.context, self.box) = (context, box)
             ends.reserveCapacity(box.lines.count + 1)
         }
 
@@ -445,12 +407,8 @@ final class GPUIText: GPUIDrawing {
     }
 
     struct PlainSpots {
-        let origin: CGPoint
-        let height: Int
-        let scale: CGFloat
-        let space: CGColorSpace
-        let spots: [Spot]
-        let covered: [Range<Int>]
+        let origin: CGPoint, height: Int, scale: CGFloat, space: CGColorSpace
+        let spots: [Spot], covered: [Range<Int>]
 
         func part(_ glyphs: Range<Int>, from next: inout Int) -> ArraySlice<Spot>? {
             while next < spots.count, covered[next].lowerBound < glyphs.lowerBound { next += 1 }
@@ -518,13 +476,9 @@ final class GPUIText: GPUIDrawing {
     }
 
     private struct Placer {
-        let box: TextBox
-        let base: UInt32
-        let left: CGFloat
-        let top: CGFloat
-        let height: Int
-        let scale: CGFloat
-        let space: CGColorSpace
+        let box: TextBox, base: UInt32
+        let left: CGFloat, top: CGFloat, height: Int
+        let scale: CGFloat, space: CGColorSpace
         var plain: PlainSpots?
         var note: (([Range<Int>]) -> Void)?
         var glyphs: [CGGlyph] = []
@@ -541,14 +495,8 @@ final class GPUIText: GPUIDrawing {
                 if run.hasDelegate { continue }
                 let known = plain?.part(before ..< passed, from: &next)
                 if known == nil, run.hasUnsupportedAttributes { return .attribute }
-                let ink: UInt32
-                if box.inkColors == nil, run.usesContextColor {
-                    ink = base
-                } else if let own = run.paint ?? box.runInk(run.attributes) {
-                    ink = GPUIColor.packed(own)
-                } else {
-                    ink = box.inkColors == nil ? 0xFF : base
-                }
+                let ink = box.inkColors == nil && run.usesContextColor ? base
+                    : (run.paint ?? box.runInk(run.attributes)).map(GPUIColor.packed) ?? (box.inkColors == nil ? 0xFF : base)
                 if let known {
                     if ink & 0xFF > 0 { spots.append(contentsOf: known.lazy.map { Spot(glyph: $0.glyph, x: $0.x, y: $0.y, color: ink) }) }
                     #if DEBUG
@@ -620,33 +568,18 @@ final class GPUIText: GPUIDrawing {
             if isCovered { layers.append(spots) } else { layers[layers.count - 1] += spots }
         }
         func fill(_ rect: CGRect, radius: CGFloat, columns: CGFloat? = nil, squaresBottom: Bool = false, color: CGColor) -> Bool {
-            let color = GPUIColor.packed(color), steps = max(8, CGFloat(color & 0xFF))
-            func pixels(_ value: CGFloat) -> CGFloat { (value * scale * steps).rounded() / steps }
-            let left = pixels(rect.minX + offset.x), right = pixels(rect.maxX + offset.x), top = pixels(rect.minY + offset.y), bottom = pixels(rect.maxY + offset.y)
-            let corner = radius * scale, near = (left + corner).rounded(.up), far = (right - corner).rounded(.down)
-            let area = CGRect(origin: .zero, size: canvas).intersection(CGRect(x: 0, y: 0, width: columns.map { left + $0 * scale } ?? canvas.width, height: squaresBottom ? bottom : canvas.height))
-            func side(_ left: CGFloat, _ right: CGFloat, within window: CGRect) -> Bool {
-                if window.isEmpty { return true }
-                let shape = CGRect(x: left / scale, y: top / scale, width: (right - left) / scale, height: (bottom - top) / scale + (squaresBottom ? radius * 2 : 0))
-                guard let spot = GPUIFigureKey.spot(.rounded(shape, radius: radius), at: .zero, in: window, scale: scale, color: color) else { return false }
+            let color = GPUIColor.packed(color)
+            let frame = LoomPaintBounds(x: rect.minX + offset.x, y: rect.minY + offset.y, width: rect.width, height: rect.height)
+            let shape = loom_text_figure(frame, canvas.width, canvas.height, scale, radius, Double(columns ?? .infinity), squaresBottom, color)
+            func mask(_ side: LoomPaintMask) -> Bool {
+                guard !side.clip.rect.isEmpty else { return true }
+                guard let spot = GPUIFigureKey.spot(.rounded(side.shape.rect, radius: radius), at: .zero, in: side.clip.rect, scale: scale, color: color) else { return false }
                 add([spot])
                 return true
             }
-            let middle = CGRect(x: near, y: top, width: max(0, far - near), height: bottom - top).intersection(area)
-            guard !whole, far > near, !layers.contains(where: { $0.contains { $0.covers(middle, of: color) } }) else { return side(left, right, within: area) }
-            func row(_ from: CGFloat, _ to: CGFloat, _ coverage: CGFloat = 1) {
-                let fill = GPUIColor.faded(color, Float(coverage))
-                if to > from, fill & 0xFF != 0 { quads.append(GPUIQuad(rect: CGRect(x: middle.minX, y: from, width: middle.width, height: to - from), fill: fill)) }
-            }
-            if !middle.isEmpty {
-                let first = middle.minY.rounded(.up), last = middle.maxY.rounded(.down)
-                row(first - 1, first, first - middle.minY)
-                row(first, last)
-                row(last, last + 1, middle.maxY - last)
-            }
-            let reach = corner.rounded(.up) + 1
-            return side(left, left + corner * 4, within: area.intersection(CGRect(x: near - reach, y: 0, width: reach, height: area.height)))
-                && side(right - corner * 4, right, within: area.intersection(CGRect(x: far, y: 0, width: reach, height: area.height)))
+            guard !whole, shape.split, !layers.contains(where: { $0.contains { $0.covers(shape.middle.rect, of: color) } }) else { return mask(shape.full) }
+            for row in [shape.head, shape.body, shape.tail] where row.color != 0 { quads.append(GPUIQuad(rect: row.frame.rect, fill: row.color)) }
+            return mask(shape.left) && mask(shape.right)
         }
         func mark(_ rect: CGRect, _ draw: (CGContext) -> Void) -> Bool {
             guard let mark = GPUIGlyph(marking: rect, at: offset, in: canvas, scale: scale, space: space, draw: draw) else { return false }

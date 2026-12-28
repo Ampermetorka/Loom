@@ -1,4 +1,6 @@
+pub mod figure;
 pub mod glyph_mask;
+pub mod paint;
 
 use crate::{
     TableRange,
