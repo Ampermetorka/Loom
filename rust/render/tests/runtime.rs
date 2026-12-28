@@ -8665,7 +8665,7 @@ ZStack(alignment: .topLeading) {
 fn code_field_draws_outline_disabled_tint_and_digit_transitions_like_swift() {
     use loom_motion::CodeDigitMotion;
     use loom_render::{
-        list::{Command, Layer},
+        list::Command,
         runtime::packed,
         step_fills::{Label, StepFills},
     };
@@ -8744,7 +8744,12 @@ ZStack(alignment: .topLeading) {
     .unwrap();
     let flist = fills_focused.list();
     assert_eq!(flist.quads.len(), 1);
-    assert_eq!(flist.quads[0].color, 0);
+    assert_eq!(flist.quads[0].color, packed(focused.layout.theme.token("surface"), 1.));
+    let painted = scene_focused.commands.iter().filter_map(|c| match c.step {
+        Step::Fill { shell, .. } if c.instance == instance => Some(shell.frame.x),
+        _ => None,
+    });
+    assert_eq!(painted.collect::<Vec<_>>(), [10.]);
     assert_eq!(flist.quads[0].border, 1.);
     assert_eq!(flist.quads[0].border_color, packed(focused.layout.theme.token("accent"), 1.));
     assert!(flist.quads[0].shape.smooth);
@@ -8774,8 +8779,12 @@ ZStack(alignment: .topLeading) {
     })
     .unwrap();
     let mid_list = fills_mid.list();
-    assert!(mid_list.commands.iter().any(|c| matches!(c, Command::Group { children: 1, .. })));
-    assert!(mid_list.layers.iter().any(|l| matches!(l, Layer::Transform(_))));
+    assert!(mid_list.layers.is_empty() && mid_list.commands.iter().all(|c| matches!(c, Command::Text(_) | Command::Quad(_))));
+    for (line, digit) in mid_list.text.iter().zip(&sample_mid.digits) {
+        let (scale, middle) = (digit.pose.scale, [30. + 48. * digit.cell as f64, 21. + digit.pose.rise]);
+        assert_eq!(line.scale, scale as f32);
+        assert_eq!([line.x, line.baseline], [(middle[0] - 7. * scale) as f32, (middle[1] + 8. * scale) as f32]);
+    }
 
     surface.now = 1.3;
     let settled = page.step(&[], &[], surface, &mut Room).unwrap();

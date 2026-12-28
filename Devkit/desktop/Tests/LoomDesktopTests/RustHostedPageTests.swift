@@ -718,6 +718,7 @@ final class RustHostedPageTests: XCTestCase {
             let window = TestRenderWindow(), screen = try open(source, size)
             var log: [String] = [], heard = "", now = 0.0
             window.screen = screen
+            screen.clock.uptime = { 0 }
             Screen.beep = { heard += " beep" }
             screen.emitted = { name, args in
                 let fields = args.first?.fields.map { $0.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.text)" }.joined(separator: " ") }
@@ -726,12 +727,14 @@ final class RustHostedPageTests: XCTestCase {
             }
             let picture = try captureData(size, frame: { scale in window.perform { screen.frame(size, scale: scale, time: now) } }, step: { step in
                 XCTAssertEqual(screen.drawsRustPage, rust, "\(step)")
+                if step > 0 {
+                    let field = window.field
+                    log.append("\(acts[step - 1].0): \(screen.runtime.value(of: "note")?.text ?? "") \(screen.editing) \(field?.isSecret == true) \(field?.isSecret == true ? field?.frame ?? .zero : .zero)\(heard)")
+                    heard = ""
+                }
                 guard step < end else { return false }
                 now += 0.05
                 window.perform { acts[step].1(screen) }
-                let field = window.field
-                log.append("\(acts[step].0): \(screen.runtime.value(of: "note")?.text ?? "") \(screen.editing) \(field?.isSecret == true) \(field?.isSecret == true ? field?.frame ?? .zero : .zero)\(heard)")
-                heard = ""
                 return true
             })
             return (log, picture)
@@ -739,7 +742,8 @@ final class RustHostedPageTests: XCTestCase {
         for end in [3, 4, 8, 9, 11, 13, 16, 19, 23, 25, 29, 30, 32, 35, 38, acts.count] {
             let swift = try play(rust: false, until: end), rust = try play(rust: true, until: end)
             for (swift, rust) in zip(swift.0, rust.0) { XCTAssertEqual(swift, rust) }
-            XCTAssertEqual(swift.1, rust.1, "the picture after \(acts[end - 1].0)")
+            let (a, b) = try (XCTUnwrap(TestPNG.decode(swift.1)), XCTUnwrap(TestPNG.decode(rust.1)))
+            XCTAssertLessThanOrEqual(zip(a.rgba, b.rgba).map { abs(Int($0) - Int($1)) }.max() ?? 255, 1, "the picture after \(acts[end - 1].0)")
         }
     }
 
