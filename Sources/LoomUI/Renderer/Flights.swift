@@ -175,7 +175,7 @@ public final class Flights {
             guard let page = screen.runtime.pageSession else { return false }
             spots = record.deliver(to: page, since: screen.clock.mediaOffset + screen.clock.advanced, visible: screen.restingRect, rect: back.bounds, point: back.apply).compactMap { id, _ in
                 var route = page.handle?.observe([.string("flightRoute"), .int(Int(truncatingIfNeeded: id))])
-                guard let node = route?.count(), let name = route?.count(), let frame = route?.rect(), let element = screen.element(Int32(node), UInt32(name)) else { return nil }
+                guard let node = route?.count(), route?.count() != nil, let frame = route?.rect(), let element = screen.hostedPage?.element(Int(truncatingIfNeeded: id), Int32(node)) else { return nil }
                 return .init(element: element, frame: frame)
             }
             #else

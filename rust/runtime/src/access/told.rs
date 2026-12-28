@@ -59,6 +59,8 @@ pub struct Told {
     pub media: Option<String>,
     pub is_enabled: bool,
     pub is_focused: bool,
+    pub secret: bool,
+    pub localized: bool,
     pub on: Option<bool>,
     pub is_selected: Option<bool>,
     pub range: Option<[f64; 3]>,
@@ -215,6 +217,8 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
         rows.push(Told {
             instance,
             role: ToldRole::Group,
+            localized: node.role == Role::TimePicker && self.session.values().text(self.value(instance, key::LABEL)?)?.is_empty(),
+            secret: protected,
             frame: self.part_frame(instance, None)?,
             label: node.label.clone(),
             value: if protected { String::new() } else { node.value.clone().unwrap_or_default() },
@@ -237,6 +241,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
                     range: Some([field.value as f64, 0., field.limit as f64]),
                     is_enabled: node.enabled,
                     is_focused: field.is_focused,
+                    localized: true,
                     allowed: fields.allowed,
                     ..Told::default()
                 });
@@ -253,6 +258,7 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
                     value: cell.value.filter(|_| !protected).map(|v| v.to_string()).unwrap_or_default(),
                     is_enabled: node.enabled,
                     is_focused: cell.is_focused,
+                    secret: protected,
                     allowed: cells.allowed,
                     ..Told::default()
                 });
@@ -333,9 +339,11 @@ impl<P: ToldPlaces> Teller<'_, '_, P> {
             is_enabled: node.enabled,
             on: node.on,
             allowed: allowed(self.session, node)?,
+            is_focused: node.focused && node.role == Role::TextField,
+            secret: super::is_secret(self.session, instance)?,
             ..Told::default()
         };
-        if role == ToldRole::Secret || kind == Kind::KeyEntry && super::is_secret(self.session, instance)? { row.value.clear(); }
+        if role == ToldRole::Secret || row.secret { row.value.clear(); }
         if kind == Kind::TokenField && node.role == Role::TextField {
             let Some(frames) = self.layout.token_frames(self.session, instance) else { return Ok(false) };
             row.frame = self.part_frame(instance, Some(frames.input))?;

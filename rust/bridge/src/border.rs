@@ -2642,17 +2642,7 @@ extern "C" fn loom_page_accessibility(id: u64) -> LoomBridgeAnswer {
 
 #[unsafe(no_mangle)]
 extern "C" fn loom_page_told(id: u64, sensitive: bool, x: f64, y: f64, width: f64, height: f64) -> LoomBridgeAnswer {
-    guard(FAILED_ANSWER, || crate::page::told(id, sensitive, loom_runtime::model::Frame { x, y, width, height }))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_told_place(id: u64, identity: u64) -> u64 {
-    guard(u64::MAX, || crate::page::told_place(id, identity).unwrap_or(u64::MAX))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn loom_page_follow_told(id: u64, identity: u64, named: bool, index: u32) -> bool {
-    guard(false, || crate::page::follow_told(id, identity, (!named).then_some(index), named.then_some(index)).unwrap_or(false))
+    guard(FAILED_ANSWER, || crate::page::accessibility_in(id, sensitive, loom_runtime::model::Frame { x, y, width, height }))
 }
 
 #[unsafe(no_mangle)]
@@ -5368,7 +5358,9 @@ mod page_tests {
         let revision = crate::with_page_snapshot(page.id, |s| s.revision).unwrap();
         let activate =
             |rev| loom_page_accessibility_action(page.id, rev, 0, 0, coords.as_ptr(), coords.len());
-        assert_eq!(activate(revision - 1).state, REFUSED);
+        let stale = activate(revision - 1);
+        assert_eq!(stale.state, REFUSED);
+        assert_eq!(stale.reason, 3);
         assert_eq!(count(), loom_runtime::model::Value::Int(2));
         assert!(read(activate(revision)).starts_with(b"LPF1"));
         assert_eq!(count(), loom_runtime::model::Value::Int(3));

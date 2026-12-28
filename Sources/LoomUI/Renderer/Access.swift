@@ -59,7 +59,7 @@ public struct Access {
         var panel: AnyObject?, owner: AnyObject?
         var hostedID: UInt64?
         var marksHost = false
-        var act: ((Action, Double) -> Void)?
+        var act: ((Action, Double, String) -> Void)?
         var jump = 0.0
         var horizontal = false
 

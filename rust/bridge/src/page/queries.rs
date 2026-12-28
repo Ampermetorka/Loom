@@ -1174,15 +1174,16 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let point = Point { x: number(x)?, y: number(y)? };
             w.put(&page.field_at(u8::try_from(kind).ok()?, point).ok()??.to_le_bytes())?;
         }
-        [Input::Text(kind @ ("hitIDs" | "hitRows")), x, y, ref rest @ ..] => {
+        [Input::Text(kind @ ("hitIDs" | "hitRows" | "hitTargets")), x, y, ref rest @ ..] => {
             let transforms = hit_poses(page, rest)?;
             let hits = page.transformed_hits_at(Point { x: number(x)?, y: number(y)? }, &transforms).ok()?;
             let snapshot = page.snapshot().ok()?;
             for hit in hits {
                 let at = hit.instance as usize;
-                if kind == "hitRows" {
+                if kind != "hitIDs" {
                     let item = snapshot.session.instances().get(at)?;
                     w.put(&item.identity.0.to_le_bytes())?;
+                    if kind == "hitTargets" { w.u32(item.node.0)?; }
                     w.floats(&[hit.point.x, hit.point.y])?;
                 } else {
                     let name = snapshot.layout.id(snapshot.session, snapshot.layout.element(at)?);
@@ -1300,6 +1301,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         }
         [Input::Text("segmentSlots"), Input::Text(id)] => {
             write_segments(page, page.named_instance(id)?, &mut w)?;
+        }
+        [Input::Text("segmentSlots"), Input::Int(identity)] => {
+            let at = page.snapshot().ok()?.layout.mounted_instance(loom_runtime::identity::InstanceId(identity as u64))?;
+            write_segments(page, at, &mut w)?;
         }
         [Input::Text("segmentSlots"), Input::Int(node), Input::Int(name)] => {
             let at = resolve(page, node, name)?;

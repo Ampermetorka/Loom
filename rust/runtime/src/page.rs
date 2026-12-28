@@ -115,6 +115,8 @@ pub struct Scroll {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AccessAction {
     Press,
+    Menu(Option<usize>),
+    SetSlider(f64),
     Increment,
     Decrement,
     Named(u32),
@@ -1067,11 +1069,17 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn told(&mut self, host: &impl AccessHost, area: crate::model::Frame, text: &mut impl TextHost) -> Result<Option<Vec<access::Told>>> {
+        Ok(self.told_nodes(host, area, text, None)?.map(|(_, rows)| rows))
+    }
+
+    pub fn told_nodes(&mut self, host: &impl AccessHost, area: Frame, text: &mut impl TextHost, target: Option<u32>) -> Result<Option<(Vec<AccessNode>, Vec<access::Told>)>> {
         self.sync_controls()?;
-        let nodes = self.access_rows(host, true)?;
+        let mut nodes = self.access_rows(host, true)?;
+        if let Some(instance) = target { nodes.retain(|n| n.instance == instance); }
         let Some(state) = &self.interaction else { return Ok(None) };
         let places = ToldView { view: &state.view, area };
-        access::Teller { session: &self.session, layout: &self.layout, scene: self.display.drawing(), places, host }.tell(&nodes, text)
+        let Some(rows) = (access::Teller { session: &self.session, layout: &self.layout, scene: self.display.drawing(), places, host }).tell(&nodes, text)? else { return Ok(None) };
+        Ok(Some((nodes, rows)))
     }
 
     pub fn follow_told(&mut self, identity: u64, part: Option<u32>, name: Option<u32>, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
@@ -1107,7 +1115,7 @@ impl<'doc> Page<'doc> {
         self.act_on_told(nodes, row, action, now, host)
     }
 
-    fn act_on_told(&mut self, nodes: Vec<AccessNode>, row: usize, action: AccessAction, now: f64, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
+    pub fn act_on_told(&mut self, nodes: Vec<AccessNode>, row: usize, action: AccessAction, now: f64, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
         let kept = std::mem::replace(&mut self.access, nodes);
         let previous = std::mem::replace(&mut self.surface.now, now);
         let follows = self.accessibility_action(self.revision, row as u32, action, Tap::default(), host);
@@ -1287,10 +1295,12 @@ impl<'doc> Page<'doc> {
         };
         let on_control = matches!(
             action,
-            AccessAction::Press | AccessAction::Increment | AccessAction::Decrement | AccessAction::ScrollTo(_) | AccessAction::Link(_) | AccessAction::Segment(_)
+            AccessAction::Press | AccessAction::Menu(_) | AccessAction::SetSlider(_) | AccessAction::Increment | AccessAction::Decrement | AccessAction::ScrollTo(_) | AccessAction::Link(_) | AccessAction::Segment(_)
                 | AccessAction::StepField(..) | AccessAction::SetField(..) | AccessAction::Token(_)
         );
-        if revision != self.revision || on_control && !node.enabled {
+        let permitted_tap = action == AccessAction::Press && self.session.trust() != Trust::App
+            && access::allowed(&self.session, node)?.has(access::Allowed::PRESS);
+        if revision != self.revision || on_control && !node.enabled && !permitted_tap {
             return Ok(false);
         }
         let instance = node.instance;
@@ -1319,7 +1329,7 @@ impl<'doc> Page<'doc> {
                 .targets
                 .get(instance as usize)
                 .ok_or(Error::InvalidReference)?;
-            if on_control && target.control.disabled || target.control.busy {
+            if on_control && target.control.disabled && !permitted_tap || target.control.busy {
                 return Ok(false);
             }
             let pressed = Change::Activate { instance, local: Some(tap.local) };
@@ -1348,6 +1358,22 @@ impl<'doc> Page<'doc> {
                     return Ok(false);
                 }
             }
+            let slider = match action {
+                AccessAction::SetSlider(value) => state.actions.slider_value(&self.session, instance, target.control.kind, value)?,
+                _ => None,
+            };
+            let menu = if let AccessAction::Menu(segment) = action {
+                let mut owner = instance;
+                loop {
+                    let item = scene.targets.get(owner as usize).ok_or(Error::InvalidReference)?;
+                    if item.control.disabled || item.control.busy { return Ok(false); }
+                    if let Some(action) = item.on_menu {
+                        break Some(Change::ContextMenu { instance: owner, action, local: tap.local, window: tap.window, segment });
+                    }
+                    let Some(parent) = self.session.instances()[owner as usize].parent else { return Ok(false); };
+                    owner = parent;
+                }
+            } else { None };
             let captured = state.controls.capture(&mut self.session);
             let mut dispatch = |change| {
                 state.actions.dispatch_accessibility(
@@ -1373,6 +1399,14 @@ impl<'doc> Page<'doc> {
                 _ if !node.has_actions() => Ok(false),
                 _ if let Some(target) = link => state.actions.follow_link(&mut self.session, instance, target).map(|()| true),
                 AccessAction::Press => dispatch(pressed),
+                AccessAction::Menu(_) => dispatch(menu.ok_or(Error::InvalidReference)?),
+                AccessAction::SetSlider(_) => {
+                    match slider {
+                        Some(Input::Int(index)) => dispatch(Change::Pick { instance, index: index as usize }),
+                        Some(Input::Double(value)) => dispatch(Change::Slider { instance, value }),
+                        _ => Ok(false),
+                    }
+                }
                 AccessAction::Increment => dispatch(Change::Adjust {
                     instance,
                     direction: 1,
@@ -3420,6 +3454,26 @@ impl<'doc> Page<'doc> {
             return Some(&self.layout.active_field(state.controls.focus?)?.edit);
         }
         Some(&typing.editor.edit)
+    }
+
+    pub fn focus_spoken(&mut self, id: InstanceId, part: u32, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<bool> {
+        self.sync_controls()?;
+        let Some(at) = self.layout.mounted_instance(id) else { return Ok(false) };
+        if self.focus() != Some(at) {
+            self.move_focus(Some(at), surface, host)?;
+            self.sync_controls()?;
+            if self.focused_identity() != Some(id) { return Ok(false) }
+            if let Some(state) = &mut self.interaction { state.typing = None; }
+        }
+        let Some(at) = self.layout.mounted_instance(id) else { return Ok(false) };
+        if self.is_code(at) {
+            let Some(cell) = part.checked_sub(1) else { return Ok(false) };
+            self.pick_cell(at, cell as usize, surface, host)?;
+        } else if self.is_time(at) {
+            let Some(field) = part.checked_sub(1) else { return Ok(false) };
+            self.aim_time(field as usize, surface, host)?;
+        }
+        Ok(self.focused_identity() == Some(id))
     }
 
     fn field_to_focus(&mut self, place: Option<usize>, press: Option<crate::controls::typing::Press>) -> Result<(Option<u32>, bool)> {

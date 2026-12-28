@@ -277,6 +277,15 @@ package final class LoomRustSession {
         if let answer { _ = loom_page_answer(request, answer, answer.count) }
     }
     package private(set) var failure: Error?
+    package func access(_ page: UInt64, revision: UInt64, part: UInt32, command: UInt32, arguments: [Value]) -> Bool {
+        guard let handle, handle.id == page else { return false }
+        let previous = runtime?.observedPageState, bytes = LoomRustPacket(.list(arguments)).bytes
+        do {
+            var reply = try LoomRustReader(handle.use { loom_page_accessibility_action($0, revision, part, command, bytes, bytes.count) }.bytes())
+            return deliver(&reply, previous, [], nil) != nil
+        } catch { failure = error; return false }
+    }
+
     package func request(_ command: [Value]) -> LoomRustReader? {
         guard let handle else { return nil }
         let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list(command), compact: true).bytes

@@ -1649,7 +1649,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private var spokenItems: [UInt64: Element] = [:]
-    func ownsSpoken(_ item: LoomSpokenItem, target: Element) -> Bool { ownsSpoken(item) && spokenItems[item.identity] === target }
     private func inputTarget(node: Int, index: Int, identity: UInt64, keeping previous: Element?) -> Element? {
         guard var reply = observe([.string("inputTarget"), .int(index), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
         return view.readTarget(&reply, node: node, keeping: previous)
@@ -1682,14 +1681,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     func spokenRows(at point: CGPoint?) -> (rows: [SpokenRow], hit: Int)? {
         flushPendingSync()
         guard isLive, let page, let data = try? loom_access_tree(page.id, view.readsSensitive, spokenSurface, Double(point?.x ?? .nan), Double(point?.y ?? .nan)).bytes() else { return nil }
-        var reader = LoomRustReader(data), elements: [UInt64: Element] = [:], lent: [UInt64: Element] = [:], rows: [SpokenRow] = []
-        guard let count = reader.count(), let hit = reader.count() else { return nil }
-        forEachName(where: { _ in true }) { elements[UInt64(UInt32(bitPattern: $0.node)) << 32 | UInt64($1)] = $0 }
+        var reader = LoomRustReader(data), lent: [UInt64: Element] = [:], rows: [SpokenRow] = []
+        guard let count = reader.count(), let hit = reader.count(), let revision = reader.integer(8) else { return nil }
         for _ in 0..<count {
-            guard let node = reader.integer(4), let ordinal = reader.integer(4),
+            guard let node = reader.integer(4),
                   let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
                   let enabled = reader.byte(), let focused = reader.byte(), let linked = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
-            let placed = media.mounts[identity]?.element ?? drawn[identity << 8 | UInt64(LoomMacResource.media.rawValue)]?.elements.first ?? elements[node << 32 | ordinal]
+            let placed = media.mounts[identity]?.element ?? drawn[identity << 8 | UInt64(LoomMacResource.media.rawValue)]?.elements.first ?? fieldOwner(identity)
             guard let item = placed ?? inputTarget(node: Int(node), index: index, identity: identity, keeping: spokenItems[identity]) else { return nil }
             let needsBox = item.kind == .text && (item.style.onTextAction != nil || view.usesAccessibilityLinkFrames || LoomHostText.id(item.style.spans) != nil)
             let element = needsBox ? text(identity: identity) ?? item : item
@@ -1712,7 +1710,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                     links.append((title, target, NSRange(location: start, length: length)))
                 } else if let hit = reader.byte() { tabs.append((title, hit != 0)) } else { return nil }
             }
-            rows.append((element, parent, info, .init(page: page.id, identity: identity, instance: UInt32(index), focused: focused != 0, linked: linked != 0), tabs, links))
+            rows.append((element, parent, info, .init(page: page.id, identity: identity, revision: revision, instance: UInt32(index), focused: focused != 0, linked: linked != 0, sensitive: view.readsSensitive), tabs, links))
         }
         guard reader.isAtEnd else { return nil }
         spokenItems = lent
@@ -2075,9 +2073,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     private func readSegments(_ query: [Value]) -> (frame: CGRect, slots: [CGRect])? {
         if view.runtime.hasPendingChanges { view.updateNow() }
-        guard var r = answer(query, geometry: true), let frame = r.rect(), let count = r.count() else { return nil }
-        var slots: [CGRect] = []; slots.reserveCapacity(count)
-        for _ in 0..<count { guard let slot = r.rect() else { return nil }; slots.append(slot) }
+        guard var r = answer(query, geometry: true), let frame = r.rect(), let slots = r.items(minimum: 32, { $0.rect() }), r.isAtEnd else { return nil }
         return (frame, slots)
     }
     func segmentFrames(id: String) -> [CGRect]? { readSegments([.string("segmentSlots"), .string(id)])?.slots }
@@ -2132,7 +2128,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         view.applyFocus(row, identity: next.id)
         settleSlide()
     }
-    private func segmentInfo(_ e: Element) -> (frame: CGRect, slots: [CGRect])? { address(e).flatMap { readSegments([.string("segmentSlots")] + $0) } }
+    private func segmentInfo(_ e: Element) -> (frame: CGRect, slots: [CGRect])? {
+        let target = spokenItems.first { $0.value === e }.map { [Value.int(Int(truncatingIfNeeded: $0.key))] } ?? address(e)
+        return target.flatMap { readSegments([.string("segmentSlots")] + $0) }
+    }
     func segmentSlots(_ e: Element, at point: CGPoint) -> (x: CGFloat, slots: [CGRect])? {
         segmentInfo(e).map { (view.projectedPoint(fromView: point).x - $0.frame.minX, $0.slots) }
     }

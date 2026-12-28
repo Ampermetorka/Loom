@@ -1150,7 +1150,8 @@ pub(crate) mod tests {
                 .find(|(_, n)| n.kind == loom_runtime::layout::tree::Kind::Segments as u8).unwrap();
             (i as u32, e.identity.0)
         }).unwrap();
-        let item = |identity| SpokenItem { page: id, identity, instance, focused: false, linked: false };
+        let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let item = |identity| SpokenItem { page: id, identity, revision, sensitive: false, instance, focused: false, linked: false };
         let a = spoken_segment(item(identity), 0, "Chats").unwrap();
         let b = spoken_segment(item(identity), 1, "Files").unwrap();
         assert!(a.present && a.press && !a.selected && b.selected);

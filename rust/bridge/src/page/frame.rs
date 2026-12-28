@@ -339,8 +339,13 @@ fn access_rows(w: &mut Writer, s: &Snapshot<'_, '_>) -> Option<()> {
     Some(())
 }
 
-pub(super) fn told(rows: &[loom_runtime::access::Told], instances: &[loom_runtime::session::Instance]) -> Option<Vec<u8>> {
-    let mut w = Writer(b"LPI1\x06".to_vec());
+pub(super) fn told(rows: &[loom_runtime::access::Told], nodes: &[loom_runtime::access::AccessNode], snapshot: loom_runtime::page::Snapshot<'_, '_>, scoped: bool) -> Option<Vec<u8>> {
+    use loom_runtime::access::ToldRole;
+    let instances = snapshot.session.instances();
+    let mut w = Writer(Vec::new());
+    if scoped { w.u64(snapshot.revision)?; w.u32(0)?; }
+    let mut fields = Vec::new();
+    w.put(b"LPI1\x06")?;
     w.count(rows.len())?;
     for row in rows {
         w.byte(6)?;
@@ -356,7 +361,17 @@ pub(super) fn told(rows: &[loom_runtime::access::Told], instances: &[loom_runtim
         }
         w.count(if row.scroll.is_some() { 18 } else { 16 + usize::from(row.link.is_some() || row.is_focused) })?;
         let identity = instances.get(row.instance as usize)?.identity.0 as i64;
-        for number in [identity, row.part.into(), row.role as i64, row.allowed.0.into()] {
+        let mut flags = 0;
+        if scoped {
+            flags = u32::from(row.secret) << 15 | u32::from(row.localized) << 31;
+            if !row.secret && row.part == 0 && matches!(row.role, ToldRole::Field | ToldRole::Area | ToldRole::Search)
+                && !row.value.contains('\0') && matches!(loom_runtime::layout::tree::Kind::from_code(instances[row.instance as usize].kind),
+                    Some(loom_runtime::layout::tree::Kind::TextField | loom_runtime::layout::tree::Kind::TokenField | loom_runtime::layout::tree::Kind::SearchField)) {
+                fields.push(row.instance);
+                flags |= 1 << 13;
+            }
+        }
+        for number in [identity, row.part.into(), row.role as i64, (row.allowed.0 | flags).into()] {
             w.byte(3)?;
             w.u64(number as u64)?;
         }
@@ -385,6 +400,14 @@ pub(super) fn told(rows: &[loom_runtime::access::Told], instances: &[loom_runtim
             w.string(link)?;
         } else if row.is_focused {
             w.byte(2)?;
+        }
+    }
+    if scoped {
+        let size = u32::try_from(w.0.len().checked_sub(12)?).ok()?;
+        w.0[8..12].copy_from_slice(&size.to_le_bytes());
+        let mut nodes = nodes.iter().filter(|n| n.role == Role::TextField);
+        for field in fields {
+            super::interaction::write_speech(&mut w, &snapshot, nodes.find(|n| n.instance == field)?)?;
         }
     }
     Some(w.0)
@@ -442,6 +465,7 @@ pub(super) fn accessibility(s: Snapshot<'_, '_>) -> Option<Vec<u8>> {
                 AccessAction::MoveForward => (5, 1),
                 AccessAction::Chart(index) => (13, index),
                 AccessAction::Press
+                | AccessAction::Menu(_) | AccessAction::SetSlider(_)
                 | AccessAction::Increment
                 | AccessAction::Decrement
                 | AccessAction::ScrollTo(_)

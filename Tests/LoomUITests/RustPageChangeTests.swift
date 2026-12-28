@@ -2335,6 +2335,26 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    func testSpokenCommandsExpireAcrossAReorderAndRemoval() throws {
+        let (view, _) = try makeHostedView("state rows = [1,2]\nstate count = 0\nVStack(spacing: 0) { for row in rows key row { Text(\"Same\").frame(width: 100, height: 40).accessibilityAction(\"Choose\") { count += row } }; Text(\"hidden value\").accessibility(role: \"sensitive\"); Spacer() }", state: [:], size: CGSize(width: 100, height: 120))
+        func rows() throws -> [LoomAccessibilityElement] {
+            view.updateNow(); flush(view); XCTAssertEqual(view.rustPage?.isLive, true)
+            return try XCTUnwrap(view.accessibilityChildren() as? [LoomAccessibilityElement]).filter { $0.accessibilityLabel() == "Same" }
+        }
+        var calls = 0
+        view.hostAccessibilityActions[#selector(NSAccessibilityProtocol.accessibilityPerformPress)] = { calls += 1; return false }
+        XCTAssertFalse(view.accessibilityPerformPress()); XCTAssertEqual(calls, 1)
+        let old = try rows(), second = try XCTUnwrap(old.last), held = try XCTUnwrap(second.accessibilityCustomActions()?.first)
+        XCTAssertEqual(old.count, 2)
+        view.runtime.set("rows", .list([.int(2), .int(1)]))
+        let moved = try XCTUnwrap(rows().first), removed = try XCTUnwrap(moved.accessibilityCustomActions()?.first)
+        XCTAssertTrue(moved === second); XCTAssertEqual(held.handler?(), false)
+        view.runtime.set("rows", .list([.int(1)]))
+        let fresh = try XCTUnwrap(rows().first)
+        XCTAssertEqual(removed.handler?(), false); XCTAssertEqual(view.runtime.value(of: "count"), .int(0))
+        XCTAssertEqual(fresh.accessibilityCustomActions()?.first?.handler?(), true); XCTAssertEqual(view.runtime.value(of: "count"), .int(1))
+    }
+
     func testDeferredSwiftLayoutSupportsClickAccessibilityAndText() throws {
         let items = Value.list((0 ..< 120).map { .record(["id": .int($0), "body": .string("row \($0) " + String(repeating: "word ", count: 1 + ($0 % 5) * 6))]) })
         func labels(_ items: [Any]) -> [String] { items.flatMap { ($0 as? NSAccessibilityElement).map { [$0.accessibilityLabel(), $0.accessibilityValue() as? String].compactMap { $0 } + labels($0.accessibilityChildren() ?? []) } ?? [] } }

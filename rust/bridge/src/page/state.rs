@@ -590,9 +590,6 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     return Some(vec![1]);
                 }
                 [Input::Text("flight"), ref args @ ..] => flights::deliver(live, args, &mut flights)?,
-                [Input::Text("followTold"), Input::Int(identity), index] => {
-                    if !live.page.follow_told(identity as u64, None, Some(integer(index)?), &mut live.metrics).ok()? { return None; }
-                }
                 [Input::Text("rule"), time, name, args, slot] => {
                     let slot = integer::<usize>(slot).filter(|&i| i < session.state().len())?;
                     let now = number(time)?;

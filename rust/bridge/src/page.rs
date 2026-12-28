@@ -2371,9 +2371,11 @@ pub struct SpokenSurface {
 pub struct SpokenItem {
     page: u64,
     identity: u64,
+    revision: u64,
     instance: u32,
     focused: bool,
     linked: bool,
+    sensitive: bool,
 }
 
 #[repr(C)]
@@ -2404,7 +2406,7 @@ pub(crate) fn spoken_segment(item: SpokenItem, index: usize, title: &str) -> Opt
     use loom_runtime::access::{Allowed, Segments};
     with_page_snapshot(item.page, |s| {
         let node = s.session.instances().get(item.instance as usize)?;
-        if node.identity.0 != item.identity || node.kind != loom_runtime::layout::tree::Kind::Segments as u8 {
+        if s.revision != item.revision || node.identity.0 != item.identity || node.kind != loom_runtime::layout::tree::Kind::Segments as u8 {
             return None;
         }
         let tabs = Segments::for_item(s.session, s.layout, s.display.drawing(), item.instance, item.focused, item.linked).ok()?;
@@ -2422,7 +2424,7 @@ pub(crate) fn spoken_rights(item: SpokenItem, direction: i32) -> Option<SpokenRi
     use loom_runtime::{access::Allowed, layout::tree::Kind, model::{Trust, Value}};
     with_page_snapshot(item.page, |s| {
         let current = s.session.instances().get(item.instance as usize)?;
-        if current.identity.0 != item.identity { return None; }
+        if s.revision != item.revision || current.identity.0 != item.identity { return None; }
         let allowed = Allowed::for_item(s.session, item.instance, item.focused, item.linked).ok()?;
         let properties = current.properties.slice(s.session.properties())?;
         let property = |key| properties.iter().rev().find(|p| p.key == key);
@@ -2452,61 +2454,44 @@ pub(crate) fn spoken_rights(item: SpokenItem, direction: i32) -> Option<SpokenRi
     })?
 }
 
-pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
-    use loom_runtime::page::AccessAction;
-    let handle = find::<PageHandle>(item.page)?;
-    let mut guard = handle.try_lock().ok()?;
-    let snapshot = guard.as_mut()?.page.snapshot().ok()?;
-    let instances = snapshot.session.instances();
-    let current = instances.get(item.instance as usize)?;
-    if current.identity.0 != item.identity {
-        return None;
-    }
-    let mut offered = Vec::new();
-    loom_runtime::access::visit_actions(snapshot.session, snapshot.layout, item.instance, |action, swipe| {
-        offered.push((action, swipe));
-    }).ok()?;
-    use loom_runtime::access::{ControlAction, control_actions};
-    let controls = control_actions(snapshot.session, snapshot.layout, item.instance).ok()?;
-    let charts = snapshot.layout.spoken_chart_commands(snapshot.session, item.instance).ok()?;
-    let split = offered.iter().take_while(|(offer, _)| !matches!(offer.action, AccessAction::Named(_))).count();
-    let mut out = frame::Writer(Vec::new());
-    out.count(split.checked_add(controls.len())?.checked_add(charts.len())?)?;
-    let mut named = Vec::new();
-    for control in controls {
-        let (code, name, index) = match control {
-            ControlAction::Slider(up) => (if up { 5 } else { 6 }, String::from(if up { "Up" } else { "Down" }), 0),
-            ControlAction::Segment { index, changed, title } => (if changed { 7 } else { 8 }, title, index),
-        };
-        named.push((code, name, index, String::new(), item.identity));
-    }
-    for (index, name) in charts.into_iter().enumerate() {
-        named.push((9, name, index.try_into().ok()?, String::new(), item.identity));
-    }
+fn command_list(snapshot: &loom_runtime::page::Snapshot<'_, '_>, instance: u32) -> Option<Vec<(u8, String, loom_runtime::page::AccessAction)>> {
+    use loom_runtime::{access::{self, ControlAction}, page::AccessAction};
     let mut commands = Vec::new();
-    for (offer, swipe) in offered {
-        let (code, index, key, identity) = match offer.action {
-            AccessAction::MoveBack => (1, commands.len().try_into().ok()?, String::new(), item.identity),
-            AccessAction::MoveForward => (2, commands.len().try_into().ok()?, String::new(), item.identity),
-            AccessAction::Swipe(_) => {
-                let (row, key) = swipe?;
-                let target = instances.get(row as usize)?;
-                (3, target.node.0, key, target.identity.0)
-            }
-            AccessAction::Named(index) => (4, index, String::new(), item.identity),
-            _ => return None,
+    let mut controls = Some(access::control_actions(snapshot.session, snapshot.layout, instance).ok()?);
+    let mut insert_controls = |commands: &mut Vec<_>| {
+        for control in controls.take().unwrap_or_default() {
+            commands.push(match control {
+                ControlAction::Slider(true) => (5, String::from("Up"), AccessAction::Increment),
+                ControlAction::Slider(false) => (6, String::from("Down"), AccessAction::Decrement),
+                ControlAction::Segment { index, title, .. } => (7, title, AccessAction::Segment(index)),
+            });
+        }
+    };
+    for offered in access::offered_actions(snapshot.session, snapshot.layout, instance).ok()? {
+        let code = match offered.action {
+            AccessAction::MoveBack => 1,
+            AccessAction::MoveForward => 2,
+            AccessAction::Swipe(_) => 3,
+            _ => { insert_controls(&mut commands); 4 }
         };
-        commands.push((code, offer.name, index, key, identity));
+        commands.push((code, offered.name, offered.action));
     }
-    commands.splice(split..split, named);
-    for (code, name, index, key, identity) in commands {
-        out.byte(code)?;
-        out.string(&name)?;
-        out.u32(index)?;
-        out.string(&key)?;
-        out.put(&identity.to_le_bytes())?;
-    }
-    Some(out.0)
+    insert_controls(&mut commands);
+    Some(commands)
+}
+
+pub(crate) fn spoken_commands(item: SpokenItem) -> Option<Vec<u8>> {
+    with_page_snapshot(item.page, |snapshot| {
+        if snapshot.revision != item.revision || snapshot.session.instances().get(item.instance as usize)?.identity.0 != item.identity { return None; }
+        let commands = command_list(&snapshot, item.instance)?;
+        let mut out = frame::Writer(Vec::new());
+        out.count(commands.len())?;
+        for (code, name, _) in commands {
+            out.byte(code)?;
+            out.string(&name)?;
+        }
+        Some(out.0)
+    })?
 }
 
 pub(crate) fn spoken_chart(item: SpokenItem, index: u32) -> Option<Vec<u8>> {
@@ -2515,7 +2500,7 @@ pub(crate) fn spoken_chart(item: SpokenItem, index: u32) -> Option<Vec<u8>> {
     let mut guard = handle.try_lock().ok()?;
     let page = &mut guard.as_mut()?.page;
     let current = page.snapshot().ok()?.session.instances().get(item.instance as usize)?;
-    if current.identity.0 != item.identity { return None; }
+    if page.revision().ok()? != item.revision || current.identity.0 != item.identity { return None; }
     let mut out = frame::Writer(Vec::new());
     match page.spoken_chart_step(item.instance, index as usize).ok()?? {
         SpokenChartChange::Range([lower, upper]) => {
@@ -2535,6 +2520,7 @@ pub(crate) fn spoken_bounds(item: SpokenItem, surface: SpokenSurface, clipped: b
     let handle = find::<PageHandle>(item.page)?;
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
+    if live.page.revision().ok()? != item.revision { return None; }
     let rect = live.page.spoken_frame(
         item.instance, loom_runtime::identity::InstanceId(item.identity),
         (surface.slide, surface.shown), surface.bounds.into(), clipped,
@@ -2582,12 +2568,12 @@ pub(crate) fn spoken_tree(id:u64,sensitive:bool,surface:SpokenSurface,x:f64,y:f6
         let mut out=frame::Writer(Vec::new());
         out.count(nodes.len())?;
         out.u32(hit)?;
+        out.u64(snapshot.revision)?;
         for (row, node) in nodes.iter().enumerate() {
             use loom_runtime::access::Role;
             let index=node.instance as usize;
             let instance=instances.get(index)?;
             out.u32(instance.node.0)?;
-            out.u32(crate::mac_display::name(instances,index))?;
             out.put(&instance.identity.0.to_le_bytes())?;
             out.u32(node.instance)?;
             out.u32(node.parent.unwrap_or(u32::MAX))?;
@@ -2690,32 +2676,32 @@ impl AccessHost for Spoken<'_> {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn told(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame) -> LoomBridgeAnswer {
-    bytes(|| {
-        let handle = find::<PageHandle>(id)?;
-        let mut guard = handle.try_lock().ok()?;
+    read_access(id, reads_sensitive, area, false)
+}
+
+pub(crate) fn accessibility_in(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame) -> LoomBridgeAnswer {
+    read_access(id, reads_sensitive, area, true)
+}
+
+fn read_access(id: u64, reads_sensitive: bool, area: loom_runtime::model::Frame, scoped: bool) -> LoomBridgeAnswer {
+    reply(id, |guard, _| {
         let live = guard.as_mut()?;
         let page = &mut live.page;
         page.ensure_display().ok()?;
         let asker = live.metrics.hosted.as_ref().map(|host| host.asker);
-        let rows = page.told(&Spoken(reads_sensitive, asker.as_ref()), area, &mut live.metrics).ok()??;
-        frame::told(&rows, page.snapshot().ok()?.session.instances())
+        let (nodes, rows) = page.told_nodes(&Spoken(reads_sensitive, asker.as_ref()), area, &mut live.metrics, None).ok()??;
+        frame::told(&rows, &nodes, page.snapshot().ok()?, scoped)
     })
 }
 
+#[cfg(test)]
 pub(crate) fn follow_told(id: u64, identity: u64, part: Option<u32>, name: Option<u32>) -> Option<bool> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
     live.page.follow_told(identity, part, name, &mut live.metrics).ok()
-}
-
-pub(crate) fn told_place(id: u64, identity: u64) -> Option<u64> {
-    with_page_snapshot(id, |s| {
-        let instances = s.session.instances();
-        let index = instances.iter().position(|instance| instance.identity.0 == identity)?;
-        Some(u64::from(instances[index].node.0) << 32 | u64::from(crate::mac_display::name(instances, index)))
-    })?
 }
 
 pub(crate) fn speech(id: u64, frame: u32, time: f64, is_covered: bool) -> LoomBridgeAnswer {
@@ -3299,7 +3285,8 @@ ZStack {{
         let handle = find::<PageHandle>(id).unwrap();
         let identity = handle.try_lock().unwrap().as_ref().unwrap().page
             .snapshot().unwrap().session.instances()[0].identity.0;
-        let item = |identity| SpokenItem { page: id, identity, instance: 0, focused: false, linked: false };
+        let revision = crate::with_page_snapshot(id, |s| s.revision).unwrap();
+        let item = |identity| SpokenItem { page: id, identity, revision, sensitive: false, instance: 0, focused: false, linked: false };
         assert!(spoken_rights(item(u64::MAX), 0).is_none());
         let rights = spoken_rights(item(identity), 0).unwrap();
         assert_eq!((rights.press, rights.adjust, rights.menu, rights.selected), (0, 0, false, -1));

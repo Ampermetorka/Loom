@@ -1160,11 +1160,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public func hit(_ p: CGPoint, _ match: (Element) -> Bool) -> (element: Element, local: CGPoint)? {
         #if LOOM_PORTABLE && !os(Android)
         if !drawing, drawsRustPage, hostedPage?.holdsLists == true || runtime.hasDeferredRust || runtime.root.frame.isEmpty { wakeHostedPage() }
-        if runtime.pageSession != nil, drawsRustPage, document.uses(.onMove), let page = hostedPage?.handle {
-            var hits = hostedPage?.observe([.string("hitRows"), .double(p.x), .double(p.y)])
-            while let identity = hits?.integer(8), let x = hits?.double(), let y = hits?.double() {
-                let place = loom_page_told_place(page, identity)
-                if place != .max, let e = element(Int32(truncatingIfNeeded: place >> 32), UInt32(truncatingIfNeeded: place)), match(e) {
+        if runtime.pageSession != nil, drawsRustPage, document.uses(.onMove), let owner = hostedPage {
+            var hits = owner.observe([.string("hitTargets"), .double(p.x), .double(p.y)])
+            while let identity = hits?.integer(8), let node = hits?.count(), let x = hits?.double(), let y = hits?.double() {
+                if let e = owner.element(Int(truncatingIfNeeded: identity), Int32(truncatingIfNeeded: node)), match(e) {
                     return isBusy(e) ? nil : (e, CGPoint(x: x, y: y))
                 }
             }
@@ -4404,7 +4403,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard node.panel === openPanel else { return }
         if node.owner != nil { return performHosted(node, action, value: value, text: text) }
         if node.panel != nil {
-            if node.enabled || action == .reveal { node.act?(action, value) }
+            if node.enabled || action == .reveal { node.act?(action, value, text) }
             return loom_host_redraw()
         }
         wakeHostedPage()

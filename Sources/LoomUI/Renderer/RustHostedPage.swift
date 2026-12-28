@@ -722,6 +722,11 @@ final class RustHostedPage: ElementBodies {
         settle() && observe([.string("turnScrollBar"), .int(Int(truncatingIfNeeded: id)), target, .double(now)]) != nil && readMotion(turnedAt: now)
     }
 
+    func performAccess(_ page: UInt64, _ revision: UInt64, _ part: UInt32, _ args: [Value]) -> Bool {
+        guard session?.access(page, revision: revision, part: part, command: 14, arguments: args + [.double(now)]) == true else { return false }
+        _ = readMotion(turnedAt: now); return true
+    }
+
     func observe(_ command: [Value]) -> LoomRustReader? { page?.observe(command) }
 
     private func turnsItself(_ pager: Element) -> Bool { pager.isPager && (heldPagers[ObjectIdentifier(pager)] == true || pager.pagerOffset == 0 && pager.revealAnimationFrom.isNaN) }
