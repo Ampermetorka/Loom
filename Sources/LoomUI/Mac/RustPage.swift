@@ -796,8 +796,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
                 if !grey, let hit = page?.tints.get(tint, owner: original) { return hit }
                 let image = ImageLayer.tinted(original, tint, grey: grey); if !grey, let image { page?.tints.set(tint, image, owner: original) }; return image
             }
-            guard source.hasReadyImage(name, size: size, scale: scale, options: LoomImageOptions()) else {
-                guard LoomSwiftTrial.enabled, s.width != nil, s.height != nil else { return nil }
+            if page == nil || !source.hasReadyImage(name, size: size, scale: scale, options: LoomImageOptions()) {
+                guard page == nil || (LoomSwiftTrial.enabled && s.width != nil && s.height != nil) else { return nil }
                 return LoomMacPaintGrown(scale, ImageLayer.ordinaryGravity(mode), clips) { layer, kept in
                     if let old = kept as? ArrivingPicture { if old.name == name, old.size == size { return old }; old.cancel() }
                     return ArrivingPicture(name, size, scale, from: source, on: layer, shade: shade)
@@ -2952,9 +2952,10 @@ final class LoomRustLayerPage {
         if layout {
             LoomRustPage.forEachName(runtime.root, where: { !$0.style.id.isEmpty || $0.style.animation > 0 }) { element, ordinal in
                 let layers = display.layers(page: page.id, node: UInt32(bitPattern: element.node), ordinal: ordinal)
-                let plane = layers.first
-                element.renderObject = element.kind == .media ? plane?.sublayers?.first(where: { ($0 as? LoomLayer)?.hosted != nil }) ?? plane : plane
-                guard element.style.animation > 0, layers.count == 1, let plane, let parent = plane.superlayer, CATransform3DIsIdentity(plane.transform) else { return }
+                guard let plane = layers.first else { element.renderObject = nil; return }
+                let mounts = element.kind == .media || element.kind == .particles
+                element.renderObject = mounts ? sequence(first: plane, next: { $0.sublayers?.first }).first { $0 is LoomLayer } ?? plane : plane
+                guard element.style.animation > 0, layers.count == 1, let parent = plane.superlayer, CATransform3DIsIdentity(plane.transform) else { return }
                 let target = parent.convert(element.layoutFrameInRoot, from: root)
                 guard target != plane.frame else { return }
                 let curve = element.style.animationCurve ?? LoomCurve(kind: .timing("default"), duration: min(element.style.animation, LoomLimits.of(runtime.trust).duration), delay: 0)
@@ -2973,11 +2974,12 @@ final class LoomRustLayerPage {
         if kind == .shader, raw.first == 255, let layer = pipeline.pageShader(&reader, size: frame.size, reusing: old) {
             parts[key] = (layer, nil); return layer
         }
-        if kind == .media, let element = reader.hostedLeaf(size: frame.size), element.kind == .media {
+        if kind == .media || (kind == .control && raw.first == NodeKind.particles.rawValue), let element = reader.hostedLeaf(size: frame.size) {
             let layer = old ?? LoomLayer()
             layer.owner = element; layer.bounds.size = frame.size
-            pipeline.renderer.hostMedia(element, layer)
-            if layer.hosted != nil { parts[key] = (layer, element); return layer }
+            if kind == .media { pipeline.renderer.hostMedia(element, layer) }
+            else { pipeline.renderer.applyEmitter(layer, element, hosted: true) }
+            parts[key] = (layer, element); return layer
         }
         if kind == .text || kind == .picture, let leaf = reader.readLeaf(into: &style),
            let paint = LoomRustPage.directLeaf(pipeline, kind, style, leaf.font, leaf.foreground, frame.size, revealed) { return paint }
