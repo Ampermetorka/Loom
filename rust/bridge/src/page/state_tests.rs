@@ -540,6 +540,24 @@ impl Drop for PointerPage {
 }
 
 #[test]
+fn a_list_with_host_actions_offers_each_load_token_once() {
+    let page = PointerPage::open(r#"
+        state loading = false
+        ScrollView { Rect().frame(height: 20).loadMore(id: "items", hasMore: true, loading: loading, token: 0) }
+    "#);
+    let more = || super::queries::query(page.0, &[super::Input::Text("loadMore")]).unwrap();
+    let render = || ask(page.0, &[text("render"), list(&[100, 80, 1, 1, 1, 0, 0, 0].map(int)), list(&[])]).unwrap();
+    render();
+    for loading in [false, true, false] {
+        ask(page.0, &[text("send"), int(1), list(&[int(0), int(0), vec![1 + u8::from(loading)]])]).unwrap();
+        render();
+        assert_eq!(more(), if loading { Vec::new() } else { b"\x05\x00\x00\x00items".to_vec() });
+        render();
+        assert!(more().is_empty());
+    }
+}
+
+#[test]
 fn a_hosted_list_requests_more_when_loading_ends_without_a_scroll() {
     let page = PointerPage::open(r#"
         state loading = true

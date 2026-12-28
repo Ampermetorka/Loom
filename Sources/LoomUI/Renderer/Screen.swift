@@ -727,11 +727,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         painter.replicaLimit = LoomReplicas.limit(runtime.trust)
         painter.silhouetteLimit = AlphaMorphologyPlan.limit(blur: 64, trust: runtime.trust)
         painter.scale = CGFloat(scale)
-        takeUpdates()
-        if publishedSize != size {
-            publishedSize = size
-            runtime.publishViewSize(size)
-        }
+        takeUpdates(in: size)
         keepElements()
         let glass = (backend: GlassSetting.active, reduced: GlassSetting.reducesTransparency)
         if laidOutGlass.map({ $0 != glass }) ?? true {
@@ -1009,9 +1005,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var isHeldFromCapture: () -> Bool = { false }
     var showsGuarded: Bool { isShielded || painter.showsGuarded || nested.values.contains(where: \.showsGuarded) }
 
-    func takeUpdates() {
+    func takeUpdates(in size: CGSize? = nil) {
         for (name, value) in updates { runtime.set(name, value) }
         updates = [:]
+        if let size, publishedSize != size { publishedSize = size; runtime.publishViewSize(size) }
     }
 
     public func measure(width: CGFloat, limit: CGFloat, inset: CGFloat, scale: Double, time: Double) -> (height: CGFloat, list: Element?) {

@@ -670,6 +670,11 @@ impl<'doc> Page<'doc> {
         Ok(())
     }
 
+    pub fn host_load_more(&mut self) -> Result<Vec<String>> {
+        self.layout.track_more_requests(&self.session)?;
+        Ok(self.layout.take_more_requests())
+    }
+
     pub fn request_scroll(&mut self, request: crate::layout::request::ScrollRequest) {
         self.layout.scroll_to(request);
     }

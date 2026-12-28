@@ -13,6 +13,11 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let mut w = Writer(Vec::new());
     match *request {
         [Input::Text("revision")] => w.u64(page.snapshot().ok()?.revision)?,
+        [Input::Text("loadMore")] => {
+            for id in page.host_load_more().ok()? {
+                w.string(&id)?;
+            }
+        }
         [Input::Text("native"), Input::List(kinds), ..] => {
             let mut wanted = [false; 256];
             for &kind in kinds {

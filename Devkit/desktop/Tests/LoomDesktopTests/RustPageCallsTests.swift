@@ -46,6 +46,10 @@ final class RustPageCallsTests: RustPageTestCase {
         XCTAssertEqual(rust.picture, swift.picture, line: line)
     }
 
+    func testRustAsksTheHostForMoreOncePerListToken() throws {
+        try compare("on loadMore(id) { emit(\"more\", id) }\nScrollView { Rect().frame(height: 20).loadMore(id: \"items\", hasMore: true, loading: false, token: 0) }", [["more items"]])
+    }
+
     func testRustDrawsUpdatesFromAFrameSource() throws {
         try compare("import time\nstate ms = 0 from time.frame()\nText(str(ms))", [[]])
     }

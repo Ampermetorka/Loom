@@ -57,7 +57,6 @@ final class RustHostedPage {
     }
 
     static func refusal(_ document: Document, _ runtime: LoomRuntime) -> String? {
-        if runtime.hasHandler("loadMore") { return "loadMore" }
         if runtime.dropTargets { return "drop target" }
         if Screen.rustWheel, !loomRustControls, document.uses(.reveal, .onSwipe) { return "swipe actions" }
         if Screen.rustWheel, document.nodes.contains(where: { $0.kind == .slider && $0.props.contains { $0.key == .vertical } }) { return "vertical slider" }
@@ -497,11 +496,7 @@ extension Screen {
         if painter.menu != nil || painter.field != nil { return "open menu or field" }
         if focused != nil { return "keyboard focus" }
         if !painter.lights.isEmpty { return "lit row" }
-        takeUpdates()
-        if publishedSize != size {
-            publishedSize = size
-            runtime.publishViewSize(size)
-        }
+        takeUpdates(in: size)
         session.engine.scale = CGFloat(scale)
         painter.scale = CGFloat(scale)
         let held = hostedPage ?? RustHostedPage(clock, painter.swipes)
@@ -519,6 +514,9 @@ extension Screen {
         if needsSwiftLayout, !places.isEmpty, places != held.scrolls.map(\.offset) {
             hear()
             guard step() else { return refuse(held.reason ?? "page refused") }
+        }
+        if runtime.hasLoadMore, var more = held.observe([.string("loadMore")]) {
+            while let id = more.text() { _ = runtime.handle("loadMore", [.string(id)]) }
         }
         if probe != nil, var frames = held.observe([.string("openingFrames")]) { _ = runtime.root.adoptPageFrames(&frames) }
         if !painter.swipes.isEmpty || held.isSwiping {
