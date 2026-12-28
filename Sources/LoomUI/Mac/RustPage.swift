@@ -2147,7 +2147,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         textTargets[id] = (text, UInt32(ordinal))
         return text
     }
-    func selectionTarget(_ e: Element) -> Element { e.parent != nil ? e : lentRows.first(where: { $0.value === e }).flatMap { text(identity: $0.key) } ?? e }
+    func selectionTarget(_ e: Element) -> Element { e.parent != nil && e.frame.width > 0 ? e : lentRows.first(where: { $0.value === e }).flatMap { text(identity: $0.key) } ?? e }
     func ownsText(_ element: Element) -> Bool { textTargets.values.contains { $0.element === element } }
     func text(identity: UInt64) -> Element? {
         guard var reader = observe([.string("textTarget"), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
