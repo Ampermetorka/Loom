@@ -39,9 +39,7 @@ final class FlightLanding: LoomFlightLandingEntry {
     fileprivate weak var screen: Screen?, element: Element?
     fileprivate let end: Double
 
-    fileprivate init(_ record: LoomFlightRecord, on screen: Screen, _ element: Element, until end: Double) {
-        (self.record, self.screen, self.element, self.end) = (record, screen, element, end)
-    }
+    fileprivate init(_ record: LoomFlightRecord, on screen: Screen, _ element: Element, until end: Double) { (self.record, self.screen, self.element, self.end) = (record, screen, element, end) }
 
     fileprivate var isShown: Bool { element.map { screen?.isShown($0) == true } == true }
 }
@@ -65,12 +63,9 @@ public final class Flights {
         weak var screen: Screen?, element: Element?
         var faded: Double?
 
-        init(_ picture: FlightPicture, over e: Element, on screen: Screen, crop: CGRect) {
-            (self.picture, self.crop, self.screen, element) = (picture, crop, screen, e)
-        }
+        init(_ picture: FlightPicture, over e: Element, on screen: Screen, crop: CGRect) { (self.picture, self.crop, self.screen, element) = (picture, crop, screen, e) }
 
         var end: Double? { faded.map { $0 + LoomPresentationHostPlan.standInFadeDuration } }
-
         func opacity(at time: Double) -> Double { faded.map { 1 - Poster.fade.progress(at: time - $0) } ?? 1 }
 
         private static let fade = LoomCurve(kind: .timing("easeInOut"), duration: LoomPresentationHostPlan.standInFadeDuration, delay: 0)
@@ -85,9 +80,7 @@ public final class Flights {
 
     var isIdle: Bool { registry.isEmpty && parked.isEmpty && posters.isEmpty }
 
-    var next: Double? {
-        isIdle ? nil : (Array(deadlines.values) + registry.landings.map(\.end) + posters.compactMap(\.end) + [nextPoll].compactMap { $0 }).min()
-    }
+    var next: Double? { isIdle ? nil : [deadlines.values.min(), registry.landings.map(\.end).min(), posters.compactMap(\.end).min(), nextPoll].compactMap { $0 }.min() }
 
     var concealed: [Element] { registry.pending.compactMap(\.concealedElement) + registry.landings.compactMap(\.record.concealedElement) }
     func airborne(in screen: Screen) -> [Element] { registry.landings.compactMap { $0.screen === screen ? $0.element : nil } }
@@ -137,8 +130,7 @@ public final class Flights {
     private func take(_ record: LoomFlightRecord, dropping time: Double? = nil) {
         registry.take(record)
         deadlines[record.serial] = nil
-        if let time { parked.first { $0.serial == record.serial }?.dropped = time }
-        else { parked.removeAll { $0.serial == record.serial } }
+        if let time { parked.first { $0.serial == record.serial }?.dropped = time } else { parked.removeAll { $0.serial == record.serial } }
     }
 
     private func land(_ landing: FlightLanding) { if registry.finish(landing) { finish(landing.record) } }
@@ -237,6 +229,14 @@ public final class Flights {
         if pass.schedulesNext { nextPoll = time + LoomPresentationHostPlan.standInPollInterval }
     }
 
+    func covers(_ screen: Screen, path: (Element) -> Value?) -> [Value] {
+        posters.compactMap { poster in
+            guard poster.screen === screen, let way = poster.element.flatMap(path) else { return nil }
+            let r = poster.crop
+            return .list([way, .int(Int(poster.picture.id)), .double(r.minX), .double(r.minY), .double(r.width), .double(r.height), .double(poster.opacity(at: screen.clock.advanced))])
+        }
+    }
+
     func cover(_ e: Element, _ c: Canvas, _ rect: CGRect, _ radii: Radii, in painter: Painter) {
         guard let poster = posters.first(where: { $0.element === e }) else { return }
         let crop = poster.crop, size = CGSize(width: rect.width / crop.width, height: rect.height / crop.height)
@@ -259,10 +259,7 @@ public final class Flights {
         if parked.contains(where: { $0.dropped != nil }) || posters.contains(where: { $0.faded != nil }) { painter.again(1.0 / 60) }
         if window.drawsRustPage { return }
         for landing in registry.landings {
-            guard let screen = landing.screen, screen.isDrawn(with: window), let element = landing.element, landing.isShown else {
-                land(landing)
-                continue
-            }
+            guard let screen = landing.screen, screen.isDrawn(with: window), let element = landing.element, landing.isShown else { land(landing); continue }
             var surroundings = canvas
             surroundings.t = screen.surroundings(of: element).then(screen.restingPlacement)
             lifting = element

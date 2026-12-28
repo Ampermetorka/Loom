@@ -246,6 +246,18 @@ pub(super) fn draw(
                     let attached = attached(batch, list, exact.unwrap_or(Affine::IDENTITY));
                     let pictures = attached.as_deref().unwrap_or(list.pictures);
                     drawing(batch, DisplayList { pictures, ..list }, opacity, exact)?;
+                    if let Some(cover) = resources.layout().and_then(|layout| layout.flight_cover(layer.element)) {
+                        let crop = cover.crop;
+                        let (width, height) = (frame.width / crop.width, frame.height / crop.height);
+                        let mut picture = Picture {
+                            handle: cover.picture, time: 0., tint: None, grows: 0., opacity: cover.opacity as f32,
+                            shape: BoxShape { frame, radii: [radius.max(0.) as f32; 4], smooth: false },
+                            image: super::Frame { x: frame.x - crop.x * width, y: frame.y - crop.y * height, width, height },
+                        };
+                        if let Some(t) = exact { picture = picture.transformed(t); }
+                        DisplayList { commands: &[Command::Picture(0)], pictures: &[picture], ..Default::default() }.validate()?;
+                        batch.picture(picture, opacity)?;
+                    }
                     continue;
                 }
                 let mut image = resources.picture(layer, frame)?;

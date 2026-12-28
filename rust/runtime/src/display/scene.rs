@@ -1427,8 +1427,8 @@ impl PageLayout {
                 into.lifted = (first < into.commands.len()).then_some(first);
             }
             let start = into.commands.len();
-            for at in 0..self.concealed.1.len() {
-                let e = self.concealed.1[at];
+            for at in 0..self.concealed.airborne.len() {
+                let e = self.concealed.airborne[at];
                 let (place, local) = (self.frame_after(e, None), self.projected_frame(e));
                 let origin = [place.x - local.x, place.y - local.y];
                 let clip = widened_clip(clip, 32768.);
@@ -1438,7 +1438,7 @@ impl PageLayout {
                 let shift;
                 if let Some(&(_, world, t)) = pen.into.airborne_poses.iter().find(|entry| entry.0 == e) {
                     rare.physics = world;
-                    let [x, y] = self.concealed.2;
+                    let [x, y] = self.concealed.slide;
                     let t = t.then(Affine::moved(-x, -y));
                     shift = Shift { t, is_uneven: !is_even_affine(t) };
                     rare.shift = Some(&shift);
@@ -2331,7 +2331,7 @@ impl Traversal<'_> {
             return;
         }
         if self.concealed.holds(e) {
-            if self.concealed.1.contains(&e) {
+            if self.concealed.airborne.contains(&e) {
                 into.airborne_poses.push((e, scope.physics(), scope.transform()));
             }
             return;

@@ -176,7 +176,7 @@ struct Interaction {
     drops: DropTargets,
     edit_menus: EditMenus,
     text_action_hover: crate::controls::text_actions::TextActionHover,
-    revision: u64,
+    revision: Option<u64>,
     rich_text: Option<(u64, u32, bool)>,
     resting: crate::controls::tooltip::RestingPointer,
     typing: Option<crate::controls::typing::Typing>,
@@ -785,6 +785,7 @@ impl<'doc> Page<'doc> {
         let result = self.session.show(&mut self.layout, host, size).and_then(|_| self.follow_added_tokens(host, size));
         self.layout.host_kept.clear();
         self.layout.frames_only = false;
+        if let Some(state) = &mut self.interaction { state.revision = None; }
         result
     }
 
@@ -1301,9 +1302,9 @@ impl<'doc> Page<'doc> {
                 _ => None,
             };
             let state = self.interaction.get_or_insert_with(Box::default);
-            if state.revision != self.revision {
+            if state.revision != Some(self.revision) {
                 state.view.sync_drawn(&self.session, &mut self.layout, self.display.drawing())?;
-                state.revision = self.revision;
+                state.revision = Some(self.revision);
             }
             let scene = state.view.scene().ok_or(Error::InvalidReference)?;
             let target = scene
@@ -1685,11 +1686,11 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn conceal(&mut self, ids: impl IntoIterator<Item = crate::identity::InstanceId>) -> bool {
-        self.place_flights(ids, [], [0.; 2])
+        self.place_flights(ids, [], [0.; 2], Vec::new())
     }
 
-    pub fn place_flights(&mut self, hidden: impl IntoIterator<Item = crate::identity::InstanceId>, lifting: impl IntoIterator<Item = crate::identity::InstanceId>, slide: [f64; 2]) -> bool {
-        let changes = self.layout.conceal(hidden, lifting, slide);
+    pub fn place_flights(&mut self, hidden: impl IntoIterator<Item = crate::identity::InstanceId>, lifting: impl IntoIterator<Item = crate::identity::InstanceId>, slide: [f64; 2], covers: Vec<crate::display::FlightCover>) -> bool {
+        let changes = self.layout.conceal(hidden, lifting, slide, covers);
         if changes {
             self.show_rows_again();
         }
@@ -1853,6 +1854,7 @@ impl<'doc> Page<'doc> {
         self.layout.frames_only = true;
         let result = self.layout.host_element(&self.session, host, id, proposal, origin, stale);
         self.layout.frames_only = false;
+        if let Some(state) = &mut self.interaction { state.revision = None; }
         result
     }
 
@@ -2139,7 +2141,7 @@ impl<'doc> Page<'doc> {
         let can_bypass = self
             .interaction
             .as_ref()
-            .is_none_or(|state| state.revision != self.revision && !state.view.has_host_pins());
+            .is_none_or(|state| state.revision != Some(self.revision) && !state.view.has_host_pins());
         if can_bypass
             && let Some(found) = crate::controls::page::ControlPage::wheel_hit_direct(
                 &self.session,
@@ -3219,9 +3221,9 @@ impl<'doc> Page<'doc> {
 
     fn sync_controls(&mut self) -> Result<()> {
         let interaction = self.interaction.get_or_insert_with(Box::default);
-        if interaction.revision != self.revision || !self.layout.tilts.is_empty() {
+        if interaction.revision != Some(self.revision) || !self.layout.tilts.is_empty() {
             interaction.view.sync_drawn(&self.session, &mut self.layout, self.display.drawing())?;
-            interaction.revision = self.revision;
+            interaction.revision = Some(self.revision);
         }
         interaction.view.project_motion(&self.layout);
         Ok(())

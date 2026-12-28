@@ -1026,14 +1026,32 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.byte(1)?;
         }
         [Input::Text("conceal"), Input::List(hidden), Input::List(lifting), ref shift @ ..] => {
-            let slide = match shift {
-                [] => [0.; 2],
-                [x, y] => [number(*x)?, number(*y)?],
+            let (slide, images) = match shift {
+                [] => ([0.; 2], &[][..]),
+                [x, y] => ([number(*x)?, number(*y)?], &[][..]),
+                [x, y, Input::List(covers)] => ([number(*x)?, number(*y)?], *covers),
                 _ => return None,
             };
+            if !slide.iter().all(|x| x.is_finite()) { return None; }
             let hidden = row_ways::rows(page, hidden)?;
             let lifting = row_ways::rows(page, lifting)?;
-            w.byte(page.place_flights(hidden.into_iter().flatten(), lifting.into_iter().flatten(), slide).into())?;
+            let mut paths = Vec::with_capacity(images.len());
+            for image in images {
+                let Input::List([path, ..]) = image else { return None };
+                paths.push(*path);
+            }
+            let mut covers = Vec::with_capacity(images.len());
+            if !paths.is_empty() {
+                for (&image, element) in images.iter().zip(row_ways::rows(page, &paths)?) {
+                    let Input::List(&[_, id, x, y, w, h, alpha]) = image else { return None };
+                    let Some(element) = element else { continue };
+                    let crop = Frame { x: number(x)?, y: number(y)?, width: number(w)?, height: number(h)? };
+                    let opacity = number(alpha)?;
+                    if crop.width <= 0. || crop.height <= 0. || !(0. ..=1.).contains(&opacity) { return None; }
+                    covers.push(loom_runtime::display::FlightCover { element, picture: integer(id)?, crop, opacity });
+                }
+            }
+            w.byte(page.place_flights(hidden.into_iter().flatten(), lifting.into_iter().flatten(), slide, covers).into())?;
         }
         [Input::Text("conceal"), Input::List(ways)] => {
             let ids = row_ways::rows(page, ways)?;
