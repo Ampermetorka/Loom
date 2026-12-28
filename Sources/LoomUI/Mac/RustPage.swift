@@ -1631,12 +1631,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             guard let node = reader.integer(4), let ordinal = reader.integer(4),
                   let identity = reader.integer(8), let index = reader.count(), let parent = reader.count(), let role = reader.byte().flatMap(LoomAccessibilityRole.init(rawValue:)),
                   let enabled = reader.byte(), let focused = reader.byte(), let linked = reader.byte(), let help = reader.text(), let label = reader.text(), let type = reader.byte() else { return nil }
-            let element: Element
-            if let placed = elements[node << 32 | ordinal] { element = placed } else {
-                guard let item = inputTarget(node: Int(node), index: index, identity: identity, keeping: spokenItems[identity]) else { return nil }
-                lent[identity] = item
-                element = item
-            }
+            let placed = elements[node << 32 | ordinal]
+            guard let item = placed ?? inputTarget(node: Int(node), index: index, identity: identity, keeping: spokenItems[identity]) else { return nil }
+            let element = item.style.onTextAction == nil ? item : text(identity: identity) ?? item
+            if element !== placed { lent[identity] = element }
             let value: LoomAccessibilityValue?
             switch type {
             case 0: value = nil

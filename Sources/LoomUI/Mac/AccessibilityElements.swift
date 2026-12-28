@@ -456,7 +456,8 @@ extension LoomView {
                 group.groupChildren = (group.groupChildren ?? []) + makeTabs(tabs, of: element, item: item, owner: group)
             } else {
                 if !tabs.isEmpty { ax.groupChildren = makeTabs(tabs, of: element, item: item, owner: ax) }
-                if !links.isEmpty { ax.groupChildren = links.map { LoomAccessibilityElement().adopted(by: self, element, parent: ax, link: $0) } }
+                let actions = element.style.onTextAction == nil ? [] : textActionAccessibilityChildren(of: element, parent: ax)
+                if !links.isEmpty || !actions.isEmpty { ax.groupChildren = actions + links.map { LoomAccessibilityElement().adopted(by: self, element, parent: ax, link: $0) } }
                 live[id] = ax.adopted(by: self, element, parent: group ?? area ?? self)
                 if let group { group.groupChildren = (group.groupChildren ?? []) + [ax] } else { roots.append(ax) }
             }
