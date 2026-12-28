@@ -2299,6 +2299,7 @@ impl Presenter {
                         }
                         Effect::Transform(t) => {
                             style.kind = 6;
+                            style.radii[0] = s.layout.paint(cmd.element).depth;
                             if s.layout.press_scale(cmd.element).is_some() {
                                 style.flags |= 4;
                             }

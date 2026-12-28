@@ -1119,6 +1119,10 @@ impl PageLayout {
         self.has_raised_child(e, 0) || self.lifts_child(e)
     }
 
+    pub(super) fn groups_depth(&self, e: u32) -> bool {
+        self.native_loops && self.raised != 0 && !self.layout.tree.n(e).kind.transparent() && self.has_raised_child(e, 0)
+    }
+
     fn has_raised_child(&self, e: u32, level: usize) -> bool {
         let tree = &self.layout.tree;
         level < MAX_DEPTH && tree.children(e).iter().any(|&child| {

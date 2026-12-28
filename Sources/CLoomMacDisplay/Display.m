@@ -445,6 +445,7 @@ static void resetDisplayLayer(LoomDisplayLayer *dl) {
         dl.shadowOffset = CGSizeMake(0, -3);
     }
     if (d & LoomDirtyTransform) {
+        dl.zPosition = 0;
         dl.transform = CATransform3DIdentity;
     }
     dl->_dirty = 0;
@@ -2836,6 +2837,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             if (dl) playTimedLoops(display, dl, &dl->_loops, bytes, length, 0, s->radii + 2);
             break;
         case 6:
+            layer.zPosition = s->radii[0];
             layer.affineTransform = CGAffineTransformMake(s->args[0],s->args[1],s->args[2],s->args[3],s->args[4],s->args[5]);
             if (dl) {
                 dl->_dirty |= LoomDirtyTransform;

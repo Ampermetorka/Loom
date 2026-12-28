@@ -2122,6 +2122,7 @@ impl Traversal<'_> {
         let paint = &self.paints[e as usize];
         let has_effects = !self.effects.is_empty() && self.effects.get(&e).is_some();
         if matches!(self, Self::Layout(_))
+            && !(into.native_loops && paint.has_depth)
             && !scope.is_shifted()
             && (scope.cube.is_none() || kind.transparent())
             && !self.is_fractional(e)
@@ -2129,7 +2130,7 @@ impl Traversal<'_> {
                 || leaf && matches!(kind, Kind::Text | Kind::Image))
             && !paint.clips && !paint.insets && paint.opacity == 1. && paint.border == 0.
             && paint.background.is_none() && !has_effects
-            && (leaf || !self.effects.has_cuts())
+            && (leaf || !self.effects.has_cuts() && !self.groups_depth(e))
             && !self.movers.covers(e)
             && (!scope.answers.includes(e) || self.answers.look(e).is_none())
             && (!scope.signs || self.signs.look(e).is_none())
@@ -2727,7 +2728,7 @@ impl Traversal<'_> {
         } else {
             pose
         };
-        if let Some(pose) = pose {
+        if let Some(pose) = pose.or_else(|| (pen.native_cycle() && paint.has_depth).then_some(Shift::NONE.t)) {
             match pose.inverse() {
                 Some(back) => {
                     clip = back.bounds(clip);
@@ -3098,6 +3099,9 @@ impl Traversal<'_> {
                 index
             });
             let above = pen.level();
+            if self.groups_depth(e) && !displacement {
+                pen.open(Effect::Composite(frame));
+            }
             let mut filmed = None;
             let turned;
             if let Some(camera) = camera.as_ref()
