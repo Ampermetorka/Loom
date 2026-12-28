@@ -95,6 +95,7 @@ mod tests {
             "ast",
             "find",
             "export-profile",
+            "survey",
         ] {
             let args = [command.into()];
             assert!(!uses_runtime(&args));
