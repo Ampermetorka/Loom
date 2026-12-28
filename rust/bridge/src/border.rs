@@ -1341,6 +1341,100 @@ extern "C" fn loom_charts_slice_place(
     })
 }
 
+use charts::{LoomChartDrag, LoomChartPress, LoomChartSpan, LoomChartStrip};
+use loom_charts::ValueTick;
+
+numbers!(ValueTick);
+
+const _: () = assert!(size_of::<ValueTick>() == 32);
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_value_ticks(
+    axis: charts::LoomChartValueAxis,
+    ticks: *mut ValueTick,
+    capacity: usize,
+) -> charts::LoomChartValueTicks {
+    guard(charts::LoomChartValueTicks::default(), || {
+        lend_mut(ticks, capacity, |ticks| {
+            ticks.map_or_else(Default::default, |ticks| charts::value_ticks(axis, ticks))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_x_format(x: *const f64, length: usize, format: u32, step: f64) -> u32 {
+    guard(1, || {
+        lend(x, length, |x| {
+            charts::shown_format(x.unwrap_or_default(), format, step)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_range_title(
+    x: *const f64,
+    length: usize,
+    lower: f64,
+    upper: f64,
+    format: u32,
+    step: f64,
+    kind: u32,
+    dual_axis: bool,
+) -> LoomChartSpan {
+    guard(LoomChartSpan::default(), || {
+        lend(x, length, |x| {
+            let range = Span::new(lower, upper);
+            charts::title(x.unwrap_or_default(), range, format, step, kind, dual_axis)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_range(lower: f64, upper: f64, least: f64) -> LoomChartPoint {
+    guard(charts::LAST, || {
+        loom_charts::clamped_range(lower, upper, least).into()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_page(index: i64, count: usize) -> LoomChartPoint {
+    guard(charts::LAST, || {
+        loom_charts::page_range(index, count).into()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_page_at(center: f64, count: usize) -> usize {
+    guard(0, || loom_charts::page_index(center, count))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_strip_hit(strip: LoomChartStrip, paged: bool) -> u32 {
+    guard(3, || strip.hit(paged))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_strip_press(
+    strip: LoomChartStrip,
+    clicks: usize,
+    paged: bool,
+) -> LoomChartPress {
+    guard(LoomChartPress::default(), || {
+        strip.press(clicks, paged).unwrap_or_default()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn loom_charts_strip_drag(
+    strip: LoomChartStrip,
+    drag: LoomChartDrag,
+    least: f64,
+) -> LoomChartSpan {
+    guard(LoomChartSpan::default(), || {
+        strip.drag(drag, least).unwrap_or_default()
+    })
+}
+
 use charts::{LoomChartPoint, LoomPieCount, LoomPieFrame, LoomPieLabel, LoomPieTotal};
 use loom_charts::{Life, Sector};
 
