@@ -51,7 +51,7 @@ final class RustHostedPage: ElementBodies {
     private var marked: [Value]?, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var raisedScrolls: [ObjectIdentifier] = []
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
-    var holdsLists: Bool { !isAwake && !scrolls.isEmpty }
+    var holdsLists: Bool { (hasRow || !isAwake) && !scrolls.isEmpty }
     var isPulled: Bool { scrolls.contains { $0.isPulled } }
     var scrollOffset: CGPoint? { scrolls.first?.offset }
 
@@ -217,7 +217,6 @@ final class RustHostedPage: ElementBodies {
     }
 
     func follow(_ runtime: LoomRuntime) {
-        if hasRow { isAwake = false }
         runtime.deferFlushForRust()
         if let surface { _ = step(surface, [], []) }
     }
@@ -411,7 +410,7 @@ final class RustHostedPage: ElementBodies {
         defer { (isAwake, rowCounts) = (false, [:]) }
         for _ in 0 ..< 4 {
             guard let surface = next ?? surface, let runtime, gave || !scrolls.isEmpty else { return true }
-            let requests = !isAwake ? [] : places(runtime).compactMap { element, place in !turnsItself(element) && rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
+            let requests = holdsLists ? [] : places(runtime).compactMap { element, place in !turnsItself(element) && rowCounts[ObjectIdentifier(element)] ?? place.count == place.count ? place.request(deferred: false, holdsPull: true) : nil }
             if requests.isEmpty, !gave { return true }
             gave = false
             if restoring { _ = observe([.string("revealFocus")]) }
@@ -756,6 +755,7 @@ final class RustHostedPage: ElementBodies {
         guard let page, let bytes = try? page.use({ loom_page_motion($0) }).bytes(), let motion = LoomRustScroll.read(motion: bytes) else { return false }
         pagerStepped = true
         if let time, let list = zip(scrolls, motion.scrolls).first(where: { $0.instance == $1.instance && $0.node == $1.node && $0.offset.y != $1.offset.y }) { turned = (list.0.instance, time) }
+        if hasRow, motion.flags & 32 == 0, let runtime { _ = session?.adoptFrames(runtime) }
         hasRow = motion.flags & 32 != 0
         if runtime?.pageSession != nil, runtime?.document.meta["tabGroup"] != nil, var reply = observe([.string("tabState")]), let tab = reply.byte() {
             (hasTab, holdsTab) = (tab & 1 != 0, tab & 2 != 0)

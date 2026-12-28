@@ -655,7 +655,9 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
         [Input::Text("moveDisplayRow"), Input::Int(id), from, to] => {
             let at = instance(page, id)?;
             let (from, to) = (integer(from)?, integer(to)?);
-            page.with_session(|session| session.move_display_row(at, from, to)).ok()?;
+            if !page.drags_rows_of(loom_runtime::identity::InstanceId(id as u64)) {
+                page.with_session(|session| session.move_display_row(at, from, to)).ok()?;
+            }
             w.byte(1)?;
         }
         [Input::Text("rowOrder"), Input::Int(node), Input::Int(name)] => {
