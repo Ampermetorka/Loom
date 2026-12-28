@@ -608,6 +608,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         var request = request
         switch kind {
         case 0, 1, 10: return view.textSystem.measurement(kind, request, keeping: keptSpans)
+        case 18: return [GlassWaveLayer.hasGlassSupport && GlassWaveLayer.allowsGlass ? 1 : 0]
         case 14, 17:
             var style = Style()
             let hit = kind == 17 ? request.rect() : nil
@@ -858,11 +859,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         }
         var leaf = reader
         if kind == .control, raw.first == NodeKind.glassWave.rawValue, let element = leaf.hostedLeaf(size: frame.size) {
-            let wave = old?.layer as? GlassWaveLayer ?? GlassWaveLayer()
-            wave.owner = element; element.renderObject = wave; wave.state.frameDriver = view
+            let wave = old?.layer as? GlassWaveLayer ?? GlassWaveLayer(); wave.state.frameDriver = view
+            wave.owner = element; element.renderObject = wave
             wave.bounds.size = frame.size; wave.contentsScale = view.themeScale; wave.rasterSpace = view.renderSpace
-            wave.visible = view.renderer.fireTimersVisible; wave.configure(element, theme: view.appliedTheme)
-            return keep(wave, [element])
+            wave.visible = view.renderer.fireTimersVisible; wave.configure(element, theme: view.appliedTheme); return keep(wave, [element])
         }
         if kind == .control, raw.first == NodeKind.particles.rawValue, let element = leaf.hostedLeaf(size: frame.size) {
             let layer = old?.layer as? LoomLayer ?? LoomLayer()

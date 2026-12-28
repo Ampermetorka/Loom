@@ -1299,6 +1299,12 @@ impl ControlResources<'_> {
         self.entries.clear();
     }
 
+    pub(crate) fn glass_waves(&self) -> bool {
+        self.hosted.as_ref().is_some_and(|host| {
+            host.asker.ask_with(host::GLASS_WAVES, &mut Vec::new(), |bytes| Some(bytes == [1])).unwrap_or(false)
+        })
+    }
+
     pub(crate) fn icon(&mut self, name: &str) -> Option<Size> {
         self.hosted.as_mut()?.icon(name)
     }
