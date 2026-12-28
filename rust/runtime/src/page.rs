@@ -1470,6 +1470,21 @@ impl<'doc> Page<'doc> {
         self.display.drawing()?.strip_slots(id)
     }
 
+    pub fn fit_unbounded<H: TextHost>(&mut self, host: &mut H, surface: &mut Surface) -> Result<()> {
+        if self.revision != 0 && surface.resources != self.surface.resources {
+            self.layout.layout.tree.invalidate_subtree(self.layout.root());
+        }
+        let size = &mut surface.viewport;
+        let measured = self.measure_root(host, *size)?;
+        if size.width == f64::INFINITY {
+            size.width = measured.width;
+        }
+        if size.height == f64::INFINITY {
+            size.height = measured.height;
+        }
+        Ok(())
+    }
+
     pub fn measure_root<H: TextHost>(&mut self, host: &mut H, proposal: Size) -> Result<Size> {
         self.layout.measure_root(&self.session, host, proposal)
     }

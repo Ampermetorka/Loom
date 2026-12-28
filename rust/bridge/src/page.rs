@@ -325,6 +325,19 @@ struct Hosted {
 }
 
 impl Hosted {
+    fn use_resources(&mut self, resources: u64) {
+        if self.resources != resources {
+            self.resources = resources;
+            self.bytes = 0;
+            self.texts.clear();
+            self.pictures.clear();
+            self.controls.clear();
+            self.last_broke = None;
+            self.learned_widths.clear();
+            self.deferred.clear();
+        }
+    }
+
     fn media_time(&self) -> Option<f64> {
         let mut request = host::named("time.media")?;
         request.extend(0u32.to_le_bytes());
@@ -2758,16 +2771,7 @@ fn perform(
 ) -> Option<Option<Vec<u8>>> {
     let before = live.page.snapshot().ok()?.revision;
     let asker = live.metrics.hosted.as_mut().map(|hosted| {
-        if hosted.resources != surface.resources {
-            hosted.resources = surface.resources;
-            hosted.bytes = 0;
-            hosted.texts.clear();
-            hosted.pictures.clear();
-            hosted.controls.clear();
-            hosted.last_broke = None;
-            hosted.learned_widths.clear();
-            hosted.deferred.clear();
-        }
+        hosted.use_resources(surface.resources);
         hosted.asker
     });
     live.page.set_scene_only(!matches!(output, Output::Display));
