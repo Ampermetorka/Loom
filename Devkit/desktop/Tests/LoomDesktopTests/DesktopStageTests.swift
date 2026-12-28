@@ -5063,6 +5063,16 @@ final class DesktopStageTests: LayerWindowTestCase {
         XCTAssertEqual(read(), open)
     }
 
+    func testPageKeepsTheHostInsetsAtBothEndsOfAList() throws {
+        let view = try shownView(##"Scroll { VStack(spacing: 0) { Rect().fill("#0000ff").frame(width: 40, height: 20); Spacer().frame(height: 360); Rect().fill("#0000ff").frame(width: 40, height: 20) } }.frame(width: 80, height: 100).id("list").background("#ffffff")"##, CGRect(x: 0, y: 0, width: 80, height: 100))
+        func edges(_ y: Int) throws -> [String] { settle(); return try colors([y - 1, y, y + 19, y + 20].map { (20, $0) }) }
+        view.setScrollInsets(top: 62, bottom: 0)
+        XCTAssertEqual(try edges(62), ["paper", "blue", "blue", "paper"])
+        view.setScrollInsets(top: 32, bottom: 12); settle()
+        XCTAssertTrue(view.scroll(id: "list", toOffset: 1000, animated: false))
+        XCTAssertEqual(try edges(68), ["paper", "blue", "blue", "paper"])
+    }
+
     func testAHostScrollsItsDocumentAndHearsAboutIt() throws {
         let source = "VStack(spacing: 0) { Scroll { Rect().frame(width: 40, height: 400) }.frame(width: 40, height: 40).id(\"list\") }"
         let view = try shownView(source, CGRect(x: 0, y: 0, width: 40, height: 40), context: LoomUIContext(theme: .light, localize: { $0 }))
