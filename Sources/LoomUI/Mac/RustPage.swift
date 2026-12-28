@@ -99,7 +99,8 @@ final class LoomRustSession: LoomPageSession {
     private(set) var handle: LoomRustHandle?
     private var wake: DispatchWorkItem?, due = Double.infinity
     private(set) var dirty = true, changesFromRender = false
-    private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:], reads: [Int: (revision: Int, value: Value)] = [:]
+    private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:], reads: [Int: (revision: Int, value: Value)] = [:], sent: [Int: (revision: Int, rows: [Value])] = [:]
+    private static let edited = 16 ... 2_048
 
     static func start(_ runtime: LoomRuntime) -> LoomPageSession? {
         LoomRustPage.isOn && Thread.isMainThread && runtime.trust == .app ? LoomRustSession(runtime) : nil
@@ -238,7 +239,31 @@ final class LoomRustSession: LoomPageSession {
     func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { shared([.string("evalShared"), .int(Int(expression)), .list(locals)]) }
     func send(_ event: [Value]) -> [Int] {
         if event.first == .int(7) { owner?.captureMoves(event) }
-        return accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)]) ?? []
+        if event.first == .int(0), let slot = event[1].asInt, case let .list(rows) = event[2], Self.edited.contains(rows.count) { return set(slot, rows) }
+        return deliver(event) ?? []
+    }
+    private func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
+        accept([.string("send"), .double(ProcessInfo.processInfo.systemUptime), .list(event)], reply: reply)
+    }
+    static func common(_ old: [Value], _ new: [Value]) -> (head: Int, tail: Int) {
+        let most = min(old.count, new.count), head = (0 ..< most).first { old[$0] != new[$0] } ?? most
+        return (head, (0 ..< most - head).first { old[old.count - 1 - $0] != new[new.count - 1 - $0] } ?? most - head)
+    }
+    private func set(_ slot: Int, _ rows: [Value]) -> [Int] {
+        var changed: [Int] = []
+        func edit(_ known: Int?, _ head: Int, _ tail: Int) -> Bool {
+            var revision = 0
+            let items = Value.list(head + tail == 0 ? rows : Array(rows[head ..< rows.count - tail]))
+            changed += deliver([.int(12), .int(slot), known.map(Value.int) ?? .null, .int(head), .int(tail), items]) { revision = $0.integer(8).flatMap(Int.init(exactly:)) ?? 0 } ?? []
+            if revision != 0, revision != known { sent[slot] = (revision, rows) }
+            return revision != 0
+        }
+        if let (revision, old) = sent[slot] {
+            let (head, tail) = Self.common(old, rows)
+            if (head + tail) * 2 > rows.count, edit(revision, head, tail) { return changed }
+        }
+        _ = edit(nil, 0, 0)
+        return changed
     }
     func control(_ name: String, _ id: UInt64?) {
         if name == "resume" { _ = accept([.string(name)]) }
@@ -1004,31 +1029,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         displaySession = LoomRustSession(runtime, owner: self, settings: .list(surfaceValues(current)), colors: colors, backdrop: wallpaper())
         page = displaySession?.handle
         return page != nil
-    }
-
-    static func change(_ slot: Int, from old: Value, to new: Value) -> [Value] {
-        if let change = listChange(slot, .null, old, new) { return [change] }
-        if case let .record(before) = old, case let .record(after) = new, before.keys == after.keys {
-            let changed = before.values.indices.filter { before.values[$0] != after.values[$0] }
-            let changes = changed.compactMap { listChange(slot, .string(after.keys[$0]), before.values[$0], after.values[$0]) }
-            if changes.count == changed.count { return changes }
-        }
-        return [.list([.int(0), .int(slot), new])]
-    }
-
-    private static func listChange(_ slot: Int, _ field: Value, _ old: Value, _ new: Value) -> Value? {
-        guard case let .list(before) = old, case let .list(after) = new else { return nil }
-        return .list([.int(7), .int(slot), field, .null, .list(splices(before, after))])
-    }
-
-    private static func splices(_ old: [Value], _ new: [Value]) -> [Value] {
-        func splice(_ at: Int, _ count: Int, _ rows: ArraySlice<Value>) -> Value { .list([.int(5), .int(at), .int(count), .list(Array(rows))]) }
-        guard old.count != new.count else { return new.indices.filter { old[$0] != new[$0] }.map { splice($0, 1, new[$0 ... $0]) } }
-        let shared = min(old.count, new.count)
-        let start = (0 ..< shared).first { old[$0] != new[$0] } ?? shared
-        var end = 0
-        while end < shared - start, old[old.count - 1 - end] == new[new.count - 1 - end] { end += 1 }
-        return [splice(start, old.count - start - end, new[start ..< new.count - end])]
     }
 
     private func step(_ events: [Value], _ scrolls: [Value]) -> Bool {

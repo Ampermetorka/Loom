@@ -290,3 +290,40 @@ fn host_row_duration_applies_to_one_render_after_the_change() {
     assert!(rows[0] == rows[1] && rows[1] != rows[2] && rows[2] != rows[3]);
     assert!(rows[0] == rows[4]);
 }
+
+#[test]
+fn a_list_is_edited_only_when_the_page_still_holds_the_sent_one() {
+    let row = |n: usize| [vec![7, 2, 0, 0, 0], text("id")[1..].to_vec(), int(n), text("text")[1..].to_vec(), text("first")].concat();
+    let page = motion_tests::test_page(PAGE);
+    let turn = |event: &[Vec<u8>]| {
+        let reply = ask(page, &[text("send"), int(1), list(event)]).unwrap();
+        u64::from_le_bytes(reply[reply.len() - 8..].try_into().unwrap()) as usize
+    };
+    let edit = |known: usize, head: usize, tail: usize, items: &[Vec<u8>]| turn(&[int(12), int(0), int(known), int(head), int(tail), list(items)]);
+    let held = || ask(page, &[text("read"), int(0)]).unwrap();
+    let whole = || turn(&[int(12), int(0), vec![0], int(0), int(0), rows(20)]);
+    let first = whole();
+    assert!(first > 0);
+    assert_eq!(whole(), 0);
+    let second = edit(first, 18, 0, &[row(30), row(31), row(32)]);
+    assert!(second > first);
+    let expected = |ids: &[usize]| {
+        let other = motion_tests::test_page(PAGE);
+        ask(other, &[text("send"), int(1), list(&[int(0), int(0), list(&ids.iter().map(|&n| row(n)).collect::<Vec<_>>())])]).unwrap();
+        let bytes = ask(other, &[text("read"), int(0)]).unwrap();
+        assert!(crate::free(other));
+        bytes
+    };
+    let ids: Vec<_> = (0..18).chain([30, 31, 32]).collect();
+    assert_eq!(held(), expected(&ids));
+    assert_eq!(edit(second, 21, 0, &[]), second);
+    assert_eq!(edit(first, 0, 0, &[]), 0);
+    assert_eq!(held(), expected(&ids));
+    let third = edit(second, 1, 2, &[row(40)]);
+    assert_eq!(held(), expected(&[0, 40, 31, 32]));
+    ask(page, &[text("send"), int(1), list(&[int(1), text("more"), list(&[])])]).unwrap();
+    let grown = held();
+    assert_eq!(edit(third, 0, 0, &[]), 0);
+    assert_eq!(held(), grown);
+    assert!(crate::free(page));
+}

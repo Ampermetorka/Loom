@@ -93,6 +93,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let before = session.revision();
             let mut drop_result = None;
             let mut pointer_result = None;
+            let mut revision_result = None;
             match *request {
                 [Input::Text(mode @ ("readShared" | "listCount")), index] => {
                     let value = *session.state().get(integer::<usize>(index)?)?;
@@ -329,7 +330,18 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         [Input::Int(9), action, args] => {
                             Event::Action(ActionId(integer(action)?), list(args)?)
                         }
+                        [Input::Int(12), slot, Input::Null, _, _, rows] => Event::Set(SlotId(integer(slot)?), rows),
+                        [Input::Int(12), slot, _, head, tail, items] => Event::Edit {
+                            slot: SlotId(integer(slot)?),
+                            head: integer(head)?,
+                            tail: integer(tail)?,
+                            items: list(items)?,
+                        },
                         _ => event(input, &mut std::iter::once(ops.as_slice()))?,
+                    };
+                    let written = match *list(input)? {
+                        [Input::Int(12), slot, known, ..] => Some((SlotId(integer(slot)?), optional_integer(known)?)),
+                        _ => None,
                     };
                     live.page
                         .with_session(|s| {
@@ -337,11 +349,18 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             if matches!(command, Event::Clock(_)) {
                                 return Ok(());
                             }
-                            if s.effects().is_empty() {
-                                s.step(&[command])
-                            } else {
-                                s.project(|s| s.step(&[command]))
+                            let was = written.and_then(|(slot, _)| s.slot_revision(slot));
+                            if written.is_some_and(|(_, known)| known.is_some() && known != was) {
+                                revision_result = Some(0);
+                                return Ok(());
                             }
+                            if s.effects().is_empty() {
+                                s.step(&[command])?;
+                            } else {
+                                s.project(|s| s.step(&[command]))?;
+                            }
+                            revision_result = written.map(|(slot, known)| s.slot_revision(slot).filter(|_| known.is_some() || s.slot_revision(slot) != was).unwrap_or(0));
+                            Ok(())
                         })
                         .ok()?;
                 }
@@ -349,6 +368,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             }
             let mut reply = outcome(live.page.snapshot().ok()?.session, before)?;
             reply.extend(drop_result.map(u8::from));
+            reply.extend(revision_result.into_iter().flat_map(u64::to_le_bytes));
             if let Some((changed, allows_focus, cursor, hold)) = pointer_result {
                 let mut writer = frame::Writer(reply);
                 writer.byte(changed.into())?;
