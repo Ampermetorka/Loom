@@ -119,6 +119,25 @@ final class RustHostedPage {
         return readMotion(turnedAt: events.isEmpty && scrolls.isEmpty ? now : nil)
     }
 
+    func sendMediaEvents() -> Bool {
+        guard let page, let surface else { return false }
+        var events: [Value] = []
+        while true {
+            let next = loom_host_page_take_media_event(page.id)
+            let record: Value
+            switch next.kind {
+            case 1: record = LoomMediaPlaybackEvent.loaded(frames: Int(next.value))
+            case 2: record = LoomMediaPlaybackEvent.reached(frame: Int(next.value))
+            case 3: record = LoomMediaPlaybackEvent.looped(frame: Int(next.value))
+            case 4: record = LoomMediaPlaybackEvent.ended(frame: Int(next.value))
+            default:
+                guard !events.isEmpty else { return false }
+                return step(surface, events, [])
+            }
+            events.append(.list([.int(3), .int(Int(next.instance)), .int(36), .list([record])]))
+        }
+    }
+
     func send(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> [UInt8]? {
         guard settle(), let page, let surface else { return nil }
         let at: [Value] = [.double(Double(p.x)), .double(Double(p.y)), .int(Int(modifiers))]

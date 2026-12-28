@@ -365,6 +365,32 @@ pub fn loom_host_page_draw(handle:u64, width:f32, height:f32, scale:f32) -> bool
 }
 
 #[cfg(feature = "desktop")]
+#[derive_ReprC]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct LoomMediaEvent {
+    pub instance: u32,
+    pub kind: u32,
+    pub value: i64,
+}
+
+#[cfg(feature = "desktop")]
+#[ffi_export]
+pub fn loom_host_page_take_media_event(handle: u64) -> LoomMediaEvent {
+    use loom_render::motion::MediaEvent;
+    let Some((instance, event)) = RUST_PAGE.with_borrow_mut(|pages| pages.take_media_event(handle)) else {
+        return LoomMediaEvent::default();
+    };
+    let (kind, value) = match event {
+        MediaEvent::Loaded { frames } => (1, frames as i64),
+        MediaEvent::Reached { frame } => (2, frame as i64),
+        MediaEvent::Looped { frame } => (3, frame as i64),
+        MediaEvent::Ended { frame } => (4, frame as i64),
+    };
+    LoomMediaEvent { instance, kind, value }
+}
+
+#[cfg(feature = "desktop")]
 #[ffi_export]
 pub fn loom_host_page_place(handle: u64, width: f32, height: f32, scale: f32, x: f32, y: f32, zoom: f32, opacity: f64, is_flat: bool, background: u32) -> bool {
     let surface = stage::runtime_render::Surface { width, height, scale, effects: glass::loom_glass_supported() };
