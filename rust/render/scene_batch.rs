@@ -247,7 +247,7 @@ fn join(join: Join) -> u32 {
 }
 
 const MAX_PARSED_PATHS: usize = 256;
-const MAX_PARSED_BYTES: usize = 4096;
+const MAX_PARSED_BYTES: usize = 5 * 1024;
 
 struct ParsedEntry {
     text: Box<str>,
@@ -365,6 +365,15 @@ fn original_paths_borrow_their_commands_and_only_fitted_paths_measure_bounds() {
         }).unwrap();
         assert_eq!(MEASURED_PATHS.get(), usize::from(fits));
     }
+}
+
+#[test]
+fn long_unchanged_paths_are_measured_only_once() {
+    let text = format!("M0 0 L0 0 {}M240 14", "L4.2 9.6 ".repeat(461));
+    let measure = || parsed(drawing::Outline::Text(&text), [0.; 2]).unwrap();
+    let first = measure();
+    let rebuilt = (0..120).filter(|_| !std::rc::Rc::ptr_eq(&first, &measure())).count();
+    assert_eq!(rebuilt, 0);
 }
 
 fn fitted(bounds: Frame, frame: Frame) -> Affine {
