@@ -4645,7 +4645,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         reportScroll(s, now: false)
     }
 
-    private func reportScroll(_ s: Element, now: Bool = true) {
+    func reportScroll(_ s: Element, now: Bool = true) {
         guard s.kind == .scroll else { return }
         onScroll?(s)
         if documentLiveScroll === s { reportLiveScrollStep(s, now: now) }
@@ -4722,6 +4722,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let s = p.scroll
             let d = p.shift
             guard d != 0 else { continue }
+            if !rustDeferredLayout, !wakingSwiftLayout, runtime.pageSession != nil { rustPage?.noteRowShift(s, by: d) }
             traceGlideShift(s, d, source: heldRows.first == nil && p.staysAtBottom ? "pin.contentResidual" : "pin.rowShift")
             let id = ObjectIdentifier(s)
             if heldRows.first == nil, p.staysAtBottom {
