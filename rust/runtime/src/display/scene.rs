@@ -2365,7 +2365,7 @@ impl Traversal<'_> {
             || !self.watched.is_empty() && self.swaps_children(e)
             || self.matching.named(e)
             || effects.is_some_and(|fx| {
-                fx.strays() || fx.shimmer().is_some() || fx.wallpaper().is_some() || fx.spaced().is_some()
+                fx.is_attached || fx.strays() || fx.shimmer().is_some() || fx.wallpaper().is_some() || fx.spaced().is_some()
                     || fx.shader().is_some() || fx.emitter().is_some() || fx.dust().is_some()
                     || fx.glass().is_some() || fx.glass_group().is_some() || fx.physics().is_some()
                     || fx.camera().is_some() || fx.sprite().is_some() || fx.game_art().is_some()

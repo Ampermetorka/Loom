@@ -2660,6 +2660,41 @@ fn compiled(source: &str) -> Vec<u8> {
 }
 
 #[test]
+fn moving_rows_can_reuse_ordinary_pictures_but_not_viewport_pictures() {
+    use loom_runtime::display::{Grid, Op, Scene, Stage, Step};
+    for mode in ["fill", "viewport 0 0 180 420"] {
+        let source = r#"
+ScrollView {
+    VStack(spacing: 0) {
+        for n in range(30) key n {
+            HStack(spacing: 0) {
+                for m in range(6) { Image("a").frame(width: 20, height: 40).contentMode("MODE") }
+            }.background("white")
+        }
+    }
+}.frame(width: 180, height: 420)
+"#;
+        let bytes = compiled(&source.replace("MODE", mode));
+        let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let mut page = PageLayout::default();
+        let size = Size { width: 180., height: 420. };
+        page.show(&mut session, &mut Lines, size).unwrap();
+        let mut scene = Scene::default();
+        page.scene_at(Stage::at(0.), size, Grid::default(), &mut scene);
+        for distance in [5., 15.] {
+            let turn = scene.turn();
+            page.scroll_by(0, distance);
+            page.scene_at(Stage::at(distance), size, Grid::default(), &mut scene);
+            let kept = scene.kept_since(turn).iter().any(|range| {
+                scene.commands[range.first as usize..(range.first + range.count) as usize]
+                    .iter().any(|c| matches!(c.step, Step::Content(Op::Picture { .. })))
+            });
+            assert_eq!(kept, mode == "fill", "{mode} after scrolling {distance}");
+        }
+    }
+}
+
+#[test]
 fn a_page_with_matched_views_asks_for_the_pictures_of_a_view_that_enters_unseen() {
     use loom_runtime::{page::{Page, Surface}, session::{Event, Input}};
     for (matched, expected) in [(".matchedGeometry(\"mark\")", &["inside", "alone"][..]), ("", &[])] {
