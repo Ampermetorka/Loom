@@ -193,7 +193,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private var displaySession: LoomRustSession?
 
     private struct Measured { weak var element: Element?; let size: CGSize }
-    private struct Opening: Equatable { let document: ObjectIdentifier, trust: LoomTrust, theme: Int, isDark: Bool, locale: String, wallpaper: LoomWallpaperMode?, wallpaperPhase: Int }
+    private struct Opening: Equatable { let document: ObjectIdentifier, trust: LoomTrust, theme: Int, isDark: Bool, locale: String, wallpaper: LoomWallpaperMode?, wallpaperPhase: Int, generation: Int }
     private struct Surface: Equatable { let size: CGSize, scale: CGFloat, flags: Int, resources: Int, top: CGFloat, bottom: CGFloat, hasInsets: Bool }
     private struct Drawn {
         let request: [UInt8], size: CGSize, theme: Int, scale: CGFloat, elements: [Element], layer: CALayer
@@ -399,7 +399,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             if let image = self?.view.appliedTheme.images?(name) { use(image) }
             else if LoomImageNames.isWatched(name) { self?.pendingImages.insert(name) }
         }
-        display.wallpaperImage = { [weak view] _, use in if case let .pattern(image, _, _, _, _)? = view?.appliedTheme.currentWallpaper.mode { use(image) } }
+        display.wallpaperImage = { [weak view] _, use in if case let .pattern(image, _, _, _, _)? = (view?.renderer.suppliedWallpaper?.mode ?? view?.appliedTheme.wallpaper) { use(image) } }
         display.resourceContent = { [weak self] kind, identity, instance, frame, revealed in self?.resource(kind, identity, instance, frame, revealed) }
         if !loomRustControls { root.show = { [weak self] in self?.flushPendingSync() } }
     }
@@ -734,16 +734,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 return keep(layer, [e])
             }
         }
-        #if !LOOM_NO_SWIFT_ENGINE
-        if kind == .picture, matches, let old, let piece = old.piece, let element = old.elements.first, element.renderObject is ImageLayer,
-           old.layer.superlayer != nil, piece.images === view.images, !view.nativeKinds.contains(.image) {
-            element.place(frame.size)
-            element.touched = true; element.dirty = [.layout, .paint]
-            piece.render(element, removed: [], animation: 0, rootFrame: CGRect(origin: .zero, size: frame.size))
-            drawn[id] = Drawn(request: old.request, size: frame.size, theme: theme, scale: old.scale, elements: old.elements, layer: old.layer, piece: piece)
-            return old.layer
-        }
-        #endif
         guard let rows = reader.rows() else { return nil }
         if kind == .glass || kind == .glassGroup { return surface(id, rows, frame, group: kind == .glassGroup).map { keep($0, []) } }
         guard let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true) else { return nil }
@@ -795,7 +785,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func wallpaper() -> Value {
-        let current = view.appliedTheme.currentWallpaper
+        let theme = view.appliedTheme, current = view.renderer.suppliedWallpaper ?? (mode: theme.wallpaper, phase: theme.wallpaperPhase)
         guard let mode = current.mode else { return .null }
         let parts: (kind: Int, colors: [LoomColor], intensity: CGFloat, rotation: CGFloat, size: CGSize)
         switch mode {
@@ -2560,8 +2550,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private func present() {
-        let runtime = view.runtime, theme = view.appliedTheme, deferred = view.rustDeferredLayout, current = theme.currentWallpaper, curve = runtime.rustCurve, events = runtime.takeRustEvents()
-        let next = Opening(document: ObjectIdentifier(runtime), trust: runtime.trust, theme: theme.identity, isDark: theme.isDark, locale: runtime.environment?.localized("Language.Name") ?? "", wallpaper: current.mode, wallpaperPhase: current.phase)
+        let runtime = view.runtime, theme = view.appliedTheme, deferred = view.rustDeferredLayout, curve = runtime.rustCurve, events = runtime.takeRustEvents()
+        let next = Opening(document: ObjectIdentifier(runtime), trust: runtime.trust, theme: theme.identity, isDark: theme.isDark, locale: runtime.environment?.localized("Language.Name") ?? "", wallpaper: theme.wallpaper, wallpaperPhase: theme.wallpaperPhase, generation: theme.wallpaperProvider == nil ? 0 : view.renderer.themeGeneration)
         reason = nil; remeasureMedia()
         var elements: [Int32: [Element]]?
         if next != opening {
@@ -2592,6 +2582,13 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         pinTable = nil
         guard let page else { return }
+        if let provider = theme.wallpaperProvider, view.renderer.suppliedWallpaper == nil, runtime.document.uses(.gradient),
+           observe([.string("needsWallpaper")])?.firstFlag == true {
+            view.renderer.readsThemeWallpaper = true
+            view.renderer.suppliedWallpaper = provider()
+            let session = (runtime.pageSession as? LoomRustSession) ?? displaySession
+            guard session?.theme(LoomRustSession.colors(theme), wallpaper()) == true, step([], []) else { return fail("wallpaper", reason) }
+        }
         CATransaction.begin(); CATransaction.setDisableActions(true); defer { CATransaction.commit() }
         attach()
         root.frame = view.content.frame; display.lowerRoot.frame = view.content.frame; display.upperRoot.frame = view.content.frame
