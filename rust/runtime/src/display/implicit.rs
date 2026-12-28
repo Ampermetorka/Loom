@@ -78,7 +78,9 @@ impl super::Movers {
         if self.projected_elements.is_empty() { return None; }
         let m = self.motions.get(&e)?;
         if m.paint != self.paint || m.playback.is_none() { return None; }
-        Some(m.look(&m.shown?, self.read_time))
+        let mut shown = m.shown?;
+        m.look_in_place(&mut shown, self.read_time);
+        Some(shown)
     }
 }
 

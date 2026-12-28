@@ -1452,10 +1452,15 @@ impl PageLayout {
     pub fn shown(&mut self, e: u32, stage: &Stage) -> (Shown, bool) {
         let node = self.layout.tree.n(e);
         let (kind, frame) = (node.kind, self.layer(e, node.frame));
-        let effects = self.effects.get(&e).map(Arc::as_ref).unwrap_or(Effects::empty());
-        let model = self.model(e, kind, &self.paints[e as usize], effects, frame);
-        let moving = self.moving(e, kind, &model, stage);
-        moving.map_or((model, false), |(shown, wake)| (shown, wake.is_some()))
+        let effects = self.effects.get(&e).cloned();
+        let model = self.model(e, kind, &self.paints[e as usize], effects.as_deref().unwrap_or(Effects::empty()), frame);
+        let mut shown = model;
+        let moved = self.moving_with(e, kind, effects.as_deref(), &mut shown, stage);
+        if moved.active {
+            (shown, moved.wake.is_some())
+        } else {
+            (model, false)
+        }
     }
 
     fn moved(&mut self, e: u32, kind: Kind, own: Frame, scope: &Scope, wake: &mut Option<f64>) -> Option<Shown> {
@@ -1469,17 +1474,33 @@ impl PageLayout {
             return None;
         }
         let stage = scope.stage.or_else(|| motions?.scrub.map(|_| Stage::at(0.0)))?;
-        let model = |fx: &Effects| self.model(e, kind, &self.paints[e as usize], fx, own);
-        let model = effects.map_or_else(|| model(Effects::empty()), |fx| model(fx));
-        self.movers.hands_loops = self.native_loops && !self.movers.shows_exits && !self.movers.clocks.above(&self.layout.tree, e) && self.stands_free(e, own, scope);
         let is_free = motions.is_none_or(|motions| motions.scrub.is_none());
-        let moving = self.moving(e, kind, &model, &stage);
-        self.movers.visit(e, is_free && moving.as_ref().is_none_or(|(shown, _)| shown.window.is_none()));
-        let (shown, again) = moving?;
-        if self.native_loops && is_free && again.is_some() && self.single_plane(e, 0) && self.movers.lag == 0. && self.movers.tail == 0.
+        if stage.rests && is_free {
+            self.movers.visit(e, true);
+            return None;
+        }
+        let effects = effects.cloned();
+        let fx_ref = effects.as_deref();
+        let plays_plainly = fx_ref
+            .and_then(|fx| fx.motions.as_ref()?.keyframes.as_ref())
+            .is_some_and(|keys| keys.plays_plainly());
+        self.movers.hands_loops = self.native_loops
+            && plays_plainly
+            && !self.movers.shows_exits
+            && !self.movers.clocks.above(&self.layout.tree, e)
+            && self.stands_free(e, fx_ref, own, scope);
+        let mut shown = self.model(e, kind, &self.paints[e as usize], fx_ref.unwrap_or(Effects::empty()), own);
+        let moved = self.moving_with(e, kind, fx_ref, &mut shown, &stage);
+        let free_window = is_free && (!moved.active || shown.window.is_none());
+        self.movers.restless += usize::from(!free_window || !moved.rests);
+        if !moved.active {
+            return None;
+        }
+        if self.native_loops && is_free && moved.wake.is_some() && self.single_plane(e, 0) && self.movers.lag == 0. && self.movers.tail == 0.
             && scope.physics.is_none() && scope.cube.is_none() && !self.movers.clocks.above(&self.layout.tree, e)
-            && self.effects.get(&e).is_none_or(|fx| fx.tilt().is_none() && fx.scroll_path().is_none() && fx.matrix().is_none())
+            && fx_ref.is_none_or(|fx| fx.tilt().is_none() && fx.scroll_path().is_none() && fx.matrix().is_none())
         {
+            let model = self.model(e, kind, &self.paints[e as usize], fx_ref.unwrap_or(Effects::empty()), own);
             let bare = is_plain(kind) && self.is_bare_fill(e) && !self.paints[e as usize].clips;
             if self.movers.motions.get_mut(&e).is_some_and(|motion| motion.hand_over(kind, bare, &model)) {
                 self.movers.projected_elements.push(e);
@@ -1487,10 +1508,9 @@ impl PageLayout {
                 return Some(model);
             }
         }
-        if let Some(again) = again
+        if let Some(again) = moved.wake
             && wake.is_none_or(|old| again < old)
-            && !(self.quiet_repeat(e, kind, own, scope)
-                && self.movers.motions.get(&e).is_some_and(|motion| motion.only_repeats()))
+            && !(moved.only_repeats && self.quiet_repeat(e, kind, own, scope))
         {
             *wake = Some(again);
         }
@@ -1503,11 +1523,10 @@ impl PageLayout {
         })
     }
 
-    fn stands_free(&self, e: u32, own: Frame, scope: &Scope) -> bool {
-        let plays = |fx: &Effects| fx.motions.as_ref().and_then(|m| m.keyframes.as_ref()).is_some_and(|keys| keys.plays_plainly());
+    fn stands_free(&self, e: u32, effects: Option<&Effects>, own: Frame, scope: &Scope) -> bool {
         scope.physics.is_none()
             && scope.cube.is_none()
-            && self.effects.get(&e).is_some_and(|fx| plays(fx) && fx.tilt().is_none() && fx.soft().is_none())
+            && effects.is_some_and(|fx| fx.tilt().is_none() && fx.soft().is_none())
             && !self.is_in_space(e)
             && self.entrances.pose(e).is_none()
             && self.matching.arriving_frame(e).is_none()
