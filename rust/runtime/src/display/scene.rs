@@ -1350,7 +1350,7 @@ impl PageLayout {
             && self.effects.get(&element).is_none_or(|fx| {
                 fx.shadow.is_none() && fx.plain_shadow <= 0. && fx.path().is_none() && fx.sides().is_none()
                     && !fx.has_gradient && fx.backdrop().is_none() && fx.glass().is_none() && fx.shader().is_none() && fx.mixing.is_none()
-                    && fx.emitter().is_none() && !matches!(fx.missing, key::BACKDROP | key::PARTICLES)
+                    && fx.emitter().is_none() && !fx.loses_particles && !matches!(fx.missing, key::BACKDROP | key::PARTICLES)
             })
     }
 
@@ -2542,6 +2542,9 @@ impl Traversal<'_> {
                 if effects.missing != 0 && !(displacement && pen.into.native_loops && effects.missing == key::BACKDROP) {
                     pen.into.missing.push((e, effects.missing));
                 }
+                if effects.loses_particles && effects.missing != key::PARTICLES {
+                    pen.into.missing.push((e, key::PARTICLES));
+                }
             }
         }
         let clips = self.clips_children_with(e, kind, effects);
@@ -2570,7 +2573,7 @@ impl Traversal<'_> {
                 pen.close(body);
             }
         }
-        let emits_particles = seen && is_plain(kind) && effects.is_some_and(|fx| fx.missing == key::PARTICLES || fx.emitter().as_ref().is_some_and(|emitter| !emitter.is_plain()));
+        let emits_particles = seen && is_plain(kind) && effects.is_some_and(|fx| fx.loses_particles || fx.missing == key::PARTICLES || fx.emitter().as_ref().is_some_and(|emitter| !emitter.is_plain()));
         let mut next = if clips { self.seen_through(e, clip, frame) } else { clip };
         if effects.is_some_and(|fx| fx.bends_bottom) {
             next = seen_in_bend(next, frame);

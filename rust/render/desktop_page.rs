@@ -302,6 +302,10 @@ impl NativePage {
         snapshot: &Snapshot<'_, '_>,
         bound: impl Fn(&str) -> bool,
     ) -> Result<(), Error> {
+        const PARTICLES: u16 = 82;
+        if snapshot.display.drawing().is_some_and(|scene| scene.missing.iter().any(|&(e, key)| key == PARTICLES && !snapshot.layout.draws_particles(e))) {
+            return Err(Error::Effect);
+        }
         self.prepare_resources(snapshot, false)
             .map_err(|(_, error)| error)?;
         if self.public.is_some() {
@@ -1127,6 +1131,20 @@ mod tests {
     extern "C" fn answer(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
         ASKED.set(ASKED.get() + 1);
         READY.get()
+    }
+
+    #[test]
+    fn a_page_with_particles_that_rust_cannot_draw_is_refused() {
+        for (hex, is_drawn) in [
+            ("4c4f4f4d060002000962697274685261746501010100000000000119000152000800030a00000000070000", true),
+            ("4c4f4f4d060003000a72656e6465724d6f646508616464697469766501010100000000000119000152000800050200000000070000", false),
+        ] {
+            let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+            let surface = PageSurface { viewport: Size { width: 40., height: 40. }, ..Default::default() };
+            let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut DesktopMeasurer::new(1.)).unwrap();
+            let prepared = NativePage::default().prepare(&page.snapshot().unwrap(), |_| false);
+            assert!(if is_drawn { prepared.is_ok() } else { matches!(prepared, Err(Error::Effect)) }, "{hex}");
+        }
     }
 
     #[test]

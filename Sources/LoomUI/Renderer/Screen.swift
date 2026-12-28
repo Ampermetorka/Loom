@@ -72,7 +72,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                   document.sources.isEmpty, document.actions.isEmpty, document.functions.isEmpty else {
                 return fallback("page needs state, input or host bindings")
             }
-            let look = [rustFlags | (GlassSetting.reducesTransparency ? 32 : 0) | (!Self.isWindowActive() ? 64 : 0), theme.identity]
+            let look = [rustFlags | (GlassSetting.reducesTransparency ? 32 : 0) | (!painter.glass.keyWindow() ? 64 : 0), theme.identity]
             let grid = RenderWindows.current.grid(density: scale)
             if staticPage?.0 != size || staticPage?.1 != grid || staticPage?.2 != look {
                 let shown = staticPage?.0 == size && staticPage?.1 == grid ? staticPage?.3 : nil

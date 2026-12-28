@@ -1556,6 +1556,52 @@ fn drawing_document(source: &str) -> Vec<u8> {
 }
 
 #[test]
+fn a_page_names_the_particles_that_rust_cannot_draw() {
+    use loom_runtime::page::{Page, Surface};
+    for (particles, lost) in [
+        ("birthRate: 30", false),
+        ("style: \"spoiler\"", false),
+        ("style: \"spoiler\", revealed: true", false),
+        ("birthRate: 30, renderMode: \"additive\"", true),
+        ("birthRate: 30, engine: \"spritekit\"", true),
+        ("birthRate: 30, image: \"fire.sks\"", true),
+        ("birthRate: 30, image: \"star\", spin: 90", true),
+        ("birthRate: 30).mask(\"shimmer\"", false),
+        ("birthRate: 30, renderMode: \"additive\").mask(\"shimmer\"", true),
+    ] {
+        let bytes = drawing_document(&format!("ZStack {{ Rect().frame(width: 40, height: 40).particles({particles}) }}.fillWidth().fillHeight()"));
+        let surface = Surface { viewport: Size { width: 100., height: 100. }, ..Surface::default() };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let scene = snapshot.display.drawing().unwrap();
+        assert_eq!(scene.missing.iter().any(|&(e, key)| key == 82 && !snapshot.layout.draws_particles(e)), lost, "{particles}");
+        assert_eq!(scene.missing.iter().any(|&(_, key)| key == 79), particles.contains("shimmer"), "{particles}");
+    }
+}
+
+#[test]
+fn particles_pause_in_an_inactive_window_and_go_on_without_a_jump() {
+    use loom_runtime::page::{Page, Surface};
+    for particles in ["birthRate: 6, lifetime: 20, velocity: 10", "style: \"spoiler\""] {
+        let bytes = drawing_document(&format!("ZStack {{ Rect().frame(width: 40, height: 40).particles({particles}) }}.fillWidth().fillHeight()"));
+        let shown = |times: &[(f64, bool)]| {
+            let surface = |(now, inactive)| Surface { viewport: Size { width: 100., height: 100. }, now, inactive, ..Surface::default() };
+            let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(times[0]), &mut Lines).unwrap();
+            for &time in &times[1..] {
+                page.step(&[], &[], surface(time), &mut Lines).unwrap();
+            }
+            let snapshot = page.snapshot().unwrap();
+            let scene = snapshot.display.drawing().unwrap();
+            format!("{:?} {:?}", scene.commands.iter().map(|command| command.step).collect::<Vec<_>>(), scene.specks)
+        };
+        let half = shown(&[(0., false), (0.5, false)]);
+        assert_ne!(half, shown(&[(0., false), (0.75, false)]), "{particles}");
+        assert_eq!(half, shown(&[(0., false), (0.5, false), (0.75, true), (4., true)]), "{particles}");
+        assert_eq!(half, shown(&[(0., false), (0.25, false), (0.5, true), (4., true), (4.25, false), (4.5, false)]), "{particles}");
+    }
+}
+
+#[test]
 fn curved_clip_on_a_group_uses_the_covering_fill() {
     use loom_render::{
         bindings::{PageScene, Prepared},
