@@ -3855,12 +3855,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     func liftListMoves(_ rows: [Element], layers: [CALayer] = []) {
         guard !rows.isEmpty || !layers.isEmpty, let token = listMoveBackdrop, let color = appliedTheme.colorOrNil(.token(token)) else { return }
-        func slide(of layer: CALayer) -> CAAnimation? {
-            layer.animationKeys()?.lazy.compactMap { layer.animation(forKey: $0) as? CAPropertyAnimation }
-                .filter { $0.keyPath == "position" }.max { $0.duration < $1.duration }
-        }
         func lift(_ layer: CALayer) {
-            guard let motion = slide(of: layer) else { return }
+            let fade = layer.animation(forKey: CALayer.listMoveEntrance)
+            let moves = layer.animationKeys()?.lazy.compactMap { layer.animation(forKey: $0) as? CAPropertyAnimation }
+            guard let motion = fade ?? moves?.filter({ $0.keyPath == "position" }).max(by: { $0.duration < $1.duration }) else { return }
+            if fade != nil {
+                layer.removeAnimation(forKey: CALayer.listMoveEntrance)
+                let cover = CALayer()
+                cover.frame = layer.bounds; cover.backgroundColor = color; layer.addSublayer(cover)
+                CATransaction.begin(); CATransaction.setCompletionBlock { cover.removeFromSuperlayer() }
+                cover.opacity = 0; cover.add(CABasicAnimation("opacity", from: Float(1), to: Float(0), seconds: motion.duration), forKey: "retire"); CATransaction.commit()
+            }
             if (layer.backgroundColor?.alpha ?? 0) < 1 {
                 let backdrop = CABasicAnimation("backgroundColor", from: color, to: color, seconds: motion.duration)
                 backdrop.beginTime = motion.beginTime

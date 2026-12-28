@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(crate) struct RowMoves {
+    pub(crate) hosted: Vec<View>,
     fades: bool,
     backdrop: Option<Box<str>>,
     noted: Vec<Noted>,

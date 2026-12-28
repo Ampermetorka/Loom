@@ -857,6 +857,18 @@ impl<'doc> Page<'doc> {
         self.interaction.as_ref()?.controls.held_swipe()
     }
 
+    pub fn begin_host_list_moves(&mut self, lists: &[u32]) {
+        for &at in lists {
+            if let Some(list) = self.layout.element(at as usize) {
+                self.layout.row_moves.hosted.push(self.layout.view(list));
+            }
+        }
+    }
+
+    pub fn end_host_list_moves(&mut self) {
+        self.layout.row_moves.hosted.clear();
+    }
+
     pub fn follow_row_moves(&mut self, fades: bool, backdrop: Option<&str>) {
         if self.layout.follow_row_moves(fades, backdrop) && self.display.drawing().is_some() {
             self.layout.redraw();

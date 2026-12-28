@@ -1553,19 +1553,15 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     private var moveLayers: [UInt64: [CALayer]] = [:]
     private var capturedMoves = false
-    private(set) var needsSwiftMoves = false
 
     func captureMoves(_ event: [Value]) {
         guard isLive, view.rustDeferredLayout, view.tracksListMoveRows, view.structuralAnimation > 0, event.count == 5, case let .list(ops) = event[4], let page else { return }
         let keys = ops.compactMap { op -> Value? in
-            guard case let .list(fields) = op, fields.count >= 2, fields[0] == .int(4) else { return nil }
-            return fields[1]
+            if case let .list(fields) = op, fields.count >= 2, fields[0] == .int(4) { fields[1] } else { nil }
         }
         guard !keys.isEmpty else { return }
         if shown != 0 { surface = nil; sync(.scroll) }
-        guard var reply = observe([.string("captureMoves"), event[1], event[2], .list(keys)]) else {
-            needsSwiftMoves = true; view.wakeSwiftLayout(); return
-        }
+        guard var reply = observe([.string("captureMoves"), event[1], event[2], .list(keys)]) else { return }
         while let index = reply.count(), let id = reply.integer(8) {
             if moveLayers[id] == nil { moveLayers[id] = display.layers(page: page.id, node: .max, ordinal: UInt32(index)) }
         }
@@ -1576,7 +1572,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard capturedMoves, let page else { return {} }
         capturedMoves = false
         defer { moveLayers.removeAll(keepingCapacity: true) }
-        guard var reply = observe([.string("presentMoves"), .bool(view.crossfadesListMoves)]) else { needsSwiftMoves = true; return {} }
+        guard var reply = observe([.string("presentMoves"), .bool(view.crossfadesListMoves)]) else { return {} }
         let duration = view.structuralAnimation
         guard duration > 0 else { return {} }
         let curve = LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0)
@@ -1595,8 +1591,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             var below: CALayer = self.root
             for (ghost, clip) in ghosts {
                 let host = CALayer()
-                host.frame = clip; host.masksToBounds = true
-                host.addSublayer(ghost)
+                host.frame = clip; host.masksToBounds = true; host.addSublayer(ghost)
                 self.root.superlayer?.insertSublayer(host, above: below)
                 below = host
                 CATransaction.begin(); CATransaction.setCompletionBlock { host.removeFromSuperlayer() }
@@ -1785,7 +1780,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         pagePins.removeAll(); pinShifts.removeAll(); pinnedLayers.removeAll(); needsSwiftPins = false; pinsChanged = false
         placeFields(inRust: false)
         pageAudio?.endPageAudio()
-        moveLayers.removeAll(); capturedMoves = false; needsSwiftMoves = false
+        moveLayers.removeAll(); capturedMoves = false
         page = nil; isLive = false; view.scrollIndex.live = nil
         root.removeFromSuperlayer(); display.lowerRoot.removeFromSuperlayer(); display.upperRoot.removeFromSuperlayer()
         LoomLayerTransaction.still { hosted.indices.forEach(detachRoute); paintSwift(opacity: 1) }; hosted = []

@@ -14,7 +14,7 @@ struct Place {
     clip: Frame,
 }
 
-fn visible(page: &Page<'_>, slot: u32, field: Option<&str>) -> Option<Rows> {
+fn visible(page: &Page<'_>, slot: u32, field: Option<&str>) -> Option<(Rows, Vec<u32>)> {
     let snapshot = page.snapshot().ok()?;
     let session = snapshot.session;
     let lists = session.bound_lists(SlotId(slot), field).ok()?;
@@ -31,7 +31,7 @@ fn visible(page: &Page<'_>, slot: u32, field: Option<&str>) -> Option<Rows> {
         encoded.value(session.values(), key, 0)?;
         rows.insert((id, encoded.0), Place { instance: at.try_into().ok()?, identity: row.identity.0, top, offset, clip });
     }
-    Some(rows)
+    Some((rows, lists))
 }
 
 #[derive(Default)]
@@ -40,13 +40,14 @@ pub(super) struct Moves {
 }
 
 impl Moves {
-    pub(super) fn capture(&mut self, page: &Page<'_>, slot: Input<'_>, field: Input<'_>, keys: &[Input<'_>], out: &mut Writer) -> Option<()> {
+    pub(super) fn capture(&mut self, page: &mut Page<'_>, slot: Input<'_>, field: Input<'_>, keys: &[Input<'_>], out: &mut Writer) -> Option<()> {
         let slot = integer(slot)?;
         let field = match field { Input::Null => None, Input::Text(name) => Some(name), _ => return None };
         let source = (slot, field.map(str::to_owned));
         if !self.by_source.contains_key(&source) {
-            let rows = visible(page, slot, field)?;
+            let (rows, lists) = visible(page, slot, field)?;
             for row in rows.values() { out.u32(row.instance)?; out.put(&row.identity.to_le_bytes())?; }
+            page.begin_host_list_moves(&lists);
             self.by_source.insert(source.clone(), (rows, HashSet::new()));
         }
         let (_, moved) = self.by_source.get_mut(&source)?;
@@ -58,9 +59,10 @@ impl Moves {
         Some(())
     }
 
-    pub(super) fn present(&mut self, page: &Page<'_>, throughout: bool, out: &mut Writer) -> Option<()> {
+    pub(super) fn present(&mut self, page: &mut Page<'_>, throughout: bool, out: &mut Writer) -> Option<()> {
+        page.end_host_list_moves();
         for ((slot, field), (old, moved)) in self.by_source.drain() {
-            let new = visible(page, slot, field.as_deref())?;
+            let (new, _) = visible(page, slot, field.as_deref())?;
             let offsets: HashMap<_, _> = new.iter().map(|((list, _), place)| (*list, place.offset)).collect();
             let mut keys: Vec<_> = old.keys().chain(new.keys().filter(|key| !old.contains_key(*key))).collect();
             keys.sort_unstable_by_key(|key| old.get(*key).or_else(|| new.get(*key)).map(|place| place.instance));
