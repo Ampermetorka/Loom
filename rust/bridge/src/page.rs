@@ -1767,12 +1767,12 @@ impl Default for ScrollJump {
     }
 }
 
-pub(crate) fn request_scroll(id: u64, request: loom_runtime::layout::request::ScrollRequest, queues: bool) -> Option<ScrollJump> {
+pub(crate) fn request_scroll(id: u64, request: loom_runtime::layout::request::ScrollRequest, previous: Option<&str>, queues: bool) -> Option<ScrollJump> {
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     let page = &mut guard.as_mut()?.page;
     if queues {
-        page.request_scroll(request);
+        page.request_scroll_after(request, previous);
         return Some(ScrollJump { taken: true, ..Default::default() });
     }
     let (scroll, edge) = page.scroll_moved_by(&request)?;
@@ -2963,15 +2963,15 @@ pub(crate) mod motion_tests {
     fn the_host_sees_queued_scrolls_until_the_page_consumes_them() {
         let id = page("4c4f4f4d040002000573686f776e00010101000101010000051100020a0003500b0003904e000c00010b0003e802010013000001010f0001260100010200000001030400000700");
         let request = crate::scroll::request("missing", 2, "", 20., false).unwrap();
-        assert_eq!(request_scroll(id, request.clone(), false), None);
-        assert!(request_scroll(id, request.clone(), true).unwrap().taken);
+        assert_eq!(request_scroll(id, request.clone(), None, false), None);
+        assert!(request_scroll(id, request.clone(), None, true).unwrap().taken);
         let queued = motion(id);
         assert_eq!(crate::find::<Vec<u8>>(queued.id).unwrap()[0] & 4, 4);
         assert!(crate::free(queued.id));
         assert_eq!(step(id, Some(&packet(Some(true), None)), Output::Advance).state, crate::DONE);
         check(id, 1);
         assert!(crate::free(id));
-        assert_eq!(request_scroll(id, request, true), None);
+        assert_eq!(request_scroll(id, request, None, true), None);
     }
 
     #[test]

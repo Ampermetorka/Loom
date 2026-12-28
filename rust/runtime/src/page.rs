@@ -680,6 +680,10 @@ impl<'doc> Page<'doc> {
         self.layout.scroll_to(request);
     }
 
+    pub fn request_scroll_after(&mut self, request: crate::layout::request::ScrollRequest, previous: Option<&str>) {
+        self.layout.scroll_after(request, previous);
+    }
+
     pub fn point_out(&mut self, name: &str, sign: Sign) -> Result<()> {
         if self.failed {
             return Err(Error::PageFault);
