@@ -1539,3 +1539,57 @@ fn a_vector_path_at_rest_only_scales_when_scrubbed() {
     assert_eq!(scale(256, ".scrub(0)"), 0.92);
     assert_eq!(scale(256, ""), 1.);
 }
+
+#[test]
+fn scope_tracks_the_presented_revision_and_names_within_an_occurrence() {
+    let page = motion_tests::test_page(r#"VStack {
+        VStack { Rect().frame(height: 10).id("label") }.id("first")
+        VStack { Rect().frame(height: 20).id("label") }.id("last")
+    }"#);
+    let scope = |args: &[Vec<u8>]| {
+        let command = list(&[&[text("scope")][..], args].concat());
+        super::observe(page, Some(&[b"LPI1".to_vec(), command].concat()))
+    };
+    let field = |bytes: &[u8], offset| u64::from_le_bytes(bytes[offset..offset+8].try_into().unwrap()) as usize;
+    let stamp = read(scope(&[])).unwrap();
+    assert_eq!(stamp.len(), 24);
+    assert_eq!(field(&stamp, 0), page as usize);
+    let revision = field(&stamp, 8);
+    assert_ne!(revision, 0);
+    assert_eq!(field(&stamp, 16), 0);
+    let refused = |reply: crate::LoomBridgeAnswer, reason: super::Reason| {
+        assert_eq!((reply.state, reply.reason, reply.id, reply.length), (crate::REFUSED, reason as u32, 0, 0));
+    };
+    refused(scope(&[vec![2]]), super::Reason::Pending);
+    refused(scope(&[int(0)]), super::Reason::Invalid);
+    super::with_page_snapshot(page, |_| refused(scope(&[]), super::Reason::Busy)).unwrap();
+    let bad = [b"LPS1LPI1".to_vec(), list(&[text("present"), int(page as usize), int(revision), vec![2]]), vec![0]].concat();
+    refused(step(page, Some(&bad), Output::Advance), super::Reason::Invalid);
+    let present = |rev, ok| ask(page, &[text("present"), int(page as usize), int(rev), vec![if ok { 2 } else { 1 }]]);
+    assert_eq!(present(revision, false).unwrap(), stamp);
+    assert!(present(revision + 1, true).is_none());
+    assert_eq!(field(&present(revision, true).unwrap(), 16), revision);
+    let named = |root, name| scope(&[int(page as usize), int(revision), root, text(name)]);
+    refused(named(vec![0], "label"), super::Reason::Ambiguous);
+    refused(named(vec![0], "unknown"), super::Reason::Absent);
+    refused(scope(&[int(page as usize + 1), int(revision), vec![0], text("first")]), super::Reason::Stale);
+    refused(scope(&[int(page as usize), int(revision + 1), vec![0], text("first")]), super::Reason::Stale);
+    assert_eq!(read(scope(&[vec![2]])).unwrap(), read(scope(&[])).unwrap());
+    let child = |parent| {
+        let row = read(named(vec![0], parent)).unwrap();
+        let label = read(named(int(field(&row, 24)), "label")).unwrap();
+        assert_eq!(label.len(), 36);
+        field(&label, 24)
+    };
+    assert_ne!(child("first"), child("last"));
+    let surface = list(&[int(80), int(100), int(1), int(1), int(1), int(0), int(0), int(0)]);
+    ask(page, &[text("render"), surface, list(&[])]).unwrap();
+    let next = read(scope(&[])).unwrap();
+    assert!(field(&next, 8) > revision);
+    assert!(present(revision, true).is_none());
+    assert_eq!(present(field(&next, 8), false).unwrap(), next);
+    assert_eq!(field(&next, 16), revision);
+    refused(scope(&[vec![2]]), super::Reason::Pending);
+    assert!(crate::free(page));
+    refused(scope(&[]), super::Reason::Stale);
+}

@@ -11,7 +11,39 @@ package protocol LoomRustSessionHost: AnyObject {
     func prepareTail(after old: [Value], spans: [Value])
 }
 
+package struct LoomPageScope {
+    package let generation, revision, presented: UInt64
+    package let identity: UInt64?
+    package let index: Int?
+
+    fileprivate init(_ bytes: [UInt8], element: Bool) throws {
+        var reader = LoomRustReader(bytes)
+        guard let page = reader.integer(8), let current = reader.integer(8), let shown = reader.integer(8), page != 0, shown <= current else { throw LoomBridgeError.failed }
+        (generation, revision, presented) = (page, current, shown)
+        identity = element ? reader.integer(8) : nil
+        index = element ? reader.count() : nil
+        guard reader.isAtEnd, !element || identity != nil && index != nil else { throw LoomBridgeError.failed }
+    }
+
+    fileprivate var version: [Value] { [.int(Int(truncatingIfNeeded: generation)), .int(Int(truncatingIfNeeded: revision))] }
+}
+
 package extension LoomBridgeObject {
+    func scope(presented: Bool = false) throws -> LoomPageScope {
+        try scoped(presented ? [.bool(true)] : [], element: false)
+    }
+    func resolve(_ scope: LoomPageScope, name: String? = nil) throws -> LoomPageScope {
+        try scoped(scope.version + [scope.identity.map { .int(Int(truncatingIfNeeded: $0)) } ?? .null, name.map(Value.string) ?? .null], element: true)
+    }
+    private func scoped(_ arguments: [Value], element: Bool) throws -> LoomPageScope {
+        let bytes = LoomRustPacket(.list([.string("scope")] + arguments)).bytes
+        return try LoomPageScope(use { loom_page_observe($0, bytes, bytes.count) }.bytes(), element: element)
+    }
+    func present(_ scope: LoomPageScope, success: Bool) throws -> LoomPageScope {
+        let bytes = Array("LPS1".utf8) + LoomRustPacket(.list([.string("present")] + scope.version + [.bool(success)])).bytes
+        return try LoomPageScope(use { loom_page_advance($0, bytes, bytes.count) }.bytes(), element: false)
+    }
+
     func observe(_ command: [Value]) -> LoomRustReader? {
         let bytes = LoomRustPacket(.list(command)).bytes
         return (try? use { loom_page_observe($0, bytes, bytes.count) }.bytes()).map { LoomRustReader($0) }
@@ -90,7 +122,7 @@ package final class LoomRustSession {
     package private(set) var handle: LoomBridgeObject?
     private var wake: DispatchWorkItem?, due = Double.infinity
     package var dirty = true, changesFromRender = false
-    private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:], reads: [Int: (revision: Int, value: Value)] = [:], sent: [Int: (revision: Int, rows: [Value])] = [:]
+    private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], sent: [Int: (revision: Int, rows: [Value])] = [:]
     static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
     private static let edited = 16 ... 2_048
 
@@ -134,7 +166,7 @@ package final class LoomRustSession {
         let bytes = displayOnly ? document.memoized("offscreenBytes") { [UInt8](document.withoutBehaviour().encoded()) } : [UInt8](document.encoded())
         let settings = settings ?? Self.initialSurface
         let initial = runtime?.slots.enumerated().map { slot, value -> Value in
-            if !drawsPins, case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count), .bool(true)]) }
+            if !drawsPins, case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count)]) }
             return .list([.int(slot), value])
         } ?? initialState.compactMap { name, value in document.slot(named: name).map { .list([.int($0), value]) } }
         let mode: [Value] = measurementEnvironment != nil ? [.bool(true), .string("rawInputs")] : drawsPins ? [.string("drawsPins"), .bool(document.actions.contains { Self.animates($0.ops) })] : LoomSwiftTrial.rustOnly || runtime == nil ? [.bool(!displayOnly), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
@@ -173,30 +205,26 @@ package final class LoomRustSession {
         case 11:
             guard let runtime, let node = reader.count().flatMap(Int32.init(exactly:)), let id = reader.integer(8), let key = reader.value(), let item = reader.value() else { return }
             answer = [runtime.preparePageRow(id, node: node, key: key, item: item) ? 1 : 0]
-        case 7, 9:
-            guard let runtime, let slot = reader.count(), let start = reader.count(), let count = reader.count(), reader.isAtEnd, runtime.document.state.indices.contains(slot) else { return }
-            if kind == 9, count == 0, start == 0 {
-                guard case let .list(items) = runtime.slotValue(slot), let data = LoomRustPacket.snapshot(items) else { return }
-                session.snapshots[slot] = items; answer = data
-            } else if kind == 9, count == 0 {
-                guard let items = session.snapshots[slot], LoomRustPacket.column(items, start - 1, into: &session.chunks) else { return }
-                _ = loom_page_answer(request, session.chunks, session.chunks.count)
-            } else {
-                if kind == 7 { session.snapshots[slot] = nil }
-                let source = kind == 7 ? runtime.slotValue(slot) : session.snapshots[slot].map(Value.list)
-                guard case let .list(items)? = source, start <= items.count, count <= items.count - start else { return }
-                let n = LoomRustPacket.encodeChunk(items, range: start ..< start + count, into: &session.chunks, shapes: &session.chunkShapes)
-                _ = loom_page_answer(request, session.chunks, n)
-                return
-            }
+        case 7:
+            guard let runtime, let slot = reader.count(), let start = reader.count(), let count = reader.count(), reader.isAtEnd,
+                  runtime.document.state.indices.contains(slot), case let .list(items) = runtime.slotValue(slot),
+                  start <= items.count, count <= items.count - start else { return }
+            let n = LoomRustPacket.encodeChunk(items, range: start ..< start + count, into: &session.chunks, shapes: &session.chunkShapes)
+            _ = loom_page_answer(request, session.chunks, n)
+            return
         default: answer = session.owner?.answer(kind, reader) ?? session.text?.pageMeasurement(kind, reader)
         }
         if let answer { _ = loom_page_answer(request, answer, answer.count) }
     }
+    package private(set) var failure: Error?
     package func request(_ command: [Value]) -> LoomRustReader? {
         guard let handle else { return nil }
         let packet = [UInt8]("LPS1".utf8) + LoomRustPacket(.list(command), compact: true).bytes
-        return (try? handle.use { loom_page_advance($0, packet, packet.count) }.bytes()).map { LoomRustReader($0) }
+        do {
+            let reader = try LoomRustReader(handle.use { loom_page_advance($0, packet, packet.count) }.bytes())
+            failure = nil
+            return reader
+        } catch { failure = error; return nil }
     }
     package func platformNodes(pins: Bool) -> LoomPlatformNodes? {
         guard var reader = handle?.observe([.string("platformNodes"), .bool(pins)]), let drops = reader.byte(), let count = reader.count() else { return nil }
@@ -214,33 +242,17 @@ package final class LoomRustSession {
     }
     package func snapshot() -> [Value] {
         let count = runtime?.document.state.count ?? 0
-        if Thread.isMainThread { return changed(0 ..< count) }
         var reader = request([.string("read"), .null])
-        return reader?.values() ?? Array(repeating: .null, count: count)
+        guard let values = reader?.values(), values.count == count, reader?.isAtEnd == true else { return Array(repeating: .null, count: count) }
+        return values
     }
-    private func changed(_ slots: Range<Int>) -> [Value] {
-        guard var reader = request([.string("changed"), .int(slots.lowerBound), .list(slots.map { .int(reads[$0]?.revision ?? 0) })]) else { return slots.map { _ in .null } }
-        return slots.map { slot in
-            guard let tag = reader.byte() else { return .null }
-            if tag != 0 {
-                guard let revision = reader.integer(8).flatMap(Int.init(exactly:)) else { return .null }
-                if tag == 2 {
-                    guard var rows = reads.removeValue(forKey: slot)?.value.asList, let start = reader.count(), let end = reader.count(),
-                          start <= end, end <= rows.count, let replacement = reader.values() else { return .null }
-                    rows.replaceSubrange(start ..< end, with: replacement)
-                    reads[slot] = (revision, .list(rows))
-                } else { reads[slot] = reader.value(snapshots: snapshots).map { (revision, $0) } }
-            }
-            return reads[slot]?.value ?? .null
-        }
+    private func value(_ command: [Value]) -> Value {
+        guard var reader = request(command), let value = reader.value(), reader.isAtEnd else { return .null }
+        return value
     }
-    private func shared(_ command: [Value]) -> Value {
-        var reader = request(command)
-        return reader?.slot().map(read) ?? reader?.value(snapshots: snapshots) ?? .null
-    }
-    package func listCount(_ slot: Int) -> Int? { shared([.string("listCount"), .int(slot)]).asInt }
-    package func read(_ slot: Int) -> Value { Thread.isMainThread ? changed(slot ..< slot + 1)[0] : shared([.string(snapshots.isEmpty ? "read" : "readShared"), .int(slot)]) }
-    package func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { shared([.string("evalShared"), .int(Int(expression)), .list(locals)]) }
+    package func listCount(_ slot: Int) -> Int? { value([.string("listCount"), .int(slot)]).asInt }
+    package func read(_ slot: Int) -> Value { value([.string("read"), .int(slot)]) }
+    package func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { value([.string("eval"), .int(Int(expression)), .list(locals)]) }
     @discardableResult package func send(_ event: [Value]) -> [Int] {
         if event.first == .int(7) { owner?.captureMoves(event) }
         if event.first == .int(0), let slot = event[1].asInt, case let .list(rows) = event[2], Self.edited.contains(rows.count) { return set(slot, rows, event[3...]) }

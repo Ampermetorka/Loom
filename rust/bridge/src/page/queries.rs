@@ -1,19 +1,58 @@
-use super::{PageHandle, find, frame::Writer, host, input::integer, number, row_ways};
+#[cfg(test)]
+use super::{PageHandle, find};
+use super::{LivePage, Reason, frame::Writer, host, input::integer, number, row_ways};
 use loom_runtime::{controls::Point, display::FoundMark, layout::{drafts::{Draft, DraftField}, tree::Kind}, model::Frame, session::Input};
 
 fn hosted_editor(kind: u8) -> bool {
     Kind::from_code(kind).is_some_and(Kind::is_input)
 }
 
+#[cfg(test)]
 pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let handle = find::<PageHandle>(id)?;
-    let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(&handle, request)));
-    answered.unwrap_or_else(|_| { handle.clear_poison(); None })
+    let mut guard = handle.try_lock().ok()?;
+    answer(id, guard.as_mut()?, request, &mut Reason::Invalid)
 }
 
-fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
-    let mut guard = handle.try_lock().ok()?;
-    let live = guard.as_mut()?;
+pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason: &mut Reason) -> Option<Vec<u8>> {
+    if let [Input::Text("scope"), args @ ..] = request {
+        let snapshot = live.page.snapshot().ok()?;
+        let revision = snapshot.revision;
+        let mut out = live.stamp(id, revision);
+        if let [Input::Bool(true)] = args {
+            if revision != live.presented { *reason = Reason::Pending; return None }
+            return Some(out.0);
+        }
+        if args.is_empty() { return Some(out.0) }
+        let &[generation, expected, parent, name] = args else { return None };
+        let generation = integer::<u64>(generation)?;
+        let expected = integer::<u64>(expected)?;
+        let parent = match parent {
+            Input::Null => None,
+            Input::Int(raw) => Some(loom_runtime::identity::InstanceId(raw as u64)),
+            _ => return None,
+        };
+        if generation != id || expected != revision { *reason = Reason::Stale; return None }
+        let root = if let Some(parent) = parent {
+            *reason = Reason::Stale;
+            Some(snapshot.layout.mounted_instance(parent)?)
+        } else { None };
+        let at = match name {
+            Input::Text(name) if !name.is_empty() => {
+                *reason = Reason::Unavailable;
+                match snapshot.layout.unique_instance(snapshot.session, name, root).ok()? {
+                    [Some(at), None] => at,
+                    [None, _] => { *reason = Reason::Absent; return None }
+                    _ => { *reason = Reason::Ambiguous; return None }
+                }
+            }
+            Input::Null if root.is_some() => root?,
+            _ => { *reason = Reason::Invalid; return None }
+        };
+        out.u64(snapshot.session.instances().get(at as usize)?.identity.0)?;
+        out.u32(at)?;
+        return Some(out.0);
+    }
     let page = &mut live.page;
     let mut w = Writer(Vec::new());
     match *request {

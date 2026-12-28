@@ -3,7 +3,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreImage/CoreImage.h>
 
-typedef struct { uint64_t id; size_t length; uint32_t state; } Answer;
+typedef struct { uint64_t id; size_t length; uint32_t state; uint32_t reason; } Answer;
 typedef struct { uint32_t kind, flags; double frame[4], color[4], radii[4], args[6], shift[2], inner[2]; } LayerStyle;
 typedef bool (*Sink)(uintptr_t,uint32_t,uint64_t,uint64_t,uint32_t,const LayerStyle *,const uint8_t *,size_t,const uint64_t *,size_t);
 extern bool loom_ca_scene_asset(uint64_t,size_t,size_t,const uint8_t *,size_t) __attribute__((weak_import));

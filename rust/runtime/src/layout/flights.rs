@@ -301,10 +301,32 @@ impl PageLayout {
     }
 
     pub(crate) fn find_in(&self, session: &Session<'_>, id: &str, root: Option<u32>) -> Result<Option<u32>> {
+        self.matches_in(session, id, root, |_| true)
+    }
+
+    pub fn mounted_instance(&self, identity: InstanceId) -> Option<u32> {
+        self.instance(self.live(identity)?)
+    }
+
+    pub fn unique_instance(&self, session: &Session<'_>, id: &str, root: Option<u32>) -> Result<[Option<u32>; 2]> {
+        let root = match root {
+            Some(at) => Some(self.element(at as usize).ok_or(crate::values::Error::InvalidReference)?),
+            None => None,
+        };
+        let mut first = None;
+        let second = self.matches_in(session, id, root, |e| {
+            if first.is_some() { return true }
+            first = self.instance(e);
+            false
+        })?;
+        Ok([first, second.and_then(|e| self.instance(e))])
+    }
+
+    fn matches_in(&self, session: &Session<'_>, id: &str, root: Option<u32>, mut accept: impl FnMut(u32) -> bool) -> Result<Option<u32>> {
         for index in 0..session.instances().len() {
             let Some(e) = self.element(index) else { break };
             let transparent = self.layout.tree.n(e).kind.transparent();
-            if !transparent && self.carries(session, e, id)? && !self.is_left_out(e, false) && root.is_none_or(|ancestor| self.lies_in(e, ancestor)) {
+            if !transparent && self.carries(session, e, id)? && !self.is_left_out(e, false) && root.is_none_or(|ancestor| self.lies_in(e, ancestor)) && accept(e) {
                 return Ok(Some(e));
             }
         }

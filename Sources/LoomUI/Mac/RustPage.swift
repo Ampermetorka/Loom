@@ -10,7 +10,7 @@ typealias LoomRustHandle = LoomBridgeObject
 
 extension LoomBridgeObject {
     convenience init?(_ answer: LoomRustAnswer) {
-        try? self.init(LoomBridgeAnswer(id: answer.id, length: answer.length, state: answer.state))
+        try? self.init(LoomBridgeAnswer(id: answer.id, length: answer.length, state: answer.state, reason: answer.reason))
     }
 
     func advance(_ surface: [Value], _ events: [Value], _ scrolls: [Value] = []) -> Bool {

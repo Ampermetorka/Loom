@@ -111,9 +111,7 @@ fn glass_press(page: &mut Page<'_>, glass: loom_runtime::controls::page::GlassPr
 }
 
 pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
-    bytes(|| {
-        let handle = find::<PageHandle>(id)?;
-        let mut guard = handle.try_lock().ok()?;
+    reply(id, |guard, reason| {
         let live = guard.as_mut()?;
         packet(data, |root| {
             let request = list(root)?;
@@ -126,6 +124,14 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let mut prefix = frame::Writer(Vec::new());
             let mut revision_result = None;
             match *request {
+                [Input::Text("present"), generation, revision, Input::Bool(success)] => {
+                    let generation = integer::<u64>(generation)?;
+                    let revision = integer(revision)?;
+                    *reason = Reason::Stale;
+                    if generation != id { return None }
+                    live.present(revision, success)?;
+                    return Some(live.stamp(id, revision).0);
+                }
                 [Input::Text(mode @ ("readShared" | "listCount")), index] => {
                     let value = *session.state().get(integer::<usize>(index)?)?;
                     let mut out = frame::Writer(Vec::new());

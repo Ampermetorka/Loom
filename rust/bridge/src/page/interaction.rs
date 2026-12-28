@@ -440,9 +440,7 @@ pub(crate) fn point_out(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer
 }
 
 pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer {
-    bytes(|| {
-        let handle = find::<PageHandle>(id)?;
-        let mut guard = handle.try_lock().ok()?;
+    super::reply(id, |guard, _| {
         packet(data?, |root| {
             let [settings, measurements, context, inputs, replies @ ..] = list(root)? else {
                 return None;
@@ -459,6 +457,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 return None;
             }
             if let Some([Input::Int(17), question @ ..]) = list(rows[0]) {
+                if rows.len() != 1 { return None }
                 return field(guard.as_mut()?, question);
             }
             if let Some(input) = typed(rows[0]) {
