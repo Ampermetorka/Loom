@@ -600,7 +600,7 @@ fn content_override(page: &Snapshot<'_, '_>, instance: u32) -> Option<(u16, Valu
 }
 
 fn drawn_on_parent(key: u16) -> bool {
-    matches!(key, KEYFRAMES_KEY | 59 | 75 | 86 | 87 | 115 | 177..=180 | 288)
+    matches!(key, KEYFRAMES_KEY | 59 | 75 | 85..=87 | 115 | 177..=180 | 288)
 }
 
 pub(crate) fn element_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
@@ -1113,6 +1113,31 @@ pub(crate) mod tests {
             assert!(bytes.windows(4).any(|w| w == b"rest"));
             assert!(!bytes.windows(4).any(|w| w == b"over" || w == b"down"));
             assert!(!bytes.windows(6).any(|w| w == b"accent"));
+        }).unwrap();
+        assert!(crate::free(page));
+    }
+
+    #[test]
+    fn a_layer_anchor_neither_changes_the_text_resource_nor_invalidates_its_look() {
+        let page = hosted_document(&crate::page::motion_tests::test_document(r#"
+            VStack {
+                Text("Title").scale(0.8).anchor(.center)
+                Text("Title").scale(0.8).anchor(.leading)
+                Text("Other").scale(0.8).anchor(.leading)
+            }
+        "#), 1);
+        crate::with_page_snapshot(page, |s| {
+            let mut inherited = Map::default();
+            let mut trail = Vec::new();
+            let [first, moved, different] = [1, 2, 3].map(|at| {
+                let mut bytes = Vec::new();
+                element_into(&s, at, &mut bytes).unwrap();
+                (element_look(&s, at, &mut inherited, &mut trail), bytes)
+            });
+            assert_ne!(first.0, 0);
+            assert_eq!(first, moved);
+            assert_ne!(first.0, different.0);
+            assert_ne!(first.1, different.1);
         }).unwrap();
         assert!(crate::free(page));
     }
