@@ -205,11 +205,44 @@ impl List<'_> {
     }
 }
 
+fn paged_list() -> Vec<u8> {
+    let hex = include_str!("fixtures/paged-list.txt").trim();
+    (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+}
+
+#[test]
+fn a_missing_height_estimates_unbuilt_chats_but_an_explicit_zero_stays_collapsed() {
+    use loom_runtime::model::SlotId;
+
+    let data = paged_list();
+    let surface = Surface { viewport: Size { width: 360., height: 800. }, ..Surface::default() };
+    let page = Page::open_bytes(&data, Trust::App, &[], &[], surface, &mut Host).unwrap();
+    let mut list = List { page, surface, scroll: 0 };
+    for (start, mut offset) in [(100, 0.), (0, 7000.)] {
+        let records: Vec<_> = (start..start + 198).map(|id| [("id", Input::Int(id))]).collect();
+        let mut rest: Vec<_> = records.iter().map(|r| Input::Record(r)).collect();
+        rest.push(Input::Record(&[("id", Input::Int(400)), ("h", Input::Int(0))]));
+        let fields = [("head", Input::List(&[])), ("pinned", Input::List(&[])), ("rest", Input::List(&rest))];
+        if start == 0 {
+            list.page.hold_row(Some(0), Some(Input::Int(100)), 0., true).unwrap();
+        }
+        list.asks(&[Event::Set(SlotId(0), Input::Record(&fields))], 0.);
+        for step in [None, Some(70.), Some(-70.)] {
+            if let Some(step) = step {
+                list.asks(&[], step);
+                offset += step;
+            }
+            let shown = list.page.snapshot().unwrap();
+            let scroll = shown.layout.element(0).unwrap();
+            assert_eq!(shown.layout.layout.content(scroll).height, 198. * 70.);
+            assert_eq!(shown.layout.layout.offset(scroll).y, offset);
+        }
+    }
+}
+
 #[test]
 fn delayed_window_swaps_keep_a_chat_in_place_in_both_directions() {
-    let hex = include_str!("fixtures/paged-list.txt").trim();
-    let data: Vec<_> =
-        (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let data = paged_list();
     let surface = Surface { viewport: Size { width: 360., height: 640. }, ..Surface::default() };
     let page = Page::open_bytes(&data, Trust::App, &[], &[], surface, &mut Host).unwrap();
     let mut list = List { page, surface, scroll: 0 };

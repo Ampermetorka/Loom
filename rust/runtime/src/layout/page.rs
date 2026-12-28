@@ -2468,7 +2468,7 @@ impl PageLayout {
         let facts = learned.map(|learned| &learned.facts);
         let version = learned.map_or(0, |learned| learned.version);
         let hint = |at: usize| {
-            facts.and_then(|f| f.heights.get(at)).map_or(0.0, |&h| super::rows::stored(h))
+            facts.and_then(|f| f.heights.get(at).copied()).filter(|h| *h >= 0.0).map_or(0.0, super::rows::stored)
         };
         let keys = facts.map_or(&[][..], |f| &f.keys);
         self.bound[e as usize].side |= side::KEYS;
