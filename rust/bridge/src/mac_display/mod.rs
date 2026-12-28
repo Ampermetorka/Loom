@@ -1343,6 +1343,7 @@ impl Presenter {
                         style.radii = [size / 2.; 4];
                     }
                 }
+                _ if surface.is_some() && item.kind == Kind::Segments as u8 => continue,
                 _ if panel.is_some() => {
                     style.kind = 40;
                     style.rect(snap_frame(panel?.frame));
