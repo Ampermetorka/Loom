@@ -343,6 +343,15 @@ impl NativePage {
         self.proof_scene_with_slots(snapshot, |name| Err(format!("hosted slot {name}")))
     }
 
+    pub fn shot_scene<'a>(&'a mut self, snapshot: &Snapshot<'a, '_>) -> Result<PageScene<'a>, String> {
+        self.pictures.stands_in = true;
+        let mut reported = Default::default();
+        self.proof_scene_with_slots(snapshot, |name| {
+            Self::report_slot(&mut reported, name);
+            Ok(())
+        })
+    }
+
     pub fn proof_scene_with_slots<'a>(
         &'a mut self,
         snapshot: &Snapshot<'a, '_>,
@@ -404,10 +413,12 @@ impl NativePage {
     ) -> Result<(), (String, Error)> {
         let empty_secret_host = strict || snapshot.layout.fields.empty_secret_host;
         if self.empty_secret_host != empty_secret_host || self.pictures.proof_appearance.is_some() != strict {
+            let stands_in = self.pictures.stands_in;
             *self = Self {
                 empty_secret_host,
                 ..Self::default()
             };
+            self.pictures.stands_in = stands_in;
         }
         self.pictures.proof_appearance = strict.then_some(snapshot.layout.theme.dark);
         let time = if strict {

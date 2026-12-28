@@ -4,12 +4,14 @@ mod proof_pictures;
 mod symbol_fill;
 use super::{loom_image_session, runtime_samples::Samples, still, symbol};
 use loom_render::{
+    Frame,
     geometry::Affine,
     list::{Error, Revision},
     page_images::{ImageAsset, PageImages},
     page_paint::ImageRequest,
     placement::Placement,
     runtime::{KeptRange, Size, Snapshot},
+    stand_in::StandIn,
 };
 use safer_ffi::prelude::*;
 use std::{cell::Cell, collections::{HashMap, HashSet}, rc::Rc};
@@ -197,6 +199,7 @@ struct Hold {
 pub struct NamedPictures {
     session: u64,
     pub proof_appearance: Option<bool>,
+    pub stands_in: bool,
     catalog: std::collections::HashMap<(bool, String), HostPicture>,
     symbols: HashMap<SymbolKey, Symbol>,
     origin: Origin,
@@ -512,6 +515,23 @@ impl NamedPictures {
         (self.proof(name, dark), false)
     }
 
+    fn stand_in(
+        &mut self,
+        request: &ImageRequest<'_>,
+        scale: f64,
+        (page, instance): (&Snapshot<'_, '_>, Option<u32>),
+    ) -> Option<HostPicture> {
+        let instance = page.session.instances().get(instance? as usize)?;
+        if instance.kind != loom_render::Kind::Image as u8 {
+            return None;
+        }
+        let Frame { width, height, .. } = request.shape.frame;
+        let dot = StandIn::dot(Size { width, height }, scale, request.accent_rgba)?;
+        let made = still::loom_image_derive(dot.bgra.as_slice().into(), dot.width);
+        self.owned.push(made);
+        Some(HostPicture { id: made.id, ticket: made.ticket, width, height, ..Default::default() })
+    }
+
     fn resolve(
         &mut self,
         request: &mut ImageRequest<'_>,
@@ -601,21 +621,31 @@ impl NamedPictures {
         }
         if image.id == 0 {
             let name = request.name.as_ref();
-            self.missing.insert(name.to_owned());
-            if self.proof_appearance.is_none() && self.reported.insert(name.to_owned()) {
+            if !self.stands_in {
+                self.missing.insert(name.to_owned());
+            }
+            if (self.stands_in || self.proof_appearance.is_none()) && self.reported.insert(name.to_owned()) {
                 eprintln!("missing picture {name:?}");
             }
-            if request.bitmap || self.proof_appearance.is_some() || source.is_some_and(|(_, instance)| instance.is_none()) {
-                return Ok(None);
+            if self.stands_in {
+                let Some(dot) = source.and_then(|source| self.stand_in(request, scale, source)) else {
+                    return Ok(None);
+                };
+                request.placement = Placement::Stretch;
+                image = dot;
+            } else {
+                if request.bitmap || self.proof_appearance.is_some() || source.is_some_and(|(_, instance)| instance.is_none()) {
+                    return Ok(None);
+                }
+                return Ok(missing.placeholder().map(|color| ImageAsset {
+                    handle: 0,
+                    size: Size { width: frame.width, height: frame.height },
+                    tint: Some(color),
+                    time: 0.,
+                    grows: 1.,
+                    viewport: None,
+                }));
             }
-            return Ok(missing.placeholder().map(|color| ImageAsset {
-                handle: 0,
-                size: Size { width: frame.width, height: frame.height },
-                tint: Some(color),
-                time: 0.,
-                grows: 1.,
-                viewport: None,
-            }));
         }
         let tint = request.tint_rgba.or_else(|| {
             (image.template && !request.original_colors).then_some(request.accent_rgba)

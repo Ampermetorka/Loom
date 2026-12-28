@@ -955,8 +955,7 @@ impl SceneDrawing {
                         width,
                         height,
                     };
-                    if let Some(art) = art {
-                        let asset = resources.particle_art(art).ok_or(Error::Resource)?;
+                    if let Some(asset) = art.and_then(|art| resources.particle_art(art)) {
                         if !(asset.size.width > 0. && asset.size.height > 0. && scale > 0.) {
                             drawing.quad(Quad::default())
                         } else {

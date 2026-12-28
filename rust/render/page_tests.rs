@@ -209,6 +209,48 @@ fn software_letters_use_the_prepared_page_without_a_window() {
     .unwrap();
 }
 
+#[test]
+fn a_shot_needs_no_pictures_and_views_of_the_app_and_a_comparison_refuses_the_page() {
+    use loom_render::{scene_drawing::SceneDrawing, software::paint_on_background};
+    let hex = concat!(
+        "4c4f4f4d090009000969636f6e2e61776179072366663030303004617761790473697a6507233030",
+        "3030666605696d6167650b6c6f747469653a61776179072330306666303002010401060000000000",
+        "060400041d000501120005020a0003280b000314000400041d0005030e04080003100a0003280b00",
+        "0314000400031d0005000a0003280b00031400110004110005050a0003280b0003144f0008010501",
+        "001700041d000507110005080a0003280b0003140000000101000300050001020304050000070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    for scale in [1f32, 2.] {
+        let size = Size { width: 20., height: 50. };
+        let mut surface = PageSurface { viewport: size, ..Default::default() };
+        surface.grid.backing = scale.into();
+        let mut host = DesktopMeasurer::new(scale.into());
+        host.proof(false);
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let snapshot = page.snapshot().unwrap();
+        let mut native = NativePage::default();
+        assert_eq!(native.proof_scene(&snapshot).err().unwrap(), "picture icon.away: Resource");
+        let image = with_glyphs(|glyphs| {
+            let mut native = NativePage::default();
+            let prepared = native.shot_scene(&snapshot).unwrap();
+            let runtime = prepared.frame();
+            let bounds = Frame { width: size.width, height: size.height, ..Default::default() };
+            let drawing = SceneDrawing::new(snapshot.display.drawing().unwrap(), bounds, runtime.resources, snapshot.display).unwrap();
+            let screen = Surface { width: 20., height: 50., scale, effects: true };
+            paint_on_background(screen, drawing.list(), drawing.frame(runtime), glyphs, &DesktopPictures, None).unwrap()
+        });
+        let pixels = image.bgra().as_chunks::<4>().0;
+        let side = |points: f32| (points * scale) as usize;
+        let pixel = |x: f32, y: f32| pixels[side(y) * side(20.) + side(x)];
+        assert_eq!([pixel(10., 5.), pixel(4.5, 5.), pixel(10., 2.5)].map(|p| p[2] > 200 && p[0] == 0), [true; 3], "{scale}");
+        assert_eq!([pixel(3., 5.), pixel(16., 5.), pixel(10., 1.), pixel(10., 8.), pixel(4., 2.)], [[0; 4]; 5], "{scale}");
+        assert!(pixels[side(10.) * side(20.)..side(30.) * side(20.)].iter().all(|p| *p == [0; 4]), "{scale}");
+        assert!(pixels[side(30.) * side(20.)..side(40.) * side(20.)].iter().all(|p| *p == [255, 0, 0, 255]), "{scale}");
+        assert!(pixels[side(40.) * side(20.)..].iter().all(|p| *p == [0, 255, 0, 255]), "{scale}");
+    }
+}
+
 fn greeting() -> Vec<u8> {
     let hex = concat!(
         "4c4f4f4d040003000b48656c6c6f207468657265057469746c6500000000000403000200",

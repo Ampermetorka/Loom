@@ -41,7 +41,7 @@ impl Painter<'_> {
             list.validate()?;
             match list.commands {
                 [Command::Picture(index)] => list.pictures[*index as usize],
-                [] => return Err(Unsupported("missing picture")),
+                [] => return Ok(()),
                 _ => return Err(Unsupported("complex picture placement")),
             }
         } else {
