@@ -1612,7 +1612,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let scrolls = initial && rustOwns ? runtime.lazyForEaches.compactMap { $0.listPlace?.scroll }.filter { $0.contentSize != .zero }.map { ($0, $0.scrollOffset, $0.contentSize, max(0, $0.overscroll)) } : []
             layoutShapingInParallel(size)
             applyPins(pins, keep: true, excluding: movedRows)
-            applyHeldPosition()
+            if placeHeldRows() { heldPositionMoved = true }
             for (scroll, offset, content, pull) in scrolls { scroll.contentSize = content; scroll.scrollOffset = CGPoint(x: offset.x, y: pull > 0 ? scroll.maxScrollOffset + pull : min(offset.y, scroll.maxScrollOffset)) }
             if initial, !motion.isEmpty { renderer.rowMotionOrigins = rowMotionBlocks(motion) }
             if !initial || !rustOwns { removed += settleLazyRows(excludingAnchors: preservedOffsets) }
@@ -4499,19 +4499,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         root.rendered || root.renderObject != nil || root.children.contains(where: hasRowProjection)
     }
 
-    private var prefetchNear = false
-    private var layersPending = false
-
-    private var heldPositionMoved = false
+    private var prefetchNear = false, layersPending = false, heldPositionMoved = false
 
     @inline(__always) func heldBlocksFastPath(_ scroll: Element) -> Bool { heldRows.holds(scroll, firstScroll: firstScroll()) }
-
-    @discardableResult
-    private func applyHeldPosition() -> Bool {
-        guard placeHeldRows() else { return false }
-        heldPositionMoved = true
-        return true
-    }
 
     private var settleAnchors: [ObjectIdentifier: Element] = [:]
 
@@ -4846,7 +4836,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 setAnchoredOffset(alignment.scroll, target)
                 prefetchNear = true
             }
-            if applyHeldPosition() { prefetchNear = true }
+            if placeHeldRows() { heldPositionMoved = true; prefetchNear = true }
             if prefetch {
                 metrics.idleRealize += (t1 - t0) * 1000
                 metrics.idleLayout += (CACurrentMediaTime() - t1) * 1000
@@ -4944,6 +4934,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 needed.cover(from: trail.lowerBound, to: trail.upperBound, origin: offsetY, margin: 0.25)
             }
             let first = fe.row(before: needed.lower)
+            if !heldRows.isEmpty, !horizontal, let scroller, let hold = heldRows[ObjectIdentifier(scroller)] ?? (scroller === scrollIndex.first(in: runtime) ? heldRows.first : nil),
+               hold.offset < 0, let r = hold.index, r < first, !fe.isLazyRowRealized(r), runtime.lazyIndex(of: hold.key, in: fe) == r,
+               let row = runtime.realize(fe, row: r) { newlyRealized.append(row); changed = true; prefetchNear = true }
             var probe: Bool?
             var probed = false
             var i = first

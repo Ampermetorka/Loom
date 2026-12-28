@@ -136,6 +136,13 @@ final class ScrollTargetsTests: LoomUITestCase {
         XCTAssertEqual(b.contentInsetTop, 0)
     }
 
+    func testAnUnderestimatedRowCanOpenPartwayThroughItsHeight() throws {
+        let view = try makeView(Self.fixture("held-underestimated"), height: 150)
+        let position = LoomView.LoomScrollPosition(key: .int(50), offset: -456)
+        view.setScrollPosition(position)
+        XCTAssertEqual(view.scrollPosition(), position)
+    }
+
     func testHeldPositionsAreKeptPerScrollView() throws {
         let view = try twoScrollView()
         let a = try XCTUnwrap(view.scrollElement(id: "a"))
