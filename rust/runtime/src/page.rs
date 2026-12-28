@@ -3144,7 +3144,8 @@ impl<'doc> Page<'doc> {
             }
             let moved = self.layout.follow_scroll(e, distance);
             changed |= moved;
-            if moved && self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Scroll {
+            let restoring = self.layout.layout.holds_hidden_pages;
+            if moved && !restoring && self.layout.layout.tree.n(e).kind == crate::layout::tree::Kind::Scroll {
                 let bars = &mut self.interaction.get_or_insert_with(Box::default).controls.bars;
                 bars.scrolled = Some((self.layout.identity(e), surface.now));
             }

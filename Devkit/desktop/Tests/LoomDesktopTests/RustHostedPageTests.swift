@@ -441,7 +441,7 @@ final class RustHostedPageTests: XCTestCase {
             joined([rest, wheel(-300), lift, rest, press(45), release(45)], rests(40), [wheel(-50), press(200), release(200), lift, rest, { _ = $0.runtime.handle("next") }], rests(40), [press(200), release(200), rest]),
             joined([rest, wheel(0, dx: -60), wheel(-30), wheel(0, dx: -30), rest, lift], rests(40), [wheel(-30), press(200), release(200), rest]),
         ]
-        for acts in runs { try compareRun(source, acts, names: ["log", "page"]) }
+        for acts in runs + [Array(runs[0].dropLast(3))] { try compareRun(source, acts, names: ["log", "page"]) }
     }
 
     func testAViewThatHearsTheWheelBesideAListIsHeardInRustAsInSwift() throws {

@@ -1790,7 +1790,7 @@ pub(crate) fn request_scroll(id: u64, request: loom_runtime::layout::request::Sc
 }
 
 pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
-    use loom_runtime::layout::tree::Kind as Element;
+    use loom_runtime::layout::tree::{Kind as Element, bit};
     bytes(|| {
         let handle = find::<PageHandle>(id)?;
         let mut guard = handle.try_lock().ok()?;
@@ -1821,9 +1821,13 @@ pub(crate) fn motion(id: u64) -> LoomBridgeAnswer {
             let Some(e) = snapshot.layout.element(at as usize) else {
                 continue;
             };
-            let offset = snapshot.layout.layout.tree.offset(e);
-            let content = snapshot.layout.layout.tree.content(e);
-            let frame = snapshot.layout.layout.tree.n(e).frame;
+            let layout = &snapshot.layout.layout;
+            if layout.holds_hidden_pages && !layout.tree.n(e).has(bit::MEASURED) {
+                continue;
+            }
+            let offset = layout.tree.offset(e);
+            let content = layout.tree.content(e);
+            let frame = layout.tree.n(e).frame;
             w.u32(at)?;
             w.u32(instance.node.0)?;
             let x = slides.iter().find(|(strip, _)| *strip == e).map_or(offset.x, |slide| slide.1);
