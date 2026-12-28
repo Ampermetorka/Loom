@@ -265,11 +265,11 @@ package final class LoomRustSession {
     package func read(_ slot: Int) -> Value { value([.string("read"), .int(slot)]) }
     package func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { value([.string("eval"), .int(Int(expression)), .list(locals)]) }
     @discardableResult package func send(_ event: [Value]) -> [Int] {
-        if event.first == .int(7) { owner?.captureMoves(event) }
         if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         return deliver(event) ?? []
     }
-    fileprivate func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
+    func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
+        if event.first == .int(7) { owner?.captureMoves(event) }
         clock = max(clock, ProcessInfo.processInfo.systemUptime)
         if timers == nil, !windowClock, owner == nil, let runtime, runtime.actionTimerClock != nil || LoomActionTimers.scheduleFactory != nil {
             timers = LoomActionTimers(clock: runtime.actionTimerClock)

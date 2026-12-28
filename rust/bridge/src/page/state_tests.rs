@@ -564,6 +564,28 @@ fn a_press_on_a_spacer_row_draws_and_releases_the_wave_without_a_native_layer() 
 }
 
 #[test]
+fn a_list_change_reports_applied_positions_not_key_hints_or_a_second_copy_of_the_rows() {
+    for source in [
+        "state rows = [20, 30, 40]\nList { for r in rows key r { Rect().frame(width: 5, height: 5) } }",
+        "state rows = [20, 30, 40]\nVStack { for r in rows key r { Rect().frame(width: 5, height: 5) } }",
+    ] {
+        let page = motion_tests::test_page(source);
+        let edit = |ops| ask(page, &[text("send"), int(1), list(&[int(7), int(0), vec![0], vec![0], ops, vec![2]])]).unwrap();
+        let changed = edit(list(&[
+            list(&[int(3), int(30), int(2)]),
+            list(&[int(0), int(1), int(90)]),
+            list(&[int(4), int(40), int(0), vec![0]]),
+        ]));
+        let words: Vec<_> = changed[24..].chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
+        assert_eq!(words, [3, 3, 1, 1, 2, 0]);
+        assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), list(&[int(40), int(20), int(90)]));
+        let unchanged = edit(list(&[list(&[int(3), int(999), int(1)])]));
+        assert_eq!(&unchanged[20..], &[3, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(crate::free(page));
+    }
+}
+
+#[test]
 fn a_list_is_edited_only_when_the_page_still_holds_the_sent_one() {
     let row = |n: usize| [vec![7, 2, 0, 0, 0], text("id")[1..].to_vec(), int(n), text("text")[1..].to_vec(), text("first")].concat();
     let page = motion_tests::test_page(PAGE);

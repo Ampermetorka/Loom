@@ -2981,23 +2981,9 @@ public final class LoomRuntime {
 
     private func forEachBinding(_ nodeId: Int32) -> (target: ListTarget, itemsValueIndex: Int)? {
         if let cached = forEachBindings[nodeId] { return cached }
-        let node = nodes[Int(nodeId)]
-        var found: (target: ListTarget, itemsValueIndex: Int)? = nil
-        if node.kind == .forEach {
-            var slot = 0
-            for p in node.props {
-                switch p.value {
-                case let .expr(x):
-                    if p.key == .items, let target = ListTarget.from(expr: exprs[Int(x)]) {
-                        found = (target, slot)
-                    }
-                    slot += 1
-                case .binding:
-                    slot += 1
-                default:
-                    break
-                }
-            }
+        let plan = propPlan(Int(nodeId)).dynamic
+        let found = plan.lastIndex { $0.key == .items && !$0.binding }.flatMap { index in
+            ListTarget.from(expr: exprs[Int(plan[index].source)]).map { ($0, index) }
         }
         forEachBindings[nodeId] = found
         return found
@@ -3005,18 +2991,10 @@ public final class LoomRuntime {
 
     private func keyExtractor(for target: ListTarget) -> ListKeyExtractor {
         if let ex = listKeyExtractors[target] { return ex }
-        if let fe = boundLists[target]?.values.min(by: { $0.node < $1.node }) {
-            let result = ListKeyExtractor.from(node: nodes[Int(fe.node)], exprs: exprs)
-            listKeyExtractors[target] = result
-            return result
+        let index = boundLists[target]?.values.min(by: { $0.node < $1.node }).map { Int($0.node) } ?? nodes.indices.first {
+            nodes[$0].kind == .forEach && forEachBinding(Int32($0))?.target == target
         }
-        var found: ListKeyExtractor? = nil
-        for (idx, node) in nodes.enumerated() where node.kind == .forEach {
-            guard let binding = forEachBinding(Int32(idx)), binding.target == target else { continue }
-            found = ListKeyExtractor.from(node: node, exprs: exprs)
-            break
-        }
-        let result = found ?? .field(LoomFieldSite.make("id"))
+        let result = index.map { ListKeyExtractor.from(node: nodes[$0], exprs: exprs) } ?? .field(LoomFieldSite.make("id"))
         listKeyExtractors[target] = result
         return result
     }
@@ -3036,19 +3014,38 @@ public final class LoomRuntime {
     @discardableResult
     public func applyListOps(slot: Int, field: String? = nil, _ ops: [LoomListOp]) -> Bool {
         guard !isPreparingLazyRowResource, document.state.indices.contains(slot), !ops.isEmpty else { return false }
+        let target = ListTarget(slot: slot, field: field)
         if let pageSession {
+            var positions = !usesPlatformNodes && pageSession.owner == nil && field == nil && !changedSlots.contains(slot) && boundLists[target]?.isEmpty == false
             let changes = ops.map { op -> Value in
                 switch op {
                 case let .insert(at, value): return .list([.int(0), .int(at), value])
-                case let .update(key, value, at): return .list([.int(1), key, value, at.map(Value.int) ?? .null])
-                case let .patch(key, fields, at): return .list([.int(2), key, .record(fields), at.map(Value.int) ?? .null])
+                case let .update(key, value, at): positions = false; return .list([.int(1), key, value, at.map(Value.int) ?? .null])
+                case let .patch(key, fields, at): positions = false; return .list([.int(2), key, .record(fields), at.map(Value.int) ?? .null])
                 case let .remove(key, at): return .list([.int(3), key, at.map(Value.int) ?? .null])
                 case let .move(key, to, from): return .list([.int(4), key, .int(to), from.map(Value.int) ?? .null])
                 }
             }
-            return pageSession.send([.int(7), .int(slot), field.map(Value.string) ?? .null, .null, .list(changes)] + (askedCurve?.event ?? [])).contains(slot)
+            let event: [Value] = [.int(7), .int(slot), field.map(Value.string) ?? .null, .null, .list(changes)]
+            let curve = askedCurve?.event ?? []
+            guard positions else { return pageSession.send(event + curve).contains(slot) }
+            return pageSession.deliver(event + [.bool(true)] + curve) { reader in
+                guard let old = reader.count(), reader.count() == ops.count, self.changedSlots.contains(slot) else { return }
+                var edits: [ResolvedListOp] = [], count = old
+                for op in ops {
+                    guard let index = reader.count() else { return }
+                    switch op {
+                    case let .insert(_, item) where index <= count: edits.append(.insert(at: index, item: item)); count += 1
+                    case .remove where index < count: edits.append(.remove(at: index)); count -= 1
+                    case let .move(key, _, _) where index < count:
+                        guard let to = reader.count(), to < count else { return }
+                        edits.append(.move(from: index, to: to, key: key))
+                    default: return
+                    }
+                }
+                if reader.isAtEnd { self.pendingListOps[target] = PendingListOpBatch(oldCount: old, ops: edits, structural: true, rekeyedLists: []) }
+            }?.contains(slot) == true
         }
-        let target = ListTarget(slot: slot, field: field)
         let needsFullReconcile = changedSlots.contains(slot) && pendingListOps[target] == nil
             && (field.flatMap { changedFields[slot]?.contains($0) } ?? true)
         let extractor = keyExtractor(for: target)
@@ -6060,7 +6057,7 @@ public final class LoomRuntime {
         let applied = reconciliation?.applied ?? 0
         var reflectedItems: [Value]?
         if let batch, applied < batch.ops.count {
-            updateProps(e, changed: changed, localsChanged: localsChanged, forEachExtra: true)
+            updateProps(e, changed: changed, localsChanged: localsChanged, forEachExtra: pageSession == nil)
             let node = nodes[Int(e.node)]
             if e.isLazyGrid { e.captureGridAnchor(editing: true) }
             let handled = e.isLazy

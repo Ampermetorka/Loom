@@ -123,6 +123,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             let mut flights = frame::Writer(Vec::new());
             let mut prefix = frame::Writer(Vec::new());
             let mut revision_result = None;
+            let mut positions = None;
             match *request {
                 [Input::Text("present"), generation, revision, Input::Bool(success)] => {
                     let generation = integer::<u64>(generation)?;
@@ -499,6 +500,14 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         }
                         _ => (input, None),
                     };
+                    let input = match list(input)? {
+                        [Input::Int(7), slot, Input::Null, Input::Null, _, Input::Bool(true)] => {
+                            let Value::List(rows) = session.state().get(integer::<usize>(*slot)?)? else { return None };
+                            positions = Some((rows.count, 0, Vec::new()));
+                            Input::List(&list(input)?[..5])
+                        }
+                        _ => input,
+                    };
                     let ops = match *list(input)? {
                         [Input::Int(7), _, _, _, entries] => list(entries)?
                             .iter()
@@ -507,6 +516,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             .collect::<Option<Vec<_>>>()?,
                         _ => Vec::new(),
                     };
+                    if positions.is_some() && !ops.iter().all(|op| matches!(op, ListOp::Insert { .. } | ListOp::Remove { .. } | ListOp::Move { .. })) {
+                        return None;
+                    }
                     let command = match *list(input)? {
                         [Input::Int(9), action, args, Input::Text(name)] => {
                             Event::ActionFor(ActionId(integer(action)?), list(args)?, name)
@@ -545,11 +557,22 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                                 return Ok(());
                             }
                             let events: Vec<_> = asked.into_iter().chain([command]).collect();
-                            if s.effects().is_empty() {
-                                s.step(&events)?;
-                            } else {
-                                s.project(|s| s.step(&events))?;
-                            }
+                            let mut apply = |s: &mut Session<'_>| {
+                                if let Some((_, count, resolved)) = &mut positions {
+                                    let current = s.revision() == before;
+                                    let expected = ops.len() + ops.iter().filter(|op| matches!(op, ListOp::Move { .. })).count();
+                                    *resolved = s.step_with_positions(&events)?;
+                                    if current && resolved.len() == expected {
+                                        *count = ops.len();
+                                    } else {
+                                        resolved.clear();
+                                    }
+                                } else {
+                                    s.step(&events)?;
+                                }
+                                Ok(())
+                            };
+                            if s.effects().is_empty() { apply(s)?; } else { s.project(apply)?; }
                             revision_result = written.map(|(slot, known)| s.slot_revision(slot).filter(|_| known.is_some() || s.slot_revision(slot) != was).unwrap_or(0));
                             Ok(())
                         })
@@ -561,6 +584,13 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 _ => return None,
             }
             let mut reply = outcome(live.page.snapshot().ok()?.session, before, prefix)?;
+            if let Some((old, count, resolved)) = positions {
+                let mut writer = frame::Writer(reply);
+                writer.u32(old)?;
+                writer.count(count)?;
+                for position in resolved { writer.count(position)?; }
+                return Some(writer.0);
+            }
             reply.extend(flights.0);
             reply.extend(drop_result.map(u8::from));
             reply.extend(revision_result.into_iter().flat_map(u64::to_le_bytes));

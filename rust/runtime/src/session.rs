@@ -346,6 +346,7 @@ struct FrameState {
     pending: pending::Pending,
     timers: timers::Timers,
     records_handlers: bool,
+    edit_positions: Option<Vec<usize>>,
     effects: Vec<Effect>,
     subscriptions: Vec<Subscription>,
     dependencies: crate::dependencies::Dependencies,
@@ -1968,6 +1969,13 @@ impl<'a> Session<'a> {
         self.dispatch(events, &[])
     }
 
+    pub fn step_with_positions(&mut self, events: &[Event<'_>]) -> Result<Vec<usize>> {
+        self.frame.edit_positions = Some(Vec::new());
+        let result = self.step(events);
+        let positions = self.frame.edit_positions.take().unwrap_or_default();
+        result.map(|()| positions)
+    }
+
     pub fn active_subscriptions(&self) -> usize {
         self.frame.subscriptions.len()
     }
@@ -2152,6 +2160,8 @@ impl<'a> Session<'a> {
             } else {
                 self.compact_frame()?
             };
+            next.edit_positions = self.frame.edit_positions.as_ref().map(|_| Vec::new());
+            next.records_handlers = self.frame.records_handlers;
             let mark = next.arena.mark();
             let imported = next.arena.used_bytes();
             if !reuse {
@@ -2252,7 +2262,6 @@ impl<'a> Session<'a> {
             hovered: self.frame.hovered.clone(),
             views: self.frame.views.clone(),
             timers: self.frame.timers.clone(),
-            records_handlers: self.frame.records_handlers,
             pending: self.frame.pending.clone(),
             ..std::mem::take(&mut self.spare).frame()
         };
