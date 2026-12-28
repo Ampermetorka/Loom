@@ -1950,6 +1950,22 @@ Pager(selection: $p) {
     }
 
     #[test]
+    fn only_the_selected_fitting_alternative_requests_more_rows() {
+        for (width, expected) in [(1, "wide"), (10000, "narrow")] {
+            let id = test_page(&format!(r#"ViewThatFits {{
+    ScrollView {{ Rect().frame(height: 20) }}.frame(width: {width}).loadMore(id: "wide")
+    ScrollView {{ Rect().frame(height: 20) }}.loadMore(id: "narrow")
+}}"#));
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let page = &mut guard.as_mut().unwrap().page;
+            assert_eq!(page.host_load_more().unwrap(), [expected]);
+            assert!(page.host_load_more().unwrap().is_empty());
+            assert!(crate::free(id));
+        }
+    }
+
+    #[test]
     fn keyboard_scroll_follows_the_selected_page_even_when_the_other_list_is_measured() {
         let id = test_page(r#"state p = 1
 Pager(selection: $p) {
