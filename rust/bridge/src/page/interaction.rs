@@ -148,6 +148,9 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
         w.put(&identity.0.to_le_bytes())?;
         return Some(w.0);
     }
+    if question.is_empty() && live.page.field_edit().is_none() {
+        return Some(w.0);
+    }
     let host = TYPING.get()?;
     let rows = (host.rows)(FieldRows { layout: live.page.snapshot().ok()?.layout, other: None });
     let frame = |units, upstream| {
