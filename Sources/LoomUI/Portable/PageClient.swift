@@ -237,6 +237,7 @@ public struct LoomPlacement {
     public var attachment: LoomPlatformLayer? { view.attachmentLayer(for: item) }
     public func firstBaseline(in system: TextSystem) -> CGFloat? { system.firstBaseline(item) }
     public var isTextField: Bool { item.kind == .textField }
+    @_spi(LoomTools) public func automationTap() -> Bool { view.automationTap(item) }
     @_spi(LoomTools) public var automationVisible: Bool { view.automationVisible(item) }
     public var isRendered: Bool { view.isRendered(item) }
     public var frame: CGRect { view.absoluteFrame(item) }
@@ -316,11 +317,13 @@ public extension LoomView {
     func placement(id: String) -> LoomPlacement? { pageElement(id: id).map(placement(of:)) }
     func placements(_ ids: Set<String>) -> [String: LoomPlacement] {
         var found: [String: LoomPlacement] = [:]
-        guard !ids.isEmpty else { return found }
-        forEachDescendant { item in
+        func collect(_ item: Element) {
+            guard found.count < ids.count else { return }
             let id = item.style.id
-            if !id.isEmpty, ids.contains(id), found[id] == nil { found[id] = LoomPlacement(view: self, item: item) }
+            if !id.isEmpty, ids.contains(id), found[id] == nil { found[id] = placement(of: item) }
+            for child in item.children where item.hostsChosenAlternative(child) { collect(child) }
         }
+        collect(runtime.root)
         return found
     }
 }

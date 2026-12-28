@@ -319,17 +319,22 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let items = session.instances();
             let tree = &snapshot.layout.layout.tree;
             let mut rows = Vec::new();
+            let mut pending = Vec::new();
             for (at, item) in items.iter().enumerate() {
                 let (Some(key), Some(index), Some(parent)) = (item.row_key, item.row_index, item.parent) else { continue };
                 let list = snapshot.layout.element(parent as usize)?;
                 if !tree.is_lazy(list) || !tree.is_live(list) { continue; }
-                let mut content = snapshot.layout.element(at)?;
-                while tree.n(content).kind.transparent() {
-                    let Some(child) = tree.children(content).first() else { break };
-                    content = *child;
+                pending.clear();
+                pending.push(snapshot.layout.element(at)?);
+                while let Some(content) = pending.pop() {
+                    if !tree.is_live(content) { continue; }
+                    if tree.n(content).kind.transparent() {
+                        pending.extend(tree.children(content).iter().rev().copied());
+                    } else {
+                        rows.push((snapshot.layout.instance(content)?, items.get(parent as usize)?.node.0, index, key));
+                        break;
+                    }
                 }
-                if !tree.is_live(content) || tree.n(content).kind.transparent() { continue; }
-                rows.push((snapshot.layout.instance(content)?, items.get(parent as usize)?.node.0, index, key));
             }
             for (at, node, index, key) in rows {
                 let Ok(f) = page.inspected_frame(at) else { continue };
@@ -668,6 +673,35 @@ VStack(spacing: 0) {
 mod tests {
     use super::*;
     use crate::page::motion_tests::test_page;
+
+    #[test]
+    fn rendered_rows_skip_empty_branches_before_the_first_view() {
+        let id = test_page(r#"state showPrefix = false
+state items = ["row-1", "row-2"]
+ScrollView {
+    List(spacing: 0) {
+        for item in items key item {
+            if showPrefix { Rect().frame(height: 10).fillWidth() }
+            HStack { Rect() }.frame(height: 50).fillWidth().id(item)
+        }
+    }
+}.fillWidth().fillHeight()"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        for dark in [false, true] {
+            {
+                let mut guard = handle.lock().unwrap();
+                let live = guard.as_mut().unwrap();
+                let surface = super::super::Surface { dark, viewport: super::super::Size { width: 300., height: 120. }, ..live.surface };
+                super::super::perform(live, surface, &[], &[], super::super::Output::Advance).unwrap();
+            }
+            let rows = query(id, &[Input::Text("renderedRows")]).unwrap();
+            for key in ["row-1", "row-2"] {
+                let frame = query(id, &[Input::Text("rect"), Input::Text(key), Input::Bool(true)]).unwrap();
+                assert!(rows.windows(frame.len()).any(|part| part == frame));
+            }
+        }
+        assert!(crate::free(id));
+    }
 
     #[test]
     fn named_queries_follow_display_geometry_and_visibility() {
