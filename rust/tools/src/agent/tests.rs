@@ -1146,6 +1146,85 @@ fn write_components_rejects_invalid_and_restricted_sources() {
 }
 
 #[test]
+fn agent_tools_refuse_sensitive_user_functions_and_keep_app_baseline() {
+    let repo = Repo::new("sensitive-user");
+    let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    let pay_screen = "import shop\nstate count = 1\nButton(\"Pay\") { shop.pay(\"tea\") }\n";
+    fs::write(screens.join("shop.home.loom"), pay_screen).unwrap();
+    fs::write(
+        repo.0.join("shop.json"),
+        r#"{"name":"shop","summary":"Shop helpers.","functions":[{"name":"shop.buy","parameters":["id"],"kind":"action","access":"user","optional":0,"summary":"Buys an item."},{"name":"shop.pay","parameters":["id"],"kind":"action","access":"user","optional":0,"summary":"Pays for an item.","sensitive":"money"},{"name":"shop.refund","parameters":["id"],"kind":"action","access":"app","optional":0,"summary":"Returns an item."}]}"#,
+    )
+    .unwrap();
+    let expected =
+        "shop.pay moves money (payments, Stars, TON or gifts), so a screen change can't use it";
+    let assert_refused = |report: &Value, expected_line: i64, expected_text: &str| {
+        let errors = report.field("errors").as_list().unwrap();
+        assert_eq!(errors.len(), 1, "{report:?}");
+        assert_eq!(errors[0].string("message"), Some(expected), "{report:?}");
+        assert_eq!(errors[0].integer("line"), Some(expected_line), "{report:?}");
+        assert_eq!(errors[0].integer("column"), Some(1), "{report:?}");
+        assert_eq!(errors[0].string("text"), Some(expected_text), "{report:?}");
+    };
+
+    let read = repo.tool("read_screen", r#"{"id":"shop.home"}"#);
+    assert_eq!(
+        read.field("contract"),
+        &json::parse(r#"[{"name":"count","initial":1}]"#).unwrap(),
+        "{read:?}"
+    );
+
+    let checked = repo.tool(
+        "check",
+        &crate::protocol::encode(&object([("source", Value::string(pay_screen))])),
+    );
+    assert_refused(&checked, 3, "Button(\"Pay\") { shop.pay(\"tea\") }");
+
+    let checked_crlf = repo.tool(
+        "check",
+        &crate::protocol::encode(&object([(
+            "source",
+            Value::string("import shop\r\nButton(\"Pay\") { shop.pay(\"tea\") }\r\n"),
+        )])),
+    );
+    assert_refused(&checked_crlf, 2, "Button(\"Pay\") { shop.pay(\"tea\") }");
+
+    let write_report = repo.tool(
+        "write_screen",
+        &crate::protocol::encode(&object([
+            ("id", Value::string("shop.home")),
+            ("source", Value::string(pay_screen)),
+        ])),
+    );
+    assert_eq!(write_report.field("installed"), &Value::Bool(false));
+    assert_refused(&write_report, 3, "Button(\"Pay\") { shop.pay(\"tea\") }");
+    assert_eq!(written(&repo, "shop.home"), None);
+
+    let edit_report = repo.tool(
+        "edit_screen",
+        r#"{"id":"shop.empty","edits":[{"old":"Text(\"Changed\")","new":"import shop\nButton(\"Pay\") { shop.pay(\"tea\") }"}]}"#,
+    );
+    assert_eq!(edit_report.field("installed"), &Value::Bool(false));
+    assert_refused(&edit_report, 2, "Button(\"Pay\") { shop.pay(\"tea\") }");
+    assert_eq!(
+        written(&repo, "shop.empty").as_deref(),
+        Some("Text(\"Changed\")\n")
+    );
+
+    let component_source = "import shop\nButton(\"Pay\") { shop.pay(\"tea\") }\n";
+    let error = failure(
+        &repo,
+        "write_components",
+        &crate::protocol::encode(&object([("source", Value::string(component_source))])),
+    );
+    assert_eq!(error, format!("components do not compile: {expected}"));
+    assert!(!repo.0.join("overrides/components.loom").exists());
+
+    assert_eq!(first_line_mentioning("no dotted name", "a\nb"), 0);
+    assert_eq!(first_line_mentioning("shop.pay moves money", "Text(\"hi\")"), 0);
+}
+
+#[test]
 fn editing_tools_reject_invalid_ids_and_create_the_overrides_folder() {
     let repo = Repo::new("ids");
     for id in ["../secret", "..\\\\secret", "shop.gone", "components"] {

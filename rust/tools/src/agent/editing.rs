@@ -362,8 +362,18 @@ impl Host {
 
     /// `LoomEditingTools.componentsProblem`: the library must compile as source and as a prelude.
     fn components_problem(&self, source: &str) -> Option<String> {
-        if let Err(error) = self.compile(&format!("{source}\nText(\"\")"), None, Trust::User) {
-            return Some(format!("components do not compile: {}", described(&error)));
+        let compiled = match self.compile_source_unchecked(
+            &format!("{source}\nText(\"\")"),
+            None,
+            Trust::User,
+            self.config.env.prelude.as_ref(),
+            false,
+        ) {
+            Ok(compiled) => compiled,
+            Err(error) => return Some(format!("components do not compile: {}", described(&error))),
+        };
+        if let Some(problem) = self.library_violation(&compiled.document, Trust::User) {
+            return Some(format!("components do not compile: {problem}"));
         }
         let stripped = source.strip_prefix('\u{feff}').unwrap_or(source);
         let combined = match &self.config.prelude {
@@ -374,9 +384,18 @@ impl Host {
             Ok(prelude) => prelude,
             Err(error) => return Some(format!("components do not compile: {}", described(&error))),
         };
-        self.compile_source("Text(\"\")", None, Trust::User, Some(&parsed), false)
-            .err()
-            .map(|error| format!("components do not compile: {}", described(&error)))
+        let as_prelude = match self.compile_source_unchecked(
+            "Text(\"\")",
+            None,
+            Trust::User,
+            Some(&parsed),
+            false,
+        ) {
+            Ok(compiled) => compiled,
+            Err(error) => return Some(format!("components do not compile: {}", described(&error))),
+        };
+        self.library_violation(&as_prelude.document, Trust::User)
+            .map(|problem| format!("components do not compile: {problem}"))
     }
 
     /// `loom_version`: a command line has no running build to compare with, so nothing is tracked.

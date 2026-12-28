@@ -9,6 +9,7 @@ use crate::{
     files, find, json,
     live::paths::path_text,
     overrides::{
+        checks::{LibraryCheck, Sensitivity},
         module_overrides::{ModuleResolver, file_resolver, may_import_modules},
         storage::Folder,
     },
@@ -16,7 +17,9 @@ use crate::{
     repair::{Findings, Fix, repair_with},
     runner::{ast, budget, contracts::test as contract_test, drive, graph},
 };
-use loom_compiler::{CompileError, Compiled, Document, Options, Prelude, Trust};
+use loom_compiler::{
+    CompileError, Compiled, Document, Options, Prelude, Trust, libraries::Libraries,
+};
 use std::{
     collections::BTreeMap,
     fs,
@@ -343,6 +346,28 @@ fn warning(w: &CompileError, file: &str) -> Value {
     Value::Record(issue)
 }
 
+fn sensitive_functions(libraries: &Libraries) -> BTreeMap<String, Sensitivity> {
+    let mut sensitive = BTreeMap::new();
+    for library in libraries.all() {
+        for function in &library.functions {
+            if let Some(kind) = function.sensitive.as_deref().and_then(Sensitivity::named) {
+                sensitive.insert(function.name.clone(), kind);
+            }
+        }
+    }
+    sensitive
+}
+
+fn first_line_mentioning(problem: &str, source: &str) -> u32 {
+    let Some(name) = problem.split(' ').next().filter(|name| name.contains('.')) else {
+        return 0;
+    };
+    source
+        .split('\n')
+        .position(|line| line.strip_suffix('\r').unwrap_or(line).contains(name))
+        .map_or(0, |index| index as u32 + 1)
+}
+
 impl Host {
     fn id<'a>(&self, args: &'a Value) -> Result<&'a str> {
         let name = required(args, "id")?;
@@ -403,7 +428,20 @@ impl Host {
         Some((source_id, resolve))
     }
 
-    fn compile_source(
+    fn library_violation(&self, document: &Document, trust: Trust) -> Option<String> {
+        if trust == Trust::App {
+            return None;
+        }
+        let sensitive = sensitive_functions(&self.config.env.libraries);
+        LibraryCheck {
+            libraries: &self.config.env.libraries,
+            sensitive: &sensitive,
+            refuses_sensitive: true,
+        }
+        .violation(document, trust)
+    }
+
+    fn compile_source_unchecked(
         &self,
         source: &str,
         id: Option<&str>,
@@ -462,6 +500,22 @@ impl Host {
         } else {
             loom_compiler::compile(source, &options)
         }
+    }
+
+    fn compile_source(
+        &self,
+        source: &str,
+        id: Option<&str>,
+        trust: Trust,
+        prelude: Option<&Prelude>,
+        lints: bool,
+    ) -> Checked {
+        let compiled = self.compile_source_unchecked(source, id, trust, prelude, lints)?;
+        if let Some(problem) = self.library_violation(&compiled.document, trust) {
+            let line = first_line_mentioning(&problem, source);
+            return Err(CompileError::new(problem, line, 1));
+        }
+        Ok(compiled)
     }
 
     fn baseline(&self, id: &str) -> Option<Baseline> {
