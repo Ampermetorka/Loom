@@ -145,3 +145,19 @@ fn a_checkbox_sends_the_two_images_and_the_target_to_the_compositor() {
     }
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+#[test]
+fn a_fitted_svg_becomes_compositor_paths_without_a_host_resource() {
+    let page = motion_tests::test_page(
+        r##"VStack { Svg("""<svg viewBox="0 0 10 10"><path d="M1 2L8 2L4 7Z" fill="#ff0000"/><path d="M1 9H9" fill="none" stroke="#ffffff" stroke-width="1"/></svg>""").frame(width: 40, height: 20) }"##,
+    );
+    let tree = crate::with_page_snapshot(page, |s| Presenter::default().collect(s, 2., &mut None)).flatten().unwrap();
+    assert!(crate::free(page));
+    assert!(tree.nodes.iter().all(|(_, node)| node.style.kind != 12));
+    let paths: Vec<_> = tree.nodes.iter().map(|(_, node)| node).filter(|node| node.style.kind == 20).collect();
+    assert_eq!(paths.len(), 2);
+    assert_eq!(paths[0].style.color, [1., 0., 0., 1.]);
+    assert_eq!(paths[0].path.as_slice()[0][..3], [0., 12., 4.]);
+    assert_eq!(paths[1].style.args[0], 2.);
+    assert_eq!(paths[1].style.radii, [1.; 4]);
+}

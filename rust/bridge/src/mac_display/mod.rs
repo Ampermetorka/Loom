@@ -22,6 +22,7 @@ mod leaving;
 mod places;
 mod slide;
 mod tree;
+mod vectors;
 pub(crate) use slide::{inside, slide};
 use places::Change;
 use tree::{Place, Tree};
@@ -194,6 +195,7 @@ struct Presenter {
     panels: panels::Panels,
     in_panel: bool,
     scene: Scene,
+    vectors: vectors::Cache,
     reason: String,
     spare: Tree,
     counts: Map<(u64, u32), u32>,
@@ -2396,10 +2398,26 @@ impl Presenter {
                                 self.reason = format!("Unsupported moving stroke of a vector at element {}", cmd.element);
                                 return None;
                             }
-                            style.kind = 12;
-                            style.rect(snap_frame(frame));
-                            style.args[0] = picture as f64;
-                            style.color = tint.unwrap_or(color);
+                            let frame = snap_frame(frame);
+                            style.rect(frame);
+                            if !s.session.values().truth(last(113)).unwrap_or(false)
+                                && let Some(layers) = self.vectors.layers(&s, cmd.element, op, frame)
+                            {
+                                style.kind = 4;
+                                node.children = tree.take_children();
+                                for mut path in layers.iter().cloned() {
+                                    path.identity = node.identity;
+                                    path.instance = node.instance;
+                                    path.style.rect(frame);
+                                    let (place, id) = reserve(node.identity, path.style.kind)?;
+                                    node.children.push(id);
+                                    tree.add(id, path, place);
+                                }
+                            } else {
+                                style.kind = 12;
+                                style.args[0] = picture as f64;
+                                style.color = tint.unwrap_or(color);
+                            }
                         }
                         Op::Corners { .. } | Op::Stroke { .. } => {
                             self.reason = format!(

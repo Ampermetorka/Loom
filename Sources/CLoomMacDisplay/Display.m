@@ -2026,6 +2026,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             shape.strokeStart = s->args[1];
             shape.strokeEnd = s->args[2];
             shape.lineDashPhase = s->args[3];
+            shape.miterLimit = s->args[4] > 0 ? s->args[4] : 10;
             shape.lineDashPattern = dash;
             shape.lineCap = @[kCALineCapButt,kCALineCapRound,kCALineCapSquare][(s->flags >> 4) & 3];
             shape.lineJoin = @[kCALineJoinMiter,kCALineJoinRound,kCALineJoinBevel][(s->flags >> 6) & 3];
