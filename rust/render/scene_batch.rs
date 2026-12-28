@@ -2525,7 +2525,7 @@ impl Painter<'_> {
             Step::Group { .. } => Err(Error::Group),
             Step::Fill { shell, color } => {
                 let alpha = color[3] * canvas.alpha;
-                let record = batch.keeps_wholes && (alpha * 255.).fract() != 0.;
+                let record = batch.keeps_wholes && alpha != 1. && (alpha * 255.).fract() != 0.;
                 let start = record.then(|| stage(|s| s.frame.items.len()));
                 if self.between(command.element, shell.frame, canvas) {
                     let color = packed(color, canvas.alpha);

@@ -344,6 +344,85 @@ pub(super) enum Alpha {
     Shadow(f64),
 }
 
+type Entry = (Alpha, usize);
+
+#[derive(Default)]
+pub(super) enum Alphas {
+    #[default]
+    Empty,
+    One(Entry),
+    Growing(Box<Vec<Entry>>),
+    Saved(Box<[Entry]>),
+}
+
+impl Alphas {
+    fn entries(&self) -> &[Entry] {
+        match self {
+            Self::Empty => &[],
+            Self::One(entry) => std::slice::from_ref(entry),
+            Self::Growing(entries) => entries,
+            Self::Saved(entries) => entries,
+        }
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.entries().len()
+    }
+
+    pub(super) fn insert(&mut self, at: usize, alpha: Alpha) {
+        let entry = (alpha, at);
+        match self {
+            Self::Empty => *self = Self::One(entry),
+            Self::One(old) if old.1 == at => *old = entry,
+            Self::Growing(entries) if entries.last().is_none_or(|e| e.1 < at) => entries.push(entry),
+            Self::Growing(entries) => match entries.binary_search_by_key(&at, |e| e.1) {
+                Ok(i) => entries[i] = entry,
+                Err(i) => entries.insert(i, entry),
+            },
+            _ => {
+                let mut entries = Vec::with_capacity((self.len() + 1).max(8));
+                entries.extend_from_slice(self.entries());
+                *self = Self::Growing(Box::new(entries));
+                self.insert(at, alpha);
+            }
+        }
+    }
+
+    fn get(&self, at: usize) -> Option<&Alpha> {
+        let entries = self.entries();
+        entries.binary_search_by_key(&at, |e| e.1).ok().map(|i| &entries[i].0)
+    }
+
+    fn capture(&self, range: Range<usize>) -> Self {
+        let entries = self.entries();
+        let start = entries.partition_point(|e| e.1 < range.start);
+        let end = entries.partition_point(|e| e.1 < range.end);
+        match &entries[start..end] {
+            [] => Self::Empty,
+            &[(alpha, at)] => Self::One((alpha, at - range.start)),
+            slice => Self::Saved(slice.iter().map(|&(a, at)| (a, at - range.start)).collect()),
+        }
+    }
+
+    pub(super) fn truncate(&mut self, at: usize) {
+        let entries = self.entries();
+        match entries.partition_point(|e| e.1 < at) {
+            0 => *self = Self::Empty,
+            1 => *self = Self::One(entries[0]),
+            n => match self {
+                Self::Growing(entries) => entries.truncate(n),
+                _ => *self = self.capture(0..at),
+            },
+        }
+    }
+
+    fn take_from(&mut self, at: usize) -> Self {
+        let tail = self.capture(at..usize::MAX);
+        self.truncate(at);
+        tail
+    }
+}
+
 pub(super) struct Source {
     space: Affine,
     plain_pictures: bool,
@@ -361,7 +440,7 @@ pub(super) struct Source {
     items: Range<usize>,
     media: std::collections::BTreeMap<usize, Hosted>,
     drops: std::collections::BTreeMap<usize, super::scene_batch::Frost>,
-    alphas: std::collections::BTreeMap<usize, Alpha>,
+    alphas: Alphas,
     scales: Vec<(Range<usize>, drawing::ExitScale)>,
     fades: Vec<(Range<usize>, drawing::ExitOpacity)>,
     colors: Vec<(Range<usize>, drawing::ExitColor)>,
@@ -446,7 +525,9 @@ impl Source {
         self.arrivals.extend(below.arrivals.into_iter().map(|(at, child)| (at + count, child)));
         self.media.extend(below.media.into_iter().map(|(at, hosted)| (at + count, hosted)));
         self.drops.extend(below.drops.into_iter().map(|(at, drop)| (at + count, drop)));
-        self.alphas.extend(below.alphas.into_iter().map(|(at, alpha)| (at + count, alpha)));
+        for &(alpha, at) in below.alphas.entries() {
+            self.alphas.insert(at + count, alpha);
+        }
     }
 
     fn fade(&self, local: usize, mut shape: &mut Shape, stops: &mut [(f32, gpui::Hsla)], factor: f64) {
@@ -455,7 +536,7 @@ impl Source {
         }
         use super::super::Fill;
         let byte = |alpha: f64| (alpha * factor * 255.).round() as u8;
-        match (self.alphas.get(&local), shape) {
+        match (self.alphas.get(local), shape) {
             (Some(Alpha::Shadow(alpha)), Shape::Shadow(_, _, shadow)) => {
                 shadow.color.a = f32::from(byte(*alpha)) / 255.;
             }
@@ -661,7 +742,7 @@ fn hold_unseen(
         scroll_snap: batch.scroll_snap,
         media: batch.exit_media.split_off(&start).into_iter().map(|(at, hosted)| (at - start, hosted)).collect(),
         drops: batch.exit_drops.split_off(&start).into_iter().map(|(at, drop)| (at - start, drop)).collect(),
-        alphas: batch.exit_alphas.split_off(&start).into_iter().map(|(at, alpha)| (at - start, alpha)).collect(),
+        alphas: batch.exit_alphas.take_from(start),
         lenses: held_lenses,
         joined: held_joined,
         space: batch.exit_space,
@@ -811,7 +892,7 @@ fn captured(batch: &Batch<'_>, scene: &drawing::Scene, source: &drawing::ExitSou
         arrivals,
         media: batch.exit_media.range(start..end).map(|(&at, hosted)| (at - start, hosted.clone())).collect(),
         drops: batch.exit_drops.range(start..end).map(|(&at, &drop)| (at - start, drop)).collect(),
-        alphas: batch.exit_alphas.range(start..end).map(|(&at, &alpha)| (at - start, alpha)).collect(),
+        alphas: batch.exit_alphas.capture(start..end),
         scales,
         fades,
         colors,
@@ -891,7 +972,7 @@ fn unshown(batch: &mut Batch<'_>, draw: impl FnOnce(&mut Batch<'_>) -> Result<()
     batch.sweeps.truncate(sweeps);
     batch.exit_media.split_off(&start);
     batch.exit_drops.split_off(&start);
-    batch.exit_alphas.split_off(&start);
+    batch.exit_alphas.truncate(start);
     super::swap_groups::rewind(start);
     Ok(())
 }
@@ -2121,6 +2202,41 @@ pub(super) fn copy_shape(
 mod tests {
     use super::*;
     use crate::desktop::group::Group;
+
+    #[test]
+    fn an_exit_keeps_one_alpha_inline_and_rebases_larger_ranges() {
+        use std::mem::size_of;
+        assert!(size_of::<Alphas>() <= size_of::<std::collections::BTreeMap<usize, Alpha>>());
+        let mut alphas = Alphas::default();
+        assert!(matches!(alphas.capture(0..8), Alphas::Empty));
+        alphas.insert(6, Alpha::Fill(0.1));
+        assert!(matches!(alphas, Alphas::One((Alpha::Fill(0.1), 6))));
+        alphas.insert(6, Alpha::Shadow(0.3));
+        assert!(matches!(alphas.capture(2..7), Alphas::One((Alpha::Shadow(0.3), 4))));
+        alphas.insert(2, Alpha::Fill(0.7));
+        alphas.insert(4, Alpha::Fill(0.4));
+        alphas.insert(8, Alpha::Shadow(0.8));
+        alphas.insert(4, Alpha::Fill(0.1));
+        assert_eq!(alphas.len(), 4);
+        let part = alphas.capture(3..8);
+        assert_eq!(part.len(), 2);
+        assert!(matches!(part.get(1), Some(Alpha::Fill(0.1))));
+        assert!(matches!(part.get(3), Some(Alpha::Shadow(0.3))));
+        assert!(part.get(5).is_none());
+        let tail = alphas.take_from(4);
+        assert!(matches!(alphas, Alphas::One((Alpha::Fill(0.7), 2))));
+        assert_eq!(tail.len(), 3);
+        assert!(matches!(tail.get(0), Some(Alpha::Fill(0.1))));
+        assert!(matches!(tail.get(4), Some(Alpha::Shadow(0.8))));
+        let mut joined = tail;
+        joined.insert(6, Alpha::Fill(0.6));
+        assert!(matches!(joined.get(4), Some(Alpha::Shadow(0.8))));
+        joined.truncate(4);
+        assert_eq!(joined.len(), 2);
+        assert!(joined.get(4).is_none());
+        alphas.truncate(2);
+        assert!(matches!(alphas, Alphas::Empty));
+    }
 
     #[test]
     fn a_path_moves_and_grows_with_the_element_that_leaves() {
