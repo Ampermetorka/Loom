@@ -2263,6 +2263,52 @@ fn an_svg_is_drawn_with_the_stroke_of_its_element() {
 }
 
 #[test]
+fn same_pixels_after_reusing_rounded_blurred_rows() {
+    use media::named_pictures::{HostPicture, loom_host_page_image_source};
+    use safer_ffi::prelude::char_p;
+    use std::cell::Cell;
+    thread_local! { static ID: Cell<u32> = const { Cell::new(0) }; }
+    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, _: f64, _: f64, _: f64, _: u32) -> HostPicture {
+        HostPicture { id: ID.get(), width: 20., height: 40., ..Default::default() }
+    }
+    let hex = concat!(
+        "4c4f4f4d0400030001610577686974650000000201020001020300060400061d0005010a0003280b000350130003102a0002",
+        "4d000306001002022700060603000302030403060308030a2801010100010002010003001100050201011000022700061e03",
+        "000302030403060308030a030c030e03100312031403160318031a031c031e03200322032403260328032a032c032e033003",
+        "32033403360338033a28010001020000010100030001030c00020a0003e8020b0003c80601040500000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let picture = resources::DecodedPicture::rgba(20, 40, &[255, 0, 0, 255].repeat(800)).unwrap();
+    ID.set(picture.handle().unwrap());
+    loom_host_page_image_source(Some(supply));
+    let mut host = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 180., height: 420. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let mut capture = Capture::open(180., 420., 1.).unwrap();
+    let mut errors = 0;
+    for distance in [0., 2., 2., 2., 2.] {
+        surface.now += 1.;
+        let snap = page.step(&[], &[Scroll { instance: 0, distance }], surface, &mut host).unwrap();
+        let scene = native.proof_scene(&snap).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let cached = capture.expose().unwrap();
+        let mut reference = NativePage::default();
+        let fresh = reference.proof_scene(&snap).unwrap();
+        let mut screen = Capture::open(180., 420., 1.).unwrap();
+        screen.render(fresh.revision(), Input::Runtime(fresh.frame())).unwrap();
+        let expected = screen.expose().unwrap();
+        let diff = cached.pixels().zip(expected.pixels()).filter(|(a,b)| a != b).count();
+        let first = cached.enumerate_pixels().find(|(x,y,c)| *c != expected.get_pixel(*x,*y));
+        eprintln!("now={} kept={} diff={diff} first={first:?}", surface.now, snap.display.drawing().unwrap().kept_commands());
+        errors += diff;
+    }
+    loom_host_page_image_source(None);
+    assert_eq!(errors, 0);
+}
+
+#[test]
 fn a_roll_turns_the_digits_in_and_ends_as_the_plain_text() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
@@ -2356,6 +2402,53 @@ fn keyframed_letters_and_their_copies_are_drawn_like_plain_texts() {
             assert_eq!(colored(&shown), [shade > 0., true], "{scale} {now}");
             assert!(shown == expected, "{scale} {now}");
         }
+    }
+}
+
+#[test]
+fn a_blurred_picture_keeps_its_round_corners_and_the_background_of_its_view() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+    use media::named_pictures::{HostPicture, loom_host_page_image_source};
+    use safer_ffi::prelude::char_p;
+    use std::cell::Cell;
+
+    const VECTOR: f64 = 24.;
+    thread_local! { static PICTURES: Cell<[u32; 2]> = const { Cell::new([0; 2]) }; }
+    extern "C" fn supply(_: char_p::Raw, _: char_p::Raw, width: f64, _: f64, _: f64, _: u32) -> HostPicture {
+        let is_vector = width == VECTOR;
+        HostPicture { id: PICTURES.get()[usize::from(is_vector)], width: 20., height: 20., ticket: u64::from(is_vector), ..Default::default() }
+    }
+
+    let hex = concat!(
+        "4c4f4f4d04000800026f6e016201610466696c6c072330306666303001760723666666666666000101010001050100080400",
+        "0502070500050300040400071d01007e0005040a0003280b0003281300030c4d0003047f00049a9999999999c93f00040005",
+        "1d0005030a0003480b000328110005054d000304000400061d0005067e0005040a0003300b0003281300030c4d0003040001",
+        "0004010003140a0003f0010b00035011000507030001020300000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let pictures = [[255, 0, 0, 255], [0, 0, 255, 255]].map(|color| resources::DecodedPicture::rgba(20, 20, &color.repeat(400)).unwrap());
+    PICTURES.set([0, 1].map(|at: usize| pictures[at].handle().unwrap()));
+    loom_host_page_image_source(Some(supply));
+    let mut measure = DesktopMeasurer::new(1.);
+    let mut surface = PageSurface { viewport: Size { width: 120., height: 40. }, ..Default::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut measure).unwrap();
+    let mut native = NativePage::default();
+    let mut capture = Capture::open(120., 40., 1.).unwrap();
+    let shots = [(false, 1.), (true, 2.), (true, 2.1)].map(|(is_changed, now)| {
+        surface.now = now;
+        let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_changed))], &[], surface, &mut measure).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        let shot = capture.expose().unwrap();
+        [(9, 20), (10, 10), (20, 20), (39, 20), (40, 20), (58, 20), (85, 20)].map(|(x, y)| shot.get_pixel(x, y).0)
+    });
+    loom_host_page_image_source(None);
+    let [white, green, red] = [[255; 4], [0, 255, 0, 255], [255, 0, 0, 255]];
+    for [side, corner, middle, beside, background, picture, vector] in shots {
+        assert_eq!([side, corner, middle], [white, white, red]);
+        assert_eq!([beside, background, picture], [white, green, red]);
+        assert_ne!(vector, white);
     }
 }
 

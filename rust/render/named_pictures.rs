@@ -199,6 +199,7 @@ pub struct NamedPictures {
     slot_images: Vec<still::DerivedImage>,
     samples: Samples,
     reported: HashSet<String>,
+    grouped: Vec<u32>,
     pub missing: std::collections::BTreeSet<String>,
     revision: Option<Revision>,
     absent: HashMap<Asked, Rc<Cell<u64>>>,
@@ -313,6 +314,9 @@ impl NamedPictures {
         if super::loom_image_stamp(hold.id) != hold.stamp {
             return None;
         }
+        if matches!(&origin, Origin::Host(request) if request.answer.is_hosted) {
+            self.grouped.push(hold.id);
+        }
         self.holds.push(Hold { origin, ..*hold });
         Some(self.holds.len() as u32 - 1)
     }
@@ -349,9 +353,13 @@ impl NamedPictures {
             self.missing.clear();
             self.absent.retain(|_, used| used.get() == last);
         }
-        rows.prepare_kept(page, Affine::IDENTITY, kept, self, Self::keep, |pictures, request, instance| {
+        self.grouped.clear();
+        let is_new = rows.prepare_kept(page, Affine::IDENTITY, kept, self, Self::keep, |pictures, request, instance| {
             pictures.resolve_row(request, page, instance)
         })?;
+        if is_new {
+            std::mem::swap(&mut rows.grouped, &mut self.grouped);
+        }
         self.revision = Some(revision);
         Ok(())
     }
@@ -539,6 +547,7 @@ impl NamedPictures {
                 return Ok(None);
             }
         }
+        let is_vector = image.ticket != 0;
         let mut hosted = false;
         if image.id == 0 && let Some(dark) = self.proof_appearance {
             #[cfg(feature = "capture")]
@@ -606,6 +615,9 @@ impl NamedPictures {
             self.origin = Origin::Other;
         } else if let Some(host) = host.filter(|host| host.answer.id == id && host.answer.ticket == 0) {
             self.origin = Origin::Host(host);
+        }
+        if hosted || image.is_hosted || is_vector {
+            self.grouped.push(id);
         }
         Ok(Some(ImageAsset {
             handle: id,
