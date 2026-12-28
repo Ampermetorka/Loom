@@ -1193,8 +1193,8 @@ impl<'doc> Page<'doc> {
         self.hit_where(None, point, |_, control| control.interactive() && !control.busy)
     }
 
-    pub fn search_field_at(&mut self, point: Point) -> Result<Option<u64>> {
-        let hit = self.hit_where(None, point, |kind, control| kind == crate::layout::tree::Kind::SearchField as u8 && !control.busy)?;
+    pub fn field_at(&mut self, wanted: u8, point: Point) -> Result<Option<u64>> {
+        let hit = self.hit_where(None, point, |kind, control| kind == wanted && !control.busy)?;
         Ok(hit.map(|h| self.session.instances()[h.instance as usize].identity.0))
     }
 

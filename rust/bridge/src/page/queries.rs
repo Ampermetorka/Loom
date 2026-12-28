@@ -182,9 +182,9 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
         [Input::Text("presentMoves"), Input::Bool(throughout)] => {
             live.moves.present(page, throughout, &mut w)?;
         }
-        [Input::Text("searchField"), x, y] => {
+        [Input::Text("fieldAt"), Input::Int(kind), x, y] => {
             let point = Point { x: number(x)?, y: number(y)? };
-            w.put(&page.search_field_at(point).ok()??.to_le_bytes())?;
+            w.put(&page.field_at(u8::try_from(kind).ok()?, point).ok()??.to_le_bytes())?;
         }
         [Input::Text("hitIDs"), x, y] => {
             let mut hits = Vec::new();

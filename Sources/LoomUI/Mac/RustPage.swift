@@ -751,7 +751,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let cached = matches && old?.size == frame.size ? old?.layer : nil
         func host(_ e: Element, _ layer: FieldLayer) -> FieldLayer {
             if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = layer }
-            else if e.renderObject == nil { e.renderObject = layer }
+            else if e.renderObject == nil, !view.isAttached(e) { e.renderObject = layer }
             if e.kind == .searchField || e.kind == .tokenField { placedFields.setObject(layer, forKey: e) }
             layer.owner = e; fieldLayers[ObjectIdentifier(e)] = layer; inputsChanged = true
             drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [e], renderer: view.renderer, layer: layer)
@@ -2192,9 +2192,9 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return blocked != 0
     }
 
-    func searchField(at point: CGPoint) -> Element? {
+    func field(_ kind: NodeKind, at point: CGPoint) -> Element? {
         let p = view.projectedPoint(fromView: point)
-        guard var reader = answer([.string("searchField"), .double(p.x), .double(p.y)], geometry: true), let identity = reader.integer(8) else { return nil }
+        guard var reader = answer([.string("fieldAt"), .int(Int(kind.rawValue)), .double(p.x), .double(p.y)], geometry: true), let identity = reader.integer(8) else { return nil }
         return (drawn[identity << 8 | UInt64(LoomMacResource.control.rawValue)]?.layer as? FieldLayer)?.owner
     }
 

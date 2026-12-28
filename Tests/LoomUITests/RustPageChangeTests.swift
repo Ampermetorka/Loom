@@ -677,6 +677,16 @@ final class RustPageChangeTests: XCTestCase {
         for (index, pair) in zip(pictures[0], pictures[1]).enumerated() { XCTAssertLessThan(try differing(pair.0, pair.1), 12, "\(index)") }
     }
 
+    func testAFieldIsMadeOnceAndFoundUnderThePointerAfterOpening() throws {
+        try inBothDisplays(trial: true) { _ in
+            let view = LoomView(document: try LoomCompiler.compile(TokenFieldTests.source), context: LoomUIContext(theme: .light, localize: { $0 }), frame: CGRect(x: 0, y: 0, width: 400, height: 200), trust: .app), window = makeWindow(frame: view.frame)
+            window.contentView = view; defer { window.close() }
+            view.updateNow()
+            let fields = view.natives.values.compactMap { ($0 as? LoomTokenFieldControl)?.field }, field = try XCTUnwrap(fields.first)
+            XCTAssertEqual(fields.count, 1); XCTAssertTrue(view.tokenField(at: CGPoint(x: field.frame.minX + 20, y: field.frame.minY + 20)) === field)
+        }
+    }
+
     func testSlotsInAPagerMoveWithItsPages() throws {
         try inBothDisplays(trial: true) { rust in
             let slots = try ["one", "two"].map { ($0, LoomViewSlot(LoomView(document: try LoomCompiler.compile("Rect().fill(\"#ff0000\").fillWidth().fillHeight()"), frame: .zero, trust: .app))) }
