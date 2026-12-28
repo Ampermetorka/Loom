@@ -190,7 +190,8 @@ enum {
     LoomDirtySublayers  = 1u << 10,
     LoomDirtyUnpoolable = 1u << 11,
     LoomDirtyCapture     = 1u << 12,
-    LoomDirtySpinner     = 1u << 13
+    LoomDirtySpinner     = 1u << 13,
+    LoomDirtyCheckmark   = 1u << 14
 };
 
 @interface NSObject (LoomLayerFilter)
@@ -1065,6 +1066,18 @@ id LoomMacPaintPair(CGImageRef image, CGFloat scale, CGImageRef overlay, CGFloat
     return p;
 }
 
+static void releasePaint(LoomDisplayLayer *dl) {
+    if (dl->_dirty & LoomDirtyCheckmark) {
+        CALayer *mark = dl->_kept;
+        [mark removeAllAnimations];
+        mark.opacity = 0;
+        mark.contents = nil;
+        [mark removeFromSuperlayer];
+        dl->_dirty &= ~LoomDirtyCheckmark;
+    }
+    dl->_kept = nil;
+}
+
 static void updateCheckmark(CALayer *layer, LoomMacImagePaint *paint, BOOL selected, const double *motion) {
     CALayer *mark = layer.sublayers.firstObject;
     BOOL added = !mark;
@@ -1396,14 +1409,14 @@ static void recycleRemovedLayer(LoomMacDisplay *display, CALayer *layer) {
             [CATransaction begin];
             [CATransaction setCompletionBlock:^{
                 [dl removeFromSuperlayer];
-                dl->_kept = nil;
+                releasePaint(dl);
             }];
             dl.opacity = 0;
             [dl addAnimation:fade forKey:@"retire"];
             [CATransaction commit];
             return;
         }
-        dl->_kept = nil;
+        releasePaint(dl);
     } else if ([layer isKindOfClass:LoomDisplayShapeLayer.class]) playLoops(display,layer,&((LoomDisplayShapeLayer *)layer)->_loops,NULL,0);
     else if ([layer isKindOfClass:LoomDisplayGradientLayer.class]) playLoops(display,layer,&((LoomDisplayGradientLayer *)layer)->_loops,NULL,0);
     if (layer.animationKeys.count || layer.mask.name) { [layer removeFromSuperlayer]; retireObject(layer); return; }
@@ -1564,7 +1577,7 @@ static void finishPooledLayers(LoomMacDisplay *display) {
             for (CALayer *layer in [(__bridge NSDictionary *)_layers objectEnumerator]) {
                 if (![layer isKindOfClass:LoomDisplayLayer.class]) continue;
                 LoomDisplayLayer *dl = (LoomDisplayLayer *)layer;
-                dl->_kept = nil;
+                releasePaint(dl);
                 if (dl->_dirty & LoomDirtySublayers) dl.sublayers = nil;
             }
             for (CALayer *root in @[_root, _lowerRoot, _upperRoot]) {
@@ -2730,7 +2743,8 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                 if (dl) {
                     BOOL pair = p->_overlayScale > 0 && (s->flags & 128) && length == 6 * sizeof(double);
                     if (!p->_mount) detachInline(display, dl);
-                    if ((dl->_dirty & LoomDirtySublayers) && !dl->_inlineMedia && (!pair || !dl->_kept)) {
+                    if (!pair && (dl->_dirty & LoomDirtyCheckmark)) releasePaint(dl);
+                    if ((dl->_dirty & LoomDirtySublayers) && !dl->_inlineMedia && !(dl->_dirty & LoomDirtyCheckmark)) {
                         dl.sublayers = nil;
                         dl->_dirty &= ~LoomDirtySublayers;
                     }
@@ -2751,6 +2765,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                         updateCheckmark(dl, p, (s->flags & 256) != 0, (const double *)bytes);
                         dl.contents = (__bridge id)p->_image;
                         dl->_kept = dl.sublayers.firstObject;
+                        dl->_dirty |= LoomDirtyCheckmark;
                     } else {
                         if (p->_paint && s->kind == LoomMacResourcePicture) {
                             @autoreleasepool { dl->_kept = p->_paint(dl, dl->_kept); }
@@ -2788,7 +2803,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             }
             if (dl) {
                 detachInline(display, dl);
-                dl->_kept = nil;
+                releasePaint(dl);
                 dlClearContents(dl);
                 dlSetEdges(dl, kAllEdges);
             } else if (layer.contents) {
