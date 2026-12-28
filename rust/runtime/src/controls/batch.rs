@@ -9,6 +9,7 @@ use super::{
     links::LinkPress,
     pointer::PointerPress,
     scroll::{ScrollPosition, Scroller, ScrollerPress},
+    scroll_bar::BarHits,
     tooltip::TooltipState,
     tracking::{SliderInput, Tracking},
     wheel::{Phase, ScrollOutcome, ScrollRoute},
@@ -829,8 +830,11 @@ impl Controls {
                 continue;
             }
             if self.follow_bar(scene, input.event) {
-                if let Input::Release { point, .. } = input.event {
+                if let Input::Release { point, cancelled, .. } = input.event {
                     self.show_bar(scene, Some(point));
+                    if !cancelled {
+                        self.hover(scene, point, None, true, true, input.time);
+                    }
                 }
                 continue;
             }
@@ -2694,7 +2698,7 @@ impl Controls {
             .targets
             .get(old as usize)
             .is_some_and(|t| t.hover_point);
-        (hears_point && scene.bar_at(&mut self.walk, p).is_none())
+        (hears_point && (self.bars_are_frozen || scene.bar_at(&mut self.walk, p).is_none()))
             .then(|| self.walk.point_inside(&scene.tree, scene.root, old, p))
             .flatten()
     }
@@ -2762,8 +2766,10 @@ impl Controls {
     fn hover_targets(&mut self, scene: &Scene<'_>, p: Point, questions: u8) -> super::pointer::HoverTargets {
         use super::pointer::{HoverCandidate, HoverTargets};
         let mut targets = HoverTargets::new(questions);
+        let mut bar = BarHits::default();
         if !targets.complete() && !self.holds_bar() {
             self.walk.first(&scene.tree, scene.root, p, |hit| {
+                let bar_checked = self.bars_are_frozen || bar.take(scene.targets, hit);
                 if let Some(t) = scene.targets.get(hit.instance as usize) {
                     targets.take(HoverCandidate {
                         instance: hit.instance,
@@ -2778,8 +2784,11 @@ impl Controls {
                         ..Default::default()
                     });
                 }
-                targets.complete()
+                bar_checked && targets.complete()
             });
+        }
+        if scene.bar(&bar).is_some() {
+            return HoverTargets::new(0);
         }
         targets.drop_busy();
         targets
