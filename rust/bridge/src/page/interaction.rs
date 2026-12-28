@@ -181,7 +181,7 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     }
     if let Some(Press { point, clicks, extends }) = press.filter(|_| outcome.handled && live.page.entry_frame().is_none() && live.page.code_caret(None).is_none()) {
         let single = clicks <= 1;
-        live.page.press_field(room, focused, clicks != 2, surface.now);
+        live.page.press_field(room, focused, true, surface.now);
         if let Some(offset) = host.and_then(|host| (host.spot)(live.page.snapshot().ok()?.layout, point, !single)) {
             let input = if extends && single { Typed::Reach(offset) } else { Typed::Caret { offset, clicks } };
             live.page
@@ -1350,7 +1350,10 @@ mod tests {
         assert_eq!(send(2.2, &release), (5, 9));
         assert_eq!(send(3., &press(30., 2, false)), (0, 10));
         assert_eq!(send(3.1, &pull(90.)), (0, 10));
+        assert_eq!(send(3.12, &pull(110.)), (0, 31));
+        assert_eq!(send(3.15, &pull(90.)), (0, 10));
         assert_eq!(send(3.2, &release), (0, 10));
+        assert_eq!(send(3.3, &pull(110.)), (0, 10));
         assert_eq!(send(4., &press(30., 3, false)), (0, 31));
         assert_eq!(send(4.1, &pull(50.)), (0, 31));
         assert_eq!(send(4.2, &release), (0, 31));
