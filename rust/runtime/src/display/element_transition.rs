@@ -336,9 +336,9 @@ impl PageLayout {
                 at = self.layout.tree.n(at).parent;
             }
         }
-        if !self.entrances.active.is_empty() {
-            *wake = Some(FRAME);
-        }
+        *wake = self.entrances.active.iter().map(|(&e, moving)| {
+            if self.is_near_view(e, size) { FRAME } else { (moving.end() - stage.time).max(FRAME) }
+        }).reduce(f64::min).or(*wake);
     }
 }
 

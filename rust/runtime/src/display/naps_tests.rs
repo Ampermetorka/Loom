@@ -1755,7 +1755,7 @@ fn a_ring_in_a_view_hidden_by_its_keyframes_starts_when_the_view_is_first_seen()
             (0..=8).map(|tick| arc_at(tick, &mut page, &mut scene)).last().flatten()
         });
         assert!(alone.is_some());
-        assert_eq!(alone == leaving, !is_native);
+        assert_eq!(alone, leaving, "native={is_native}");
     }
 }
 

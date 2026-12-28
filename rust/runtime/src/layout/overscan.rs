@@ -59,6 +59,25 @@ impl PageLayout {
         self.overscan.map(|over| (over.scroll, over.sides()))
     }
 
+    pub(crate) fn is_near_view(&self, e: u32, viewport: Size) -> bool {
+        let tree = &self.layout.tree;
+        let mut at = e;
+        while at != NIL {
+            let rows = tree.n(at).parent;
+            if rows != NIL && tree.is_lazy(rows) && let Some(seen) = self.window(rows, viewport) {
+                let [above, below] = self.overscan.filter(|over| seen.scroll == Some(over.scroll)).map_or([0.; 2], |over| over.sides());
+                let row = tree.n(at).row as usize;
+                let offsets = &tree.rows(rows).offsets;
+                let next = offsets.get(row + 1).copied().unwrap_or(f64::INFINITY);
+                if offsets.get(row).is_some_and(|&top| top >= seen.top + seen.length + below || next <= seen.top - above) {
+                    return false;
+                }
+            }
+            at = rows;
+        }
+        true
+    }
+
     pub(crate) fn seen_through(&self, e: u32, clip: Frame, frame: Frame) -> Frame {
         match self.overscan {
             Some(over) if over.scroll == e => {

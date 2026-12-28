@@ -1672,7 +1672,11 @@ impl Effects {
     }
 
     pub(crate) fn roams(&self) -> bool {
-        self.motions.is_some() || self.extra.as_deref().is_some_and(ExtraEffects::roams)
+        self.motions.is_some() || self.strays()
+    }
+
+    pub(super) fn strays(&self) -> bool {
+        self.extra.as_deref().is_some_and(ExtraEffects::roams)
     }
 }
 

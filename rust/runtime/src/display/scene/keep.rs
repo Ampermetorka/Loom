@@ -1,11 +1,31 @@
-use super::{Command, Effect, Scene, SceneGradient, Scope, Step};
-use crate::display::KeptRange;
+use super::{CULL_MARGIN, Command, Effect, Scene, SceneGradient, Scope, Step};
+use crate::display::motion::Movers;
+use crate::display::{Affine, KeptRange, Loop, Swap};
 use crate::display::list::{MAX_LAYERS, Op};
 use crate::display::mask::MaskOperand;
 use crate::display::outline::{PathSource, Traces};
 use crate::display::theme::{Ink, Rgba};
 use crate::layout::page::PageLayout;
 use crate::model::Frame;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Place {
+    Inside,
+    Away,
+    Across,
+}
+
+impl Place {
+    pub(super) fn of([from, to]: [f64; 2], [start, end]: [f64; 2]) -> Self {
+        if from >= start && to <= end {
+            Self::Inside
+        } else if to < start - 2.0 * CULL_MARGIN || from > end + 2.0 * CULL_MARGIN {
+            Self::Away
+        } else {
+            Self::Across
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct SceneSeen {
@@ -26,10 +46,18 @@ pub(super) struct SceneSeen {
     pub point_end: u32,
     pub mask_first: u32,
     pub mask_end: u32,
+    pub loop_first: u32,
+    pub loop_end: u32,
+    pub turn_first: u32,
+    pub turn_end: u32,
+    pub swap_first: u32,
+    pub swap_end: u32,
+    pub nap_first: [u32; 2],
+    pub nap_end: [u32; 2],
     pub ink: Ink,
     pub origin: [f64; 2],
     pub view: [f64; 4],
-    pub inside: [bool; 2],
+    pub place: [Place; 2],
 }
 
 #[derive(Default)]
@@ -41,6 +69,9 @@ pub(super) struct WrittenScene {
     pub paths: Vec<PathSource>,
     pub traces: Traces,
     pub masks: Vec<MaskOperand>,
+    pub loops: Vec<(usize, Loop, [f64; 2])>,
+    pub turn_origins: Vec<(usize, [f64; 2])>,
+    pub swaps: Vec<Swap>,
     pub seen: Vec<SceneSeen>,
 }
 
@@ -80,6 +111,8 @@ pub(super) struct Mark {
     pub scrubbers: usize,
     pub icons: usize,
     pub swaps: usize,
+    pub restless: usize,
+    pub naps: [u32; 2],
     pub guarded: bool,
     pub focused_field_seen: bool,
 }
@@ -97,6 +130,7 @@ fn is_pure_step(step: &Step) -> bool {
             effect,
             Effect::Clip(_)
                 | Effect::Opacity(_)
+                | Effect::Transform(_)
                 | Effect::Blur(_)
                 | Effect::Shadow { .. }
                 | Effect::Mask { .. }
@@ -124,7 +158,7 @@ fn shift_op(op: &mut Op, dx: f64, dy: f64) {
 }
 
 impl Scene {
-    pub(super) fn snapshot_mark(&self) -> Mark {
+    pub(super) fn snapshot_mark(&self, movers: &Movers) -> Mark {
         let (verb_first, point_first) = self.traces.lens();
         Mark {
             breaks: self.breaks,
@@ -161,6 +195,8 @@ impl Scene {
             scrubbers: self.scrubbers.len(),
             icons: self.icons.len(),
             swaps: self.swaps.table.len(),
+            restless: movers.restless,
+            naps: movers.naps.count(),
             guarded: self.guarded,
             focused_field_seen: self.focused_field_seen,
         }
@@ -168,14 +204,15 @@ impl Scene {
 
     pub(super) fn finish_mark(
         &mut self,
+        movers: &Movers,
         element: u32,
         mark: Mark,
         ink: Ink,
         origin: [f64; 2],
         view: [f64; 4],
-        inside: [bool; 2],
+        place: [Place; 2],
     ) -> Option<u32> {
-        if self.overflow || self.breaks != mark.breaks {
+        if self.overflow || self.breaks != mark.breaks || movers.restless != mark.restless {
             return None;
         }
         let clean = self.wake == mark.wake
@@ -192,8 +229,6 @@ impl Scene {
             && self.specks.len() == mark.specks
             && self.missing.len() == mark.missing
             && self.hscrolls.len() == mark.hscrolls
-            && self.turn_origins.len() == mark.turn_origins
-            && self.loops.len() == mark.loops
             && self.entering_media.len() == mark.entering_media
             && self.exits.unseen.len() == mark.unseen
             && self.moving_masks.len() == mark.moving_masks
@@ -202,7 +237,7 @@ impl Scene {
             && self.waves_shown.len() == mark.waves_shown
             && self.scrubbers.len() == mark.scrubbers
             && self.icons.len() == mark.icons
-            && self.swaps.table.len() == mark.swaps
+            && self.swaps.table[mark.swaps..].iter().all(|swap| swap.motion.is_none() && !swap.live)
             && self.guarded == mark.guarded
             && self.focused_field_seen == mark.focused_field_seen
             && self.commands[mark.cmd_first as usize..].iter().all(|c| is_pure_step(&c.step));
@@ -230,10 +265,18 @@ impl Scene {
             point_end,
             mask_first: mark.mask_first,
             mask_end: self.masks.len() as u32,
+            loop_first: mark.loops as u32,
+            loop_end: self.loops.len() as u32,
+            turn_first: mark.turn_origins as u32,
+            turn_end: self.turn_origins.len() as u32,
+            swap_first: mark.swaps as u32,
+            swap_end: self.swaps.table.len() as u32,
+            nap_first: mark.naps,
+            nap_end: movers.naps.count(),
             ink,
             origin,
             view,
-            inside,
+            place,
         });
         Some(index)
     }
@@ -256,6 +299,9 @@ impl Scene {
             std::mem::swap(&mut self.paths, &mut self.last.paths);
             std::mem::swap(&mut self.traces, &mut self.last.traces);
             std::mem::swap(&mut self.masks, &mut self.last.masks);
+            std::mem::swap(&mut self.loops, &mut self.last.loops);
+            std::mem::swap(&mut self.turn_origins, &mut self.last.turn_origins);
+            std::mem::swap(&mut self.swaps.table, &mut self.last.swaps);
             std::mem::swap(&mut self.seen, &mut self.last.seen);
         } else {
             self.last.seen.clear();
@@ -277,11 +323,12 @@ impl Scene {
 }
 
 pub(super) fn keep_scene_subtree(
-    page: &PageLayout,
+    page: &mut PageLayout,
     e: u32,
     scope: &Scope<'_>,
+    density: f64,
     view: [f64; 4],
-    inside: [bool; 2],
+    place: [Place; 2],
     into: &mut Scene,
 ) -> Option<u32> {
     let seen = *into.last.seen.get(page.reaches[e as usize].scene_seen as usize)?;
@@ -290,9 +337,17 @@ pub(super) fn keep_scene_subtree(
     }
     let dx = scope.origin[0] - seen.origin[0];
     let dy = scope.origin[1] - seen.origin[1];
-    let fits_x = inside[0] && seen.inside[0] || dx == 0.0 && view[0] == seen.view[0] && view[2] == seen.view[2];
-    let fits_y = inside[1] && seen.inside[1] || dy == 0.0 && view[1] == seen.view[1] && view[3] == seen.view[3];
+    let fits = |axis: usize| place[axis] != Place::Across && place[axis] == seen.place[axis];
+    let fits_x = fits(0) || dx == 0.0 && view[0] == seen.view[0] && view[2] == seen.view[2];
+    let fits_y = fits(1) || dy == 0.0 && view[1] == seen.view[1] && view[3] == seen.view[3];
     if !fits_x || !fits_y {
+        return None;
+    }
+    let loops = seen.loop_first as usize..seen.loop_end as usize;
+    let turns = seen.turn_first as usize..seen.turn_end as usize;
+    if !turns.is_empty() && [dx, dy].iter().any(|by| (by * density).fract() != 0.0)
+        || into.last.loops[loops.clone()].iter().any(|(_, known, _)| page.movers.shows_exits || known.is_over(page.movers.time))
+    {
         return None;
     }
     let cmd_count = (seen.cmd_end - seen.cmd_first) as usize;
@@ -403,6 +458,9 @@ pub(super) fn keep_scene_subtree(
                                 shift_frame(&mut shell.frame, dx, dy);
                             }
                         }
+                        Effect::Transform(turned) if moves => {
+                            *turned = Affine::moved(-dx, -dy).then(*turned).then(Affine::moved(dx, dy));
+                        }
                         Effect::Mask { bounds, stencil, operand, .. } => {
                             if moves {
                                 shift_frame(bounds, dx, dy);
@@ -418,6 +476,24 @@ pub(super) fn keep_scene_subtree(
                 _ => {}
             }
         }
+    }
+    let (loop_base, turn_base, swap_base) = (into.loops.len(), into.turn_origins.len(), into.swaps.table.len());
+    let at = |command: usize| command - seen.cmd_first as usize + cmd_base as usize;
+    for (command, known, [x, y]) in &into.last.loops[loops] {
+        into.loops.push((at(*command), known.clone(), [x + dx, y + dy]));
+    }
+    into.turn_origins.extend(into.last.turn_origins[turns].iter().map(|&(command, [x, y])| (at(command), [x + dx, y + dy])));
+    let nap_base = page.movers.naps.count();
+    page.sleep_on(seen.nap_first, seen.nap_end);
+    for swap in &into.last.swaps[seen.swap_first as usize..seen.swap_end as usize] {
+        let mut swap = *swap;
+        swap.range.start = at(swap.range.start as usize) as u32;
+        swap.base = [swap.base[0] + dx, swap.base[1] + dy];
+        shift_frame(&mut swap.shell.frame, dx, dy);
+        if let Some((frame, _)) = &mut swap.snapshot {
+            shift_frame(frame, dx, dy);
+        }
+        into.swaps.keep(swap);
     }
     let (verb_end, point_end) = into.traces.lens();
     into.kept += cmd_count;
@@ -441,10 +517,18 @@ pub(super) fn keep_scene_subtree(
         point_end,
         mask_first: mask_base,
         mask_end: into.masks.len() as u32,
+        loop_first: loop_base as u32,
+        loop_end: into.loops.len() as u32,
+        turn_first: turn_base as u32,
+        turn_end: into.turn_origins.len() as u32,
+        swap_first: swap_base as u32,
+        swap_end: into.swaps.table.len() as u32,
+        nap_first: nap_base,
+        nap_end: page.movers.naps.count(),
         ink: scope.ink,
         origin: scope.origin,
         view,
-        inside,
+        place,
     });
     Some(index)
 }

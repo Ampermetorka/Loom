@@ -315,6 +315,13 @@ impl Swaps {
         Some((self.table.len() - 1, motion.is_some()))
     }
 
+    pub(super) fn keep(&mut self, swap: Swap) {
+        if let Some(track) = self.tracks.get_mut(&InstanceId(swap.id)) {
+            track.drawn = true;
+        }
+        self.table.push(swap);
+    }
+
     pub(super) fn close(&mut self, index: usize, end: usize, shell: Shell, snapshot: Option<(Frame, bool)>) {
         if let Some(swap) = self.table.get_mut(index) {
             swap.shell = shell;
@@ -381,7 +388,8 @@ impl PageLayout {
     pub(crate) fn watch(&mut self, element: u32, next: Option<Watched>) {
         match next {
             Some(next) => {
-                if self.watched.insert(element, next).is_none() {
+                if self.watched.get(&element) != Some(&next) {
+                    self.watched.insert(element, next);
                     self.layout.tree.forget_reach(element);
                 }
             }
