@@ -983,10 +983,20 @@ pub(super) fn release_press(position: Point<Pixels>, window: &mut Window, cx: &m
     settle(window, cx);
 }
 
-pub(super) fn close(window: &mut Window) {
-    if !stay::takes_close(panes::current(), window) {
+pub(super) fn close(window: &mut Window, cx: &mut App) {
+    if closes_when_asked(panes::current(), window, cx) {
         window.remove_window();
     }
+}
+
+fn closes_when_asked(pane: u32, window: &mut Window, cx: &mut App) -> bool {
+    if stay::takes_close(pane, window) {
+        return false;
+    }
+    let closes = panes::may_close(pane);
+    settle(window, cx);
+    cx.defer(open_asked);
+    closes
 }
 
 fn listen(window: &mut Window) {
@@ -1255,13 +1265,7 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
     });
     window.on_window_should_close(cx, move |window, cx| {
         panes::enter(window);
-        if stay::takes_close(pane, window) {
-            return false;
-        }
-        let closes = panes::may_close(pane);
-        settle(window, cx);
-        cx.defer(open_asked);
-        closes
+        closes_when_asked(pane, window, cx)
     });
     let bounds = cx.observe_window_bounds(window, |_, window, cx| {
         panes::enter(window);
