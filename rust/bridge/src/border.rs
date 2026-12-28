@@ -5886,6 +5886,26 @@ mod page_tests {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn loom_picture_quote(
+    width: usize,
+    height: usize,
+    w: f64,
+    h: f64,
+    radius: f64,
+    line: f64,
+    title: f64,
+    fill: u32,
+    header: u32,
+    tint: u32,
+    secondary: u64,
+    tertiary: u64,
+) -> LoomBridgeAnswer {
+    guard(FAILED_ANSWER, || crate::bytes(|| {
+        crate::picture::quote(width, height, [w, h], radius, line, title, fill, header, tint, secondary, tertiary)
+    }))
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn loom_picture_vector(
     width: usize,
     height: usize,

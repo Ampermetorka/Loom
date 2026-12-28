@@ -61,8 +61,7 @@ final class GPUIGlyph {
         let up = InkPixelSpan(from: box.minY * scale + origin.y, to: box.maxY * scale + origin.y, pad: 3)
         let left = across.start, bottom = up.start, wide = across.length, tall = up.length
         self.init(width: wide, height: tall, left: left, top: -tall - bottom, colorSpace: colorSpace, step: colorSpace != nil || smooth ? 4 : 1, reusable: true) { context in
-            context.translateBy(x: 0, y: CGFloat(tall))
-            context.scaleBy(x: scale, y: -scale)
+            context.concatenate(CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: 0, ty: CGFloat(tall)))
             TextBox.configureGlyphDrawing(in: context, smooth: smooth)
             context.textPosition = CGPoint(x: (CGFloat(-left) + origin.x) / scale, y: (CGFloat(tall + bottom) - origin.y) / scale)
             context.setFillColor(ink)
@@ -75,8 +74,7 @@ final class GPUIGlyph {
         let right = spots.map { $0.x + $0.glyph.width }.max() ?? 0, bottom = spots.map { $0.y + $0.glyph.height }.max() ?? 0
         guard let first = spots.first else { return nil }
         self.init(width: right - left, height: bottom - top, left: left - first.x, top: top - first.y, colorSpace: nil, step: smooth ? 4 : 1, reusable: true) { context in
-            context.translateBy(x: CGFloat(-left), y: CGFloat(bottom))
-            context.scaleBy(x: scale, y: -scale)
+            context.concatenate(CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: CGFloat(-left), ty: CGFloat(bottom)))
             TextBox.configureGlyphDrawing(in: context, smooth: smooth)
             context.textPosition = origin
             context.setFillColor(ink)
@@ -241,10 +239,7 @@ final class GPUIGlyphFace {
         let box = font.bounds(of: glyph)
         let origin = CGPoint(x: colored ? -box.minX * scale : fraction, y: rise)
         let made = GPUIGlyph(glyph, box: box, font: font, scale: scale, origin: origin, ink: ink, smooth: smooth, colorSpace: colorSpace)
-        var known: [UInt32: GPUIGlyph?] = [:]
-        swap(&known, &glyphs)
-        known[key] = .some(made)
-        swap(&known, &glyphs)
+        glyphs[key] = .some(made)
         Self.drawn += 1
         return made
     }

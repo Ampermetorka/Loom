@@ -1027,14 +1027,8 @@ final class TextRasterizer {
             hostRasters.append(pending)
             return true
         }
-        if drawsAhead, layer.contents == nil {
-            liveBatch.append(LiveJob(layer: layer, version: layer.version, raster: raster))
-            return true
-        }
-        var jobs: [LiveJob] = []
-        swap(&jobs, &liveJobs)
-        jobs.append(LiveJob(layer: layer, version: layer.version, raster: raster))
-        swap(&jobs, &liveJobs)
+        let job = LiveJob(layer: layer, version: layer.version, raster: raster)
+        if drawsAhead, layer.contents == nil { liveBatch.append(job) } else { liveJobs.append(job) }
         return true
     }
 
@@ -1142,11 +1136,8 @@ final class TextRasterizer {
     }
 
     private func appendSync(_ job: Job) -> Int {
-        var jobs: [Job] = []
-        swap(&jobs, &syncJobs)
-        let index = jobs.count
-        jobs.append(job)
-        swap(&jobs, &syncJobs)
+        let index = syncJobs.count
+        syncJobs.append(job)
         return index
     }
 
@@ -1165,7 +1156,7 @@ final class TextRasterizer {
         if !background && syncDepth > 0 && !box.rastersOnMain { _ = appendSync(job); return }
         if !background { let drawing = job.draw(); if store { keep(drawing, plan.key, box: box) }; completion(drawing); return }
         drawing.insert(plan.key)
-        var jobs: [Job] = []; swap(&jobs, &batch); jobs.append(job); swap(&jobs, &batch)
+        batch.append(job)
     }
 
     func flushBatch() {
@@ -2464,15 +2455,12 @@ final class LiveTextLayer: LoomMotionLayer {
         let color: CGColor
         let offset: CGPoint
         let scale: CGFloat
-        let width: Int
-        let height: Int
+        let width, height: Int
         let space: CGColorSpace
 
         func draw() -> CGImage? {
             func paint(_ ctx: CGContext) {
-                ctx.translateBy(x: 0, y: CGFloat(height))
-                ctx.scaleBy(x: scale, y: -scale)
-                ctx.translateBy(x: offset.x, y: offset.y)
+                ctx.concatenate(CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: offset.x * scale, ty: CGFloat(height) - offset.y * scale))
                 box.draw(in: ctx, color: color, height: box.size.height, backingScale: scale, isolated: true, onEmptyCanvas: true)
             }
             if LoomBitmap.rowBytes(width) * height < LoomBitmap.ownedLimit {
@@ -2491,10 +2479,7 @@ final class LiveTextLayer: LoomMotionLayer {
            CGFloat(size.width) == bounds.width * scale, CGFloat(size.height) == bounds.height * scale {
             let raster = Raster(box: box, color: color, offset: offset, scale: scale, width: size.width, height: size.height, space: space)
             if TextRasterizer.shared.deferLive(self, raster) { return }
-            if box.key.host == nil, let image = raster.draw() {
-                contents = image
-                return
-            }
+            if box.key.host == nil, let image = raster.draw() { contents = image; return }
         }
         setNeedsDisplay()
         displayIfNeeded()
@@ -2502,10 +2487,7 @@ final class LiveTextLayer: LoomMotionLayer {
 
     func finishContents(_ image: CGImage?, version expected: Int) {
         guard version == expected else { return }
-        if let image {
-            contents = image
-            return
-        }
+        if let image { contents = image; return }
         setNeedsDisplay()
         displayIfNeeded()
     }
@@ -2513,13 +2495,8 @@ final class LiveTextLayer: LoomMotionLayer {
     override func draw(in ctx: CGContext) {
         guard let box = box else { return }
         if !contentsAreFlipped() {
-            ctx.translateBy(x: 0, y: bounds.height)
-            ctx.scaleBy(x: 1, y: -1)
+            ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.height))
         }
-        drawBox(box, in: ctx)
-    }
-
-    private func drawBox(_ box: TextBox, in ctx: CGContext) {
         ctx.translateBy(x: offset.x, y: offset.y)
         box.draw(in: ctx, color: color, height: box.size.height, backingScale: contentsScale, isolated: true)
     }
