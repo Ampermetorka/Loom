@@ -5532,9 +5532,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseMoved(with event: NSEvent) {
         if pointerLockState != nil, routeCapturedPointer(event) { return }
-        if let stale = pressed, !LoomView.primaryButtonDown() {
-            pressed = nil
-            setPressed(stale, false)
+        if (rustPress || pressed != nil) && !Self.primaryButtonDown() {
+            if rustPress { cancelPressForReorder() }
+            if let stale = pressed { pressed = nil; setPressed(stale, false) }
         }
         guard !isRepeatedPointerMove(event), trackPointerHover(at: event.locationInWindow) else { return }
         let p = convert(event.locationInWindow, from: nil)

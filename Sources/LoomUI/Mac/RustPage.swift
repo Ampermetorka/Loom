@@ -90,8 +90,8 @@ extension LoomRustSession {
         var result: (changed: Bool, flags: UInt8, cursor: String, hold: Double, glass: LoomRustReader)?
         let opening = down.map { event in
             { (anchor: inout LoomRustReader, deliver: () -> [Int]?) -> [Int]? in
-                guard let page = self.owner as? LoomRustPage, let (_, target) = page.readPressHit(&anchor) else { return nil }
-                return page.dispatchOpening(event, target, deliver)
+                guard let page = self.owner as? LoomRustPage, let (identity, target) = page.readPressHit(&anchor) else { return nil }
+                return page.dispatchOpening(event, identity, target, deliver)
             }
         }
         _ = accept([.string(down == nil ? "pointer" : "pointerDown"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer), .double(threshold), .double(age), .bool(external)], opening: opening) {
@@ -637,7 +637,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         }
         func host(_ e: Element, _ layer: FieldLayer) -> CALayer {
             if (e.kind == .codeField || e.kind == .timePicker || e.kind == .keyEntry) && e.renderObject == nil {
-                #if LOOM_NO_SWIFT_ENGINE
                 let ink: LoomKeyFieldLayer
                 if e.kind == .codeField { ink = CodeFieldLayer(); view.renderer.codeFieldsCount += 1 }
                 else if e.kind == .keyEntry { ink = KeyEntryLayer(); view.renderer.keyEntriesCount += 1 }
@@ -645,9 +644,6 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                 ink.view = view; ink.owner = e; ink.rasterSpace = view.renderSpace; ink.followHub = view.renderer.followHub
                 e.renderObject = ink
                 layer.addSublayer(ink)
-                #else
-                layer.addSublayer(view.renderer.attachLayer(e))
-                #endif
             }
             if let ink = e.renderObject as? LoomKeyFieldLayer {
                 if let field = ink as? LoomInkedField, field.inkPlace !== layer { field.inkPlace = layer }
@@ -2207,8 +2203,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     private var openingAnchor: Element?
     private func openingFrame(_ id: String) -> CGRect? { openingAnchor?.style.id == id && !id.isEmpty ? openingAnchor?.frame : nil }
-    fileprivate func dispatchOpening(_ event: NSEvent, _ target: Element, _ perform: () -> [Int]?) -> [Int]? {
+    fileprivate func dispatchOpening(_ event: NSEvent, _ identity: UInt64, _ target: Element, _ perform: () -> [Int]?) -> [Int]? {
         let previous = openingAnchor
+        view.activeElement = lendRow([.int(Int(truncatingIfNeeded: identity))]) ?? target
         var result: [Int]?
         LoomOpeningPress.dispatch(event, from: view) { openingAnchor = target; result = perform(); openingAnchor = previous }
         return result

@@ -1209,3 +1209,22 @@ fn flight_projects_the_field_and_an_album_into_each_receivers_own_space() {
     }).unwrap();
     assert!(crate::free(page));
 }
+
+#[test]
+fn table_rows_check_the_live_press_policy_on_release() {
+    for table in [false, true] {
+        let page = PointerPage::open(&format!(r#"meta tableRowPointerActivation = {table}
+            state early = false
+            state taps = 0
+            Rect().frame(width: 100, height: 50).background(.accent).id("target").tapOnPress(early).onTap {{ taps += 1 }}"#));
+        let at = page.center();
+        let taps = || ask(page.0, &[text("read"), int(1)]).unwrap();
+        for early in [true, false] {
+            page.send(0, at, &[int(1)]);
+            assert_eq!(taps(), int(if early { 0 } else if table { 1 } else { 2 }));
+            ask(page.0, &[text("send"), int(2), list(&[int(0), int(0), vec![1 + u8::from(early)]])]).unwrap();
+            page.send(1, at, &[vec![0], vec![1]]);
+            assert_eq!(taps(), int(if early { usize::from(!table) } else { 2 }));
+        }
+    }
+}
