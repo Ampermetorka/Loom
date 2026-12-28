@@ -634,7 +634,7 @@ impl Labels {
             clip: output.current_clip(),
         };
         let mut last = self.previous.remove(&key);
-        if last.is_none() && sample.is_some_and(|sample| sample.was_blank && sample.elapsed == 0.) {
+        if let Some(sample) = sample.filter(|sample| last.is_none() && sample.was_blank && sample.elapsed == 0.) {
             let target = Run::blank(face, &target, sample.blank_color)?;
             last = Some(Label { target, moving: None, stream: None, fast: None });
         }
@@ -670,8 +670,8 @@ impl Labels {
 mod tests {
     use super::super::resources::{Face, Row, Span};
     use super::{
-        Environment, Labels, Run, ShapedText, TableRange, TextBands, TextMorph, TextOutput,
-        TextPart, TextRequest, font,
+        Decorations, Environment, Labels, Run, ShapedText, TableRange, TextBands, TextMorph,
+        TextOutput, TextPart, TextRequest, font,
     };
     use loom_render::{
         Frame,
@@ -729,6 +729,7 @@ mod tests {
     }
 
     fn run(text: &str, color: u32) -> Run {
+        crate::desktop::text::tests::install_bundled();
         let face = Face {
             family: ".SystemUIFont",
             size: 15.,
@@ -749,9 +750,12 @@ mod tests {
             face: font(face, 0., 0.),
             tint: Some(color),
             splits: true,
+            streams: false,
+            starts: true,
             has_marks: false,
             frame: Frame::default(),
             local: Frame::default(),
+            outset: 0.,
             clip: Some(Frame::default()),
         }
     }
