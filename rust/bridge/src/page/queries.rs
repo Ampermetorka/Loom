@@ -7,6 +7,11 @@ fn hosted_editor(kind: u8) -> bool {
 
 pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let handle = find::<PageHandle>(id)?;
+    let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(&handle, request)));
+    answered.unwrap_or_else(|_| { handle.clear_poison(); None })
+}
+
+fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
     let mut guard = handle.try_lock().ok()?;
     let live = guard.as_mut()?;
     let page = &mut live.page;
@@ -1079,6 +1084,31 @@ VStack(spacing: 0) {
 mod tests {
     use super::*;
     use crate::page::motion_tests::test_page;
+
+    #[test]
+    fn rows_of_a_short_list_can_be_captured_and_moved() {
+        let id = test_page(r#"ScrollView {
+            VStack(spacing: 0) {
+                for row in ["a", "b", "c"] key row { Rect().frame(width: 40, height: 20).id(row) }
+            }
+        }.frame(width: 100, height: 200)"#);
+        let handle = find::<PageHandle>(id).unwrap();
+        {
+            let guard = handle.lock().unwrap();
+            let snapshot = guard.as_ref().unwrap().page.snapshot().unwrap();
+            let rows: Vec<_> = snapshot.session.instances().iter().enumerate().filter_map(|(at, row)| {
+                let list = snapshot.layout.element(row.parent? as usize)?;
+                Some((list, row.row_index?, snapshot.layout.element(at)?))
+            }).collect();
+            assert_eq!(rows.len(), 3);
+            for (list, index, row) in rows {
+                assert!(!snapshot.layout.layout.tree.is_lazy(list) && snapshot.layout.can_follow_row_moves(list));
+                let (top, offset, clip) = snapshot.layout.visible_row_place(list, index as usize, row).unwrap();
+                assert_eq!((top, offset, clip.height), (f64::from(index) * 20., 0., 1360.));
+            }
+        }
+        assert!(crate::free(id));
+    }
 
     #[test]
     fn popover_anchor_follows_the_visible_slice_during_scroll() {
