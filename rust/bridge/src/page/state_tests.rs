@@ -674,6 +674,39 @@ fn page_pointer_dispatches_only_the_hit_text_and_tracks_hover() {
 }
 
 #[test]
+fn page_pointer_observes_native_holds_and_current_topmost_target() {
+    let page = PointerPage::open(r#"
+        state taps = 0
+        state holds = 0
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .trailing) {
+                Rect().frame(width: 20, height: 30).fill(.green).onTap { taps += 100 }
+            }.background(.red).frame(width: 80, height: 30).onTap { taps += 1 }.onLongPress { holds += 1 }.id("target")
+        }.fillWidth().fillHeight()
+    "#);
+    let mut taps = 0;
+    let mut holds = 0;
+    for (x, dx, dy, shown, fired) in [
+        (20., 2., -2., true, true), (20., -2., 0., true, false),
+        (20., 0., 2., true, false), (20., 0., 0., false, false),
+        (59.25, 1.5, 0., true, false), (20., 0., 0., true, true),
+    ] {
+        let down = [x, 15.];
+        let reply = page.send(0, down, &[int(1), vec![2], vec![2]]);
+        assert_ne!(reply[25] & 16, 0);
+        page.send(12, [x + dx, 15. + dy], &[vec![1 + shown as u8]]);
+        page.send(1, down, &[vec![0], vec![1]]);
+        holds += usize::from(fired);
+        taps += usize::from(!fired);
+        assert_eq!(ask(page.0, &[text("read"), int(1)]).unwrap(), int(holds), "{x} {dx} {dy}");
+        assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), int(taps));
+    }
+    page.send(0, [59.25, 15.], &[int(1), vec![2], vec![2]]);
+    page.send(1, [60.75, 15.], &[vec![0], vec![1]]);
+    assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), int(taps));
+}
+
+#[test]
 fn page_pointer_checks_the_window_before_releasing() {
     let page = PointerPage::open(r#"
         state taps = 0

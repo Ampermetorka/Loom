@@ -2251,11 +2251,21 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard isLive, view.rustDeferredLayout || view.rustPress, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
         flushPendingSync(); settleSlide()
         let location = visiblePointer.flatMap { probe in kind == 1 || kind == 12 ? probe(kind == 1 ? window : nil) : p }
-        if visiblePointer != nil, location == nil { return pointer(7, at: p, window: window, flags: flags, extra: []) }
+        if kind == 1, visiblePointer != nil, location == nil || NSEvent.ModifierFlags(rawValue: flags).contains(.control) { return pointer(7, at: p, window: window, flags: flags, extra: []) }
         let point = view.projectedPoint(fromView: location ?? p)
-        guard let result = session.pointer(kind == 7 ? [.int(kind)] : [.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
+        var input: [Value] = kind == 7 ? [.int(kind)] : [.int(kind), .double(point.x), .double(point.y)] + extra
+        if kind == 12 { input.append(.bool(visiblePointer == nil || location != nil)) }
+        if kind == 0, view.usesWindowPointerForPressTarget != nil || view.requiresTopmostPressTarget != nil, let (id, hit) = pressHit(p) {
+            let target = (id.base as? UInt64).flatMap { lentRows[$0] } ?? hit
+            input += [.bool(view.usesWindowPointerForPressTarget?(target) == true), .bool(view.requiresTopmostPressTarget?(target) == true)]
+        }
+        guard let result = session.pointer(input, window: window, flags: flags, time: time ?? frameTime, threshold: view.dragThreshold, age: age, down: down, external: view.externalGlassPress != nil) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
-        if kind == 0 { visiblePointer = result.flags & 16 == 0 ? nil : { [weak view, weak window = view.window] in view?.windowPointerHit(nil, in: window, at: $0)?.local } }
+        if kind == 0 {
+            visiblePointer = result.flags & 16 == 0 ? nil : { [weak view, weak window = view.window, origin = view.window?.frame.origin] in
+                window?.frame.origin == origin ? view?.windowPointerHit(nil, in: window, at: $0)?.local : nil
+            }
+        }
         if kind == 0, !view.reducesControlMotion { var answer = result.glass; view.glassPull = glassPull(&answer, at: p) }
         if result.hold >= 0 { view.schedulePageHold(result.hold, at: p, window: window, flags: flags) }
         if kind == 0 || kind == LoomPageGesture.dragBegin.rawValue || monitorsPinches && (kind == 1 || kind == 7 || kind == LoomPageGesture.pinch.rawValue || kind == LoomPageGesture.dragEnd.rawValue) {
@@ -2293,28 +2303,16 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return (.null, 0)
     }
 
-    func hover(at p: CGPoint?, window: CGPoint, scrolled: Bool) {
+    func leaveLook(window: CGPoint) { hover(at: nil, window: window, scrolled: false, leaving: true) }
+    func hover(at p: CGPoint?, window: CGPoint, scrolled: Bool, leaving: Bool = false) {
         guard !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return }
         flushPendingSync()
-        var place: [Value] = [.null]
+        var place: [Value] = leaving ? [] : [.null]
         if let p {
             let point = view.projectedPoint(fromView: p), slide = liveSlide()
             place = [.double(point.x), .double(point.y), slide.scroll, .double(slide.distance)]
         }
-        if scrolled, !view.runtime.hasPendingChanges {
-            var reader = observe([.string("hoverMoves")] + place)
-            if reader?.byte() == 0 { return }
-        }
-        hover(place, window: window, in: session)
-    }
-
-    func leaveLook(window: CGPoint) {
-        guard !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return }
-        flushPendingSync()
-        hover([], window: window, in: session)
-    }
-
-    private func hover(_ place: [Value], window: CGPoint, in session: LoomRustSession) {
+        if scrolled, !view.runtime.hasPendingChanges, var reader = observe([.string("hoverMoves")] + place), reader.byte() == 0 { return }
         guard let result = session.pointer([.int(2)] + place, window: window, flags: 0, time: frameTime), result.changed else { return }
         surface = nil; view.updateIfPending(); sync(.update)
     }

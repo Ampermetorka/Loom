@@ -683,6 +683,13 @@ impl Controls {
         self.links.tapped.take()
     }
 
+    pub(crate) fn check_press_target(&mut self, window: bool, topmost: bool) {
+        if let Some(press) = &mut self.press {
+            press.state.checks_window_hit |= window;
+            press.state.checks_topmost = topmost;
+        }
+    }
+
     pub(crate) fn window_press(&self) -> Option<u32> {
         let press = self.press.as_ref()?;
         press.state.checks_window_hit.then_some(press.instance)
@@ -1068,8 +1075,13 @@ impl Controls {
                         && press.due.is_some_and(|time| input.time >= time)
                     {
                         press.due = None;
-                        if press.state.travel.allows_long_press(point)
-                            && (!press.state.checks_window_hit || window_hit)
+                        let still = if press.state.checks_window_hit {
+                            window_hit && press.state.travel.allows_window_hold(point)
+                                && (!press.state.checks_topmost || pressed(&mut self.walk, scene, point).is_some_and(|h| h.instance == press.instance))
+                        } else {
+                            press.state.travel.allows_long_press(point)
+                        };
+                        if still
                             && let Some(t) = scene.targets.get(press.instance as usize)
                             && let Some(action) = press.state.hold(t.control, shown)
                         {
@@ -1205,6 +1217,9 @@ impl Controls {
                     if press.state.travel.is_drag
                         && (c.kind != Kind::Toggle || c.disabled)
                     {
+                        continue;
+                    }
+                    if press.state.checks_topmost && pressed(&mut self.walk, scene, point).is_none_or(|hit| hit.instance != id) {
                         continue;
                     }
                     let local = if press.state.checks_window_hit {

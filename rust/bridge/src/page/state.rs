@@ -181,7 +181,20 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => {
                     use loom_runtime::controls::{Point, actions::Tap, batch::{Change, Input as Control, TimedInput}, page::PointerRoute};
-                    let mut event = super::interaction::control(event)?;
+                    let parts = list(event)?;
+                    let mut policy = None;
+                    let mut fired = false;
+                    let mut event = match *parts {
+                        [Input::Int(0), _, _, _, Input::Bool(window), Input::Bool(topmost)] => {
+                            policy = Some((window, topmost));
+                            super::interaction::control(Input::List(&parts[..4]))?
+                        }
+                        [Input::Int(12), x, y, Input::Bool(shown)] => {
+                            fired = true;
+                            Control::CheckHold { point: Point { x: number(x)?, y: number(y)? }, window_hit: shown, shown }
+                        }
+                        _ => super::interaction::control(event)?,
+                    };
                     if live.page.checks_window() {
                         match &mut event {
                             Control::Release { point, window_local, cancelled: false } => *window_local = live.page.window_press_local(*point).ok()?,
@@ -224,6 +237,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     };
                     let mut surface = live.surface;
                     surface.now = number(now)?;
+                    if fired && let Some(due) = live.page.hold_deadline() {
+                        surface.now = surface.now.max(due);
+                    }
                     let modifiers = integer(mods)?;
                     let window = Point { x: number(wx)?, y: number(wy)? };
                     let allows_focus = match event { Control::ClickPress { point, .. } => !live.page.declines_focus_at(point).ok()?, _ => false };
@@ -269,6 +285,9 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         Control::DragMove { .. } | Control::DragEnd { .. } => changes.iter().any(|change| matches!(change, Change::Drag { .. })),
                         _ => false,
                     };
+                    if let Some((window, topmost)) = policy {
+                        live.page.check_press_target(window, topmost);
+                    }
                     let monitors = matches!(event, Control::ClickPress { .. } | Control::Release { .. } | Control::CancelPress
                         | Control::Pinch { .. } | Control::DragBegin { .. } | Control::DragEnd { .. })
                         && live.page.monitors_pinches().ok()?;

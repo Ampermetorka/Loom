@@ -1317,6 +1317,12 @@ impl<'doc> Page<'doc> {
         self.layout.measure_root(&self.session, host, proposal)
     }
 
+    pub fn check_press_target(&mut self, window: bool, topmost: bool) {
+        if let Some(state) = &mut self.interaction {
+            state.controls.check_press_target(window, topmost);
+        }
+    }
+
     pub fn checks_window(&self) -> bool {
         self.interaction.as_ref().is_some_and(|i| i.controls.window_press().is_some())
     }
