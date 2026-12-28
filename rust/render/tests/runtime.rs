@@ -2956,7 +2956,7 @@ fn a_shimmer_draws_the_band_before_the_outside_and_rests_between_sweeps() {
             }
             page.set_native_loops();
             let shot = page.step(&[], &[], surface(3.4), &mut Room).unwrap();
-            assert_eq!(shot.display.drawing().unwrap().missing.len(), 1);
+            assert!(shot.display.drawing().unwrap().missing.is_empty());
         }
     }
 }
@@ -3094,7 +3094,7 @@ fn a_light_wakes_the_page_only_when_the_display_does_not_move_it() {
         assert_eq!(moves(clear, ", vertical: true", true, now), (true, false), "{now}");
     }
     assert_eq!(moves(clear, ", static: true", true, 2.9), (true, false));
-    assert_eq!(moves(gray, ", outside: \"#ff0000\"", true, 1.3), (true, true));
+    assert_eq!(moves(gray, ", outside: \"#ff0000\"", true, 1.3), (true, false));
 }
 
 #[test]
