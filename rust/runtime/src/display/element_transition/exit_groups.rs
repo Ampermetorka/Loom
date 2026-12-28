@@ -778,8 +778,9 @@ impl ExitGroups {
         self.leaving_hosts.dedup();
     }
 
+    #[inline(always)]
     pub(crate) fn dresses(&self, element: u32) -> bool {
-        self.dresses.binary_search(&element).is_ok()
+        !self.dresses.is_empty() && self.dresses.binary_search(&element).is_ok()
     }
 
     pub fn spaces(&self, commands: &[Command]) -> Vec<(Range<usize>, Affine)> {
