@@ -15,6 +15,9 @@ pub struct SceneDrawing {
     commands: Vec<Command>,
     paths: super::scene_masks::ScenePaths,
     quads: Vec<Quad>,
+    whole_quads: Vec<bool>,
+    whole_layers: Vec<bool>,
+    is_whole: bool,
     layers: Vec<Layer>,
     pictures: Vec<Picture>,
     shader_fills: Vec<ShaderFill>,
@@ -193,6 +196,7 @@ impl SceneDrawing {
         let mut baked_rim: Option<(usize, BoxShape, f64, bool)> = None;
         for (at, item) in scene.commands.iter().enumerate() {
             let step = anchors.place(at, item, resources.layout(), display);
+            drawing.mark_whole(resources.layout().is_some_and(|layout| !layout.is_fractional(item.element)));
             if has_groups && !joined.contains(&at) {
                 while scene
                     .glass_groups
@@ -1724,6 +1728,7 @@ impl SceneDrawing {
             };
             drawing.commands.push(cmd);
         }
+        drawing.mark_whole(false);
         if !preceding.is_empty()
             || !following.is_empty()
             || !extra_stencils.is_empty()
@@ -2027,6 +2032,12 @@ impl SceneDrawing {
         Ok(())
     }
 
+    fn mark_whole(&mut self, next: bool) {
+        self.whole_quads.resize(self.quads.len(), self.is_whole);
+        self.whole_layers.resize(self.layers.len(), self.is_whole);
+        self.is_whole = next;
+    }
+
     fn quad(&mut self, quad: Quad) -> Command {
         let at = self.quads.len() as u32;
         self.quads.push(quad);
@@ -2063,6 +2074,7 @@ impl SceneDrawing {
             dashes: &self.paths.dashes,
             layers: &self.layers,
             quads: &self.quads,
+            whole: crate::list::Whole { quads: &self.whole_quads, layers: &self.whole_layers },
             shadows: &self.shadows,
             glass: &self.glass,
             backdrops: &self.backdrops,

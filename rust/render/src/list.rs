@@ -222,6 +222,12 @@ pub enum Command {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+pub struct Whole<'a> {
+    pub quads: &'a [bool],
+    pub layers: &'a [bool],
+}
+
+#[derive(Clone, Copy, Debug, Default)]
 pub struct DisplayList<'a> {
     pub commands: &'a [Command],
     pub paths: &'a [Path],
@@ -229,6 +235,7 @@ pub struct DisplayList<'a> {
     pub coordinates: &'a [f32],
     pub dashes: &'a [f32],
     pub quads: &'a [Quad],
+    pub whole: Whole<'a>,
     pub shadows: &'a [Shadow],
     pub text: &'a [TextLine],
     pub pictures: &'a [Picture],

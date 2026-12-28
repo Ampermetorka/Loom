@@ -570,7 +570,7 @@ fn letters_have_the_place_and_the_shape_of_the_window() {
         "04333333333333d33f2d0004333333333333e33f000000040200050e010003040a0003d0010b0003",
         "c0010400010203040000070000",
     );
-    for scale in [1., 1.25, 1.5, 2.] {
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
         beside_the_window(words, scale, |window, painter| {
             let mut drawn = 0;
             for (at, (&[r, g, b, _], &[blue, green, red, _])) in window.iter().zip(painter).enumerate() {
@@ -580,6 +580,45 @@ fn letters_have_the_place_and_the_shape_of_the_window() {
             }
             assert!(drawn > 1000, "{drawn}");
         });
+    }
+}
+
+#[test]
+fn square_boxes_stand_on_the_pixels_of_the_window() {
+    let snapped = concat!(
+        "4c4f4f4d04000900046f70656e072334306130666607236666363034300723666666666666066120",
+        "6c696e65072332303330343007233830343066660a746f704c656164696e67000101020000000711",
+        "0003110005020a00033e0b00031200110005110005030a000400000000004035400b00030e140005",
+        "0415000302000300040000050519000316120005031100050600110003110005070a0003520b0003",
+        "26000200030a00032a0b0003122a000201030600010a000352000000050100030603000400000000",
+        "000015400a0003d0010b0003c001020005080500010204050600000700",
+    );
+    let scene = concat!(
+        "4c4f4f4d04000a00046f70656e072334306130666607236666363034300723666666666666066120",
+        "6c696e65072332303330343007233830343066660a646966666572656e63650a746f704c65616469",
+        "6e670001010200000008110003110005020a00033e0b00031200110005110005030a000400000000",
+        "004035400b00030e1400050415000302000300040000050519000316120005031100050600110003",
+        "110005070a0003520b000326000200030a00032a0b0003122a00020103110004110005040a000342",
+        "0b00030a56000508000600010a000352000000050100030603000400000000000015400a0003d001",
+        "0b0003c00102000509060001020405060700000700",
+    );
+    let loose = concat!(
+        "4c4f4f4d06000500046f70656e07233430666638300a746f704c656164696e6709706978656c536e",
+        "61700101040001010200000002110004110005020a0003360b00030cfc0001000000050100030603",
+        "000400000000000015400a0003d0010b0003c00102000503010001000008000200",
+    );
+    for (page, corners) in [(snapped, 0), (scene, 0), (loose, 4)] {
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
+            beside_the_window(page, scale, |window, painter| {
+                let (mut drawn, mut other) = (0, 0);
+                for (&[r, g, b, _], &[blue, green, red, _]) in window.iter().zip(painter) {
+                    drawn += usize::from(r.max(g).max(b) > 0);
+                    let far = r.abs_diff(red).max(g.abs_diff(green)).max(b.abs_diff(blue));
+                    other += usize::from(far > 1);
+                }
+                assert!(drawn > 150 && other <= corners, "{scale}: drawn {drawn}, other {other}");
+            });
+        }
     }
 }
 
@@ -5107,7 +5146,7 @@ fn changed_columns(a: &image::RgbaImage, b: &image::RgbaImage) -> Vec<u32> {
 fn a_secure_field_shows_its_caret_and_selection_between_the_dots() {
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
-    for scale in [1., 1.25, 1.5, 2.] {
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
         let mut capture = Capture::open(220., 52., scale as f32).unwrap();
         let mut shot = |text: &str, selection, now| field_picture(&mut capture, scale, true, text, selection, now);
         let away = shot("illi", None, 0.);
@@ -5226,7 +5265,7 @@ fn misspelled_words_have_dots_under_them() {
     let bytes = field_with_lines();
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
-    for scale in [1., 1.25, 1.5, 2.] {
+    for scale in [1., 1.25, 1.5, 1.75, 2.] {
         let mut capture = Capture::open(100., 60., scale as f32).unwrap();
         let mut measure = DesktopMeasurer::new(scale);
         let mut surface = PageSurface { viewport: Size { width: 100., height: 60. }, ..Default::default() };

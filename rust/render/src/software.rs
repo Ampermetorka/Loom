@@ -222,7 +222,13 @@ impl<'a> Painter<'a> {
                 continue;
             }
             match command {
-                Command::Quad(i) => self.quad(image, self.list.quads[i as usize], clip)?,
+                Command::Quad(i) => {
+                    let mut quad = self.list.quads[i as usize];
+                    if !self.transformed && self.list.whole.quads.get(i as usize) == Some(&true) {
+                        quad = quad.on_pixels(self.scale);
+                    }
+                    self.quad(image, quad, clip)?;
+                }
                 Command::Group { layer, children } => {
                     let (group, tail) = rest.split_at(children as usize);
                     self.group(image, layer, group, clip)?;
@@ -274,8 +280,8 @@ impl<'a> Painter<'a> {
         let effect = self.shades.and_then(|shades| shades.effects.get(&layer));
         let (bounds, mask, opacity) = match self.list.layers[layer as usize] {
             Layer::Clip(frame) => {
-                let part =
-                    clip.intersect(Edges::frame(frame).device(self.scale, !self.rounded_clip));
+                let whole = self.list.whole.layers.get(layer as usize) == Some(&true);
+                let part = clip.intersect(self.clip_edges(frame, whole));
                 if integral(part) {
                     return self.draw(image, children, part);
                 }
@@ -398,6 +404,11 @@ impl<'a> Painter<'a> {
         }
         image.composite(&group, opacity)?;
         Ok(())
+    }
+
+    fn clip_edges(&self, frame: Frame, whole: bool) -> Edges {
+        let edges = Edges::frame(frame).device(self.scale, !self.rounded_clip);
+        if whole && !self.transformed { edges.outward() } else { edges }
     }
 
     fn shape(&self, shape: BoxShape) -> Result<RoundedRect, PaintError> {

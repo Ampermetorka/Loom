@@ -83,7 +83,8 @@ impl<'a> Painter<'a> {
         let display = self.runtime.display;
         let layer = &display.layers[index];
         let ops = display.ops(index);
-        let clip = clip.intersect(Edges::frame(layer.clip).device(self.scale, !self.rounded_clip));
+        let layout = self.runtime.resources.layout();
+        let clip = clip.intersect(self.clip_edges(layer.clip, layout.is_some()));
         let page = self.runtime.hosted(layer.instance);
         let bitmap = if page.is_none() {
             self.runtime.hosted_picture(layer.instance)
@@ -309,6 +310,8 @@ impl<'a> Painter<'a> {
                     self.straight(image, quad, rect, clip)?;
                     continue;
                 }
+            } else if !self.transformed && self.runtime.resources.layout().is_some_and(|layout| !layout.is_fractional(layer.element)) {
+                quad = quad.on_pixels(self.scale);
             }
             self.quad(image, quad, clip)?;
         }
