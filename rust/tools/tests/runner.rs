@@ -151,6 +151,41 @@ fn cli_test_filter_matches_case_and_canonical_equivalence() {
 }
 
 #[test]
+fn actions_match_equivalent_handler_names_and_swipe_options() {
+    let dir = std::env::temp_dir().join(format!("loom-action-names-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("row.loom");
+    fs::write(
+        &path,
+        r#"state total = 1
+state picked = ""
+on Kick(n) { total = total - n }
+HStack { Text(total).id("title") }.id("row")
+    .reveal(leading: [["id": "café", "title": "Archive"]]) { picked = action }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        path.with_extension("test.loom"),
+        r#"test "handler" { handle("Kick", args: [1]) expect(total == 0) }
+test "option" { swipe("title", "café") expect(picked == "café") }
+test "case" { handle("kick") }
+test "accent" { swipe("row", "cafe") }
+"#,
+    )
+    .unwrap();
+    let report = runner::run(&path, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    let summary = report.summary();
+    assert!(summary.starts_with("2 passed, 2 failed\n"), "{summary}");
+    assert!(summary.contains("case: unknown handler kick"), "{summary}");
+    assert!(
+        summary.contains(r#"accent: #row has no swipe action "cafe"; its actions: café"#),
+        "{summary}"
+    );
+}
+
+#[test]
 fn expectations_match_equivalent_text_without_coercing_arguments() {
     let dir = std::env::temp_dir().join(format!("loom-expect-text-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
