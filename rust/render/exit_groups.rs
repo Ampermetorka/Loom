@@ -924,8 +924,8 @@ impl Groups {
                         }
                     }
                     let repositions = scales || geometry.is_some();
-                    let seen = stage(|s| s.visible_clip(None)).filter(|_| repositions || batch.has_edge);
-                    if (repositions || batch.has_edge) && seen.is_none() {
+                    let seen = stage(|s| s.visible_clip(None)).filter(|_| repositions || transformed || batch.has_edge);
+                    if (repositions || transformed || batch.has_edge) && seen.is_none() {
                         return Ok(());
                     }
                     let has_skipped = !scene.exits.skipped.is_empty()
@@ -1060,7 +1060,7 @@ impl Groups {
                                 }
                                 clip = if geometry.is_some() || own.is_none() && covers(&item.clip, &item.shape) { *seen } else { stretched(&clip, size, place).intersect(seen) };
                             } else if let Some(seen) = &seen {
-                                clip = if geometry.is_some() { *seen } else { clip.intersect(seen) };
+                                clip = if geometry.is_some() || transformed && own.is_none() && covers(&item.clip, &item.shape) { *seen } else { clip.intersect(seen) };
                             }
                             if scales && let Shape::Group(_, bounds) = &mut shape {
                                 *bounds = super::layer::whole_pixels(*bounds, s.scale).intersect(seen.as_ref().unwrap_or(bounds));

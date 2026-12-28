@@ -1050,11 +1050,17 @@ impl Painter<'_> {
     }
 
     fn turns_exactly(&self, range: std::ops::Range<usize>) -> bool {
-        self.scene.commands[range].iter().all(|command| match command.step {
-            Step::Path { .. } => self.layout.is_none_or(|layout| layout.has_path(command.element)),
-            Step::Group { effect, .. } => matches!(effect, Effect::Transform(_)),
-            _ => false,
-        })
+        let mut at = range.start;
+        while at < range.end {
+            let command = &self.scene.commands[at];
+            at = match command.step {
+                Step::Path { .. } if self.layout.is_none_or(|layout| layout.has_path(command.element)) => at + 1,
+                Step::Group { effect: Effect::Transform(_) | Effect::Composite(_), .. } => at + 1,
+                Step::Group { effect: Effect::Mix(Mixing::Copy | Mixing::SourceOut | Mixing::DestinationOut), end } => end as usize,
+                _ => return false,
+            };
+        }
+        true
     }
 
     fn mixed(
@@ -1221,7 +1227,7 @@ impl Painter<'_> {
         }
         canvas.refused = None;
         let t = canvas.t;
-        if !even(t) && !(uniform(t) && self.turns_exactly(range.clone()) && !self.scene.exits.is_open(look.own)) {
+        if !even(t) && !(uniform(t) && self.turns_exactly(range.clone())) {
             let before = batch.sources.len();
             let mut body = |batch: &mut Batch<'_>, inner: Canvas| {
                 self.dressed(batch, look.own, range.clone(), inner)?;

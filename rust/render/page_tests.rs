@@ -4040,3 +4040,42 @@ fn a_view_leaves_above_a_cut_out() {
     shown(false, 3.);
     near(shown(false, 3.5), [hole, half, red, hole, half, hole, half]);
 }
+
+#[test]
+fn a_view_leaves_a_turned_card_with_a_cut_out_as_one_without() {
+    use loom_render::runtime::{PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d040008000573686f776e072330303030666607236666303030300e7c666164652f312f6c696e65617207233030303030",
+        "300e64657374696e6174696f6e4f75740a746f704c656164696e67000101020001010100000b110003110005020a0003f0010b00",
+        "037800110006110005030a0003320b0003322c00030a2d00030a330005040013000001010f00012601000102110007110005050a",
+        "00031e0b00031e1300040000000000001e402c00031e2d00031e5600050600020006020005070a0003500b0003502f0003286900",
+        "031467000314020304110006110005030a0003320b0003322c00030a2d00030a330005040013000001060f000126010001070200",
+        "06020005070a0003500b0003502f0003286900038c01670003140108020003020005070a0003f0010b000378030005090a000007",
+        "00",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(120., 60., 1.).unwrap();
+    let mut surface = PageSurface { viewport: Size { width: 120., height: 60. }, ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let mut shown = |is_shown, now| {
+        surface.now = now;
+        let snapshot = page.step(&[PageEvent::Set(SlotId(0), StateInput::Bool(is_shown))], &[], surface, &mut host).unwrap();
+        let scene = native.proof_scene(&snapshot).unwrap();
+        capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+        capture.expose().unwrap()
+    };
+    shown(true, 1.);
+    shown(true, 2.);
+    shown(false, 3.);
+    for step in 1..4 {
+        let picture = shown(false, 3. + f64::from(step) * 0.25);
+        let differs = |&(x, y): &(u32, u32)| picture.get_pixel(x, y) != picture.get_pixel(x + 60, y);
+        let differing: Vec<_> = (0..60).flat_map(|y| (0..60).map(move |x| (x, y))).filter(differs).collect();
+        assert!(differing.is_empty(), "{step}: {} {differing:?}", differing.len());
+        assert!(picture.get_pixel(28, 28).0[0] > 40, "{:?}", picture.get_pixel(28, 28));
+    }
+}
