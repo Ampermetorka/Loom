@@ -32,7 +32,14 @@ fn number(digits: &str) -> u64 {
 
 pub fn key_order(a: &str, b: &str) -> Ordering {
     let (x, y) = (a.as_bytes(), b.as_bytes());
-    let (mut i, mut j) = (0, 0);
+    let mut start = 0;
+    if x.len().min(y.len()) >= 16 && x[..8] == y[..8] {
+        start = super::difference(a, b).unwrap_or(x.len().min(y.len()));
+        while start > 0 && x[start - 1].is_ascii_digit() {
+            start -= 1;
+        }
+    }
+    let (mut i, mut j) = (start, start);
     let mut tie = Ordering::Equal;
     while i < x.len() && j < y.len() {
         if x[i].is_ascii_digit() && y[j].is_ascii_digit() {

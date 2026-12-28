@@ -14,3 +14,16 @@ fn keys_are_written_in_the_order_of_swift() {
         }
     }
 }
+
+#[test]
+fn common_paths_keep_numeric_and_case_ties() {
+    let prefix = "document.settings.раздел.";
+    let parts = ["", "1", "10", "100", "1002", "10012", "001", "001a", "001A", "é", "ê", "18446744073709551616"];
+    for a in parts {
+        for b in parts {
+            let left = format!("{prefix}{a}");
+            let right = format!("{prefix}{b}");
+            assert_eq!(key_order(&left, &right), key_order(a, b), "{a} {b}");
+        }
+    }
+}
