@@ -272,16 +272,20 @@ impl Document<'_> {
             layers: vec![Vec::new(); self.layers.len()],
             active: vec![false; self.layers.len()],
         };
+        let same_draw = |a: &Draw<'_>, b: &Draw<'_>| {
+            std::ptr::eq(a.source, b.source)
+                && a.cel.layer == b.cel.layer
+                && a.cel.x == b.cel.x
+                && a.cel.y == b.cel.y
+                && a.cel.opacity == b.cel.opacity
+                && a.cel.z == b.cel.z
+        };
         let mut canvas = vec![0; cells];
         let mut spare = Vec::new();
+        let mut previous: Vec<Draw<'_>> = Vec::new();
+        let mut current: Vec<Draw<'_>> = Vec::new();
         for (i, frame) in self.frames.iter().enumerate() {
-            if i > 0 {
-                canvas.fill(0);
-                state.active.fill(false);
-                for layer in &mut state.layers {
-                    layer.clear()
-                }
-            }
+            current.clear();
             for cel in &frame.cels {
                 if !state.tree.nodes[cel.layer].shown {
                     continue;
@@ -289,17 +293,36 @@ impl Document<'_> {
                 let Some(source) = self.source(cel) else {
                     continue;
                 };
-                state.layers[cel.layer].push(Draw { cel, source });
-                let mut node = Some(cel.layer);
-                while let Some(n) = node {
-                    if state.active[n] {
-                        break;
-                    }
-                    state.active[n] = true;
-                    node = state.tree.nodes[n].parent;
-                }
+                current.push(Draw { cel, source });
             }
-            state.compose(&state.tree.roots, &mut canvas, &mut spare)?;
+            let unchanged = i > 0
+                && previous.len() == current.len()
+                && previous
+                    .iter()
+                    .zip(&current)
+                    .all(|(a, b)| same_draw(a, b));
+            if !unchanged {
+                if i > 0 {
+                    canvas.fill(0);
+                    state.active.fill(false);
+                    for layer in &mut state.layers {
+                        layer.clear()
+                    }
+                }
+                for &draw in &current {
+                    state.layers[draw.cel.layer].push(draw);
+                    let mut node = Some(draw.cel.layer);
+                    while let Some(n) = node {
+                        if state.active[n] {
+                            break;
+                        }
+                        state.active[n] = true;
+                        node = state.tree.nodes[n].parent;
+                    }
+                }
+                state.compose(&state.tree.roots, &mut canvas, &mut spare)?;
+                std::mem::swap(&mut previous, &mut current);
+            }
             visit(i, &canvas);
         }
         Ok(())
