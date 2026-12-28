@@ -33,6 +33,10 @@ pub(crate) struct Budget {
 }
 
 impl Budget {
+    pub(crate) fn expression_limit(trust: Trust) -> usize {
+        if trust == Trust::App { 4_000_000 } else { 100_000 }
+    }
+
     pub(crate) fn frame() -> Self {
         Self {
             calls: Default::default(),
@@ -208,11 +212,7 @@ impl Machine<'_, '_> {
     }
 
     pub(crate) fn eval_slow(&mut self, expr: ExprId, locals: &[Value]) -> Result<Value> {
-        let most = if self.trust == Trust::App {
-            4_000_000
-        } else {
-            100_000
-        };
+        let most = Budget::expression_limit(self.trust);
         self.budget.expression = most;
         self.stack.clear();
         let result = match self.budget.calls.texts.find(expr) {
@@ -413,11 +413,7 @@ impl Machine<'_, '_> {
         locals: &[Value],
         stop: usize,
     ) -> Result<()> {
-        self.budget.expression = if self.trust == Trust::App {
-            4_000_000
-        } else {
-            100_000
-        };
+        self.budget.expression = Budget::expression_limit(self.trust);
         self.stack.clear();
         self.stack.extend_from_slice(locals);
         self.run_from(expr, 0, &[], 0, 0, stop, 0, false).map(|_| ())
@@ -430,11 +426,7 @@ impl Machine<'_, '_> {
         start: usize,
         held: &[Value],
     ) -> Result<Value> {
-        self.budget.expression = if self.trust == Trust::App {
-            4_000_000
-        } else {
-            100_000
-        };
+        self.budget.expression = Budget::expression_limit(self.trust);
         self.stack.clear();
         self.stack.extend_from_slice(locals);
         self.stack.extend_from_slice(held);
