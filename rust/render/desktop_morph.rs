@@ -137,7 +137,7 @@ struct Moving {
     start: f64,
 }
 
-fn font(face: Face<'_>, gap: f32, kern: f32) -> u64 {
+pub(super) fn font(face: Face<'_>, gap: f32, kern: f32) -> u64 {
     let mut hasher = DefaultHasher::new();
     let numbers = [face.size, face.weight, gap, kern].map(f32::to_bits);
     (face.family, face.flags, numbers).hash(&mut hasher);
@@ -552,11 +552,7 @@ impl Labels {
     }
 
     pub(super) fn tracked(request: &TextRequest<'_>) -> bool {
-        match request.content_transition() {
-            "textMorph" => true,
-            "stream" => matches!(is_on(request), Ok(false)),
-            _ => false,
-        }
+        matches!(request.content_transition(), "textMorph" | "stream") && matches!(is_on(request), Ok(false))
     }
 
     pub(super) fn reuse_tick(

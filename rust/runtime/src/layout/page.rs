@@ -1319,6 +1319,11 @@ impl PageLayout {
         pose
     }
 
+    pub fn shifted_frame(&self, e: u32) -> Frame {
+        let (frame, [x, y]) = (self.layout.tree.n(e).frame, self.pose(e).offset);
+        Frame { x: frame.x + x, y: frame.y + y, ..frame }
+    }
+
     pub fn root(&self) -> u32 {
         self.root
     }
@@ -2035,7 +2040,7 @@ impl PageLayout {
                 _ => "",
             };
             let streams = change == "stream" && !counts && !self.native_loops;
-            if streams || change == "textMorph" {
+            if streams || change == "textMorph" && !counts {
                 let (text, _) = content(session.values(), kind, props)?;
                 let color = self.theme.color(next.paint.foreground, "text");
                 if streams {

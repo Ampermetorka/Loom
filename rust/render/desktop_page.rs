@@ -574,7 +574,7 @@ impl NativePage {
                             let lasts = labels.prepare(
                                 &request,
                                 layer.frame,
-                                snapshot.layout.layout.tree.nodes.get(layer.element as usize).ok_or(Error::Index)?.frame,
+                                snapshot.layout.shifted_frame(layer.element),
                                 snapshot.layout.text_morph(layer.element),
                                 snapshot.layout.is_view_moving(layer.element),
                                 (block, self.blocks.split_off(blocks_before)),
@@ -586,14 +586,16 @@ impl NativePage {
                                 snapshot.layout.text_morph_lasts(layer.element, seconds);
                             }
                         }
-                        Ok((block, _)) if field_lines.is_none() && !ranged && desktop_counter::Counters::tracked(layer, &request)? => {
+                        Ok((block, spans)) if field_lines.is_none() && !ranged && desktop_counter::Counters::tracked(layer, &request, &spans)? => {
                             self.counters.prepare(
                                 &mut self.paragraphs,
                                 &request,
                                 layer.frame,
-                                snapshot.layout.layout.tree.nodes.get(layer.element as usize).ok_or(Error::Index)?.frame,
+                                snapshot.layout.shifted_frame(layer.element).x,
                                 snapshot.layout.counter_time(),
+                                snapshot.layout.is_view_moving(layer.element),
                                 block,
+                                &spans,
                                 output,
                             )?;
                         }

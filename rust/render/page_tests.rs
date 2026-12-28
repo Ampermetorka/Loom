@@ -2919,15 +2919,13 @@ fn a_hidden_word_stays_as_it_was_until_the_next_one_fades_in() {
     assert!(farthest.is_some_and(|farthest| farthest <= 1), "{farthest:?}");
 }
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
-fn a_streamed_text_comes_and_goes_as_in_swift() {
+fn unlike_swift(films: &str) -> (usize, Vec<String>) {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 
     let _guard = media::tests::exclusive();
     crate::desktop::text::tests::install_bundled();
     let (mut frames, mut wrong) = (0, Vec::new());
-    for part in include_str!("tests/streamed_texts.txt").split("page ").skip(1) {
+    for part in films.split("page ").skip(1) {
         let mut lines = part.lines();
         let [name, height, direction, motion, hex] = lines.next().unwrap().split(' ').collect::<Vec<_>>()[..] else { panic!("{part}") };
         let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
@@ -2961,7 +2959,19 @@ fn a_streamed_text_comes_and_goes_as_in_swift() {
             }
         }
     }
-    assert_eq!((frames, wrong), (293, Vec::new()));
+    (frames, wrong)
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
+fn a_streamed_text_comes_and_goes_as_in_swift() {
+    assert_eq!(unlike_swift(include_str!("tests/streamed_texts.txt")), (293, Vec::new()));
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Swift's answers are in IBM Plex Sans, which only Linux takes from Loom")]
+fn a_counter_rolls_and_letters_slide_from_their_old_place_as_in_swift() {
+    assert_eq!(unlike_swift(include_str!("tests/rolled_texts.txt")), (232, Vec::new()));
 }
 
 #[test]
