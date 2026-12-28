@@ -1788,3 +1788,118 @@ fn screen_with_binary_aseprite_asset_checks_via_binary_resolver() {
     let missing = repo.tool("check", r#"{"id":"shop.sprite"}"#);
     assert!(missing.contains("errors"), "{missing:?}");
 }
+
+#[test]
+fn baseline_prefers_valid_sibling_loomb() {
+    let repo = Repo::new("baseline-loomb");
+    let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    let libraries = loom_compiler::libraries::Libraries::default();
+    let options = Options {
+        libraries: &libraries,
+        trust: Trust::App,
+        prelude: None,
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+
+    fs::write(screens.join("shop.binary.loom"), "state fallback = 0\nText(\"Fallback\")\n").unwrap();
+    let binary_bytes = loom_compiler::compile("state count = 42\nText(\"Binary\")\n", &options)
+        .unwrap()
+        .document
+        .encoded()
+        .unwrap();
+    fs::write(screens.join("shop.binary.loomb"), binary_bytes).unwrap();
+
+    fs::write(screens.join("shop.guarded.loom"), "state fallback = 0\nText(\"Fallback\")\n").unwrap();
+    let guarded_bytes =
+        loom_compiler::compile("meta sensitive = true\nstate token = \"ok\"\nText(\"Guarded\")\n", &options)
+            .unwrap()
+            .document
+            .encoded()
+            .unwrap();
+    fs::write(screens.join("shop.guarded.loomb"), guarded_bytes).unwrap();
+
+    let listed = repo.tool("list_screens", "{}");
+    let listed_ids = listed
+        .field("screens")
+        .as_list()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.string("id"))
+        .collect::<Vec<_>>();
+    assert!(listed_ids.contains(&"shop.binary"), "{listed:?}");
+    assert!(listed_ids.contains(&"shop.guarded"), "{listed:?}");
+
+    let binary_read = repo.tool("read_screen", r#"{"id":"shop.binary"}"#);
+    assert_eq!(
+        binary_read.field("contract"),
+        &json::parse(r#"[{"name":"count","initial":42}]"#).unwrap(),
+        "{binary_read:?}"
+    );
+    let binary_check = repo.tool("check", r#"{"id":"shop.binary","source":"Text(\"Updated\")\n"}"#);
+    assert_eq!(
+        binary_check.string("contract"),
+        Some("missing state: count"),
+        "{binary_check:?}"
+    );
+    let binary_write = repo.tool(
+        "write_screen",
+        r#"{"id":"shop.binary","source":"Text(\"Updated\")\n"}"#,
+    );
+    assert_eq!(binary_write.field("installed"), &Value::Bool(false), "{binary_write:?}");
+    assert_eq!(
+        binary_write.string("contract"),
+        Some("missing state: count"),
+        "{binary_write:?}"
+    );
+
+    let guarded_read = repo.tool("read_screen", r#"{"id":"shop.guarded"}"#);
+    assert_eq!(
+        guarded_read.field("contract"),
+        &json::parse(r#"[{"name":"token","initial":"ok"}]"#).unwrap(),
+        "{guarded_read:?}"
+    );
+    let guarded_check = repo.tool("check", r#"{"id":"shop.guarded","source":"state token = \"x\"\nText(\"Updated\")\n"}"#);
+    assert_eq!(
+        guarded_check.string("error"),
+        Some("shop.guarded is a sensitive screen and can't be changed"),
+        "{guarded_check:?}"
+    );
+    let guarded_write = repo.tool(
+        "write_screen",
+        r#"{"id":"shop.guarded","source":"state token = \"x\"\nText(\"Updated\")\n"}"#,
+    );
+    assert_eq!(
+        guarded_write.string("error"),
+        Some("shop.guarded is a sensitive screen and can't be changed"),
+        "{guarded_write:?}"
+    );
+}
+
+#[test]
+fn baseline_falls_back_to_loom_when_loomb_is_corrupt() {
+    let repo = Repo::new("baseline-corrupt-loomb");
+    let screens = repo.0.join("packages/Shop/Sources/ShopUI/Loom");
+    fs::write(screens.join("shop.home.loomb"), b"not a valid loomb").unwrap();
+
+    let home = repo.tool("read_screen", r#"{"id":"shop.home"}"#);
+    assert_eq!(
+        home.field("contract"),
+        &json::parse(r#"[{"name":"count","initial":1}]"#).unwrap(),
+        "{home:?}"
+    );
+    let checked = repo.tool("check", r#"{"id":"shop.home","source":"Text(\"No state\")\n"}"#);
+    assert_eq!(
+        checked.string("contract"),
+        Some("missing state: count"),
+        "{checked:?}"
+    );
+    let written_res = repo.tool(
+        "write_screen",
+        r#"{"id":"shop.home","source":"state count = 2\nText(\"Ok\")\n"}"#,
+    );
+    assert_eq!(written_res.field("ok"), &Value::Bool(true), "{written_res:?}");
+    assert_eq!(written_res.integer("version"), Some(1), "{written_res:?}");
+}

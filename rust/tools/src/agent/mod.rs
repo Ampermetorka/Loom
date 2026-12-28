@@ -156,6 +156,104 @@ fn constants(source: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
+pub(super) struct Baseline {
+    pub(super) state: Vec<(String, Value)>,
+    pub(super) sensitive: bool,
+}
+
+fn runtime_truthy(
+    constants: &loom_runtime::binary::Constants<'_>,
+    value: loom_runtime::model::Value,
+) -> bool {
+    use loom_runtime::model::Value as Runtime;
+    match value {
+        Runtime::Null | Runtime::Spans(_) => false,
+        Runtime::Bool(b) => b,
+        Runtime::Int(i) => i != 0,
+        Runtime::Double(d) => d != 0.0,
+        Runtime::String(id) => constants.string(id).is_some_and(|s| !s.is_empty()),
+        Runtime::List(range) => range.count > 0,
+        Runtime::Record(id) => constants.record(id).is_some_and(|(keys, _)| !keys.is_empty()),
+    }
+}
+
+fn runtime_value(
+    constants: &loom_runtime::binary::Constants<'_>,
+    value: loom_runtime::model::Value,
+    depth: usize,
+    remaining: &mut usize,
+) -> Option<Value> {
+    use loom_runtime::model::Value as Runtime;
+    if depth > 128 || *remaining == 0 {
+        return None;
+    }
+    *remaining -= 1;
+    Some(match value {
+        Runtime::Null => Value::Null,
+        Runtime::Bool(v) => Value::Bool(v),
+        Runtime::Int(v) => Value::Int(v),
+        Runtime::Double(v) => Value::Double(v),
+        Runtime::String(id) => Value::string(constants.string(id)?),
+        Runtime::List(range) => {
+            let items = constants.list(range)?;
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(runtime_value(constants, *item, depth + 1, remaining)?);
+            }
+            Value::list(out)
+        }
+        Runtime::Record(id) => {
+            let (keys, items) = constants.record(id)?;
+            let mut pairs = Vec::with_capacity(keys.len());
+            for (key, item) in keys.iter().zip(items) {
+                pairs.push((
+                    constants.string(*key)?.into(),
+                    runtime_value(constants, *item, depth + 1, remaining)?,
+                ));
+            }
+            Value::Record(Record::from_pairs(pairs))
+        }
+        Runtime::Spans(_) => return None,
+    })
+}
+
+impl Baseline {
+    fn from_compiled(doc: Document) -> Self {
+        Self {
+            state: doc
+                .state
+                .into_iter()
+                .map(|s| (s.name.to_string(), s.initial))
+                .collect(),
+            sensitive: doc.meta.get("sensitive").is_some_and(Value::is_truthy),
+        }
+    }
+
+    fn from_runtime(doc: &loom_runtime::document::Document<'_>) -> Option<Self> {
+        let mut remaining = 1 << 20;
+        let mut state = Vec::with_capacity(doc.slots.len());
+        for slot in &doc.slots {
+            let name = doc.constants.string(slot.name)?.to_owned();
+            let initial = runtime_value(&doc.constants, slot.initial, 0, &mut remaining)?;
+            state.push((name, initial));
+        }
+        let sensitive = match doc.meta {
+            Some(loom_runtime::model::Value::Record(id)) => doc
+                .constants
+                .record(id)
+                .and_then(|(keys, values)| {
+                    keys.iter()
+                        .zip(values)
+                        .find(|(key, _)| doc.constants.string(**key) == Some("sensitive"))
+                        .map(|(_, value)| runtime_truthy(&doc.constants, *value))
+                })
+                .unwrap_or(false),
+            _ => false,
+        };
+        Some(Self { state, sensitive })
+    }
+}
+
 struct Host {
     config: Configured,
     overrides: PathBuf,
@@ -366,9 +464,23 @@ impl Host {
         }
     }
 
-    fn baseline(&self, id: &str) -> Option<Document> {
+    fn baseline(&self, id: &str) -> Option<Baseline> {
+        if let Some(path) = self.bundled.get(id) {
+            let loomb = path.with_extension("loomb");
+            if !loomb.is_symlink()
+                && let Ok(bytes) = files::bytes(&loomb, 16 << 20, false)
+                && let Ok(doc) = loom_runtime::document::decode(
+                    &bytes,
+                    loom_runtime::binary::DecodeProfile::Bundled,
+                )
+                && let Some(baseline) = Baseline::from_runtime(&doc)
+            {
+                return Some(baseline);
+            }
+        }
         self.compile(&self.bundled_source(id)?, Some(id), Trust::App)
             .ok()
+            .map(Baseline::from_compiled)
     }
 
     fn patch(&self, args: &Value) -> Result<String> {
@@ -456,8 +568,8 @@ impl Host {
                     let missing = base
                         .state
                         .iter()
-                        .filter(|item| !doc.state.iter().any(|s| s.name == item.name))
-                        .map(|s| &*s.name)
+                        .filter(|(name, _)| !doc.state.iter().any(|s| &*s.name == name))
+                        .map(|(name, _)| name.as_str())
                         .collect::<Vec<_>>();
                     if !missing.is_empty() {
                         out.set(
@@ -1037,8 +1149,8 @@ impl Host {
                     .map(|d| {
                         d.state
                             .into_iter()
-                            .map(|s| {
-                                object([("name", Value::string(&s.name)), ("initial", s.initial)])
+                            .map(|(name, initial)| {
+                                object([("name", Value::string(&name)), ("initial", initial)])
                             })
                             .collect()
                     })

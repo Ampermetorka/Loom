@@ -81,8 +81,9 @@ impl Host {
 
     /// Why a screen can't be changed (a sensitive screen), as `LoomScreenResolver.changeRefusal` says.
     pub(super) fn refusal(&self, id: &str) -> Option<String> {
-        let sensitive = self.baseline(id)?.meta.get("sensitive")?.is_truthy();
-        sensitive.then(|| format!("{id} is a sensitive screen and can't be changed"))
+        self.baseline(id)?
+            .sensitive
+            .then(|| format!("{id} is a sensitive screen and can't be changed"))
     }
 
     /// What the screen shows now (or the components), `""` when there is nothing.
@@ -309,7 +310,7 @@ impl Host {
     }
 
     /// `LoomScreenResolver.validate`: a reason when `source` no longer fits the bundled screen.
-    fn fits(&self, id: &str, source: &str, bundled: &loom_compiler::Document) -> Option<String> {
+    fn fits(&self, id: &str, source: &str, bundled: &super::Baseline) -> Option<String> {
         let compile = self.user_compiler(Some(id), false);
         match compile(source) {
             Err(error) => Some(described(&error)),
@@ -318,8 +319,8 @@ impl Host {
                 let missing = bundled
                     .state
                     .iter()
-                    .filter(|item| !document.state.iter().any(|s| s.name == item.name))
-                    .map(|s| &*s.name)
+                    .filter(|(name, _)| !document.state.iter().any(|s| &*s.name == name))
+                    .map(|(name, _)| name.as_str())
                     .collect::<Vec<_>>();
                 (!missing.is_empty()).then(|| format!("missing state: {}", missing.join(", ")))
             }
