@@ -4444,7 +4444,9 @@ impl PageLayout {
         }
         if kind == Kind::Text && self.dusts_words(e) {
             pen.into.breaks += 1;
-            pen.dusts();
+            if !self.words_past_last_line(e) {
+                pen.dusts();
+            }
         }
         match self.content_op(e, kind, paint, frame, ink, grid) {
             Some(Op::Text { frame, color, align }) if let Some(letters) = self.movers.letters(e) => {
