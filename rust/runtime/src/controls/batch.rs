@@ -1231,12 +1231,15 @@ impl Controls {
                     }) && !self.yields(scene, hit.instance, point, false)
                         && let Some(action) = scene.targets[hit.instance as usize].on_press
                     {
+                        let local =
+                            self.walk
+                                .press_point(scene, hit.instance, point, Some(hit.point));
                         self.press_handler = Some((hit.instance, point));
                         self.changes.push(Change::PressHandler {
                             instance: hit.instance,
                             action,
                             pressed: true,
-                            local: hit.point,
+                            local,
                         });
                     }
                 }
@@ -2017,8 +2020,7 @@ impl Controls {
         {
             let local = self
                 .walk
-                .local_point(&scene.tree, scene.root, instance, point.unwrap_or(start))
-                .unwrap_or_default();
+                .press_point(scene, instance, point.unwrap_or(start), None);
             self.changes.push(Change::PressHandler {
                 instance,
                 action,
