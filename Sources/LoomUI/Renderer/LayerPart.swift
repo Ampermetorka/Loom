@@ -17,6 +17,7 @@ struct LayerPart {
     var dust: ((Canvas, CGRect) -> Bool)?
     var cuts: [(rect: CGRect, radii: Radii)] = []
     var document: (name: String, frame: CGRect, scale: CGSize)?
+    var step: ((Double) -> Double?)?
 
     typealias Embed = (String, Canvas, CGRect) -> Void
 
