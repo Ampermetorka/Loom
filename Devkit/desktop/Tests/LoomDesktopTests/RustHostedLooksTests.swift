@@ -100,5 +100,42 @@ final class RustHostedLooksTests: XCTestCase {
             }
         }
     }
+
+    func testARowOfAHostedPageIsDraggedOnceAsInSwift() throws {
+        let source = """
+        state rows = ["#d94a4a", "#4a90d9", "#3fa35b"]
+        state log = ""
+        func moved(l, from, to) {
+            let rest = slice(l, 0, from) + slice(l, from + 1, count(l))
+            return slice(rest, 0, to) + [l[from]] + slice(rest, to, count(rest))
+        }
+        VStack(spacing: 0) {
+            for c in rows key c { ZStack { }.frame(width: 200, height: 30).background(c) }.onMove { rows = moved(rows, from, to); log = log + "\\(from)>\\(to) " }
+            Text(log).frame(height: 20)
+        }.frame(width: 200, height: 110)
+        """
+        let size = CGSize(width: 200, height: 110), document = try LoomCompiler.compile(source)
+        hold(RustHostedPage.isOn, false) { RustHostedPage.isOn = $0 }
+        func pictures(rust: Bool) throws -> [Data] {
+            RustHostedPage.isOn = rust
+            return try [2, 8, 20, 22, 26, 34, 60].map { steps in
+                let screen = try Screen(document: document, title: "", size: size, state: [:])
+                let picture = try film(screen, size, 1, steps: steps) { step in
+                    XCTAssertFalse(screen.drawsRustPage)
+                    switch step {
+                    case 1: screen.down(CGPoint(x: 50, y: 15), button: 0, clicks: 1, modifiers: 0)
+                    case 2...16: screen.move(CGPoint(x: 50, y: 15 + Double(step - 1) * 3.5), held: true)
+                    case 20: screen.up(CGPoint(x: 50, y: 67.5), button: 0, clicks: 1, modifiers: 0)
+                    default: break
+                    }
+                }
+                if steps == 60 { XCTAssertEqual(screen.runtime.value(of: "log"), .string("0>2 ")) }
+                return picture
+            }
+        }
+        let swift = try pictures(rust: false)
+        XCTAssertGreaterThan(Set(swift).count, 4)
+        XCTAssertEqual(swift, try pictures(rust: true))
+    }
 }
 #endif

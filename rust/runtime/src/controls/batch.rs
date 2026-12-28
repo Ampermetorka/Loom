@@ -684,6 +684,22 @@ impl Controls {
         self.hover.is_none() && self.changes.contains(&Change::SearchHoverAgain)
     }
 
+    pub(crate) fn report(&mut self, changes: Vec<Change>) {
+        self.changes = changes;
+    }
+
+    pub(crate) fn drags(&self) -> bool {
+        self.drag.as_ref().is_some_and(|drag| drag.active)
+    }
+
+    pub(crate) fn forget_drag(&mut self) {
+        self.drag = None;
+    }
+
+    pub(crate) fn holds_link(&self) -> bool {
+        self.links.takes_press()
+    }
+
     pub(super) fn changes_mut(&mut self) -> &mut [Change] {
         &mut self.changes
     }

@@ -659,6 +659,7 @@ impl<'doc> Page<'doc> {
             || self.layout.asks_for_more()
             || self.layout.answers.is_due
             || self.layout.signs.is_due()
+            || self.layout.row_drag.as_ref().is_some_and(|drag| drag.moves(self.surface.now))
             || self
                 .interaction
                 .as_ref()
@@ -670,6 +671,7 @@ impl<'doc> Page<'doc> {
             if self.host_timers { None } else { self.session.next_deadline() },
             self.display.drawing().and_then(|s| s.next(self.surface.now)),
             self.tips().and_then(|tips| tips.next_due()),
+            self.layout.row_drag.as_ref().and_then(|drag| drag.due()),
         ]
         .into_iter()
         .flatten()
@@ -777,7 +779,7 @@ impl<'doc> Page<'doc> {
             };
             self.control(&[report], surface, host, |_, _, _| Tap::default())?;
         }
-        Ok(())
+        self.time_row(surface, host)
     }
 
     pub fn refresh_environment(
@@ -1042,7 +1044,13 @@ impl<'doc> Page<'doc> {
         self.layout.answers.is_paused = true;
         let stepped = self
             .step_events(events, &[], surface, host)
-            .and_then(|()| self.control(inputs, surface, host, tap))
+            .and_then(|()| {
+                if self.takes_rows(inputs) {
+                    self.control_rows(inputs, surface, host, tap)
+                } else {
+                    self.control(inputs, surface, host, tap)
+                }
+            })
             .and_then(|()| self.look_again(surface, host));
         self.layout.answers.is_paused = false;
         stepped?;
@@ -2644,6 +2652,7 @@ impl<'doc> Page<'doc> {
             || self.layout.awaits_rows()
             || self.layout.answers.is_due
             || self.layout.signs.is_due()
+            || self.layout.row_drag.as_ref().is_some_and(|drag| drag.moves(self.surface.now))
             || (self.layout.has_entrances() || self.layout.content_moving() || self.layout.answers.moves() || !self.layout.signs.is_empty()) && self.surface.now != surface.now
             || Surface {
                 now: surface.now,
@@ -2824,6 +2833,7 @@ impl<'doc> Page<'doc> {
             settle_switches(&mut state.controls.switch_choices, &self.session);
             show_switches(&state.controls, &self.session, scene);
         }
+        self.place_row(surface.now)?;
         if self.slides.display(&mut self.layout, stage, surface.viewport, surface.grid, &mut self.display)
             && !self.display.skip_field_labels
             && !self.display.flat_dirty
@@ -2880,6 +2890,7 @@ impl<'doc> Page<'doc> {
 }
 
 pub mod hosted;
+pub(crate) mod row_drag;
 
 #[cfg(test)]
 mod control_table;

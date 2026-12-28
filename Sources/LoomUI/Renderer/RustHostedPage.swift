@@ -49,6 +49,7 @@ final class RustHostedPage {
             default: break
             }
             if node.props.contains(where: { $0.key == .physics }) { return "game or 3D scene" }
+            if node.props.contains(where: { $0.key == .onMove }) { return "rows are dragged" }
         }
         return nil
     }

@@ -6,6 +6,7 @@ mod keep_tests;
 mod linear_tests;
 mod body;
 mod keep;
+mod dragged_row;
 pub(super) mod camera_view;
 pub(super) mod game_art;
 pub(crate) mod sprite;
@@ -1028,6 +1029,7 @@ impl PageLayout {
         let quiet = allow_keep
             && !self.matching.watches()
             && self.row_flights.is_empty()
+            && self.row_drag.is_none()
             && self.tabs.element().is_none()
             && !self.tilts.aims();
         into.records = quiet;
@@ -1055,10 +1057,13 @@ impl PageLayout {
         if self.root() != NIL {
             self.reaches.resize(self.paints.len(), Reach::UNKNOWN);
             let transforms = !self.poses.is_empty() || !self.watched.is_empty()
-                || self.effects.has_scroll_paths() || self.entrances.moves() || self.matching.has_transforms() || !self.row_flights.is_empty();
+                || self.effects.has_scroll_paths() || self.entrances.moves() || self.matching.has_transforms() || !self.row_flights.is_empty() || self.row_drag.is_some();
             let scope = Scope { pinned: &[], physics: None, clip, ink: Ink::NONE, chosen: None, cube: None, origin: [0.0; 2], shift: None, stage, presenting: stage.is_some(), transforms, holding_exit: false };
             let root = self.root();
             Traversal::Layout(self).compose(root, &scope, grid, into);
+            if self.row_drag.is_some() {
+                Traversal::Layout(self).show_dragged_row(&scope, grid, into);
+            }
             self.draw_outline(into);
         }
         if let Some(stage) = stage && !into.sample_masks(stage.time).is_empty() && !into.native_loops {
@@ -3349,6 +3354,7 @@ impl Traversal<'_> {
             self.mark_inside(e, scope.origin, into);
         }
         let picked = if has_tabs { self.tabs.picked() } else { None };
+        let slides = self.row_drag.is_some() && self.begin_rows(e, inner, into);
         let first = into.order.len();
         let copied = pages.is_some() || self.is_layered(e);
         let seen = if copied {
@@ -3359,6 +3365,7 @@ impl Traversal<'_> {
                 && inner.chosen.is_none()
                 && scope.cube.is_none()
                 && !has_tabs
+                && !slides
                 && (!scope.transforms || !self.entrances.affects_reach(e))
                 && self.layout.tree.n(e).has(bit::REACHED)
                 && !self.layout.tree.n(e).has(bit::ROAMS)
@@ -3387,7 +3394,9 @@ impl Traversal<'_> {
                 if has_tabs {
                     self.mark_below(child, scope.origin, into);
                 }
-                if ink == inner.ink {
+                if slides {
+                    self.slide_row(child, &Scope { ink, ..*inner }, grid, into);
+                } else if ink == inner.ink {
                     self.follow(child, inner, grid, into);
                 } else {
                     self.follow(child, &Scope { ink, ..*inner }, grid, into);

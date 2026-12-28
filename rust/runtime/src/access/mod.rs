@@ -11,7 +11,7 @@ mod speech;
 mod time_fields;
 mod tokens;
 
-pub(crate) use actions::{perform, turn};
+pub(crate) use actions::{holds, is_movable, list_and_row, moving, perform, turn, waits};
 pub use actions::{OfferedAction, offered_actions, visit_actions};
 pub use allowed::{Allowed, allowed};
 pub use code_cells::{CodeCell, CodeCells, code_cells};
@@ -39,7 +39,7 @@ use links::Link;
 
 const MAX_NODES: usize = 200_000;
 
-mod key {
+pub(crate) mod key {
     pub const TEXT: u16 = 0;
     pub const VALUE: u16 = 30;
     pub const PLACEHOLDER: u16 = 33;
@@ -59,6 +59,7 @@ mod key {
     pub const HELP: u16 = 71;
     pub const SPANS: u16 = 125;
     pub const ON_MOVE: u16 = 114;
+    pub const HOLD: u16 = 168;
     pub const ON_LONG_PRESS: u16 = 117;
     pub const ACTION: u16 = 129;
     pub const ON_ACTION: u16 = 130;
