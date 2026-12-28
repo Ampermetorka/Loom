@@ -1873,6 +1873,10 @@ impl ControlPage {
         self.placed(instance, self.nodes.get(instance as usize)?.frame, slide, None, |node, frame| self.posed(node, frame))
     }
 
+    pub(crate) fn unposed_frame(&self, instance: u32) -> Option<Frame> {
+        self.placed(instance, self.nodes.get(instance as usize)?.frame, None, None, |_, frame| frame)
+    }
+
     pub fn inspected_frame(&self, instance: u32) -> Option<crate::model::Frame> {
         self.inspected_frame_in(instance, None)
     }

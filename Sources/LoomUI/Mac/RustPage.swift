@@ -256,6 +256,12 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard let page, !e.style.id.isEmpty, let key = try? page.resolve(page.scope(), name: e.style.id).identity else { return nil }
         return mediaSlot(key)
     }
+    func mountedPose(_ e: Element) -> LoomTransform3D? {
+        guard !media.mounts.isEmpty else { return nil }
+        if let key = lentIdentity(e) { return media.mounts[key]?.pose }
+        guard let page, !e.style.id.isEmpty, let key = try? page.resolve(page.scope(), name: e.style.id).identity else { return nil }
+        return media.mounts[key]?.pose
+    }
     func inputFrame(_ e: Element, in space: CALayer? = nil) -> CGRect? {
         if !media.mounts.isEmpty, view.nativeKinds.contains(e.kind), !ownsField(ObjectIdentifier(e)), let slot = nativeSlot(e) { return inputFrame(slot, in: space) }
         guard let scrolls = mediaScrolls[ObjectIdentifier(e)] else { return inputLayer(e).map { $0.convert($0.bounds, to: view.content) } }
@@ -352,7 +358,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             if control.followsAncestorOpacity { view.followStaticOpacity(control, slot.element, nil, level: slot.level) }
             guard let pose = slot.pose, control.followsAncestorMotion || control.followsAncestorTransforms else { continue }
             let key = ObjectIdentifier(control.view)
-            view.applyNativePose(.identity.translatedBy(x: pose.origin.x, y: pose.origin.y, z: 0).scaledBy(x: pose.size.width, y: pose.size.height, z: 1), to: control)
+            view.applyNativePose(pose, to: control)
             moving[key] = control
         }
         for (key, control) in movedMedia where moving[key] == nil { view.applyNativePose(.identity, to: control) }

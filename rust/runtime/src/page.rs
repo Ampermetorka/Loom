@@ -1456,6 +1456,11 @@ impl<'doc> Page<'doc> {
         state.view.translated_frame(instance).ok_or(Error::PageFault)
     }
 
+    pub fn unposed_frame(&mut self, instance: u32) -> Result<Frame> {
+        self.sync_controls()?;
+        self.interaction.as_ref().and_then(|state| state.view.unposed_frame(instance)).ok_or(Error::PageFault)
+    }
+
     pub fn inspected_frame(&mut self, instance: u32) -> Result<Frame> {
         self.inspected_frame_in(instance, None)
     }

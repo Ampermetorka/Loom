@@ -191,6 +191,13 @@ impl crate::layout::page::PageLayout {
         self.movers.shown(element).map(|shown| self.turned(element, shown.turn, frame))
     }
 
+    pub fn mounted_transform(&self, element: u32, frame: crate::model::Frame) -> Option<loom_motion::transforms::Matrix> {
+        use loom_motion::transforms::Matrix;
+        let local = self.movers.matrix(element, self.effects.get(&element).map(|value| value.as_ref()))?;
+        let [x, y] = self.pivot(element, frame);
+        Some(local.translated(-x, -y, 0.).concat(Matrix::IDENTITY.translated(x, y, 0.)))
+    }
+
     pub fn moving_offset_delta(&self, element: u32) -> [f64; 2] {
         let Some(shown) = self.movers.shown(element) else { return [0.; 2] };
         let rest = self.pose(element).offset;

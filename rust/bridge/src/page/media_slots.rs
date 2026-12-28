@@ -1,5 +1,5 @@
 use super::{frame::Writer, host};
-use loom_motion::{Rect, modal::intersection};
+use loom_motion::{Rect, modal::intersection, transforms::Matrix};
 use loom_runtime::{display::Affine, layout::tree::Kind, model::Value, page::{Page, Scroll, Snapshot}, session::{Input, Session}};
 
 #[derive(Default)]
@@ -8,6 +8,7 @@ struct Ancestry {
     disabled: bool,
     unsupported: bool,
     tracks: Vec<u32>,
+    matrices: Vec<u32>,
     raised: bool,
     own: [f64; 2],
     opacity: f64,
@@ -127,7 +128,7 @@ fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> {
                     }
                     _ => found.unsupported = true,
                 },
-                84 => found.unsupported |= p.value != Value::Null,
+                84 if p.value != Value::Null => found.matrices.push(i as u32),
                 81 | 116 if !stays && i != at => found.unsupported |= p.value != Value::Null && number() != Some(1.),
                 73 if !stays && i != at && p.value != Value::Null => return None,
                 _ => {}
@@ -281,7 +282,8 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, w: &mut Writer) -> Optio
     w.byte(item.kind)?; w.put(&item.identity.0.to_le_bytes())?;
     if !controls && item.kind == Kind::TextField as u8 { return Some(()) }
     let mut found = ancestry(&page.snapshot().ok()?, at)?;
-    let mut frame = page.inspected_frame(at as u32).ok()?;
+    let inspect = if found.matrices.is_empty() { Page::inspected_frame } else { Page::unposed_frame };
+    let mut frame = inspect(page, at as u32).ok()?;
     let layout = page.snapshot().ok()?.layout;
     let element = layout.element(at)?;
     let pad = layout.insets(element);
@@ -295,13 +297,29 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, w: &mut Writer) -> Optio
     frame.width = (frame.width - pad.horizontal()).max(0.);
     frame.height = (frame.height - pad.vertical()).max(0.);
     let transform = if found.moves && !found.unsupported { Some(motion(page, &found)?) } else { None };
-    let clips = found.clips.iter().map(|clip| page.inspected_frame(clip.owner)).collect::<Result<Vec<_>, _>>().ok()?;
+    let mut matrix = None;
+    if !found.matrices.is_empty() && !found.unsupported {
+        let mut total = Matrix::IDENTITY;
+        for &index in &found.matrices {
+            let bounds = page.unposed_frame(index).ok()?;
+            let layout = page.snapshot().ok()?.layout;
+            let Some(own) = layout.mounted_transform(layout.element(index as usize)?, bounds) else {
+                found.unsupported = true;
+                break;
+            };
+            total = total.concat(own);
+        }
+        if !found.unsupported {
+            matrix = Some(total);
+        }
+    }
+    let clips = found.clips.iter().map(|clip| inspect(page, clip.owner)).collect::<Result<Vec<_>, _>>().ok()?;
     let session = page.snapshot().ok()?.session;
     let item = &session.instances()[at];
     w.u32(item.node.0)?;
     w.put(&pin(session, at).to_le_bytes())?;
     w.floats(&[frame.x, frame.y, frame.width, frame.height, found.opacity])?;
-    w.byte(u8::from(found.unsupported) | u8::from(found.raised) << 1 | u8::from(transform.is_some()) << 2 | u8::from(lift.is_some()) << 3 | u8::from(found.disabled) << 4)?;
+    w.byte(u8::from(found.unsupported) | u8::from(found.raised) << 1 | u8::from(transform.is_some()) << 2 | u8::from(lift.is_some()) << 3 | u8::from(found.disabled) << 4 | u8::from(matrix.is_some()) << 5)?;
     w.count(found.scrolls.len())?;
     for scroll in found.scrolls { w.u32(scroll)?; }
     w.count(clips.len())?;
@@ -314,6 +332,7 @@ fn record(page: &mut Page<'_>, at: u32, controls: bool, w: &mut Writer) -> Optio
         w.value(session.values(), clip.path, 0)?;
     }
     if let Some(t) = transform { w.floats(&[t.tx, t.ty, t.a, t.d])?; }
+    if let Some(m) = matrix { w.floats(&m.0)?; }
     w.floats(&found.own)?;
     let locals = session.instance_locals(at as u32)?;
     w.count(locals.len())?;
@@ -420,6 +439,20 @@ fn an_editor_only_follows_keyframes_with_samples() {
         }
         assert!(crate::free(id));
     }
+}
+
+#[test]
+fn a_hosted_matrix_anchors_at_the_parent_and_composes_inside_out() {
+    use super::{motion_tests::test_page, queries};
+    let id = test_page(r#"ZStack {
+        VStack { Media("card").frame(width: 100, height: 60) }
+            .transform(matrix: [1, 0, 0, 1, 30, 0])
+    }.transform(matrix: [1, 0, 0, 1, 0, 14])"#);
+    let packet = queries::query(id, &[Input::Text("mediaSlots")]).unwrap();
+    assert_eq!(packet[65] & 33, 32);
+    let component = |index: usize| f64::from_le_bytes(packet[74 + index * 8..82 + index * 8].try_into().unwrap());
+    assert_eq!((component(12), component(13)), (30., 14.));
+    assert!(crate::free(id));
 }
 
 #[test]

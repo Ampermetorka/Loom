@@ -399,8 +399,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         weak var view: LoomHostView?
         let levels: [Double]
     }
-    private var keyframeStarts = LoomKeyframeStarts()
-    private var followsKeyframes = false
     var cubeProgress: [ObjectIdentifier: CubeStateRecord] = [:]
     var cubeFollowers: [ObjectIdentifier: CubeFollower] = [:]
     var controlTimelines: [ObjectIdentifier: LoomControlTimeline] = [:]
@@ -1192,8 +1190,13 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
             if !released.isEmpty { live.removeAll { released[ObjectIdentifier($0)]?.element === $0 } }
             playSlots(live, in: slots)
         }
-        keyframeStarts.keep(live.filter { $0.style.hasKeyframes }, samples: trust != .untrusted)
-        followKeyframes()
+        if let slots {
+            for slot in pageSlots.mounts.values {
+                guard let control = slots.control(of: slot.element), control.followsAncestorTransforms || control.followsAncestorMotion,
+                      let host = slots.host(of: slot.element)?.hostView, let layer = host.layer as? LoomViewLayer else { continue }
+                layer.slotPose = host.superview === self && !onDetachedPage(slot.element) ? slot.pose : nil
+            }
+        }
         stackHostedViews()
         syncRaisedContent(over: mounted.lazy.filter { $0.kind == .media }, hosted: hostedViews(in: self))
         if hostedLayers != nil { refreshInlinePlayback() } else { syncNativePlayback() }
@@ -1268,6 +1271,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
     private func dismiss(_ view: LoomHostView) {
         round(view, 0)
         resetOpacity(of: view)
+        view.stopFollowing()
         if view.superview === self, slots?.element(of: view) == nil { view.removeFromSuperview() }
     }
 
@@ -1290,22 +1294,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
         slots.removeRetired()
         followCubes()
-    }
-
-    private func followKeyframes() {
-        guard let slots else { return }
-        let now = LoomHostMotion.now()
-        if isShown { keyframeStarts.begin(at: now, within: .of(trust)) }
-        let follows = !reducesControlMotion && keyframeStarts.isPlaying(at: now)
-        guard follows || followsKeyframes else { return }
-        followsKeyframes = follows
-        for element in mounted {
-            guard let control = slots.control(of: element), let view = nativeView(for: element) else { continue }
-            let inStrips = slots.clipsToScrollViewport(element), isOwn = view.superview === self
-            let followed = follows && isOwn && !onDetachedPage(element) ? LoomFollowedKeyframes(of: element, in: keyframeStarts, at: now, moves: control.followsAncestorMotion, fades: control.followsAncestorOpacity, poses: LoomStillPoses.self,
-                                                           clips: { $0.kind == .scroll || $0.isPager || HostedClipPlan.clip(of: $0, viewports: inStrips) != nil }) : nil
-            if let followed, let layer = view.layer { followed.play(on: layer) } else { view.stopFollowing() }
-        }
     }
 
     func stackHostedViews() {
@@ -1385,7 +1373,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
 
     public var slotsLag: Bool {
         guard committed, slots != nil || hostedLayers != nil else { return false }
-        return followedPageOffset != pageOffset || mountedHierarchy != hierarchy
+        return followedPageOffset != pageOffset || mountedHierarchy != hierarchy || pageSlots.mounts.values.contains { $0.flags & 4 != 0 }
             || mounted.contains { slots?.isPlaced($0, at: slotPlace(of: $0)) == false || onDetachedPage($0) && slots?.host(of: $0)?.hostView?.viewport?.isNull != true }
             || mountedLayers.contains { $0.isCurrent && ($0.posed != posedLayer(of: $0.element) || onDetachedPage($0.element) && $0.view.viewport?.isNull != true) }
     }
@@ -1413,7 +1401,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
         if !cubeFollowers.isEmpty { followCubes() }
         moveHostedLayers()
-        followKeyframes()
         if hostedLayers != nil { refreshInlinePlayback() } else { syncNativePlayback() }
     }
 
@@ -1560,7 +1547,6 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         syncThemeSources()
         if window != nil {
             updateIfPending()
-            followKeyframes()
         } else {
             anchoredPopover?.close(.noneDelayed(0))
             endActionsOutsideAWindow()

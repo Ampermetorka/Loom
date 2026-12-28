@@ -1,6 +1,7 @@
 import Foundation
 import LoomBridge
 import LoomCore
+import LoomGeometry
 
 public final class LoomNativeSlotRegistry {
     enum Receipt { case pending, ready }
@@ -225,7 +226,7 @@ public final class LoomNativeSlotRegistry {
 struct LoomPageSlots {
     struct Mount {
         let rank: Int, element: Element, ancestors: [Element], scrolls: [(Element, ArraySlice<Int>)]
-        let pin: UInt64, flags: UInt8, level: Float, pose: CGRect?
+        let pin: UInt64, flags: UInt8, level: Float, pose: LoomTransform3D?
     }
     private weak var source: LoomBridgeObject?
     private var cursor = 0, fields: [UInt64: Int] = [:]
@@ -268,8 +269,17 @@ struct LoomPageSlots {
             }
             if opacity != 1 { chain.insert(.slotAncestor(.zstack, .zero, corners: .null, radius: 0, clips: false, opacity: opacity), at: 0) }
             for (e, above) in zip(chain, chain.dropFirst()) { e.adoptSlot(e.frame, under: above) }
-            let pose = flags & 4 != 0 ? r.rect() : nil, former = mounts[id]?.element
-            guard flags & 4 == 0 || pose != nil, let still = r.double(), let level = r.double(), let locals = r.values(), let size = r.count(), var props = r.slice(size), r.isAtEnd,
+            var pose: LoomTransform3D?
+            if flags & 4 != 0 {
+                guard let motion = r.rect() else { return nil }
+                pose = .identity.translatedBy(x: motion.origin.x, y: motion.origin.y, z: 0).scaledBy(x: motion.size.width, y: motion.size.height, z: 1)
+            }
+            if flags & 32 != 0 {
+                guard let matrix = LoomTransform3D(loom: .list((0..<16).compactMap { _ in r.double().map(Value.double) })) else { return nil }
+                pose = pose?.concatenating(matrix) ?? matrix
+            }
+            let former = mounts[id]?.element
+            guard let still = r.double(), let level = r.double(), let locals = r.values(), let size = r.count(), var props = r.slice(size), r.isAtEnd,
                   let leaf = props.readLeaf(into: &style, keepsRounding: true), leaf.kind == kind else { return nil }
             if flags & 16 != 0 { style.disabled = true }
             style.opacity = former.map(follows) == true ? level : still
