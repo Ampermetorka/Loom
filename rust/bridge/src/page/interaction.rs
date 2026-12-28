@@ -2005,10 +2005,19 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     fn install_field_host() {
         use loom_runtime::controls::field_geometry::Placement;
         const AREA: Frame = Frame { x: 10., y: 10., width: 100., height: 28. };
+        fn single_line_rows(input: FieldRows<'_>) -> Rows {
+            use loom_runtime::controls::typing::Row;
+            let Some((_, field)) = input.layout.focused_field() else { return Rows::default() };
+            if input.other.is_some() || field.edit.multiline {
+                return Rows::default();
+            }
+            let row = Row { units: 0..field.edit.length(), ..Default::default() };
+            Rows { rows: vec![row], ..Default::default() }
+        }
         set_typing_host(TypingHost {
             clusters: character_ends,
             words: |_| vec![],
-            rows: |_| Rows::default(),
+            rows: single_line_rows,
             spot: |_, point, _| {
                 Some(Caret {
                     index: (point.x / 10.) as usize,
@@ -2211,16 +2220,32 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
 
     #[test]
     fn hosted_typing_and_paste_undo_in_the_same_groups_as_swift() {
+        replay_typing(
+            include_str!("../../../../Tests/Fixtures/events/typing-undo.json"),
+            include_str!("../../../../Tests/Fixtures/events/typing-undo.txt"),
+            &[18, 11],
+        );
+    }
+
+    #[test]
+    fn hosted_word_keys_follow_the_swift_selection_and_undo_history() {
+        replay_typing(
+            include_str!("../../../../Tests/Fixtures/events/typing-words.json"),
+            include_str!("../../../../Tests/Fixtures/events/typing-words.txt"),
+            &[11, 10, 6, 6],
+        );
+    }
+
+    fn replay_typing(fixture: &str, recording: &str, expected: &[usize]) {
         use Input::{Int, Null, Text};
         use loom_compiler::json::parse;
         use loom_runtime::controls::keyboard::{COMMAND, CONTROL};
 
         install_field_host();
-        let fixture = parse(include_str!("../../../../Tests/Fixtures/events/typing-undo.json")).unwrap();
+        let fixture = parse(fixture).unwrap();
         let page = fixture.as_record().unwrap().get("page").unwrap().as_record().unwrap();
         let lines = page.get("loom").unwrap().as_list().unwrap();
         let source = lines.iter().map(|v| v.as_str().unwrap()).collect::<Vec<_>>().join("\n");
-        let recording = include_str!("../../../../Tests/Fixtures/events/typing-undo.txt");
         let document = test_document(&source);
         let mut counts = Vec::new();
         for sequence in recording.split("== ").skip(1) {
@@ -2238,6 +2263,11 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 let string = |key| event.get(key).unwrap().as_str().unwrap();
                 match string("kind") {
                     "open" => continue,
+                    "set" => {
+                        assert_eq!(string("state"), "name");
+                        update_first_slot(id, Text(string("to")));
+                        continue;
+                    }
                     "focus" => {
                         asked(id, &[Int(16), Text(string("id")), Int(0)]);
                         asked(id, &[Int(19)]);
@@ -2289,7 +2319,7 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             assert!(crate::free(id));
             counts.push(steps);
         }
-        assert_eq!(counts, [18, 11]);
+        assert_eq!(counts, expected);
     }
 
     #[test]
