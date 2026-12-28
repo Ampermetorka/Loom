@@ -164,6 +164,7 @@ fn surface(value: Input<'_>) -> Option<Surface> {
         accessibility: flags & 8 != 0,
         reduces_transparency: flags & 32 != 0,
         inactive: flags & 64 != 0,
+        app_active: flags & 512 != 0,
         rests: flags & 256 != 0,
         fields: fields(value, flags & 128 != 0)?,
         row_keep: match row_keep {

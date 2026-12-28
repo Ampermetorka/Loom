@@ -57,6 +57,22 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     let mut w = Writer(Vec::new());
     match *request {
         [Input::Text("revision")] => w.u64(page.snapshot().ok()?.revision)?,
+        [Input::Text("nextWake")] => {
+            if let Some(wake) = page.snapshot().ok()?.display.drawing()?.next_wake() {
+                w.floats(&[wake])?;
+            }
+        }
+        [Input::Text("particles"), index] => {
+            let snapshot = page.snapshot().ok()?;
+            let (at, item) = snapshot.session.instances().iter().enumerate()
+                .filter(|(_, item)| item.kind == Kind::Particles as u8).nth(integer(index)?)?;
+            let scene = snapshot.display.drawing()?;
+            let (runs, sources, sparks) = scene.particles(snapshot.layout, snapshot.layout.element(at)?)?;
+            w.u64(item.identity.0)?;
+            w.count(runs)?;
+            w.count(sources)?;
+            for spark in sparks { w.floats(&spark)?; }
+        }
         [Input::Text("needsWallpaper")] => w.byte(page.snapshot().ok()?.layout.needs_theme_wallpaper().into())?,
         [Input::Text("leaving")] => w.byte(page.snapshot().ok()?.display.drawing().is_some_and(|scene| scene.exits.is_leaving()).into())?,
         [Input::Text("wallpaperPhase"), Input::Text(id)] => {

@@ -46,6 +46,7 @@ pub struct Surface {
     pub reduces_motion: bool,
     pub reduces_transparency: bool,
     pub inactive: bool,
+    pub app_active: bool,
     pub fields: FieldHost,
     pub grid: Grid,
     pub dark: bool,
@@ -3633,7 +3634,7 @@ impl<'doc> Page<'doc> {
             ),
         };
         let stage = crate::display::Stage {
-            active: !surface.inactive,
+            active: !surface.inactive || surface.app_active,
             pause_loops,
             reduces_motion: surface.reduces_motion,
             rests: surface.rests,

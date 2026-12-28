@@ -182,6 +182,24 @@ final class RustHostedPage {
         return session?.theme(colors, LoomWallpaperMode.packet(wallpaper)) == true && step(surface, [], [])
     }
 
+    var nextWake: Double? {
+        var answer = observe([.string("nextWake")])
+        return answer?.double()
+    }
+
+    typealias ParticleFrame = (id: UInt64, runs: Int, sources: Int, cells: [Int], sparks: [Spark])
+    func particles(_ index: Int = 0) -> ParticleFrame? {
+        guard var reply = observe([.string("particles"), .int(index)]), let id = reply.integer(8), let runs = reply.count(), let sources = reply.count() else { return nil }
+        var cells: [Int] = [], sparks: [Spark] = []
+        while !reply.isAtEnd {
+            guard let cell = reply.double(), let x = reply.double(), let y = reply.double(), let scale = reply.double(), let turn = reply.double(),
+                  let r = reply.double(), let g = reply.double(), let b = reply.double(), let a = reply.double() else { return nil }
+            cells.append(Int(cell))
+            sparks.append(Spark(x: x, y: y, scale: scale, turn: turn, ink: Ink(r, g, b, a)))
+        }
+        return (id, runs, sources, cells, sparks)
+    }
+
     var hasLeavingViews: Bool { observe([.string("leaving")])?.firstFlag == true }
 
     func follow(_ runtime: LoomRuntime) {
@@ -726,7 +744,7 @@ extension Screen {
         held.revealsFocus = followFocus { held.wake { self.relayout() } }
         if !LoomSwiftTrial.rustOnly, painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
         held.rowRules = .init(fades: session.hostRules.fadesOffscreenMoves, backdrop: session.hostRules.moveBackdrop)
-        let flags = rustFlags | 16 | (!painter.glass.keyWindow() ? 64 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
+        let flags = rustFlags | 16 | (painter.glass.keyWindow() ? 0 : 64) | (painter.isActive() ? 512 : 0) | (painter.nativeControls.contains(.textField) ? 128 : 0)
         let insets = hostingView?.hostScrollInsets ?? fittedList.map { (top: $0.contentInsetTop, bottom: $0.contentInsetBottom) }
         let step = { held.update(runtime, palette: self.theme, type: self.type, names: self.hostingView?.registeredTextNames, size: size, scale: scale, time: time, flags: flags, insets: insets, pause: self.hostLoopPause, layout: { self.relayout() }) }
         let places = held.scrolls.map(\.offset)
