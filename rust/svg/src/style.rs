@@ -95,7 +95,7 @@ pub(crate) fn absolute_length(raw: &str, font_size: f64, root_font_size: f64) ->
         if !text::ends_with(&v, unit) {
             continue;
         }
-        let n = text::finite(text::trimmed(&v[..v.len() - unit.len()]))?;
+        let n = text::finite(&v[..v.len() - unit.len()])?;
         return Some(match unit {
             "em" => n * font_size,
             "ex" => n * font_size * 0.5,
@@ -230,7 +230,7 @@ impl<'a> Builder<'a> {
         }
         if let Some(v) = p.get(Name::StrokeLinecap) {
             match keyword(v).as_str() {
-                "butt" => s.cap = 0,
+                "butt" | "initial" => s.cap = 0,
                 "round" => s.cap = 1,
                 "square" => s.cap = 2,
                 _ => {}
