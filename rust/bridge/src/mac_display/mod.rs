@@ -518,9 +518,6 @@ fn read_shimmer_band(
     if values.string(kind).ok()? != "shimmer" {
         return None;
     }
-    if find("outside").is_some_and(|v| v != Value::Null) {
-        return None;
-    }
     let Value::List(range) = find("colors")? else { return None };
     let items = values.list(range).ok()?;
     if items.len() < 2 {
@@ -933,11 +930,9 @@ impl Presenter {
             self.reason = "Scene requires capture protection".into();
             return None;
         }
-        let mut outside_shimmers = Set::default();
         let mut gradient_tracks = Set::default();
         if !scene.missing.is_empty() {
             const KEYFRAMES: u16 = 72;
-            const GRADIENT: u16 = 75;
             const MASK: u16 = 79;
             const PARTICLES: u16 = 82;
             const SHADER: u16 = 135;
@@ -945,11 +940,6 @@ impl Presenter {
                 .commands
                 .iter()
                 .filter_map(|cmd| match cmd.step {
-                    Step::Fill { .. }
-                        if s.session.instances().get(cmd.instance as usize)?.kind == Kind::Rect as u8 =>
-                    {
-                        Some((cmd.element, GRADIENT))
-                    }
                     Step::Shade { .. } => {
                         let item = s.session.instances().get(cmd.instance as usize)?;
                         if item.kind != Kind::Rect as u8 {
@@ -985,9 +975,7 @@ impl Presenter {
                     self.reason = format!("Missing display operands {key:#x} at element {element}");
                     return None;
                 }
-                if key == GRADIENT {
-                    outside_shimmers.insert(element);
-                } else if key == KEYFRAMES {
+                if key == KEYFRAMES {
                     gradient_tracks.insert(element);
                 }
             }
@@ -1328,9 +1316,7 @@ impl Presenter {
                     absorbed.insert(edge);
                 }
             };
-            let shimmer_band = (!outside_shimmers.contains(&cmd.element))
-                .then(|| read_shimmer_band(prop_value(75), s.session.values(), &s.layout.theme))
-                .flatten();
+            let shimmer_band = read_shimmer_band(prop_value(75), s.session.values(), &s.layout.theme);
             let slider_vertical = item.kind == Kind::Slider as u8
                 && s.session.values().truth(prop_value(188)).unwrap_or(false);
             let slider_line = item.kind == Kind::Slider as u8
@@ -1420,10 +1406,6 @@ impl Presenter {
                         style.frame[0] -= frame.x;
                         style.frame[1] -= frame.y;
                     }
-                }
-                Step::Fill { shell, .. } if outside_shimmers.contains(&cmd.element) => {
-                    style.control(snap_frame(shell.frame), item.kind);
-                    node.resource = s.resources;
                 }
                 Step::Path { frame, .. }
                 | Step::Content(Op::Picture { frame, .. })
@@ -1538,7 +1520,6 @@ impl Presenter {
                     painted = painted.max(stop as usize);
                     continue;
                 }
-                Step::Shade { .. } if outside_shimmers.contains(&cmd.element) => continue,
                 Step::Fill { shell, .. } if shimmer_band.is_some() => {
                     if !shimmer_done.insert(cmd.element) {
                         continue;
@@ -2130,8 +2111,7 @@ impl Presenter {
                                                     if panel == shell && stroke.dash.count == 0 && stroke.trim.is_none())
                                         }))
                             };
-                            let plain_box = !outside_shimmers.contains(&cmd.element)
-                                && shimmer_band.is_none()
+                            let plain_box = shimmer_band.is_none()
                                 && !matches!(item.kind, k if k == Kind::Toggle as u8 || k == Kind::CodeField as u8 || k == Kind::RadialProgress as u8);
                             if !drawn_corners
                                 && plain_box
@@ -3370,6 +3350,34 @@ fn an_element_level_with_a_row_has_a_layer_the_app_can_move() {
     assert_eq!(hosted.1.children.len(), 3);
     drop(state);
     assert!(crate::free(id.id) && crate::free(page));
+}
+
+#[test]
+fn an_outside_shimmer_has_one_square_band_and_a_separate_corner_path() {
+    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+
+    let page = hosted_document(&test_document(r##"
+        VStack {
+            Rect().gradient(type: "shimmer", colors: ["#111111", "#eeeeee"], within: [280, 80], at: [30, 20], outside: "#ff0000")
+                .cornerRadius(8).frame(width: 120, height: 40)
+            Rect().gradient(type: "shimmer", colors: ["#111111", "#eeeeee"]).cornerRadius(4).frame(width: 60, height: 40)
+        }
+    "##), 1);
+    let mut presenter = Presenter::default();
+    let tree = crate::page::with_display(page, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
+        .flatten().unwrap();
+    let nodes = || tree.nodes.iter().map(|(_, n)| n);
+    assert!(!nodes().any(|n| n.style.kind == 13));
+    let bands: Vec<_> = nodes().filter(|n| n.style.kind == 34).collect();
+    let [square, rounded] = bands[..] else { panic!() };
+    assert_eq!(square.style.radii, [0.; 4]);
+    assert_eq!(square.style.args[2..5], [280., 80., 30.]);
+    assert_eq!(square.operands[0], 20.);
+    assert_eq!(rounded.style.radii, [4.; 4]);
+    let corners = nodes().find(|n| n.style.kind == 20).unwrap();
+    assert_eq!(corners.style.flags & 6, 6);
+    assert_eq!(corners.style.color, [1., 0., 0., 1.]);
+    assert!(crate::free(page));
 }
 
 #[test]
