@@ -473,14 +473,7 @@ impl Screen<'_> {
                     Some(i) => i,
                     None => self.existing(id, "move")?,
                 };
-                let (owner, from) = self
-                    .reorder(i)
-                    .ok_or_else(|| format!("cannot move #{id}: it is not a reorderable row"))?;
-                self.activate(
-                    owner,
-                    PropKey::OnMove,
-                    &[Value::Int(from as i64), Value::Int(index as i64)],
-                )
+                self.move_row(i, id, index as i64)
             }
             other => Err(format!(
                 "unknown test command {other}; commands: {}",

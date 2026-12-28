@@ -21,6 +21,7 @@ use loom_runtime::{
         input_keys,
         keyboard::{COMMAND, CONTROL, KeyChord, OPTION, SHIFT},
         page::ControlPage,
+        reorder,
     },
     display::{Display, Grid, Stage, Theme},
     document::decode,
@@ -28,7 +29,7 @@ use loom_runtime::{
     host::{Binding, Effect, Kind},
     identity::InstanceId,
     journal::Recording,
-    layout::tree::Kind as LayoutKind,
+    layout::tree::{Kind as LayoutKind, NIL},
     model::{Frame, SlotId, Trust},
     session::{EvaluatedProperty, Event, Input, Instance, Session},
 };
@@ -1258,6 +1259,83 @@ impl Screen<'_> {
                 .is_some_and(|p| p.action.is_some())
         })?;
         Some((owner, row))
+    }
+    fn reorderable_row(&self, i: usize) -> Option<(usize, usize)> {
+        let instances = self.runtime.instances();
+        let mut row = i;
+        while let Some(parent) = instances[row].parent {
+            let parent = parent as usize;
+            if reorder::row_group(instances[row].kind, instances[parent].kind)
+                && self
+                    .prop(parent, PropKey::OnMove)
+                    .is_some_and(|p| p.action.is_some())
+            {
+                return Some((parent, row));
+            }
+            row = parent;
+        }
+        None
+    }
+    fn is_movable_element(&self, e: u32) -> bool {
+        let page = &self.viewport.page;
+        let tree = &page.layout.tree;
+        if page
+            .instance(e)
+            .is_some_and(|inst| self.flag(inst as usize, PropKey::MoveDisabled))
+        {
+            return false;
+        }
+        tree.children(e).iter().all(|&child| {
+            if reorder::descends(tree.n(child).kind) {
+                self.is_movable_element(child)
+            } else {
+                !page
+                    .instance(child)
+                    .is_some_and(|inst| self.flag(inst as usize, PropKey::MoveDisabled))
+            }
+        })
+    }
+    fn movable_range(&self, owner: usize, from: usize) -> Option<std::ops::RangeInclusive<usize>> {
+        let e = self.viewport.page.element(owner)?;
+        let tree = &self.viewport.page.layout.tree;
+        let lazy = tree.is_lazy(e).then(|| tree.rows(e));
+        let rows = lazy.map_or(tree.children(e), |rows| &rows.elements);
+        let headers = lazy.map(|rows| rows.headers.as_slice());
+        reorder::movable_range(from, rows.len(), usize::MAX, headers, |index| {
+            let row = rows.get(index).copied().filter(|&row| row != NIL)?;
+            Some(self.is_movable_element(row))
+        })
+    }
+    pub(super) fn move_row(&mut self, i: usize, id: &str, index: i64) -> Result<(), String> {
+        if self.ancestors(i).any(|p| self.flag(p, PropKey::Busy)) {
+            return Err(format!("cannot move #{id}: it is busy"));
+        }
+        let Some((owner, row)) = self.reorderable_row(i) else {
+            return Err(format!(
+                "cannot move #{id}: neither it nor a row around it is in a loop with .onMove {{ … }}"
+            ));
+        };
+        let Some(from) = self.runtime.instances()[row].row_index else {
+            return Err(format!(
+                "cannot move #{id}: its row is not realised; scroll(…) to it first"
+            ));
+        };
+        let Some(range) = self.movable_range(owner, from as usize) else {
+            return Err(format!(
+                "cannot move #{id}: its row cannot move (.moveDisabled)"
+            ));
+        };
+        if !usize::try_from(index).is_ok_and(|target| range.contains(&target)) {
+            return Err(format!(
+                "cannot move #{id}: index {index} is outside {}…{}, where its row can move",
+                range.start(),
+                range.end()
+            ));
+        }
+        if index == from as i64 {
+            return Ok(());
+        }
+        self.activate(owner, PropKey::OnMove, &[Value::Int(from as i64), Value::Int(index)])
     }
     pub(super) fn control_value(&self, i: usize) -> Value {
         self.property(i, PropKey::Binding)
