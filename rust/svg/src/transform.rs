@@ -26,9 +26,21 @@ pub(crate) const ANGLE_UNITS: [(&str, f64); 4] = [
     ("turn", 360.0),
 ];
 
-fn unit(scanner: &mut Scanner) -> f64 {
+fn unit(scanner: &mut Scanner, font_size: f64, root_font_size: f64) -> f64 {
     let before = scanner.at;
-    let scale = scanner.unit(&LENGTH_UNITS);
+    let length_units = [
+        ("px", 1.0),
+        ("pt", 4.0 / 3.0),
+        ("pc", 16.0),
+        ("q", 96.0 / 101.6),
+        ("mm", 96.0 / 25.4),
+        ("cm", 96.0 / 2.54),
+        ("in", 96.0),
+        ("rem", root_font_size),
+        ("em", font_size),
+        ("ex", font_size * 0.5),
+    ];
+    let scale = scanner.unit(&length_units);
     if scanner.at == before {
         scanner.unit(&ANGLE_UNITS)
     } else {
@@ -37,6 +49,10 @@ fn unit(scanner: &mut Scanner) -> f64 {
 }
 
 pub(crate) fn parse(raw: &str) -> Option<Transform> {
+    parse_with_font(raw, 16.0, 16.0)
+}
+
+pub(crate) fn parse_with_font(raw: &str, font_size: f64, root_font_size: f64) -> Option<Transform> {
     let mut scanner = Scanner::new(raw);
     let mut result = Transform::IDENTITY;
     scanner.skip_space();
@@ -63,7 +79,7 @@ pub(crate) fn parse(raw: &str) -> Option<Transform> {
                 let value = if unitless {
                     value
                 } else {
-                    value * unit(&mut scanner)
+                    value * unit(&mut scanner, font_size, root_font_size)
                 };
                 if count < v.len() {
                     v[count] = value;
@@ -170,7 +186,7 @@ impl<'a> Builder<'a> {
     pub fn transform(&mut self, p: &Attributes<'a>) -> Transform {
         let t = p
             .get(Name::Transform)
-            .and_then(parse)
+            .and_then(|raw| parse_with_font(raw, self.font_size, self.root_font_size))
             .unwrap_or(Transform::IDENTITY);
         self.around_origin(t, p)
     }
@@ -264,5 +280,12 @@ mod tests {
         assert!(parse("scaleY(2px)").is_none());
         assert!(parse("matrix(1px, 0, 0, 1, 0, 0)").is_none());
         assert!(parse("scale(2)").is_some());
+    }
+
+    #[test]
+    fn translation_uses_element_font_size() {
+        let svg = "<svg viewBox='0 0 100 100'><rect width='5' height='5' style='font-size:30px;transform:translate(1em)'/></svg>";
+        let v = crate::compile(svg, &crate::Limits::APP).unwrap().vector;
+        assert_eq!(v.transforms[4], 30.0);
     }
 }
