@@ -64,28 +64,22 @@ enum ResolvedListOp {
 }
 
 struct PendingListOpBatch {
-    struct ListReconciliation {
-        let element: ElementLink
-        let applied: Int
-        let items: [Value]?
-    }
-
     let oldCount: Int
     let ops: [ResolvedListOp]
-    var reconciledLists: [ObjectIdentifier: ListReconciliation] = [:]
-    var activeItems: [Value]?
+    private var reconciled: [ObjectIdentifier: (ElementLink, [Value])] = [:]
 
-    var hasReconciledLists: Bool {
-        reconciledLists.values.contains { $0.element.element != nil }
+    init(oldCount: Int, ops: [ResolvedListOp]) {
+        self.oldCount = oldCount
+        self.ops = ops
     }
 
-    mutating func recordReconciliation(of list: Element, items: [Value]? = nil) {
-        reconciledLists[ObjectIdentifier(list)] = ListReconciliation(element: list.link, applied: ops.count, items: items)
+    mutating func recordReconciliation(of list: Element, items: [Value]) {
+        reconciled[ObjectIdentifier(list)] = (list.link, items)
     }
 
-    func reconciliation(of list: Element) -> ListReconciliation? {
-        guard let reconciliation = reconciledLists[ObjectIdentifier(list)], reconciliation.element.element === list else { return nil }
-        return reconciliation
+    func reflectedItems(of list: Element) -> [Value]? {
+        guard let (link, items) = reconciled[ObjectIdentifier(list)], link.element === list else { return nil }
+        return items
     }
 }
 

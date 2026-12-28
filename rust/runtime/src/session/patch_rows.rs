@@ -178,61 +178,87 @@ fn is_prev_field_neq(doc: &Document<'_>, item_local: u8, value: PropertyValue, s
     )
 }
 
-fn actions_read_slot(doc: &Document<'_>, slot: SlotId) -> Result<bool> {
-    let scan_args = |args: TableRange| -> Result<bool> {
-        let list = args
-            .slice(&doc.program.arguments)
-            .ok_or(Error::InvalidReference)?;
-        for &expr in list {
-            if expr_reads_slot(doc, expr, slot)? {
-                return Ok(true);
-            }
+fn op_reads(doc: &Document<'_>, op: &ActionOp, slot: Option<SlotId>, reads: impl Fn(ExprId) -> Result<bool>) -> Result<bool> {
+    let arguments = |args: TableRange| -> Result<bool> {
+        for &expr in args.slice(&doc.program.arguments).ok_or(Error::InvalidReference)? {
+            if reads(expr)? { return Ok(true); }
         }
         Ok(false)
     };
+    match *op {
+        ActionOp::Set(s, expr) | ActionOp::Append(s, expr) | ActionOp::Remove(s, expr) => {
+            Ok(Some(s) == slot || reads(expr)?)
+        }
+        ActionOp::SetField(s, idx, _, expr) | ActionOp::SetIndex(s, idx, expr) => {
+            Ok(Some(s) == slot || reads(idx)? || reads(expr)?)
+        }
+        ActionOp::Timer(_, delay, key, _, _) => Ok(reads(delay)? || key.map(reads).transpose()?.unwrap_or(false)),
+        ActionOp::CancelTimer(expr) | ActionOp::SetLocal(_, expr)
+        | ActionOp::Bind(expr) | ActionOp::If(expr, _, _) => reads(expr),
+        ActionOp::AwaitHost(ref call, _) | ActionOp::Host(ref call) => arguments(call.arguments),
+        ActionOp::AwaitGroup(_, branches, _) => {
+            for call in branches.slice(&doc.program.branches).ok_or(Error::InvalidReference)? {
+                if arguments(call.arguments)? { return Ok(true); }
+            }
+            Ok(false)
+        }
+        ActionOp::Emit(_, args) => arguments(args),
+        ActionOp::Toggle(s) => Ok(Some(s) == slot),
+        ActionOp::Animate(..) | ActionOp::Jump(_) => Ok(false),
+    }
+}
+
+fn actions_read_slot(doc: &Document<'_>, slot: SlotId) -> Result<bool> {
     for op in &doc.program.operations {
-        let touches = match *op {
-            ActionOp::Set(s, expr) | ActionOp::Append(s, expr) | ActionOp::Remove(s, expr) => {
-                s == slot || expr_reads_slot(doc, expr, slot)?
-            }
-            ActionOp::SetField(s, idx, _, expr) | ActionOp::SetIndex(s, idx, expr) => {
-                s == slot
-                    || expr_reads_slot(doc, idx, slot)?
-                    || expr_reads_slot(doc, expr, slot)?
-            }
-            ActionOp::Timer(_, delay, key, _, _) => {
-                expr_reads_slot(doc, delay, slot)?
-                    || key.is_some_and(|e| expr_reads_slot(doc, e, slot).unwrap_or(true))
-            }
-            ActionOp::CancelTimer(expr)
-            | ActionOp::SetLocal(_, expr)
-            | ActionOp::Bind(expr)
-            | ActionOp::If(expr, _, _) => expr_reads_slot(doc, expr, slot)?,
-            ActionOp::AwaitHost(ref call, _) | ActionOp::Host(ref call) => {
-                scan_args(call.arguments)?
-            }
-            ActionOp::AwaitGroup(_, branches, _) => {
-                let calls = branches
-                    .slice(&doc.program.branches)
-                    .ok_or(Error::InvalidReference)?;
-                let mut found = false;
-                for call in calls {
-                    if scan_args(call.arguments)? {
-                        found = true;
-                        break;
+        if op_reads(doc, op, Some(slot), |expr| expr_reads_slot(doc, expr, slot))? { return Ok(true); }
+    }
+    Ok(false)
+}
+
+fn action_reads_index(doc: &Document<'_>, root: ActionId, index: usize) -> Result<bool> {
+    let reads = |x| reads_local(doc, PropertyValue::Expression(x), index);
+    let mut visited = std::collections::HashSet::new();
+    let mut actions = vec![root];
+    let mut blocks = Vec::new();
+    while let Some(id) = actions.pop() {
+        if !visited.insert(id) { continue; }
+        blocks.push(doc.program.actions.get(id.0 as usize).ok_or(Error::InvalidReference)?.ops);
+        while let Some(block) = blocks.pop() {
+            for op in block.slice(&doc.program.operations).ok_or(Error::InvalidReference)? {
+                if op_reads(doc, op, None, reads)? { return Ok(true); }
+                match *op {
+                    ActionOp::SetLocal(at, _) if at as usize == index => return Ok(true),
+                    ActionOp::Animate(_, body) | ActionOp::Timer(_, _, _, _, body) => blocks.push(body),
+                    ActionOp::If(_, yes, no) => blocks.extend([yes, no]),
+                    ActionOp::AwaitHost(_, site) | ActionOp::AwaitGroup(_, _, site) => {
+                        if site.timeout.map(reads).transpose()?.unwrap_or(false) { return Ok(true); }
+                        actions.extend(site.resume);
+                        actions.extend(site.on_error);
                     }
+                    ActionOp::Jump(next) => actions.push(next),
+                    _ => (),
                 }
-                found
             }
-            ActionOp::Emit(_, args) => scan_args(args)?,
-            ActionOp::Toggle(s) => s == slot,
-            ActionOp::Animate(..) | ActionOp::Jump(_) => false,
-        };
-        if touches {
-            return Ok(true);
         }
     }
     Ok(false)
+}
+
+impl Session<'_> {
+    pub fn row_reads_index(&self, node: u32, actions: bool) -> Result<bool> {
+        let doc = &self.document;
+        let root = NodeId(node);
+        let index = doc.tree.node(root).ok_or(Error::InvalidReference)?.locals as usize + 1;
+        Ok(doc.tree.finds(root, |child| {
+            child.properties.slice(&doc.tree.properties).is_none_or(|props| props.iter().any(|prop| {
+                match prop.value {
+                    PropertyValue::Action(id) if actions => action_reads_index(doc, id, index).unwrap_or(true),
+                    value @ PropertyValue::Expression(_) if !actions => reads_local(doc, value, index).unwrap_or(true),
+                    _ => false,
+                }
+            }))
+        }))
+    }
 }
 
 fn expr_reads_slot(doc: &Document<'_>, expr: ExprId, slot: SlotId) -> Result<bool> {
@@ -2630,6 +2656,32 @@ mod tests {
             root: scroll,
             meta: Default::default(),
         }
+    }
+
+    #[test]
+    fn changed_ordinals_reach_actions_in_nested_blocks_and_continuations() {
+        use crate::document::{Action, Continuation};
+        let mut doc = list_doc(false);
+        let span = |start| TableRange { start, count: 1 };
+        let root = ActionId(0);
+        let next = ActionId(1);
+        doc.program.actions.extend([root, next].map(|id| Action { ops: span(id.0), exclusive: false }));
+        let site = Continuation {
+            timeout: None, result_local: None, resume: Some(root), error_local: None, on_error: Some(next),
+        };
+        doc.program.operations = vec![
+            ActionOp::AwaitGroup(false, TableRange::default(), site),
+            ActionOp::Animate(0, span(2)),
+            ActionOp::If(ExprId(2), span(3), span(4)),
+            ActionOp::Jump(root),
+            ActionOp::Bind(ExprId(2)),
+        ];
+        assert!(!action_reads_index(&doc, root, 1).unwrap());
+        doc.program.operations[4] = ActionOp::Bind(ExprId(4));
+        assert!(action_reads_index(&doc, root, 1).unwrap());
+        assert!(!action_reads_index(&doc, root, 2).unwrap());
+        doc.program.operations[4] = ActionOp::SetLocal(2, ExprId(2));
+        assert!(action_reads_index(&doc, root, 2).unwrap());
     }
 
     fn run_equivalence(cross_row: bool) {

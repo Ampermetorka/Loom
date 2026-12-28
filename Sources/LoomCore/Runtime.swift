@@ -3007,11 +3007,6 @@ public final class LoomRuntime {
             if !pendingListOps.isEmpty {
                 swap(&flushListOps, &pendingListOps)
                 hasFlushListOps = true
-                for (target, batch) in flushListOps where batch.hasReconciledLists {
-                    var source = slots[target.slot]
-                    if let field = target.field, case let .record(record) = source { source = record[field] ?? .null }
-                    if case let .list(items) = source { flushListOps[target]?.activeItems = items }
-                }
             }
             let saved = beginMarks()
             if !retiringLazyRows.isEmpty { retiringLazyRows.removeAll(keepingCapacity: true) }
@@ -3599,9 +3594,8 @@ public final class LoomRuntime {
     private func forEachItem(_ e: Element, node: Node, at i: Int) -> Value? {
         let v = structuralValue(e, node, .items)
         var at = i
-        if !pendingListOps.isEmpty, let binding = forEachBinding(e.node), let batch = pendingListOps[binding.target] {
-            let applied = batch.reconciliation(of: e)?.applied ?? 0
-            guard let mapped = LoomRuntime.indexAfter(i, batch.ops.dropFirst(applied)) else { return nil }
+        if !pendingListOps.isEmpty, let binding = forEachBinding(e.node), let batch = pendingListOps[binding.target], batch.reflectedItems(of: e) == nil {
+            guard let mapped = LoomRuntime.indexAfter(i, batch.ops) else { return nil }
             at = mapped
         }
         if let order = e.displayOrder {
@@ -3630,7 +3624,7 @@ public final class LoomRuntime {
         return 0
     }
 
-    static func indexAfter(_ index: Int, _ ops: ArraySlice<ResolvedListOp>) -> Int? {
+    static func indexAfter(_ index: Int, _ ops: [ResolvedListOp]) -> Int? {
         var i = index
         for op in ops {
             switch op {
@@ -3690,7 +3684,7 @@ public final class LoomRuntime {
 
     private func recordListReconciliation(_ e: Element, items: [Value]) {
         guard hasFlushListOps || !pendingListOps.isEmpty, let target = forEachBinding(e.node)?.target else { return }
-        pendingListOps[target]?.recordReconciliation(of: e)
+        pendingListOps[target]?.recordReconciliation(of: e, items: items)
         flushListOps[target]?.recordReconciliation(of: e, items: items)
     }
 
@@ -4548,28 +4542,24 @@ public final class LoomRuntime {
         }
         let binding = hasFlushListOps && e.kind == .forEach ? forEachBinding(e.node) : nil
         let batch = binding.flatMap { flushListOps[$0.target] }
-        let reconciliation = batch?.reconciliation(of: e)
-        let applied = reconciliation?.applied ?? 0
-        var reflectedItems: [Value]?
-        if let batch, applied < batch.ops.count {
+        let reflectedItems = batch?.reflectedItems(of: e).map { itemsInDisplayOrder(e, $0) }
+        if reflectedItems != nil {
+            if own { updateProps(e, changed: changed, localsChanged: localsChanged, forEachExtra: true) }
+        } else if let batch {
             updateProps(e, changed: changed, localsChanged: localsChanged)
             let node = nodes[Int(e.node)]
             if e.isLazyGrid { rememberGridOffset(e) }
             let handled = e.isLazy
-                ? !deferLazyForRust && applied == 0 && applyLazyOps(e, node: node, batch: batch, changed: changed, localsChanged: localsChanged)
-                : applied == 0 && applyEagerOps(e, node: node, batch: batch, changed: changed, localsChanged: localsChanged)
+                ? !deferLazyForRust && applyLazyOps(e, node: node, batch: batch, changed: changed, localsChanged: localsChanged)
+                : applyEagerOps(e, node: node, batch: batch, changed: changed, localsChanged: localsChanged)
             if handled { return }
-            let updatedItems = applied > 0 ? batch.activeItems : nil
-            resetDisplayOrder(e, node: node, items: updatedItems)
+            resetDisplayOrder(e, node: node)
             let savedLocal = localPatchLocal
             localPatchLocal = -1
-            reconcile(e, node: node, changed: changed, localsChanged: localsChanged, updatedItems: updatedItems.map { itemsInDisplayOrder(e, $0) })
+            reconcile(e, node: node, changed: changed, localsChanged: localsChanged)
             localPatchLocal = savedLocal
             recomputeUp(e)
             return
-        } else if let batch, let items = reconciliation?.items ?? batch.activeItems {
-            reflectedItems = itemsInDisplayOrder(e, items)
-            if own { updateProps(e, changed: changed, localsChanged: localsChanged, forEachExtra: true) }
         }
         var itemsChanged = false
         var previousItems: [Value]? = nil
@@ -5111,8 +5101,8 @@ public final class LoomRuntime {
         if !e.children.isEmpty && shiftLo <= shiftHi {
             let hi = Swift.min(shiftHi, newCount - 1)
             let smallShift = hi >= shiftLo && hi - shiftLo + 1 <= 4
-            let readsIndex = shiftLo <= hi && rowsReadIndex(e.node, node)
-            let actionsReadIndex = shiftLo <= hi && !readsIndex && (smallShift || rowsActionsReadIndex(e.node, node))
+            let readsIndex = shiftLo <= hi && rowsReadIndex(e.node)
+            let actionsReadIndex = shiftLo <= hi && !readsIndex && (smallShift || rowsReadIndex(e.node, actions: true))
             let stepCount = batch.ops.count
             var scanned = 0
             func syncRow(at idx: Int) {
@@ -5240,8 +5230,8 @@ public final class LoomRuntime {
         if shiftLo <= shiftHi && !children.isEmpty {
             let hi = Swift.min(shiftHi, children.count - 1)
             let smallShift = hi >= shiftLo && hi - shiftLo + 1 <= 4
-            let readsIndex = shiftLo <= hi && rowsReadIndex(e.node, node)
-            let actionsReadIndex = shiftLo <= hi && !readsIndex && (smallShift || rowsActionsReadIndex(e.node, node))
+            let readsIndex = shiftLo <= hi && rowsReadIndex(e.node)
+            let actionsReadIndex = shiftLo <= hi && !readsIndex && (smallShift || rowsReadIndex(e.node, actions: true))
             if shiftLo <= hi {
                 for idx in shiftLo...hi {
                     let row = children[idx]
@@ -6108,44 +6098,12 @@ public final class LoomRuntime {
     private var outerKeyReaders: [Int32: Bool] = [:]
     private var indexActionReaders: [Int32: Bool] = [:]
 
-    private func rowsActionsReadIndex(_ id: Int32, _ node: Node) -> Bool {
-        if let r = indexActionReaders[id] { return r }
-        let index = Int32(Int(node.locals) + 1)
-        func readsExpr(_ x: Int32, depth: Int = 0) -> Bool {
-            guard Int(x) < exprs.count else { return false }
-            let ex = exprs[Int(x)]
-            guard ex.usesLocals else { return false }
-            guard depth < 16 else { return true }
-            for i in ex.code {
-                switch i {
-                case let .local(l) where l == index: return true
-                case let .each(_, f, _) where Int(f) < exprs.count: if readsExpr(f, depth: depth + 1) { return true }
-                default: break
-                }
-            }
-            return false
-        }
-        var visited = Set<Int32>()
-        func readsOps(_ ops: [ActionOp]) -> Bool {
-            ops.contains { op in
-                if case .setLocal(index, _) = op { return true }
-                return op.expressions.contains { readsExpr($0) } || op.blocks.contains(where: readsOps) || op.nextActions.contains {
-                    $0 >= 0 && Int($0) < document.actions.count && visited.insert($0).inserted && readsOps(document.actions[Int($0)].ops)
-                }
-            }
-        }
-        func visit(_ i: Int32) -> Bool {
-            let nd = nodes[Int(i)]
-            for p in nd.props {
-                if case let .action(a) = p.value, Int(a) < document.actions.count, readsOps(document.actions[Int(a)].ops) {
-                    return true
-                }
-            }
-            return nd.children.contains { visit($0) }
-        }
-        let r = node.children.contains { visit($0) }
-        indexActionReaders[id] = r
-        return r
+    private func rowsReadIndex(_ id: Int32, actions: Bool = false) -> Bool {
+        if let cached = actions ? indexActionReaders[id] : indexReaders[id] { return cached }
+        var reply = activePage?.handle?.observe([.string("rowReadsIndex"), .int(Int(id)), .bool(actions)])
+        guard let flag = reply?.byte() else { return true }
+        if actions { indexActionReaders[id] = flag != 0 } else { indexReaders[id] = flag != 0 }
+        return flag != 0
     }
 
     private func expressionReadsLocal(_ x: Int32, index: Int32, depth: Int = 0) -> Bool {
@@ -6161,19 +6119,6 @@ public final class LoomRuntime {
             }
         }
         return false
-    }
-
-    private func rowsReadIndex(_ id: Int32, _ node: Node) -> Bool {
-        if let r = indexReaders[id] { return r }
-        let index = Int32(node.locals) + 1
-        func visit(_ i: Int32) -> Bool {
-            let nd = nodes[Int(i)]
-            for p in nd.props { if case let .expr(x) = p.value, expressionReadsLocal(x, index: index) { return true } }
-            return nd.children.contains { visit($0) }
-        }
-        let r = node.children.contains { visit($0) }
-        indexReaders[id] = r
-        return r
     }
 
     private func rowKeysChanged(_ e: Element, changed: SlotSet, localsChanged: Bool) -> Bool {

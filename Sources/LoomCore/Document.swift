@@ -714,20 +714,6 @@ public enum ActionOp: Hashable {
         }
     }
 
-    package var expressions: [Int32] {
-        let all: [Int32?]
-        switch self {
-        case let .set(_, expr), let .append(_, expr), let .remove(_, expr), let .cancelTimer(expr), let .bind(expr), let .setLocal(_, expr), let .ifElse(expr, _, _): all = [expr]
-        case let .setField(_, index, _, expr), let .setIndex(_, index, expr): all = [index, expr]
-        case let .emit(_, args), let .host(_, args): return args
-        case let .timer(_, key, delay, _, _): all = [delay, key]
-        case let .awaitHost(_, args, timeout, _, _, _, _): all = args + [timeout]
-        case let .awaitGroup(_, branches, timeout, _, _, _, _): all = branches.flatMap(\.args) + [timeout]
-        case .toggle, .animate, .jump: return []
-        }
-        return all.compactMap { $0 }.filter { $0 >= 0 }
-    }
-
     package var writtenSlot: Int32? {
         switch self {
         case let .set(slot, _), let .append(slot, _), let .remove(slot, _), let .toggle(slot), let .setField(slot, _, _, _), let .setIndex(slot, _, _): return slot
