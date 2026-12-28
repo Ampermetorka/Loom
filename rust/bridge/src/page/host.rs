@@ -830,9 +830,20 @@ pub(crate) fn segment_picture(name: &str) -> Option<Vec<u8>> {
     Some(w.0)
 }
 
-pub(super) fn segment_panel(session: &Session<'_>, instance: u32) -> Option<Vec<u8>> {
+pub(super) fn panel(session: &Session<'_>, instance: u32) -> Option<Vec<u8>> {
     let item = session.instances().get(instance as usize)?;
     let props = item.properties.slice(session.properties())?;
+    if item.kind != Kind::Segments as u8 {
+        let surface = props.iter().filter(|p| p.action.is_none() && matches!(p.key, 19 | 80 | 87 | 109 | 199));
+        let mut w = Writer(Vec::new());
+        w.byte(item.kind)?;
+        w.count(surface.clone().count())?;
+        for p in surface {
+            w.put(&p.key.to_le_bytes())?;
+            w.value(session.values(), p.value, 0)?;
+        }
+        return Some(w.0);
+    }
     let backdrop = props.iter().rev().find(|p| p.key == 87 && p.action.is_none()).map(|p| p.value);
     let values = session.values();
     let mut fields = Vec::new();

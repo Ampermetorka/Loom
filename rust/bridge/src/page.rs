@@ -1328,7 +1328,7 @@ impl ControlResources<'_> {
 
     pub(crate) fn panel(&mut self, session: &Session<'_>, instance: u32) -> Option<(u32, u64)> {
         use std::hash::{Hash, Hasher};
-        let bytes = host::segment_panel(session, instance)?;
+        let bytes = host::panel(session, instance)?;
         let mut key = loom_runtime::hashing::WordHasher::default();
         bytes.hash(&mut key);
         Some((self.keep(bytes)?, key.finish()))

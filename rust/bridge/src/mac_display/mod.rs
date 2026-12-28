@@ -2782,7 +2782,13 @@ impl Presenter {
             }
             if matches!(style.kind, 9..=13 | 29 | 40 | 41 | DISPLACEMENT) {
                 style.args[5] = scale;
-                node.look = self.looks.of(&s, cmd.element, cmd.instance);
+                if style.kind == 40 && matches!(Kind::from_code(item.kind), Some(Kind::Text | Kind::Image))
+                    && let Some(resources) = labels.as_deref_mut()
+                {
+                    (node.resource_instance, node.look) = resources.panel(s.session, cmd.instance)?;
+                } else {
+                    node.look = self.looks.of(&s, cmd.element, cmd.instance);
+                }
             }
             let blend = match cmd.step {
                 Step::Group { effect: Effect::Transform(_) | Effect::Project { .. }, end: stop } => scene.commands[i + 1..]
