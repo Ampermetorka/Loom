@@ -313,7 +313,7 @@ enum LoomLayerRaster {
     private static func content(_ layer: SimpleLayer, into canvas: inout LoomLayerCanvas, _ transform: LoomTransform, depth: Int) {
         let isHard = layer.edgeAntialiasingMask.isEmpty && !(layer is LoomGradientLayer) && transform.b == 0 && transform.c == 0 && min(transform.a, transform.d) > 0
         let own = isHard ? .identity : transform, unit = isHard ? pixelsPerUnit(transform) : 1
-        func place(_ rect: CGRect) -> CGRect { isHard ? SimpleLayer.wholePixels(rect.applying(transform), 1) : rect }
+        func place(_ rect: CGRect) -> CGRect { isHard ? SimpleLayer.wholePixels(box(rect, transform), 1) : rect }
         let bounds = place(ownBounds(layer)), radius = layer.shownCornerRadius * unit
         let round = Round(bounds, radius: radius, corners: layer.maskedCorners, own)
         if let fill = layer.shownBackground {
