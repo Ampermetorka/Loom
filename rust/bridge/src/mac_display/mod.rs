@@ -855,6 +855,11 @@ struct OwnBlur {
     shadow: Option<([f64; 2], f64, [f64; 4])>,
 }
 
+fn local_transform([a, b, c, d, tx, ty]: [f64; 6], x: f64, y: f64) -> [f64; 6] {
+    let local = |v: f64| (v * 1e6).round() / 1e6;
+    [a, b, c, d, local(tx + x * a + y * c - x), local(ty + x * b + y * d - y)]
+}
+
 fn artwork_frame(commands: &[loom_runtime::display::Command], instance: u32) -> Option<Frame> {
     let mut frame = None;
     for cmd in commands {
@@ -2040,7 +2045,8 @@ impl Presenter {
                         } else if let Some(((width, height), _)) = own_sizes
                             && matches!(effect, Effect::Transform(_) | Effect::Opacity(_))
                         {
-                            style.rect(snap_frame(Frame { width, height, ..canvas }));
+                            let [x, y] = scene.turn_origin(i);
+                            style.rect(snap_frame(Frame { x, y, width, height }));
                         }
                     }
                     match effect {
@@ -2229,8 +2235,7 @@ impl Presenter {
                                 node.looped = Some(Box::new((turns.clone(), LoopPart::Turn)));
                             }
                             let [x, y, ..] = style.frame;
-                            style.args[4] += x * t.a + y * t.c - x;
-                            style.args[5] += x * t.b + y * t.d - y;
+                            style.args = local_transform(style.args, x, y);
                         }
                         Effect::Shadow {
                             offset,
@@ -2793,11 +2798,7 @@ impl Presenter {
                 })
             {
                 if style.kind == 6 {
-                    let [a, b, c, d, tx, ty] = style.args;
-                    let (dx, dy) = (x - style.frame[0], y - style.frame[1]);
-                    let local = |v: f64| (v * 1e6).round() / 1e6;
-                    style.args[4] = local(tx + dx * a + dy * c - dx);
-                    style.args[5] = local(ty + dx * b + dy * d - dy);
+                    style.args = local_transform(style.args, x - style.frame[0], y - style.frame[1]);
                 }
                 (style.frame[0], style.frame[1]) = (x, y);
             }
