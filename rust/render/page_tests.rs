@@ -542,6 +542,7 @@ fn pictures_between_pixels_and_with_a_place_of_their_own_have_the_pixels_of_the_
 
 #[test]
 fn a_movement_that_also_drives_a_control_has_the_pixels_of_the_window() {
+    let _guard = media::tests::exclusive();
     let driven = concat!(
         "4c4f4f4d06000a000723666638303430086475726174696f6e076f70616369747906706172616d73",
         "0178017905737065656407233430613066660a746f704c656164696e670205020304050601070000",
@@ -564,6 +565,7 @@ fn a_movement_that_also_drives_a_control_has_the_pixels_of_the_window() {
 
 #[test]
 fn letters_have_the_place_and_the_shape_of_the_window() {
+    let _guard = media::tests::exclusive();
     let words = concat!(
         "4c4f4f4d06000f000f57696e646d696c6c2c2031343a303507236666666666660d61206c6f6e6765",
         "72206c696e65072334306130666605636f6c6f720474657874067765696768740723666636303430",
@@ -617,6 +619,7 @@ fn square_boxes_stand_on_the_pixels_of_the_window() {
 }
 
 fn has_the_pixels_of_the_window(page: &str, spare: usize) {
+    let _guard = media::tests::exclusive();
     for scale in [1., 1.25, 1.5, 1.75, 2.] {
         beside_the_window(page, scale, |window, painter| {
             let (mut drawn, mut other) = (0, 0);
@@ -663,6 +666,25 @@ fn moved_and_scaled_groups_have_the_pixels_of_the_window() {
 }
 
 #[test]
+fn chosen_people_have_the_pixels_of_the_window() {
+    let still = concat!(
+        "4c4f4f4d060007000171026964057469746c6503416e6e034d6178035a6f65010202030001010500",
+        "00000001250007210005002502004100060308000302050408000304050508000306050642000601",
+        "0304e300020a0003c8010b0003a00100000000070000",
+    );
+    let moved = concat!(
+        "4c4f4f4d060007000171026964057469746c6503416e6e034d617807233430613066660102020300",
+        "01010500000000032500072100050025020041000602080003020504080003040505420006010304",
+        "e300020a0003b4010b000378001100030a00030a0b00030a11000506000200060a0003c8010b0003",
+        "a0012c00049a9999999999d93f2d0004333333333333d33f2e00049a9999999999f13f1600049a99",
+        "99999999e93f020001020000070000",
+    );
+    for page in [still, moved] {
+        has_the_pixels_of_the_window(page, 400);
+    }
+}
+
+#[test]
 fn a_moved_group_brings_its_words_in_from_beyond_the_page() {
     let page = concat!(
         "4c4f4f4d040007000948657920746865726507236666666666660465646765072334306130666607",
@@ -676,6 +698,7 @@ fn a_moved_group_brings_its_words_in_from_beyond_the_page() {
 
 #[test]
 fn lines_under_and_through_words_have_the_pixels_of_the_window() {
+    let _guard = media::tests::exclusive();
     let bars = concat!(
         "4c4f4f4d0600100012c2a0c2a0c2a0c2a0c2a0c2a0c2a0c2a0c2a0072366666666666614c2a0c2a0",
         "c2a0c2a0c2a0c2a0c2a0c2a0c2a0c2a0072334306130666605636f6c6f720473697a650474657874",

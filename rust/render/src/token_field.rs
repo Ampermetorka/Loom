@@ -1,4 +1,9 @@
-use crate::{Frame, list::TextLine, page_text::tokens::Ink};
+use crate::{
+    Frame,
+    list::{BoxShape, Picture, Quad, TextLine},
+    page_text::tokens::Ink,
+    search_icon::{IconMark, SearchIcon},
+};
 use loom_motion::Curve;
 use std::collections::{HashMap, HashSet};
 
@@ -84,6 +89,54 @@ pub struct Drawing {
     pub fill: u32,
     pub line: TextLine,
     pub clear: Frame,
+}
+
+pub enum Cross {
+    Picture(Picture),
+    Mark(IconMark),
+}
+
+impl Cross {
+    pub const MARK_OPACITY: f64 = 0.7;
+}
+
+impl Drawing {
+    pub fn plate(self) -> Quad {
+        Quad {
+            shape: BoxShape {
+                frame: self.frame,
+                radii: [(self.frame.height / 2.) as f32; 4],
+                smooth: false,
+            },
+            color: self.fill,
+            ..Default::default()
+        }
+    }
+}
+
+impl Layer {
+    pub fn cross(&self, chip: Drawing) -> Cross {
+        let frame = chip.clear;
+        match &self.icon {
+            Some(icon) => Cross::Picture(Picture {
+                handle: icon.handle,
+                time: icon.time,
+                shape: BoxShape {
+                    frame,
+                    ..Default::default()
+                },
+                image: frame,
+                tint: icon.tint,
+                opacity: 1.,
+                grows: icon.grows,
+            }),
+            None => Cross::Mark(IconMark {
+                icon: SearchIcon::Clear,
+                frame,
+                color: self.view.colors.text,
+            }),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

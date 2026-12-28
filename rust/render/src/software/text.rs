@@ -8,6 +8,7 @@ use crate::{
     },
     quote_bar,
     selection_shape::{self, Step},
+    token_field::{self, Cross},
     runtime::{Align, DisplayLayer, Rgba},
     word_dust::{SIDE, specks, visible_words},
 };
@@ -167,6 +168,10 @@ impl Painter<'_> {
         if !entry.turns.is_empty() {
             return Err(Unsupported("turned text"));
         }
+        if let Some(field) = resources.token_field(layer.instance) {
+            clip = clip.intersect(self.edges(field.view.bounds));
+            self.chips(image, field, layer.opacity, clip)?;
+        }
         let shift = resources.search_shift(layer)?;
         if !resources.text_parts(layer)?.parts.is_empty() {
             return Err(Unsupported("changing text"));
@@ -228,6 +233,39 @@ impl Painter<'_> {
         }
         if media {
             self.inline_content(image, layer, entry, clip, outer)?;
+        }
+        Ok(())
+    }
+
+    fn chips(
+        &self,
+        image: &mut PictureLayer,
+        field: &token_field::Layer,
+        opacity: f64,
+        clip: Edges,
+    ) -> Result<(), PaintError> {
+        for chip in field.field.visible(field.view) {
+            let alpha = opacity * f64::from(chip.line.opacity);
+            let mut plate = chip.plate().transformed(self.moved);
+            plate.color = faded(plate.color, alpha);
+            if !self.transformed {
+                plate = plate.on_pixels(self.scale);
+            }
+            self.quad(image, plate, clip)?;
+            let mut line = chip.line.transformed(self.moved)?;
+            line.opacity *= opacity as f32;
+            self.line(image, line, clip)?;
+            match field.cross(chip) {
+                Cross::Picture(picture) => {
+                    let mut picture = picture.transformed(self.moved);
+                    picture.opacity *= alpha as f32;
+                    self.picture(image, picture, clip)?;
+                }
+                Cross::Mark(mut mark) => {
+                    mark.color = faded(mark.color, alpha * Cross::MARK_OPACITY);
+                    mark.draw(self.moved, |list| self.listing(list).draw(image, list.commands, clip))?;
+                }
+            }
         }
         Ok(())
     }
