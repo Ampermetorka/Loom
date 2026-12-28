@@ -177,6 +177,7 @@ package final class LoomRustSession {
         handle = try? LoomBridgeObject(loom_page_open_hosted(bytes, bytes.count, UInt32(trust.rawValue), config.bytes, config.bytes.count, id, Self.ask))
         chunks = []; chunkShapes = []
         if handle == nil { return nil }
+        if let runtime, runtime.defaultAwaitTimeout != LoomRuntimeLimits.defaultAwaitTimeout, !setAwaitTimeout(runtime.defaultAwaitTimeout) { return nil }
         if !displayOnly, runtime != nil || rule != nil { _ = send([.int(2), .int(0)]) }
     }
     deinit { cancelWake?(); Self.lock.withLock { Self.hosts[id] = nil } }
@@ -277,6 +278,9 @@ package final class LoomRustSession {
         let rest = most - head, oldEnd = old.count - 1, newEnd = new.count - 1
         let tail = (0 ..< rest).first { old[oldEnd - $0] != new[newEnd - $0] }
         return (head, tail ?? rest)
+    }
+    func setAwaitTimeout(_ seconds: Double) -> Bool {
+        request([.string("awaitTimeout"), .double(seconds)]) != nil
     }
     package func control(_ name: String, _ id: UInt64?) {
         if name == "cancel" { _ = request([.string(name)]); timers?.cancelAll() }

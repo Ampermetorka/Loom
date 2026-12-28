@@ -1143,10 +1143,8 @@ public final class LoomRuntime {
                 }
             }
             pageCalls[request, default: [:]][branch] = token
-            guard let index = document.functions.firstIndex(of: name), let body = asyncState?.hostAsync[index] else { return token.fail(.string("unimplemented")) }
-            body(args, LoomCall(id: request, origin: delegate, trust: trust, token: token, send: { [weak self] name, values in
-                DispatchQueue.main.async { if !token.isCancelled { self?.handle(name, values) } }
-            }))
+            guard let index = document.functions.firstIndex(of: name), hostAsync.indices.contains(index), let body = hostAsync[index] else { return token.fail(.string("unimplemented")) }
+            body(args, asyncCall(request, token))
             if token.waivesTimeout { pageSession?.control("waive", request) }
         case 1:
             pageCalls[request]?.removeValue(forKey: branch)?.cancel()
@@ -1154,7 +1152,7 @@ public final class LoomRuntime {
         case 2:
             guard let index = document.functions.firstIndex(of: name), let body = hostActions[index] else { return }
             actionEffects &+= 1
-            body(args, LoomCall(origin: delegate, trust: trust, cancelAwaits: callCancelAwaits, send: callSend))
+            body(args, LoomCall(origin: delegate, trust: trust, send: callSend))
         case 3:
             actionEffects &+= 1
             delegate?.loomRuntime(self, emitted: name, args: args)
@@ -1170,6 +1168,11 @@ public final class LoomRuntime {
             subscribe(i, args: args, previous: previous, generation: generation)
         default: break
         }
+    }
+    private func asyncCall(_ id: UInt64, _ token: LoomCallToken) -> LoomCall {
+        LoomCall(id: id, origin: delegate, trust: trust, token: token, send: { [weak self] name, values in
+            DispatchQueue.main.async { if !token.isCancelled { self?.handle(name, values) } }
+        })
     }
     private func cancelPageCalls() {
         let old = pageCalls
@@ -1250,6 +1253,8 @@ public final class LoomRuntime {
         expr.code.contains { if case .call(.imageSize, _) = $0 { return true } else { return false } }
     }
     private var hostActions: [(([Value], LoomCall) -> Void)?] = []
+    private var hostAsync: [(([Value], LoomCall) -> Void)?] = []
+    private var hostAsyncAllowed: [Bool] = []
     private var asyncState: LoomAsyncState?
     private var handlerDepth = 0
     private var actionTimers: LoomActionTimers?
@@ -1266,12 +1271,8 @@ public final class LoomRuntime {
         asyncState?.cancelAll(close: true)
     }
 
-    public var defaultAwaitTimeout: Double {
-        get { asyncState?.defaultAwaitTimeout ?? LoomRuntimeLimits.defaultAwaitTimeout }
-        set {
-            if let pageSession, pageSession.request([.string("awaitTimeout"), .double(newValue)]) == nil { return }
-            ensureAsyncState().defaultAwaitTimeout = newValue
-        }
+    public var defaultAwaitTimeout = LoomRuntimeLimits.defaultAwaitTimeout {
+        didSet { if pageSession?.setAwaitTimeout(defaultAwaitTimeout) == false { defaultAwaitTimeout = oldValue } }
     }
 
     public var pendingAwaitCount: Int { pageCalls.values.reduce(asyncState?.pendingCost ?? 0) { $0 + $1.count } }
@@ -1551,12 +1552,8 @@ public final class LoomRuntime {
         #endif
         hostActions = resolved.actions
         if hasAsync {
-            let state = ensureAsyncState()
-            state.hostAsync = resolved.asyncActions
-            state.hostAsyncAllowed = resolved.asyncAllowed
-        } else if let state = asyncState {
-            state.hostAsync = []
-            state.hostAsyncAllowed = []
+            hostAsync = resolved.asyncActions
+            hostAsyncAllowed = resolved.asyncAllowed
         }
         hostSources = resolved.sources
         hostEnvironment = HostEnvironment(inner: environment, pure: resolved.pure)
@@ -4228,26 +4225,15 @@ public final class LoomRuntime {
         guard actionCanProceed() else { return .aborted }
         if trust < .app, LoomRuntimeLimits.externalSize(.list(locals), byteLimit: 1 << 20) == nil { return failNow("limit") }
         let state = ensureAsyncState()
-        let maxSeconds = LoomRuntimeLimits.maxAwaitTimeout(for: trust)
-        let seconds: Double
-        if timeout >= 0 {
-            let tv = eval(timeout, locals)
-            if tv == .null {
-                seconds = min(state.defaultAwaitTimeout, maxSeconds)
-            } else if let d = tv.asDouble, d.isFinite, d > 0 {
-                seconds = min(d, maxSeconds)
-            } else {
-                return failNow("timeout")
-            }
-        } else {
-            seconds = min(state.defaultAwaitTimeout, maxSeconds)
-        }
-        guard seconds.isFinite && seconds > 0 else { return failNow("timeout") }
+        let requested = timeout < 0 ? Value.null : eval(timeout, locals)
+        let interval = requested == .null ? defaultAwaitTimeout : requested.asDouble
+        guard let interval, interval > 0, interval.isFinite || requested == .null else { return failNow("timeout") }
+        let seconds = min(interval, LoomRuntimeLimits.maxAwaitTimeout(for: trust))
         var bodies: [([Value], LoomCall) -> Void] = []
         for branch in branches {
             let index = Int(branch.function)
-            guard state.hostAsyncAllowed.indices.contains(index), state.hostAsyncAllowed[index] else { return failNow("denied") }
-            guard state.hostAsync.indices.contains(index), let body = state.hostAsync[index] else { return failNow("unimplemented") }
+            guard hostAsyncAllowed.indices.contains(index), hostAsyncAllowed[index] else { return failNow("denied") }
+            guard hostAsync.indices.contains(index), let body = hostAsync[index] else { return failNow("unimplemented") }
             bodies.append(body)
         }
         guard !state.closed && replacement == nil, actionCanProceed() else { return .aborted }
@@ -4276,13 +4262,13 @@ public final class LoomRuntime {
             self.enqueueAsyncCompletion(id: callId, result: .failure(LoomCallError(value: .string("timeout"))), immediateOnMain: true)
         }
         state.pending[callId] = cont
-        if let cancel = developerAwaitClock?(min(seconds, 3600), expire) {
+        if let cancel = developerAwaitClock?(seconds, expire) {
             cont.cancelTimer = cancel
         } else if let hostTime = LoomStandardLibrary.hostTime {
-            cont.cancelTimer = hostTime.wait(min(seconds, 3600), expire)
+            cont.cancelTimer = hostTime.wait(seconds, expire)
         } else {
             let timer = DispatchSource.makeTimerSource(queue: .main)
-            let ns = UInt64(min(seconds, 3600.0) * 1_000_000_000)
+            let ns = UInt64(seconds * 1_000_000_000)
             timer.schedule(deadline: .now() + .nanoseconds(Int(min(ns, UInt64(Int.max)))))
             timer.setEventHandler(handler: expire)
             cont.cancelTimer = { timer.cancel() }
@@ -4292,14 +4278,7 @@ public final class LoomRuntime {
         let group = race.map { LoomAsyncGroup(parent: token, race: $0, count: branches.count) }
         for index in bodies.indices {
             if index > 0, token.isCancelled { break }
-            let branchToken = group?.tokens[index] ?? token
-            let call = LoomCall(id: callId, origin: delegate, trust: trust, token: branchToken, send: { [weak self] name, values in
-                DispatchQueue.main.async {
-                    guard !branchToken.isCancelled else { return }
-                    self?.handle(name, values)
-                }
-            })
-            bodies[index](arguments[index], call)
+            bodies[index](arguments[index], asyncCall(callId, group?.tokens[index] ?? token))
         }
         return .suspended
     }
