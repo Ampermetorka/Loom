@@ -580,6 +580,30 @@ fn a_page_with_desktop_pins_runs_actions_before_and_after_the_first_render() {
 }
 
 #[test]
+fn a_restricted_page_keeps_its_element_limit_between_turns() {
+    extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
+    let doc = motion_tests::test_document("state n = 2\nVStack { for i in range(n) { Rect() } }");
+    let open = |limit| {
+        let config = commands(&[list(&[]), vec![7, 0, 0, 0, 0], vec![0], vec![2], text("elementLimit"), int(limit)]);
+        open_hosted(Some(&doc), 0, Some(&config), host::Asker::new(0, noop))
+    };
+    assert_eq!(open(1).reason, super::Reason::ElementLimit as u32);
+    assert_eq!(open(0).reason, super::Reason::Invalid as u32);
+    let page = open(10);
+    assert_eq!(page.state, crate::DONE);
+    let set = |n| {
+        let command = list(&[text("send"), int(1), list(&[int(0), int(0), int(n)])]);
+        step(page.id, Some(&[b"LPS1LPI1".to_vec(), command].concat()), Output::Advance)
+    };
+    ask(page.id, &[text("bindings"), list(&[])]).unwrap();
+    assert_eq!(set(20).reason, super::Reason::ElementLimit as u32);
+    assert_eq!(ask(page.id, &[text("read"), int(0)]).unwrap(), int(2));
+    assert!(read(set(3)).is_some());
+    assert_eq!(ask(page.id, &[text("read"), int(0)]).unwrap(), int(3));
+    assert!(crate::free(page.id));
+}
+
+#[test]
 fn a_long_grapheme_count_is_available_but_still_charged_to_the_restricted_frame() {
     extern "C" fn noop(_: u64, _: u32, _: u64, _: usize) {}
     let value = "e\u{301}".repeat(300_000);

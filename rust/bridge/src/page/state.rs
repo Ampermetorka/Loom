@@ -571,7 +571,15 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                             Ok(())
                         })
                         .map_err(|error| {
-                            if error == loom_runtime::values::Error::Limit("timer limit") { *reason = Reason::TimerLimit; }
+                            if let loom_runtime::values::Error::Limit(limit) = error {
+                                *reason = match limit {
+                                    "timer limit" => Reason::TimerLimit,
+                                    "element count" => Reason::ElementLimit,
+                                    "evaluation time" => Reason::TimeLimit,
+                                    "frame work" | "instruction limit" => Reason::FrameLimit,
+                                    _ => *reason,
+                                };
+                            }
                         })
                         .ok()?;
                 }

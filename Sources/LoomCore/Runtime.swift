@@ -1893,10 +1893,7 @@ public final class LoomRuntime {
         guard !isPreparingLazyRowResource, let count = e.lazyRows?.count, i >= 0, i < count,
               e.lazyState.isRegisteredLazyList else { return nil }
         if let r = e.lazyRows?[i] { return r }
-        if trust < .app, exceeded != nil || liveElements >= maximumElements {
-            if exceeded == nil { exceeded = "more than \(maximumElements) elements" }
-            return nil
-        }
+        guard trust == .app || exceeded == nil && canAddElement() else { return nil }
         let node = nodes[Int(e.node)]
         guard let item = forEachItem(e, node: node, at: i) else { return nil }
         meterEnter()
@@ -2571,8 +2568,8 @@ public final class LoomRuntime {
         set(slot: Int(s), eval(e, locals))
     }
 
-    private let maximumElements: Int
-    var permitsPageSession: Bool { trust == .app || maximumElements == LoomRuntimeLimits.elements && exceeded == nil }
+    let maximumElements: Int
+    var permitsPageSession: Bool { trust == .app || exceeded == nil }
 
     public convenience init(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true, libraries: LoomLibraries? = nil, trust: LoomTrust = .untrusted, maximumElements: Int = LoomRuntimeLimits.elements, profiler: LoomProfiler? = nil, spanTextLayout: LoomSpanTextLayout? = nil, imageSizes: ((String) -> CGSize?)? = nil) {
         self.init(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, sharesStaticStyles: true, projectionBatch: nil, maximumElements: maximumElements, profiler: profiler, spanTextLayout: spanTextLayout, imageSizes: imageSizes, projectsElements: true, openSession: { LoomRustSession($0) })
@@ -2612,7 +2609,7 @@ public final class LoomRuntime {
         if trust < .app { resetSlotLimits(reusing: projectionBatch) }
         resolveHost()
         startPageSession(openSession)
-        if projectsElements, pageSession == nil, self.maximumElements == LoomRuntimeLimits.elements {
+        if projectsElements, pageSession == nil {
             pageRefused = true
             root = Element(node: document.root, kind: .spacer, scope: .empty)
             isBuildingInitialTree = false
@@ -2632,8 +2629,7 @@ public final class LoomRuntime {
 
     package func startPageSession(_ open: ((LoomRuntime) -> LoomRustSession?)?) {
         guard pageSession == nil, permitsPageSession, let session = open?(self) else { return }
-        pageSession = session
-        swiftSlots = []
+        (pageSession, swiftSlots) = (session, [])
     }
 
     private func resetSlotLimits(reusing batch: TextProjectionBatch? = nil) {

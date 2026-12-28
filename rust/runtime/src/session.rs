@@ -884,7 +884,7 @@ impl<'a> Turn<'a, '_> {
         row: Option<(u32, Value)>,
     ) -> Result<u32> {
         self.budget.charge(1 + locals.len())?;
-        if self.state.instances.len() >= 100_000 + self.state.leaving {
+        if self.state.instances.len() >= self.hosts.element_limit + self.state.leaving {
             return Err(Error::Limit("element count"));
         }
         let id = self.state.instances.len() as u32;
@@ -1495,6 +1495,9 @@ impl<'a> Session<'a> {
             .as_deref_mut()
             .and_then(|env| env.opening_sources.take());
         let mut hosts = Hosts::resolve(&document, bindings)?;
+        if let Some(limit) = environment.as_ref().and_then(|env| env.element_limit) {
+            hosts.element_limit = limit;
+        }
         hosts.environment = environment;
         if !live_sources
             && document

@@ -1270,11 +1270,16 @@ pub(crate) fn open_hosted(
         || {
             let (Some(document), Some(access), Some(config)) = (document, trust(access), config)
             else {
+                reason = Some(Reason::Invalid);
                 return refuse("the opening call is incomplete".into());
             };
             let opened = packet(config, |root| {
                 let &[settings, bindings, slots, colors, backdrop, ref mode @ ..] = list(root)? else {
                     return None;
+                };
+                let (mode, limit) = match mode {
+                    [mode @ .., Input::Text("elementLimit"), limit] => (mode, Some(integer::<usize>(*limit)?)),
+                    _ => (mode, None),
                 };
                 let (deferred, lookup, draws_pins, host_animates) = match mode {
                     [] => (false, false, false, false),
@@ -1357,6 +1362,7 @@ pub(crate) fn open_hosted(
                     asker.ask_into(kind, req, buf)
                 };
                 let mut env = library.environment().with_palette(colors).ok()?;
+                if let Some(limit) = limit { env = env.with_element_limit(limit)?; }
                 if !snapshots.is_empty() {
                     env = env.with_snapshot(std::sync::Arc::new(move |slot, start, count| {
                         if !snapshots.contains(&slot) {
@@ -1417,7 +1423,10 @@ pub(crate) fn open_hosted(
                 })))
             });
             match opened {
-                None => refuse("the opening packet is malformed".into()),
+                None => {
+                    reason = Some(Reason::Invalid);
+                    refuse("the opening packet is malformed".into())
+                }
                 Some(Err(loom_runtime::session::OpenError::Runtime(loom_runtime::values::Error::Limit(limit)))) => {
                     reason = Some(match limit {
                         "frame work" | "instruction limit" => Reason::FrameLimit,

@@ -269,6 +269,7 @@ pub(crate) type GameLink = std::sync::Arc<std::sync::Mutex<crate::display::GameQ
 type SceneLink = std::sync::Weak<dyn SceneHost>;
 
 pub(crate) struct Hosts<'a> {
+    pub(super) element_limit: usize,
     pub(super) leased_lists: Vec<u32>,
     pub(crate) game_queries: Option<GameLink>,
     scene: std::sync::OnceLock<std::sync::Mutex<SceneLink>>,
@@ -333,6 +334,7 @@ impl<'a> Hosts<'a> {
             functions.push(start..overloads.len());
         }
         Ok(Self {
+            element_limit: crate::environment::Environment::MAX_ELEMENTS,
             leased_lists: Vec::new(),
             functions,
             overloads,
