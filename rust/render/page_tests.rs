@@ -251,6 +251,46 @@ fn a_shot_needs_no_pictures_and_views_of_the_app_and_a_comparison_refuses_the_pa
     }
 }
 
+#[test]
+fn letters_with_colors_of_their_own_have_the_pixels_of_the_window() {
+    use loom_render::{runtime::Grid, software::paint_on_background};
+    let hex = concat!(
+        "4c4f4f4d0400050008f09f918bf09f8e8904f09f8e8906e29da4efb88f0923666630303030383000",
+        "0000000004030003000005011900031e080004333333333333d33f00030003000005021900031a16",
+        "0004000000000000e03f000300030000050319000400000000008034401200050400000001010003",
+        "00030001020300000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let size = Size { width: 60., height: 80. };
+    for scale in [1f32, 2.] {
+        with_glyphs(|glyphs| {
+            let surface = PageSurface { viewport: size, grid: Grid { backing: scale.into(), ..Default::default() }, ..Default::default() };
+            let mut host = DesktopMeasurer::new(scale.into());
+            let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+            let snapshot = page.snapshot().unwrap();
+            let mut native = NativePage::default();
+            let prepared = native.proof_scene(&snapshot).unwrap();
+            let runtime = prepared.frame();
+            let mut capture = Capture::open(60., 80., scale).unwrap();
+            capture.render(prepared.revision(), Input::Runtime(runtime)).unwrap();
+            let window = capture.expose().unwrap();
+            let window = window.as_raw().as_chunks::<4>().0;
+            if !window.iter().any(|&[r, g, b, _]| r.abs_diff(g).max(g.abs_diff(b)) > 60) {
+                return eprintln!("no color emoji font is installed, the colors are not compared");
+            }
+            let commands = [Command::Layers(TableRange { start: 0, count: runtime.display.layers.len() as u32 })];
+            let list = DisplayList { commands: &commands, ..Default::default() };
+            let screen = Surface { width: 60., height: 80., scale, effects: true };
+            let image = paint_on_background(screen, list, runtime, glyphs, &DesktopPictures, Some([0., 0., 0., 1.])).unwrap();
+            let worst = window.iter().zip(image.bgra().as_chunks::<4>().0).map(|(&[r, g, b, a], drawn)| {
+                [b, g, r, a].iter().zip(drawn).map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+            });
+            assert!(worst.max().unwrap() <= 2, "{scale}");
+        });
+    }
+}
+
 fn greeting() -> Vec<u8> {
     let hex = concat!(
         "4c4f4f4d040003000b48656c6c6f207468657265057469746c6500000000000403000200",
