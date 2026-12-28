@@ -621,6 +621,7 @@ final class RustPageChangeTests: XCTestCase {
         final class Listener: LoomViewPlugin {
             var renders = 0, scrolls = 0, moves = 0, holds = false
             func mouseMoved(_ view: LoomView, at point: CGPoint?) { if point != nil { moves += 1 } }
+            func wantsPress(_ view: LoomView, at point: CGPoint) -> Bool { view.hitID(at: point) { $0.hasPrefix("avatar-") } != nil }
             var blocksScrollFastPath: Bool { holds }
             func detach(_ view: LoomView) {}
             func didRender(_ view: LoomView) { renders += 1 }
@@ -637,6 +638,8 @@ final class RustPageChangeTests: XCTestCase {
         let frame = try XCTUnwrap(view.rustPage?.frame(of: "row23"))
         try mouse(view, .mouseMoved, frame.midX, frame.midY)
         XCTAssertEqual(listener.moves, 1); XCTAssertEqual(view.layoutMeasures, 0); XCTAssertEqual(realizedCount(in: view), 0)
+        try click(view, CGPoint(x: frame.midX, y: frame.midY))
+        XCTAssertEqual(view.layoutMeasures, 0); XCTAssertEqual(realizedCount(in: view), 0)
         listener.holds = true
         view.publish("count", .int(400)); view.updateNow(); flush(view)
         XCTAssertFalse(view.rustDeferredLayout); XCTAssertEqual(listener.renders, 2)

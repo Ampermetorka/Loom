@@ -3368,18 +3368,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         else if linkCursor { NSCursor.arrow.set(); linkCursor = false }
     }
 
-    private var usesTableRowPointerActivation: Bool {
-        runtime.document.meta["tableRowPointerActivation"]?.isTruthy == true
-    }
+    private var usesTableRowPointerActivation: Bool { runtime.document.meta["tableRowPointerActivation"]?.isTruthy == true }
 
     private var rustPress = false, rustHover = false
 
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String)? {
-        guard rustDeferredLayout, plugins.allSatisfy({ $0 is LoomRowPins || kind == 2 && listens($0) }), focused == nil, pointerLockState == nil, !runtime.lookHandlers, !usesNativeParagraphTextInteraction,
+        guard rustDeferredLayout, focused == nil, pointerLockState == nil, !runtime.lookHandlers, !usesNativeParagraphTextInteraction,
               hitTestDepthContainerID == nil, hostedSubviewPressRegions.isEmpty, onHostPrimaryPointer == nil, kind != 0 || onSegmentPick == nil,
               textSelection.element == nil, reorder == nil, pressed == nil, !event.modifierFlags.contains(.control) else { return nil }
-        let loc = event.locationInWindow
-        return rustPage?.pointer(kind, at: convert(loc, from: nil), window: loc, flags: event.modifierFlags.rawValue, extra: extra)
+        let loc = event.locationInWindow, point = convert(loc, from: nil)
+        guard plugins.allSatisfy({ $0 is LoomRowPins || listens($0) && (kind != 0 || !$0.wantsPress(self, at: point)) }) else { return nil }
+        return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra)
     }
 
     public override func mouseDown(with event: NSEvent) {
@@ -5524,12 +5523,9 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             pressed = nil
             setPressed(stale, false)
         }
-        guard !isRepeatedPointerMove(event) else { return }
-        guard trackPointerHover(at: event.locationInWindow) else { return }
+        guard !isRepeatedPointerMove(event), trackPointerHover(at: event.locationInWindow) else { return }
         let p = convert(event.locationInWindow, from: nil)
         if !followPageHover(event, at: p) {
-            leaveRustHover()
-            prepareInput()
             withPointerHits(at: p) {
                 updateLinkCursor(resolvedCursor(at: p))
                 updateTextActionHover(p)
@@ -5546,8 +5542,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard trackPointerHover(at: event.locationInWindow) else { return }
         let p = convert(event.locationInWindow, from: nil)
         if !(tracksPointerDuringDrag && LoomView.primaryButtonDown()), !followPageHover(event, at: p) {
-            leaveRustHover()
-            prepareInput()
             updateHover(p)
             updateChartHover(p)
         }
@@ -5556,8 +5550,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseExited(with event: NSEvent) { clearPointerHover() }
 
-    private func followPageHover(_ event: NSEvent, at point: CGPoint) -> Bool {
-        guard let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor else { return false }
+    private func followPageHover(_ event: NSEvent, at point: CGPoint, caller: StaticString = #function) -> Bool {
+        guard let name = pagePointer(2, event: event, extra: [.null, .bool(false)])?.cursor else { leaveRustHover(); prepareInput(caller); return false }
         rustHover = true
         updateLinkCursor(pointerCursor.map { $0(point) } ?? Self.cursor(named: name))
         return true
