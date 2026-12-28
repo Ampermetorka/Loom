@@ -2007,6 +2007,22 @@ public final class LoomRuntime {
         return row
     }
 
+    package func borrowRow(_ e: Element, row i: Int) -> Element? {
+        guard e.lazyRows?.isEmpty == true else { return realize(e, row: i) }
+        let node = nodes[Int(e.node)], kept = pending
+        guard !isPreparingLazyRowResource, let item = forEachItem(e, node: node, at: i) else { return nil }
+        meterEnter()
+        defer { pending = kept; meterLeave() }
+        let row = Element(node: e.node, kind: .group, scope: rowScope(e, node: node, item: item, index: i))
+        row.parent = e
+        row.key = rowKey(node, scope: row.scope, item: item)
+        liveElements += 1
+        row.children = buildElements(node.children) { instantiate($0, scope: row.scope, parent: row) }
+        dropGeometryTargets(in: row)
+        liveElements -= unregisterSubtree(row)
+        return row
+    }
+
     package func textProjectionSlots(for list: Element) -> [Int] {
         var dependencies = SlotSet()
         var visited = Set<Int32>()

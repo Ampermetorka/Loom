@@ -859,6 +859,9 @@ final class RustPageChangeTests: XCTestCase {
                 rows[1].forEachDescendant { if !$0.style.id.isEmpty { placed.append(page.rect(of: $0)) } }
                 XCTAssertEqual(placed, expected, "row \(index) at \(offset)")
                 XCTAssertGreaterThan(expected.count, 0)
+                XCTAssertTrue(page.showsRustRows, "the page stays with Rust")
+                XCTAssertEqual(page.runtime.lazyForEaches.first?.lazyRows?.count, 0, "no Swift row is kept")
+                XCTAssertFalse(page.runtime.hasPendingChanges)
             }
         }
     }

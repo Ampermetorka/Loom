@@ -2580,7 +2580,28 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let place = row.frame
         guard !row.style.id.isEmpty, var reader = answer([.string("rowFrames"), .string(row.style.id)], geometry: true, allowsPending: true) else { return false }
         defer { row.adoptSlot(place, under: row.parent) }
-        return adoptFrame(row, &reader) && reader.isAtEnd
+        return adoptRowFrame([row], &reader)
+    }
+
+    private func adoptRowFrame(_ elements: [Element], _ reader: inout LoomRustReader) -> Bool {
+        var next = elements[...]
+        while !reader.isAtEnd {
+            guard let size = reader.count(), var own = reader.slice(size), let node = own.count(), let kind = own.byte(),
+                  let direction = own.byte(), let choice = own.count(), let frame = own.rect() else { return false }
+            guard let at = next.firstIndex(where: { Int($0.node) == node && $0.kind.rawValue == kind }) else { continue }
+            let element = next[at]
+            next = next[(at + 1)...]
+            element.adoptRustFrame(frame, direction: direction, choice: choice)
+            element.rendered = true
+            if element.hasExtendedStyle { LoomView.notePose(element, LoomView.localPose(element) != nil) }
+            guard adoptRowFrame(element.children, &own) else { return false }
+        }
+        return true
+    }
+
+    func rowFrame(of id: String) -> CGRect? {
+        guard var reader = answer([.string("frame"), .string(id)], geometry: true, allowsPending: true) else { return nil }
+        return reader.rect()
     }
 
     private func adoptFrame(_ element: Element, _ reader: inout LoomRustReader) -> Bool {
