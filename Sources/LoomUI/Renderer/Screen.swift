@@ -140,9 +140,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         physicsSimulation?.sync()
         var children: [(String, UInt64)] = []
-        if embedded != nil || !inLayers.isEmpty {
-            nested.removeAll(keepingCapacity: true)
-            runtime.root.forEachDescendant { item in
+        if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {
+            (nestedBefore, nested) = (nested, [:])
+            defer { releaseRemovedChildren() }
+            runtime.root.forEachInSubtree { item in
                 guard item.kind == .media else { return }
                 let name = Painter.source(item)
                 guard let child = inLayers[name] ?? embedded?(name), nested[name] == nil,
@@ -150,13 +151,13 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                       child.permitsRustDisplay else { return }
                 prepare(child, for: item)
                 (child.parent, child.hostElement) = (self, item)
-                child.layoutOriginAtPaint = window(item).apply(.zero)
-                child.placement = window(item).then(placement)
+                let place = window(item)
+                (child.layoutOriginAtPaint, child.placement) = (place.apply(.zero), place.then(placement))
                 child.beginFrame(item.frame.size, scale: scale, time: time, rootScreen: frameRoot ?? self, number: frameNumber)
                 guard let result = child.prepareRustPage(child.size, scale, time) else { return }
                 nested[name] = child
                 child.drawsRustPage = true
-                child.rustPagePlace = (result.handle, child.size, scale)
+                child.rustPagePlace = result.children.isEmpty ? (result.handle, child.size, scale) : nil
                 children.append((name, result.handle))
             }
         }
@@ -773,6 +774,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if painter.isStage { place(canvas) } else { canvas.clipping(rect, radii, place) }
     }
 
+    private func releaseRemovedChildren() {
+        if let child = pressedChild, !nested.values.contains(where: { $0 === child }) {
+            if hosts(child) { child.cancelReorder(); child.releaseBar() }
+            else { settlePress(endsScrub: false) }
+        }
+        for child in nestedBefore.values where !nested.values.contains(where: { $0 === child }) {
+            child.cancelScroll(); child.releaseKeys()
+        }
+        nestedBefore = [:]
+    }
+
     private func beginFrame(_ size: CGSize, scale: Double, time: Double, rootScreen: Screen, number: UInt64) {
         let resumingFrames = frameRoot !== rootScreen || number &- frameNumber > 1
         (frameRoot, frameNumber) = (rootScreen, number)
@@ -973,19 +985,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if parent == nil { closeStaleMenu() }
         if parent == nil, let tip = tooltip { painter.paint(tooltip: tip.text, at: tip.at, in: size, tip.palette, on: canvas) }
         let hinting = PointerLock.paintHint(on: self, canvas, at: time)
-        if let child = pressedChild, !nested.values.contains(where: { $0 === child }) {
-            if hosts(child) {
-                child.cancelReorder()
-                child.releaseBar()
-            } else {
-                settlePress(endsScrub: false)
-            }
-        }
-        for child in nestedBefore.values where !nested.values.contains(where: { $0 === child }) {
-            child.cancelScroll()
-            child.releaseKeys()
-        }
-        nestedBefore = [:]
+        releaseRemovedChildren()
         let rowsChanged = hoveredRows != session.rowGeneration || landed
         hoveredRows = session.rowGeneration
         landed = false
