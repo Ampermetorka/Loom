@@ -2075,9 +2075,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard let frame = r.rect(), let radius = r.double() else { return nil }
         return (frame, CGFloat(radius))
     }
+    private func focusAddress(_ e: Element) -> Value? { e === tabTarget ? tabIdentity : address(e).map(Value.list) }
+    func stepIndex(_ e: Element, by delta: Int) -> Int? {
+        guard let target = focusAddress(e), var reply = answer([.string("stepIndex"), target, .int(delta)], allowsPending: true) else { return nil }
+        return reply.count()
+    }
     func tab(forward: Bool) -> Bool {
         guard view.rustDeferredLayout else { return false }
-        let from = view.focused.flatMap { $0 === tabTarget ? tabIdentity : address($0).map(Value.list) }
+        let from = view.focused.flatMap(focusAddress)
         guard view.focused == nil || from != nil, var reply = answer([.string("tabStop"), .bool(forward), from ?? .null], geometry: true),
               let next = reply.integer(8) else { return false }
         if next == .max { return true }

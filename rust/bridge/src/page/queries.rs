@@ -467,13 +467,17 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
+        [Input::Text("stepIndex"), target, Input::Int(direction @ (-1 | 1))] => {
+            use loom_runtime::controls::{actions::Actions, widgets};
+            let at = focus_target(page, target)??;
+            let session = page.snapshot().ok()?.session;
+            if session.instances().get(at as usize)?.kind != Kind::StepSlider as u8 { return None }
+            if let Some(Input::Int(next)) = Actions::default().adjustment(session, at, widgets::Kind::StepSlider, direction as i32).ok()? {
+                w.u32(next.try_into().ok()?)?;
+            }
+        }
         [Input::Text("tabStop"), Input::Bool(forward), from] => {
-            let current = match from {
-                Input::Null => None,
-                Input::Int(identity) => instance(page, identity),
-                Input::List([Input::Int(node), Input::Int(name)]) => Some(resolve(page, *node, *name)?),
-                _ => return None,
-            };
+            let current = focus_target(page, from)?;
             if let Some(next) = page.tab_stop(current, forward).ok()? {
                 let items = page.snapshot().ok()?.session.instances();
                 let item = items.get(next as usize)?;
@@ -2064,6 +2068,15 @@ fn hit_poses(page: &loom_runtime::page::Page<'_>, rest: &[Input<'_>]) -> Option<
     Some(poses)
 }
 
+fn focus_target(page: &loom_runtime::page::Page<'_>, target: Input<'_>) -> Option<Option<u32>> {
+    match target {
+        Input::Null => Some(None),
+        Input::Int(identity) => Some(instance(page, identity)),
+        Input::List([Input::Int(node), Input::Int(name)]) => Some(Some(resolve(page, *node, *name)?)),
+        _ => None,
+    }
+}
+
 fn resolve(page: &loom_runtime::page::Page<'_>, node: i64, name: i64) -> Option<u32> {
     let items = page.snapshot().ok()?.session.instances();
     items.iter().enumerate().position(|(i, item)| {
@@ -2079,6 +2092,28 @@ fn write_segments(page: &mut loom_runtime::page::Page<'_>, at: u32, w: &mut Writ
     w.count(slots.len())?;
     for s in slots { w.floats(&[s.x, s.y, s.width, s.height])?; }
     Some(())
+}
+
+#[test]
+fn keyboard_steps_resolve_the_focused_instance_and_stop_at_the_ends() {
+    let id = super::motion_tests::test_page(r#"state v = 0
+VStack {
+    StepSlider(value: $v, steps: ["One", "Two"]).id("first")
+    StepSlider(value: 1, steps: ["One", "Two"]).onChange { v = newValue }.id("second")
+}"#);
+    let named = |key| query(id, &[Input::Text("namedLayer"), Input::Text(key)]).unwrap();
+    let first = named("first");
+    let identity = Input::Int(i64::from_le_bytes(first[..8].try_into().unwrap()));
+    let second = named("second");
+    let number = |bytes: &[u8]| Input::Int(u32::from_le_bytes(bytes.try_into().unwrap()).into());
+    let address = [number(&second[8..12]), number(&second[12..])];
+    let step = |target, d| query(id, &[Input::Text("stepIndex"), target, Input::Int(d)]);
+    assert_eq!(step(identity, 1).unwrap(), 1u32.to_le_bytes());
+    assert!(step(identity, -1).unwrap().is_empty());
+    assert_eq!(step(Input::List(&address), -1).unwrap(), 0u32.to_le_bytes());
+    assert!(step(Input::List(&address), 1).unwrap().is_empty());
+    assert!(step(identity, 2).is_none());
+    assert!(crate::free(id));
 }
 
 #[test]

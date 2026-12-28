@@ -677,7 +677,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     @discardableResult
     func stepSlider(_ e: Element, by delta: Int) -> Bool {
-        guard e.kind == .stepSlider, isInteractive(e), let l: StepSliderLayer = pressLayer(e), let index = l.step(delta) else { return false }
+        guard e.kind == .stepSlider, isInteractive(e), let index = rustPage?.stepIndex(e, by: delta) else { return false }
         nativeChanged(e, .int(index))
         return true
     }
