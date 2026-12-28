@@ -179,7 +179,6 @@ public struct LoomPlacement {
     }
     public func forEachDescendant(_ visit: (LoomPlacement) -> Void) { item.forEachDescendant { visit(view.placement(of: $0)) } }
     public var isGliding: Bool { view.isGliding(item) }
-    public var animatedOffset: CGFloat? { view.animatedScrollOffset(of: item) }
     public var visualOffset: CGPoint { view.visualScrollOffset(of: item) }
     public func stopGlide() { view.scrollByUser(item, by: 0) }
     public func hold(_ position: LoomView.LoomScrollPosition) -> () -> Void {
