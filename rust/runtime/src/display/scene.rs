@@ -3598,8 +3598,8 @@ impl PageLayout {
     pub(crate) fn clips_children_with(&self, e: u32, kind: Kind, effects: Option<&Effects>) -> bool {
         let is_glass = effects.is_some_and(|fx| fx.glass().is_some_and(|g| g.lens || g.baked));
         let scrolls = matches!(kind, Kind::Scroll | Kind::HScroll);
-        let clips = scrolls || (self.paints[e as usize].clips || kind == Kind::InfiniteProgress) && !is_glass;
-        clips && effects.is_none_or(|effects| effects.path().is_none() && effects.plain_shadow == 0.0)
+        let clips = (self.paints[e as usize].clips || kind == Kind::InfiniteProgress) && !is_glass;
+        scrolls || clips && effects.is_none_or(|effects| effects.path().is_none() && effects.plain_shadow == 0.0)
     }
 
     fn put_dust(&self, e: u32, dust: super::media_dust::MediaDust, frame: Frame, clip: Frame, stage: Option<Stage>, pen: &mut Pen<'_>) {

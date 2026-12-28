@@ -1789,6 +1789,98 @@ fn rows_that_only_move_are_drawn_from_the_frame_before() {
 }
 
 #[test]
+fn a_hosted_page_does_not_inherit_the_parent_scroll_view() {
+    use loom_render::{bindings::PageScene, geometry::Affine, page_images::ImageAsset, page_paint::PagePaint};
+    let decode = |hex: &str| (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect::<Vec<_>>();
+    let parent = decode(concat!(
+        "4c4f4f4d040004000723313031303130056368696c640723313831383138000000000005110003110005010a0003780b0003",
+        "28001700031d0005020a0003780b00032800110003110005030a0003780b0003a0010000000101000300030001020c00020a",
+        "0003780b00037801030400000700",
+    ));
+    let child = decode(concat!(
+        "4c4f4f4d04000300036f776e1276696577706f7274203020302036302036300000000000010400041d0005017e0005020a00",
+        "03780b000328000000000700",
+    ));
+    let [red, green, blue] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+    let bands: Vec<u8> = [red, green, blue].iter().flat_map(|band| band.repeat(60 * 20)).collect();
+    let _guard = media::tests::exclusive();
+    let picture = resources::DecodedPicture::rgba(60, 60, &bands).unwrap();
+    let surface = |height| PageSurface { viewport: Size { width: 60., height }, ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut parent = Page::open_bytes(&parent, Trust::App, &[], &[], surface(60.), &mut host).unwrap();
+    let child = Page::open_bytes(&child, Trust::App, &[], &[], surface(20.), &mut host).unwrap();
+    let snapshot = child.snapshot().unwrap();
+    let mut resources = PageResources::default();
+    resources.images.prepare(&snapshot, Affine::IDENTITY, |_| Ok(Some(ImageAsset {
+        handle: picture.handle().unwrap(), size: surface(60.).viewport, tint: None, time: 0., grows: 1., viewport: None,
+    }))).unwrap();
+    let child = resources.scene(&snapshot, Prepared::default());
+    for scale in [1., 2.] {
+        let mut capture = Capture::open(60., 60., scale).unwrap();
+        for (distance, top) in [(0., 20), (10., 10), (-10., 20)] {
+            let page = parent.step(&[], &[Scroll { instance: 0, distance }], surface(60.), &mut host).unwrap();
+            let mut pages = Vec::new();
+            PagePaint::new(page.session)
+                .hosted_pages(page.display, &mut pages, |_, slot| Ok((slot.source == "child").then(|| child.frame())))
+                .unwrap();
+            assert_eq!(pages.len(), 1);
+            let scene = PageScene::new(&page, Prepared { hosted: &pages, ..Default::default() });
+            capture.render(scene.revision(), scene.frame()).unwrap();
+            let shot = capture.expose().unwrap();
+            let factor = scale as u32;
+            assert_eq!([3, 10, 16].map(|y| shot.get_pixel(30 * factor, (top + y) * factor).0), [red, green, blue]);
+        }
+    }
+}
+
+#[test]
+fn a_picture_attached_to_its_scroll_view_stays_in_place_while_its_row_moves() {
+    use loom_render::{
+        geometry::Affine,
+        page_images::ImageAsset,
+        runtime::{PageEvent, SlotId, StateInput},
+    };
+
+    let hex = concat!(
+        "4c4f4f4d04000900047475726e04736f6674047370696e01611276696577706f727420302030203630203630127669657770",
+        "6f7274203020302036302032301776696577706f727420336533382030203165333820363008696e66696e69747900030104",
+        "000000000000e03f0204000000000000e03f0304000000000000e03f000301010101010201010000081100020a0003780b00",
+        "0328000400051d0005047e0005050a0003780b0003284d0100000400051d0005047e0005050a0003780b0003284d01000004",
+        "00051d0005047e0005050a0003780b0003284d0100000400051d0005047e0005060a0003780b0003282f0101000400041d00",
+        "05047e0005070a0003780b0003280000000101000300060001020304050c00030d0005080f0005082f010201060700000700",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let [red, green, blue] = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+    let bands: Vec<u8> = [red, green, blue].iter().flat_map(|band| band.repeat(60 * 20)).collect();
+    let _guard = media::tests::exclusive();
+    let picture = resources::DecodedPicture::rgba(60, 60, &bands).unwrap();
+    let size = Size { width: 60., height: 60. };
+    let surface = PageSurface { viewport: size, ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut capture = Capture::open(60., 60., 1.).unwrap();
+    let mut shown = |turn: f64, soft: f64, spin: f64, distance: f64| {
+        let state = [turn, soft, spin].map(StateInput::Double);
+        let events: Vec<_> = state.into_iter().enumerate().map(|(slot, value)| PageEvent::Set(SlotId(slot as u32), value)).collect();
+        let snapshot = page.step(&events, &[Scroll { instance: 0, distance }], surface, &mut host).unwrap();
+        let mut resources = PageResources::default();
+        let asset = || ImageAsset { handle: picture.handle().unwrap(), size, tint: None, time: 0., grows: 1., viewport: None };
+        resources.images.prepare(&snapshot, Affine::IDENTITY, |_| Ok(Some(asset()))).unwrap();
+        let scene = resources.scene(&snapshot, Prepared::default());
+        capture.render(scene.revision(), scene.frame()).unwrap();
+        let shot = capture.expose().unwrap();
+        [10, 30, 50].map(|y| if turn == 0. { shot.get_pixel(30, y).0 } else { shot.get_pixel(59 - y, 30).0 })
+    };
+    for (turn, soft) in [(0., 0.), (0., 1.), (90., 0.), (90., 1.)] {
+        assert_eq!(shown(turn, soft, 0., 0.)[1..], [green, blue], "{turn} {soft}");
+        assert_eq!(shown(turn, soft, 0., 20.), [red, green, blue], "{turn} {soft}");
+        shown(turn, soft, 0., -20.);
+    }
+    assert_eq!(shown(0., 0., 20., 40.)[0], red);
+    assert_eq!(shown(0., 0., 0., 20.)[2], [0, 0, 0, 255]);
+}
+
+#[test]
 fn a_kept_row_shows_the_full_picture_after_its_preview() {
     let _guard = media::tests::exclusive();
     let bytes = kept_rows_page();
