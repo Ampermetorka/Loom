@@ -604,6 +604,7 @@ const DISPLACEMENT: u32 = 44;
 const GLASS_GROUP: u32 = 46;
 const FIN_CYCLE: u32 = 47;
 const ROTATING_ARC: u32 = 48;
+const ARC_ROW: f64 = 9.;
 const VECTOR_BITMAP: u32 = 49;
 const HELD: u32 = 50;
 const BELOW_NATIVES: u16 = 237;
@@ -1809,7 +1810,7 @@ impl Presenter {
                     style.color = color;
                     style.args[5] = scale;
                     node.path = PathRows::Owned(vec![
-                        [7., center[0], center[1], radius, 0., std::f64::consts::TAU, 0.],
+                        [ARC_ROW, center[0], center[1], radius, 0., std::f64::consts::TAU, 0.],
                         [4., 0., 0., 0., 0., 0., 0.],
                     ]);
                 }
