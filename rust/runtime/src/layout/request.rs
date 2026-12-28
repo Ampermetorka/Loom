@@ -313,6 +313,21 @@ impl PageLayout {
         Some((frame, f64::NAN))
     }
 
+    pub fn keyboard_offset(&self, scroll: u32, row: u32, inset: f64, direction: Option<i64>, previous: Option<u32>) -> Option<f64> {
+        let host = self.nearest(self.element(row as usize)?, false)?;
+        if self.instance(host) != Some(scroll) { return None }
+        let (frame, y) = self.reveal_location(row, scroll)?;
+        let seen = self.seen(host);
+        let start = y - inset;
+        let end = y + frame.height - (seen.size.height - seen.insets[1]);
+        if start >= seen.offset.y && end <= seen.offset.y { return None }
+        if let Some(direction) = direction {
+            let height = previous.and_then(|p| self.element(p as usize)).map_or(0., |e| self.reveal_frame(e).height);
+            return Some(if direction > 0 { start - height } else { end + height });
+        }
+        Some(if start < seen.offset.y { start } else { start.min(end) })
+    }
+
     fn seen(&self, scroll: u32) -> Seen {
         let tree = &self.layout.tree;
         let frame = tree.n(scroll).frame;

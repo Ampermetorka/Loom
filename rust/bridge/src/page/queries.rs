@@ -31,7 +31,7 @@ fn row_part(snapshot: &loom_runtime::page::Snapshot<'_, '_>, scope: Option<u32>,
     *reason = Reason::Absent;
     snapshot.session.mounted_rows(key, |parent, at| {
         let Some(list) = layout.element(parent as usize) else { return true };
-        if !layout.layout.tree.is_lazy(list) || root.is_some_and(|root| root != list && !layout.is_inside(list, root)) { return true }
+        if !layout.layout.tree.is_lazy(list) || !layout.layout.tree.is_live(list) || root.is_some_and(|root| root != list && !layout.is_inside(list, root)) { return true }
         if row.is_some() { *reason = Reason::Ambiguous; row = None; return false }
         row = Some(at);
         true
@@ -308,8 +308,13 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 }
             }
         }
-        [Input::Text("rows"), Input::Int(node)] => {
-            super::swipes::rows(&mut w, page.snapshot().ok()?.session, node)?;
+        [Input::Text("rowHandles"), Input::List(ways)] => {
+            let snapshot = page.snapshot().ok()?;
+            for row in row_ways::rows(page, ways)? {
+                let at = row.and_then(|id| snapshot.layout.mounted_instance(id));
+                w.u64(row.map_or(0, |id| id.0))?;
+                w.u32(at.unwrap_or(u32::MAX))?;
+            }
         }
         [Input::Text("foreground"), x, y] => {
             w.byte(page.foreground_hit(Point { x: number(x)?, y: number(y)? }).ok()?.into())?;
@@ -984,9 +989,10 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let tree = &snapshot.layout.layout.tree;
             let mut rows = Vec::new();
             let mut pending = Vec::new();
-            for (at, item) in items.iter().enumerate() {
+            let range = hit.map_or(0..items.len(), |(row, _)| row as usize..row as usize + 1);
+            for at in range {
+                let item = items.get(at)?;
                 let (Some(key), Some(index), Some(parent)) = (item.row_key, item.row_index, item.parent) else { continue };
-                if hit.is_some_and(|(row, _)| row as usize != at) { continue }
                 let list = snapshot.layout.element(parent as usize)?;
                 if root.is_some_and(|root| root != list && !snapshot.layout.is_inside(list, root)) { continue }
                 if !tree.is_lazy(list) || !tree.is_live(list) { continue; }
@@ -1100,6 +1106,20 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             let hint = super::optional_integer(hint)?;
             *reason = Reason::Absent;
             w.u32(page.with_session(|s| s.lazy_index_in(list, key, hint)).ok()??)?;
+        }
+        [Input::Text("keyboardRow"), key @ Input::Text(name), inset, direction, previous] => {
+            let snapshot = page.snapshot().ok()?;
+            if snapshot.revision != live.presented { *reason = Reason::Pending; return None }
+            let scroll = page.scroll_instance(None)?;
+            let row = row_part(&snapshot, Some(scroll), key, name, reason)?;
+            let previous = match previous {
+                Input::Null => None,
+                Input::Text(id) => row_part(&snapshot, Some(scroll), previous, id, &mut Reason::Absent),
+                _ => return None,
+            };
+            if let Some(y) = snapshot.layout.keyboard_offset(scroll, row, number(inset)?, super::optional_integer(direction)?, previous) {
+                w.floats(&[y])?;
+            }
         }
         [Input::Text("motionRow"), scope, key, Input::Text(name), scroll, distance] => {
             let snapshot = page.snapshot().ok()?;
@@ -2505,6 +2525,35 @@ fn scoped_rows_follow_the_presented_list_and_refuse_recycled_handles() {
     assert!(answer(id, guard.as_mut().unwrap(), &[Input::Text("motionRow"), Input::List(&stale), Input::Int(0), Input::Text("part"), Input::Null, Input::Double(0.)], &mut reason).is_none());
     assert!(matches!(reason, Reason::Stale));
     drop(guard);
+    assert!(crate::free(id));
+}
+
+#[test]
+fn keyboard_row_uses_the_key_and_preserves_the_previous_height() {
+    let id = super::motion_tests::test_page(r#"
+        ZStack { ScrollView {
+            List(spacing: 0) { for k in ["a", "b", "c", "d"] key k {
+                Rect().frame(width: 100, height: 80).id(k)
+            } }
+        }.frame(width: 100, height: 100) }
+    "#);
+    let (rev, node, identity) = super::with_page_snapshot(id, |s| {
+        let root = &s.session.instances()[0];
+        (s.revision, root.node.0, root.identity.0)
+    }).unwrap();
+    assert!(super::page_presented(id, rev));
+    let offset = |key, direction| query(id, &[Input::Text("keyboardRow"), Input::Text(key), Input::Int(7), direction, Input::Text("a")]);
+    let y = |bytes: Vec<u8>| f64::from_le_bytes(bytes.try_into().unwrap());
+    assert_eq!(y(offset("a", Input::Null).unwrap()), -7.);
+    assert_eq!(y(offset("b", Input::Null).unwrap()), 60.);
+    assert_eq!(y(offset("b", Input::Int(1)).unwrap()), -7.);
+    assert_eq!(y(offset("b", Input::Int(-1)).unwrap()), 140.);
+    assert!(offset("gone", Input::Null).is_none());
+    let root = [Input::Int(node.into()), Input::Int(0), Input::Null];
+    let answer = query(id, &[Input::Text("rowHandles"), Input::List(&[Input::List(&root)])]).unwrap();
+    assert_eq!(answer.len(), 12);
+    assert_eq!(answer[..8], identity.to_le_bytes());
+    assert_eq!(answer[8..], 0u32.to_le_bytes());
     assert!(crate::free(id));
 }
 

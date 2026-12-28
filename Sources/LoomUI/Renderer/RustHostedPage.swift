@@ -280,16 +280,10 @@ final class RustHostedPage {
         return scrolls.compactMap { scroll in
             var same = known[scroll.node] ?? []
             if same.count > 1 || scrolls.contains(where: { $0.node == scroll.node && $0.instance != scroll.instance }) {
-                guard let locals = locals(scroll.instance) else { return nil }
-                same = same.filter { $0.locals.elementsEqual(locals) }
+                same = handles(same).filter { $0.index == scroll.instance }.map(\.element)
             }
             return same.count == 1 ? (same[0], LoomRustPlace(same[0], scroll, lists: runtime.lazyForEaches)) : nil
         }
-    }
-
-    private func locals(_ instance: Int) -> [Value]? {
-        guard var reader = observe([.string("field"), .int(instance)]), reader.slice(4) != nil else { return nil }
-        return reader.values()
     }
 
     private func ask(_ request: [Value]) -> [Value]? {
@@ -297,27 +291,23 @@ final class RustHostedPage {
         return reader?.values()
     }
 
-    private func rows(_ node: Int32) -> (rust: [(id: Int, locals: [Value])], swift: [Element]) {
-        var elements: [Element] = []
-        runtime?.root.forEachInSubtree { if $0.node == node { elements.append($0) } }
-        return ((ask([.string("rows"), .int(Int(node))]) ?? []).compactMap {
-            guard case let .list(row) = $0, row.count == 2, case let .int(id) = row[0], case let .list(locals) = row[1] else { return nil }
-            return (id, locals)
-        }, elements)
-    }
-
-    private func pairs(_ node: Int32, with locals: (_ rust: [(id: Int, locals: [Value])]) -> [Value]?) -> [(id: Int, element: Element)] {
-        let (rust, swift) = rows(node)
-        guard let locals = locals(rust) else { return [] }
-        let ids = rust.filter { $0.locals == locals }, elements = swift.filter { $0.locals.elementsEqual(locals) }
-        return ids.count == elements.count ? zip(ids, elements).map { ($0.id, $1) } : []
+    private func handles(_ elements: [Element]) -> [(id: Int, index: Int, element: Element)] {
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let paths = elements.compactMap { way(to: $0, &known).map(Value.list) }
+        guard !paths.isEmpty, paths.count == elements.count, var reply = observe([.string("rowHandles"), .list(paths)]) else { return [] }
+        return elements.compactMap { e in
+            guard let id = reply.integer(8), let index = reply.count(), index != UInt32.max else { return nil }
+            return (Int(truncatingIfNeeded: id), index, e)
+        }
     }
 
     private func element(_ id: Int, _ node: Int32) -> Element? {
-        if let swiped, swiped.id == id, let e = swiped.element.element, e.parent != nil { return e }
-        let found = pairs(node) { $0.first { $0.id == id }?.locals }.first { $0.id == id }?.element
-        if let found { swiped = (id, Weak(element: found)) }
-        return found
+        var candidates: [Element] = []
+        runtime?.root.forEachInSubtree { if $0.node == node { candidates.append($0) } }
+        let matches = handles(candidates).filter { $0.id == id }
+        guard matches.count == 1 else { return nil }
+        swiped = (id, Weak(element: matches[0].element))
+        return matches[0].element
     }
 
     func takeCalls(_ name: String) -> [(Element, Value)] {
@@ -353,7 +343,7 @@ final class RustHostedPage {
     private func giveSwipes() -> Bool {
         guard usesSwipes, holdsSwipes, let session else { return false }
         holdsSwipes = false
-        let rows = swipes.given { e in pairs(e.node) { _ in Array(e.locals) }.first { $0.element === e }?.id }
+        let rows = swipes.given { handles([$0]).first?.id }
         guard isSwiping || !rows.isEmpty else { return false }
         return session.request([.string("swipes"), .list(rows.map(\.value))]) != nil
     }
@@ -502,7 +492,7 @@ final class RustHostedPage {
         let node = Value.int(Int(element.node)), way: [Value]
         if let parent = element.parent {
             guard let before = self.way(to: parent, &known) else { return nil }
-            if let key = runtime.loopKey(of: element) { way = before + [node, .int(-1), key] }
+            if parent.kind == .forEach { way = before + [node, .int(-1), element.key] }
             else { way = before + [node, .int(parent.children.prefix { $0 !== element }.filter { $0.node == element.node }.count), .null] }
         } else {
             guard element === runtime.root else { return nil }

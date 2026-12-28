@@ -424,6 +424,12 @@ public extension LoomView {
         return (viewRect(fromProjection: frame), viewRect(fromProjection: visible))
     }
 
+    func revealRow(_ key: String, topInset: CGFloat, direction: Int? = nil, previous: String? = nil) {
+        guard var reader = presentedPage?.observe([.string("keyboardRow"), .string(key), .double(topInset), direction.map(Value.int) ?? .null, previous.map(Value.string) ?? .null]),
+              let y = reader.double(), reader.isAtEnd, let owner = firstScroll() else { return }
+        scroll(owner, toOffset: y, animated: false)
+    }
+
     func renderedRows(presentation: Bool = false) -> [LoomRenderedRow] { rows(nil, presentation, []) }
     func visibleRows(within scope: String? = nil) -> [LoomRenderedRow] {
         let r = projectedRect(fromView: visibleRect)
