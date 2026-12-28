@@ -1152,7 +1152,7 @@ pub(crate) fn open_hosted(
                 let (deferred, lookup) = match mode {
                     [] => (false, false),
                     [Input::Bool(true)] => (true, false),
-                    [Input::Bool(true), Input::Text("rawInputs" | "translations")] => (true, true),
+                    [Input::Bool(deferred), Input::Text("rawInputs" | "translations")] => (*deferred, true),
                     _ => return None,
                 };
                 let edges = insets(settings)?;

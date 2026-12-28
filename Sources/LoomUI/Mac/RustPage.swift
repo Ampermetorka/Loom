@@ -136,7 +136,7 @@ final class LoomRustSession: LoomPageSession {
             if case let .list(items) = value, items.count >= 256 { return .list([.int(slot), .null, .int(items.count), .bool(true)]) }
             return .list([.int(slot), value])
         }
-        let mode: [Value] = displayOnly ? [] : LoomSwiftTrial.rustOnly ? [.bool(true), .string("rawInputs")] : [.bool(true)]
+        let mode: [Value] = LoomSwiftTrial.rustOnly ? [.bool(!displayOnly), .string("rawInputs")] : displayOnly ? [] : [.bool(true)]
         let config = LoomRustPacket(.list([settings, Self.bindings(runtime), .list(initial), colors, backdrop] + mode), compact: true)
         guard let page = LoomRustHandle(LoomRustOpenPage(document, document.count, UInt32(runtime.trust.rawValue), config.bytes, config.bytes.count, id, Self.ask)) else { return nil }
         handle = page; chunks = []; chunkShapes = []
