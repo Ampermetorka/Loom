@@ -704,6 +704,18 @@ fn anchored(target: &str) -> PointerPage {
 }
 
 #[test]
+fn page_pointer_hosted_editors() {
+    for &target in ANCHOR_ELEMENTS.iter().filter(|s| s.contains("Field") || s.starts_with("TimePicker") || s.starts_with("KeyEntry")) {
+        let page = anchored(target);
+        if target.starts_with("SearchField") || target.starts_with("KeyEntry") {
+            let reply = page.send(2, page.center(), &[vec![0], vec![1]]);
+            assert!(reply.windows(5).any(|r| r == b"iBeam"), "{target}");
+        }
+        page.exercise();
+    }
+}
+
+#[test]
 fn page_pointer_charts() {
     for &target in ANCHOR_ELEMENTS.iter().filter(|s| s.contains("Chart")) {
         anchored(target).exercise();

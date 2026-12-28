@@ -1364,14 +1364,14 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn pointer_route_with_platform(
-        &mut self, point: Point, press: bool, platform_reorder: bool, platform_ripples: bool,
+        &mut self, point: Point, press: bool, platform_controls: bool, platform_ripples: bool,
         mut text_hit: impl FnMut(&crate::layout::page::TextSpot, &Session<'_>) -> bool,
     ) -> Result<crate::controls::page::PointerRoute> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
         let scene = interaction.view.scene().ok_or(Error::PageFault)?;
         let (session, layout, revision, known) = (&self.session, &self.layout, self.revision, &mut interaction.rich_text);
-        Ok(scene.pointer_route(session, point, press, platform_reorder, platform_ripples, |hit, selectable| {
+        Ok(scene.pointer_route(session, point, press, platform_controls, platform_ripples, |hit, selectable| {
             let instance = hit.instance;
             let interactive = selectable || match *known {
                 Some((at, text, is_rich)) if (at, text) == (revision, instance) => is_rich,

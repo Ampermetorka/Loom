@@ -273,7 +273,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         | Control::Pinch { .. } | Control::DragBegin { .. } | Control::DragEnd { .. })
                         && live.page.monitors_pinches().ok()?;
                     let flags = u8::from(allows_focus) | u8::from(monitors) << 1 | u8::from(handled) << 2 | u8::from(selection) << 3
-                        | u8::from(live.page.checks_window()) << 4;
+                        | u8::from(live.page.checks_window()) << 4 | u8::from(route == PointerRoute::Editor) << 5;
                     live.surface = surface;
                     let hold = match event {
                         Control::ClickPress { .. } => live.page.hold_deadline().map(|due| (due - surface.now).max(0.)),

@@ -23,6 +23,7 @@ use crate::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PointerRoute {
     Platform,
+    Editor,
     Page,
     Drag,
 }
@@ -65,7 +66,7 @@ impl Scene<'_> {
         Ok((glass, opening))
     }
 
-    pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_reorder: bool, platform_ripples: bool, mut text_hit: impl FnMut(super::hit::Hit, bool) -> bool) -> PointerRoute {
+    pub(crate) fn pointer_route(&self, session: &Session<'_>, point: Point, press: bool, platform_controls: bool, platform_ripples: bool, mut text_hit: impl FnMut(super::hit::Hit, bool) -> bool) -> PointerRoute {
         let mut walk = super::hit::HitWalk::default();
         if press && self.bar_at(&mut walk, point).is_some() {
             return PointerRoute::Page;
@@ -75,21 +76,23 @@ impl Scene<'_> {
         let values = session.values();
         let instances = session.instances();
         let props = |id: u32| instances[id as usize].properties.slice(session.properties()).unwrap_or_default();
-        let platform = walk.first(&self.tree, self.root, point, |hit| {
+        let stop = walk.first(&self.tree, self.root, point, |hit| {
             let t = &self.targets[hit.instance as usize];
-            if !press && t.is_cursor_field && t.on_text_action.is_none() && !t.scrub_hover
-                && instances[hit.instance as usize].kind != Element::KeyEntry as u8
-            {
+            if t.control.kind == Kind::Field {
+                if !press { return false; }
+                if platform_controls { return true; }
+                if super::batch::pressed(&mut super::hit::HitWalk::default(), self, point).is_some_and(|p| p.instance == hit.instance) {
+                    route = PointerRoute::Editor;
+                    return true;
+                }
                 return false;
             }
-            if t.is_picker || t.control.kind == Kind::Field {
-                return true;
-            }
+            if t.is_picker { return true; }
             if press {
                 if t.on_drag.is_some() && !t.control.disabled {
                     route = PointerRoute::Drag;
                 }
-                if platform_reorder && std::iter::successors(Some(hit.instance), |&at| instances[at as usize].parent)
+                if platform_controls && std::iter::successors(Some(hit.instance), |&at| instances[at as usize].parent)
                     .any(|at| props(at).iter().any(|p| p.key == 114 && p.action.is_some()))
                 {
                     return true;
@@ -106,8 +109,8 @@ impl Scene<'_> {
             }
             false
         });
-        if platform.is_some() {
-            return PointerRoute::Platform;
+        if stop.is_some() {
+            return if route == PointerRoute::Editor { route } else { PointerRoute::Platform };
         }
         if let Some((hit, t)) = text
             && t.is_text && !t.control.busy && text_hit(hit, t.selectable || t.on_text_action.is_some())
