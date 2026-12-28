@@ -264,6 +264,14 @@ impl ColorGeometry {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ColorTouch {
+    Press(Point),
+    Drag(Point),
+    Release,
+    Cancel,
+}
+
 pub struct ColorPicker {
     pub color: Hsv,
     shown: Option<u32>,
@@ -307,13 +315,17 @@ impl ColorPicker {
         else {
             return Ok(());
         };
+        self.show_rgb(next, codec);
+        Ok(())
+    }
+
+    pub(crate) fn show_rgb(&mut self, next: u32, codec: &impl ColorComponents) {
         if self.shown != Some(next) {
             if self.shown.is_none() || next != codec.pack(self.color) {
                 self.color = codec.unpack(next);
             }
             self.shown = Some(next);
         }
-        Ok(())
     }
     pub fn press(
         &mut self,

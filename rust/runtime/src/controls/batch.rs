@@ -1,5 +1,6 @@
 use super::{
     choice::{ChoiceInput, Steps},
+    pickers::ColorTouch,
     segments::Touch,
     Point,
     gesture::{DragGesture, DragReport, FingerDrag, FingerEvent, FingerStep, Reach},
@@ -156,7 +157,7 @@ impl Target {
     }
 
     fn picks_color(&self) -> bool {
-        self.is_picker && self.control.kind != Kind::Field && !self.control.disabled
+        self.is_picker && self.control.kind != Kind::Field && !self.control.disabled && !self.control.busy
     }
 
     pub fn is_pointer_control(&self) -> bool {
@@ -399,6 +400,10 @@ pub enum Change {
     Pick {
         instance: u32,
         index: usize,
+    },
+    TouchColor {
+        instance: u32,
+        touch: ColorTouch,
     },
     TouchTitles {
         instance: u32,
@@ -896,9 +901,16 @@ impl Controls {
                         && let Some(hit) = pressed(&mut self.walk, scene, point)
                         && let t = scene.targets[hit.instance as usize]
                         && t.takes_press()
-                        && !t.is_picker
                     {
                         let state = PointerPress::new(t.control, point, t.checks_window);
+                        if t.is_picker {
+                            if t.picks_color() {
+                                let instance = hit.instance;
+                                self.changes.push(Change::TouchColor { instance, touch: ColorTouch::Press(hit.point) });
+                                self.press = Some(Press { tracking: Tracking::Color, instance, state, due: None });
+                            }
+                            continue;
+                        }
                         let switch = match t.control.kind {
                             Kind::Toggle if !t.control.disabled => Some((hit.instance, hit.point)),
                             Kind::Toggle => None,
@@ -1032,6 +1044,10 @@ impl Controls {
                                 if let Some(choice) = choice {
                                     self.steps.drag(t.identity, choice, p);
                                 }
+                            } else if let Tracking::Color = press.tracking {
+                                if t.picks_color() {
+                                    self.changes.push(Change::TouchColor { instance: id, touch: ColorTouch::Drag(p) });
+                                }
                             } else if let Tracking::Slider(slide) = &mut press.tracking {
                                 if t.control.mirrored {
                                     p.x = frame.width - p.x;
@@ -1099,6 +1115,11 @@ impl Controls {
                     };
                     let c = t.control;
                     let id = press.instance;
+                    if let Tracking::Color = press.tracking {
+                        let touch = if cancelled || !t.picks_color() { ColorTouch::Cancel } else { ColorTouch::Release };
+                        self.changes.push(Change::TouchColor { instance: id, touch });
+                        continue;
+                    }
                     if let Tracking::Slider(slide) = press.tracking {
                         if let Some(slider) = SliderInput::find(scene.sliders, id) {
                             let local = if cancelled {
@@ -1971,6 +1992,9 @@ impl Controls {
             self.changes.push(Change::EndSwitchPreview {
                 instance: *toggle,
             });
+        }
+        if let Some(Press { instance, tracking: Tracking::Color, .. }) = self.press {
+            self.changes.push(Change::TouchColor { instance, touch: ColorTouch::Cancel });
         }
         if let Some(Press {
             instance,
@@ -2880,6 +2904,11 @@ impl Controls {
     pub(crate) fn rebind(&mut self, captured: CapturedInstances, session: &mut crate::session::Session<'_>) {
         let hovered = self.hover.is_some();
         self.rebind_instances(captured, session.instances());
+        if let Some(Press { instance, tracking: Tracking::Color, .. }) = self.press
+            && !crate::access::can_adjust(session, instance).unwrap_or(false)
+        {
+            self.press = None;
+        }
         if self.keeps_hovered && hovered && self.hover.is_none() {
             self.hover_is_removed = true;
             session.lose_hovered();

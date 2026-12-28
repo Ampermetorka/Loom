@@ -373,6 +373,10 @@ impl Scene {
         true
     }
 
+    pub(crate) fn touch_color(&mut self, id: InstanceId, frame: Frame, touch: crate::controls::pickers::ColorTouch) -> Option<u32> {
+        self.pickers.get_mut(id)?.touch(frame, touch)
+    }
+
     pub(crate) fn preview_bar(&mut self, id: InstanceId, fraction: Option<f64>) -> bool {
         self.bars.get_mut(id).is_some_and(|bar| bar.preview(fraction))
     }

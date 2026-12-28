@@ -2066,9 +2066,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return blocked != 0
     }
 
-    func field(_ kind: NodeKind, at point: CGPoint) -> Element? {
+    func fieldID(_ kind: NodeKind, at point: CGPoint) -> UInt64? {
         let p = view.projectedPoint(fromView: point)
-        guard var reader = answer([.string("fieldAt"), .int(Int(kind.rawValue)), .double(p.x), .double(p.y)], geometry: true), let identity = reader.integer(8) else { return nil }
+        var reader = answer([.string("fieldAt"), .int(Int(kind.rawValue)), .double(p.x), .double(p.y)], geometry: true)
+        return reader?.integer(8)
+    }
+
+    func field(_ kind: NodeKind, at point: CGPoint) -> Element? {
+        guard let identity = fieldID(kind, at: point) else { return nil }
         return (drawn[identity << 8 | UInt64(LoomMacResource.control.rawValue)]?.layer as? FieldLayer)?.owner
     }
 

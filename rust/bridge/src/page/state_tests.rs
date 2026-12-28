@@ -734,6 +734,55 @@ fn page_pointer_hosted_editors() {
 }
 
 #[test]
+fn page_pointer_color_picker_tracks_the_part_and_reports_changes() {
+    let page = PointerPage::open(r##"
+        state seen = []
+        state color = "#ff0000"
+        ColorPicker(color: color).frame(width: 100, height: 80).id("target")
+            .onChange { color = newValue; seen.append(color) }
+    "##);
+    let release = [vec![0], vec![1]];
+    page.send(0, [50., 20.], &[int(1)]);
+    page.send(6, [50., 20.], &[int(3)]);
+    page.send(6, [50., 58.], &[int(3)]);
+    page.send(1, [50., 58.], &release);
+    assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(),
+        list(&[text("#80ffff"), text("#ffffff"), text("#ffffff")]));
+    page.send(0, [50., 0.], &[int(1)]);
+    page.send(1, [50., 0.], &release);
+    for (x, expected) in [(58., "#000000"), (42., "#00ffff")] {
+        page.send(0, [50., 52.], &[int(1)]);
+        page.send(6, [x, 52.], &[int(3)]);
+        page.send(1, [x, 52.], &release);
+        assert_eq!(ask(page.0, &[text("read"), int(1)]).unwrap(), text(expected));
+    }
+    page.exercise();
+}
+
+#[test]
+fn page_pointer_color_picker_stops_when_temporarily_blocked() {
+    let page = PointerPage::open(r##"
+        state locked = false
+        state busy = false
+        state count = 0
+        VStack {
+            ColorPicker(color: "#ff0000").frame(width: 100, height: 80)
+                .disabled(locked).onChange { count += 1 }
+        }.busy(busy)
+    "##);
+    for slot in 0..2 {
+        page.send(0, [50., 20.], &[int(1)]);
+        for value in [2, 1] {
+            ask(page.0, &[text("send"), int(2), list(&[int(0), int(slot), vec![value]])]).unwrap();
+            ask(page.0, &[text("render"), list(&[100, 80, 2, 1, 1, 0, 0, 0].map(int)), list(&[])]).unwrap();
+        }
+        page.send(6, [80., 15.], &[int(3)]);
+        page.send(1, [80., 15.], &[vec![0], vec![1]]);
+        assert_eq!(ask(page.0, &[text("read"), int(2)]).unwrap(), int(slot + 1));
+    }
+}
+
+#[test]
 fn page_pointer_charts() {
     for &target in ANCHOR_ELEMENTS.iter().filter(|s| s.contains("Chart")) {
         anchored(target).exercise();

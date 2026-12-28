@@ -87,7 +87,7 @@ impl Scene<'_> {
                 }
                 return false;
             }
-            if t.is_picker { return true; }
+            if t.is_picker { return false; }
             if press {
                 if t.on_drag.is_some() && !t.control.disabled {
                     route = PointerRoute::Drag;
@@ -1065,6 +1065,7 @@ impl ControlPage {
             target.is_text = n.kind == Element::Text;
             has_text_actions |= target.on_text_action.is_some();
             has_selectable_text |= target.is_text && target.selectable;
+            target.declines_focus |= n.kind == Element::ColorPicker;
             has_declines_focus |= target.declines_focus;
             has_look_handlers |= target.on_look.is_some();
             has_morph_radius |= target.morph_radius.is_some();

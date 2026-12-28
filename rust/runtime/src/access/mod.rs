@@ -198,7 +198,7 @@ fn as_string(values: Values<'_>, value: Value) -> Result<Option<String>> {
     })
 }
 
-pub(crate) fn can_adjust_chart(session: &Session<'_>, instance: u32) -> Result<bool> {
+pub(crate) fn can_adjust(session: &Session<'_>, instance: u32) -> Result<bool> {
     Ok(!actions::holds(session, instance, key::DISABLED)? && !actions::waits(session, instance)?)
 }
 

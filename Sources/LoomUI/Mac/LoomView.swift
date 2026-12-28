@@ -5343,9 +5343,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         guard let event = NSApp?.currentEvent, event.type == .leftMouseDown,
               let window, event.window == nil || event.window === window else { return true }
         let point = convert(event.locationInWindow, from: nil)
-        if pointerDeclinesFocus(at: point) || colorPicker(at: point) != nil || timePicker(at: point) != nil || codeField(at: point) != nil || keyEntry(at: point) != nil || tokenField(at: point) != nil || searchField(at: point) != nil { return false }
-        guard let preservesPointerFocus else { return true }
-        return !preservesPointerFocus(point)
+        if pointerDeclinesFocus(at: point) || hitsColorPicker(point) || timePicker(at: point) != nil || codeField(at: point) != nil || keyEntry(at: point) != nil || tokenField(at: point) != nil || searchField(at: point) != nil { return false }
+        return preservesPointerFocus?(point) != true
     }
 
     private func editorMouseDown(_ event: NSEvent, _ p: CGPoint) -> Bool {
@@ -5358,39 +5357,35 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return hit(runtime.root, p) { !cover.hides($0) && $0.kind == kind }.map { rustPage?.hostedInput(for: $0.0) ?? $0.0 }
     }
 
+    private func hitsColorPicker(_ p: CGPoint) -> Bool {
+        rustDeferredLayout ? rustPage?.fieldID(.colorPicker, at: p) != nil : colorPicker(at: p) != nil
+    }
     private func colorPicker(at p: CGPoint) -> ColorPickerLayer? {
-        guard renderer.colorPickersCount > 0 || rests(.colorPicker), let e = uncoveredControl(.colorPicker, at: p) else { return nil }
-        return pressLayer(e)
+        (renderer.colorPickersCount > 0 || rests(.colorPicker)) ? uncoveredControl(.colorPicker, at: p).flatMap(pressLayer) : nil
     }
 
     private func colorPickerMouseDown(_ p: CGPoint) -> Bool {
         guard let l = colorPicker(at: p), let e = l.owner else { return false }
-        if e.style.disabled || isBusy(e) {
-            l.cancelTracking()
-            return true
-        }
+        if e.style.disabled || isBusy(e) { l.cancelTracking(); return true }
         colorPickerTracking = e
         nativeChanged(e, .string(l.press(at: l.convert(p, from: content))))
         return true
     }
 
     private func takeFocus(at point: CGPoint) {
-        if acceptsFocus, !pointerDeclinesFocus(at: point), preservesPointerFocus?(point) != true {
-            window?.makeFirstResponder(self)
-        }
+        guard acceptsFocus, !pointerDeclinesFocus(at: point), preservesPointerFocus?(point) != true else { return }
+        window?.makeFirstResponder(self)
     }
 
     public var firstMouse: ((NSEvent?) -> Bool)?
-
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         if let event, event.window == nil || event.window === window {
             let point = convert(event.locationInWindow, from: nil)
-            if colorPicker(at: point) != nil { return false }
+            if hitsColorPicker(point) { return false }
             if timePicker(at: point) != nil || codeField(at: point) != nil || keyEntry(at: point) != nil { return true }
             if tokenField(at: point) != nil || searchField(at: point) != nil { return false }
         }
-        if let firstMouse { return firstMouse(event) }
-        return documentTextInput?.acceptsFirstMouse(event) ?? true
+        return firstMouse?(event) ?? documentTextInput?.acceptsFirstMouse(event) ?? true
     }
 
     func pageTakesClick(at point: CGPoint) -> Bool? { hitTestDepthContainerID == nil ? rustPage?.hasControl(at: projectedPoint(fromView: point), painted: true) : nil }

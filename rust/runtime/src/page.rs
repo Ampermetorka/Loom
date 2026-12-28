@@ -754,7 +754,7 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn spoken_chart_step(&mut self, instance: u32, index: usize) -> Result<Option<access::SpokenChartChange>> {
-        if !access::can_adjust_chart(&self.session, instance)? {
+        if !access::can_adjust(&self.session, instance)? {
             return Ok(None);
         }
         self.layout.spoken_chart_step(&self.session, instance, index)
@@ -995,7 +995,7 @@ impl<'doc> Page<'doc> {
                 }
             }
             if let AccessAction::Chart(index) = action {
-                change = if access::can_adjust_chart(&self.session, instance)? {
+                change = if access::can_adjust(&self.session, instance)? {
                     self.layout.chart_step(&self.session, instance, index as usize)?
                 } else {
                     None
@@ -2811,8 +2811,19 @@ impl<'doc> Page<'doc> {
                 }
                 let mut redraws = stays;
                 let mut chosen = Vec::new();
-                let mut pie_picks: Vec<(u32, String)> = Vec::new();
+                let mut picked_values: Vec<(u32, String)> = Vec::new();
                 for &change in changes {
+                    if let Change::TouchColor { instance, touch } = change
+                        && let Some(target) = interaction.view.targets().get(instance as usize)
+                        && let Some(element) = self.layout.element(instance as usize)
+                        && let Some(scene) = self.display.drawing_mut()
+                    {
+                        let frame = self.layout.layout.tree.n(element).frame;
+                        if let Some(rgb) = scene.touch_color(target.identity, frame, touch) {
+                            picked_values.push((instance, format!("#{rgb:06x}")));
+                        }
+                        redraws = true;
+                    }
                     changed |= matches!(
                         change,
                         Change::Focus(_)
@@ -2831,7 +2842,7 @@ impl<'doc> Page<'doc> {
                     {
                         let frame = self.layout.layout.tree.n(element).frame;
                         if let Some(sector_id) = scene.click_pie(target.identity, pie, frame, [point.x, point.y], surface.now) {
-                            pie_picks.push((instance, sector_id));
+                            picked_values.push((instance, sector_id));
                         }
                         redraws = true;
                     }
@@ -2879,9 +2890,9 @@ impl<'doc> Page<'doc> {
                         changed = true;
                     }
                 }
-                if !pie_picks.is_empty() {
+                if !picked_values.is_empty() {
                     let captured = interaction.controls.capture(session);
-                    for (instance, sector_id) in pie_picks {
+                    for (instance, value) in picked_values {
                         let has_change = session
                             .instances()
                             .get(instance as usize)
@@ -2891,7 +2902,7 @@ impl<'doc> Page<'doc> {
                             session.step(&[Event::ActivateWith {
                                 instance,
                                 property: 36,
-                                arguments: &[crate::session::Input::Text(&sector_id)],
+                                arguments: &[crate::session::Input::Text(&value)],
                             }])?;
                             changed = true;
                         }
