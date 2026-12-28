@@ -38,6 +38,20 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             w.byte(if field { 2 } else { state })?;
         }
         [Input::Text("mediaSlots")] => super::media_slots::write(page, &mut w)?,
+        [Input::Text("mediaInside"), target] => {
+            let at = match target {
+                Input::Text(name) => page.named_instance(name)?,
+                Input::List([Input::Int(node), Input::Int(ordinal)]) => resolve(page, *node, *ordinal)?,
+                _ => return None,
+            };
+            let snapshot = page.snapshot().ok()?;
+            let layout = snapshot.layout;
+            let root = layout.element(at as usize)?;
+            let slots = snapshot.session.instances().iter().enumerate().filter(|(i, item)| {
+                item.kind == Kind::Media as u8 && layout.element(*i).is_some_and(|e| e == root || layout.is_inside(e, root))
+            });
+            for (_, item) in slots { w.u64(item.identity.0)?; }
+        }
         [Input::Text("platformNodes"), Input::Bool(pins)] => {
             let session = page.snapshot().ok()?.session;
             let all = session.instances();
@@ -968,6 +982,22 @@ ScrollView {
                 assert_eq!(query(id, &[Input::Text("rect"), Input::Int(node.into()), Input::Int(ordinal.into())]).unwrap(), frame);
             }
         }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn backing_uses_media_identities_only_from_the_requested_branch() {
+        let id = test_page(r#"VStack {
+            HStack { Media("one").id("inside") }.id("row")
+            Media("two").id("outside")
+        }"#);
+        let named = |key| query(id, &[Input::Text("namedLayer"), Input::Text(key)]).unwrap();
+        let slots = |key| query(id, &[Input::Text("mediaInside"), Input::Text(key)]).unwrap();
+        assert_eq!(slots("row"), named("inside")[..8]);
+        assert_eq!(slots("outside"), named("outside")[..8]);
+        let layer = named("inside");
+        let address = layer[8..].chunks_exact(4).map(|v| Input::Int(i64::from(u32::from_le_bytes(v.try_into().unwrap())))).collect::<Vec<_>>();
+        assert_eq!(query(id, &[Input::Text("mediaInside"), Input::List(&address)]).unwrap(), slots("row"));
         assert!(crate::free(id));
     }
 

@@ -486,6 +486,21 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         }
         return returned
     }
+    func mediaLayers(in element: Element, outside layers: [CALayer]) -> [CALayer] {
+        guard !mediaElements.isEmpty || !fieldLayers.isEmpty else { return [] }
+        let target = element.style.id.isEmpty ? address(element).map(Value.list) : .string(element.style.id)
+        guard let target, var reply = observe([.string("mediaInside"), target]) else { return [] }
+        var result: [CALayer] = []
+        while let key = reply.integer(8) {
+            let id = key << 8 | UInt64(LoomMacResource.media.rawValue)
+            guard let slot = mediaElements[key] ?? (drawn[id]?.layer as? FieldLayer)?.owner,
+                  let layer = view.nativeView(for: slot)?.layer, layer.superlayer != nil,
+                  !layers.contains(where: { layer.isDescendant(of: $0) }) else { continue }
+            result.append(layer)
+        }
+        return result
+    }
+
     func forgetMediaSlots(keepingDetached: Bool = false) {
         borrowedSlots.removeAll { if $0.element.kind == .media { return false }; $0.restore(); return true }
         if keepingDetached && borrowedSlots.isEmpty { return }

@@ -117,7 +117,9 @@ enum LoomElementCapture {
             let page = view.captureLayers(of: element)
             pageCount = page?.count
             var layers = page ?? parts.compactMap { $0.appKitLayer }
-            if withHosted {
+            if withHosted, page != nil, let live = view.rustPage {
+                layers += live.mediaLayers(in: element, outside: layers)
+            } else if withHosted {
                 let hosted = LoomRowMotion.nativeLayers(in: element, view: view, rowLayers: layers)
                 layers.append(contentsOf: hosted)
                 if element.kind == .media, let own = view.nativeView(for: element)?.layer, own.superlayer != nil,
@@ -127,8 +129,9 @@ enum LoomElementCapture {
         }
 
         func isAttached(_ element: Element, in view: LoomView) -> Bool {
-            guard let count = pageCount, count > 0, let root = view.layer, let current = view.captureLayers(of: element) else { return false }
-            return layers.prefix(count).elementsEqual(current, by: ===) && current.allSatisfy { $0.isDescendant(of: root) }
+            guard let count = pageCount, !layers.isEmpty, let root = view.layer, var current = view.captureLayers(of: element), current.count == count else { return false }
+            if count < layers.count, let page = view.rustPage { current += page.mediaLayers(in: element, outside: current) }
+            return layers.elementsEqual(current, by: ===) && current.allSatisfy { $0.isDescendant(of: root) }
         }
 
         func picture(_ element: Element, in view: LoomView, frame: CGRect, scale: CGFloat) -> LoomPixelImage? {
