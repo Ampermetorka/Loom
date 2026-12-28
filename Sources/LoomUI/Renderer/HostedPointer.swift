@@ -143,7 +143,7 @@ extension Screen {
         if let child = child(p) {
             enterChild(child, at: p)
             let moved = movesUnderPointer
-            child.hoverAfterScroll(child.local(p))
+            if child.drawsRustPage { child.lookAfterRustScroll(child.local(p)) } else { child.hoverAfterScroll(child.local(p)) }
             movesUnderPointer = moved
             hoverAround(p, cause: .content)
         } else {

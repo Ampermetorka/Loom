@@ -141,7 +141,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         hoverAfterScroll(p)
     }
 
-    private func lookAfterRustScroll(_ p: CGPoint) {
+    func lookAfterRustScroll(_ p: CGPoint) {
         let x = Value.double(Double(p.x)), y = Value.double(Double(p.y))
         hostedPointer([[.int(2), x, y, .null, .bool(true)], [.int(20), x, y, .bool(LoomView.buttonPointer)]], at: p, modifiers: scrollModifiers)
         let inSwift = hearsSwiftPointer
@@ -264,6 +264,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     @discardableResult func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> Bool { false }
     private func hostedMove(_ p: CGPoint, held: Bool, modifiers: UInt32) -> Bool { false }
     private func hoverAfterRustChange() {}
+    func lookAfterRustScroll(_ p: CGPoint) {}
     func stopRustWheel() {}
     @discardableResult func endRustWheel(_ phase: Int, velocity: CGPoint = .zero) -> Bool { false }
     #endif
