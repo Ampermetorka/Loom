@@ -76,7 +76,7 @@ fn outcome(session: &Session<'_>, before: u64, mut out: frame::Writer) -> Option
         }
     }
     out.0[start..start + 4].copy_from_slice(&count.to_le_bytes());
-    frame::effects(&mut out, session)?;
+    frame::effects(&mut out, session, true)?;
     Some(out.0)
 }
 
@@ -424,6 +424,11 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     return Some(vec![1]);
                 }
                 [Input::Text("resume")] => live.page.with_session(|s| s.activate_sources()).ok()?,
+                [Input::Text("awaiting"), request, branch] => {
+                    let waiting = session.awaiting(integer(request)?, integer(branch)?);
+                    *reason = Reason::Stale;
+                    return waiting.then(Vec::new);
+                }
                 [Input::Text("awaitTimeout"), seconds] => {
                     let seconds = number(seconds)?;
                     live.page.with_session(|s| s.set_default_await_timeout(seconds)).ok()?;
@@ -500,6 +505,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                         },
                         _ => event(input, &mut std::iter::once(ops.as_slice()))?,
                     };
+                    if !session.accepts_callback(&command) {
+                        *reason = Reason::Stale;
+                        return None;
+                    }
                     let written = match *list(input)? {
                         [Input::Int(12), slot, known, ..] => Some((SlotId(integer(slot)?), optional_integer(known)?)),
                         _ => None,

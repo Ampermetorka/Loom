@@ -8,7 +8,7 @@ package protocol LoomRustSessionHost: AnyObject {
     func answer(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]?
     func finishPageRows() -> Bool
     func captureMoves(_ event: [Value])
-    func prepareTail(after old: [Value], spans: [Value])
+    func prepareTail(spans: [Value])
 }
 
 package struct LoomPageScope {
@@ -97,11 +97,12 @@ public enum LoomHeadlessPage {
     public static func open(document: Document, environment: LoomEnvironment? = nil, initialState: [String: Value] = [:], lazy: Bool = true,
                             libraries: LoomLibraries? = nil, trust: LoomTrust, defaultAwaitTimeout: Double? = nil) -> LoomRuntime? {
         guard let session = LoomRustSession(document, trust, libraries, initialState: initialState) else { return nil }
-        if let defaultAwaitTimeout, session.request([.string("awaitTimeout"), .double(defaultAwaitTimeout)]) == nil { return nil }
+        if let defaultAwaitTimeout, !defaultAwaitTimeout.isFinite || defaultAwaitTimeout <= 0 { return nil }
         let host = LoomRuntime(document: document, environment: environment, initialState: initialState, lazy: lazy, libraries: libraries, trust: trust, openSession: {
             session.runtime = $0
             return session.deliver([.int(2), .int(0)]) == nil ? nil : session
         })
+        if let defaultAwaitTimeout { host.defaultAwaitTimeout = defaultAwaitTimeout }
         return host.pageSession == nil ? nil : host
     }
 }
@@ -122,9 +123,8 @@ package final class LoomRustSession {
     package private(set) var handle: LoomBridgeObject?
     private var wake: DispatchWorkItem?, due = Double.infinity
     package var dirty = true, changesFromRender = false
-    private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], sent: [Int: (revision: Int, rows: [Value])] = [:]
+    private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = []
     static let initialSurface: Value = .list([.int(0), .int(0), .int(0), .int(1), .int(1), .int(0), .null, .int(0)])
-    private static let edited = 16 ... 2_048
 
     package func measure(_ limit: CGSize, text: TextMeasurer) -> CGSize? {
         guard thread == ObjectIdentifier(Thread.current) else { return nil }
@@ -255,7 +255,7 @@ package final class LoomRustSession {
     package func evaluate(_ expression: Int32, _ locals: [Value]) -> Value { value([.string("eval"), .int(Int(expression)), .list(locals)]) }
     @discardableResult package func send(_ event: [Value]) -> [Int] {
         if event.first == .int(7) { owner?.captureMoves(event) }
-        if event.first == .int(0), let slot = event[1].asInt, case let .list(rows) = event[2], Self.edited.contains(rows.count) { return set(slot, rows, event[3...]) }
+        if event.first == .int(0), event.count >= 3, case let .list(rows) = event[2], runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(spans: rows) }
         return deliver(event) ?? []
     }
     fileprivate func deliver(_ event: [Value], reply: ((inout LoomRustReader) -> Void)? = nil) -> [Int]? {
@@ -266,23 +266,6 @@ package final class LoomRustSession {
         let rest = most - head, oldEnd = old.count - 1, newEnd = new.count - 1
         let tail = (0 ..< rest).first { old[oldEnd - $0] != new[newEnd - $0] }
         return (head, tail ?? rest)
-    }
-    private func set(_ slot: Int, _ rows: [Value], _ asked: ArraySlice<Value>) -> [Int] {
-        var changed: [Int] = []
-        func edit(_ known: Int?, _ head: Int, _ tail: Int) -> Bool {
-            var revision = 0
-            let items = Value.list(head + tail == 0 ? rows : Array(rows[head ..< rows.count - tail]))
-            changed += deliver([.int(12), .int(slot), known.map(Value.int) ?? .null, .int(head), .int(tail), items] + asked) { revision = $0.integer(8).flatMap(Int.init(exactly:)) ?? 0 } ?? []
-            if revision != 0, revision != known { sent[slot] = (revision, rows) }
-            return revision != 0
-        }
-        if let (revision, old) = sent[slot] {
-            let (head, tail) = Self.common(old, rows)
-            if head * 2 > rows.count, head < rows.count, runtime?.trust == .app, Thread.isMainThread { owner?.prepareTail(after: old, spans: rows) }
-            if (head + tail) * 2 > rows.count, edit(revision, head, tail) { return changed }
-        }
-        _ = edit(nil, 0, 0)
-        return changed
     }
     package func control(_ name: String, _ id: UInt64?) {
         if name == "bindings", let runtime { _ = request([.string(name), Self.bindings(runtime.document, runtime.trust, runtime.libraries)]) }
@@ -368,6 +351,7 @@ package final class LoomRustSession {
                 slot = index; request = generation
             }
             guard let name = reader.text(), let args = reader.values() else { return nil }
+            if kind == 0, self.request([.string("awaiting"), .int(Int(request)), .int(branch)]) == nil { continue }
             if kind == 3 { rule?.onEmit?(name, args) }
             runtime?.pageEffect(kind, name, args, slot: slot, request: request, branch: branch)
         }

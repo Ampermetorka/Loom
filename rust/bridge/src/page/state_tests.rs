@@ -1593,3 +1593,38 @@ fn scope_tracks_the_presented_revision_and_names_within_an_occurrence() {
     assert!(crate::free(page));
     refused(scope(&[]), super::Reason::Stale);
 }
+
+#[test]
+fn cancellation_does_not_cancel_the_next_exclusive_call_or_accept_a_late_reply() {
+    let page = motion_tests::test_page(r#"
+        import time
+        state rows = []
+        exclusive on load() { time.cancelAwaits(); await time.sleep(5); rows.append(9) }
+        Rect()
+    "#);
+    let sleep = list(&[text("time.sleep"), int(3), int(0), int(1), int(1)]);
+    let cancel = list(&[text("time.cancelAwaits"), int(1), int(0), int(0), int(0)]);
+    ask(page, &[text("bindings"), list(&[sleep, cancel])]).unwrap();
+    let send = |event: &[Vec<u8>]| {
+        let command = list(&[text("send"), int(1), list(event)]);
+        step(page, Some(&[b"LPS1LPI1".to_vec(), command].concat()), Output::Advance)
+    };
+    let start = || read(send(&[int(1), text("load"), list(&[])])).unwrap();
+    let waiting = |id| ask(page, &[text("awaiting"), int(id), int(0)]).is_some();
+    let reply = |id| send(&[int(5), int(id), int(0), vec![2], vec![0]]);
+    let first = start();
+    assert_eq!(&first[16..20], &1u32.to_le_bytes());
+    assert_eq!(&first[21..29], &1u64.to_le_bytes());
+    assert!(waiting(1));
+    assert_eq!(&start()[16..20], &0u32.to_le_bytes());
+    ask(page, &[text("cancelAwaits")]).unwrap();
+    assert!(!waiting(1));
+    assert_eq!(&start()[21..29], &2u64.to_le_bytes());
+    assert!(read(send(&[int(7), int(0), vec![0], vec![0], list(&[list(&[int(0), int(0), int(4)])])])).is_some());
+    assert_eq!(reply(1).reason, super::Reason::Stale as u32);
+    assert!(waiting(2));
+    assert!(read(reply(2)).is_some());
+    assert_eq!(reply(2).reason, super::Reason::Stale as u32);
+    assert_eq!(ask(page, &[text("read"), int(0)]).unwrap(), list(&[int(4), int(9)]));
+    assert!(crate::free(page));
+}

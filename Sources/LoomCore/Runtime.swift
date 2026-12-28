@@ -1266,7 +1266,13 @@ public final class LoomRuntime {
         asyncState?.cancelAll(close: true)
     }
 
-    public var defaultAwaitTimeout: Double { get { asyncState?.defaultAwaitTimeout ?? LoomRuntimeLimits.defaultAwaitTimeout } set { ensureAsyncState().defaultAwaitTimeout = newValue } }
+    public var defaultAwaitTimeout: Double {
+        get { asyncState?.defaultAwaitTimeout ?? LoomRuntimeLimits.defaultAwaitTimeout }
+        set {
+            if let pageSession, pageSession.request([.string("awaitTimeout"), .double(newValue)]) == nil { return }
+            ensureAsyncState().defaultAwaitTimeout = newValue
+        }
+    }
 
     public var pendingAwaitCount: Int { pageCalls.values.reduce(asyncState?.pendingCost ?? 0) { $0 + $1.count } }
 
