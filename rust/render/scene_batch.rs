@@ -3031,8 +3031,12 @@ impl Painter<'_> {
             && let Some(control) = self.scene.commands.get(range.end)
             && let Step::Control { kind: Kind::Segments, frame } = control.step
             && control.element == self.scene.commands[range.start].element
-            && let Some(color) = self.layout.and_then(|page| page.segment_plate(control.element))
+            && let Some(page) = self.layout
+            && let Some(color) = page.segment_plate(control.element)
         {
+            if page.paint(control.element).background.shown().is_some() {
+                return Ok(());
+            }
             return fill(batch, canvas, BoxShape { frame, radii: [(frame.height / 2.) as f32; 4], smooth: false }, color);
         }
         let mut panel = Quad::default();
@@ -3328,6 +3332,54 @@ fn segments_without_a_backdrop_use_the_surface_when_effects_are_off() {
     let host::Shape::Quad(bounds, radii, host::Fill::Solid(ink), ..) = &item.shape else { panic!("expected a solid plate") };
     assert_eq!(radii.top_left, bounds.size.height / 2.);
     assert_eq!(u32::from(gpui::Rgba::from(*ink)), packed(snapshot.layout.theme.token("surface"), 1.));
+}
+
+#[cfg(feature = "capture")]
+#[test]
+fn segments_paint_a_translucent_background_once() {
+    use super::{DesktopMeasurer, Presenter, Surface};
+    use loom_render::{
+        bindings::{PageResources, Prepared},
+        runtime::{Grid, PageSurface, Size},
+    };
+
+    let _guard = crate::desktop::media::tests::exclusive();
+    let hex = "4c4f4f4d04000200092332343831636338300000000000011a000111000501000000000700";
+    let resources = PageResources::default();
+    let flat = std::env::var_os("LOOM_GLASS").is_some_and(|v| v == "flat");
+    desktop_lens::tests::with_page(hex, 64., 32., |page| {
+        page.set_scene_only(true);
+        for (dark, right_to_left) in [(false, false), (false, true), (true, false), (true, true)] {
+            for backing in [1., 2.] {
+                let surface = PageSurface {
+                    viewport: Size { width: 64., height: 32. },
+                    grid: Grid { backing, ..Default::default() },
+                    dark,
+                    right_to_left,
+                    ..Default::default()
+                };
+                let snapshot = page.step(&[], &[], surface, &mut DesktopMeasurer::new(backing)).unwrap();
+                let scene = resources.scene(&snapshot, Prepared::default());
+                for effects in [false, true] {
+                    let screen = Surface { width: 64., height: 32., scale: backing as f32, effects };
+                    let mut presenter = Presenter::default();
+                    presenter.update(screen, scene.revision(), scene.frame()).unwrap();
+                    let items = presenter.scene.as_ref().unwrap().items();
+                    let has_lens = effects && !flat;
+                    assert_eq!(items.len(), 1 + usize::from(has_lens));
+                    if has_lens {
+                        assert!(matches!(items[0].shape, host::Shape::Glass(_)));
+                    }
+                    let host::Shape::Quad(bounds, radii, host::Fill::Solid(ink), ..) = &items.last().unwrap().shape else {
+                        panic!("expected a solid segment background");
+                    };
+                    assert_eq!(radii.top_left, bounds.size.height / 2.);
+                    assert_eq!(u32::from(gpui::Rgba::from(*ink)), 0x2481cc80);
+                }
+            }
+        }
+        Some(())
+    }).unwrap();
 }
 
 #[cfg(test)]
