@@ -626,23 +626,30 @@ public final class TextSystem: TextMeasurer {
         }
     }
 
+    private var lockedPalette: Int {
+        if let paletteKey { return paletteKey }
+        let key = LoomSharedTextBoxes.palette(current)
+        paletteKey = key
+        return key
+    }
+
+    @inline(__always)
+    private func measurementContext(_ font: FontSpec, generation expected: Int? = nil, state: PrepareState? = nil)
+        -> (Bool, LoomTheme, Int, Int, (LoomFont, LoomCoreTextBackend.Style, CGFloat, CGFloat)?, Int)? {
+        if let state { return (state.resizing, state.theme, state.identity, state.palette, state.fonts[font], state.revision) }
+        lock.lock()
+        defer { lock.unlock() }
+        if let expected, expected != generation { return nil }
+        return (liveResizing, current, current.identity, lockedPalette, fonts[font], generation)
+    }
+
     private func highlightedFromExisting(_ k: TextKey, _ highlights: (text: LoomRichText, plain: TextKey), existing old: TextBox) -> TextBox? {
         let key = k.hashingContentOnce()
         if let hit = cached(key, width: old.width) {
             hits += 1
             return hit
         }
-        lock.lock()
-        let resizing = liveResizing
-        let theme = current
-        let identity = theme.identity
-        let palette = paletteKey ?? {
-            let p = LoomSharedTextBoxes.palette(theme)
-            paletteKey = p
-            return p
-        }()
-        let knownFont = fonts[key.font]?.0
-        lock.unlock()
+        guard let (resizing, theme, identity, palette, known, _) = measurementContext(key.font) else { return nil }
         guard theme.nativeFont(key.font) == nil else { return nil }
         let pool = key.secret ? nil : sharedBoxes
         if let pool, let shared = pool.get(LoomSharedTextBoxes.Key(palette: palette, text: key, width: old.width)),
@@ -651,7 +658,7 @@ public final class TextSystem: TextMeasurer {
             insert(shared, generation: nil)
             return shared
         }
-        let font = knownFont ?? cachedFont(key.font)
+        let font = known?.0 ?? cachedFont(key.font)
         guard font.fontName.hasPrefix("."),
               highlights.text.runs.last.map({ NSMaxRange($0.range) }) ?? .max <= 1_024 else { return nil }
         guard let box = old.highlighted(key, highlights.text, font: font, theme: theme) else { return nil }
@@ -807,7 +814,7 @@ public final class TextSystem: TextMeasurer {
         }
         if !work.isEmpty {
             lock.lock()
-            let theme = current, palette = paletteKey ?? { let key = LoomSharedTextBoxes.palette(theme); paletteKey = key; return key }()
+            let theme = current, palette = lockedPalette
             let state = PrepareState(resizing: liveResizing, theme: theme, identity: theme.identity, palette: palette, revision: generation, fonts: fonts)
             lock.unlock()
             let workers = work.count < 4 ? 1 : min(work.count, max(1, Self.prepareWorkerLimit)), total = work.count
@@ -1145,21 +1152,7 @@ public final class TextSystem: TextMeasurer {
     func layout(_ k: TextKey, width: CGFloat, generation g: Int?) -> TextBox? {
         let (k, hosted) = resolveHost(k, generation: g)
         if let hosted { return hosted }
-        lock.lock()
-        if let g = g, g != generation {
-            lock.unlock()
-            return nil
-        }
-        let resizing = liveResizing
-        let theme = current
-        let identity = theme.identity
-        let palette = paletteKey ?? {
-            let key = LoomSharedTextBoxes.palette(theme)
-            paletteKey = key
-            return key
-        }()
-        let knownFont = fonts[k.font]?.0
-        lock.unlock()
+        guard let (resizing, theme, identity, palette, known, _) = measurementContext(k.font, generation: g) else { return nil }
         guard !k.secret, let pool = sharedBoxes else {
             let natural = width < .greatestFiniteMagnitude && !k.secret && (k.lineLimit == 1 || k.truncates) ? localNaturalBox(k, palette: identity) : nil
             if let natural, natural.serves(width) { return natural }
@@ -1178,7 +1171,7 @@ public final class TextSystem: TextMeasurer {
                 natural = ideal
             }
         }
-        guard let b = k.highlights.flatMap({ highlighted(k, $0, width: width, generation: g, theme: theme, font: knownFont ?? cachedFont(k.font), pool: pool, palette: palette, identity: identity) }) ?? shape(k, width: width, generation: g, natural: natural) else { return nil }
+        guard let b = k.highlights.flatMap({ highlighted(k, $0, width: width, generation: g, theme: theme, font: known?.0 ?? cachedFont(k.font), pool: pool, palette: palette, identity: identity) }) ?? shape(k, width: width, generation: g, natural: natural) else { return nil }
         if b.images.isEmpty, !resizing || b.width == .greatestFiniteMagnitude {
             pool.set(b.width == .greatestFiniteMagnitude ? LoomSharedTextBoxes.Key(palette: palette, text: k, width: .greatestFiniteMagnitude) : shared, b)
         }
@@ -1217,37 +1210,7 @@ public final class TextSystem: TextMeasurer {
     private func layoutGroup(_ k: TextKey, existingIdeal: TextBox?, needsIdeal: Bool, widths: [CGFloat], generation g: Int?, state: PrepareState? = nil, reuseBase: TextBox? = nil) -> (ideal: TextBox?, boxes: [TextBox], aborted: Bool, shaped: Int) {
         let (k, hosted) = resolveHost(k, generation: g)
         if let hosted { return (hosted, [], false, 0) }
-        let resizing: Bool
-        let theme: LoomTheme
-        let identity: Int
-        let palette: Int
-        let known: (LoomFont, LoomCoreTextBackend.Style, CGFloat, CGFloat)?
-        let revision: Int
-        if let state {
-            resizing = state.resizing
-            theme = state.theme
-            identity = state.identity
-            palette = state.palette
-            known = state.fonts[k.font]
-            revision = state.revision
-        } else {
-            lock.lock()
-            if let g = g, g != generation {
-                lock.unlock()
-                return (nil, [], true, 0)
-            }
-            resizing = liveResizing
-            theme = current
-            identity = theme.identity
-            palette = paletteKey ?? {
-                let key = LoomSharedTextBoxes.palette(theme)
-                paletteKey = key
-                return key
-            }()
-            known = fonts[k.font]
-            revision = generation
-            lock.unlock()
-        }
+        guard let (resizing, theme, identity, palette, known, revision) = measurementContext(k.font, generation: g, state: state) else { return (nil, [], true, 0) }
         let pool = k.secret ? nil : sharedBoxes
         var ideal = existingIdeal
         var boxes: [TextBox] = []

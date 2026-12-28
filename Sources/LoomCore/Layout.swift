@@ -91,15 +91,9 @@ public final class LayoutEngine {
         return false
     }
 
-    private func revisitDeferredStacks() {
-        for e in deferredResize where e.kind == .vstack && !e.needsLayout {
-            e.needsLayout = true
-            var p = e.parent
-            while let a = p, !a.subtreeNeedsLayout {
-                a.subtreeNeedsLayout = true
-                p = a.parent
-            }
-        }
+    func deferRow(_ row: Element, in list: Element, place: Bool = true) {
+        if place { (row.needsLayout, row.subtreeNeedsLayout) = (true, true) }
+        markDeferred(list)
     }
 
     struct ResizeAnchor {
@@ -183,7 +177,9 @@ public final class LayoutEngine {
     public func layout(_ root: Element, in size: CGSize) {
         if pageSize?(root, size, #function) != nil { return }
         startPass()
-        if visibleResizeOnly, !deferredResize.isEmpty { revisitDeferredStacks() }
+        if visibleResizeOnly, !deferredResize.isEmpty {
+            for e in deferredResize where e.kind == .vstack && !e.needsLayout { requirePlacement(e) }
+        }
         holdHiddenPages(root)
         if holdsHiddenPages { revealPendingPagerPages(in: root) }
         if root.boundaryCount > 0 { relayoutBoundaries(root) }
@@ -2027,11 +2023,7 @@ public final class LayoutEngine {
                 if let b = band, c.frame != .zero {
                     let len = horizontal ? c.frame.width : c.frame.height
                     if y + len < b.lo || y > b.hi {
-                        if place {
-                            c.needsLayout = true
-                            c.subtreeNeedsLayout = true
-                        }
-                        markDeferred(e)
+                        deferRow(c, in: e, place: place)
                         y += len
                         maxW = max(maxW, horizontal ? c.frame.height : c.frame.width)
                         return
@@ -2071,7 +2063,10 @@ public final class LayoutEngine {
     }
 
     private func deferPlacement(_ e: Element, _ c: Element) {
-        guard c.lazyState.placeFrom != Int.max, !e.needsLayout else { return }
+        if c.lazyState.placeFrom != Int.max, !e.needsLayout { requirePlacement(e) }
+    }
+
+    func requirePlacement(_ e: Element) {
         e.needsLayout = true
         var p = e.parent
         while let a = p, !a.subtreeNeedsLayout {
@@ -2170,11 +2165,7 @@ public final class LayoutEngine {
             let row = rows[n]
             guard let i = row.locals.last?.asInt, i >= 0, i < count else { return false }
             if let b = activeBand, isOutside(row, at: i, of: c, b) {
-                if place {
-                    row.needsLayout = true
-                    row.subtreeNeedsLayout = true
-                }
-                markDeferred(c)
+                deferRow(row, in: c, place: place)
                 continue
             }
             if place { processed.append(row) }
@@ -2252,9 +2243,7 @@ public final class LayoutEngine {
                 for row in c.children where !row.subtreeNeedsLayout {
                     guard let i = row.locals.last?.asInt, i >= start, i <= stop, i < count else { continue }
                     if let b = activeBand, isOutside(row, at: i, of: c, b) {
-                        row.needsLayout = true
-                        row.subtreeNeedsLayout = true
-                        markDeferred(c)
+                        deferRow(row, in: c)
                         continue
                     }
                     var y: CGFloat = 0

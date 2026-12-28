@@ -965,21 +965,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     fileprivate func answer(_ kind: UInt32, _ request: LoomRustReader) -> [UInt8]? {
         var request = request
         switch kind {
-        case 0:
-            guard let width = request.double(), request.integer(8) != nil else { return nil }
-            var fallback = request, style = Style()
-            guard let leaf = request.readLeaf(into: &style) else { return nil }
-            let maxWidth: CGFloat = width.isFinite ? CGFloat(width) : .greatestFiniteMagnitude
-            let size: CGSize, broke: Bool?
-            if !style.hasCounter {
-                let box = view.textSystem.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: maxWidth)
-                (size, broke) = (box.size, view.textSystem.textBrokeLines(box))
-            } else {
-                guard let rows = fallback.rows(), let made = Element.detached(rows, vectors: [], contentOnly: true) else { return nil }
-                (size, broke) = withExtendedLifetime(made.ancestors) { (view.textSystem.measureText(made.element, maxWidth: maxWidth), view.textSystem.textBrokeLines(made.element)) }
-            }
-            var out = LoomRustPacket.size(size); out[5] = 3; out.append(broke == true ? 2 : broke == false ? 1 : 0); return out
-        case 1: var style = Style(); return request.readLeaf(into: &style).map { LoomRustPacket.size(view.textSystem.imageSize(style, font: $0.font)) }
+        case 0, 1, 10: return view.textSystem.measurement(kind, request)
         case 5:
             guard let width = request.double(), let height = request.double(), let node = request.integer(4), let index = request.count(), let leaf = request.hostedLeaf() else { return nil }
             let offered = CGSize(width: width.isFinite ? CGFloat(width) : .infinity, height: height.isFinite ? CGFloat(height) : .infinity)
@@ -998,15 +984,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             }
             guard let rows = request.rows(), let made = Element.detached(rows, vectors: view.runtime.document.vectors, contentOnly: true), view.nativeKinds.contains(made.element.kind) else { return nil }
             return withExtendedLifetime(made.ancestors) { view.textSystem.measureControl(made.element, maxWidth: maxWidth).map(LoomRustPacket.size) }
-        case 10:
-            guard let height = request.double(), let leaf = request.hostedLeaf() else { return nil }
-            let baseline: CGFloat?
-            if leaf.kind == .textField { baseline = view.textSystem.fieldBaseline(leaf, height: height) }
-            else {
-                _ = view.textSystem.measureText(leaf, maxWidth: .greatestFiniteMagnitude)
-                baseline = view.textSystem.firstBaseline(leaf)
-            }
-            return baseline.map { LoomRustPacket.size(CGSize(width: 0, height: $0)) }
         case 8:
             guard let count = request.count() else { return nil }
             let ts = view.textSystem, mainOnly = ts.requiresMainThreadHostText
