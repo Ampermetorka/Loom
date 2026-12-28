@@ -478,7 +478,7 @@ impl<'doc> Page<'doc> {
                     environment,
                 )?
             };
-            Self::open_configured(session, surface, config, host).map_err(OpenError::Runtime)
+            Self::open_configured(Box::new(session), surface, config, host).map_err(OpenError::Runtime)
         }))
         .unwrap_or(Err(OpenError::Runtime(Error::PageFault)))
     }
@@ -488,11 +488,12 @@ impl<'doc> Page<'doc> {
         surface: Surface,
         host: &mut (impl TextHost + AccessHost),
     ) -> Result<Self> {
-        Self::open_configured(session, surface, OpenConfig::default(), host)
+        Self::open_configured(Box::new(session), surface, OpenConfig::default(), host)
     }
 
+    #[inline(never)]
     fn open_configured(
-        session: Session<'doc>,
+        session: Box<Session<'doc>>,
         surface: Surface,
         config: OpenConfig,
         host: &mut (impl TextHost + AccessHost),
@@ -501,7 +502,7 @@ impl<'doc> Page<'doc> {
         if config.host_insets.is_some_and(|all| all.iter().any(|n| !(0.0..=1e7).contains(n))) {
             return Err(Error::InvalidReference);
         }
-        let mut display = Display::default();
+        let mut display = Box::<Display>::default();
         display.scene_only = config.scene_only;
         let facts = session.document().facts();
         display.exits = config.exits;
@@ -529,9 +530,9 @@ impl<'doc> Page<'doc> {
             pager_turns: Vec::new(),
             follows_pointer: false,
             slides: Default::default(),
-            session: Box::new(session),
+            session,
             layout,
-            display: Box::new(display),
+            display,
             access: Vec::new(),
             speech: access::PageSpeech::default(),
             surface,

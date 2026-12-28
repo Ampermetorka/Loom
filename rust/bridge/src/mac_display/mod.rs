@@ -199,7 +199,7 @@ struct Presenter {
     files: files::Files,
     panels: panels::Panels,
     in_panel: bool,
-    scene: Scene,
+    scene: Box<Scene>,
     vectors: vectors::Cache,
     counters: counters::Cache,
     reason: String,

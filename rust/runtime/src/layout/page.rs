@@ -325,7 +325,7 @@ pub struct ImageItem<'a> {
 }
 
 pub struct PageLayout {
-    pub layout: Layout,
+    pub layout: Box<Layout>,
     drafts: Vec<Draft>,
     pub row_keep: Option<f64>,
     pub(crate) keeps_rows: bool,
@@ -505,7 +505,7 @@ impl PageLayout {
 impl Default for PageLayout {
     fn default() -> Self {
         Self {
-            layout: Layout::default(),
+            layout: Box::default(),
             drafts: Vec::new(),
             row_keep: None,
             keeps_rows: false,
