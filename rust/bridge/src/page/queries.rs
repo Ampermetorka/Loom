@@ -32,7 +32,7 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             let mut state = 0;
             for (at, _) in instances.iter().enumerate().filter(|(_, i)| wanted[usize::from(i.kind)]) {
                 if super::media_slots::is_layer(snapshot.session, at) { continue }
-                if !super::media_slots::is_slot(snapshot.session, at) { state = 1; break }
+                if !super::media_slots::is_slot(&snapshot, at) { state = 1; break }
                 state = 3;
             }
             w.byte(if field { 2 } else { state })?;

@@ -470,7 +470,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         borrowedSlots.removeAll { if $0.element.kind == .media { return false }; $0.restore(); return true }
         if keepingDetached && borrowedSlots.isEmpty { return }
         for e in mediaElements.values { view.controlElements[ObjectIdentifier(e)] = nil; e.adoptSlot(e.frame, under: nil) }
-        for (e, restore) in borrowedSlots { restore(); view.controlElements[ObjectIdentifier(e)] = e }
+        for (e, restore) in borrowedSlots { restore(); view.controlElements[ObjectIdentifier(e)] = e; if let control = view.nativeControl(for: e) { view.noteFollowCandidate(ObjectIdentifier(e), control) } }
         borrowedSlots.removeAll()
         mediaStale = true
         view.retiredSlots += mediaElements.values
@@ -506,7 +506,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 let clip = Element.slotAncestor(kind == 0 ? .zstack : kind == 1 ? .hscroll : .scroll, rect, corners: corners, path: path, radius: radius, clips: kind != 1 || chain.contains { $0.kind == .scroll })
                 scrolls[ObjectIdentifier(clip)] = own[depth...]; chain.append(clip)
             }
-            if opacity != 1 { chain.append(.slotAncestor(.zstack, .zero, corners: .null, radius: 0, clips: false, opacity: opacity)) }
+            if opacity != 1 { chain.insert(.slotAncestor(.zstack, .zero, corners: .null, radius: 0, clips: false, opacity: opacity), at: 0) }
             for (e, above) in zip(chain, chain.dropFirst()) { e.adoptSlot(e.frame, under: above) }
             ancestors += chain
             guard let locals = reader.values(), let size = reader.count(), var props = reader.slice(size), let leaf = props.readLeaf(into: &style, keepsRounding: true), leaf.kind == .media else { return false }
@@ -515,7 +515,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 former = kept
                 if mediaScrolls[ObjectIdentifier(kept)] == nil { borrowedSlots.append((kept, kept.lendSlot())) }
             }
-            let e = Element.hostedTarget(former, node: Int32(index), props: view.runtime.document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: .media)
+            style.opacity = 1; let e = Element.hostedTarget(former, node: Int32(index), props: view.runtime.document.nodes[index].props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: .media)
             e.adoptSlot(frame, under: chain.first); next[id] = e; scrolls[ObjectIdentifier(e)] = own[...]; order[ObjectIdentifier(e)] = rank
             if moves & 1 != 0 { riders.append(e) }
             if moves & 2 != 0 { raised.insert(ObjectIdentifier(e)) }
@@ -526,7 +526,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         for e in next.values { view.controlElements[ObjectIdentifier(e)] = e }
         mediaElements = next; mediaRaised = raised; mediaScrolls = scrolls; mediaAncestors = ancestors; mediaPins = pins; mediaBytes = bytes; mediaOrder = next.isEmpty ? nil : order
         if !raised.isEmpty, view.raisedView == nil { raisePlane() }
-        view.syncFields()
+        view.syncFields(); for e in next.values { if let control = view.nativeControl(for: e), control.followsAncestorOpacity { view.followStaticOpacity(control, e, nil) } }
         return !riders.contains { view.nativeControl(for: $0).map { $0.followsAncestorMotion || $0.followsAncestorOpacity || $0.followsAncestorTransforms } == true }
     }
 

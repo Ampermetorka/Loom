@@ -1,5 +1,5 @@
 use super::{frame::Writer, host};
-use loom_runtime::{layout::tree::Kind, model::Value, page::Page, session::Session};
+use loom_runtime::{layout::tree::Kind, model::Value, page::{Page, Snapshot}, session::Session};
 
 #[derive(Default)]
 struct Ancestry {
@@ -29,9 +29,10 @@ pub(super) fn is_layer(session: &Session<'_>, at: usize) -> bool {
         && text(session, at, 29).is_some_and(|source| source.starts_with("layer:"))
 }
 
-pub(super) fn is_slot(session: &Session<'_>, at: usize) -> bool { ancestry(session, at).is_some() }
+pub(super) fn is_slot(page: &Snapshot<'_, '_>, at: usize) -> bool { ancestry(page, at).is_some() }
 
-fn ancestry(session: &Session<'_>, at: usize) -> Option<Ancestry> {
+fn ancestry(page: &Snapshot<'_, '_>, at: usize) -> Option<Ancestry> {
+    let session = page.session;
     let instances = session.instances();
     if instances.get(at)?.kind != Kind::Media as u8 { return None }
     let values = session.values();
@@ -45,7 +46,7 @@ fn ancestry(session: &Session<'_>, at: usize) -> Option<Ancestry> {
         for p in props {
             let number = || values.double(p.value);
             match p.key {
-                22 if i != at => found.opacity *= number()?,
+                22 => found.opacity *= page.layout.element(i).and_then(|e| page.layout.moving_opacity(e)).or_else(number)?,
                 19 => radius = number().unwrap_or(0.),
                 109 => corners = p.value,
                 42 => clips = values.truth(p.value).ok()?,
@@ -114,7 +115,7 @@ pub(super) fn write(page: &mut Page<'_>, w: &mut Writer) -> Option<()> {
         let item = page.snapshot().ok()?.session.instances().get(at)?;
         w.byte(item.kind)?; w.put(&item.identity.0.to_le_bytes())?;
         if item.kind != Kind::Media as u8 { continue }
-        let found = ancestry(page.snapshot().ok()?.session, at)?;
+        let found = ancestry(&page.snapshot().ok()?, at)?;
         let frame = page.inspected_frame(at as u32).ok()?;
         let clips = found.clips.iter().map(|clip| page.inspected_frame(clip.owner)).collect::<Result<Vec<_>, _>>().ok()?;
         let session = page.snapshot().ok()?.session;
@@ -152,9 +153,9 @@ fn an_editor_only_follows_keyframes_with_samples() {
         {
             let page = super::find::<super::PageHandle>(id).unwrap();
             let guard = page.lock().unwrap();
-            let session = guard.as_ref().unwrap().page.snapshot().unwrap().session;
-            let at = session.instances().iter().position(|item| item.kind == Kind::Media as u8).unwrap();
-            assert_eq!(ancestry(session, at).unwrap().moves, moving);
+            let page = guard.as_ref().unwrap().page.snapshot().unwrap();
+            let at = page.session.instances().iter().position(|item| item.kind == Kind::Media as u8).unwrap();
+            assert_eq!(ancestry(&page, at).unwrap().moves, moving);
         }
         assert!(crate::free(id));
     }

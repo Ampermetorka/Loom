@@ -1717,6 +1717,32 @@ final class RustPageChangeTests: XCTestCase {
         let offset = try XCTUnwrap(view.firstScroll()).scrollOffset.y; XCTAssertGreaterThan(offset, 30); XCTAssertEqual(view.convert(hosted.bounds, from: hosted).minY, 100 - offset)
     }
 
+    func testAHostedViewFadesWithEveryViewAroundIt() throws {
+        let slot = { (name: String) in "Media(\"\(name)\").frame(width: 40, height: 40)" }
+        let source = """
+        state a = 1\nstate b = 1\nstate own = 1\non fade(to) { withAnimation(0.4) { a = to } }
+        VStack(spacing: 0) { ZStack { ZStack { \(slot("one")).opacity(own) }.opacity(a) }.opacity(b); ScrollView { VStack(spacing: 0) { ZStack { \(slot("two")) }.opacity(a); \(slot("three")).opacity(own); Rect().frame(height: 300) } }.frame(height: 100).opacity(b); \(slot("own")); ZStack { \(slot("top")) }.opacity(a).aboveNatives() }
+        """
+        func play(_ isRust: Bool) throws -> [String] {
+            try withRustUI(isRust) {
+                var made: [String: NSView] = [:]
+                let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 100, height: 240), configure: { $0.hostedViewsFollowScroll = true; $0.mediaFollowsScroll = true }, media: { element, _ in let control = EmptyControl(layerBacked: true, followsOpacity: true); made[element.style.image ?? ""] = control.view; return control })
+                XCTAssertEqual(view.rustPage?.isLive == true, isRust)
+                func seen(_ layer: CALayer?) -> Float { sequence(first: layer, next: { $0?.superlayer }).prefix { $0 != nil && $0 !== view.layer }.reduce(1) { $0 * ($1?.presentation()?.opacity ?? $1?.opacity ?? 1) } }
+                func look(_ step: String) -> String { view.updateNow(); flush(view); return step + ["one", "two", "three", "own", "top"].map { String(format: " %.2f", seen(made[$0]?.layer)) }.joined() + (made["one"].map { view.hitTest(view.convert(CGPoint(x: 50, y: 20), to: view.superview)) === $0 } == true ? " hit" : "") }
+                made["own"]?.layer?.opacity = 0.7; var steps = [look("start")]
+                for (name, value) in [("a", 0.0), ("a", 1), ("b", 0.5), ("a", 0.5), ("own", 0.5), ("own", 0), ("b", 1), ("own", 1), ("a", 1)] { view.publish(name, .double(value)); steps.append(look("\(name) \(value)")) }
+                XCTAssertTrue(view.handle("fade", [.double(0)])); var between = 0
+                for _ in 0 ..< 12 { _ = look(""); if case 0.05 ..< 0.95 = seen(made["one"]?.layer) { between += 1 }; RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+                steps += [look("faded"), "between \(between > 2)"]
+                return steps
+            }
+        }
+        let swift = try play(false)
+        XCTAssertEqual(try play(true), swift)
+        XCTAssertEqual(swift.filter { $0.hasSuffix(" hit") }.count, swift.count - 1, "\(swift)")
+    }
+
     func testARevealAskedBeforeItsRowExistsComesWithTheRow() throws {
         let source = "state rows = []\nScrollView { VStack(spacing: 0) { for row in rows key row { Rect().frame(height: 30).id(\"r\" + str(row)) } } }"
         let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 200, height: 90))
