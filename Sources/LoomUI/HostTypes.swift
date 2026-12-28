@@ -7,7 +7,7 @@ final class LoomRendererHost {
     weak var mediaView: LoomHost?
 }
 
-extension Renderer: LoomRaisedWalk, LoomHostedMediaHost {
+extension Renderer: LoomHostedMediaHost {
     var hostView: LoomHost? {
         get { nativeHost.view }
         set { nativeHost.view = newValue }
