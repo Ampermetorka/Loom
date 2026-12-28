@@ -60,6 +60,7 @@ impl Held {
         if let Some((slot, text)) = outcome.stored {
             assert_eq!(self.screen.text(loom_runtime::model::SlotId(slot)), text);
         }
+        self.screen.collect();
     }
 
     fn place(&self, id: &str) -> usize {
@@ -167,7 +168,8 @@ fn play(name: &str, system: System) {
     let compared = |line: &str| {
         let key = line.split(' ').next().unwrap_or_default();
         let is_list = name == "typing-list";
-        key.starts_with("reads.") && !(is_list && line.ends_with("\"\""))
+        key == "!"
+            || key.starts_with("reads.") && !(is_list && line.ends_with("\"\""))
             || ["focus", "text", "selection", "marked", "undo", "redo"].contains(&key)
     };
     let result = replay_only(name, compared, |event| {
@@ -179,7 +181,10 @@ fn play(name: &str, system: System) {
         held.perform(event);
         let text = held.screen.page.field_edit().map_or("", |edit| edit.text()).to_owned();
         held.rows = rows(&Lines::new(&text, &event.measured));
-        State { happened: Vec::new(), values: held.state().into_iter().filter(|(key, value)| compared(&format!("{key} {value}"))).collect() }
+        State {
+            happened: held.screen.calls.drain(..).map(super::spoken).collect(),
+            values: held.state().into_iter().filter(|(key, value)| compared(&format!("{key} {value}"))).collect(),
+        }
     });
     println!("{name}, {system:?}: {} sequences, {} states", result.sequences, result.states);
     let unexpected = recording::unexpected(name, &result.differences, include_str!("known-held.txt"));
