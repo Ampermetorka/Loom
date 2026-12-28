@@ -1469,6 +1469,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
 
     private var jumps: [ObjectIdentifier: (animation: CABasicAnimation, layers: [CALayer])] = [:]
     private var slide: LoomPageSlide { slid.map { .init(distance: shown, instance: UInt32($0)) } ?? .init() }
+    func blocksPaging(_ p: CGPoint) -> Bool { page.map { loom_paging_blocked($0.id, p.x, p.y, slide) } ?? false }
     func blocksWheel(_ p: CGPoint, paging: Bool) -> Bool { page.map { loom_wheel_blocked($0.id, p.x, p.y, paging, slide) } ?? false }
     private var segmentTarget = LoomSegmentTarget()
     var maximumScrollOffset: CGFloat { CGFloat(segmentTarget.limit) }

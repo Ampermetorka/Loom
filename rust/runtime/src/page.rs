@@ -1438,6 +1438,17 @@ impl<'doc> Page<'doc> {
         })
     }
 
+    /// True when a swipe or wheel that starts at `point` must not page a `Pager`:
+    /// the topmost drawn view there is flagged `blocksPaging`, or is inside one.
+    pub fn paging_blocked(&mut self, point: Point, slide: Option<Scroll>) -> Result<bool> {
+        if !self.session.document().facts().has_blocks_paging {
+            return Ok(false);
+        }
+        self.after_slide(slide, |controls, scene, _| {
+            scene.targets.get(scene.root as usize).is_some_and(|t| t.blocks_paging_in_tree) && controls.paging_blocked(scene, point)
+        })
+    }
+
     pub fn wheel_hit(&mut self, point: Option<Point>, horizontal: bool, bounce: bool, slide: Option<Scroll>) -> Result<Option<u32>> {
         let can_bypass = self
             .interaction

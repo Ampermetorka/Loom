@@ -1529,6 +1529,83 @@ ScrollView {
     assert!(crate::free(id));
 }
 
+#[cfg(test)]
+fn blocking_page(strip: &str, right_to_left: bool) -> u64 {
+    let source = format!("state page = 0
+ZStack(alignment: .topLeading) {{
+    Pager(selection: $page) {{ Rect(); Rect() }}.frame(width: 200, height: 200)
+    {strip}
+}}.frame(width: 200, height: 200)");
+    let mut config = motion_tests::packet(None, None);
+    if right_to_left {
+        config[60] = 2;
+    }
+    let answer = open(Some(&motion_tests::test_document(&source)), 2, Some(&config));
+    assert_eq!(answer.state, crate::DONE);
+    answer.id
+}
+
+#[cfg(test)]
+fn pager_blocked_at(id: u64, x: f64, y: f64) -> bool {
+    paging_blocked(id, x, y, Slide::default()).unwrap()
+}
+
+#[cfg(test)]
+const STRIP: &str = "HStack { Rect().frame(width: 40, height: 30) }.frame(width: 200, height: 40).background(.card)";
+
+#[test]
+fn a_swipe_over_a_strip_that_blocks_paging_does_not_page() {
+    let id = blocking_page(&format!("{STRIP}.blocksPaging()"), false);
+    assert!(pager_blocked_at(id, 100., 20.));
+    assert!(!pager_blocked_at(id, 100., 100.));
+    assert!(crate::free(id));
+    let id = blocking_page(STRIP, false);
+    assert!(!pager_blocked_at(id, 100., 20.));
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_swipe_beside_the_strip_that_blocks_paging_still_pages() {
+    let id = blocking_page("HStack { Rect().frame(width: 40, height: 30) }.frame(width: 100, height: 40).background(.card).blocksPaging()", false);
+    assert!(pager_blocked_at(id, 50., 20.));
+    assert!(!pager_blocked_at(id, 150., 20.));
+    assert!(!pager_blocked_at(id, 50., 100.));
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_decoration_drawn_above_the_strip_hides_blocks_paging() {
+    let id = blocking_page(&format!("{STRIP}.blocksPaging()\n    Rect().frame(width: 100, height: 40)"), false);
+    assert!(!pager_blocked_at(id, 50., 20.));
+    assert!(pager_blocked_at(id, 150., 20.));
+    assert!(crate::free(id));
+    let id = blocking_page(&format!("{STRIP}.blocksPaging()\n    Rect().frame(width: 100, height: 40).hitThrough()"), false);
+    assert!(!pager_blocked_at(id, 50., 20.));
+    assert!(pager_blocked_at(id, 150., 20.));
+    assert!(crate::free(id));
+}
+
+#[test]
+fn blocks_paging_with_a_false_condition_does_not_block() {
+    let id = blocking_page(&format!("{STRIP}.blocksPaging(false)"), false);
+    assert!(!pager_blocked_at(id, 100., 20.));
+    assert!(crate::free(id));
+    let id = blocking_page(&format!("{STRIP}.blocksPaging(true)"), false);
+    assert!(pager_blocked_at(id, 100., 20.));
+    assert!(crate::free(id));
+}
+
+#[test]
+fn a_strip_that_blocks_paging_is_found_where_a_right_to_left_page_draws_it() {
+    let strip = "HStack { Rect().frame(width: 40, height: 30) }.frame(width: 100, height: 40).background(.card).blocksPaging()";
+    let id = blocking_page(strip, true);
+    // The 200 wide page sits at the right edge of the 420 wide viewport, so its leading strip is the right half of it.
+    assert!(pager_blocked_at(id, 370., 20.));
+    assert!(!pager_blocked_at(id, 270., 20.));
+    assert!(!pager_blocked_at(id, 370., 100.));
+    assert!(crate::free(id));
+}
+
 #[test]
 fn a_scroll_view_is_where_a_slid_page_shows_it() {
     let id = motion_tests::test_page(r##"ScrollView {
@@ -1555,6 +1632,12 @@ pub(crate) fn wheel_blocked(id: u64, x: f64, y: f64, paging: bool, slide: Slide)
     let handle = find::<PageHandle>(id)?;
     let mut guard = handle.try_lock().ok()?;
     guard.as_mut()?.page.wheel_blocked(loom_runtime::controls::Point { x, y }, paging, slide.scroll()).ok()
+}
+
+pub(crate) fn paging_blocked(id: u64, x: f64, y: f64, slide: Slide) -> Option<bool> {
+    let handle = find::<PageHandle>(id)?;
+    let mut guard = handle.try_lock().ok()?;
+    guard.as_mut()?.page.paging_blocked(loom_runtime::controls::Point { x, y }, slide.scroll()).ok()
 }
 
 pub(crate) fn wheel_hit(id: u64, x: f64, y: f64, horizontal: bool, bounce: bool, slide: Slide) -> Option<isize> {

@@ -448,6 +448,7 @@ fn read_properties(
             235 => target.on_scroll = p.action,
             236 => target.hides_indicators = v != Value::Null && !values.truth(v)?,
             243 => target.swallows_scroll = values.truth(v)?,
+            242 => target.blocks_paging = values.truth(v)?,
             238 => target.yields_to_controls = values.truth(v)?,
             239 => target.declines_focus = v != Value::Null && !values.truth(v)?,
             246 => target.scroller_insets = crate::layout::page::insets(values, v)?,
@@ -923,6 +924,7 @@ impl ControlPage {
             return Err(Error::InvalidReference);
         }
         let mut swallows = false;
+        let mut blocks = false;
         let mut swipes = false;
         let mut scroll_handlers = false;
         let mut reveal_rows = false;
@@ -1121,6 +1123,7 @@ impl ControlPage {
             self.nodes.push(node);
             self.focus.push(focus);
             swallows |= target.swallows_scroll;
+            blocks |= target.blocks_paging;
             swipes |= target.on_swipe.is_some();
             scroll_handlers |= target.on_scroll.is_some();
             reveal_rows |= target.reveal_sides != 0;
@@ -1203,6 +1206,7 @@ impl ControlPage {
         }
         if let Some(root) = self.targets.first_mut() {
             root.swallows_in_tree = swallows;
+            root.blocks_paging_in_tree = blocks;
             root.has_swipe_handlers = Some(swipes || reveal_rows);
             root.has_reveal_rows = reveal_rows;
             root.has_reveal_drags = reveal_drags;

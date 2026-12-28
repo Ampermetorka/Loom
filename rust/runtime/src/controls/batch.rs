@@ -90,6 +90,8 @@ pub struct Target {
     pub press_feedback: bool,
     pub swallows_scroll: bool,
     pub swallows_in_tree: bool,
+    pub blocks_paging: bool,
+    pub blocks_paging_in_tree: bool,
     pub hover_questions: Option<u8>,
     pub on_scroll: Option<ActionId>,
     pub on_swipe: Option<ActionId>,
@@ -2172,6 +2174,16 @@ impl Controls {
         }
         let hit = self.hit(scene, point, |_, _| true).filter(|hit| !scene.targets[hit.instance as usize].control.busy)?;
         scene.above(hit.instance).find(|&at| scene.targets[at as usize].swallows_scroll)
+    }
+
+    /// True when the topmost drawn view under `point` is a view flagged with
+    /// `blocksPaging`, or sits inside one. A swipe that starts there must not page a `Pager`.
+    pub(crate) fn paging_blocked(&mut self, scene: &Scene<'_>, point: Point) -> bool {
+        if !scene.targets.get(scene.root as usize).is_some_and(|t| t.blocks_paging_in_tree) {
+            return false;
+        }
+        self.hit(scene, point, |_, _| true)
+            .is_some_and(|hit| scene.above(hit.instance).any(|at| scene.targets[at as usize].blocks_paging))
     }
 
     fn tokens_under(&mut self, scene: &Scene<'_>, point: Point, dx: f64, dy: f64) -> Option<u32> {
