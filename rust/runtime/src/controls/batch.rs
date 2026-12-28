@@ -618,6 +618,10 @@ impl Controls {
         self.hover
     }
 
+    pub(crate) fn hold_deadline(&self) -> Option<f64> {
+        self.press.as_ref()?.due
+    }
+
     pub fn press_look(&self) -> Option<u32> {
         self.press_look
     }

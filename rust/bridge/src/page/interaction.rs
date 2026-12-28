@@ -180,6 +180,11 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
         &[Input::Int(9), Input::Bool(rolls)] => Control::RollsWheel(rolls),
         &[Input::Int(10)] => Control::WheelFrame,
         &[Input::Int(11)] => Control::Leave,
+        &[Input::Int(12), x, y] => Control::CheckHold {
+            point: point(x, y)?,
+            window_hit: true,
+            shown: true,
+        },
         &[Input::Int(8), x, y, clicks] => Control::DoubleTap {
             point: point(x, y)?,
             clicks: integer(clicks)?,

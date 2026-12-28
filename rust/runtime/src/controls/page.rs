@@ -49,7 +49,7 @@ impl Scene<'_> {
                 return true;
             }
             if press {
-                if t.on_drag.is_some() || t.control.long_press.is_some() || t.checks_window
+                if t.on_drag.is_some() || t.checks_window
                     || t.on_magnify.is_some() || t.on_rotate.is_some() || t.glass_radius.is_some()
                 {
                     return true;

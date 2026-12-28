@@ -747,6 +747,42 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
     }
 
+    func testLongPressInARustRowHonoursDelayMovementAndRelease() throws {
+        let source = #"""
+        state taps = 0
+        state held = -1
+        ScrollView { List(spacing: 0) {
+            for i in range(60) key i {
+                Rect().fillWidth().frame(height: 44).id("r\(i)").pressScale(1.03)
+                    .onLongPress(delay: 0.25) { held = i }.onTap { taps += 1 }
+            }.rowHeight(44)
+        } }
+        """#
+        let (view, _) = try makeHostedView(source, state: [:], size: CGSize(width: 240, height: 180))
+        let page = try XCTUnwrap(view.rustPage), schedule = LoomView.scheduleLongPressWork
+        defer { LoomView.scheduleLongPressWork = schedule }
+        var now = Date().timeIntervalSince1970, work: DispatchWorkItem?
+        page.clock = { now }
+        LoomView.scheduleLongPressWork = { delay, item in XCTAssertEqual(delay, 0.25); work = item }
+        scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 440)
+        let frame = try XCTUnwrap(view.rowRect(id: "r11")), measures = view.layoutMeasures
+        for gesture in ["tap", "drag", "hold"] {
+            work = nil
+            try mouse(view, .leftMouseDown, frame.midX, frame.midY)
+            let check = try XCTUnwrap(work, gesture)
+            if gesture == "drag" { try mouse(view, .leftMouseDragged, frame.maxX - 2, frame.midY) }
+            if gesture == "tap" { try mouse(view, .leftMouseUp, frame.midX, frame.midY) }
+            now += 0.25
+            check.perform()
+            if gesture != "tap" { try mouse(view, .leftMouseUp, frame.midX, frame.midY) }
+            flush(view)
+            XCTAssertEqual(view.value(of: "held"), .int(gesture == "hold" ? 11 : -1), gesture)
+            XCTAssertEqual(view.value(of: "taps"), .int(1), gesture)
+            XCTAssertTrue(view.rustDeferredLayout, gesture)
+            XCTAssertEqual(view.layoutMeasures, measures, gesture)
+        }
+    }
+
     func testLazyPointerRoutesHoverAndPressToTheVisibleRustRow() throws {
         let source = try Self.fixture("rust-page-pointer-rows")
         var hover: NSBitmapImageRep?
@@ -965,6 +1001,12 @@ final class RustPageChangeTests: XCTestCase {
         let (reference, _) = try makeHostedView(source, state: [:], size: size)
         LoomRustPage.isOn = true
         let (page, _) = try makeHostedView(source, state: [:], size: size)
+        final class List: LoomListHost {
+            let root: LoomView
+            init(_ root: LoomView) { self.root = root }
+            func rowLocation(key: Int) -> (index: Int, count: Int, id: String)? { (key, 60, "m\(key)") }
+        }
+        let list = List(page)
         for offset in [0, 35, 700] as [CGFloat] {
             for view in [reference, page] {
                 LoomRustPage.isOn = view === page
@@ -981,6 +1023,8 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertGreaterThan(expected.count, 0)
                 XCTAssertTrue(page.showsRustRows, "the page stays with Rust")
                 XCTAssertEqual(page.rowRect(id: "m\(index)"), reference.rect(of: rows[0]), "row \(index) at \(offset), awake \(wakes)")
+                XCTAssertEqual(list.realizedRowRect(key: index), reference.rect(of: rows[0]))
+                XCTAssertEqual(try XCTUnwrap(list.realizedRowElement(key: index)).style.id, rows[0].style.id)
                 XCTAssertFalse(page.runtime.hasPendingChanges)
             }
         }

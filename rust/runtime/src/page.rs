@@ -1135,6 +1135,10 @@ impl<'doc> Page<'doc> {
         self.layout.measure_root(&self.session, host, proposal)
     }
 
+    pub fn hold_deadline(&self) -> Option<f64> {
+        self.interaction.as_ref()?.controls.hold_deadline()
+    }
+
     pub fn needs_platform_pointer(&mut self, point: Point, press: bool) -> Result<bool> {
         self.sync_controls()?;
         let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;

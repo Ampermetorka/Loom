@@ -161,7 +161,7 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let event = super::interaction::control(event)?;
                     let point = match event {
                         Control::ClickPress { point, .. } | Control::Hover { point, .. } => Some(point),
-                        Control::MovePress { .. } | Control::Release { .. } | Control::CancelPress => None,
+                        Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::CancelPress => None,
                         _ => return None,
                     };
                     if let Some(point) = point {
@@ -191,7 +191,12 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let changed = revision != snapshot.revision || !changes.is_empty() || live.metrics.missing
                         || snapshot.moves_on && !matches!(event, Control::Hover { .. });
                     live.surface = surface;
-                    pointer_result = Some((changed, allows_focus, if let Some(at) = point { live.page.cursor_at(at, buttons).ok()?.unwrap_or("").to_owned() } else { String::new() }));
+                    let hold = match event {
+                        Control::ClickPress { .. } => live.page.hold_deadline().map(|due| (due - surface.now).max(0.)),
+                        _ => None,
+                    };
+                    let cursor = if let Some(at) = point { live.page.cursor_at(at, buttons).ok()?.unwrap_or("") } else { "" };
+                    pointer_result = Some((changed, allows_focus, cursor.to_owned(), hold));
                 }
                 [Input::Text("drop"), Input::Text(phase), x, y, kinds, Input::List(paths), Input::Text(content), Input::Text(board)] => {
                     use loom_runtime::controls::{Point, drops::{DropContents, DropKinds}};
@@ -323,11 +328,12 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
             }
             let mut reply = outcome(live.page.snapshot().ok()?.session, before)?;
             reply.extend(drop_result.map(u8::from));
-            if let Some((changed, allows_focus, cursor)) = pointer_result {
+            if let Some((changed, allows_focus, cursor, hold)) = pointer_result {
                 let mut writer = frame::Writer(reply);
                 writer.byte(changed.into())?;
                 writer.byte(allows_focus.into())?;
                 writer.string(&cursor)?;
+                writer.floats(&[hold.unwrap_or(-1.)])?;
                 return Some(writer.0)
             }
 

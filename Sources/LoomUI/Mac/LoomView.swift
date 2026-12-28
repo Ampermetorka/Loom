@@ -3372,6 +3372,16 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private var rustPress = false, rustHover = false
 
+    func schedulePageHold(_ delay: Double, at point: CGPoint, window: CGPoint, flags: UInt) {
+        pointer = point
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, rustPress, self.window != nil else { return }
+            _ = rustPage?.pointer(12, at: pointer, window: window, flags: flags, extra: [])
+        }
+        longPress = item
+        Self.scheduleLongPressWork(delay, item)
+    }
+
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String)? {
         guard rustDeferredLayout, focused == nil, pointerLockState == nil, !runtime.lookHandlers, !usesNativeParagraphTextInteraction,
               hitTestDepthContainerID == nil, hostedSubviewPressRegions.isEmpty, onHostPrimaryPointer == nil, kind != 0 || onSegmentPick == nil,
@@ -3383,6 +3393,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseDown(with event: NSEvent) {
         rustTap = nil
+        dropLongPress()
         if event.clickCount == 1, let hit = pagePointer(0, event: event, extra: [.int(1)]) {
             rustPress = true; if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
             return
@@ -3556,7 +3567,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseDragged(with event: NSEvent) {
-        if rustPress, pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)]) != nil { return }
+        if rustPress {
+            pointer = convert(event.locationInWindow, from: nil)
+            if pagePointer(6, event: event, extra: [.double(pressSlop * renderer.interfaceScale)]) != nil { return }
+        }
         prepareInput()
         if keyEntryMouseDragged(event) { return }
         if let e = colorPickerTracking {
@@ -3631,6 +3645,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseUp(with event: NSEvent) {
         if rustPress {
+            dropLongPress()
             rustPress = false
             if pagePointer(1, event: event, extra: [.null, .bool(false)]) != nil { return }
         }

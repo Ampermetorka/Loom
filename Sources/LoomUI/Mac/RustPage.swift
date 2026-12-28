@@ -679,10 +679,12 @@ final class LoomRustSession: LoomPageSession {
         dirty = false
         return accept([.string("render"), .list(settings), .list(scrolls)]) != nil
     }
-    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double) -> (changed: Bool, focus: Bool, cursor: String)? {
-        var result: (changed: Bool, focus: Bool, cursor: String)?
+    func pointer(_ input: [Value], window: CGPoint, flags: UInt, time: Double) -> (changed: Bool, focus: Bool, cursor: String, hold: Double)? {
+        var result: (changed: Bool, focus: Bool, cursor: String, hold: Double)?
         _ = accept([.string("pointer"), .list(input), .double(window.x), .double(window.y), .int(Int(flags)), .double(time), .bool(LoomView.buttonPointer)]) {
-            if let changed = $0.byte(), let focus = $0.byte(), let cursor = $0.text() { result = (changed != 0, focus != 0, cursor) }
+            if let changed = $0.byte(), let focus = $0.byte(), let cursor = $0.text(), let hold = $0.double() {
+                result = (changed != 0, focus != 0, cursor, hold)
+            }
         }
         if result?.changed == true { dirty = true }
         return result
@@ -2592,6 +2594,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         let point = view.projectedPoint(fromView: p)
         guard let result = session.pointer([.int(kind), .double(point.x), .double(point.y)] + extra, window: window, flags: flags, time: frameTime) else { return nil }
         if result.changed { surface = nil; view.updateIfPending(); sync(.update) }
+        if result.hold >= 0 { view.schedulePageHold(result.hold, at: p, window: window, flags: flags) }
         return (result.focus, result.cursor)
     }
 
