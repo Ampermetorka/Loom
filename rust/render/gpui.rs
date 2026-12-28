@@ -227,16 +227,21 @@ impl Presenter {
                 self.exits.submit(frame, &mut batch, solid_clip.filter(|_| self.pose == Pose::default()))
             }
         };
-        let compiled = compiled.and_then(|()| match list {
-            Input::Runtime(frame) if let Some(tip) = frame.resources.tooltip() => {
+        let compiled = compiled.and_then(|()| {
+            let Input::Runtime(frame) = list else { return Ok(()) };
+            for menu in frame.resources.edit_menus() {
+                batch.list = menu.list();
+                batch.exact(menu.transform.then(self.pose.t), batch.list.commands, menu.opacity * self.pose.alpha)?;
+            }
+            if let Some(tip) = frame.resources.tooltip() {
                 batch.list = tip;
                 if self.pose == Pose::default() {
-                    batch.submit()
+                    batch.submit()?;
                 } else {
-                    batch.exact(self.pose.t, tip.commands, self.pose.alpha)
+                    batch.exact(self.pose.t, tip.commands, self.pose.alpha)?;
                 }
             }
-            _ => Ok(()),
+            Ok(())
         });
         #[cfg(feature = "capture")]
         {

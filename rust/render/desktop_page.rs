@@ -21,6 +21,8 @@ mod desktop_rows;
 mod desktop_text;
 #[path = "desktop_text_cache.rs"]
 mod desktop_text_cache;
+#[path = "desktop_edit_menu.rs"]
+mod desktop_edit_menu;
 #[path = "desktop_tooltip.rs"]
 mod desktop_tooltip;
 #[path = "desktop_protection.rs"]
@@ -29,9 +31,10 @@ use crate::desktop::window::loom_host_active;
 use super::{Error, Presenter, Revision, Scene, Surface, TableRange, desktop_field, faded, resources};
 use loom_render::{
     bindings::{HostedRevisions, PageResources, PageScene, Prepared},
+    edit_menu::EditOffer,
     page_paint::PagePaint,
     page_text::{TextRequest, field_speech::FieldSpeech},
-    runtime::{HostedPage, Op, Snapshot, packed},
+    runtime::{HostedPage, Op, Page, Point, Snapshot, packed},
     text::Value,
 };
 
@@ -61,6 +64,7 @@ pub struct NativePage {
     tokens: desktop_tokens::Fields,
     counters: desktop_counter::Counters,
     tooltip: desktop_tooltip::Tooltip,
+    edit_menus: desktop_edit_menu::EditMenus,
     pictures: resources::NamedPictures,
     players: resources::MediaPlayers,
     slots: Vec<(u32, super::Picture)>,
@@ -308,6 +312,10 @@ impl NativePage {
             .map_err(|_| Error::Resource)
     }
 
+    pub fn open_edit_menu(&mut self, page: &mut Page<'_>, click: Point, offer: EditOffer) -> Result<(), Error> {
+        desktop_edit_menu::EditMenus::open(&mut self.paragraphs, page, click, offer)
+    }
+
     pub fn field_speech(&self, snapshot: &Snapshot<'_, '_>, row: u32) -> Result<Option<FieldSpeech>, Error> {
         let Some(field) = snapshot.spoken_field(row).map_err(|_| Error::Index)? else { return Ok(None) };
         let (instance, display) = (snapshot.access[row as usize].instance, snapshot.display);
@@ -337,7 +345,7 @@ impl NativePage {
             return Err("protected capture".into());
         }
         Self::prepare_slots(&mut self.slots, &mut self.exits, &mut self.resources.departing_pictures, &mut self.resources.departing_before, &mut self.pictures, &mut self.players, snapshot, missing, |_| false)?;
-        self.prepare_tooltip(snapshot).map_err(|error| format!("tooltip: {error:?}"))?;
+        self.prepare_overlays(snapshot).map_err(|error| format!("menus and tooltip: {error:?}"))?;
         Ok(self.resources.scene(
             snapshot,
             Prepared {
@@ -348,7 +356,8 @@ impl NativePage {
         ).with_scene_generation(self.generation()))
     }
 
-    fn prepare_tooltip(&mut self, snapshot: &Snapshot<'_, '_>) -> Result<(), Error> {
+    fn prepare_overlays(&mut self, snapshot: &Snapshot<'_, '_>) -> Result<(), Error> {
+        self.edit_menus.prepare(&mut self.resources.edit_menus, &mut self.paragraphs, snapshot)?;
         self.tooltip.prepare(&mut self.resources.tooltip, &mut self.paragraphs, snapshot)
     }
 
@@ -361,6 +370,7 @@ impl NativePage {
             .wrapping_add(self.tokens.generation)
             .wrapping_add(self.pictures.arrivals())
             .wrapping_add(self.tooltip.generation())
+            .wrapping_add(self.edit_menus.generation())
             .wrapping_add(self.players.generation())
     }
 
@@ -819,6 +829,7 @@ impl DesktopPage {
             let stamp = (surface, Revision::from(&snapshot));
             if self.last == Some(stamp)
                 && self.root.tooltip.is_current(&snapshot)
+                && self.root.edit_menus.is_current(&snapshot)
                 && !self.root.scenes.refining()
                 && !self.root.tokens.moving
                 && self.root.players.waits(loom_host_active())
@@ -841,7 +852,7 @@ impl DesktopPage {
                 self.empty.iter().any(|s| s == name)
                     || self.children.iter().any(|(slot, _, _)| slot == name)
             })?;
-            self.root.prepare_tooltip(&snapshot)?;
+            self.root.prepare_overlays(&snapshot)?;
             let snapshot = protection::snapshot(&snapshot, self.root.public.as_ref());
             let paint = PagePaint::new(snapshot.session);
             let mut slots = Vec::new();

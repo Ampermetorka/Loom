@@ -6,6 +6,7 @@ use crate::{
         actions::{Actions, Tap},
         batch::{CapturedInstances, Change, Controls, TimedInput},
         drops::{DropContents, DropShield, DropTargets, accepts, lands},
+        edit_menu::{Correction, EditMenu, EditMenus, EditOffer, ShownEditMenu},
         hover::{CursorName, cursor_kind},
         page::ControlPage,
         pickers::TimeLayout,
@@ -106,6 +107,7 @@ pub struct Snapshot<'s, 'doc> {
     pub access: &'s [AccessNode],
     pub viewport: Size,
     pub tooltip: Option<crate::controls::tooltip::ShownTooltip<'s>>,
+    pub edit_menus: [Option<ShownEditMenu<'s>>; 2],
 }
 
 impl Snapshot<'_, '_> {
@@ -134,6 +136,7 @@ struct Interaction {
     actions: Actions,
     view: ControlPage,
     drops: DropTargets,
+    edit_menus: EditMenus,
     text_action_hover: crate::controls::text_actions::TextActionHover,
     revision: u64,
     resting: crate::controls::tooltip::RestingPointer,
@@ -641,7 +644,7 @@ impl<'doc> Page<'doc> {
             || self
                 .interaction
                 .as_ref()
-                .is_some_and(|i| i.controls.steps_move(self.surface.now))
+                .is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves())
             || self.session.scene_moving()
             || self.display.drawing().is_some_and(|s| s.host_physics_moving())
             || wake.is_some_and(|delay| delay <= 0.0);
@@ -695,7 +698,7 @@ impl<'doc> Page<'doc> {
         Ok(Snapshot {
             session_id: self.session_id,
             seconds: self.surface.now,
-            moves_on: self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.has_entrances() || self.layout.asks_for_more() || self.layout.answers.is_due || self.layout.signs.is_due() || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now)) || self.display.drawing().is_some_and(|s| s.wake.is_some()),
+            moves_on: self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.has_entrances() || self.layout.asks_for_more() || self.layout.answers.is_due || self.layout.signs.is_due() || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves()) || self.display.drawing().is_some_and(|s| s.wake.is_some()),
             pager_turns: &self.pager_turns,
             resources: self.resources,
             revision: self.revision,
@@ -705,6 +708,7 @@ impl<'doc> Page<'doc> {
             access: &self.access,
             viewport: self.surface.viewport,
             tooltip: self.tooltip(),
+            edit_menus: self.interaction.as_ref().map_or_else(Default::default, |state| state.edit_menus.shown()),
         })
     }
 
@@ -1467,6 +1471,40 @@ impl<'doc> Page<'doc> {
         if tips.is_some() != on {
             *tips = on.then(Default::default);
         }
+    }
+
+    pub fn edit_offer(
+        &self,
+        field: crate::identity::InstanceId,
+        edit: &crate::controls::field::TextEdit,
+        correction: Option<Correction>,
+    ) -> Result<EditOffer> {
+        use crate::controls::edit_menu::{EditCommand, OfferedCommand};
+        let instances = self.session.instances();
+        let index = instances.iter().position(|node| node.identity == field).ok_or(Error::InvalidReference)?;
+        let is_code = Kind::from_code(instances[index].kind) == Some(Kind::CodeField);
+        let is_secret = access::is_secret(&self.session, index as u32)?;
+        let correction = correction.filter(|_| !is_code && !is_secret);
+        let commands = correction.as_ref().map_or_else(|| EditCommand::EDITING.to_vec(), Correction::commands);
+        let offered = |command: EditCommand| OfferedCommand {
+            title: command.title(|key| self.session.translation(key).map(str::to_owned)),
+            enabled: if is_code { command == EditCommand::Paste } else { command.works_on(edit, is_secret) },
+            command,
+        };
+        Ok(EditOffer { commands: commands.into_iter().map(offered).collect(), correction })
+    }
+
+    pub fn show_edit_menu(&mut self, click: Point, offer: EditOffer, widest_title: f64) {
+        let menu = EditMenu::new(click, offer, widest_title, self.surface.viewport, self.surface.right_to_left);
+        let state = self.interaction.get_or_insert_with(Box::default);
+        if let Some(tips) = &mut state.controls.tips {
+            tips.leave_for_menu();
+        }
+        state.edit_menus.show(menu, click);
+    }
+
+    pub fn edit_menus(&mut self) -> &mut EditMenus {
+        &mut self.interaction.get_or_insert_with(Box::default).edit_menus
     }
 
     pub fn tooltip(&self) -> Option<crate::controls::tooltip::ShownTooltip<'_>> {
@@ -2481,6 +2519,12 @@ impl<'doc> Page<'doc> {
     ) -> Result<()> {
         surface.validate()?;
         self.follow_tooltip(surface.now)?;
+        if let Some(state) = &mut self.interaction {
+            if surface.viewport != self.surface.viewport {
+                state.edit_menus.resize(surface.viewport);
+            }
+            state.edit_menus.follow(surface.now, surface.reduces_motion);
+        }
         for scroll in scrolls {
             if !scroll.distance.is_finite()
                 || self.layout.element(scroll.instance as usize).is_none()
