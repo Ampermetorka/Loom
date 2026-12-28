@@ -138,6 +138,15 @@ mod tests {
     use crate::Value;
 
     #[test]
+    fn field_arguments_require_lambdas_for_both_spellings() {
+        let input = r#"{"operation":"evaluate","source":"first(items, \"done\")"}"#;
+        for op in ["first", "find", "count"] {
+            let (reply, _) = run(&input.replace("first", op), &|_, _| None);
+            assert!(reply.get("fixtureError").and_then(Value::as_str).unwrap().contains("takes a lambda"));
+        }
+    }
+
+    #[test]
     fn preserves_fixture_arguments_and_resolves_state() {
         let input = r#"{"operation":"fixtures","source":"test \"math\" { expect(count(items) == 2) }","keyword":"test","block":0,"step":0,"arg":0}"#;
         let (reply, _) = run(input, &|_, _| None);

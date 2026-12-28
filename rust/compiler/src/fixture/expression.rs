@@ -110,9 +110,9 @@ pub fn evaluate(expr: &Expr, context: &impl Resolver, compute: Compute) -> Resul
             let builtin = Builtin::named(name);
             let custom = context.document_function(name);
             if !custom
-                && EachOp::named(name).is_some()
+                && let Some(each) = EachOp::named(name)
                 && (builtin.is_none()
-                    || matches!(name.as_str(), "count" | "find")
+                    || matches!(each, EachOp::Count | EachOp::Find)
                         && matches!(items.as_slice(), [_, Expr::Literal(Value::String(_))]))
             {
                 return Err(format!(

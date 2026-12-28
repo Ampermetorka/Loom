@@ -312,12 +312,13 @@ impl Output {
             flag("resources").then_some(&resource),
             None,
             capture,
-        )?;
+        );
+        self.fields.push(("families", list(&families, |name| Value::string(name))));
+        let compiled = compiled?;
         self.document =
             compiled.document.encoded().map_err(|_| CompileError::new("cannot encode the compiled document", 1, 1))?;
         self.fields.push(("symbols", symbols(&compiled)));
         self.fields.push(("warnings", list(&compiled.warnings, diagnostic)));
-        self.fields.push(("families", list(&families, |name| Value::string(name))));
         self.fields
             .push(("map", indexed(&map, |r| Value::list(vec![Value::Int(r.start as i64), Value::Int(r.end as i64)]))));
         Ok(())
