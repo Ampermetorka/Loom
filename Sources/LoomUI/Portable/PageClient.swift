@@ -42,7 +42,6 @@ public extension LoomView {
         #endif
         return element(id: id)
     }
-    var selectedTextID: String? { selectedTextRange == nil ? nil : activeTextSelection?.element.style.id }
     func clearTextSelection(inID id: String) { if let item = pageElement(id: id) { clearTextSelection(in: item) } }
     @discardableResult func setTextSelection(id: String, _ range: NSRange) -> Bool {
         guard let item = pageElement(id: id) else { return false }
@@ -89,16 +88,6 @@ public extension LoomView {
         #endif
         guard let item = pageElement(id: id), !skipHidden || !item.style.hidden else { return nil }
         return rect(of: item)
-    }
-
-    func rowBounds(id: String, in scroll: any LoomScrollMetrics) -> (top: CGFloat, height: CGFloat)? {
-        #if os(macOS) && !LOOM_PORTABLE
-        if rustPage?.isLive == true, let viewport = scroll as? Element {
-            return pageRect(id: id).map { ($0.minY - rect(of: viewport).minY + scroll.scrollOffset.y, $0.height) }
-        }
-        #endif
-        guard let row = element(id: id), let bottom = row.bottom(in: scroll) else { return nil }
-        return (bottom - row.frame.height, row.frame.height)
     }
 
     func hasDrawing(in element: Element) -> Bool {
@@ -411,13 +400,6 @@ public extension LoomView {
         }
         #endif
         return list.map { LoomListLayout(view: self, list: $0, pins: nil) }
-    }
-    var realizedRowKeys: [Value] {
-        #if os(macOS) && !LOOM_PORTABLE
-        if showsRustRows { return renderedRows().map(\.key) }
-        #endif
-        guard let list = pageLists.first, let rows = list.lazyRows, let span = list.realizedSpan else { return [] }
-        return span.compactMap { rows.indices.contains($0) ? rows[$0]?.key : nil }
     }
     func renderedRows(presentation: Bool = false) -> [LoomRenderedRow] {
         #if os(macOS) && !LOOM_PORTABLE
