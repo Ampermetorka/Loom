@@ -196,6 +196,7 @@ pub struct Page<'doc> {
     failed: bool,
     retries: bool,
     host_changed: bool,
+    pending_environment: bool,
     host_animation_ms: u32,
     host_timers: bool,
     looks_ahead: bool,
@@ -546,6 +547,7 @@ impl<'doc> Page<'doc> {
             failed: false,
             retries: false,
             host_changed: config.deferred,
+            pending_environment: false,
             host_animation_ms: 0,
             host_timers: config.deferred,
             looks_ahead: false,
@@ -877,6 +879,13 @@ impl<'doc> Page<'doc> {
             self.control(&[report], surface, host, |_, _, _| Tap::default())?;
         }
         self.time_row(surface, host)
+    }
+
+    pub fn defer_environment(&mut self, environment: crate::environment::Environment<'doc>) -> Result<()> {
+        self.with_session(|session| session.refresh_environment(environment))?;
+        self.pending_environment = true;
+        self.host_changed = true;
+        Ok(())
     }
 
     pub fn refresh_environment(
@@ -3264,6 +3273,7 @@ impl<'doc> Page<'doc> {
         self.layout.reduces_transparency = surface.reduces_transparency;
         self.layout.fields = surface.fields;
         self.layout.builds_rows_later = true;
+        let environment_changed = std::mem::take(&mut self.pending_environment) || environment_changed;
         let theme_changed = surface.dark != self.surface.dark;
         if self.revision == 0 {
             self.layout.theme = self.session.theme(surface.dark);

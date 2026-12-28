@@ -2769,7 +2769,7 @@ final class LoomRustLayerPage {
     private unowned let host: LoomLayerHost
     private var frames: LoomFrameLink?, deadline = Double.infinity
     private let root = LoomPlaneLayer.make(), display: LoomMacDisplay, finishShaders: () -> Void
-    private var session: LoomRustSession?, parts: [UInt64: (LoomLayer, Element?)] = [:]
+    private var resources = 0, session: LoomRustSession?, parts: [UInt64: (LoomLayer, Element?)] = [:]
     private var bytes = [UInt8](repeating: 0, count: 4096)
 
     init(_ host: LoomLayerHost) {
@@ -2780,20 +2780,17 @@ final class LoomRustLayerPage {
         host.content.addSublayer(display.lowerRoot); host.content.addSublayer(root)
     }
 
-    func reset() { session = nil; frames = nil }
+    func reset() { session = nil; frames = nil; resources += 1 }
 
     func present(_ size: CGSize, layout: Bool) -> Bool {
         let runtime = host.runtime, text = host.textSystem, scale = text.scale
         func fail(_ detail: String) -> Bool { runtime.document.refused("draw.layer", "present", detail); reset(); return false }
         let flags = 16 | (text.theme.isDark ? 1 : 0) | (host.layoutEngine.rightToLeft ? 2 : 0)
-        let values: [Value] = [.double(size.width), .double(size.height), .double(Date().timeIntervalSince1970), .int(1), .double(scale), .int(flags), .null, .int(0)]
-        if let page = session?.handle {
-            guard page.advance(values, runtime.takeRustEvents()) else { return fail("advance") }
-        } else {
-            runtime.setRustSync(true)
-            session = LoomRustSession(runtime, text: text, settings: .list(values), colors: LoomRustSession.colors(text.theme, layer: true))
-        }
-        guard let page = session?.handle else { return fail("open") }
+        let values: [Value] = [.double(size.width), .double(size.height), .double(Date().timeIntervalSince1970), .int(1), .double(scale), .int(flags), .null, .int(resources)]
+        guard let current = runtime.pageSession as? LoomRustSession, let page = current.handle else { return fail("open") }
+        guard session === current || current.theme(LoomRustSession.colors(text.theme, layer: true), .null) else { return fail("theme") }
+        session = current
+        guard current.render(values, []) else { return fail("advance") }
         if layout {
             guard var frames = page.observe([.string("openingFrames")]), LoomRustPage.adoptFrame(runtime.root, &frames), frames.isAtEnd else { return fail("openingFrames") }
         }
