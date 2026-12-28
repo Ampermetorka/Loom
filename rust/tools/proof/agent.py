@@ -30,6 +30,15 @@ def compare(swift,rust):
     tool("check",id="other",source="")
     tool("check",id="other",source=None)
     tool("check",id="other",source="",edits=[{"old":"User","new":"Changed"}])
+    fade='Text("Saved").keyframes(opacity: [1, 0], duration: 0.2)'
+    tool("check",source=fade)
+    tool("check",source=fade,fix=True)
+    tool("check",source=fade+"\n"+fade,fix=True)
+    tool("check",source=fade.replace(".keyframes",".opacity(0.5).keyframes"),fix=True)
+    tool("check",id="card",source=fade,fix=True)
+    tool("check",id="other",edits=[{"old":'Text("User")',"new":fade}],fix=True)
+    tool("check",id="other",source='Text("Proposed")',fix=True)
+    tool("check",source="MissingView()",fix=True)
     for edits in [[],[{}],[{"old":"missing"}],[{"old":"title"}],[{"old":"Buy","new":"Sell"}],
                   [{"op":"set","element":"price","parameter":"0","value":"missing"}],
                   [{"op":"removeModifier","element":"no-such-id","modifier":"id"}]]:

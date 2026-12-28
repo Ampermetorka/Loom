@@ -74,6 +74,11 @@ fn portable_tools_publish_requirements() {
             .unwrap()
             .ends_with("Host topics: checkout (Checkout guide).")
     );
+    let check = get("loom_check").field("input_schema");
+    assert_eq!(
+        check.field("properties").field("fix").string("type"),
+        Some("boolean")
+    );
     let read = get("loom_read_screen").field("input_schema");
     assert_eq!(read.field("required"), &list(["id"].into_iter()));
     assert_eq!(
@@ -228,6 +233,48 @@ fn check_prefers_edits_then_even_an_empty_source_over_the_screen() {
         fs::read_to_string(repo.0.join("overrides/shop.empty.loom")).unwrap(),
         "Text(\"Changed\")\n"
     );
+}
+
+#[test]
+fn check_fix_returns_the_repaired_override_without_installing_it() {
+    let repo = Repo::new("check-fix");
+    let path = repo.0.join("overrides/shop.home.loom");
+    let fade = HOME.replace(".padding(8)", ".keyframes(opacity: [1, 0], duration: 0.2)");
+    fs::write(&path, &fade).unwrap();
+    let before = repo.tool("check", r#"{"id":"shop.home"}"#);
+    let warnings = before.field("findings").as_list().unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].string("file"), Some("shop.home.loom"));
+    assert_eq!(warnings[0].field("line"), &Value::Int(5));
+    assert_eq!(warnings[0].field("repairable"), &Value::Bool(true));
+    assert!(!before.contains("repaired"));
+
+    let fixed = repo.tool("check", r#"{"id":"shop.home","fix":true}"#);
+    let after = fade.replace(".keyframes", ".opacity(0).keyframes");
+    assert_eq!(fixed.string("source"), Some(after.as_str()));
+    assert_eq!(fixed.field("repaired"), before.field("findings"));
+    assert_eq!(fixed.field("findings"), &Value::list(vec![]));
+    assert_eq!(
+        fixed.string("diff").unwrap(),
+        crate::diff::short(&fade, &after, "shop.home.loom")
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), fade);
+}
+
+#[test]
+fn check_fix_reports_only_repairs_to_the_proposal_even_on_errors() {
+    let repo = Repo::new("check-fix-unchanged");
+    for source in ["Text(\"New\")", "MissingView()"] {
+        let args = format!(
+            r#"{{"id":"shop.empty","source":{},"fix":true}}"#,
+            docs::quote(source)
+        );
+        let report = repo.tool("check", &args);
+        assert_eq!(report.string("source"), Some(source));
+        assert_eq!(report.string("diff"), Some(""));
+        assert_eq!(report.field("repaired"), &Value::list(vec![]));
+        assert_eq!(report.contains("errors"), source == "MissingView()");
+    }
 }
 
 #[test]

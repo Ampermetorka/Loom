@@ -107,7 +107,7 @@ impl Host {
         } else {
             self.patch(args)?
         };
-        let Value::Record(mut report) = self.check(Some(id), Some(&source))? else {
+        let Value::Record(mut report) = self.check(Some(id), Some(&source), false)? else {
             return Err("no report".into());
         };
         report.set("installed", Value::Bool(false));
