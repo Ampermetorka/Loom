@@ -105,7 +105,7 @@ final class LoomRustSession: LoomPageSession {
     private var chunks: [UInt8] = [], chunkShapes: [LoomShape] = [], snapshots: [Int: [Value]] = [:], reads: [Int: (revision: Int, value: Value)] = [:], sent: [Int: (revision: Int, rows: [Value])] = [:]
     private static let edited = 16 ... 2_048
 
-    static func start(_ runtime: LoomRuntime) -> LoomPageSession? { LoomRustPage.isOn && Thread.isMainThread && runtime.trust == .app ? LoomRustSession(runtime) : nil }
+    static func start(_ runtime: LoomRuntime) -> LoomPageSession? { LoomRustPage.isOn && Thread.isMainThread && (runtime.trust == .app || LoomSwiftTrial.rustOnly) ? LoomRustSession(runtime) : nil }
 
     private static let nativeRGB = LoomColor(red: 0, green: 0, blue: 0, alpha: 1).colorSpace
     static func colors(_ theme: LoomTheme, layer: Bool = false) -> Value {

@@ -3066,7 +3066,7 @@ public final class LoomRuntime {
         self.swiftSlots = projectionBatch?.slots ?? document.state.map { initialState[$0.name] ?? $0.initial }
         if trust < .app { resetSlotLimits(reusing: projectionBatch) }
         resolveHost()
-        if let session = openSession?(self) { pageSession = session; swiftSlots = [] }
+        if trust == .app || self.maximumElements == LoomRuntimeLimits.elements && exceeded == nil, let session = openSession?(self) { pageSession = session; swiftSlots = [] }
         deferLazyForRust = deferLazy
         meterEnter()
         if lazy, !hasGeometryBindings, let plan = pageSession?.platformNodes(pins: document.hasRowPins) { adoptPlatformNodes(plan) }
