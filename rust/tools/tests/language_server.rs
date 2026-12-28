@@ -708,6 +708,40 @@ fn completion_argument_help_and_hover() {
 }
 
 #[test]
+fn a_delayed_resolve_never_uses_documentation_from_another_page() {
+    let price = r#"{"name":"shop","summary":"Shop.","functions":[{"name":"shop.price","parameters":["item"],"optional":0,"kind":"pure","access":"app","summary":"Price."}]}"#;
+    let page = "import shop\nText(shop.price(1))";
+    let root = Folder::new(&[
+        ("a.loom", page),
+        ("b.loom", page),
+        ("a.libraries.json", price),
+        ("b.libraries.json", &price.replace("item", "sku")),
+    ]);
+    let mut c = Client::new();
+    let mut complete = |name| {
+        let uri = root.uri(name);
+        c.open(&uri, page);
+        let reply = c.ask("textDocument/completion", &at(&uri, 1, 10));
+        let item = &reply.field("result").field("items").as_list().unwrap()[0];
+        assert_eq!(item.string("label"), Some("price"));
+        loom_tools::protocol::encode(item)
+    };
+    let first = complete("a.loom");
+    let second = complete("b.loom");
+    let delayed = c.ask("completionItem/resolve", &first);
+    assert_eq!(delayed.field("result"), &value(&first));
+    let current = c.ask("completionItem/resolve", &second);
+    assert!(
+        current
+            .field("result")
+            .field("documentation")
+            .string("value")
+            .unwrap()
+            .contains("shop.price(sku)")
+    );
+}
+
+#[test]
 fn local_library_help_follows_watched_files_and_saves_without_reopening_the_page() {
     let price = r#"{"name":"shop","summary":"Shop.","functions":[{"name":"shop.price","parameters":["item"],"optional":0,"kind":"pure","access":"app","summary":"Price."}]}"#;
     let page = "import shop\nText(shop.price(1))";
