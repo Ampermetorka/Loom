@@ -2285,6 +2285,9 @@ impl Traversal<'_> {
                 height: (f.height + (layer.height - own.height)).max(0.),
             },
         );
+        if kind == Kind::InfiniteProgress && shown.is_some() {
+            (content.width, content.height) = (layer.width, layer.height);
+        }
         if scope.is_shifted() && shown.is_none() && arrival.is_none()
             && let Some(snapped) = self.snapped_frame(e, frame, grid.density().max(1.))
         {
@@ -2754,6 +2757,12 @@ impl Traversal<'_> {
             && touches_margin(wide, clip, CULL_MARGIN);
         let shows = seen && (!is_plain(kind) || effects.is_some_and(|fx| fx.game_art().is_some() || fx.sprite().is_some())) && !empty(room)
             || !transparent && linear_slider
+            || kind == Kind::InfiniteProgress && empty(frame) && touches_margin(frame, clip, CULL_MARGIN)
+                && !pen.into.open.iter().any(|&group| {
+                    let command = &pen.into.commands[group as usize];
+                    matches!(command.step, Step::Group { effect: Effect::Mask { kind: MaskKind::Content, bounds, .. }, .. }
+                        if empty(bounds) && empty(self.layout.tree.n(command.element).frame))
+                })
             || shows_blank;
         if shows && clips_itself(kind) {
             self.put_content(e, kind, &paint, effects, content, ink, grid, clip, scope, &mut pen);
