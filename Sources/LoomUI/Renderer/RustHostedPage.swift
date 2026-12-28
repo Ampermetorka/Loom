@@ -49,9 +49,8 @@ final class RustHostedPage {
     private weak var runtime: LoomRuntime?
     private(set) var takesKeys = false, reason: String?, isMoving = false, clearsTokens = false, deadline = Double.infinity
     private(set) var scrolls: [LoomRustScroll] = [], surface: Surface?
-    private var rowsChanged = false
     var isAwake = true
-    private var rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
+    private var rowsChanged = false, rowCounts: [ObjectIdentifier: Int] = [:], turned: (instance: Int, at: Double)?
     private(set) var pulled: [Element] = [], turnedList: (element: Element, at: Double)?
     private var marked: [Value]?
     private(set) var listsMoved = false
@@ -182,6 +181,18 @@ final class RustHostedPage {
         guard let surface, runtime?.document.uses(.gradient) == true, observe([.string("needsWallpaper")])?.firstFlag == true, palette.wallpaper() != wallpaper else { return true }
         wallpaper = palette.wallpaper()
         return session?.theme(colors, LoomWallpaperMode.packet(wallpaper)) == true && step(surface, [], [])
+    }
+
+    typealias PresentedArt = (name: String, place: Affine, size: CGSize, opacity: Double, projected: Bool)
+    func presentedArt() -> [PresentedArt]? {
+        guard var reply = observe([.string("presentedArt")]) else { return nil }
+        var result: [PresentedArt] = []
+        while !reply.isAtEnd {
+            guard let name = reply.text(), let a = reply.double(), let b = reply.double(), let c = reply.double(), let d = reply.double(),
+                  let x = reply.double(), let y = reply.double(), let size = reply.size(), let opacity = reply.double(), let projected = reply.byte() else { return nil }
+            result.append((name, Affine(a: a, b: b, c: c, d: d, tx: x, ty: y), size, opacity, projected != 0))
+        }
+        return result
     }
 
     var nextWake: Double? {
@@ -315,9 +326,10 @@ final class RustHostedPage {
     }
 
     func takeSwipes() {
-        guard usesSwipes, !holdsSwipes, isSwiping || !swipes.isEmpty, let read = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
-        holdsSwipes = true
-        held = read.held
+        guard usesSwipes, !holdsSwipes else { return }
+        guard isSwiping || !swipes.isEmpty else { holdsSwipes = true; return }
+        guard let read = ask([.string("swipes")]).flatMap(LoomRustSwipe.read) else { return }
+        (holdsSwipes, held) = (true, read.held)
         swipes.take(read.rows, held: held, root: runtime?.root) { element($0, $1) }
     }
 

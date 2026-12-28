@@ -93,6 +93,25 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
     let mut w = Writer(Vec::new());
     match *request {
         [Input::Text("revision")] => w.u64(page.snapshot().ok()?.revision)?,
+        [Input::Text("presentedArt")] => {
+            let s = page.snapshot().ok()?;
+            let paint = loom_render::page_paint::PagePaint::new(s.session);
+            let wanted = |kind| matches!(kind, Kind::Media | Kind::Image);
+            paint.visit_controls(s.layout, s.display.drawing()?, false, wanted, |kind, layer, t, opacity, _, projected| {
+                let name = match kind {
+                    Kind::Image => paint.image_name(&layer)?.map(std::borrow::Cow::Borrowed),
+                    _ => paint.media_slot(&layer)?.map(|slot| slot.source),
+                };
+                if let Some(name) = name {
+                    let f = layer.frame;
+                    let (x, y) = t.apply(f.x, f.y);
+                    let fields = [t.a, t.b, t.c, t.d, x, y, f.width, f.height, opacity];
+                    w.string(&name).and_then(|_| w.floats(&fields)).and_then(|_| w.byte(projected.into()))
+                        .ok_or(loom_render::list::Error::Limit)?;
+                }
+                Ok(())
+            }).ok()?;
+        }
         [Input::Text("nextWake")] => {
             if let Some(wake) = page.snapshot().ok()?.display.drawing()?.next_wake() {
                 w.floats(&[wake])?;

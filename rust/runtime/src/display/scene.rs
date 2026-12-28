@@ -211,6 +211,7 @@ pub struct Scene {
     moving_masks: Vec<u32>,
     pub filters: Vec<super::Morphology>,
     pub matrices: Vec<loom_motion::transforms::Matrix>,
+    flat_matrices: Vec<Affine>,
     sprite_notes: Vec<sprite::Note>,
     sprites: Map<InstanceId,sprite::Track>,
     simulations: Arc<std::sync::Mutex<physics::Simulations>>,
@@ -572,7 +573,7 @@ impl Scene {
     pub fn flat_turn(&self, effect: Effect) -> Option<Affine> {
         match effect {
             Effect::Transform(t) | Effect::Replica { transform: t, .. } => Some(t),
-            Effect::Project { matrix, anchor } => Some(flat_around(self.matrices.get(matrix as usize)?, anchor)),
+            Effect::Project { matrix, .. } => self.flat_matrices.get(matrix as usize).copied(),
             _ => None,
         }
     }
@@ -687,6 +688,7 @@ impl Scene {
         self.moving_masks.clear();
         self.filters.clear();
         self.matrices.clear();
+        self.flat_matrices.clear();
         self.gradients.clear();
         self.stops.clear();
         self.pixels.clear();
@@ -2717,17 +2719,24 @@ impl Traversal<'_> {
             }
             _ => pose,
         };
-        let pose = row_flight.map(|r| Affine::moved(r.offset(),0.)).map_or(pose,|shift|Some(pose.map_or(shift,|t|t.then(shift))));
+        let turned = match shown {
+            _ if is_alone => None,
+            Some(_) => self.movers.matrix(e, effects),
+            None => effects.and_then(|fx| fx.matrix().map(Arc::as_ref)),
+        };
+        let turned = turned.copied();
+        let row_shift = row_flight.map(|r| Affine::moved(r.offset(), 0.));
+        let pose = super::scroll_path::joined(row_shift.filter(|_| turned.is_none()), pose);
         let pose = if is_alone || self.tabs.element().is_none() { pose } else { self.tab_press(e, frame, pose) };
         let pose = path.map_or(pose, |path| path.moved(pose));
         let pose = sign.filter(|sign| sign.shift != 0.).map_or(pose, |sign| {
             let shift = Affine::moved(sign.shift, 0.);
             Some(pose.map_or(shift, |pose| pose.then(shift)))
         });
-        let pose = answer.filter(|answer| answer.scale != 1.).map_or(pose, |answer| {
-            let scaled = self.turned(e, Turn { scale: [answer.scale; 2], ..Turn::STILL }, frame);
-            Some(pose.map_or(scaled, |pose| scaled.then(pose)))
+        let pressed = answer.filter(|answer| answer.scale != 1.).map(|answer| {
+            self.turned(e, Turn { scale: [answer.scale; 2], ..Turn::STILL }, frame)
         });
+        let pose = super::scroll_path::joined(pressed.filter(|_| turned.is_none()), pose);
         let pose = answer.and_then(|answer| answer.pull).map_or(pose, |[x, y, right, down]| {
             let pulled = self.turned(e, Turn { scale: [x, y], angle: 0., offset: [right, down] }, frame);
             Some(pose.map_or(pulled, |pose| pulled.then(pose)))
@@ -2736,12 +2745,6 @@ impl Traversal<'_> {
         let mirrored = self.layout.tree.n(e).has(bit::RTL);
         let unit = effects.and_then(|fx| fx.anchor).map_or([0.5; 2], |a| a.unit(mirrored));
         let anchor = [frame.x + unit[0] * frame.width, frame.y + unit[1] * frame.height];
-        let turned = match shown {
-            _ if is_alone => None,
-            Some(_) => self.movers.matrix(e, effects),
-            None => effects.and_then(|fx| fx.matrix().map(Arc::as_ref)),
-        };
-        let turned = turned.copied();
         if face.is_none()
             && turned.is_some_and(|matrix| flat_around(&matrix, anchor).inverse().is_none())
             && self.movers.bends(e, effects)
@@ -2755,7 +2758,8 @@ impl Traversal<'_> {
             Some(face) => face.matrix.as_ref(),
             None => turned.as_ref(),
         };
-        let pose = leaning.iter().filter(|m| is_flat_matrix(m)).fold(pose, |pose, matrix| {
+        let flat_tilt = |m: &&loom_motion::transforms::Matrix| own_matrix.is_none() && is_flat_matrix(m);
+        let pose = leaning.iter().filter(flat_tilt).fold(pose, |pose, matrix| {
             let flat = flat_around(matrix, anchor);
             Some(pose.map_or(flat, |pose| flat.then(pose)))
         });
@@ -2793,9 +2797,11 @@ impl Traversal<'_> {
         }
         let own_anchor = if face.is_some() { [frame.x + frame.width / 2., frame.y + frame.height / 2.] } else { anchor };
         let own_matrix = own_matrix.map(|matrix| (matrix, own_anchor));
-        for (matrix, anchor) in own_matrix.into_iter().chain(leaning.iter().filter(|m| !is_flat_matrix(m)).map(|m| (m, anchor))) {
+        for (matrix, anchor) in own_matrix.into_iter().chain(leaning.iter().filter(|m| !flat_tilt(m)).map(|m| (m, anchor))) {
             let index = pen.into.matrices.len() as u32;
             pen.into.matrices.push(*matrix);
+            let corners = self.movers.bends(e, effects) || leaning.is_some();
+            pen.into.flat_matrices.push(projected_plane(matrix, frame, anchor, corners));
             pen.into.turn_origins.push((pen.into.commands.len(), [frame.x, frame.y]));
             pen.open(Effect::Project { matrix: index, anchor });
             let Shift { t: outer, is_uneven } = own_shift.unwrap_or(*scope.shift.unwrap_or(&Shift::NONE));
@@ -2803,7 +2809,8 @@ impl Traversal<'_> {
             own_shift = Some(Shift { t: whole, is_uneven: is_uneven && is_even_affine(whole) });
             clip = all_source();
         }
-        if let Some(scaled) = scaled.filter(|_| has_depth) {
+        let inner_pose = super::scroll_path::joined(row_shift, pressed).filter(|_| turned.is_some());
+        if let Some(scaled) = super::scroll_path::joined(scaled.filter(|_| has_depth), inner_pose) {
             pen.into.turn_origins.push((pen.into.commands.len(), [frame.x, frame.y]));
             pen.open(Effect::Transform(scaled));
             let Shift { t: outer, is_uneven } = own_shift.unwrap_or(*scope.shift.unwrap_or(&Shift::NONE));
@@ -4724,6 +4731,28 @@ impl PageLayout {
 fn flat_around(matrix: &loom_motion::transforms::Matrix, [x, y]: [f64; 2]) -> Affine {
     let [a, b, c, d, tx, ty] = matrix.flattened(Default::default()).0;
     Affine::moved(-x, -y).then(Affine { a, b, c, d, tx, ty }).then(Affine::moved(x, y))
+}
+
+fn projected_plane(matrix: &loom_motion::transforms::Matrix, frame: Frame, anchor: [f64; 2], corners: bool) -> Affine {
+    let [x, y] = anchor;
+    let (w, h) = (frame.width, frame.height);
+    let (u, v) = (frame.x - x, frame.y - y);
+    let m = matrix.0;
+    if !corners || w <= 0. || h <= 0. || (m[3] == 0. && m[7] == 0.) {
+        let point = if corners { loom_motion::Point::default() } else { loom_motion::Point { x: u + w / 2., y: v + h / 2. } };
+        let [a, b, c, d, tx, ty] = matrix.flattened(point).0;
+        return Affine::moved(-x, -y).then(Affine { a, b, c, d, tx, ty }).then(Affine::moved(x, y));
+    }
+    let fit = |i: usize| {
+        let project = |a: f64, b: f64| {
+            (a * m[i] + b * m[i + 4] + m[i + 12]) / (a * m[3] + b * m[7] + m[15]).max(0.01)
+        };
+        let (tl, tr, bl, br) = (project(u, v), project(u + w, v), project(u, v + h), project(u + w, v + h));
+        ((tr + br - tl - bl) / (2. * w), (bl + br - tl - tr) / (2. * h), (tl + tr + bl + br) / 4.)
+    };
+    let (a, c, dx) = fit(0);
+    let (b, d, dy) = fit(1);
+    Affine::moved(-frame.x - w / 2., -frame.y - h / 2.).then(Affine { a, b, c, d, tx: x + dx, ty: y + dy })
 }
 
 fn is_flat_matrix(matrix: &loom_motion::transforms::Matrix) -> bool {
