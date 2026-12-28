@@ -350,6 +350,7 @@ pub struct PageLayout {
     pub reduces_transparency: bool,
     pub nests_glass: bool,
     pub fields: FieldHost,
+    pub(crate) hosted_fields: std::collections::HashSet<u32>,
     pub host_texts: std::collections::HashSet<String>,
     pub nearest_rows_only: bool,
     pub(super) overscan: Option<super::overscan::Overscan>,
@@ -546,6 +547,7 @@ impl Default for PageLayout {
             reduces_transparency: false,
             nests_glass: false,
             fields: FieldHost::PLAIN,
+            hosted_fields: Default::default(),
             host_texts: Default::default(),
             overscan: None,
             nearest_rows_only: false,
@@ -2846,6 +2848,16 @@ impl PageLayout {
                 if !self.charts.is_empty() {
                     let bound = &self.bound;
                     self.charts.measure(&self.layout, session, |e| bound[e as usize].instance, host);
+                }
+                self.hosted_fields.clear();
+                if self.fields.hosts_text_fields {
+                    for (element, node) in self.layout.tree.nodes.iter().enumerate() {
+                        if node.kind == Kind::TextField
+                            && host.page_control(self.bound[element].instance, node.frame.width, session).is_some()
+                        {
+                            self.hosted_fields.insert(element as u32);
+                        }
+                    }
                 }
                 if self.is_calm() {
                     self.laid = Some(self.layout_key(viewport));
