@@ -1161,6 +1161,11 @@ fn stage<T>(f: impl FnOnce(&mut Stage) -> T) -> T {
     STAGE.with_borrow_mut(f)
 }
 
+#[cfg(test)]
+pub(super) fn cached_held_pictures() -> usize {
+    stage(|s| s.layers.cached_held_pictures())
+}
+
 pub fn forget_glyphs() {
     stage(|s| s.layers.forget_glyphs());
 }

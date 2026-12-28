@@ -229,6 +229,11 @@ pub(super) struct Layers {
 const MAX_SCRATCH_KEY: usize = 4096;
 
 impl Layers {
+    #[cfg(test)]
+    pub(super) fn cached_held_pictures(&self) -> usize {
+        self.held.len()
+    }
+
     fn put_scratch_key(&mut self, mut key: Vec<u32>) {
         if key.capacity() > MAX_SCRATCH_KEY {
             key.shrink_to(MAX_SCRATCH_KEY);
