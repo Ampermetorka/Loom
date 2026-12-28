@@ -14,6 +14,17 @@ let portableOnly = ProcessInfo.processInfo.environment["LOOM_PORTABLE"] == "1"
 let portableOnly = true
 #endif
 let omitSwiftEngine = !portableOnly && !onAndroid && !demoOnAndroid && Context.environment["LOOM_NO_SWIFT_ENGINE"] == "1"
+let swiftCompilerFiles = [
+    "AsyncCodegen.swift", "Boxed.swift", "BraceErrors.swift", "Closures.swift", "Codegen.swift", "Codegen3D.swift",
+    "CodegenNav.swift", "CodegenTerrain.swift", "ComponentLayout.swift", "ComponentSlots.swift", "ConstantLint.swift",
+    "DeveloperSyntax.swift", "EffectOptions.swift", "ElementSource.swift", "Formatter.swift", "GameCodegen.swift",
+    "GlassWaveCodegen.swift", "GrowingLists.swift", "IdleClocks.swift", "Inlining.swift", "LoopKeys.swift", "MenuPoint.swift",
+    "ModuleConstants.swift", "Modules.swift", "NodeLint.swift", "Parser.swift", "PictureSizeLint.swift", "PreludeFamilies.swift",
+    "RepeatedComponents.swift", "RepeatedScans.swift", "RowEffectLint.swift", "RowHeightLint.swift", "ScopeTable.swift",
+    "Shaders.swift", "SourceRepair.swift", "StructuralEditing.swift", "Syntax.swift", "ThemeLint.swift", "TimelineEndLint.swift",
+    "TimerActions.swift", "Types.swift", "UnreachableNodes.swift", "UnusedExpressions.swift", "ValueLint.swift",
+    "ViewBranches.swift", "ShaderLanguage"
+]
 let programRust = Context.packageDirectory + "/../../rust/app"
 let rustLibrary = Context.environment["LOOM_RUST_LIBRARY"] ?? (FileManager.default.fileExists(atPath: programRust + "/Cargo.toml") ? programRust + "/build" : Context.packageDirectory + "/rust/target/release")
 let serverSettings: [SwiftSetting] = (try? String(contentsOfFile: programRust + "/Cargo.toml", encoding: .utf8))?.contains("\"language-server\"") ?? true ? [.define("LOOM_RUST_LANGUAGE_SERVER")] : []
@@ -65,7 +76,7 @@ let package = Package(
                                             "CallCosts", "CallMemory", "CostlyCall", "LoomTextCache"].map { $0 + ".swift" } : ["RustExpressions.swift"],
                 swiftSettings: omitSwiftEngine ? [.define("LOOM_NO_SWIFT_ENGINE")] : []),
         .target(name: "LoomCompiler", dependencies: ["LoomGeometry", "LoomCore", "LoomGame", "LoomTiledImport", "LoomAsepriteImport", "LoomBridge"],
-                exclude: omitSwiftEngine ? ["Formatter.swift"] : ["Rust"], resources: [.copy("Docs")],
+                exclude: omitSwiftEngine ? swiftCompilerFiles : ["Rust"], resources: [.copy("Docs")],
                 swiftSettings: omitSwiftEngine ? [.define("LOOM_NO_SWIFT_ENGINE")] : onAndroid ? [.define("LOOM_WITHOUT_METAL")] : []),
         .executableTarget(name: "loom-plans", dependencies: omitSwiftEngine ? ["CLoomBridge", "LoomBridge"] : ["LoomCompiler", "LoomCore"],
                           swiftSettings: omitSwiftEngine ? [.define("LOOM_NO_SWIFT_ENGINE")] : nil),
