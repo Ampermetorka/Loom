@@ -864,7 +864,7 @@ public final class Painter {
         cross(swap.move, swap.progress, by: size, on: canvas, from: paint(old), to: paint(nil))
     }
 
-    private func cross(_ move: LoomSwapMove, _ progress: Double, by size: CGSize, on canvas: Canvas, from old: (Canvas) -> Void, to new: (Canvas) -> Void) {
+    func cross(_ move: LoomSwapMove, _ progress: Double, by size: CGSize, on canvas: Canvas, from old: (Canvas) -> Void, to new: (Canvas) -> Void) {
         guard progress > 0 else { return old(canvas) }
         let poses = move.poses(at: progress, across: size), start = stage
         func paint(_ picture: (Canvas) -> Void, _ pose: LoomSwapMove.Pose) {
@@ -2653,8 +2653,6 @@ public final class Painter {
             again(0.5 - phase.truncatingRemainder(dividingBy: 0.5) + 0.01)
         }
     }
-
-    static func scrollIndicator(_ e: Element) -> CGRect? { ScrollBar.Track(e)?.knob }
 
     func indicator(_ e: Element) -> Double {
         if bar.shown === e { return 1 }
