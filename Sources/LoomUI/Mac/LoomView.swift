@@ -3430,7 +3430,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseDown(with event: NSEvent) {
         dropLongPress()
-        if event.clickCount == 1, let hit = pagePointer(0, event: event, extra: [.int(1)]) {
+        if event.clickCount == 1 || !usesTableRowPointerActivation, let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)]) {
             rustPress = true; if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
             return
         }
@@ -3675,6 +3675,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if rustPress {
             dropLongPress()
             rustPress = false
+            if event.clickCount == 2 { _ = pagePointer(8, event: event, extra: [.int(2)]) }
             if pagePointer(1, event: event, extra: [.null, .bool(false)]) != nil { return }
         }
         prepareInput()

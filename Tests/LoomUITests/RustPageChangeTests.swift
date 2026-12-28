@@ -788,6 +788,33 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0)
     }
 
+    func testDoubleClickInARustRowTapsOnlyWithoutDragging() throws {
+        let source = #"""
+        state taps = 0
+        state twice = -1
+        ScrollView { List(spacing: 0) {
+            for i in range(60) key i {
+                Rect().fillWidth().frame(height: 44).id("r\(i)").onTap { taps += 1 }.onDoubleTap { twice = i }
+            }.rowHeight(44)
+        } }
+        """#
+        try comparePages(source) { reference, page in
+            try inTurn(reference, page) { view in
+                let frame = try XCTUnwrap(view.frame(ofElement: "r1")), at = CGPoint(x: frame.midX, y: frame.midY)
+                try mouse(view, .leftMouseDown, at.x, at.y, clicks: 2)
+                try mouse(view, .leftMouseDragged, frame.maxX - 2, at.y, clicks: 2)
+                try mouse(view, .leftMouseUp, at.x, at.y, clicks: 2)
+                XCTAssertEqual(view.value(of: "twice"), .int(-1))
+                XCTAssertEqual(view.value(of: "taps"), .int(0))
+                try click(view, at)
+                try click(view, at, clicks: 2)
+                XCTAssertEqual(view.value(of: "twice"), .int(1))
+                XCTAssertEqual(view.value(of: "taps"), .int(2))
+                if view === page { XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(realizedCount(in: view), 0) }
+            }
+        }
+    }
+
     func testLongPressInARustRowHonoursDelayMovementAndRelease() throws {
         let source = #"""
         state taps = 0

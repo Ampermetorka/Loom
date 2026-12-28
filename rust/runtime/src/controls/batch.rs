@@ -1237,6 +1237,7 @@ impl Controls {
                 Input::DoubleTap { point, clicks } => {
                     let pressed = self.press.as_ref().and_then(|press| scene.targets.get(press.instance as usize));
                     if clicks == 2
+                        && !self.press.as_ref().is_some_and(|press| press.state.travel.is_drag)
                         && !pressed.is_some_and(|t| t.control.keeps_double_click())
                         && scene.bar_at(&mut self.walk, point).is_none()
                         && let Some(hit) = self.hit(scene, point, |_, t| {
