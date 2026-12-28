@@ -762,11 +762,11 @@ static CGImageRef rasterShape(const LayerStyle *s, const uint8_t *bytes, size_t 
     if (!(pw >= 1 && pw <= 2048 && ph >= 1 && ph <= 2048)) return NULL;
     static NSCache<NSData *,id> *cache;
     NSMutableData *key = nil;
-    if (length <= 16384 && pw * ph <= 65536) {
+    if (length <= 16384 && pw * ph <= 384 * 1024) {
         if (!cache) {
             cache = [NSCache new];
             cache.countLimit = 64;
-            cache.totalCostLimit = 2 * 1024 * 1024;
+            cache.totalCostLimit = 3 * 1024 * 1024;
         }
         LayerStyle k = *s;
         k.frame[0] = k.frame[1] = k.shift[0] = k.shift[1] = 0;

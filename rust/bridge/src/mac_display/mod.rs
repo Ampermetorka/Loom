@@ -1419,7 +1419,7 @@ impl Presenter {
                 Step::Path { frame, .. }
                 | Step::Content(Op::Picture { frame, .. })
                 | Step::Fill { shell: Shell { frame, .. }, .. }
-                    if item.kind == Kind::RadialProgress as u8 =>
+                    if item.kind == Kind::RadialProgress as u8 && !s.layout.draws_static_meter(cmd.element) =>
                 {
                     if !native_controls.insert(cmd.element) {
                         continue;
@@ -2640,7 +2640,11 @@ impl Presenter {
                 } => {
                     let data = scene.outline(path)?;
                     node.path = mac_path_rows(data)?;
-                    style.kind = 20;
+                    if item.kind == Kind::RadialProgress as u8 && frame.width * scale <= 2048. && frame.height * scale <= 2048. {
+                        style.kind = VECTOR_BITMAP;
+                    } else {
+                        style.kind = 20;
+                    }
                     style.rect(snap_frame(frame));
                     style.flags =
                         u32::from(fits) | u32::from(even_odd) << 1 | u32::from(fill.is_some()) << 2;
@@ -2656,6 +2660,10 @@ impl Presenter {
                         if let Some((line, _)) = scene.loop_at(i) {
                             node.looped = Some(Box::new((line.clone(), LoopPart::Line)));
                         }
+                    }
+                    if style.kind == VECTOR_BITMAP {
+                        style.args[4] = 10.;
+                        style.args[5] = scale;
                     }
                 }
                 Step::Pattern { shell, pattern, frame } => {
@@ -3420,6 +3428,29 @@ fn an_outside_shimmer_has_one_square_band_and_a_separate_corner_path() {
     let corners = nodes().find(|n| n.style.kind == 20).unwrap();
     assert_eq!(corners.style.flags & 6, 6);
     assert_eq!(corners.style.color, [1., 0., 0., 1.]);
+    assert!(crate::free(page));
+}
+
+#[test]
+fn static_meters_keep_their_disc_glyph_and_partial_arc_as_paths() {
+    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+
+    let page = hosted_document(&test_document(r##"
+        VStack {
+            RadialProgress("remote", progress: 0, animated: false, twist: false)
+                .background("#00000099").color(.white).frame(width: 40, height: 40)
+            RadialProgress("impossible", progress: 0.6, lineWidth: 4, twist: false, animated: false, force: true)
+                .color(.accent).frame(width: 180, height: 180)
+        }
+    "##), 1);
+    let mut presenter = Presenter::default();
+    let tree = crate::page::with_display(page, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
+        .flatten().unwrap();
+    let nodes = || tree.nodes.iter().map(|(_, n)| n);
+    assert!(!nodes().any(|n| n.style.kind == 13));
+    assert!(nodes().any(|n| n.instance == 1 && n.style.kind == VECTOR_BITMAP && n.style.flags & 4 != 0));
+    assert!(nodes().any(|n| n.instance == 1 && n.style.kind == VECTOR_BITMAP && n.style.flags & 8 != 0 && n.path.len() > 0));
+    assert!(nodes().any(|n| n.instance == 2 && n.style.kind == VECTOR_BITMAP && n.style.args[0] == 4. && n.style.args[5] == 2.));
     assert!(crate::free(page));
 }
 
