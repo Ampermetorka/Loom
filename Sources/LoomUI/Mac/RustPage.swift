@@ -390,7 +390,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
 
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
-    let selectionMark = CAShapeLayer()
+    let selectionMark = LoomShapeLayer()
     private(set) lazy var scrollBars = LoomRustScrollBars(self, in: view, over: root)
     private var hasStepped = false
 
