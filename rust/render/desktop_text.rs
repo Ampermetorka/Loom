@@ -100,6 +100,15 @@ fn named(value: Value, values: loom_render::text::Values<'_>) -> Result<&str, Er
     }
 }
 
+pub(super) fn kerning(request: &TextRequest<'_>) -> f32 {
+    request
+        .values
+        .double(super::desktop_counter::property(request, 271))
+        .filter(|x| x.is_finite())
+        .unwrap_or(0.)
+        .clamp(-100., 100.) as f32
+}
+
 pub(super) struct Inline {
     pub span: usize,
     pub emoji: bool,
@@ -134,12 +143,7 @@ pub(super) fn spans<'a>(
     };
     let has_markdown = matches!(request.spans, Value::Spans(_))
         && !matches!(prop(67), Value::Null | Value::Bool(false));
-    let base_kern = request
-        .values
-        .double(prop(271))
-        .filter(|x| x.is_finite())
-        .unwrap_or(0.)
-        .clamp(-100., 100.) as f32;
+    let base_kern = kerning(request);
     let has_legacy_strike = named(prop(215), request.values)? == "legacy";
     let mut append = |range: TableRange, attrs| {
         let mut face = base;

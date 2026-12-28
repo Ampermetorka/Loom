@@ -218,6 +218,36 @@ fn greeting() -> Vec<u8> {
 }
 
 #[test]
+fn empty_labels_shape_the_same_line_as_a_zero_width_space() {
+    use crate::desktop::text;
+    text::tests::install_bundled();
+    let bytes = kept_page(concat!(
+        "4c4f4f4d0900020003e2808b00000000000005030003000005000a000390010b00033000030003000005010a000390010b00",
+        "0330000300047d0006000f0404000000000000e83f0a000390010b00033000030004000005010f0404000000000000e83f0a",
+        "000390010b000330000000000400010203040000070000",
+    ));
+    let surface = PageSurface { viewport: Size { width: 80., height: 128. }, ..Default::default() };
+    let mut host = DesktopMeasurer::new(1.);
+    let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let snapshot = page.snapshot().unwrap();
+    let mut native = NativePage::default();
+    let scene = native.proof_scene(&snapshot).unwrap();
+    let mut labels = Vec::new();
+    for (i, layer) in snapshot.display.layers.iter().enumerate() {
+        for &op in snapshot.display.ops(i) {
+            let loom_render::runtime::Op::Text { frame, color, align } = op else { continue };
+            let lines = scene.frame().resources.text(layer, frame, color, align).unwrap();
+            let [line] = lines else { panic!() };
+            labels.push((text::line_bytes(line.block, line.line), text::loom_text_line_width(line.block, line.line)));
+        }
+    }
+    let [plain, space, spans, kerned] = labels.as_slice() else { panic!("{labels:?}") };
+    assert_eq!(space, &(0.."\u{200b}".len(), 0.));
+    assert_eq!(plain, space);
+    assert_eq!(spans, kerned);
+}
+
+#[test]
 fn a_text_is_measured_in_its_own_font_without_its_line_limit() {
     let bytes = greeting();
     with_glyphs(|_| {
