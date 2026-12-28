@@ -4,6 +4,7 @@ mod chart_steps;
 mod code_fills;
 #[path = "pie_labels.rs"]
 mod pie_labels;
+pub use pie_labels::PieTotal;
 #[path = "time_fills.rs"]
 mod time_fills;
 use loom_runtime::{

@@ -2044,6 +2044,10 @@ impl PageLayout {
         if kind == Kind::Text && hides_words(session.values(), props)? != (side & side::HIDDEN_WORDS != 0) {
             side ^= side::HIDDEN_WORDS;
         }
+        if kind == Kind::PieChart && !self.native_loops {
+            self.counters.update(e, next.effects.as_ref().and_then(|fx| fx.pie()).map_or("", |pie| &pie.text));
+            side |= side::COUNTER;
+        }
         if matches!(kind, Kind::Chart | Kind::ChartPreview | Kind::ChartLegend) {
             self.charts.update(e, kind, session.values(), props);
             side |= side::CHART;

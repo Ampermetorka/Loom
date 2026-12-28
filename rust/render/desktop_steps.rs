@@ -1,5 +1,5 @@
 use super::{
-    Error, Snapshot, TableRange, desktop_rows,
+    Error, Snapshot, TableRange, desktop_counter, desktop_rows,
     resources::{Face, Paragraphs, Row, ShapedText, Span},
 };
 use loom_render::{
@@ -16,6 +16,22 @@ enum StepFont<'a> {
     Badge(&'a [BadgeSpan], &'a Theme),
 }
 
+impl StepFont<'_> {
+    fn face(self, size: f32, weight: f32) -> Face<'static> {
+        Face {
+            family: match self {
+                Self::Rounded if cfg!(target_os = "macos") => ".AppleSystemUIFontRounded",
+                Self::Monospaced => super::desktop_text::monospaced(),
+                Self::System | Self::Rounded | Self::Badge(..) => ".SystemUIFont",
+            },
+            size,
+            weight,
+            flags: 0,
+            color: 255,
+        }
+    }
+}
+
 pub(super) fn lines<'a>(
     blocks: &'a mut Vec<ShapedText>,
     paragraphs: &'a mut Paragraphs,
@@ -30,17 +46,7 @@ fn styled_lines<'a>(
 ) -> impl FnMut(&str, f32, f32, Option<f64>, StepFont<'_>) -> Result<Label, Error> + 'a {
     let mut runs = Vec::new();
     move |text: &str, size, weight, width: Option<f64>, font: StepFont<'_>| -> Result<Label, Error> {
-        let face = Face {
-            family: match font {
-                StepFont::Rounded if cfg!(target_os = "macos") => ".AppleSystemUIFontRounded",
-                StepFont::Monospaced => super::desktop_text::monospaced(),
-                StepFont::System | StepFont::Rounded | StepFont::Badge(..) => ".SystemUIFont",
-            },
-            size,
-            weight,
-            flags: 0,
-            color: 255,
-        };
+        let face = font.face(size, weight);
         let metrics = face.metrics()?;
         let row = Row {
             bytes: TableRange {
@@ -122,6 +128,7 @@ pub(super) fn prepare(
     steps: &mut Vec<(u32, StepFills)>,
     blocks: &mut Vec<ShapedText>,
     paragraphs: &mut Paragraphs,
+    counters: &mut desktop_counter::Counters,
     images: &loom_render::page_images::PageImages,
     snapshot: &Snapshot<'_, '_>,
 ) -> Result<(), Error> {
@@ -149,7 +156,7 @@ pub(super) fn prepare(
         if let loom_render::drawing::Step::Control { frame, .. } = command.step
             && let Some(pie) = command.pie_labels(snapshot.layout, scene)
         {
-            let drawing = StepFills::styled_pie(pie, frame, |text, size, limit, rounded, spans| {
+            let drawing = StepFills::rolling_pie(pie, frame, |text, size, limit, rounded, spans| {
                 let (weight, font) = if rounded {
                     (700., StepFont::Rounded)
                 } else if spans.is_empty() {
@@ -158,6 +165,9 @@ pub(super) fn prepare(
                     (400., StepFont::Badge(spans, &snapshot.layout.theme))
                 };
                 line(text, size, weight, limit, font)
+            }, |total| {
+                let face = StepFont::Rounded.face(total.size, 700.);
+                counters.total(snapshot.layout.identity(command.element).0, face, snapshot.layout.counter_time(), total)
             })?;
             steps.push((command.instance, drawing));
             continue;

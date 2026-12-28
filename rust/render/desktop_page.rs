@@ -462,7 +462,7 @@ impl NativePage {
             self.tokens
                 .begin(snapshot.session_id, &mut self.resources.token_fields);
             self.counters.begin(snapshot.session_id);
-            desktop_steps::prepare(&mut self.resources.steps, &mut self.blocks, &mut self.paragraphs, &self.resources.images, snapshot).map_err(|e| ("step labels".into(), e))?;
+            desktop_steps::prepare(&mut self.resources.steps, &mut self.blocks, &mut self.paragraphs, &mut self.counters, &self.resources.images, snapshot).map_err(|e| ("step labels".into(), e))?;
             let theme_gen = snapshot.layout.theme.generation();
             if self.palette.as_ref().is_none_or(|(known, _)| *known != theme_gen) {
                 self.palette = None;

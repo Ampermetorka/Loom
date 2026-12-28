@@ -4487,3 +4487,45 @@ fn the_old_side_of_a_card_stands_between_pixels_in_the_first_frame_of_its_flip()
     assert_eq!(edges(1.25), [4, 196, 255, 255, 0]);
     assert_eq!(edges(1.5), [2, 134, 255, 255, 0]);
 }
+
+#[test]
+fn the_total_of_a_pie_rolls_to_its_new_text() {
+    use loom_render::runtime::{Grid, PageEvent, SlotId, StateInput};
+
+    let hex = concat!(
+        "4c4f4f4d06000d00056c6162656c06352e3320474205636f6c6f7205636f756e7402696407236666336233300161072333346337",
+        "353901620a6261636b67726f756e6407233030303066660577686974650103030405000101050200010101000001230008410006",
+        "02080005060306050708000508030205090001001400050a770003021200050b3200050c0a000390030b00039003000000000700",
+        "00",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let inks = |scale: f64| {
+        let mut capture = Capture::open(200., 200., scale as f32).unwrap();
+        let grid = Grid { factor: 1., backing: scale };
+        let mut surface = PageSurface { viewport: Size { width: 200., height: 200. }, grid, ..Default::default() };
+        let mut host = NativeHost::default();
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+        let mut native = NativePage::default();
+        let mut shown = |label: Option<&str>, now| {
+            surface.now = now;
+            let events: Vec<_> = label.map(|label| PageEvent::Set(SlotId(0), StateInput::Text(label))).into_iter().collect();
+            let snapshot = page.step(&events, &[], surface, &mut host).unwrap();
+            let scene = native.proof_scene(&snapshot).unwrap();
+            capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+            let picture = capture.expose().unwrap();
+            picture.pixels().filter(|p| p.0[2] > 128 && p.0[0] < 64 && p.0[1] < 64).count()
+        };
+        [
+            shown(None, 1.),
+            shown(Some("1.1 GB"), 2.),
+            shown(None, 2.1),
+            shown(None, 2.2),
+            shown(Some("Empty"), 2.2),
+            shown(None, 2.3),
+            shown(None, 2.7),
+        ]
+    };
+    assert_eq!(inks(1.), [157, 157, 125, 131, 137, 91, 176]);
+    assert_eq!(inks(1.25), [296, 296, 218, 229, 245, 167, 322]);
+}

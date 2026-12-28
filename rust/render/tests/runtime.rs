@@ -1410,6 +1410,33 @@ ScrollView { List(spacing: 0) { for i in range(count) key i {
 }
 
 #[test]
+fn the_total_of_a_pie_asks_for_frames_only_while_it_rolls() {
+    use loom_runtime::{model::SlotId, page::{Page, Surface}, session::{Event, Input}};
+    let bytes = drawing_document(r##"
+state label = "5.3 GB"
+PieChart([["id": "a", "count": 1, "color": "#FF3B30"]], text: label).frame(width: 200, height: 200)
+"##);
+    let at = |now, reduces_motion| Surface { viewport: Size { width: 200., height: 200. }, now, reduces_motion, ..Surface::default() };
+    for reduced in [false, true] {
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], at(1., reduced), &mut Lines).unwrap();
+        let mut moves = |label: Option<&str>, now| {
+            let events: Vec<_> = label.map(|label| Event::Set(SlotId(0), Input::Text(label))).into_iter().collect();
+            page.step(&events, &[], at(now, reduced), &mut Lines).unwrap().moves_on
+        };
+        moves(None, 1.);
+        assert!(!moves(None, 9.));
+        assert_eq!(moves(Some("1.1 GB"), 10.), !reduced);
+        assert_eq!(moves(None, 10.3), !reduced);
+        assert_eq!(moves(Some("Empty"), 10.4), !reduced);
+        assert_eq!(moves(None, 10.8), !reduced);
+        assert!(!moves(None, 10.83));
+        assert_eq!(moves(Some(""), 11.), !reduced);
+        assert!(!moves(None, 11.43));
+        assert!(!moves(Some(""), 12.));
+    }
+}
+
+#[test]
 fn pie_badges_distinguish_the_same_text_in_different_styles() {
     use loom_runtime::{
         controls::{Point, actions::Tap, batch::{Input, TimedInput}},

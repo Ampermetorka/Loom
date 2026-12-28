@@ -46,7 +46,7 @@ pub struct BadgeSpan {
 pub(crate) struct Pie {
     items: Vec<PieItem<Look>>,
     width: f64,
-    text: String,
+    pub(crate) text: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +75,7 @@ pub struct PieLabels<'a> {
     pub layout: PieLayout,
     pub percentages: Vec<(String, f64, [f64; 2])>,
     pub text: &'a str,
+    pub rolls: bool,
     pub foreground: Rgba,
     pub tint: Rgba,
     pub hovered: Option<&'a str>,
@@ -436,6 +437,7 @@ impl Command {
             layout,
             percentages,
             text: &pie.text,
+            rolls: page.counters.rolls(self.element),
             foreground: page.theme.color(paint.foreground, "text"),
             tint: page.theme.color(paint.tint, "white"),
             hovered: motion.hovered.as_deref(),
