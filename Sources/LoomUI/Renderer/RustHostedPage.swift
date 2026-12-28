@@ -6,7 +6,7 @@ import LoomBridge
 import LoomCore
 
 final class RustHostedPage {
-    static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI_PAGES"] == "1"
+    static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI_PAGES"] != "0"
     private static var pages: [UInt64: Unowned] = [:], lastHost: UInt64 = 0
     private struct Unowned { weak var page: RustHostedPage? }
     private struct Opening: Equatable { let runtime: ObjectIdentifier, theme: Int, isDark: Bool, locale: String }
@@ -57,7 +57,8 @@ final class RustHostedPage {
     }
 
     private static func takesKeys(_ runtime: LoomRuntime) -> Bool {
-        guard !["key", "fieldKey", "paste"].contains(where: runtime.hasHandler) else { return false }
+        guard runtime.document.nodes.contains(where: { [.textField, .timePicker, .keyEntry].contains($0.kind) }),
+              !["key", "fieldKey", "paste"].contains(where: runtime.hasHandler) else { return false }
         return runtime.document.nodes.allSatisfy { node in
             switch node.kind {
             case .textField: return !node.props.contains { [.onChange, .onTap, .onFocus, .secure, .limit, .allow, .secretField].contains($0.key) }
