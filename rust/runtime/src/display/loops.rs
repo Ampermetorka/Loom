@@ -89,6 +89,10 @@ impl Loop {
         Self { lag: self.lag + by, ..self.clone() }
     }
 
+    pub fn media_start(&self) -> Option<f64> {
+        if self.lag == 0. { self.movement.playing.media_start() } else { None }
+    }
+
     pub fn commit_delay(&self) -> f64 {
         self.movement.playing.source.commit_delay()
     }

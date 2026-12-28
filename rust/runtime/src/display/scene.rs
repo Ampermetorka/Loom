@@ -953,7 +953,8 @@ impl Pen<'_> {
             }
             if now == at as usize + 1 {
                 if !self.unseen && let Step::Group { effect, .. } = self.into.commands[at as usize].step
-                    && (matches!(effect, Effect::Capture(_)) || self.native_cycle() && matches!(effect, Effect::Shadow { .. }))
+                    && (matches!(effect, Effect::Capture(_)) || self.native_cycle()
+                        && (matches!(effect, Effect::Shadow { .. }) || self.into.loop_at(at as usize).is_some()))
                 {
                     continue;
                 }

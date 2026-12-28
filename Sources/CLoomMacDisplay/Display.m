@@ -1396,7 +1396,7 @@ static CAKeyframeAnimation *loopOf(LoomMacDisplay *display, NSString *path, cons
     return play;
 }
 
-static void playLoopsAfter(LoomMacDisplay *display, CALayer *layer, NSData *__strong *known, const uint8_t *bytes, size_t length, double delay) {
+static void playTimedLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong *known, const uint8_t *bytes, size_t length, double delay, const double *clock) {
     const double (*rows)[7] = (const double (*)[7])bytes;
     size_t total = length / sizeof(*rows);
     while (total && rows[0][0] != 7) { rows++; total--; }
@@ -1439,7 +1439,8 @@ static void playLoopsAfter(LoomMacDisplay *display, CALayer *layer, NSData *__st
             group.duration = delay + play.duration * play.repeatCount * (play.autoreverses ? 2 : 1);
             [layer addAnimation:group forKey:key];
         } else {
-            play.beginTime = [layer convertTime:CACurrentMediaTime() + (head[3] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
+            if (clock && clock[0] != 0) play.beginTime = clock[1] == 0 ? 0 : [layer convertTime:clock[1] fromLayer:nil];
+            else play.beginTime = [layer convertTime:CACurrentMediaTime() + (head[3] - NSDate.date.timeIntervalSince1970) fromLayer:nil];
             [layer addAnimation:play forKey:key];
         }
         at += used;
@@ -1448,7 +1449,7 @@ static void playLoopsAfter(LoomMacDisplay *display, CALayer *layer, NSData *__st
 }
 
 static void playLoops(LoomMacDisplay *display, CALayer *layer, NSData *__strong *known, const uint8_t *bytes, size_t length) {
-    playLoopsAfter(display, layer, known, bytes, length, 0);
+    playTimedLoops(display, layer, known, bytes, length, 0, NULL);
 }
 
 static inline void detachInline(LoomMacDisplay *display, LoomDisplayLayer *dl) {
@@ -2259,7 +2260,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case 3: case 7:
             if (dl) dl->_dirty |= LoomDirtyShadow;
             castShadow(layer, bounds, s, s->args, s->kind == 3);
-            if (dl) playLoopsAfter(display, dl, &dl->_loops, bytes, length, s->args[3]);
+            if (dl) playTimedLoops(display, dl, &dl->_loops, bytes, length, s->args[3], NULL);
             break;
         case 4: {
             CAEdgeAntialiasingMask edges = s->flags & 4 ? 0 : kAllEdges;
@@ -2831,7 +2832,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         case 5:
             if (dl) dlSetOpacity(dl, (float)s->args[0]);
             else layer.opacity = s->args[0];
-            if (dl) playLoops(display,dl,&dl->_loops,bytes,length);
+            if (dl) playTimedLoops(display, dl, &dl->_loops, bytes, length, 0, s->radii + 2);
             break;
         case 6:
             layer.affineTransform = CGAffineTransformMake(s->args[0],s->args[1],s->args[2],s->args[3],s->args[4],s->args[5]);
@@ -2842,7 +2843,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             } else {
                 layer.opacity = s->flags & 64 ? s->color[3] : 1;
             }
-            if (dl) playLoops(display,dl,&dl->_loops,bytes,length);
+            if (dl) playTimedLoops(display, dl, &dl->_loops, bytes, length, 0, s->radii + 2);
             break;
         case 8: {
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;

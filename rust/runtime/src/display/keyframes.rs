@@ -625,6 +625,15 @@ impl Playing {
         self.clock == other.clock && self.pause == other.pause && (Arc::ptr_eq(&self.source, &other.source) || self.source == other.source)
     }
 
+    pub(super) fn media_start(&self) -> Option<f64> {
+        let options = &self.source.options;
+        if let Some(since) = options.since {
+            let origin = since - self.media_offset + options.delay - options.offset;
+            return (self.clock.origin() == origin).then_some(since + options.delay - options.offset);
+        }
+        (!options.is_global && options.delay == 0. && options.offset == 0. && self.pause == PausedLoop::default()).then_some(0.)
+    }
+
     pub fn timing(&self) -> [f64; 4] {
         let options = &self.source.options;
         let repeats = if options.repeat_count >= 1.0 { options.repeat_count } else { 1.0 };

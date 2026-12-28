@@ -509,3 +509,19 @@ fn text_pushes_only_when_its_letters_change_including_an_empty_label() {
     }
     assert!(crate::free(id.id) && crate::free(page));
 }
+
+#[test]
+fn anchored_loops_keep_media_time_and_plain_loops_start_at_commit() {
+    let source = r##"state shown = false
+        ZStack {
+            Rect().fill("#ff0000").frame(width: 10, height: 2)
+                .keyframes(rotation: [0, 360], duration: 1.5, repeat: true, since: shown ? 0.123456789 : 0)
+            Rect().frame(width: 10, height: 2).keyframes(opacity: [0, 1], duration: 1)
+        }"##;
+    shown(source, |nodes| {
+        for (kind, start) in [(6, 0.123456789), (5, 0.)] {
+            let (_, node) = nodes.iter().find(|(_, n)| n.style.kind == kind && n.looped.is_some()).unwrap();
+            assert_eq!(node.style.radii[2..], [1., start]);
+        }
+    });
+}

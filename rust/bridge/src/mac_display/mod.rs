@@ -2935,6 +2935,11 @@ impl Presenter {
                 }
                 (style.frame[0], style.frame[1]) = (x, y);
             }
+            if matches!(style.kind, 5 | 6) && let Some((track, _)) = node.looped.as_deref()
+                && let Some(start) = track.media_start()
+            {
+                style.radii[2..].copy_from_slice(&[1., start]);
+            }
             if matches!(style.kind, 3 | 7) && let Some((track, _)) = scene.loop_at(i)
                 && track.has(LoopPart::Shadow)
             {
