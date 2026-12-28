@@ -69,11 +69,6 @@ package struct LoomRustPlace {
         return true
     }
 
-    package mutating func hold(shown: CGFloat) {
-        guard row != nil, let element, element.rendered else { return }
-        shift = element.scrollPosition - offset.y - shown
-    }
-
     package mutating func adopt() {
         guard let element, element.rendered, element.kind != .hscroll else { return }
         let target = element.scrollPosition - shift

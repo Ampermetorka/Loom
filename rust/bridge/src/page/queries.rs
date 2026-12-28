@@ -506,7 +506,7 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             }
         }
         [Input::Text("tabStop"), Input::Bool(forward), from] => {
-            let current = focus_target(page, from)?;
+            let current = focus_target(page, from).or_else(|| { *reason = Reason::Stale; None })?;
             if let Some(next) = page.tab_stop(current, forward).ok()? {
                 let items = page.snapshot().ok()?.session.instances();
                 let item = items.get(next as usize)?;
@@ -521,10 +521,15 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
                 w.u64(u64::MAX)?;
             }
         }
-        [Input::Text("tabRing"), Input::Int(identity)] => {
+        [Input::Text("tabRing"), Input::Int(identity), ref args @ ..] => {
+            let slide = match args {
+                [] => None,
+                &[scroll, distance] => super::interaction::slide(scroll, distance)?,
+                _ => return None,
+            };
             if let Some(at) = instance(page, identity).filter(|&at| page.tab_visible(at)) {
                 w.u32(at)?;
-                if let Some(ring) = page.tab_ring(at) {
+                if let Some(ring) = page.tab_ring(at, slide) {
                     w.floats(&[ring.frame.x, ring.frame.y, ring.frame.width, ring.frame.height, ring.radius])?;
                 }
             } else {
@@ -1341,6 +1346,17 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             w.floats(&[snapshot.layout.text_frame_in_page(element).width])?;
             w.put(&bytes)?;
         }
+        [Input::Text("keyboardFocus")] => {
+            if let Some(id) = page.focused_identity() {
+                let snapshot = page.snapshot().ok()?;
+                let at = snapshot.layout.mounted_instance(id)?;
+                let item = snapshot.session.instances().get(at as usize)?;
+                if !hosted_editor(item.kind) {
+                    w.u32(item.node.0)?;
+                    write_target(snapshot.session, at, &mut w)?;
+                }
+            }
+        }
         [Input::Text("inputTarget"), Input::Int(index), Input::Int(identity)] => {
             let at = u32::try_from(index).ok()?;
             let session = page.snapshot().ok()?.session;
@@ -2149,7 +2165,7 @@ fn hit_poses(page: &loom_runtime::page::Page<'_>, rest: &[Input<'_>]) -> Option<
 fn focus_target(page: &loom_runtime::page::Page<'_>, target: Input<'_>) -> Option<Option<u32>> {
     match target {
         Input::Null => Some(None),
-        Input::Int(identity) => Some(instance(page, identity)),
+        Input::Int(identity) => Some(Some(instance(page, identity)?)),
         Input::List([Input::Int(node), Input::Int(name)]) => Some(Some(resolve(page, *node, *name)?)),
         _ => None,
     }
@@ -2690,6 +2706,46 @@ VStack { Rect().frame(width: 40, height: 30).id("row").disabled(locked) }.disabl
             assert!(rect("absent").is_none());
             assert_eq!(query(id, &[Input::Text("namedLayer"), Input::Text("child")]).unwrap().len(), 16);
         }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn repeated_tab_stops_do_not_follow_a_removed_or_disabled_occurrence() {
+        use crate::page::{Event, Output, SlotId, perform};
+        use Input::{Text, Bool, Int, Null};
+        let id = test_page(r#"state shown = true
+            state locked = false
+            state draft = ""
+            VStack {
+                for i in range(2) key i {
+                    if shown || i == 1 { TextField("Message", text: $draft).frame(width: 120, height: 28).disabled(locked).id("same") }
+                    Rect().frame(width: 60, height: 8).disabled(true).onTap { emit("disabled") }
+                }
+            }"#);
+        let tab = |forward, from| {
+            let row = query(id, &[Text("tabStop"), Bool(forward), from])?;
+            Some(i64::from_le_bytes(row.get(12..20)?.try_into().ok()?))
+        };
+        let ring = |target| query(id, &[Text("tabRing"), target]).unwrap();
+        let first = tab(true, Null).unwrap();
+        let second = tab(true, Int(first)).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(tab(false, Int(second)), Some(first));
+        let handle = find::<PageHandle>(id).unwrap();
+        let change = |slot, value| {
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let mut surface = live.surface;
+            surface.viewport.width += 40.;
+            perform(live, surface, &[Event::Set(SlotId(slot), Bool(value))], &[], Output::Advance).unwrap();
+        };
+        change(0, false);
+        assert_eq!(ring(Int(first)), u32::MAX.to_le_bytes());
+        assert_eq!(tab(true, Int(first)), None);
+        assert_eq!(tab(true, Null), Some(second));
+        change(1, true);
+        assert_eq!(ring(Int(second)), u32::MAX.to_le_bytes());
+        assert_eq!(tab(false, Null), None);
         assert!(crate::free(id));
     }
 

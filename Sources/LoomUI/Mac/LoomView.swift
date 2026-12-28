@@ -2188,16 +2188,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public var focusedFieldId: String? { focusedFieldElement.flatMap(LoomFocusTraversal.fieldId) }
 
     private var focusedFieldElement: Element? {
-        guard let first = window?.firstResponder else { return nil }
-        let firstView = first as? NSView
-        for (id, n) in natives {
-            guard let input = n as? LoomNativeTextInput, let e = controlElements[id], e.kind == .textField || e.kind == .searchField else { continue }
-            if input.responder === first || firstView?.isDescendant(of: input.view) == true { return e }
-        }
-        for (id, field) in fields where field === first || field.currentEditor() === first {
-            if let e = controlElements[id] { return e }
-        }
-        return nil
+        respondingInputElement.flatMap { $0.kind == .textField || $0.kind == .searchField ? $0 : nil }
     }
 
     public func paste(_ text: String) -> Bool {
@@ -3378,6 +3369,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     public override func keyUp(with event: NSEvent) { if !plugins.contains(where: { $0.keyUp(self, event: event) }) { super.keyUp(with: event) } }
 
     public override func keyDown(with event: NSEvent) {
+        guard LoomDocumentModal.allowsKeys(self) else { return }
         if event.keyCode == 53, rustPress { return cancelPressForReorder() }
         if let documentTextInput {
             if !hasMarkedText(), documentTextInput.handleKey(event) { return }
@@ -3389,19 +3381,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let name = LoomView.keyName(event)
         if routesKeys, let routed = name ?? (routesShortcutKeys ? LoomView.shortcutKeyName(event) : nil), !focusTakesKey(routed),
            handleTaking("key", [.string(routed), LoomView.keyModifiers(event.eventModifiers), .bool(event.isARepeat)], directInput: (routesShortcutKeys || routed == "return" || routed == "space") && !event.isARepeat) { return }
-        if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); rustPage?.refreshTabTarget() }
+        if rustDeferredLayout, focused != nil || event.keyCode == 48 { updateIfPending(); _ = rustPage?.tabRing(refresh: true) }
         if focused == nil, layerScrollMotion.keyDown(event) { return }
-        if event.keyCode == 48 {
-            let forward = !event.modifierFlags.contains(.shift)
-            if rustPage?.tab(forward: forward) != true { prepareInput(); moveFocus(forward: forward) }
-            return
-        }
-        if let e = focused, let name, LoomFocusedControlKey.handle(name, on: e, isBusy: isBusy(e), clear: { focus(nil) }, activate: {
-            if e.kind == .toggle { activate(e, flipping: e, directInput: !event.isARepeat) } else { activate(e, directInput: !event.isARepeat) }
-        }, adjust: { direction in
-            if e.kind == .stepSlider { stepSlider(e, by: direction) }
-            else if let next = LoomSliderStep.value(from: e.style.value, by: direction, style: e.style) { setSlider(e, next) }
-        }) { return }
+        if event.keyCode == 48 { return moveFocus(forward: !event.modifierFlags.contains(.shift)) }
+        if let name, focusTakesKey(name) { rustPage?.focusKey(name, repeats: event.isARepeat); return }
         if name == "escape" { focus(nil) } else { super.keyDown(with: event) }
     }
 

@@ -450,6 +450,16 @@ pub(crate) fn point_out(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer
     super::LoomBridgeAnswer::empty(if asked.is_some() { crate::DONE } else { crate::REFUSED })
 }
 
+pub(super) fn focus_key(live: &mut super::LivePage, identity: i64, key: &str, repeats: bool) -> Option<()> {
+    let at = super::queries::instance(&live.page, identity)?;
+    if !live.page.tab_visible(at) || key.len() > 128 { return None }
+    live.page.ring(Some(loom_runtime::identity::InstanceId(identity as u64))).ok()?;
+    let time = live.surface.now;
+    let keys = [TimedInput { time, event: Control::RepeatsKey }, TimedInput { time, event: Control::Key(key) }, TimedInput { time, event: Control::Focus(None) }];
+    live.page.step_inputs(&[], &keys[usize::from(!repeats)..], live.surface, &mut live.metrics, |_, _, _| Tap::default()).ok()?;
+    Some(())
+}
+
 pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer {
     if let Some(command) = data.and_then(|bytes| bytes.strip_prefix(b"LPS1")) {
         return super::state::request(id, command);
@@ -496,6 +506,20 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             }
             let mut events = Vec::with_capacity(rows.len() + 2);
             for &row in rows {
+                if let Some(&[Input::Int(26), target]) = list(row) {
+                    if rows.len() != 1 { return None }
+                    let page = &mut guard.as_mut()?.page;
+                    let next = match target {
+                        Input::Null => None,
+                        _ => {
+                            let id = super::row_ways::rows(page, &[target])?.pop()??;
+                            Some(super::queries::instance(page, id.0 as i64)?)
+                        }
+                    };
+                    events.push(TimedInput { time: surface.now, event: Control::Focus(next) });
+                    if next.is_some() { events.push(TimedInput { time: surface.now, event: Control::RevealFocus }); }
+                    continue;
+                }
                 if let Some(&[Input::Int(19), way]) = list(row) {
                     if rows.len() != 1 {
                         return None;
@@ -2520,6 +2544,29 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             check(&[Int(4), Text(key), Bool(false)], Some(("tap", 131)));
             check(&[Int(4), Text(key), Bool(true)], Some(("tap", 3)));
         }
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn focused_key_requires_a_live_enabled_occurrence() {
+        use Input::{Bool, Int, Null, Text};
+        let id = open(r#"
+            state seen = ""
+            VStack {
+                for i in range(2) key i {
+                    Rect().frame(width: 80, height: 30).disabled(i == 0).id("same").onTap { seen = seen + "x" }
+                }
+            }
+        "#);
+        let next = super::super::queries::query(id, &[Text("tabStop"), Bool(true), Null]).unwrap();
+        let identity = i64::from_le_bytes(next[12..20].try_into().unwrap());
+        let key = |target, repeats| dispatch(id, Some(&[b"LPS1LPI1", &written(&[Text("focusKey"), Int(target), Text("return"), Bool(repeats)])[..]].concat())).state;
+        assert_ne!(key(identity ^ 1, false), crate::DONE);
+        assert_eq!(key(identity, false), crate::DONE);
+        assert_eq!(key(identity, true), crate::DONE);
+        crate::with_page_snapshot(id, |snap| {
+            assert_eq!(snap.session.values().text(snap.session.state()[0]).unwrap(), "xx");
+        }).unwrap();
         assert!(crate::free(id));
     }
 

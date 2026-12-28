@@ -493,6 +493,7 @@ final class RustHostedPageTests: XCTestCase {
                 }
                 acts[i](screen)
             }
+            XCTAssertEqual(screen.drawsRustPage, rust)
             if acts.count == 1 { XCTAssertEqual(screen.focused?.style.id, "row0") }
             if acts.count == 4 {
                 screen.wakeHostedPage()

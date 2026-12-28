@@ -20,9 +20,10 @@ extension Screen {
     var hearsPointer: Bool { hostingView?.hearsPointer != false }
     private static let fieldCommands: [String: LoomFieldCommand] = ["escape": .cancel, "backspace": .deleteBackward, "enter": .submit]
     func hostTakes(_ name: String) -> Bool { Self.fieldCommands[name].map { hostingView?.onHostFieldCommand?($0) == true } ?? false }
+    var allowsKeys: Bool { hostingView.map(LoomDocumentModal.allowsKeys) ?? true }
     var hostHasFocus: Bool {
         guard let view = hostingView, let window = view.window else { return true }
-        return window.focusTarget === view && view.isReachable
+        return window.focusTarget === view && view.isReachable && allowsKeys
     }
     func checksWindowPointer(_ e: Element) -> Bool { hostingView?.checksWindowPointer(e) == true }
     func pressedHit(_ e: Element, at p: CGPoint) -> CGPoint? { hostingView.map { $0.pressedHit(e, at: p) } ?? hit(p, { $0 === e })?.local }
@@ -64,6 +65,7 @@ extension Screen {
     var hearsPointer: Bool { true }
     func hostTakes(_ name: String) -> Bool { false }
     var hostHasFocus: Bool { true }
+    var allowsKeys: Bool { true }
     func checksWindowPointer(_ e: Element) -> Bool { false }
     func pressedHit(_ e: Element, at p: CGPoint) -> CGPoint? { hit(p, { $0 === e })?.local }
     func passSecondary() {}

@@ -677,7 +677,7 @@ pub(super) fn pressed(walk: &mut HitWalk, scene: &Scene<'_>, p: Point) -> Option
 }
 
 impl Scene<'_> {
-    fn slide(&mut self, by: Option<(u32, f64)>) -> Option<(u32, Point)> {
+    pub(crate) fn slide(&mut self, by: Option<(u32, f64)>) -> Option<(u32, Point)> {
         let (scroll, distance) = by?;
         let offset = self.tree.nodes.get_mut(scroll as usize)?.scroll_offset.as_mut()?;
         let place = *offset;
@@ -685,7 +685,7 @@ impl Scene<'_> {
         Some((scroll, place))
     }
 
-    fn put_back(&mut self, place: Option<(u32, Point)>) {
+    pub(crate) fn put_back(&mut self, place: Option<(u32, Point)>) {
         if let Some((scroll, place)) = place {
             self.tree.nodes[scroll as usize].scroll_offset = Some(place);
         }

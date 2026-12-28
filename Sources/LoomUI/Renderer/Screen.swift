@@ -26,6 +26,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var hostedRefusal: (runtime: ObjectIdentifier, reason: String)?
     private var swiftPointerNeed: (runtime: ObjectIdentifier, needs: Bool)?
     public private(set) var drawsRustPage = false
+    public var focused: Element? { drawsRustPage ? hostedPage?.keyTarget ?? hostFocusTarget : hostFocusTarget }
     static weak var placingRustPage, rustTypingScreen: Screen?
     weak var rustDragWindow: LoomRenderWindow? {
         didSet { if let oldValue, oldValue !== rustDragWindow { oldValue.perform { oldValue.dragText("") } } }
@@ -362,6 +363,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var rustMovesList: Bool { false }
     var drawsRustPage: Bool { false }
     private func drawRustPart(_ plane: RaisedPlane?, scale: Double, on canvas: Canvas) {}
+    public var focused: Element? { hostFocusTarget }
     var asksRust: Bool { false }
     func leaveRust() {}
     func wakeHostedPage(byWheel: Bool = false) {}
@@ -540,7 +542,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var busySpeech = BusySpeech()
     private let loadMore = LoomLoadMoreTracker()
     private var unrevealed: Element?
-    public private(set) weak var focused: Element? { didSet { if let focused { hostFocus?(focused) } } }
+    private(set) weak var hostFocusTarget: Element? { didSet { if let hostFocusTarget { hostFocus?(hostFocusTarget) } } }
     private weak var spoken: Element?
     public func speak(_ element: Element?) { spoken = element }
     var wantedFocus: (id: String?, selectAll: Bool)?
@@ -3258,8 +3260,8 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             focus(nil)
             return hostFocuses(e)
         }
-        if focused != nil {
-            focused = nil
+        if hostFocusTarget != nil {
+            hostFocusTarget = nil
             loom_host_redraw()
         }
         if painter.timeEntry != nil {
@@ -4045,6 +4047,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     public var holdsKeyboard: Bool { isRustTyping || painter.field?.element != nil || painter.timeEntry?.element != nil || focused != nil || nested.values.contains(where: \.holdsKeyboard) }
 
     public func unfocus() {
+        #if LOOM_PORTABLE && !os(Android)
+        if hostedPage?.keyTarget != nil { hostedPage?.focus(nil) }
+        #endif
         wantedFocus = nil
         leaveRust()
         focus(nil)
@@ -4193,6 +4198,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func key(_ name: String, modifiers: UInt32, window: (() -> Bool)? = nil) {
+        guard allowsKeys else { return }
         if runtime.pageSession == nil { wakeHostedPage() }
         hideTooltips()
         let fieldBefore = painter.field?.element, selectedBefore = painter.field?.edit.selected
@@ -4209,9 +4215,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
             return
         }
-        #if LOOM_PORTABLE && !os(Android)
-        if let typist = Self.rustTypist { return typist.rustKey(name, modifiers: modifiers, window: window) }
-        #endif
         if name == "c", !editing, let screen = copyingScreen { return screen.copy(screen.painter.selection?.selected ?? "", ofSelection: true) }
         if name == "escape", painter.field?.edit.marked == nil, closeSwipes() { return }
         if let entry = painter.timeEntry {
@@ -4219,6 +4222,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             return
         }
         if let child = keyboardChild { return child.key(name, modifiers: modifiers, window: window) }
+        #if LOOM_PORTABLE && !os(Android)
+        if asksRust, hostHasFocus || Self.rustTypist === self { return rustKey(name, modifiers: modifiers, window: window) }
+        #endif
         func addsLine(_ e: Element?) -> Bool { name == "enter" && modifiers & 5 != 0 && !command && e.map(LoomFieldStep.takesLines) == true }
         if let field = painter.field, let e = field.element, !field.keepsKey(name, modifiers: modifiers) {
             if !addsLine(e), let key = FieldTexts.key(e), pressed?(key.name, name, field.edit.selection) == true { return }
@@ -4313,11 +4319,14 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     public func focusControl(_ next: Element) {
+        #if LOOM_PORTABLE && !os(Android)
+        if drawsRustPage, !Field.takes(next), next.kind != .timePicker { hostedPage?.focus(next); hostFocus?(next); return redraw() }
+        #endif
         if next.kind == .timePicker { focus(next, field: 0) }
         else if Field.takes(next) { focus(next) }
         else {
             focus(nil)
-            focused = next
+            hostFocusTarget = next
             loom_host_redraw()
         }
         unrevealed = next
@@ -4329,7 +4338,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         return true
     }
 
-    private func leaveUnseenFocus() { if focused != nil, !fieldIsVisible(focused) { focused = nil } }
+    private func leaveUnseenFocus() { if hostFocusTarget != nil, !fieldIsVisible(hostFocusTarget) { hostFocusTarget = nil } }
 
     private func takeWantedFocus() -> Bool {
         let previous = leaving
@@ -4341,16 +4350,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard let wanted = wantedFocus, hasKeyboard() else { return false }
         wantedFocus = nil
         return wanted.id == nil ? focusFirstField() : focusField(wanted.id, selectAll: wanted.selectAll)
-    }
-
-    func followFocus(wake: () -> Void) -> Bool {
-        guard focused != nil else { return false }
-        if wantedFocus != nil && hasKeyboard() || unrevealed != nil || runtime.hasPendingChanges { wake() }
-        if takeWantedFocus() { relayout() }
-        let reveals = revealFocus()
-        if reveals { relayout() }
-        leaveUnseenFocus()
-        return reveals
     }
 
     private var menuScreen: Screen? { painter.menu?.isReady == true ? self : nested.values.lazy.compactMap(\.menuScreen).first }

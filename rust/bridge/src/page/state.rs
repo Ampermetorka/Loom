@@ -237,6 +237,10 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     }
                     return Some(result);
                 }
+                [Input::Text("focusKey"), Input::Int(identity), Input::Text(key), Input::Bool(repeats)] => {
+                    *reason = Reason::Stale;
+                    super::interaction::focus_key(live, identity, key, repeats)?;
+                }
                 [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => {
                     use loom_runtime::controls::{Point, actions::Tap, batch::{Change, Input as Control, TimedInput}, page::PointerRoute};
                     let parts = list(event)?;

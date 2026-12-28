@@ -48,7 +48,7 @@ extension Screen {
         return answer.count()
     }
 
-    var asksRust: Bool { drawsRustPage && Self.rustKeys && hostedPage?.takesKeys == true && painter.field == nil && painter.timeEntry == nil && focused == nil }
+    var asksRust: Bool { drawsRustPage && Self.rustKeys && hostedPage != nil && painter.field == nil && painter.timeEntry == nil && hostFocusTarget == nil }
 
     @discardableResult
     private func findRustField(_ id: String, _ found: Int) -> Bool {
@@ -135,7 +135,7 @@ extension Screen {
         guard Self.rustKeys, painter.bar.target(at: p, in: self) == nil, !hostKeepsFocus(at: p) else { return false }
         if Self.rustTypist != nil, Self.rustTypist !== self, child(p) != nil { return false }
         takeRustKeys(except: self)
-        guard drawsRustPage, hostedPage?.takesKeys == true, painter.field == nil, painter.timeEntry == nil else { return false }
+        guard drawsRustPage, hostedPage != nil, painter.field == nil, painter.timeEntry == nil else { return false }
         Self.rustTypingScreen = self
         Self.pressesRustField = sendRust([[.int(16), .null, .double(Double(p.x)), .double(Double(p.y)), .int(clicks), .bool(modifiers & 1 != 0)]])
         if Self.pressesRustField { (wantedFocus, leavesRust) = (nil, false) }
@@ -155,15 +155,18 @@ extension Screen {
     }
 
     func rustKey(_ name: String, modifiers: UInt32, window: (() -> Bool)?) {
-        if !Self.composesInRust, window?() == true { return }
+        let composing = Self.rustTypist === self && Self.composesInRust
+        if !composing, !takesFocusedKey(name), window?() == true { return }
         let flags = [(1, 17), (2, 18), (4, 19), (16, 20)].reduce(UInt32(0)) { modifiers & $1.0 != 0 ? $0 | 1 << $1.1 : $0 }
         if name == "tab" {
-            if Self.typesCode, sendRust([[.int(11), .string(name), .null, .int(Int(flags))]]) { return }
-            if Self.composesInRust { sendRust([[.int(15)]]) }
+            if Self.rustTypist === self, Self.typesCode, sendRust([[.int(11), .string(name), .null, .int(Int(flags))]]) { return }
+            if composing { sendRust([[.int(15)]]) }
+            takeRustKeys(except: self)
+            Self.rustTypingScreen = self
             sendRust([[.int(5), .bool(modifiers & 1 == 0)], [.int(19)]])
             return _ = sendRust([[.int(15)]])
         }
-        if Self.rustField.identity != nil {
+        if Self.rustTypist === self, Self.rustField.identity != nil {
             let before = rustSelection
             sendRust([[.int(11), .string(name), name.count == 1 ? .string(name) : .null, .int(Int(flags))]])
             return offerRustSelection(unless: before)

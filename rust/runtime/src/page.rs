@@ -3052,14 +3052,19 @@ impl<'doc> Page<'doc> {
     }
 
     pub fn tab_visible(&mut self, at: u32) -> bool {
-        self.layout.element(at as usize).is_some_and(|e| !self.layout.is_out_of_sight(e))
+        self.sync_controls().is_ok()
+            && self.interaction.as_ref().and_then(|state| state.view.targets().get(at as usize)).is_some_and(|target| !target.control.disabled)
+            && self.layout.element(at as usize).is_some_and(|e| !self.layout.is_out_of_sight(e))
     }
 
-    pub fn tab_ring(&mut self, at: u32) -> Option<crate::controls::focus::Ring> {
+    pub fn tab_ring(&mut self, at: u32, slide: Option<(u32, f64)>) -> Option<crate::controls::focus::Ring> {
         self.sync_controls().ok()?;
-        let scene = self.interaction.as_mut()?.view.scene()?;
+        let mut scene = self.interaction.as_mut()?.view.scene()?;
         let corner = scene.targets.get(at as usize)?.corner_radius;
-        scene.ring(at, corner, |index| scene.placed_focus_frame(index, true))
+        let place = scene.slide(slide);
+        let ring = scene.ring(at, corner, |index| scene.placed_focus_frame(index, true));
+        scene.put_back(place);
+        ring
     }
 
     pub fn reveal_focus_next(&mut self) {

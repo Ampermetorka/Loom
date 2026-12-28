@@ -20,8 +20,8 @@ extension LoomView {
     public func absoluteFrame(_ e: Element) -> CGRect { LoomFocusTraversal.absoluteFrame(e) }
 
     public func moveFocus(forward: Bool) {
-        let items = focusables(keeping: focused)
-        if let next = LoomFocusTraversal.next(in: items, after: focused, forward: forward) { focus(next) }
+        guard LoomDocumentModal.allowsKeys(self) else { return }
+        rustPage?.tab(forward: forward)
     }
 
     public func focus(_ e: Element?) { applyFocus(e, identity: nil) }
@@ -35,7 +35,7 @@ extension LoomView {
         guard let e else { focusRing.isHidden = true; return }
         if rustPage?.tabTarget !== e, rustPage?.hostedInput(for: e) == nil { wakeSwiftLayout(id: e.style.id) }
         guard takeFirstResponder(for: e) else { focusRing.isHidden = true; focusRing.removeFromSuperlayer(); return }
-        revealFocused()
+        if identity != nil { placeFocusRing(show: true) } else { revealFocused() }
         if announces, window?.firstResponder === self, readsSensitive || !accessibilityElements.isEmpty,
            let ax = accessibilityFocusedUIElement as? LoomAccessibilityElement { focusAnnouncer(ax) }
     }
@@ -60,8 +60,6 @@ extension LoomView {
         }
         placeFocusRing(show: true)
     }
-
-    var holdsFocusRing: Bool { focused != nil && focusRing.superlayer != nil && !(rustDeferredLayout && rustPage?.tabTarget === focused) }
 
     func placeFocusRing(show: Bool = false) {
         guard let e = focused, show || focusRing.superlayer != nil else { return }

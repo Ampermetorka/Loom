@@ -2625,6 +2625,28 @@ final class RustPageChangeTests: XCTestCase {
         ])
     }
 
+    func testBackTabAndDeletionDoNotChangeKeyRecipients() throws {
+        let source = #"""
+        state rows = [1, 2, 3]
+        VStack { for i in rows key i { Rect().frame(width: 80, height: 40).onTap { emit("pick", i) }.disabled(i == 2).id("same") } }
+        """#
+        let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 160, height: 180))
+        var calls: [Value] = []
+        view.onEmit = { _, args in calls += args }
+        try key(view, 48, "\t")
+        let first = try XCTUnwrap(view.rustPage?.tabRing()?.frame)
+        try key(view, 48, "\t")
+        XCTAssertGreaterThan(try XCTUnwrap(view.rustPage?.tabRing()?.frame.minY), first.maxY)
+        try key(view, 48, "\t", flags: .shift)
+        window.setContentSize(CGSize(width: 180, height: 220)); view.updateNow(); flush(view)
+        try key(view, 36, "\r")
+        view.set("rows", .list([.int(2), .int(3)])); view.updateNow(); flush(view)
+        try key(view, 53, "\u{1b}")
+        XCTAssertNil(view.focused)
+        XCTAssertEqual(calls, [.int(1)])
+        XCTAssertEqual(view.rustPage?.isLive, true)
+    }
+
     func testFocusAVisibleRowWithoutRealizingItsList() throws {
         let trial = LoomSwiftTrial.enabled; LoomSwiftTrial.enabled = true; defer { LoomSwiftTrial.enabled = trial }
         try exercisePage(Self.fixture("rust-page-tab-reveal"), state: ["rows": Self.rows]) { page in

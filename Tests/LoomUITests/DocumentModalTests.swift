@@ -102,6 +102,7 @@ final class DocumentModalTests: XCTestCase {
         window.key = true
         let root = try XCTUnwrap(window.contentView)
         let form = LoomView(document: try LoomCompiler.compile("""
+        on key(name) { emit("bad") }
         state name = ""
         TextField("Name", text: $name).frame(width: 160, height: 24).id("name")
         """), frame: root.bounds, trust: .app)
@@ -114,6 +115,7 @@ final class DocumentModalTests: XCTestCase {
         below.show()
         let top = LoomDocumentModal(content: second, window: window, animated: false)
         top.show()
+        XCTAssertFalse(form.handleTaking("key", [.string("escape")]))
         XCTAssertTrue(window.firstResponder === second.view)
         close(top)
         XCTAssertTrue(window.firstResponder === first.view)

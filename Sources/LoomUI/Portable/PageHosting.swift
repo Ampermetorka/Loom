@@ -35,9 +35,21 @@ public extension LoomView {
         return node
     }
     func nextFocus(forward: Bool, from matches: (Element) -> Bool) -> Element? {
-        let stops = LoomFocusTraversal.order(in: runtime, keeping: nil) { $0.isInteractive }
-        guard let current = stops.first(where: matches) else { return nil }
-        return LoomFocusTraversal.next(in: stops, after: current, forward: forward)
+        guard LoomDocumentModal.allowsKeys(self) else { return nil }
+        #if os(macOS) && !LOOM_PORTABLE
+        return rustPage?.nextFocus(forward: forward, from: matches)
+        #else
+        guard let current = pageSlots.mounts.first(where: { matches($0.value.element) })?.key,
+              let next = nextTab(forward, .int(Int(truncatingIfNeeded: current))) else { return nil }
+        if let mount = pageSlots.mounts[next.id] { return mount.element }
+        guard var item = presentedPage?.observe([.string("inputTarget"), .int(next.index), next.identity]) else { return nil }
+        return readTarget(&item, node: next.node)
+        #endif
+    }
+    internal func nextTab(_ forward: Bool, _ from: Value) -> (id: UInt64, identity: Value, index: Int, node: Int, scrolls: LoomRustReader)? {
+        guard var r = presentedPage?.observe([.string("tabStop"), .bool(forward), from]),
+              let item = r.integer(8), item != .max, let index = r.count(), let id = r.integer(8) else { return nil }
+        return (id, .int(Int(truncatingIfNeeded: id)), index, Int(item >> 32), r)
     }
     func isPageRoot(_ element: Element?) -> Bool { element === runtime.root }
     func dispatchLongPress(on element: Element, directInput: Bool) {
@@ -98,7 +110,7 @@ extension LoomView {
 }
 
 extension LoomRustReader {
-    fileprivate mutating func target(_ document: Document, _ node: Int, _ previous: Element?, _ inspecting: Bool) -> Element? {
+    package mutating func target(_ document: Document, _ node: Int, _ previous: Element?, _ inspecting: Bool) -> Element? {
         var style = Style()
         guard document.nodes.indices.contains(node), let locals = values(),
               let leaf = readLeaf(into: &style, keepsRounding: true, inspecting: inspecting, vectors: document.vectors) else { return nil }
