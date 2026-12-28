@@ -2003,6 +2003,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 if let blocker = view.rustNativeBlocker { view.wakeSwiftLayout(reason: blocker) }
             }
             let deferred = isLive && view.rustDeferredLayout
+            if deferred, !view.keyframeMirrors.isEmpty, !view.runtime.hasPendingChanges { view.syncKeyframeMirrors(resolve: keyframes(of:)) }
             if deferred, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
             if isLive, hasUpperPlane { raisePlane() }
             else if deferred, view.raisedView != nil { view.syncRaisedView(animation: 0) }
