@@ -2356,7 +2356,16 @@ impl PageLayout {
                 side |= side::ENTRANCE;
             }
         }
-        if self.movers.updates.records {
+        if self.movers.updates.records
+            && (next.effects.is_some()
+                || !next.pose_still
+                || side & (side::POSE | side::MATCHING) != 0
+                || next.paint.insets
+                || self.paints[e as usize] != next.paint
+                || self.layout.tree.style_id(e) != next.style_id
+                || self.effects.get(&e).is_some()
+                || self.movers.motions.contains_key(&e))
+        {
             let owns = next.effects.as_ref().is_some_and(|effects| effects.motions.is_some());
             self.record(e, owns);
         }
@@ -3112,6 +3121,26 @@ mod tests {
     use crate::document::decode;
     use crate::model::Trust;
     use crate::session::Event;
+
+    #[test]
+    fn an_animated_refresh_records_the_old_paint_only_when_it_changes() {
+        let hex = include_str!("../../tests/fixtures/scene-naps-lent.txt").trim();
+        let bytes: Vec<_> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let mut page = PageLayout::default();
+        page.sync(&session).unwrap();
+        let root = page.root();
+        page.layout.tree.put(root, Frame { x: 0., y: 0., width: 420., height: 400. });
+        page.movers.updates.records = true;
+        page.refresh(&session, 0).unwrap();
+        assert!(!page.movers.motions.contains_key(&root));
+        page.paints[root as usize].opacity = 0.5;
+        page.refresh(&session, 0).unwrap();
+        assert!(page.movers.motions.contains_key(&root));
+    }
 
     #[test]
     fn learning_tracks_lists_that_enter_and_leave_with_a_row() {
