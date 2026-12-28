@@ -109,6 +109,7 @@ pub struct Page {
     scripts: Cell<usize>,
     wanted: Cell<Option<i32>>,
     shown: Cell<bool>,
+    unseen: Cell<Option<HWND>>,
     opened: Cell<bool>,
     ended: Cell<bool>,
     closed: Cell<bool>,
@@ -173,6 +174,7 @@ impl Page {
                 scripts: Cell::default(),
                 wanted: Cell::default(),
                 shown: Cell::default(),
+                unseen: Cell::default(),
                 opened: Cell::default(),
                 ended: Cell::default(),
                 closed: Cell::default(),
@@ -668,6 +670,14 @@ impl Page {
         }
     }
 
+    pub fn seen(&self, window: u64, seen: bool) {
+        let window = HWND(window as _);
+        if self.window() == window {
+            self.unseen.set((!seen).then_some(window));
+            self.moved();
+        }
+    }
+
     fn window(&self) -> HWND {
         unsafe { GetParent(self.pane).unwrap_or_default() }
     }
@@ -718,6 +728,7 @@ impl Page {
     }
 
     fn show(&self, visible: bool, place: Option<(RECT, f64)>) {
+        let visible = visible && self.unseen.get() != Some(self.window());
         self.enqueue(move |page, _| {
             if let Some(controller) = &*page.controller.borrow() {
                 unsafe {

@@ -1411,6 +1411,8 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
     let visibility = window.observe_window_visibility(|visibility, window, _| {
         panes::enter(window);
         surface::set_visible(visibility.is_visible());
+        #[cfg(target_os = "windows")]
+        super::web::seen(super::window_handle::loom_window_handle(panes::current()), visibility.is_visible());
         report_presence(window);
         if visibility.is_visible() {
             window.refresh();
