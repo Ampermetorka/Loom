@@ -586,7 +586,14 @@ impl Server {
         let index = self.index(doc.local.as_ref());
         let file = super::navigation::file(uri);
         let resolve = |name: &str, from: Option<&str>| {
-            super::diagnostics::resolve(file.as_deref(), &self.docs, &self.environment, name, from)
+            super::diagnostics::resolve(
+                file.as_deref(),
+                &self.docs,
+                &self.environment,
+                &self.host,
+                name,
+                from,
+            )
         };
         let has_modules =
             super::diagnostics::has_modules(file.as_deref(), doc.text.as_str(), &self.environment);
@@ -719,7 +726,7 @@ impl Server {
                 doc,
                 &self.docs,
                 &self.environment,
-                &self.host.strings,
+                &self.host,
                 self.prelude_error.as_ref(),
             );
             self.publish_report(uri, found, stops)

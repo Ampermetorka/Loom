@@ -454,8 +454,8 @@ fn cross_file_definitions_references_and_open_module_changes() {
         &Value::Null
     );
 }
-#[test]
-fn navigation_uses_the_profile_module_and_its_open_edits() {
+
+fn profile_module() -> (Folder, Client) {
     let profile = Folder::new(&[
         (
             "profile.json",
@@ -463,7 +463,6 @@ fn navigation_uses_the_profile_module_and_its_open_edits() {
         ),
         ("shared tile.loom", "component Tile() { Text(\"ok\") }"),
     ]);
-    let root = Folder::new(&[("two.loom", "import \"notes:parts\"\nTile()")]);
     let mut loaded = loom_tools::profile::Profile::load(&profile.0).unwrap();
     let host = loom_tools::lsp::server::Host {
         module_paths: std::mem::take(&mut loaded.module_paths),
@@ -473,6 +472,56 @@ fn navigation_uses_the_profile_module_and_its_open_edits() {
     loaded.configure(&mut env).unwrap();
     let mut c = Client(Server::new(env, host));
     c.ask("initialize", "{}");
+    (profile, c)
+}
+
+#[test]
+fn diagnostics_follow_unsaved_profile_modules_until_close() {
+    fn message(issues: &[Value]) -> Option<&str> {
+        issues.first()?.string("message")
+    }
+
+    let (profile, mut c) = profile_module();
+    let parts = profile.uri("shared tile.loom");
+    let root = Folder::new(&[]);
+    let one = root.uri("one.loom");
+    let two = root.uri("two.loom");
+    c.open(&parts, "component Tile() { Text(\"ok\") }");
+    c.open(&one, "import \"notes:parts\"\nTile()");
+    c.open(&two, "import parts from \"notes:parts\"\nparts.Card()");
+    let issues = c.issues();
+    assert!(issues[&one].is_empty());
+    assert_eq!(message(&issues[&two]), Some("unknown view parts.Card"));
+
+    c.change(
+        &parts,
+        r#"{"text":"component Card() {\n    Text(missing)\n}"}"#,
+    );
+    let issues = c.issues();
+    assert_eq!(message(&issues[&one]), Some("unknown view Tile"));
+    assert!(issues[&two].is_empty());
+    assert_eq!(message(&issues[&parts]), Some("unknown name missing"));
+    assert_eq!(span(issues[&parts][0].field("range")), [1, 9, 1, 16]);
+    assert_eq!(issues.len(), 3);
+
+    c.change(&parts, r#"{"text":"component Card() { Text(\"ok\") }"}"#);
+    c.change(&one, r#"{"text":"import \"notes:parts\"\nCard()"}"#);
+    let issues = c.issues();
+    assert_eq!(issues.len(), 3);
+    assert!(issues.values().all(Vec::is_empty));
+    c.tell(
+        "textDocument/didClose",
+        &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, quote(&parts)),
+    );
+    let issues = c.issues();
+    assert_eq!(message(&issues[&one]), Some("unknown view Card"));
+    assert_eq!(message(&issues[&two]), Some("unknown view parts.Card"));
+}
+
+#[test]
+fn navigation_uses_the_profile_module_and_its_open_edits() {
+    let (profile, mut c) = profile_module();
+    let root = Folder::new(&[("two.loom", "import \"notes:parts\"\nTile()")]);
     let one = root.uri("one.loom");
     let parts = profile.uri("shared tile.loom");
     c.open(&one, "import parts from \"notes:parts\"\nparts.Tile()");
