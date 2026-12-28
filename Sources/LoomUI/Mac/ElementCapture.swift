@@ -24,9 +24,7 @@ extension LoomLayerCopy {
         self.init(layer, limit: limit) { LoomCapturedProperties($0, presentation: presentation, drawsMissingContents: drawsMissingContents) }
     }
 
-    func make() -> CALayer {
-        make { $0.make() }
-    }
+    func make() -> CALayer { make { $0.make() } }
 }
 
 struct LoomCapturedProperties {
@@ -88,26 +86,18 @@ struct LoomCapturedProperties {
         switch kind {
         case .plain: layer = LoomShaderSource()
         case .shape:
-            let shape = LoomCapturedShape()
+            let shape = LoomActionlessShape()
             shape.fillColor = nil
             layer = shape
-        case .gradient: layer = LoomCapturedGradient()
+        case .gradient: layer = LoomActionlessGradient()
         }
-        snapshot.apply(
-            writeValue: { layer.setValue($1, forKey: $0) },
-            writeContents: { layer.contents = $0 },
-            writeFilters: { layer.filters = $0 }
-        )
+        snapshot.apply(writeValue: { layer.setValue($1, forKey: $0) }, writeContents: { layer.contents = $0 }, writeFilters: { layer.filters = $0 })
         #if (DEBUG || LOOM_BENCH) && os(macOS)
         if let blend { layer.compositingFilter = blend }
         #endif
         return layer
     }
 }
-
-private final class LoomCapturedShape: LoomActionlessShape {}
-
-private final class LoomCapturedGradient: LoomActionlessGradient {}
 
 enum LoomElementCapture {
     static func contains(_ layer: LoomHostLayer, in view: LoomView) -> Bool {
@@ -261,18 +251,31 @@ public enum LoomLayerSnapshot {
     }
 
     public static func image(of layers: [CALayer], in rect: CGRect, relativeTo root: CALayer, scale: CGFloat) -> CGImage? {
-        guard let context = bitmap(rect.size, scale: scale) else { return nil }
-        var hasContent = false
-        for layer in LoomLayerSnapshotPlan.orderedSiblings(layers, parent: \.superlayer, children: { $0.sublayers ?? [] }, depth: \.zPosition) {
-            let frame = frame(of: layer, relativeTo: root)
-            let opacity = opacity(of: layer, relativeTo: root)
-            guard opacity > 0, frame.intersects(rect), let image = image(of: layer) else { continue }
-            let drawRect = LoomLayerSnapshotPlan.drawRect(frame: frame, in: rect)
-            context.setAlpha(opacity)
-            context.draw(image, in: drawRect)
-            hasContent = true
+        func composite(_ draw: (CGImage, CGRect, CGFloat) -> Void) -> Bool {
+            var hasContent = false
+            for layer in LoomLayerSnapshotPlan.orderedSiblings(layers, parent: \.superlayer, children: { $0.sublayers ?? [] }, depth: \.zPosition) {
+                let frame = frame(of: layer, relativeTo: root), opacity = opacity(of: layer, relativeTo: root)
+                guard opacity > 0, frame.intersects(rect), let image = image(of: layer) else { continue }
+                draw(image, LoomLayerSnapshotPlan.drawRect(frame: frame, in: rect), opacity)
+                hasContent = true
+            }
+            return hasContent
         }
-        return hasContent ? context.makeImage() : nil
+        #if LOOM_NO_SWIFT_ENGINE
+        guard rect.size.width >= 1, rect.size.height >= 1, let size = LoomRuntimeLimits.bitmap(width: rect.width, height: rect.height, scale: scale) else { return nil }
+        var picture = LoomPictureDrawing(size: CGSize(width: size.width, height: size.height))
+        picture.transform = CGAffineTransform(scaleX: scale, y: scale)
+        guard composite({ picture.draw($0, in: $1, opacity: $2) }) else { return nil }
+        var readable = true
+        let pixels = LoomSoftwarePicture(picture) { image in
+            guard let grid = LoomPixelGrid(image) else { readable = false; return nil }
+            return grid
+        }
+        return readable ? pixels?.grid.image : nil
+        #else
+        guard let context = bitmap(rect.size, scale: scale) else { return nil }
+        return composite { context.setAlpha($2); context.draw($0, in: $1) } ? context.makeImage() : nil
+        #endif
     }
 
     public static func containsMask(_ layer: CALayer) -> Bool {
@@ -301,9 +304,7 @@ public enum LoomLayerSnapshot {
                 context.clip(to: layer.bounds)
             }
         }
-        if let mask = layer.mask, let image = maskImage(mask, owner: layer, scale: scale) {
-            context.clip(to: layer.bounds, mask: image)
-        }
+        if let mask = layer.mask, let image = maskImage(mask, owner: layer, scale: scale) { context.clip(to: layer.bounds, mask: image) }
         if let documentOrigin, let text = layer as? TextLayer, let box = text.box, let layout = text.snapshotParagraph {
             let origin = TextLayer.origin(box, bounds: text.bounds, inset: text.inset, align: text.align)
             context.translateBy(x: -documentOrigin.x, y: -documentOrigin.y)
@@ -346,9 +347,7 @@ public enum LoomLayerSnapshot {
         guard !layer.isHidden, layer.opacity > 0 else { return }
         context.saveGState()
         context.translateBy(x: layer.position.x, y: layer.position.y)
-        if CATransform3DIsAffine(layer.transform) {
-            context.concatenate(CATransform3DGetAffineTransform(layer.transform))
-        }
+        if CATransform3DIsAffine(layer.transform) { context.concatenate(CATransform3DGetAffineTransform(layer.transform)) }
         context.translateBy(x: -layer.bounds.width * layer.anchorPoint.x - layer.bounds.minX, y: -layer.bounds.height * layer.anchorPoint.y - layer.bounds.minY)
         let cutout = document && (layer as? LoomLayer)?.surface?.blend == "sourceOut"
         if cutout {
