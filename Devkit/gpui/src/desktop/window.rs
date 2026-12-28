@@ -1019,7 +1019,7 @@ impl Render for Screen {
                         return cx.stop_propagation();
                     }
                     held_keys::press(event, text);
-                    field::type_without_field(text, event.is_held);
+                    held_keys::with_letter_key(&event.keystroke.key, || field::type_without_field(text, event.is_held));
                 } else {
                     return;
                 }
