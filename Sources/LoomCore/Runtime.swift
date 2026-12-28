@@ -2491,7 +2491,7 @@ public final class LoomRuntime {
         if pageSession == nil { startPageSession { LoomRustSession($0) } }
         guard let pageSession else { return false }
         var event: [Value] = [.int(0), .int(slot), value]
-        if case .record = value, !usesPlatformNodes, pageSession.owner == nil { event.append(.bool(true)) }
+        if case .record = value, delegate == nil, !usesPlatformNodes, pageSession.owner == nil { event.append(.bool(true)) }
         return pageSession.send(event + (askedCurve?.event ?? [])).contains(slot)
     }
 
