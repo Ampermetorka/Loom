@@ -1345,12 +1345,12 @@ final class RustPageChangeTests: XCTestCase {
 
     func testAClickAfterAResizeOrAChangeLeavesTheSwiftLayoutAsleep() throws {
         let (view, _) = try makeHostedView(Self.fixture("rust-page-clicks"), state: [:], size: CGSize(width: 200, height: 60)), measures = view.layoutMeasures
-        func check(_ ids: [String], _ sum: Int) throws {
-            for id in ids { view.updateNow(); flush(view); let at = try XCTUnwrap(view.frame(ofElement: id)); try mouse(view, .mouseMoved, at.midX, at.midY); try click(view, CGPoint(x: at.midX, y: at.midY)) }
+        func check(_ sum: Int) throws {
+            for id in ["scaled", "plain"] { view.updateNow(); flush(view); let at = try XCTUnwrap(view.frame(ofElement: id)); try mouse(view, .mouseMoved, at.midX, at.midY); try click(view, CGPoint(x: at.midX, y: at.midY)) }
             XCTAssertEqual(view.value(of: "n"), .int(sum)); XCTAssertEqual(view.layoutMeasures, measures, "\(sum)")
         }
-        view.setFrameSize(CGSize(width: 260, height: 90)); try check(["scaled", "plain"], 11)
-        view.publish("wide", .bool(true)); try check(["plain"], 21)
+        view.setFrameSize(CGSize(width: 260, height: 90)); try check(11)
+        view.publish("wide", .bool(true)); try check(22)
     }
 
     func testAPressMovesTheLayersTheRustPageShows() throws {

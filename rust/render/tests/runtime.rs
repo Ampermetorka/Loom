@@ -6479,6 +6479,39 @@ fn a_press_on_a_movable_row_belongs_to_the_row_drag() {
 }
 
 #[test]
+fn a_press_that_scales_dims_or_colours_stays_with_the_page() {
+    use loom_runtime::{
+        controls::Point,
+        page::{Page, Surface},
+    };
+    let surface = Surface {
+        viewport: Size { width: 100., height: 100. },
+        now: 0.,
+        ..Surface::default()
+    };
+    let glass = r#"["material": "glass", "interactive": true]"#;
+    let touched = r#"["material": "glass", "interactive": true, "ancestorPress": true]"#;
+    for (inside, style, belongs) in [
+        (String::new(), String::new(), false),
+        (String::new(), ".pressOpacity(0.3)".into(), false),
+        (String::new(), ".pressScale(0.9)".into(), false),
+        (String::new(), r##".pressColor("#ff0000").hoverColor("#00ff00")"##.into(), false),
+        (r##".pressTint("#ff0000")"##.into(), String::new(), false),
+        (".onTap { }".into(), String::new(), true),
+        (String::new(), format!(".backdrop({glass})"), true),
+        (format!(".backdrop({touched})"), String::new(), true),
+    ] {
+        let bytes = compiled(&format!(
+            "ZStack {{ Rect().frame(width: 20, height: 20){inside} }}.frame(width: 100, height: 100).onTap {{ }}{style}"
+        ).replace("Rect()", if inside == ".onTap { }" { "Media(\"shape\")" } else { "Rect()" }));
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let _ = page.snapshot().unwrap();
+        let point = Point { x: 50., y: 50. };
+        assert_eq!(page.needs_platform_pointer(point, true).unwrap(), belongs, "{inside} {style}");
+    }
+}
+
+#[test]
 fn cursor_property_aliases_dynamic_updates_and_busy_suppression() {
     use loom_runtime::{
         controls::Point,
