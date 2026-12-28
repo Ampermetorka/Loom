@@ -3384,7 +3384,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private var rustPress = false, rustHover = false
 
     private func pagePointer(_ kind: Int, event: NSEvent, extra: [Value]) -> (focus: Bool, cursor: String)? {
-        guard rustDeferredLayout, plugins.allSatisfy({ $0 is LoomRowPins }), focused == nil, pointerLockState == nil, !runtime.lookHandlers, !usesNativeParagraphTextInteraction,
+        guard rustDeferredLayout, plugins.allSatisfy({ $0 is LoomRowPins || kind == 2 && listens($0) }), focused == nil, pointerLockState == nil, !runtime.lookHandlers, !usesNativeParagraphTextInteraction,
               hitTestDepthContainerID == nil, hostedSubviewPressRegions.isEmpty, onHostPrimaryPointer == nil,
               textSelection.element == nil, reorder == nil, pressed == nil, !event.modifierFlags.contains(.control) else { return nil }
         let loc = event.locationInWindow
@@ -5532,31 +5532,26 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             setPressed(stale, false)
         }
         guard !isRepeatedPointerMove(event) else { return }
-        let windowPoint = event.locationInWindow
-        guard trackPointerHover(at: windowPoint) else { return }
-        let p = convert(windowPoint, from: nil)
-        if followPageHover(event, at: p) {
-            for plugin in plugins { plugin.mouseMoved(self, at: p) }
-            onHostPointerMove?(p)
-            return
-        }
-        leaveRustHover()
-        prepareInput()
-        withPointerHits(at: p) {
-            updateLinkCursor(p)
-            updateTextActionHover(p)
-            updateHover(p)
-            updateChartHover(p)
-            if !renderer.scrolls.isEmpty { layerScrollMotion.hover(at: p) }
+        guard trackPointerHover(at: event.locationInWindow) else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        if !followPageHover(event, at: p) {
+            leaveRustHover()
+            prepareInput()
+            withPointerHits(at: p) {
+                updateLinkCursor(p)
+                updateTextActionHover(p)
+                updateHover(p)
+                updateChartHover(p)
+                if !renderer.scrolls.isEmpty { layerScrollMotion.hover(at: p) }
+            }
         }
         for plugin in plugins { plugin.mouseMoved(self, at: p) }
         onHostPointerMove?(p)
     }
 
     public override func mouseEntered(with event: NSEvent) {
-        let windowPoint = event.locationInWindow
-        guard trackPointerHover(at: windowPoint) else { return }
-        let p = convert(windowPoint, from: nil)
+        guard trackPointerHover(at: event.locationInWindow) else { return }
+        let p = convert(event.locationInWindow, from: nil)
         if !(tracksPointerDuringDrag && LoomView.primaryButtonDown()), !followPageHover(event, at: p) {
             leaveRustHover()
             prepareInput()

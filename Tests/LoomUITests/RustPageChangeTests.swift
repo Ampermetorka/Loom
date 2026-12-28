@@ -498,13 +498,14 @@ final class RustPageChangeTests: XCTestCase {
 
     func testAPluginThatOnlyListensLeavesTheListWithRustUntilItTakesAPress() throws {
         final class Listener: LoomViewPlugin {
-            var renders = 0, scrolls = 0, holds = false
+            var renders = 0, scrolls = 0, moves = 0, holds = false
+            func mouseMoved(_ view: LoomView, at point: CGPoint?) { if point != nil { moves += 1 } }
             var blocksScrollFastPath: Bool { holds }
             func detach(_ view: LoomView) {}
             func didRender(_ view: LoomView) { renders += 1 }
             func didScroll(_ view: LoomView, _ scroll: Element) { scrolls += 1 }
         }
-        let (view, _) = try makeHostedView("state count = 200\nScrollView { List(spacing: 0) { for i in range(count) key i { Rect().frame(height: 40) }.rowHeight(40) } }", state: [:], size: CGSize(width: 200, height: 160))
+        let (view, _) = try makeHostedView(#"state count = 200\#nScrollView { List(spacing: 0) { for i in range(count) key i { Rect().frame(height: 40).id("row\(i)") }.rowHeight(40) } }"#, state: [:], size: CGSize(width: 200, height: 160))
         let listener = Listener()
         view.plugins = [listener]
         view.publish("count", .int(300)); view.updateNow(); flush(view)
@@ -512,6 +513,9 @@ final class RustPageChangeTests: XCTestCase {
         scrollAndFlush(view, try XCTUnwrap(view.firstScroll()), to: 900)
         XCTAssertEqual(listener.scrolls, 1)
         XCTAssertTrue(view.rustDeferredLayout); XCTAssertEqual(view.layoutMeasures, 0); XCTAssertEqual(realizedCount(in: view), 0)
+        let frame = try XCTUnwrap(view.rustPage?.frame(of: "row23"))
+        try mouse(view, .mouseMoved, frame.midX, frame.midY)
+        XCTAssertEqual(listener.moves, 1); XCTAssertEqual(view.layoutMeasures, 0); XCTAssertEqual(realizedCount(in: view), 0)
         listener.holds = true
         view.publish("count", .int(400)); view.updateNow(); flush(view)
         XCTAssertFalse(view.rustDeferredLayout); XCTAssertEqual(listener.renders, 2)
