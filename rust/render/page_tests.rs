@@ -537,6 +537,28 @@ fn pictures_between_pixels_and_with_a_place_of_their_own_have_the_pixels_of_the_
 }
 
 #[test]
+fn a_movement_that_also_drives_a_control_has_the_pixels_of_the_window() {
+    let driven = concat!(
+        "4c4f4f4d06000a000723666638303430086475726174696f6e076f70616369747906706172616d73",
+        "0178017905737065656407233430613066660a746f704c656164696e670205020304050601070000",
+        "00000003110004110005010a00033c0b000328480008000302060204000000000000e03f03020801",
+        "06020300030206020318035006020312031200110005110005080a0003280b000318690003786700",
+        "038c0100020003020005090a0003d0010b0003c001020001020000070000",
+    );
+    for scale in [1u8, 2] {
+        beside_the_window(driven, scale.into(), |window, painter| {
+            let seen = |color: [u8; 3]| window.iter().filter(|pixel| pixel[..3].iter().zip(color).all(|(a, b)| a.abs_diff(b) <= 2)).count();
+            let side = usize::from(scale);
+            assert_eq!([seen([128, 64, 32]), seen([64, 160, 255])], [30 * 20 * side * side, 20 * 12 * side * side]);
+            for (at, (&[r, g, b, _], &[blue, green, red, _])) in window.iter().zip(painter).enumerate() {
+                let far = r.abs_diff(red).max(g.abs_diff(green)).max(b.abs_diff(blue));
+                assert!(far <= 1, "{scale}x {at}: {:?}", [r, g, b, red, green, blue]);
+            }
+        });
+    }
+}
+
+#[test]
 fn lines_under_and_through_words_have_the_pixels_of_the_window() {
     let bars = concat!(
         "4c4f4f4d0600100012c2a0c2a0c2a0c2a0c2a0c2a0c2a0c2a0c2a0072366666666666614c2a0c2a0",
