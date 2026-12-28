@@ -1562,11 +1562,7 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
                     uint32_t element = (uint32_t)s->args[2];
                     display.wallpaperImage(name, ^(CGImageRef image) {
                         BitmapInfo info = loom_ca_bitmap_info(0,page,element,CGImageGetWidth(image),CGImageGetHeight(image));
-                        if (info.width && info.height) {
-                            CALayer *tile = CALayer.layer;
-                            tile.contents = (__bridge id)image;
-                            setObj(display->_prepared, identifier, tile);
-                        }
+                        if (info.width && info.height) setObj(display->_prepared, identifier, (__bridge id)image);
                     });
                 }
                 if (getObj(display->_prepared, identifier)) return true;
@@ -2134,34 +2130,38 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
             clipSurface(layer,bounds,s);
             if (!layer.mask) layer.masksToBounds = YES;
-            CALayer *image = getLayer(display->_prepared, identifier);
+            id image = getObj(display->_prepared, identifier);
+            NSString *filter = s->args[1] ? @"softLightBlendMode" : nil;
             NSUInteger count = length / (4 * sizeof(double));
+            NSArray<CALayer *> *kept = wallpaperTiles(layer,YES);
             NSMutableArray<CALayer *> *tiles = [NSMutableArray arrayWithArray:wallpaperTiles(layer,NO)];
             for (NSUInteger i = 0; i < count; i++) {
                 double rect[4];
                 memcpy(rect,bytes + i * sizeof(rect),sizeof(rect));
-                CALayer *tile = i == 0 ? image : CALayer.layer;
-                tile.name = @"tile";
+                CALayer *tile = i < kept.count ? kept[i] : CALayer.layer;
+                if (i >= kept.count) tile.name = @"tile";
                 tile.frame = CGRectMake(bounds.origin.x + rect[0],bounds.origin.y + rect[1],rect[2],rect[3]);
-                tile.contents = image.contents;
-                tile.opacity = (float)s->args[0];
-                tile.compositingFilter = s->args[1] ? @"softLightBlendMode" : nil;
+                if (tile.contents != image) tile.contents = image;
+                if (tile.opacity != (float)s->args[0]) tile.opacity = (float)s->args[0];
+                if (tile.compositingFilter != filter && ![tile.compositingFilter isEqual:filter]) tile.compositingFilter = filter;
                 [tiles addObject:tile];
             }
-            layer.sublayers = tiles;
+            if (count != kept.count) layer.sublayers = tiles;
             break;
         }
         case 22: {
             if (dl) dl->_dirty |= LoomDirtyUnpoolable;
             if (!(s->args[0] >= 1 && s->args[0] <= UINT32_MAX && s->args[1] >= 1 && s->args[1] <= UINT32_MAX)) return false;
             size_t width = (size_t)s->args[0], height = (size_t)s->args[1];
-            if (width != s->args[0] || height != s->args[1] || width > SIZE_MAX / 4 / height || length != width * height * 4) return false;
-            CGImageRef image = bgraImage([NSData dataWithBytes:bytes length:length],width,height);
-            if (!image) return false;
+            if (width != s->args[0] || height != s->args[1] || width > SIZE_MAX / 4 / height || length && length != width * height * 4) return false;
             CALayer *picture = layer.sublayers.firstObject ?: CALayer.layer;
+            if (length) {
+                CGImageRef image = bgraImage([NSData dataWithBytes:bytes length:length],width,height);
+                if (!image) return false;
+                picture.contents = (__bridge id)image;
+                CGImageRelease(image);
+            } else if (!picture.contents) return false;
             picture.frame = CGRectMake(s->args[2],s->args[3],s->args[4],s->args[5]);
-            picture.contents = (__bridge id)image;
-            CGImageRelease(image);
             if (!picture.superlayer) [layer addSublayer:picture];
             CAShapeLayer *mask = (CAShapeLayer *)layer.mask ?: CAShapeLayer.layer;
             mask.frame = bounds;

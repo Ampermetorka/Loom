@@ -3025,7 +3025,11 @@ fn present(handle: u64, page: u64, scale: f64, ctx: usize, sink: Sink) -> Option
         }
         for &idx in &state.changes {
             let (id, n) = &next.nodes[idx];
-            send(sink, ctx, 2, *id, n);
+            if n.pixels.is_some() && next.places[idx].1.is_some_and(|at| old[at].1.pixels == n.pixels) {
+                send_style(sink, ctx, 2, *id, &n.style);
+            } else {
+                send(sink, ctx, 2, *id, n);
+            }
         }
         for &idx in &state.slides {
             let (id, n) = &next.nodes[idx];
