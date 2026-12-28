@@ -649,10 +649,10 @@ pub(super) fn draw(
                     let Some(plan) = vector_clip::prepare(batch, sources, trust, op, stroke, opacity, exact)? else {
                         continue;
                     };
-                    drawing(batch, plan.list(), opacity, exact)?;
+                    super::exit_groups::vector(batch, plan.list(), opacity, exact)?;
                 } else {
                     let list = resources.vector(layer, frame, picture, color, tint)?;
-                    drawing(batch, list, opacity, exact)?;
+                    super::exit_groups::vector(batch, list, opacity, exact)?;
                 }
             }
             Op::Fill { .. } | Op::Stroke { .. } => unreachable!(),

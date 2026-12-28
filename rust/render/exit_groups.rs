@@ -434,6 +434,52 @@ enum Effects {
     Mix { index: u8, linear: bool },
 }
 
+pub(super) struct VectorFill {
+    verbs: Box<[u8]>,
+    points: Box<[f32]>,
+    transform: Affine,
+    contours: Rc<Contours>,
+}
+
+pub(super) fn vector(batch: &mut Batch<'_>, list: super::DisplayList<'_>, opacity: f64, exact: Option<Affine>) -> Result<(), Error> {
+    let start = batch.keeps_wholes.then(|| stage(|s| s.frame.items.len()));
+    runtime_batch::drawing(batch, list, opacity, exact)?;
+    let Some(start) = start else { return Ok(()) };
+    stage(|s| {
+        let Some(items) = s.frame.items.get(start..) else { return };
+        if items.len() != list.commands.len() || !list.commands.iter().all(|c| matches!(c, super::Command::Path(_))) {
+            return;
+        }
+        for (i, (command, item)) in list.commands.iter().zip(items).enumerate() {
+            let (super::Command::Path(at), Shape::Path(path, _)) = (command, &item.shape) else { continue };
+            let source = list.paths[*at as usize];
+            if source.gradient.is_some() || !matches!(source.style, super::PathStyle::Fill { .. }) {
+                continue;
+            }
+            let Some(verbs) = source.verbs.slice(list.verbs) else { continue };
+            let Some(points) = source.coordinates.slice(list.coordinates) else { continue };
+            batch.exit_paths.insert(start + i, Rc::new(VectorFill {
+                verbs: verbs.into(),
+                points: points.into(),
+                transform: exact.map_or(source.transform, |t| source.transform.then(t)),
+                contours: path.contours.clone(),
+            }));
+        }
+    });
+    Ok(())
+}
+
+impl VectorFill {
+    fn placed(&self, s: &mut super::Stage, path: &mut Outline, size: f64, x: f64, y: f64) {
+        let t = self.transform.then(Affine { a: size, d: size, tx: x, ty: y, ..Affine::IDENTITY });
+        s.steps.clear();
+        s.trace(&self.verbs, &self.points, LoomPathPlace { a: t.a, b: t.b, c: t.c, d: t.d, tx: t.tx, ty: t.ty });
+        path.bounds = super::super::extent(&s.steps, 0.);
+        path.area = path.bounds.dilate(gpui::px(1.));
+        restyle(path, 1., &s.steps);
+    }
+}
+
 pub(super) struct Source {
     space: Affine,
     effects: Effects,
@@ -450,6 +496,7 @@ pub(super) struct Source {
     stops: Vec<(Frame, f64)>,
     items: Range<usize>,
     media: std::collections::BTreeMap<usize, Hosted>,
+    paths: std::collections::BTreeMap<*const Contours, Rc<VectorFill>>,
     drops: std::collections::BTreeMap<usize, super::scene_batch::Frost>,
     alphas: Alphas,
     scales: Vec<(Range<usize>, drawing::ExitScale)>,
@@ -557,6 +604,7 @@ impl Source {
         self.sweeps.extend(below.sweeps);
         self.arrivals.extend(below.arrivals.into_iter().map(|(at, child)| (at + count, child)));
         self.media.extend(below.media.into_iter().map(|(at, hosted)| (at + count, hosted)));
+        self.paths.extend(below.paths);
         self.drops.extend(below.drops.into_iter().map(|(at, drop)| (at + count, drop)));
         for &(alpha, at) in below.alphas.entries() {
             self.alphas.insert(at + count, alpha);
@@ -798,6 +846,7 @@ fn hold_unseen(
         arrivals,
         scroll_snap: batch.scroll_snap,
         media: batch.exit_media.split_off(&start).into_iter().map(|(at, hosted)| (at - start, hosted)).collect(),
+        paths: batch.exit_paths.split_off(&start).into_values().map(|path| (Rc::as_ptr(&path.contours), path)).collect(),
         drops: batch.exit_drops.split_off(&start).into_iter().map(|(at, drop)| (at - start, drop)).collect(),
         alphas: batch.exit_alphas.take_from(start),
         lenses: held_lenses,
@@ -1046,6 +1095,7 @@ fn captured(batch: &Batch<'_>, scene: &drawing::Scene, source: &drawing::ExitSou
         items: start..end,
         arrivals,
         media: batch.exit_media.range(start..end).map(|(&at, hosted)| (at - start, hosted.clone())).collect(),
+        paths: batch.exit_paths.range(start..end).map(|(_, path)| (Rc::as_ptr(&path.contours), path.clone())).collect(),
         drops: batch.exit_drops.range(start..end).map(|(&at, &drop)| (at - start, drop)).collect(),
         alphas: batch.exit_alphas.capture(start..end),
         scales,
@@ -1128,6 +1178,7 @@ fn unshown(batch: &mut Batch<'_>, draw: impl FnOnce(&mut Batch<'_>) -> Result<()
     batch.swapped.truncate(swaps);
     batch.sweeps.truncate(sweeps);
     batch.exit_media.split_off(&start);
+    batch.exit_paths.split_off(&start);
     batch.exit_drops.split_off(&start);
     batch.exit_alphas.truncate(start);
     super::swap_groups::rewind(start);
@@ -1688,7 +1739,14 @@ impl Groups {
                                         }
                                     }
                                 }
-                                stretch(&mut shape, size, place);
+                                if let Shape::Path(path, _) = &mut shape
+                                    && slid.is_none() && swept.is_none()
+                                    && let Some(fill) = source.paths.get(&Rc::as_ptr(&path.contours))
+                                {
+                                    fill.placed(s, path, size, x, y);
+                                } else {
+                                    stretch(&mut shape, size, place);
+                                }
                                 if let Shape::Text(_, _, _, _, scale, zooms, ..) = &mut shape {
                                     *zooms = s.zooms(*scale);
                                 }
@@ -2837,6 +2895,7 @@ mod tests {
             stops: Vec::new(),
             items: 1..2,
             arrivals: Vec::new(),
+            paths: Default::default(),
             drops: Default::default(),
             media: Default::default(),
             alphas: Default::default(),
@@ -2875,6 +2934,7 @@ mod tests {
             scroll_snap: [0.; 2],
             lenses: Vec::new(),
             arrivals: Vec::new(),
+            paths: Default::default(),
             drops: Default::default(),
             media: Default::default(),
             alphas: Default::default(),
@@ -3115,6 +3175,7 @@ mod tests {
             effects: Effects::Plain,
             stops: Vec::new(),
             items: 0..1,
+            paths: Default::default(),
             drops: [(0, Frost { own, look, blur, edge: 0. })].into(),
             wholes: Vec::new(),
             exact: Vec::new(),
@@ -3350,6 +3411,7 @@ mod tests {
             effects: Effects::Plain,
             stops: Vec::new(),
             items: 0..1,
+            paths: Default::default(),
             drops: Default::default(),
             arrivals: Vec::new(),
             media: Default::default(),

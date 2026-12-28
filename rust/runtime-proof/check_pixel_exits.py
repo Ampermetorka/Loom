@@ -11,6 +11,24 @@ from replay import prepare
 
 
 def check(swift, native):
+    for second in ("", '<path fill="#3176cd" d="M4 4L45 22L45 46Z"/>'):
+        replay_exit(swift, native, "filled paths shrink as their parent moves", '''state shown = true
+on hide() { shown = false }
+ZStack(alignment: .topLeading) {
+    Rect().fill("#242424").frame(width: 158, height: 78)
+    ZStack(alignment: .topLeading) {
+        if shown {
+            ZStack(alignment: .topLeading) {
+                Svg("""
+                    <svg width="50" height="50">
+                        <path fill="#fff" d="M4 4H41Q45 4 45 12V34Q43.5 46 32 46H14Q6.3 46 6.3 38V12Q6.3 4 14 4Z"/>
+                        SECOND
+                    </svg>
+                    """).frame(width: 50, height: 50)
+            }.frame(width: 50, height: 70).margin(leading: 105).transition("|shrink@0.01/0.2/easeOut")
+        }
+    }.frame(width: 160, height: 70).margin(top: shown ? 22 : 0)
+}.frame(width: 160, height: 80)'''.replace("SECOND", second), scales=(1, 1.25, 2))
     replay_exit(swift, native, "a group leaving on the first frame of a child scale", '''state shown = false
 on show() { shown = true }
 on hide() { shown = false }
