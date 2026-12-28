@@ -1139,22 +1139,23 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         slots?.element(of: view) ?? (view as? LoomLayerView)?.hosted.hostedMount?.element ?? released.values.first { $0.view === view }?.element
     }
 
-    public func hostsContent(of element: Element) -> Bool {
-        nativeView(for: element) != nil || mountedLayer(element)?.isCurrent == true
+    private func pageSlot(_ element: Element) -> Element? {
+        var path: [ObjectIdentifier: [Value]] = [:]
+        guard !pageSlots.mounts.isEmpty, let way = runtime.pagePath(to: element, &path), var reply = presentedPage?.observe([.string("rowHandles"), .list([.list(way)])]), let id = reply.integer(8) else { return nil }
+        return pageSlots.mounts[id]?.element
     }
-
+    public func hostsContent(of element: Element) -> Bool {
+        func mounted(_ e: Element) -> Bool { nativeView(for: e) != nil || mountedLayer(e)?.isCurrent == true }
+        return mounted(element) || pageSlot(element).map(mounted) == true
+    }
     private func mountedLayer(_ element: Element) -> LoomMountedLayer? {
         if mountedLayers.count <= 32 { return mountedLayers.first { $0.element === element } }
         if hostedLayerLookup == nil { hostedLayerLookup = Dictionary(uniqueKeysWithValues: mountedLayers.map { (ObjectIdentifier($0.element), $0) }) }
         return hostedLayerLookup?[ObjectIdentifier(element)]
     }
-
     @_spi(LoomDesktop) public func inHitShape(_ element: Element, _ point: CGPoint) -> Bool {
         guard element.kind == .media, !mountedLayers.isEmpty else { return element.inHitShape(point) }
-        var path: [ObjectIdentifier: [Value]] = [:], layer = mountedLayer(element)
-        if layer == nil, let way = runtime.pagePath(to: element, &path), var reply = presentedPage?.observe([.string("rowHandles"), .list([.list(way)])]),
-           let id = reply.integer(8), let target = pageSlots.mounts[id] { layer = mountedLayer(target.element) }
-        let shape = layer.flatMap { $0.isCurrent ? $0.hosted as? LoomHostedHitShape : nil }
+        let shape = (mountedLayer(element) ?? pageSlot(element).flatMap(mountedLayer)).flatMap { $0.isCurrent ? $0.hosted as? LoomHostedHitShape : nil }
         return element.inHitShape(point, hosted: shape?.takesPointer(at: point))
     }
 
@@ -1167,8 +1168,7 @@ public final class LoomView: LoomHostView, LoomRuntimeDelegate, LoomDocumentHost
         }
     }
 
-    @discardableResult
-    public func releaseNative(for element: Element) -> LoomHostView? {
+    @discardableResult public func releaseNative(for element: Element) -> LoomHostView? {
         guard let host = slots?.release(element) else { return nil }
         released = released.filter { $0.value.element != nil }
         released[ObjectIdentifier(element)] = Released(element: element, view: host.hostView)
