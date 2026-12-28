@@ -115,8 +115,16 @@ fn typed(v: Input<'_>) -> Option<Typed<'_>> {
 }
 
 fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> {
-    let identity = live.page.focused_identity()?;
     let mut w = frame::Writer(b"LPU1".to_vec());
+    let question = if let [Input::Text("drag")] = question {
+        let offered = live.page.offered_drag().is_some();
+        if !offered { live.drag_revision = None; }
+        w.byte(u8::from(offered))?;
+        &[][..]
+    } else {
+        question
+    };
+    let identity = live.page.focused_identity()?;
     let offset = match question {
         &[start, _] => Some(integer(start)?),
         _ => None,
@@ -268,7 +276,7 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
         }
     }
     w.count(0)?;
-    if prior != live.page.snapshot().ok()?.revision {
+    if prior != live.page.revision().ok()? {
         live.page.ensure_display().ok()?;
         w.put(&frame::encode(live.page.snapshot().ok()?)?)?;
     }
@@ -472,6 +480,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 live.page.set_loop_pause(pause);
                 live.metrics.install(updates, reset, total);
                 let answer = type_into(live, input, surface);
+                live.drag_revision = None;
                 if answer.is_none() {
                     *guard = None;
                 }
@@ -509,7 +518,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             }
             let updates = Measurements::new(*measurements)?;
             let live = guard.as_mut()?;
-            let prior = live.page.snapshot().ok()?.revision;
+            let prior = live.page.revision().ok()?;
             let reset = surface.resources != live.surface.resources;
             let total = live.metrics.size_with(&updates, reset)?;
             live.library.replace(library::Replies::read(replies)?)?;
@@ -525,7 +534,7 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
             let mut consumed = false;
             let mut changed = false;
             let mut can_retry_hover = matches!(events.as_slice(), [TimedInput { event: Control::Hover { content_changed: true, .. }, .. }]);
-            loop {
+            let revision = loop {
                 let result = live.page.step_inputs(&[], &events, surface, &mut live.metrics, |_, local, _| {
                     Tap { local: local.unwrap_or_default(), window, modifiers }
                 });
@@ -556,11 +565,12 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                     _ => None,
                 }));
                 if !can_retry_hover || !changes.contains(&Change::SearchHoverAgain) {
-                    break;
+                    break snap.revision;
                 }
                 can_retry_hover = false;
-            }
-            let mut w = frame::Writer(b"LPU1".to_vec());
+            };
+            let mut w = frame::Writer(Vec::with_capacity(10 + 5 * looks.len()));
+            w.put(b"LPU1")?;
             w.byte(consumed as u8)?;
             w.count(looks.len())?;
             for (tag, instance) in looks {
@@ -568,8 +578,16 @@ pub(crate) fn dispatch(id: u64, data: Option<&[u8]>) -> super::LoomBridgeAnswer 
                 w.u32(instance.unwrap_or(u32::MAX))?;
             }
             if let Some(answer) = moved {
+                live.drag_revision = None;
                 w.byte(2)?;
                 w.put(&answer[4..])?;
+            } else if live.drag_revision != Some(revision) || live.page.typing().is_none_or(|field| field.active_drag().is_none()) {
+                let offer = live.page.offered_drag();
+                if live.drag_revision.is_some() != offer.is_some() {
+                    w.byte(3)?;
+                    w.string(offer.map_or("", |drag| drag.text()))?;
+                }
+                live.drag_revision = offer.map(|_| revision);
             }
             live.select_text(&events, modifiers, &mut w)?;
             if changed && live.metrics.hosted.is_some() {
@@ -2032,9 +2050,99 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
         });
     }
 
+    fn press_word(id: u64) {
+        use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, typing::Row};
+        type_field(id, Typed::Focus(Some(0), None));
+        type_field(id, Typed::Select([0, 5]));
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let area = Frame { x: 0., y: 0., width: 200., height: 50. };
+        let letters = [Letter { start: 0, end: 5, leading: 0., trailing: 50., rtl: false }];
+        let row = Row { units: 0..5, y: 0., height: 50., right_to_left: false, places: CaretPlaces::new(&letters, false, false) };
+        let press = Press { point: Point { x: 10., y: 25. }, clicks: 1, extends: false };
+        let field = live.page.typing().unwrap();
+        assert!(field.hold_selection(press, 1, &Rows { rows: vec![row], area }));
+    }
+
+    #[test]
+    fn an_outgoing_word_is_offered_once_and_withdrawn_on_cancellation() {
+        use Input::{Int, List};
+        let id = open(r#"
+            state hidden = false
+            state word = "alpha beta"
+            TextField("Word", text: $word).secure(hidden).frame(width: 200, height: 50)
+        "#);
+        press_word(id);
+        let send = |events: &[Input<'_>]| {
+            let surface = [200, 100, 1, 1, 1, 0, 1, 1].map(Int);
+            let packet = [List(&surface), List(&[]), List(&[Int(0); 3]), List(events)];
+            let answer = dispatch(id, Some(&[b"LPI1", &written(&packet)[..]].concat()));
+            assert_eq!(answer.state, crate::DONE);
+            let bytes = find::<Vec<u8>>(answer.id).unwrap();
+            let mut data = &bytes.strip_prefix(b"LPU1").unwrap()[1..];
+            let looks = count(&mut data);
+            data = &data[5 * looks..];
+            assert!(crate::free(answer.id));
+            data.strip_prefix(&[3]).map(|mut offer| text(&mut offer))
+        };
+        let check_field = |active| {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            let reply = field(live, &[Input::Text("drag")]).unwrap();
+            assert_eq!(reply[4], u8::from(active));
+            assert_eq!(&reply[5..], &field(live, &[]).unwrap()[4..]);
+        };
+        install_field_host();
+        let moved = |x| [Int(6), Int(x), Int(25), Int(3)];
+        assert_eq!(send(&[List(&moved(12))]), None);
+        assert_eq!(send(&[List(&moved(13))]).as_deref(), Some("alpha"));
+        check_field(true);
+        assert_eq!(send(&[List(&moved(15))]), None);
+        assert_eq!(send(&[List(&[Int(7)])]).as_deref(), Some(""));
+        check_field(false);
+        press_word(id);
+        assert_eq!(send(&[List(&moved(20)), List(&[Int(7)])]), None);
+        press_word(id);
+        assert_eq!(send(&[List(&moved(20))]).as_deref(), Some("alpha"));
+        update_first_slot(id, Input::Bool(true));
+        assert_eq!(send(&[List(&moved(21))]).as_deref(), Some(""));
+        assert_eq!(send(&[List(&moved(22))]), None);
+        assert!(crate::free(id));
+    }
+
+    #[test]
+    fn a_replaced_selection_cannot_land_in_another_field() {
+        let id = open(r#"
+            state first = "alpha beta"
+            state second = ""
+            VStack(spacing: 0) {
+                TextField("First", text: $first).frame(width: 200, height: 50)
+                TextField("Second", text: $second).frame(width: 200, height: 50)
+            }
+        "#);
+        press_word(id);
+        let point = Point { x: 10., y: 75. };
+        {
+            let handle = find::<PageHandle>(id).unwrap();
+            let mut guard = handle.lock().unwrap();
+            let live = guard.as_mut().unwrap();
+            assert!(live.page.typing().unwrap().lift_text(point));
+        }
+        update_first_slot(id, Input::Text("another line"));
+        type_field(id, Typed::Drop { point, offset: None, flags: 0 });
+        crate::with_page_snapshot(id, |s| {
+            let values = s.session.values();
+            assert_eq!(values.text(s.session.state()[0]).unwrap(), "another line");
+            assert_eq!(values.text(s.session.state()[1]).unwrap(), "");
+        }).unwrap();
+        assert!(crate::free(id));
+    }
+
     #[test]
     fn dragging_a_word_to_another_field_copies_it_and_transfers_focus() {
-        use loom_runtime::controls::{caret_places::{CaretPlaces, Letter}, keyboard::COMMAND, typing::Row};
+        use loom_runtime::controls::keyboard::COMMAND;
         let id = open(r#"
             state first = "alpha beta"
             state second = ""
@@ -2043,18 +2151,12 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
                 TextField("Second", text: $second).limit(3).frame(width: 200, height: 50)
             }
         "#);
-        type_field(id, Typed::Focus(Some(0), None));
-        type_field(id, Typed::Select([0, 5]));
+        press_word(id);
         {
             let handle = find::<PageHandle>(id).unwrap();
             let mut guard = handle.lock().unwrap();
             let live = guard.as_mut().unwrap();
-            let area = Frame { x: 0., y: 0., width: 200., height: 50. };
-            let letters = [Letter { start: 0, end: 5, leading: 0., trailing: 50., rtl: false }];
-            let row = Row { units: 0..5, y: 0., height: 50., right_to_left: false, places: CaretPlaces::new(&letters, false, false) };
-            let press = Press { point: Point { x: 10., y: 25. }, clicks: 1, extends: false };
             let field = live.page.typing().unwrap();
-            assert!(field.hold_selection(press, 1, &Rows { rows: vec![row], area }));
             let point = Point { x: 10., y: 75. };
             assert!(field.lift_text(point));
             let release = Control::Release { point, window_local: None, cancelled: true };

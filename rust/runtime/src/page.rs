@@ -887,17 +887,20 @@ impl<'doc> Page<'doc> {
         Ok(nodes)
     }
 
+    pub fn revision(&self) -> Result<u64> {
+        if self.failed { return Err(Error::PageFault) }
+        Ok(self.revision)
+    }
+
     pub fn snapshot(&self) -> Result<Snapshot<'_, 'doc>> {
-        if self.failed {
-            return Err(Error::PageFault);
-        }
+        let revision = self.revision()?;
         Ok(Snapshot {
             session_id: self.session_id,
             seconds: self.surface.now,
             moves_on: self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.has_entrances() || self.layout.asks_for_more() || self.layout.answers.is_due || self.layout.signs.is_due() || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves()) || self.display.drawing().is_some_and(|s| s.next_wake().is_some()),
             pager_turns: &self.pager_turns,
             resources: self.resources,
-            revision: self.revision,
+            revision,
             session: &self.session,
             layout: &self.layout,
             display: &self.display,
@@ -2944,6 +2947,28 @@ impl<'doc> Page<'doc> {
         spot(&self.layout, point, typing.drag.unit.is_some())
     }
 
+    pub fn offered_drag(&mut self) -> Option<&crate::controls::text_drag::TextDrag> {
+        use crate::layout::tree::Kind;
+        let state = self.interaction.as_mut()?;
+        let field = state.typing.as_mut()?;
+        let drag = field.active_drag()?;
+        let current = state.controls.focus.is_some_and(|source| {
+            let Some(node) = self.session.instances().get(source as usize) else { return false };
+            let Some(shown) = self.layout.active_field(source) else { return false };
+            let Some(target) = state.view.targets().get(source as usize) else { return false };
+            matches!(Kind::from_code(node.kind), Some(Kind::TextField | Kind::SearchField | Kind::TokenField))
+                && !target.control.disabled && !target.control.busy && !field.secure()
+                && node.identity == field.identity && shown.identity == field.identity
+                && drag.is_current(Some((field.identity, &field.editor.edit))) && shown.edit.stands_as(&field.editor.edit)
+                && matches!(access::is_secret(&self.session, source), Ok(false))
+        });
+        if !current {
+            field.cancel_text_drag();
+            return None;
+        }
+        field.active_drag()
+    }
+
     pub fn drop_field(
         &mut self,
         point: Point,
@@ -2955,6 +2980,9 @@ impl<'doc> Page<'doc> {
         spot: impl FnOnce(&PageLayout, Option<(InstanceId, &str)>) -> Option<usize>,
     ) -> Result<Option<usize>> {
         use crate::{controls::typing::Typing, layout::tree::Kind};
+        if self.typing().is_some_and(|field| field.active_drag().is_some()) && self.offered_drag().is_none() {
+            return Ok(None);
+        }
         let Some(hit) = self.text_drop_at(point)? else { return Ok(None) };
         let Some((source, _)) = self.layout.focused_field() else { return Ok(None) };
         if source == hit.instance { return Ok(spot(&self.layout, None)) }

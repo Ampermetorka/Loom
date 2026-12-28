@@ -28,6 +28,9 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var hoverChecked = -1
     public private(set) var drawsRustPage = false
     static weak var placingRustPage, rustTypingScreen: Screen?
+    weak var rustDragWindow: LoomRenderWindow? {
+        didSet { if let oldValue, oldValue !== rustDragWindow { oldValue.perform { oldValue.dragText("") } } }
+    }
     static var rustResourceOwner: Screen? {
         guard let root = placingRustPage ?? RenderWindows.current.screen else { return nil }
         let child = loom_host_page_image_child()
@@ -41,6 +44,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     var rustPageNow: Double { rustPageTime.map { $0.shown + clock.uptime() - $0.at } ?? clock.now }
 
     private func fallback(_ reason: String) -> Bool {
+        rustDragWindow = nil
         #if !LOOM_NO_SWIFT_ENGINE
         if let hostedPage {
             if hostedPage.scrolls.isEmpty, !hostedPage.isSwiping { runtime.restoreDeferredFlush() } else { hostedPage.wake { relayout() } }
@@ -171,12 +175,17 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
 
     @discardableResult
     func hostedPointer(_ events: [[Value]], at p: CGPoint, modifiers: UInt32) -> Bool {
-        if rustHoldsRow, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
+        if rustHoldsRow || rustDragWindow != nil || events.first?.first == .int(6) && Self.rustTypist === self, runtime.hasPendingChanges { hostedPage?.follow(runtime) }
         guard drawsRustPage, !swipePress, let data = hostedPage?.send(events, at: p, modifiers: modifiers), data.count > 9 else { return false }
         let end = 9 + 5 * (0..<4).reduce(0) { $0 | Int(data[5 + $1]) << (8 * $1) }
         guard end < data.count else { return false }
         redraw()
-        return data[end] == 2 && receiveRust(data, at: end + 1)
+        guard data[end] == 3 else { return data[end] == 2 && receiveRust(data, at: end + 1) }
+        var offer = LoomRustReader(data, start: end + 1)
+        guard let text = offer.text(), !text.isEmpty else { rustDragWindow = nil; publishRustField(); return false }
+        rustDragWindow = RenderWindows.current
+        RenderWindows.current.dragText(text)
+        return false
     }
 
     private func followCursor(_ p: CGPoint) {
@@ -1736,16 +1745,26 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     func cancelTextDrag() -> Bool {
         var cancelled = false
         for child in nested.values where child.cancelTextDrag() { cancelled = true }
+        #if LOOM_PORTABLE && !os(Android)
+        if rustDragWindow != nil {
+            if Self.rustTypist === self { rustKey("escape", modifiers: 0, window: nil) }
+            rustDragWindow = nil
+            return true
+        }
+        #endif
         guard let drag = painter.textDrag else { return cancelled }
         painter.textDrag = nil
-        drag.end()
+        drag.cancelScroll()
         guard drag.isActive else { return cancelled }
+        RenderWindows.current.dragText("")
         loom_host_redraw()
         return true
     }
 
     private func lift(_ drag: TextDrag, at p: CGPoint) -> Bool {
-        guard drag.lift(at: p) else { return false }
+        guard hypot(p.x - drag.pointer.x, p.y - drag.pointer.y) >= LoomTextDrop.threshold else { return false }
+        drag.isActive = true
+        RenderWindows.current.dragText(drag.text)
         cancelLongPress()
         endPress()
         (painter.pressed, painter.leftPress, pressedLink, pointerPress) = (nil, nil, nil, nil)
@@ -1792,19 +1811,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         drag.aim(at: found.target.spot, in: found.target.field)
     }
 
-    private func drop(_ drag: TextDrag, at p: CGPoint, modifiers: UInt32) {
-        aim(drag, at: p, modifiers: modifiers, scrolls: false)
-        cancelTextDrag()
-        guard let target = drag.target, drag.isCurrent(with: painter.field) else { return }
-        _ = dropText(drag.text, into: target, moving: drag.moved(in: target.field))
-    }
-
-    private func click(_ drag: TextDrag) {
-        cancelTextDrag()
-        guard drag.isCurrent(with: painter.field) else { return }
-        let field = drag.source
-        field.place(drag.pressed)
-        field.since = clock.now
+    private func finishFieldPress(_ field: Field) {
         if field.element?.kind == .tokenField { reveal(field) }
         publish()
         onFieldSync?(field, true)
@@ -2095,9 +2102,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
                     field.place(spot(e, field, p), extending: modifiers & 1 != 0)
                     field.since = clock.now
                 }
-                if e.kind == .tokenField { reveal(field) }
-                publish()
-                onFieldSync?(field, true)
+                finishFieldPress(field)
             }
             return
         }
@@ -2209,12 +2214,20 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         cancelLongPress()
         if button == 0 { pressEnd(at: p) }
         if button == 0, let drag = painter.textDrag {
-            guard !drag.isActive else {
-                drop(drag, at: p, modifiers: modifiers)
+            if drag.isActive { aim(drag, at: p, modifiers: modifiers, scrolls: false) }
+            cancelTextDrag()
+            if drag.isActive {
+                if let target = drag.target, drag.isCurrent(with: painter.field) {
+                    _ = dropText(drag.text, into: target, moving: drag.moved(in: target.field))
+                }
                 (selecting, selectingText) = (false, false)
                 return hover(p)
             }
-            click(drag)
+            if let field = painter.field, drag.isCurrent(with: field) {
+                field.place(drag.pressed)
+                field.since = clock.now
+                finishFieldPress(field)
+            }
         }
         if button == 0, painter.tabs?.release(at: p) == true { return loom_host_redraw() }
         if button == 0, releaseBody(at: p) {
