@@ -328,13 +328,7 @@ pub struct Scene {
 
 impl PartialEq for Scene {
     fn eq(&self, other: &Self) -> bool {
-        self.cursor == other.cursor
-            && self.cycles_alike(other)
-            && self.parts_alike(other)
-            && match (&self.frame, &other.frame) {
-                (Some(a), Some(b)) if Rc::ptr_eq(a, b) => true,
-                _ => self.items_alike(other) && self.stops() == other.stops(),
-            }
+        self.cursor == other.cursor && self.looks_like(other)
     }
 }
 
@@ -508,6 +502,15 @@ pub fn sweep(cx: &mut gpui::App, window: &mut Window) {
 }
 
 impl Scene {
+    pub fn looks_like(&self, other: &Self) -> bool {
+        self.cycles_alike(other)
+            && self.parts_alike(other)
+            && match (&self.frame, &other.frame) {
+                (Some(a), Some(b)) if Rc::ptr_eq(a, b) => true,
+                _ => self.items_alike(other) && self.stops() == other.stops(),
+            }
+    }
+
     fn items(&self) -> &[Item] {
         self.frame.as_deref().map_or(&[], |f| f.items.as_slice())
     }
@@ -984,7 +987,7 @@ fn clip_run_end(items: &[Item], start: usize) -> usize {
 }
 
 impl Scene {
-    fn show_cursor(&self, window: &mut Window) {
+    pub fn show_cursor(&self, window: &mut Window) {
         window.set_window_cursor_style(pointer::style(self.cursor));
     }
 

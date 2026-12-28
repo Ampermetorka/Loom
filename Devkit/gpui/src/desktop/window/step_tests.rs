@@ -1479,3 +1479,32 @@ fn a_part_that_starts_to_move_in_kept_items_is_not_kept_with_them() {
     assert!(pixels == whole_at(&shown, 1., moment(1)));
     WAIT.set(None);
 }
+
+#[cfg(feature = "capture")]
+#[test]
+fn another_pointer_over_the_same_page_paints_nothing() {
+    use crate::desktop::pointer::{loom_cursor_ask, loom_cursor_release};
+    let _guard = exclusive();
+    let still: Vec<Part> = (0..60).map(|at| Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 12., 9., 9.], 2., 0x3390ec80)).collect();
+    let [left, right] = [30., 70.].map(|x| [&still[..], &[Part::Block([x, 30., 2., 14.], 0., 0xff0000ff)]].concat());
+    PARTS.set(still.clone());
+    let mut stand = Stand::new(Content::Parts, 1.);
+    let shape = |stand: &mut Stand| stand.cx.update(|cx| cx.debug_state()["windows"][0]["cursor_style"].as_str().unwrap_or_default().to_owned());
+    let over = |stand: &mut Stand, parts: &[Part]| {
+        let (pixels, frames) = (stand.pixels(), stand.painted().1);
+        for (kind, name) in [(1, "PointingHand"), (2, "IBeam"), (1, "PointingHand"), (3, "ResizeLeftRight")] {
+            loom_cursor_ask(kind);
+            assert_eq!((stand.change(parts), shape(stand).as_str()), (0, name));
+        }
+        loom_cursor_release();
+        assert_eq!((stand.change(parts), shape(stand).as_str()), (0, "Arrow"));
+        assert!(stand.pixels() == pixels && stand.painted().1 == frames);
+    };
+    over(&mut stand, &still);
+    assert!(stand.change(&left) > 0);
+    over(&mut stand, &left);
+    loom_cursor_ask(2);
+    assert!(stand.change(&right) > 0 && shape(&mut stand) == "IBeam");
+    assert!(stand.pixels() == whole(&right, 1.));
+    loom_cursor_release();
+}

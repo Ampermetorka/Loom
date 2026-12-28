@@ -4,7 +4,7 @@ use super::webkit;
 use gpui::{
     App, AppContext, AsyncApp, Bounds, ClipboardItem, Context, InteractiveElement, IntoElement,
     KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
-    NavigationDirection, ParentElement, Platform, Render, ScrollDelta, ScrollEvent, Styled, Subscription, Task, TaskExt, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    NavigationDirection, ParentElement, Platform, Render, ScrollDelta, ScrollEvent, StyleRefinement, Styled, Subscription, Task, TaskExt, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
     WindowHandle, WindowKind, WindowOptions, Pixels, Point, canvas, div, px, size,
 };
 use futures::{StreamExt, channel::mpsc::UnboundedSender};
@@ -500,7 +500,10 @@ fn restage(window: &mut Window, cx: &mut App) {
         return window.refresh();
     };
     let Some(scene) = stage_frame(shown.bounds, window, cx) else { return };
-    if scene == shown.scene && !shown.waits && !field::moved() && !access::changed() {
+    if scene.looks_like(&shown.scene) && !shown.waits && !field::moved() && !access::changed() {
+        if scene != shown.scene && let Some(Some(root)) = window.root::<Screen>() {
+            cx.notify(root.entity_id());
+        }
         SHOWN.set(Some(Shown { scene, ..shown }));
         surface::unchanged();
         settle(window, cx);
@@ -823,6 +826,7 @@ pub fn settle(window: &mut Window, cx: &mut App) {
 
 pub struct Screen {
     pane: u32,
+    page: gpui::Entity<Page>,
     _visibility: Subscription,
     _activation: Subscription,
     _bounds: Subscription,
@@ -906,6 +910,67 @@ fn covered(window: &Window) -> Pixels {
     window.insets().effective().bottom
 }
 
+struct Page;
+
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        canvas(
+            |bounds, window, cx| {
+                panes::enter(window);
+                let handle = window.window_handle();
+                let scale = window.scale_factor();
+                let matches = |s: &Shown| s.window == handle && s.bounds == bounds && s.scale == scale;
+                let next = NEXT.take().filter(|n| window.is_visible() && matches(n));
+                let staged = next.or_else(|| {
+                    stage::expect_single_frame();
+                    let scene = stage_frame(bounds, window, cx)?;
+                    Some(Shown { window: handle, view: window.current_view(), bounds, scale, scene, steps: None, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
+                });
+                let Some(shown) = staged else {
+                    if !window.is_visible() {
+                        return (SHOWN.with_borrow(Option::clone).filter(matches).map(|s| s.scene).unwrap_or_default(), None);
+                    }
+                    SHOWN.set(None);
+                    return Default::default();
+                };
+                surface::painted(shown.scene.len());
+                SHOWN.set(Some(shown.clone()));
+                let stills = shown.steps.map(|steps| (steps.prepaint(bounds, window, cx), steps));
+                (shown.scene, stills)
+            },
+            |bounds, (scene, stills), window, cx| {
+                panes::enter(window);
+                if PENDING.with_borrow_mut(|p| {
+                    let shielded = p.shield.take_if(|wanted| *wanted).is_some();
+                    let guarded = p.rust_guarded;
+                    if guarded {
+                        p.shield = None;
+                    }
+                    shielded || guarded
+                }) {
+                    shield::settle(window, cx, panes::shield(true));
+                }
+                frame::fill_below(bounds, window);
+                match stills {
+                    Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
+                    None => scene.paint(window, cx),
+                }
+                if text::waits() {
+                    SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.waits = true));
+                    loom_host_redraw();
+                }
+                frame::paint(window, cx);
+                listen(window);
+                drops::listen(window);
+                drag_out::listen(window, cx);
+                field::install(window, cx);
+                window.defer(cx, settle);
+            },
+        )
+        .size_full()
+    }
+}
+
 impl Render for Screen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         panes::enter(window);
@@ -959,62 +1024,14 @@ impl Render for Screen {
             }))
             .child(
                 access::Described(field::track(div().size_full()).child(
-                canvas(
-                    |bounds, window, cx| {
-                        panes::enter(window);
-                        let handle = window.window_handle();
-                        let scale = window.scale_factor();
-                        let matches = |s: &Shown| s.window == handle && s.bounds == bounds && s.scale == scale;
-                        let next = NEXT.take().filter(|n| window.is_visible() && matches(n));
-                        let staged = next.or_else(|| {
-                            stage::expect_single_frame();
-                            let scene = stage_frame(bounds, window, cx)?;
-                            Some(Shown { window: handle, view: window.current_view(), bounds, scale, scene, steps: None, is_marked: stage::SHOWS_DAMAGE.get(), waits: false })
-                        });
-                        let Some(shown) = staged else {
-                            if !window.is_visible() {
-                                return (SHOWN.with_borrow(Option::clone).filter(matches).map(|s| s.scene).unwrap_or_default(), None);
-                            }
-                            SHOWN.set(None);
-                            return Default::default();
-                        };
-                        surface::painted(shown.scene.len());
-                        SHOWN.set(Some(shown.clone()));
-                        let stills = shown.steps.map(|steps| (steps.prepaint(bounds, window, cx), steps));
-                        (shown.scene, stills)
-                    },
-                    |bounds, (scene, stills), window, cx| {
-                        panes::enter(window);
-                        if PENDING.with_borrow_mut(|p| {
-                            let shielded = p.shield.take_if(|wanted| *wanted).is_some();
-                            let guarded = p.rust_guarded;
-                            if guarded {
-                                p.shield = None;
-                            }
-                            shielded || guarded
-                        }) {
-                            shield::settle(window, cx, panes::shield(true));
-                        }
-                        frame::fill_below(bounds, window);
-                        match stills {
-                            Some((stills, steps)) => steps.paint(&scene, stills, window, cx),
-                            None => scene.paint(window, cx),
-                        }
-                        if text::waits() {
-                            SHOWN.with_borrow_mut(|shown| shown.iter_mut().for_each(|shown| shown.waits = true));
-                            loom_host_redraw();
-                        }
-                        frame::paint(window, cx);
-                        listen(window);
-                        drops::listen(window);
-                        drag_out::listen(window, cx);
-                        field::install(window, cx);
-                        window.defer(cx, settle);
-                    },
-                )
-                .size_full(),
+                    self.page.clone().cached(StyleRefinement::default().size_full())
                 )),
             )
+            .child(canvas(|_, _, _| {}, |_, _, window, _| {
+                panes::enter(window);
+                SHOWN.with_borrow(|shown| shown.iter().for_each(|shown| shown.scene.show_cursor(window)));
+                frame::show_cursor(window);
+            }).absolute())
             .children(drag_out::layer())
     }
 }
@@ -1368,7 +1385,7 @@ pub(super) fn pane_view(pane: u32, window: &mut Window, cx: &mut Context<Screen>
         place::moved(window, cx);
     })
     .detach();
-    Screen { pane, _visibility: visibility, _activation: activation, _bounds: bounds }
+    Screen { pane, page: cx.new(|_| Page), _visibility: visibility, _activation: activation, _bounds: bounds }
 }
 
 fn signals() -> futures::channel::mpsc::UnboundedReceiver<()> {
