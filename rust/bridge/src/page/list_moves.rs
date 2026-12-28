@@ -10,7 +10,6 @@ struct Place {
     instance: u32,
     identity: u64,
     top: f64,
-    offset: f64,
     clip: Frame,
 }
 
@@ -25,11 +24,11 @@ fn visible(page: &Page<'_>, slot: u32, field: Option<&str>) -> Option<(Rows, Vec
         let (Some(index), Some(key)) = (row.row_index, row.row_key) else { continue };
         let list = snapshot.layout.element(parent as usize)?;
         let Some(placed) = snapshot.layout.element(at) else { continue };
-        let Some((top, offset, clip)) = snapshot.layout.visible_row_place(list, index as usize, placed) else { continue };
+        let Some((top, _, clip)) = snapshot.layout.visible_row_place(list, index as usize, placed) else { continue };
         let id = session.instances().get(parent as usize)?.identity.0;
         let mut encoded = Writer(Vec::new());
         encoded.value(session.values(), key, 0)?;
-        rows.insert((id, encoded.0), Place { instance: at.try_into().ok()?, identity: row.identity.0, top, offset, clip });
+        rows.insert((id, encoded.0), Place { instance: at.try_into().ok()?, identity: row.identity.0, top, clip });
     }
     Some((rows, lists))
 }
@@ -63,7 +62,6 @@ impl Moves {
         page.end_host_list_moves();
         for ((slot, field), (old, moved)) in self.by_source.drain() {
             let (new, _) = visible(page, slot, field.as_deref())?;
-            let offsets: HashMap<_, _> = new.iter().map(|((list, _), place)| (*list, place.offset)).collect();
             let mut keys: Vec<_> = old.keys().chain(new.keys().filter(|key| !old.contains_key(*key))).collect();
             keys.sort_unstable_by_key(|key| old.get(*key).or_else(|| new.get(*key)).map(|place| place.instance));
             for key in keys {
@@ -80,9 +78,8 @@ impl Moves {
                 out.byte(flags)?;
                 out.put(&before.map_or(u64::MAX, |p| p.identity).to_le_bytes())?;
                 out.u32(after.map_or(u32::MAX, |p| p.instance))?;
-                let adjust = before.map_or(0., |p| p.offset - offsets.get(&key.0).copied().unwrap_or(p.offset));
                 let clip = before.or(after)?.clip;
-                out.floats(&[shift, adjust, clip.x, clip.y, clip.width, clip.height])?;
+                out.floats(&[shift, clip.x, clip.y, clip.width, clip.height])?;
             }
         }
         Some(())

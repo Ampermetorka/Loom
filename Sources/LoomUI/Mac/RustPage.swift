@@ -1577,11 +1577,11 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         guard duration > 0 else { return {} }
         let curve = LoomCurve(kind: .timing("easeOut"), duration: duration, delay: 0)
         var ghosts: [(CALayer, CGRect)] = [], motion: [(UInt8, UInt32, CGFloat)] = []
-        while let flags = reply.byte(), let id = reply.integer(8), let next = reply.integer(4), let shift = reply.double(), let adjust = reply.double(), let clip = reply.rect() {
+        while let flags = reply.byte(), let id = reply.integer(8), let next = reply.integer(4), let shift = reply.double(), let clip = reply.rect() {
             if flags & 1 != 0 {
                 for layer in moveLayers[id] ?? [] where layer.superlayer != nil {
                     guard let ghost = LoomLayerCopy(layer, presentation: false, drawsMissingContents: false)?.make() else { continue }
-                    ghost.frame = layer.convert(layer.bounds, to: root).offsetBy(dx: -clip.minX, dy: adjust - clip.minY)
+                    ghost.frame = layer.convert(layer.bounds, to: root).offsetBy(dx: -clip.minX, dy: -clip.minY)
                     ghosts.append((ghost, clip))
                 }
             }
