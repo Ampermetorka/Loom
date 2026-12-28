@@ -966,15 +966,21 @@ final class RustPageChangeTests: XCTestCase {
         }
     }
 
+    private func key(_ view: LoomView, _ code: UInt16, _ text: String = "", flags: NSEvent.ModifierFlags = []) throws {
+        view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0,
+                                                          context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)))
+    }
+
     func testRoutedKeyKeepsThePageDeferred() throws {
-        try comparePages("state total = 0\nText(total)\non key(name) { total += 1 }") { reference, page in
-            try inTurn(reference, page) { view in
-                view.routesKeys = true
-                let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1, windowNumber: view.window?.windowNumber ?? 0,
-                                                          context: nil, characters: "\u{f703}", charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124))
-                view.keyDown(with: event)
+        for body in ["Text(total)", "ScrollView { List { for n in range(100) key n { Text(total).frame(height: 40) }.rowHeight(40) } }"] {
+            try comparePages("state total = 0\n\(body)\non key(name) { total += 1 }") { reference, page in
+                let before = page.layoutMeasures
+                try inTurn(reference, page) { view in
+                    view.routesKeys = true; try key(view, 124, "\u{f703}")
+                    XCTAssertEqual(view.runtime.value(of: "total"), .int(1))
+                }
+                XCTAssertEqual(page.layoutMeasures, before)
             }
-            for view in [reference, page] { XCTAssertEqual(view.runtime.value(of: "total"), .int(1)) }
         }
     }
 
@@ -1957,8 +1963,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     private func pageDown(_ view: LoomView) throws {
-        view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: view.window?.windowNumber ?? 0,
-                                                          context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 121)))
+        try key(view, 121)
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
     }
 
