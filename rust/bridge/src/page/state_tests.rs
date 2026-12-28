@@ -469,6 +469,9 @@ fn a_page_keeps_the_answers_of_the_app_until_the_app_refreshes_it() {
 
 #[test]
 fn host_row_duration_applies_to_one_render_after_the_change() {
+    use loom_runtime::display::{Command, Effect, Step};
+    use loom_runtime::model::Frame;
+
     let source = r#"state tall = false
         on grow() { tall = true }
         on animated() { withAnimation(0.4) { tall = true } }
@@ -476,17 +479,17 @@ fn host_row_duration_applies_to_one_render_after_the_change() {
         ScrollView { List(spacing: 0) { for i in range(8) key i {
             Rect().fill(.red).frame(height: tall && i == 0 ? 80 : 40).fillWidth()
         } } }"#;
-    let frames = |via_host: bool| {
+    let frames = |via_host: bool, flags| {
         let page = motion_tests::test_page(source);
         let draw = |now: f64, action: &str, duration: Option<f64>| {
-            let surface = list(&[int(180), int(160), num(now), int(1), int(2), int(16), vec![0], int(1)]);
+            let surface = list(&[int(180), int(160), num(now), int(1), int(2), int(flags), vec![0], int(1)]);
             if !action.is_empty() {
                 ask(page, &[text("send"), num(now), list(&[int(1), text(action), list(&[])])]).unwrap();
             }
             let mut request = vec![text("render"), surface, list(&[])];
             request.extend(duration.map(num));
             ask(page, &request).unwrap();
-            crate::with_page_snapshot(page, |page| format!("{:?}", page.display.drawing().unwrap().commands)).unwrap()
+            crate::with_page_snapshot(page, |page| page.display.drawing().unwrap().commands.clone()).unwrap()
         };
         let shown = [
             draw(1., "", None),
@@ -498,10 +501,35 @@ fn host_row_duration_applies_to_one_render_after_the_change() {
         assert!(crate::free(page));
         shown
     };
-    let rows = frames(true);
-    assert!(rows == frames(false));
-    assert!(rows[0] == rows[1] && rows[1] != rows[2] && rows[2] != rows[3]);
-    assert!(rows[0] == rows[4]);
+    let visible = |commands: &[Command], first: f64| {
+        let Step::Group { effect: Effect::Clip(clip), end } = commands[0].step else { panic!("missing list clip") };
+        assert_eq!(end as usize, commands.len());
+        assert_eq!(clip.frame, Frame { x: 0., y: 0., width: 180., height: 160. });
+        assert_eq!(clip.radii, [0.; 4]);
+        let mut fills = Vec::new();
+        let mut top = 0.;
+        for (i, row) in commands[1..].iter().enumerate() {
+            let Step::Fill { shell, .. } = row.step else { panic!("expected row fill") };
+            let height = if i == 0 { first } else { 40. };
+            assert_eq!((shell.frame.x, shell.frame.width), (0., 180.));
+            assert!((shell.frame.y - top).abs() < 1e-8 && (shell.frame.height - height).abs() < 1e-8);
+            if shell.frame.y < clip.frame.height {
+                fills.push(*row);
+            }
+            top += height;
+        }
+        assert!(top >= clip.frame.height);
+        (commands[0].element, commands[0].instance, clip, fills)
+    };
+    let halfway = 40. + 40. * loom_motion::Curve::named("easeOut", 0.4, 0.).progress(0.2);
+    for flags in [16, 16 | 4096] {
+        let rows = frames(true, flags);
+        assert_eq!(rows, frames(false, flags));
+        assert_eq!(rows[0], rows[4]);
+        assert_eq!(visible(&rows[0], 40.), visible(&rows[1], 40.));
+        assert_ne!(visible(&rows[1], 40.), visible(&rows[2], halfway));
+        assert_ne!(visible(&rows[2], halfway), visible(&rows[3], 80.));
+    }
 }
 
 #[test]
