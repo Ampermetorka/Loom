@@ -8768,6 +8768,53 @@ ZStack {
 }
 
 #[test]
+fn a_border_goes_on_to_its_new_width_and_color_while_its_view_leaves() {
+    use loom_runtime::{
+        display::Step,
+        model::SlotId,
+        page::{Page, Surface},
+        session::{Event, Input},
+    };
+    for (change, look, growth, green) in [
+        (".border(\"#0000ff\", moved ? 8 : 2)", "", 1.5, None),
+        (".border(\"#0000ff\", moved ? 8 : 2)", ".scale(0.5)", 0.75, None),
+        (".border(\"#0000ff\", moved ? 2 : 8).scale(2)", "", -3., None),
+        (".border(moved ? \"#00ff00\" : \"#0000ff\", 4)", "", 0., Some(0.5)),
+        (".border(moved ? \"#00ff0080\" : \"#0000ff80\", 4)", ".offset(y: 5)", 0., Some(0.5)),
+    ] {
+        let bytes = compiled(&r##"
+state moved = false
+ZStack {
+    if !moved || moved {
+        ZStack {
+            ZStack {
+                Rect().fill("#ff0000").frame(width: 20, height: 20)CHANGE.animation(duration: 1, curve: "linear")
+            }.frame(width: 20, height: 20)LOOK
+        }.frame(width: 100, height: 60).transition("fade|fade")
+    }
+}.frame(width: 100, height: 60)
+"##.replace("CHANGE", change).replace("LOOK", look));
+        let mut surface = Surface { viewport: Size { width: 100., height: 60. }, now: 0., ..Surface::default() };
+        let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        surface.now = 1.;
+        page.step(&[Event::Set(SlotId(0), Input::Bool(true))], &[], surface, &mut Room).unwrap();
+        surface.now = 1.25;
+        let moving = page.step(&[], &[], surface, &mut Room).unwrap();
+        let scene = moving.display.drawing().unwrap();
+        let slides = &scene.exits.slides;
+        let mut parts = slides.places(scene.exits.sources[0].slides.clone());
+        let (part, _) = parts.find(|(_, at)| matches!(scene.commands[*at].step, Step::Border { .. })).unwrap();
+        let edge = slides.at(part, scene.exits.time, 1.5).edge.unwrap();
+        assert!((edge.growth - growth).abs() < 1e-6, "{change} {look}: {edge:?}");
+        let color = edge.color(1.);
+        assert_eq!(color.is_some(), green.is_some(), "{change} {look}: {edge:?}");
+        if let (Some([_, shown, _, alpha]), Some(green)) = (color, green) {
+            assert!((shown - green).abs() < 0.2 && (alpha - 1.).abs() < 0.01, "{change} {look}: {edge:?}");
+        }
+    }
+}
+
+#[test]
 fn the_sides_of_a_border_keep_their_width_while_a_leaving_element_changes_its_size() {
     use loom_runtime::{
         display::Step,
