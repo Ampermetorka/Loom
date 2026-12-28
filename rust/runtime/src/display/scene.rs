@@ -2373,6 +2373,9 @@ impl Traversal<'_> {
         } else {
             None
         };
+        if into.native_loops && effects.is_some_and(|fx| fx.guarded) {
+            return;
+        }
         let impure = matches!(
             kind,
             Kind::Scroll | Kind::HScroll | Kind::Scene3D | Kind::Spinner | Kind::PieChart
