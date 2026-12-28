@@ -56,16 +56,10 @@ final class RustHostedPage {
         Self.pages[host] = nil
     }
 
-    static func refusal(_ document: Document, _ runtime: LoomRuntime) -> String? {
-        if runtime.dropTargets { return "drop target" }
-        if Screen.rustWheel, !loomRustControls, document.uses(.reveal, .onSwipe) { return "swipe actions" }
-        if Screen.rustWheel, document.nodes.contains(where: { $0.kind == .slider && $0.props.contains { $0.key == .vertical } }) { return "vertical slider" }
-        if document.nodes.contains(where: { $0.kind.isScroll }) {
-            if !Screen.rustWheel { return "scrolling" }
-            if document.uses(.pager), document.uses(.reveal, .onSwipe) { return "swipe actions on pages that turn" }
-            if document.uses(.onScroll, .scrollBinding, .onMove) { return "scroll handler, position or movable rows" }
-        }
-        if document.uses(.physics) || document.nodes.contains(where: { $0.kind == .scene3D }) { return "game or 3D scene" }
+    static func wheelRefusal(_ document: Document) -> String? {
+        if !loomRustControls, document.uses(.reveal, .onSwipe) { return "swipe actions" }
+        if Screen.rustWheel, document.uses(.vertical), document.nodes.contains(where: { $0.kind == .slider && $0.props.contains { $0.key == .vertical } }) { return "vertical slider" }
+        if document.uses(.pager), document.uses(.reveal, .onSwipe) { return "swipe actions on pages that turn" }
         return nil
     }
 
@@ -484,7 +478,8 @@ extension Screen {
         if document.uses(.scrollPath), scrollPathPage() !== self { return "scroll path of another page" }
         if let refused = hostedRefusal, refused.runtime == identity { return refused.reason }
         func refuse(_ reason: String) -> String { hostedRefusal = (identity, reason); return reason }
-        if hostedPage == nil, let reason = RustHostedPage.refusal(document, runtime) { return refuse(reason) }
+        if runtime.dropTargets { return refuse("drop target") }
+        if hostedPage == nil, document.uses(.physics) || document.nodes.contains(where: { $0.kind == .scene3D }) { return refuse("game or 3D scene") }
         if painter.isStage { return "stage" }
         if reorder != nil { return "rows are dragged" }
         if painter.swipes.tracks, hostedPage?.shows(runtime, theme) != true { return "scrolling" }

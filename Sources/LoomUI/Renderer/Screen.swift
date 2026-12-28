@@ -170,8 +170,10 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         endStoppedInput(at: time)
     }
 
+    var usesRustWheel: Bool { Self.rustWheel && !runtime.scrollHandlers && RustHostedPage.wheelRefusal(document) == nil }
+
     func wakeHostedPage(byWheel: Bool = false) {
-        guard drawsRustPage, let hostedPage, !byWheel || rustPagePlace == nil || !Self.rustWheel || runtime.scrollHandlers else { return }
+        guard drawsRustPage, let hostedPage, !byWheel || rustPagePlace == nil || !usesRustWheel else { return }
         if needsSwiftLayout, !hostedPage.holdsLists { hostedPage.takeSwipes() } else { hostedPage.wake { _ = layout(in: size) } }
     }
 
@@ -182,7 +184,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private var holdsRustSwipe: Bool { drawsRustPage && hostedPage?.holdsSwipes == false && (!painter.swipes.isEmpty || painter.swipes.tracks) }
 
     func turnRustPage(_ p: CGPoint, dx: Double, dy: Double, precise: Bool, phase: Int = 0, momentum: Int = 0) -> Bool? {
-        guard Self.rustWheel, drawsRustPage, !runtime.scrollHandlers, let page = rustPagePlace, hostedPage?.settle() != false else { return nil }
+        guard drawsRustPage, usesRustWheel, let page = rustPagePlace, hostedPage?.settle() != false else { return nil }
         if momentum == 0, turnsSwiftPage(dx: dx, dy: dy) {
             wakeHostedPage()
             return nil

@@ -352,13 +352,16 @@ final class RustHostedPageTests: XCTestCase {
         }
     }
 
-    func testAPageWithAVerticalSliderStaysInSwiftWhenRustTakesTheWheel() throws {
+    func testAVerticalSliderKeepsTheWheelWhileRustDrawsThePage() throws {
         hold(RustHostedPage.isOn, true) { RustHostedPage.isOn = $0 }
         hold(Screen.rustWheel, true) { Screen.rustWheel = $0 }
         let screen = try open("state level = 0.5\nSlider(value: $level, vertical: true).frame(width: 40, height: 100)", CGSize(width: 200, height: 100))
         for on in [true, false] {
             Screen.rustWheel = on
-            XCTAssertEqual(RustHostedPage.refusal(screen.document, screen.runtime), on ? "vertical slider" : nil)
+            XCTAssertEqual(RustHostedPage.wheelRefusal(screen.document), on ? "vertical slider" : nil)
+            XCTAssertFalse(screen.usesRustWheel)
+            _ = try paintedData(screen.size) { screen.frame(screen.size, scale: $0, time: 1) }
+            XCTAssertTrue(screen.drawsRustPage)
         }
     }
 
