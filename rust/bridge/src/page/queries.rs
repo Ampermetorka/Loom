@@ -244,6 +244,30 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 pending.extend_from_slice(tree.children(element));
             }
         }
+        [Input::Text("revealLists")] => {
+            let session = page.snapshot().ok()?.session;
+            for row in session.instances() {
+                if session.lazy_rows(row.identity).is_some() {
+                    w.u64(row.identity.0)?;
+                    w.u64(session.row_facts_revision(row.identity).ok()?)?;
+                }
+            }
+        }
+        [Input::Text("revealMotions")] => {
+            let motions = page.snapshot().ok()?.layout.reveal_flights().collect::<Vec<_>>();
+            w.count(motions.len())?;
+            for (name, flight) in motions {
+                let curve = flight.curve();
+                let spring = match curve.kind {
+                    loom_motion::CurveKind::Spring { spring_duration, .. } => spring_duration,
+                    loom_motion::CurveKind::Bezier(_) => 0.,
+                    _ => -1.,
+                };
+                let (start, end) = (flight.start(), flight.end());
+                w.string(name)?;
+                w.floats(&[flight.to, flight.place(start), flight.residual(start), flight.residual(end), curve.duration, spring])?;
+            }
+        }
         [Input::Text("revealFlash"), Input::Text(name)] => {
             let at = page.named_instance(name)?;
             let snapshot = page.snapshot().ok()?;

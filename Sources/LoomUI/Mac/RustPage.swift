@@ -874,8 +874,34 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
 
     private(set) var scrollingToRow = false
-    private var flashOnArrival: String?
+    private var flashRequest: String?
+    private(set) weak var pendingRevealFlash: CALayer?
+    struct RevealMotion {
+        let id: String
+        let target, from, residual, endResidual: CGFloat
+        let duration, springDuration: Double
+    }
+    func revealMotions() -> [RevealMotion]? {
+        guard var r = observe([.string("revealMotions")]), let count = r.count() else { return nil }
+        var motions: [RevealMotion] = []
+        for _ in 0..<count {
+            guard let id = r.text(), let to = r.double(), let from = r.double(), let residual = r.double(),
+                  let end = r.double(), let duration = r.double(), let spring = r.double() else { return nil }
+            motions.append(.init(id: id, target: to, from: from, residual: residual, endResidual: end, duration: duration, springDuration: spring))
+        }
+        return motions
+    }
+    func cancelRevealFlash() {
+        pendingRevealFlash?.removeFromSuperlayer()
+        pendingRevealFlash = nil
+        flashRequest = nil
+    }
     var hostedPaths: [LoomScrollPathContent] { drawn.values.compactMap { ($0.layer as? LoomLayer)?.hosted as? LoomScrollPathContent } }
+    func revealLists() -> [UInt64] {
+        var r = observe([.string("revealLists")]), stamps: [UInt64] = []
+        while let word = r?.integer(8) { stamps.append(word) }
+        return stamps
+    }
     func revealReady(_ id: String) -> Bool? { isLive ? page.map { loom_reveal_ready($0.id, Array(id.utf8), id.utf8.count) } : nil }
     func revealLocation(_ id: String, in scroll: Element? = nil) -> LoomRevealLocation? {
         guard isLive, let page else { return nil }
@@ -889,12 +915,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     }
     func reveal(_ id: String, _ edge: LoomRevealEdge?, _ previous: String, _ animated: Bool, _ flash: Bool) -> Bool {
         guard jump(id, edge == nil ? 4 : edge == .top ? 5 : 6, previous, view.themeScale, animated) else { return false }
-        flashOnArrival = flash ? id : nil
+        cancelRevealFlash()
+        flashRequest = flash ? id : nil
         sync(.scroll); flushPendingSync(); return revealLocation(id) != nil
     }
     private func flashArrival() {
-        guard !scrollingToRow, let id = flashOnArrival else { return }
-        flashOnArrival = nil
+        if !scrollingToRow { pendingRevealFlash = nil }
+        guard let id = flashRequest else { return }
+        flashRequest = nil
         guard let page, var r = observe([.string("revealFlash"), .string(id)]), var frame = r.rect() else { return }
         var host: CALayer = root
         if let node = r.integer(4), let ordinal = r.integer(4), let x = r.double(), let y = r.double(),
@@ -902,7 +930,9 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             host = card
             frame = frame.offsetBy(dx: -x, dy: -y)
         }
-        _ = LoomRevealMotion.flash(frame: frame, color: LoomRevealRuntimePlan.lightColor(view.theme), delay: 0, in: host)
+        let delay = revealMotions()?.first { $0.id == id && $0.springDuration == 0 }?.duration ?? 0
+        let flash = LoomRevealMotion.flash(frame: frame, color: LoomRevealRuntimePlan.lightColor(view.theme), delay: delay, in: host)
+        if delay > 0 { pendingRevealFlash = flash }
     }
     private func indexedScroll(_ name: String?) -> Element? {
         guard let page, !places.isEmpty else { return nil }
@@ -1901,7 +1931,10 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
                     if view.rustDeferredLayout || view.natives.isEmpty { view.reportScroll(scroll, now: false) } else { view.applyScroll(scroll) }
                 }
             }
-            if isLive, view.pendingReveal != nil { view.schedulePendingReveal() }
+            if isLive, let pending = view.pendingReveal {
+                if pending.waitingForLazyRows, let previous = pending.listRevisions, previous != revealLists() { view.recheckPendingMinimalReveal() }
+                view.schedulePendingReveal()
+            }
             if isLive { view.syncReveal() }
             if contentResized { contentResized = false; if isLive, view.rustDeferredLayout, reason != .open { view.onUpdate?(view.metrics) } }
         }
