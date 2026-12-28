@@ -1129,8 +1129,8 @@ impl Groups {
                         turned_layer(batch, start, turn, opacity)?;
                     }
                 }
-                if blur && !soft::loom_blur_end((pose.blur_radius * to.a) as f32) {
-                    return Err(Error::Effect);
+                if blur {
+                    soft::loom_blur_end((pose.blur_radius * to.a) as f32);
                 }
             }
         }
