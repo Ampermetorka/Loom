@@ -132,8 +132,26 @@ impl Screen<'_> {
         }
         self.execute(args)
     }
-    pub(super) fn hidden_reason(&self, i: usize, id: &str, with_duplicates: bool) -> Option<String> {
-        let (frame, visible) = self.viewport.bounds(i);
+    fn test_obstacle(
+        &mut self,
+        i: usize,
+        id: &str,
+        with_duplicates: bool,
+    ) -> Result<Option<String>, String> {
+        let reach = self.transformed_reach(i)?;
+        Ok(self.hidden_reason(i, id, with_duplicates, reach))
+    }
+    pub(super) fn hidden_reason(
+        &self,
+        i: usize,
+        id: &str,
+        with_duplicates: bool,
+        reach: Option<super::drive::Reach>,
+    ) -> Option<String> {
+        let (frame, visible) = match &reach {
+            Some(reach) => (reach.frame, reach.visible),
+            None => self.viewport.bounds(i),
+        };
         if visible && !self.ancestors(i).any(|j| self.hidden(j)) {
             return None;
         }
@@ -191,7 +209,11 @@ impl Screen<'_> {
                 whole(vh)
             ));
         }
-        if let Some((ancestor, scrolls)) = self.viewport.clipping_ancestor(i) {
+        let clipped = match reach {
+            Some(reach) => reach.clipped_by.map(|(i, scrolls)| (Some(i), scrolls)),
+            None => self.viewport.clipping_ancestor(i),
+        };
+        if let Some((ancestor, scrolls)) = clipped {
             let name = ancestor
                 .and_then(|j| self.property(j, PropKey::Id))
                 .and_then(|v| v.as_str().map(str::to_owned))
@@ -351,7 +373,9 @@ impl Screen<'_> {
                         "cannot tap #{id}: it is a Segments control, and a tap does not say which segment; use select(\"{id}\", index)"
                     ));
                 }
-                if let Some(reason) = self.hidden_reason(i, id, !menu) {
+                let reach = self.transformed_reach(i)?;
+                let prepared = reach.is_some();
+                if let Some(reason) = self.hidden_reason(i, id, !menu, reach) {
                     return Err(format!("cannot {verb} #{id}: {reason}"));
                 }
                 let local = if args.named.is_empty() {
@@ -367,7 +391,11 @@ impl Screen<'_> {
                         args.name, args.name
                     ));
                 };
-                self.pointer(i, id, local, menu)
+                if prepared {
+                    self.prepared_pointer(i, id, local, menu)
+                } else {
+                    self.pointer(i, id, local, menu)
+                }
             }
             "type" => {
                 args.validate(2, &[])?;
@@ -376,7 +404,7 @@ impl Screen<'_> {
                     Some(i) => i,
                     None => self.existing(id, "type into")?,
                 };
-                if let Some(reason) = self.hidden_reason(i, id, true) {
+                if let Some(reason) = self.test_obstacle(i, id, true)? {
                     return Err(format!("cannot type into #{id}: {reason}"));
                 }
                 let kind = self.runtime.instances()[i].kind;
@@ -415,7 +443,7 @@ impl Screen<'_> {
                         "cannot select in #{id}: it is not a Segments control"
                     ));
                 }
-                if let Some(reason) = self.hidden_reason(i, id, false) {
+                if let Some(reason) = self.test_obstacle(i, id, false)? {
                     return Err(format!("cannot select in #{id}: {reason}"));
                 }
                 let index = args.number(1)?;
@@ -480,7 +508,7 @@ impl Screen<'_> {
                     Some(i) => i,
                     None => self.existing(id, "focus")?,
                 };
-                if let Some(reason) = self.hidden_reason(i, id, false) {
+                if let Some(reason) = self.test_obstacle(i, id, false)? {
                     return Err(format!("cannot focus #{id}: {reason}"));
                 }
                 self.focus(i)

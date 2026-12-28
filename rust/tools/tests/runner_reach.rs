@@ -245,6 +245,65 @@ test "duplicate" { tap("Key") }
 }
 
 #[test]
+fn transformed_targets_use_drawn_bounds_for_reach_and_layout_bounds_for_frame() {
+    let check = |child: &str, parent: &str, reason: Option<&str>| {
+        let source = format!(
+            r#"meta width = 200
+meta height = 200
+state n = 0
+VStack(spacing: 0, alignment: .leading) {{
+    VStack(spacing: 0, alignment: .leading) {{
+        Button("Tap") {{ n = 1 }}.frame(width: 40, height: 20){child}.id("btn")
+    }}.frame(width: 40, height: 20){parent}.id("box")
+    Spacer()
+}}
+"#
+        );
+        let visible = reason.is_none();
+        let tests = format!(
+            r#"test "inspect" {{
+    expect(element("btn").visible == {visible})
+    expect(element("btn").frame.x == 0)
+    expect(element("btn").frame.width == 40)
+}}
+test "tap" {{ tap("btn") expect(n == 1) }}
+"#
+        );
+        let summary = run_case("transforms", &source, &tests, None);
+        if let Some(reason) = reason {
+            assert!(summary.starts_with("1 passed, 1 failed"), "{summary}");
+            assert!(
+                summary.ends_with(&format!("tap: cannot tap #btn: {reason}")),
+                "{summary}"
+            );
+        } else {
+            assert_eq!(summary, "2 passed, 0 failed");
+        }
+    };
+    check(
+        ".offset(x: -300)",
+        "",
+        Some(
+            "it is outside the 200×200 viewport (x -300, y 0, 40×20); scroll to it with scroll(…) or set width and height in the mock file",
+        ),
+    );
+    check("", ".scale(0)", Some("it has no size (x 20, y 10, 0×0)"));
+    check(
+        ".offset(x: 65)",
+        ".clip().offset(x: 5)",
+        Some("it is clipped by #box (x 70, y 0, 40×20); scroll to it with scroll(…, id:)"),
+    );
+    check(".offset(x: 35)", ".clip()", None);
+    check(".offset(x: -20)", "", None);
+    check(".offset(x: -300)", ".offset(x: 300)", None);
+    check(
+        ".offset(x: -30)",
+        ".clip().offset(x: 210)",
+        Some("it is not visible (x 180, y 0, 40×20)"),
+    );
+}
+
+#[test]
 fn duplicate_ids_append_note_for_tap_and_type_only() {
     let summary = run_case(
         "duplicates",
