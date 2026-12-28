@@ -493,6 +493,7 @@ extension Screen {
         if painter.menu != nil || painter.field != nil || painter.timeEntry != nil { return "open menu or field" }
         if focused != nil { return "keyboard focus" }
         if !painter.lights.isEmpty { return "lit row" }
+        if !overlayEffects.isIdle { return "an effect plays" }
         takeUpdates(in: size)
         session.engine.scale = CGFloat(scale)
         painter.scale = CGFloat(scale)
