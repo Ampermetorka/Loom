@@ -1682,7 +1682,11 @@ impl PageLayout {
                     settle(settling, &mut shown, played);
                 }
             }
-            motion.playing = next.map(|next| Playing::new(next, moves_mask || traits.is_line, now, stage.media_offset, |time| movers.clocks.local(&self.layout.tree, e, time)));
+            motion.playing = next.map(|next| {
+                Playing::new(next, moves_mask || traits.is_line, traits.is_svg || effects.line().dash_set, now, stage.media_offset, |time| {
+                    movers.clocks.local(&self.layout.tree, e, time)
+                })
+            });
         }
         motion.letters = None;
         let mut is_scrubbed = false;

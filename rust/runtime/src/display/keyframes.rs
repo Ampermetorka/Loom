@@ -565,6 +565,7 @@ pub(crate) struct Playing {
     media_offset: f64,
     is_over: bool,
     has_line: bool,
+    has_dash: bool,
 }
 
 impl Playing {
@@ -577,16 +578,16 @@ impl Playing {
             only_numbers: true,
             ..Keyframes::default()
         });
-        Self::new(&source, channel.is_line(), start, 0., |t| t)
+        Self::new(&source, channel.is_line(), channel == Channel::DashPhase, start, 0., |t| t)
     }
 
-    pub fn new(source: &Arc<Keyframes>, has_line: bool, now: f64, media_offset: f64, local: impl Fn(f64) -> f64) -> Self {
+    pub fn new(source: &Arc<Keyframes>, has_line: bool, has_dash: bool, now: f64, media_offset: f64, local: impl Fn(f64) -> f64) -> Self {
         let clock = KeyframeClock::new(&source.options, now, media_offset, local);
-        Self { source: source.clone(), clock, media_offset, is_over: false, has_line }
+        Self { source: source.clone(), clock, media_offset, is_over: false, has_line, has_dash }
     }
 
     fn plays(&self, channel: Channel) -> bool {
-        self.has_line || !channel.is_line()
+        !channel.is_line() || self.has_line && (channel != Channel::DashPhase || self.has_dash)
     }
 
     pub fn move_on(&mut self, by: f64) {

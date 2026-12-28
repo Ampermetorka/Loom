@@ -11032,3 +11032,36 @@ fn a_field_takes_its_inset_and_its_side_from_the_app() {
         assert!(page.step(&[], &[], Surface { fields: FieldHost { text_field_inset: f64::NAN, ..FieldHost::PLAIN }, ..base }, &mut Room).is_err());
     }
 }
+
+#[test]
+fn a_dash_added_mid_animation_does_not_pick_up_a_new_phase_track() {
+    use loom_runtime::{display::{Grid, Scene, Stage, Step}, model::SlotId, session::{Event, Input}};
+
+    for (initial, plays) in [("nil", false), ("[]", true), ("[8, 4]", true)] {
+        let source = format!(r#"
+state dashed = false
+Rect().frame(width: 80, height: 44).cornerRadius(topLeading: 12, topTrailing: 2, bottomLeading: 6, bottomTrailing: 12).border("accent", width: 3)
+    .dash(dashed ? [8, 4] : {initial}).keyframes(lineDashPhase: [0, 48], lineWidth: [2, 5], duration: 1)
+"#);
+        let bytes = compiled(&source);
+        let mut session = Session::open(decode(&bytes, DecodeProfile::Bundled).unwrap(), Trust::App).unwrap();
+        let mut page = PageLayout::default();
+        let size = Size { width: 100., height: 60. };
+        let mut scene = Scene::default();
+        page.show(&mut session, &mut Lines, size).unwrap();
+        page.scene_at(Stage::at(0.), size, Grid::default(), &mut scene);
+        session.step(&[Event::Set(SlotId(0), Input::Bool(true))]).unwrap();
+        page.show(&mut session, &mut Lines, size).unwrap();
+        page.scene_at(Stage::at(0.25), size, Grid::default(), &mut scene);
+        let stroke = scene.commands.iter().find_map(|c| match c.step {
+            Step::Path { stroke: Some(stroke), .. } | Step::Border { stroke, .. } if stroke.dash.count == 2 => Some(stroke),
+            _ => None,
+        }).unwrap();
+        assert!(stroke.width > 2. && stroke.width < 5.);
+        if plays {
+            assert_eq!(stroke.phase, 12.);
+        } else {
+            assert_eq!(stroke.phase, 0.);
+        }
+    }
+}
