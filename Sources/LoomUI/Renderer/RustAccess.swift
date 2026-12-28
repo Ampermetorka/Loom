@@ -93,7 +93,7 @@ extension Screen {
                 if left == 0 { return e }
                 left -= 1
             }
-            return e.children.lazy.compactMap { find($0, row) }.first
+            return e.children.lazy.map { find($0, row) }.first(where: { $0 != nil }) ?? nil
         }
         return find(runtime.root, 0)
     }
