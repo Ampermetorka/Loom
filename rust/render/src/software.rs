@@ -294,6 +294,7 @@ impl<'a> Painter<'a> {
                 None,
                 1.,
             ),
+            Layer::Transform(t) if t == Affine::IDENTITY => return self.draw(image, children, clip),
             Layer::Transform(t) => {
                 if let Some((&Command::Group { layer, children: count }, inner)) = children.split_first()
                     && inner.len() == count as usize
@@ -303,7 +304,7 @@ impl<'a> Painter<'a> {
                     return self.draw(image, inner, clip);
                 }
                 return Self {
-                    transformed: self.transformed || t != Affine::IDENTITY,
+                    transformed: true,
                     flat_frost: self.flat_frost || !t.straight() || t.inverse().is_none(),
                     ..*self
                 }

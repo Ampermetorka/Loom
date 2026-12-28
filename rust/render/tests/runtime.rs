@@ -3628,6 +3628,138 @@ ZStack(alignment: .topLeading) {
 }
 
 #[test]
+fn fractional_children_get_their_own_anchor_only_when_needed() {
+    use loom_runtime::{display::{Effect, Grid, Step}, page::{Page, Surface}};
+    for (child, separate) in [
+        (r#"Rect().fill("red").frame(width: 24, height: 18).pixelSnap(false)"#, true),
+        (r#"Image("photo").frame(width: 24, height: 18).pixelSnap(false)"#, true),
+        (r#"Text("Rating").pixelSnap(false)"#, true),
+        (r#"Rect().fill("red").frame(width: 24, height: 18)"#, false),
+        (r#"Rect().fill("red").frame(width: 24, height: 18).pixelSnap(false).contentTransition("slide")"#, false),
+        (r#"Spinner().frame(width: 24, height: 18).pixelSnap(false)"#, false),
+    ] {
+        let bytes = compiled(&format!("ZStack {{ {child} }}.frame(width: 40, height: 30).offset(y: 0.5)"));
+        for backing in [1., 1.25, 1.5, 2.] {
+            let surface = Surface {
+                viewport: Size { width: 40., height: 30. },
+                grid: Grid { factor: 1., backing },
+                ..Surface::default()
+            };
+            let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Lines).unwrap();
+            let scene = page.snapshot().unwrap().display.drawing().unwrap();
+            let anchors = scene.commands.iter().filter(|c| matches!(c.step,
+                Step::Group { effect: Effect::Transform(t), .. } if t.tx == 0. && t.ty == 0.
+            )).count();
+            assert_eq!(anchors, usize::from(separate && backing != 2.), "{child} at {backing}");
+        }
+    }
+}
+
+#[test]
+fn fractional_path_keeps_its_origin_when_its_parent_only_changes_the_grid() {
+    use loom_render::scene_strokes::AnchoredPaths;
+    use loom_runtime::{display::{Grid, Step}, page::{Page, Surface}};
+    let bytes = compiled(r#"
+ZStack {
+    ZStack {
+        Path("M0 0 L12 6 L0 12 Z").fill("red").frame(width: 12, height: 12).pixelSnap(false)
+    }.frame(width: 21, height: 17).background("white").pixelSnap(false)
+}.frame(width: 30.6, height: 30.6).background("orange")
+"#);
+    for backing in [1., 2.] {
+        let surface = Surface {
+            viewport: Size { width: 30.6, height: 30.6 },
+            grid: Grid { factor: 1., backing },
+            ..Surface::default()
+        };
+        let page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut Room).unwrap();
+        let snap = page.snapshot().unwrap();
+        let scene = snap.display.drawing().unwrap();
+        let paths = AnchoredPaths::new(scene, RuntimeFrame { display: snap.display, resources: snap.layout });
+        let (at, frame) = scene.commands.iter().enumerate().find_map(|(at, c)| match c.step {
+            Step::Path { frame, .. } => Some((at, frame)),
+            _ => None,
+        }).unwrap();
+        assert_eq!(paths.frame(at, frame), frame);
+        assert_eq!([frame.x, frame.y], [9.3, 9.3]);
+    }
+}
+
+#[test]
+fn fractional_layers_reset_the_grid_when_the_inner_origin_lands_on_a_pixel() {
+    use loom_runtime::{display::{Effect, Step}, page::{Page, Surface}, session::Event};
+    let bytes = compiled(r#"
+state wide = false
+on grow() { wide = true }
+ZStack(alignment: .topLeading) {
+    ZStack {
+        ZStack {
+            ZStack { Rect().fill("red").frame(width: 7, height: 7) }
+                .frame(width: 21.3, height: 15.7).background("white").pixelSnap(false)
+        }.frame(width: 31.4, height: 23.4).background("orange").pixelSnap(false)
+    }.frame(width: wide ? 61.3 : 40, height: wide ? 43.7 : 30).background("gray").animation(duration: 0.3)
+}.frame(width: 100, height: 70)
+"#);
+    let surface = |now| Surface { viewport: Size { width: 100., height: 70. }, now, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(1.), &mut Room).unwrap();
+    let groups = |display: &Display| display.drawing().unwrap().commands.iter().filter(|c| {
+        matches!(c.step, Step::Group { effect: Effect::Transform(_), .. })
+    }).count();
+    assert_eq!(groups(page.snapshot().unwrap().display), 1);
+    page.step(&[Event::Handler("grow", &[])], &[], surface(2.), &mut Room).unwrap();
+    let snap = page.step(&[], &[], surface(2.07), &mut Room).unwrap();
+    assert_eq!(groups(snap.display), 2);
+}
+
+#[test]
+fn fractional_origin_follows_the_shown_frame_during_a_move() {
+    use loom_runtime::{display::Step, page::{Page, Surface}, session::Event};
+    let bytes = compiled(r#"
+state wide = false
+on grow() { wide = true }
+HStack(spacing: 1.3) {
+    Rect().fill("orange").frame(width: wide ? 23.7 : 3, height: 10).animation(duration: 0.3)
+    Rect().fill("red").frame(width: 12.4, height: 12.4).padding(leading: 2.4, top: 1.7).pixelSnap(false).animation(duration: 0.3)
+}.offset(x: 1.4, y: 2.6)
+"#);
+    let surface = |now| Surface { viewport: Size { width: 100., height: 70. }, now, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(1.), &mut Room).unwrap();
+    page.step(&[Event::Handler("grow", &[])], &[], surface(2.), &mut Room).unwrap();
+    let snap = page.step(&[], &[], surface(2.07), &mut Room).unwrap();
+    let (e, frame) = snap.display.drawing().unwrap().commands.iter().find_map(|c| match c.step {
+        Step::Fill { shell, .. } if snap.layout.is_fractional(c.element) => Some((c.element, shell.frame)),
+        _ => None,
+    }).unwrap();
+    assert_ne!(frame.x, snap.layout.layout.tree.n(e).frame.x);
+    assert_eq!(snap.layout.fractional_origin(e, [frame.x, frame.y]), Some([0., 0.]));
+}
+
+#[test]
+fn a_fractional_matched_view_uses_the_arriving_frame_without_an_extra_anchor() {
+    use loom_runtime::{display::{Effect, Step}, page::{Page, Surface}, session::Event};
+    let bytes = compiled(r#"
+state wide = false
+on grow() { wide = true }
+ZStack {
+    if wide {
+        Rect().fill("red").frame(width: 27.6, height: 15.3).pixelSnap(false).matchedGeometry("mark").animation(duration: 0.3)
+    } else {
+        Rect().fill("red").frame(width: 12.4, height: 12.4).pixelSnap(false).matchedGeometry("mark")
+    }
+}.frame(width: 50.2, height: 35.6).offset(x: 0.3, y: 0.7)
+"#);
+    let surface = |now| Surface { viewport: Size { width: 50.2, height: 35.6 }, now, ..Surface::default() };
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface(1.), &mut Room).unwrap();
+    let anchored = |display: &Display| display.drawing().unwrap().commands.iter().any(|c| {
+        matches!(c.step, Step::Group { effect: Effect::Transform(t), .. } if t.tx == 0. && t.ty == 0.)
+    });
+    assert!(anchored(page.snapshot().unwrap().display));
+    page.step(&[Event::Handler("grow", &[])], &[], surface(2.), &mut Room).unwrap();
+    assert!(!anchored(page.step(&[], &[], surface(2.1), &mut Room).unwrap().display));
+    assert!(anchored(page.step(&[], &[], surface(2.5), &mut Room).unwrap().display));
+}
+
+#[test]
 fn only_an_element_with_a_layer_keeps_a_place_between_pixels() {
     use loom_runtime::page::{Page, Surface};
     for (paint, expected) in [("", false), (".background(\"#00ff00\")", true), (".opacity(0.5)", true)] {

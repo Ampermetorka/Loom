@@ -1600,13 +1600,22 @@ impl PageLayout {
         })
     }
 
+    fn path_anchors(&self, element: u32, kind: Kind) -> bool {
+        kind == Kind::Spinner || self.has_path(element)
+    }
+
     pub fn fractional_origin(&self, element: u32, origin: [f64; 2]) -> Option<[f64; 2]> {
         let tree = &self.layout.tree;
         let node = tree.nodes.get(element as usize)?;
         if !self.is_fractional(element) {
             return None;
         }
-        let mut base = [origin[0] - node.frame.x, origin[1] - node.frame.y];
+        let own = if self.path_anchors(element, node.kind) {
+            node.frame
+        } else {
+            self.movers.shown(element).map_or_else(|| self.layer(element, node.frame), |shown| shown.frame)
+        };
+        let mut base = [origin[0] - own.x, origin[1] - own.y];
         let mut e = node.parent;
         for _ in 0..MAX_DEPTH {
             let Some(parent) = tree.nodes.get(e as usize) else { break };
@@ -2519,6 +2528,17 @@ impl Traversal<'_> {
         });
         let has_depth = own_matrix.is_some() || leaning.iter().any(|m| !is_flat_matrix(m));
         let pose = super::scroll_path::joined(scaled.filter(|_| !has_depth), pose);
+        let is_moved = pose.is_some() || scope.is_shifted() || !transparent && self.is_fractional(e);
+        let named_match = !transparent && self.matching.named(e);
+        let needs_shift = !leaf || own_matrix.is_some() || leaning.is_some() || named_match;
+        let separate = is_moved && pose.is_none() && swap.is_none() && arrival.is_none() && !transparent && !self.path_anchors(e, kind);
+        let inner = (is_moved && (needs_shift || separate)).then(|| self.shift_within(e, kind, own, frame, pose, scope.shift, grid.density().max(1.)));
+        let mut own_shift = inner.filter(|_| needs_shift);
+        let pose = if separate && inner.is_some_and(|shift| shift.t != scope.transform() || !leaf && shift.is_uneven != scope.is_shifted()) {
+            Some(Shift::NONE.t)
+        } else {
+            pose
+        };
         if let Some(pose) = pose {
             match pose.inverse() {
                 Some(back) => clip = back.bounds(clip),
@@ -2532,10 +2552,6 @@ impl Traversal<'_> {
             pen.into.turn_origins.push((pen.into.commands.len(), [frame.x, frame.y]));
             pen.open(Effect::Transform(pose));
         }
-        let is_moved = pose.is_some() || scope.is_shifted() || !transparent && self.is_fractional(e);
-        let named_match = !transparent && self.matching.named(e);
-        let needs_shift = !leaf || own_matrix.is_some() || leaning.is_some() || named_match;
-        let mut own_shift = (is_moved && needs_shift).then(|| self.shift_within(e, kind, own, frame, pose, scope.shift, grid.density().max(1.)));
         let own_anchor = if face.is_some() { [frame.x + frame.width / 2., frame.y + frame.height / 2.] } else { anchor };
         let own_matrix = own_matrix.map(|matrix| (matrix, own_anchor));
         for (matrix, anchor) in own_matrix.into_iter().chain(leaning.iter().filter(|m| !is_flat_matrix(m)).map(|m| (m, anchor))) {
