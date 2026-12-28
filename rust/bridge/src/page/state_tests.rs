@@ -766,6 +766,67 @@ fn page_pointer_dispatches_only_the_hit_text_and_tracks_hover() {
 }
 
 #[test]
+fn the_host_schedules_holds_from_the_pointer_reply_as_in_swift() {
+    let document = include_str!("../../../runtime/tests/fixtures/presses.txt").trim();
+    let recording = include_str!("../../../runtime/tests/fixtures/presses-swift.txt");
+    let mut steps = 0;
+    for case in recording.strip_prefix("# ").unwrap().split("\n# ") {
+        if !case.contains("\nwait ") || case.contains("\nwheel ") { continue }
+        let (name, events) = case.split_once('\n').unwrap();
+        let page = PointerPage(host::tests::hosted(document, 0));
+        let surface = list(&[300, 300, 1, 1, 1, 0, 0, 0].map(int));
+        ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
+        let mut now = 1.;
+        let mut at = [0.; 2];
+        let mut due = None;
+        let mut log = String::new();
+        for line in events.lines() {
+            let (event, expected) = line.split_once(" |").unwrap();
+            let (kind, args) = event.split_once(' ').unwrap();
+            let (added, looks) = expected.split_once(" | ").unwrap();
+            if kind == "wait" {
+                now += args.parse::<f64>().unwrap();
+                if let Some(time) = due && time <= now {
+                    page.send_at(12, at, &[vec![2]], time);
+                    due = None;
+                }
+            } else {
+                let (x, y) = args.split_once(' ').unwrap();
+                at = [x.parse().unwrap(), y.parse().unwrap()];
+                match kind {
+                    "move" => { page.send_at(2, at, &[vec![0], num(0.)], now); }
+                    "down" => {
+                        let reply = page.send_at(0, at, &[int(1)], now);
+                        let (&glass, body) = reply.split_last().unwrap();
+                        assert!(matches!(glass, 0 | 2), "{name}: {event}");
+                        let delay = f64::from_le_bytes(*body.last_chunk().unwrap());
+                        let (pressed, _) = looks.split_once(" | ").unwrap();
+                        let expected = match pressed {
+                            "-" | "tap" | "inner" => -1.,
+                            "slow" => 1.,
+                            "hold" | "only" | "both" | "row" | "held" => 0.35,
+                            _ => panic!("{name}: {pressed}"),
+                        };
+                        assert!((delay - expected).abs() < 1e-9, "{name}: {event} returned {delay}, expected {expected}");
+                        due = (delay >= 0.).then_some(now + delay);
+                    }
+                    "drag" => { page.send_at(6, at, &[num(3.)], now); }
+                    "up" => {
+                        due = None;
+                        page.send_at(1, at, &[vec![0], vec![1]], now);
+                    }
+                    _ => panic!("{event}"),
+                }
+            }
+            log.push_str(added);
+            assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), text(&log), "{name}: {event}");
+            steps += 1;
+        }
+    }
+    assert_eq!(steps, 85);
+}
+
+#[test]
 fn page_pointer_observes_native_holds_and_current_topmost_target() {
     let page = PointerPage::open(r#"
         state taps = 0
