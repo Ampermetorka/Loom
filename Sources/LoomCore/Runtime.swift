@@ -1467,17 +1467,17 @@ public final class LoomRuntime {
         if !same { libraries = new }
     }
 
+    package private(set) var layoutRevision = 1
     public func invalidateAllLayout() {
-        func visit(_ e: Element) {
+        layoutRevision &+= 1
+        root.forEachInSubtree { e in
             e.measuredFor = nil
             e.needsLayout = true
             e.subtreeNeedsLayout = true
             e.touched = true
             e.textLayout = nil
             if e.isLazy { e.offsetsValid = false }
-            e.children.forEach(visit)
         }
-        visit(root)
         pending.needsLayout = true
     }
 
@@ -1493,7 +1493,7 @@ public final class LoomRuntime {
     }
 
     public func refreshEnvironment() {
-        rustRefreshes = true
+        if let pageSession { pageSession.send([.int(10)]) } else { rustRefreshes = true }
         guard !isPreparingLazyRowResource, !usesPlatformNodes else { return }
         refreshing = true
         let saved = beginMarks()
