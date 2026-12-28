@@ -219,6 +219,18 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
                 pending.extend_from_slice(tree.children(element));
             }
         }
+        [Input::Text("revealFlash"), Input::Text(name)] => {
+            let at = page.named_instance(name)?;
+            let snapshot = page.snapshot().ok()?;
+            let (frame, card) = snapshot.layout.reveal_flash(at)?;
+            w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
+            if let Some((host, bounds)) = card {
+                let items = snapshot.session.instances();
+                w.u32(items.get(host as usize)?.node.0)?;
+                w.u32(crate::mac_display::name(items, host as usize))?;
+                w.floats(&[bounds.x, bounds.y])?;
+            }
+        }
         [Input::Text("namedLayer"), Input::Text(name)] => {
             let at = page.named_instance(name)? as usize;
             let items = page.snapshot().ok()?.session.instances();
@@ -2116,5 +2128,28 @@ fn text_target_stops_at_the_named_control_in_front_of_the_label() {
     assert!(moved(60).is_none());
     assert!(hit(20).is_none());
     assert!(hit(60).is_some());
+    assert!(crate::free(id));
+}
+
+#[test]
+fn reveal_flash_covers_a_rows_separator_and_stays_inside_its_rounded_card() {
+    let document = super::motion_tests::test_document(r#"
+        ZStack {
+            VStack(spacing: 0) {
+                Rect().frame(width: 80, height: 40).id("row")
+                Divider()
+                Rect().frame(width: 80, height: 40).id("end")
+                Spacer().frame(height: 1)
+            }.frame(width: 120, height: 82).cornerRadius(20).clip().id("card")
+        }
+    "#);
+    let id = host::tests::hosted_document(&document, 1);
+    let card = query(id, &[Input::Text("namedLayer"), Input::Text("card")]).unwrap();
+    for (name, y) in [("row", 0.), ("end", 41.)] {
+        let flash = query(id, &[Input::Text("revealFlash"), Input::Text(name)]).unwrap();
+        let read = |at| f64::from_le_bytes(flash[at..at + 8].try_into().unwrap());
+        assert_eq!(&flash[32..40], &card[8..16]);
+        assert_eq!([read(0) - read(40), read(8) - read(48), read(16), read(24)], [0., y, 120., 41.]);
+    }
     assert!(crate::free(id));
 }

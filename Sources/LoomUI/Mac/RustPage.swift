@@ -857,7 +857,8 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
         return page.advance(surfaceValues(surface), events, scrolls)
     }
 
-    private var scrollingToRow = false, flashOnArrival: String?
+    private(set) var scrollingToRow = false
+    private var flashOnArrival: String?
     var hostedPaths: [LoomScrollPathContent] { drawn.values.compactMap { ($0.layer as? LoomLayer)?.hosted as? LoomScrollPathContent } }
     func revealReady(_ id: String) -> Bool? { isLive ? page.map { loom_reveal_ready($0.id, Array(id.utf8), id.utf8.count) } : nil }
     func revealLocation(_ id: String, in scroll: Element? = nil) -> LoomRevealLocation? {
@@ -878,8 +879,14 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
     private func flashArrival() {
         guard !scrollingToRow, let id = flashOnArrival else { return }
         flashOnArrival = nil
-        guard let f = revealLocation(id)?.frame else { return }
-        _ = LoomRevealMotion.flash(frame: CGRect(x: f.x, y: f.y, width: f.width, height: f.height), color: LoomRevealRuntimePlan.lightColor(view.theme), delay: 0, in: root)
+        guard let page, var r = observe([.string("revealFlash"), .string(id)]), var frame = r.rect() else { return }
+        var host: CALayer = root
+        if let node = r.integer(4), let ordinal = r.integer(4), let x = r.double(), let y = r.double(),
+           let card = display.layers(page: page.id, node: UInt32(node), ordinal: UInt32(ordinal)).first(where: { $0.masksToBounds && $0.cornerRadius > 0 }) {
+            host = card
+            frame = frame.offsetBy(dx: -x, dy: -y)
+        }
+        _ = LoomRevealMotion.flash(frame: frame, color: LoomRevealRuntimePlan.lightColor(view.theme), delay: 0, in: host)
     }
     private func indexedScroll(_ name: String?) -> Element? {
         guard let page, !places.isEmpty else { return nil }
