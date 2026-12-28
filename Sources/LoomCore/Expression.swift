@@ -109,46 +109,25 @@ public struct Expr: Hashable {
     }
 
     private static func selectorFromPrefix(_ code: [Instr], end: Int) -> Selector? {
-        guard end >= 3 else { return nil }
-        if case let .slot(s) = code[0], case .call(.contains, 2) = code[end - 1] {
-            if end == 3 {
-                switch code[1] {
-                case let .local(l): return Selector(slot: Int(s), key: .local(Int(l)), membership: true)
-                case let .localField(l, site): return Selector(slot: Int(s), key: .localField(Int(l), site), membership: true)
-                default: return nil
-                }
-            }
-            if end == 4, case let .local(l) = code[1], case let .field(site) = code[2] {
-                return Selector(slot: Int(s), key: .localField(Int(l), site), membership: true)
-            }
-            return nil
+        guard end == 3 || end == 4 else { return nil }
+        let membership = code[end - 1] == .call(.contains, 2)
+        if !membership {
+            guard case let .binary(op) = code[end - 1], op == .eq || op == .ne else { return nil }
         }
-        guard case let .binary(op) = code[end - 1], op == .eq || op == .ne else { return nil }
-        if case let .slot(s) = code[0] {
-            if end == 3 {
-                switch code[1] {
-                case let .local(l): return Selector(slot: Int(s), key: .local(Int(l)), membership: false)
-                case let .localField(l, site): return Selector(slot: Int(s), key: .localField(Int(l), site), membership: false)
-                default: return nil
-                }
-            }
-            if end == 4, case let .local(l) = code[1], case let .field(site) = code[2] {
-                return Selector(slot: Int(s), key: .localField(Int(l), site), membership: false)
-            }
-            return nil
+        let slot: Int32, start: Int
+        if case let .slot(s) = code[0] { slot = s; start = 1 }
+        else if !membership, case let .slot(s) = code[end - 2] { slot = s; start = 0 }
+        else { return nil }
+        let key: Operand
+        switch code[start] {
+        case let .local(l) where end == 3: key = .local(Int(l))
+        case let .localField(l, site) where end == 3: key = .localField(Int(l), site)
+        case let .local(l):
+            guard case let .field(site) = code[start + 1] else { return nil }
+            key = .localField(Int(l), site)
+        default: return nil
         }
-        guard case let .slot(s) = code[end - 2] else { return nil }
-        if end == 3 {
-            switch code[0] {
-            case let .local(l): return Selector(slot: Int(s), key: .local(Int(l)), membership: false)
-            case let .localField(l, site): return Selector(slot: Int(s), key: .localField(Int(l), site), membership: false)
-            default: return nil
-            }
-        }
-        if end == 4, case let .local(l) = code[0], case let .field(site) = code[1] {
-            return Selector(slot: Int(s), key: .localField(Int(l), site), membership: false)
-        }
-        return nil
+        return Selector(slot: Int(slot), key: key, membership: membership)
     }
 
     var selector: Selector? {

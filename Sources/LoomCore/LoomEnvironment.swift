@@ -47,3 +47,11 @@ public final class DefaultEnvironment: LoomEnvironment {
     public init(strings: [String: String] = [:]) { self.strings = strings }
     public func localized(_ key: String) -> String { strings[key] ?? key }
 }
+
+extension VM {
+    static func imageSizeValue(_ size: CGSize?) -> Value {
+        guard let size, size.width.isFinite, size.height.isFinite, size.width >= 0, size.height >= 0 else { return .null }
+        func number(_ x: CGFloat) -> Value { x.rounded() == x && x < 1e9 ? .int(Int(x)) : .double(Double(x)) }
+        return .list([number(size.width), number(size.height)])
+    }
+}
