@@ -2711,7 +2711,7 @@ impl Traversal<'_> {
                 let wide = widened_clip(frame, spread);
                 let reached = if spread > 0.0 { touches_margin(frame, clip, spread) } else { overlaps(frame, clip) };
                 let seen = !transparent && !empty(wide)
-                    && (reached || scope.presenting() && self.layout.tree.ink_in_range(e, wide, clip));
+                    && (reached || scope.presenting() && self.layout.tree.ink_in_range(e, frame, clip));
                 let shows_blank = self.shows_blank(e, kind, frame, clip);
                 let roams = effects.is_some_and(|fx| fx.motions.is_some());
                 let outside_ink = if spread == 0.0 { !reached } else { !overlaps(frame, clip) };
@@ -3318,6 +3318,7 @@ impl Traversal<'_> {
             _ => frame,
         };
         let wide = widened_clip(room, spread);
+        let inky = if effects.is_some() { widened_clip(room, spread - CULL_MARGIN) } else { wide };
         if effects.is_some_and(|fx| fx.guarded) {
             pen.into.guarded = true;
             if pen.into.native_loops {
@@ -3326,7 +3327,7 @@ impl Traversal<'_> {
         }
         let reached = if spread > 0. || shown.is_some() { touches_margin(room, clip, spread) } else { overlaps(room, clip) };
         let seen = !transparent && !empty(wide)
-            && (reached || scope.presenting() && self.layout.tree.ink_in_range(e, wide, clip));
+            && (reached || scope.presenting() && self.layout.tree.ink_in_range(e, inky, clip));
         let bare = matches!(kind, Kind::SearchField | Kind::TokenField) && self.layout.tree.style(e).has(flag::BARE_SEARCH);
         let inked = effects.map_or(wide, |fx| widened_clip(room, spread - (fx.spread() - fx.ink_reach())));
         let shows_blank = self.shows_blank(e, kind, frame, clip);
