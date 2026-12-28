@@ -6,4 +6,5 @@ VStack {
     ZStack {
         Rect().fill(.white).frame(width: 50, height: 50).mask { Image("peer:2").frame(width: 50, height: 50) }
     }.frame(width: 50, height: 50).layerEffect("identity", passes: [["blur": 2]])
+    Image("peer:2").frame(width: 16, height: 16).layerEffect("identity", passes: [["blur": 2]])
 }

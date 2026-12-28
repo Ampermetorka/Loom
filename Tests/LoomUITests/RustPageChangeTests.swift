@@ -226,18 +226,18 @@ final class RustPageChangeTests: XCTestCase {
             let images = FakeImageSource()
             let (view, _) = try makeHostedView(Self.fixture("rust-blur-pictures"), state: [:], size: CGSize(width: 100, height: 120), images: images)
             let shaders = pieces(try XCTUnwrap(view.rustPage?.shownContent)).compactMap { ($0 as? LoomLayer)?.shader }
-            XCTAssertEqual(shaders.map(\.captures), [1, 1])
+            XCTAssertEqual(shaders.map(\.captures), [1, 1, 1])
             XCTAssertTrue(shaders.allSatisfy { $0.lastCapture.flatMap { NSBitmapImageRep(cgImage: $0).colorAt(x: 4, y: 4) }?.alphaComponent == 1 })
             func deliver(_ name: String, _ image: CGImage?, _ counts: [Int]) {
                 images.loads.filter { $0.name == name }.forEach { $0.update(image, false) }
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
                 XCTAssertEqual(shaders.map(\.captures), counts)
             }
-            deliver("peer:1", FakeImageSource.image("first"), [2, 1])
-            deliver("peer:1", FakeImageSource.image("first"), [2, 1])
-            deliver("peer:1", FakeImageSource.image("second"), [3, 1])
-            deliver("peer:2", FakeImageSource.image("mask"), [3, 2])
-            deliver("peer:1", nil, [4, 2])
+            deliver("peer:1", FakeImageSource.image("first"), [2, 1, 1])
+            deliver("peer:1", FakeImageSource.image("first"), [2, 1, 1])
+            deliver("peer:1", FakeImageSource.image("second"), [3, 1, 1])
+            deliver("peer:2", FakeImageSource.image("mask"), [3, 2, 2])
+            deliver("peer:1", nil, [4, 2, 2])
         }
     }
 
