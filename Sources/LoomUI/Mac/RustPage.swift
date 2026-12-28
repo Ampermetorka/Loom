@@ -1922,6 +1922,7 @@ final class LoomRustPage: LoomRustSessionHost, LoomSegmentsWheelTarget, LoomPage
             if deferred, !view.keyframeMirrors.isEmpty, !view.runtime.hasPendingChanges { view.syncKeyframeMirrors(resolve: keyframes(of:)) }
             if deferred, pinTable == nil, !view.rowPinFollowers.isEmpty { view.notePinnedRowsRendered() }
             if deferred, view.runtime.dropTargets { view.syncDropShield() }
+            if deferred, !view.interactionHidden.isEmpty { view.applyInteractionHidden() }
             if isLive, hasUpperPlane || deferred && view.dropShield != nil { raisePlane() }
             else if deferred, view.raisedView != nil, !view.runtime.dropTargets { view.syncRaisedView(animation: 0) }
             if isLive { view.refreshParticlePlayback() }
