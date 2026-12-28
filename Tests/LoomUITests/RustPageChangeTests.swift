@@ -34,7 +34,6 @@ final class RustPageChangeTests: XCTestCase {
     private func withRustUI<T>(_ isOn: Bool = true, _ body: () throws -> T) rethrows -> T {
         _ = loomRustControls
         let wasOn = LoomRustPage.isOn, oldUI = getenv("TG_RUST_UI").map { String(cString: $0) }
-        _ = loomRustControls
         setenv("TG_RUST_UI", isOn ? "1" : "0", 1); LoomRustPage.isOn = isOn
         defer { LoomRustPage.isOn = wasOn; if let oldUI { setenv("TG_RUST_UI", oldUI, 1) } else { unsetenv("TG_RUST_UI") } }
         defer { windows.reversed().forEach { $0.close() }; windows.removeAll() }
@@ -863,7 +862,7 @@ final class RustPageChangeTests: XCTestCase {
 
     func testSegmentsContextMenuAndNaturalSizeStayOnTheRustPage() throws {
         let wasTrial = LoomSwiftTrial.enabled; LoomSwiftTrial.enabled = true; defer { LoomSwiftTrial.enabled = wasTrial }
-        try comparePages(#"state picked = -1\#nVStack(spacing: 0) { Segments(titles: ["One", "Two", "Three"], selected: 0).frame(width: 240, height: 34).onMenu { picked = segment }.id("s"); Rect().frame(width: 240, height: 40) }"#) { reference, page in
+        try comparePages(Self.fixture("rust-page-measure")) { reference, page in
             let slots = reference.segmentFrames(id: "s"), frame = reference.rect(of: try XCTUnwrap(reference.element(id: "s")))
             XCTAssertEqual(slots.count, 3)
             XCTAssertEqual(page.segmentFrames(id: "s"), slots)
@@ -879,6 +878,7 @@ final class RustPageChangeTests: XCTestCase {
             LoomRustPage.isOn = true
             page.rightMouseDown(with: try pointer(.rightMouseDown, on: page, at: CGPoint(x: frame.midX, y: frame.maxY + 20)))
             XCTAssertTrue(page.rustDeferredLayout); XCTAssertNil(page.element(id: "s", within: page.runtime.root)?.renderObject)
+            inTurn(reference, page) { $0.set("hint", .string("Hold to record voice. Click to switch to video.")) }
             LoomRustPage.isOn = false; let want = LoomMenuLayout.naturalSize(reference)
             LoomRustPage.isOn = true; let got = LoomMenuLayout.naturalSize(page)
             XCTAssertEqual(got.width, want.width, accuracy: 0.5); XCTAssertEqual(got.height, want.height, accuracy: 0.5)
