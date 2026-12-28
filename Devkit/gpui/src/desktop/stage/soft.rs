@@ -386,7 +386,7 @@ fn edges(b: &Bounds<Pixels>) -> [f32; 4] {
     [b.left(), b.top(), b.right(), b.bottom()].map(f32::from)
 }
 
-fn rounded(path: &mut PathBuilder, [l, t, r, b]: [f32; 4], radii: [f32; 4]) {
+pub(super) fn rounded(path: &mut PathBuilder, [l, t, r, b]: [f32; 4], radii: [f32; 4]) {
     let most = (r - l).min(b - t) / 2.;
     let [tl, tr, br, bl] = radii.map(|v| v.clamp(0., most.max(0.)));
     let k = 1. - KAPPA;
