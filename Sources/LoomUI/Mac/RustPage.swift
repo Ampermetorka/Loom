@@ -596,7 +596,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
 
     private let fieldPlaces = NSHashTable<CALayer>.weakObjects(), looseFields = NSHashTable<Element>.weakObjects()
     private let placedFields = NSMapTable<Element, CALayer>.weakToWeakObjects()
-    private let selectionMark = CAShapeLayer()
+    let selectionMark = CAShapeLayer()
     private(set) lazy var scrollBars = LoomRustScrollBars(self, in: view, over: root)
     private var hasStepped = false
 
@@ -1888,13 +1888,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         var found: CALayer?
         if isLive, let page, let element = view.activeTextSelection?.element {
             if let id = textTargets.first(where: { $0.value.element === element })?.key {
-                guard var reader = observe([.string("textTarget"), .int(Int(truncatingIfNeeded: id))]), textTarget(&reader) === element,
-                      let name = textTargets[id]?.ordinal else { view.clearTextSelection(); return }
+                guard text(identity: id) === element, let name = textTargets[id]?.ordinal else { view.clearTextSelection(); return }
                 found = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
             } else {
-                forEachName(where: { $0 === element }) { element, name in
-                    found = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
-                }
+                forEachName(where: { $0 === element }) { found = display.letters(page: page.id, node: UInt32(bitPattern: $0.node), ordinal: $1) }
             }
         }
         guard let letters = found, let parent = letters.superlayer, let (element, range) = view.activeTextSelection, let box = view.textBox(element), let path = box.selectionPath(range) else {
@@ -2364,7 +2361,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return text
     }
     func ownsText(_ element: Element) -> Bool { textTargets.values.contains { $0.element === element } }
-
+    func text(identity: UInt64) -> Element? {
+        guard var reader = observe([.string("textTarget"), .int(Int(truncatingIfNeeded: identity))]) else { return nil }
+        return textTarget(&reader)
+    }
     func text(at point: CGPoint) -> (element: Element, local: CGPoint)? {
         if view.rustOnly {
             guard var reader = answer([.string("textTarget"), .double(point.x), .double(point.y)], geometry: true, allowsPending: true),
