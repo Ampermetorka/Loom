@@ -2864,8 +2864,8 @@ impl<'doc> Page<'doc> {
         point: Point,
         now: f64,
         room: fn(&PageLayout) -> Option<FieldRoom>,
-        spot: fn(&PageLayout, Point, bool) -> Option<usize>,
-    ) -> Option<usize> {
+        spot: fn(&PageLayout, Point, bool) -> Option<crate::controls::editing::Caret>,
+    ) -> Option<crate::controls::editing::Caret> {
         let identity = self.layout.focused_field()?.1.identity;
         let typing = self.interaction.as_mut()?.typing.as_mut().filter(|typing| typing.identity == identity && typing.drag.is_held())?;
         let point = typing.drag.pull(room(&self.layout), typing.editor.edit.multiline, point, now);

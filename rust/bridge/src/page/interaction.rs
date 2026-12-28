@@ -6,7 +6,7 @@ use loom_runtime::{
         input_keys::{System, code},
         field_drag::FieldRoom,
         key_entry::Action,
-        typing::{Found, Keeper, Press, Report, Rows, Segmented, Typed},
+        typing::{Caret, Found, Keeper, Press, Report, Rows, Segmented, Typed},
         Point,
         actions::Tap,
         batch::{Change, Input as Control, Pinch, TimedInput},
@@ -53,7 +53,7 @@ pub struct TypingHost {
     pub clusters: fn(&str) -> Vec<usize>,
     pub words: fn(&str) -> Vec<usize>,
     pub rows: fn(FieldRows) -> Rows,
-    pub spot: fn(&PageLayout, Point, bool) -> Option<usize>,
+    pub spot: fn(&PageLayout, Point, bool) -> Option<Caret>,
     pub room: fn(&PageLayout) -> Option<FieldRoom>,
 }
 
@@ -162,7 +162,9 @@ fn field(live: &mut super::LivePage, question: &[Input<'_>]) -> Option<Vec<u8>> 
             w.floats(&frame(edit.selection(), edit.upstream))?;
         }
         &[start, end] => w.floats(&frame(integer(start)?..integer(end)?, false))?,
-        &[x, y, Input::Null] => w.count((host.spot)(live.page.snapshot().ok()?.layout, point(x, y)?, false)?)?,
+        &[x, y, Input::Null] => {
+            w.count((host.spot)(live.page.snapshot().ok()?.layout, point(x, y)?, false)?.index)?
+        }
         _ => return None,
     }
     Some(w.0)
@@ -189,7 +191,7 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
         let offset = live.page.drop_field(point, flags, &rules, system, surface, &mut live.metrics, |layout, other| {
             let host = host?;
             match other {
-                None => (host.spot)(layout, point, false),
+                None => (host.spot)(layout, point, false).map(|hit| hit.index),
                 Some(_) => (host.rows)(FieldRows { layout, other }).caret_at(point),
             }
         }).ok()?;
@@ -207,11 +209,11 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     if let Some(press @ Press { point, clicks, extends }) = press.filter(|_| outcome.handled && live.page.entry_frame().is_none() && live.page.code_caret(None).is_none()) {
         let single = clicks <= 1;
         live.page.press_field(room, focused, true, surface.now);
-        if let Some(offset) = host.and_then(|host| (host.spot)(live.page.snapshot().ok()?.layout, point, !single)) {
+        if let Some(hit) = host.and_then(|host| (host.spot)(live.page.snapshot().ok()?.layout, point, !single)) {
             let moving = selected && focused == live.page.focused_identity()
-                && live.page.typing().is_some_and(|field| field.hold_selection(press, offset, &rows));
+                && live.page.typing().is_some_and(|field| field.hold_selection(press, hit.index, &rows));
             if !moving {
-                let input = if extends && single { Typed::Reach(offset) } else { Typed::Caret { offset, clicks } };
+                let input = Typed::hit(hit, clicks, extends);
                 live.page.type_into(input, &rules, &rows, system, surface, &mut live.metrics).ok()?;
             }
         }
@@ -273,8 +275,10 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
 
 pub(super) fn select_to(live: &mut super::LivePage, point: Point, surface: Surface) -> Option<()> {
     let host = TYPING.get()?;
-    let offset = live.page.drag_field(point, surface.now, host.room, host.spot)?;
-    type_into(live, Typed::Reach(offset), surface).map(|_| ())
+    let hit = live
+        .page
+        .drag_field(point, surface.now, host.room, host.spot)?;
+    type_into(live, Typed::hit(hit, 1, true), surface).map(|_| ())
 }
 
 fn follow_press(live: &mut super::LivePage, event: &Control<'_>, surface: Surface, modifiers: u32) -> Option<Vec<u8>> {
@@ -1955,7 +1959,12 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
             clusters: character_ends,
             words: |_| vec![],
             rows: |_| Rows::default(),
-            spot: |_, point, _| Some((point.x / 10.) as usize),
+            spot: |_, point, _| {
+                Some(Caret {
+                    index: (point.x / 10.) as usize,
+                    upstream: false,
+                })
+            },
             room: |layout| {
                 let view = layout.focused_field()?.1.hold.view.unwrap_or_default();
                 let placement = Placement { area: AREA, clip: AREA, left: 10., top: 16., hang: 0., text_width: 158., overflow: 0. };
