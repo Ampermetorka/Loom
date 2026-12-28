@@ -407,3 +407,28 @@ fn a_padded_slider_knob_keeps_subpixel_placement_and_clips_the_outer_shadow() {
         });
     }
 }
+
+#[test]
+fn a_progress_fill_survives_a_buffered_range_disappearing() {
+    let source = r##"state shown = false
+        VStack { Slider(shown ? 1 : 0.25, lineWidth: 5).linear(["round": true, "ranges": [[0, 0.5]]]).tint("#ff0000").frame(width: 200, height: 12) }"##;
+    let page = motion_tests::hosted(motion_tests::test_page(source));
+    let id = open();
+    let state = crate::find::<Mutex<Presenter>>(id.id).unwrap();
+    let progress = |full| {
+        let packet = motion_tests::packet(Some(full), None);
+        assert_eq!(step(page, Some(&packet), Output::Host).state, crate::DONE);
+        assert_eq!(present(id.id, page, 2., 0, accept), Some(1));
+        let locked = state.lock().unwrap();
+        let nodes = &locked.previous.nodes;
+        let (key, fill) = nodes.iter().find(|(_, n)| n.style.color == [1., 0., 0., 1.]).unwrap();
+        assert_eq!(fill.style.frame[2], if full { 200. } else { 50. });
+        assert!(nodes.iter().any(|(_, n)| n.children.last() == Some(key) && n.style.kind == 4));
+        *key
+    };
+    let key = progress(false);
+    assert_eq!(progress(true), key);
+    assert_eq!(progress(false), key);
+    drop(state);
+    assert!(crate::free(id.id) && crate::free(page));
+}

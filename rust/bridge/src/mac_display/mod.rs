@@ -638,6 +638,7 @@ const ARC_ROW: f64 = 9.;
 const VECTOR_BITMAP: u32 = 49;
 const HELD: u32 = 50;
 const CAPTURE: u32 = 51;
+const PROGRESS_FILL: u32 = 1 << 30;
 const PROTECTED: u32 = 1 << 31;
 const BELOW_NATIVES: u16 = 237;
 const ABOVE_NATIVES: u16 = 201;
@@ -2178,7 +2179,7 @@ impl Presenter {
                                 if box_edges()?.0 {
                                     style.flags |= 4;
                                 }
-                                if slider_linear
+                                if slider_linear && stop as usize > i + 2
                                     && let Some(next) = scene.commands.get(i + 1)
                                     && next.instance == cmd.instance
                                     && let Step::Fill { shell: bg, color: bg_color } = next.step
@@ -3021,7 +3022,9 @@ impl Presenter {
                 tree.add(id, node, place);
                 node = wrapper;
             }
-            let (place, id) = reserve(node.identity, node.style.kind)?;
+            let progress = slider_linear && matches!(cmd.step, Step::Fill { .. }) && groups.last()?.0 == i + 1;
+            let kind = if progress { node.style.kind | PROGRESS_FILL } else { node.style.kind };
+            let (place, id) = reserve(node.identity, kind)?;
             if node.style.kind == 42 && node.style.args[1] != 0. {
                 let last = tree.nodes.get(parent)?.1.children.last().copied();
                 let paper = last.filter(|&id| tree.nodes.iter().rev().any(|(other, n)| *other == id && n.identity == node.identity));
