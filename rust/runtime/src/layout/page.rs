@@ -1,4 +1,5 @@
 use super::box_model::Size;
+use super::drafts::{Draft, DraftField};
 use super::engine::{Layout, Measurer, TextAnswer};
 use super::flights::Flights;
 use super::geometry::{Report, Target};
@@ -322,8 +323,9 @@ pub struct ImageItem<'a> {
 
 pub struct PageLayout {
     pub layout: Layout,
-    drafts: Vec<(crate::identity::InstanceId, String)>,
+    drafts: Vec<Draft>,
     pub row_keep: Option<f64>,
+    pub(crate) keeps_rows: bool,
     pub reduces_transparency: bool,
     pub bare_text_fields: bool,
     pub nearest_rows_only: bool,
@@ -503,6 +505,7 @@ impl Default for PageLayout {
             layout: Layout::default(),
             drafts: Vec::new(),
             row_keep: None,
+            keeps_rows: false,
             reduces_transparency: false,
             bare_text_fields: false,
             overscan: None,
@@ -1057,22 +1060,27 @@ impl PageLayout {
 
     pub fn content_into(&self, session: &Session<'_>, instance: u32, text: &mut String) -> Result<Value> {
         let instance = session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
-        let props = instance.properties.slice(session.properties());
+        let props = instance.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
         let kind = Kind::from_code(instance.kind).unwrap_or(Kind::Group);
-        let spans = content_into(session.values(), kind, props.ok_or(Error::InvalidReference)?, text)?;
-        if (is_field(kind) || kind == Kind::TextField)
-            && let Some((_, draft)) = self.drafts.iter().find(|d| d.0 == instance.identity)
-        {
-            text.clone_from(draft);
+        let spans = content_into(session.values(), kind, props, text)?;
+        if (is_field(kind) || kind == Kind::TextField) && !self.drafts.is_empty() {
+            let field = DraftField::of(session.values(), instance.identity, props);
+            if let Some(draft) = self.drafts.iter().find(|draft| draft.field == field) {
+                text.clone_from(&draft.text);
+            }
         }
         Ok(spans)
     }
 
-    pub(crate) fn keep_draft(&mut self, identity: crate::identity::InstanceId, text: &str) {
-        match self.drafts.iter_mut().find(|d| d.0 == identity) {
-            Some(draft) => text.clone_into(&mut draft.1),
-            None => self.drafts.push((identity, text.to_owned())),
+    pub(crate) fn keep_draft(&mut self, session: &Session<'_>, instance: u32, text: &str) -> Result<()> {
+        let instance = session.instances().get(instance as usize).ok_or(Error::InvalidReference)?;
+        let props = instance.properties.slice(session.properties()).ok_or(Error::InvalidReference)?;
+        let field = DraftField::of(session.values(), instance.identity, props);
+        match self.drafts.iter_mut().find(|draft| draft.field == field) {
+            Some(draft) => text.clone_into(&mut draft.text),
+            None => self.drafts.push(Draft { field, text: text.to_owned() }),
         }
+        Ok(())
     }
 
     pub(crate) fn dusts_words(&self, e: u32) -> bool {

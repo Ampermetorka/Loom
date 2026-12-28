@@ -65,7 +65,6 @@ final class RustHostedPage {
         if document.nodes.contains(where: { $0.kind.isScroll }) {
             if !Screen.rustWheel { return "scrolling" }
             if runtime.hasBusy || runtime.hasGeometryBindings { return "scrolling with geometry or busy" }
-            if document.nodes.contains(where: { $0.kind.isScroll && holdsField($0, document.nodes) }) { return "field in a list" }
             if document.uses(.pager), document.uses(.reveal, .onSwipe) { return "swipe actions on pages that turn" }
             let watched: [PropKey] = [.onScroll, .scrollBinding, .onMove]
             if document.nodes.contains(where: { $0.props.contains { watched.contains($0.key) } }) { return "scroll handler, position or movable rows" }
@@ -81,10 +80,6 @@ final class RustHostedPage {
             if node.props.contains(where: { $0.key == .physics }) { return "game or 3D scene" }
         }
         return nil
-    }
-
-    private static func holdsField(_ node: Node, _ nodes: [Node]) -> Bool {
-        node.children.contains { nodes.indices.contains(Int($0)) && (nodes[Int($0)].kind == .textField || holdsField(nodes[Int($0)], nodes)) }
     }
 
     static func typesInto(_ node: Node) -> Bool {

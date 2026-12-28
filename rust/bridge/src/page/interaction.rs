@@ -145,7 +145,7 @@ fn type_into(live: &mut super::LivePage, input: Typed<'_>, surface: Surface) -> 
     if live.metrics.missing {
         return None;
     }
-    if let Some(Press { point, word, extends }) = press {
+    if let Some(Press { point, word, extends }) = press.filter(|_| outcome.handled) {
         live.page.press_field(room, focused, !word, surface.now);
         if let Some(offset) = host.and_then(|host| (host.spot)(live.page.snapshot().ok()?.layout, point, word)) {
             let input = if extends && !word { Typed::Reach(offset) } else { Typed::Caret { offset, word } };
@@ -248,6 +248,7 @@ pub(super) fn control(v: Input<'_>) -> Option<Control<'_>> {
         },
         &[Input::Int(4), Input::Text(key)] | &[Input::Int(4), Input::Text(key), Input::Bool(_)] if key.len() <= 128 => Control::Key(key),
         &[Input::Int(5), Input::Bool(forward)] => Control::Traverse { forward },
+        &[Input::Int(19)] => Control::RevealFocus,
         &[Input::Int(6), x, y, threshold] => Control::MovePress {
             point: point(x, y)?,
             threshold: scalar(threshold)?.max(0.),

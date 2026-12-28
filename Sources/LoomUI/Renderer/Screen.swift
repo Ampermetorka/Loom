@@ -1918,7 +1918,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         guard let (e, local) = control ?? pressTarget(p, Self.interactive) else {
             if !keep, !selectingText, pressedLink == nil, let field = inputNear(p) {
-                if painter.field?.element !== field { focus(field) }
+                if painter.field?.element !== field, !isRustTyping { focus(field) }
                 return pressBegin(at: p, replacing: false)
             }
             startPress(onText: selectingText)
@@ -2058,7 +2058,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         if button == 0 { hostedPointer(reorder?.drag.isActive == true ? [[.int(7)]] : [[.int(1), .double(Double(p.x)), .double(Double(p.y)), .null, .bool(true)]], at: p, modifiers: modifiers) }
         wakeHostedPage()
         #if os(Linux) || os(Windows)
-        if button == 0, Self.rustTypist != nil { return }
+        if button == 0, Self.pressesRustField { return }
         #endif
         let actionOnPress = pressedTextAction
         if button == 0 { (pressedTextAction, heldCursor) = (nil, nil) }

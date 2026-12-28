@@ -2526,16 +2526,33 @@ impl<'doc> Page<'doc> {
 
     pub fn field_edit(&self) -> Option<&crate::controls::field::TextEdit> {
         let state = self.interaction.as_ref()?;
-        state.controls.focus?;
-        state.typing.as_ref().map(|typing| &typing.editor.edit)
+        let focused = state.controls.focused(self.session.instances())?;
+        state.typing.as_ref().filter(|typing| typing.identity == focused).map(|typing| &typing.editor.edit)
     }
 
-    fn field_to_focus(&mut self, place: Option<usize>) -> Result<Option<u32>> {
+    fn field_to_focus(&mut self, place: Option<usize>, press: Option<crate::controls::typing::Press>) -> Result<(Option<u32>, bool)> {
         self.sync_controls()?;
-        let view = &self.interaction.as_ref().ok_or(Error::PageFault)?.view;
-        let targets = view.targets().iter().enumerate();
-        let mut fields = targets.filter(|(_, target)| target.control.kind == crate::controls::widgets::Kind::Field);
-        Ok(place.and_then(|place| fields.nth(place)).map(|(id, _)| id as u32))
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let (None, Some(press)) = (place, press) else {
+            let targets = state.view.targets().iter().enumerate();
+            let mut fields = targets.filter(|(_, target)| target.control.kind == crate::controls::widgets::Kind::Field);
+            return Ok((place.and_then(|place| fields.nth(place)).map(|(id, _)| id as u32), true));
+        };
+        let focus = state.controls.focus;
+        let (point, instances) = (press.point, self.session.instances());
+        let scene = state.view.scene().ok_or(Error::PageFault)?;
+        let control = scene.control_under(point);
+        if let Some(field) = control.filter(|&id| scene.opens_field(instances, id)) {
+            return Ok((Some(field), true));
+        }
+        if state.view.declines_focus_at(point) {
+            return Ok((focus, false));
+        }
+        let is_free = control.is_none()
+            && self.pointer_route_with_platform(point, true, false, false, |_, _| false)? == crate::controls::page::PointerRoute::Page;
+        let state = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = state.view.scene().filter(|_| is_free);
+        Ok((scene.and_then(|scene| scene.field_near(self.session.instances(), point)), false))
     }
 
     pub fn type_into(
@@ -2550,13 +2567,15 @@ impl<'doc> Page<'doc> {
         use crate::controls::{field_display::FieldUpdate, typing::{Outcome, Typed, Typing}};
         self.step(&[], &[], surface, host)?;
         self.sync_controls()?;
-        let mut committed = None;
-        if let Typed::Focus(place, _) = input {
-            if self.field_to_focus(place)? != self.interaction.as_ref().and_then(|state| state.controls.focus) {
+        let (mut committed, mut takes_press) = (None, None);
+        if let Typed::Focus(place, press) = input {
+            let (next, is_under) = self.field_to_focus(place, press)?;
+            takes_press = press.map(|_| is_under);
+            if next != self.interaction.as_ref().and_then(|state| state.controls.focus) {
                 if self.field_edit().is_some_and(|edit| edit.marked().is_some()) {
                     committed = self.type_into(Typed::Unmark, rules, rows, system, surface, host)?.stored;
                 }
-                let next = self.field_to_focus(place)?;
+                let next = self.field_to_focus(place, press)?.0;
                 self.move_focus(next, surface, host)?;
                 self.sync_controls()?;
                 if let Some(state) = &mut self.interaction {
@@ -2570,7 +2589,7 @@ impl<'doc> Page<'doc> {
             (target.control.kind == crate::controls::widgets::Kind::Field && !target.control.disabled).then_some(id)
         });
         let Some(instance) = focused else {
-            return Ok(Outcome { stored: committed, ..Outcome::default() });
+            return Ok(Outcome { stored: committed, left: takes_press.is_some(), ..Outcome::default() });
         };
         let node = &self.session.instances()[instance as usize];
         let identity = node.identity;
@@ -2616,7 +2635,7 @@ impl<'doc> Page<'doc> {
                     outcome.stored = Some((slot.0, typed.to_string()));
                     events.push(Event::Set(slot, value[0]));
                 }
-                None => self.layout.keep_draft(identity, typed),
+                None => self.layout.keep_draft(&self.session, instance, typed)?,
             }
             if changes {
                 events.push(Event::ActivateWith { instance, property: 36, arguments: &value });
@@ -2631,7 +2650,20 @@ impl<'doc> Page<'doc> {
         let update = FieldUpdate { identity, edit: &edit, key_window: !surface.inactive };
         self.present_with_field(surface, host, false, Some(update), Some(captured))?;
         self.leave_unseen_focus(host)?;
+        outcome.handled = takes_press.unwrap_or(true);
         Ok(outcome)
+    }
+
+    fn build_rows_with_fields(&mut self, surface: Surface, host: &mut (impl TextHost + AccessHost)) -> Result<()> {
+        let controls = &self.interaction.get_or_insert_default().controls;
+        let captured = controls.capture(&mut self.session);
+        if self.layout.build_rows_with_fields(&mut self.session)? {
+            self.layout.keeps_rows = true;
+            let result = self.present_with_field(surface, host, false, None, Some(captured));
+            self.layout.keeps_rows = false;
+            result?;
+        }
+        Ok(())
     }
 
     fn control(
@@ -2643,6 +2675,9 @@ impl<'doc> Page<'doc> {
     ) -> Result<()> {
         self.failed = true;
         let result = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
+            if inputs.iter().any(|input| matches!(input.event, crate::controls::batch::Input::Traverse { .. })) {
+                self.build_rows_with_fields(surface, host)?;
+            }
             self.sync_controls()?;
             let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
             if self.layout.take_jump() {
@@ -3024,6 +3059,11 @@ impl<'doc> Page<'doc> {
             reduces_motion: surface.reduces_motion,
         };
         self.slides.step(&mut self.layout, moment);
+        let focused = match (&captured, &self.interaction) {
+            (Some(captured), _) => captured.focused(),
+            (None, state) => state.as_ref().and_then(|state| state.controls.focused(self.session.instances())),
+        };
+        self.layout.keep_focused(focused);
         self.layout.build_more_rows();
         self.session
             .show(&mut self.layout, host, surface.viewport)?;
