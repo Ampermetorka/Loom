@@ -154,7 +154,7 @@ impl Scene {
 
 fn is_plain_shape(shape: &Shape) -> bool {
     match shape {
-        Shape::Quad(..) | Shape::Shadow(..) | Shape::Path(..) | Shape::Text(..) | Shape::Image(_) | Shape::Specks(_) => true,
+        Shape::Quad(..) | Shape::Shadow(..) | Shape::Path(..) | Shape::Text(..) | Shape::Image(_) | Shape::Specks(_) | Shape::Turned(_) => true,
         Shape::Masked(inner, _) => is_plain_shape(inner),
         _ => false,
     }

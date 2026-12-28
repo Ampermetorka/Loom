@@ -1,5 +1,5 @@
 use super::*;
-use crate::desktop::{media::{self, tests::exclusive}, stage::*, text};
+use crate::desktop::{media::{self, tests::exclusive}, stage::{*, soft::{loom_turn_begin, loom_turn_end}}, text};
 use gpui::{AnyWindowHandle, RequestFrameOptions, TestAppContext, TestBackgroundExecutorExt as _};
 use std::{collections::HashMap, ffi::CStr};
 
@@ -54,6 +54,7 @@ enum Part {
     Text(usize, [f32; 3], f32, u32),
     Moving(f32, f32),
     Picture(u32, [f32; 4]),
+    Turned([f32; 4], f32, u32),
 }
 
 const WORDS: [&[(&CStr, f32, u32, u32)]; 9] = [
@@ -198,6 +199,15 @@ fn show(part: &Part, time: f64) {
         Part::ClipClose => loom_clip_pop(),
         Part::Text(words, [x, y, scale], opacity, ink) => loom_text_paint(text_of(words), 0, x, y, scale, opacity, ink > 0, ink),
         Part::Moving(x, y) => moving(x, y, time),
+        Part::Turned([x, y, w, h], degrees, color) => {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            assert!(loom_turn_begin());
+            loom_gradient(0.);
+            loom_gradient_stop(0., color);
+            loom_gradient_stop(1., 0xffffff00);
+            loom_quad(-w / 2., -h / 2., w, h, 0., 0., 0., 0., 0, 0., 0);
+            assert!(loom_turn_end(cos, sin, -sin, cos, x + w / 2., y + h / 2., 1.));
+        }
     }
 }
 
@@ -1580,4 +1590,23 @@ fn another_pointer_over_the_same_page_paints_nothing() {
     assert!(stand.change(&right) > 0 && shape(&mut stand) == "IBeam");
     assert!(stand.pixels() == whole(&right, 1.));
     loom_cursor_release();
+}
+
+#[test]
+fn a_light_that_moves_over_a_turned_picture_paints_only_its_place() {
+    let _guard = exclusive();
+    let still: Vec<Part> = (0..60).map(|at| Part::Block([(at % 10) as f32 * 11., (at / 10) as f32 * 12., 9., 9.], 2., 0x3390ec80)).collect();
+    let page = |step: u32| [&still[..40], &[Part::Turned([30., 30., 20., 20.], 45., step * 0x30 << 24 | 0x80ff80c0)], &still[40..]].concat();
+    for scale in [1., 2.] {
+        let shots: Vec<_> = (0..5).map(|step| whole(&page(step), scale)).collect();
+        assert!(shots.windows(2).all(|pair| pair[0] != pair[1]));
+        PARTS.set(page(0));
+        let mut stand = Stand::new(Content::Parts, scale);
+        let counts: Vec<usize> = (1..5).map(|step| {
+            let count = stand.change(&page(step as u32));
+            assert!(stand.pixels() == shots[step], "step {step} at {scale}");
+            count
+        }).collect();
+        assert!(counts[0] > 60 && counts[1..].iter().all(|count| *count <= 2), "{counts:?} at {scale}");
+    }
 }
