@@ -448,6 +448,20 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 [Input::Text("followTold"), Input::Int(identity), index] => {
                     if !live.page.follow_told(identity as u64, None, Some(integer(index)?), &mut live.metrics).ok()? { return None; }
                 }
+                [Input::Text("rule"), time, name, args, slot] => {
+                    let slot = integer::<usize>(slot).filter(|&i| i < session.state().len())?;
+                    let now = number(time)?;
+                    let event = Event::Handler(text(name)?, list(args)?);
+                    live.page.with_session(|s| {
+                        s.step(&[Event::Clock(now)])?;
+                        s.step(&[event])
+                    }).ok()?;
+                    let session = live.page.snapshot().ok()?.session;
+                    let mut writer = frame::Writer(Vec::with_capacity(32));
+                    writer.floats(&[session.next_deadline().unwrap_or(f64::INFINITY)])?;
+                    writer.value(session.values(), *session.state().get(slot)?, 0)?;
+                    return Some(writer.0);
+                }
                 [Input::Text("send"), time, input] => {
                     let now = number(time)?;
                     let (input, asked) = match list(input)? {
