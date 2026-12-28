@@ -1586,10 +1586,11 @@ impl PageLayout {
                     movers.updates.carriers.push(e);
                 }
                 let stands = is_hollow && motion.lent && !motion.runs() && is_near(motion.origin(), [x, y]);
-                let dress = curve.filter(|_| own.is_some() || update.is_some_and(|update| !update.only_moves));
-                let tint = motions.color.as_deref().copied().filter(|_| !lands).or(dress);
+                let dresses = own.is_some() || update.is_some_and(|update| !update.only_moves);
+                let pace = Paces::of(curve.filter(|_| !stands || dresses), played);
+                let dress = pace.filter(|_| dresses);
+                let tint = Paces::of(motions.color.as_deref().copied().filter(|_| !lands), played).or(dress);
                 let has_state = model.fill.has_state || motion.fill.target.has_state;
-                let tint = Paces::of(tint, played);
                 let fill = if has_state {
                     let eases = motions.duration > 0.0 && !movers.is_still;
                     Paces::of(eases.then(|| Curve::named("easeOut", motions.duration, 0.0)), played)
@@ -1597,8 +1598,8 @@ impl PageLayout {
                     tint
                 };
                 let by = Paces {
-                    slide: Paces::of(curve.filter(|_| !stands), played),
-                    dress: Paces::of(dress, played),
+                    slide: pace.filter(|_| !stands),
+                    dress,
                     tint,
                     fill,
                     keeps: motion.lent && !lands,
