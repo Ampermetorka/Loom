@@ -719,6 +719,8 @@ pub(super) fn query(id: u64, request: &[Input<'_>]) -> Option<Vec<u8>> {
             w.count(layout.measure_count)?;
             w.byte(direction(tree.n(e)))?;
             w.count(pages.len())?;
+            w.count((state.pager_shown + 1) as usize)?;
+            w.count((state.pager_keep + 1) as usize)?;
             let frame = tree.n(e).frame;
             w.floats(&[frame.x, frame.y, frame.width, frame.height])?;
             for i in 0..pages.len() {
@@ -1304,6 +1306,12 @@ Pager(selection: $selected) {
         };
         assert_eq!(height(), 0.);
         let instance = handle.lock().unwrap().as_ref().unwrap().page.named_instance("pager").unwrap();
+        let selection = || {
+            let bytes = query(id, &[Input::Text("pagerLayout"), Input::Int(instance.into())]).unwrap();
+            let index = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) - 1;
+            (index(9), index(13))
+        };
+        assert_eq!(selection(), (0, -1));
         let keep = |index| query(id, &[Input::Text("keepPage"), Input::Int(instance.into()), Input::Int(index)]);
         assert!(keep(3).is_none());
         assert!(keep(-2).is_none());
@@ -1319,6 +1327,7 @@ Pager(selection: $selected) {
             (tree.offset(e).x, tree.scroll(e).unwrap().pager_keep)
         };
         assert_eq!(step(0.), (0., 1));
+        assert_eq!(selection(), (0, 1));
         assert_eq!(height(), 800.);
         assert_eq!(step(90.), (90., 1));
         assert!(crate::free(id));

@@ -592,9 +592,10 @@ final class PagerTests: OneWindowTestCase {
         XCTAssertEqual(pager.scrollOffset.x, 0)
         XCTAssertFalse(view.holdsLayout(in: p1))
         XCTAssertTrue(texts(p1).contains { $0.measuredFor != nil })
-        let attached = view.layoutMeasures
+        var measures: Int { view.rustPage?.pagerMeasures ?? view.layoutMeasures }
+        let attached = measures
         drag(view, [(-30, PagerTests.changed, 32), (-30, PagerTests.changed, 48)])
-        XCTAssertEqual(view.layoutMeasures, attached, "dragging measures nothing")
+        XCTAssertEqual(measures, attached, "dragging measures nothing")
         XCTAssertEqual(pager.scrollOffset.x, 90)
         XCTAssertEqual(double(view, "pos"), 0.225, accuracy: 0.0001)
         change(view, "third", row: 0, grown)

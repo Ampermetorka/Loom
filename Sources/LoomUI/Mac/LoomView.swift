@@ -403,7 +403,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public private(set) var themeStats = ThemeStats()
-    public var layoutMeasures: Int { rustDeferredLayout ? rustPage?.pagerMeasures ?? layoutEngine.measureCount : layoutEngine.measureCount }
+    public var layoutMeasures: Int { layoutEngine.measureCount }
     public var textShapings: Int { textSystem.layouts }
 
     #if DEBUG

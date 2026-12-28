@@ -1229,10 +1229,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
             var place = LoomRustPlace(element, scroll, lists: deferred ? [] : view.runtime.lazyForEaches)
             place.shift = shifted.first { $0.instance == scroll.instance && $0.element === element }?.shift ?? 0
             places.append(place)
-            if adoptOffset, deferred, element.isPager { adoptPager(element, scroll.instance) }
             let stretched = element.kind == .scroll && element.scrollPosition != scroll.offset.y
             if !isBuilt, !adoptOffset || stretched, let request = place.request(deferred: deferred) { result.append(request) }
         }
+        if adoptOffset, deferred, view.runtime.hasPagers { places.forEach(adoptPager) }
         return result
     }
 
@@ -1596,20 +1596,18 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         return found
     }
     func keepPage(_ index: Int, in pager: Element) {
-        guard let place = places.first(where: { $0.element === pager }),
-              observe([.string("keepPage"), .int(place.instance), .int(index)]) != nil else { return }
-        surface = nil
+        if let place = places.first(where: { $0.element === pager }), observe([.string("keepPage"), .int(place.instance), .int(index)]) != nil { surface = nil }
     }
 
     private(set) var pagerMeasures: Int?
-    private func adoptPager(_ pager: Element, _ instance: Int) {
-        guard var reader = observe([.string("pagerLayout"), .int(instance)]),
-              let measures = reader.count(), let direction = reader.byte(), let count = reader.count(), let frame = reader.rect() else { return }
+    private func adoptPager(_ place: LoomRustPlace) {
+        guard let pager = place.element, pager.isPager, var reader = observe([.string("pagerLayout"), .int(place.instance)]),
+              let measures = reader.count(), let direction = reader.byte(), reader.count() == pager.pageCount,
+              let selected = reader.count(), let kept = reader.count(), let frame = reader.rect() else { return }
         pagerMeasures = measures
         pager.adoptRustFrame(frame, direction: direction)
-        let pages = pager.layoutChildren
-        guard pages.count == count else { return }
-        for page in pages {
+        pager.adoptPager(selected: selected - 1, keeping: kept - 1)
+        for page in pager.layoutChildren {
             guard let flags = reader.byte(), let frame = reader.rect(), let proposal = reader.size() else { return }
             page.adoptRustFrame(frame, direction: flags, rendered: flags & 4 != 0, proposal: flags & 8 == 0 ? proposal : nil)
         }
@@ -2216,6 +2214,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows, LoomInputPage {
         let index = slid.flatMap { slid in places.firstIndex { $0.instance == slid } }
         for (at, scroll) in scrolls.enumerated() { places[at].instance = scroll.instance }
         if let index { slid = places[index].instance }
+        if view.rustDeferredLayout, view.runtime.hasPagers { places.forEach(adoptPager) }
         return true
     }
 
