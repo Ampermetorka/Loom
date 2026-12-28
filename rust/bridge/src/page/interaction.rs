@@ -1784,6 +1784,55 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn the_window_reads_the_swift_selection_and_clipboard_during_composition() {
+        use Input::{Int, Text};
+        use loom_runtime::controls::keyboard::{COMMAND, CONTROL};
+
+        install_field_host();
+        let recording = include_str!("../../../runtime/tests/fixtures/composition-clipboard.txt");
+        let mut steps = 0;
+        for sequence in recording.replace("\r\n", "\n").trim().split("\n\n") {
+            let id = open("state word = \"\"\nTextField(\"Word\", text: $word)");
+            assert_eq!(asked(id, &[Int(16), Int(0)])[4] & 1, 1);
+            let initial = asked(id, &[Int(17)]);
+            let key = |name, flags: u32| asked(id, &[Int(11), Text(name), Text(name), Int(flags.into())]);
+            let command = COMMAND | CONTROL;
+            for line in sequence.lines() {
+                let (step, expected) = line.split_once(" | ").unwrap();
+                let reply = match step.split_whitespace().collect::<Vec<_>>().as_slice() {
+                    ["mark", word, start, end] => asked(id, &[Int(14), Text(word), Int(start.parse().unwrap()), Int(end.parse().unwrap())]),
+                    ["type", word] => asked(id, &[Int(12), Text(word)]),
+                    ["copy"] => key("c", command),
+                    ["cut"] => key("x", command),
+                    ["undo"] => key("z", command),
+                    ["redo"] => key("z", command | SHIFT),
+                    _ => panic!("{step}"),
+                };
+                let mut payload = reply.strip_prefix(b"LPU1").unwrap();
+                let flags = *payload.split_off_first().unwrap();
+                assert_eq!(flags & 1, 1, "{step}");
+                let copied = if flags & 2 != 0 { text(&mut payload) } else { "-".into() };
+
+                let field = asked(id, &[Int(17)]);
+                assert_eq!(&field[..12], &initial[..12], "field identity after {step}");
+                let mut data = &field[12..];
+                let word = text(&mut data);
+                let word = if word.is_empty() { "-" } else { word.as_str() };
+                let [secret, anchor, caret, from, to, undo] = [(); 6].map(|_| count(&mut data));
+                assert_eq!(secret, 0);
+                let caret_frame = data;
+                assert_eq!(caret_frame.len(), 32);
+                let marked = if [from, to] == [u32::MAX as usize; 2] { "-".into() } else { format!("{from}..{to}") };
+                let (expected, _) = expected.rsplit_once(" | ").unwrap();
+                assert_eq!(format!("{copied} | {word} | {anchor}..{caret} | {marked} | {undo}"), expected, "{step}");
+                steps += 1;
+            }
+            assert!(crate::free(id));
+        }
+        assert_eq!(steps, 25);
+    }
+
+    #[test]
     fn a_text_without_a_binding_goes_to_the_host_and_comes_back() {
         use loom_runtime::layout::tree::Kind;
         let id = open(
