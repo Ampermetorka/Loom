@@ -4289,9 +4289,12 @@ impl PageLayout {
         let stroke = Stroke { trim: None, ..stroke(effects, paint.border, color, dash) };
         let is_stroked = self.paints[e as usize].border > 0.0 && effects.strokes_border(kind);
         let moving = shown.filter(|shown| is_stroked && (shown.trim.is_some() || shown.line_width.is_some()));
-        let Some(&Shown { trim, line_width, .. }) = moving else {
+        let track = self.movers.line_loop(e).filter(|_| is_stroked && !matches!(effects.mask(), Some(MaskOperand::Path { .. })));
+        if moving.is_none() && track.is_none() && !(self.native_loops && dash.count != 0) {
             return pen.put(Step::Border { shell, stroke });
-        };
+        }
+        let trim = moving.and_then(|shown| shown.trim);
+        let line_width = moving.and_then(|shown| shown.line_width);
         let inset = paint.border / 2.0;
         let bounds = Rect { x: inset, y: inset, width: shell.frame.width - paint.border, height: shell.frame.height - paint.border };
         let limit = bounds.width.min(bounds.height) / 2.0;
@@ -4314,6 +4317,7 @@ impl PageLayout {
         let path = pen.into.paths.len() as u32;
         pen.into.paths.push(super::PathSource::Text(outline.into()));
         let stroke = Stroke { width, trim, cap: Cap::Butt, join: Join::Miter, ..stroke };
+        if let Some(track) = track { pen.play(track.clone(), [0.; 2]); }
         pen.put(Step::Path { path, frame: shell.frame, fits: false, fill: None, even_odd: false, stroke: Some(stroke) });
         pen.close(above);
     }
