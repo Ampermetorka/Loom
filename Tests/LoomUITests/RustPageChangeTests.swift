@@ -480,6 +480,13 @@ final class RustPageChangeTests: XCTestCase {
         XCTAssertEqual(realizedCount(in: view), 0)
     }
 
+    func testSnapshotOfOffsetContentBelowTheFirstRow() throws {
+        let (view, _) = try makeHostedView("VStack(spacing: 0) { Spacer().frame(height: 200)\nRect().background(\"#ff0000\").frame(width: 90, height: 30).offset(x: 45, y: 4).id(\"piece\") }", state: [:], size: CGSize(width: 300, height: 240))
+        let layer = try XCTUnwrap(view.attachmentLayers(id: "piece").first)
+        let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(LoomLayerSnapshot.image(of: layer)))
+        XCTAssertEqual(pixels.colorAt(x: pixels.pixelsWide / 2, y: pixels.pixelsHigh / 2)?.alphaComponent, 1)
+    }
+
     func testHeldRustRowSurvivesPrependsAndReleaseBeforeCommit() throws {
         let (view, _) = try makeHostedView(Self.fixture("rust-held-row"), state: [:], size: CGSize(width: 200, height: 120))
         let scroll = try XCTUnwrap(view.firstScroll())

@@ -237,22 +237,19 @@ enum LoomElementCapture {
 
 public enum LoomLayerSnapshot {
     public static func image(of layer: CALayer, native: (scale: CGFloat, space: CGColorSpace)? = nil) -> CGImage? {
-        let size = layer.bounds.size
-        let scale = native?.scale ?? max(1, layer.contentsScale)
-        guard let context = bitmap(size, scale: scale, nativeSpace: native?.space) else { return nil }
-        if native != nil { layer.render(in: context); return context.makeImage() }
-        if layer.isGeometryFlipped || layer.contentsAreFlipped() {
-            context.translateBy(x: 0, y: size.height)
-            context.scaleBy(x: 1, y: -1)
+        if let native {
+            guard let context = bitmap(layer.bounds.size, scale: native.scale, nativeSpace: native.space) else { return nil }
+            layer.render(in: context)
+            return context.makeImage()
         }
-        LoomLayerTransaction.still { draw(layer, in: context, scale: scale) }
-        return context.makeImage()
+        let scale = max(1, layer.contentsScale)
+        return LoomRaster.image(in: layer.bounds, scale: scale, flipped: layer.isGeometryFlipped || layer.contentsAreFlipped()) { context in
+            LoomLayerTransaction.still { draw(layer, in: context, scale: scale) }
+        }
     }
 
     public static func frame(of layer: CALayer, relativeTo root: CALayer) -> CGRect {
-        if let displayed = layer.presentation(), let displayedRoot = root.presentation() {
-            return displayed.convert(displayed.bounds, to: displayedRoot)
-        }
+        if let displayed = layer.presentation(), let displayedRoot = root.presentation() { return displayed.convert(displayed.bounds, to: displayedRoot) }
         return layer.convert(layer.bounds, to: root)
     }
 
@@ -295,9 +292,7 @@ public enum LoomLayerSnapshot {
         #endif
     }
 
-    public static func containsMask(_ layer: CALayer) -> Bool {
-        layer.mask != nil || layer.sublayers?.contains(where: containsMask) == true
-    }
+    public static func containsMask(_ layer: CALayer) -> Bool { layer.mask != nil || layer.sublayers?.contains(where: containsMask) == true }
 
     private static func bitmap(_ size: CGSize, scale: CGFloat, nativeSpace: CGColorSpace? = nil) -> CGContext? {
         guard let metrics = LoomLayerSnapshotPlan.pixelMetrics(size: size, scale: scale, usesNativeSpace: nativeSpace != nil) else { return nil }
@@ -340,9 +335,7 @@ public enum LoomLayerSnapshot {
         context.restoreGState()
         shown.forEach { $0.isHidden = false }
         flipSublayers(of: layer, in: context)
-        for sublayer in LoomLayerSnapshotPlan.ordered(shown, depth: \.zPosition) {
-            place(sublayer, in: context, scale: scale, documentOrigin: documentOrigin)
-        }
+        for sublayer in LoomLayerSnapshotPlan.ordered(shown, depth: \.zPosition) { place(sublayer, in: context, scale: scale, documentOrigin: documentOrigin) }
         context.restoreGState()
     }
 
