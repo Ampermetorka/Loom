@@ -2213,7 +2213,7 @@ impl<'doc> Page<'doc> {
         self.anchor(host, Some(inside))
     }
 
-    fn anchor(&mut self, instance: u32, inside: Option<crate::model::Frame>) -> Result<Option<crate::model::Frame>> {
+    pub fn anchor(&mut self, instance: u32, inside: Option<crate::model::Frame>) -> Result<Option<crate::model::Frame>> {
         self.sync_controls()?;
         let size = self.surface.viewport;
         let viewport = crate::model::Frame { width: size.width, height: size.height, ..Default::default() };

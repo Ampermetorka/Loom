@@ -1442,6 +1442,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
     func lendRow(_ name: [Value]) -> Element? {
         guard var reply = answer([.string("lentRow")] + name, geometry: true, allowsPending: true, awake: true), let identity = reply.integer(8),
               let node = reply.integer(4), let ordinal = reply.integer(4), let direction = reply.byte(), let frame = reply.rect() else { return nil }
+        if let strip = pageStrips[Int32(truncatingIfNeeded: node)], ordinal == 0 { return strip }
         let known = lentRows[identity], row: Element
         if known == nil || known?.parent != nil, let own = namedElement(node << 32 | ordinal) { row = own }
         else {
@@ -1767,17 +1768,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard reader.isAtEnd else { return nil }
         spokenItems = lent
         return (rows, hit)
-    }
-
-    func displayedText() -> [ObjectIdentifier: CALayer]? {
-        flushPendingSync()
-        guard isLive, let page else { return nil }
-        var layers: [ObjectIdentifier: CALayer] = [:]
-        forEachName(where: { $0.kind == .text }) { element, name in
-            _ = view.textBox(element)
-            layers[ObjectIdentifier(element)] = display.letters(page: page.id, node: UInt32(bitPattern: element.node), ordinal: name)
-        }
-        return layers
     }
 
     func showSelection() {
@@ -2183,6 +2173,26 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         return answer([.string(kind), .double(p.x), .double(p.y)], geometry: true, allowsPending: true, awake: true)
     }
 
+    func pressHit(_ point: CGPoint) -> (AnyHashable, Element)? {
+        guard var r = hits("tap", at: point), let identity = r.integer(8), let node = r.count(), r.double() != nil, r.double() != nil, let frame = r.rect(),
+              let element = readTarget(&r, node: node), !element.style.disabled else { return nil }
+        element.adoptSlot(frame, under: nil)
+        return (identity, element)
+    }
+
+    func displayedPart(_ id: String) -> LoomView.DisplayedPart? {
+        guard var r = answer([.string("surface"), .string(id)], geometry: true, allowsPending: true, awake: true),
+              let key = r.integer(8), let frame = r.rect(), let visible = r.rect(), let movable = r.byte() else { return nil }
+        return (key, view.viewRect(fromProjection: frame), view.viewRect(fromProjection: visible), movable != 0)
+    }
+
+    func namedParts(_ id: String) -> [String] {
+        guard var r = answer([.string("namedParts"), .string(id)], geometry: true, allowsPending: true, awake: true) else { return [] }
+        var ids: [String] = []
+        while !r.isAtEnd, let name = r.text() { ids.append(name) }
+        return ids
+    }
+
     func pressTarget(at point: CGPoint, includingTaps: Bool) -> (style: ElementStyle, layer: CALayer?)? {
         guard let page, var reply = hits(includingTaps ? "hitPressOrTap" : "hitPress", at: point),
               let name = reply.integer(4), let rows = reply.rows(),
@@ -2278,12 +2288,6 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if budget < 0 { omissions.insert(.limitExceeded) }
         return result()
     }
-    func findLayers() -> [ObjectIdentifier: CALayer]? {
-        guard Self.isOn, loomRustControls ? loom_find_ready(isLive, view.rustDeferredLayout, simpleText, view.runtime.hasDeferredRust, view.runtime.hasPendingChanges, isWorking)
-            : (isLive && view.rustDeferredLayout && simpleText && !view.runtime.hasDeferredRust && !view.runtime.hasPendingChanges && !isWorking) else { return nil }
-        return displayedText().flatMap { $0.isEmpty ? nil : $0 }
-    }
-
     func drop(_ contents: LoomDropContents, phase: String, at point: CGPoint) -> Bool? {
         guard isLive, view.rustDeferredLayout, !isWorking, let session = view.runtime.pageSession as? LoomRustSession else { return nil }
         flushPendingSync(); settleSlide()

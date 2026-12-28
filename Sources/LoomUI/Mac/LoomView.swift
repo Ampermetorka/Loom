@@ -1741,7 +1741,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return !committed && trial && pluginsRunInRust() ? nil : rustNativeBlocker
     }
 
-    private func listens(_ plugin: LoomViewPlugin) -> Bool { plugin.needs.isEmpty && !plugin.blocksScrollFastPath && !(plugin is LoomPageScene) }
+    private func listens(_ plugin: LoomViewPlugin) -> Bool { plugin.needs.isEmpty && (!plugin.blocksScrollFastPath || plugin is LoomPagePressPlugin) && !(plugin is LoomPageScene) }
     private func pluginsRunInRust(besides allowed: (LoomViewPlugin) -> Bool = { _ in false }) -> Bool { plugins.allSatisfy { ($0 as? LoomPageScene)?.usesPageScene == true || allowed($0) || listens($0) } }
 
     var rustOwnsLayout: Bool {
@@ -1812,7 +1812,6 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return true
     }
 
-    public var showsRustRows: Bool { LoomRustPage.isOn && rustPage?.isLive == true }
 
     public func rowRect(id: String) -> CGRect? { rustPage?.rowFrame(of: id).map(viewRect(fromProjection:)) }
 
@@ -3402,6 +3401,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private var usesTableRowPointerActivation: Bool { runtime.document.meta["tableRowPointerActivation"]?.isTruthy == true }
 
+    private weak var pluginPress: LoomPagePressPlugin?
     private(set) var rustPress = false
     private var rustHover = false, rustHears = false
 
@@ -3420,7 +3420,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
               (kind == 2 || hitTestDepthContainerID == nil) && onHostPrimaryPointer == nil && (kind != 0 || onSegmentPick == nil) &&
               textSelection.element == nil && reorder == nil && pressed == nil && !event.modifierFlags.contains(.control) else { return nil }
         let loc = event.locationInWindow, point = convert(loc, from: nil)
-        guard plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || !$0.wantsPress(self, at: point)) }) else { return nil }
+        guard plugins.allSatisfy({ $0 is LoomRowPins || $0 is LoomScrollPaths || listens($0) && (kind != 0 || $0 is LoomPagePressPlugin || !$0.wantsPress(self, at: point)) }) else { return nil }
         return rustPage?.pointer(kind, at: point, window: loc, flags: event.modifierFlags.rawValue, extra: extra, age: kind == 2 || event.timestamp <= 0 ? 0 : max(0, ProcessInfo.processInfo.systemUptime - event.timestamp))
     }
 
@@ -3433,6 +3433,14 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public override func mouseDown(with event: NSEvent) {
         dropLongPress()
+        pluginPress = nil
+        if rustDeferredLayout, !plugins.isEmpty, event.clickCount == 1 {
+            let point = convert(event.locationInWindow, from: nil)
+            for case let plugin as LoomPagePressPlugin in plugins where plugin.wantsPress(self, at: point) && plugin.mouseDown(self, at: point, event: event) {
+                pluginPress = plugin
+                return
+            }
+        }
         if event.clickCount == 1 || !usesTableRowPointerActivation, let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)]) {
             rustPress = true; pressHostedSubview(at: convert(event.locationInWindow, from: nil)); if window?.firstResponder !== self, onKeyboardFocus != nil || acceptsFocus && hit.focus && preservesPointerFocus?(convert(event.locationInWindow, from: nil)) != true { window?.makeFirstResponder(self) }
             return
@@ -3600,6 +3608,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        if let pluginPress { _ = pluginPress.mouseDragged(self, at: convert(event.locationInWindow, from: nil)); return }
         if rustPress {
             pointer = convert(event.locationInWindow, from: nil)
             hostedSubviewPress?.move(to: pointer, in: self)
@@ -3678,6 +3687,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     public override func mouseUp(with event: NSEvent) {
+        if let pluginPress { self.pluginPress = nil; _ = pluginPress.mouseUp(self, at: convert(event.locationInWindow, from: nil)); return }
         if rustPress {
             dropLongPress()
             rustPress = false
