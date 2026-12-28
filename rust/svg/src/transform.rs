@@ -78,6 +78,8 @@ pub(crate) fn parse_with_font(raw: &str, font_size: f64, root_font_size: f64) ->
                 let value = scanner.number_here()?;
                 let value = if unitless {
                     value
+                } else if name == b"rotate" && count == 0 {
+                    value * scanner.unit(&ANGLE_UNITS)
                 } else {
                     value * unit(&mut scanner, font_size, root_font_size)
                 };
@@ -287,5 +289,11 @@ mod tests {
         let svg = "<svg viewBox='0 0 100 100'><rect width='5' height='5' style='font-size:30px;transform:translate(1em)'/></svg>";
         let v = crate::compile(svg, &crate::Limits::APP).unwrap().vector;
         assert_eq!(v.transforms[4], 30.0);
+    }
+
+    #[test]
+    fn rotate_rejects_length_unit() {
+        assert!(parse("rotate(90px)").is_none());
+        assert!(parse("rotate(90deg)").is_some());
     }
 }

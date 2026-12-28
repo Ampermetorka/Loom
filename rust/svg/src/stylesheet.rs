@@ -67,11 +67,10 @@ fn expanded(name: &str) -> impl Iterator<Item = Option<&'static str>> {
 
 fn is_paint(value: &str) -> bool {
     let lower = text::lowercased(value);
-    lower == "none"
-        || lower == "inherit"
-        || ["url(", "var(", "context-"]
-            .iter()
-            .any(|p| text::starts_with(&lower, p))
+    matches!(
+        lower.as_str(),
+        "none" | "inherit" | "context-fill" | "context-stroke"
+    ) || ["url(", "var("].iter().any(|p| text::starts_with(&lower, p))
         || color(value, Some(0)).is_some()
 }
 

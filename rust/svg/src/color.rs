@@ -165,7 +165,14 @@ fn function(name: &str, body: &str) -> Option<u32> {
         3
     };
     let legacy = text::contains_char(body, ',');
-    let decimal = |s: &str| s.parse::<f64>().ok().filter(|n| n.is_finite());
+    let decimal = |s: &str| {
+        if let Some(dot) = s.find('.')
+            && !s.as_bytes().get(dot + 1).is_some_and(u8::is_ascii_digit)
+        {
+            return None;
+        }
+        s.parse::<f64>().ok().filter(|n| n.is_finite())
+    };
     let channel = |s: &str, scale: f64| {
         if !legacy && s == "none" {
             return Some(0.0);

@@ -123,11 +123,17 @@ pub(crate) fn fraction(raw: &str) -> Option<f32> {
     if let Some(number) = text::plain_number(raw) {
         return Some(clamp(number));
     }
+    let decimal = |s: &str| {
+        if s.contains(['x', 'X']) {
+            return None;
+        }
+        s.parse::<f64>().ok().filter(|n| n.is_finite())
+    };
     let v = text::trimmed(raw);
     if text::ends_with(v, "%") {
-        return text::finite(&v[..v.len() - 1]).map(|n| clamp(n / 100.0));
+        return decimal(&v[..v.len() - 1]).map(|n| clamp(n / 100.0));
     }
-    text::finite(v).map(clamp)
+    decimal(v).map(clamp)
 }
 
 fn has_empty_comma_component(raw: &str) -> bool {
@@ -361,7 +367,7 @@ impl<'a> Builder<'a> {
                 paint => paint,
             });
         }
-        if lower == "none" || text::starts_with(&lower, "context-") {
+        if matches!(lower.as_str(), "none" | "context-fill" | "context-stroke") {
             return Some(Paint::None);
         }
         if lower == "currentcolor" {
