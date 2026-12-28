@@ -30,6 +30,7 @@ final class RustHostedPage {
         deinit { page?.drop([id]) }
     }
     private var slides: [(row: ElementLink, move: [Value])] = [], ghosts: [AnyHashable: (row: Int, until: Double)] = [:], fades: [(row: Int, command: [Value])] = [], recordsRows = false, drafts: [Value] = []
+    private var uncovered: [ObjectIdentifier: Double] = [:], hasStepped = false
     private weak var runtime: LoomRuntime?
     private(set) var takesKeys = false, reason: String?, isMoving = false, deadline = Double.infinity
     private(set) var scrolls: [LoomRustScroll] = [], surface: Surface?
@@ -107,7 +108,7 @@ final class RustHostedPage {
 
     private func step(_ next: Surface, _ events: [Value], _ scrolls: [Value]) -> Bool {
         guard let page else { return false }
-        surface = next
+        (surface, hasStepped) = (next, true)
         pinEntriesRead = nil
         let packet = LoomRustPacket(.list([.list(values(next)), .list([]), .list(events), .list(scrolls)])).bytes
         reason = nil
@@ -294,7 +295,7 @@ final class RustHostedPage {
     private func open(_ runtime: LoomRuntime, _ palette: Palette, _ type: Typesetter, _ surface: Surface) -> Bool {
         (session, reason, self.surface, takesKeys) = (nil, nil, surface, Self.takesKeys(runtime))
         (pins, pinShifts, pinEntriesRead) = ([:], [:], nil)
-        (slides, ghosts, fades, recordsRows, drafts) = ([], [:], [], false, [])
+        (slides, ghosts, fades, recordsRows, drafts, uncovered) = ([], [:], [], false, [], [:])
         (usesSwipes, isSwiping, held, swiped) = (runtime.document.uses(.reveal, .onSwipe), false, nil, nil)
         let colors = Value.record(palette.colors.mapValues { ink in .list([ink.r, ink.g, ink.b, ink.a].map { .double(min(1, max(0, $0))) }) })
         runtime.setRustSync(true)
@@ -371,6 +372,21 @@ final class RustHostedPage {
         guard new != drafts else { return true }
         drafts = new
         return observe([.string("drafts"), .list(new)]) != nil && tick()
+    }
+
+    func uncover(_ spoilers: Spoilers) -> Bool {
+        let texts = spoilers.uncovered()
+        guard !texts.isEmpty, hasStepped || texts.contains(where: { uncovered[ObjectIdentifier($0.element)] != $0.since }) else { return true }
+        var known: [ObjectIdentifier: [Value]] = [:]
+        let asked = texts.compactMap { text in way(to: text.element, &known).map { (text, $0) } }
+        guard var held = observe([.string("uncover"), .list(asked.map { text, way in
+            .list([.list(way), uncovered[ObjectIdentifier(text.element)] == text.since ? .null : .double(text.since)])
+        })]) else { return false }
+        (uncovered, hasStepped) = ([:], false)
+        for (text, _) in asked {
+            if held.byte() == 1 { uncovered[ObjectIdentifier(text.element)] = text.since } else { spoilers.forget(text.element) }
+        }
+        return tick()
     }
 
     func ghost(of row: Element) -> RowGhost? {
@@ -472,6 +488,7 @@ extension Screen {
         }
         painter.rowMoves.removeSettled(at: time)
         guard held.startSlides(), held.giveDrafts(of: self) else { return refuse(held.reason ?? "moved rows") }
+        guard held.uncover(type.spoilers) else { return refuse(held.reason ?? "uncovered text") }
         if let pins = painter.rowPins, !pins.update(self, on: held, again: step) { return refuse(held.reason ?? "pinned views") }
         return nil
     }

@@ -1253,6 +1253,14 @@ impl<'doc> Page<'doc> {
         self.show_rows_again();
     }
 
+    pub fn uncover_text(&mut self, id: crate::identity::InstanceId, since: Option<f64>) -> Result<bool> {
+        let is_uncovered = self.layout.uncover_text(&self.session, id, since)?;
+        if since.is_some() {
+            self.show_rows_again();
+        }
+        Ok(is_uncovered)
+    }
+
     fn show_rows_again(&mut self) {
         self.layout.redraw();
         self.host_changed = true;

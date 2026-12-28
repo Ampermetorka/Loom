@@ -680,6 +680,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         follow(scale: scale)
         clock.advance(to: time, resumingFrames: resumingFrames, with: rootScreen.clock)
         if !keepsTimers { advanceTimers(to: time) }
+        type.spoilers.time = time
         #if os(Linux) || os(Windows)
         if drawRustPage(size, scale: scale, time: time, canvas: canvas) { return finishRustPage(at: time) }
         #endif
@@ -707,7 +708,6 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             }
             return true
         }
-        type.spoilers.time = time
         type.sweep()
         session.engine.scale = CGFloat(scale)
         session.engine.interfaceScale = RenderWindows.current.interfaceScale
@@ -1189,6 +1189,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func uncover(_ e: Element) {
+        type.spoilers.time = clock.now
         type.spoilers.reveal(e)
         spoilersChanged?()
         if let hosted = type.hosted(e) { return hostedTexts = hostedTexts.mapValues { $0 === hosted ? hosted.uncovered(at: type.spoilers.time) : $0 } }

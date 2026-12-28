@@ -1061,6 +1061,15 @@ impl PageLayout {
         Ok(())
     }
 
+    pub(crate) fn uncover_text(&mut self, session: &Session<'_>, id: crate::identity::InstanceId, since: Option<f64>) -> Result<bool> {
+        self.ensure_by_identity();
+        let Some(e) = self.live(id) else { return Ok(false) };
+        if let (Some(since), Some(instance)) = (since, self.instance(e)) {
+            self.uncover(session, instance, since)?;
+        }
+        Ok(self.is_uncovered(e))
+    }
+
     pub fn content(&self, session: &Session<'_>, instance: u32) -> Result<(String, Value)> {
         let mut text = String::new();
         let spans = self.content_into(session, instance, &mut text)?;

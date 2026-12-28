@@ -326,6 +326,23 @@ fn answer(handle: &PageHandle, request: &[Input<'_>]) -> Option<Vec<u8>> {
             page.drop_leaving_rows(ids);
             w.byte(1)?;
         }
+        [Input::Text("uncover"), Input::List(texts)] => {
+            let (mut ways, mut times) = (Vec::with_capacity(texts.len()), Vec::with_capacity(texts.len()));
+            for &text in texts {
+                let Input::List(&[way, since]) = text else { return None };
+                ways.push(way);
+                times.push(match since {
+                    Input::Null => None,
+                    since => Some(number(since)?),
+                });
+            }
+            for (id, since) in row_ways::rows(page, &ways)?.into_iter().zip(times) {
+                w.byte(match id {
+                    Some(id) => page.uncover_text(id, since).ok()?.into(),
+                    None => 0,
+                })?;
+            }
+        }
         [Input::Text("captureMoves"), slot, field, Input::List(keys)] => {
             live.moves.capture(page, slot, field, keys, &mut w)?;
         }
