@@ -624,6 +624,25 @@ pub(super) fn answer(id: u64, live: &mut LivePage, request: &[Input<'_>], reason
             page.position_pins(pins).ok()?;
             w.byte(1)?;
         }
+        [Input::Text("fieldWake"), since] => {
+            let now = page.snapshot().ok()?.layout.field_time()?;
+            w.floats(&[loom_runtime::controls::field_display::Blink::delay((now - number(since)?).max(0.))])?;
+        }
+        [Input::Text("spelling"), way, Input::Text(text), Input::List(marks)] => {
+            let field = row_ways::rows(page, &[way])?.pop()??;
+            let length = text.encode_utf16().count();
+            let mut spans = Vec::new();
+            let mut previous = 0;
+            for &mark in marks {
+                let Input::List(&[start, end]) = mark else { return None };
+                let span = integer::<usize>(start)?..integer::<usize>(end)?;
+                if span.start < previous || span.is_empty() || span.end > length { return None }
+                previous = span.end;
+                spans.push(span);
+            }
+            page.mark_misspelled(field, text, &spans).ok()?;
+            w.byte(1)?;
+        }
         [Input::Text("markText"), way, from, to, color] => {
             let text = loom_runtime::layout::page::MarkedText { from: integer(from)?, to: integer(to)?, color: integer(color)? };
             let id = row_ways::rows(page, &[way])?.pop()?;

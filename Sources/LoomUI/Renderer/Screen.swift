@@ -132,6 +132,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             _ = runtime.pageSession?.adoptFrames(runtime)
         }
         syncEditor()
+        if let page = hostedPage { checkSpelling(page) }
         physicsSimulation?.sync()
         var children: [(String, UInt64)] = []
         if embedded != nil || !inLayers.isEmpty || !nested.isEmpty {

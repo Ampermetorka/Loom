@@ -655,7 +655,7 @@ final class RustHostedPage {
         if !rows.isEmpty { _ = observe([.string("dropRows"), .list(rows.map { .int($0) })]) }
     }
 
-    private func tick() -> Bool {
+    fileprivate func tick() -> Bool {
         let packet = Array("LPI0".utf8) + (0..<8).map { UInt8(truncatingIfNeeded: now.bitPattern >> (8 * $0)) }
         return page?.use { loom_page_advance($0, packet, packet.count) }.state == LOOM_BRIDGE_DONE && readMotion()
     }
@@ -713,6 +713,26 @@ final class RustHostedPage {
 }
 
 extension Screen {
+    func checkSpelling(_ page: RustHostedPage) {
+        guard Self.speller != nil, let handle = page.handle else { return }
+        let active = painter.field
+        var known: [ObjectIdentifier: [Value]] = [:], changed = false
+        for field in (active.map { [$0] } ?? []) + painter.leftFields {
+            guard let e = field.element, fieldIsVisible(e), Field.checksSpelling(e), active === field || active?.element !== e else { continue }
+            let layout = FieldLayout(e, type, field: field, texts: painter.texts)
+            guard let checked = painter.checkSpelling(active === field ? field : nil, e, layout), checked.spelling.sent != handle, let way = runtime.pagePath(to: e, &known) else { continue }
+            let marks = checked.spelling.marks.map { Value.list([.int($0.lowerBound), .int($0.upperBound)]) }
+            let text = marks.isEmpty ? "" : checked.spelling.text
+            if page.observe([.string("spelling"), .list(way), .string(text), .list(marks)]) != nil {
+                (checked.spelling.sent, changed) = (handle, true)
+            }
+        }
+        if changed { _ = page.tick() }
+        if let active, active.edit.selection.isEmpty, painter.glass.keyWindow(),
+           var reply = page.observe([.string("fieldWake"), .double(active.since)]), let delay = reply.double() { painter.again(delay) }
+        if let wake = painter.wake { RenderWindows.current.wake(after: wake) }
+    }
+
     var rustRowHole: Int? {
         guard rustHoldsRow, var row = hostedPage?.observe([.string("rowHole")]) else { return nil }
         return row.count()
