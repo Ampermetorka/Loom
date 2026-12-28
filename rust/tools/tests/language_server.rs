@@ -173,6 +173,39 @@ fn hover_matches_equivalent_document_names_at_the_original_range() {
 }
 
 #[test]
+fn hover_keeps_supplementary_letters_in_names_but_stops_at_emoji() {
+    let u = "untitled:supplementary";
+    for name in ["𠮷title", "ti𠮷tle", "title𠮷", "𠮷"] {
+        let mut c = Client::new();
+        c.open(
+            u,
+            &format!("state {name} = 1\r\nstate title = 2\r\nText({name})"),
+        );
+        assert!(c.issues()[u].is_empty());
+        let width = name.encode_utf16().count() as i64;
+        for col in 5..5 + width {
+            let request = at(u, 2, col);
+            let definition = c.ask("textDocument/definition", &request);
+            assert_eq!(
+                span(definition.field("result").field("range")),
+                [0, 6, 0, 6 + width]
+            );
+            let hover = c.ask("textDocument/hover", &request);
+            assert_eq!(hover_signature(&hover), format!("state {name}"));
+            assert_eq!(
+                span(hover.field("result").field("range")),
+                [2, 5, 2, 5 + width]
+            );
+        }
+    }
+    let mut c = Client::new();
+    c.open(u, "state title = 1\r\nText(🙂title🙂)");
+    let hover = c.ask("textDocument/hover", &at(u, 1, 8));
+    assert_eq!(hover_signature(&hover), "state title");
+    assert_eq!(span(hover.field("result").field("range")), [1, 7, 1, 12]);
+}
+
+#[test]
 fn hover_resolves_document_declarations_and_shadowing() {
     for (source, expected) in [
         (
