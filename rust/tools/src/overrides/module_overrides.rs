@@ -47,6 +47,12 @@ pub trait Compiler {
     /// Whether the document says `meta sensitive`.
     fn is_sensitive(&self, doc: &Self::Doc) -> bool;
 
+    /// `LoomScreenContract(bundled).accepts(LoomScreenContract(candidate))`.
+    fn accepts(&self, bundled: &Self::Doc, candidate: &Self::Doc) -> bool;
+
+    /// The candidate with the bundled screen's `meta` and title (what a skin's page takes over).
+    fn keep_identity(&self, candidate: Self::Doc, bundled: &Self::Doc) -> Self::Doc;
+
     /// A comparable form of the libraries in use, for the compile cache.
     fn libraries(&self, refuses_sensitive: bool) -> BTreeMap<String, String>;
 }
@@ -55,11 +61,25 @@ pub trait Compiler {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
     Bundled,
+    Skin,
     Override(PathBuf),
     RejectedOverride(PathBuf, String),
+    UserPrelude(PathBuf),
+    UserPreludeFallback(PathBuf, String),
 }
 
 impl Origin {
+    pub fn user_change_url(&self) -> Option<&Path> {
+        match self {
+            Origin::Override(url) | Origin::UserPrelude(url) => Some(url),
+            _ => None,
+        }
+    }
+
+    pub fn is_user_change(&self) -> bool {
+        self.user_change_url().is_some()
+    }
+
     pub fn is_outdated(&self) -> bool {
         matches!(self, Origin::RejectedOverride(_, reason) if reason.starts_with(super::storage::OUTDATED_PREFIX))
     }
@@ -179,6 +199,10 @@ pub struct ScreenResolver<C: Compiler> {
     pub locked_screen: Option<Rc<dyn Fn(&str) -> bool>>,
     pub baseline_source: Option<Rc<dyn Fn(&str) -> Option<PathBuf>>>,
     pub versioning: Option<Versioning>,
+    /// `LoomScreenResolver.activeSkin`
+    pub active_skin: Option<Rc<dyn Fn() -> Option<super::resolver::Skin<C::Doc>>>>,
+    /// `preludeLookup`
+    pub prelude_lookup: Option<Rc<dyn super::resolver::PreludeLookup<C>>>,
 }
 
 impl<C: Compiler> ScreenResolver<C> {
@@ -204,6 +228,8 @@ impl<C: Compiler> ScreenResolver<C> {
             locked_screen: None,
             baseline_source: None,
             versioning: None,
+            active_skin: None,
+            prelude_lookup: None,
         }
     }
 
@@ -654,12 +680,38 @@ impl<C: Compiler> ScreenResolver<C> {
     /// `LoomScreenResolver.resolve` without skins and the prelude lookup: the override when it passes, else the
     /// bundled screen and why.
     pub fn resolve(&self, id: &str, bundled: &C::Doc) -> (C::Doc, Origin) {
+        self.resolve_page(id, bundled, false)
+    }
+
+    /// `resolvePage`: the bundled screen, a skin's, the user's components', or the override of the screen.
+    pub fn resolve_page(&self, id: &str, bundled: &C::Doc, opening: bool) -> (C::Doc, Origin) {
         if self.override_trust != Trust::App && self.compiler.is_sensitive(bundled) {
+            if let Some(lookup) = &self.prelude_lookup {
+                lookup.refuse(id);
+            }
             return (bundled.clone(), Origin::Bundled);
         }
         let Some(path) = self.folder.override_path(id) else {
+            if let Some(changed) = self.module_overridden(id, bundled) {
+                return changed;
+            }
+            if let Some(skin) = self.active_skin.as_ref().and_then(|skin| skin()) {
+                if self.skin_refusal(id, Some(bundled), &skin).is_some() {
+                    return (bundled.clone(), Origin::Bundled);
+                }
+                if !self.takes_only_protected_components(&skin, id)
+                    && let Some(candidate) = (skin.replacement)(id)
+                {
+                    if !self.compiler.accepts(bundled, &candidate) {
+                        return (bundled.clone(), Origin::Bundled);
+                    }
+                    return (self.compiler.keep_identity(candidate, bundled), Origin::Skin);
+                }
+            }
             return self
-                .module_overridden(id, bundled)
+                .prelude_lookup
+                .as_ref()
+                .and_then(|lookup| lookup.lookup(id, bundled, self, opening))
                 .unwrap_or_else(|| (bundled.clone(), Origin::Bundled));
         };
         if path
