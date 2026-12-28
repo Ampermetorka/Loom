@@ -61,6 +61,10 @@ impl Loop {
         Self { movement: Arc::new(Movement::Finite(part, tracks)), lag: 0. }
     }
 
+    pub fn is_entrance(&self) -> bool {
+        matches!(&*self.movement, Movement::Finite(_, tracks) if tracks.entrance)
+    }
+
     pub(super) fn cleanup(&self) -> Option<f64> {
         match &*self.movement {
             Movement::Finite(_, tracks) => Some(tracks.end + self.lag),

@@ -259,6 +259,10 @@ impl<T: Blended> Track<T> {
         self.value(now)
     }
 
+    pub(super) fn interval(&self) -> Option<[f64; 2]> {
+        self.start.as_ref().map(|(_, pace)| [pace.start, pace.start + pace.curve.playing_duration()])
+    }
+
     pub fn target(&self) -> &T {
         &self.target
     }

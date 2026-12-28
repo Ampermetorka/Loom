@@ -136,7 +136,7 @@ fn from_matrix(m: Matrix, center: Point) -> ProjectivePose {
     }
 }
 
-fn compose(a: ProjectivePose, b: ProjectivePose) -> ProjectivePose {
+pub(super) fn compose(a: ProjectivePose, b: ProjectivePose) -> ProjectivePose {
     ProjectivePose {
         center: a.center,
         xx: b.xx * a.xx + b.yx * a.xy + b.tx * a.xw,

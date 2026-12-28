@@ -536,6 +536,7 @@ impl<'doc> Page<'doc> {
         layout.layout.holds_hidden_pages = matches!(config.exits, Exits::Hosted) && facts.holds_hidden_pages;
         layout.limits.draws_pins = config.draws_pins;
         layout.host_animates = config.host_animates;
+        layout.entrances.retained = config.exits == Exits::Hosted;
         if config.native_loops {
             layout.set_native_loops(true);
         }
@@ -776,7 +777,7 @@ impl<'doc> Page<'doc> {
             || self.slides.moving()
             || self.layout.is_moving()
             || self.layout.awaits_rows()
-            || wake.is_none() && self.layout.has_entrances()
+            || wake.is_none() && self.layout.needs_entrance_frames()
             || self.layout.asks_for_more()
             || self.layout.answers.is_due
             || self.layout.signs.is_due()
@@ -897,7 +898,7 @@ impl<'doc> Page<'doc> {
         Ok(Snapshot {
             session_id: self.session_id,
             seconds: self.surface.now,
-            moves_on: self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.has_entrances() || self.layout.asks_for_more() || self.layout.answers.is_due || self.layout.signs.is_due() || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves()) || self.display.drawing().is_some_and(|s| s.next_wake().is_some()),
+            moves_on: self.layout.charts.waits() || self.layout.content_moving() || self.slides.moving() || self.layout.is_moving() || self.layout.awaits_rows() || self.layout.needs_entrance_frames() || self.layout.asks_for_more() || self.layout.answers.is_due || self.layout.signs.is_due() || self.interaction.as_ref().is_some_and(|i| i.controls.steps_move(self.surface.now) || i.edit_menus.moves()) || self.display.drawing().is_some_and(|s| s.next_wake().is_some()),
             pager_turns: &self.pager_turns,
             resources: self.resources,
             revision,
@@ -2106,7 +2107,7 @@ impl<'doc> Page<'doc> {
         let Some(is_shown) = self.tips().map(|tips| tips.is_shown()) else {
             return Ok(());
         };
-        let is_moving = self.layout.is_moving() || self.slides.moving() || self.layout.has_entrances();
+        let is_moving = self.layout.is_moving() || self.slides.moving() || self.layout.needs_entrance_frames();
         let places = self.places();
         let is_new = self.interaction.as_mut().is_some_and(|state| state.resting.stir(places, is_moving));
         if !is_shown {
@@ -2856,6 +2857,10 @@ impl<'doc> Page<'doc> {
 
     pub fn sample_motion(&mut self, now: f64) {
         self.layout.movers.read_time = now;
+        if self.layout.entrances.hosted {
+            self.layout.entrances.time = now;
+            self.layout.matching.time = now;
+        }
     }
 
     fn sync_controls(&mut self) -> Result<()> {
@@ -3547,7 +3552,7 @@ impl<'doc> Page<'doc> {
             || self.layout.answers.is_due
             || self.layout.signs.is_due()
             || self.layout.row_drag.as_ref().is_some_and(|drag| drag.moves(self.surface.now))
-            || (self.layout.has_entrances() || self.layout.content_moving() || self.layout.answers.moves() || !self.layout.signs.is_empty()) && self.surface.now != surface.now
+            || (self.layout.needs_entrance_frames() || self.layout.content_moving() || self.layout.answers.moves() || !self.layout.signs.is_empty()) && self.surface.now != surface.now
             || Surface {
                 now: surface.now,
                 ..self.surface

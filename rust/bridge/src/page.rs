@@ -2993,6 +2993,21 @@ pub(crate) mod motion_tests {
         perform(live, live.surface, &[Event::Set(SlotId(0), Input::Bool(value))], &[], Output::Advance).unwrap();
     }
 
+    pub(crate) fn slide(id: u64, time: f64, by: f64) {
+        let handle = find::<PageHandle>(id).unwrap();
+        let mut guard = handle.lock().unwrap();
+        let live = guard.as_mut().unwrap();
+        let index = live.page.named_instance("row").unwrap();
+        let layout = live.page.snapshot().unwrap().layout;
+        let element = layout.identity(layout.element(index as usize).unwrap());
+        let slide = loom_runtime::display::RowSlide {
+            offset: Some([0., by]), fades: true, height: None, start: time, curve: loom_motion::Curve::named("linear", 1., 0.),
+        };
+        live.page.slide_rows([(element, slide)]);
+        live.surface.now = time;
+        perform(live, live.surface, &[], &[], Output::Advance).unwrap();
+    }
+
     pub(crate) fn rect(id: u64, name: &str) -> loom_runtime::model::Frame {
         let handle = find::<PageHandle>(id).unwrap();
         let mut guard = handle.lock().unwrap();

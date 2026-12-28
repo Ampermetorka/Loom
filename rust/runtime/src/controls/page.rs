@@ -935,6 +935,25 @@ impl ControlPage {
             let pose = crate::display::Pose { offset: turn.offset, rotation: turn.angle, scale: [1., sx, sy], flips: false };
             self.poses.push(super::pose::matrix(pose, Point { x, y }));
         }
+        let matched = page.matching.projected().map(|(e, [x, y])| (e, loom_motion::element_transition::Pose {
+            opacity: 1., scale: 1., offset: loom_motion::Point { x, y }, blur_own: 1., blur_radius: 0.,
+        }));
+        for (e, entry) in page.entrances.projected().chain(matched) {
+            let index = page.instance_of(e) as usize;
+            let Some(node) = self.nodes.get_mut(index) else { continue };
+            self.projected.push((index, node.frame, node.pose));
+            let [x, y] = page.pivot(e, node.frame);
+            let pose = crate::display::Pose { offset: [entry.offset.x, entry.offset.y], rotation: 0., scale: [entry.scale, 1., 1.], flips: false };
+            let mut next = super::pose::matrix(pose, Point { x, y });
+            if let Some(old) = node.pose {
+                let own = self.poses[old as usize];
+                next.tx += (1. - entry.scale) * (x - own.center.x);
+                next.ty += (1. - entry.scale) * (y - own.center.y);
+                next = super::pose::compose(own, next);
+            }
+            node.pose = Some(self.poses.len() as u32);
+            self.poses.push(next);
+        }
     }
 
     pub fn sync(&mut self, session: &Session<'_>, page: &mut PageLayout) -> Result<()> {

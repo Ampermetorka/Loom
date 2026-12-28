@@ -1227,8 +1227,10 @@ impl PageLayout {
         if let Some(wake) = entrance_wake {
             into.wake = wake;
         } else {
+            self.entrances.hosted = self.entrances.retained && self.native_loops && exits == super::Exits::Hosted;
             self.begin_entrances(stage, viewport, grid, &mut into.wake);
         }
+        into.cleanup = self.entrances.cleanup().into_iter().chain(self.matching.cleanup()).reduce(f64::min);
         if stage.is_some() {
             self.begin_motion([viewport.width, viewport.height]);
         }
@@ -1310,6 +1312,7 @@ impl PageLayout {
             let body = into.body();
             into.exits.is_hosted = exits == super::Exits::Hosted;
             into.exits.update(self, stage, viewport, grid, &into.commands[..body], &into.waves_shown, &into.turn_origins, &mut into.wake);
+            into.cleanup = into.cleanup.into_iter().chain(into.exits.cleanup).reduce(f64::min);
             into.follow_leaving_waves(now);
         } else if into.exits.holds_items() {
             into.exits.clear();
@@ -2513,7 +2516,8 @@ impl Traversal<'_> {
         let keeps_opacity = paint.opacity <= UNSEEN && self.keeps_opacity_layer(e, kind);
         let unseen = paint.opacity <= UNSEEN && !fades && !keeps_opacity || side == Some(None);
         let transforms = scope.transforms && !is_alone;
-        let entrance = if transforms && !scope.holding_exit { self.entrances.pose(e) } else { None };
+        let plays_entry = transforms && !scope.holding_exit && self.entrances.interval(e).is_some();
+        let entrance = if transforms && !scope.holding_exit && !plays_entry { self.entrances.pose(e) } else { None };
         let keep_exit = !unseen && scope.stage.is_some()
             && (!self.matching.matches_views || self.entrances.timer_pending)
             && entrance.is_some_and(|p| p.opacity == 0. && p.offset.x == 0. && p.offset.y == 0. && p.blur(0., self.limits.blur) == 0.)
@@ -2701,6 +2705,16 @@ impl Traversal<'_> {
         if let Some(slide) = slide {
             clip = all_source();
             pen.play(slide, [0.; 2]);
+            pen.open(Effect::Transform(Affine::scaled(1., 1.)));
+        }
+        if transforms && let Some(travel) = self.matching.playback(e) {
+            clip = all_source();
+            pen.play(travel, [0.; 2]);
+            pen.open(Effect::Transform(Affine::scaled(1., 1.)));
+        }
+        if plays_entry && let Some(entry) = self.entrances.playback(e, frame.width.hypot(frame.height)) {
+            clip = all_source();
+            pen.play(entry, self.pivot(e, frame));
             pen.open(Effect::Transform(Affine::scaled(1., 1.)));
         }
         let swap = self.open_swap(e, scope, frame, &mut pen);

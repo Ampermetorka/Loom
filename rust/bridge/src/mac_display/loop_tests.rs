@@ -715,3 +715,119 @@ fn implicit_motion_sends_final_models_and_retargets_from_the_sampled_frame() {
         assert!(crate::free(display) && crate::free(page));
     }
 }
+
+fn hosted_page(source: &str) -> u64 {
+    let document = motion_tests::test_document(source);
+    motion_tests::hosted(crate::page::host::tests::hosted_document(&document, 1))
+}
+
+#[test]
+fn entering_then_leaving_retargets_a_single_retained_subtree() {
+    let page = hosted_page(r##"
+        state shown = false
+        ZStack {
+            Rect().fill("#444444").frame(width: 80, height: 60)
+            if shown {
+                Rect().fill("#ff0000").frame(width: 40, height: 30)
+                    .transition("fade/1/linear|shrink/1/linear")
+            }
+        }.fillWidth().fillHeight()
+    "##);
+    let display = open().id;
+    present(display, page, 2., 0, accept).unwrap();
+    motion_tests::change(page, 10., true);
+    resting(page, 11.);
+    present(display, page, 2., 0, accept).unwrap();
+    let entry = tracks(display);
+    assert_eq!(entry.len(), 1);
+    assert_eq!(entry[0][0][1], 0.);
+    later(page, 10.5);
+    assert_eq!(present(display, page, 2., 0, accept), Some(0));
+    motion_tests::change(page, 10.5, false);
+    resting(page, 11.5);
+    present(display, page, 2., 0, accept).unwrap();
+    let exit = tracks(display);
+    assert_eq!(exit.iter().filter(|r| r[0][1] == 0.).count(), 1);
+    assert!(exit.iter().any(|r| r[0][1] == 1.));
+    assert!((sample(&entry[0], 0.5, 2) - exit[0][1][2]).abs() < 0.001);
+    later(page, 11.);
+    assert_eq!(present(display, page, 2., 0, accept), Some(0));
+    later(page, 11.51);
+    resting(page, f64::INFINITY);
+    present(display, page, 2., 0, accept).unwrap();
+    assert!(playing(display).is_empty());
+    assert!(crate::free(display) && crate::free(page));
+}
+
+#[test]
+fn a_row_slide_follows_its_clock_when_inspected_or_interrupted() {
+    let page = hosted_page(r##"
+        List {
+            Rect().fill("#ff0000").frame(width: 120, height: 40).id("row")
+            Rect().fill("#aaaaaa").frame(width: 120, height: 40)
+        }.fillWidth().fillHeight()
+    "##);
+    let display = open().id;
+    present(display, page, 2., 0, accept).unwrap();
+    let rest = motion_tests::rect(page, "row");
+    motion_tests::slide(page, 1., 20.);
+    resting(page, 2.);
+    present(display, page, 2., 0, accept).unwrap();
+    let slide = tracks(display);
+    assert_eq!(slide.len(), 2);
+    assert_eq!(slide[1][0][1], 6.);
+    later(page, 1.5);
+    assert_eq!(present(display, page, 2., 0, accept), Some(0));
+    assert!((motion_tests::rect(page, "row").y - rest.y - 10.).abs() < 0.01);
+    motion_tests::slide(page, 1.5, -5.);
+    resting(page, 2.5);
+    present(display, page, 2., 0, accept).unwrap();
+    let changed = tracks(display);
+    assert!((changed[0][1][2] - sample(&slide[0], 0.5, 2)).abs() < 0.001);
+    assert!((changed[1][1][2] - 5.).abs() < 0.01);
+    later(page, 2.51);
+    resting(page, f64::INFINITY);
+    present(display, page, 2., 0, accept).unwrap();
+    assert!(playing(display).is_empty());
+    assert_eq!(motion_tests::rect(page, "row"), rest);
+    assert!(crate::free(display) && crate::free(page));
+}
+
+#[test]
+fn a_matched_row_travels_without_redrawing_its_children() {
+    let page = hosted_page(r##"
+        state moved = false
+        VStack {
+            if !moved {
+                Rect().fill("#ff0000").frame(width: 40, height: 30).matchedGeometry("item").animation(duration: 1, curve: "linear").id("first")
+            }
+            Rect().fill("#444444").frame(width: 60, height: 60)
+            if moved {
+                Rect().fill("#ff0000").frame(width: 40, height: 30).matchedGeometry("item").animation(duration: 1, curve: "linear").id("last")
+            }
+        }
+    "##);
+    let display = open().id;
+    present(display, page, 2., 0, accept).unwrap();
+    let first = motion_tests::rect(page, "first");
+    motion_tests::change(page, 1., true);
+    resting(page, 2.);
+    present(display, page, 2., 0, accept).unwrap();
+    let sent = tracks(display);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0][0][1], 6.);
+    later(page, 1.5);
+    assert_eq!(present(display, page, 2., 0, accept), Some(0));
+    let mid = motion_tests::rect(page, "last");
+    assert!(mid.y > first.y);
+    motion_tests::change(page, 1.5, false);
+    resting(page, 2.5);
+    present(display, page, 2., 0, accept).unwrap();
+    let returned = motion_tests::rect(page, "first");
+    assert!((returned.y - mid.y).abs() < 0.1, "{mid:?} {returned:?}");
+    later(page, 2.51);
+    resting(page, f64::INFINITY);
+    present(display, page, 2., 0, accept).unwrap();
+    assert!(playing(display).is_empty());
+    assert!(crate::free(display) && crate::free(page));
+}

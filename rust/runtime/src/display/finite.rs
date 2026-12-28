@@ -4,6 +4,7 @@ use super::{Loop, LoopPart};
 pub(super) struct Tracks {
     pub rows: Vec<[f64; 7]>,
     pub end: f64,
+    pub entrance: bool,
 }
 
 impl Tracks {
@@ -38,6 +39,16 @@ impl Tracks {
             }
         }
         self.rows[at][2] = (self.rows.len() - at - 1) as f64;
+    }
+
+    pub fn pose(&mut self, [start, end]: [f64; 2], size: f64, sample: impl Fn(f64) -> [f64; 4]) {
+        for (i, (path, scale)) in [(0, 255.), (1, size.max(1.)), (5, 1.), (6, 1.)].into_iter().enumerate() {
+            let first = self.rows.len();
+            self.scalar(path, start, end - start, scale, |t| sample(start + t)[i]);
+            if self.rows[first + 1..].iter().all(|row| row[2] == self.rows[first + 1][2]) {
+                self.rows.truncate(first);
+            }
+        }
     }
 
     pub fn play(self, part: LoopPart) -> Loop {
