@@ -1896,6 +1896,89 @@ up 210 10 | press(false,210,10) tap(210,10) | - | -";
     }
 
     #[test]
+    fn hosted_typing_and_paste_undo_in_the_same_groups_as_swift() {
+        use Input::{Int, Null, Text};
+        use loom_compiler::json::parse;
+        use loom_runtime::controls::keyboard::{COMMAND, CONTROL};
+
+        install_field_host();
+        let fixture = parse(include_str!("../../../../Tests/Fixtures/events/typing-undo.json")).unwrap();
+        let page = fixture.as_record().unwrap().get("page").unwrap().as_record().unwrap();
+        let lines = page.get("loom").unwrap().as_list().unwrap();
+        let source = lines.iter().map(|v| v.as_str().unwrap()).collect::<Vec<_>>().join("\n");
+        let recording = include_str!("../../../../Tests/Fixtures/events/typing-undo.txt");
+        let document = test_document(&source);
+        let mut counts = Vec::new();
+        for sequence in recording.split("== ").skip(1) {
+            let id = crate::page::host::tests::hosted_surface(&document, 0, 0);
+            let mut steps = 0;
+            let mut identity = None;
+            let mut word = String::new();
+            let mut selection = [0, 0];
+            let mut undo = 0;
+            for block in sequence.split("\n> ").skip(1) {
+                let mut lines = block.trim_end().lines();
+                let step = lines.next().unwrap();
+                let value = parse(step).unwrap();
+                let event = value.as_record().unwrap();
+                let string = |key| event.get(key).unwrap().as_str().unwrap();
+                match string("kind") {
+                    "open" => continue,
+                    "focus" => {
+                        asked(id, &[Int(16), Text(string("id")), Int(0)]);
+                        asked(id, &[Int(19)]);
+                    }
+                    "type" => {
+                        for letter in loom_strings::characters(string("text")) {
+                            asked(id, &[Int(12), Text(letter)]);
+                        }
+                    }
+                    "paste" => {
+                        asked(id, &[Int(13), Text(string("text"))]);
+                    }
+                    "key" => {
+                        let key = string("key");
+                        let mut flags = 0;
+                        if let Some(modifiers) = event.get("modifiers") {
+                            for held in modifiers.as_list().unwrap() {
+                                flags |= match held.as_str().unwrap() {
+                                    "ctrl" => COMMAND | CONTROL,
+                                    "shift" => SHIFT,
+                                    _ => panic!("{step}"),
+                                };
+                            }
+                        }
+                        let letter = if loom_strings::character_length(key) == 1 { Text(key) } else { Null };
+                        asked(id, &[Int(11), Text(key), letter, Int(flags.into())]);
+                    }
+                    _ => panic!("{step}"),
+                }
+                for line in lines {
+                    if let Some(s) = line.strip_prefix("  text ") {
+                        word = parse(s).unwrap().as_str().unwrap().to_owned();
+                    } else if let Some(s) = line.strip_prefix("  selection ") {
+                        let (a, b) = s.split_once(' ').unwrap();
+                        selection = [a.parse().unwrap(), b.parse().unwrap()];
+                    } else if let Some(s) = line.strip_prefix("  undo ") {
+                        undo = s.parse().unwrap();
+                    }
+                }
+                let field = asked(id, &[Int(17)]);
+                let reply = field.strip_prefix(b"LPU1").unwrap();
+                let (found, mut data) = reply.split_at(8);
+                assert_eq!(identity.get_or_insert_with(|| found.to_vec()), found, "{step}");
+                let shown = text(&mut data);
+                let [_, anchor, caret, _, _, depth] = [(); 6].map(|_| count(&mut data));
+                assert_eq!((&shown, [anchor, caret], depth), (&word, selection, undo), "{step}");
+                steps += 1;
+            }
+            assert!(crate::free(id));
+            counts.push(steps);
+        }
+        assert_eq!(counts, [18, 11]);
+    }
+
+    #[test]
     fn the_window_reads_the_swift_selection_and_clipboard_during_composition() {
         replay_composition(include_str!("../../../runtime/tests/fixtures/composition-clipboard.txt"), 25);
     }
