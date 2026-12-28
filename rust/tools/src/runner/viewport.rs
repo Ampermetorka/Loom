@@ -81,6 +81,9 @@ impl TextHost for Fallback {
             reusable: true,
         }
     }
+    fn segment_width(&mut self, label: &str, _: f32) -> Option<f64> {
+        Some(measure(label, f64::INFINITY).0)
+    }
     fn image(&mut self, _: &str) -> Size {
         Size::default()
     }

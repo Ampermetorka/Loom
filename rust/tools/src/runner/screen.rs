@@ -18,6 +18,7 @@ use loom_runtime::{
     controls::{
         actions::{Actions, Tap},
         batch::{CapturedInstances, Change, Controls, Input as ControlInput, TimedInput},
+        choice::ChoiceInput,
         input_keys,
         keyboard::{COMMAND, CONTROL, KeyChord, OPTION, SHIFT},
         page::ControlPage,
@@ -977,7 +978,8 @@ impl Screen<'_> {
                 action,
                 window: tap.window,
                 local,
-                segment: None,
+                segment: ChoiceInput::find(scene.choices, instance)
+                    .and_then(|choice| choice.menu_segment(local.x)),
             }
         } else {
             Change::Activate {

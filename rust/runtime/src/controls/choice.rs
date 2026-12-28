@@ -181,6 +181,20 @@ impl ChoiceInput {
         state.layout.hit(point.x, &slots)
     }
 
+    pub fn menu_segment(&self, x: f64) -> Option<usize> {
+        let Shape::Titles { offset, .. } = self.shape else {
+            return None;
+        };
+        let mut state = Segments::default();
+        state.scroll_offset = offset;
+        self.follow(&mut state);
+        state.fit_viewport();
+        state
+            .layout
+            .slots(state.scroll_offset)
+            .position(|slot| x >= slot.x && x < slot.x + slot.width)
+    }
+
     pub fn over_step(&self, point: Point) -> bool {
         let Shape::Steps(geometry) = &self.shape else {
             return false;
