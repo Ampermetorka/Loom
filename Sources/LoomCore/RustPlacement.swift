@@ -147,7 +147,9 @@ extension LoomRustSession {
         guard var frames = handle?.observe([.string(placed ? "placedFrames" : "hostFrames")]) else { return false }
         runtime.restoreDeferredFlush()
         _ = runtime.flush()
-        return runtime.root.adoptPageFrames(&frames, runtime: runtime, placed: placed) && frames.isAtEnd
+        guard runtime.root.adoptPageFrames(&frames, runtime: runtime, placed: placed), frames.isAtEnd else { return false }
+        runtime.root.clearBoundaries()
+        return true
     }
 }
 

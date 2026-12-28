@@ -73,7 +73,7 @@ final class ScrollState {
     var grid: GridGeometry?
     var fixedStickyRows: [Int] = []
     var pinnedRow: Element?, pinnedOffset: CGFloat = 0
-    var boundaries: [LayoutBoundary] = [], heldLayouts: [Element] = []
+    var boundaries: [Element] = [], heldLayouts: [Element] = []
     var measuresPages = false, sticksToBottom = true
     var contentLead: CGFloat = 0
     var elastic = false, resizeDeferred = false
@@ -158,13 +158,6 @@ extension Element {
     }
 }
 
-struct LayoutBoundary {
-    static let limit = 8192
-    static let keptCapacity = 256
-    let element: Element
-    let saved: SavedMeasures
-}
-
 struct UnownedElement {
     unowned let element: Element
 }
@@ -220,24 +213,17 @@ public final class Element {
     public var contentLead: CGFloat { get { scroll?.contentLead ?? 0 } set { if newValue != 0 || scroll != nil { scrollState.contentLead = newValue } } }
     public var resizeDeferred: Bool { get { scroll?.resizeDeferred ?? false } set { if newValue || scroll != nil { scrollState.resizeDeferred = newValue } } }
     var boundaryCount: Int { scroll?.boundaries.count ?? 0 }
-    var pendingBoundaries: [Element] { scroll?.boundaries.map(\.element) ?? [] }
+    var pendingBoundaries: [Element] { scroll?.boundaries ?? [] }
 
-    func adoptBoundaries(_ b: inout [LayoutBoundary]) {
-        let s = scrollState
-        if s.boundaries.isEmpty {
-            swap(&s.boundaries, &b)
-        } else {
-            s.boundaries.append(contentsOf: b)
-            b.removeAll(keepingCapacity: b.capacity <= LayoutBoundary.keptCapacity)
+    func adoptBoundaries(_ boundaries: inout [Element]) {
+        if boundaryCount == 0 { swap(&scrollState.boundaries, &boundaries) }
+        else {
+            scrollState.boundaries.append(contentsOf: boundaries)
+            boundaries.removeAll(keepingCapacity: boundaries.capacity <= 256)
         }
     }
 
-    func takeBoundaries(_ b: inout [LayoutBoundary]) { if let s = scroll { swap(&s.boundaries, &b) } }
-
-    func returnBoundaries(_ b: inout [LayoutBoundary]) {
-        b.removeAll(keepingCapacity: b.capacity <= LayoutBoundary.keptCapacity)
-        if let s = scroll, s.boundaries.isEmpty { swap(&s.boundaries, &b) }
-    }
+    func clearBoundaries() { scroll?.boundaries.removeAll() }
 
     var heldLayouts: [Element] { get { scroll?.heldLayouts ?? [] } set { if !newValue.isEmpty || scroll != nil { scrollState.heldLayouts = newValue } } }
     var measuresPages: Bool { get { scroll?.measuresPages ?? false } set { if newValue || scroll != nil { scrollState.measuresPages = newValue } } }
@@ -518,7 +504,6 @@ public final class Element {
     private var cachedLayoutParentKind: NodeKind??
     private var styleValue = Style()
     var storedStyle: Style { get { styleValue } set { styleValue = newValue } }
-    var layoutPriority: CGFloat { styleValue.rare?.v.layout?.v.priority ?? 0 }
     @inlinable public var style: ElementStyle { ElementStyle(self) }
     @inline(__always) package func withStyle<R>(_ body: (borrowing Style) -> R) -> R { body(styleValue) }
 
@@ -671,7 +656,6 @@ public final class Element {
             } else {
                 storedBits &= ~(Element.measuredBit | Element.widenedBit)
             }
-            measureMemo?.reset()
             measuredRange = .exact
             textMeasureWidth = .nan
         }
@@ -779,7 +763,6 @@ public final class Element {
         cachedLayoutChildren = nil
         frame = .zero
         measuredFor = nil
-        measureMemo = nil
         textMeasureWidth = .nan
         textLayout = nil
         rendered = false
@@ -903,8 +886,6 @@ public final class Element {
         return nil
     }
 
-    private var storedMemo: MeasureMemo?
-    var measureMemo: MeasureMemo? { get { storedMemo } set { storedMemo = newValue } }
     var storedTextStamp: UInt32 = .max
     var markStamp: UInt32 = 0
     private var storedTextMeasureWidth: Float = .nan
@@ -1584,7 +1565,8 @@ public final class LoomRuntime {
 
     public var keyedListSlots: [LoomKeyedListSlot] { document.keyedListSlots }
     private var markEpoch: UInt32 = 0
-    private var boundaries: [LayoutBoundary] = []
+    private static let boundaryLimit = 8192
+    private var boundaries: [Element] = []
     private var boundaryEpoch: UInt32 = 0
     private var boundaryParent: Element? = nil
     private var boundaryVia: Element? = nil
@@ -3165,7 +3147,7 @@ public final class LoomRuntime {
         }
         let full = epoch << 1 | 1
         if layout {
-            if boundaries.count < LayoutBoundary.limit {
+            if boundaries.count < Self.boundaryLimit {
                 markLayout(e, full: full, skipChild: parentChange != .none)
                 e.needsLayout = true
                 return
@@ -3195,15 +3177,15 @@ public final class LoomRuntime {
             if x.markStamp == full && !skip { return }
             x.touched = true
             x.cullPlain = 0
-            let saved = !skip && LoomRuntime.mayBeLayoutBoundary(x) ? SavedMeasures(x) : nil
+            let measured = !skip && !x.awaitsMeasure && LoomRuntime.mayBeLayoutBoundary(x)
             x.measuredFor = nil
             x.subtreeNeedsLayout = true
             x.markStamp = full
             if x.layoutHeld && !skip && !e.isScrolled(inside: x) { return }
             skip = false
             guard let up = x.parent else { return }
-            if let saved, acceptBoundary(x, above: up, full: full) {
-                boundaries.append(LayoutBoundary(element: x, saved: saved))
+            if measured, acceptBoundary(x, above: up, full: full) {
+                boundaries.append(x)
                 return
             }
             x = up
@@ -3286,19 +3268,18 @@ public final class LoomRuntime {
             boundaries.removeAll()
             return
         }
-        if r.boundaryCount + boundaries.count > LayoutBoundary.limit {
-            var all: [LayoutBoundary] = []
-            r.takeBoundaries(&all)
-            all.append(contentsOf: boundaries)
-            boundaries = []
-            for b in all {
-                var p: Element? = b.element.parent
+        if r.boundaryCount + boundaries.count > Self.boundaryLimit {
+            boundaries.append(contentsOf: r.pendingBoundaries)
+            r.clearBoundaries()
+            for b in boundaries {
+                var p = b.parent
                 while let a = p {
                     a.measuredFor = nil
                     a.subtreeNeedsLayout = true
                     p = a.parent
                 }
             }
+            boundaries.removeAll()
             return
         }
         r.adoptBoundaries(&boundaries)

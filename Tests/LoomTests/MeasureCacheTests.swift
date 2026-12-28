@@ -116,7 +116,6 @@ final class MeasureCacheTests: XCTestCase {
     func testElementStaysWithinItsMallocClass() {
         #if canImport(ObjectiveC)
         XCTAssertLessThanOrEqual(class_getInstanceSize(Element.self), 592)
-        XCTAssertLessThanOrEqual(class_getInstanceSize(MeasureMemo.self), 96)
         #endif
     }
 
@@ -237,12 +236,12 @@ final class MeasureCacheTests: XCTestCase {
         }
         runtime.root.invalidateSubtreeLayout()
         XCTAssertNil(runtime.root.measuredFor)
-        XCTAssertEqual(runtime.root.measureMemo?.count ?? 0, 0)
+        XCTAssertTrue(runtime.root.subtreeNeedsLayout)
         let before = engine.measureCount
         engine.placePage(runtime, in: wide)
         XCTAssertGreaterThan(engine.measureCount, before)
         runtime.invalidateAllLayout()
-        for e in runtime.root.children { XCTAssertEqual(e.measureMemo?.count ?? 0, 0) }
+        runtime.root.forEachInSubtree { XCTAssertNil($0.measuredFor) }
     }
 
     func testRandomWidthsAndChangesLayOutLikeAFreshRuntime() throws {
