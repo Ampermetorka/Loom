@@ -830,6 +830,11 @@ impl<'a> Batch<'a> {
         if p.shape.frame.width <= 0. || p.shape.frame.height <= 0. {
             return Ok(());
         }
+        if p.handle == 0 && let Some(color) = p.tint {
+            let quad = Quad { shape: p.shape, color, border: 0., border_color: 0, gradient: None };
+            stage(|s| self.emit(s, quad, opacity * f64::from(p.opacity), [0., 1.]));
+            return Ok(());
+        }
         let unseen = p.tint.is_some_and(|color| color & 255 == 0);
         let [x, y, w, h] = placement(p.shape.frame);
         let [ix, iy, iw, ih] = placement(p.image);

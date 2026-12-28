@@ -29,6 +29,10 @@ pub struct HostPicture {
 }
 
 impl HostPicture {
+    pub fn placeholder(&self) -> Option<u32> {
+        (self.id == 0 && self.has_tint && self.fallback_tint & 255 != 0).then_some(self.fallback_tint)
+    }
+
     pub fn is_inked(&self) -> bool {
         self.has_tint && self.fallback_tint == 0
     }
@@ -155,12 +159,16 @@ struct HostRequest {
 }
 
 impl HostRequest {
-    fn answered(name: &str, mode: &str, size: [f64; 2], scale: f64, current: u32) -> Option<Self> {
+    fn answered(name: &str, mode: &str, size: [f64; 2], scale: f64, current: u32, missing: &mut HostPicture) -> Option<Self> {
         let name = char_p::Box::try_from(name.to_string()).ok()?;
         let mode = char_p::Box::try_from(mode.to_string()).ok()?;
         let mut request = Self { name, mode, size, scale, current, answer: HostPicture::default() };
         request.answer = request.ask();
-        (request.answer.id != 0).then_some(request)
+        if request.answer.id == 0 {
+            *missing = request.answer;
+            return None;
+        }
+        Some(request)
     }
 
     fn ask(&self) -> HostPicture {
@@ -519,9 +527,10 @@ impl NamedPictures {
         let emoji = request.inline_emoji.then(|| format!("emoji:{}", request.name));
         let own = (emoji.is_none() || request.name.contains(':')).then_some((request.name.as_ref(), request.mode.as_ref()));
         let asks = own.into_iter().chain(emoji.as_deref().map(|name| (name, "")));
+        let mut missing = HostPicture::default();
         let host = asks
             .clone()
-            .find_map(|(name, mode)| HostRequest::answered(name, mode, [width, height], scale, request.current_rgba));
+            .find_map(|(name, mode)| HostRequest::answered(name, mode, [width, height], scale, request.current_rgba, &mut missing));
         let mut image = host.as_ref().map(|host| host.answer).unwrap_or_default();
         self.owned.extend(ticket(image));
         if image.ticket != 0 && request.bitmap {
@@ -596,7 +605,17 @@ impl NamedPictures {
             if self.proof_appearance.is_none() && self.reported.insert(name.to_owned()) {
                 eprintln!("missing picture {name:?}");
             }
-            return Ok(None);
+            if request.bitmap || self.proof_appearance.is_some() || source.is_some_and(|(_, instance)| instance.is_none()) {
+                return Ok(None);
+            }
+            return Ok(missing.placeholder().map(|color| ImageAsset {
+                handle: 0,
+                size: Size { width: frame.width, height: frame.height },
+                tint: Some(color),
+                time: 0.,
+                grows: 1.,
+                viewport: None,
+            }));
         }
         let tint = request.tint_rgba.or_else(|| {
             (image.template && !request.original_colors).then_some(request.accent_rgba)
@@ -811,6 +830,36 @@ mod tests {
         assert_eq!(pictures.resolve(&mut image, 1., None).unwrap().unwrap().handle, id);
         assert_eq!(image.placement, Placement::Fill);
         assert_eq!(image.sampling, loom_render::sampling::Sampling::Linear);
+    }
+
+    #[test]
+    fn a_missing_host_picture_keeps_its_track_until_real_pixels_arrive() {
+        let _guard = super::super::tests::exclusive();
+        extern "C" fn waiting(_: char_p::Raw, _: char_p::Raw, width: f64, height: f64, _: f64, _: u32) -> HostPicture {
+            HostPicture { width, height, has_tint: true, fallback_tint: 0xbbccdd99, ..Default::default() }
+        }
+        extern "C" fn ready(_: char_p::Raw, _: char_p::Raw, width: f64, height: f64, _: f64, _: u32) -> HostPicture {
+            HostPicture { id: 7, width, height, ..Default::default() }
+        }
+        let previous = RESOLVE.replace(Some(waiting));
+        let mut images = NamedPictures::default();
+        images.session = loom_image_session();
+        let mut image = request();
+        image.tint_rgba = Some(0xff0000ff);
+        let asset = images.resolve(&mut image, 1., None).unwrap().unwrap();
+        assert_eq!((asset.size.width, asset.size.height, asset.tint), (24., 24., Some(0xbbccdd99)));
+        assert_eq!(asset.handle, 0);
+        assert!(images.owned.is_empty());
+        let slot = images.slot("missing", "fill", 36., 19., 1., 0., 0);
+        assert_eq!(slot.placeholder(), Some(0xbbccdd99));
+        assert_eq!((slot.width, slot.height), (36., 19.));
+        image.optional = true;
+        assert!(images.resolve(&mut image, 1., None).unwrap().is_none());
+        assert!(!images.has_arrived());
+        RESOLVE.set(Some(ready));
+        assert!(images.has_arrived());
+        assert_eq!(images.resolve(&mut image, 1., None).unwrap().unwrap().handle, 7);
+        RESOLVE.set(previous);
     }
 
     #[test]

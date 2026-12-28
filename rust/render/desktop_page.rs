@@ -217,14 +217,14 @@ impl NativePage {
                 snapshot.seconds,
                 current,
             );
-            if image.id == 0 {
+            if image.id == 0 && image.placeholder().is_none() {
                 remember(None)?;
                 if !hidden {
                     missing(&slot.source)?;
                 }
                 continue;
             }
-            let time = if media.held { 0. } else { players.time(element, &slot.source, image.id) };
+            let time = if media.held || image.id == 0 { 0. } else { players.time(element, &slot.source, image.id) };
             let placement = Placement::parse(mode).unwrap_or(Placement::Fit);
             let mut picture = None;
             let mut count = 0;
@@ -232,12 +232,12 @@ impl NativePage {
                 .corners(snapshot.layout, &layer)
                 .map_err(|e| format!("hosted corners: {e:?}"))?;
             let tinted = slot.source.split(':').skip(2).any(|flag| flag == "tint");
-            let tint = style.tint.shown()
+            let tint = image.placeholder().or_else(|| style.tint.shown()
                 .or_else(|| style.foreground.shown().filter(|_| tinted))
                 .map(|ink| packed(snapshot.layout.theme.rgba(ink), 1.))
                 .or_else(|| image.template.then_some(current))
                 .or_else(|| image.has_tint.then_some(image.fallback_tint))
-                .filter(|_| !image.is_inked());
+                .filter(|_| !image.is_inked()));
             placement
                 .parts(
                     Size {

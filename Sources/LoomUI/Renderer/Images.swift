@@ -96,13 +96,11 @@ public final class Images {
         }
     }
 
-    private let folder: URL?
+    private let folder, mediaFolder: URL?
     private let icons: [String: Icon]
-    private let mediaFolder: URL?
     private let media: [String: String]
     private var arts: [String: Art?] = [:]
-    private var notes: [String: Note] = [:]
-    private var leaving: Set<String> = []
+    private var notes: [String: Note] = [:], leaving: Set<String> = []
     private var frame = 0, isPainting = false
     var recorded: [Note]?
     private(set) var handles: [String: UInt32] = [:]
@@ -479,7 +477,9 @@ public final class Images {
             guard let pixels = vector.pixels(width: width, height: height, current: current, icon: icon, plate: icon.base.flatMap { painter.palette.ink($0.color) }, tint: tint) else { return LoomPageImage() }
             let made = loom_image_derived_made(pixels, pixels.count, UInt32(width))
             return LoomPageImage(id: made.id, width: natural.width, height: natural.height, ticket: made.ticket, is_template: takesInk(name), has_tint: tint != nil || hasPlate, is_hosted: false, fallback_tint: hasPlate ? 0 : tint ?? 0)
-        case nil: return LoomPageImage()
+        case nil:
+            guard !awaits(name), case .track = painter.stand(name) else { return LoomPageImage() }
+            return LoomPageImage(id: 0, width: size.width, height: size.height, ticket: 0, is_template: false, has_tint: true, is_hosted: false, fallback_tint: painter.placeholderTrack.packed)
         }
     }
 
