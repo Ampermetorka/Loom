@@ -735,7 +735,7 @@ impl ExitGroups {
         self.contents.binary_search(&content).is_ok()
     }
 
-    pub(crate) fn is_leaving(&self) -> bool {
+    pub fn is_leaving(&self) -> bool {
         !self.active.is_empty()
     }
 
