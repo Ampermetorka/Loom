@@ -1006,7 +1006,7 @@ impl Screen<'_> {
                 window: tap.window,
                 local,
                 segment: ChoiceInput::find(scene.choices, instance)
-                    .and_then(|choice| choice.menu_segment(local.x)),
+                    .and_then(|choice| self.viewport.menu_segment(choice, &scene.tree, local.x)),
             }
         } else {
             Change::Activate {

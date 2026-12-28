@@ -106,6 +106,9 @@ impl TextHost for Fallback {
 }
 
 pub trait LayoutHost {
+    fn glass_label_width(&mut self, _text: &str, _size: f32) -> Option<f64> {
+        None
+    }
     fn text_queries(&self) -> Option<TextQueries> {
         None
     }
@@ -125,6 +128,12 @@ pub trait LayoutHost {
 }
 
 impl<T: TextHost> LayoutHost for T {
+    fn glass_label_width(&mut self, text: &str, size: f32) -> Option<f64> {
+        self.line_size(text, size, 400., None)
+            .map(|line| line.width)
+            .or_else(|| self.weighted_width(text, size, "regular"))
+            .or_else(|| self.segment_width(text, size))
+    }
     fn text_queries(&self) -> Option<TextQueries> {
         TextHost::text_queries(self)
     }
@@ -213,6 +222,16 @@ impl<'a> Viewport<'a> {
             size,
             host: RefCell::new(host),
         }
+    }
+    pub(super) fn menu_segment(
+        &self,
+        choice: &loom_runtime::controls::choice::ChoiceInput,
+        tree: &loom_runtime::controls::hit::HitTree<'_>,
+        x: f64,
+    ) -> Option<usize> {
+        choice.menu_segment_on(&self.page, tree, x, |label, size| {
+            self.host.borrow_mut().glass_label_width(label, size)
+        })
     }
     pub fn lines(
         &self,

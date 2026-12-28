@@ -147,3 +147,66 @@ test "ordinary menu" {
     fs::remove_dir_all(dir).unwrap();
     assert_eq!(report.summary(), "4 passed, 0 failed");
 }
+
+#[test]
+fn menu_uses_layer_insets_and_the_gaps_between_glass_segments() {
+    let dir = std::env::temp_dir().join(format!("loom-menu-geometry-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let source = r#"state picked = -99
+state local = -1
+VStack {
+    Segments(titles: ["A", "B", "C"], selected: 0).frame(width: 216, height: 40)
+        .padding(leading: 10).id("padded").onMenu { picked = segment local = x }
+    Segments(titles: ["A", "B", "C"], selected: 0, glassSize: "xl")
+        .frame(width: 216, height: 40).id("glass").onMenu { picked = segment }
+    Segments(titles: ["A", "B", "C"], selected: 0, glassSize: "xl")
+        .frame(width: 216, height: 40).opacity(0.5).id("flat").onMenu { picked = segment }
+    VStack {
+        Segments(titles: ["A", "B", "C"], selected: 0, glassSize: "xl")
+            .frame(width: 216, height: 40).id("faded").onMenu { picked = segment }
+    }.opacity(0.5)
+    Segments(titles: ["A", "B", "C"], selected: 0, glassSize: "xl")
+        .frame(width: 216, height: 40).rotation(180).id("turned").onMenu { picked = segment }
+}
+"#;
+    for (direction, left, right, first) in [("ltr", -1, 2, 0), ("rtl", 2, -1, 2)] {
+        let page = dir.join(format!("{direction}.loom"));
+        fs::write(&page, source).unwrap();
+        fs::write(
+            page.with_extension("mock.json"),
+            format!(r#"{{"direction":"{direction}"}}"#),
+        )
+        .unwrap();
+        let tests = format!(
+            r#"test "physical padding preserves the event coordinate" {{
+    menu("padded", x: 10, y: 20)
+    expect(local == 10)
+    expect(picked == {left})
+    menu("padded", x: 206, y: 20)
+    expect(local == 206)
+    expect(picked == {right})
+}}
+test "glass gaps and fallback" {{
+    menu("glass", x: 35, y: 20)
+    expect(picked == -1)
+    menu("glass", x: 88, y: 20)
+    expect(picked == 0)
+    menu("glass", x: 89, y: 20)
+    expect(picked == -1)
+    menu("glass", x: 108, y: 20)
+    expect(picked == 1)
+    menu("flat", x: 35, y: 20)
+    expect(picked == {first})
+    menu("faded", x: 35, y: 20)
+    expect(picked == {first})
+    menu("turned", x: 35, y: 20)
+    expect(picked == {first})
+}}
+"#
+        );
+        fs::write(page.with_extension("test.loom"), tests).unwrap();
+    }
+    let report = runner::run(&dir, &Environment::default(), None, None).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(report.summary(), "4 passed, 0 failed");
+}
