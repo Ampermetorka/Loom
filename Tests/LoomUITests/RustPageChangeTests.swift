@@ -1100,13 +1100,14 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testAFieldInAScrollViewTakesEveryLetter() throws {
-        let source = try Self.fixture("rust-page-scrolled-fields")
-        for (rust, quick) in [(false, false), (false, true), (true, false), (true, true)] {
-            try withRustUI(rust) {
-                let (view, window) = try makeHostedView(source, state: [:], size: CGSize(width: 240, height: 200))
+        for (projected, quick) in [(true, false), (true, true), (false, false), (false, true)] {
+            try withRustUI() {
+                let step = "projected \(projected), quick \(quick)"
+                let (view, window) = try makeHostedView(Self.fixture("rust-page-scrolled-fields"), state: [:], size: CGSize(width: 240, height: 200))
+                if projected { XCTAssertTrue(view.runtime.pageSession?.adoptFrames(view.runtime, placed: true) == true, step) }
                 func type(_ text: String) throws {
                     for letter in text {
-                        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, "rust \(rust), quick \(quick)")
+                        let editor = try XCTUnwrap(window.firstResponder as? NSTextView, step)
                         editor.insertText(String(letter), replacementRange: editor.selectedRange())
                         if quick { RunLoop.main.run(mode: .default, before: .distantPast) } else { settle() }
                     }
@@ -1115,15 +1116,14 @@ final class RustPageChangeTests: XCTestCase {
                 XCTAssertTrue(view.focusField(id: "name"))
                 let field = try XCTUnwrap(view.textField(for: element(view, id: "name")))
                 try type("abcd")
-                XCTAssertEqual(view.runtime.value(of: "name"), .string("abcd"), "rust \(rust), quick \(quick)")
-                if rust { XCTAssertEqual(view.rustPage?.returnFields(), view.rustDeferredLayout, "quick \(quick)") }
-                XCTAssertTrue(view.textField(for: element(view, id: "name")) === field, "rust \(rust), quick \(quick)")
-                XCTAssertTrue(view.focusField(id: "about"))
-                try type("ef")
-                XCTAssertEqual(view.runtime.value(of: "about"), .string("ef"), "rust \(rust), quick \(quick)"); XCTAssertTrue(view.focusField(id: "name"))
+                XCTAssertEqual(view.runtime.value(of: "name"), .string("abcd"), step)
+                XCTAssertEqual(view.rustPage?.returnFields(), view.rustDeferredLayout, step)
+                XCTAssertTrue(view.textField(for: element(view, id: "name")) === field, step)
+                XCTAssertTrue(view.focusField(id: "about")); try type("ef")
+                XCTAssertEqual(view.runtime.value(of: "about"), .string("ef"), step); XCTAssertTrue(view.focusField(id: "name"))
                 try XCTUnwrap(window.firstResponder as? NSTextView).deleteBackward(nil)
                 settle()
-                XCTAssertEqual(view.runtime.value(of: "name"), .string("abc"), "rust \(rust), quick \(quick)")
+                XCTAssertEqual(view.runtime.value(of: "name"), .string("abc"), step)
             }
         }
     }
