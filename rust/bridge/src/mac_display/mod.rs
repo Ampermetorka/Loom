@@ -3457,16 +3457,17 @@ fn an_outside_shimmer_has_one_square_band_and_a_separate_corner_path() {
 
 #[test]
 fn static_meters_keep_their_disc_glyph_and_partial_arc_as_paths() {
-    use crate::page::{host::tests::hosted_document, motion_tests::test_document};
+    use crate::page::{Output, host::tests::hosted_document, motion_tests, step};
 
-    let page = hosted_document(&test_document(r##"
+    let page = motion_tests::hosted(hosted_document(&motion_tests::test_document(r##"
         VStack {
             RadialProgress("remote", progress: 0, animated: false, twist: false)
                 .background("#00000099").color(.white).frame(width: 40, height: 40)
             RadialProgress("impossible", progress: 0.6, lineWidth: 4, twist: false, animated: false, force: true)
                 .color(.accent).frame(width: 180, height: 180)
         }
-    "##), 1);
+    "##), 1));
+    assert_eq!(step(page, Some(&motion_tests::packet(None, None)), Output::Advance).state, crate::DONE);
     let mut presenter = Presenter::default();
     let tree = crate::page::with_display(page, |s, labels| presenter.collect_frame(s, 2., &mut None, Some(labels)))
         .flatten().unwrap();
