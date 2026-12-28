@@ -2955,7 +2955,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     package func hit(_ e: Element, _ p: CGPoint, _ match: (Element) -> Bool) -> (Element, CGPoint)? {
         let found: (Element, CGPoint)?
-        if e === runtime.root, pointerHitPoint == p || rustOnly && hitTestDepthContainerID != nil {
+        if e === runtime.root, pointerHitPoint == p || usesPageHits {
             found = hits(at: p).first { match($0.0) }
         } else { found = walk(e, e === runtime.root ? projectedPoint(fromView: p) : p) { x, _ in match(x) } }
         return runtime.hasBusy && found?.0.isInBusySubtree == true ? nil : found
@@ -2977,8 +2977,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return id
     }
 
-    private var pointerHitPoint: CGPoint?
-    private var pointerHits: [(Element, CGPoint)]?
+    private var pointerHitPoint: CGPoint?, pointerHits: [(Element, CGPoint)]?
 
     func withPointerHits(at p: CGPoint, _ body: () -> Void) {
         pointerHitPoint = p
@@ -2995,17 +2994,17 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         return hits
     }
 
+    private var usesPageHits: Bool { trust == .app && (rustDeferredLayout || rustOnly && hitTestDepthContainerID != nil) && rustPage?.isLive == true }
+
     private func collectPointerHits(at point: CGPoint) -> [(Element, CGPoint)] {
         var hits: [(Element, CGPoint)] = []
-        if rustOnly, hitTestDepthContainerID != nil {
+        if usesPageHits, let page = rustPage {
             _ = placesFromPage()
-            if trust == .app, let page = rustPage, page.isLive {
-                guard var rows = page.hits("hitRows", at: point) else { return [] }
-                while let id = rows.integer(8), let x = rows.double(), let y = rows.double() {
-                    if let row = page.lendRow([.int(Int(truncatingIfNeeded: id))]) { hits.append((row, CGPoint(x: x, y: y))) }
-                }
-                return hits
+            guard var rows = page.hits("hitRows", at: point) else { return [] }
+            while let id = rows.integer(8), let x = rows.double(), let y = rows.double() {
+                if let row = page.lendRow([.int(Int(truncatingIfNeeded: id))]) { hits.append((row, CGPoint(x: x, y: y))) }
             }
+            return hits
         }
         _ = walk(runtime.root, projectedPoint(fromView: point)) { e, local in hits.append((e, local)); return false }
         return hits

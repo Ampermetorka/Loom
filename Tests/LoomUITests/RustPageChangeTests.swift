@@ -1450,6 +1450,7 @@ final class RustPageChangeTests: XCTestCase {
             let row = try XCTUnwrap(view.renderedRows().first { $0.key == .int(index) })
             XCTAssertEqual(row.rect, view.pageRect(id: "r\(index)"))
             XCTAssertEqual(row.rect.minY, 0)
+            XCTAssertEqual(view.deepestElement(at: CGPoint(x: row.rect.midX, y: row.rect.midY)) { $0.style.id.hasPrefix("r") }?.style.id, "r\(index)")
             XCTAssertEqual(layout.displayedKeys[index], .int(index))
             XCTAssertTrue(view.rustDeferredLayout)
         }
