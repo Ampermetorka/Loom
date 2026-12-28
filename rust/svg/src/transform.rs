@@ -53,13 +53,18 @@ pub(crate) fn parse(raw: &str) -> Option<Transform> {
         if !scanner.consume(b'(') {
             return None;
         }
+        let unitless = matches!(name, b"scale" | b"scaleX" | b"scaleY" | b"matrix");
         let mut v = [0.0; 6];
         let mut count = 0;
         scanner.skip_space();
         if !scanner.consume(b')') {
             loop {
                 let value = scanner.number_here()?;
-                let value = value * unit(&mut scanner);
+                let value = if unitless {
+                    value
+                } else {
+                    value * unit(&mut scanner)
+                };
                 if count < v.len() {
                     v[count] = value;
                 }
@@ -245,5 +250,19 @@ impl<'a> Builder<'a> {
         let x = position(parts[0], 0, "left", "right")?;
         let y = position(parts[1], 1, "top", "bottom")?;
         Some((x, y))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn scale_rejects_length_units() {
+        assert!(parse("scale(2px)").is_none());
+        assert!(parse("scaleX(2px)").is_none());
+        assert!(parse("scaleY(2px)").is_none());
+        assert!(parse("matrix(1px, 0, 0, 1, 0, 0)").is_none());
+        assert!(parse("scale(2)").is_some());
     }
 }
