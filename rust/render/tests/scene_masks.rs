@@ -1,14 +1,16 @@
 #![forbid(unsafe_code)]
 
 use loom_render::{
-    Frame,
+    Frame, TableRange,
     list::{Command, Error, Layer, Surface},
-    runtime::{Bindings, Display},
+    page_images::ImageAsset,
+    runtime::{Bindings, Display, RuntimeFrame, Size},
     scene_drawing::SceneDrawing,
-    software::paint,
+    software::{Bitmap, PaintError, PictureSource, paint, paint_with_pictures},
 };
 use loom_runtime::display::{
-    Cap, Command as Item, Effect, Join, MaskKind, MaskOperand, Scene, Shell, Step, TextReveal,
+    Cap, Command as Item, Effect, Join, MaskKind, MaskOperand, Pattern, Scene, Shell, Speck, Step,
+    TextReveal,
 };
 
 struct Resources;
@@ -238,4 +240,206 @@ fn text_reveal_groups_clip_or_mask_to_revealed_bands() {
     assert_eq!(alpha_at(multi_img.bgra(), 32, 10, 16), 255);
     assert_eq!(alpha_at(multi_img.bgra(), 32, 18, 16), 0);
 }
+
+struct ArtResources {
+    particle: Option<ImageAsset>,
+    pattern: Option<ImageAsset>,
+}
+
+impl Bindings for ArtResources {
+    fn particle_art(&self, art: u32) -> Option<&ImageAsset> {
+        (art == 0).then_some(self.particle.as_ref()).flatten()
+    }
+
+    fn pattern_image(&self, pattern: u32) -> Option<&ImageAsset> {
+        (pattern == 0).then_some(self.pattern.as_ref()).flatten()
+    }
+}
+
+impl PictureSource for ArtResources {
+    fn pixels(
+        &self,
+        handle: u32,
+        draw: &mut dyn FnMut(Bitmap<'_>) -> Result<(), PaintError>,
+    ) -> Result<(), PaintError> {
+        let pixel = match handle {
+            1 => [255, 255, 255, 255],
+            2 => [200, 100, 50, 255],
+            _ => return Ok(()),
+        };
+        draw(Bitmap::new([pixel; 8 * 8].as_flattened(), 8, 8, 32).unwrap())
+    }
+}
+
+fn pixel_at(pixels: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
+    let i = (y * width + x) * 4;
+    [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
+}
+
+#[test]
+fn dust_steps_draw_specks_with_combined_opacity_inside_groups() {
+    let frame = Frame { x: 0., y: 0., width: 24., height: 16. };
+    let surface = Surface { width: 24., height: 16., scale: 1., effects: true };
+    let mut scene = Scene::default();
+    scene.specks = vec![
+        Speck { x: 4., y: 4., side: 4., alpha: 1.0 },
+        Speck { x: 14., y: 8., side: 4., alpha: 0.5 },
+    ];
+    scene.commands = [
+        Step::Group { effect: Effect::Opacity(1.0), end: 2 },
+        Step::Dust {
+            specks: TableRange { start: 0, count: 2 },
+            frame,
+            opacity: 0.5,
+        },
+    ]
+    .map(|step| Item { element: 0, instance: 0, step })
+    .into();
+    let drawing = SceneDrawing::new(&scene, frame, &Resources, &Display::default()).unwrap();
+    let image = paint(surface, drawing.list(), &drawing.content).unwrap();
+    assert!((120..=136).contains(&alpha_at(image.bgra(), 24, 5, 5)));
+    assert!((58..=70).contains(&alpha_at(image.bgra(), 24, 15, 9)));
+    assert_eq!(alpha_at(image.bgra(), 24, 10, 5), 0);
+
+    scene.commands[1].step = Step::Dust {
+        specks: TableRange { start: 0, count: 2 },
+        frame,
+        opacity: 0.0,
+    };
+    let hidden = SceneDrawing::new(&scene, frame, &Resources, &Display::default()).unwrap();
+    let hidden_img = paint(surface, hidden.list(), &hidden.content).unwrap();
+    assert!(hidden_img.bgra().iter().all(|&b| b == 0));
+}
+
+#[test]
+fn spark_steps_draw_circles_and_tinted_particle_art() {
+    let frame = Frame { x: 0., y: 0., width: 32., height: 16. };
+    let surface = Surface { width: 32., height: 16., scale: 1., effects: true };
+    let assets = ArtResources {
+        particle: Some(ImageAsset {
+            handle: 1,
+            size: Size { width: 8., height: 8. },
+            tint: None,
+            time: 0.,
+            grows: 1.,
+            viewport: None,
+        }),
+        pattern: None,
+    };
+    let mut scene = Scene::default();
+    scene.commands = [
+        Step::Spark {
+            art: None,
+            spot: [8., 8.],
+            scale: 1.,
+            side: 8.,
+            tint: None,
+            color: [1., 0., 0., 1.],
+        },
+        Step::Spark {
+            art: Some(0),
+            spot: [22., 8.],
+            scale: 1.,
+            side: 8.,
+            tint: Some([0., 0., 1., 1.]),
+            color: [1., 1., 1., 1.],
+        },
+    ]
+    .map(|step| Item { element: 0, instance: 0, step })
+    .into();
+    let drawing = SceneDrawing::new(&scene, frame, &assets, &Display::default()).unwrap();
+    let image = paint_with_pictures(
+        surface,
+        drawing.list(),
+        RuntimeFrame { display: &drawing.content, resources: &assets },
+        None,
+        &assets,
+    )
+    .unwrap();
+    assert_eq!(pixel_at(image.bgra(), 32, 8, 8), [0, 0, 255, 255]);
+    assert_eq!(alpha_at(image.bgra(), 32, 4, 4), 0);
+    assert_eq!(pixel_at(image.bgra(), 32, 22, 8), [255, 0, 0, 255]);
+    assert_eq!(alpha_at(image.bgra(), 32, 15, 8), 0);
+}
+
+#[test]
+fn pattern_steps_clip_plain_and_soft_light_tiles() {
+    let viewport = Frame { x: 0., y: 0., width: 24., height: 24. };
+    let clip_frame = Frame { x: 4., y: 4., width: 12., height: 12. };
+    let surface = Surface { width: 24., height: 24., scale: 1., effects: true };
+    let assets = ArtResources {
+        particle: None,
+        pattern: Some(ImageAsset {
+            handle: 2,
+            size: Size { width: 8., height: 8. },
+            tint: None,
+            time: 0.,
+            grows: 1.,
+            viewport: None,
+        }),
+    };
+    let mut scene = Scene::default();
+    scene.patterns.push(Pattern {
+        name: None,
+        size: Some([8., 8.]),
+        tiled: true,
+        blends: false,
+        opacity: 1.,
+        from_bottom: false,
+    });
+    scene.commands = [Step::Pattern {
+        shell: Shell { frame: clip_frame, radii: [0.; 4], smooth: false },
+        pattern: 0,
+        frame: viewport,
+    }]
+    .map(|step| Item { element: 0, instance: 0, step })
+    .into();
+
+    let plain = SceneDrawing::new(&scene, viewport, &assets, &Display::default()).unwrap();
+    let plain_img = paint_with_pictures(
+        surface,
+        plain.list(),
+        RuntimeFrame { display: &plain.content, resources: &assets },
+        None,
+        &assets,
+    )
+    .unwrap();
+    assert_eq!(pixel_at(plain_img.bgra(), 24, 8, 8), [200, 100, 50, 255]);
+    assert_eq!(alpha_at(plain_img.bgra(), 24, 1, 1), 0);
+    assert_eq!(alpha_at(plain_img.bgra(), 24, 20, 20), 0);
+
+    scene.patterns[0].blends = true;
+    scene.patterns[0].opacity = 0.5;
+    scene.commands = [
+        Step::Fill {
+            shell: Shell { frame: viewport, radii: [0.; 4], smooth: false },
+            color: [0.5, 0.5, 0.5, 1.],
+        },
+        Step::Pattern {
+            shell: Shell { frame: clip_frame, radii: [0.; 4], smooth: false },
+            pattern: 0,
+            frame: viewport,
+        },
+    ]
+    .map(|step| Item { element: 0, instance: 0, step })
+    .into();
+    let blended = SceneDrawing::new(&scene, viewport, &assets, &Display::default()).unwrap();
+    let blended_img = paint_with_pictures(
+        surface,
+        blended.list(),
+        RuntimeFrame { display: &blended.content, resources: &assets },
+        None,
+        &assets,
+    )
+    .unwrap();
+    let inside = pixel_at(blended_img.bgra(), 24, 8, 8);
+    let outside = pixel_at(blended_img.bgra(), 24, 20, 20);
+    assert_eq!(outside, [128, 128, 128, 255]);
+    assert!(inside[0] > outside[0] && inside[2] < outside[2]);
+
+    let missing = SceneDrawing::new(&scene, viewport, &Resources, &Display::default()).unwrap();
+    let missing_img = paint(surface, missing.list(), &missing.content).unwrap();
+    assert_eq!(pixel_at(missing_img.bgra(), 24, 8, 8), [128, 128, 128, 255]);
+}
+
 

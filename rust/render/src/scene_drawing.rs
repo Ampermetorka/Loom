@@ -465,6 +465,155 @@ impl SceneDrawing {
                         drawing.quad(Quad::default())
                     }
                 }
+                Step::Dust {
+                    specks,
+                    opacity,
+                    ..
+                } => {
+                    let specks = specks.slice(&scene.specks).ok_or(Error::Index)?;
+                    if opacity <= 0. || specks.is_empty() {
+                        drawing.quad(Quad::default())
+                    } else {
+                        if drawing.commands.len() + following.len() + specks.len() > MAX_COMMANDS {
+                            return Err(Error::Limit);
+                        }
+                        let mut first = None;
+                        for speck in specks {
+                            let quad = drawing.quad(Quad {
+                                shape: BoxShape {
+                                    frame: Frame {
+                                        x: speck.x,
+                                        y: speck.y,
+                                        width: speck.side,
+                                        height: speck.side,
+                                    },
+                                    ..Default::default()
+                                },
+                                color: packed([1.; 4], (speck.alpha * opacity).clamp(0., 1.)),
+                                ..Default::default()
+                            });
+                            if first.is_none() {
+                                first = Some(quad);
+                            } else {
+                                following.push((at, quad));
+                            }
+                        }
+                        first.unwrap_or_else(|| drawing.quad(Quad::default()))
+                    }
+                }
+                Step::Spark {
+                    art,
+                    spot: [x, y],
+                    scale,
+                    side,
+                    tint,
+                    color,
+                } => {
+                    let centered = |width: f64, height: f64| Frame {
+                        x: x - width / 2.,
+                        y: y - height / 2.,
+                        width,
+                        height,
+                    };
+                    if let Some(art) = art {
+                        let asset = resources.particle_art(art).ok_or(Error::Resource)?;
+                        if !(asset.size.width > 0. && asset.size.height > 0. && scale > 0.) {
+                            drawing.quad(Quad::default())
+                        } else {
+                            let frame = centered(asset.size.width * scale, asset.size.height * scale);
+                            let index = drawing.pictures.len() as u32;
+                            drawing.pictures.push(Picture {
+                                handle: asset.handle,
+                                time: asset.time,
+                                shape: BoxShape {
+                                    frame,
+                                    ..Default::default()
+                                },
+                                image: frame,
+                                tint: tint
+                                    .map(|[r, g, b, _]| packed([r, g, b, 1.], 1.))
+                                    .or(asset.tint),
+                                opacity: color[3].clamp(0., 1.) as f32,
+                                grows: asset.grows,
+                            });
+                            Command::Picture(index)
+                        }
+                    } else if side > 0. && scale > 0. {
+                        let frame = centered(side * scale, side * scale);
+                        drawing.quad(Quad {
+                            shape: BoxShape {
+                                frame,
+                                radii: [(frame.width / 2.) as f32; 4],
+                                ..Default::default()
+                            },
+                            color: packed(color, 1.),
+                            ..Default::default()
+                        })
+                    } else {
+                        drawing.quad(Quad::default())
+                    }
+                }
+                Step::Pattern {
+                    shell,
+                    pattern,
+                    frame,
+                } => {
+                    let entry = scene.patterns.get(pattern as usize).ok_or(Error::Index)?;
+                    if let Some(asset) = resources.pattern_image(pattern) {
+                        let tiles = entry.tiles([asset.size.width, asset.size.height], frame);
+                        let opacity = if entry.blends {
+                            entry.opacity.clamp(0., 1.) as f32
+                        } else {
+                            1.
+                        };
+                        if tiles.is_empty() || (entry.blends && opacity <= 0.) {
+                            drawing.quad(Quad::default())
+                        } else {
+                            let extra = tiles.len() + usize::from(entry.blends);
+                            if drawing.commands.len() + following.len() + 1 + extra > MAX_COMMANDS {
+                                return Err(Error::Limit);
+                            }
+                            let clip_layer = drawing.layers.len() as u32;
+                            drawing.layers.push(clip(shell));
+                            if entry.blends {
+                                let blend_layer = drawing.layers.len() as u32;
+                                drawing.layers.push(Layer::Blend {
+                                    mode: 8,
+                                    linear: false,
+                                });
+                                following.push((
+                                    at,
+                                    Command::Group {
+                                        layer: blend_layer,
+                                        children: tiles.len() as u32,
+                                    },
+                                ));
+                            }
+                            for tile in tiles {
+                                let index = drawing.pictures.len() as u32;
+                                drawing.pictures.push(Picture {
+                                    handle: asset.handle,
+                                    time: asset.time,
+                                    shape: BoxShape {
+                                        frame: tile,
+                                        ..Default::default()
+                                    },
+                                    image: tile,
+                                    tint: asset.tint,
+                                    opacity,
+                                    grows: asset.grows,
+                                });
+                                following.push((at, Command::Picture(index)));
+                            }
+                            Command::Group {
+                                layer: clip_layer,
+                                children: extra as u32,
+                            }
+                        }
+                    } else {
+                        drawing.quad(Quad::default())
+                    }
+                }
                 Step::Control {
                     kind: Kind::Media,
                     frame,

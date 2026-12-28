@@ -359,7 +359,7 @@ impl ScenePaths {
                 stack.push(group);
             }
             commands.push(command);
-            if let Some(&(_, next)) = following.next_if(|(index, _)| *index == at) {
+            while let Some(&(_, next)) = following.next_if(|(index, _)| *index == at) {
                 commands.push(next);
             }
         }
