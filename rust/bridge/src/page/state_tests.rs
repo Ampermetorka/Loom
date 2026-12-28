@@ -818,11 +818,22 @@ fn page_pointer_dispatches_only_the_hit_text_and_tracks_hover() {
 fn the_host_schedules_holds_from_the_pointer_reply_as_in_swift() {
     let document = include_str!("../../../runtime/tests/fixtures/presses.txt").trim();
     let recording = include_str!("../../../runtime/tests/fixtures/presses-swift.txt");
+    assert_eq!(replay_holds(recording, || PointerPage(host::tests::hosted(document, 0))), 85);
+}
+
+#[test]
+fn holding_a_field_does_not_schedule_a_hold_on_its_row() {
+    let source = include_str!("../../../runtime/tests/fixtures/press-fields.loom");
+    let recording = include_str!("../../../runtime/tests/fixtures/press-fields-swift.txt");
+    assert_eq!(replay_holds(recording, || PointerPage::open(source)), 21);
+}
+
+fn replay_holds(recording: &str, open: impl Fn() -> PointerPage) -> usize {
     let mut steps = 0;
     for case in recording.strip_prefix("# ").unwrap().split("\n# ") {
         if !case.contains("\nwait ") || case.contains("\nwheel ") { continue }
         let (name, events) = case.split_once('\n').unwrap();
-        let page = PointerPage(host::tests::hosted(document, 0));
+        let page = open();
         let surface = list(&[300, 300, 1, 1, 1, 0, 0, 0].map(int));
         ask(page.0, &[text("render"), surface, list(&[])]).unwrap();
         let mut now = 1.;
@@ -851,7 +862,7 @@ fn the_host_schedules_holds_from_the_pointer_reply_as_in_swift() {
                         let delay = f64::from_le_bytes(*body.last_chunk().unwrap());
                         let (pressed, _) = looks.split_once(" | ").unwrap();
                         let expected = match pressed {
-                            "-" | "tap" | "inner" => -1.,
+                            "-" | "tap" | "inner" | "inner-text-0" | "inner-search-1" => -1.,
                             "slow" => 1.,
                             "hold" | "only" | "both" | "row" | "held" => 0.35,
                             _ => panic!("{name}: {pressed}"),
@@ -872,7 +883,7 @@ fn the_host_schedules_holds_from_the_pointer_reply_as_in_swift() {
             steps += 1;
         }
     }
-    assert_eq!(steps, 85);
+    steps
 }
 
 #[test]
