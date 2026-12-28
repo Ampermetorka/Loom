@@ -1489,7 +1489,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 if moved, !deferred, !view.natives.isEmpty { slipped.append(element) }
                 else if moved, scroll.row != nil { deferRowReport(element) }
             }
-            let lists = adoptOffset || deferred ? [] : (scroll.row.map { row in view.runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? [])
+            let lists = deferred ? [] : (scroll.row.map { row in view.runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? [])
             var place = Place(element: element, rows: lists.count == 1 ? lists[0] : nil, instance: scroll.instance, offset: scroll.offset, row: scroll.row, count: lists.first?.rowCount ?? 0)
             place.shift = shifted.first { $0.instance == scroll.instance && $0.element === element }?.shift ?? 0
             (place.content, place.size) = (scroll.content, scroll.size)
@@ -2277,7 +2277,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         guard isLive, !routesChanged, !view.runtime.document.hasScrollPaths, nextSurface == surface else { return false }
         let deferred = view.rustDeferredLayout
         var moved: (instance: Int, distance: CGFloat)?
-        for place in places {
+        for place in places where deferred || place.element?.rendered != false || place.element?.isInactiveAlternative != true {
             if loomRustControls {
                 let step = loom_slide_step(Double(place.distance(deferred: deferred) ?? .nan), !deferred && place.row != nil && place.rows == nil,
                                            moved != nil, place.element?.kind == .scroll, place.bounce, view.renderer.scale)

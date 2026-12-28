@@ -947,17 +947,7 @@ final class RustPageChangeTests: XCTestCase {
     }
 
     func testAPlacedRowKnowsWhereItsPartsAre() throws {
-        let source = """
-        ScrollView { List { for i in range(60) key i {
-            ZStack(alignment: .topLeading) {
-                if i % 2 == 0 { Rect().frame(width: 36, height: 36).margin(leading: 13, top: 20).id("avatar-\\(i)") }
-                VStack(spacing: 3, alignment: .leading) {
-                    Rect().frame(width: 120, height: 18).id("reply-\\(i)").onTap {}
-                    Text("row \\(i)")
-                }.margin(leading: 56, top: 7)
-            }.frame(width: 300, height: 70).id("m\\(i)")
-        } } }
-        """
+        let source = try Self.fixture("rust-placed-row")
         let size = CGSize(width: 300, height: 240)
         LoomRustPage.isOn = false
         let (reference, _) = try makeHostedView(source, state: [:], size: size)
@@ -1925,6 +1915,16 @@ final class RustPageChangeTests: XCTestCase {
                 if rust { XCTAssertEqual(header, reference[i], "offset \(offset)") } else { reference.append(header) }
             }
             XCTAssertEqual(view.rustPage?.isLive == true, rust)
+            guard rust else { return }
+            let root = try XCTUnwrap(view.rustPage?.shownContent)
+            scrollAndFlush(view, scroll, to: 0); scrollAndFlush(view, scroll, to: 4)
+            for step in 1...60 {
+                let old = pieces(root).map { ($0, $0.position, $0.bounds, $0.contents as AnyObject?) }
+                scrollAndFlush(view, scroll, to: CGFloat(4 + step))
+                XCTAssertEqual(old.filter { $0.0.bounds != $0.2 || $0.0.position != $0.1 }.count, 1)
+                XCTAssertTrue(old.allSatisfy { $0.0.contents as AnyObject? === $0.3 })
+            }
+            XCTAssertEqual(scroll.scrollPosition, 64)
         }
     }
 
