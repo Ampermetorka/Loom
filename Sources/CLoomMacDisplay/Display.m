@@ -722,6 +722,73 @@ static const uint32_t wallpaperPattern = 42;
 static const uint32_t rowPinned = 43;
 static const uint32_t particleImage = 45;
 static const uint32_t finAnimation = 47;
+static const uint32_t rotatingArc = 48;
+
+static CABasicAnimation *arcTrack(NSString *path, double from, double to, double duration) {
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:path];
+    a.fromValue = @(from);
+    a.toValue = @(to);
+    a.duration = duration;
+    return a;
+}
+
+static void updateArc(CALayer *layer, const LayerStyle *s) {
+    CAShapeLayer *shape = (CAShapeLayer *)layer.sublayers.firstObject;
+    BOOL fresh = !shape;
+    if (fresh) {
+        shape = CAShapeLayer.layer;
+        shape.fillColor = nil;
+        shape.lineCap = kCALineCapRound;
+        shape.strokeEnd = 0;
+        [layer addSublayer:shape];
+    }
+    CGRect bounds = layer.bounds;
+    shape.strokeColor = srgb(s->color);
+    if (fresh || !CGRectEqualToRect(shape.bounds, bounds) || shape.lineWidth != s->args[1] ||
+        fabs(CGPathGetBoundingBox(shape.path).size.width - 2 * s->args[0]) > 1e-6) {
+        shape.bounds = bounds;
+        shape.position = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+        shape.lineWidth = s->args[1];
+        CGMutablePathRef path = CGPathCreateMutable();
+        CGPathAddArc(path, NULL, shape.position.x, shape.position.y, s->args[0], -M_PI_2, 3 * M_PI_2, false);
+        shape.path = path;
+        CGPathRelease(path);
+    }
+    shape.contentsScale = s->args[5];
+    double now = [layer convertTime:CACurrentMediaTime() fromLayer:nil];
+    if (![shape animationForKey:@"progressRotation"]) {
+        CABasicAnimation *a = arcTrack(@"transform.rotation.z", s->radii[0], s->radii[1], s->radii[2]);
+        a.repeatCount = HUGE_VALF;
+        a.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        a.beginTime = now;
+        [shape addAnimation:a forKey:@"progressRotation"];
+    }
+    if (s->args[2] < 0) {
+        if ([shape animationForKey:@"progressIndefinite"]) return;
+        [shape removeAnimationForKey:@"progressDeterminate"];
+        shape.strokeEnd = 0;
+        CABasicAnimation *grow = arcTrack(@"strokeEnd", 0, 1, s->radii[3]);
+        grow.fillMode = kCAFillModeForwards;
+        CABasicAnimation *shrink = arcTrack(@"strokeStart", 0, 1, s->radii[3]);
+        shrink.beginTime = grow.duration;
+        shrink.fillMode = kCAFillModeBackwards;
+        CAAnimationGroup *group = CAAnimationGroup.animation;
+        group.animations = @[grow, shrink];
+        group.duration = grow.duration + shrink.duration;
+        group.repeatCount = HUGE_VALF;
+        group.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        group.beginTime = now;
+        [shape addAnimation:group forKey:@"progressIndefinite"];
+    } else {
+        if (!fresh && shape.strokeEnd == s->args[2] && ![shape animationForKey:@"progressIndefinite"]) return;
+        [shape removeAnimationForKey:@"progressIndefinite"];
+        shape.strokeEnd = s->args[2];
+        CABasicAnimation *a = arcTrack(@"strokeEnd", s->args[3], s->args[2], s->args[4]);
+        a.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [shape addAnimation:a forKey:@"progressDeterminate"];
+    }
+}
+
 
 static CAKeyframeAnimation *finCycle(const LayerStyle *s, const uint8_t *bytes, size_t length) {
     NSUInteger count = s->flags;
@@ -1583,6 +1650,10 @@ static bool apply(uintptr_t context, uint32_t event, uint64_t identifier, uint64
         layer.position = frame.origin;
     }
     switch (s->kind) {
+        case rotatingArc:
+            if (dl) dl->_dirty |= LoomDirtyUnpoolable;
+            updateArc(layer, s);
+            break;
         case finAnimation: {
             dl->_dirty |= LoomDirtyUnpoolable;
             CAKeyframeAnimation *cycle = getObj(display->_prepared, identifier);

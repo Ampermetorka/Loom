@@ -669,6 +669,10 @@ impl Pen<'_> {
         }
     }
 
+    pub(super) fn native_cycle(&self) -> bool {
+        self.into.native_loops
+    }
+
     pub(super) fn endless(&mut self, seconds: f64) {
         if !self.into.native_loops {
             self.again(seconds);
@@ -1334,6 +1338,14 @@ impl PageLayout {
         let fill = glass.tint.filter(|c| glass.force_blur && glass.custom_tint && c[3] >= 1.).unwrap_or_else(||
             super::glass_fill(&self.theme, glass.dark, scene.glass_tint(glass), glass.strength, scene.reduced_transparency));
         (shadow, fill)
+    }
+
+    pub fn progress_ring(&self, scene: &Scene, element: u32, bounds: Frame) -> Option<([f64; 5], Rgba, [f64; 4])> {
+        let ring = self.effects.get(&element)?.ring()?;
+        let paint = self.paints.get(element as usize)?;
+        let [radius, width, target] = ring.geometry(bounds);
+        let [from, duration] = scene.rings.get(self.identity(element))?.ramp();
+        Some(([radius, width, target, from, duration], self.theme.color(paint.foreground.or(paint.tint), "accent"), super::infinite::TURN))
     }
 
     pub fn segment_plate(&self, element: u32) -> Option<Rgba> {

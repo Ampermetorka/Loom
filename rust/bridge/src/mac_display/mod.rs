@@ -175,7 +175,7 @@ struct Node {
 
 impl Node {
     fn is_plain(&self) -> bool {
-        matches!(self.style.kind, 1..=8 | 14..=17 | 19..=28 | 30..=35 | FIN_CYCLE)
+        matches!(self.style.kind, 1..=8 | 14..=17 | 19..=28 | 30..=35 | FIN_CYCLE | ROTATING_ARC)
     }
 
     fn keeps_its_look(&self) -> bool {
@@ -566,6 +566,7 @@ const PINNED: u32 = 43;
 const DISPLACEMENT: u32 = 44;
 const GLASS_GROUP: u32 = 46;
 const FIN_CYCLE: u32 = 47;
+const ROTATING_ARC: u32 = 48;
 const BELOW_NATIVES: u16 = 237;
 const ABOVE_NATIVES: u16 = 201;
 const ROW_PIN: u16 = 292;
@@ -2446,6 +2447,18 @@ impl Presenter {
                     style.args[..2].copy_from_slice(&[picture.width as f64,picture.height as f64]);
                     node.rgba = Some(picture.pixels.clone());
                 }
+                Step::Control { kind: Kind::InfiniteProgress, frame }
+                | Step::Path { frame, fill: None, stroke: Some(_), .. }
+                    if item.kind == Kind::InfiniteProgress as u8 =>
+                {
+                    let (arc, ink, timing) = s.layout.progress_ring(scene, cmd.element, frame)?;
+                    style.kind = ROTATING_ARC;
+                    style.rect(frame);
+                    style.color = ink;
+                    style.radii = timing;
+                    style.args[..5].copy_from_slice(&arc);
+                    style.args[5] = scale;
+                }
                 Step::Control { kind, frame } => {
                     let frame = if kind == Kind::StepSlider {
                         let pad = s.layout.insets(cmd.element);
@@ -2501,18 +2514,6 @@ impl Presenter {
                     style.color[3] = 1.;
                     node.operands = tree.take_operands();
                     node.operands.extend((0..FIN_COUNT).map(|i| fin_alpha(i, 0).max(STOPPED_ALPHA)));
-                }
-                Step::Path { frame, fill: None, stroke: Some(_), .. }
-                    if item.kind == Kind::InfiniteProgress as u8 =>
-                {
-                    if i > 0 && scene.commands.get(i - 1).is_some_and(|prior| {
-                        prior.instance == cmd.instance
-                            && matches!(prior.step, Step::Path { fill: None, stroke: Some(_), .. })
-                    }) {
-                        continue;
-                    }
-                    style.control(frame, item.kind);
-                    node.resource = s.resources;
                 }
                 Step::Path {
                     path,
