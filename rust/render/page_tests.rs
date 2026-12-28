@@ -2299,6 +2299,33 @@ fn a_view_leaves_inside_a_small_or_turned_container() {
 }
 
 #[test]
+fn the_layer_of_a_tilted_card_is_as_large_as_in_swift() {
+    let hex = concat!(
+        "4c4f4f4d06000800072330303030666607236666303030300a746f704c656164696e6704617869730b7065727370656374697665",
+        "0576616c756501590103040506000000000009110003110005010a0003ec040b0003a80500110005110005020a0003640b000364",
+        "2c0003142d00031400020006020005030a0003a0010b0003a0014e000800050703a00603e80269000398026700039c0401011100",
+        "05110005020a0003640b0003642c0003142d00031400020006020005030a0003a0010b0003a0014e000800050703a00603e80269",
+        "00031e6700039c040103110003110005020a000390030b0003f20100020006020005030a000390030b0003f2014e000800050703",
+        "a0060350690003c7016700031401050200060a0003c8010b0003b401020005032a00026900039003670003000106020003020005",
+        "030a0003ec040b0003a8050400020407080000070000",
+    );
+    let bytes: Vec<_> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+    let _guard = media::tests::exclusive();
+    let mut capture = Capture::open(310., 340., 1.).unwrap();
+    let surface = PageSurface { viewport: Size { width: 310., height: 340. }, now: 1., ..Default::default() };
+    let mut host = NativeHost::default();
+    let mut page = Page::open_bytes(&bytes, Trust::App, &[], &[], surface, &mut host).unwrap();
+    let mut native = NativePage::default();
+    let snapshot = page.step(&[], &[], surface, &mut host).unwrap();
+    let scene = native.proof_scene(&snapshot).unwrap();
+    capture.render(scene.revision(), Input::Runtime(scene.frame())).unwrap();
+    let picture = capture.expose().unwrap();
+    let red = |x, y| picture.get_pixel(x, y).0[0];
+    assert_eq!([red(170, 279), red(45, 279)], [102, 32], "a card on its back");
+    assert_eq!([red(200, 9), red(201, 9)], [26, 11], "a card of which a clip leaves the far half");
+}
+
+#[test]
 fn a_view_leaves_inside_a_container_that_leans_back() {
     use loom_render::runtime::{PageEvent, SlotId, StateInput};
 

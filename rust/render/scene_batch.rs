@@ -39,7 +39,7 @@ use loom_render::{
     scene_content::FieldLabels,
     scroll_bend::ScrollBend,
     stroke::{Stroke as Outline, StrokeOutlines, Trim},
-    turns::{Projection, even, turned_scale, uniform},
+    turns::{Place, Projection, Tilt, even, turned_scale, uniform},
 };
 
 const BLACK: Rgba = [0., 0., 0., 1.];
@@ -100,7 +100,7 @@ struct Look {
     mix: Option<Mixing>,
     blur: f64,
     fades: bool,
-    deep: Option<Projection>,
+    deep: Option<Tilt>,
 }
 
 #[path = "desktop_lens.rs"]
@@ -355,6 +355,15 @@ fn fill(batch: &mut Batch<'_>, canvas: Canvas, shape: BoxShape, color: Rgba) -> 
     } else {
         stage(|s| batch.quad(s, quad, 1.))
     }
+}
+
+fn visible(batch: &Batch<'_>) -> Edges {
+    let (window, scale) = stage(|s| (s.clips.last().copied(), f64::from(s.scale)));
+    let window = window.map_or(Edges { left: 0., top: 0., right: 0., bottom: 0. }, |clip| {
+        let [x, y, width, height] = [clip.origin.x, clip.origin.y, clip.size.width, clip.size.height].map(|v| f64::from(f32::from(v)));
+        Edges::frame(Frame { x, y, width, height })
+    });
+    batch.clips[..batch.depth].iter().fold(window, |seen, clip| seen.intersect(Edges::frame(clip.points(scale).frame)))
 }
 
 fn unclipped<T>(batch: &mut Batch<'_>, body: impl FnOnce(&mut Batch<'_>) -> T) -> T {
@@ -971,8 +980,14 @@ impl Painter<'_> {
                             canvas = self.placed(own, look.origin, outer, turns);
                         }
                         None => {
-                            let outer = look.deep.unwrap_or(Projection::flat(canvas.t));
-                            look.deep = Some(own_turn.then(outer));
+                            look.deep = Some(match look.deep {
+                                Some(tilt) => tilt.leaned(matrix.0, anchor),
+                                None => {
+                                    let place = self.layout.and_then(|layout| Place::of(layout, own, look.origin))
+                                        .unwrap_or_else(|| Place { frame: self.bounds(at..end), parent: [0.; 2] });
+                                    Tilt::new(matrix.0, anchor, place, turns, self.under(own, look.origin, outer, turns).t)
+                                }
+                            });
                         }
                     }
                 }
@@ -1274,8 +1289,8 @@ impl Painter<'_> {
         mut canvas: Canvas,
         look: &Look,
     ) -> Result<(), Error> {
-        if let Some(deep) = look.deep {
-            let Some(flat) = self.projected(batch, range.clone(), canvas, look, deep)? else {
+        if let Some(tilt) = look.deep {
+            let Some(flat) = self.projected(batch, range.clone(), canvas, look, tilt)? else {
                 return Ok(());
             };
             canvas.t = flat;
@@ -1350,20 +1365,13 @@ impl Painter<'_> {
         range: std::ops::Range<usize>,
         canvas: Canvas,
         look: &Look,
-        deep: Projection,
+        tilt: Tilt,
     ) -> Result<Option<Affine>, Error> {
-        let [x, y] = look.origin;
-        let node = self.layout.and_then(|l| l.layout.tree.nodes.get(look.own as usize));
-        let part = node.map_or_else(|| self.bounds(range.clone()), |node| Frame {
-            x,
-            y,
-            width: node.frame.width,
-            height: node.frame.height,
-        });
-        let flat = deep.flattened(part);
+        let Frame { x, y, .. } = tilt.place.frame;
+        let flat = moved(-x, -y).then(tilt.flat);
         let scale = super::stage(|s| f64::from(s.scale));
-        let size = deep.raster(part, scale);
-        let turn = Projection::flat(scaled(1. / size).then(moved(x, y))).then(deep);
+        let (size, _) = tilt.raster(visible(batch), scale);
+        let turn = Projection::flat(scaled(1. / size)).then(tilt.whole());
         if !turn.is_finite() || !(size > 0. && size.is_finite()) || !host::soft::loom_turn_begin() {
             return Ok(Some(flat));
         }
@@ -1392,13 +1400,14 @@ impl Painter<'_> {
     }
 
     fn placed(&self, own: u32, origin: [f64; 2], outer: Canvas, turns: Affine) -> Canvas {
-        let mut canvas = outer;
-        if !even(turns) || (!canvas.shifted && self.has_fractional(own)) {
-            canvas = self.anchored(own, origin, canvas);
-        }
+        let mut canvas = self.under(own, origin, outer, turns);
         canvas.t = turns.then(canvas.t);
         canvas.transformed = Some(own);
         canvas
+    }
+
+    fn under(&self, own: u32, origin: [f64; 2], outer: Canvas, turns: Affine) -> Canvas {
+        if !even(turns) || (!outer.shifted && self.has_fractional(own)) { self.anchored(own, origin, outer) } else { outer }
     }
 
     fn leaving_wave(
