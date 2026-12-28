@@ -181,7 +181,14 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                 }
                 [Input::Text(command @ ("pointer" | "pointerWithRipples" | "pointerDown")), event, wx, wy, mods, now, Input::Bool(buttons), threshold, age, ref external @ ..] if matches!(external, [] | [Input::Bool(_)]) => {
                     use loom_runtime::controls::{Point, actions::Tap, batch::{Change, Input as Control, TimedInput}, page::PointerRoute};
-                    let event = super::interaction::control(event)?;
+                    let mut event = super::interaction::control(event)?;
+                    if live.page.checks_window() {
+                        match &mut event {
+                            Control::Release { point, window_local, cancelled: false } => *window_local = live.page.window_press_local(*point).ok()?,
+                            Control::CheckHold { point, window_hit, .. } => *window_hit = live.page.window_press_local(*point).ok()?.is_some(),
+                            _ => {}
+                        }
+                    }
                     let point = match event {
                         Control::ClickPress { point, .. } | Control::Hover { point, .. } => Some(point),
                         Control::MovePress { .. } | Control::Release { .. } | Control::CheckHold { .. } | Control::DoubleTap { .. } | Control::CancelPress | Control::HoverAction { .. } | Control::LeaveLook
@@ -276,7 +283,8 @@ pub(super) fn request(id: u64, data: &[u8]) -> LoomBridgeAnswer {
                     let monitors = matches!(event, Control::ClickPress { .. } | Control::Release { .. } | Control::CancelPress
                         | Control::Pinch { .. } | Control::DragBegin { .. } | Control::DragEnd { .. })
                         && live.page.monitors_pinches().ok()?;
-                    let flags = u8::from(allows_focus) | u8::from(monitors) << 1 | u8::from(handled) << 2 | u8::from(selection) << 3;
+                    let flags = u8::from(allows_focus) | u8::from(monitors) << 1 | u8::from(handled) << 2 | u8::from(selection) << 3
+                        | u8::from(live.page.checks_window()) << 4;
                     live.surface = surface;
                     let hold = match event {
                         Control::ClickPress { .. } => live.page.hold_deadline().map(|due| (due - surface.now).max(0.)),

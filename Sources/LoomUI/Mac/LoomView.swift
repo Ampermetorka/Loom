@@ -3230,21 +3230,18 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func scheduleLongPress(_ e: Element, at p: CGPoint, windowPoint: CGPoint) {
-        longPress?.cancel()
-        guard let delay = LoomPointerPress.holdDelay(of: e, otherwise: LoomView.longPressDelay) else { longPress = nil; return }
+        dropLongPress()
+        guard let delay = LoomPointerPress.holdDelay(of: e, otherwise: LoomView.longPressDelay) else { return }
         pressPoint = p
         pointer = p
-        let windowPress = windowPointerPress
-        let item = DispatchWorkItem { [weak self, weak e, weak windowPress] in
+        let item = DispatchWorkItem { [weak self, weak e, weak windowPress = windowPointerPress] in
             guard let self, let e, self.pressed === e, let windowPress, self.windowPointerPress === windowPress, !windowPress.hasDragged else { return }
             if windowPress.press.checksWindowHit {
                 guard let hit = self.windowPointerHit(e, in: windowPress.window) else { return }
                 let radius = LoomPressTravel.longPressTolerance * self.renderer.interfaceScale
                 let tolerance = CGRect(x: hit.cursor.x - radius, y: hit.cursor.y - radius, width: 2 * radius, height: 2 * radius)
                 guard NSPointInRect(windowPoint, tolerance) else { return }
-            } else {
-                guard LoomPressTravel.isStill(self.pointer, from: self.pressPoint) else { return }
-            }
+            } else if !LoomPressTravel.isStill(self.pointer, from: self.pressPoint) { return }
             guard let action = windowPress.press.hold(e, isBusy: self.isBusy(e)) else { return }
             self.armDragAfterLongPress(e)
             self.runtime.perform(action: action, on: e)
@@ -3446,9 +3443,8 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     private func pressHostedSubview(at point: CGPoint) {
         guard !hostedSubviewPressRegions.isEmpty else { return }
-        let press = hostedSubviewPress ?? LoomHostedSubviewPress()
-        hostedSubviewPress = press
-        press.begin(at: point, in: self)
+        if hostedSubviewPress == nil { hostedSubviewPress = LoomHostedSubviewPress() }
+        hostedSubviewPress?.begin(at: point, in: self)
     }
 
     private func hostTakesPagePointer(_ event: NSEvent) -> Bool {
@@ -3469,12 +3465,10 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
             let p = convert(event.locationInWindow, from: nil)
             if preservesTextSelectionOnPress == nil || rustPage?.pressHit(p).map({ preservesSelection(on: $0.1) }) != true { clearTextSelection() }
         }
-        if rustDeferredLayout, !plugins.isEmpty, event.clickCount == 1 {
+        if rustDeferredLayout, event.clickCount == 1 {
             let point = convert(event.locationInWindow, from: nil)
-            for case let plugin as LoomPagePressPlugin in plugins where plugin.wantsPress(self, at: point) && plugin.mouseDown(self, at: point, event: event) {
-                pluginPress = plugin
-                return
-            }
+            pluginPress = plugins.lazy.compactMap { $0 as? LoomPagePressPlugin }.first { $0.wantsPress(self, at: point) && $0.mouseDown(self, at: point, event: event) }
+            if pluginPress != nil { return }
         }
         if event.clickCount == 1 || !usesTableRowPointerActivation, let hit = pagePointer(0, event: event, extra: [.int(event.clickCount)]) {
             pagePress = .tracking

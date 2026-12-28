@@ -91,9 +91,6 @@ impl Scene<'_> {
                 if t.on_drag.is_some() && !t.control.disabled {
                     route = PointerRoute::Drag;
                 }
-                if t.checks_window {
-                    return true;
-                }
                 if platform_reorder && std::iter::successors(Some(hit.instance), |&at| instances[at as usize].parent)
                     .any(|at| props(at).iter().any(|p| p.key == 114 && p.action.is_some()))
                 {

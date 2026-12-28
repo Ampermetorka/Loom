@@ -607,3 +607,19 @@ fn page_pointer_dispatches_only_the_hit_text_and_tracks_hover() {
         assert_eq!(value(1), int(0));
     }
 }
+
+#[test]
+fn page_pointer_checks_the_window_before_releasing() {
+    let page = PointerPage::open(r#"
+        state taps = 0
+        Rect().frame(width: 80, height: 30).onTap { taps += 1 }.windowPointerPress().id("target")
+    "#);
+    let at = page.center();
+    for (cancelled, taps) in [(true, 0), (false, 1)] {
+        let reply = page.send(0, at, &[int(1)]);
+        assert_ne!(reply[25] & 16, 0, "{reply:?}");
+        page.send(1, at, &[vec![0], vec![1 + cancelled as u8]]);
+        assert_eq!(ask(page.0, &[text("read"), int(0)]).unwrap(), int(taps));
+    }
+    page.exercise();
+}

@@ -1305,6 +1305,18 @@ impl<'doc> Page<'doc> {
         self.layout.measure_root(&self.session, host, proposal)
     }
 
+    pub fn checks_window(&self) -> bool {
+        self.interaction.as_ref().is_some_and(|i| i.controls.window_press().is_some())
+    }
+
+    pub fn window_press_local(&mut self, point: Point) -> Result<Option<Point>> {
+        self.sync_controls()?;
+        let interaction = self.interaction.as_mut().ok_or(Error::PageFault)?;
+        let scene = interaction.view.scene().ok_or(Error::PageFault)?;
+        let Some(pressed) = interaction.controls.window_press() else { return Ok(None) };
+        Ok(interaction.controls.hit(&scene, point, |id, _| id == pressed).map(|hit| hit.point))
+    }
+
     pub fn holding_text(&self) -> bool {
         self.interaction.as_ref().is_some_and(|state| state.controls.presses_link())
     }
