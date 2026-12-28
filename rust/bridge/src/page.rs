@@ -1271,6 +1271,17 @@ impl ControlResources<'_> {
         self.hosted.as_mut()?.title(text, size, weight)
     }
 
+    pub(crate) fn line_carets(&mut self, mut bytes: Vec<u8>) -> Option<Vec<f64>> {
+        let host = self.hosted.as_mut()?;
+        host.asker.ask_with(host::LINE_CARETS, &mut bytes, |reply| {
+            packet(reply, |raw| {
+                let values = list(raw)?;
+                if values.len() > 130 { return None; }
+                values.iter().map(|&v| number(v).filter(|x| x.is_finite())).collect()
+            })
+        })
+    }
+
     pub(crate) fn panel(&mut self, session: &Session<'_>, instance: u32) -> Option<(u32, u64)> {
         use std::hash::{Hash, Hasher};
         let bytes = host::segment_panel(session, instance)?;
@@ -1285,7 +1296,7 @@ impl ControlResources<'_> {
         self.keep(bytes)
     }
 
-    fn keep(&mut self, bytes: Vec<u8>) -> Option<u32> {
+    pub(crate) fn keep(&mut self, bytes: Vec<u8>) -> Option<u32> {
         let index = u32::try_from(self.entries.len()).ok().filter(|&i| i < host::CONTROL_RESOURCE)?;
         self.entries.push(bytes);
         Some(host::CONTROL_RESOURCE | index)

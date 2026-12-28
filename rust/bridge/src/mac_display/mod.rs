@@ -1,4 +1,5 @@
 mod border;
+mod counters;
 mod steps;
 #[cfg(test)]
 mod card_tests;
@@ -198,6 +199,7 @@ struct Presenter {
     in_panel: bool,
     scene: Scene,
     vectors: vectors::Cache,
+    counters: counters::Cache,
     reason: String,
     spare: Tree,
     counts: Map<(u64, u32), u32>,
@@ -2410,6 +2412,36 @@ impl Presenter {
                                 .clamp(1., 200.);
                             style.args[1] = font_weight(text(26), weight);
                             apply_uniform_span(style, spans, values, &s.layout.theme);
+                            if last(131) != Value::Null && values.truth(last(131)).ok()?
+                                && shown_letters.is_none() && spans == Value::Null
+                                && [173, 244, 265, 272].into_iter().all(|key| last(key) == Value::Null)
+                                && !s.layout.indents_from_right(cmd.element) && !node.name.contains(['\n', '\r'])
+                                && let Some(resources) = labels.as_deref_mut()
+                            {
+                                let count = match last(132) {
+                                    Value::Int(n) => n.to_string(),
+                                    Value::String(_) => text(132).to_owned(),
+                                    _ => node.name.clone(),
+                                };
+                                let look = crate::page::host::element_look(&s, cmd.instance, &mut inherited_look, &mut look_trail);
+                                if let Some(run) = self.counters.get(&s, resources, cmd.instance, &node.name, &count, look, scale)
+                                    && run.fits(style)
+                                {
+                                    node.children = tree.take_children();
+                                    for part in run.parts(style, resources, cmd.instance, node.identity) {
+                                        let part = part?;
+                                        let (place, id) = reserve(part.identity, part.style.kind)?;
+                                        tree.add(id, part, place);
+                                        node.children.push(id);
+                                    }
+                                    *style = Style { kind: 5, frame: style.frame, ..Style::default() };
+                                    style.args[0] = 1.;
+                                    node.resource = 0;
+                                } else {
+                                    style.args[2] = 1.;
+                                    node.resource_instance = resources.keep(crate::page::host::counter_text(&s, cmd.instance, &node.name, None)?)?;
+                                }
+                            }
                         }
                         Op::Fill {
                             frame,

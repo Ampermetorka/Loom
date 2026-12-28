@@ -540,6 +540,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         var request = request
         switch kind {
         case 0, 1, 10: return view.textSystem.measurement(kind, request)
+        case 14:
+            var style = Style()
+            guard let leaf = request.readLeaf(into: &style), style.rawText.utf16.count <= 128 else { return nil }
+            let box = view.textSystem.box(style, font: leaf.font, foreground: leaf.foreground, maxWidth: .greatestFiniteMagnitude)
+            guard let line = box.lines.first, let origin = box.origins.first else { return nil }
+            let offsets = (0 ..< box.string.length).map { Value.double(Double(origin.x + line.caret(at: $0).primary)) }
+            return LoomRustPacket(.list([.double(Double(box.size.width)), .double(Double(box.size.height))] + offsets)).bytes
         case 5:
             guard let width = request.double(), let height = request.double(), let node = request.integer(4), let index = request.count(), let leaf = request.hostedLeaf() else { return nil }
             let offered = CGSize(width: width.isFinite ? CGFloat(width) : .infinity, height: height.isFinite ? CGFloat(height) : .infinity)
@@ -568,8 +575,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
                 if batchJobs.isEmpty { jobs.removeAll(keepingCapacity: jobs.capacity <= 128); batchJobs = jobs }
                 if batchExact.isEmpty { exact.removeAll(keepingCapacity: exact.capacity <= 128); batchExact = exact }
             }
-            if results.capacity < count { results.reserveCapacity(count) }
-            if jobs.capacity < count { jobs.reserveCapacity(count) }
+            results.reserveCapacity(count); jobs.reserveCapacity(count)
             for _ in 0 ..< count {
                 guard let wc = request.byte().map(Int.init), let ideal = request.byte() else { return nil }
                 var ws: [CGFloat] = []
@@ -705,9 +711,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
         if answer.id != 0 && owned == nil { return nil }
         let raw = owned ?? elementBytes, id = identity << 8 | UInt64(kind.rawValue), theme = view.renderer.theme.identity
         var reader = LoomRustReader(raw, count: count)
-        let old = drawn[id], matches = old.map {
-            $0.theme == theme && $0.scale == view.renderer.scale && $0.request.elementsEqual(raw[..<count])
-        } ?? false
+        let old = drawn[id], matches = old.map { $0.theme == theme && $0.scale == view.renderer.scale && $0.request.elementsEqual(raw[..<count]) } ?? false
         let cached = matches && old?.size == frame.size ? old?.layer : nil
         func host(_ e: Element, _ layer: FieldLayer) -> FieldLayer {
             if let ink = e.renderObject as? FieldLayer, ink !== layer { ink.inkPlace = layer }
@@ -734,15 +738,13 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             return host(Element.hostedTarget(previous, node: Int32(index), props: node.props, locals: locals, style: style, font: leaf.font, foreground: leaf.foreground, kind: node.kind), layer)
         }
         if let cached { return cached }
-        if kind == .control, raw.first == NodeKind.particles.rawValue {
-            var leaf = reader
-            if let element = leaf.hostedLeaf(size: frame.size), !LoomParticles.usesSpriteKit(element) {
-                let layer = old?.layer as? LoomLayer ?? LoomLayer()
-                layer.bounds.size = frame.size
-                view.renderer.applyEmitter(layer, element, hosted: true)
-                drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [element], renderer: view.renderer, layer: layer)
-                return layer
-            }
+        var leaf = reader
+        if kind == .control, raw.first == NodeKind.particles.rawValue, let element = leaf.hostedLeaf(size: frame.size), !LoomParticles.usesSpriteKit(element) {
+            let layer = old?.layer as? LoomLayer ?? LoomLayer()
+            layer.bounds.size = frame.size
+            view.renderer.applyEmitter(layer, element, hosted: true)
+            drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: view.renderer.scale, elements: [element], renderer: view.renderer, layer: layer)
+            return layer
         }
         if kind == .media {
             guard let element = reader.hostedLeaf(size: frame.size), element.kind == .media else { return nil }
@@ -764,12 +766,10 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             drawn[id] = Drawn(request: owned ?? Array(raw[..<count]), size: frame.size, theme: theme, scale: renderer.scale, elements: [element], renderer: renderer, layer: layer)
             return layer
         }
-        if kind == .text || kind == .picture {
-            var fast = reader, style = Style()
-            if let leaf = fast.readLeaf(into: &style), let paint = directLeaf(kind, style, leaf.font, leaf.foreground, frame.size) {
-                if !drawn.isEmpty, let old = drawn.removeValue(forKey: id) { clear(old) }
-                return paint
-            }
+        var fast = reader, style = Style()
+        if kind == .text || kind == .picture, let leaf = fast.readLeaf(into: &style), let paint = directLeaf(kind, style, leaf.font, leaf.foreground, frame.size) {
+            if !drawn.isEmpty, let old = drawn.removeValue(forKey: id) { clear(old) }
+            return paint
         }
         if kind == .picture, matches, let old, let element = old.elements.first, element.renderObject is ImageLayer,
            old.layer.superlayer != nil, old.renderer.images === view.renderer.images, !view.nativeKinds.contains(.image) {

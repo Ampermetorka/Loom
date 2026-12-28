@@ -33,6 +33,7 @@ pub(crate) const BASELINE: u32 = 10;
 pub(crate) const ROW_PREPARE: u32 = 11;
 pub(crate) const TRANSLATION: u32 = 12;
 const IMAGE_DIMENSIONS: u32 = 13;
+pub(super) const LINE_CARETS: u32 = 14;
 
 const SHOWN_LETTERS: u32 = 1 << 31;
 pub(super) const CONTROL_RESOURCE: u32 = 1 << 30;
@@ -482,7 +483,7 @@ pub(crate) fn answer(request: u64, bytes: Option<&[u8]>) -> bool {
 }
 
 pub(crate) fn append_element(page: &Session<'_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
-    append_rows(page, instance, None, None, false, bytes)
+    append_rows(page, instance, None, None, false, false, bytes)
 }
 
 pub(crate) fn append_text_measure(
@@ -574,7 +575,7 @@ pub(crate) fn shown_element_into(
     let letters = page.layout.letters(page.layout.element(instance as usize)?)?;
     let color = if copy == 0 { None } else { Some(&*letters.color.as_ref()?.0) };
     bytes.clear();
-    append_rows(page.session, instance, Some((&letters.text, color)), None, turned(page, instance), bytes)
+    append_rows(page.session, instance, Some((&letters.text, color)), None, turned(page, instance), false, bytes)
 }
 
 fn turned(page: &Snapshot<'_, '_>, instance: u32) -> bool {
@@ -606,7 +607,14 @@ fn drawn_on_parent(key: u16) -> bool {
 pub(crate) fn element_into(page: &Snapshot<'_, '_>, instance: u32, bytes: &mut Vec<u8>) -> Option<()> {
     let moved = content_override(page, instance);
     bytes.clear();
-    append_rows(page.session, instance, None, moved, turned(page, instance), bytes)
+    append_rows(page.session, instance, None, moved, turned(page, instance), false, bytes)
+}
+
+pub(crate) fn counter_text(page: &Snapshot<'_, '_>, instance: u32, text: &str, phase: Option<f64>) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let indent = phase.map(|x| (216, Value::Double(x)));
+    append_rows(page.session, instance, Some((text, None)), indent, false, true, &mut bytes)?;
+    Some(bytes)
 }
 
 fn append_rows(
@@ -615,6 +623,7 @@ fn append_rows(
     letters: Option<(&str, Option<&str>)>,
     moved: Option<(u16, Value)>,
     turned: bool,
+    counter: bool,
     bytes: &mut Vec<u8>,
 ) -> Option<()> {
     let replaced = |key: u16| {
@@ -642,7 +651,21 @@ fn append_rows(
                 w.byte(item.kind)?;
                 count_pos = w.0.len();
                 w.u32(0)?;
+                if counter {
+                    let monospaced = slice.iter().rev().find(|p| p.key == 53 && p.action.is_none()).is_some_and(|p| p.value == Value::Bool(true));
+                    if !monospaced {
+                        w.put(&53u16.to_le_bytes())?;
+                        w.byte(5)?;
+                        w.string("digits")?;
+                        count += 1;
+                    }
+                    w.put(&27u16.to_le_bytes())?;
+                    w.byte(3)?;
+                    w.u64(1)?;
+                    count += 1;
+                }
                 for p in slice {
+                    if counter && (matches!(p.key, 27 | 131..=134 | 145 | 216) || p.key == 28 && moved.is_some() || p.key == 53 && p.value != Value::Bool(true)) { continue; }
                     if p.action.is_none() && !replaced(p.key) && !(is_text && p.key == DIRECTION_KEY)
                         && !(is_drawn_still && drawn_on_parent(p.key))
                     {
@@ -775,6 +798,16 @@ pub(crate) mod tests {
         }
         ASKED.fetch_add(1, Ordering::Relaxed);
         let mut w = Writer(b"LPI1".to_vec());
+        if kind == LINE_CARETS && host == 14 {
+            w.byte(6).unwrap();
+            w.count(6).unwrap();
+            for value in [40., 16., 0., 8.25, 16.5, 24.75] {
+                w.byte(4).unwrap();
+                w.floats(&[value]).unwrap();
+            }
+            assert!(answer(request, Some(&w.0)));
+            return;
+        }
         if kind == FUNCTION && host == 3 {
             assert_eq!(**question, [&10u32.to_le_bytes(), b"time.media".as_slice(), &[0; 4]].concat());
             w.byte(4).unwrap();
