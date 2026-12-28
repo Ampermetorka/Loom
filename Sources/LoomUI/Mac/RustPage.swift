@@ -325,7 +325,11 @@ private final class ArrivingPicture {
 }
 
 final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
+    #if LOOM_NO_SWIFT_ENGINE
+    static var isOn = true
+    #else
     static var isOn = ProcessInfo.processInfo.environment["TG_RUST_UI"] == "1" || LoomSwiftTrial.enabled
+    #endif
     private final class OpeningText {
         let key: TextKey, theme: Int
         var metrics: [CGFloat: (CGSize, Bool?)] = [:]
