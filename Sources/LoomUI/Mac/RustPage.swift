@@ -1485,10 +1485,8 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if isBuilt { pageStrips[scroll.node] = nil }
             if adoptOffset || isBuilt, case let (moved, resized) = element.adoptRustScroll(content: scroll.content, size: scroll.size, offset: scroll.offset) {
                 contentResized = contentResized || resized
-                if moved {
-                    let reportsRow = scroll.row != nil && (view.onScroll != nil || view.documentLiveScroll === element)
-                    if deferred ? reportsRow : !view.natives.isEmpty { slipped.append(element) }
-                }
+                if moved, !deferred, !view.natives.isEmpty { slipped.append(element) }
+                else if moved, scroll.row != nil { deferRowReport(element) }
             }
             let lists = adoptOffset || deferred ? [] : (scroll.row.map { row in view.runtime.lazyForEaches.filter { $0.node == row.node && $0.verticalListPlace?.scroll === element } } ?? [])
             var place = Place(element: element, rows: lists.count == 1 ? lists[0] : nil, instance: scroll.instance, offset: scroll.offset, row: scroll.row, count: lists.first?.rowCount ?? 0)
@@ -1528,6 +1526,12 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             }
         }
         return moved
+    }
+
+    @discardableResult func deferRowReport(_ scroll: Element) -> Bool {
+        guard view.onScroll != nil || view.documentLiveScroll === scroll else { return false }
+        if !slipped.contains(where: { $0 === scroll }) { slipped.append(scroll) }
+        return true
     }
 
     func noteRowShift(_ scroll: Element, by delta: CGFloat) {
@@ -2210,7 +2214,7 @@ final class LoomRustPage: LoomSegmentsWheelTarget, LoomPageRows {
             if !slipped.isEmpty {
                 let moved = slipped; slipped = []
                 for scroll in moved {
-                    if view.rustDeferredLayout { view.reportScroll(scroll, now: false) } else { view.applyScroll(scroll) }
+                    if view.rustDeferredLayout || view.natives.isEmpty { view.reportScroll(scroll, now: false) } else { view.applyScroll(scroll) }
                 }
             }
             if isLive, view.pendingReveal != nil { view.schedulePendingReveal() }
