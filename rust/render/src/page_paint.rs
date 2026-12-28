@@ -43,6 +43,7 @@ pub struct ImageRequest<'a> {
     pub asked: Option<[f64; 2]>,
     pub optional: bool,
     pub bitmap: bool,
+    pub placeholder_gradient: Option<[u32; 2]>,
 }
 
 pub struct PagePaint<'a> {
@@ -177,6 +178,7 @@ impl<'a> PagePaint<'a> {
             asked: layout.asked_size(layer.element),
             optional: false,
             bitmap: false,
+            placeholder_gradient: None,
         })
     }
 
