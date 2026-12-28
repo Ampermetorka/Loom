@@ -180,7 +180,8 @@ impl Canvas {
         self.change(&self.used.clone(), |row, first, line| {
             let stencil = stencil.line(row, &(first..first + line.len() as i64));
             for (level, [_, _, _, alpha]) in line.iter_mut().zip(stencil) {
-                *level = faded(*level, f32::from(*alpha) / 255.0);
+                let alpha = u16::from(*alpha);
+                *level = level.map(|channel| ((u16::from(channel) * alpha + 127) / 255) as u8);
             }
         });
     }
@@ -275,6 +276,26 @@ fn put_parts(out: &mut Levels, source: &Colors, parts: &[f32; LANES]) {
         let source = times(*source, part);
         let level = over(source, *out);
         *out = if source[3] > 0.0 { level } else { *out };
+    }
+}
+
+#[cfg(test)]
+mod alpha_tests {
+    use super::*;
+
+    #[test]
+    fn every_stencil_channel_matches_the_fractional_path() {
+        let mut image = Canvas::new(3, -1, 256, 256).unwrap();
+        image.used = image.whole.clone();
+        let mut stencil = image.empty();
+        for (i, (level, mask)) in image.pixels.iter_mut().zip(&mut stencil.pixels).enumerate() {
+            *level = [i as u8; 4];
+            mask[3] = (i / 256) as u8;
+        }
+        image.keep_alpha(&stencil);
+        for (i, &got) in image.pixels.iter().enumerate() {
+            assert_eq!(got, faded([i as u8; 4], (i / 256) as f32 / 255.0));
+        }
     }
 }
 
